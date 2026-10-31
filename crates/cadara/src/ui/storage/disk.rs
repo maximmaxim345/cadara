@@ -28,6 +28,24 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     std::fs::rename(&temp, path)
 }
 
+/// Moves the folder at `path` to the system Trash.
+///
+/// # Errors
+/// Returns an [`io::Error`] with the Trash's error.
+pub fn discard_dir(path: &Path) -> io::Result<()> {
+    #[cfg(target_os = "macos")]
+    let trash = {
+        use trash::macos::{DeleteMethod, TrashContextExtMacos};
+        let mut trash = trash::TrashContext::new();
+        // Finder's method blocks the app on an Automation permission prompt.
+        trash.set_delete_method(DeleteMethod::NsFileManager);
+        trash
+    };
+    #[cfg(not(target_os = "macos"))]
+    let trash = trash::TrashContext::new();
+    trash.delete(path).map_err(io::Error::other)
+}
+
 /// # Errors
 /// Returns the [`io::Error`] of the failed rename.
 pub fn rename(from: &Path, to: &Path) -> io::Result<()> {

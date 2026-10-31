@@ -138,6 +138,8 @@ pub struct HomeState {
     pub menu: Option<Menu>,
     /// Item waiting for its delete confirmation.
     pub confirm_delete: Option<Item>,
+    /// Project waiting for its delete confirmation.
+    pub confirm_delete_project: Option<PathBuf>,
     pub selected: Option<Item>,
     /// Expanded folders per project.
     pub expanded: std::collections::BTreeSet<(PathBuf, project::Path)>,
@@ -187,6 +189,9 @@ pub enum HomeMessage {
     StartRenameProject(PathBuf),
     MoveToCollection(PathBuf, String),
     ForgetRecent(PathBuf),
+    AskDeleteProject(PathBuf),
+    CancelDeleteProject,
+    DeleteProject,
     Explorer(crate::explorer::ExplorerMessage),
     Search(crate::search::SearchMessage),
     ToggleRecent,
@@ -405,6 +410,16 @@ impl App {
                 }
                 self.rescan();
             }
+            HomeMessage::AskDeleteProject(path) => {
+                self.home.menu = None;
+                self.home.confirm_delete_project = Some(path);
+            }
+            HomeMessage::CancelDeleteProject => self.home.confirm_delete_project = None,
+            HomeMessage::DeleteProject => {
+                if let Some(path) = self.home.confirm_delete_project.take() {
+                    self.delete_project(&path);
+                }
+            }
             HomeMessage::Explorer(message) => {
                 self.home.menu = None;
                 return self.update_explorer(message);
@@ -541,6 +556,7 @@ impl App {
             && !std::mem::take(&mut self.home.recent_open)
             && !self.escape_search()
             && self.home.confirm_delete.take().is_none()
+            && self.home.confirm_delete_project.take().is_none()
             && self.home.draft.take().is_none()
         {
             self.home.filter.clear();
@@ -654,6 +670,74 @@ impl App {
         }
         let _ = library::rename_opened(&library::projects_root(), from, &to);
         self.follow_project_move(from, &to);
+    }
+
+    /// Moves a project folder to the Trash, or removes it where there is none, then closes its tabs and drops it from the recents and the page history.
+    fn delete_project(&mut self, path: &Path) {
+        if let Err(e) = ui::storage::discard_dir(path) {
+            self.report_file_error(format!("Deleting the project failed: {e}."));
+            return;
+        }
+        self.drop_deleted_project(path);
+        self.home.hovered_project = None;
+        self.forget_project_pages(path);
+        let root = library::projects_root();
+        let documents: Vec<project::DocumentId> = self
+            .home_listing
+            .project(path)
+            .map(|p| p.documents.iter().map(|d| d.id).collect())
+            .unwrap_or_default();
+        let forgotten = library::forget_opened(&root, path)
+            .and_then(|()| library::forget_documents(&root, path, &documents));
+        if let Err(e) = forgotten {
+            self.report_file_error(format!("Updating the recents failed. {e}"));
+        }
+        self.rescan();
+    }
+
+    /// Drops the pages of the project at `path` from the back and forward history.
+    fn forget_project_pages(&mut self, path: &Path) {
+        let position = self.home.position;
+        let mut kept: Vec<HomeView> = Vec::new();
+        for (index, view) in std::mem::take(&mut self.home.history)
+            .into_iter()
+            .enumerate()
+        {
+            let gone = matches!(&view, HomeView::Project { path: p, .. } if p == path);
+            if !gone && kept.last() != Some(&view) {
+                kept.push(view);
+            }
+            if index == position {
+                self.home.position = kept.len().saturating_sub(1);
+            }
+        }
+        self.home.history = kept;
+    }
+
+    /// The Delete confirm of a project, naming how many documents go with it.
+    fn delete_project_dialog(&self) -> Option<iced::Element<'_, Message>> {
+        let path = self.home.confirm_delete_project.as_ref()?;
+        let name = project_name(path);
+        let documents = self
+            .home_listing
+            .project(path)
+            .map_or(0, |p| p.documents.len());
+        let question = match documents {
+            0 => format!("Delete the project {name}?"),
+            1 => format!("Delete the project {name} and the document inside it?"),
+            n => format!("Delete the project {name} and the {n} documents inside it?"),
+        };
+        let consequence = if cfg!(target_arch = "wasm32") {
+            "This can't be undone."
+        } else {
+            "It moves to the Trash."
+        };
+        let question = format!("{question} {consequence}");
+        Some(crate::explorer::delete_confirm(
+            question,
+            Message::Home(HomeMessage::CancelDeleteProject),
+            Message::Home(HomeMessage::DeleteProject),
+        ))
     }
 
     /// Collection a dragged project would move into, never the one it is in.
@@ -786,6 +870,9 @@ impl App {
             layers = layers.push(menu);
         }
         if let Some(dialog) = self.delete_dialog() {
+            layers = layers.push(dialog);
+        }
+        if let Some(dialog) = self.delete_project_dialog() {
             layers = layers.push(dialog);
         }
         if let Some(banner) = self.file_error_banner() {
@@ -1311,6 +1398,7 @@ impl App {
                     "Remove from recents",
                     home(HomeMessage::ForgetRecent(path.clone())),
                 ),
+                menu_item("Delete", home(HomeMessage::AskDeleteProject(path.clone()))),
             ],
             MenuTarget::NewDocument(folder) => {
                 let [part, assembly] = new_document_items(folder, false);

@@ -22,6 +22,11 @@ pub use disk::{
 };
 pub use memory::{Change, MemoryFs, Node};
 
+#[cfg(target_arch = "wasm32")]
+pub use browser::remove_dir_all as discard_dir;
+#[cfg(not(target_arch = "wasm32"))]
+pub use disk::discard_dir;
+
 /// One entry of a folder.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Entry {

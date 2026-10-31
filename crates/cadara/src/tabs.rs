@@ -257,6 +257,27 @@ impl App {
         true
     }
 
+    /// Closes the tabs of the project at `path` and drops it without writing, since its folder is gone.
+    pub(crate) fn drop_deleted_project(&mut self, path: &Path) {
+        if self.project_path() == Some(path) {
+            self.with_workspace(WorkspaceState::leave);
+            self.show_no_document();
+        }
+        self.open_projects
+            .retain(|open| open.autosave.path() != path);
+        for index in (0..self.tabs.len()).rev() {
+            if self.tabs[index].path == path {
+                self.tabs.remove(index);
+                if let Some(active) = &mut self.active_doc {
+                    if *active > index {
+                        *active -= 1;
+                    }
+                }
+            }
+        }
+        self.tab_strip.reveal(self.active_doc, self.tabs.len());
+    }
+
     /// Replaces the App fields with an empty project that no tab shows.
     fn show_no_document(&mut self) {
         let (project, view) = Self::blank_project(&self.reg);

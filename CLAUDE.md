@@ -541,10 +541,14 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   search and the recent documents list them as "Leg in Table". Pencil
   marks follow the data with the draft, so an inline part's draft marks its
   own row and tab, not its assembly's. Deleting a document or folder names
-  the documents that use it (`ProjectView::users`). The name of a new
-  collection, project or folder is kept by Enter or a press or tap outside
-  its field, Esc drops it, and so does a press outside while the name can't
-  name it. A new folder's name gets a numeric suffix when taken.
+  the documents that use it (`ProjectView::users`). Delete in a project
+  card's menu, also of one that can't be opened, moves its folder to the
+  Trash (removes it on the web) after a confirm naming it, then closes its
+  tabs and drops it from the recents and the page history. The name of a
+  new collection, project or folder is kept by Enter or a press or tap
+  outside its field, Esc drops it, and so does a press outside while the
+  name can't name it. A new folder's name gets a numeric suffix when
+  taken.
 - Dragging a document or folder row (more than 4 px) shows it faded beside
   the cursor and outlines the folder it drops into: the folder row under the
   cursor, or the folder holding the row under it, open or collapsed, or the

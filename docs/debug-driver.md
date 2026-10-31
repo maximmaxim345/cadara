@@ -179,7 +179,8 @@ row or card, `uipress`, `uimove` in steps across the target, `uirelease`.
 `+ New document` menu at the cursor, Enter then picks Part), `msg openproject:<n>` (n-th listed
 project), `msg renameproject:<n>` (starts renaming the n-th listed project,
 then `msg draft:<name>` and `msg submitdraft`), `msg projectmenu:<n>` (opens the
-menu of the n-th listed project at the cursor), `msg movetocollection:<n>:<collection>`
+menu of the n-th listed project at the cursor), `msg delproject:<n>` (asks to delete the
+n-th listed project, `msg confirmdelproject` confirms), `msg movetocollection:<n>:<collection>`
 (moves the n-th listed project into the collection, `_` types a space), `msg newfolder:<name>`, `msg expand:<folder>` (toggles a folder
 row), `msg opendoc:<n>` (n-th document of the shown project by name),
 `msg opendata:<n>` (n-th data of the document on screen, in its tab),

@@ -523,6 +523,7 @@ impl App {
                 )))
             }
             "confirmdel" => explorer(ExplorerMessage::ConfirmDelete),
+            "confirmdelproject" => Message::Home(HomeMessage::DeleteProject),
             "showassembly" => Message::Title(TitleMessage::ShowAssembly),
             "opendoc" => explorer(ExplorerMessage::Activate(crate::explorer::Item::Document(
                 self.debug_document(arg)?,
@@ -609,6 +610,7 @@ impl App {
         Some(Message::Home(match head {
             "projectmenu" => HomeMessage::OpenMenu(crate::home::MenuTarget::Project(path)),
             "movetocollection" => HomeMessage::MoveToCollection(path, rest.replace('_', " ")),
+            "delproject" => HomeMessage::AskDeleteProject(path),
             _ => return None,
         }))
     }
