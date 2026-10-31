@@ -172,7 +172,7 @@ impl AssemblyWorkspace {
                 .as_ref()
                 .map_or("none", |b| match b.freedom(instance.id) {
                     Freedom::Held => "held",
-                    Freedom::Free => "free",
+                    Freedom::Free { .. } => "free",
                     Freedom::Joint {
                         turns: true,
                         slides: true,

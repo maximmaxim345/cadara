@@ -698,10 +698,101 @@ fn freedom_follows_the_joints_holding_a_part() {
     assert_near(Point3::from(axis.translation.vector), TOP);
     assert!((axis * Vector3::z() - Vector3::z()).norm() < 1e-9);
     assert_eq!(freedom(JointKind::Rigid, &[JOINT]), Freedom::Held);
-    assert_eq!(freedom(JointKind::Rigid, &[]), Freedom::Free);
     assert_eq!(
-        freedom(JointKind::Revolute, &[JOINT, SECOND_JOINT]),
-        Freedom::Held
+        freedom(JointKind::Rigid, &[]),
+        Freedom::Free {
+            root: Uuid::from_u128(B)
+        }
+    );
+    let kinds =
+        [JointKind::Slider, JointKind::Cylindrical].map(|kind| match freedom(kind, &[JOINT]) {
+            Freedom::Joint { turns, slides, .. } => (turns, slides),
+            other => panic!("{kind:?} leaves B {other:?}"),
+        });
+    assert_eq!(kinds, [(false, true), (true, true)]);
+}
+
+#[test]
+fn a_part_placed_by_two_joints_is_held() {
+    let mut f = Fixture::cubes(&[(A, 0.0, true), (B, 5.0, false), (C, 9.0, false)]);
+    for (id, second) in [(JOINT, C), (SECOND_JOINT, A)] {
+        f.join(
+            id,
+            Joint {
+                kind: JointKind::Revolute,
+                ..stack(&f.source, B, second)
+            },
+        );
+    }
+    assert_eq!(f.build().freedom(Uuid::from_u128(B)), Freedom::Held);
+}
+
+#[test]
+fn a_part_whose_group_closes_a_loop_is_held() {
+    let built = stacked_loop(JointKind::Revolute, 1.0);
+    assert!(built.joint_errors.is_empty(), "{:?}", built.joint_errors);
+    assert_eq!(built.freedom(Uuid::from_u128(B)), Freedom::Held);
+}
+
+#[test]
+fn a_drag_in_a_chain_turns_the_parts_jointed_onto_the_dragged_part() {
+    let mut f = Fixture::cubes(&[(A, 0.0, true), (B, 5.0, false), (C, 9.0, false)]);
+    let joint = Joint {
+        kind: JointKind::Revolute,
+        ..stack(&f.source, B, A)
+    };
+    f.join(JOINT, joint.clone());
+    f.join(
+        SECOND_JOINT,
+        Joint {
+            kind: JointKind::Revolute,
+            ..stack(&f.source, C, B)
+        },
+    );
+    let before = f.build();
+    let Freedom::Joint {
+        joint: id, axis, ..
+    } = before.freedom(Uuid::from_u128(B))
+    else {
+        panic!("B turns on its joint although C is jointed onto it");
+    };
+    assert_eq!(id, Uuid::from_u128(JOINT));
+    let drag = 90f64.to_radians();
+    for change in joint.dragged(drag, 0.0) {
+        f.assembly.apply(AssemblyTransaction::EditJoint {
+            id: Uuid::from_u128(JOINT),
+            change,
+        });
+    }
+    let turn = axis * Isometry3::rotation(Vector3::z() * drag) * axis.inverse();
+    let after = f.build();
+    for id in [B, C] {
+        assert_near(
+            placed(&after, id, [0.0, 0.0, 0.0]),
+            (turn * placed(&before, id, [0.0, 0.0, 0.0])).into(),
+        );
+    }
+}
+
+#[test]
+fn a_loose_group_drags_through_its_root() {
+    let mut f = Fixture::cubes(&[(A, 0.0, false), (B, 5.0, false)]);
+    f.join(JOINT, stack(&f.source, B, A));
+    let built = f.build();
+    let root = Uuid::from_u128(A);
+    for id in [A, B] {
+        assert_eq!(built.freedom(Uuid::from_u128(id)), Freedom::Free { root });
+    }
+    let mut placement = f.assembly.instance(root).unwrap().placement;
+    placement.translation[1] += 3.0;
+    f.assembly.apply(AssemblyTransaction::EditInstance {
+        id: root,
+        change: assembly_module::assembly::InstanceChange::SetPlacement(placement),
+    });
+    let corner = placed(&built, B, [0.0, 0.0, 0.0]);
+    assert_near(
+        placed(&f.build(), B, [0.0, 0.0, 0.0]),
+        [corner.x, corner.y + 3.0, corner.z],
     );
 }
 

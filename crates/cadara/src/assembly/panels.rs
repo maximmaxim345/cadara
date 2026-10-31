@@ -552,7 +552,7 @@ impl AssemblyWorkspace {
     /// Why Move can't place `id`, `None` while it is free to move.
     pub(crate) fn move_blocker(&self, cx: &ViewCx<'_>, id: Uuid) -> Option<String> {
         let built = self.built(cx)?;
-        if built.freedom(id) == Freedom::Free {
+        if built.freedom(id) == (Freedom::Free { root: id }) {
             return None;
         }
         let assembly = Self::assembly(cx);

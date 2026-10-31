@@ -6,11 +6,12 @@ use uuid::Uuid;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Freedom {
-    /// Grounded, rigidly held, or placed by several joints: drags don't move it.
+    /// Grounded, held on a grounded group, placed by several joints or in a group with a loop: drags don't move it.
     Held,
-    /// The root of a group that isn't grounded: a drag moves its placement, its group follows.
-    Free,
-    /// Placed by one joint on parts that stay: it moves only about or along the joint axis.
+    /// In a group without a grounded part: a drag moves `root`'s placement, its group follows.
+    Free { root: Uuid },
+    /// Placed by one joint that leaves motion: it moves only about or along the joint axis,
+    /// carrying the parts jointed onto it.
     Joint {
         joint: Uuid,
         /// The joint axis through the second snap shifted by the offset. Z points the way a
@@ -36,33 +37,36 @@ impl BuiltAssembly {
         if !occurrences.iter().any(|o| o.id == instance && !o.grounded) {
             return Freedom::Held;
         }
-        if !self.joined.contains_key(&instance) {
-            let grounded = occurrences
-                .iter()
-                .any(|o| o.grounded && self.group_of(o.id) == instance);
-            return if grounded {
-                Freedom::Held
-            } else {
-                Freedom::Free
-            };
-        }
-        let mut on = self
+        let root = self.group_of(instance);
+        let in_loop = self
             .joint_moves
             .iter()
             .zip(&self.applied)
-            .filter(|(_, joint)| joint.parts.contains(&instance));
-        match (on.next(), on.next()) {
-            (Some(((id, moved), joint)), None)
-                if *moved == Some(instance) && (joint.kind.turns() || joint.kind.slides()) =>
-            {
-                Freedom::Joint {
+            .any(|((_, moved), joint)| {
+                moved.is_none() && joint.parts.iter().any(|p| self.group_of(*p) == root)
+            });
+        let mut placing = self
+            .joint_moves
+            .iter()
+            .zip(&self.applied)
+            .filter(|((_, moved), _)| *moved == Some(instance));
+        if let (false, Some(((id, _), joint)), None) = (in_loop, placing.next(), placing.next()) {
+            if joint.kind.turns() || joint.kind.slides() {
+                return Freedom::Joint {
                     joint: *id,
                     axis: joint.axis,
                     turns: joint.kind.turns(),
                     slides: joint.kind.slides(),
-                }
+                };
             }
-            _ => Freedom::Held,
+        }
+        let grounded = occurrences
+            .iter()
+            .any(|o| o.grounded && self.group_of(o.id) == root);
+        if grounded {
+            Freedom::Held
+        } else {
+            Freedom::Free { root }
         }
     }
 }
