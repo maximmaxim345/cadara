@@ -544,6 +544,84 @@ pub(super) fn arc_end_tangent(
         .map(|(line, _)| line)
 }
 
+/// The Tangent an arc `arc` around `center` ending at the stored `point` at `at` takes with a line or arc it leaves along.
+pub(super) fn end_tangent(
+    sketch: &Sketch,
+    point: Uuid,
+    at: Point2D,
+    center: Point2D,
+    arc: Uuid,
+) -> Option<SketchConstraint> {
+    if let Some(line) = arc_end_tangent(sketch, point, at, center) {
+        return Some(SketchConstraint::Tangent {
+            a: line,
+            b: arc,
+            internal: false,
+        });
+    }
+    let r = unit(center, at)?;
+    let tolerance = TANGENT_DEGREES.to_radians().sin();
+    sketch.entities.iter().find_map(|(id, entity)| {
+        let SketchEntity::Arc { center, start, end } = entity else {
+            return None;
+        };
+        if *start != point && *end != point {
+            return None;
+        }
+        let other = unit(point_pos(sketch, *center, &[])?, at)?;
+        (miss(other, r, false) < tolerance).then(|| SketchConstraint::Tangent {
+            a: *id,
+            b: arc,
+            internal: other.0.mul_add(r.0, other.1 * r.1) > 0.0,
+        })
+    })
+}
+
+/// The Tangent a circle or arc `round` around `center` takes with the curve `landing` puts its click at `at` on.
+pub(super) fn rim_tangent(
+    sketch: &Sketch,
+    landing: Option<&SketchConstraint>,
+    round: Uuid,
+    center: Point2D,
+    at: Point2D,
+    px_per_world: f64,
+) -> Option<SketchConstraint> {
+    let Some(SketchConstraint::PointOnEntity { entity: curve, .. }) = landing else {
+        return None;
+    };
+    let r = unit(center, at)?;
+    let radius = dist2d(center, at);
+    let (off, internal, radius) = match sketch.entity(*curve)? {
+        SketchEntity::Line { start, end } => (
+            miss(
+                unit(point_pos(sketch, start, &[])?, point_pos(sketch, end, &[])?)?,
+                r,
+                true,
+            ),
+            false,
+            radius,
+        ),
+        SketchEntity::Circle { center: other, .. } | SketchEntity::Arc { center: other, .. } => {
+            let other = point_pos(sketch, other, &[])?;
+            let o = unit(other, at)?;
+            (
+                miss(o, r, false),
+                o.0.mul_add(r.0, o.1 * r.1) > 0.0,
+                radius.min(dist2d(other, at)),
+            )
+        }
+        SketchEntity::Projected { .. } => return None,
+    };
+    Zone::along(off, TANGENT_DEGREES, radius * px_per_world)
+        .capped()
+        .catches()
+        .then_some(SketchConstraint::Tangent {
+            a: *curve,
+            b: round,
+            internal,
+        })
+}
+
 /// How far `at` is square to the nearest direction of a line `through` it is in the zone of.
 fn nearest_direction(
     sketch: &Sketch,

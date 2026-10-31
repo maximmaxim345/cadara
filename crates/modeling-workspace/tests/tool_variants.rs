@@ -339,3 +339,131 @@ fn a_slot_keeps_equal_tangent_arcs_when_a_center_is_dragged() {
     }
     assert_ne!(pos(&moved, second), Point2D::new(3.0, 1.6));
 }
+
+fn automatic_tangents(sketch: &Sketch) -> Vec<SketchConstraint> {
+    sketch
+        .constraints
+        .iter()
+        .filter(|(id, c)| sketch.is_automatic(*id) && matches!(c, SketchConstraint::Tangent { .. }))
+        .map(|(_, c)| c.clone())
+        .collect()
+}
+
+#[test]
+fn a_circle_rim_clicked_on_a_line_where_it_touches_it_is_tangent() {
+    let mut sketch = Sketch::default();
+    draw(SketchTool::Line, &mut sketch, &[(-1.0, 0.5), (4.0, 0.5)]);
+    let line = entities(&sketch, is_line)[0].0;
+    let mut touching = sketch.clone();
+    draw(
+        SketchTool::Circle,
+        &mut touching,
+        &[(1.0, 1.5), (1.05, 0.5)],
+    );
+    let circle = entities(&touching, |e| matches!(e, SketchEntity::Circle { .. }))[0].0;
+    assert_eq!(
+        automatic_tangents(&touching),
+        [SketchConstraint::Tangent {
+            a: line,
+            b: circle,
+            internal: false
+        }]
+    );
+    let mut crossing = sketch;
+    draw(SketchTool::Circle, &mut crossing, &[(1.0, 1.5), (1.3, 0.5)]);
+    assert!(automatic_tangents(&crossing).is_empty());
+}
+
+#[test]
+fn a_three_point_circle_completed_on_a_circle_where_it_touches_it_is_tangent() {
+    let mut sketch = Sketch::default();
+    draw(SketchTool::Circle, &mut sketch, &[(1.0, 1.0), (1.5, 1.0)]);
+    let inner = entities(&sketch, |e| matches!(e, SketchEntity::Circle { .. }))[0].0;
+    draw(
+        SketchTool::ThreePointCircle,
+        &mut sketch,
+        &[(2.5, 2.0), (3.5, 1.0), (1.5, 1.01)],
+    );
+    let outer = entities(&sketch, |e| matches!(e, SketchEntity::Circle { .. }))
+        .into_iter()
+        .map(|(id, _)| id)
+        .find(|id| *id != inner)
+        .expect("the second circle is drawn");
+    assert_eq!(
+        automatic_tangents(&sketch),
+        [SketchConstraint::Tangent {
+            a: inner,
+            b: outer,
+            internal: false
+        }]
+    );
+}
+
+#[test]
+fn an_arc_leaving_the_end_of_an_arc_along_it_is_tangent_to_it() {
+    let half = std::f64::consts::FRAC_1_SQRT_2;
+    let mut sketch = Sketch::default();
+    draw(
+        SketchTool::Arc,
+        &mut sketch,
+        &[(1.0, 1.0), (2.0, 2.0), (2.0 - half, 1.0 + half)],
+    );
+    let first = entities(&sketch, is_arc)[0].0;
+    draw(
+        SketchTool::Arc,
+        &mut sketch,
+        &[(2.0, 2.0), (3.0, 3.0), (2.0 + half, 3.0 - half)],
+    );
+    let second = entities(&sketch, is_arc)
+        .into_iter()
+        .map(|(id, _)| id)
+        .find(|id| *id != first)
+        .expect("the second arc is drawn");
+    assert_eq!(
+        automatic_tangents(&sketch),
+        [SketchConstraint::Tangent {
+            a: first,
+            b: second,
+            internal: false
+        }]
+    );
+}
+
+#[test]
+fn a_circle_drawn_inside_a_circle_touching_its_rim_is_tangent_from_inside() {
+    let mut sketch = Sketch::default();
+    draw(SketchTool::Circle, &mut sketch, &[(2.0, 2.0), (3.0, 2.0)]);
+    let outer = entities(&sketch, |e| matches!(e, SketchEntity::Circle { .. }))[0].0;
+    draw(SketchTool::Circle, &mut sketch, &[(2.5, 2.0), (2.99, 2.0)]);
+    let inner = entities(&sketch, |e| matches!(e, SketchEntity::Circle { .. }))
+        .into_iter()
+        .map(|(id, _)| id)
+        .find(|id| *id != outer)
+        .expect("the second circle is drawn");
+    assert_eq!(
+        automatic_tangents(&sketch),
+        [SketchConstraint::Tangent {
+            a: outer,
+            b: inner,
+            internal: true
+        }]
+    );
+}
+
+#[test]
+fn a_big_circle_grazing_a_small_one_is_judged_at_the_small_radius() {
+    let mut sketch = Sketch::default();
+    draw(SketchTool::Circle, &mut sketch, &[(1.0, 1.0), (1.3, 1.0)]);
+    let angle = 4.0_f64.to_radians();
+    let at = (
+        0.3f64.mul_add(angle.cos(), 1.0),
+        0.3f64.mul_add(angle.sin(), 1.0),
+    );
+    draw(SketchTool::Circle, &mut sketch, &[(6.3, 1.0), at]);
+    assert_eq!(
+        automatic_tangents(&sketch).len(),
+        1,
+        "{:?}",
+        sketch.constraints
+    );
+}

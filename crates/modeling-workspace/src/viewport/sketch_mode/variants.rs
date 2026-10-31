@@ -9,9 +9,9 @@ use modeling_module::session_data::SketchTool;
 use uuid::Uuid;
 
 use super::{
-    add_inferred, add_point, arc_end_tangent, arc_polyline, circumcenter, dist2d, holds_point,
-    infer_drawn, is_fixed, materialize, placed_changes, point_pos, rectangle, Classified, Cursor,
-    Ids, Placed, Proposal, ToolOutput, ToolState,
+    add_inferred, add_point, arc_polyline, circumcenter, dist2d, end_tangent, holds_point,
+    infer_drawn, is_fixed, materialize, placed_changes, point_pos, rectangle, rim_tangent,
+    Classified, Cursor, Ids, Placed, Proposal, ToolOutput, ToolState,
 };
 
 /// Unit vector from `a` to `b`, `None` for coincident points.
@@ -100,14 +100,14 @@ fn added_line(placed: &Placed) -> Option<Uuid> {
     })
 }
 
-/// A click that only gives a position on a rim: the stored point or origin it landed on, else a point never added.
+/// A click that only gives a position on a rim: the stored point or origin it landed on, else a point never added, and what held it.
 fn rim_click(
     sketch: &Sketch,
     state: &ToolState,
     ids: &mut Ids,
     classified: &mut Classified,
     cursor: Cursor,
-) -> (Placed, Vec<SketchConstraint>) {
+) -> (Placed, Vec<SketchConstraint>, Option<SketchConstraint>) {
     let subject = ids.take();
     let inference = infer_drawn(
         sketch,
@@ -117,8 +117,9 @@ fn rim_click(
         classified,
         state,
     );
-    let on = match inference.constraints.first() {
-        Some(SketchConstraint::Coincident { a, b }) if *a == subject => Some(*b),
+    let landing = inference.constraints.first().cloned();
+    let on = match landing {
+        Some(SketchConstraint::Coincident { a, b }) if a == subject => Some(b),
         _ => None,
     };
     let placed = Placed {
@@ -135,6 +136,7 @@ fn rim_click(
                 entity: subject,
             })
             .collect(),
+        landing,
     )
 }
 
@@ -307,7 +309,7 @@ fn rim_circle(
     sketch: &Sketch,
     proposal: &mut Proposal,
 ) {
-    let (click, hints) = rim_click(sketch, state, ids, classified, cursor);
+    let (click, hints, landing) = rim_click(sketch, state, ids, classified, cursor);
     proposal.pos = click.pos;
     let clicks: Vec<&Placed> = state.pending.iter().chain([&click]).collect();
     let needed = if tool == SketchTool::TwoPointCircle {
@@ -366,6 +368,14 @@ fn rim_circle(
             through.push(on);
         }
     }
+    through.extend(rim_tangent(
+        sketch,
+        landing.as_ref(),
+        circle_id,
+        center,
+        click.pos,
+        cursor.px_per_world,
+    ));
     let mut inferred = vec![];
     proposal.hints = add_inferred(
         sketch,
@@ -436,13 +446,8 @@ fn center_arc(
             end: to,
         },
     });
-    let hints = arc_end_tangent(sketch, start.point, s, c)
+    let hints = end_tangent(sketch, start.point, s, c, arc)
         .filter(|_| !state.free)
-        .map(|line| SketchConstraint::Tangent {
-            a: line,
-            b: arc,
-            internal: false,
-        })
         .into_iter()
         .collect();
     proposal.hints = add_inferred(
@@ -490,7 +495,7 @@ fn tangent_arc(
     proposal: &mut Proposal,
 ) {
     let Some(start) = state.pending.first() else {
-        let (click, _) = rim_click(sketch, state, ids, classified, cursor);
+        let (click, ..) = rim_click(sketch, state, ids, classified, cursor);
         proposal.pos = click.pos;
         let curve = leaving(sketch, click.point).map(|(curve, ..)| curve);
         if let Some(curve) = curve.filter(|_| {

@@ -275,7 +275,7 @@ use modeling_module::operation::sketch::{
 use modeling_module::operation::Operation;
 
 use super::inference::{
-    arc_end_tangent, holds_point, infer, is_fixed, mark_automatic, Classified, Inference,
+    end_tangent, holds_point, infer, is_fixed, mark_automatic, rim_tangent, Classified, Inference,
     ModelSnaps, ENTITY_SNAP_PX, POINT_SNAP_PX,
 };
 use modeling_module::session_data::{ConstraintKind, SketchTool};
@@ -641,16 +641,12 @@ fn draw(
     let inference = infer_drawn(sketch, &shape, subject, cursor, classified, state);
     proposal.pos = inference.pos;
     if position_only {
-        let on = match inference.constraints.first() {
-            Some(SketchConstraint::Coincident { a, b }) if *a == subject => Some(*b),
-            _ => None,
-        };
         complete_position_only(
             tool,
             state,
             ids,
             classified,
-            (inference.pos, on),
+            (&inference, subject, cursor.px_per_world),
             sketch,
             proposal,
         );
@@ -784,18 +780,24 @@ fn rectangle(first: &Placed, corner: &Placed, ids: &mut Ids) -> Option<(ToolOutp
     ))
 }
 
-/// Completes a circle at its rim click or an arc at its third click, through the point `on` it landed on.
+/// Completes a circle at its rim click or an arc at its third click `subject`, through or tangent to where `inference` put it.
 fn complete_position_only(
     tool: SketchTool,
     state: &ToolState,
     ids: &mut Ids,
     classified: &mut Classified,
-    (at, on): (Point2D, Option<Uuid>),
+    (inference, subject, px_per_world): (&Inference, Uuid, f64),
     sketch: &Sketch,
     proposal: &mut Proposal,
 ) {
+    let at = inference.pos;
+    let landing = inference.constraints.first();
+    let on = match landing {
+        Some(SketchConstraint::Coincident { a, b }) if *a == subject => Some(*b),
+        _ => None,
+    };
     proposal.pending = vec![];
-    let (mut changes, mut inferred, round) = match (tool, state.pending.as_slice()) {
+    let (mut changes, mut inferred, round, center) = match (tool, state.pending.as_slice()) {
         (SketchTool::Circle, [center]) => {
             let radius = dist2d(center.pos, at);
             if radius < 1e-12 {
@@ -810,7 +812,7 @@ fn complete_position_only(
                     radius,
                 },
             });
-            (changes, inferred, circle)
+            (changes, inferred, circle, center.pos)
         }
         (SketchTool::Arc, [start, end]) => {
             let (s, e) = (start.pos, end.pos);
@@ -843,17 +845,11 @@ fn complete_position_only(
                 },
             });
             for placed in [start, end].into_iter().filter(|_| !state.free) {
-                proposal.hints.extend(
-                    arc_end_tangent(sketch, placed.point, placed.pos, center).map(|line| {
-                        SketchConstraint::Tangent {
-                            a: line,
-                            b: arc,
-                            internal: false,
-                        }
-                    }),
-                );
+                proposal
+                    .hints
+                    .extend(end_tangent(sketch, placed.point, placed.pos, center, arc));
             }
-            (changes, inferred, arc)
+            (changes, inferred, arc, center)
         }
         _ => return,
     };
@@ -863,6 +859,14 @@ fn complete_position_only(
             point,
             entity: round,
         }));
+    proposal.hints.extend(rim_tangent(
+        sketch,
+        landing,
+        round,
+        center,
+        at,
+        px_per_world,
+    ));
     proposal.hints = add_inferred(
         sketch,
         std::mem::take(&mut proposal.hints),
