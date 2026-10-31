@@ -146,7 +146,8 @@ greyed with no tooltip needed:
 4. `Roll back to here` (moves the cursor to just after this row) and `Roll to
    end` when the cursor is not at the end
 5. separator
-6. `Delete` (Delete / Backspace)
+6. `Suppress`, or `Unsuppress` on a suppressed step (see Suppress)
+7. `Delete` (Delete / Backspace)
 
 Keyboard (only while the Design panel has focus, which a click in it gives,
 and never while a text field is focused):
@@ -183,6 +184,38 @@ Drafts and the panel:
   "editing Extrude 1 while in Sketch 1 breaks the UI" by making it impossible.
 - Esc in the draft dialog cancels the draft unless it has changes, and
   restores the cursor position from before the edit.
+
+## Suppress
+
+Suppress takes a step out of the model without deleting it (Fusion and
+Onshape convention).
+
+- The row menu offers `Suppress`, and `Unsuppress` on a suppressed step. It
+  acts on the selected row.
+- Suppression is part of the design: a flag on the step in the document's
+  `PersistentData`, saved with the project, one undo step per toggle
+  ("Suppress" or "Unsuppress").
+- The walk skips a suppressed step. Later steps that read its geometry fail
+  as after a Delete of it (warnings, Pick again), with an error naming it
+  ("Sketch 1 is suppressed."), and build again on Unsuppress with their
+  references intact, unless an edit meanwhile picked their inputs again.
+- The row stays at its place in the timeline, drawn in `DISABLED_INK` with
+  its name struck through, also when rolled back. It keeps hover, select,
+  rename, reorder, roll back and delete. It has no eye and no error badge.
+- A suppressed sketch, datum or image draws nothing in the view, like a
+  hidden one, and a new step never binds to a suppressed sketch. A sketch
+  used only by suppressed steps shows by default, and a new Extrude or
+  Revolve picks its only region.
+- A new step never takes the part number of a suppressed body. A new
+  Extrude picks its mode as if suppressed bodies were missing, an edited one
+  counts them, so a cut stays a cut after Unsuppress.
+- The Delete prompt leaves suppressed users out.
+- The rollback marker may sit after a suppressed step, the walk stops there
+  as usual.
+- Double-click edits a suppressed step: its draft builds and previews as if
+  it were not suppressed, and Finish keeps it suppressed. The suggestion
+  bar offers no Finish and extrude for a suppressed sketch. Suppress is not
+  offered while a draft or sketch is open.
 
 ## Panel translucency
 
@@ -293,7 +326,7 @@ Phase 2: drag to reorder with dependency check, multi-select operations,
 Units submenu, Description, Duplicate, `Hide others`, panel resize handle,
 horizontal timeline option (Notes.md).
 
-Out of scope: suppress, feature groups/folders in the timeline, part
+Out of scope: feature groups/folders in the timeline, part
 appearance and materials, section views.
 
 ## Acceptance criteria
@@ -330,6 +363,9 @@ New debug messages needed: `msg rename:<n>` (start inline rename of step n),
 10. Viewport geometry is faintly visible through the Parts panel (screenshot
     pixel under the panel over a body differs from the same pixel over empty
     canvas).
+11. `msg suppress:1` with Sketch 1 and Extrude 1: the Extrude row draws grey
+    and struck through, the body and its Parts row disappear and Sketch 1
+    shows. `msg undo` brings the body back.
 
 ## Decisions
 
