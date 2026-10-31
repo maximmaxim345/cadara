@@ -300,16 +300,18 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   stored) pick like a point and lines for constraints and dimensions,
   where no sketch point or curve lies within its snap radius, so an edge
   crossing an axis takes the click. While a dimension waits for its
-  placement an axis takes the click only within 2 px and when the
-  dimension it makes takes freedom (`constrain::placing_pick`), else the
-  click places it. Dimension and the Constrain tools pick model vertices
-  and edges in the snap zones of drawing (`constrain::model_pick`), after
-  the sketch's own geometry and the origin and before the axes, only those
-  the armed constraint takes, and like an axis only within 2 px of a placing
-  click and when the dimension constrains. They hover and draw like projected
-  geometry. The constraint stores what it uses as a projection in its undo
-  step (`ModelingViewportState::model_picks`), and a hover, Esc or a
-  cancelled dimension store nothing. Select picks no model geometry.
+  placement an axis takes the click only within 2 px (10 px for a finger,
+  a mouse keeps 2 px under touch density) and when the dimension it makes
+  takes freedom (`constrain::placing_pick`), else the click places it.
+  Dimension and the Constrain tools pick model vertices and edges in the
+  snap zones of drawing (`constrain::model_pick`), after the sketch's own
+  geometry and the origin and before the axes, only those the armed
+  constraint takes, and like an axis only within that distance of a
+  placing click and when the dimension constrains. They hover and draw
+  like projected geometry. The constraint stores what it uses as a
+  projection in its undo step (`ModelingViewportState::model_picks`), and
+  a hover, Esc or a cancelled dimension store nothing. Select picks no
+  model geometry.
   Outside sketch mode, regions and curves of visible sketches are pickable
   too, a curve within 5 px wins over the region it bounds, and the nearest
   one under the cursor wins over a face it is not behind. A

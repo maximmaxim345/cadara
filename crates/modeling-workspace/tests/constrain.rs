@@ -403,7 +403,7 @@ fn applying_an_automatic_constraint_again_keeps_it() {
 fn a_placing_click_near_an_axis_places_the_dimension() {
     let sketch = sketch();
     let y_axis = Some(SketchPick::Entity(Y_AXIS));
-    let pick = |picks: &[SketchPick], x: f64| {
+    let pick = |picks: &[SketchPick], x: f64, touch: bool| {
         placing_pick(
             ConstraintKind::Dimension,
             &sketch,
@@ -411,11 +411,31 @@ fn a_placing_click_near_an_axis_places_the_dimension() {
             y_axis,
             Point2D::new(x, 0.5),
             100.0,
+            touch,
         )
     };
-    assert_eq!(pick(&[LINE_A], 0.04), None);
-    assert_eq!(pick(&[LINE_A], 0.01), y_axis);
-    assert_eq!(pick(&[], 0.04), y_axis);
+    assert_eq!(pick(&[LINE_A], 0.04, false), None);
+    assert_eq!(pick(&[LINE_A], 0.01, false), y_axis);
+    assert_eq!(pick(&[], 0.04, false), y_axis);
+}
+
+#[test]
+fn a_placing_finger_takes_an_axis_from_farther_than_a_mouse() {
+    let sketch = sketch();
+    let y_axis = Some(SketchPick::Entity(Y_AXIS));
+    let pick = |touch| {
+        placing_pick(
+            ConstraintKind::Dimension,
+            &sketch,
+            &[LINE_A],
+            y_axis,
+            Point2D::new(0.08, 0.5),
+            100.0,
+            touch,
+        )
+    };
+    assert_eq!(pick(true), y_axis);
+    assert_eq!(pick(false), None);
 }
 
 #[test]
@@ -436,6 +456,7 @@ fn a_placing_click_on_an_axis_places_when_the_axis_adds_nothing() {
             y_axis,
             Point2D::new(0.0, 0.5),
             100.0,
+            false,
         ),
         None
     );

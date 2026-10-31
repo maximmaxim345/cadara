@@ -430,6 +430,7 @@ fn constraint_pick(
     let model = state.model_picks.with(&model_snaps(state, cursor));
     let sketch = &model.onto(sketch);
     let picks = &state.constraint_picks;
+    let touch = state.pointer_touch;
     let pick = constrain::model_pick(
         kind,
         sketch,
@@ -438,8 +439,17 @@ fn constraint_pick(
         &model,
         cursor.pos,
         cursor.px_per_world,
+        touch,
     );
-    let pick = constrain::placing_pick(kind, sketch, picks, pick, cursor.pos, cursor.px_per_world);
+    let pick = constrain::placing_pick(
+        kind,
+        sketch,
+        picks,
+        pick,
+        cursor.pos,
+        cursor.px_per_world,
+        touch,
+    );
     state.model_picks = model;
     pick
 }

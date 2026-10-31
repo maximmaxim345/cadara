@@ -373,6 +373,8 @@ pub struct ModelingViewportState {
     /// The application builds its controls at touch density, so the pointer
     /// picks edges and grabs handles from farther away.
     pub touch_density: bool,
+    /// The gesture being handled comes from a finger.
+    pub pointer_touch: bool,
     /// Where the last orbit turned.
     pub pivot: Option<super::navigation::OrbitPivot>,
     /// Where the dot of a grabbed pivot draws while its orbit runs.

@@ -494,6 +494,7 @@ pub fn accepts(
 
 /// What a constraining click at `cursor` picks: `pick` of the sketch's own geometry or the origin, else the vertex or edge of `model` there that `kind` accepts after `picks`, held to the placement rule of the axes while a Dimension waits for its placement, else the origin axis `pick` names. `sketch` holds the projections of `model`.
 #[must_use]
+#[allow(clippy::too_many_arguments)]
 pub fn model_pick(
     kind: ConstraintKind,
     sketch: &Sketch,
@@ -502,6 +503,7 @@ pub fn model_pick(
     model: &ModelSnaps,
     cursor: Point2D,
     px_per_world: f64,
+    touch: bool,
 ) -> Option<SketchPick> {
     if pick.is_some_and(|p| !matches!(p, SketchPick::Entity(id) if axis_line(id).is_some())) {
         return pick;
@@ -514,7 +516,7 @@ pub fn model_pick(
             accepts(kind, sketch, picks, *m)
                 && (!placing
                     || picks.contains(m)
-                    || gap * px_per_world <= PLACING_AXIS_PX && constrains(sketch, picks, *m))
+                    || gap * px_per_world <= placing_reach(touch) && constrains(sketch, picks, *m))
         })
         .map(|(m, _)| m)
         .or(pick)
@@ -522,8 +524,18 @@ pub fn model_pick(
 
 /// How close to an origin axis or model geometry a click must land to take it while a Dimension waits for its placement.
 pub const PLACING_AXIS_PX: f64 = 2.0;
+/// [`PLACING_AXIS_PX`] for a finger, which lands about 8 px off where it aims.
+pub const TOUCH_PLACING_AXIS_PX: f64 = 10.0;
 
-/// The pick of a click at `cursor`, leaving out an origin axis while a Dimension waits for its placement, so the click places it, unless the click lands on the axis and the axis makes a dimension the sketch does not define yet.
+const fn placing_reach(touch: bool) -> f64 {
+    if touch {
+        TOUCH_PLACING_AXIS_PX
+    } else {
+        PLACING_AXIS_PX
+    }
+}
+
+/// The pick of a click at `cursor`, leaving out an origin axis while a Dimension waits for its placement, so the click places it, unless the click, by a finger when `touch`, lands on the axis and the axis makes a dimension the sketch does not define yet.
 #[must_use]
 pub fn placing_pick(
     kind: ConstraintKind,
@@ -532,6 +544,7 @@ pub fn placing_pick(
     pick: Option<SketchPick>,
     cursor: Point2D,
     px_per_world: f64,
+    touch: bool,
 ) -> Option<SketchPick> {
     let gap = match pick {
         Some(SketchPick::Entity(X_AXIS)) => cursor.y.abs(),
@@ -541,7 +554,7 @@ pub fn placing_pick(
     let placing = kind == ConstraintKind::Dimension
         && matches!(evaluate(kind, sketch, picks), Fit::Complete(_));
     pick.filter(|axis| {
-        !placing || gap * px_per_world <= PLACING_AXIS_PX && constrains(sketch, picks, *axis)
+        !placing || gap * px_per_world <= placing_reach(touch) && constrains(sketch, picks, *axis)
     })
 }
 

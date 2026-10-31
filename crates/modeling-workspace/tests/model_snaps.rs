@@ -332,6 +332,7 @@ fn constraint_pick(
         model,
         cursor.pos,
         cursor.px_per_world,
+        false,
     )
 }
 
