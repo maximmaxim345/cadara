@@ -315,7 +315,7 @@ suggestion bar can never disagree with the toolbar.
   text selected, for an expression.
 - Enter keeps what was typed and ends the typing. Enter with nothing
   typed finishes the dialog like Finish, so Enter twice types and
-  finishes.
+  finishes. The sketch is the exception: Enter with nothing typed stays in it.
 - Tab keeps what was typed and moves typing to the step's next number,
   from the last back to the first. The ready outline moves along.
 - Esc while typing puts back the value the number had, one rung of the
