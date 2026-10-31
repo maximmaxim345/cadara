@@ -16,11 +16,16 @@ thread_local! {
         const { RefCell::new(None) };
 }
 
+const SAFE_AREA_PROBE: &str = "cadara-safe-area";
+/// How much shorter the visual viewport is than the window while the on-screen keyboard shows.
+const KEYBOARD: f64 = 120.0;
+
 /// Listens to the browser's resizes and installs the system keyboard.
 pub fn install() {
     let Some(window) = web_sys::window() else {
         return;
     };
+    add_safe_area_probe(&window);
     listen(&window, "resize", |_| fit_canvas());
     if let Some(viewport) = window.visual_viewport() {
         listen(&viewport, "resize", |_| fit_canvas());
@@ -104,6 +109,51 @@ pub fn fit_canvas() {
              width: {width}px; height: {height}px; touch-action: none"
         ),
     );
+}
+
+/// Adds an invisible element padded by the safe area insets, which [`safe_area`] reads.
+fn add_safe_area_probe(window: &web_sys::Window) -> Option<()> {
+    let document = window.document()?;
+    let probe = document.create_element("div").ok()?;
+    probe.set_id(SAFE_AREA_PROBE);
+    probe
+        .set_attribute(
+            "style",
+            "position: fixed; visibility: hidden; pointer-events: none; \
+             padding: env(safe-area-inset-top) env(safe-area-inset-right) \
+             env(safe-area-inset-bottom) env(safe-area-inset-left)",
+        )
+        .ok()?;
+    document.body()?.append_child(&probe).ok()?;
+    Some(())
+}
+
+/// The edges of the page the notch, rounded corners and home indicator cover.
+pub fn safe_area() -> iced::Padding {
+    let read = || {
+        let window = web_sys::window()?;
+        let probe = window.document()?.get_element_by_id(SAFE_AREA_PROBE)?;
+        let style = window.get_computed_style(&probe).ok()??;
+        let inset = |side: &str| {
+            style
+                .get_property_value(&format!("padding-{side}"))
+                .ok()
+                .and_then(|value| value.trim_end_matches("px").parse::<f32>().ok())
+                .unwrap_or_default()
+        };
+        // The on-screen keyboard covers the home indicator, which keeps its inset.
+        let keyboard = window.visual_viewport().is_some_and(|viewport| {
+            let height = window.inner_height().ok().and_then(|h| h.as_f64());
+            height.is_some_and(|height| viewport.height() * viewport.scale() < height - KEYBOARD)
+        });
+        Some(iced::Padding {
+            top: inset("top"),
+            right: inset("right"),
+            bottom: if keyboard { 0.0 } else { inset("bottom") },
+            left: inset("left"),
+        })
+    };
+    read().unwrap_or(iced::Padding::ZERO)
 }
 
 fn utf16_offset(value: &str, byte: usize) -> u32 {

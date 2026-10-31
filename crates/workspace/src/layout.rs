@@ -1,8 +1,11 @@
 //! Where the shell lays its floating panels over the view of a document.
 
-/// The shell's floating panels over the view, in logical pixels of the window.
+/// The shell's floating panels over the view, in logical pixels of the window's safe area.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Layout {
+    /// The edges of the window a notch or rounded corners cover, which the view runs under and
+    /// the panels keep clear of.
+    pub safe_area: iced::Padding,
     /// Bottom of the header, where the side panels, a floating dialog and the view cube start.
     pub top: f32,
     /// The shown side panels, `None` while they are hidden or dim the view as a drawer.

@@ -831,14 +831,14 @@ impl App {
             .push(body)
             .spacing(8);
         let page_column = self.home_column(page, body.into());
-        let framed: iced::Element<'_, Message> = if page.tabs() {
+        let framed = self.in_safe_area(if page.tabs() {
             icara::tab_strip(
                 self.tab_bar(),
                 column![icara::hairline(icara::theme::OUTLINE), page_column],
             )
         } else {
             page_column.into()
-        };
+        });
         let content = iced::widget::sensor(
             iced::widget::mouse_area(framed)
                 .on_move(|p| Message::Home(HomeMessage::CursorMoved(p))),
@@ -847,13 +847,13 @@ impl App {
         .on_resize(|size| Message::Home(HomeMessage::Resized(size)));
         let mut layers = iced::widget::stack![content];
         if page.small() {
-            layers = layers.push(self.home_floating(page, side));
+            layers = layers.push(self.in_safe_area(self.home_floating(page, side)));
         }
         if let Some(dropdown) = self.search_dropdown() {
-            layers = layers.push(dropdown);
+            layers = layers.push(self.in_safe_area(dropdown));
         }
         if let Some(dropdown) = self.recent_dropdown() {
-            layers = layers.push(dropdown);
+            layers = layers.push(self.in_safe_area(dropdown));
         }
         if let Some(ghost) = self.drag_ghost() {
             layers = layers.push(ghost);
@@ -869,22 +869,22 @@ impl App {
             layers = layers.push(menu);
         }
         if let Some(dialog) = self.delete_dialog() {
-            layers = layers.push(dialog);
+            layers = layers.push(self.in_safe_area(dialog));
         }
         if let Some(dialog) = self.delete_project_dialog() {
             layers = layers.push(dialog);
         }
         if let Some(banner) = self.file_error_banner() {
-            layers = layers.push(banner);
+            layers = layers.push(self.in_safe_area(banner));
         }
         if let Some(list) = self.switcher_list(
             crate::layout::FLOAT_MARGIN,
             crate::layout::FLOAT_MARGIN + icara::floating::FLOATING_HEIGHT + 8.0,
         ) {
-            layers = layers.push(list);
+            layers = layers.push(self.in_safe_area(list));
         }
         if let Some(dialog) = self.close_tab_dialog() {
-            layers = layers.push(dialog);
+            layers = layers.push(self.in_safe_area(dialog));
         }
         layers.into()
     }

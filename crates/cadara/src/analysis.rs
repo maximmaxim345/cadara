@@ -224,9 +224,14 @@ impl Analysis {
             .checked(touch_forced),
         ]);
         let window = viewport.bounds();
+        let safe = layout.safe_area;
         let position = iced::Point::new(
-            (window.width - VIEW_CUBE_MARGIN - icara::menu::MENU_WIDTH).max(0.0),
-            view_menu_top(layout) + icara::density::height(VIEW_BUTTON_HEIGHT) + 8.0 + 4.0,
+            (window.width - safe.right - VIEW_CUBE_MARGIN - icara::menu::MENU_WIDTH).max(0.0),
+            safe.top
+                + view_menu_top(layout)
+                + icara::density::height(VIEW_BUTTON_HEIGHT)
+                + 8.0
+                + 4.0,
         );
         Some(icara::bounded_context_menu(
             position,

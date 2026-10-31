@@ -616,7 +616,12 @@ impl PartWorkspace {
 
     /// Design grows with its content up to 55% of the left column.
     fn design_max_height(cx: &ViewCx<'_>) -> f32 {
-        let column = cx.viewport.bounds().height - cx.layout.top - crate::COLUMN_MARGIN;
+        let safe = cx.layout.safe_area;
+        let column = cx.viewport.bounds().height
+            - safe.top
+            - safe.bottom
+            - cx.layout.top
+            - crate::COLUMN_MARGIN;
         (column * 0.55).max(120.0)
     }
 

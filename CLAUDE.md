@@ -622,7 +622,12 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   drawer, and on Phone heads the content with its parent page and searches
   from a round button at the bottom right.
 - On the web the canvas covers the visual viewport, so the layout follows
-  the window and the on-screen keyboard (`web.rs`). A text field wrapped in
+  the window and the on-screen keyboard (`web.rs`). The page covers the
+  whole screen (`viewport-fit=cover`) and the view runs under the notch
+  and the home indicator, while panels, buttons, the view cube and
+  framing keep inside the safe area (`web::safe_area`, read from
+  `env(safe-area-inset-*)`, without its bottom while the on-screen
+  keyboard shows), and so does the Projects page. A text field wrapped in
   `icara::system_keyboard` and focused after a finger focuses a hidden
   `<input>` the browser opens its keyboard for, and takes its edits and
   caret moves. A finger focuses a field on lift, so a drag starting on a

@@ -14,6 +14,30 @@ pub const MARGIN: f32 = 10.0;
 
 /// Viewport margins under the floating header, the side panels, the floating buttons and the view cube.
 pub fn column_insets(layout: &workspace::Layout) -> iced::Padding {
+    around_safe_area(layout, safe_column_insets(layout))
+}
+
+/// `insets` from the edges of the safe area as margins from the edges of the view.
+fn around_safe_area(layout: &workspace::Layout, insets: iced::Padding) -> iced::Padding {
+    let safe = layout.safe_area;
+    iced::Padding {
+        top: insets.top + safe.top,
+        right: insets.right + safe.right,
+        bottom: insets.bottom + safe.bottom,
+        left: insets.left + safe.left,
+    }
+}
+
+/// The view's part inside the safe area, at the origin.
+fn safe_size(viewport: &viewport::Viewport, layout: &workspace::Layout) -> iced::Size {
+    let (bounds, safe) = (viewport.bounds(), layout.safe_area);
+    iced::Size::new(
+        (bounds.width - safe.left - safe.right).max(0.0),
+        (bounds.height - safe.top - safe.bottom).max(0.0),
+    )
+}
+
+fn safe_column_insets(layout: &workspace::Layout) -> iced::Padding {
     iced::Padding {
         top: layout.top,
         left: layout
@@ -47,7 +71,8 @@ pub fn sync_free_frame(
         .state
         .with_plugin_state_mut(|s: &mut ModelingViewportState| {
             s.free_frame = frame;
-            s.top_inset = layout.top;
+            s.top_inset = layout.top + layout.safe_area.top;
+            s.right_inset = layout.safe_area.right;
             s.small_view_cube = layout.cube < VIEW_CUBE_SIZE;
         });
 }
@@ -78,9 +103,9 @@ pub fn dialog_insets(
     if dialog_height <= 0.0 {
         return None;
     }
-    let column = column_insets(layout);
-    let bounds = viewport.bounds();
-    Some(match layout.dialog {
+    let column = safe_column_insets(layout);
+    let bounds = safe_size(viewport, layout);
+    let insets = match layout.dialog {
         DialogPlace::Float { at, width } => {
             let beside = iced::Padding {
                 left: at.x + width + MARGIN,
@@ -108,7 +133,8 @@ pub fn dialog_insets(
             left: width + MARGIN,
             ..column
         },
-    })
+    };
+    Some(around_safe_area(layout, insets))
 }
 
 /// The floating panels over the view while a dialog of `dialog_height` is
@@ -121,12 +147,13 @@ pub fn covers(
 ) -> Vec<iced::Rectangle> {
     /// Height of the view buttons under the view cube, with their gap.
     const VIEW_CONTROLS: f32 = 40.0;
-    let bounds = viewport.bounds();
+    let (view, safe) = (viewport.bounds(), layout.safe_area);
+    let bounds = safe_size(viewport, layout);
     let fraction = |x: f32, y: f32, width: f32, height: f32| iced::Rectangle {
-        x: x / bounds.width,
-        y: y / bounds.height,
-        width: width / bounds.width,
-        height: height / bounds.height,
+        x: (safe.left + x) / view.width,
+        y: (safe.top + y) / view.height,
+        width: width / view.width,
+        height: height / view.height,
     };
     // Panels not measured yet count as large as they can get.
     let (header, column) = viewport
@@ -168,7 +195,27 @@ pub fn covers(
                 layout.cube + VIEW_CONTROLS,
             ),
         ])
+        .chain(safe_strips(view, safe))
         .collect()
+}
+
+/// The strips along the view's edges outside the safe area, in fractions of the view's size.
+fn safe_strips(view: iced::Rectangle, safe: iced::Padding) -> Vec<iced::Rectangle> {
+    let fraction = |x: f32, y: f32, width: f32, height: f32| iced::Rectangle {
+        x: x / view.width,
+        y: y / view.height,
+        width: width / view.width,
+        height: height / view.height,
+    };
+    [
+        fraction(0.0, 0.0, view.width, safe.top),
+        fraction(0.0, view.height - safe.bottom, view.width, safe.bottom),
+        fraction(0.0, 0.0, safe.left, view.height),
+        fraction(view.width - safe.right, 0.0, safe.right, view.height),
+    ]
+    .into_iter()
+    .filter(|strip| strip.width > 0.0 && strip.height > 0.0)
+    .collect()
 }
 
 /// Viewport margin the suggestion bar keeps free at the bottom.
@@ -194,7 +241,14 @@ pub fn suggestion_bar_cover(
     dialog_height: f32,
 ) -> iced::Rectangle {
     use icara::suggestion_bar::{HEIGHT, WIDTH};
-    let bounds = viewport.bounds();
+    let (view, safe) = (viewport.bounds(), layout.safe_area);
+    let bounds = safe_size(viewport, layout);
+    let fraction = |x: f32, y: f32, width: f32, height: f32| iced::Rectangle {
+        x: (safe.left + x) / view.width,
+        y: (safe.top + y) / view.height,
+        width: width / view.width,
+        height: height / view.height,
+    };
     if layout.bottom > 0.0 {
         let (left, sheet) = match layout.dialog {
             DialogPlace::Bottom => (0.0, dialog_height),
@@ -202,19 +256,19 @@ pub fn suggestion_bar_cover(
             DialogPlace::Float { .. } => (0.0, 0.0),
         };
         let height = layout.bottom + SUGGESTION_BAR_SPACE;
-        return iced::Rectangle {
-            x: left / bounds.width,
-            y: (bounds.height - sheet - height) / bounds.height,
-            width: (bounds.width - left) / bounds.width,
-            height: height / bounds.height,
-        };
+        return fraction(
+            left,
+            bounds.height - sheet - height,
+            bounds.width - left,
+            height,
+        );
     }
-    iced::Rectangle {
-        x: (bounds.width - WIDTH) / 2.0 / bounds.width,
-        y: (bounds.height - crate::document_page::SUGGESTION_BAR_GAP - HEIGHT) / bounds.height,
-        width: WIDTH / bounds.width,
-        height: HEIGHT / bounds.height,
-    }
+    fraction(
+        (bounds.width - WIDTH) / 2.0,
+        bounds.height - crate::document_page::SUGGESTION_BAR_GAP - HEIGHT,
+        WIDTH,
+        HEIGHT,
+    )
 }
 
 /// Asks the viewport to frame the scene once `draft` builds, if it reaches under the panels.

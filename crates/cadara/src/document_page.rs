@@ -37,12 +37,14 @@ impl App {
             .collect();
         // Every floating layer is shielded: presses and wheel scrolls on
         // panels, headers, and disabled buttons never reach the viewport.
-        let below = panels.annotations.into_iter().map(map).chain([container(
-            panels
-                .empty_state
-                .map(|empty| container(map(empty)).center(Fill)),
-        )
-        .into()]);
+        let empty = panels
+            .empty_state
+            .map(|empty| container(map(empty)).center(Fill));
+        let below = panels
+            .annotations
+            .into_iter()
+            .map(map)
+            .chain([self.in_safe_area(empty)]);
         // The covers of a dialog framing the scene beside it take the measured sizes.
         let measured = |element, resized: fn(iced::Size) -> Message| {
             iced::widget::sensor(element)
@@ -112,16 +114,15 @@ impl App {
             self.close_tab_dialog(),
         ];
         // A hidden layer keeps its slot, so showing or hiding it never resets the layers above.
+        // The workspace's annotations and overlays place themselves in window coordinates.
         below
-            .chain(shell.into_iter().map(|layer| container(layer).into()))
-            .chain([
-                container(panels.view_controls.map(map)).into(),
-                container(dialog).into(),
-                container(floating).into(),
-            ])
-            .chain([container(drawer).into()])
+            .chain(shell.into_iter().map(|layer| self.in_safe_area(layer)))
+            .chain(
+                [panels.view_controls.map(map), dialog, floating, drawer]
+                    .map(|layer| self.in_safe_area(layer)),
+            )
             .chain(panels.overlays.into_iter().map(map))
-            .chain(above.into_iter().map(|layer| container(layer).into()))
+            .chain(above.into_iter().map(|layer| self.in_safe_area(layer)))
             .fold(stack![viewport_shader], iced::widget::Stack::push)
             .into()
     }

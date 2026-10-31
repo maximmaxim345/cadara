@@ -171,6 +171,8 @@ pub struct Page {
     pub panels: bool,
     /// Measured height of the toolbar header without tabs, 0 until known.
     pub toolbar: f32,
+    /// The edges of the window the pages keep clear, `window` being the size inside them.
+    pub safe_area: iced::Padding,
 }
 
 impl Page {
@@ -247,6 +249,7 @@ impl Page {
             workspace::DialogPlace::Bottom
         };
         workspace::Layout {
+            safe_area: self.safe_area,
             top: self.top(),
             column: (self.panels && !self.small()).then_some(workspace::Column {
                 left: crate::COLUMN_MARGIN,
@@ -323,6 +326,7 @@ impl App {
             window,
             panels: self.panels_shown,
             toolbar: self.toolbar_height,
+            safe_area: self.safe_area,
         }
     }
 
@@ -335,9 +339,40 @@ impl App {
         }
     }
 
+    /// Keeps the pages clear of `safe_area`, which the debug driver sets in place of a notch.
+    pub(crate) fn set_safe_area(&mut self, safe_area: iced::Padding) {
+        let old = self.safe_area;
+        let window = self.density.window;
+        self.safe_area = safe_area;
+        self.resize_window(iced::Size::new(
+            window.width + old.left + old.right,
+            window.height + old.top + old.bottom,
+        ));
+    }
+
+    /// `layer` laid out inside the safe area, for the layers placed in the flow of a page.
+    pub(crate) fn in_safe_area<'a>(
+        &self,
+        layer: impl Into<iced::Element<'a, Message>>,
+    ) -> iced::Element<'a, Message> {
+        iced::widget::container(layer)
+            .padding(self.safe_area)
+            .into()
+    }
+
     /// Takes the window's new size, showing the panels by default once it changes between
-    /// the classes with a column and those with a drawer.
+    /// the classes with a column and those with a drawer. The pages lay out in its safe area.
     pub(crate) fn resize_window(&mut self, size: iced::Size) {
+        #[cfg(target_arch = "wasm32")]
+        {
+            crate::web::fit_canvas();
+            self.safe_area = crate::web::safe_area();
+        }
+        let safe = self.safe_area;
+        let size = iced::Size::new(
+            (size.width - safe.left - safe.right).max(0.0),
+            (size.height - safe.top - safe.bottom).max(0.0),
+        );
         let was_small = (self.density.window != iced::Size::ZERO).then(|| self.page().small());
         self.set_density(|d| d.window = size);
         let small = self.page().small();

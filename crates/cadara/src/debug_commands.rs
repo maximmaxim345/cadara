@@ -472,6 +472,22 @@ impl App {
             ("gallery", "close") => Message::Gallery(None),
             ("sheet", "full") => Message::Sheet(SheetMessage::Set(true)),
             ("sheet", "short") => Message::Sheet(SheetMessage::Set(false)),
+            ("safearea", edges) => {
+                let edges: Vec<f32> = edges
+                    .split(',')
+                    .map(str::parse)
+                    .collect::<Result<_, _>>()
+                    .ok()?;
+                let [left, top, right, bottom] = edges[..] else {
+                    return None;
+                };
+                Message::SafeArea(iced::Padding {
+                    top,
+                    right,
+                    bottom,
+                    left,
+                })
+            }
             ("searchbutton", "") => Message::Home(HomeMessage::ToggleSearch),
             _ => return None,
         })

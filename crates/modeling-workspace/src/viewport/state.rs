@@ -341,6 +341,9 @@ pub struct ModelingViewportState {
     pub snap_off: bool,
     /// Height the floating header covers at the top of the view, the view cube sits below it.
     pub top_inset: f32,
+    /// Width a notch or rounded corners cover at the right of the view, the view cube sits left
+    /// of it.
+    pub right_inset: f32,
     /// The view cube draws at [`PHONE_VIEW_CUBE_SIZE`], set by the application.
     ///
     /// [`PHONE_VIEW_CUBE_SIZE`]: super::navigation::view_cube::PHONE_VIEW_CUBE_SIZE
@@ -441,7 +444,11 @@ impl ModelingViewportState {
         } else {
             VIEW_CUBE_SIZE
         };
-        cube_rect(bounds, self.top_inset, size)
+        let rect = cube_rect(bounds, self.top_inset, size);
+        iced::Rectangle {
+            x: rect.x - self.right_inset,
+            ..rect
+        }
     }
 
     /// How far from an edge the pointer picks it.

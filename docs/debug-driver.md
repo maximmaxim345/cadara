@@ -59,6 +59,9 @@ does or closes it, `msg gallery:more` opens it as the suggestion bar's
 `More` does and `msg gallery:close` closes it. `msg searchbutton` presses
 the search button of the Projects page on Phone. The document switcher at
 the bottom left takes `uitouch` taps and swipes like any widget.
+`msg safearea:L,T,R,B` keeps the pages clear of these edges in logical
+pixels as a notch or rounded corners would on the web, `msg safearea:0,0,0,0`
+ends it.
 
 Debug sessions install a stand-in for the system keyboard that the web
 build opens for text fields: a field focused after a finger logs

@@ -92,6 +92,8 @@ struct App {
     /// Last failed file operation and whether its banner was dismissed.
     file_error: Option<(String, bool)>,
     density: layout::Density,
+    /// The edges of the window the notch and the home indicator cover, which the pages keep clear.
+    safe_area: iced::Padding,
     /// The side panels show, as the left column or an open drawer.
     panels_shown: bool,
     /// The height of the bottom sheet of the open dialog.
@@ -175,6 +177,8 @@ enum Message {
     DialogShown,
     Sheet(layout::SheetMessage),
     WindowResized(iced::Size),
+    /// Keeps the pages clear of these edges as if a notch covered them, from the debug driver.
+    SafeArea(iced::Padding),
     /// The system keyboard edited a text field.
     #[cfg(target_arch = "wasm32")]
     KeyboardEdited,
@@ -237,6 +241,7 @@ impl App {
             thumbnails: thumbnails::Thumbnails::default(),
             file_error: None,
             density: layout::Density::default(),
+            safe_area: iced::Padding::ZERO,
             panels_shown: true,
             sheet: layout::Sheet::default(),
             gallery: None,
@@ -292,11 +297,8 @@ impl App {
             }
             Message::DialogShown => self.dialog_shown(),
             Message::Sheet(message) => self.sheet.update(self.page(), message),
-            Message::WindowResized(size) => {
-                #[cfg(target_arch = "wasm32")]
-                web::fit_canvas();
-                self.resize_window(size);
-            }
+            Message::WindowResized(size) => self.resize_window(size),
+            Message::SafeArea(safe_area) => self.set_safe_area(safe_area),
             #[cfg(target_arch = "wasm32")]
             Message::KeyboardEdited => {}
             Message::HeaderResized(size) | Message::ColumnResized(size) => {
