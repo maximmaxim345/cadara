@@ -92,6 +92,21 @@ pub fn animating(viewport: &viewport::Viewport) -> bool {
         .unwrap_or_default()
 }
 
+/// Where the dialog covers the view: a collapsed side sheet only at the top left under the
+/// header, like a floating dialog.
+fn shown_place(layout: &workspace::Layout) -> DialogPlace {
+    match layout.dialog {
+        DialogPlace::Side {
+            width,
+            collapsed: true,
+        } => DialogPlace::Float {
+            at: iced::Point::new(0.0, (layout.top - crate::layout::FLOAT_MARGIN).max(0.0)),
+            width,
+        },
+        place => place,
+    }
+}
+
 /// Viewport margins while a dialog of `dialog_height` is open: beside or
 /// below a floating one, whichever leaves more, above a bottom sheet or
 /// right of a side sheet. `None` while the dialog waits for its height.
@@ -105,7 +120,7 @@ pub fn dialog_insets(
     }
     let column = safe_column_insets(layout);
     let bounds = safe_size(viewport, layout);
-    let insets = match layout.dialog {
+    let insets = match shown_place(layout) {
         DialogPlace::Float { at, width } => {
             let beside = iced::Padding {
                 left: at.x + width + MARGIN,
@@ -125,11 +140,11 @@ pub fn dialog_insets(
                 beside
             }
         }
-        DialogPlace::Bottom => iced::Padding {
+        DialogPlace::Bottom { .. } => iced::Padding {
             bottom: dialog_height + layout.bottom,
             ..column
         },
-        DialogPlace::Side { width } => iced::Padding {
+        DialogPlace::Side { width, .. } => iced::Padding {
             left: width + MARGIN,
             ..column
         },
@@ -170,15 +185,15 @@ pub fn covers(
     } else {
         bounds.height - layout.top
     };
-    let dialog = match layout.dialog {
+    let dialog = match shown_place(layout) {
         DialogPlace::Float { at, width } => fraction(at.x, at.y, width, dialog_height),
-        DialogPlace::Bottom => fraction(
+        DialogPlace::Bottom { .. } => fraction(
             0.0,
             bounds.height - dialog_height,
             bounds.width,
             dialog_height,
         ),
-        DialogPlace::Side { width } => fraction(0.0, 0.0, width, bounds.height),
+        DialogPlace::Side { width, .. } => fraction(0.0, 0.0, width, bounds.height),
     };
     std::iter::once(fraction(0.0, 0.0, bounds.width, header))
         .chain(
@@ -251,8 +266,8 @@ pub fn suggestion_bar_cover(
     };
     if layout.bottom > 0.0 {
         let (left, sheet) = match layout.dialog {
-            DialogPlace::Bottom => (0.0, dialog_height),
-            DialogPlace::Side { width } => (width, 0.0),
+            DialogPlace::Bottom { .. } => (0.0, dialog_height),
+            DialogPlace::Side { width, .. } => (width, 0.0),
             DialogPlace::Float { .. } => (0.0, 0.0),
         };
         let height = layout.bottom + SUGGESTION_BAR_SPACE;
@@ -292,12 +307,12 @@ pub fn request_fit(
 #[derive(Debug, Default)]
 pub struct DialogFrame<K> {
     shown: K,
-    place: Option<std::mem::Discriminant<workspace::DialogPlace>>,
+    place: Option<(std::mem::Discriminant<workspace::DialogPlace>, bool)>,
     pending: bool,
 }
 
 impl<K: PartialEq> DialogFrame<K> {
-    /// Notes the dialog `key` on screen and where `layout` places it, measuring a newly shown or moved one again and framing beside it when `frames`.
+    /// Notes the dialog `key` on screen and where `layout` places it, measuring a newly shown, moved, collapsed or expanded one again and framing beside it when `frames`.
     pub fn show(
         &mut self,
         key: K,
@@ -305,7 +320,15 @@ impl<K: PartialEq> DialogFrame<K> {
         frames: bool,
         dialog_height: &mut f32,
     ) {
-        let place = Some(std::mem::discriminant(&layout.dialog));
+        let collapsed = matches!(
+            layout.dialog,
+            DialogPlace::Bottom { collapsed: true }
+                | DialogPlace::Side {
+                    collapsed: true,
+                    ..
+                }
+        );
+        let place = Some((std::mem::discriminant(&layout.dialog), collapsed));
         if key != self.shown || place != self.place {
             self.shown = key;
             self.place = place;

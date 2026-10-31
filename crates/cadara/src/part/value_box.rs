@@ -232,6 +232,7 @@ impl PartWorkspace {
         let id = if in_box {
             iced::widget::Id::new(VALUE_BOX_FIELD)
         } else {
+            cx.request(workspace::Request::ShowDialogInputs);
             step_field_id(number)
         };
         icara::system_keyboard::focus(id.clone())

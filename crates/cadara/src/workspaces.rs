@@ -534,6 +534,11 @@ impl App {
                 self.file_error = None;
                 self.show_notice(text);
             }
+            Request::ShowDialogInputs if self.sheet.collapsed => {
+                self.sheet
+                    .update(self.page(), crate::layout::SheetMessage::Set(false));
+            }
+            Request::ShowDialogInputs => {}
         }
     }
 }

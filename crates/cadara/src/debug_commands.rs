@@ -472,6 +472,7 @@ impl App {
             ("gallery", "close") => Message::Gallery(None),
             ("sheet", "full") => Message::Sheet(SheetMessage::Set(true)),
             ("sheet", "short") => Message::Sheet(SheetMessage::Set(false)),
+            ("sheet", "collapse") => Message::Sheet(SheetMessage::Collapse),
             ("safearea", edges) => {
                 let edges: Vec<f32> = edges
                     .split(',')

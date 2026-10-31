@@ -59,7 +59,7 @@ impl App {
             SUGGESTION_BAR_GAP
         } + page.layout().bottom;
         let sheet = match (&panels.dialog, page.layout().dialog) {
-            (Some(_), workspace::DialogPlace::Side { width }) => width,
+            (Some(_), workspace::DialogPlace::Side { width, .. }) => width,
             _ => 0.0,
         };
         let (suggestions, bar) =
@@ -424,18 +424,27 @@ impl App {
         let content = dialog.content.map(Message::Workspace);
         let placed = match page.layout().dialog {
             workspace::DialogPlace::Float { width, .. } => content.floating(width),
-            workspace::DialogPlace::Bottom => content.bottom_sheet(
+            workspace::DialogPlace::Bottom { collapsed } => content.bottom_sheet(
                 icara::SheetHeight {
                     inputs: self.sheet.inputs(page),
                     full: self.sheet.full,
                     more: self.sheet.more(page),
+                    collapsed,
                     on_toggle: Message::Sheet(SheetMessage::Toggle),
                 },
                 |full, short| Message::Sheet(SheetMessage::Measured { full, short }),
                 |dy| Message::Sheet(SheetMessage::Drag(dy)),
                 |dy| Message::Sheet(SheetMessage::Release(dy)),
             ),
-            workspace::DialogPlace::Side { width } => content.side_sheet(width),
+            workspace::DialogPlace::Side { width, collapsed } => content.side_sheet(
+                width,
+                collapsed,
+                Message::Sheet(if collapsed {
+                    SheetMessage::Toggle
+                } else {
+                    SheetMessage::Collapse
+                }),
+            ),
         };
         let placed = shield(placed);
         let placed: iced::Element<'_, Message> = match dialog.resized {
@@ -466,7 +475,7 @@ impl App {
                     bottom: crate::COLUMN_MARGIN,
                 })
                 .into(),
-            workspace::DialogPlace::Bottom => column![
+            workspace::DialogPlace::Bottom { .. } => column![
                 space().height(Fill),
                 container(floating).padding(FLOAT_MARGIN),
                 placed,

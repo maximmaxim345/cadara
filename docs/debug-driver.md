@@ -44,7 +44,8 @@ lines or `up`.
 only a Compact or Phone window keeps touch density. `dump` logs the size
 class, the orientation, the window size, whether touch density is on, the
 side panels (`column`, `hidden`, `drawer open`, `drawer closed`), how step
-dialogs show (`dialog`, `bottom sheet`, `side sheet`) and the tool gallery
+dialogs show (`dialog`, `bottom sheet`, `side sheet`, `collapsed bottom
+sheet`, `collapsed side sheet`) and the tool gallery
 (`closed`, `open from All tools`, `open from More`) (`debug dump layout:`).
 
 ## Layout
@@ -53,7 +54,8 @@ dialogs show (`dialog`, `bottom sheet`, `side sheet`) and the tool gallery
 panel button: it hides or shows the column on Wide and Medium and opens or
 closes the drawer on Compact and Phone, on the Projects page too.
 `msg sheet:full` and `msg sheet:short` set the height of an open bottom
-sheet, a `uipress` on its grab bar followed by `uimove` lines and
+sheet, also opening a collapsed one, `msg sheet:collapse` collapses a bottom or side sheet to its title
+row and footer, a `uipress` on its grab bar followed by `uimove` lines and
 `uirelease` drags it. `msg gallery` opens the tool gallery as `All tools`
 does or closes it, `msg gallery:more` opens it as the suggestion bar's
 `More` does and `msg gallery:close` closes it. `msg searchbutton` presses

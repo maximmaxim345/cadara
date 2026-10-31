@@ -82,13 +82,15 @@ pub enum Gallery {
 /// Bottom sheet messages.
 #[derive(Debug, Clone, Copy)]
 pub enum SheetMessage {
-    /// Switches between the short and the full height.
+    /// Switches between the short and the full height, or opens a collapsed sheet short.
     Toggle,
+    /// Collapses the sheet to its title row and footer.
+    Collapse,
     /// The grab bar moved this far down since its press.
     Drag(f32),
     /// The grab bar lifted this far below its press.
     Release(f32),
-    /// Sets the full height, or the short one.
+    /// Opens the sheet at the full height, or the short one.
     Set(bool),
     /// The inputs measured this tall without a cap, and this tall down to the first number field.
     Measured { full: f32, short: f32 },
@@ -98,6 +100,8 @@ pub enum SheetMessage {
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Sheet {
     pub full: bool,
+    /// The sheet shows only its title row and footer.
+    pub collapsed: bool,
     /// How far the grab bar moved down while held.
     drag: Option<f32>,
     /// Height of every input of the open dialog and of those down to its first number field.
@@ -107,27 +111,37 @@ pub struct Sheet {
 impl Sheet {
     pub fn update(&mut self, page: Page, message: SheetMessage) {
         match message {
+            SheetMessage::Toggle if self.collapsed => self.set(false),
             SheetMessage::Toggle => self.full = !self.full,
-            SheetMessage::Set(full) => self.full = full,
+            SheetMessage::Collapse => self.collapsed = true,
+            SheetMessage::Set(full) => self.set(full),
             SheetMessage::Drag(dy) => self.drag = Some(dy),
             SheetMessage::Measured { full, short } => self.content = Some((full, short)),
             SheetMessage::Release(dy) => {
                 self.drag = None;
+                let (short, full) = self.heights(page);
+                let height = self.base(page) - dy;
                 if dy.abs() < SHEET_TAP {
-                    self.full = !self.full;
+                    self.update(page, SheetMessage::Toggle);
+                } else if height < short / 2.0 {
+                    self.collapsed = true;
                 } else {
-                    let (short, full) = self.heights(page);
-                    let height = (self.base(page) - dy).clamp(short, full);
-                    self.full = height - short > full - height;
+                    let height = height.clamp(short, full);
+                    self.set(height - short > full - height);
                 }
             }
         }
     }
 
+    const fn set(&mut self, full: bool) {
+        self.full = full;
+        self.collapsed = false;
+    }
+
     /// Most height of the inputs, following the grab bar while it drags.
     pub fn inputs(&self, page: Page) -> f32 {
-        let (short, full) = self.heights(page);
-        (self.base(page) - self.drag.unwrap_or_default()).clamp(short, full)
+        let (_, full) = self.heights(page);
+        (self.base(page) - self.drag.unwrap_or_default()).clamp(0.0, full)
     }
 
     /// The dialog has inputs below its short height.
@@ -138,7 +152,9 @@ impl Sheet {
 
     fn base(&self, page: Page) -> f32 {
         let (short, full) = self.heights(page);
-        if self.full {
+        if self.collapsed {
+            0.0
+        } else if self.full {
             full
         } else {
             short
@@ -156,6 +172,7 @@ impl Sheet {
     /// Opens short for a new dialog.
     pub const fn reset(&mut self) {
         self.full = false;
+        self.collapsed = false;
         self.drag = None;
     }
 }
@@ -171,6 +188,8 @@ pub struct Page {
     pub panels: bool,
     /// Measured height of the toolbar header without tabs, 0 until known.
     pub toolbar: f32,
+    /// A dialog's sheet shows only its title row and footer.
+    pub sheet_collapsed: bool,
     /// The edges of the window the pages keep clear, `window` being the size inside them.
     pub safe_area: iced::Padding,
 }
@@ -244,9 +263,12 @@ impl Page {
         } else if self.landscape {
             workspace::DialogPlace::Side {
                 width: (self.window.width * 0.42).min(SIDE_SHEET).round(),
+                collapsed: self.sheet_collapsed,
             }
         } else {
-            workspace::DialogPlace::Bottom
+            workspace::DialogPlace::Bottom {
+                collapsed: self.sheet_collapsed,
+            }
         };
         workspace::Layout {
             safe_area: self.safe_area,
@@ -326,6 +348,7 @@ impl App {
             window,
             panels: self.panels_shown,
             toolbar: self.toolbar_height,
+            sheet_collapsed: self.sheet.collapsed,
             safe_area: self.safe_area,
         }
     }
@@ -420,8 +443,14 @@ impl App {
         };
         let dialog = match page.layout().dialog {
             workspace::DialogPlace::Float { .. } => "dialog",
-            workspace::DialogPlace::Bottom => "bottom sheet",
-            workspace::DialogPlace::Side { .. } => "side sheet",
+            workspace::DialogPlace::Bottom { collapsed: false } => "bottom sheet",
+            workspace::DialogPlace::Bottom { collapsed: true } => "collapsed bottom sheet",
+            workspace::DialogPlace::Side {
+                collapsed: false, ..
+            } => "side sheet",
+            workspace::DialogPlace::Side {
+                collapsed: true, ..
+            } => "collapsed side sheet",
         };
         let gallery = match self.gallery {
             None => "closed",

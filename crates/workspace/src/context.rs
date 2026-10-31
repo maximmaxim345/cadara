@@ -18,6 +18,8 @@ pub enum Request {
     ForceTouchDensity(bool),
     /// Shows a short notice at the bottom of the document page in place of the file error banner.
     Notice(String),
+    /// Opens the dialog's sheet to its short height when it shows only its title row.
+    ShowDialogInputs,
 }
 
 /// Write access to the data of a tab, for a workspace handling a message.

@@ -608,7 +608,11 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   opens short, down to its first number field (else its first pick field
   or checkbox, `icara::first_input`), and grows to every input (both at
   most 60 % of the window) from `All inputs`, a tap on its title or a drag of its grab bar, which snaps
-  to the nearer height. Medium and Compact hide `Invalid` tools (tools
+  to the nearer height. A drag down past half the short height collapses
+  it to its title row and footer, and a tap on the title, `Inputs` or the
+  grab bar opens it short again, as does typing into a dialog number. A side sheet collapses from `Hide` in its
+  title row to a box at the top left and opens from `Inputs`. Collapsing
+  or opening a sheet frames the scene like a dialog moving place. Medium and Compact hide `Invalid` tools (tools
   greyed by the selection or an open step stay `Partial`), groups
   that don't fit scroll sideways inside their border by wheel, touchpad or
   finger (`icara::side_scroll`) and give up width in proportion down to

@@ -15,7 +15,9 @@ pub struct SheetHeight<Message> {
     pub full: bool,
     /// Some inputs lie below the short height.
     pub more: bool,
-    /// Switches between the short and the full height.
+    /// The sheet shows only its title row and footer, unless its grab bar drags `inputs` open.
+    pub collapsed: bool,
+    /// Switches between the short and the full height, or opens a collapsed sheet short.
     pub on_toggle: Message,
 }
 
@@ -72,25 +74,15 @@ impl<'a, Message: 'a> Dialog<'a, Message> {
     where
         Message: Clone,
     {
-        let (label, chevron) = if height.full {
+        let (label, chevron) = if height.collapsed {
+            ("Inputs", Icon::ChevronUp)
+        } else if height.full {
             ("Fewer", Icon::ChevronDown)
         } else {
             ("All inputs", Icon::ChevronUp)
         };
-        let toggle = button(
-            row![text(label).size(TEXT_SMALL), inline_icon(chevron, 10.0)]
-                .spacing(4)
-                .align_y(iced::Alignment::Center),
-        )
-        .style(|_theme, status| {
-            crate::theme::button_style(status, false, 1.2, crate::theme::RADIUS_MD)
-        })
-        .padding([
-            crate::density::padding(4.0, crate::density::line(TEXT_SMALL)),
-            10.0,
-        ])
-        .on_press(height.on_toggle.clone());
-        let title: Element<'a, Message> = if height.more {
+        let toggle = sheet_button(label, chevron, height.on_toggle.clone());
+        let title: Element<'a, Message> = if height.more || height.collapsed {
             mouse_area(heading(self.title))
                 .on_press(height.on_toggle)
                 .into()
@@ -98,9 +90,19 @@ impl<'a, Message: 'a> Dialog<'a, Message> {
             heading(self.title).into()
         };
         let head = row![title, space().width(Length::Fill)]
-            .push(height.more.then(|| crate::hit_area(toggle)))
+            .push((height.more || height.collapsed).then(|| crate::hit_area(toggle)))
             .align_y(iced::Alignment::Center)
             .padding([0, 12]);
+        if height.collapsed && height.inputs <= 0.0 {
+            return container(
+                column![crate::drag_bar::drag_bar(on_drag, on_release), head]
+                    .push(self.footer)
+                    .spacing(4),
+            )
+            .style(bottom_sheet_style)
+            .width(Length::Fill)
+            .into();
+        }
         let body = crate::first_input::measure(
             container(self.body).padding([8, 12]).width(Length::Fill),
             4.0,
@@ -140,11 +142,33 @@ impl<'a, Message: 'a> Dialog<'a, Message> {
         .into()
     }
 
-    /// The dialog down the left side of the window, `width` wide, its inputs scrolling.
-    pub fn side_sheet(self, width: f32) -> Element<'a, Message> {
+    /// The dialog down the left side of the window, `width` wide, its inputs scrolling, or only
+    /// its title row and footer at the top while `collapsed`, `on_toggle` switching between them.
+    pub fn side_sheet(self, width: f32, collapsed: bool, on_toggle: Message) -> Element<'a, Message>
+    where
+        Message: Clone,
+    {
+        let (label, chevron) = if collapsed {
+            ("Inputs", Icon::ChevronDown)
+        } else {
+            ("Hide", Icon::ChevronUp)
+        };
+        let head = row![
+            heading(self.title),
+            space().width(Length::Fill),
+            crate::hit_area(sheet_button(label, chevron, on_toggle)),
+        ]
+        .align_y(iced::Alignment::Center)
+        .padding([8, 12]);
+        if collapsed {
+            return container(column![head].push(self.footer))
+                .style(drawer_style)
+                .width(width)
+                .into();
+        }
         container(
             column![
-                container(heading(self.title)).padding([8, 12]),
+                head,
                 hairline(OUTLINE),
                 scrollable(container(self.body).padding([8, 12]).width(Length::Fill))
                     .height(Length::Fill),
@@ -156,4 +180,24 @@ impl<'a, Message: 'a> Dialog<'a, Message> {
         .height(Length::Fill)
         .into()
     }
+}
+
+/// A small button of a sheet's title row, `label` beside `chevron`.
+fn sheet_button<'a, Message: Clone + 'a>(
+    label: &'a str,
+    chevron: Icon,
+    on_press: Message,
+) -> Element<'a, Message> {
+    button(
+        row![text(label).size(TEXT_SMALL), inline_icon(chevron, 10.0)]
+            .spacing(4)
+            .align_y(iced::Alignment::Center),
+    )
+    .style(|_theme, status| crate::theme::button_style(status, false, 1.2, crate::theme::RADIUS_MD))
+    .padding([
+        crate::density::padding(4.0, crate::density::line(TEXT_SMALL)),
+        10.0,
+    ])
+    .on_press(on_press)
+    .into()
 }
