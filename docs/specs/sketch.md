@@ -99,6 +99,10 @@ In sketch mode the header replaces the Document and Create groups with:
   until it is fully defined"), `Fully defined` with a check, or `Over
   defined` in `DANGER` with the conflicting constraints highlighted. The
   suggestion bar reads the same line while nothing is selected.
+- A closed profile (curves joined end to end without a branch) that
+  crosses or touches itself warns in the dialog's status block and on its
+  Design tree row: "The profile crosses itself, check its dimensions." Its
+  regions still build.
 
 ## 3. Constraint model: both directions, one state machine
 
