@@ -302,7 +302,7 @@ impl PartWorkspace {
                 ModelingOperation::Sketch(sketch) => sketch.plane.offset(),
                 _ => 0.0,
             }),
-            Field::SectionOffset | Field::Calibration => None,
+            Field::SectionOffset | Field::Calibration | Field::DrawSize => None,
             Field::SketchPattern(value) => {
                 Self::pattern_draft(&cx.read()).and_then(|e| value.get(&e.pattern.kind))
             }

@@ -405,6 +405,7 @@ impl PartWorkspace {
                 Self::dump_draft(cx, &mut lines);
                 lines.push(format!("debug dump patterns: {}", self.pattern_dump(cx)));
                 lines.push(format!("debug dump typing: {}", self.typing_dump(cx)));
+                lines.push(format!("debug dump drawsize: {}", self.draw_size_dump(cx)));
                 self.dump_images(cx, &mut lines);
             }
             _ => {}
@@ -651,6 +652,9 @@ impl PartWorkspace {
                 ))
             }
             "offsetcommit" => Message::Sketch(SketchMessage::CommitSketchOffset),
+            "drawsize" => Message::DrawSize(crate::part::draw_size::DrawSizeMessage::Edit(
+                arg.parse().ok()?,
+            )),
             "value" if self.analysis.section_shown() => {
                 let (_, text) = arg.split_once('=').unwrap_or(("", arg));
                 Message::Number(NumberMessage::NumberText(

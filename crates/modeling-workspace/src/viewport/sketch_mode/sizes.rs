@@ -1,0 +1,152 @@
+//! The sizes of the shape a drawing tool draws, shown while it follows the cursor and held at typed values.
+
+use modeling_module::operation::sketch::{
+    DistanceAxis, Point2D, Sketch, SketchChange, SketchConstraint,
+};
+use modeling_module::session_data::SketchTool;
+use uuid::Uuid;
+
+use super::{Cursor, ToolState};
+use crate::viewport::ruler::{Measure, Ruler};
+
+/// A size of the shape the next click completes.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LiveSize {
+    pub name: &'static str,
+    pub measure: Measure,
+    /// The shown value, a diameter for circles.
+    pub value: f64,
+    /// Its dimension on the drawn shape, `None` while the shape has no area.
+    pub ruler: Option<Ruler>,
+    /// The shape's first point, where a value without a ruler shows.
+    pub origin: Point2D,
+}
+
+/// The sizes `tool` shows while drawing, in the order typing goes through them.
+#[must_use]
+pub const fn size_names(tool: SketchTool) -> &'static [&'static str] {
+    match tool {
+        SketchTool::Rectangle | SketchTool::CenterRectangle => &["Width", "Height"],
+        SketchTool::Circle => &["Diameter"],
+        _ => &[],
+    }
+}
+
+/// The cursor moved so the shape takes the typed sizes, on the side of the first point the cursor is on.
+pub(super) fn sized(tool: SketchTool, state: &ToolState, cursor: Cursor) -> Cursor {
+    let ([first], true) = (state.pending.as_slice(), state.holds_size()) else {
+        return cursor;
+    };
+    let (dx, dy) = (cursor.pos.x - first.pos.x, cursor.pos.y - first.pos.y);
+    let half = if tool == SketchTool::CenterRectangle {
+        0.5
+    } else {
+        1.0
+    };
+    let held = |typed: Option<f64>, d: f64| typed.map_or(d, |v| (v * half).copysign(d));
+    let (x, y) = match (tool, state.typed[0]) {
+        (SketchTool::Rectangle | SketchTool::CenterRectangle, _) => {
+            (held(state.typed[0], dx), held(state.typed[1], dy))
+        }
+        (SketchTool::Circle, Some(diameter)) => {
+            let length = dx.hypot(dy);
+            let (ux, uy) = if length > 1e-12 {
+                (dx / length, dy / length)
+            } else {
+                (1.0, 0.0)
+            };
+            (ux * diameter / 2.0, uy * diameter / 2.0)
+        }
+        _ => return cursor,
+    };
+    Cursor {
+        pos: Point2D::new(first.pos.x + x, first.pos.y + y),
+        ..cursor
+    }
+}
+
+/// The width and height of the rectangle with opposite corners `c0` and `c2`, on the sides `width` and `height`.
+pub(super) fn rectangle_sizes(
+    width: (Uuid, Uuid),
+    height: (Uuid, Uuid),
+    c0: Point2D,
+    c2: Point2D,
+) -> Vec<SketchConstraint> {
+    vec![
+        SketchConstraint::Distance {
+            a: width.0,
+            b: width.1,
+            value: (c2.x - c0.x).abs(),
+            axis: DistanceAxis::Aligned,
+        },
+        SketchConstraint::Distance {
+            a: height.0,
+            b: height.1,
+            value: (c2.y - c0.y).abs(),
+            axis: DistanceAxis::Aligned,
+        },
+    ]
+}
+
+/// The sizes of the shape whose second point lands at `at`, with the rulers of `measured` on `drawn` once it is drawn.
+pub(super) fn live(
+    tool: SketchTool,
+    state: &ToolState,
+    at: Point2D,
+    measured: &[SketchConstraint],
+    drawn: Option<&Sketch>,
+) -> Vec<LiveSize> {
+    let [first] = state.pending.as_slice() else {
+        return vec![];
+    };
+    let (dx, dy) = ((at.x - first.pos.x).abs(), (at.y - first.pos.y).abs());
+    let (values, measure) = match tool {
+        SketchTool::Rectangle => (vec![dx, dy], Measure::Length),
+        SketchTool::CenterRectangle => (vec![2.0 * dx, 2.0 * dy], Measure::Length),
+        SketchTool::Circle => (vec![2.0 * dx.hypot(dy)], Measure::Diameter),
+        _ => return vec![],
+    };
+    size_names(tool)
+        .iter()
+        .zip(values)
+        .zip(state.typed)
+        .enumerate()
+        .map(|(i, ((name, value), typed))| LiveSize {
+            name,
+            measure,
+            value: typed.unwrap_or(value),
+            ruler: drawn
+                .zip(measured.get(i))
+                .and_then(|(sketch, constraint)| Ruler::of(sketch, constraint)),
+            origin: first.pos,
+        })
+        .collect()
+}
+
+/// Driving dimensions holding the typed sizes on what `measured` measures.
+pub(super) fn typed_dimensions(
+    state: &ToolState,
+    measured: &[SketchConstraint],
+) -> Vec<SketchChange> {
+    measured
+        .iter()
+        .zip(state.typed)
+        .filter_map(|(constraint, typed)| {
+            let value = typed?;
+            let constraint = match constraint.clone() {
+                SketchConstraint::Distance { a, b, axis, .. } => {
+                    SketchConstraint::Distance { a, b, value, axis }
+                }
+                SketchConstraint::Radius { entity, .. } => SketchConstraint::Radius {
+                    entity,
+                    value: value / 2.0,
+                },
+                _ => return None,
+            };
+            Some(SketchChange::AddConstraint {
+                id: Uuid::new_v4(),
+                constraint,
+            })
+        })
+        .collect()
+}

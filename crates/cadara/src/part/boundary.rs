@@ -66,6 +66,7 @@ pub enum Message {
     DialogResized(iced::Size),
     Export(export::ExportMessage),
     ValueBox(crate::part::value_box::ValueBoxMessage),
+    DrawSize(crate::part::draw_size::DrawSizeMessage),
     Suggest(crate::part::suggestions::Suggest),
 }
 
@@ -128,6 +129,7 @@ impl PartWorkspace {
             Message::Export(message) => self.update_export(cx, message),
             Message::DialogResized(size) => cx.shared.dialog_height = size.height,
             Message::ValueBox(message) => return self.update_value_box(cx, &message),
+            Message::DrawSize(message) => return self.update_draw_size(&cx.read(), message),
             Message::Suggest(suggest) => return self.suggest(cx, suggest),
         }
         iced::Task::none()
@@ -165,7 +167,7 @@ impl PartWorkspace {
                     .measure_panel(Self::units(cx))
                     .map(|panel| workspace::Dialog::unmeasured(panel.map(Message::Analysis)))
             });
-        let overlays: [Option<iced::Element<'a, Message>>; 11] = [
+        let overlays: [Option<iced::Element<'a, Message>>; 12] = [
             self.ruler_overlay(cx),
             self.pick_tip(cx),
             Self::inference_tip(cx),
@@ -180,6 +182,7 @@ impl PartWorkspace {
             self.delete_step_dialog(cx),
             Self::drag_label(cx),
             self.value_box(cx),
+            self.draw_size_overlay(cx),
         ];
         Panels {
             annotations: vec![

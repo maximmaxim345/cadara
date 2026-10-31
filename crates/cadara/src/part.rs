@@ -9,6 +9,7 @@ pub mod dialogs;
 pub mod dimension;
 pub mod document;
 pub mod draft;
+pub mod draw_size;
 pub mod draw_tools;
 pub mod export;
 pub mod glyphs;
@@ -139,6 +140,7 @@ pub struct PartWorkspace {
     zero_rest: Option<(crate::part::numbers::Number, bool)>,
     /// A typed draft number changed the model, which frames into the free view.
     typed_fit_pending: bool,
+    draw_size: crate::part::draw_size::DrawSize,
 }
 
 impl PartWorkspace {
@@ -189,6 +191,7 @@ impl PartWorkspace {
             selection_drag: None,
             zero_rest: None,
             typed_fit_pending: false,
+            draw_size: crate::part::draw_size::DrawSize::default(),
             value_drag_history: None,
         }
     }

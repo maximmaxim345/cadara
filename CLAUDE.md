@@ -376,6 +376,25 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   The pinned Draw group keeps the `▾` in the Compact and Phone scrolling
   toolbar, and the tool gallery shows a tile per variant. Slot has its own
   button and no key. Each variant draws one shape and hands back to Select.
+- The 2-point and center rectangle and the center circle show their sizes
+  while the shape follows the cursor (`ToolState::sizes`, `docs/specs/sketch.md`
+  section 9): grey rulers with value pills (width and height, diameter)
+  on the rectangle's sides away from the cursor, kept apart
+  (`dimension_layout::ruler_spots`), at the first point reading 0 until
+  the cursor moves. A digit nothing takes types into the first size
+  (`part/draw_size.rs`), outlined in `ACCENT`, Tab moves typing to the
+  next, a click or tap on a pill types into it (on-screen keyboard through
+  `icara::system_keyboard`), and the shape holds still while the mouse is
+  over a pill or a panel (`pointer_free`). A typed size holds on the side
+  of the first point the cursor is on, the second click then snaps
+  nothing (`ToolState::typed`) and the camera stays still like after a
+  typed dimension, with the field kept inside the view. Text a size does
+  not take holds it at 0.
+  Enter or a click places the shape with a driving dimension per typed
+  size in its undo step, but while a size reads 0 a click places nothing
+  and Enter moves typing to that size, and invalid text shows its hint on
+  Enter or a click. Esc puts the size typed into back to live, else every
+  held size, else ends the tool.
 - Drawing tools infer constraints (`viewport/inference.rs`): the nearest
   point or the origin snaps first, then line midpoints, then the other end
   of a line it ends mirrored in the X or Y axis (Symmetric), then model

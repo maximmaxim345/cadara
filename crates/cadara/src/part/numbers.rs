@@ -22,6 +22,8 @@ pub enum Field {
     Step(Number),
     /// The value of the dimension being typed.
     Dimension,
+    /// A size of the shape being drawn.
+    DrawSize,
     SketchOffset,
     SectionOffset,
     /// A value of the open sketch pattern dialog.
@@ -84,7 +86,9 @@ impl PartWorkspace {
                 Some(Measure::Angle) => Unit::Degree,
                 _ => Unit::Millimeter,
             },
-            Field::SketchOffset | Field::SectionOffset | Field::Calibration => Unit::Millimeter,
+            Field::SketchOffset | Field::SectionOffset | Field::Calibration | Field::DrawSize => {
+                Unit::Millimeter
+            }
             Field::SketchPattern(value) => value.number().unit(),
         }
     }
@@ -104,7 +108,7 @@ impl PartWorkspace {
             })?;
         let accepted = match field {
             Field::Step(number) => number.accepts(value),
-            Field::Dimension | Field::Calibration => value > 0.0,
+            Field::Dimension | Field::Calibration | Field::DrawSize => value > 0.0,
             Field::SketchOffset | Field::SectionOffset => true,
             Field::SketchPattern(pattern) => {
                 pattern.accepts(value) && Self::pattern_fits(cx, pattern, value)
@@ -127,7 +131,9 @@ impl PartWorkspace {
             Field::Step(number) => number.hint(),
             Field::SketchPattern(value) => value.hint(),
             _ if self.field_unit(field) == Unit::Degree => "Enter an angle above 0, like 30.",
-            Field::Dimension | Field::Calibration => "Enter a length above 0, like 5 or 5 mm.",
+            Field::Dimension | Field::Calibration | Field::DrawSize => {
+                "Enter a length above 0, like 5 or 5 mm."
+            }
             _ => "Enter a length, like 5 or 5 mm.",
         }
     }
@@ -379,6 +385,7 @@ impl PartWorkspace {
                 self.analysis.set_section_offset(text, offset);
             }
             Field::SketchPattern(value) => self.pattern_number_input(cx, value, text),
+            Field::DrawSize => self.set_draw_size_text(&cx.read(), text),
             Field::Calibration => {
                 if let Some(calibration) = &mut self.calibration {
                     calibration.distance = Some(text);
@@ -403,6 +410,7 @@ impl PartWorkspace {
             Field::SectionOffset => self.analysis.section_offset_input().map(str::to_string),
             Field::SketchPattern(value) => Self::pattern_field_text(cx, value),
             Field::Calibration => self.calibration.as_ref()?.distance.clone(),
+            Field::DrawSize => self.draw_size_text(),
         }
     }
 
@@ -475,6 +483,9 @@ impl PartWorkspace {
                 self.accept_suggestion(cx, field, suggestion);
             }
             NumberMessage::TabKey => {
+                if let Some(task) = self.tab_draw_size(&cx.read()) {
+                    return task;
+                }
                 if let Some(task) = self.tab_in_parameter() {
                     return task;
                 }

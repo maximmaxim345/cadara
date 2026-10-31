@@ -230,6 +230,8 @@ fn center_rectangle(
         ];
         return;
     };
+    // The sides away from the cursor hold the sizes, so their values stay reachable.
+    proposal.sizes = super::sizes::rectangle_sizes((p2, p3), (p1, p2), p, opposite_pos);
     let (center_changes, center_inferred) = placed_changes([center]);
     output.changes.extend(center_changes);
     output.inferred.extend(center_inferred);

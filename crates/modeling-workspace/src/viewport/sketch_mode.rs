@@ -280,7 +280,10 @@ use super::inference::{
 };
 use modeling_module::session_data::{ConstraintKind, SketchTool};
 
+mod sizes;
 mod variants;
+
+pub use sizes::{size_names, LiveSize};
 
 /// Tools whose shape can be dragged out in one press-move-release.
 pub(super) const fn drag_draws(tool: SketchTool) -> bool {
@@ -359,9 +362,19 @@ pub struct ToolState {
     classified: Classified,
     /// Radians the cursor turned around a center arc's center since its start click, counterclockwise positive.
     sweep: f64,
+    /// Sizes typed for the shape the next click completes, in the order of [`size_names`].
+    pub typed: [Option<f64>; 2],
+    /// The sizes of the shape the next click completes, for their value pills.
+    pub sizes: Vec<LiveSize>,
+    /// Where the last hover or click found the cursor.
+    pub cursor: Option<Cursor>,
 }
 
 impl ToolState {
+    fn holds_size(&self) -> bool {
+        self.typed.iter().any(Option::is_some)
+    }
+
     /// Moves a line chain's pending end back to the last of its points `sketch`
     /// still has, as after an undo, and drops the shape when none is left.
     pub fn forget_missing(&mut self, sketch: &Sketch) {
@@ -399,6 +412,8 @@ impl ToolState {
         self.chain.clear();
         self.chain_start = None;
         self.carried = ModelSnaps::default();
+        self.typed = [None; 2];
+        self.sizes.clear();
     }
 }
 
@@ -439,7 +454,7 @@ fn infer_drawn(
     classified: &mut Classified,
     state: &ToolState,
 ) -> Inference {
-    if state.free {
+    if state.free || state.holds_size() {
         return Inference {
             pos: cursor.pos,
             constraints: vec![],
@@ -539,6 +554,8 @@ struct Proposal {
     pos: Point2D,
     /// What to draw when the click completes no shape, else the pending points.
     guide: Vec<Point2D>,
+    /// Dimensions measuring the completed shape's sizes, in the order of [`size_names`].
+    sizes: Vec<SketchConstraint>,
 }
 
 /// Where a cursor lands on the sketch plane, in sketch units, with the screen pixels per unit there.
@@ -556,6 +573,7 @@ fn propose(
     cursor: Cursor,
     sketch: &Sketch,
 ) -> Proposal {
+    let cursor = sizes::sized(tool, state, cursor);
     let mut proposal = Proposal {
         output: ToolOutput::default(),
         pending: state.pending.clone(),
@@ -563,6 +581,7 @@ fn propose(
         hints: vec![],
         pos: cursor.pos,
         guide: vec![],
+        sizes: vec![],
     };
     match tool {
         SketchTool::Select | SketchTool::Project | SketchTool::Constrain(_) => {}
@@ -693,8 +712,10 @@ fn draw(
         SketchTool::Rectangle => {
             proposal.pending = vec![];
             proposal.hints = inference.constraints;
-            if let Some((output, _)) = rectangle(first, &placed, ids) {
+            if let Some((output, [p0, p1, _, p3])) = rectangle(first, &placed, ids) {
                 proposal.output = output;
+                // The sides through the first corner hold the sizes, so their values stay reachable.
+                proposal.sizes = sizes::rectangle_sizes((p0, p1), (p3, p0), first.pos, placed.pos);
             } else {
                 let (c0, c2) = (first.pos, placed.pos);
                 proposal.guide = vec![
@@ -812,6 +833,10 @@ fn complete_position_only(
                     radius,
                 },
             });
+            proposal.sizes = vec![SketchConstraint::Radius {
+                entity: circle,
+                value: radius,
+            }];
             (changes, inferred, circle, center.pos)
         }
         (SketchTool::Arc, [start, end]) => {
@@ -924,6 +949,7 @@ pub fn tool_click(
     if tool == SketchTool::CenterArc {
         variants::track_sweep(state, cursor.pos);
     }
+    state.cursor = Some(cursor);
     // Trim and Extend act on the sketch's own curves only.
     state.model = if drag_draws(tool) {
         state.model.with(&state.carried)
@@ -945,6 +971,11 @@ pub fn tool_click(
         sketch,
     );
     state.classified = classified;
+    if state.holds_size() && !proposal.output.committed {
+        // A held size keeps the first point until the shape has an area.
+        state.ids = pool;
+        return ToolOutput::default();
+    }
     match (proposal.chain_start, state.pending.first()) {
         (None, _) => state.chain.clear(),
         (Some(_), Some(previous)) if proposal.output.committed => {
@@ -975,8 +1006,15 @@ pub fn tool_click(
     out.changes = state.model.stored_in(out.changes);
     out.changes.extend(mark_automatic(&out.inferred));
     if out.committed {
+        out.changes
+            .extend(sizes::typed_dimensions(state, &proposal.sizes));
         state.preview.clear();
     }
+    if out.committed || state.pending.len() != 1 {
+        state.typed = [None; 2];
+    }
+    let at = state.pending.first().map_or(cursor.pos, |p| p.pos);
+    state.sizes = sizes::live(tool, state, at, &[], None);
     out.finished |= out.committed && drag_draws(tool) && tool != SketchTool::Line;
     out
 }
@@ -1053,6 +1091,7 @@ pub fn tool_hover(
     if tool == SketchTool::CenterArc {
         variants::track_sweep(state, cursor.pos);
     }
+    state.cursor = Some(cursor);
     state.model = state.model.with(&state.carried);
     let sketch = &state.model.onto(sketch);
     let mut pool = std::mem::take(&mut state.ids);
@@ -1075,17 +1114,21 @@ pub fn tool_hover(
         .into_iter()
         .filter(|c| hint(c).is_some())
         .collect();
-    state.preview = if proposal.output.committed {
+    let drawn = proposal.output.committed.then(|| {
         let mut drawn = sketch.clone();
         for change in &proposal.output.changes {
             drawn.apply_change(change.clone());
         }
+        drawn
+    });
+    state.sizes = sizes::live(tool, state, proposal.pos, &proposal.sizes, drawn.as_ref());
+    state.preview = if let Some(drawn) = &drawn {
         proposal
             .output
             .changes
             .iter()
             .filter_map(|change| match change {
-                SketchChange::AddEntity { id, .. } => tessellate_entity(&drawn, *id, &[], &[]),
+                SketchChange::AddEntity { id, .. } => tessellate_entity(drawn, *id, &[], &[]),
                 _ => None,
             })
             .collect()
@@ -1095,6 +1138,30 @@ pub fn tool_hover(
         vec![proposal.guide]
     };
     proposal.pos
+}
+
+/// Holds size `index` at `value`, or frees it, and returns where the click would land.
+pub fn type_size(
+    tool: SketchTool,
+    state: &mut ToolState,
+    index: usize,
+    value: Option<f64>,
+    sketch: &Sketch,
+) -> Option<Point2D> {
+    *state.typed.get_mut(index)? = value;
+    let cursor = state.cursor?;
+    Some(tool_hover(tool, state, cursor, sketch))
+}
+
+/// Places the shape being drawn as a click at the last cursor would.
+#[must_use]
+pub fn place_at_cursor(
+    tool: SketchTool,
+    state: &mut ToolState,
+    sketch: &Sketch,
+) -> Option<ToolOutput> {
+    let cursor = state.cursor?;
+    Some(tool_click(tool, state, cursor, sketch))
 }
 
 /// One selected sketch element.

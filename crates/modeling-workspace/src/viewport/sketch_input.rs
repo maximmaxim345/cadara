@@ -283,6 +283,10 @@ fn sketch_hover(
 ) {
     state.hovered = None;
     if drag_draws(active_tool) {
+        // The shape holds still under a mouse over a panel, so its value pills stay clickable.
+        if !state.pointer_free && !state.pointer_touch {
+            return;
+        }
         state.sketch_hover = None;
         state.sketch_region_hover.clear();
         if let (Some((_, cursor)), Some((_, sketch, _))) = (

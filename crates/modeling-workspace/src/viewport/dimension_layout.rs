@@ -263,6 +263,26 @@ pub fn ruler_spot(
     (clashes(other) < clashes(ruler.layout(None, offset).1)).then_some(other)
 }
 
+/// Where the values of `rulers` sit, each like [`ruler_spot`] with the values before it covered too.
+#[must_use]
+pub fn ruler_spots(
+    rulers: &[&Ruler],
+    world_per_px: f64,
+    covered: &[(Point2D, Point2D)],
+) -> Vec<Point2D> {
+    let mut covered = covered.to_vec();
+    rulers
+        .iter()
+        .map(|ruler| {
+            let at = ruler_spot(ruler, world_per_px, &covered)
+                .unwrap_or_else(|| ruler.layout(None, ruler::OFFSET_PX * world_per_px).1);
+            let pill = Rect::pill(at, world_per_px, DEFAULT_PILL_PX);
+            covered.push((pill.min, pill.max));
+            at
+        })
+        .collect()
+}
+
 /// The value points tried for `ruler`, best first. A single one is fixed.
 fn candidates(
     ruler: &Ruler,

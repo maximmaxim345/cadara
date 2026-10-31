@@ -115,6 +115,9 @@ impl PartWorkspace {
         if self.number_edit.is_some() {
             return self.submit_number(cx);
         }
+        if let Some(task) = self.place_drawn(&cx.read()) {
+            return task;
+        }
         if self.dimension_edit.is_some() {
             self.commit_ruler(cx, true);
         } else if Self::ruler(&cx.read()).is_some() {
@@ -163,6 +166,9 @@ impl PartWorkspace {
         }
         if self.number_edit.is_some() {
             self.cancel_typing(cx);
+            return;
+        }
+        if self.cancel_draw_size(&cx.read()) {
             return;
         }
         if self.cancel_value_drag(cx) {

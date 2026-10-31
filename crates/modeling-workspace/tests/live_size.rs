@@ -1,0 +1,227 @@
+use modeling_module::operation::sketch::{
+    Point2D, Sketch, SketchChange, SketchConstraint, SketchPoint,
+};
+use modeling_module::operation::Operation;
+use modeling_module::session_data::SketchTool;
+use modeling_workspace::viewport::sketch_mode::{
+    place_at_cursor, tool_click, tool_hover, type_size, Cursor, ToolState,
+};
+use uuid::Uuid;
+
+fn at(x: f64, y: f64) -> Cursor {
+    Cursor {
+        pos: Point2D::new(x, y),
+        px_per_world: 100.0,
+    }
+}
+
+/// Clicks the first point at the origin of `sketch`, moves to `cursor`, types `typed` and places the shape.
+fn draw_typed_on(
+    mut sketch: Sketch,
+    tool: SketchTool,
+    cursor: (f64, f64),
+    typed: &[(usize, f64)],
+) -> Sketch {
+    let mut state = ToolState::default();
+    let first = tool_click(tool, &mut state, at(0.0, 0.0), &sketch);
+    for change in first.changes {
+        sketch.apply_change(change);
+    }
+    tool_hover(tool, &mut state, at(cursor.0, cursor.1), &sketch);
+    for (index, value) in typed {
+        type_size(tool, &mut state, *index, Some(*value), &sketch);
+    }
+    let out = place_at_cursor(tool, &mut state, &sketch).expect("the cursor hovered");
+    assert!(out.committed);
+    for change in out.changes {
+        sketch.apply_change(change);
+    }
+    sketch
+}
+
+fn draw_typed(tool: SketchTool, cursor: (f64, f64), typed: &[(usize, f64)]) -> Sketch {
+    draw_typed_on(Sketch::default(), tool, cursor, typed)
+}
+
+/// The value of each length dimension of `sketch` with the positions of its points.
+fn lengths(sketch: &Sketch) -> Vec<(f64, Point2D, Point2D)> {
+    sketch
+        .constraints
+        .iter()
+        .filter_map(|(_, c)| match c {
+            SketchConstraint::Distance { a, b, value, .. } => Some((
+                *value,
+                sketch.point_position(*a)?,
+                sketch.point_position(*b)?,
+            )),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The dimensions of `sketch` with their values, none of them driven.
+fn dimensions(sketch: &Sketch) -> Vec<f64> {
+    sketch
+        .constraints
+        .iter()
+        .filter_map(|(id, c)| {
+            let value = match c {
+                SketchConstraint::Distance { value, .. }
+                | SketchConstraint::Radius { value, .. } => *value,
+                _ => return None,
+            };
+            assert!(!sketch.is_driven(*id), "typed sizes drive");
+            assert!(
+                sketch.automatic.iter().all(|(a, _)| a != id),
+                "typed sizes are user dimensions"
+            );
+            Some(value)
+        })
+        .collect()
+}
+
+fn xs_and_ys(sketch: &Sketch) -> (Vec<f64>, Vec<f64>) {
+    sketch
+        .points
+        .iter()
+        .map(|(_, p)| (p.pos.x, p.pos.y))
+        .unzip()
+}
+
+fn span(values: &[f64]) -> f64 {
+    let max = values.iter().copied().fold(f64::MIN, f64::max);
+    let min = values.iter().copied().fold(f64::MAX, f64::min);
+    max - min
+}
+
+#[test]
+fn a_typed_width_holds_on_the_cursor_side_and_leaves_the_height_free() {
+    let sketch = draw_typed(SketchTool::Rectangle, (-1.3, 2.7), &[(0, 4.0)]);
+    assert_eq!(dimensions(&sketch), vec![4.0]);
+    let (xs, ys) = xs_and_ys(&sketch);
+    assert!(
+        xs.iter().all(|x| (-4.0 - 1e-9..=1e-9).contains(x)),
+        "{xs:?}"
+    );
+    assert!((span(&ys) - 2.7).abs() < 1e-9);
+}
+
+#[test]
+fn a_center_rectangle_takes_its_full_typed_width_and_height() {
+    let sketch = draw_typed(
+        SketchTool::CenterRectangle,
+        (1.0, 1.0),
+        &[(0, 6.0), (1, 2.0)],
+    );
+    let mut values = dimensions(&sketch);
+    values.sort_by(f64::total_cmp);
+    assert_eq!(values, vec![2.0, 6.0]);
+    let (xs, ys) = xs_and_ys(&sketch);
+    assert!((span(&xs) - 6.0).abs() < 1e-9 && (span(&ys) - 2.0).abs() < 1e-9);
+}
+
+#[test]
+fn a_typed_diameter_becomes_a_radius_of_half_of_it() {
+    let sketch = draw_typed(SketchTool::Circle, (0.3, 0.4), &[(0, 10.0)]);
+    assert_eq!(dimensions(&sketch), vec![5.0]);
+}
+
+#[test]
+fn a_size_typed_back_to_live_adds_no_dimension() {
+    let mut sketch = Sketch::default();
+    let mut state = ToolState::default();
+    for change in tool_click(SketchTool::Rectangle, &mut state, at(0.0, 0.0), &sketch).changes {
+        sketch.apply_change(change);
+    }
+    tool_hover(SketchTool::Rectangle, &mut state, at(2.0, 1.0), &sketch);
+    type_size(SketchTool::Rectangle, &mut state, 0, Some(5.0), &sketch);
+    assert_eq!(state.sizes[0].value, 5.0);
+    type_size(SketchTool::Rectangle, &mut state, 0, None, &sketch);
+    assert_eq!(state.sizes[0].value, 2.0);
+    let out = place_at_cursor(SketchTool::Rectangle, &mut state, &sketch).expect("hovered");
+    assert!(!out.changes.iter().any(|c| matches!(
+        c,
+        SketchChange::AddConstraint {
+            constraint: SketchConstraint::Distance { .. },
+            ..
+        }
+    )));
+}
+
+#[test]
+fn typed_sizes_land_on_the_sides_away_from_the_cursor() {
+    let sketch = draw_typed(SketchTool::Rectangle, (3.0, 2.0), &[(0, 4.0), (1, 1.0)]);
+    for (value, a, b) in lengths(&sketch) {
+        if value == 4.0 {
+            assert!(
+                a.y.abs() < 1e-9 && b.y.abs() < 1e-9,
+                "width through the first corner"
+            );
+        } else {
+            assert!(
+                a.x.abs() < 1e-9 && b.x.abs() < 1e-9,
+                "height through the first corner"
+            );
+        }
+    }
+    let sketch = draw_typed(
+        SketchTool::CenterRectangle,
+        (3.0, 2.0),
+        &[(0, 4.0), (1, 1.0)],
+    );
+    for (value, a, b) in lengths(&sketch) {
+        if value == 4.0 {
+            assert!(
+                (a.y + 0.5).abs() < 1e-9 && (b.y + 0.5).abs() < 1e-9,
+                "width below"
+            );
+        } else {
+            assert!(
+                (a.x + 2.0).abs() < 1e-9 && (b.x + 2.0).abs() < 1e-9,
+                "height left"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_held_size_snaps_nothing() {
+    let mut sketch = Sketch::default();
+    let near = Uuid::new_v4();
+    sketch.apply_change(SketchChange::AddPoint {
+        id: near,
+        point: SketchPoint {
+            pos: Point2D::new(3.03, 2.0),
+            fixed: false,
+        },
+    });
+    let sketch = draw_typed_on(sketch, SketchTool::Rectangle, (3.5, 2.0), &[(0, 3.0)]);
+    assert!(sketch
+        .constraints
+        .iter()
+        .all(|(_, c)| !c.refs().contains(&near)));
+    let (xs, _) = xs_and_ys(&sketch);
+    assert_eq!(xs.iter().filter(|x| (**x - 3.0).abs() < 1e-9).count(), 2);
+}
+
+#[test]
+fn a_click_without_area_keeps_the_first_point_and_the_typed_size() {
+    let mut sketch = Sketch::default();
+    let mut state = ToolState::default();
+    let tool = SketchTool::Rectangle;
+    for change in tool_click(tool, &mut state, at(0.0, 0.0), &sketch).changes {
+        sketch.apply_change(change);
+    }
+    tool_hover(tool, &mut state, at(2.0, 0.0), &sketch);
+    type_size(tool, &mut state, 0, Some(4.0), &sketch);
+    let out = place_at_cursor(tool, &mut state, &sketch).expect("hovered");
+    assert!(out.changes.is_empty() && !out.committed);
+    type_size(tool, &mut state, 1, Some(1.0), &sketch);
+    let out = place_at_cursor(tool, &mut state, &sketch).expect("hovered");
+    for change in out.changes {
+        sketch.apply_change(change);
+    }
+    let mut values = dimensions(&sketch);
+    values.sort_by(f64::total_cmp);
+    assert_eq!(values, vec![1.0, 4.0]);
+}

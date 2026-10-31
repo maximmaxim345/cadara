@@ -69,6 +69,7 @@ impl PartWorkspace {
             }
             Self::edit_sketch(cx, sketch_id, changes);
         }
+        self.sync_draw_size(&cx.read());
         self.apply_constraint_picks(cx);
         self.expire_notices();
         self.apply_projections(cx);

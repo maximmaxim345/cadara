@@ -221,6 +221,9 @@ impl PartWorkspace {
             (edit.number, edit.in_box, format!("{typed}{text}"))
         } else {
             let Some(number) = self.typing_target(&cx.read()) else {
+                if let Some(task) = self.type_draw_size(&cx.read(), text) {
+                    return task;
+                }
                 self.drop_sketch_typing(&cx.read());
                 return iced::Task::none();
             };
@@ -428,7 +431,7 @@ impl PartWorkspace {
 }
 
 /// Takes the focus from the focused text field.
-fn unfocus() -> iced::Task<Message> {
+pub fn unfocus() -> iced::Task<Message> {
     iced::advanced::widget::operate(iced::advanced::widget::operation::focusable::unfocus())
 }
 

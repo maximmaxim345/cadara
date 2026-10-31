@@ -258,6 +258,14 @@ clicks its glyph, which selects it and offers Keep and Remove beside it.
 `msg keepcon` presses Keep, keeping it as `msg constraint:<name>` on its
 geometry does, and `msg delcon` presses Remove.
 
+While a 2-point or center rectangle or a center circle follows the cursor,
+`key 4` types into its first size (width, diameter), `key Tab` moves typing
+to the next, `msg drawsize:<n>` types into size `n` like a click on its
+pill, `key Enter` places the shape (or types into a size still at 0) and
+`key Escape` puts the size typed into back to live, else every held size. `dump` logs `debug dump drawsize:` with the size typing
+goes to (`target`), the text typed into it and each size's value, `typed`
+when it holds a typed value.
+
 `msg value:offset=<mm>` types into the sketch dialog's Offset field (an
 expression works too) and `msg offsetcommit` commits it, like Enter.
 

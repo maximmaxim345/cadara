@@ -238,7 +238,7 @@ fn dimension_segments(
     (stroke, segments)
 }
 
-/// Existing dimensions, plus the one being typed, placed, or offered as the selection's ruler.
+/// Existing dimensions, plus the one being typed, placed, or offered as the selection's ruler, and live sizes.
 fn dimension_strokes(
     active: &crate::viewport::sketch_overlay::ActiveSketchDraw,
     state: &ModelingViewportState,
@@ -300,6 +300,22 @@ fn dimension_strokes(
             &ruler,
             placed,
             stroke,
+            world_per_px,
+        ));
+    }
+    let rulers: Vec<_> = state
+        .tool_state
+        .sizes
+        .iter()
+        .filter_map(|s| s.ruler.as_ref())
+        .collect();
+    let spots = dimension_layout::ruler_spots(&rulers, f64::from(world_per_px), covered);
+    for (ruler, placed) in rulers.into_iter().zip(spots) {
+        out.push(dimension_segments(
+            active,
+            ruler,
+            Some(placed),
+            Stroke::Ruler,
             world_per_px,
         ));
     }
