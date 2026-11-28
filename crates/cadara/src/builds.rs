@@ -31,20 +31,27 @@ mod native {
     #[derive(Debug)]
     pub struct Threads;
 
+    fn spawn(work: Box<dyn FnOnce() + Send>) {
+        std::thread::spawn(move || {
+            // Gives the work the priority of work the user waits for, which new threads lack on macOS.
+            #[cfg(target_os = "macos")]
+            // SAFETY: the call only changes the class of the calling thread.
+            unsafe {
+                libc::pthread_set_qos_class_self_np(libc::qos_class_t::QOS_CLASS_USER_INITIATED, 0);
+            }
+            work();
+        });
+    }
+
+    fn wake() {
+        if let Some(wake) = &*WAKE.lock().expect("no wake panics while holding the lock") {
+            let _ = wake.unbounded_send(());
+        }
+    }
+
     impl model_cache::Background for Threads {
         fn spawn(&self, build: Box<dyn FnOnce() + Send>) {
-            std::thread::spawn(move || {
-                // Gives the build the priority of work the user waits for, which new threads lack on macOS.
-                #[cfg(target_os = "macos")]
-                // SAFETY: the call only changes the class of the calling thread.
-                unsafe {
-                    libc::pthread_set_qos_class_self_np(
-                        libc::qos_class_t::QOS_CLASS_USER_INITIATED,
-                        0,
-                    );
-                }
-                build();
-            });
+            spawn(build);
         }
 
         fn prepare(&self, model: &BuiltModel) {
@@ -52,9 +59,7 @@ mod native {
         }
 
         fn landed(&self) {
-            if let Some(wake) = &*WAKE.lock().expect("no wake panics while holding the lock") {
-                let _ = wake.unbounded_send(());
-            }
+            wake();
         }
     }
 
