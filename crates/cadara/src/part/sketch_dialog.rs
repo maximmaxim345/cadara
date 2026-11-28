@@ -50,7 +50,7 @@ impl PartWorkspace {
             ));
         }
         if self.plane_pick.is_none() && !sketch.entities.is_empty() {
-            body = body.push(dof_line(sketch));
+            body = body.push(self.dof_line(sketch));
         }
         if self.plane_pick.is_none() {
             body = body.push(icara::checkbox(
@@ -201,11 +201,27 @@ pub fn not_fully_defined(dof: usize) -> String {
     format!("Not fully defined: {dof} free")
 }
 
-/// How far the sketch is defined.
-fn dof_line<'a>(sketch: &Sketch) -> iced::Element<'a, Message> {
+pub type SolvedState = Option<(Sketch, SolveStatus, Option<ConstraintState>)>;
+
+impl PartWorkspace {
+    /// How far the sketch is defined, solving it again only once it changed.
+    fn dof_line<'a>(&self, sketch: &Sketch) -> iced::Element<'a, Message> {
+        let mut solved = self.solved_sketch.borrow_mut();
+        let (status, state) = match &*solved {
+            Some((shown, status, state)) if shown == sketch => (*status, *state),
+            _ => {
+                let fresh = solve_sketch(sketch, None);
+                *solved = Some((sketch.clone(), fresh.status, fresh.state));
+                (fresh.status, fresh.state)
+            }
+        };
+        dof_line(status, state)
+    }
+}
+
+fn dof_line<'a>(status: SolveStatus, state: Option<ConstraintState>) -> iced::Element<'a, Message> {
     use iced::widget::text;
-    let solved = solve_sketch(sketch, None);
-    match (solved.status, solved.state) {
+    match (status, state) {
         (SolveStatus::Converged, Some(ConstraintState::UnderConstrained { dof })) => {
             icara::tooltip(
                 text(not_fully_defined(dof)).size(icara::theme::TEXT_SMALL),

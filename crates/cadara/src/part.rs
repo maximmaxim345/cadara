@@ -126,6 +126,8 @@ pub struct PartWorkspace {
     /// How the shown document and selection fit each tool, see `tool_fit`.
     tool_fits: std::cell::RefCell<crate::part::tool_fit::FitCache>,
     suggestion_cache: std::cell::RefCell<crate::part::suggestions::SuggestionCache>,
+    /// The last sketch the sketch dialog showed and how its solve ended.
+    solved_sketch: std::cell::RefCell<crate::part::sketch_dialog::SolvedState>,
     /// The draft's number being typed into.
     number_edit: Option<crate::part::value_box::NumberEdit>,
     /// The number of the open step dialog Tab moved typing to.
@@ -187,6 +189,7 @@ impl PartWorkspace {
             dialog_frame: crate::view_frame::DialogFrame::default(),
             tool_fits: std::cell::RefCell::default(),
             suggestion_cache: std::cell::RefCell::default(),
+            solved_sketch: std::cell::RefCell::default(),
             number_edit: None,
             number_target: None,
             focused_number: None,
