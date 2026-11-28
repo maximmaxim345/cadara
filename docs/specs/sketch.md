@@ -230,7 +230,8 @@ the constraints that cause it, so nobody searches the whole sketch.
 21. Rule 16 names the constraints a refused one conflicts with by the same
     rule 18 and the same names: "This would over define the sketch
     (conflicts with Distance 20 mm, Vertical 2)". Their glyphs and pills
-    flash in `DANGER` with the notice.
+    flash in `DANGER` with the notice, which shows for 4 s, and each glyph
+    carries its name from the notice beside it.
 
 ## 4. The ruler and dimensions
 
