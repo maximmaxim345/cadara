@@ -200,9 +200,7 @@ impl App {
     fn new() -> Self {
         #[cfg(target_os = "macos")]
         native_pinch::install();
-        let mut reg = project::ModuleRegistry::new();
-        reg.register::<ModelingModule>();
-        reg.register_references::<assembly_module::AssemblyModule>();
+        let reg = registry();
         let (project, project_view) = Self::blank_project(&reg);
         let model_cache = builds::model_cache();
         let (library_state, state_reset) = ui::library::open_state(&ui::library::projects_root());
@@ -464,6 +462,14 @@ const SIDE_PANEL_WIDTH: f32 = 300.0;
 const DIALOG_WIDTH: f32 = 360.0;
 /// Left edge of the dialogs, right of the left column.
 const DIALOG_LEFT: f32 = COLUMN_MARGIN + SIDE_PANEL_WIDTH + 12.0;
+
+/// The modules of every project the app opens.
+fn registry() -> project::ModuleRegistry {
+    let mut reg = project::ModuleRegistry::new();
+    reg.register::<ModelingModule>();
+    reg.register_references::<assembly_module::AssemblyModule>();
+    reg
+}
 
 /// Initializes and runs `CADara`.
 ///
