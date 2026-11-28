@@ -6,7 +6,7 @@ use nalgebra::DVector;
 
 use crate::rank::Triangular;
 use crate::solve::{identity, SolveStatus, TOLERANCE};
-use crate::system::{PointDef, PointHandle, System};
+use crate::system::{OffsetCurve, PointDef, PointHandle, ScalarDef, ScalarHandle, System};
 use crate::Constraint;
 
 /// Singular values below this count as lost rank, above the slope a solve leaves at a converged double root.
@@ -150,7 +150,7 @@ impl System {
     /// The free variable slots the residuals of `c` read.
     pub(crate) fn reads(&self, c: &Constraint) -> Vec<usize> {
         let (points, scalars) = c.operands();
-        let mut slots: Vec<usize> = scalars.iter().map(|s| self.scalar_slots()[s.0]).collect();
+        let mut slots: Vec<usize> = scalars.iter().map(|&s| self.scalar_slot(s)).collect();
         for p in points {
             self.point_slots(p, &mut slots);
         }
@@ -166,7 +166,8 @@ impl System {
                     self.point_slots(p, out);
                 }
             }
-            PointDef::Rotated { base, center, .. } => {
+            PointDef::Rotated { base, center, .. }
+            | PointDef::RadialOffset { base, center, .. } => {
                 for p in [base, center] {
                     self.point_slots(p, out);
                 }
@@ -176,6 +177,35 @@ impl System {
                     self.point_slots(p, out);
                 }
             }
+            PointDef::LineOffset { base, line, .. } => {
+                for p in [base, line.0, line.1] {
+                    self.point_slots(p, out);
+                }
+            }
+            PointDef::Corner {
+                near,
+                first,
+                second,
+            } => {
+                self.point_slots(near, out);
+                for curve in [first, second] {
+                    let (a, b) = match curve {
+                        OffsetCurve::Line { a, b, .. } => (a, b),
+                        OffsetCurve::Circle {
+                            center, through, ..
+                        } => (center, through),
+                    };
+                    self.point_slots(a, out);
+                    self.point_slots(b, out);
+                }
+            }
+        }
+    }
+
+    pub(crate) fn scalar_slot(&self, s: ScalarHandle) -> usize {
+        match self.scalar_defs()[s.0] {
+            ScalarDef::Var(slot) => slot,
+            ScalarDef::Offset { base, .. } => self.scalar_slot(base),
         }
     }
 }

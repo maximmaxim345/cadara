@@ -57,4 +57,4 @@ const fn mul_add(a: f64, b: f64, c: f64) -> f64 {
 pub use conflicts::Swap;
 pub use constraint::Constraint;
 pub use solve::{ConstraintState, Determination, Kept, SolveResult, SolveStatus};
-pub use system::{PointHandle, ScalarHandle, System};
+pub use system::{OffsetCurve, PointHandle, ScalarHandle, System};

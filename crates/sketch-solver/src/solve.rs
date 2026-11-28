@@ -2,7 +2,7 @@
 
 use crate::jacobian::{Metric, Normal, Structure};
 use crate::rank::Triangular;
-use crate::system::{PointDef, PointHandle, ScalarHandle, System};
+use crate::system::{PointDef, PointHandle, ScalarDef, ScalarHandle, System};
 use nalgebra::DVector;
 
 /// Outcome of a [`System::solve`] run.
@@ -42,7 +42,7 @@ pub struct Determination {
     vars: Vec<bool>,
     /// Whether each point is pinned down.
     points: Vec<bool>,
-    scalar_slots: Vec<usize>,
+    scalars: Vec<bool>,
 }
 
 impl Determination {
@@ -55,7 +55,7 @@ impl Determination {
     /// Whether the scalar is pinned down.
     #[must_use]
     pub fn scalar(&self, h: ScalarHandle) -> bool {
-        self.vars[self.scalar_slots[h.0]]
+        self.scalars[h.0]
     }
 }
 
@@ -266,10 +266,19 @@ impl System {
                 _ => pinned.next().unwrap_or(false),
             })
             .collect();
+        let defs = sys.scalar_defs();
+        let mut scalars = Vec::with_capacity(defs.len());
+        for def in defs {
+            let pinned = match *def {
+                ScalarDef::Var(slot) => vars[slot],
+                ScalarDef::Offset { base, .. } => scalars[base.0],
+            };
+            scalars.push(pinned);
+        }
         Determination {
             vars,
             points,
-            scalar_slots: sys.scalar_slots().to_vec(),
+            scalars,
         }
     }
 
@@ -347,7 +356,7 @@ impl System {
                     self.point_slots(a, &mut slots);
                     self.point_slots(b, &mut slots);
                 }
-                Kept::Scalar(s) => slots.push(self.scalar_slots()[s.0]),
+                Kept::Scalar(s) => slots.push(self.scalar_slot(s)),
             }
             let mut read: Vec<(usize, usize)> = slots
                 .into_iter()
