@@ -141,7 +141,10 @@ impl PartWorkspace {
             });
         }
         let mut accepts = 0..;
-        for warning in warnings.into_iter().filter(|w| w.step == step.id) {
+        for warning in warnings
+            .into_iter()
+            .filter(|w| w.step == step.id && !Self::hides_warning(cx, &w.message))
+        {
             let accept = warning
                 .accept
                 .as_ref()

@@ -827,6 +827,35 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   (`SketchPattern::center_pick`). Editing a stored pattern
   keeps its type: the dialog names it without the Type segment and the
   other Pattern buttons are greyed.
+- Offset in the sketch's Modify group (`docs/specs/sketch-offset.md`) is a
+  sketch pattern too (`PatternKind::Offset`), one copy per source curve. A
+  click on a curve while Curves picks takes its connected chain, corners
+  included, up to a branch (`Sketch::connected_chain`), a click on a picked
+  chain drops it, a box adds the curves it takes, and a region click takes
+  its boundary. Picks that leave three picked curves meeting at one point
+  are refused. A polygon's sides pick like other curves, and an offset of
+  all of them follows its side count (`Sketch::offset_polygon_sides`). A
+  positive distance puts a closed chain's copy outside, an open chain's
+  copy to the left of its first curve's direction, decided when each curve
+  is picked (the `right` list of `PatternKind::Offset`), so a closed chain
+  that opens keeps its copies' side, and so does a source circle trimmed
+  into an arc (`Sketch::offset_circle_to_arc`). Flip negates the distance
+  or the expression it reads, and the draft holds that expression at once
+  like every typed pattern number, so the copies move before Accept. The copies are solver points
+  computed from the sources (`PointDef::LineOffset`, `RadialOffset`,
+  `Corner`) with copied radii (`ScalarDef::Offset`), so they add no
+  freedom: corners stay sharp (lines trimmed or extended, offset arcs cut
+  where they meet), tangent joins stay joined, and a dimension on a copy
+  drives its source. The dialog has Distance with Flip and a drag handle
+  with a value box (`HandleTarget::SketchOffset`, `part/offset_box.rs`),
+  which takes the digits typed while Distance takes typing, and Esc puts
+  back the distance a drag or typing found. A distance that turns a copy
+  around or shrinks a radius to nothing greys Accept and names the curve,
+  and a stored offset that becomes too large warns in the status block,
+  except in its own dialog, whose prompt names it. After Accept the offset
+  draws a dimension from its first source to its copy
+  (`ruler::of_offset`), whose value ("fx: 5 mm" when an expression sets
+  it) reopens the dialog.
 - While the build of the tab on screen runs longer than 0.3 s a notice at
   the bottom names the step it walks ("Building Shell 1",
   `build_notice.rs`), from 2 s on with its seconds, Stop
@@ -999,7 +1028,7 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   sketch mode Phone shows a tool strip on the suggestion bar
   (`Panels::strip`, `icara::tool_strip`): one row scrolling sideways with
   Select, Line, Rect, Circle, Arc and Dimension first, then Slot, Trim,
-  Extend, Construction, Project, Mirror, Linear and Circular, each pressed,
+  Extend, Offset, Construction, Project, Mirror, Linear and Circular, each pressed,
   armed, locked by a double tap and with its `▾` like its toolbar button,
   and framing counts it with the bar (`Layout::with_strip`). A bottom sheet
   opens short, down to its first number field (else its first pick field

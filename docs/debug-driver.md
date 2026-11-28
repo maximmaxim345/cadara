@@ -375,6 +375,17 @@ center, sides and fit, the side count of the next one (`next_sides`,
 remembered per user) and the open
 dialog's values and what blocks Accept (`debug dump polygons:`).
 
+Offsets: `msg spattern:offset` presses Offset and opens its dialog (Curves
+picks while nothing was selected before). A click on a curve picks its
+connected chain, a click on a picked chain drops it, and a click inside a
+region picks or drops the curves bounding it. `msg value:distance=<mm>` types
+the distance (negative puts the copy on the other side), `msg flip` negates
+it, and `msg valuebox` clicks the value box beside the distance handle,
+after which `key` lines type into it and `key Enter` keeps the value. `dump`
+logs the offset's `distance=` with its copies and logs its box under
+`debug dump value box:`. `msg editpat:<n>` reopens a stored offset like a
+pattern.
+
 ## Assemblies
 
 In an Assembly tab, `n` counts instances in the Parts panel and joints in

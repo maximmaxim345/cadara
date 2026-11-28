@@ -127,6 +127,9 @@ impl PartWorkspace {
                 }
             }
             Message::Constraint(message) => return self.update_constraints(cx, &message),
+            Message::SketchPattern(PatternMessage::EditDistance) => {
+                return self.edit_offset_distance(cx);
+            }
             Message::SketchPattern(message) => self.update_sketch_pattern(cx, message),
             Message::SketchPolygon(message) => self.update_sketch_polygon(cx, message),
             Message::Step(message) => return self.update_tree(cx, &message),
@@ -200,7 +203,7 @@ impl PartWorkspace {
             self.delete_parameter_dialog(cx),
             self.delete_step_dialog(cx),
             Self::drag_label(cx),
-            self.value_box(cx),
+            self.value_box(cx).or_else(|| self.offset_box(cx)),
             self.draw_size_overlay(cx),
         ];
         Panels {

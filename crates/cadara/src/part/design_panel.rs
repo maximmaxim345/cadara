@@ -735,7 +735,7 @@ impl PartWorkspace {
                 .map(ToString::to_string);
             let warning = step_warnings
                 .iter()
-                .find(|w| w.step == step.id)
+                .find(|w| w.step == step.id && !Self::hides_warning(cx, &w.message))
                 .map(|w| w.message.clone());
             rows.push((
                 self.step_row(

@@ -339,7 +339,9 @@ impl PartWorkspace {
         let ready = match field {
             Field::Step(number) => self.field_ready(cx, number),
             Field::SketchPattern(value) => {
-                self.focused_pattern.is_none() && self.pattern_typing_target(cx) == Some(value)
+                self.focused_pattern.is_none()
+                    && self.pattern_typing_target(cx) == Some(value)
+                    && !Self::offset_box_takes(cx, value)
             }
             Field::PolygonSides => !self.polygon_focused && Self::polygon_draft(cx).is_some(),
             _ => false,

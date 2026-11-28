@@ -1,6 +1,8 @@
 //! Live mirror, linear and circular patterns of sketch curves, with copies the pattern owns.
 
 use super::sketch::{projected_point_ids, Point2D, Sketch, SketchEntity, SketchPoint, ORIGIN};
+use super::sketch_offset::{offset_plan, offset_sides, turned_source, OffsetPlan};
+use super::sketch_polygon::{polygon_part, PolygonPart};
 use crate::number::Number;
 use crate::profile::{Profile, RegionRef};
 use crate::topo::name::{CurveFragmentKey, FragmentStart};
@@ -35,6 +37,11 @@ pub enum PatternKind {
         angle: f64,
         spread: AngleSpread,
     },
+    /// Copies each source `distance` to its left, or to its right when listed in `right`.
+    Offset {
+        distance: f64,
+        right: Vec<Uuid>,
+    },
 }
 
 impl Eq for PatternKind {}
@@ -62,6 +69,11 @@ impl Hash for PatternKind {
                 count.hash(state);
                 angle.to_bits().hash(state);
                 spread.hash(state);
+            }
+            Self::Offset { distance, right } => {
+                3u8.hash(state);
+                distance.to_bits().hash(state);
+                right.hash(state);
             }
         }
     }
@@ -102,6 +114,7 @@ pub enum PatternValue {
     SecondCount,
     SecondSpacing,
     Angle,
+    Distance,
 }
 
 impl PatternValue {
@@ -110,7 +123,7 @@ impl PatternValue {
     pub const fn number(self) -> Number {
         match self {
             Self::Count | Self::SecondCount => Number::Count,
-            Self::Spacing | Self::SecondSpacing => Number::Spacing,
+            Self::Spacing | Self::SecondSpacing | Self::Distance => Number::Spacing,
             Self::Angle => Number::Angle,
         }
     }
@@ -123,6 +136,7 @@ impl PatternValue {
             Self::SecondCount => "Count 2",
             Self::SecondSpacing => "Spacing 2",
             Self::Angle => "Angle",
+            Self::Distance => "Distance",
         }
     }
 
@@ -140,7 +154,9 @@ impl PatternValue {
             Self::Count | Self::SecondCount => {
                 "Enter a whole number from 2 up, at most 500 instances in all."
             }
-            Self::Spacing | Self::SecondSpacing | Self::Angle => self.number().hint(),
+            Self::Spacing | Self::SecondSpacing | Self::Angle | Self::Distance => {
+                self.number().hint()
+            }
         }
     }
 
@@ -159,6 +175,7 @@ impl PatternValue {
                 Self::SecondSpacing,
             ],
             PatternKind::Circular { .. } => &[Self::Count, Self::Angle],
+            PatternKind::Offset { .. } => &[Self::Distance],
         }
     }
 
@@ -182,6 +199,7 @@ impl PatternValue {
             ) => Some(row.spacing),
             (Self::Count, PatternKind::Circular { count, .. }) => Some(f64::from(*count)),
             (Self::Angle, PatternKind::Circular { angle, .. }) => Some(angle.to_degrees()),
+            (Self::Distance, PatternKind::Offset { distance, .. }) => Some(*distance),
             _ => None,
         }
     }
@@ -211,6 +229,7 @@ impl PatternValue {
             }
             (Self::Count, PatternKind::Circular { count, .. }) => *count = value as u32,
             (Self::Angle, PatternKind::Circular { angle, .. }) => *angle = value.to_radians(),
+            (Self::Distance, PatternKind::Offset { distance, .. }) => *distance = value,
             _ => {}
         }
     }
@@ -221,7 +240,7 @@ impl PatternValue {
 pub struct PatternCopy {
     pub pattern: Uuid,
     pub source: Uuid,
-    /// The instance: `i | j << 16` for linear patterns, the turn count for circular ones, 1 for a mirror.
+    /// The instance: `i | j << 16` for linear patterns, the turn count for circular ones, 1 for a mirror or an offset.
     pub index: u32,
 }
 
@@ -257,7 +276,7 @@ impl PatternKind {
     #[must_use]
     pub fn instances(&self) -> Vec<u32> {
         match self {
-            Self::Mirror { .. } => vec![1],
+            Self::Mirror { .. } | Self::Offset { .. } => vec![1],
             Self::Linear { first, second } => {
                 let (columns, rows) = row_counts(first, second.as_ref());
                 (0..rows)
@@ -273,7 +292,7 @@ impl PatternKind {
     #[must_use]
     pub fn has_instance(&self, index: u32) -> bool {
         match self {
-            Self::Mirror { .. } => index == 1,
+            Self::Mirror { .. } | Self::Offset { .. } => index == 1,
             Self::Linear { first, second } => {
                 let (columns, rows) = row_counts(first, second.as_ref());
                 index != 0 && index & 0xffff < columns && index >> 16 < rows
@@ -286,7 +305,7 @@ impl PatternKind {
     #[must_use]
     pub fn fits(&self) -> bool {
         match self {
-            Self::Mirror { .. } => true,
+            Self::Mirror { .. } | Self::Offset { .. } => true,
             Self::Linear { first, second } => {
                 u64::from(first.count) * second.map_or(1, |row| u64::from(row.count))
                     <= u64::from(MAX_INSTANCES)
@@ -316,11 +335,46 @@ impl PatternKind {
                 .chain(second.map(|r| r.direction))
                 .collect(),
             Self::Circular { center, .. } => vec![*center],
+            Self::Offset { .. } => vec![],
         }
     }
 }
 
+/// The warning of a sketch holding an offset whose distance turned a copy around.
+pub const OFFSET_TOO_LARGE: &str =
+    "An offset turns a curve around or shrinks it to nothing, check its distance.";
+
 impl SketchPattern {
+    /// How an offset places its copies, `None` for other patterns.
+    pub(crate) fn offset_plan(&self, sketch: &Sketch) -> Option<OffsetPlan> {
+        match &self.kind {
+            PatternKind::Offset { distance, right } => {
+                Some(offset_plan(sketch, &self.sources, *distance, right))
+            }
+            _ => None,
+        }
+    }
+
+    /// Sets the side of each source of an offset from how its chain runs in `sketch`, keeping the side of the sources `kept` holds.
+    pub fn resolve_offset_sides(&mut self, sketch: &Sketch, kept: Option<&Self>) {
+        let PatternKind::Offset { right, .. } = &mut self.kind else {
+            return;
+        };
+        let resolved = offset_sides(sketch, &self.sources);
+        let had = |id: &Uuid| match kept.map(|k| (&k.sources, &k.kind)) {
+            Some((sources, PatternKind::Offset { right, .. })) if sources.contains(id) => {
+                Some(right.contains(id))
+            }
+            _ => None,
+        };
+        *right = self
+            .sources
+            .iter()
+            .copied()
+            .filter(|id| had(id).unwrap_or_else(|| resolved.contains(id)))
+            .collect();
+    }
+
     /// Whether the pattern may copy `id`: a drawn line, circle or arc that is no copy and none of its references.
     #[must_use]
     pub fn can_copy(&self, sketch: &Sketch, id: Uuid) -> bool {
@@ -339,7 +393,7 @@ impl SketchPattern {
             SketchEntity::Line { .. } | SketchEntity::Circle { .. } | SketchEntity::Arc { .. }
         ) && !entity.points().iter().any(projected)
             && sketch.pattern_copy(id).is_none()
-            && sketch.polygon_of(id).is_none()
+            && (matches!(self.kind, PatternKind::Offset { .. }) || sketch.polygon_of(id).is_none())
             && !self.kind.references().contains(&id)
     }
 
@@ -395,12 +449,21 @@ impl SketchPattern {
         self.sources != before
     }
 
-    /// Point ids of the sources, each once.
+    /// Point ids of the sources, each once. An offset copies no centers.
     #[must_use]
     pub fn source_points(&self, sketch: &Sketch) -> Vec<Uuid> {
         let mut points: Vec<Uuid> = Vec::new();
         for source in &self.sources {
-            for point in sketch.entity(*source).map_or_default(|e| e.points()) {
+            let entity = sketch.entity(*source);
+            let own = match (&self.kind, entity) {
+                (
+                    PatternKind::Offset { .. },
+                    Some(SketchEntity::Line { start, end } | SketchEntity::Arc { start, end, .. }),
+                ) => vec![start, end],
+                (PatternKind::Offset { .. }, _) => vec![],
+                (_, entity) => entity.map_or_default(|e| e.points()),
+            };
+            for point in own {
                 if !points.contains(&point) {
                     points.push(point);
                 }
@@ -436,6 +499,45 @@ impl SketchPattern {
 const SAME_SPOT: f64 = 1e-6;
 
 impl Sketch {
+    /// Keeps the copy of circle `id`, which became an arc, on the side of the circle it had.
+    pub(crate) fn offset_circle_to_arc(&mut self, id: Uuid) {
+        // An arc runs counterclockwise, so its outside is on its right, where a circle's copy moves.
+        for (_, pattern) in &mut self.patterns {
+            if let PatternKind::Offset { right, .. } = &mut pattern.kind {
+                if pattern.sources.contains(&id) && !right.contains(&id) {
+                    right.push(id);
+                }
+            }
+        }
+    }
+
+    /// Lets each offset holding every side of polygon `id` with `before` sides hold all `after` of them, on the side its first side has.
+    pub(crate) fn offset_polygon_sides(&mut self, id: Uuid, before: u32, after: u32) {
+        let side = |k| polygon_part(id, PolygonPart::Side(k));
+        let old: Vec<Uuid> = (0..before).map(side).collect();
+        let new: Vec<Uuid> = (0..after).map(side).collect();
+        for (_, pattern) in &mut self.patterns {
+            let PatternKind::Offset { right, .. } = &mut pattern.kind else {
+                continue;
+            };
+            if !old.iter().all(|s| pattern.sources.contains(s)) {
+                continue;
+            }
+            let at = pattern
+                .sources
+                .iter()
+                .position(|s| old.contains(s))
+                .unwrap_or(pattern.sources.len());
+            let flipped = right.contains(&old[0]);
+            pattern.sources.retain(|s| !old.contains(s));
+            pattern.sources.splice(at..at, new.iter().copied());
+            right.retain(|s| !old.contains(s));
+            if flipped {
+                right.extend(new.iter().copied());
+            }
+        }
+    }
+
     /// Every point and entity the patterns generate, in generation order.
     #[must_use]
     pub fn pattern_copies(&self) -> Vec<(Uuid, PatternCopy)> {
@@ -514,7 +616,7 @@ impl Sketch {
         Some(((a.x, a.y), (b.x, b.y)))
     }
 
-    /// Where instance `index` of a pattern of `kind` puts point `p`, `None` while a reference has no position.
+    /// Where instance `index` of a pattern of `kind` puts point `p`, `None` while a reference has no position and for an offset, which places whole chains.
     #[must_use]
     pub fn pattern_place(&self, kind: &PatternKind, index: u32, p: Point2D) -> Option<Point2D> {
         use sketch_solver::transform::{mirrored, rotated, translated};
@@ -547,6 +649,7 @@ impl Sketch {
                 rotated(p, (c.x, c.y), turn)
             }
             PatternKind::Mirror { axis } => mirrored(p, self.line_ends(*axis)?),
+            PatternKind::Offset { .. } => return None,
         };
         Some(Point2D::new(placed.0, placed.1))
     }
@@ -644,6 +747,10 @@ impl Sketch {
                 continue;
             };
             let points = pattern.source_points(self);
+            let offset = pattern.offset_plan(self).map(|plan| {
+                let placed = plan.positions(self);
+                (plan, placed)
+            });
             for index in pattern.kind.instances() {
                 let copy = |source: Uuid| PatternCopy {
                     pattern: *pattern_id,
@@ -656,7 +763,10 @@ impl Sketch {
                         .get(source)
                         .map(|&at| self.points[at].1.pos)
                         .or_else(|| self.point_position(*source));
-                    let placed = from.and_then(|p| self.pattern_place(&pattern.kind, index, p));
+                    let placed = match &offset {
+                        Some((_, placed)) => placed.get(source).copied(),
+                        None => from.and_then(|p| self.pattern_place(&pattern.kind, index, p)),
+                    };
                     if let Some(&at) = point_at.get(&id) {
                         let stored = &mut self.points[at].1;
                         if let Some(pos) = placed {
@@ -676,7 +786,10 @@ impl Sketch {
                         continue;
                     };
                     let id = copy_id(*pattern_id, *source, index);
-                    let entity = copied_entity(&entity, &pattern.kind, &copy(*source));
+                    let entity = match &offset {
+                        Some((plan, _)) => offset_entity(&entity, plan, &copy(*source)),
+                        None => copied_entity(&entity, &pattern.kind, &copy(*source)),
+                    };
                     if let Some(&at) = entity_at.get(&id) {
                         self.entities[at].1 = entity;
                     } else {
@@ -688,14 +801,24 @@ impl Sketch {
         }
     }
 
-    /// Places the copies of the patterns that copy point or circle `id` or measure from it.
+    /// Places the copies of the patterns that copy point or circle `id`, a polygon it moves or measure from it.
     pub(crate) fn place_copies_from(&mut self, id: Uuid) {
+        let polygon = self.polygon_of(id).map(|(polygon, _)| polygon);
         let affected: Vec<Uuid> = self
             .patterns
             .iter()
             .filter(|(_, pattern)| {
                 pattern.sources.contains(&id)
-                    || pattern.source_points(self).contains(&id)
+                    || polygon.is_some_and(|polygon| {
+                        pattern
+                            .sources
+                            .iter()
+                            .any(|s| self.polygon_of(*s).is_some_and(|(p, _)| p == polygon))
+                    })
+                    || pattern
+                        .sources
+                        .iter()
+                        .any(|s| self.entity(*s).is_some_and(|e| e.points().contains(&id)))
                     || pattern.kind.references().iter().any(|r| {
                         *r == id || self.entity(*r).is_some_and(|e| e.points().contains(&id))
                     })
@@ -750,6 +873,76 @@ impl Sketch {
             self,
             super::sketch::SketchChange::SetPattern { id, pattern },
         );
+    }
+
+    /// The first source of offset `id` that its distance turns around or shrinks to nothing, from the placed copies.
+    #[must_use]
+    pub fn offset_too_large(&self, id: Uuid) -> Option<Uuid> {
+        let pattern = self.pattern(id)?;
+        let plan = pattern.offset_plan(self)?;
+        let copies: HashMap<Uuid, Point2D> = plan
+            .points
+            .iter()
+            .filter_map(|(source, _)| {
+                Some((*source, self.point_position(copy_id(id, *source, 1))?))
+            })
+            .collect();
+        turned_source(self, &plan, &copies, &pattern.sources)
+    }
+
+    /// The middle of the first source of offset `id` and the matching point on its copy, from the placed copies.
+    #[must_use]
+    pub fn offset_span(&self, id: Uuid) -> Option<(Point2D, Point2D)> {
+        let pattern = self.pattern(id)?;
+        if !matches!(pattern.kind, PatternKind::Offset { .. }) {
+            return None;
+        }
+        let source = *pattern.sources.first()?;
+        let copy = self.entity(copy_id(id, source, 1))?;
+        let pos = |id: Uuid| self.point_position(id);
+        match (self.entity(source)?, copy) {
+            (
+                SketchEntity::Line { start, end },
+                SketchEntity::Line {
+                    start: copy_start,
+                    end: copy_end,
+                },
+            ) => {
+                let (a, b) = (pos(start)?, pos(end)?);
+                let middle = Point2D::new(f64::midpoint(a.x, b.x), f64::midpoint(a.y, b.y));
+                let (ca, cb) = (pos(copy_start)?, pos(copy_end)?);
+                let (dx, dy) = (cb.x - ca.x, cb.y - ca.y);
+                let along = (middle.x - ca.x).mul_add(dx, (middle.y - ca.y) * dy)
+                    / dx.mul_add(dx, dy * dy).max(1e-24);
+                Some((
+                    middle,
+                    Point2D::new(along.mul_add(dx, ca.x), along.mul_add(dy, ca.y)),
+                ))
+            }
+            (SketchEntity::Arc { center, start, end }, SketchEntity::Arc { start: cs, .. }) => {
+                let (c, s, e) = (pos(center)?, pos(start)?, pos(end)?);
+                let from = (s.y - c.y).atan2(s.x - c.x);
+                let sweep = ((e.y - c.y).atan2(e.x - c.x) - from).rem_euclid(std::f64::consts::TAU);
+                let angle = sweep.mul_add(0.5, from);
+                let on =
+                    |r: f64| Point2D::new(r.mul_add(angle.cos(), c.x), r.mul_add(angle.sin(), c.y));
+                Some((on(s.distance(c)), on(pos(cs)?.distance(c))))
+            }
+            (
+                SketchEntity::Circle { center, radius },
+                SketchEntity::Circle { radius: copied, .. },
+            ) => {
+                let c = pos(center)?;
+                let at = |r: f64| {
+                    Point2D::new(
+                        r.mul_add(std::f64::consts::FRAC_1_SQRT_2, c.x),
+                        r.mul_add(std::f64::consts::FRAC_1_SQRT_2, c.y),
+                    )
+                };
+                Some((at(radius), at(copied)))
+            }
+            _ => None,
+        }
     }
 
     #[must_use]
@@ -864,6 +1057,32 @@ impl Sketch {
         for (r, mark) in refs.iter_mut().zip(marks) {
             r.pattern = mark;
         }
+    }
+}
+
+/// The offset copy of `source` on its source's center, a copy circle with its radius changed as `plan` says.
+fn offset_entity(source: &SketchEntity, plan: &OffsetPlan, copy: &PatternCopy) -> SketchEntity {
+    let point = |id: &Uuid| copy_id(copy.pattern, *id, copy.index);
+    let delta = plan
+        .radii
+        .iter()
+        .find(|(id, _)| *id == copy.source)
+        .map_or(0.0, |(_, d)| *d);
+    match source {
+        SketchEntity::Line { start, end } => SketchEntity::Line {
+            start: point(start),
+            end: point(end),
+        },
+        SketchEntity::Circle { center, radius } => SketchEntity::Circle {
+            center: *center,
+            radius: (radius + delta).max(0.0),
+        },
+        SketchEntity::Arc { center, start, end } => SketchEntity::Arc {
+            center: *center,
+            start: point(start),
+            end: point(end),
+        },
+        SketchEntity::Projected { .. } => source.clone(),
     }
 }
 

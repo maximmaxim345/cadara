@@ -4,7 +4,6 @@ use crate::part::{Cx, Message, PartWorkspace, ViewCx};
 use workspace::Read;
 
 use crate::part::numbers::{Field, Input};
-use crate::part::params::PatternKind as PatternType;
 use modeling_module::operation::sketch::{
     Sketch, SketchChange, SketchEntity, ORIGIN, X_AXIS, Y_AXIS,
 };
@@ -41,6 +40,15 @@ impl PatternField {
     }
 }
 
+/// The kind of sketch pattern a dialog makes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PatternType {
+    Mirror,
+    Linear,
+    Circular,
+    Offset,
+}
+
 #[derive(Debug, Clone, Copy)]
 pub enum PatternMessage {
     Open(PatternType),
@@ -51,6 +59,10 @@ pub enum PatternMessage {
     Flip,
     SecondDirection(bool),
     Spread(AngleSpread),
+    /// Opens the offset box beside the handle for typing.
+    EditDistance,
+    /// Enter or a press outside the offset box keeps what was typed.
+    CommitDistance,
     Accept,
     Cancel,
 }
@@ -60,16 +72,22 @@ pub const fn type_of(kind: &PatternKind) -> PatternType {
         PatternKind::Mirror { .. } => PatternType::Mirror,
         PatternKind::Linear { .. } => PatternType::Linear,
         PatternKind::Circular { .. } => PatternType::Circular,
+        PatternKind::Offset { .. } => PatternType::Offset,
     }
 }
 
-const fn slot(kind: PatternType) -> usize {
+/// Where the layout of a type the dialog switches between is kept, `None` for an offset.
+const fn slot(kind: PatternType) -> Option<usize> {
     match kind {
-        PatternType::Mirror => 0,
-        PatternType::Linear => 1,
-        PatternType::Circular => 2,
+        PatternType::Mirror => Some(0),
+        PatternType::Linear => Some(1),
+        PatternType::Circular => Some(2),
+        PatternType::Offset => None,
     }
 }
+
+/// The distance a new offset starts with, in millimeters.
+const OFFSET_DISTANCE: f64 = 5.0;
 
 const fn default_layouts() -> [PatternKind; 3] {
     [
@@ -97,6 +115,7 @@ pub const fn pattern_symbol(kind: PatternType) -> (icara::Icon, &'static str) {
         PatternType::Mirror => (icara::Icon::Mirror, "Mirror"),
         PatternType::Linear => (icara::Icon::LinearPattern, "Linear"),
         PatternType::Circular => (icara::Icon::CircularPattern, "Circular"),
+        PatternType::Offset => (icara::Icon::Offset, "Offset"),
     }
 }
 
@@ -106,6 +125,7 @@ pub fn pattern_name(sketch: &Sketch, id: Uuid, kind: &PatternKind) -> String {
         PatternKind::Mirror { .. } => "Mirror",
         PatternKind::Linear { .. } => "Linear pattern",
         PatternKind::Circular { .. } => "Circular pattern",
+        PatternKind::Offset { .. } => "Offset",
     };
     let number = sketch
         .patterns
@@ -150,7 +170,6 @@ impl PartWorkspace {
 
     /// The Pattern group of the sketch toolbar.
     pub(crate) fn pattern_group(cx: &ViewCx<'_>) -> icara::ToolGroup<Message> {
-        let open = Self::pattern_draft(cx).map(|e| (type_of(&e.pattern.kind), e.existing));
         icara::ToolGroup::new(
             "Pattern",
             [
@@ -159,19 +178,35 @@ impl PartWorkspace {
                 PatternType::Circular,
             ]
             .into_iter()
-            .map(|kind| {
-                let (icon, label) = pattern_symbol(kind);
-                let fixed = open.is_some_and(|(open, existing)| existing && open != kind);
-                icara::Tool::new(
-                    icon,
-                    label,
-                    open.is_some_and(|(open, _)| open == kind),
-                    (!fixed).then_some(Message::SketchPattern(PatternMessage::Open(kind))),
-                )
-                .tip(fixed.then_some("A stored pattern keeps its type."))
-            })
+            .map(|kind| Self::pattern_tool(cx, kind))
             .collect(),
         )
+    }
+
+    /// The toolbar button opening the dialog on `kind`, greyed while the open dialog keeps another kind.
+    pub(crate) fn pattern_tool(cx: &ViewCx<'_>, kind: PatternType) -> icara::Tool<Message> {
+        let open = Self::pattern_draft(cx).map(|e| (type_of(&e.pattern.kind), e.existing));
+        let (icon, label) = pattern_symbol(kind);
+        let fixed = open.is_some_and(|(open, existing)| {
+            open != kind && (existing || open == PatternType::Offset || kind == PatternType::Offset)
+        });
+        let tip = match open {
+            Some((open, _))
+                if fixed && (open == PatternType::Offset) != (kind == PatternType::Offset) =>
+            {
+                Some("Finish the open dialog first.")
+            }
+            _ if fixed => Some("A stored pattern keeps its type."),
+            _ if kind == PatternType::Offset => Some("Offset curves to the side"),
+            _ => None,
+        };
+        icara::Tool::new(
+            icon,
+            label,
+            open.is_some_and(|(open, _)| open == kind),
+            (!fixed).then_some(Message::SketchPattern(PatternMessage::Open(kind))),
+        )
+        .tip(tip)
     }
 
     pub(crate) fn update_sketch_pattern(&mut self, cx: &mut Cx<'_>, message: PatternMessage) {
@@ -179,6 +214,11 @@ impl PartWorkspace {
             PatternMessage::Open(kind) => self.open_pattern(cx, kind),
             PatternMessage::Edit(id) => self.edit_pattern(cx, id),
             PatternMessage::Accept => self.accept_pattern(cx),
+            PatternMessage::EditDistance => {}
+            PatternMessage::CommitDistance => {
+                self.pattern_edit = None;
+                self.params.typing = None;
+            }
             PatternMessage::Cancel => self.cancel_pattern(cx),
             PatternMessage::Activate(field) => {
                 if Self::pattern_draft(&cx.read()).is_some() {
@@ -190,22 +230,42 @@ impl PartWorkspace {
                 _ => set_reference(&mut edit.pattern.kind, field, Uuid::nil()),
             }),
             PatternMessage::SetType(kind) => {
-                if Self::pattern_draft(&cx.read()).is_none_or(|e| e.existing) {
+                let Some(current) = Self::pattern_draft(&cx.read())
+                    .filter(|e| !e.existing)
+                    .and_then(|e| slot(type_of(&e.pattern.kind)))
+                else {
                     return;
-                }
+                };
+                let Some(target) = slot(kind) else {
+                    return;
+                };
                 self.pattern_field = None;
                 Self::change_pattern(cx, |edit| {
-                    let current = type_of(&edit.pattern.kind);
-                    edit.layouts[slot(current)] = edit.pattern.kind.clone();
+                    edit.layouts[current] = edit.pattern.kind.clone();
                     edit.texts.clear();
-                    edit.pattern.kind = edit.layouts[slot(kind)].clone();
+                    edit.pattern.kind = edit.layouts[target].clone();
                 });
             }
-            PatternMessage::Flip => Self::change_pattern(cx, |edit| match &mut edit.pattern.kind {
-                PatternKind::Linear { first, .. } => first.spacing = -first.spacing,
-                PatternKind::Circular { angle, .. } => *angle = -*angle,
-                PatternKind::Mirror { .. } => {}
-            }),
+            PatternMessage::Flip => {
+                let Some(edit) = Self::pattern_draft(&cx.read()).cloned() else {
+                    return;
+                };
+                let value = match edit.pattern.kind {
+                    PatternKind::Linear { .. } => PatternValue::Spacing,
+                    PatternKind::Circular { .. } => PatternValue::Angle,
+                    PatternKind::Offset { .. } => PatternValue::Distance,
+                    PatternKind::Mirror { .. } => return,
+                };
+                let expression = Self::pattern_field_text(&cx.read(), value).map(|text| {
+                    modeling_module::expression::Expression::new(text, Self::units(&cx.read()))
+                });
+                if let Some(e) = expression.filter(|e| !e.is_plain()) {
+                    self.pattern_number_input(cx, value, e.negated().text);
+                } else {
+                    let number = value.get(&edit.pattern.kind).unwrap_or_default();
+                    Self::set_pattern_value(cx, edit.id, value, -number);
+                }
+            }
             PatternMessage::SecondDirection(on) => Self::change_pattern(cx, |edit| {
                 if let PatternKind::Linear { second, .. } = &mut edit.pattern.kind {
                     *second = on.then_some(PatternRow {
@@ -230,15 +290,22 @@ impl PartWorkspace {
             self.update_sketch_pattern(cx, PatternMessage::SetType(kind));
             return;
         }
+        if kind == PatternType::Offset {
+            self.open_offset(cx);
+            return;
+        }
         let Some((_, sketch)) =
             Self::active_sketch(&cx.read()).filter(|(id, _)| Self::drafting(&cx.read(), *id))
         else {
             return;
         };
         let layouts = default_layouts();
+        let Some(at) = slot(kind) else {
+            return;
+        };
         let mut pattern = SketchPattern {
             sources: Vec::new(),
-            kind: layouts[slot(kind)].clone(),
+            kind: layouts[at].clone(),
         };
         let mut picks: Vec<Uuid> = cx
             .viewport
@@ -277,6 +344,7 @@ impl PartWorkspace {
                 PatternType::Mirror => PatternField::MirrorLine,
                 PatternType::Linear => PatternField::Direction,
                 PatternType::Circular => PatternField::Center,
+                PatternType::Offset => PatternField::Curves,
             }
         };
         self.start_pattern_dialog(cx, Uuid::new_v4(), pattern, layouts, Some(field));
@@ -295,12 +363,14 @@ impl PartWorkspace {
             return;
         };
         let mut layouts = default_layouts();
-        layouts[slot(type_of(&pattern.kind))] = pattern.kind.clone();
+        if let Some(at) = slot(type_of(&pattern.kind)) {
+            layouts[at] = pattern.kind.clone();
+        }
         self.selected_constraint = None;
         self.start_pattern_dialog(cx, id, pattern, layouts, None);
     }
 
-    fn start_pattern_dialog(
+    pub(crate) fn start_pattern_dialog(
         &mut self,
         cx: &mut Cx<'_>,
         id: Uuid,
@@ -356,6 +426,9 @@ impl PartWorkspace {
             return;
         };
         let stored = sketch.pattern(edit.id);
+        if stored.is_none_or(|p| p.sources != edit.pattern.sources) {
+            edit.pattern.resolve_offset_sides(&sketch, stored);
+        }
         let change = if complete(&edit.pattern) {
             (stored != Some(&edit.pattern)).then(|| SketchChange::SetPattern {
                 id: edit.id,
@@ -364,12 +437,59 @@ impl PartWorkspace {
         } else {
             stored.map(|_| SketchChange::DeletePattern { id: edit.id })
         };
+        let expressions = Self::pattern_expressions(&cx.read(), step, &edit);
         let history = Self::draft(&cx.read()).map_or(0, |d| d.history.len());
-        edit.preview_from = change.map(|change| {
-            Self::edit_sketch(cx, step, vec![change]);
-            history
-        });
+        let written = match change {
+            Some(change) => {
+                Self::edit_sketch(cx, step, vec![change]);
+                true
+            }
+            None if !expressions.is_empty() => {
+                Self::commit_session(cx, SessionChange::CheckpointDraft);
+                true
+            }
+            None => false,
+        };
+        // The expressions join the pattern's undo step, so its preview reads them and a revert drops them.
+        for edit in expressions {
+            Self::commit_session(cx, SessionChange::EditDraft(edit));
+        }
+        edit.preview_from = written.then_some(history);
         Self::commit_session(cx, SessionChange::SetSketchPattern(Some(edit)));
+    }
+
+    /// The draft step's expressions of the values typed into the dialog, where they differ from what the step holds.
+    fn pattern_expressions(
+        cx: &ViewCx<'_>,
+        step: Uuid,
+        edit: &PatternDraft,
+    ) -> Vec<modeling_module::persistent_data::ModelingTransaction> {
+        let Some(draft) = Self::draft(cx).filter(|d| d.step.id == step) else {
+            return Vec::new();
+        };
+        PatternValue::of(&edit.pattern.kind)
+            .iter()
+            .filter_map(|value| {
+                let input = Input::SketchPattern {
+                    pattern: edit.id,
+                    value: *value,
+                };
+                let expression = Self::typed_expression(cx, edit.texts.get(value)?);
+                let held = draft
+                    .step
+                    .expressions
+                    .iter()
+                    .find(|(i, _)| *i == input)
+                    .map(|(_, e)| e);
+                (held != expression.as_ref()).then_some(
+                    modeling_module::persistent_data::ModelingTransaction::SetExpression {
+                        step_id: step,
+                        input,
+                        expression,
+                    },
+                )
+            })
+            .collect()
     }
 
     /// Keeps the pattern and stores the expressions typed into its fields.
@@ -460,7 +580,12 @@ impl PartWorkspace {
             let profile = build_profile(step, &sketch);
             let mut toggled = false;
             Self::change_pattern(cx, |edit| {
-                toggled = edit.pattern.toggle_region(&sketch, &profile, &boundary);
+                let mut pattern = edit.pattern.clone();
+                toggled = pattern.toggle_region(&sketch, &profile, &boundary)
+                    && !branches(&sketch, &pattern);
+                if toggled {
+                    edit.pattern = pattern;
+                }
             });
             if !toggled {
                 self.blink_prompt();
@@ -492,7 +617,20 @@ impl PartWorkspace {
                     continue;
                 }
             };
+            let mut taken = true;
             Self::change_pattern(cx, |edit| match (field, pick) {
+                (PatternField::Curves, SketchPick::Entity(id))
+                    if matches!(edit.pattern.kind, PatternKind::Offset { .. }) =>
+                {
+                    if !boxed {
+                        taken = toggle_chain(&sketch, &mut edit.pattern, id);
+                    } else if !edit.pattern.sources.contains(&id) {
+                        edit.pattern.sources.push(id);
+                        if branches(&sketch, &edit.pattern) {
+                            edit.pattern.sources.pop();
+                        }
+                    }
+                }
                 (PatternField::Curves, SketchPick::Entity(id)) => {
                     if let Some(at) = edit.pattern.sources.iter().position(|s| *s == id) {
                         if !boxed {
@@ -506,11 +644,49 @@ impl PartWorkspace {
                     set_reference(&mut edit.pattern.kind, field, id);
                 }
             });
+            if !taken {
+                self.blink_prompt();
+            }
         }
         let after = Self::pattern_draft(&cx.read()).map(|edit| &edit.pattern);
         if after.is_some_and(|pattern| complete(pattern) && Some(pattern) != before.as_ref()) {
             self.pattern_fit_pending = true;
         }
+    }
+
+    /// Opens the Offset dialog, its curves taken from the selected curves.
+    fn open_offset(&mut self, cx: &mut Cx<'_>) {
+        let Some((_, sketch)) =
+            Self::active_sketch(&cx.read()).filter(|(id, _)| Self::drafting(&cx.read(), *id))
+        else {
+            return;
+        };
+        let mut pattern = SketchPattern {
+            sources: Vec::new(),
+            kind: PatternKind::Offset {
+                distance: OFFSET_DISTANCE,
+                right: Vec::new(),
+            },
+        };
+        let selected = cx
+            .viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                std::mem::take(&mut s.sketch_selection)
+            })
+            .unwrap_or_default();
+        for pick in selected {
+            if let SketchPick::Entity(id) = pick {
+                if pattern.can_copy(&sketch, id) && !pattern.sources.contains(&id) {
+                    pattern.sources.push(id);
+                    if branches(&sketch, &pattern) {
+                        pattern.sources.pop();
+                    }
+                }
+            }
+        }
+        let field = pattern.sources.is_empty().then_some(PatternField::Curves);
+        self.start_pattern_dialog(cx, Uuid::new_v4(), pattern, default_layouts(), field);
     }
 
     /// Shows the dialog's curves and references in the view. Runs after every message.
@@ -570,14 +746,20 @@ impl PartWorkspace {
     /// Why the pattern dialog cannot be accepted, `None` when it can.
     pub(crate) fn pattern_blocker(&self, cx: &ViewCx<'_>) -> Option<&'static str> {
         let edit = Self::pattern_draft(cx)?;
+        let offset = matches!(edit.pattern.kind, PatternKind::Offset { .. });
         if edit.pattern.sources.is_empty() {
-            return Some("Pick the curves or regions to copy.");
+            return Some(if offset {
+                "Pick the curves or regions to offset."
+            } else {
+                "Pick the curves or regions to copy."
+            });
         }
         if !complete(&edit.pattern) {
             return Some(match edit.pattern.kind {
                 PatternKind::Mirror { .. } => "Pick the mirror line.",
                 PatternKind::Linear { .. } => "Pick a line for the direction.",
                 PatternKind::Circular { .. } => "Pick the center point.",
+                PatternKind::Offset { .. } => "Pick the curves or regions to offset.",
             });
         }
         if edit.texts.iter().any(|(value, text)| {
@@ -590,7 +772,38 @@ impl PartWorkspace {
         if solve_sketch(&sketch, None).status != sketch_solver::SolveStatus::Converged {
             return Some("This would over define the sketch.");
         }
+        if sketch.offset_too_large(edit.id).is_some() {
+            return Some("The distance is too large for a curve.");
+        }
         None
+    }
+
+    /// Whether `message` is the too large offset warning of only the offset the dialog's prompt names.
+    pub(crate) fn hides_warning(cx: &ViewCx<'_>, message: &str) -> bool {
+        if message != modeling_module::operation::sketch_pattern::OFFSET_TOO_LARGE {
+            return false;
+        }
+        let (Some(edit), Some((_, sketch))) = (Self::pattern_draft(cx), Self::active_sketch(cx))
+        else {
+            return false;
+        };
+        let mut too_large = sketch
+            .patterns
+            .iter()
+            .filter(|(id, _)| sketch.offset_too_large(*id).is_some())
+            .map(|(id, _)| *id);
+        too_large.next() == Some(edit.id) && too_large.next().is_none()
+    }
+
+    /// The prompt naming the curve an offset's distance is too large for.
+    fn offset_trouble(cx: &ViewCx<'_>) -> Option<String> {
+        let edit = Self::pattern_draft(cx)?;
+        let (_, sketch) = Self::active_sketch(cx)?;
+        let curve = sketch.offset_too_large(edit.id)?;
+        Some(format!(
+            "The distance is too large for {}.",
+            crate::part::glyphs::element_name(&sketch, SketchPick::Entity(curve))
+        ))
     }
 
     /// Whether the open dialog's pattern stays within the instance cap with `value` set to `shown`.
@@ -626,6 +839,17 @@ impl PartWorkspace {
         })
     }
 
+    /// Sets `value` of the open pattern `id` to a plain number, in place of what was typed or the expression it read.
+    pub(crate) fn set_pattern_value(cx: &mut Cx<'_>, id: Uuid, value: PatternValue, number: f64) {
+        let text = Self::value_text(&cx.read(), value.number().unit(), number);
+        Self::change_pattern(cx, |edit| {
+            if edit.id == id {
+                edit.texts.insert(value, text);
+                value.set(&mut edit.pattern.kind, number);
+            }
+        });
+    }
+
     /// Takes typed text of a pattern number field, previewing it when it evaluates.
     pub(crate) fn pattern_number_input(&self, cx: &mut Cx<'_>, value: PatternValue, text: String) {
         let parsed = self.parse_field(&cx.read(), Field::SketchPattern(value), &text);
@@ -648,7 +872,9 @@ impl PartWorkspace {
         let edit = Self::pattern_draft(cx)?;
         let (step, sketch) = Self::active_sketch(cx)?;
         let kind = type_of(&edit.pattern.kind);
+        let offset = kind == PatternType::Offset;
         let prompt = match self.pattern_field {
+            Some(PatternField::Curves) if offset => "Pick the curves or regions to offset.",
             Some(PatternField::Curves) => "Pick the curves or regions to copy.",
             Some(PatternField::Direction | PatternField::SecondDirection) => {
                 "Pick a line for the direction."
@@ -659,6 +885,7 @@ impl PartWorkspace {
                 .pattern_blocker(cx)
                 .unwrap_or("Set the values, then press Accept."),
         };
+        let prompt = Self::offset_trouble(cx).unwrap_or_else(|| prompt.to_string());
         let segment = |label, kind_of| {
             icara::segment_button(
                 label,
@@ -678,12 +905,16 @@ impl PartWorkspace {
             ]
             .into()
         };
-        let body = column![
-            caption("Type", types),
-            pick_field(&sketch, edit, self.pattern_field, PatternField::Curves),
-            self.pattern_layout(cx, &sketch, edit),
-        ]
-        .spacing(8);
+        let body = column![]
+            .push((!offset).then(|| caption("Type", types)))
+            .push(pick_field(
+                &sketch,
+                edit,
+                self.pattern_field,
+                PatternField::Curves,
+            ))
+            .push(self.pattern_layout(cx, &sketch, edit))
+            .spacing(8);
         let footer = icara::dialog_footer(
             (
                 "Cancel",
@@ -794,6 +1025,9 @@ impl PartWorkspace {
                         ],
                     ));
             }
+            PatternKind::Offset { .. } => {
+                body = body.push(flipped(PatternValue::Distance));
+            }
         }
         body.into()
     }
@@ -826,11 +1060,7 @@ impl PartWorkspace {
         if self.pattern_edit.as_ref().is_some_and(|e| e.value == value) {
             return;
         }
-        self.pattern_edit = Self::pattern_draft(cx).map(|draft| PatternEdit {
-            value,
-            kind: draft.pattern.kind.clone(),
-            text: draft.texts.get(&value).cloned(),
-        });
+        self.pattern_edit = PatternEdit::of(cx, value);
     }
 
     /// Esc while typing into a pattern number: puts back what it held when typing started.
@@ -838,6 +1068,12 @@ impl PartWorkspace {
         let Some(edit) = self.pattern_edit.take() else {
             return false;
         };
+        Self::restore_pattern(cx, edit);
+        true
+    }
+
+    /// Puts back what the pattern and the text of `edit`'s value held when `edit` was noted.
+    pub(crate) fn restore_pattern(cx: &mut Cx<'_>, edit: PatternEdit) {
         Self::change_pattern(cx, |draft| {
             draft.pattern.kind = edit.kind;
             match edit.text {
@@ -845,7 +1081,6 @@ impl PartWorkspace {
                 None => draft.texts.remove(&edit.value),
             };
         });
-        true
     }
 
     /// Tab in the pattern dialog: keeps what was typed and moves typing to its next number, after its last to its first.
@@ -867,7 +1102,7 @@ impl PartWorkspace {
         })
     }
 
-    /// A digit typed outside text fields: replaces the dialog's number that takes typing with `text` and opens its field for more.
+    /// A digit typed outside text fields: replaces the dialog's number that takes typing with `text` and opens it for more, in the offset box while it shows.
     pub(crate) fn type_pattern_key(
         &mut self,
         cx: &mut Cx<'_>,
@@ -876,9 +1111,17 @@ impl PartWorkspace {
         let value = self.pattern_typing_target(&cx.read())?;
         self.note_pattern_edit(&cx.read(), value);
         self.update_number_text(cx, Field::SketchPattern(value), text.to_string());
-        self.focused_pattern = Some(value);
-        cx.request(workspace::Request::ShowDialogInputs);
-        let id = pattern_field_id(value);
+        let in_box = Self::offset_box_takes(&cx.read(), value);
+        if let Some(edit) = &mut self.pattern_edit {
+            edit.in_box = in_box;
+        }
+        let id = if in_box {
+            iced::widget::Id::new(crate::part::offset_box::OFFSET_BOX_FIELD)
+        } else {
+            self.focused_pattern = Some(value);
+            cx.request(workspace::Request::ShowDialogInputs);
+            pattern_field_id(value)
+        };
         Some(
             icara::system_keyboard::focus(id.clone())
                 .chain(iced::widget::operation::move_cursor_to_end(id)),
@@ -909,8 +1152,12 @@ impl PartWorkspace {
             .patterns
             .iter()
             .map(|(id, p)| {
+                let distance = match p.kind {
+                    PatternKind::Offset { distance, .. } => format!(" distance={distance}"),
+                    _ => String::new(),
+                };
                 format!(
-                    "{} sources={} copies={}",
+                    "{} sources={} copies={}{distance}",
                     pattern_name(&sketch, *id, &p.kind),
                     p.sources.len(),
                     sketch
@@ -941,6 +1188,20 @@ pub struct PatternEdit {
     pub(crate) value: PatternValue,
     kind: PatternKind,
     text: Option<String>,
+    /// Whether the text goes into the offset box rather than the dialog field.
+    pub(crate) in_box: bool,
+}
+
+impl PatternEdit {
+    /// What the open pattern dialog holds now for `value`.
+    pub(crate) fn of(cx: &ViewCx<'_>, value: PatternValue) -> Option<Self> {
+        PartWorkspace::pattern_draft(cx).map(|draft| Self {
+            value,
+            kind: draft.pattern.kind.clone(),
+            text: draft.texts.get(&value).cloned(),
+            in_box: false,
+        })
+    }
 }
 
 /// The id of the pattern dialog's field of `value`.
@@ -1017,6 +1278,50 @@ const fn set_reference(kind: &mut PatternKind, field: PatternField, id: Uuid) {
     }
 }
 
+/// Adds the chain of curve `id` to an offset, or drops it once the offset holds all of it. `false` when the pick changes nothing.
+fn toggle_chain(sketch: &Sketch, pattern: &mut SketchPattern, id: Uuid) -> bool {
+    let chain: Vec<Uuid> = match sketch.entity(id) {
+        Some(SketchEntity::Circle { .. }) => vec![id],
+        _ => sketch.connected_chain(id),
+    }
+    .into_iter()
+    .filter(|c| pattern.can_copy(sketch, *c))
+    .collect();
+    let before = pattern.sources.clone();
+    if pattern.sources.contains(&id) {
+        pattern.sources.retain(|s| !chain.contains(s));
+    } else {
+        pattern
+            .sources
+            .extend(chain.into_iter().filter(|c| !before.contains(c)));
+        if branches(sketch, pattern) {
+            pattern.sources = before;
+            return false;
+        }
+    }
+    pattern.sources != before
+}
+
+/// Whether three or more of an offset's curves share one end, which it cannot join.
+fn branches(sketch: &Sketch, pattern: &SketchPattern) -> bool {
+    if !matches!(pattern.kind, PatternKind::Offset { .. }) {
+        return false;
+    }
+    let ends: Vec<modeling_module::operation::sketch::Point2D> = pattern
+        .sources
+        .iter()
+        .filter_map(|id| match sketch.entity(*id)? {
+            SketchEntity::Line { start, end } | SketchEntity::Arc { start, end, .. } => {
+                Some([sketch.point_position(start)?, sketch.point_position(end)?])
+            }
+            _ => None,
+        })
+        .flatten()
+        .collect();
+    ends.iter()
+        .any(|a| ends.iter().filter(|b| a.distance(**b) <= 1e-6).count() > 2)
+}
+
 /// What a click fills `field` with: curves to copy, or a line or point outside the pattern.
 /// A refused line of the right kind carries the reason to show.
 fn taken_pick(
@@ -1032,7 +1337,10 @@ fn taken_pick(
                     "A pattern's copies can't be copied again. Pick the curves they copy.".into(),
                 ));
             }
-            if let Some((polygon, _)) = sketch.polygon_of(target) {
+            if let Some((polygon, _)) = sketch
+                .polygon_of(target)
+                .filter(|_| !matches!(pattern.kind, PatternKind::Offset { .. }))
+            {
                 return Err(Some(format!(
                     "{} can't be copied. Take control of it in its dialog first.",
                     crate::part::sketch_polygons::polygon_name(sketch, polygon)

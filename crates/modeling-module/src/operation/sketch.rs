@@ -1312,7 +1312,14 @@ impl crate::operation::Operation for Sketch {
             }
             SketchChange::SetEntity { id, entity } => {
                 if let Some((_, stored)) = self.entities.iter_mut().find(|(i, _)| *i == id) {
+                    let to_arc = matches!(
+                        (&*stored, &entity),
+                        (SketchEntity::Circle { .. }, SketchEntity::Arc { .. })
+                    );
                     *stored = entity;
+                    if to_arc {
+                        self.offset_circle_to_arc(id);
+                    }
                 }
             }
             SketchChange::DeleteEntity { id } => {
@@ -1480,6 +1487,7 @@ impl SketchChange {
                 PatternKind::Mirror { .. } => "Mirror",
                 PatternKind::Linear { .. } => "Linear pattern",
                 PatternKind::Circular { .. } => "Circular pattern",
+                PatternKind::Offset { .. } => "Offset",
             },
             Self::DeletePattern { .. } => "Del pattern",
             Self::SetPolygon { .. } => "Polygon",

@@ -405,6 +405,7 @@ impl PartWorkspace {
             vec![
                 tool(Icon::Trim, "Trim", "T", SketchTool::Trim),
                 tool(Icon::Extend, "Extend", "E", SketchTool::Extend),
+                Self::pattern_tool(cx, crate::part::sketch_patterns::PatternType::Offset),
                 Tool::new(
                     Icon::Construction,
                     "Construction",

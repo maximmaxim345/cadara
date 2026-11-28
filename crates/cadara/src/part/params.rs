@@ -535,6 +535,25 @@ impl PartWorkspace {
                 value,
                 ..
             }) => self.drag_selection_handle(cx, tool, value),
+            Some(ValueDragged {
+                target: HandleTarget::SketchOffset(id),
+                value,
+                first,
+                ..
+            }) => {
+                if first {
+                    self.offset_drag_start = crate::part::sketch_patterns::PatternEdit::of(
+                        &cx.read(),
+                        modeling_module::operation::sketch_pattern::PatternValue::Distance,
+                    );
+                }
+                Self::set_pattern_value(
+                    cx,
+                    id,
+                    modeling_module::operation::sketch_pattern::PatternValue::Distance,
+                    value,
+                );
+            }
             Some(
                 dragged @ ValueDragged {
                     target: HandleTarget::Step(step),
@@ -558,6 +577,7 @@ impl PartWorkspace {
         }
         if !dragging {
             self.value_drag_history = None;
+            self.offset_drag_start = None;
             self.end_selection_drag(cx);
             self.leave_zero(cx);
         }
@@ -575,6 +595,8 @@ impl PartWorkspace {
         }
         if let Some(drag) = &mut self.selection_drag {
             drag.cancel();
+        } else if let Some(start) = self.offset_drag_start.take() {
+            Self::restore_pattern(cx, start);
         } else if let Some(history) = self.value_drag_history {
             if Self::draft(&cx.read()).is_some_and(|d| d.history.len() > history) {
                 Self::commit_session(cx, SessionChange::RevertDraft(history));

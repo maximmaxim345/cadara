@@ -111,7 +111,7 @@ impl PartWorkspace {
             s.value_handle_hover,
             s.value_drag.as_ref().map(|d| (handle.shown(d.value).1, d.step)),
         ));
-        if let Some((at, editing)) = self.value_box_at(cx) {
+        if let Some((at, editing)) = self.value_box_at(cx).or_else(|| self.offset_box_at(cx)) {
             let bounds = cx.viewport.bounds();
             lines.push(format!(
                 "debug dump value box: at=({:.0}, {:.0}) editing={editing}",
@@ -123,8 +123,9 @@ impl PartWorkspace {
 
     /// Sketch pattern messages, `None` for names the pattern dialog does not take.
     pub(crate) fn debug_pattern_message(cx: &ViewCx<'_>, head: &str, arg: &str) -> Option<Message> {
-        use crate::part::params::PatternKind;
-        use crate::part::sketch_patterns::{PatternField, PatternMessage};
+        use crate::part::sketch_patterns::{
+            PatternField, PatternMessage, PatternType as PatternKind,
+        };
         use modeling_module::operation::sketch_pattern::{AngleSpread, PatternValue};
         let open = Self::pattern_draft(cx).is_some();
         let nth_pattern = || {
@@ -137,6 +138,7 @@ impl PartWorkspace {
                 "mirror" => PatternKind::Mirror,
                 "linear" => PatternKind::Linear,
                 "circular" => PatternKind::Circular,
+                "offset" => PatternKind::Offset,
                 _ => return None,
             })),
             "spfield" => message(PatternMessage::Activate(match arg {
@@ -165,6 +167,7 @@ impl PartWorkspace {
                     PatternValue::SecondCount,
                     PatternValue::SecondSpacing,
                     PatternValue::Angle,
+                    PatternValue::Distance,
                 ]
                 .into_iter()
                 .find(|v| v.label().eq_ignore_ascii_case(&name.replace('_', " ")))?;
@@ -565,6 +568,9 @@ impl PartWorkspace {
                 _ => return None,
             })),
             "looksright" => Message::AcceptRepair(arg.parse().unwrap_or(0)),
+            "valuebox" if Self::pattern_draft(cx).is_some() => {
+                Message::SketchPattern(crate::part::sketch_patterns::PatternMessage::EditDistance)
+            }
             "valuebox" => Message::ValueBox(crate::part::value_box::ValueBoxMessage::Edit),
             "suggest" if arg == "done" => self.suggestion_bar(cx)?.done?,
             "suggest" => {

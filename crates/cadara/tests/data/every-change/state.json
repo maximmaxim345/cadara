@@ -420,6 +420,21 @@
                         "length": "Meter"
                       }
                     }
+                  ],
+                  [
+                    {
+                      "SketchPattern": {
+                        "pattern": "c525d67e-d123-9015-cf91-f48cf28d7275",
+                        "value": "Distance"
+                      }
+                    },
+                    {
+                      "text": "85649f63d95e4d3b7d884946aaec10ac51cf587db3cf7433a0c83ab0547aaed5",
+                      "units": {
+                        "angle": "Degree",
+                        "length": "Millimeter"
+                      }
+                    }
                   ]
                 ],
                 "id": "cfb418ca-8700-4849-6941-a4902e277a99",
@@ -3767,6 +3782,152 @@
                   }
                 },
                 "part_number": 3,
+                "suppressed": false
+              },
+              {
+                "expressions": [],
+                "id": "7ab3d98d-1d5c-3bf7-fc24-d0ffeb969e40",
+                "name": "aa450fcf8f0803d6c04ef483b82c9871ca27ede02504b63615d2f071444da206",
+                "operation": {
+                  "Sketch": {
+                    "automatic": [
+                      [
+                        "ee424d9d-6c52-0e66-a110-045ce431f3fa",
+                        "ff0e701f-32c0-2e9d-2bb8-ff90ea7da980"
+                      ]
+                    ],
+                    "constraints": [
+                      [
+                        "31cd4bdd-2005-57f3-9d83-e1dfb2d6c19c",
+                        {
+                          "EqualLength": {
+                            "a": "135000df-d1b1-b1c9-c955-0593359380ea",
+                            "b": "32faa3ec-bdd3-dd6b-1236-eddaebd04011"
+                          }
+                        }
+                      ]
+                    ],
+                    "construction": [
+                      "9991efea-2bb7-c4d1-42b7-a6de94bbbf18"
+                    ],
+                    "dimension_labels": [
+                      [
+                        "da17b4fc-8455-32d3-44ac-a8a856a74c76",
+                        {
+                          "across": 4.0,
+                          "along": 6.5
+                        }
+                      ]
+                    ],
+                    "driven": [
+                      "0a9ec79c-e9fc-bc7b-d3e5-f1084f093bc3"
+                    ],
+                    "entities": [
+                      [
+                        "6b9a6d0b-6883-0193-ca41-0b5b38000350",
+                        {
+                          "Arc": {
+                            "center": "88504c30-e558-af78-78a0-7297471ac026",
+                            "end": "bf4cab6a-60ad-1005-6317-dee0ebe2eb65",
+                            "start": "889e9100-8f6c-3c26-a1d2-581e89452dde"
+                          }
+                        }
+                      ]
+                    ],
+                    "patterns": [
+                      [
+                        "8f2e045b-c849-b974-206a-829bb495f706",
+                        {
+                          "kind": {
+                            "Offset": {
+                              "distance": 8.5,
+                              "right": []
+                            }
+                          },
+                          "sources": [
+                            "7f1bb722-a2b1-dd68-3088-fcefb98ae4d2"
+                          ]
+                        }
+                      ]
+                    ],
+                    "plane": {
+                      "Offset": {
+                        "base": {
+                          "Face": {
+                            "frame_hint": {
+                              "origin_hint": [
+                                0.75,
+                                2.0,
+                                3.5
+                              ],
+                              "x_hint": [
+                                8.25,
+                                0.75,
+                                7.0
+                              ]
+                            },
+                            "reference": {
+                              "adjacency": [],
+                              "fingerprint": {
+                                "centroid": [
+                                  8.75,
+                                  0.5,
+                                  4.0
+                                ],
+                                "geometry": {
+                                  "Sphere": {
+                                    "radius": 6.25
+                                  }
+                                },
+                                "size": 9.25
+                              },
+                              "name": {
+                                "kind": "Edge",
+                                "parents": [],
+                                "step": "c22c0a65-a187-324f-bdb5-a5ab72974feb",
+                                "tag": {
+                                  "ExtrudeSpineEdge": {
+                                    "incident": [
+                                      {
+                                        "entity": "1fbeee04-73d0-c67d-fa87-b32c26ab58b1",
+                                        "start": "Own"
+                                      },
+                                      {
+                                        "entity": "382f4f28-9b91-de44-41ad-e2d1cce9ecf8",
+                                        "start": {
+                                          "Cut": {
+                                            "by": "d3e35a96-3161-c563-46c6-043f018c3e29",
+                                            "nth": 1
+                                          }
+                                        }
+                                      }
+                                    ]
+                                  }
+                                }
+                              },
+                              "selector": "All"
+                            }
+                          }
+                        },
+                        "distance": 4.5
+                      }
+                    },
+                    "points": [
+                      [
+                        "54a927d5-0528-22fd-304e-e2943a856df8",
+                        {
+                          "fixed": false,
+                          "pos": {
+                            "x": 7.25,
+                            "y": 4.75
+                          }
+                        }
+                      ]
+                    ],
+                    "polygons": []
+                  }
+                },
+                "part_number": null,
                 "suppressed": false
               }
             ],

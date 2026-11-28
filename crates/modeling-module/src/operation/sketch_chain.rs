@@ -19,6 +19,18 @@ impl Sketch {
     /// tangent curve, and where it closes.
     #[must_use]
     pub fn tangent_chain(&self, entity: Uuid) -> Vec<Uuid> {
+        self.chain(entity, true)
+    }
+
+    /// `entity` and the drawn lines and arcs joined to it end to end, corners included, in
+    /// order along the chain. A chain stops at an end shared by more than one other curve
+    /// and where it closes.
+    #[must_use]
+    pub fn connected_chain(&self, entity: Uuid) -> Vec<Uuid> {
+        self.chain(entity, false)
+    }
+
+    fn chain(&self, entity: Uuid, tangent: bool) -> Vec<Uuid> {
         let Some(own) = self.curve_ends(entity) else {
             return vec![entity];
         };
@@ -38,7 +50,13 @@ impl Sketch {
                     .flat_map(|(id, [start, finish])| {
                         [(*start, *finish), (*finish, *start)]
                             .into_iter()
-                            .filter(|(near, _)| continues(end, *near))
+                            .filter(|(near, _)| {
+                                if tangent {
+                                    continues(end, *near)
+                                } else {
+                                    end.0.distance(near.0) <= JOIN_DISTANCE
+                                }
+                            })
                             .map(|(_, far)| (*id, far))
                     })
                     .collect();

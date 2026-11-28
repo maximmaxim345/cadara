@@ -82,6 +82,8 @@ pub enum HandleTarget {
     Step(Uuid),
     /// The first number of a step the drag opens on the selection.
     Selection(SelectionTool),
+    /// The distance of the sketch offset its dialog edits.
+    SketchOffset(Uuid),
 }
 
 /// The tool a selection handle opens.
@@ -490,6 +492,35 @@ impl ValueDrag {
             signed: self.handle.signed(),
         })
     }
+}
+
+/// The arrow on the copy of the first curve of the offset the open pattern dialog edits in `sketch`.
+#[must_use]
+pub fn offset_handle(
+    draft: &modeling_module::session_data::PatternDraft,
+    sketch: &modeling_module::operation::sketch::Sketch,
+    frame: &modeling_module::operation::sketch::ResolvedFrame,
+) -> Option<ValueHandle> {
+    let modeling_module::operation::sketch_pattern::PatternKind::Offset { distance, .. } =
+        draft.pattern.kind
+    else {
+        return None;
+    };
+    let (from, to) = sketch.offset_span(draft.id)?;
+    let lift = |p| {
+        let p = frame.lift(p);
+        Vec3::new(p.x() as f32, p.y() as f32, p.z() as f32)
+    };
+    let (zero, copy) = (lift(from), lift(to));
+    Some(ValueHandle {
+        target: HandleTarget::SketchOffset(draft.id),
+        number: Number::Spacing,
+        value: distance,
+        shape: HandleShape::Arrow {
+            zero,
+            direction: (copy - zero) / distance as f32,
+        },
+    })
 }
 
 /// Starts a handle drag when the press lands within `grab_px` of the handle.

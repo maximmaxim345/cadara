@@ -296,6 +296,14 @@ impl PartWorkspace {
                     |row| format!("{} x {} of ", first.count, row.count),
                 ),
                 PatternKind::Circular { count, .. } => format!("{count} of "),
+                PatternKind::Offset { distance, .. } => format!(
+                    "{} of ",
+                    Self::measure_label(
+                        cx,
+                        modeling_workspace::viewport::ruler::Measure::Length,
+                        distance.abs()
+                    )
+                ),
             };
             out.push(Glyph {
                 id: *id,
@@ -351,8 +359,44 @@ impl PartWorkspace {
         )))
     }
 
+    /// The distance pills of the active sketch's offsets, all but the one its dialog edits.
+    fn offset_labels(cx: &ViewCx<'_>) -> Vec<(Uuid, String, iced::Point)> {
+        let Some((step_id, sketch)) = Self::active_sketch(cx) else {
+            return vec![];
+        };
+        let step = Self::step(cx, step_id);
+        let open = Self::pattern_draft(cx).map(|e| e.id);
+        sketch
+            .patterns
+            .iter()
+            .filter(|(id, _)| Some(*id) != open)
+            .filter_map(|(id, _)| {
+                let ruler = modeling_workspace::viewport::ruler::of_offset(&sketch, *id)?;
+                let at = Self::dimension_anchor(cx, &ruler, None)?;
+                let label = Self::measure_label(cx, ruler.measure, ruler.value);
+                let input = crate::part::numbers::Input::SketchPattern {
+                    pattern: *id,
+                    value: modeling_module::operation::sketch_pattern::PatternValue::Distance,
+                };
+                let label = if step
+                    .as_ref()
+                    .is_some_and(|step| step.expressions.iter().any(|(i, _)| *i == input))
+                {
+                    format!("fx: {label}")
+                } else {
+                    label
+                };
+                Some((*id, label, at))
+            })
+            .collect()
+    }
+
     /// Sketch annotations: dimension pills and constraint glyphs, nudged
     /// apart so overlapping anchors stay readable.
+    #[allow(
+        clippy::too_many_lines,
+        reason = "one pass lays out every kind of annotation"
+    )]
     pub(crate) fn annotation_overlays<'a>(
         &'a self,
         cx: &ViewCx<'a>,
@@ -361,12 +405,18 @@ impl PartWorkspace {
 
         enum Plate {
             Dimension(String, bool),
+            Offset(String),
             Glyph(Glyph),
         }
         let mut annotations: Vec<(Uuid, iced::Point, Plate)> = Self::dimension_labels(cx)
             .into_iter()
             .map(|(id, label, pos, driven)| (id, pos, Plate::Dimension(label, driven)))
             .collect();
+        annotations.extend(
+            Self::offset_labels(cx)
+                .into_iter()
+                .map(|(id, label, pos)| (id, pos, Plate::Offset(label))),
+        );
         annotations.extend(
             self.constraint_glyphs(cx)
                 .into_iter()
@@ -375,11 +425,13 @@ impl PartWorkspace {
         for i in 1..annotations.len() {
             let (before, after) = annotations.split_at_mut(i);
             let (_, pos, plate) = &mut after[0];
-            if matches!(plate, Plate::Dimension(..)) {
+            if matches!(plate, Plate::Dimension(..) | Plate::Offset(_)) {
                 continue;
             }
             while before.iter().any(|(_, p, other)| match other {
-                Plate::Dimension(label, _) => plate_touches_pill(*pos, *p, label),
+                Plate::Dimension(label, _) | Plate::Offset(label) => {
+                    plate_touches_pill(*pos, *p, label)
+                }
                 Plate::Glyph(_) => (p.x - pos.x).abs() < 34.0 && (p.y - pos.y).abs() < 14.0,
             }) {
                 pos.y += 16.0;
@@ -413,6 +465,13 @@ impl PartWorkspace {
                         pill,
                         Message::Constraint(ConstraintMessage::GrabDimension(id)),
                         Message::Constraint(ConstraintMessage::ReleaseDimension),
+                    ));
+                }
+                Plate::Offset(label) => {
+                    offset = dimension::pill_offset(&label);
+                    row = row.push(icara::pill_button(
+                        label,
+                        Some(Message::SketchPattern(PatternMessage::Edit(id))),
                     ));
                 }
                 Plate::Glyph(glyph) => {

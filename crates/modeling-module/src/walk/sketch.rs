@@ -3,6 +3,7 @@ use crate::operation::datum::DatumPlane;
 use crate::operation::sketch::{
     compute_regions, projected_point_ids, Point2D, ResolvedFrame, Sketch, SketchEntity, SketchPoint,
 };
+use crate::operation::sketch_pattern::OFFSET_TOO_LARGE;
 use crate::step_error::{ProjectionError, SketchError, StepWarning};
 use crate::topo::name::SubshapeKind;
 use nalgebra::{Point3, Vector3};
@@ -47,6 +48,18 @@ impl WalkState<'_> {
             self.warnings.push(StepWarning {
                 step: step_id,
                 message: "The profile crosses itself, check its dimensions.".into(),
+                accept: None,
+                pick_again: None,
+            });
+        }
+        if sketch
+            .patterns
+            .iter()
+            .any(|(id, _)| sketch.offset_too_large(*id).is_some())
+        {
+            self.warnings.push(StepWarning {
+                step: step_id,
+                message: OFFSET_TOO_LARGE.into(),
                 accept: None,
                 pick_again: None,
             });

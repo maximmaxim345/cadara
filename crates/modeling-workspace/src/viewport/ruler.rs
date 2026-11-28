@@ -401,6 +401,27 @@ impl Ruler {
     }
 }
 
+/// The dimension offset `id` shows, from the middle of its first source to its copy, its constraint naming the offset.
+#[must_use]
+pub fn of_offset(sketch: &Sketch, id: Uuid) -> Option<Ruler> {
+    let (from, to) = sketch.offset_span(id)?;
+    let value = from.distance(to);
+    Some(Ruler {
+        constraint: SketchConstraint::Distance {
+            a: id,
+            b: id,
+            value,
+            axis: DistanceAxis::Aligned,
+        },
+        measure: Measure::Length,
+        value,
+        from,
+        to,
+        anchors: (from, to),
+        corner: None,
+    })
+}
+
 /// The ruler of stored dimension `id` on the geometry moved to `preview`
 /// points and radii, measured from it when the dimension is driven.
 #[must_use]

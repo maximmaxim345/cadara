@@ -602,7 +602,13 @@ impl RenderPipeline {
             &joint_handle_triangles(&camera, bounds, &primitive.state),
             "joint handles",
         );
-        self.value_handle = if primitive.sketch.sketch.is_none() {
+        let offset_handle = primitive.state.value_handle.is_some_and(|h| {
+            matches!(
+                h.target,
+                crate::viewport::value_handle::HandleTarget::SketchOffset(_)
+            )
+        });
+        self.value_handle = if primitive.sketch.sketch.is_none() || offset_handle {
             color_buffer(
                 device,
                 &value_handle_triangles(&camera, bounds, &primitive.state),

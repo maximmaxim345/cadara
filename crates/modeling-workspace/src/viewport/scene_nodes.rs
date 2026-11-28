@@ -24,7 +24,9 @@ use super::{
     sketch_overlay::{resolved_sketch, SketchDrawData},
     sketch_picks::visible_sketches,
     state::{DrawnPoints, ModelingViewportState, PickMode, Projectable, SelectedPick, SharedModel},
-    value_handle::{value_handle, HandleShape, HandleTarget, SelectionTool, ValueHandle},
+    value_handle::{
+        offset_handle, value_handle, HandleShape, HandleTarget, SelectionTool, ValueHandle,
+    },
 };
 use modeling_module::operation::sketch::ResolvedFrame;
 use modeling_module::operation::ModelingOperation;
@@ -306,7 +308,14 @@ pub fn run(
         &model.0,
         &mut state.sketch_profiles,
     );
-    sync_value_handle(&mut state, session, persistent, mesh, &model.0);
+    sync_value_handle(
+        &mut state,
+        session,
+        persistent,
+        mesh,
+        &model.0,
+        active_sketch.as_ref(),
+    );
     if let iced::Event::Keyboard(iced::keyboard::Event::ModifiersChanged(modifiers)) = &event.event
     {
         state.modifiers = *modifiers;
@@ -849,6 +858,11 @@ fn sync_value_handle(
     persistent: &modeling_module::persistent_data::PersistentData,
     mesh: &RichMesh,
     model: &BuiltModel,
+    active_sketch: Option<&(
+        uuid::Uuid,
+        modeling_module::operation::sketch::Sketch,
+        ResolvedFrame,
+    )>,
 ) {
     let drafted = session.draft.as_ref().map(|d| d.step.id);
     if let (Some(drag), Some(step)) = (&state.value_drag, drafted) {
@@ -865,7 +879,11 @@ fn sync_value_handle(
         state.knob_draft = None;
     }
     let handle = if session.active_sketch.is_some() {
-        None
+        session
+            .sketch_pattern
+            .as_ref()
+            .zip(active_sketch)
+            .and_then(|(draft, (_, sketch, frame))| offset_handle(draft, sketch, frame))
     } else if session.draft.is_some() {
         session
             .draft

@@ -61,6 +61,10 @@ pub(super) fn start_drag(
     if !in_sketch_mode && !modifiers.shift() && grab_part(state, mesh, bounds, touch) {
         return;
     }
+    // In sketch mode only an offset's distance shows a handle.
+    if in_sketch_mode && grab_value_handle(state, bounds, state.grab_px(touch), touch) {
+        return;
+    }
     state.press_position = Some(from);
     if in_sketch_mode && active_tool == SketchTool::Select {
         let hit = sketch_snap_at(state, active_sketch, from, bounds);

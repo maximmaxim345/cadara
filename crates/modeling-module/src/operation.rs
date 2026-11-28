@@ -17,6 +17,7 @@ pub mod sketch;
 mod sketch_chain;
 pub mod sketch_collapse;
 pub mod sketch_edit;
+mod sketch_offset;
 pub mod sketch_pattern;
 pub mod sketch_polygon;
 pub mod sketch_solve;

@@ -4,6 +4,7 @@ use super::sketch::{
     axis_ends, projected_point_ids, DistanceAxis, Point2D, Sketch, SketchChange, SketchConstraint,
     SketchEntity, SketchPoint, ORIGIN, X_AXIS, Y_AXIS,
 };
+use crate::operation::sketch_offset::{OffsetCurve, OffsetPoint};
 use crate::operation::sketch_pattern::{copy_id, row_counts, PatternKind};
 use crate::operation::sketch_polygon::{polygon_part, PolygonFit, PolygonPart};
 use crate::operation::Operation;
@@ -92,6 +93,7 @@ fn translate(sketch: &Sketch, fixed_radii: &HashSet<Uuid>) -> Translated {
 
     translate_pattern_points(sketch, &mut sys, &mut points);
     translate_polygon_corners(sketch, &mut sys, &mut points);
+    translate_offset_points(sketch, &mut sys, &mut points);
     let pos_of = |id: &Uuid| sketch.point_position(*id);
     for (id, entity) in sketch
         .entities
@@ -137,15 +139,7 @@ fn translate(sketch: &Sketch, fixed_radii: &HashSet<Uuid>) -> Translated {
         }
     }
 
-    for (pattern_id, pattern) in &sketch.patterns {
-        for index in pattern.kind.instances() {
-            for source in &pattern.sources {
-                if let Some(&scalar) = scalars.get(source) {
-                    scalars.insert(copy_id(*pattern_id, *source, index), scalar);
-                }
-            }
-        }
-    }
+    translate_pattern_scalars(sketch, &mut sys, &mut scalars);
     tie_polygon_circles(sketch, &points, &scalars, &mut sys);
     // Copies of a pattern whose references have no position yet hold still.
     for (id, p) in &sketch.points {
@@ -350,6 +344,25 @@ fn translate_pattern_points(
                     }
                 }
             }
+            PatternKind::Offset { .. } => {}
+        }
+    }
+}
+
+/// Adds the copy points of every offset, after the polygon corners its sources may end on.
+fn translate_offset_points(
+    sketch: &Sketch,
+    sys: &mut System,
+    points: &mut HashMap<Uuid, PointHandle>,
+) {
+    for (pattern_id, pattern) in &sketch.patterns {
+        let Some(plan) = pattern.offset_plan(sketch) else {
+            continue;
+        };
+        for (source, def) in &plan.points {
+            if let Some(handle) = offset_handle(sys, points, *def) {
+                points.insert(copy_id(*pattern_id, *source, 1), handle);
+            }
         }
     }
 }
@@ -368,6 +381,28 @@ fn translate_polygon_corners(
         for k in 1..polygon.sides {
             let handle = sys.add_rotated_point(base, center, f64::from(k) * polygon.step());
             points.insert(polygon_part(*id, PolygonPart::Corner(k)), handle);
+        }
+    }
+}
+
+/// Gives each pattern copy the radius scalar of its source, offset copies that radius plus their offset.
+fn translate_pattern_scalars(
+    sketch: &Sketch,
+    sys: &mut System,
+    scalars: &mut HashMap<Uuid, ScalarHandle>,
+) {
+    for (pattern_id, pattern) in &sketch.patterns {
+        let radii = pattern
+            .offset_plan(sketch)
+            .map_or_else(Vec::new, |plan| plan.radii);
+        for index in pattern.kind.instances() {
+            for source in &pattern.sources {
+                if let Some(&scalar) = scalars.get(source) {
+                    let delta = radii.iter().find(|(id, _)| id == source);
+                    let copy = delta.map_or(scalar, |(_, d)| sys.add_offset_scalar(scalar, *d));
+                    scalars.insert(copy_id(*pattern_id, *source, index), copy);
+                }
+            }
         }
     }
 }
@@ -407,6 +442,50 @@ fn tie_polygon_circles(
             },
         });
     }
+}
+
+/// The computed point of an offset copy, `None` while a point it reads has no handle.
+fn offset_handle(
+    sys: &mut System,
+    points: &HashMap<Uuid, PointHandle>,
+    def: OffsetPoint,
+) -> Option<PointHandle> {
+    let handle = |id: Uuid| points.get(&id).copied();
+    let curve = |c: OffsetCurve| {
+        Some(match c {
+            OffsetCurve::Line { a, b, distance } => sketch_solver::OffsetCurve::Line {
+                a: handle(a)?,
+                b: handle(b)?,
+                distance,
+            },
+            OffsetCurve::Circle {
+                center,
+                through,
+                delta,
+            } => sketch_solver::OffsetCurve::Circle {
+                center: handle(center)?,
+                through: handle(through)?,
+                delta,
+            },
+        })
+    };
+    Some(match def {
+        OffsetPoint::Line {
+            base,
+            line,
+            distance,
+        } => sys.add_line_offset_point(handle(base)?, (handle(line.0)?, handle(line.1)?), distance),
+        OffsetPoint::Radial {
+            base,
+            center,
+            delta,
+        } => sys.add_radial_offset_point(handle(base)?, handle(center)?, delta),
+        OffsetPoint::Corner {
+            near,
+            first,
+            second,
+        } => sys.add_corner_point(handle(near)?, curve(first)?, curve(second)?),
+    })
 }
 
 /// Solves the sketch, pulling a point toward a drag target when given.
@@ -1053,6 +1132,7 @@ impl Groups {
                     ids.extend(second.iter().map(|row| row.direction));
                 }
                 PatternKind::Circular { center, .. } => ids.push(*center),
+                PatternKind::Offset { .. } => {}
             }
             groups.join(ids);
         }
