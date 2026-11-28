@@ -263,9 +263,14 @@ P. It is measured in logical pixels, so it means the same at every zoom.
   on curve of points on the rim of a circle or arc alone pin its center,
   and those points' geometry moves freely, a drag of the center turns them
   around and carries that geometry (`sketch_solve::turned`, found once per
-  drag). A 3-point circle drawn through a free triangle's corners then
-  carries the triangle. Every other automatic attachment still breaks
-  when pulled, and a rim drag of that circle still breaks. Direction
+  drag). A rim drag does the same when they alone pin the radius and
+  their geometry can follow a new radius (`sketch_solve::rim_turned`): the
+  circle resizes and the points follow its rim. When the constraints hold
+  the radius, the rim drag moves the circle and carries them like a center
+  drag. A 3-point circle drawn through a free triangle's corners then
+  carries the triangle when its center is dragged and deforms it when its
+  rim is. Every other automatic attachment still breaks when pulled.
+  Direction
   constraints (Horizontal, Vertical, Parallel, Perpendicular) carry
   nothing and break past their hold as above. A
   carried line they direct keeps the ends no attachment moves still, and
