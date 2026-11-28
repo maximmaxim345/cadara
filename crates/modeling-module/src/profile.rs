@@ -826,20 +826,37 @@ pub(crate) fn pieces(sketch: &Sketch, entity: Uuid) -> Vec<Piece> {
 /// Coincident spans from different entities become one shared fragment,
 /// so adjacent regions meet on it instead of stacking duplicate walls.
 fn dedupe_coincident(fragments: Vec<CurveFragment>) -> Vec<CurveFragment> {
-    let mut deduped: Vec<CurveFragment> = Vec::new();
+    // Coincident curves share their midpoint, so only kept curves in the cells around it can match.
+    #[allow(clippy::cast_possible_truncation)]
+    let cell = |p: Point2D| {
+        (
+            (p.x / POINT_TOLERANCE).floor() as i64,
+            (p.y / POINT_TOLERANCE).floor() as i64,
+        )
+    };
+    let mut kept: Vec<(CurveFragment, CurveSamples)> = Vec::new();
+    let mut grid: std::collections::HashMap<(i64, i64), Vec<usize>> =
+        std::collections::HashMap::new();
     for fragment in fragments {
-        if deduped
-            .iter()
-            .all(|kept| !coincident_curves(&kept.curve, &fragment.curve))
-        {
-            deduped.push(fragment);
+        let samples = curve_samples(&fragment.curve);
+        let (x, y) = cell(samples.2);
+        let coincident = (x - 1..=x + 1)
+            .flat_map(|x| (y - 1..=y + 1).map(move |y| (x, y)))
+            .filter_map(|c| grid.get(&c))
+            .flatten()
+            .any(|&i| coincident_samples(kept[i].1, samples));
+        if !coincident {
+            grid.entry((x, y)).or_default().push(kept.len());
+            kept.push((fragment, samples));
         }
     }
-    deduped
+    kept.into_iter().map(|(fragment, _)| fragment).collect()
 }
 
+type CurveSamples = (Point2D, Point2D, Point2D);
+
 /// Start, end, and midpoint of a fragment curve, its geometric fingerprint.
-fn curve_samples(curve: &FragmentCurve) -> (Point2D, Point2D, Point2D) {
+fn curve_samples(curve: &FragmentCurve) -> CurveSamples {
     match curve {
         FragmentCurve::Line { from, to } => (
             *from,
@@ -864,9 +881,7 @@ fn curve_samples(curve: &FragmentCurve) -> (Point2D, Point2D, Point2D) {
 }
 
 /// Whether two fragment curves trace the same span, in either direction.
-fn coincident_curves(a: &FragmentCurve, b: &FragmentCurve) -> bool {
-    let (a0, a1, am) = curve_samples(a);
-    let (b0, b1, bm) = curve_samples(b);
+fn coincident_samples((a0, a1, am): CurveSamples, (b0, b1, bm): CurveSamples) -> bool {
     if am.distance(bm) >= POINT_TOLERANCE {
         return false;
     }
