@@ -52,6 +52,8 @@ pub struct PickList {
     pub candidates: Vec<PickCandidate>,
     /// The entry under the pointer, shown in the view.
     pub hovered: Option<usize>,
+    /// A finger held the press.
+    pub touch: bool,
     bounds: iced::Rectangle,
 }
 
@@ -88,6 +90,7 @@ pub fn open(
         at,
         candidates,
         hovered: None,
+        touch: state.pointer_touch,
         bounds,
     });
     clear_hover(state);

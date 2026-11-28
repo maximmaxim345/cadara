@@ -387,11 +387,7 @@ impl PartWorkspace {
                 "debug dump suggestions: selection={selection:?} {labels:?}"
             ));
             if let Some(list) = &s.pick_list {
-                let entries: Vec<String> = list
-                    .candidates
-                    .iter()
-                    .map(|c| Self::candidate_label(cx, c))
-                    .collect();
+                let entries = Self::candidate_labels(cx, &list.candidates);
                 lines.push(format!(
                     "debug dump pick list: at={:?} hovered={:?} {entries:?}",
                     list.at, list.hovered
