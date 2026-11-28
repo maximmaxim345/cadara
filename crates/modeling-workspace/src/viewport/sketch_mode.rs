@@ -237,7 +237,7 @@ fn centered_at(sketch: &Sketch, entity: &SketchEntity, at: Point2D, tolerance: f
 
 /// Snaps a cursor position to the nearest sketch point, else curve, within their pixel radii.
 ///
-/// A rim nearer than its center wins over it outside the center's dot zone, wider for a `touch`, and a drawn curve over a projected one as near.
+/// A rim nearer than its center wins over it outside the center's dot zone, wider for a `touch`, a drawn curve over a projected one as near, and a polygon's side near the cursor over its circle.
 #[must_use]
 pub fn snap(sketch: &Sketch, cursor: Point2D, px_per_world: f64, touch: bool) -> Snap {
     let px_per_world = px_per_world.max(1e-9);
@@ -268,7 +268,7 @@ pub fn snap(sketch: &Sketch, cursor: Point2D, px_per_world: f64, touch: bool) ->
     }
 
     let entity_radius = ENTITY_SNAP_PX / px_per_world;
-    let near: Vec<(Uuid, Point2D, f64)> = sketch
+    let mut near: Vec<(Uuid, Point2D, f64)> = sketch
         .entities
         .iter()
         .filter_map(|(id, e)| {
@@ -277,6 +277,18 @@ pub fn snap(sketch: &Sketch, cursor: Point2D, px_per_world: f64, touch: bool) ->
         })
         .filter(|(_, _, d)| *d <= entity_radius)
         .collect();
+    let side_radius = SIDE_OVER_CIRCLE_PX / px_per_world;
+    let sides_near: Vec<Uuid> = near
+        .iter()
+        .filter(|(_, _, d)| *d <= side_radius)
+        .filter_map(|(id, _, _)| match sketch.polygon_of(*id)? {
+            (polygon, PolygonPart::Side(_)) => Some(polygon),
+            _ => None,
+        })
+        .collect();
+    near.retain(|(id, _, _)| {
+        !matches!(sketch.polygon_of(*id), Some((polygon, PolygonPart::Circle)) if sides_near.contains(&polygon))
+    });
     let nearest = near
         .iter()
         .map(|(_, _, d)| *d)
@@ -299,6 +311,8 @@ pub fn snap(sketch: &Sketch, cursor: Point2D, px_per_world: f64, touch: bool) ->
 
 /// Curves nearer to the cursor than each other by less than this count as one under it.
 const SAME_CURVE_PX: f64 = 0.5;
+/// How near a polygon's side takes a click over the circle of its polygon.
+const SIDE_OVER_CIRCLE_PX: f64 = 2.0;
 /// How far from a center its rim never takes a click, the drawn dot's radius plus 2 px.
 const CENTER_PX: f64 = 5.0;
 /// How far from a center its rim never takes a finger, as far as a tap lands off the dot aimed at.
@@ -330,6 +344,7 @@ pub fn edit_snap(sketch: &Sketch, cursor: Point2D, px_per_world: f64) -> Snap {
 use modeling_module::operation::sketch::{
     projected_point_ids, SketchChange, SketchConstraint, SketchPoint, ORIGIN, X_AXIS, Y_AXIS,
 };
+use modeling_module::operation::sketch_polygon::PolygonPart;
 use modeling_module::operation::Operation;
 
 use super::inference::{
@@ -358,6 +373,8 @@ pub(super) const fn drag_draws(tool: SketchTool) -> bool {
             | SketchTool::CenterArc
             | SketchTool::TangentArc
             | SketchTool::Slot
+            | SketchTool::Polygon
+            | SketchTool::CircumscribedPolygon
     )
 }
 
@@ -366,7 +383,13 @@ pub(super) const fn drag_draws(tool: SketchTool) -> bool {
 pub const fn next_click(tool: SketchTool, clicks: usize) -> Option<&'static str> {
     Some(match (tool, clicks) {
         (SketchTool::Line, 0) => "Click the line's start",
-        (SketchTool::CenterRectangle | SketchTool::Circle, 0) => "Click the center",
+        (
+            SketchTool::CenterRectangle
+            | SketchTool::Circle
+            | SketchTool::Polygon
+            | SketchTool::CircumscribedPolygon,
+            0,
+        ) => "Click the center",
         (SketchTool::ThreePointRectangle, 0) => "Click the side's start",
         (SketchTool::TwoPointCircle, 0) => "Click the diameter's start",
         (SketchTool::ThreePointCircle, 0) => "Click a first point",
@@ -378,7 +401,9 @@ pub const fn next_click(tool: SketchTool, clicks: usize) -> Option<&'static str>
         (SketchTool::Project, _) => "Click model edges or faces",
         (SketchTool::Line, 1) => "Click the line's end",
         (SketchTool::Rectangle, 1) => "Click the other corner",
-        (SketchTool::Rectangle, 0) | (SketchTool::CenterRectangle, 1) => "Click a corner",
+        (SketchTool::Rectangle, 0) | (SketchTool::CenterRectangle | SketchTool::Polygon, 1) => {
+            "Click a corner"
+        }
         (SketchTool::ThreePointRectangle, 1) => "Click the side's end",
         (SketchTool::ThreePointRectangle, 2) => "Click the depth",
         (SketchTool::Circle, 1) => "Click the rim",
@@ -392,6 +417,7 @@ pub const fn next_click(tool: SketchTool, clicks: usize) -> Option<&'static str>
         (SketchTool::Arc, 0) | (SketchTool::CenterArc, 1) => "Click the arc's start",
         (SketchTool::Slot, 1) => "Click the second center",
         (SketchTool::Slot, 2) => "Click the slot's width",
+        (SketchTool::CircumscribedPolygon, 1) => "Click the middle of a side",
         _ => return None,
     })
 }
@@ -456,9 +482,21 @@ pub struct ToolState {
     side_held: bool,
     /// The first point of a shape the last click placed with typed sizes, which the view holds still while it follows the shape.
     pub typed_placed: Option<Point2D>,
+    /// The side count of the next polygon, set by the workspace before every gesture.
+    pub polygon_sides: u32,
 }
 
 impl ToolState {
+    /// The side count of the next polygon, 6 until the workspace sets one.
+    #[must_use]
+    pub const fn sides(&self) -> u32 {
+        if self.polygon_sides == 0 {
+            6
+        } else {
+            self.polygon_sides
+        }
+    }
+
     fn holds_size(&self) -> bool {
         self.typed.iter().any(Option::is_some)
     }
@@ -778,7 +816,9 @@ fn propose(
         | SketchTool::ThreePointCircle
         | SketchTool::CenterArc
         | SketchTool::TangentArc
-        | SketchTool::Slot => {
+        | SketchTool::Slot
+        | SketchTool::Polygon
+        | SketchTool::CircumscribedPolygon => {
             variants::draw(tool, state, ids, classified, cursor, sketch, &mut proposal);
         }
     }
@@ -1386,16 +1426,22 @@ pub fn tool_hover(
             .output
             .changes
             .iter()
-            .filter_map(|change| match change {
-                SketchChange::AddEntity { id, .. } => {
-                    let line = if drawn.construction.contains(id) {
-                        PreviewLine::Construction
-                    } else {
-                        PreviewLine::Curve
-                    };
-                    Some((line, tessellate_entity(drawn, *id, &[], &[])?))
-                }
-                _ => None,
+            .flat_map(|change| match change {
+                SketchChange::AddEntity { id, .. } => vec![*id],
+                SketchChange::SetPolygon { id, polygon } => polygon
+                    .parts(*id)
+                    .into_iter()
+                    .map(|(part, _)| part)
+                    .collect(),
+                _ => vec![],
+            })
+            .filter_map(|id| {
+                let line = if drawn.construction.contains(&id) {
+                    PreviewLine::Construction
+                } else {
+                    PreviewLine::Curve
+                };
+                Some((line, tessellate_entity(drawn, id, &[], &[])?))
             })
             .collect()
     } else if proposal.guide.is_empty() {
@@ -1448,11 +1494,12 @@ pub fn drag_release_changes(
     preview: &[(Uuid, Point2D)],
     radii: &[(Uuid, f64)],
 ) -> Vec<SketchChange> {
-    let copies: std::collections::HashSet<Uuid> = sketch
+    let mut copies: std::collections::HashSet<Uuid> = sketch
         .pattern_copies()
         .into_iter()
         .map(|(id, _)| id)
         .collect();
+    copies.extend(sketch.turned_corners());
     let stored: std::collections::HashMap<Uuid, Point2D> =
         sketch.points.iter().map(|(id, p)| (*id, p.pos)).collect();
     // Solver noise stays below this, so a drag that moves nothing commits nothing.
@@ -1481,6 +1528,24 @@ pub fn drag_release_changes(
 /// entities that no remaining entity uses.
 #[must_use]
 pub fn delete_changes(sketch: &Sketch, picks: &[SketchPick]) -> Vec<SketchChange> {
+    let mut polygons: Vec<Uuid> = Vec::new();
+    for pick in picks {
+        let (SketchPick::Point(id) | SketchPick::Entity(id)) = pick;
+        if let Some((polygon, _)) = sketch.polygon_of(*id) {
+            if !polygons.contains(&polygon) {
+                polygons.push(polygon);
+            }
+        }
+    }
+    let picks: Vec<SketchPick> = picks
+        .iter()
+        .copied()
+        .filter(|pick| {
+            let (SketchPick::Point(id) | SketchPick::Entity(id)) = pick;
+            sketch.polygon_of(*id).is_none()
+        })
+        .collect();
+    let picks = picks.as_slice();
     let mut points: Vec<Uuid> = picks
         .iter()
         .filter_map(|pick| match pick {
@@ -1523,9 +1588,14 @@ pub fn delete_changes(sketch: &Sketch, picks: &[SketchPick]) -> Vec<SketchChange
             points.push(point);
         }
     }
-    entities
+    polygons
         .into_iter()
-        .map(|id| SketchChange::DeleteEntity { id })
+        .map(|id| SketchChange::DeletePolygon { id })
+        .chain(
+            entities
+                .into_iter()
+                .map(|id| SketchChange::DeleteEntity { id }),
+        )
         .chain(
             points
                 .into_iter()

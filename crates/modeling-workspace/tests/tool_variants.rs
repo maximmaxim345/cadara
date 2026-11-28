@@ -2,11 +2,14 @@ use iced::time::Instant;
 use modeling_module::operation::sketch::{
     Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity,
 };
+use modeling_module::operation::sketch_polygon::{polygon_part, PolygonPart};
 use modeling_module::operation::sketch_solve::takes_freedom;
 use modeling_module::operation::Operation;
 use modeling_module::session_data::SketchTool;
 use modeling_workspace::viewport::point_drag::PointDrag;
-use modeling_workspace::viewport::sketch_mode::{tool_click, tool_hover, Cursor, ToolState};
+use modeling_workspace::viewport::sketch_mode::{
+    delete_changes, snap, tool_click, tool_hover, Cursor, SketchPick, Snap, ToolState,
+};
 use uuid::Uuid;
 
 /// Pixels per sketch unit, so snaps reach a tenth of a unit.
@@ -108,7 +111,7 @@ fn to_line(p: Point2D, (a, b): (Point2D, Point2D)) -> f64 {
 
 #[test]
 fn every_variant_adds_only_constraints_that_take_freedom() {
-    let shapes: [(SketchTool, &[(f64, f64)]); 7] = [
+    let shapes: [(SketchTool, &[(f64, f64)]); 9] = [
         (SketchTool::CenterRectangle, &[(2.0, 1.0), (3.0, 1.7)]),
         (
             SketchTool::ThreePointRectangle,
@@ -122,6 +125,8 @@ fn every_variant_adds_only_constraints_that_take_freedom() {
         (SketchTool::CenterArc, &[(1.0, 1.0), (2.0, 1.4), (0.5, 2.3)]),
         (SketchTool::TangentArc, &[(2.0, 1.0), (3.0, 2.0)]),
         (SketchTool::Slot, &[(1.0, 1.0), (3.0, 1.6), (2.0, 2.0)]),
+        (SketchTool::Polygon, &[(3.0, 1.0), (2.0, 1.0)]),
+        (SketchTool::CircumscribedPolygon, &[(3.0, 1.0), (2.0, 1.4)]),
     ];
     for (tool, clicks) in shapes {
         let mut sketch = Sketch::default();
@@ -488,4 +493,81 @@ fn a_center_arc_ending_on_a_line_stays_on_it() {
         })
     };
     assert!(on_line(start) || on_line(end), "{:?}", sketch.constraints);
+}
+
+#[test]
+fn a_drawn_polygon_stays_regular_under_a_corner_drag_and_deletes_whole() {
+    let mut sketch = Sketch::default();
+    let mut state = ToolState::default();
+    state.polygon_sides = 5;
+    for (x, y) in [(1.0, 1.0), (3.0, 1.0)] {
+        for change in tool_click(SketchTool::Polygon, &mut state, at(x, y), &sketch).changes {
+            sketch.apply_change(change);
+        }
+    }
+    let (id, polygon) = *sketch.polygons.first().expect("the tool drew a polygon");
+    assert_eq!(polygon.sides, 5);
+    let corner = point_at(&sketch, 3.0, 1.0);
+    let turned = sketch
+        .points
+        .iter()
+        .map(|(p, _)| *p)
+        .find(|p| sketch.turned_corners().contains(p))
+        .expect("the polygon has turned corners");
+    let moved = dragged(&sketch, turned, 0.5, 2.5);
+    let center = pos(&moved, polygon.center);
+    let radius = center.distance(pos(&moved, corner));
+    assert!(pos(&moved, turned).distance(Point2D::new(0.5, 2.5)) < 1e-6);
+    for p in moved.turned_corners() {
+        assert!((center.distance(pos(&moved, p)) - radius).abs() < 1e-6);
+    }
+    let side = moved
+        .entities
+        .iter()
+        .find(|(e, _)| moved.polygon_of(*e).is_some())
+        .map(|(e, _)| *e)
+        .expect("the polygon has sides");
+    assert_eq!(
+        delete_changes(&moved, &[SketchPick::Entity(side)]),
+        vec![SketchChange::DeletePolygon { id }]
+    );
+}
+
+#[test]
+fn a_circumscribed_side_click_snaps_onto_a_point() {
+    let mut sketch = Sketch::default();
+    draw(
+        SketchTool::CircumscribedPolygon,
+        &mut sketch,
+        &[(2.0, 0.0), (0.05, 0.03)],
+    );
+    let (id, _) = *sketch.polygons.first().expect("the tool drew a polygon");
+    let circle = polygon_part(id, PolygonPart::Circle);
+    let Some((_, SketchEntity::Circle { radius, .. })) =
+        sketch.entities.iter().find(|(e, _)| *e == circle)
+    else {
+        panic!("the polygon has its circle");
+    };
+    assert!((radius - 2.0).abs() < 1e-9, "the side touches the origin");
+}
+
+#[test]
+fn a_small_circumscribed_polygon_takes_clicks_on_its_sides_over_its_circle() {
+    let mut sketch = Sketch::default();
+    draw(
+        SketchTool::CircumscribedPolygon,
+        &mut sketch,
+        &[(0.0, 0.0), (11.5, 0.0)],
+    );
+    let part_at = |x: f64, y: f64| match snap(&sketch, Point2D::new(x, y), 4.0, false) {
+        Snap::OnEntity(id, _) => sketch.polygon_of(id).map(|(_, part)| part),
+        _ => None,
+    };
+    for y in [0.0, -3.32] {
+        assert!(
+            matches!(part_at(11.25, y), Some(PolygonPart::Side(_))),
+            "a click 1 px inside the side at y = {y} takes the side"
+        );
+    }
+    assert_eq!(part_at(10.81, 3.93), Some(PolygonPart::Circle));
 }

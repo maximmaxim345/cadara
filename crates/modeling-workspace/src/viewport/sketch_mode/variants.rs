@@ -5,6 +5,9 @@ use std::f64::consts::{PI, TAU};
 use modeling_module::operation::sketch::{
     Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity, ORIGIN, X_AXIS, Y_AXIS,
 };
+use modeling_module::operation::sketch_polygon::{
+    polygon_part, polygon_with_center, PolygonFit, PolygonPart, SketchPolygon,
+};
 use modeling_module::profile::circle_crossings;
 use modeling_module::session_data::SketchTool;
 use uuid::Uuid;
@@ -171,6 +174,9 @@ pub(super) fn draw(
         SketchTool::CenterArc => center_arc(state, ids, classified, cursor, sketch, proposal),
         SketchTool::TangentArc => tangent_arc(state, ids, classified, cursor, sketch, proposal),
         SketchTool::Slot => slot(state, ids, classified, cursor, sketch, proposal),
+        SketchTool::Polygon | SketchTool::CircumscribedPolygon => {
+            polygon(tool, state, ids, classified, cursor, sketch, proposal);
+        }
         _ => {}
     }
 }
@@ -708,6 +714,79 @@ fn slot(
         SketchConstraint::EqualRadius { a: arc1, b: arc2 },
     ] {
         changes.push(constrain(ids, constraint));
+    }
+    proposal.output = committed(changes, inferred);
+}
+
+/// A regular polygon around its center click, through the corner or the side middle of the second click.
+fn polygon(
+    tool: SketchTool,
+    state: &ToolState,
+    ids: &mut Ids,
+    classified: &mut Classified,
+    cursor: Cursor,
+    sketch: &Sketch,
+    proposal: &mut Proposal,
+) {
+    let Some(center) = state.pending.first() else {
+        push_point(state, None, ids, classified, cursor, sketch, proposal);
+        return;
+    };
+    let fit = if tool == SketchTool::Polygon {
+        PolygonFit::Inscribed
+    } else {
+        PolygonFit::Circumscribed
+    };
+    let own_center = center
+        .changes
+        .first()
+        .is_some_and(|c| matches!(c, SketchChange::AddPoint { id, .. } if *id == center.point));
+    let id = if own_center {
+        polygon_with_center(center.point)
+    } else {
+        ids.take()
+    };
+    let first = polygon_part(id, PolygonPart::Corner(0));
+    let (mut changes, mut inferred) = placed_changes([center]);
+    let inference = infer_drawn(
+        sketch,
+        &[changes.clone(), vec![add_point(first, cursor.pos)]].concat(),
+        first,
+        cursor,
+        classified,
+        state,
+        Some(center.pos),
+    );
+    let at = inference.pos;
+    proposal.pos = at;
+    proposal.pending = vec![];
+    if dist2d(center.pos, at) < 1e-12 {
+        proposal.guide = vec![center.pos];
+        return;
+    }
+    let shape = SketchPolygon {
+        center: center.point,
+        sides: state.sides(),
+        fit,
+    };
+    changes.push(add_point(first, shape.first_corner(center.pos, at)));
+    changes.push(SketchChange::SetPolygon { id, polygon: shape });
+    if fit == PolygonFit::Inscribed {
+        let held: Vec<SketchConstraint> = inference
+            .constraints
+            .iter()
+            .filter(|c| holds_point(c, first))
+            .take(1)
+            .cloned()
+            .collect();
+        proposal.hints = add_inferred(
+            sketch,
+            held,
+            first,
+            (&mut changes, &mut inferred),
+            ids,
+            classified,
+        );
     }
     proposal.output = committed(changes, inferred);
 }

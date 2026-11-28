@@ -78,6 +78,13 @@ pub const fn polygon_part(polygon: Uuid, part: PolygonPart) -> Uuid {
     Uuid::from_u128(part_base(polygon) ^ part.index() as u128)
 }
 
+/// The id of the polygon whose own center point is `center`.
+#[must_use]
+pub const fn polygon_with_center(center: Uuid) -> Uuid {
+    let base = center.as_u128() ^ PolygonPart::Center.index() as u128;
+    Uuid::from_u128((base ^ POLYGON_SALT).rotate_right(32))
+}
+
 impl SketchPolygon {
     #[must_use]
     pub fn accepts_sides(sides: f64) -> bool {

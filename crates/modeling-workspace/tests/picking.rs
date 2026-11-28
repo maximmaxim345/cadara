@@ -2598,3 +2598,95 @@ fn a_dialog_frames_only_once_the_drawn_mesh_is_the_settled_model() {
     assert!(tick(&newer).fit_if_covered.is_some());
     assert!(tick(&shown(&mesh)).fit_if_covered.is_none());
 }
+
+#[test]
+fn a_double_click_on_a_polygon_opens_it_in_a_reopened_sketch() {
+    use modeling_module::operation::Operation;
+    use modeling_module::session_data::SketchTool;
+    use modeling_workspace::viewport::scene_nodes::UpdateStateNode;
+    use modeling_workspace::viewport::sketch_mode::{tool_click, Cursor, ToolState};
+    use modeling_workspace::viewport::state::{ModelingViewportState, PickMode};
+    use viewport::{ProjectState, ViewportEvent};
+
+    let mut sketch = Sketch::default();
+    let mut tool = ToolState::default();
+    for (x, y) in [(0.0, 0.0), (20.0, 0.0)] {
+        let cursor = Cursor {
+            pos: Point2D::new(x, y),
+            px_per_world: 4.0,
+        };
+        for change in tool_click(SketchTool::Polygon, &mut tool, cursor, &sketch).changes {
+            sketch.apply_change(change);
+        }
+    }
+    let (polygon, _) = *sketch.polygons.first().expect("the tool drew a polygon");
+    let sketch_id = Uuid::from_u128(78);
+    let create = ModelingTransaction::Create(Create {
+        id: sketch_id,
+        before: None,
+        name: "sketch".into(),
+        operation: ModelingOperation::Sketch(sketch),
+        part_number: None,
+    });
+
+    let mut reg = project::ModuleRegistry::new();
+    reg.register::<modeling_module::ModelingModule>();
+    let mut proj = project::Project::new();
+    let view = proj.create_view(&reg).unwrap();
+    let mut cb = project::ChangeBuilder::from(&view);
+    let mut doc = view
+        .create_document::<modeling_module::ModelingModule>(&mut cb, "/doc".try_into().unwrap());
+    let mut data = doc.primary_data::<modeling_module::ModelingModule>();
+    let data_uuid = *data;
+    data.apply_persistent(create.clone());
+    data.apply_session(SessionChange::EnterSketch(sketch_id));
+    proj.apply_changes(cb, &reg).unwrap();
+    let view = std::sync::Arc::new(proj.create_view(&reg).unwrap());
+    let (tracked, _recorder) = project::TrackedProjectView::new(view);
+    let project_state = ProjectState::Valid(tracked, 1);
+    let mut pd = PersistentData::default();
+    pd.apply(create);
+    let mesh = common::drawn(pd.build());
+
+    let node = UpdateStateNode { data_uuid };
+    let bounds = test_bounds();
+    let send = |state: &ModelingViewportState, kind: iced::Event| {
+        node.run(
+            &ViewportEvent {
+                event: kind,
+                bounds,
+                cursor: iced::advanced::mouse::Cursor::Available(state.cursor_position),
+            },
+            state,
+            &project_state,
+            &shown(&mesh),
+            &mesh,
+            &None,
+            &modeling_workspace::viewport::state::DrawnPoints::default(),
+            &modeling_workspace::viewport::sketch_overlay::SketchDrawData::default(),
+        )
+    };
+    let press = iced::Event::Mouse(iced::mouse::Event::ButtonPressed(iced::mouse::Button::Left));
+    let release = iced::Event::Mouse(iced::mouse::Event::ButtonReleased(
+        iced::mouse::Button::Left,
+    ));
+    let moved =
+        |p: iced::Point| iced::Event::Mouse(iced::mouse::Event::CursorMoved { position: p });
+
+    // A sketch opened with Edit, or recovered after a relaunch, has no pick field.
+    let mut state = ModelingViewportState {
+        pick_mode: PickMode::Off,
+        ..ModelingViewportState::default()
+    };
+    state = send(&state, moved(iced::Point::new(1.0, 1.0)));
+    let side_middle = state
+        .camera
+        .world_to_screen([15.0, 8.66, 0.0], bounds)
+        .expect("the side is in front of the camera");
+    state = send(&state, moved(side_middle));
+    for _ in 0..2 {
+        state = send(&state, press.clone());
+        state = send(&state, release.clone());
+    }
+    assert_eq!(state.open_polygon, Some(polygon));
+}

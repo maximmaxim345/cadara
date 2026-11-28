@@ -20,7 +20,7 @@ use super::{
         drag_to, handle_left_release, hover_at, lift_line, sketch_empty_at, start_drag,
         TOUCH_LIFT_PX,
     },
-    sketch_mode::{drag_draws, tessellate_entity, ToolState},
+    sketch_mode::{drag_draws, tessellate_entity, SketchPick, ToolState},
     sketch_overlay::{resolved_sketch, SketchDrawData},
     sketch_picks::visible_sketches,
     state::{DrawnPoints, ModelingViewportState, PickMode, Projectable, SelectedPick, SharedModel},
@@ -360,6 +360,7 @@ pub fn run(
     }
     for mut gesture in gestures {
         state.tool_state.free = !state.snaps();
+        state.tool_state.polygon_sides = state.polygon_sides;
         // The open pick list shows its hovered entry and takes no clicks.
         if state.pick_list.is_some() {
             state.cursor_position = gesture.position;
@@ -373,6 +374,21 @@ pub fn run(
             && (in_sketch_mode || state.pick_mode != PickMode::Normal)
         {
             gesture.kind = GestureKind::Tap;
+            let polygon = active_sketch
+                .as_ref()
+                .filter(|_| {
+                    tool == SketchTool::Select
+                        && matches!(state.pick_mode, PickMode::Normal | PickMode::Off)
+                })
+                .zip(state.sketch_hover)
+                .and_then(|((_, sketch, _), pick)| {
+                    let (SketchPick::Point(id) | SketchPick::Entity(id)) = pick;
+                    sketch.polygon_of(id)
+                });
+            if let Some((polygon, _)) = polygon {
+                state.open_polygon = Some(polygon);
+                continue;
+            }
         }
         let touch = gesture.pointer == PointerKind::Touch;
         state.pointer_touch = touch;

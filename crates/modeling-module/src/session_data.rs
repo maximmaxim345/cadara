@@ -30,6 +30,10 @@ pub enum SketchTool {
     TangentArc,
     /// A center-to-center slot.
     Slot,
+    /// A regular polygon from its center and a corner.
+    Polygon,
+    /// A regular polygon from its center and the middle of a side.
+    CircumscribedPolygon,
     Trim,
     Extend,
     /// Projects clicked model edges and faces into the sketch.
@@ -387,6 +391,21 @@ impl Draft {
     }
 }
 
+/// The polygon dialog open over the draft's sketch.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct PolygonDraft {
+    pub id: Uuid,
+    pub polygon: crate::operation::sketch_polygon::SketchPolygon,
+    /// The polygon as the dialog opened with it.
+    pub opened: crate::operation::sketch_polygon::SketchPolygon,
+    /// Text typed into the Sides field.
+    pub sides_text: Option<String>,
+    /// Draft undo steps when the dialog opened, Cancel undoes back to it.
+    pub history: usize,
+    /// Draft undo steps before the dialog's newest preview step, `None` while the draft shows no preview.
+    pub preview_from: Option<usize>,
+}
+
 /// The sketch pattern dialog open over the draft's sketch.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct PatternDraft {
@@ -428,6 +447,8 @@ pub struct SessionData {
     pub handle_drag: bool,
     /// The sketch pattern dialog open over the draft's sketch, which ends with the draft.
     pub sketch_pattern: Option<PatternDraft>,
+    /// The polygon dialog open over the draft's sketch, which ends with the draft.
+    pub sketch_polygon: Option<PolygonDraft>,
 }
 
 impl SessionData {
@@ -557,6 +578,7 @@ pub enum SessionChange {
     NoteDraft(Option<String>),
     /// Opens, changes or closes (`None`) the sketch pattern dialog of the open draft.
     SetSketchPattern(Option<PatternDraft>),
+    SetSketchPolygon(Option<PolygonDraft>),
     CloseDraft,
 }
 
@@ -590,6 +612,7 @@ impl DataSection for SessionData {
                 self.draft = Some(draft);
                 self.draft_notice = None;
                 self.sketch_pattern = None;
+                self.sketch_polygon = None;
             }
             SessionChange::EditDraft(edit) => {
                 if let Some(draft) = &mut self.draft {
@@ -635,10 +658,12 @@ impl DataSection for SessionData {
             SessionChange::SetHandleDrag(dragging) => self.handle_drag = dragging,
             SessionChange::NoteDraft(notice) => self.draft_notice = notice,
             SessionChange::SetSketchPattern(pattern) => self.sketch_pattern = pattern,
+            SessionChange::SetSketchPolygon(polygon) => self.sketch_polygon = polygon,
             SessionChange::CloseDraft => {
                 self.draft = None;
                 self.draft_notice = None;
                 self.sketch_pattern = None;
+                self.sketch_polygon = None;
             }
         }
     }
@@ -664,6 +689,7 @@ impl DataSection for SessionData {
             SessionChange::SetHandleDrag(_) => "Drag handle",
             SessionChange::NoteDraft(_) => "Note in step dialog",
             SessionChange::SetSketchPattern(_) => "Change sketch pattern dialog",
+            SessionChange::SetSketchPolygon(_) => "Change polygon dialog",
             SessionChange::CloseDraft => "Close step dialog",
         }
         .into()

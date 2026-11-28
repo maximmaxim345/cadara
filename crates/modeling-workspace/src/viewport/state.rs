@@ -384,6 +384,8 @@ pub struct ModelingViewportState {
     pub sketch_slice: bool,
     /// Drawing and point drags snap to nothing, set by the application from the sketch dialog.
     pub snap_off: bool,
+    /// The side count of the next polygon drawn, set by the application.
+    pub polygon_sides: u32,
     /// Height the floating header covers at the top of the view, the view cube sits below it.
     pub top_inset: f32,
     /// Width a notch or rounded corners cover at the right of the view, the view cube sits left
@@ -410,6 +412,8 @@ pub struct ModelingViewportState {
     pub pick_list_at: Option<iced::Point>,
     /// The step a double tap outside sketch mode asks the application to open.
     pub open_step: Option<Uuid>,
+    /// The polygon a double tap in sketch mode asks the application to open.
+    pub open_polygon: Option<Uuid>,
     /// A face whose body the pick list chose, for the application to select.
     pub body_picked: Option<TopoName>,
     /// The sketch plane points under a drawing finger and of the point it places above it.

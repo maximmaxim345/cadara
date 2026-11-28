@@ -425,6 +425,9 @@ fn is_free(sketch: &Sketch, point: Uuid) -> bool {
         .map(|(id, _)| *id)
         .collect();
     !is_fixed(sketch, point)
+        && !std::iter::once(&point)
+            .chain(&using)
+            .any(|id| sketch.polygon_of(*id).is_some())
         && sketch
             .constraints
             .iter()
@@ -999,8 +1002,8 @@ pub(super) fn holds_point(constraint: &SketchConstraint, subject: Uuid) -> bool 
 }
 
 /// Where a drag of `point` toward `cursor` lands and what holds it there,
-/// never on its pattern source, copies or their curves, a center never on its
-/// own rim, never by `refused`.
+/// never on its pattern source, copies or their curves or its own polygon, a
+/// center never on its own rim, never by `refused`.
 ///
 /// `sketch` holds the `model` projections, and `carried` moves along with the drag, so it takes no snaps.
 #[must_use]
@@ -1025,6 +1028,13 @@ pub fn drag_inference(
                 .filter(|(_, copy)| copy.source == source)
                 .map(|(id, _)| *id),
         )
+        .chain(sketch.polygon_of(point).into_iter().flat_map(|(id, _)| {
+            sketch
+                .polygon(id)
+                .map_or_default(|polygon| polygon.parts(id))
+                .into_iter()
+                .map(|(part, _)| part)
+        }))
         .collect();
     let rounds: Vec<Uuid> = sketch
         .entities
