@@ -570,7 +570,8 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   block lists them as pills ("Vertical 2", "Distance 20 mm") in place of
   the unsolved errors: hovering one highlights its geometry, clicking
   selects it like its glyph or opens a dimension's value like its pill.
-  A refused constraint names the ones it conflicts with the same way.
+  A refused constraint names the ones it conflicts with the same way, and
+  while that notice shows (4 s) each of their glyphs carries its name.
 - Coincident on two circles or arcs adds Concentric. Tangent between two
   circles of different size touches from inside when one lies inside the
   other (or both centers sit on the same side of a point they share), and

@@ -337,6 +337,17 @@ impl PartWorkspace {
             .with_plugin_state_mut(|s: &mut ModelingViewportState| s.highlighted = highlight);
     }
 
+    /// The name of constraint `id` beside its glyph while a refused constraint names it as a conflict.
+    fn refusal_caption<'a>(&self, cx: &ViewCx<'_>, id: Uuid) -> Option<iced::Element<'a, Message>> {
+        if !self.sketch_notice.as_ref()?.conflicts.contains(&id) {
+            return None;
+        }
+        let (step_id, sketch) = Self::active_sketch(cx)?;
+        Some(icara::alert_caption(Self::conflict_name(
+            cx, step_id, &sketch, id,
+        )))
+    }
+
     /// Sketch annotations: dimension pills and constraint glyphs, nudged
     /// apart so overlapping anchors stay readable.
     pub(crate) fn annotation_overlays<'a>(
@@ -416,6 +427,7 @@ impl PartWorkspace {
                             .on_exit(Message::Sketch(SketchMessage::HoverGlyph(None))),
                         glyph.tip,
                     ));
+                    row = row.push(self.refusal_caption(cx, id));
                     if selected {
                         let pattern = Self::active_sketch(cx)
                             .is_some_and(|(_, sketch)| sketch.pattern(id).is_some());

@@ -80,6 +80,27 @@ pub fn caption<'a, Message: 'a>(
         .into()
 }
 
+/// A small label lettered in [`DANGER`](crate::theme::DANGER) on the panel color, naming
+/// something at fault where it shows.
+#[must_use]
+pub fn alert_caption<'a, Message: 'a>(label: String) -> Element<'a, Message> {
+    container(
+        text(label)
+            .size(crate::theme::TEXT_SMALL)
+            .color(crate::theme::DANGER),
+    )
+    .padding([1, 4])
+    .style(|_| container::Style {
+        background: Some(iced::Background::Color(crate::theme::PANEL)),
+        border: iced::Border {
+            radius: RADIUS_SM.into(),
+            ..iced::Border::default()
+        },
+        ..container::Style::default()
+    })
+    .into()
+}
+
 /// A dialog's full-width action bar, secondary action left and primary right.
 pub fn dialog_footer<'a, Message: Clone + 'a>(
     secondary: (&'a str, Option<Message>),

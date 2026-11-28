@@ -73,7 +73,8 @@ pub use inline_text::{commit_outside, inline_text, inline_text_hint};
 pub use menu::{bounded_context_menu, context_menu, menu_item, menu_separator, MenuItem};
 pub use overflow::{anchored, overflow};
 pub use panel::{
-    caption, collapsible_panel, dialog_footer, error_banner, hairline, heading, panel,
+    alert_caption, caption, collapsible_panel, dialog_footer, error_banner, hairline, heading,
+    panel,
 };
 pub use scroll_lock::scroll_lock;
 pub use search::{breadcrumb, results_dropdown, search_field, SearchField, SearchResult};

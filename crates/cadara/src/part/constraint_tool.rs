@@ -33,6 +33,8 @@ pub const KINDS: [ConstraintKind; 11] = [
 
 /// How long a notice stays in the sketch dialog.
 const NOTICE_TIME: Duration = Duration::from_millis(1500);
+/// A refusal naming its conflicts stays longer, so the names can be found in the view.
+const CONFLICT_NOTICE_TIME: Duration = Duration::from_millis(4000);
 /// How long the prompt stays highlighted after a rejected pick.
 const BLINK_TIME: Duration = Duration::from_millis(400);
 
@@ -354,10 +356,15 @@ impl PartWorkspace {
     }
 
     fn notify_conflicts(&mut self, text: String, conflicts: Vec<Uuid>) {
+        let time = if conflicts.is_empty() {
+            NOTICE_TIME
+        } else {
+            CONFLICT_NOTICE_TIME
+        };
         self.sketch_notice = Some(SketchNotice {
             text,
             conflicts,
-            until: Instant::now() + NOTICE_TIME,
+            until: Instant::now() + time,
         });
     }
 
