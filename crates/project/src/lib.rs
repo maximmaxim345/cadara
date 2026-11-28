@@ -181,13 +181,13 @@ mod module_data;
 mod oplog;
 mod project;
 mod references;
+mod replay;
 mod resolve;
 mod saved;
 mod tracked;
 mod user;
 
 use attachment::AttachmentStore;
-use document::Document;
 use log::error;
 use module_data::ErasedSessionData;
 use oplog::PendingChange;
@@ -487,67 +487,11 @@ impl Project {
         branch: BranchId,
         as_of: u64,
     ) -> Result<ProjectView, ProjectViewError> {
-        let mut data = HashMap::new();
-        let mut documents = HashMap::new();
-        let mut folders = std::collections::BTreeSet::new();
-        let mut sessions: HashMap<SessionId, UserId> = HashMap::new();
-        let mut session_branch: HashMap<SessionId, BranchId> = HashMap::new();
-
-        // TODO: keep self.log sorted on write so views can skip this O(N log N) sort.
-        // merge_remote could use a 2-pointer merge between sorted halves.
-        let mut ordered: Vec<&LogEntry> = self.log.iter().filter(|e| e.lamport <= as_of).collect();
-        ordered.sort_by_key(|e| (e.lamport, e.session));
-
-        // First pass: register sessions so apply_change can resolve UserTransaction.
-        for entry in &ordered {
-            if let LogPayload::NewSession { user, branch: b } = entry.payload {
-                sessions.insert(entry.session, user);
-                session_branch.insert(entry.session, b);
-            }
-        }
-
-        // Second pass: per-session active set via the resolver.
-        let active_key = compute_active_keys(&ordered);
-
-        // Build the live MergeBranch adjacency for branch visibility.
-        let live_merges: Vec<&LogEntry> = ordered
-            .iter()
-            .copied()
-            .filter(|e| {
-                matches!(e.payload, LogPayload::MergeBranch { .. })
-                    && active_key.contains(&(e.lamport, e.session))
-            })
-            .collect();
-        let merges_idx = resolve::live_merges_index(&live_merges);
-
-        // Third pass: walk in global order, apply active+visible Changes and all visible UserState.
-        for entry in &ordered {
-            let active = active_key.contains(&(entry.lamport, entry.session));
-            if let LogPayload::Changes(changes) | LogPayload::UserState(changes) = &entry.payload {
-                if !active && matches!(entry.payload, LogPayload::Changes(_)) {
-                    continue;
-                }
-                let op_branch = match session_branch.get(&entry.session) {
-                    Some(b) => *b,
-                    None => continue,
-                };
-                if !resolve::op_is_visible(entry.lamport, op_branch, branch, as_of, &merges_idx) {
-                    continue;
-                }
-                for change in changes {
-                    apply_change(
-                        change,
-                        &mut data,
-                        &mut documents,
-                        &mut folders,
-                        &sessions,
-                        self.user,
-                        entry.session,
-                        reg,
-                    )?;
-                }
-            }
-        }
+        let replay::Replay {
+            mut data,
+            documents,
+            folders,
+        } = replay::Replay::full(&self.log, reg, self.user, branch, as_of)?;
 
         for (id, session_data) in &self.session_data {
             match data.get_mut(id) {
@@ -1031,152 +975,4 @@ fn now_wall_clock() -> u64 {
 )]
 fn now_wall_clock() -> u64 {
     js_sys::Date::now().max(0.0) as u64
-}
-
-/// Group entries by session and union their per-session active sets into a
-/// global `(lamport, session)` key set.
-fn compute_active_keys(ordered: &[&LogEntry]) -> std::collections::HashSet<(u64, SessionId)> {
-    let mut by_session: HashMap<SessionId, Vec<&LogEntry>> = HashMap::new();
-    for entry in ordered {
-        by_session.entry(entry.session).or_default().push(entry);
-    }
-    let mut active_key = std::collections::HashSet::new();
-    for session_entries in by_session.values() {
-        for i in resolve::per_session_active_set(session_entries) {
-            let e = session_entries[i];
-            active_key.insert((e.lamport, e.session));
-        }
-    }
-    active_key
-}
-
-/// Apply a single `Change` to the in-progress view state.
-///
-/// `data` and `documents` are the running per-id maps that `create_view`
-/// builds. `session_user_map` maps a `SessionId` to the `UserId` that
-/// owns it (populated from `NewSession` entries). `viewer` is the user
-/// the view is being constructed for; this gates `UserTransaction`.
-#[allow(
-    clippy::too_many_arguments,
-    reason = "all params are distinct view-building state; no natural grouping"
-)]
-#[allow(
-    clippy::too_many_lines,
-    reason = "one arm per change kind, the folder arms already live in `folder`"
-)]
-fn apply_change(
-    change: &Change,
-    data: &mut HashMap<DataId, module_data::ErasedData>,
-    documents: &mut HashMap<DocumentId, Document>,
-    folders: &mut std::collections::BTreeSet<Path>,
-    session_user_map: &HashMap<SessionId, UserId>,
-    viewer: UserId,
-    issuing_session: SessionId,
-    reg: &ModuleRegistry,
-) -> Result<(), ProjectViewError> {
-    match change {
-        Change::CreateDocument { id, path, primary } => {
-            documents.insert(
-                *id,
-                Document {
-                    primary: *primary,
-                    data: Vec::new(),
-                    path: Some(path.clone()),
-                },
-            );
-        }
-        Change::DeleteDocument(document_id) => {
-            if let Some((_, document)) = documents.remove_entry(document_id) {
-                for data_id in &document.data {
-                    data.remove(data_id);
-                }
-            }
-        }
-        Change::RenameDocument { id, new_name } => {
-            if let Some(document) = documents.get_mut(id) {
-                document.path = document
-                    .path
-                    .as_ref()
-                    .map(|path| path.with_name(new_name))
-                    .or_else(|| Path::new(format!("/{}", Path::escape(new_name))).ok());
-            }
-        }
-        Change::MoveDocument { .. }
-        | Change::MoveFolder { .. }
-        | Change::CreateFolder(_)
-        | Change::DeleteFolder(_) => {
-            folder::apply_folder_change(change, documents, folders);
-        }
-        Change::CreateData { id, module, owner } => {
-            data.insert(
-                *id,
-                (reg.0
-                    .get(module)
-                    .ok_or(ProjectViewError::UnknownModule(*module))?
-                    .init_data)(),
-            );
-            if let Some(document) = owner.and_then(|owner| documents.get_mut(&owner)) {
-                document.data.push(*id);
-            }
-        }
-        Change::DeleteData(id) => {
-            data.remove(id);
-            for document in documents.values_mut() {
-                document.data.retain(|data_id| data_id != id);
-            }
-        }
-        Change::AddAttachment(_) => {}
-        Change::MoveData { id, new_owner } => {
-            if !data.contains_key(id) {
-                return Ok(());
-            }
-            for document in documents.values_mut() {
-                document.data.retain(|data_id| data_id != id);
-            }
-            if let Some(document) = new_owner.and_then(|owner| documents.get_mut(&owner)) {
-                document.data.push(*id);
-            }
-        }
-        Change::Transaction { id, args } => {
-            let entry = reg
-                .0
-                .get(&args.module)
-                .ok_or(ProjectViewError::UnknownModule(args.module))?;
-            match data.get_mut(id) {
-                Some(d) if d.module == args.module => {
-                    if let Err(err) = (entry.apply_data_transaction)(d, args) {
-                        error!("Failed to apply Transaction: {err}");
-                    }
-                }
-                Some(_) => {
-                    error!("Data and DataArgs of {id} do not have the same Module type");
-                }
-                None => {}
-            }
-        }
-        Change::UserTransaction { id, args } => {
-            if let Some(user) = session_user_map.get(&issuing_session) {
-                if viewer == *user {
-                    let entry = reg
-                        .0
-                        .get(&args.module)
-                        .ok_or(ProjectViewError::UnknownModule(args.module))?;
-                    match data.get_mut(id) {
-                        Some(d) if d.module == args.module => {
-                            if let Err(err) = (entry.apply_user_data_transaction)(d, args) {
-                                error!("Failed to apply Transaction: {err}");
-                            }
-                        }
-                        Some(_) => {
-                            error!(
-                                "UserData and UserDataArgs of {id} do not have the same Module type"
-                            );
-                        }
-                        None => {}
-                    }
-                }
-            }
-        }
-    }
-    Ok(())
 }
