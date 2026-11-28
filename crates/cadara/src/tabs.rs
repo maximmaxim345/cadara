@@ -290,7 +290,7 @@ impl App {
     /// Replaces the App fields with an empty project that no tab shows.
     fn show_no_document(&mut self) {
         let (project, view) = Self::blank_project(&self.reg);
-        let cache = Arc::new(model_cache::ModelCache::new());
+        let cache = crate::builds::model_cache();
         let project = std::mem::replace(&mut self.project, project);
         let old_view = std::mem::replace(&mut self.project_view, view);
         let old_cache = std::mem::replace(&mut self.model_cache, cache);

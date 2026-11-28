@@ -12,6 +12,9 @@ use crate::{App, Message};
 use modeling_workspace::viewport::navigation::{view_cube, PivotKind};
 use modeling_workspace::viewport::state::ModelingViewportState;
 
+/// How long `shot`, `dump` and `meshdump` wait for background builds to land.
+const BUILD_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
+
 impl App {
     /// Executes pending debug automation, returning its follow-up tasks.
     pub(crate) fn run_debug_commands(&mut self) -> iced::Task<Message> {
@@ -33,11 +36,34 @@ impl App {
             {
                 break;
             }
+            let reads_model = ["shot", "dump", "meshdump"]
+                .contains(&line.split_whitespace().next().unwrap_or_default());
+            // The refresh after this tick asks for the builds the lines before it need.
+            if reads_model && (!tasks.is_empty() || !self.builds_landed(&mut driver)) {
+                break;
+            }
             let line = driver.pending.pop_front().expect("front checked above");
             tasks.push(self.run_debug_line(&mut driver, &line));
         }
         self.debug = Some(driver);
         iced::Task::batch(tasks)
+    }
+
+    /// Whether no background build runs and the last one to land had a tick
+    /// to show, or the line waited [`BUILD_WAIT`] for them.
+    fn builds_landed(&self, driver: &mut debug_driver::DebugDriver) -> bool {
+        if self.model_cache.idle() {
+            return driver.build_wait.take().is_none();
+        }
+        let since = *driver
+            .build_wait
+            .get_or_insert_with(iced::time::Instant::now);
+        if since.elapsed() < BUILD_WAIT {
+            return false;
+        }
+        log::error!("debug: builds still run after {BUILD_WAIT:?}, running the line anyway");
+        driver.build_wait = None;
+        true
     }
 
     /// One debug automation line: synthetic viewport input, a screenshot,

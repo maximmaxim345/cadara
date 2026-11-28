@@ -300,7 +300,7 @@ impl App {
                 self.open_projects.push(OpenProject {
                     project,
                     view,
-                    cache: Arc::new(model_cache::ModelCache::new()),
+                    cache: crate::builds::model_cache(),
                     autosave,
                 });
                 self.receive_attachments();

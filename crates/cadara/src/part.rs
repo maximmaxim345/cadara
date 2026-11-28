@@ -130,6 +130,10 @@ pub struct PartWorkspace {
     params: crate::part::parameters::ParamsUi,
     /// The saved camera and open draft of a newly shown document still wait to be shown.
     restore_pending: bool,
+    /// Picks were last checked against a model standing in for one still building.
+    recheck_picks: bool,
+    /// A finished step whose sizes new steps start from once its model lands without its error.
+    sizes_to_remember: Option<(Uuid, modeling_module::operation::ModelingOperation)>,
     /// The dialog shown on the last refresh.
     dialog_frame: crate::view_frame::DialogFrame<crate::part::view_controls::DialogKey>,
     /// How the shown document and selection fit each tool, see `tool_fit`.
@@ -208,6 +212,8 @@ impl PartWorkspace {
             confirm_delete_step: None,
             params: crate::part::parameters::ParamsUi::default(),
             restore_pending: true,
+            recheck_picks: false,
+            sizes_to_remember: None,
             dialog_frame: crate::view_frame::DialogFrame::default(),
             tool_fits: std::cell::RefCell::default(),
             suggestion_cache: std::cell::RefCell::default(),

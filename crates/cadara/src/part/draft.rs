@@ -409,14 +409,7 @@ impl PartWorkspace {
         }
         self.release_fields(&cx.read());
         Self::end_preview_hold(cx);
-        let failed = cx
-            .viewport
-            .state
-            .plugin_state::<ModelingViewportState>()
-            .is_some_and(|s| s.step_errors.iter().any(|e| e.step == draft.step.id));
-        if !failed {
-            cx.shared.last_sizes.remember(&draft.step.operation);
-        }
+        self.sizes_to_remember = Some((draft.step.id, draft.step.operation.clone()));
         let committed = Self::steps(&cx.read())
             .into_iter()
             .find(|s| s.id == draft.step.id);
@@ -469,7 +462,7 @@ pub struct LastSizes {
 }
 
 impl LastSizes {
-    const fn remember(&mut self, operation: &ModelingOperation) {
+    pub(crate) const fn remember(&mut self, operation: &ModelingOperation) {
         match operation {
             ModelingOperation::Hole(hole) => {
                 self.hole = Some(match hole.kind {

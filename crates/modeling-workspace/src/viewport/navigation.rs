@@ -49,10 +49,12 @@ pub(super) fn fit_new_body(state: &mut ModelingViewportState, mesh: &RichMesh, i
     state.had_body = has_body;
 }
 
-/// Frames the scene beside a newly opened dialog once its draft is `drafted`, if `points` reach under a panel.
+/// Frames the scene beside a newly opened dialog once its draft is `drafted`
+/// and the model `settled`, if `points` reach under a panel.
 pub fn fit_if_covered(
     state: &mut ModelingViewportState,
     event: &iced::Event,
+    settled: bool,
     drafted: impl Fn(Uuid) -> bool,
     points: &[glam::Vec3],
     bounds: iced::Rectangle,
@@ -67,7 +69,7 @@ pub fn fit_if_covered(
         state.fit_if_covered = None;
         return;
     }
-    if state.view_animation.is_some() {
+    if state.view_animation.is_some() || !settled {
         return;
     }
     let Some(request) = state

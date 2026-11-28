@@ -403,7 +403,7 @@ fn rebuild(table: &mut Table, name: &str, loaded: &Loaded, data: DataId) {
     let meshes: Vec<Duration> = (0..5)
         .map(|_| {
             let cache = MeshCache::default();
-            time(|| cache.mesh(&SharedModel(Arc::clone(&model)))).1
+            time(|| cache.mesh(&SharedModel(Arc::clone(&model), true))).1
         })
         .collect();
     table.add(format!("rebuild {name}: mesh"), meshes);
@@ -444,7 +444,7 @@ fn rebuild(table: &mut Table, name: &str, loaded: &Loaded, data: DataId) {
                 let (_, mesh) = time(|| {
                     cache
                         .attached::<MeshCache>()
-                        .mesh(&SharedModel(Arc::clone(shown.model())))
+                        .mesh(&SharedModel(Arc::clone(shown.model()), true))
                 });
                 if round == 0 {
                     eprintln!(

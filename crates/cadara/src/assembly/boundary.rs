@@ -823,7 +823,7 @@ impl AssemblyWorkspace {
         let cache = &self.cache;
         self.analysis
             .sync_sections::<AssemblyModule, _>(cx, covered, UNITS, |view, data| {
-                cache.built(view, data).ok()
+                cache.built_ready(view, data)
             });
         self.analysis.sync_measure(cx.viewport);
         if self

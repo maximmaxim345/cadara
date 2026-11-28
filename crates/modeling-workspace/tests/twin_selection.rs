@@ -112,7 +112,7 @@ fn named(built: &BuiltModel) -> Vec<(TopoName, Fingerprint)> {
 
 fn state_on(built: BuiltModel, selected: SelectedPick) -> ModelingViewportState {
     ModelingViewportState {
-        model: Some(SharedModel(Arc::new(built))),
+        model: Some(SharedModel(Arc::new(built), true)),
         selected: [selected].into(),
         ..ModelingViewportState::default()
     }
@@ -195,7 +195,7 @@ fn every_pick_taken_before_twins_shows_on_its_own_subshape() {
                 })
                 .collect();
             let state = ModelingViewportState {
-                model: Some(SharedModel(Arc::new(built))),
+                model: Some(SharedModel(Arc::new(built), true)),
                 ..ModelingViewportState::default()
             };
             for t in taken

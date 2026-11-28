@@ -21,6 +21,8 @@ pub struct DebugDriver {
     pub ui: UiInjector,
     /// Where each synthetic finger touches, by id.
     pub fingers: std::collections::HashMap<u64, iced::Point>,
+    /// When the next line started waiting for background builds to land.
+    pub build_wait: Option<iced::time::Instant>,
 }
 
 impl DebugDriver {
@@ -35,6 +37,7 @@ impl DebugDriver {
             cursor: iced::Point::ORIGIN,
             ui: UiInjector::default(),
             fingers: std::collections::HashMap::new(),
+            build_wait: None,
         })
     }
 

@@ -450,7 +450,7 @@ fn dialog_over_box() -> (ModelingViewportState, Vec<Vec3>) {
 
 fn frame_for_dialog(state: &mut ModelingViewportState, points: &[Vec3]) {
     let event = iced::Event::Mouse(iced::mouse::Event::CursorEntered);
-    fit_if_covered(state, &event, |_| true, points, bounds());
+    fit_if_covered(state, &event, true, |_| true, points, bounds());
     let start = iced::time::Instant::now();
     state.animate_view(start);
     state.animate_view(start + iced::time::Duration::from_secs(1));
@@ -474,6 +474,14 @@ fn a_dialog_over_the_scene_frames_it_into_the_free_area() {
         .screen_box(&points, bounds())
         .expect("the box is in front of the camera");
     assert!(screen.is_within(&free), "{screen:?} outside {free:?}");
+}
+
+#[test]
+fn a_stand_in_model_keeps_the_framing_for_the_model_that_lands() {
+    let (mut state, points) = dialog_over_box();
+    let event = iced::Event::Mouse(iced::mouse::Event::CursorEntered);
+    fit_if_covered(&mut state, &event, false, |_| true, &points, bounds());
+    assert!(state.fit_if_covered.is_some());
 }
 
 #[test]
@@ -605,7 +613,7 @@ fn a_dialog_opened_during_a_turn_frames_once_it_ends() {
     state.orient(StandardView::Front.yaw_pitch(), false);
     let event = iced::Event::Mouse(iced::mouse::Event::CursorEntered);
 
-    fit_if_covered(&mut state, &event, |_| true, &points, bounds());
+    fit_if_covered(&mut state, &event, true, |_| true, &points, bounds());
 
     assert!(state.fit_if_covered.is_some());
 }

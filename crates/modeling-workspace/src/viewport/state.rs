@@ -50,11 +50,15 @@ impl SelectedPick {
 
 /// A built model compared by identity, so states holding it stay cheap to compare.
 #[derive(Debug, Clone)]
-pub struct SharedModel(pub std::sync::Arc<BuiltModel>);
+pub struct SharedModel(
+    pub std::sync::Arc<BuiltModel>,
+    /// Whether it is the model of the session on screen, not one standing in while that builds.
+    pub bool,
+);
 
 impl PartialEq for SharedModel {
     fn eq(&self, other: &Self) -> bool {
-        std::sync::Arc::ptr_eq(&self.0, &other.0)
+        std::sync::Arc::ptr_eq(&self.0, &other.0) && self.1 == other.1
     }
 }
 

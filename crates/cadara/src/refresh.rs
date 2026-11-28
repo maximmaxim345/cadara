@@ -17,6 +17,7 @@ impl App {
         self.sync_scroll_input();
         self.sync_touch_density();
         self.drop_expired_notice();
+        self.notice_failed_build();
         self.undo_for_tap();
         // The workspace on screen retains the cache itself, between its syncs.
         let Some(task) = self.with_workspace(WorkspaceState::refresh) else {
@@ -25,6 +26,18 @@ impl App {
         };
         self.sync_retained_images();
         task.map(Message::Workspace)
+    }
+
+    /// Says once when the build of the tab on screen failed, so the view keeps the model from before.
+    fn notice_failed_build(&mut self) {
+        let Some(data) = self.tab().map(|tab| tab.data) else {
+            return;
+        };
+        if self.model_cache.take_failure(&self.project_view, data) {
+            self.show_notice(
+                "Building this change failed, so the view shows the model from before it.".into(),
+            );
+        }
     }
 
     /// Tells the view on screen whether the controls are at touch density.

@@ -10,6 +10,7 @@ use std::sync::Arc;
 mod analysis;
 mod assembly;
 mod box_select;
+mod builds;
 #[cfg(debug_driver)]
 mod debug_commands;
 #[cfg(debug_driver)]
@@ -125,6 +126,8 @@ enum Message {
     Poll,
     /// An event changed the viewport's plugin state.
     ViewportChanged,
+    /// A model built in the background landed, so what stood in for it can go.
+    ModelLanded,
     /// The header of the document tab on screen got this size.
     HeaderResized(iced::Size),
     /// The left column of the document tab on screen got this size.
@@ -201,7 +204,7 @@ impl App {
         reg.register::<ModelingModule>();
         reg.register_references::<assembly_module::AssemblyModule>();
         let (project, project_view) = Self::blank_project(&reg);
-        let model_cache = Arc::new(model_cache::ModelCache::new());
+        let model_cache = builds::model_cache();
         let (library_state, state_reset) = ui::library::open_state(&ui::library::projects_root());
         let preview_guards = ui::recovery::PreviewGuards::default();
         let mut app = Self {
@@ -292,7 +295,7 @@ impl App {
         match message {
             #[cfg(debug_driver)]
             Message::DebugTick => return self.run_debug_commands(),
-            Message::Poll | Message::ViewportChanged => {}
+            Message::Poll | Message::ViewportChanged | Message::ModelLanded => {}
             Message::Touched => self.set_density(|d| d.touched = true),
             Message::TogglePanels => self.panels_shown = !self.panels_shown,
             Message::CloseDrawer => self.panels_shown = false,
@@ -424,6 +427,8 @@ impl App {
         ];
         #[cfg(target_arch = "wasm32")]
         subscriptions.extend([web::keyboard_edits(), web::hides()]);
+        #[cfg(not(target_arch = "wasm32"))]
+        subscriptions.push(builds::subscription());
         if self.waits_on_time() || self.shell_notice.is_some() {
             subscriptions.push(time::every(time::Duration::from_millis(20)).map(|_| Message::Poll));
         }

@@ -1552,9 +1552,10 @@ impl PartWorkspace {
 
     /// Drops the picks of faces, edges, sketch curves, regions and bodies the shown model no longer holds.
     pub(crate) fn drop_vanished_picks(&mut self, cx: &ViewCx<'_>) {
-        let Some(shown) = self.cache.shown(cx.view, cx.data) else {
+        let Some(shown) = self.cache.shown_ready(cx.view, cx.data) else {
             return;
         };
+        self.recheck_picks = self.cache.building(cx.data);
         let model = shown.model();
         let sketch = |id: Uuid| {
             model

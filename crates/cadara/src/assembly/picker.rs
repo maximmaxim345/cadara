@@ -65,10 +65,10 @@ impl AssemblyWorkspace {
         }
         self.picker = None;
         let placement = match (
-            self.cache.built(cx.view, self.data),
-            self.cache.built(cx.view, source),
+            self.cache.built_ready(cx.view, self.data),
+            self.cache.built_ready(cx.view, source),
         ) {
-            (Ok(scene), Ok(source)) => {
+            (Some(scene), Some(source)) => {
                 assembly_module::build::placement_beside(&scene, Some(&source))
             }
             _ => modeling_module::placement::Placement::default(),

@@ -177,7 +177,7 @@ impl Fixture {
         let center = iced::Point::new(400.0, 400.0);
         let built = self.built(data);
         let mesh = Arc::new(RichMesh {
-            model: Some(SharedModel(Arc::clone(&built))),
+            model: Some(SharedModel(Arc::clone(&built), true)),
             ..rich_mesh(&built)
         });
         state.cursor_position = center;

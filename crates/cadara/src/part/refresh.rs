@@ -148,7 +148,7 @@ impl PartWorkspace {
                 cx,
                 covered,
                 units,
-                |view, data| cache.built(view, data).ok(),
+                |view, data| cache.built_ready(view, data),
             );
         self.sync_origin_planes(&cx.read());
         self.apply_plane_pick(cx);
@@ -158,6 +158,7 @@ impl PartWorkspace {
         self.sync_value_box(&cx.read());
         cx.viewport.update(cx.view.clone());
         self.cache.retain(cx.view);
+        self.settle_landed(cx);
         self.sync_field(cx);
         self.sync_preview(&cx.read());
         Self::sync_shown_axis(&cx.read());
@@ -173,6 +174,27 @@ impl PartWorkspace {
         self.sync_pattern_highlight(&cx.read());
         Self::sync_picked_image(&cx.read());
         placement
+    }
+
+    /// Once the model landed, drops the picks it lost and keeps the sizes of
+    /// the finished step, unless the step failed there.
+    fn settle_landed(&mut self, cx: &mut Cx<'_>) {
+        if self.cache.building(cx.data) {
+            return;
+        }
+        if self.recheck_picks {
+            self.drop_vanished_picks(&cx.read());
+        }
+        let Some((step, operation)) = self.sizes_to_remember.take() else {
+            return;
+        };
+        let failed = self
+            .cache
+            .shown_ready(cx.view, cx.data)
+            .is_none_or(|shown| shown.model().errors.iter().any(|e| e.step == step));
+        if !failed {
+            cx.shared.last_sizes.remember(&operation);
+        }
     }
 }
 

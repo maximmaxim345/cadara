@@ -61,7 +61,7 @@ impl GhostMesh {
         let mut indices: Vec<u32> = Vec::new();
         let mut edges = Vec::new();
         for shape in shapes {
-            let Ok(mapped) = shape.mesh_mapped(0.01) else {
+            let Ok(mapped) = shape.mesh_mapped(DEFLECTION) else {
                 continue;
             };
             let offset = vertices.len() as u32;
@@ -176,6 +176,20 @@ fn semantic_name(names: &NameRegistry, sub: &Shape) -> Option<TopoName> {
     names.name_of(sub).cloned()
 }
 
+/// How far the view's triangles may stray from the model, in millimeters.
+const DEFLECTION: f64 = 0.01;
+
+/// Triangulates `built` and its preview as [`rich_mesh`] does, which keeps the triangles in
+/// the model, so meshing it later only reads them.
+pub fn triangulate(built: &BuiltModel) {
+    let _ = built.shape.mesh_mapped(DEFLECTION);
+    if let Some(preview) = &built.preview {
+        for shape in preview.added.iter().chain(&preview.removed) {
+            let _ = shape.mesh_mapped(DEFLECTION);
+        }
+    }
+}
+
 /// Meshes a built model and attributes every triangle span and polyline to
 /// its topological name.
 #[must_use]
@@ -185,7 +199,7 @@ fn semantic_name(names: &NameRegistry, sub: &Shape) -> Option<TopoName> {
 )]
 pub fn rich_mesh(built: &BuiltModel) -> RichMesh {
     // A shape the kernel can't mesh draws nothing, its failure logged.
-    let mapped = built.shape.mesh_mapped(0.01).ok();
+    let mapped = built.shape.mesh_mapped(DEFLECTION).ok();
     let mapped = mapped.as_ref();
     let vertices: Vec<Vertex> = mapped
         .map_or(&[][..], MappedMesh::vertices)

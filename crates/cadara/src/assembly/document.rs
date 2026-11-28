@@ -97,7 +97,7 @@ impl AssemblyWorkspace {
 
     /// The assembly as this session shows it, with its errors and which parts its joints moved.
     pub(crate) fn built(&self, cx: &ViewCx<'_>) -> Option<Arc<BuiltAssembly>> {
-        match self.cache.shown(cx.view, self.data)? {
+        match self.cache.shown_ready(cx.view, self.data)? {
             model_cache::Shown::Assembly(built) => Some(built),
             model_cache::Shown::Part(_) => None,
         }

@@ -90,15 +90,13 @@ pub struct ModelNode {
 
 #[node(ModelNode)]
 fn run(&self, project: &ProjectState) -> SharedModel {
-    SharedModel(
-        self.cache
-            .0
-            .shown_tracked(project, self.data_uuid)
-            .map_or_else(
-                || std::sync::Arc::new(PersistentData::default().build()),
-                |(shown, _)| std::sync::Arc::clone(shown.model()),
-            ),
-    )
+    self.cache
+        .0
+        .shown_tracked(project, self.data_uuid)
+        .map_or_else(
+            || SharedModel(std::sync::Arc::new(PersistentData::default().build()), true),
+            |(shown, settled)| SharedModel(std::sync::Arc::clone(shown.model()), settled),
+        )
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -260,6 +258,7 @@ pub fn run(
         fit_if_covered(
             &mut state,
             &event.event,
+            mesh.model.as_ref().is_none_or(|model| model.1),
             |step| part.is_none() || session.draft.as_ref().map(|d| d.step.id) == Some(step),
             &scene.points,
             event.bounds,

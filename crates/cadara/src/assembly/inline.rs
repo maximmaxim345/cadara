@@ -16,10 +16,12 @@ impl AssemblyWorkspace {
         self.picker = None;
         self.close_analysis(&cx.read());
         let view = Arc::clone(cx.view);
-        let placement = self.cache.built(cx.view, self.data).map_or_else(
-            |_| Placement::default(),
-            |scene| assembly_module::build::placement_beside(&scene, None),
-        );
+        let placement = self
+            .cache
+            .built_ready(cx.view, self.data)
+            .map_or_else(Placement::default, |scene| {
+                assembly_module::build::placement_beside(&scene, None)
+            });
         let mut cb = ChangeBuilder::from(view.as_ref());
         match assembly_module::new_inline_part(&view, &mut cb, cx.data, placement) {
             Ok(part) => {
