@@ -287,6 +287,12 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   without a corner, up to a corner, a branch or where the chain closes, like
   Fusion's chain selection. A click on a curve of the picked chain drops it.
   A sweep that intersects itself or has no volume fails, naming the cause.
+  The Guide rail of a `Path + guide rail` sweep and the optional Centerline
+  of a Loft pick tangent chains the same way, and a dialog never opens
+  picking into the empty Centerline. A Path sweep has Orientation
+  (Perpendicular or Parallel), Taper angle and, while Perpendicular, Twist
+  angle, a guide rail sweep Profile scaling (None or Scale) instead
+  (`docs/specs/sweep-loft.md`).
 - A sketch on a model face has its origin at the world origin projected onto
   the face. Datums and images on a face center on the face, holes on the
   first click.
@@ -342,7 +348,8 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   click (the body entry selects its Parts row), and the release of the
   held press clicks nothing. Sketch mode has no pick list.
 - A sketch hides once a built step builds from its regions or curves
-  (Extrude, Revolve, Sweep profile and path, Loft sections), like in Fusion.
+  (Extrude, Revolve, Sweep profile, path and guide rail, Loft sections and
+  centerline), like in Fusion.
   Its eye shows it again and that choice sticks, also when another step
   uses it later. Hiding it again returns it to that default. A step dialog
   shows the sketches it reads while it is open without opening their eye,

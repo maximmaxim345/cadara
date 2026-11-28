@@ -11,6 +11,7 @@ use modeling_module::operation::{
     fillet::FilletTarget,
     pattern::{Axis, AxisRef, Pattern, PatternSource, WorldAxis},
     sketch::{Plane, PlaneFrame, ResolvedFrame, SketchEntity, SketchPlane},
+    sweep::CurveChain,
     ModelingOperation,
 };
 use modeling_module::persistent_data::{BuiltModel, Step};
@@ -40,7 +41,9 @@ pub enum PickField {
     Features,
     Bodies,
     Path,
+    GuideRail,
     Sections,
+    Centerline,
     MoveBody,
 }
 
@@ -57,7 +60,7 @@ impl PickField {
             Self::Plane => PickMode::Plane,
             Self::Edges => PickMode::Edges,
             Self::Axis => PickMode::Axis,
-            Self::Path => PickMode::Curves,
+            Self::Path | Self::GuideRail | Self::Centerline => PickMode::Curves,
             Self::Centers => PickMode::Points,
         }
     }
@@ -86,8 +89,16 @@ impl PickField {
                 | ProfileError::MissingRegion(_)
                 | ProfileError::MissingFace,
             ) => Self::Profiles,
-            WalkError::Profile(ProfileError::MissingPathSketch | ProfileError::MissingPath) => {
-                Self::Path
+            WalkError::Profile(
+                ProfileError::MissingPathSketch
+                | ProfileError::MissingPath
+                | ProfileError::ClosedPath,
+            ) => Self::Path,
+            WalkError::Profile(ProfileError::MissingGuide | ProfileError::GuideWire) => {
+                Self::GuideRail
+            }
+            WalkError::Profile(ProfileError::MissingCenterline | ProfileError::CenterlineWire) => {
+                Self::Centerline
             }
             WalkError::Hole(HoleError::Plane(_)) => Self::Centers,
             WalkError::Plane(_)
@@ -108,9 +119,17 @@ impl PickField {
         })
     }
 
+    /// Whether the step builds with the field empty.
+    pub const fn optional(self) -> bool {
+        matches!(self, Self::Centerline)
+    }
+
     /// Picks on model topology need the model without the draft's own changes.
     pub const fn picks_model(self) -> bool {
-        !matches!(self, Self::Profiles | Self::Path | Self::Sections)
+        !matches!(
+            self,
+            Self::Profiles | Self::Path | Self::GuideRail | Self::Sections | Self::Centerline
+        )
     }
 
     pub const fn label(self, operation: &ModelingOperation) -> &'static str {
@@ -137,7 +156,9 @@ impl PickField {
             Self::Features => "Features",
             Self::Bodies => "Bodies",
             Self::Path => "Path",
+            Self::GuideRail => "Guide rail",
             Self::Sections => "Sections",
+            Self::Centerline => "Centerline",
             Self::MoveBody => "Body",
         }
     }
@@ -152,8 +173,9 @@ impl PickField {
             Self::Plane => PLANE_PLACEHOLDER,
             Self::Features => "Pick faces of features",
             Self::Bodies => "Pick faces or rows of bodies",
-            Self::Path => "Pick a sketch curve",
+            Self::Path | Self::GuideRail => "Pick a sketch curve",
             Self::Sections => "Pick a region per sketch",
+            Self::Centerline => "Optional, pick a sketch curve",
             Self::Edges => "Pick edges",
             Self::OpenFaces => "Pick faces",
             Self::Axis => "Pick a line, edge, face or axis",
@@ -189,8 +211,11 @@ impl PickField {
             }
             ModelingOperation::Extrude(_) => vec![Self::Profiles],
             ModelingOperation::Revolve(_) => vec![Self::Profiles, Self::Axis],
+            ModelingOperation::Sweep(s) if s.guide.is_some() => {
+                vec![Self::Profiles, Self::Path, Self::GuideRail]
+            }
             ModelingOperation::Sweep(_) => vec![Self::Profiles, Self::Path],
-            ModelingOperation::Loft(_) => vec![Self::Sections],
+            ModelingOperation::Loft(_) => vec![Self::Sections, Self::Centerline],
             ModelingOperation::Pattern(p) => vec![
                 match p.source() {
                     PatternSource::Features(_) => Self::Features,
@@ -210,12 +235,12 @@ impl PickField {
         }
     }
 
-    /// The field a dialog opens picking into: the first empty one, else the
-    /// first when picking it keeps the preview.
+    /// The field a dialog opens picking into: the first empty one that the
+    /// step needs, else the first when picking it keeps the preview.
     pub fn opening(operation: &ModelingOperation) -> Option<Self> {
         Self::fields(operation)
             .into_iter()
-            .find(|f| f.summary(operation).is_none())
+            .find(|f| !f.optional() && f.summary(operation).is_none())
             .or_else(|| Self::first(operation).filter(|f| !f.picks_model()))
     }
 
@@ -232,6 +257,13 @@ impl PickField {
             (Self::Profiles, ModelingOperation::Revolve(r)) => profile_summary(&r.regions),
             (Self::Profiles, ModelingOperation::Sweep(s)) => profile_summary(&s.regions),
             (Self::Path, ModelingOperation::Sweep(s)) => count(s.path.len(), "curve", "curves"),
+            (Self::GuideRail, ModelingOperation::Sweep(s)) => s
+                .guide
+                .as_ref()
+                .and_then(|g| count(g.rail.curves.len(), "curve", "curves")),
+            (Self::Centerline, ModelingOperation::Loft(l)) => {
+                count(l.centerline.curves.len(), "curve", "curves")
+            }
             (Self::Sections, ModelingOperation::Loft(l)) => {
                 count(l.sections.len(), "sketch", "sketches")
             }
@@ -296,7 +328,13 @@ impl PickField {
                 s.regions = RegionSelection::Regions(vec![]);
             }
             (Self::Path, ModelingOperation::Sweep(s)) => s.path.clear(),
+            (Self::GuideRail, ModelingOperation::Sweep(s)) => {
+                if let Some(guide) = &mut s.guide {
+                    guide.rail.curves.clear();
+                }
+            }
             (Self::Sections, ModelingOperation::Loft(l)) => l.sections.clear(),
+            (Self::Centerline, ModelingOperation::Loft(l)) => l.centerline.curves.clear(),
             (Self::Features, ModelingOperation::Pattern(p)) => {
                 *p.source_mut() = PatternSource::Features(Vec::new());
             }
@@ -404,6 +442,14 @@ impl PickField {
             }
             (Self::Path, ModelingOperation::Sweep(s)) => {
                 state.picked_curves = s.path.iter().map(|e| (s.path_sketch, *e)).collect();
+            }
+            (Self::GuideRail, ModelingOperation::Sweep(s)) => {
+                if let Some(guide) = &s.guide {
+                    state.picked_curves = chain_picks(&guide.rail);
+                }
+            }
+            (Self::Centerline, ModelingOperation::Loft(l)) => {
+                state.picked_curves = chain_picks(&l.centerline);
             }
             (Self::Sections, ModelingOperation::Loft(l)) => {
                 state.picked_regions = l
@@ -560,7 +606,20 @@ impl PickField {
             (Self::Profiles, ModelingOperation::Sweep(s)) => {
                 (s.profile_sketch, s.regions) = read_profiles(state, s.profile_sketch, steps);
             }
-            (Self::Path, ModelingOperation::Sweep(s)) => read_path(s, state, steps),
+            (Self::Path, ModelingOperation::Sweep(s)) => {
+                read_chain(&mut s.path_sketch, &mut s.path, state, steps);
+            }
+            (Self::GuideRail, ModelingOperation::Sweep(s)) => {
+                if let Some(guide) = &mut s.guide {
+                    read_chain(&mut guide.rail.sketch, &mut guide.rail.curves, state, steps);
+                }
+            }
+            (Self::Centerline, ModelingOperation::Loft(l)) => read_chain(
+                &mut l.centerline.sketch,
+                &mut l.centerline.curves,
+                state,
+                steps,
+            ),
             (Self::Sections, ModelingOperation::Loft(l)) => {
                 // One section per sketch, in pick order.
                 let mut sections: Vec<Uuid> = Vec::new();
@@ -1116,27 +1175,32 @@ fn seed_regions(
     seeded
 }
 
-/// A picked curve takes its tangent chain as the path, unpicking a curve of the path drops it.
-fn read_path(
-    sweep: &mut modeling_module::operation::sweep::Sweep,
+/// A picked curve takes its tangent chain into the field, unpicking a curve of the chain drops it.
+fn read_chain(
+    chain_sketch: &mut Uuid,
+    chain: &mut Vec<Uuid>,
     state: &mut ModelingViewportState,
     steps: &[Step],
 ) {
-    let held: Vec<(Uuid, Uuid)> = sweep.path.iter().map(|e| (sweep.path_sketch, *e)).collect();
+    let held: Vec<(Uuid, Uuid)> = chain.iter().map(|e| (*chain_sketch, *e)).collect();
     if let Some(&(sketch, entity)) = state.picked_curves.iter().rev().find(|c| !held.contains(c)) {
         let walked = state
             .walked_sketches
             .iter()
             .find(|(id, _, _)| *id == sketch)
             .map(|(_, _, walked)| walked);
-        sweep.path_sketch = sketch;
-        sweep.path = walked
+        *chain_sketch = sketch;
+        *chain = walked
             .or_else(|| sketch_of(steps, sketch))
             .map_or_else(|| vec![entity], |s| s.tangent_chain(entity));
     } else if held.iter().any(|c| !state.picked_curves.contains(c)) {
-        sweep.path.clear();
+        chain.clear();
     }
-    state.picked_curves = sweep.path.iter().map(|e| (sweep.path_sketch, *e)).collect();
+    state.picked_curves = chain.iter().map(|e| (*chain_sketch, *e)).collect();
+}
+
+fn chain_picks(chain: &CurveChain) -> Vec<(Uuid, Uuid)> {
+    chain.curves.iter().map(|c| (chain.sketch, *c)).collect()
 }
 
 fn sketch_of(steps: &[Step], id: Uuid) -> Option<&modeling_module::operation::sketch::Sketch> {

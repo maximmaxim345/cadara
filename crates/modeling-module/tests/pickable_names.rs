@@ -7,6 +7,7 @@ use modeling_module::operation::shell::Shell;
 use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchChange, SketchEntity, SketchPlane, SketchPoint,
 };
+use modeling_module::operation::sweep::CurveChain;
 use modeling_module::operation::{ModelingChange, ModelingOperation};
 use modeling_module::persistent_data::{BuiltModel, ModelingTransaction, PersistentData};
 use modeling_module::session_data::{Draft, DraftOrigin, SessionData};
@@ -229,6 +230,7 @@ fn everything_named_after_loft() {
         ModelingOperation::Loft(Loft {
             sections: vec![Uuid::from_u128(1), Uuid::from_u128(2)],
             mode: ExtrudeMode::Add,
+            centerline: CurveChain::default(),
         }),
     );
     assert_all_named(&pd.build());

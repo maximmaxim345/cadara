@@ -15,6 +15,7 @@ use modeling_module::operation::{
     fillet::Fillet,
     move_body::{default_pivot, MoveBody},
     sketch::{Sketch, SketchChange, SketchPlane},
+    sweep::{SweepGuide, SweepOrientation},
     ModelingChange, ModelingOperation,
 };
 use modeling_module::persistent_data::{Create, ModelingTransaction};
@@ -73,6 +74,11 @@ pub enum DraftMessage {
     SetPlane(SketchPlane),
     /// The Fillet or Chamfer switch of an edge step.
     SetEdgeKind(StepKind),
+    SetSweepOrientation(SweepOrientation),
+    /// The sweep's Type: along the path alone, or with a guide rail.
+    SetSweepGuided(bool),
+    /// The Profile scaling of a guide rail sweep.
+    SetGuideScale(bool),
 }
 
 impl PartWorkspace {
@@ -139,6 +145,32 @@ impl PartWorkspace {
             DraftMessage::FlipExtrude => self.edit_extrude_depth(cx, Extrude::flip),
             DraftMessage::SetPatternKind(kind) => self.set_pattern_kind(cx, *kind),
             DraftMessage::SetEdgeKind(kind) => self.pick_edge_kind(cx, *kind),
+            DraftMessage::SetSweepOrientation(orientation) => self.edit_draft(cx, |op| {
+                if let ModelingOperation::Sweep(s) = op {
+                    s.orientation = *orientation;
+                }
+            }),
+            DraftMessage::SetSweepGuided(guided) => {
+                self.edit_draft(cx, |op| {
+                    if let ModelingOperation::Sweep(s) = op {
+                        if s.guide.is_some() != *guided {
+                            s.guide = guided.then(SweepGuide::default);
+                        }
+                    }
+                });
+                if *guided {
+                    self.activate_field(cx, PickField::GuideRail);
+                } else if self.active_field == Some(PickField::GuideRail) {
+                    self.deactivate_field(cx);
+                }
+            }
+            DraftMessage::SetGuideScale(scale) => self.edit_draft(cx, |op| {
+                if let ModelingOperation::Sweep(s) = op {
+                    if let Some(guide) = &mut s.guide {
+                        guide.scale = *scale;
+                    }
+                }
+            }),
             DraftMessage::SetPatternObjects(objects) => self.set_pattern_objects(cx, *objects),
             DraftMessage::TogglePatternNewBody => self.edit_draft(cx, |op| {
                 if let ModelingOperation::Pattern(p) = op {

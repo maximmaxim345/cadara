@@ -192,6 +192,16 @@ pub enum ProfileError {
     MissingPath,
     #[error("The sweep path could not form a spine wire.")]
     PathWire,
+    #[error("The sweep guide rail sketch or one of its curves does not exist.")]
+    MissingGuide,
+    #[error("The sweep guide rail could not form a wire.")]
+    GuideWire,
+    #[error("The sweep could not follow the guide rail.")]
+    GuideFailed,
+    #[error("The taper shrinks the profile to nothing before the path ends.")]
+    TaperVanishes,
+    #[error("Twist and taper need a path with two ends.")]
+    ClosedPath,
     #[error("The sweep has no volume. The profile must sit on the start of the path, across it.")]
     SweepFlat,
     #[error(
@@ -202,6 +212,12 @@ pub enum ProfileError {
     LoftSection,
     #[error("The loft sections are incompatible or failed in the kernel.")]
     LoftSections,
+    #[error("The loft centerline sketch or one of its curves does not exist.")]
+    MissingCenterline,
+    #[error("The loft centerline could not form a wire.")]
+    CenterlineWire,
+    #[error("The sections can't be lofted along the centerline.")]
+    LoftCenterline,
     #[error("The {0} failed in the kernel.")]
     Kernel(ProfileFeature),
     #[error("The {0} boolean failed in the kernel.")]

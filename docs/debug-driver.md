@@ -23,7 +23,8 @@ app while it idles, so commands and shots stay fast with a hidden window.
 `msg field:NAME` and `msg clear:NAME` take the selection field names
 `profiles`, `endface`, `edges`, `faces`, `axis` (the Axis or Direction field
 of a Revolve or Pattern), `centers`, `plane` (the Plane field of a Datum,
-Mirror or Image), `features`, `bodies`, `path`, `sections` and `body`.
+Mirror or Image), `features`, `bodies`, `path`, `guide` (a sweep's Guide
+rail), `sections`, `centerline` (a loft's Centerline) and `body`.
 
 `dump` logs how the document and the selection fit each tool
 (`debug dump tools:`): `Complete` or `Partial` with what the tool drops of
@@ -123,6 +124,11 @@ picked face.
 `msg extent:<blind|symmetric|through|toface>` and
 `msg emode:<add|subtract|newbody>` set the Extrude options, and `msg flip`
 presses its Flip.
+`msg sweeptype:<path|guide>` sets the Sweep's Type (`guide` also starts
+picking its Guide rail), `msg orientation:<perpendicular|parallel>` its
+Orientation and `msg scaling:<none|scale>` the Profile scaling of a guide rail
+sweep. `msg value:taper_angle=<deg>` and `msg value:twist_angle=<deg>` type
+into its Taper and Twist angles.
 `msg axis:<x|y|z>` puts that origin axis into the Axis field of a Revolve or
 Pattern, and `msg flip` presses the field's Flip. `dump` logs the drafted
 axis, the axis drawn in the view (`shown`) and the one under the cursor

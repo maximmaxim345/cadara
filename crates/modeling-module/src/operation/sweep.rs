@@ -2,9 +2,10 @@
 
 use super::extrude::{ExtrudeMode, RegionSelection};
 use serde::{Deserialize, Serialize};
+use std::hash::{Hash, Hasher};
 use uuid::Uuid;
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Sweep {
     pub profile_sketch: Uuid,
     pub regions: RegionSelection,
@@ -12,6 +13,66 @@ pub struct Sweep {
     /// Sketch entities swept along, in the path sketch, end to end. Empty until picked.
     pub path: Vec<Uuid>,
     pub mode: ExtrudeMode,
+    pub orientation: SweepOrientation,
+    /// Turn about the path from the profile to the path's far end, in radians.
+    /// Perpendicular sweeps only.
+    pub twist: f64,
+    /// Angle the profile grows at along the path, in radians, negative shrinks.
+    pub taper: f64,
+    /// `None` sweeps along the path alone.
+    pub guide: Option<SweepGuide>,
+}
+
+/// How a sweep's profile keeps its orientation along the path.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+pub enum SweepOrientation {
+    /// Turns with the path.
+    #[default]
+    Perpendicular,
+    /// Keeps the orientation it was drawn in.
+    Parallel,
+}
+
+/// Sketch curves of one sketch, end to end. Empty until picked.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+pub struct CurveChain {
+    pub sketch: Uuid,
+    pub curves: Vec<Uuid>,
+}
+
+/// A rail the profile turns toward along the path.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+pub struct SweepGuide {
+    pub rail: CurveChain,
+    /// Scales the profile to keep touching the rail.
+    pub scale: bool,
+}
+
+impl Sweep {
+    /// Whether the sweep needs more than a plain pipe along its path.
+    #[must_use]
+    pub fn has_options(&self) -> bool {
+        self.guide.is_some()
+            || self.orientation == SweepOrientation::Parallel
+            || self.twist != 0.0
+            || self.taper != 0.0
+    }
+}
+
+impl Eq for Sweep {}
+
+impl Hash for Sweep {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.profile_sketch.hash(state);
+        self.regions.hash(state);
+        self.path_sketch.hash(state);
+        self.path.hash(state);
+        self.mode.hash(state);
+        self.orientation.hash(state);
+        self.twist.to_bits().hash(state);
+        self.taper.to_bits().hash(state);
+        self.guide.hash(state);
+    }
 }
 
 impl Default for Sweep {
@@ -22,17 +83,42 @@ impl Default for Sweep {
             path_sketch: Uuid::nil(),
             path: Vec::new(),
             mode: ExtrudeMode::Add,
+            orientation: SweepOrientation::Perpendicular,
+            twist: 0.0,
+            taper: 0.0,
+            guide: None,
         }
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum SweepChange {
     SetProfileSketch(Uuid),
     SetRegions(RegionSelection),
     SetPathSketch(Uuid),
     SetPath(Vec<Uuid>),
     SetMode(ExtrudeMode),
+    SetOrientation(SweepOrientation),
+    SetTwist(f64),
+    SetTaper(f64),
+    SetGuide(Option<SweepGuide>),
+}
+
+impl Eq for SweepChange {}
+
+impl Hash for SweepChange {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        std::mem::discriminant(self).hash(state);
+        match self {
+            Self::SetProfileSketch(id) | Self::SetPathSketch(id) => id.hash(state),
+            Self::SetRegions(r) => r.hash(state),
+            Self::SetPath(path) => path.hash(state),
+            Self::SetMode(m) => m.hash(state),
+            Self::SetOrientation(o) => o.hash(state),
+            Self::SetTwist(a) | Self::SetTaper(a) => a.to_bits().hash(state),
+            Self::SetGuide(g) => g.hash(state),
+        }
+    }
 }
 
 impl crate::operation::Operation for Sweep {
@@ -45,6 +131,10 @@ impl crate::operation::Operation for Sweep {
             SweepChange::SetPathSketch(id) => self.path_sketch = id,
             SweepChange::SetPath(path) => self.path = path,
             SweepChange::SetMode(m) => self.mode = m,
+            SweepChange::SetOrientation(o) => self.orientation = o,
+            SweepChange::SetTwist(a) => self.twist = a,
+            SweepChange::SetTaper(a) => self.taper = a,
+            SweepChange::SetGuide(g) => self.guide = g,
         }
     }
 
@@ -65,6 +155,18 @@ impl crate::operation::Operation for Sweep {
         if self.mode != target.mode {
             changes.push(SweepChange::SetMode(target.mode));
         }
+        if self.orientation != target.orientation {
+            changes.push(SweepChange::SetOrientation(target.orientation));
+        }
+        if self.twist.to_bits() != target.twist.to_bits() {
+            changes.push(SweepChange::SetTwist(target.twist));
+        }
+        if self.taper.to_bits() != target.taper.to_bits() {
+            changes.push(SweepChange::SetTaper(target.taper));
+        }
+        if self.guide != target.guide {
+            changes.push(SweepChange::SetGuide(target.guide.clone()));
+        }
         changes
     }
 }
@@ -78,6 +180,10 @@ impl SweepChange {
             Self::SetPathSketch(_) => "Set path sketch",
             Self::SetPath(_) => "Set path",
             Self::SetMode(_) => "Set mode",
+            Self::SetOrientation(_) => "Set orientation",
+            Self::SetTwist(_) => "Set twist",
+            Self::SetTaper(_) => "Set taper",
+            Self::SetGuide(_) => "Set guide rail",
         }
     }
 }

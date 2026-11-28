@@ -16,6 +16,7 @@ use modeling_module::operation::{
     extrude::ExtrudeMode,
     pattern::WorldAxis,
     sketch::{Plane, SketchConstraint, SketchPlane},
+    sweep::SweepOrientation,
     ModelingOperation,
 };
 use modeling_module::session_data::SketchTool;
@@ -702,7 +703,9 @@ impl PartWorkspace {
                     "bodies" => PickField::Bodies,
                     "plane" => PickField::Plane,
                     "path" => PickField::Path,
+                    "guide" => PickField::GuideRail,
                     "sections" => PickField::Sections,
+                    "centerline" => PickField::Centerline,
                     "body" => PickField::MoveBody,
                     _ => return None,
                 };
@@ -723,6 +726,21 @@ impl PartWorkspace {
                 "add" => ExtrudeMode::Add,
                 "subtract" => ExtrudeMode::Subtract,
                 "newbody" => ExtrudeMode::NewBody,
+                _ => return None,
+            })),
+            "sweeptype" => Message::Draft(DraftMessage::SetSweepGuided(match arg {
+                "path" => false,
+                "guide" => true,
+                _ => return None,
+            })),
+            "orientation" => Message::Draft(DraftMessage::SetSweepOrientation(match arg {
+                "perpendicular" => SweepOrientation::Perpendicular,
+                "parallel" => SweepOrientation::Parallel,
+                _ => return None,
+            })),
+            "scaling" => Message::Draft(DraftMessage::SetGuideScale(match arg {
+                "none" => false,
+                "scale" => true,
                 _ => return None,
             })),
             "constraint" => Message::Constraint(ConstraintMessage::ConstraintButton(

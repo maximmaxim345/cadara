@@ -103,6 +103,7 @@ fn sweep_step() -> ModelingOperation {
         path_sketch: Uuid::from_u128(PATH),
         path: vec![Uuid::from_u128(PATH_ENTITY)],
         mode: ExtrudeMode::Add,
+        ..Sweep::default()
     })
 }
 
@@ -403,6 +404,7 @@ fn sweep_with_missing_path_entity_reports_error() {
             path_sketch: Uuid::from_u128(PATH),
             path: vec![Uuid::from_u128(999)],
             mode: ExtrudeMode::Add,
+            ..Sweep::default()
         }),
     );
     let built = pd.build();

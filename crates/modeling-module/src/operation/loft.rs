@@ -1,6 +1,7 @@
 //! Loft steps: skin a solid through ordered section sketches of one region each.
 
 use super::extrude::ExtrudeMode;
+use super::sweep::CurveChain;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -9,12 +10,15 @@ pub struct Loft {
     /// Section sketch step ids, in loft order.
     pub sections: Vec<Uuid>,
     pub mode: ExtrudeMode,
+    /// The transitions between the sections follow it, empty for none.
+    pub centerline: CurveChain,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum LoftChange {
     SetSections(Vec<Uuid>),
     SetMode(ExtrudeMode),
+    SetCenterline(CurveChain),
 }
 
 impl crate::operation::Operation for Loft {
@@ -24,6 +28,7 @@ impl crate::operation::Operation for Loft {
         match change {
             LoftChange::SetSections(s) => self.sections = s,
             LoftChange::SetMode(m) => self.mode = m,
+            LoftChange::SetCenterline(c) => self.centerline = c,
         }
     }
 
@@ -35,6 +40,9 @@ impl crate::operation::Operation for Loft {
         if self.mode != target.mode {
             changes.push(LoftChange::SetMode(target.mode));
         }
+        if self.centerline != target.centerline {
+            changes.push(LoftChange::SetCenterline(target.centerline.clone()));
+        }
         changes
     }
 }
@@ -45,6 +53,7 @@ impl LoftChange {
         match self {
             Self::SetSections(_) => "Set sections",
             Self::SetMode(_) => "Set mode",
+            Self::SetCenterline(_) => "Set centerline",
         }
     }
 }
