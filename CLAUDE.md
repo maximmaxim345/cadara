@@ -256,11 +256,9 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   frames the scene into the free area once the sketch dialog has its size.
   An empty sketch puts its origin at the center of the free area, which in
   sketch mode also leaves out the suggestion bar. The camera realigns
-  whenever the active sketch's resolved frame changes. A typed dimension
-  that changes the sketch frames it like an opening dialog does, once no
-  button is down, when the sketch reaches under a panel, the bar or out of
-  the view, and after a zoom the user chose zooms out too when a pan cannot
-  fit it. Finish, Cancel and leaving the sketch drop that request.
+  whenever the active sketch's resolved frame changes. A typed dimension or
+  a parameter it reads never moves the camera, also when the sketch then
+  reaches under a panel or out of the view.
 - Sketch frames follow the standard views: X is the screen right and Y the
   screen up of the view facing the sketch (XY opens as TOP, XZ as FRONT, YZ
   and a +X face as RIGHT). Faces facing straight up or down keep world X as
@@ -774,8 +772,9 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   (`part/value_box.rs`) with the number's label, value and unit. A
   click types into it, Enter or a click outside keeps the value, Esc puts
   the old one back. A kept value that changed the number frames the scene
-  like a typed sketch dimension when the draft reaches under a panel or
-  out of the view, unless a press in the view kept it. Lengths snap by
+  like an opening dialog when the draft reaches under a panel or out of
+  the view, and after a zoom the user chose zooms out too when a pan cannot
+  fit it, unless a press in the view kept it. Lengths snap by
   size: 0.1 mm below 1 mm, then 1, 10 and 100 mm from 1, 10 and 100 mm,
   never finer than a step that spans 4 px on screen (8 px for a finger).
   Angles snap to 15, 5 or 1 degree as the knob's circle has a radius

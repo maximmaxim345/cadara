@@ -248,7 +248,7 @@ impl PartWorkspace {
         self.update_tree(cx, &crate::part::design_panel::StepMessage::AcceptStep)
     }
 
-    /// Keeps what was typed, framing the scene like a typed dimension when it changed the number.
+    /// Keeps what was typed, framing the scene when it changed the number.
     fn end_number_edit(&mut self) -> bool {
         let Some(edit) = self.number_edit.take() else {
             return false;

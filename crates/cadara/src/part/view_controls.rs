@@ -136,10 +136,9 @@ impl PartWorkspace {
         );
     }
 
-    /// Frames the scene beside the dialog after a typed dimension or draft number, if it reaches under a panel.
+    /// Frames the scene beside the dialog after a typed draft number, if it reaches under a panel.
     pub(crate) fn request_typed_fit(&mut self, cx: &ViewCx<'_>) {
-        let sketching = Self::session(cx).active_sketch.is_some();
-        if !sketching && Self::draft(cx).is_none() {
+        if Self::session(cx).active_sketch.is_some() || Self::draft(cx).is_none() {
             self.typed_fit_pending = false;
             cx.viewport
                 .state
@@ -153,19 +152,10 @@ impl PartWorkspace {
             .state
             .plugin_state::<ModelingViewportState>()
             .is_some_and(|s| s.recognizer.holding());
-        // A typed dimension frames once the button is up, a press drops a typed draft number's framing.
-        if self.typed_fit_pending && holding && !sketching {
-            self.typed_fit_pending = false;
-        }
-        if self.typed_fit_pending && !holding {
-            self.typed_fit_pending = false;
+        if std::mem::take(&mut self.typed_fit_pending) && !holding {
             let fit = FitIfCovered {
                 draft: Self::draft(cx).map(|d| d.step.id),
-                covers: if sketching {
-                    Self::sketch_covers(cx)
-                } else {
-                    crate::view_frame::covers(cx.viewport, &cx.layout, cx.shared.dialog_height)
-                },
+                covers: crate::view_frame::covers(cx.viewport, &cx.layout, cx.shared.dialog_height),
                 zoom_out: true,
             };
             cx.viewport

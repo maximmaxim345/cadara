@@ -137,7 +137,7 @@ pub struct PartWorkspace {
     value_drag_history: Option<usize>,
     /// The number a handle drag rests at zero on, and whether that turned the draft's preview off.
     zero_rest: Option<(crate::part::numbers::Number, bool)>,
-    /// A typed dimension or draft number changed the model, which frames into the free view.
+    /// A typed draft number changed the model, which frames into the free view.
     typed_fit_pending: bool,
 }
 
