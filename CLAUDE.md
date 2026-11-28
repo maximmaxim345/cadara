@@ -267,7 +267,8 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   the side face rule and jump like the camera does (accepted for 0.1).
 - The Plane field of Datum, Mirror and Image picks like the sketch plane
   picker: the origin planes show and sit as XY, XZ and YZ buttons under the
-  field (in the Sketch dialog too), datum planes and flat faces pick too, the
+  field (the Sketch dialog has none, its origin planes pick in the view),
+  datum planes and flat faces pick too, the
   plane under the cursor names itself and the held plane is tinted. A face
   under the cursor wins over the origin planes, which pick only where no face
   is hit, while datums compete with faces by depth and hidden datums never

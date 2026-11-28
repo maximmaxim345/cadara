@@ -32,13 +32,7 @@ impl PartWorkspace {
                 .map(|(prompt, blink)| icara::prompt_line(prompt, blink))
         };
         let gap = if prompt.is_some() { 8.0 } else { 0.0 };
-        let held = (self.plane_pick != Some(PlanePick::First)).then_some(&sketch.plane);
-        let mut body = column![column![
-            self.plane_chip(cx, &sketch.plane),
-            Self::origin_plane_buttons(held),
-        ]
-        .spacing(3)]
-        .spacing(8);
+        let mut body = column![self.plane_chip(cx, &sketch.plane)].spacing(8);
         let offset_error = self.offset_error(cx);
         if self.plane_pick.is_none() {
             body = body.push(self.number_field(
