@@ -302,8 +302,7 @@ impl App {
                     Item::Part(data) => self
                         .project_view_of(&path)
                         .and_then(|v| crate::assembly::inline_host(v, *data))
-                        .map(|(_, name)| name)
-                        .unwrap_or_default(),
+                        .map_or_default(|(_, name)| name),
                 };
                 return self.start_draft(Draft::Rename { item, name });
             }
@@ -930,8 +929,7 @@ impl Tree<'_> {
         let mut parts = self
             .view
             .open_data_by_id::<AssemblyModule>(primary)
-            .map(|a| a.persistent.parts().to_vec())
-            .unwrap_or_default();
+            .map_or_default(|a| a.persistent.parts().to_vec());
         parts.sort_by(|a, b| a.name.cmp(&b.name));
         parts
     }
@@ -1034,8 +1032,7 @@ impl Tree<'_> {
             name: name.into(),
             meta: location
                 .filter(|l| !l.is_empty())
-                .map(|l| format!("in {l}"))
-                .unwrap_or_default(),
+                .map_or_default(|l| format!("in {l}")),
             selected: self.app.home.selected.as_ref() == Some(&item),
             highlighted: false,
             drop_target: false,

@@ -71,7 +71,7 @@ impl WalkState<'_> {
                                 },
                                 parents: vec![],
                             },
-                            sub.clone(),
+                            sub,
                         );
                         break 'sections;
                     }

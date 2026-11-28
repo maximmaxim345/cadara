@@ -316,7 +316,7 @@ fn sketch_hover(
         state.model_picks = state.model_refs();
         state.sketch_region_hover = match (pick, active_tool, cursor) {
             (None, SketchTool::Select, Some(cursor)) => region_at(state, step_id, sketch, cursor)
-                .map(|boundary| {
+                .map_or_default(|boundary| {
                     let mut curves: Vec<Uuid> = boundary.iter().map(|key| key.entity).collect();
                     curves.retain(|c| {
                         state
@@ -325,8 +325,7 @@ fn sketch_hover(
                             .is_some_and(|pickable| pickable.contains(c))
                     });
                     curves
-                })
-                .unwrap_or_default(),
+                }),
             _ => Vec::new(),
         };
     } else {

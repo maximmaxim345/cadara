@@ -386,11 +386,7 @@ impl SketchPattern {
     pub fn source_points(&self, sketch: &Sketch) -> Vec<Uuid> {
         let mut points: Vec<Uuid> = Vec::new();
         for source in &self.sources {
-            for point in sketch
-                .entity(*source)
-                .map(|e| e.points())
-                .unwrap_or_default()
-            {
+            for point in sketch.entity(*source).map_or_default(|e| e.points()) {
                 if !points.contains(&point) {
                     points.push(point);
                 }

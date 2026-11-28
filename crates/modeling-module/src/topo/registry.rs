@@ -417,8 +417,7 @@ impl NameRegistry {
                 sorted.sort_by_key(|a| a.fingerprint);
                 sorted
                     .get(index as usize)
-                    .map(|l| vec![&l.shape])
-                    .unwrap_or_default()
+                    .map_or_default(|l| vec![&l.shape])
             }
             RefSelector::Single => {
                 if let [only] = live {

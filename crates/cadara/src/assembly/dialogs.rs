@@ -159,8 +159,7 @@ impl AssemblyWorkspace {
         self.numbers.get(&number).cloned().unwrap_or_else(|| {
             Self::draft(cx)
                 .and_then(|d| number.get(&d.item))
-                .map(|v| crate::ui::numbers::value_text(UNITS, number.unit(), v))
-                .unwrap_or_default()
+                .map_or_default(|v| crate::ui::numbers::value_text(UNITS, number.unit(), v))
         })
     }
 

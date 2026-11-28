@@ -343,8 +343,7 @@ impl Analysis {
         let stored = cx
             .view
             .open_data_by_id::<M>(cx.data)
-            .map(|data| M::sections(data.persistent_user).to_vec())
-            .unwrap_or_default();
+            .map_or_default(|data| M::sections(data.persistent_user).to_vec());
         let drafted = self.section.as_ref().and_then(SectionPanel::section);
         self.sections_lost = if stored
             .iter()

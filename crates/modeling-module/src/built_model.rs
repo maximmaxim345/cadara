@@ -172,13 +172,12 @@ impl BuiltModel {
         self.bodies
             .iter()
             .find(|body| body.id == *id)
-            .map(|body| {
+            .map_or_default(|body| {
                 body.shape
                     .faces()
                     .filter_map(|f| self.names.reference(&Shape::from_face(&f), &body.shape))
                     .collect()
             })
-            .unwrap_or_default()
     }
 
     /// References to the named edges bounding a face, outer and inner loops.

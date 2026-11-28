@@ -475,8 +475,7 @@ impl AssemblyWorkspace {
                     RowTarget::Instance(id) => Self::instance_name(&cx.read(), id),
                     RowTarget::Joint(id) => Self::assembly(&cx.read())
                         .joint(id)
-                        .map(|j| j.name.clone())
-                        .unwrap_or_default(),
+                        .map_or_default(|j| j.name.clone()),
                     RowTarget::Part(part) => Self::source_name(&cx.read(), part),
                 };
                 self.renaming = Some((target, text));

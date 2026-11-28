@@ -85,8 +85,7 @@ impl PartWorkspace {
         if !current {
             let preselection = state
                 .as_ref()
-                .map(|s| Preselection::of(s, self.body_selected.clone()))
-                .unwrap_or_default();
+                .map_or_default(|s| Preselection::of(s, self.body_selected.clone()));
             *cache = FitCache {
                 view: std::sync::Arc::downgrade(cx.view),
                 model,

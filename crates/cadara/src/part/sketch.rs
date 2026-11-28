@@ -121,8 +121,8 @@ impl PartWorkspace {
 
     /// Hands the viewport the widths of the active sketch's dimension pills, which its layout leaves room for.
     pub(crate) fn sync_dimension_widths(cx: &ViewCx<'_>) {
-        let widths: Vec<(Uuid, f64)> = Self::active_sketch(cx)
-            .map(|(step_id, sketch)| {
+        let widths: Vec<(Uuid, f64)> =
+            Self::active_sketch(cx).map_or_default(|(step_id, sketch)| {
                 let step = Self::step(cx, step_id);
                 sketch
                     .constraints
@@ -136,8 +136,7 @@ impl PartWorkspace {
                         Some((*id, dimension_layout::pill_width(&text)))
                     })
                     .collect()
-            })
-            .unwrap_or_default();
+            });
         cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| s.dimension_widths = widths);
@@ -154,8 +153,7 @@ impl PartWorkspace {
             .viewport
             .state
             .plugin_state::<ModelingViewportState>()
-            .map(|s| s.sketch_selection)
-            .unwrap_or_default();
+            .map_or_default(|s| s.sketch_selection);
         self.notify_copies(&sketch, &selection);
         let changes: Vec<SketchChange> = selection
             .iter()
@@ -279,8 +277,7 @@ impl PartWorkspace {
         let followed = walked
             .as_ref()
             .filter(|(built_from, _)| *built_from == sketch)
-            .map(|(_, walked)| followed_changes(&sketch, walked))
-            .unwrap_or_default();
+            .map_or_default(|(_, walked)| followed_changes(&sketch, walked));
         let changes: Vec<SketchChange> = followed.into_iter().chain(changes).collect();
         for change in &changes {
             sketch.apply_change(change.clone());

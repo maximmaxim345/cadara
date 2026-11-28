@@ -122,8 +122,7 @@ impl CurveDrag {
     fn points(&self, sketch: &Sketch) -> Vec<Uuid> {
         sketch
             .entity(self.curve)
-            .map(|entity| entity.points())
-            .unwrap_or_default()
+            .map_or_default(|entity| entity.points())
     }
 
     /// `sketch` with the rim point on the curve.

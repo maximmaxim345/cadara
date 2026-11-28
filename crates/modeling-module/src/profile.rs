@@ -809,8 +809,7 @@ pub(crate) fn pieces(sketch: &Sketch, entity: Uuid) -> Vec<Piece> {
     let cutters = |i: usize| -> Vec<Uuid> {
         unique
             .get(i % unique.len().max(1))
-            .map(|(_, cuts)| cuts.iter().filter_map(|(by, _)| *by).collect())
-            .unwrap_or_default()
+            .map_or_default(|(_, cuts)| cuts.iter().filter_map(|(by, _)| *by).collect())
     };
     let params: Vec<f64> = unique.iter().map(|(p, _)| *p).collect();
     parameter_spans(&geom, &params)

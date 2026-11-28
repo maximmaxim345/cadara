@@ -660,11 +660,10 @@ impl PartWorkspace {
             .viewport
             .state
             .plugin_state::<ModelingViewportState>()
-            .map(|s| {
+            .map_or_default(|s| {
                 let picked = picked_steps(&s);
                 (s.step_errors, s.step_warnings, picked)
-            })
-            .unwrap_or_default();
+            });
         let mut steps = Self::steps(cx);
         if let Some(draft) = &draft {
             draft.splice_into(&mut steps);

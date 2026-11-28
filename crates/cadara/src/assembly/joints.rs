@@ -413,16 +413,17 @@ impl AssemblyWorkspace {
         }
         let outlined: Vec<Uuid> = match (Self::draft_joint(&cx.read()), self.hovered_joint) {
             (Some(joint), _) => self.moved_by(&cx.read(), joint.id).into_iter().collect(),
-            (None, Some(hovered)) => Self::assembly(&cx.read())
-                .joint(hovered)
-                .map(|j| {
-                    [j.first.as_deref(), j.second.as_deref()]
-                        .into_iter()
-                        .flatten()
-                        .map(|s| s.instance)
-                        .collect()
-                })
-                .unwrap_or_default(),
+            (None, Some(hovered)) => {
+                Self::assembly(&cx.read())
+                    .joint(hovered)
+                    .map_or_default(|j| {
+                        [j.first.as_deref(), j.second.as_deref()]
+                            .into_iter()
+                            .flatten()
+                            .map(|s| s.instance)
+                            .collect()
+                    })
+            }
             (None, None) => Vec::new(),
         };
         cx.viewport

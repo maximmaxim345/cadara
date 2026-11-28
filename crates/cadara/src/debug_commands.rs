@@ -409,8 +409,7 @@ impl App {
             .map_or("none", Kind::label);
         let inline = self
             .inline_of(tab)
-            .map(|(_, name, host)| format!(" inline {name} in {host}"))
-            .unwrap_or_default();
+            .map_or_default(|(_, name, host)| format!(" inline {name} in {host}"));
         log::error!(
             "debug dump data: {} kind {kind}{inline} tab {}",
             tab.data.uuid(),

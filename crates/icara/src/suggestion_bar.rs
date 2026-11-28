@@ -20,11 +20,14 @@ const SPACING: f32 = 6.0;
 /// Space around the name and the tiles inside the bar.
 const PADDING: f32 = 5.0;
 /// Height of the bar.
-pub const HEIGHT: f32 = TILE_HEIGHT + 2.0 * PADDING;
+pub const HEIGHT: f32 = 2.0f32.mul_add(PADDING, TILE_HEIGHT);
 /// Width of a narrow bar.
-pub const NARROW_WIDTH: f32 = TILES * (NARROW_TILE_WIDTH + SPACING) - SPACING + 2.0 * PADDING;
+pub const NARROW_WIDTH: f32 = 2.0f32.mul_add(
+    PADDING,
+    TILES.mul_add(NARROW_TILE_WIDTH + SPACING, -SPACING),
+);
 /// Width of the bar.
-pub const WIDTH: f32 = LABEL_WIDTH + TILES * (TILE_WIDTH + SPACING) + 2.0 * PADDING;
+pub const WIDTH: f32 = 2.0f32.mul_add(PADDING, TILES.mul_add(TILE_WIDTH + SPACING, LABEL_WIDTH));
 /// How many tiles the bar has room for, so it keeps its place and size whatever it shows.
 pub const SLOTS: usize = 3;
 /// The tiles with `More`, as a width factor.

@@ -636,7 +636,7 @@ impl App {
                 .active(active)
                 .width(width)
                 .on_enter(Message::Tab(TabMessage::Enter(index))),
-                tip.clone(),
+                tip,
             ));
         }
         let strip = iced::widget::row![

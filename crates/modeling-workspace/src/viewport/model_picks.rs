@@ -379,8 +379,7 @@ pub(super) fn model_hover(
                     .iter()
                     .find(|f| f.name == hit.name && f.fingerprint == hit.fingerprint)
             })
-            .map(|face| face_snaps(mesh, face).iter().map(|s| s.point.at).collect())
-            .unwrap_or_default()
+            .map_or_default(|face| face_snaps(mesh, face).iter().map(|s| s.point.at).collect())
     } else {
         Vec::new()
     };

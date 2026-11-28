@@ -521,8 +521,7 @@ pub fn summarize(
             edited: edited.get(&d.id).copied().map(epoch_secs),
             parts: view
                 .open_data_by_id::<assembly_module::AssemblyModule>(d.primary())
-                .map(|a| a.persistent.parts().to_vec())
-                .unwrap_or_default(),
+                .map_or_default(|a| a.persistent.parts().to_vec()),
         })
         .collect();
     (documents, view.folders().into_iter().collect())

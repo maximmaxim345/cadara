@@ -37,8 +37,7 @@ impl AssemblyWorkspace {
                         .view
                         .owner_of(source)
                         .and_then(|d| cx.view.open_document(d))
-                        .map(|d| d.name().into_owned())
-                        .unwrap_or_default();
+                        .map_or_default(|d| d.name().into_owned());
                     format!("{name} already uses this assembly")
                 }
                 e => e.to_string(),

@@ -140,8 +140,7 @@ impl PartWorkspace {
         cx.viewport
             .state
             .plugin_state::<ModelingViewportState>()
-            .map(|s| (s.sketch_selection, s.constraint_picks))
-            .unwrap_or_default()
+            .map_or_default(|s| (s.sketch_selection, s.constraint_picks))
     }
 
     /// The model vertices and edges the constraint picks can take, stored by the constraint that uses them.
@@ -149,8 +148,7 @@ impl PartWorkspace {
         cx.viewport
             .state
             .plugin_state::<ModelingViewportState>()
-            .map(|s| s.model_picks)
-            .unwrap_or_default()
+            .map_or_default(|s| s.model_picks)
     }
 
     fn set_sketch_picks(cx: &ViewCx<'_>, selection: Vec<SketchPick>, picks: Vec<SketchPick>) {

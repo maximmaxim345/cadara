@@ -54,8 +54,7 @@ impl PartWorkspace {
         cx.viewport
             .state
             .plugin_state::<ModelingViewportState>()
-            .map(|s| s.parts)
-            .unwrap_or_default()
+            .map_or_default(|s| s.parts)
     }
 
     /// Shows or hides a step or part as `change` says, saving the choice for

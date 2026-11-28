@@ -144,8 +144,7 @@ pub fn run(
     let persistent = part.as_ref().map_or(&empty, |part| *part.persistent());
     let session = part
         .as_ref()
-        .map(|part| (*part.session_data()).clone())
-        .unwrap_or_default();
+        .map_or_default(|part| (*part.session_data()).clone());
     state.scene_bounds = scene.bounds;
     apply_session_transitions(&mut state, &session, mesh);
     let hidden = session.hidden_steps(persistent.steps());
@@ -486,8 +485,7 @@ pub fn run(
     update_pivot_dot(&mut state, now);
     state.dimension_spots = active_sketch
         .as_ref()
-        .map(|(_, sketch, frame)| dimension_spots(&state, sketch, frame, event.bounds))
-        .unwrap_or_default();
+        .map_or_default(|(_, sketch, frame)| dimension_spots(&state, sketch, frame, event.bounds));
     state
 }
 

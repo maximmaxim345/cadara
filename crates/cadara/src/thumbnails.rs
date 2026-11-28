@@ -233,8 +233,7 @@ impl App {
     pub(crate) fn refresh_with_users(&mut self, path: &std::path::Path, data: project::DataId) {
         let users: Vec<project::DataId> = self
             .project_view_of(path)
-            .map(|view| view.users(data).into_iter().collect())
-            .unwrap_or_default();
+            .map_or_default(|view| view.users(data).into_iter().collect());
         self.refresh_thumbnail(path, data);
         for user in users {
             self.refresh_thumbnail(path, user);

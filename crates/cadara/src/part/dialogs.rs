@@ -68,8 +68,7 @@ impl PartWorkspace {
             .viewport
             .state
             .plugin_state::<ModelingViewportState>()
-            .map(|s| (s.step_errors, s.step_warnings))
-            .unwrap_or_default();
+            .map_or_default(|s| (s.step_errors, s.step_warnings));
         let mut lines = Vec::new();
         for error in errors.into_iter().filter(|e| e.step == step.id) {
             let line = match self.failed_input(cx, &error.error, step) {
@@ -464,8 +463,7 @@ impl PartWorkspace {
                     || {
                         number
                             .get(operation)
-                            .map(|v| Self::value_text(cx, number.unit(), v))
-                            .unwrap_or_default()
+                            .map_or_default(|v| Self::value_text(cx, number.unit(), v))
                     },
                     |draft| Self::step_field_text(cx, &draft.step, *number),
                 )

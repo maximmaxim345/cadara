@@ -183,8 +183,7 @@ impl PartWorkspace {
         let conflicts = self
             .sketch_notice
             .as_ref()
-            .map(|n| n.conflicts.clone())
-            .unwrap_or_default();
+            .map_or_default(|n| n.conflicts.clone());
         let focus: Vec<SketchPick> = state
             .sketch_hover
             .into_iter()

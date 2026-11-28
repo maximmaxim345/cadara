@@ -236,9 +236,7 @@ impl PartWorkspace {
         };
         persistent.extend(data.steps().iter().flat_map(step_expressions));
         persistent.push(ModelingTransaction::SetUnits(units));
-        let draft = Self::draft(&cx.read())
-            .map(|d| step_expressions(&d.step))
-            .unwrap_or_default();
+        let draft = Self::draft(&cx.read()).map_or_default(|d| step_expressions(&d.step));
         let typed: Vec<(Number, String)> = self
             .numbers
             .iter()
@@ -421,8 +419,7 @@ impl PartWorkspace {
                 || {
                     number
                         .get(&step.operation)
-                        .map(|value| Self::value_text(cx, number.unit(), value))
-                        .unwrap_or_default()
+                        .map_or_default(|value| Self::value_text(cx, number.unit(), value))
                 },
                 |(_, expression)| expression.text.clone(),
             )

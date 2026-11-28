@@ -684,8 +684,7 @@ impl App {
         let documents: Vec<project::DocumentId> = self
             .home_listing
             .project(path)
-            .map(|p| p.documents.iter().map(|d| d.id).collect())
-            .unwrap_or_default();
+            .map_or_default(|p| p.documents.iter().map(|d| d.id).collect());
         let forgotten = library::forget_opened(&root, path)
             .and_then(|()| library::forget_documents(&root, path, &documents));
         if let Err(e) = forgotten {

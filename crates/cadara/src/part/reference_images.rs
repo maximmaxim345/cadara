@@ -240,8 +240,7 @@ impl PartWorkspace {
             Ok(bytes) => {
                 let name = path
                     .file_name()
-                    .map(|n| n.to_string_lossy().into_owned())
-                    .unwrap_or_default();
+                    .map_or_default(|n| n.to_string_lossy().into_owned());
                 self.add_reference_image(cx, &name, &bytes);
             }
             Err(e) => cx.request(workspace::Request::FileError(format!(
@@ -290,8 +289,7 @@ impl PartWorkspace {
             .viewport
             .state
             .plugin_state::<ModelingViewportState>()
-            .map(|s| crate::part::selection::Preselection::of(&s, None))
-            .unwrap_or_default();
+            .map_or_default(|s| crate::part::selection::Preselection::of(&s, None));
         self.add_draft_step(
             cx,
             operation,

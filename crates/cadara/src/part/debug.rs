@@ -607,8 +607,7 @@ impl PartWorkspace {
                     .viewport
                     .state
                     .plugin_state::<ModelingViewportState>()
-                    .map(|s| s.parts)
-                    .unwrap_or_default();
+                    .map_or_default(|s| s.parts);
                 let part = parts.get(arg.parse::<usize>().ok()?)?.0.clone();
                 match head {
                     "part" => Message::Panel(PanelMessage::SelectPart(part)),

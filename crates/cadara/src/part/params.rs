@@ -433,15 +433,14 @@ impl PartWorkspace {
             .viewport
             .state
             .plugin_state::<ModelingViewportState>()
-            .map(|s| {
+            .map_or_default(|s| {
                 s.selected
                     .iter()
                     .filter(|p| p.kind == modeling_module::topo::name::SubshapeKind::Face)
                     .filter(|p| p.name.tag != NameTag::Inserted)
                     .cloned()
                     .collect()
-            })
-            .unwrap_or_default();
+            });
         // Only a planar face can host a sketch plane.
         let [pick] = picks.try_into().ok()?;
         if !pick.planar {
@@ -560,8 +559,7 @@ impl PartWorkspace {
         cx.viewport
             .state
             .plugin_state::<ModelingViewportState>()
-            .map(|s| Preselection::of(&s, self.body_selected.clone()))
-            .unwrap_or_default()
+            .map_or_default(|s| Preselection::of(&s, self.body_selected.clone()))
     }
 
     /// A pattern copies the selected body row's body while no face is picked.

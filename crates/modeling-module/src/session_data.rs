@@ -393,8 +393,7 @@ impl SessionData {
         let drafted = self
             .draft
             .as_ref()
-            .map(|d| d.step.operation.consumed_sketches())
-            .unwrap_or_default();
+            .map_or_default(|d| d.step.operation.consumed_sketches());
         steps
             .iter()
             .map(|s| s.id)
