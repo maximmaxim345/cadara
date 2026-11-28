@@ -242,6 +242,7 @@ impl<Message: Clone> shader::Program<Message> for ViewportProgram<'_, Message> {
             project_view: viewport.project_view.clone(),
             prev_project_view: viewport.prev_project_view.clone(),
             project_view_version: viewport.project_view_version,
+            primitive: std::sync::OnceLock::new(),
         }
     }
 }
@@ -253,6 +254,24 @@ pub struct ShaderPrimitive {
     pub project_view: Arc<ProjectView>,
     pub prev_project_view: Option<Arc<ProjectView>>,
     pub project_view_version: u64,
+    /// Computed in `prepare` and drawn again in `render`.
+    primitive: std::sync::OnceLock<Box<dyn ErasedPrimitive>>,
+}
+
+impl ShaderPrimitive {
+    fn primitive(&self) -> &dyn ErasedPrimitive {
+        self.primitive
+            .get_or_init(|| {
+                self.pipeline
+                    .compute_primitive(
+                        &mut self.state.state.lock().unwrap(),
+                        self.project_view.clone(),
+                        self.project_view_version,
+                    )
+                    .unwrap()
+            })
+            .as_ref()
+    }
 }
 
 /// Holds the format and per-primitive [`shader::Storage`] for [`ShaderPrimitive`].
@@ -297,15 +316,7 @@ impl shader::Primitive for ShaderPrimitive {
         bounds: &iced::Rectangle,
         viewport: &shader::Viewport,
     ) {
-        let a = self
-            .pipeline
-            .compute_primitive(
-                &mut self.state.state.lock().unwrap(),
-                self.project_view.clone(),
-                self.project_view_version,
-            )
-            .unwrap();
-        a.prepare(
+        self.primitive().prepare(
             device,
             queue,
             pipeline.format,
@@ -322,14 +333,7 @@ impl shader::Primitive for ShaderPrimitive {
         target: &wgpu::TextureView,
         clip_bounds: &iced::Rectangle<u32>,
     ) {
-        let a = self
-            .pipeline
-            .compute_primitive(
-                &mut self.state.state.lock().unwrap(),
-                self.project_view.clone(),
-                self.project_view_version,
-            )
-            .unwrap();
-        a.render(encoder, &pipeline.storage, target, clip_bounds);
+        self.primitive()
+            .render(encoder, &pipeline.storage, target, clip_bounds);
     }
 }
