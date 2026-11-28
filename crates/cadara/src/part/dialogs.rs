@@ -18,6 +18,7 @@ use modeling_module::operation::{
     hole::{Hole, HoleKind, HoleTip},
     pattern::PatternSource,
     revolve::RevolveExtent,
+    sweep::SweepOrientation,
     ModelingOperation,
 };
 use modeling_module::persistent_data::Step;
@@ -364,15 +365,58 @@ impl PartWorkspace {
                 panel = panel.push(caption("Operation", mode_row(revolve.mode)));
             }
             ModelingOperation::Sweep(sweep) => {
+                let guided = sweep.guide.is_some();
+                let kind = |label, value| {
+                    icara::segment_button(
+                        label,
+                        guided == value,
+                        Some(Message::Draft(DraftMessage::SetSweepGuided(value))),
+                    )
+                };
+                panel = panel.push(caption(
+                    "Type",
+                    row![kind("Path", false), kind("Path + guide rail", true)],
+                ));
                 panel = panel.push(self.pick_field(cx, PickField::Profiles, &step.operation));
                 panel = panel.push(self.pick_field(cx, PickField::Path, &step.operation));
                 panel = panel.push(icara::checkbox("Chain selection", sweep.chain, |_| {
                     Message::Draft(DraftMessage::ToggleSweepChain)
                 }));
+                if let Some(guide) = &sweep.guide {
+                    panel = panel.push(self.pick_field(cx, PickField::GuideRail, &step.operation));
+                    let scaling = |label, value| {
+                        icara::segment_button(
+                            label,
+                            guide.scale == value,
+                            Some(Message::Draft(DraftMessage::SetGuideScale(value))),
+                        )
+                    };
+                    panel = panel.push(caption(
+                        "Profile scaling",
+                        row![scaling("None", false), scaling("Scale", true)],
+                    ));
+                } else {
+                    let orientation = |label, value| {
+                        icara::segment_button(
+                            label,
+                            sweep.orientation == value,
+                            Some(Message::Draft(DraftMessage::SetSweepOrientation(value))),
+                        )
+                    };
+                    panel = panel.push(caption(
+                        "Orientation",
+                        row![
+                            orientation("Perpendicular", SweepOrientation::Perpendicular),
+                            orientation("Parallel", SweepOrientation::Parallel),
+                        ],
+                    ));
+                    panel = panel.push(self.number_fields(cx, &step.operation));
+                }
                 panel = panel.push(caption("Operation", mode_row(sweep.mode)));
             }
             ModelingOperation::Loft(loft) => {
                 panel = panel.push(self.pick_field(cx, PickField::Sections, &step.operation));
+                panel = panel.push(self.pick_field(cx, PickField::Centerline, &step.operation));
                 panel = panel.push(caption("Operation", mode_row(loft.mode)));
             }
             ModelingOperation::Pattern(pattern) => {
@@ -745,6 +789,8 @@ impl PartWorkspace {
                     Some(PickField::Profiles)
                 } else if sw.path.is_empty() {
                     Some(PickField::Path)
+                } else if sw.guide.as_ref().is_some_and(|g| g.rail.curves.is_empty()) {
+                    Some(PickField::GuideRail)
                 } else {
                     None
                 }

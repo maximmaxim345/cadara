@@ -109,6 +109,7 @@ fn sweep_step() -> ModelingOperation {
         chain: true,
         mode: ExtrudeMode::Add,
         start_on_profile: true,
+        ..Sweep::default()
     })
 }
 
@@ -578,6 +579,7 @@ fn sweep_with_missing_path_entity_reports_error() {
             chain: true,
             mode: ExtrudeMode::Add,
             start_on_profile: true,
+            ..Sweep::default()
         }),
     );
     let built = pd.build();

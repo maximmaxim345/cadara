@@ -435,6 +435,18 @@
                         "length": "Millimeter"
                       }
                     }
+                  ],
+                  [
+                    {
+                      "Number": "Taper"
+                    },
+                    {
+                      "text": "704c436c966117d6e73524238ea8c5560d0654d3cc5f7a59122e87e2f149cad6",
+                      "units": {
+                        "angle": "Radian",
+                        "length": "Inch"
+                      }
+                    }
                   ]
                 ],
                 "id": "cfb418ca-8700-4849-6941-a4902e277a99",
@@ -581,6 +593,12 @@
                 "name": "b7e135d5fd40de572a0740f33b618ce1353db4f3dec5eca00ae996e57f121e3c",
                 "operation": {
                   "Loft": {
+                    "centerline": {
+                      "curves": [
+                        "813d3c6f-3abe-c64f-53e0-9de903b5c803"
+                      ],
+                      "sketch": "24f6ecb3-60b3-0c02-7bda-d7c61e052a9a"
+                    },
                     "mode": "Add",
                     "sections": [
                       "f2c7713f-8030-a781-9cae-8fe9eaf5068e"
@@ -981,6 +999,15 @@
                 "operation": {
                   "Sweep": {
                     "chain": false,
+                    "guide": {
+                      "rail": {
+                        "curves": [
+                          "63f44705-4af9-127a-65cf-7f48a1db3ede"
+                        ],
+                        "sketch": "d075e55c-02be-937f-df84-57206442d199"
+                      },
+                      "scale": true
+                    },
                     "mode": "Add",
                     "path": [
                       "c180303d-b592-2d3f-d50d-5629a29fa6a5"
@@ -1019,7 +1046,9 @@
                         }
                       ]
                     },
-                    "start_on_profile": true
+                    "start_on_profile": true,
+                    "taper": 4.0,
+                    "twist": 6.0
                   }
                 },
                 "part_number": 1,
@@ -4160,6 +4189,74 @@
                   }
                 },
                 "part_number": null,
+                "suppressed": false
+              },
+              {
+                "expressions": [],
+                "id": "41a9060d-d25d-169a-bbd7-95e068014a37",
+                "name": "5f28461cb6ac68e8f2bef4763ddad5fa5e8f58831eb409a6f21cf62321a8b7ab",
+                "operation": {
+                  "Sweep": {
+                    "chain": true,
+                    "guide": {
+                      "rail": {
+                        "curves": [
+                          "a153eaee-dab4-28cb-8600-73ff0ba6125a"
+                        ],
+                        "sketch": "1b0ce0e1-413c-40d3-54b0-603f9d906c92"
+                      },
+                      "scale": false
+                    },
+                    "mode": "Subtract",
+                    "orientation": "Parallel",
+                    "path": [
+                      "ede2cca7-6a3e-6698-2e58-02e21f0abc55"
+                    ],
+                    "path_sketch": "035171aa-bfc8-75d1-f100-c23e74e4b17a",
+                    "profile_sketch": "f8676f68-c309-76a8-d26e-9fe8628dce45",
+                    "regions": {
+                      "Regions": [
+                        {
+                          "accepted": [
+                            {
+                              "boundary": [],
+                              "ordinal": 2,
+                              "sketch": "68f9dc50-600f-dc66-3c37-46990c081a5e"
+                            }
+                          ],
+                          "boundary": [
+                            {
+                              "entity": "e9b3eb5f-f91d-0bea-dd58-e5f5b62a8b7d",
+                              "start": {
+                                "Cut": {
+                                  "by": "da5e137c-254b-30a9-f1f4-274bb0c8ac88",
+                                  "nth": 3
+                                }
+                              }
+                            }
+                          ],
+                          "key": {
+                            "boundary": [],
+                            "ordinal": 3,
+                            "sketch": "4c0d7303-1dc8-6110-769f-01080e6db5d2"
+                          },
+                          "pattern": {
+                            "follows": false,
+                            "pattern": "450dd1fa-b514-5d7d-3a61-ffdb9bc88a87"
+                          },
+                          "probe": {
+                            "x": 7.75,
+                            "y": 5.5
+                          }
+                        }
+                      ]
+                    },
+                    "start_on_profile": true,
+                    "taper": 9.0,
+                    "twist": 3.75
+                  }
+                },
+                "part_number": 2,
                 "suppressed": false
               }
             ],

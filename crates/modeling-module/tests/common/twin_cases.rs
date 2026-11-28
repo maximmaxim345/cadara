@@ -344,6 +344,7 @@ pub fn twin_cases() -> Vec<(&'static str, PersistentData)> {
             chain: true,
             mode: ExtrudeMode::Add,
             start_on_profile: false,
+            ..Sweep::default()
         }),
     );
     add_sketch(
@@ -367,6 +368,7 @@ pub fn twin_cases() -> Vec<(&'static str, PersistentData)> {
         ModelingOperation::Loft(Loft {
             sections: vec![id(1), id(2)],
             mode: ExtrudeMode::Add,
+            ..Loft::default()
         }),
     );
     add_sketch(
@@ -390,6 +392,7 @@ pub fn twin_cases() -> Vec<(&'static str, PersistentData)> {
         ModelingOperation::Loft(Loft {
             sections: vec![id(1), id(2)],
             mode: ExtrudeMode::Add,
+            ..Loft::default()
         }),
     );
     add_sketch(
@@ -417,6 +420,7 @@ pub fn twin_cases() -> Vec<(&'static str, PersistentData)> {
         ModelingOperation::Loft(Loft {
             sections: vec![id(1), id(2)],
             mode: ExtrudeMode::Add,
+            ..Loft::default()
         }),
     );
     add_sketch(

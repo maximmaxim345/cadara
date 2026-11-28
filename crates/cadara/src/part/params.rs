@@ -19,6 +19,7 @@ use modeling_module::operation::{
     move_body::{default_pivot, MoveBody},
     revolve::RevolveExtent,
     sketch::{Sketch, SketchChange, SketchPlane},
+    sweep::{SweepGuide, SweepOrientation},
     ModelingChange, ModelingOperation,
 };
 use modeling_module::persistent_data::{Create, ModelingTransaction};
@@ -110,6 +111,11 @@ pub enum DraftMessage {
     /// Gives the hole an angled drill tip, or a flat one.
     SetHoleAngledTip(bool),
     FlipHole,
+    SetSweepOrientation(SweepOrientation),
+    /// The sweep's Type: along the path alone, or with a guide rail.
+    SetSweepGuided(bool),
+    /// The Profile scaling of a guide rail sweep.
+    SetGuideScale(bool),
 }
 
 impl PartWorkspace {
@@ -234,6 +240,32 @@ impl PartWorkspace {
             DraftMessage::FlipHole => self.edit_hole(cx, |hole| {
                 if let Some(Drill { flipped, .. }) = &mut hole.drill {
                     *flipped = !*flipped;
+                }
+            }),
+            DraftMessage::SetSweepOrientation(orientation) => self.edit_draft(cx, |op| {
+                if let ModelingOperation::Sweep(s) = op {
+                    s.orientation = *orientation;
+                }
+            }),
+            DraftMessage::SetSweepGuided(guided) => {
+                self.edit_draft(cx, |op| {
+                    if let ModelingOperation::Sweep(s) = op {
+                        if s.guide.is_some() != *guided {
+                            s.guide = guided.then(SweepGuide::default);
+                        }
+                    }
+                });
+                if *guided {
+                    self.activate_field(cx, PickField::GuideRail);
+                } else if self.active_field == Some(PickField::GuideRail) {
+                    self.deactivate_field(cx);
+                }
+            }
+            DraftMessage::SetGuideScale(scale) => self.edit_draft(cx, |op| {
+                if let ModelingOperation::Sweep(s) = op {
+                    if let Some(guide) = &mut s.guide {
+                        guide.scale = *scale;
+                    }
                 }
             }),
             DraftMessage::SetPatternObjects(objects) => self.set_pattern_objects(cx, *objects),

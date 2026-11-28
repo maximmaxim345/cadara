@@ -126,7 +126,8 @@ notice, which shows once a build runs 0.3 s and offers Stop from 2 s on.
 `msg field:NAME` and `msg clear:NAME` take the selection field names
 `profiles`, `endface`, `edges`, `faces`, `axis` (the Axis or Direction field
 of a Revolve or Pattern), `centers`, `references`, `plane` (the Plane field of a Datum,
-Mirror or Image), `features`, `bodies`, `path`, `sections` and `body`.
+Mirror or Image), `features`, `bodies`, `path`, `guide` (a sweep's Guide
+rail), `sections`, `centerline` (a loft's Centerline) and `body`.
 
 `dump` logs how the document and the selection fit each tool
 (`debug dump tools:`): `Complete` or `Partial` with what the tool drops of
@@ -252,6 +253,11 @@ options (`toface` then picks its End face), `msg flip` presses its Flip,
 `msg field:references` its edges and `msg field:endface` the face it drills
 to. Its numbers type by label, such as
 `msg value:counterbore_depth=3` or `msg value:from_edge_1=4`.
+`msg sweeptype:<path|guide>` sets the Sweep's Type (`guide` also starts
+picking its Guide rail), `msg orientation:<perpendicular|parallel>` its
+Orientation and `msg scaling:<none|scale>` the Profile scaling of a guide rail
+sweep. `msg value:taper_angle=<deg>` and `msg value:twist_angle=<deg>` type
+into its Taper and Twist angles.
 `msg axis:<x|y|z>` puts that origin axis into the Axis field of a Revolve or
 Pattern, and `msg flip` presses the field's Flip.
 `msg rextent:<oneside|symmetric|twosides>` sets the Revolve Extent, and
