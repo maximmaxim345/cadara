@@ -31,6 +31,8 @@ pub struct AssemblyDraft {
     pub history: Vec<DraftCheckpoint>,
     /// States undone since the last edit, newest last.
     pub redo: Vec<DraftCheckpoint>,
+    /// The dialog shows only the placed part's parameters, not the placement.
+    pub parameters_only: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]

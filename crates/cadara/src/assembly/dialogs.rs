@@ -29,6 +29,8 @@ pub enum Number {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Batch {
     Typing(Number),
+    /// Typing into the field of a parameter, by its id.
+    Override(uuid::Uuid),
     /// One drag of the manipulator.
     Drag,
 }
@@ -213,6 +215,13 @@ impl AssemblyWorkspace {
         let draft = Self::draft(cx)?;
         let new = matches!(draft.origin, DraftOrigin::New);
         let (title, body) = match &draft.item {
+            DraftItem::Instance(instance) if draft.parameters_only => {
+                let name = Self::instance_name(cx, instance.id);
+                let fields = self
+                    .parameter_fields(cx, instance)
+                    .unwrap_or_else(|| column![].into());
+                (format!("Parameters of {name}"), fields)
+            }
             DraftItem::Instance(instance) => {
                 let name = Self::instance_name(cx, instance.id);
                 let title = if new {
@@ -220,7 +229,11 @@ impl AssemblyWorkspace {
                 } else {
                     format!("Move {name}")
                 };
-                (title, self.placement_fields(cx, instance, new))
+                let mut fields = column![self.placement_fields(cx, instance, new)].spacing(8);
+                if let Some(parameters) = self.parameter_fields(cx, instance) {
+                    fields = fields.push(parameters);
+                }
+                (title, fields.into())
             }
             DraftItem::Joint(joint) => (joint.name.clone(), self.joint_fields(cx, joint)),
         };
@@ -251,7 +264,14 @@ impl AssemblyWorkspace {
         let mut lines = Vec::new();
         if let (Some(draft), Some(built)) = (Self::draft(cx), self.built(cx)) {
             let id = draft.item.id();
-            for (_, error) in built.instance_errors.iter().filter(|(i, _)| *i == id) {
+            // The Parameters group says why overrides leave the part empty.
+            let overridden_empty = match &draft.item {
+                DraftItem::Instance(instance) => self.override_failure(cx, instance).is_some(),
+                DraftItem::Joint(_) => false,
+            };
+            for (_, error) in built.instance_errors.iter().filter(|(i, e)| {
+                *i == id && !(overridden_empty && *e == assembly_module::build::SourceError::Empty)
+            }) {
                 lines.push(icara::StatusLine::error(error.to_string()));
             }
             for (_, error) in built.joint_errors.iter().filter(|(j, _)| *j == id) {

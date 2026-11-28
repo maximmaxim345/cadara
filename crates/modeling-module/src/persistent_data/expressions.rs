@@ -1,5 +1,7 @@
 use super::{PersistentData, Step};
-use crate::expression::{Expression, Parameter, ParameterOverrides};
+use crate::expression::{
+    parameter_value, Expression, ExpressionError, Parameter, ParameterOverrides, Quantity,
+};
 use crate::number::Input;
 use crate::operation::{ModelingOperation, Operation};
 use crate::step_error::InputError;
@@ -58,6 +60,31 @@ impl PersistentData {
             }
         }
         overridden
+    }
+
+    /// Checks that `expression` can take the place of parameter `id`, with `overrides` in place of the others.
+    ///
+    /// # Errors
+    ///
+    /// When it does not evaluate, or is another kind of value than the parameter's own.
+    pub fn check_override(
+        &self,
+        id: Uuid,
+        expression: &Expression,
+        overrides: &ParameterOverrides,
+    ) -> Result<(), ExpressionError> {
+        let Some(parameter) = self.parameters.iter().find(|p| p.id == id) else {
+            return Ok(());
+        };
+        let mut overrides = overrides.clone();
+        overrides.insert(id, expression.clone());
+        let value = parameter_value(&parameter.name, &self.overridden(&overrides).parameters)?;
+        match parameter_value(&parameter.name, &self.parameters).map(Quantity::kind) {
+            Ok(Some(kind)) if value.kind().is_some_and(|k| k != kind) => {
+                Err(ExpressionError::WrongKind(kind))
+            }
+            _ => Ok(()),
+        }
     }
 
     /// Every expression of the document: parameters first, then step inputs.

@@ -79,6 +79,9 @@ pub enum DraftMessage {
     Clear(SnapField),
     /// Puts an edge snap on the other face along its edge.
     OtherFace(SnapField),
+    /// Text typed into the field of a part parameter, by its id.
+    Override(Uuid, String),
+    ResetOverride(Uuid),
 }
 
 #[derive(Debug, Clone)]
@@ -87,6 +90,8 @@ pub enum RowMessage {
     /// Opens the instance's source in its tab.
     Open(Uuid),
     Move(Uuid),
+    /// Opens the dialog setting the instance's part parameters.
+    Parameters(Uuid),
     ToggleGround(Uuid),
     ToggleHidden(Uuid),
     Delete(Uuid),
@@ -231,6 +236,8 @@ impl AssemblyWorkspace {
             DraftMessage::Activate(field) => self.activate_field(&cx.read(), field),
             DraftMessage::Clear(field) => self.clear_snap(cx, field),
             DraftMessage::OtherFace(field) => self.use_other_face(cx, field),
+            DraftMessage::Override(id, text) => self.type_override(cx, id, text),
+            DraftMessage::ResetOverride(id) => self.reset_override(cx, id),
         }
     }
 
@@ -269,9 +276,11 @@ impl AssemblyWorkspace {
         }
     }
 
-    /// Shows the manipulator on the drafted instance unless it is grounded.
+    /// Shows the manipulator on the drafted instance unless it is grounded or only its parameters show.
     fn sync_manipulator(cx: &ViewCx<'_>) {
-        let drafted = Self::draft_instance(cx)
+        let drafted = Self::draft(cx)
+            .filter(|d| !d.parameters_only)
+            .and_then(|_| Self::draft_instance(cx))
             .filter(|i| !i.grounded)
             .map(|instance| Manipulator {
                 step: instance.id,

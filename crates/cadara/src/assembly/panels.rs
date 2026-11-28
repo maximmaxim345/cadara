@@ -7,7 +7,7 @@ use crate::assembly::{AssemblyWorkspace, Cx, ViewCx};
 use crate::workspaces::Kind;
 use workspace::Read;
 
-use assembly_module::assembly::{AssemblyTransaction, InstanceChange};
+use assembly_module::assembly::{AssemblyTransaction, Instance, InstanceChange};
 use assembly_module::build::SourceError;
 use assembly_module::freedom::Freedom;
 use assembly_module::joint::{JointChange, JointKind};
@@ -69,11 +69,15 @@ impl AssemblyWorkspace {
             });
     }
 
-    /// Whether the instance or a joint on it failed to build. A part with nothing modeled yet has not failed.
-    fn instance_failed(&self, cx: &ViewCx<'_>, id: Uuid) -> bool {
+    /// Whether the instance, its overrides or a joint on it failed to build. A part with nothing modeled yet has not failed.
+    fn instance_failed(&self, cx: &ViewCx<'_>, instance: &Instance) -> bool {
+        let id = instance.id;
         let Some(built) = self.built(cx) else {
             return false;
         };
+        if self.override_failure(cx, instance).is_some() {
+            return true;
+        }
         let joints = Self::assembly(cx).joints();
         built
             .instance_errors
@@ -146,11 +150,14 @@ impl AssemblyWorkspace {
             let target = RowTarget::Instance(id);
             let kind = cx.view.module_of(instance.source).and_then(Kind::of);
             let inline = Self::is_inline(cx, instance.source);
-            let note = if inline {
+            let mut note = if inline {
                 IN_THIS_ASSEMBLY.to_string()
             } else {
                 format!("from {}", Self::source_name(cx, instance.source))
             };
+            if let Some(overrides) = Self::overrides_note(cx, &instance) {
+                note = format!("{note}, {overrides}");
+            }
             let glyph = Kind::placeholder(kind);
             let name = self.name_cell(target, Self::instance_name(cx, id), Some(note));
             let eye = icara::eye_toggle(
@@ -178,7 +185,7 @@ impl AssemblyWorkspace {
                     name,
                 )
                 .trailing(trailing)
-                .error(self.instance_failed(cx, id))
+                .error(self.instance_failed(cx, &instance))
                 .selected(selected == Some(id))
                 .on_press(Message::Row(RowMessage::Select(id)))
                 .on_double_click(Message::Row(RowMessage::Open(id)))
@@ -314,6 +321,10 @@ impl AssemblyWorkspace {
                         || menu_item("Move", when(RowMessage::Move(id))).shortcut("M"),
                         |reason| menu_item("Move", None).detail(reason),
                     ),
+                    Self::parameters_blocker(cx, id).map_or_else(
+                        || menu_item("Parameters", when(RowMessage::Parameters(id))),
+                        |reason| menu_item("Parameters", None).detail(reason),
+                    ),
                     menu_item(
                         if grounded { "Unground" } else { "Ground" },
                         when(RowMessage::ToggleGround(id)),
@@ -430,6 +441,7 @@ impl AssemblyWorkspace {
                 }
             }
             RowMessage::Move(id) if editable => self.move_instance(cx, id),
+            RowMessage::Parameters(id) if editable => self.edit_parameters(cx, id),
             RowMessage::ToggleGround(id) if editable => Self::toggle_ground(cx, id),
             RowMessage::ToggleHidden(id) => Self::toggle_hidden(cx, id),
             RowMessage::Delete(id) if editable => {
@@ -489,6 +501,7 @@ impl AssemblyWorkspace {
             }
             RowMessage::CommitRename => self.commit_rename(cx),
             RowMessage::Move(_)
+            | RowMessage::Parameters(_)
             | RowMessage::ToggleGround(_)
             | RowMessage::Delete(_)
             | RowMessage::OwnDocument(_)
@@ -581,6 +594,6 @@ impl AssemblyWorkspace {
         };
         self.picker = None;
         self.close_analysis(&cx.read());
-        self.open_draft(cx, DraftItem::Instance(instance), false);
+        self.open_draft(cx, DraftItem::Instance(instance), false, false);
     }
 }

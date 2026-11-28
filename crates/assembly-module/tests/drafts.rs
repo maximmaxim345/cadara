@@ -27,6 +27,7 @@ fn move_draft() -> (Assembly, AssemblySession) {
         preview: true,
         history: vec![],
         redo: vec![],
+        parameters_only: false,
     }));
     (assembly, session)
 }
@@ -46,6 +47,7 @@ fn a_new_draft_accepts_as_one_added_instance() {
         preview: true,
         history: vec![],
         redo: vec![],
+        parameters_only: false,
     };
     assert_eq!(
         draft.accept(&assembly),
@@ -123,6 +125,7 @@ fn an_edit_draft_replaces_its_instance_in_place() {
         preview: true,
         history: vec![],
         redo: vec![],
+        parameters_only: false,
     };
     let (mut instances, mut joints) = (assembly.instances().to_vec(), vec![]);
     draft.splice_into(&mut instances, &mut joints);
@@ -137,6 +140,7 @@ fn a_draft_without_preview_leaves_the_assembly_as_committed() {
         preview: false,
         history: vec![],
         redo: vec![],
+        parameters_only: false,
     };
     let (mut instances, mut joints) = (vec![], vec![]);
     draft.splice_into(&mut instances, &mut joints);

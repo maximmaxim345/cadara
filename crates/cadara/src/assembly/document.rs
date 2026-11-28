@@ -179,7 +179,13 @@ impl AssemblyWorkspace {
     }
 
     /// Opens a dialog on `item`, a new one or an edit of the committed item with its id.
-    pub(crate) fn open_draft(&mut self, cx: &mut Cx<'_>, item: DraftItem, new: bool) {
+    pub(crate) fn open_draft(
+        &mut self,
+        cx: &mut Cx<'_>,
+        item: DraftItem,
+        new: bool,
+        parameters_only: bool,
+    ) {
         self.close_dialog_state(cx);
         self.export = None;
         Self::select_instance(&cx.read(), None);
@@ -196,6 +202,7 @@ impl AssemblyWorkspace {
                 preview: true,
                 history: Vec::new(),
                 redo: Vec::new(),
+                parameters_only,
             }),
         );
     }
@@ -282,7 +289,7 @@ impl AssemblyWorkspace {
 
     /// Why the draft can't be accepted yet, `None` when Accept works.
     pub(crate) fn accept_blocker(&self, cx: &ViewCx<'_>) -> Option<String> {
-        if self.has_invalid_number(cx) {
+        if self.has_invalid_number(cx) || self.has_invalid_override(cx) {
             return Some(String::new());
         }
         match &Self::draft(cx)?.item {
@@ -327,6 +334,7 @@ impl AssemblyWorkspace {
     /// Forgets the dialog's typed numbers and stops its pick field.
     pub(crate) fn close_dialog_state(&mut self, cx: &Cx<'_>) {
         self.numbers.clear();
+        self.typed_overrides.clear();
         self.batch = None;
         self.axis_chosen = false;
         self.deactivate_field(&cx.read());
@@ -344,6 +352,7 @@ impl AssemblyWorkspace {
                 },
             );
             self.numbers.clear();
+            self.typed_overrides.clear();
             self.batch = None;
             self.end_preview_hold(cx);
             if let Some(field) = self.field {

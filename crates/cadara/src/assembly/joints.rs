@@ -128,7 +128,7 @@ impl AssemblyWorkspace {
             name: Self::next_joint_name(&cx.read(), JointKind::Rigid),
             ..Joint::default()
         };
-        self.open_draft(cx, DraftItem::Joint(joint), true);
+        self.open_draft(cx, DraftItem::Joint(joint), true, false);
         self.activate_field(&cx.read(), SnapField::First);
     }
 
@@ -142,7 +142,7 @@ impl AssemblyWorkspace {
         };
         self.picker = None;
         self.close_analysis(&cx.read());
-        self.open_draft(cx, DraftItem::Joint(joint), false);
+        self.open_draft(cx, DraftItem::Joint(joint), false, false);
         self.axis_chosen = true;
     }
 

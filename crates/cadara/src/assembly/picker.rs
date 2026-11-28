@@ -79,7 +79,7 @@ impl AssemblyWorkspace {
             grounded: Self::assembly(&cx.read()).instances().is_empty(),
             overrides: modeling_module::expression::ParameterOverrides::new(),
         };
-        self.open_draft(cx, DraftItem::Instance(instance), true);
+        self.open_draft(cx, DraftItem::Instance(instance), true, false);
     }
 
     pub(crate) fn update_picker(&mut self, cx: &mut Cx<'_>, message: PickerMessage) {

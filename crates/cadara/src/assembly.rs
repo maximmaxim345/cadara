@@ -10,6 +10,7 @@ mod export;
 mod inline;
 mod joints;
 mod overlay;
+mod overrides;
 mod panels;
 mod picker;
 
@@ -63,6 +64,8 @@ pub struct AssemblyWorkspace {
     axis_chosen: bool,
     /// Text typed into the open dialog's number fields.
     numbers: BTreeMap<dialogs::Number, String>,
+    /// Text typed into the open dialog's parameter fields, by parameter id.
+    typed_overrides: BTreeMap<Uuid, String>,
     /// The field the newest draft undo step groups typing in, extended while it continues.
     batch: Option<dialogs::Batch>,
     /// Joint row under the pointer, whose snaps and parts show.
@@ -91,6 +94,7 @@ impl AssemblyWorkspace {
             shown_picks: Vec::new(),
             axis_chosen: false,
             numbers: BTreeMap::new(),
+            typed_overrides: BTreeMap::new(),
             batch: None,
             hovered_joint: None,
             restore_pending: true,
