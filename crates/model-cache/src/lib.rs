@@ -26,6 +26,7 @@ use assembly_module::AssemblyModule;
 use building::Building;
 pub use inputs::outer_parameters;
 use inputs::{Chain, Inputs, OuterRead};
+use modeling_module::expression::ParameterOverrides;
 use modeling_module::persistent_data::{BuiltModel, WalkCache};
 use modeling_module::session_data::{BeforeDraft, Rollback};
 use modeling_module::ModelingModule;
@@ -35,6 +36,7 @@ use std::any::{Any, TypeId};
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
+use uuid::Uuid;
 
 thread_local! {
     static NO_BUILDS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
@@ -108,6 +110,8 @@ enum Build {
     Shown,
     /// The steps of a part before the open draft of its session.
     BeforeDraft,
+    /// To its end with overrides of its parameters, by the id [`source_build`] gives them.
+    Overridden(Uuid),
 }
 
 #[derive(Debug)]
@@ -115,7 +119,7 @@ struct Entry {
     view: Arc<ProjectView>,
     validator: CacheValidator,
     /// The built entries of the sources this build placed, with what each held then.
-    sources: Vec<(DataId, Built)>,
+    sources: Vec<inputs::Source>,
     /// What the build and the builds of its sources read.
     reads: Arc<[Read]>,
     /// Built while placing one of the data being built, which never holds again.
@@ -184,9 +188,15 @@ impl ModelCache {
         view: &Arc<ProjectView>,
         data: DataId,
     ) -> Result<Arc<BuiltModel>, SourceError> {
-        self.entry(view, data, Build::Built, &Chain::default())
-            .value
-            .map(|shown| Arc::clone(shown.model()))
+        self.entry(
+            view,
+            data,
+            Build::Built,
+            &ParameterOverrides::new(),
+            &Chain::default(),
+        )
+        .value
+        .map(|shown| Arc::clone(shown.model()))
     }
 
     /// As this session shows it: draft, rollback bar, hidden parts. `None`
@@ -194,7 +204,15 @@ impl ModelCache {
     #[must_use]
     pub fn shown(&self, view: &Arc<ProjectView>, data: DataId) -> Option<Shown> {
         let build = shown_build(view, data)?;
-        self.entry(view, data, build, &Chain::default()).value.ok()
+        self.entry(
+            view,
+            data,
+            build,
+            &ParameterOverrides::new(),
+            &Chain::default(),
+        )
+        .value
+        .ok()
     }
 
     /// Like [`Self::shown_ready`], also making every read the result depends
@@ -240,13 +258,22 @@ impl ModelCache {
     }
 
     /// Drops the entries of data `view` no longer holds, those of the
-    /// session views `view` shows as built and those of drafts it closed.
+    /// session views `view` shows as built, those of drafts it closed and
+    /// overridden builds no entry places.
     pub fn retain(&self, view: &ProjectView) {
-        self.lock().retain(|(data, build), _| match build {
-            Build::Built => plain_session(view, *data).is_some(),
-            Build::Shown => plain_session(view, *data) == Some(false),
-            Build::BeforeDraft => before_draft(view, *data).is_some(),
+        let mut entries = self.lock();
+        let placed: HashSet<(DataId, Build)> = entries
+            .values()
+            .flatten()
+            .flat_map(|entry| entry.sources.iter().map(|(key, _)| *key))
+            .collect();
+        entries.retain(|key, _| match key.1 {
+            Build::Built => plain_session(view, key.0).is_some(),
+            Build::Shown => plain_session(view, key.0) == Some(false),
+            Build::BeforeDraft => before_draft(view, key.0).is_some(),
+            Build::Overridden(_) => plain_session(view, key.0).is_some() && placed.contains(key),
         });
+        drop(entries);
         self.walks()
             .retain(|data, _| view.open_data_by_id::<ModelingModule>(*data).is_some());
         self.failed()
@@ -256,7 +283,15 @@ impl ModelCache {
     }
 
     /// The valid entry of `data`, else a new build, which the background readies before it is kept.
-    fn entry(&self, view: &Arc<ProjectView>, data: DataId, build: Build, chain: &Chain) -> Found {
+    /// An [`Build::Overridden`] build reads `overrides`.
+    fn entry(
+        &self,
+        view: &Arc<ProjectView>,
+        data: DataId,
+        build: Build,
+        overrides: &ParameterOverrides,
+        chain: &Chain,
+    ) -> Found {
         let Some(depth) = chain.enter(data) else {
             return Found {
                 value: Err(SourceError::Loop),
@@ -275,13 +310,13 @@ impl ModelCache {
         );
         let Some(claim) = self.building.claim(key, view) else {
             chain.leave();
-            return self.entry(view, data, build, chain);
+            return self.entry(view, data, build, overrides, chain);
         };
         let (tracked, recorder) = TrackedProjectView::new(Arc::clone(view));
         let named = build != Build::BeforeDraft;
         let inputs = Inputs::new(self, data, claim.number(), named, view, &tracked, chain);
         let value = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            self.build_data(&tracked, data, build, &inputs)
+            self.build_data(&tracked, data, build, overrides, &inputs)
         })) {
             Ok(value) => value,
             Err(panic) => {
@@ -349,6 +384,7 @@ impl ModelCache {
         tracked: &TrackedProjectView,
         data: DataId,
         build: Build,
+        overrides: &ParameterOverrides,
         inputs: &Inputs,
     ) -> Built {
         inputs.note(Read::Data(data));
@@ -366,23 +402,28 @@ impl ModelCache {
             }
         };
         if let Some(part) = tracked.open_data_by_id::<ModelingModule>(data) {
+            let overridden = matches!(build, Build::Overridden(_))
+                .then(|| part.persistent().overridden(overrides));
+            let persistent = overridden.as_ref().unwrap_or_else(|| part.persistent());
             let walk = self.walk_of(data);
             // A walk of another view running on the cache keeps this one from it instead of waiting.
-            let walking = walk.try_walk();
+            // An overridden build walks aside, so the part's own walk keeps its own values.
+            let walking = if overridden.is_some() {
+                None
+            } else {
+                walk.try_walk()
+            };
             let model = if build == Build::BeforeDraft {
                 let before = before_draft(tracked.untracked(), data).ok_or(SourceError::Missing)?;
-                part.persistent()
-                    .build_before_draft(before, inputs, walking.as_ref())
+                persistent.build_before_draft(before, inputs, walking.as_ref())
             } else {
                 match (session, &walking) {
-                    (Some(Session::Part(session)), Some(walking)) => part
-                        .persistent()
-                        .build_shown_cached(session, inputs, walking),
-                    (Some(Session::Part(session)), None) => {
-                        part.persistent().build_shown(session, inputs)
+                    (Some(Session::Part(session)), Some(walking)) => {
+                        persistent.build_shown_cached(session, inputs, walking)
                     }
-                    (_, Some(walking)) => part.persistent().build_cached(inputs, walking),
-                    (_, None) => part.persistent().build_with(inputs),
+                    (Some(Session::Part(session)), None) => persistent.build_shown(session, inputs),
+                    (_, Some(walking)) => persistent.build_cached(inputs, walking),
+                    (_, None) => persistent.build_with(inputs),
                 }
             };
             inputs.walked();
@@ -461,7 +502,7 @@ fn valid(
     entries: &HashMap<(DataId, Build), Vec<Entry>>,
     key: (DataId, Build),
     view: &ProjectView,
-    checked: &mut HashMap<DataId, Option<Built>>,
+    checked: &mut HashMap<(DataId, Build), Option<Built>>,
 ) -> Option<(usize, Built)> {
     entries
         .get(&key)?
@@ -475,7 +516,7 @@ fn holds(
     key: (DataId, Build),
     entry: &Entry,
     view: &ProjectView,
-    checked: &mut HashMap<DataId, Option<Built>>,
+    checked: &mut HashMap<(DataId, Build), Option<Built>>,
 ) -> bool {
     if entry.looped || !holds_alone(&entry.view, &entry.validator, key, view) {
         return false;
@@ -491,8 +532,7 @@ fn holds(
         if !checked.contains_key(source) {
             // A source met again while its own check runs is on a loop, which never holds.
             checked.insert(*source, None);
-            let current =
-                valid(entries, (*source, Build::Built), view, checked).map(|(_, value)| value);
+            let current = valid(entries, *source, view, checked).map(|(_, value)| value);
             checked.insert(*source, current);
         }
         checked[source]
@@ -510,7 +550,7 @@ fn holds_alone(
 ) -> bool {
     validator.is_cache_valid(built, view)
         && match key.1 {
-            Build::Built => true,
+            Build::Built | Build::Overridden(_) => true,
             Build::Shown => shown_session(built, key.0) == shown_session(view, key.0),
             Build::BeforeDraft => before_draft(built, key.0) == before_draft(view, key.0),
         }
@@ -564,4 +604,18 @@ fn plain_session(view: &ProjectView, data: DataId) -> Option<bool> {
             && session.animated.is_empty()
             && session.hidden.is_empty(),
     )
+}
+
+/// How `data` builds as a source with `overrides`: by an id of those that change it, so equal ones share a build.
+fn source_build(view: &ProjectView, data: DataId, overrides: &ParameterOverrides) -> Build {
+    let effective = view
+        .open_data_by_id::<ModelingModule>(data)
+        .map_or_default(|part| part.persistent.effective_overrides(overrides));
+    if effective.is_empty() {
+        return Build::Built;
+    }
+    let json = serde_json::to_vec(&effective).expect("ids and expressions serialize to JSON");
+    let mut id = [0; 16];
+    id.copy_from_slice(&blake3::hash(&json).as_bytes()[..16]);
+    Build::Overridden(Uuid::from_bytes(id))
 }

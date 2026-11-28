@@ -4,7 +4,7 @@ use crate::build::BuiltAssembly;
 use crate::joint::{Joint, JointChange};
 use crate::number::{Expressions, Number, Numbered};
 use modeling_module::body::BodyId;
-use modeling_module::expression::{self, Expression, Parameter};
+use modeling_module::expression::{self, Expression, Parameter, ParameterOverrides};
 use modeling_module::number::Unit;
 use modeling_module::occurrence::{isometry, placement};
 use modeling_module::parameters::Parameters;
@@ -40,6 +40,9 @@ pub struct Instance {
     /// Placement numbers typed as expressions, which the build evaluates over `placement`.
     #[serde(default, skip_serializing_if = "Expressions::is_empty")]
     pub expressions: Expressions,
+    /// Values the placed part builds with in place of its parameters' own.
+    #[serde(default, skip_serializing_if = "ParameterOverrides::is_empty")]
+    pub overrides: ParameterOverrides,
 }
 
 /// What of its source an instance places.
@@ -64,6 +67,7 @@ pub enum InstanceChange {
     SetGrounded(bool),
     SetTarget(InstanceTarget),
     Rename(String),
+    SetOverrides(ParameterOverrides),
     /// Types a number as an expression, `None` leaving it its stored value.
     SetExpression(Number, Option<Expression>),
 }
@@ -89,6 +93,7 @@ impl Instance {
             InstanceChange::SetExpression(number, expression) => {
                 self.set_expression(number, expression);
             }
+            InstanceChange::SetOverrides(overrides) => self.overrides = overrides,
         }
     }
 }
@@ -367,6 +372,7 @@ impl DataSection for Assembly {
                 InstanceChange::SetGrounded(false) => "Unground part",
                 InstanceChange::SetTarget(_) => "Set placed body",
                 InstanceChange::Rename(_) => "Rename part",
+                InstanceChange::SetOverrides(_) => "Set part parameters",
             },
             AssemblyTransaction::RemoveInstance(_) => "Remove part",
             AssemblyTransaction::AddJoint(_) => "Add joint",

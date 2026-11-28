@@ -6,6 +6,7 @@ use crate::joint_solver::{self, JointConstraint};
 use crate::number::{Expressions, Numbered};
 use crate::session::{splice, AssemblySession, ShownSession};
 use modeling_module::body::BodyId;
+use modeling_module::expression::ParameterOverrides;
 use modeling_module::occurrence::{isometry, joined_names, Occurrence};
 use modeling_module::persistent_data::{BuiltModel, Derived};
 use modeling_module::placement::Placement;
@@ -23,11 +24,15 @@ use uuid::Uuid;
 
 /// Builds the sources of an assembly's instances.
 pub trait Sources {
-    /// The model of `data` built to its end, ignoring its session.
+    /// The model of `data` built to its end with `overrides`, ignoring its session.
     ///
     /// # Errors
     /// Returns [`SourceError`] when `data` can't be placed in the assembly being built.
-    fn built(&self, data: DataId) -> Result<Arc<BuiltModel>, SourceError>;
+    fn built(
+        &self,
+        data: DataId,
+        overrides: &ParameterOverrides,
+    ) -> Result<Arc<BuiltModel>, SourceError>;
 }
 
 /// Why an instance places nothing.
@@ -284,7 +289,7 @@ struct BuildState {
 impl BuildState {
     fn place(&mut self, instance: &Instance, sources: &dyn Sources) {
         let source = sources
-            .built(instance.source)
+            .built(instance.source, &instance.overrides)
             .and_then(|built| select(&instance.target, built));
         match source {
             Ok(source) if source.shape.faces().next().is_none() => {

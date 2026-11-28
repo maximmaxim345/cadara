@@ -5,7 +5,7 @@ use crate::PartStep;
 use crate::{Build, Built, ModelCache};
 use assembly_module::build::{SourceError, Sources};
 use assembly_module::references::insertable;
-use modeling_module::expression::Parameter;
+use modeling_module::expression::{Parameter, ParameterOverrides};
 use modeling_module::inputs::{Halt, ProjectInputs, WalkedStep};
 use modeling_module::persistent_data::BuiltModel;
 use project::{Attachment, AttachmentId, DataId, ProjectView, TrackedProjectView};
@@ -74,6 +74,9 @@ impl Chain {
     }
 }
 
+/// A source build a build placed, with what it held then.
+pub type Source = ((DataId, Build), Built);
+
 /// The sources and attachments of one build, recording the source entries it used.
 pub struct Inputs<'a> {
     cache: &'a ModelCache,
@@ -86,7 +89,7 @@ pub struct Inputs<'a> {
     view: &'a Arc<ProjectView>,
     tracked: &'a TrackedProjectView,
     chain: &'a Chain,
-    sources: RefCell<Vec<(DataId, Built)>>,
+    sources: RefCell<Vec<Source>>,
     reads: RefCell<Vec<Read>>,
     outer: RefCell<Option<OuterRead>>,
 }
@@ -135,7 +138,7 @@ impl<'a> Inputs<'a> {
     }
 
     /// The source entries, and the reads of this build and of its sources.
-    pub fn into_parts(self) -> (Vec<(DataId, Built)>, Vec<Read>) {
+    pub fn into_parts(self) -> (Vec<Source>, Vec<Read>) {
         (self.sources.into_inner(), self.reads.into_inner())
     }
 
@@ -146,14 +149,20 @@ impl<'a> Inputs<'a> {
         }
     }
 
-    fn source(&self, data: DataId) -> Built {
-        let found = self.cache.entry(self.view, data, Build::Built, self.chain);
+    fn source(&self, data: DataId, overrides: &ParameterOverrides) -> Built {
+        let build = crate::source_build(self.view, data, overrides);
+        let found = self
+            .cache
+            .entry(self.view, data, build, overrides, self.chain);
         for read in found.reads.iter() {
             self.note(*read);
         }
         let mut sources = self.sources.borrow_mut();
-        if sources.iter().all(|(recorded, _)| *recorded != data) {
-            sources.push((data, found.value.clone()));
+        if sources
+            .iter()
+            .all(|(recorded, _)| *recorded != (data, build))
+        {
+            sources.push(((data, build), found.value.clone()));
         }
         drop(sources);
         if found.looped {
@@ -165,13 +174,18 @@ impl<'a> Inputs<'a> {
 }
 
 impl Sources for Inputs<'_> {
-    fn built(&self, data: DataId) -> Result<Arc<BuiltModel>, SourceError> {
+    fn built(
+        &self,
+        data: DataId,
+        overrides: &ParameterOverrides,
+    ) -> Result<Arc<BuiltModel>, SourceError> {
         self.note(Read::Placeable {
             host: self.host,
             source: data,
         });
         insertable(self.tracked, self.host, data)?;
-        self.source(data).map(|shown| Arc::clone(shown.model()))
+        self.source(data, overrides)
+            .map(|shown| Arc::clone(shown.model()))
     }
 }
 

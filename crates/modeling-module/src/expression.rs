@@ -213,6 +213,9 @@ impl Parameter {
     }
 }
 
+/// Expressions taking the place of parameters' own, by parameter id.
+pub type ParameterOverrides = std::collections::BTreeMap<Uuid, Expression>;
+
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, thiserror::Error)]
 pub enum ExpressionError {
     #[error("This is not a number or expression.")]

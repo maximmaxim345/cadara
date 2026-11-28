@@ -126,6 +126,7 @@ impl AssemblyWorkspace {
             placement,
             grounded: Self::assembly(&cx.read()).instances().is_empty(),
             expressions: assembly_module::number::Expressions::default(),
+            overrides: modeling_module::expression::ParameterOverrides::new(),
         };
         self.open_draft(cx, DraftItem::Instance(instance), true);
     }

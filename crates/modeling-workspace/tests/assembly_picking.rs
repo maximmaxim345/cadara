@@ -3,6 +3,7 @@ use assembly_module::assembly::{AssemblyTransaction, Instance, InstanceTarget};
 use assembly_module::AssemblyModule;
 use common::shown;
 use model_cache::ModelCache;
+use modeling_module::expression::ParameterOverrides;
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
@@ -157,6 +158,7 @@ impl Fixture {
                 },
                 grounded: true,
                 expressions: Default::default(),
+                overrides: ParameterOverrides::new(),
             }),
             &mut cb,
         );

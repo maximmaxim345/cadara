@@ -1,6 +1,6 @@
 //! The parameter table of a part or assembly.
 
-use crate::expression::{self, Expression, Parameter, Units};
+use crate::expression::{self, Expression, Parameter, ParameterOverrides, Units};
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
 
@@ -49,6 +49,15 @@ impl Parameters {
                 expression::replace_name(&parameter.expression.text, from, to);
         }
         true
+    }
+
+    /// Sets the expression of each parameter `overrides` holds one for.
+    pub fn apply_overrides(&mut self, overrides: &ParameterOverrides) {
+        for parameter in &mut self.0 {
+            if let Some(expression) = overrides.get(&parameter.id) {
+                parameter.expression = expression.clone();
+            }
+        }
     }
 
     pub fn delete(&mut self, name: &str) {

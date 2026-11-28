@@ -12,6 +12,7 @@ use crate::reads::Read;
 use crate::PartStep;
 use crate::{Build, Built, Entry, ModelCache, Shown};
 use assembly_module::build::{SourceError, WrittenAssembly};
+use modeling_module::expression::ParameterOverrides;
 use modeling_module::inputs::Halt;
 use modeling_module::persistent_data::BuiltModel;
 use modeling_module::transfer::{ModelIndex, ReadError, Reader, Writer};
@@ -68,8 +69,8 @@ struct Landed {
     reads: Vec<Read>,
     outer: Option<OuterRead>,
     looped: bool,
-    /// The parts and assemblies it placed, whose entries come before it in the reply.
-    sources: Vec<DataId>,
+    /// The builds of the parts and assemblies it placed, whose entries come before it in the reply.
+    sources: Vec<(DataId, Build)>,
     value: Result<WrittenShown, SourceError>,
 }
 
@@ -258,7 +259,16 @@ impl ModelCache {
             return Soon::Built(found.value);
         }
         if !self.builds_away() {
-            return Soon::Built(self.entry(view, key.0, key.1, &Chain::default()).value);
+            return Soon::Built(
+                self.entry(
+                    view,
+                    key.0,
+                    key.1,
+                    &ParameterOverrides::new(),
+                    &Chain::default(),
+                )
+                .value,
+            );
         }
         if self
             .failed()
@@ -345,10 +355,10 @@ impl ModelCache {
                 ))),
                 Err(error) => Err(error),
             };
-            let sources: Option<Vec<(DataId, Built)>> = landed
+            let sources: Option<Vec<crate::inputs::Source>> = landed
                 .sources
                 .iter()
-                .map(|data| Some((*data, resolved.get(&(*data, Build::Built))?.clone())))
+                .map(|key| Some((*key, resolved.get(key)?.clone())))
                 .collect();
             let looped = landed.looped || sources.is_none();
             entries.entry(landed.key).or_default().insert(
@@ -437,7 +447,9 @@ impl Replica {
         let chain = self
             .report
             .map_or_else(Chain::default, |report| Chain::reporting(Arc::new(report)));
-        let _ = self.cache.entry(&view, key.0, key.1, &chain);
+        let _ = self
+            .cache
+            .entry(&view, key.0, key.1, &ParameterOverrides::new(), &chain);
         let mut writer = Writer::new();
         let mut landed = Vec::new();
         self.collect(key, &view, &mut writer, &mut landed);
@@ -460,7 +472,7 @@ impl Replica {
             return;
         };
         let entry = &entries[&key][index];
-        let sources: Vec<DataId> = entry.sources.iter().map(|(data, _)| *data).collect();
+        let sources: Vec<(DataId, Build)> = entry.sources.iter().map(|(key, _)| *key).collect();
         let validator = entry.validator.clone();
         let reads = entry.reads.to_vec();
         let outer = entry.outer.clone();
@@ -468,7 +480,7 @@ impl Replica {
         let value = entry.value.clone();
         drop(entries);
         for source in &sources {
-            self.collect((*source, Build::Built), view, writer, landed);
+            self.collect(*source, view, writer, landed);
         }
         let value = value.map(|shown| match shown {
             Shown::Part(model) => WrittenShown::Part(writer.model(&model)),

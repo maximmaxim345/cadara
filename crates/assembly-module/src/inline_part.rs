@@ -2,6 +2,7 @@
 
 use crate::assembly::{AssemblyTransaction, InlinePart, Instance, InstanceTarget};
 use crate::AssemblyModule;
+use modeling_module::expression::ParameterOverrides;
 use modeling_module::parameters::Parameters;
 use modeling_module::placement::Placement;
 use modeling_module::ModelingModule;
@@ -66,6 +67,7 @@ pub fn new_inline_part(
             placement,
             grounded: host.persistent.instances().is_empty(),
             expressions: crate::number::Expressions::default(),
+            overrides: ParameterOverrides::new(),
         }),
     ] {
         host.apply_persistent(tx, cb);
