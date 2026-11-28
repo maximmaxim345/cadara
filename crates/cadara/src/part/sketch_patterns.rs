@@ -13,7 +13,7 @@ use modeling_module::operation::sketch_pattern::{
 };
 use modeling_module::operation::sketch_solve::solve_sketch;
 use modeling_module::profile::build_profile;
-use modeling_module::session_data::{PatternDraft, SessionChange};
+use modeling_module::session_data::{PatternDraft, SessionChange, SketchTool};
 use modeling_workspace::viewport::sketch_mode::SketchPick;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use std::collections::BTreeMap;
@@ -312,6 +312,9 @@ impl PartWorkspace {
             Self::active_sketch(&cx.read()).is_some_and(|(_, stored)| stored.pattern(id).is_some());
         let history = Self::draft(&cx.read()).map_or(0, |d| d.history.len());
         self.pattern_field = field;
+        if Self::session(&cx.read()).active_tool != SketchTool::Select {
+            Self::commit_session(cx, SessionChange::SetTool(SketchTool::Select));
+        }
         Self::write_pattern(
             cx,
             PatternDraft {
