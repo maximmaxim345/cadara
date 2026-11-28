@@ -201,7 +201,8 @@ like the pattern dialog.
 
 - A parameter or expression as the side count.
 - Polygons as pattern sources, and patterns or mirrors of polygons. The
-  sides refuse to be picked as a pattern's curves.
+  sides refuse to be picked as a pattern's curves, except by an Offset
+  (`docs/specs/sketch-offset.md`).
 - Moving the center to another point from the dialog.
 - A constraint glyph plate for the polygon (its sides show it).
 
