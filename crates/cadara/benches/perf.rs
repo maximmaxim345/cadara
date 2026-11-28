@@ -1566,6 +1566,7 @@ fn assembly_drag(table: &mut Table, name: &str, loaded: &Loaded, motion: Motion)
                         preview: true,
                         history: Vec::new(),
                         redo: Vec::new(),
+                        parameters_only: false,
                     }),
                     cb,
                 );

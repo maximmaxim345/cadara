@@ -109,3 +109,17 @@ fn an_override_follows_its_parameter_through_a_rename() {
     );
     assert!((height(&sources(&ModelCache::new(), &f, table)[0]) - 3.0).abs() < 1e-6);
 }
+
+#[test]
+fn the_assembly_build_names_the_step_only_an_override_fails() {
+    let (mut f, _, table, depth) = table(&[1, 2]);
+    set_depth(&mut f, table, 2, &depth, "0 mm");
+    let Some(model_cache::Shown::Assembly(built)) = ModelCache::new().shown(&f.view(), table)
+    else {
+        panic!("an assembly shows as one");
+    };
+    assert_eq!(
+        built.override_failures,
+        vec![(Uuid::from_u128(2), Uuid::from_u128(EXTRUDE))]
+    );
+}

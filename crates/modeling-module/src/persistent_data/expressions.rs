@@ -1,5 +1,7 @@
 use super::{PersistentData, Step};
-use crate::expression::{Expression, Parameter, ParameterOverrides};
+use crate::expression::{
+    parameter_value, Expression, ExpressionError, Parameter, ParameterOverrides, Quantity,
+};
 use crate::number::{Input, Number, Unit};
 use crate::operation::{ModelingOperation, Operation};
 use crate::step_error::InputError;
@@ -68,6 +70,35 @@ impl PersistentData {
         let mut overridden = self.clone();
         overridden.parameters.apply_overrides(overrides);
         overridden
+    }
+
+    /// Checks that `expression` can take the place of parameter `id`, with
+    /// `overrides` in place of the others and `outer` read beside them.
+    ///
+    /// # Errors
+    ///
+    /// When it does not evaluate, or is another kind of value than the parameter's own.
+    pub fn check_override(
+        &self,
+        id: Uuid,
+        expression: &Expression,
+        overrides: &ParameterOverrides,
+        outer: &[Parameter],
+    ) -> Result<(), ExpressionError> {
+        let Some(parameter) = self.parameters.iter().find(|p| p.id == id) else {
+            return Ok(());
+        };
+        let mut overridden = self.parameters.clone();
+        overridden.apply_overrides(overrides);
+        overridden.apply_overrides(&ParameterOverrides::from([(id, expression.clone())]));
+        let value = parameter_value(&parameter.name, &overridden.scoped(outer))?;
+        let own = parameter_value(&parameter.name, &self.parameters.scoped(outer));
+        match own.map(Quantity::kind) {
+            Ok(Some(kind)) if value.kind().is_some_and(|k| k != kind) => {
+                Err(ExpressionError::WrongKind(kind))
+            }
+            _ => Ok(()),
+        }
     }
 
     /// Every expression of the document: parameters first, then step inputs.

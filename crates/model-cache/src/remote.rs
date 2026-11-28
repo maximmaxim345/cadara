@@ -77,7 +77,7 @@ struct Landed {
 #[derive(Debug, Serialize, Deserialize)]
 enum WrittenShown {
     Part(ModelIndex),
-    Assembly(WrittenAssembly),
+    Assembly(Box<WrittenAssembly>),
 }
 
 /// What [`ModelCache::built_soon`] and [`ModelCache::shown_soon`] have for a data.
@@ -484,7 +484,7 @@ impl Replica {
         }
         let value = value.map(|shown| match shown {
             Shown::Part(model) => WrittenShown::Part(writer.model(&model)),
-            Shown::Assembly(assembly) => WrittenShown::Assembly(assembly.write(writer)),
+            Shown::Assembly(assembly) => WrittenShown::Assembly(Box::new(assembly.write(writer))),
         });
         landed.push(Landed {
             key,

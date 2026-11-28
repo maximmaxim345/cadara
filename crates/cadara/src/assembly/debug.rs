@@ -146,6 +146,21 @@ impl AssemblyWorkspace {
             "ground" => Message::Row(RowMessage::ToggleGround(nth_instance(arg)?)),
             "move" if arg.is_empty() => Message::Move,
             "move" => Message::Row(RowMessage::Move(nth_instance(arg)?)),
+            "partparams" => Message::Row(RowMessage::Parameters(nth_instance(arg)?)),
+            "override" => {
+                let (name, text) = arg.split_once('=')?;
+                let instance = Self::draft_instance(cx)?;
+                let part = cx
+                    .view
+                    .open_data_by_id::<modeling_module::ModelingModule>(instance.source)?;
+                let id = part
+                    .persistent
+                    .parameters()
+                    .iter()
+                    .find(|p| p.name == name)?
+                    .id;
+                Message::Draft(DraftMessage::Override(id, text.replace('_', " ")))
+            }
             "part" => Message::Row(RowMessage::Select(nth_instance(arg)?)),
             "parthide" => Message::Row(RowMessage::ToggleHidden(nth_instance(arg)?)),
             "partopen" => Message::Row(RowMessage::Open(nth_instance(arg)?)),
@@ -239,11 +254,17 @@ impl AssemblyWorkspace {
                     .and_then(modeling_module::occurrence::Occurrence::placed)
                     .and_then(|(shape, _)| shape.bounding_box())
             });
+            let overrides: Vec<&str> = instance
+                .overrides
+                .values()
+                .map(|e| e.text.as_str())
+                .collect();
             lines.push(format!(
-                "debug dump instance: {} grounded={} freedom={freedom} placement={:?} bounds={bounds:?} errors={errors:?} expressions={:?}",
+                "debug dump instance: {} grounded={} freedom={freedom} placement={:?} bounds={bounds:?} overrides={overrides:?} note={:?} errors={errors:?} expressions={:?}",
                 Self::instance_name(cx, instance.id),
                 instance.grounded,
                 instance.placement,
+                Self::overrides_note(cx, &instance),
                 expressions(&instance.expressions),
             ));
         }

@@ -72,6 +72,8 @@ pub struct BuiltAssembly {
     /// The placed instances as one compound, `occurrences` holding each instance.
     pub model: Arc<BuiltModel>,
     pub instance_errors: Vec<(Uuid, SourceError)>,
+    /// Instances whose part fails at a step only with their overrides, each with that step.
+    pub override_failures: Vec<(Uuid, Uuid)>,
     pub joint_errors: Vec<(Uuid, JointError)>,
     /// Joints with a snap found by its position instead of its name, which may be the wrong one, each with that snap's index.
     pub joint_warnings: Vec<(Uuid, usize)>,
@@ -103,6 +105,7 @@ pub(crate) struct AppliedJoint {
 pub struct WrittenAssembly {
     model: ModelIndex,
     instance_errors: Vec<(Uuid, SourceError)>,
+    override_failures: Vec<(Uuid, Uuid)>,
     joint_errors: Vec<(Uuid, JointError)>,
     joint_warnings: Vec<(Uuid, usize)>,
     input_errors: Vec<(Uuid, InputError)>,
@@ -119,6 +122,7 @@ impl BuiltAssembly {
         WrittenAssembly {
             model: writer.model(&self.model),
             instance_errors: self.instance_errors.clone(),
+            override_failures: self.override_failures.clone(),
             joint_errors: self.joint_errors.clone(),
             joint_warnings: self.joint_warnings.clone(),
             input_errors: self.input_errors.clone(),
@@ -137,6 +141,7 @@ impl WrittenAssembly {
         Some(BuiltAssembly {
             model: Arc::clone(reader.model(self.model)?),
             instance_errors: self.instance_errors,
+            override_failures: self.override_failures,
             joint_errors: self.joint_errors,
             joint_warnings: self.joint_warnings,
             input_errors: self.input_errors,
@@ -270,6 +275,25 @@ fn select(target: &InstanceTarget, built: Arc<BuiltModel>) -> Result<Arc<BuiltMo
     Ok(model)
 }
 
+/// The first step that fails in `built`, `instance`'s part with its overrides, and not with the part's own values.
+fn override_failure(
+    instance: &Instance,
+    built: &BuiltModel,
+    sources: &dyn Sources,
+) -> Option<Uuid> {
+    if instance.overrides.is_empty() || built.errors.is_empty() {
+        return None;
+    }
+    let own = sources
+        .built(instance.source, &ParameterOverrides::new())
+        .ok()?;
+    built
+        .errors
+        .iter()
+        .find(|e| own.errors.iter().all(|o| o.step != e.step))
+        .map(|e| e.step)
+}
+
 #[derive(Default)]
 struct BuildState {
     /// Placed instances in list order.
@@ -281,6 +305,7 @@ struct BuildState {
     joint_moves: Vec<(Uuid, Option<Uuid>)>,
     seated: Vec<Uuid>,
     instance_errors: Vec<(Uuid, SourceError)>,
+    override_failures: Vec<(Uuid, Uuid)>,
     joint_errors: Vec<(Uuid, JointError)>,
     joint_warnings: Vec<(Uuid, usize)>,
     input_errors: Vec<(Uuid, InputError)>,
@@ -288,9 +313,15 @@ struct BuildState {
 
 impl BuildState {
     fn place(&mut self, instance: &Instance, sources: &dyn Sources) {
-        let source = sources
-            .built(instance.source, &instance.overrides)
-            .and_then(|built| select(&instance.target, built));
+        let built = sources.built(instance.source, &instance.overrides);
+        if let Some(step) = built
+            .as_ref()
+            .ok()
+            .and_then(|built| override_failure(instance, built, sources))
+        {
+            self.override_failures.push((instance.id, step));
+        }
+        let source = built.and_then(|built| select(&instance.target, built));
         match source {
             Ok(source) if source.shape.faces().next().is_none() => {
                 self.instance_errors.push((instance.id, SourceError::Empty));
@@ -539,6 +570,7 @@ impl BuildState {
                 derived: Derived::default(),
             }),
             instance_errors: self.instance_errors,
+            override_failures: self.override_failures,
             joint_errors: self.joint_errors,
             joint_warnings: self.joint_warnings,
             input_errors: self.input_errors,

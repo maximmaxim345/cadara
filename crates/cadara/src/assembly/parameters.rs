@@ -6,9 +6,9 @@ use crate::assembly::{AssemblyWorkspace, Cx, ViewCx};
 use crate::parameters::{ParamEdit, ParamMessage, Suggestion, EXPRESSION_FIELD, NAME_FIELD};
 use workspace::Read;
 
-use assembly_module::assembly::{Assembly, AssemblyTransaction};
-use assembly_module::session::SessionChange;
-use modeling_module::expression::{self, Expression, Parameter};
+use assembly_module::assembly::{Assembly, AssemblyTransaction, Instance, InstanceChange};
+use assembly_module::session::{DraftItem, SessionChange};
+use modeling_module::expression::{self, Expression, Parameter, ParameterOverrides};
 use modeling_module::number::Unit;
 use modeling_module::persistent_data::ModelingTransaction;
 use modeling_module::ModelingModule;
@@ -82,7 +82,7 @@ impl AssemblyWorkspace {
             ParamMessage::CancelDelete => self.params.confirm_delete = None,
             ParamMessage::ShowUses(name) => {
                 self.params.menu = None;
-                self.params.shown_uses = Self::assembly(&cx.read()).parameter_uses(&name);
+                self.params.shown_uses = Self::assembly_uses(&cx.read(), &name);
                 self.params.selected = Some(name);
             }
         }
@@ -141,11 +141,38 @@ impl AssemblyWorkspace {
         reading_parts(cx.view, Self::assembly(cx), name)
     }
 
+    /// Whether `instance` places an inline part without a parameter `name` of its own and has an override reading `name`.
+    fn override_reads(cx: &ViewCx<'_>, instance: &Instance, name: &str) -> bool {
+        Self::assembly(cx)
+            .parts()
+            .iter()
+            .any(|p| p.data == instance.source)
+            && instance
+                .overrides
+                .values()
+                .any(|e| expression::names(&e.text).iter().any(|n| n == name))
+            && cx
+                .view
+                .open_data_by_id::<ModelingModule>(instance.source)
+                .is_some_and(|part| part.persistent.parameters().iter().all(|p| p.name != name))
+    }
+
+    /// The instances and joints reading parameter `name`, by their numbers or overrides.
+    fn assembly_uses(cx: &ViewCx<'_>, name: &str) -> Vec<Uuid> {
+        let assembly = Self::assembly(cx);
+        let mut uses = assembly.parameter_uses(name);
+        for instance in assembly.instances() {
+            if !uses.contains(&instance.id) && Self::override_reads(cx, instance, name) {
+                uses.push(instance.id);
+            }
+        }
+        uses
+    }
+
     /// What reads parameter `name`: instances, joints, then steps of inline parts, by name.
     fn parameter_users(cx: &ViewCx<'_>, name: &str) -> Vec<String> {
         let assembly = Self::assembly(cx);
-        let mut users: Vec<String> = assembly
-            .parameter_uses(name)
+        let mut users: Vec<String> = Self::assembly_uses(cx, name)
             .into_iter()
             .map(|id| {
                 assembly
@@ -183,7 +210,18 @@ impl AssemblyWorkspace {
     ) {
         let view = cx.view.clone();
         let parts = Self::reading_parts(&cx.read(), from);
-        let drafting = Self::draft(&cx.read()).is_some();
+        let overridden: Vec<(Uuid, ParameterOverrides)> = Self::assembly(&cx.read())
+            .instances()
+            .iter()
+            .filter(|i| Self::override_reads(&cx.read(), i, from))
+            .map(|i| (i.id, i.overrides.clone()))
+            .collect();
+        let draft = Self::draft(&cx.read());
+        let drafting = draft.is_some();
+        let draft_overrides = match draft.map(|d| &d.item) {
+            Some(DraftItem::Instance(instance)) => Self::override_reads(&cx.read(), instance, from),
+            _ => false,
+        };
         let renaming = changes
             .iter()
             .any(|c| matches!(c, AssemblyTransaction::RenameParameter { .. }));
@@ -194,11 +232,24 @@ impl AssemblyWorkspace {
             let Some(to) = to else {
                 return;
             };
+            for (id, mut overrides) in overridden {
+                for expression in overrides.values_mut() {
+                    expression.text = expression::replace_name(&expression.text, from, to);
+                }
+                data.apply_persistent(
+                    AssemblyTransaction::EditInstance {
+                        id,
+                        change: InstanceChange::SetOverrides(overrides),
+                    },
+                    cb,
+                );
+            }
             if drafting {
                 data.apply_session(
                     SessionChange::ReplaceParameter {
                         from: from.to_string(),
                         to: to.to_string(),
+                        overrides: draft_overrides,
                     },
                     cb,
                 );
@@ -234,6 +285,11 @@ impl AssemblyWorkspace {
             for text in self.numbers.values_mut() {
                 *text = expression::replace_name(text, from, to);
             }
+            if draft_overrides {
+                for text in self.typed_overrides.values_mut() {
+                    *text = expression::replace_name(text, from, to);
+                }
+            }
         }
     }
 
@@ -244,11 +300,20 @@ impl AssemblyWorkspace {
         if from == to {
             return None;
         }
-        let part = Self::reading_parts(cx, from).into_iter().find(|data| {
-            cx.view
-                .open_data_by_id::<ModelingModule>(*data)
-                .is_some_and(|part| part.persistent.parameters().iter().any(|p| p.name == to))
-        })?;
+        let assembly = Self::assembly(cx);
+        let overridden = assembly
+            .instances()
+            .iter()
+            .filter(|i| Self::override_reads(cx, i, from))
+            .map(|i| i.source);
+        let part = Self::reading_parts(cx, from)
+            .into_iter()
+            .chain(overridden)
+            .find(|data| {
+                cx.view
+                    .open_data_by_id::<ModelingModule>(*data)
+                    .is_some_and(|part| part.persistent.parameters().iter().any(|p| p.name == to))
+            })?;
         Some(format!(
             "{} has its own parameter \u{201c}{to}\u{201d}.",
             Self::source_name(cx, part)

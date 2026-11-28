@@ -112,6 +112,9 @@ pub enum DraftMessage {
     Clear(SnapField),
     /// Puts an edge snap on the other face along its edge.
     OtherFace(SnapField),
+    /// Text typed into the field of a part parameter, by its id.
+    Override(Uuid, String),
+    ResetOverride(Uuid),
 }
 
 #[derive(Debug, Clone)]
@@ -120,6 +123,8 @@ pub enum RowMessage {
     /// Opens the instance's source in its tab.
     Open(Uuid),
     Move(Uuid),
+    /// Opens the dialog setting the instance's part parameters.
+    Parameters(Uuid),
     ToggleGround(Uuid),
     ToggleHidden(Uuid),
     Delete(Uuid),
@@ -340,6 +345,8 @@ impl AssemblyWorkspace {
             DraftMessage::Activate(field) => self.activate_field(&cx.read(), field),
             DraftMessage::Clear(field) => self.clear_snap(cx, field),
             DraftMessage::OtherFace(field) => self.use_other_face(cx, field),
+            DraftMessage::Override(id, text) => self.type_override(cx, id, text),
+            DraftMessage::ResetOverride(id) => self.reset_override(cx, id),
         }
         iced::Task::none()
     }
@@ -407,9 +414,12 @@ impl AssemblyWorkspace {
         }
     }
 
-    /// Shows the manipulator on the drafted instance unless it is grounded, else on the selected part while it is free to move.
+    /// Shows the manipulator on the drafted instance unless it is grounded or only its parameters show,
+    /// else on the selected part while it is free to move.
     fn sync_manipulator(&self, cx: &ViewCx<'_>) {
-        let shown = Self::draft_instance(cx)
+        let shown = Self::draft(cx)
+            .filter(|d| !d.parameters_only)
+            .and_then(|_| Self::draft_instance(cx))
             .filter(|i| !i.grounded)
             .or_else(|| self.free_selection(cx))
             .map(|instance| {
@@ -653,10 +663,11 @@ impl AssemblyWorkspace {
             .is_some_and(|i| i.grounded);
         let move_blocker = selected.and_then(|id| self.move_blocker(cx, id));
         let moving = Self::draft(cx).is_some_and(|d| {
-            matches!(
-                (&d.origin, &d.item),
-                (DraftOrigin::Edit { .. }, DraftItem::Instance(_))
-            )
+            !d.parameters_only
+                && matches!(
+                    (&d.origin, &d.item),
+                    (DraftOrigin::Edit { .. }, DraftItem::Instance(_))
+                )
         });
         let assemble = icara::ToolGroup::new(
             "Assemble",

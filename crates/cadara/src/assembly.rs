@@ -12,6 +12,7 @@ mod inline;
 mod joints;
 mod offset_box;
 mod overlay;
+mod overrides;
 mod panels;
 mod parameters;
 mod picker;
@@ -77,6 +78,8 @@ pub struct AssemblyWorkspace {
     typed_number: Option<dialogs::Number>,
     /// The Offset text when typing into the offset arrow's value box started, while it is typed into.
     offset_box: Option<String>,
+    /// Text typed into the open dialog's parameter fields, by parameter id.
+    typed_overrides: BTreeMap<Uuid, String>,
     /// The field the newest draft undo step groups typing in, extended while it continues.
     batch: Option<dialogs::Batch>,
     /// The joint's angle and offset from before the batch typing a limit began.
@@ -122,6 +125,7 @@ impl AssemblyWorkspace {
             offset_box: None,
             number_target: None,
             focused_number: None,
+            typed_overrides: BTreeMap::new(),
             batch: None,
             limit_start: None,
             hovered_joint: None,

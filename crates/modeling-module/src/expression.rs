@@ -253,6 +253,16 @@ impl Quantity {
         self.length == 0 && self.angle == 0
     }
 
+    /// What kind of value this is, `None` for a plain number, which fits any field.
+    pub(crate) const fn kind(self) -> Option<&'static str> {
+        match (self.length, self.angle) {
+            (0, 0) => None,
+            (1, 0) => Some("a length"),
+            (0, 1) => Some("an angle"),
+            _ => Some("the same kind of value"),
+        }
+    }
+
     /// The value in `units` with its suffix, like `12.5 mm`, `format`ting the number shown in a `Unit`.
     #[must_use]
     pub fn display(self, units: Units, format: impl Fn(f64, Unit) -> String) -> String {

@@ -1,7 +1,9 @@
 use assembly_module::assembly::{Assembly, AssemblyTransaction, InstanceChange};
+use assembly_module::number::Number;
 use assembly_module::session::{
     AssemblyDraft, AssemblySession, DraftItem, DraftOrigin, SessionChange,
 };
+use modeling_module::expression::{Expression, ParameterOverrides, Units};
 use module::DataSection;
 use uuid::Uuid;
 
@@ -27,6 +29,7 @@ fn move_draft() -> (Assembly, AssemblySession) {
         preview: true,
         history: vec![],
         redo: vec![],
+        parameters_only: false,
     }));
     (assembly, session)
 }
@@ -46,6 +49,7 @@ fn a_new_draft_accepts_as_one_added_instance() {
         preview: true,
         history: vec![],
         redo: vec![],
+        parameters_only: false,
     };
     assert_eq!(
         draft.accept(&assembly),
@@ -123,6 +127,7 @@ fn an_edit_draft_replaces_its_instance_in_place() {
         preview: true,
         history: vec![],
         redo: vec![],
+        parameters_only: false,
     };
     let (mut instances, mut joints) = (assembly.instances().to_vec(), vec![]);
     draft.splice_into(&mut instances, &mut joints);
@@ -137,8 +142,49 @@ fn a_draft_without_preview_leaves_the_assembly_as_committed() {
         preview: false,
         history: vec![],
         redo: vec![],
+        parameters_only: false,
     };
     let (mut instances, mut joints) = (vec![], vec![]);
     draft.splice_into(&mut instances, &mut joints);
     assert!(instances.is_empty());
+}
+
+#[test]
+fn renaming_a_parameter_rewrites_the_open_draft_its_checkpoints_and_its_overrides() {
+    let (assembly, mut session) = move_draft();
+    let edit = |change| {
+        SessionChange::EditDraft(AssemblyTransaction::EditInstance {
+            id: Uuid::from_u128(LEG),
+            change,
+        })
+    };
+    let typed = |text: &str| Expression::new(text, Units::default());
+    session.apply(edit(InstanceChange::SetExpression(
+        Number::Position(0),
+        Some(typed("gap * 2")),
+    )));
+    session.apply(SessionChange::CheckpointDraft);
+    session.apply(edit(InstanceChange::SetOverrides(
+        ParameterOverrides::from([(Uuid::from_u128(9), typed("gap"))]),
+    )));
+    session.apply(SessionChange::ReplaceParameter {
+        from: "gap".into(),
+        to: "g".into(),
+        overrides: true,
+    });
+    let DraftItem::Instance(item) = &draft(&session).item else {
+        panic!("the draft moves an instance");
+    };
+    let overridden = item.overrides[&Uuid::from_u128(9)].text.clone();
+    session.apply(SessionChange::UndoDraft);
+    assert_eq!(
+        (overridden.as_str(), draft(&session).accept(&assembly)),
+        (
+            "g",
+            vec![AssemblyTransaction::EditInstance {
+                id: Uuid::from_u128(LEG),
+                change: InstanceChange::SetExpression(Number::Position(0), Some(typed("g * 2"))),
+            }]
+        )
+    );
 }

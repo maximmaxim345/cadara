@@ -199,6 +199,7 @@ fn an_open_joint_draft_of_an_assembly_is_kept_and_reopened() {
         preview: true,
         history: vec![],
         redo: vec![],
+        parameters_only: false,
     };
     let view = project.create_view(&reg).unwrap();
     let mut cb = project::ChangeBuilder::from(&view);

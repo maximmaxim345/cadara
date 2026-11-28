@@ -293,6 +293,7 @@ fn shown_includes_the_open_draft_and_built_leaves_it_out() {
             preview: true,
             history: vec![],
             redo: vec![],
+            parameters_only: false,
         }),
     );
     let (cache, view) = (ModelCache::new(), f.view());
@@ -320,6 +321,7 @@ fn undo_inside_an_assembly_draft_reuses_the_build_it_returns_to() {
             preview: true,
             history: vec![],
             redo: vec![],
+            parameters_only: false,
         }),
     );
     f.session::<AssemblyModule>(table, SessionChange::CheckpointDraft);

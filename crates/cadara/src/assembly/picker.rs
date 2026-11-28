@@ -128,7 +128,7 @@ impl AssemblyWorkspace {
             expressions: assembly_module::number::Expressions::default(),
             overrides: modeling_module::expression::ParameterOverrides::new(),
         };
-        self.open_draft(cx, DraftItem::Instance(instance), true);
+        self.open_draft(cx, DraftItem::Instance(instance), true, false);
     }
 
     pub(crate) fn update_picker(&mut self, cx: &mut Cx<'_>, message: PickerMessage) {
