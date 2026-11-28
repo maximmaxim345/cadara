@@ -14,6 +14,7 @@ use std::borrow::Cow;
 use std::collections::{BTreeSet, HashMap};
 use uuid::Uuid;
 
+mod cache;
 mod edge_feature;
 mod extrude;
 mod hole;
@@ -30,6 +31,7 @@ mod shell;
 mod sketch;
 mod sweep;
 
+pub use cache::{WalkCache, Walking};
 pub use references::{axis_line, face_frame};
 pub use sketch::{project_edge, project_vertex};
 
@@ -70,7 +72,21 @@ impl PersistentData {
         hidden: &BTreeSet<PartId>,
     ) -> BuiltModel {
         let plan = Plan::until(&self.steps, rollback);
-        self.walk(&self.steps, &plan, sources, hidden)
+        self.walk(&self.steps, &plan, sources, hidden, None)
+    }
+
+    /// Replays every step, reading attachments from `sources` and taking the
+    /// leading steps `cache` holds from there.
+    #[must_use]
+    pub fn build_cached(&self, sources: &dyn ProjectInputs, cache: &Walking<'_>) -> BuiltModel {
+        let plan = Plan::until(&self.steps, crate::session_data::Rollback::End);
+        self.walk(
+            &self.steps,
+            &plan,
+            sources,
+            &BTreeSet::new(),
+            Some(cache.cache),
+        )
     }
 
     /// Replays steps as this session sees them, up to an open draft or else the rollback bar.
@@ -97,38 +113,84 @@ impl PersistentData {
         session: crate::session_data::ShownSession<'_>,
         sources: &dyn ProjectInputs,
     ) -> BuiltModel {
+        self.build_shown_in(session, sources, None)
+    }
+
+    /// Like [`Self::build_shown`], taking the leading steps `cache` holds from there.
+    #[must_use]
+    pub fn build_shown_cached(
+        &self,
+        session: crate::session_data::ShownSession<'_>,
+        sources: &dyn ProjectInputs,
+        cache: &Walking<'_>,
+    ) -> BuiltModel {
+        self.build_shown_in(session, sources, Some(cache.cache))
+    }
+
+    fn build_shown_in(
+        &self,
+        session: crate::session_data::ShownSession<'_>,
+        sources: &dyn ProjectInputs,
+        cache: Option<&WalkCache>,
+    ) -> BuiltModel {
         let Some(draft) = session.draft else {
-            return self.build_hiding(session.rollback, sources, session.hidden_parts);
+            let plan = Plan::until(&self.steps, session.rollback);
+            return self.walk(&self.steps, &plan, sources, session.hidden_parts, cache);
         };
         let mut steps = self.steps.clone();
         draft.splice_into(&mut steps);
         let plan = Plan::drafted(&steps, &draft, session.handle_drag);
-        self.walk(&steps, &plan, sources, session.hidden_parts)
+        self.walk(&steps, &plan, sources, session.hidden_parts, cache)
     }
 
-    /// Applies the planned steps of `steps` and builds the result, leaving the `hidden` parts out of the shape.
+    /// Applies the planned steps of `steps` and builds the result, leaving
+    /// the `hidden` parts out of the shape. Starts after the leading steps
+    /// `cache` holds and keeps this walk's steps there.
     fn walk(
         &self,
         steps: &[Step],
         plan: &Plan<'_>,
         sources: &dyn ProjectInputs,
         hidden: &BTreeSet<PartId>,
+        cache: Option<&WalkCache>,
     ) -> BuiltModel {
-        let mut state = WalkState::new(sources, steps);
+        let recorder = cache::Recorder::new(sources);
+        let mut state = WalkState::new(&recorder, steps);
         state.preview_step = plan.preview;
         state.handle_drag = plan.handle_drag;
-        for (step, role) in &plan.steps {
-            let resolved = self.resolved(step);
-            match role {
-                Role::Apply => state.apply(&resolved),
+        let resolved: Vec<_> = plan.steps.iter().map(|(s, _)| self.resolved(s)).collect();
+        let planned: Vec<cache::Planned<'_, '_>> = plan
+            .steps
+            .iter()
+            .zip(&resolved)
+            .map(|((step, role), resolved)| cache::Planned {
+                step: resolved,
+                role: *role,
+                previewed: (plan.preview == Some(step.id)).then_some(plan.handle_drag),
+            })
+            .collect();
+        let mut links = cache.map_or_else(Vec::new, |cache| {
+            cache.resume(&mut state, &planned, &recorder)
+        });
+        for planned in &planned[links.len()..] {
+            match planned.role {
+                Role::Apply => {
+                    state.apply(planned.step);
+                    if cache.is_some() {
+                        links.push(cache::Link::after(planned, &state, &recorder));
+                    }
+                }
                 Role::Trial => {
                     // Builds the hidden draft aside so its failure still reaches the dialog.
                     let mut trial = state.clone();
-                    trial.apply(&resolved);
+                    trial.apply(planned.step);
                     state.errors = trial.errors;
                     state.warnings = trial.warnings;
                 }
             }
+        }
+        if let Some(cache) = cache {
+            cache.keep(&state, links);
         }
         state.into_built(hidden)
     }

@@ -194,6 +194,13 @@ impl NameRegistry {
         self.reindex();
     }
 
+    /// Every live subshape a name resolves to.
+    pub(crate) fn shapes(&self) -> impl Iterator<Item = &Shape> {
+        self.entries
+            .iter()
+            .flat_map(|(_, live)| live.iter().map(|live| &live.shape))
+    }
+
     /// Adds all entries of `other`, used when a feature merges freshly named
     /// topology into the model registry before a boolean remap.
     pub fn merge(&mut self, other: Self) {

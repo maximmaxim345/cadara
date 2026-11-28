@@ -73,6 +73,8 @@ pub(crate) struct BodyTracker {
     reserved: BTreeSet<u32>,
     /// Labels for the new bodies holding these faces.
     labels: Vec<(TopoName, String)>,
+    /// Whether a body numbered so far skipped `reserved`.
+    read_reserved: bool,
 }
 
 impl BodyTracker {
@@ -82,6 +84,29 @@ impl BodyTracker {
             taken: BTreeSet::new(),
             reserved,
             labels: Vec::new(),
+            read_reserved: false,
+        }
+    }
+
+    pub(crate) fn shapes_mut(&mut self) -> impl Iterator<Item = &mut Shape> {
+        self.bodies
+            .iter_mut()
+            .map(|tracked| &mut tracked.body.shape)
+    }
+
+    pub(crate) const fn reserved(&self) -> &BTreeSet<u32> {
+        &self.reserved
+    }
+
+    pub(crate) const fn read_reserved(&self) -> bool {
+        self.read_reserved
+    }
+
+    /// These bodies, numbering the next ones around `reserved`.
+    pub(crate) fn with_reserved(&self, reserved: BTreeSet<u32>) -> Self {
+        Self {
+            reserved,
+            ..self.clone()
         }
     }
 
@@ -176,6 +201,7 @@ impl BodyTracker {
                 .map_or(0, |p| p.index + 1);
             let id = BodyId { step, seed, index };
             previous = Some(id.clone());
+            self.read_reserved |= part_number.is_none();
             let number = (wanted..=u32::MAX)
                 .find(|n| {
                     !self.taken.contains(n) && (part_number.is_some() || !self.reserved.contains(n))
