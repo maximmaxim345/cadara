@@ -461,6 +461,10 @@ inline std::unique_ptr<Edge> Shape_as_edge(const Shape& s) {
     return std::make_unique<Edge>(s.as_edge());
 }
 
+inline std::unique_ptr<Wire> Shape_as_wire(const Shape& s) {
+    return std::make_unique<Wire>(s.as_wire());
+}
+
 inline std::unique_ptr<Vertex> Shape_as_vertex(const Shape& s) {
     return std::make_unique<Vertex>(s.as_vertex());
 }
@@ -561,6 +565,14 @@ inline bool SameDomainUnion_is_deleted(const SameDomainUnion& u, const Shape& su
 }
 
 // ShapeOperation wrappers
+inline std::unique_ptr<ShapeOperation> Shape_copy_op(const Shape& s) {
+    return std::make_unique<ShapeOperation>(ShapeOperation::copy(s));
+}
+
+inline std::unique_ptr<Shape> ShapeOperation_copied(const ShapeOperation& op, const Shape& sub) {
+    return std::make_unique<Shape>(op.copied(sub));
+}
+
 inline std::unique_ptr<ShapeOperation> Shape_fuse_op(const Shape& a, const Shape& b) {
     return std::make_unique<ShapeOperation>(ShapeOperation::fuse(a, b));
 }

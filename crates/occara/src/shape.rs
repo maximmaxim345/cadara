@@ -364,6 +364,16 @@ impl Shape {
         }
     }
 
+    /// Returns `None` if [`Self::shape_type`] is not [`ShapeType::Wire`].
+    #[must_use]
+    pub fn as_wire(&self) -> Option<Wire> {
+        if self.shape_type() == ShapeType::Wire {
+            logged(ffi::Shape_as_wire(&self.0)).map(Wire)
+        } else {
+            None
+        }
+    }
+
     /// Returns `None` if [`Self::shape_type`] is not [`ShapeType::Vertex`].
     #[must_use]
     pub fn as_vertex(&self) -> Option<Vertex> {
@@ -378,6 +388,12 @@ impl Shape {
     #[must_use]
     pub fn unify_same_domain(&self) -> SameDomainUnion {
         SameDomainUnion(ffi::Shape_unify_same_domain(&self.0).map_err(KernelError::from))
+    }
+
+    /// A copy with its own geometry and no triangulation, which finds the copy of each subshape.
+    #[must_use]
+    pub fn copy_op(&self) -> ShapeCopy {
+        ShapeCopy(ShapeOperation::from(ffi::Shape_copy_op(&self.0)))
     }
 
     #[must_use]
@@ -841,6 +857,40 @@ impl fmt::Debug for ShapeOperation {
 // and all internal data is properly encapsulated.
 // Not `Sync`: the `&self` history queries mutate the OCCT algorithm's result lists.
 unsafe impl Send for ShapeOperation {}
+
+/// A copy of a shape, whose history modifies each subshape into its copy.
+#[derive(Debug)]
+pub struct ShapeCopy(ShapeOperation);
+
+impl ShapeCopy {
+    /// # Errors
+    /// Returns [`OperationError`] when the copy failed.
+    pub fn shape(&self) -> Result<Shape, OperationError> {
+        self.0.shape()
+    }
+
+    /// The copy of `sub`, oriented like it. `None` when `sub` is no subshape of the copied shape.
+    #[must_use]
+    pub fn image(&self, sub: &Shape) -> Option<Shape> {
+        let operation = self.0 .0.as_ref().ok()?;
+        let image = Shape(logged(ffi::ShapeOperation_copied(operation, &sub.0))?);
+        (!image.is_null()).then_some(image)
+    }
+}
+
+impl ShapeHistory for ShapeCopy {
+    fn modified(&self, sub: &Shape) -> Vec<Shape> {
+        self.image(sub).into_iter().collect()
+    }
+
+    fn generated(&self, _sub: &Shape) -> Vec<Shape> {
+        Vec::new()
+    }
+
+    fn is_deleted(&self, sub: &Shape) -> bool {
+        self.image(sub).is_none()
+    }
+}
 
 /// A shape with same-domain faces and edges merged, with its [`ShapeHistory`], or why the
 /// merge failed.

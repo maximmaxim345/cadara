@@ -325,6 +325,13 @@ pub mod ffi {
 
         // ShapeOperation functions
         #[namespace = "occara::shape"]
+        fn Shape_copy_op(shape: &Shape) -> Result<UniquePtr<ShapeOperation>>;
+        #[namespace = "occara::shape"]
+        fn ShapeOperation_copied(
+            operation: &ShapeOperation,
+            sub: &Shape,
+        ) -> Result<UniquePtr<Shape>>;
+        #[namespace = "occara::shape"]
         fn Shape_fuse_op(a: &Shape, b: &Shape) -> Result<UniquePtr<ShapeOperation>>;
         #[namespace = "occara::shape"]
         fn Shape_subtract_op(a: &Shape, b: &Shape) -> Result<UniquePtr<ShapeOperation>>;
@@ -527,6 +534,8 @@ pub mod ffi {
         fn Shape_as_face(shape: &Shape) -> Result<UniquePtr<Face>>;
         #[namespace = "occara::shape"]
         fn Shape_as_edge(shape: &Shape) -> Result<UniquePtr<Edge>>;
+        #[namespace = "occara::shape"]
+        fn Shape_as_wire(shape: &Shape) -> Result<UniquePtr<Wire>>;
         #[namespace = "occara::shape"]
         fn Shape_as_vertex(shape: &Shape) -> Result<UniquePtr<Vertex>>;
 

@@ -265,3 +265,20 @@ fn unify_merges_coplanar_faces_with_history() {
         .unwrap();
     assert!(union.is_deleted(&seam));
 }
+
+#[wasm_bindgen_test(unsupported = test)]
+fn a_copy_maps_each_face_onto_its_own_copy_oriented_alike() {
+    wasm_libc::init();
+    let original = unit_box_at(0.0, 0.0, 0.0)
+        .fuse(&unit_box_at(0.5, 0.5, 0.5))
+        .unwrap();
+    let copy = original.copy_op();
+    let copied = copy.shape().unwrap();
+    for face in original.faces() {
+        let sub = Shape::from_face(&face);
+        let image = copy.image(&sub).unwrap();
+        assert!(!image.is_same(&sub));
+        assert!(copied.faces().any(|f| Shape::from_face(&f).is_same(&image)));
+        assert_eq!(image.as_face().unwrap().is_reversed(), face.is_reversed());
+    }
+}

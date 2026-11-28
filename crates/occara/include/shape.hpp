@@ -20,6 +20,7 @@
 #include "ShapeUpgrade_UnifySameDomain.hxx"
 #include "TopExp_Explorer.hxx"
 #include "TopTools_MapOfShape.hxx"
+#include "TopTools_IndexedMapOfShape.hxx"
 #include "TopoDS.hxx"
 #include "TopoDS_Edge.hxx"
 #include "TopoDS_Vertex.hxx"
@@ -145,6 +146,7 @@ struct Shape {
   // Downcasts are only valid after checking shape_type().
   Face as_face() const;
   Edge as_edge() const;
+  Wire as_wire() const;
   Vertex as_vertex() const;
 };
 
@@ -293,6 +295,8 @@ struct ShapeList {
 // what it became. shape() throws when the algorithm did not finish.
 struct ShapeOperation {
   std::unique_ptr<BRepBuilderAPI_MakeShape> maker;
+  // The subshapes of a copied shape, which `copied` maps without throwing.
+  std::shared_ptr<TopTools_IndexedMapOfShape> copied_subshapes;
 
   static ShapeOperation fuse(const Shape &a, const Shape &b);
   static ShapeOperation subtract(const Shape &a, const Shape &b);
@@ -311,6 +315,11 @@ struct ShapeOperation {
   // triangulation, with per-subshape history.
   static ShapeOperation
   moved(const Shape &shape, const occara::geom::Transformation &transformation);
+  // Copy of the shape with its own geometry and no triangulation.
+  static ShapeOperation copy(const Shape &shape);
+  // The copy of `sub`, a subshape of a copied shape, oriented like it.
+  // Null for other makers.
+  Shape copied(const Shape &sub) const;
   // Pipe-only two-argument history: faces swept from a profile subshape
   // along a spine subshape. Empty for other makers.
   ShapeList generated_pipe(const Shape &spine_sub,

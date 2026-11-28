@@ -570,6 +570,8 @@ Face Shape::as_face() const { return Face{TopoDS::Face(shape)}; }
 
 Edge Shape::as_edge() const { return Edge{TopoDS::Edge(shape)}; }
 
+Wire Shape::as_wire() const { return Wire{TopoDS::Wire(shape)}; }
+
 Vertex Shape::as_vertex() const { return Vertex{TopoDS::Vertex(shape)}; }
 
 // ShapeOperation
@@ -649,6 +651,24 @@ ShapeList ShapeOperation::generated_pipe(const Shape &spine_sub,
         Shape{pipe->Generated(spine_sub.shape, profile_sub.shape)});
   }
   return list;
+}
+
+ShapeOperation ShapeOperation::copy(const Shape &shape) {
+  ShapeOperation op;
+  op.maker =
+      std::make_unique<BRepBuilderAPI_Copy>(shape.shape, Standard_True, Standard_False);
+  op.copied_subshapes = std::make_shared<TopTools_IndexedMapOfShape>();
+  TopExp::MapShapes(shape.shape, *op.copied_subshapes);
+  return op;
+}
+
+Shape ShapeOperation::copied(const Shape &sub) const {
+  const auto *copy = dynamic_cast<const BRepBuilderAPI_ModifyShape *>(maker.get());
+  if (!copy || !copy->IsDone() || !copied_subshapes ||
+      !copied_subshapes->Contains(sub.shape)) {
+    return Shape{TopoDS_Shape()};
+  }
+  return Shape{copy->ModifiedShape(sub.shape).Oriented(sub.shape.Orientation())};
 }
 
 ShapeOperation
