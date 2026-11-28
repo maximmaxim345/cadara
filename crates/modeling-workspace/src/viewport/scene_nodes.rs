@@ -31,7 +31,12 @@ pub use super::rich_mesh::{rich_mesh, RichMesh};
 pub struct SceneBoundsNode {}
 
 #[node(SceneBoundsNode)]
-fn run(&self, mesh: &RichMesh, sketch: &SketchDrawData, images: &ImageDrawData) -> DrawnPoints {
+fn run(
+    &self,
+    mesh: &std::sync::Arc<RichMesh>,
+    sketch: &SketchDrawData,
+    images: &ImageDrawData,
+) -> DrawnPoints {
     let mut points: Vec<glam::Vec3> = mesh.mesh.vertices.iter().map(|v| v.pos).collect();
     points.extend(images.images.iter().flat_map(|image| image.corners));
     if let Some(preview) = &mesh.preview {
@@ -96,11 +101,11 @@ fn run(&self, project: &ProjectState) -> SharedModel {
 pub struct MeshingNode {}
 
 #[node(MeshingNode)]
-fn run(&self, model: &SharedModel) -> RichMesh {
-    RichMesh {
+fn run(&self, model: &SharedModel) -> std::sync::Arc<RichMesh> {
+    std::sync::Arc::new(RichMesh {
         model: Some(model.clone()),
         ..rich_mesh(&model.0)
-    }
+    })
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -110,14 +115,14 @@ pub struct RenderNode {}
 fn run(
     &self,
     state: &ModelingViewportState,
-    mesh: &RichMesh,
+    mesh: &std::sync::Arc<RichMesh>,
     sketch: &SketchDrawData,
     images: &ImageDrawData,
 ) -> Box<dyn ErasedPrimitive> {
     // TODO: remove cloning to reduce overhead once computegraph allows that
     Box::new(RenderPrimitive {
         state: (*state).clone(),
-        mesh: (*mesh).clone(),
+        mesh: std::sync::Arc::clone(mesh),
         sketch: (*sketch).clone(),
         images: (*images).clone(),
     })
@@ -141,7 +146,7 @@ pub fn run(
     event: &ViewportEvent,
     state: &ModelingViewportState,
     project: &ProjectState,
-    mesh: &RichMesh,
+    mesh: &std::sync::Arc<RichMesh>,
     scene: &DrawnPoints,
     sketch: &SketchDrawData,
 ) -> ModelingViewportState {

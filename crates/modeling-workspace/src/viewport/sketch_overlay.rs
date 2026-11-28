@@ -18,7 +18,7 @@ pub struct ActiveSketchNode {
 }
 
 #[node(ActiveSketchNode)]
-fn run(&self, project: &ProjectState, mesh: &RichMesh) -> Sketch {
+fn run(&self, project: &ProjectState, mesh: &std::sync::Arc<RichMesh>) -> Sketch {
     let Some(data_view) =
         project.open_data_by_id::<modeling_module::ModelingModule>(self.data_uuid)
     else {
@@ -94,7 +94,7 @@ pub struct SketchOverlayNode {
 fn run(
     &self,
     project: &ProjectState,
-    mesh: &RichMesh,
+    mesh: &std::sync::Arc<RichMesh>,
     definition: &SketchDefinition,
 ) -> SketchDrawData {
     let Some(data_view) =

@@ -175,10 +175,10 @@ impl Fixture {
         let project_state = ProjectState::Valid(tracked, 1);
         let center = iced::Point::new(400.0, 400.0);
         let built = self.built(data);
-        let mesh = RichMesh {
+        let mesh = Arc::new(RichMesh {
             model: Some(SharedModel(Arc::clone(&built))),
             ..rich_mesh(&built)
-        };
+        });
         state.cursor_position = center;
         for event in events {
             let event = ViewportEvent {

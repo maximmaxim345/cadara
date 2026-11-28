@@ -234,9 +234,9 @@ fn a_press_on_a_handle_neither_pans_nor_picks() {
     let view = std::sync::Arc::new(project.create_view(&registry).unwrap());
     let (tracked, _recorder) = project::TrackedProjectView::new(view);
     let project_state = ProjectState::Valid(tracked, 1);
-    let mesh = modeling_workspace::viewport::scene_nodes::rich_mesh(
+    let mesh = std::sync::Arc::new(modeling_workspace::viewport::scene_nodes::rich_mesh(
         &modeling_module::persistent_data::PersistentData::default().build(),
-    );
+    ));
 
     let camera = camera(StandardView::Iso);
     let grab = along(&camera, Vec3::ZERO, Vec3::Y, 50.0);

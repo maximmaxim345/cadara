@@ -57,7 +57,7 @@ use view_cube::view_cube_triangles;
 #[derive(Debug)]
 pub struct RenderPrimitive {
     pub state: ModelingViewportState,
-    pub mesh: RichMesh,
+    pub mesh: std::sync::Arc<RichMesh>,
     pub sketch: SketchDrawData,
     pub images: ImageDrawData,
 }

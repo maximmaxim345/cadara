@@ -475,7 +475,7 @@ fn click_toggles_selection() {
     let (tracked, _recorder) = project::TrackedProjectView::new(view);
     let project_state = ProjectState::Valid(tracked, 1);
 
-    let mesh = rich_mesh(&demo_box());
+    let mesh = std::sync::Arc::new(rich_mesh(&demo_box()));
     let node = UpdateStateNode { data_uuid };
     let bounds = test_bounds();
     let center = iced::Point::new(400.0, 400.0);
@@ -541,7 +541,7 @@ fn measure_clicks(points: &[Vec3]) -> modeling_workspace::viewport::state::Model
     let (tracked, _recorder) = project::TrackedProjectView::new(view);
     let project_state = ProjectState::Valid(tracked, 1);
 
-    let mesh = rich_mesh(&demo_box());
+    let mesh = std::sync::Arc::new(rich_mesh(&demo_box()));
     let bounds = test_bounds();
     let camera = test_camera();
     let mut state = ModelingViewportState {
@@ -620,7 +620,7 @@ fn hover_follows_the_camera_under_a_resting_pointer() {
     let (tracked, _recorder) = project::TrackedProjectView::new(view);
     let project_state = ProjectState::Valid(tracked, 1);
 
-    let mesh = rich_mesh(&demo_box());
+    let mesh = std::sync::Arc::new(rich_mesh(&demo_box()));
     let node = UpdateStateNode { data_uuid };
     let bounds = test_bounds();
     let center = iced::Point::new(400.0, 400.0);
@@ -694,7 +694,7 @@ fn a_held_press_on_an_edge_lists_it_with_its_face_and_picks_nothing() {
     let view = std::sync::Arc::new(proj.create_view(&reg).unwrap());
     let (tracked, _recorder) = project::TrackedProjectView::new(view);
     let project_state = viewport::ProjectState::Valid(tracked, 1);
-    let mesh = rich_mesh(&demo_box());
+    let mesh = std::sync::Arc::new(rich_mesh(&demo_box()));
     let node = modeling_workspace::viewport::scene_nodes::UpdateStateNode { data_uuid };
     let camera = test_camera();
     let ndc = camera
@@ -803,7 +803,7 @@ fn first_line_lands_in_a_fresh_empty_sketch() {
     // The mesh of the same model: empty body, but the frame must be there.
     let mut pd = PersistentData::default();
     pd.apply(create);
-    let mesh = rich_mesh(&pd.build());
+    let mesh = std::sync::Arc::new(rich_mesh(&pd.build()));
     assert!(
         mesh.sketch_frames.iter().any(|(id, _)| *id == sketch_id),
         "an empty sketch still resolves its frame"
@@ -902,7 +902,7 @@ fn camera_realigns_when_active_sketch_plane_changes() {
             },
             state,
             &ProjectState::Valid(tracked, 1),
-            &rich_mesh(&pd.build()),
+            &std::sync::Arc::new(rich_mesh(&pd.build())),
             &modeling_workspace::viewport::state::DrawnPoints::default(),
             &modeling_workspace::viewport::sketch_overlay::SketchDrawData::default(),
         )
@@ -976,7 +976,7 @@ fn jittery_touchpad_click_still_draws() {
 
     let mut pd = PersistentData::default();
     pd.apply(create);
-    let mesh = rich_mesh(&pd.build());
+    let mesh = std::sync::Arc::new(rich_mesh(&pd.build()));
     let node = UpdateStateNode { data_uuid };
     let bounds = test_bounds();
     let mut state = ModelingViewportState::default();
@@ -1127,7 +1127,7 @@ struct RectangleSketch {
     sketch_id: Uuid,
     node: modeling_workspace::viewport::scene_nodes::UpdateStateNode,
     project: viewport::ProjectState,
-    mesh: modeling_workspace::viewport::scene_nodes::RichMesh,
+    mesh: std::sync::Arc<modeling_workspace::viewport::scene_nodes::RichMesh>,
     bounds: iced::Rectangle,
 }
 
@@ -1167,7 +1167,7 @@ impl RectangleSketch {
             sketch_id,
             node: modeling_workspace::viewport::scene_nodes::UpdateStateNode { data_uuid },
             project: viewport::ProjectState::Valid(tracked, 1),
-            mesh: rich_mesh(&pd.build()),
+            mesh: std::sync::Arc::new(rich_mesh(&pd.build())),
             bounds,
         }
     }
@@ -1392,7 +1392,7 @@ fn click_center_in(
     let view = std::sync::Arc::new(proj.create_view(&reg).unwrap());
     let (tracked, _recorder) = project::TrackedProjectView::new(view);
     let project_state = viewport::ProjectState::Valid(tracked, 1);
-    let mesh = rich_mesh(&pd.build());
+    let mesh = std::sync::Arc::new(rich_mesh(&pd.build()));
     let node = modeling_workspace::viewport::scene_nodes::UpdateStateNode { data_uuid };
     let center = iced::Point::new(400.0, 400.0);
     let mut state = state.clone();
@@ -1954,7 +1954,7 @@ fn a_drag_orbit_after_a_face_click_returns_to_the_chosen_projection() {
     let (tracked, _recorder) = project::TrackedProjectView::new(view);
     let project_state = ProjectState::Valid(tracked, 1);
 
-    let mesh = rich_mesh(&demo_box());
+    let mesh = std::sync::Arc::new(rich_mesh(&demo_box()));
     let node = UpdateStateNode { data_uuid };
     let bounds = test_bounds();
     let mut state = ModelingViewportState {
