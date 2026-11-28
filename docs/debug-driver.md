@@ -226,6 +226,10 @@ open the menu of the part at `n`, counted from 0.
 
 Drags of explorer rows and project cards need no messages: `uimove` onto the
 row or card, `uipress`, `uimove` in steps across the target, `uirelease`.
+A document row dragged onto an Assembly tab the same way places it there,
+held over the tab for 0.5 s (a `sleep` between `uimove` lines) it goes on
+into the tab's view. `dump` logs the row drag: what it places and where,
+or why the target refuses it.
 
 `msg newproject:<collection>` (creates and shows an empty project),
 `msg newdoc` (new Part in the shown project, opened in a tab,

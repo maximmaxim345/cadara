@@ -48,6 +48,10 @@ pub enum ExplorerMessage {
 
 /// A press on an explorer row that becomes a drag once the cursor travels.
 #[derive(Debug, Clone)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "where the cursor is and how the drag started are independent flags"
+)]
 pub struct ItemDrag {
     pub item: Item,
     pub from: iced::Point,
@@ -58,6 +62,10 @@ pub struct ItemDrag {
     pub over_since: iced::time::Instant,
     /// The cursor is over the listing of the page.
     pub over_page: bool,
+    /// Data of the document tab under the cursor, and when the cursor entered it.
+    pub over_tab: Option<(project::DataId, iced::time::Instant)>,
+    /// The cursor is over the free view of the document on screen.
+    pub over_view: bool,
     /// A finger's long press picked the row up, so its menu closes once it moves.
     pub touch: bool,
 }
@@ -153,11 +161,12 @@ impl App {
                 crate::assembly::inline_host(view, *data)?.1,
             ),
         };
+        let refusal = self.landing().and_then(|(_, source)| source.err());
         Some(icara::explorer::drag_ghost(
             self.home.cursor,
             glyph,
             name,
-            None,
+            refusal,
         ))
     }
 
@@ -187,6 +196,8 @@ impl App {
             over: None,
             over_since: iced::time::Instant::now(),
             over_page: true,
+            over_tab: None,
+            over_view: false,
             touch: true,
         });
         self.home.selected = Some(item);
@@ -241,6 +252,8 @@ impl App {
                     over: None,
                     over_since: iced::time::Instant::now(),
                     over_page: true,
+                    over_tab: None,
+                    over_view: false,
                     touch: false,
                 });
                 self.home.selected = Some(item);

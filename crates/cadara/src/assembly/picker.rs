@@ -10,6 +10,10 @@ use workspace::Read;
 use assembly_module::assembly::{Instance, InstanceTarget};
 use assembly_module::build::SourceError;
 use assembly_module::session::DraftItem;
+use modeling_module::placement::Placement;
+use modeling_workspace::viewport::camera::Camera;
+use modeling_workspace::viewport::picking::screen_ray;
+use modeling_workspace::viewport::state::ModelingViewportState;
 use project::{DataId, FolderPath, Path as DocPath, ProjectView};
 use std::collections::BTreeSet;
 use uuid::Uuid;
@@ -21,17 +25,36 @@ pub fn placeable(view: &ProjectView, host: DataId, source: DataId) -> Result<(),
     if source == host {
         return Err("An assembly can't be placed in itself".into());
     }
+    let owner_name = || {
+        view.owner_of(source)
+            .and_then(|d| view.open_document(d))
+            .map_or_default(|d| d.name().into_owned())
+    };
     assembly_module::references::insertable(view, host, source).map_err(|e| match e {
-        SourceError::Loop => {
-            let name = view
-                .owner_of(source)
-                .and_then(|d| view.open_document(d))
-                .map_or_default(|d| d.name().into_owned());
-            format!("{name} already uses this assembly")
-        }
+        SourceError::Loop => format!("{} already uses this assembly", owner_name()),
+        SourceError::NotInsertable => crate::assembly::inline_host(view, source).map_or_else(
+            || "Only parts and assemblies can be placed".into(),
+            |(_, part)| format!("{part} belongs to {}", owner_name()),
+        ),
+        SourceError::Missing => "There is nothing to place".into(),
         e => e.to_string(),
     })
 }
+
+/// Where the ray through `at` meets the ground plane, else the plane through the view's center.
+fn ground_point(camera: &Camera, at: iced::Point, bounds: iced::Rectangle) -> [f64; 3] {
+    let ray = screen_ray(camera, at, bounds);
+    let on_ground = -ray.origin.z / ray.dir.z;
+    let t = if ray.dir.z.abs() > GRAZING && on_ground > 0.0 {
+        on_ground
+    } else {
+        (camera.target - ray.origin).dot(camera.front()) / ray.dir.dot(camera.front())
+    };
+    (ray.origin + ray.dir * t).as_dvec3().to_array()
+}
+
+/// Least share of the view direction along Z for a ray to meet the ground plane.
+const GRAZING: f32 = 0.05;
 
 /// The open Insert picker.
 #[derive(Debug, Clone, Default)]
@@ -62,18 +85,37 @@ impl AssemblyWorkspace {
 
     /// Opens the Insert draft of `source` beside the parts already placed.
     pub(crate) fn insert(&mut self, cx: &mut Cx<'_>, source: DataId) {
+        self.insert_at(cx, source, None);
+    }
+
+    /// Opens the Insert draft of `source` with its origin on the ground plane under the window point `at`, else beside the parts.
+    pub(crate) fn insert_at(&mut self, cx: &mut Cx<'_>, source: DataId, at: Option<iced::Point>) {
         if Self::draft(&cx.read()).is_some() || Self::insertable(&cx.read(), source).is_err() {
             return;
         }
         self.picker = None;
-        let placement = match (
+        self.close_analysis(&cx.read());
+        crate::box_select::end_box_next(cx.viewport);
+        let ground = at.and_then(|at| {
+            let camera = &cx
+                .viewport
+                .state
+                .plugin_state::<ModelingViewportState>()?
+                .camera;
+            Some(ground_point(camera, at, cx.viewport.bounds()))
+        });
+        let placement = if let Some(point) = ground {
+            Placement {
+                translation: point.map(|v| (v * 100.0).round() / 100.0),
+                rotation_deg: [0.0; 3],
+            }
+        } else if let (Some(scene), Some(source)) = (
             self.cache.built_ready(cx.view, self.data),
             self.cache.built_ready(cx.view, source),
         ) {
-            (Some(scene), Some(source)) => {
-                assembly_module::build::placement_beside(&scene, Some(&source))
-            }
-            _ => modeling_module::placement::Placement::default(),
+            assembly_module::build::placement_beside(&scene, Some(&source))
+        } else {
+            Placement::default()
         };
         let instance = Instance {
             id: Uuid::new_v4(),
@@ -97,6 +139,7 @@ impl AssemblyWorkspace {
                 }
             }
             PickerMessage::Insert(source) => self.insert(cx, source),
+            PickerMessage::InsertAt(source, at) => self.insert_at(cx, source, Some(at)),
             PickerMessage::Filter(filter) => {
                 if let Some(picker) = &mut self.picker {
                     picker.filter = filter;

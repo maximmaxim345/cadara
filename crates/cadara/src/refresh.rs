@@ -13,6 +13,7 @@ impl App {
         self.poll_thumbnails();
         self.close_stale_submenu();
         self.expand_hovered_folder();
+        self.show_held_tab();
         self.close_vanished_tabs();
         self.sync_scroll_input();
         self.sync_touch_density();
@@ -145,6 +146,6 @@ impl App {
                 .home
                 .drag
                 .as_ref()
-                .is_some_and(|d| d.moved && d.over.is_some())
+                .is_some_and(|d| d.moved && (d.over.is_some() || d.over_tab.is_some()))
     }
 }

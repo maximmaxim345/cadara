@@ -277,6 +277,7 @@ impl App {
                 self.debug_dump_data();
                 self.debug_dump_pivot();
                 self.debug_dump_layout();
+                self.debug_dump_row_drag();
                 self.log_workspace_dump("dump");
             }
             Some("msg") => {
@@ -450,6 +451,17 @@ impl App {
             tab.data.uuid(),
             self.tab_name(tab)
         );
+    }
+
+    /// Logs where a row dragged from the Projects page would land.
+    fn debug_dump_row_drag(&self) {
+        if let Some(drag) = self.home.drag.as_ref().filter(|d| d.moved) {
+            log::error!(
+                "debug dump row drag: {:?} landing={:?}",
+                drag.item,
+                self.landing()
+            );
+        }
     }
 
     /// Logs where the last orbit of the tab on screen turned.

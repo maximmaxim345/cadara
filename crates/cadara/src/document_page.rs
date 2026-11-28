@@ -36,9 +36,7 @@ impl App {
             return iced::widget::space().into();
         };
         let page = self.page();
-        let viewport_shader = iced::widget::shader(tab.viewport.program(Message::ViewportChanged))
-            .width(Fill)
-            .height(Fill);
+        let viewport_shader = self.row_drop_view(tab);
         let panels = workspace.panels(show);
         let history = workspace.history(show);
         let title_entries = panels
@@ -160,6 +158,7 @@ impl App {
             )
             .chain(panels.overlays.into_iter().map(map))
             .chain(above.into_iter().map(|layer| self.in_safe_area(layer)))
+            .chain([self.row_drag_layer()])
             .fold(stack![viewport_shader], iced::widget::Stack::push)
             .into()
     }

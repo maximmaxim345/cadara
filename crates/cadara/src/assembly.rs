@@ -15,8 +15,9 @@ mod panels;
 mod picker;
 mod suggestions;
 
-pub use boundary::Message;
+pub use boundary::{Message, PickerMessage, OPEN_DIALOG_TIP};
 pub use document::{and_list, delete_part_question, instance_name, source_name};
+pub use picker::placeable;
 
 use std::collections::BTreeMap;
 use std::sync::Arc;

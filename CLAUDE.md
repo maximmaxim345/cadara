@@ -859,6 +859,18 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   `Move to collection` does the same. A taken name gets a numeric suffix,
   and a free one drops it. A finger drag on a row or card scrolls the page,
   a long press opens its menu and moving on from there drags it.
+- A dragged Part or Assembly row, or inline part row, places its document
+  in an Assembly through the tab strip (`place_drop.rs`,
+  `docs/specs/assembly.md` section 8): an Assembly tab that takes it gets
+  an `ACCENT` outline, a refusing one names why under the faded row (a
+  Part tab, the loop rule, another assembly's inline part, another
+  project, an open dialog, a folder), and tab tips hide during the drag.
+  A drop opens the Insert draft as the picker's Insert does, closing
+  Measure, Section and Box select. A drop on the tab brings it to the
+  front with the draft beside the parts. Holding over it for 0.5 s brings
+  it to the front and the drag goes on, and a drop on its free view puts
+  the part's origin on the ground plane under the cursor, rounded to
+  0.01 mm (`ground_point`). Esc cancels on either page.
 - Touch in widgets (`icara::pointer`): rows, cards and the explorer act on
   a tap (a press and release within 10 px and 0.5 s), never on a finger
   press, so a finger drag on a list scrolls it. A long press does what a

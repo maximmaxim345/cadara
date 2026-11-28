@@ -201,6 +201,8 @@ pub enum HomeMessage {
     DragEnter(Item, project::FolderPath),
     DragExit(Item),
     DragOverPage(bool),
+    /// A dragged row entered or left the free view of the document on screen.
+    DragOverView(bool),
     DragRelease,
     /// The platform took away the finger of a drag.
     DragCancel,
@@ -457,9 +459,18 @@ impl App {
                     drag.over_page = over;
                 }
             }
+            HomeMessage::DragOverView(over) => {
+                if let Some(drag) = &mut self.home.drag {
+                    drag.over_view = over;
+                }
+            }
             HomeMessage::DragRelease => {
-                self.drop_item();
+                let placed = self.drop_on_assembly();
+                if placed.is_none() {
+                    self.drop_item();
+                }
                 self.drop_project();
+                return placed.unwrap_or_else(iced::Task::none);
             }
             HomeMessage::DragCancel => {
                 self.home.drag = None;

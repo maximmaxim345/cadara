@@ -93,6 +93,7 @@ pub const STRIP_HEIGHT: f32 = icara::tab::TAB_HEIGHT;
 pub enum TabMessage {
     Press(usize),
     Enter(usize),
+    Exit(usize),
     Release,
     Close(usize),
     CloseActive,
@@ -418,7 +419,9 @@ impl App {
                 self.switch_tab(index);
                 self.tab_strip.drag = Some((index, self.tab_order()));
             }
+            TabMessage::Exit(index) => self.row_over_tab(index, false),
             TabMessage::Enter(index) => {
+                self.row_over_tab(index, true);
                 let Some((dragged, _)) = &mut self.tab_strip.drag else {
                     return;
                 };
@@ -628,6 +631,10 @@ impl App {
     /// The Projects tab followed by every document tab.
     pub(crate) fn tab_bar(&self) -> iced::Element<'_, Message> {
         let on_projects = self.active_tab == home::ActiveTab::Projects;
+        let target = match self.landing() {
+            Some((crate::place_drop::Landing::Tab(index), Ok(_))) => Some(index),
+            _ => None,
+        };
         let entries: Vec<(String, bool, String, bool, iced::Element<'_, Message>)> = self
             .tabs
             .iter()
@@ -648,22 +655,28 @@ impl App {
             .first
             .min(entries.len().saturating_sub(fitting));
         let mut tabs = iced::widget::row![].spacing(TAB_GAP);
+        let row_dragged = self.home.drag.as_ref().is_some_and(|d| d.moved);
         for (index, (name, kept, tip, active, preview)) in
             entries.into_iter().enumerate().skip(start).take(fitting)
         {
-            tabs = tabs.push(icara::tooltip(
-                icara::document_tab(
-                    name.as_str(),
-                    Message::Tab(TabMessage::Press(index)),
-                    Message::Tab(TabMessage::Close(index)),
-                )
-                .lead(preview)
-                .kept(kept)
-                .active(active)
-                .width(width)
-                .on_enter(Message::Tab(TabMessage::Enter(index))),
-                tip,
-            ));
+            let tab = icara::document_tab(
+                name.as_str(),
+                Message::Tab(TabMessage::Press(index)),
+                Message::Tab(TabMessage::Close(index)),
+            )
+            .lead(preview)
+            .kept(kept)
+            .active(active)
+            .width(width)
+            .drop_target(target == Some(index))
+            .on_enter(Message::Tab(TabMessage::Enter(index)))
+            .on_exit(Message::Tab(TabMessage::Exit(index)));
+            // Tips would cover the dragged row and the reason a tab refuses it.
+            tabs = tabs.push(if row_dragged {
+                tab.into()
+            } else {
+                icara::tooltip(tab, tip)
+            });
         }
         let strip = iced::widget::row![
             icara::tab(
