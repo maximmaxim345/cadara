@@ -328,17 +328,21 @@ suggestion bar can never disagree with the toolbar.
 
 ### 2.5 Snap steps
 
-- A length snaps to the step of its own size: 0.1 mm below 1 mm, 1 mm
-  from 1 to 10 mm, 10 mm from 10 to 100 mm and 100 mm above. Dragging an
-  arrow out from 0 gives 1, 2, ... 9, 10, 20, 30 ... 100, 200 mm. The step
-  follows the value during the drag, so pulling back below 10 mm gets 1 mm
-  steps again. The value is the dragged distance rounded to the step of
-  its size, so the arrow tip stays under the pointer.
+- A length snaps to a round step that follows the distance dragged from
+  the value the drag started at: the largest of 0.01, 0.02, 0.05, 0.1,
+  0.2, 0.5, 1, 2, 5, 10, 20, 50, 100 mm that is at most a fifth of that
+  distance and at most a tenth of the value. A 20 mm extrude dragged a
+  little snaps to the zoom's floor (21, 22 mm where 1 mm spans 4 to 8 px),
+  dragged 5 mm out 1 mm steps, dragged 10 mm out 2 mm steps (30, 32 ...),
+  dragged 30 mm out 5 mm steps (50, 55 ...). Pulling back toward zero gets
+  finer steps again, so small values stay reachable. The value is the
+  dragged value rounded to a multiple of the step, so snapped values stay
+  round and the arrow tip stays under the pointer.
 - Zoom only sets a floor: a step never spans less than 4 px on screen
   along the handle with a mouse and 8 px with a finger (the floor is the
-  smallest of 0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100 mm
-  that does). Zoomed out far, small values then snap coarser than their
-  size, never finer than the hand can hit.
+  smallest of the same steps that does). Near the start of a drag the
+  step is that floor, and zoomed out far small values snap coarser, never
+  finer than the hand can hit.
 - An angle step is 15 degrees while the knob's circle is under 150 px in
   radius on screen, 5 degrees under 600 px and 1 degree above.
 - Shift (mouse, touchpad) drags without snapping. On touch the user zooms
