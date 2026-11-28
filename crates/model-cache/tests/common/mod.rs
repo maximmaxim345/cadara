@@ -32,6 +32,10 @@ impl Fixture {
         }
     }
 
+    pub const fn registry(&self) -> &ModuleRegistry {
+        &self.reg
+    }
+
     pub fn view(&self) -> Arc<ProjectView> {
         Arc::new(self.project.create_view(&self.reg).unwrap())
     }

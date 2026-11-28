@@ -15,8 +15,11 @@ publish = false
 project.workspace = true
 modeling-module.workspace = true
 assembly-module.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+occara.workspace = true
 
 [dev-dependencies]
 module.workspace = true
 uuid.workspace = true
-occara.workspace = true

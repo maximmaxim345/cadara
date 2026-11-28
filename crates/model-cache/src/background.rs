@@ -1,6 +1,7 @@
 //! Builds that run away from the thread asking for them, while the model built last stands in.
 
 use crate::inputs::Chain;
+use crate::remote::Link;
 use crate::{Build, Built, Found, ModelCache, Shown};
 use modeling_module::persistent_data::BuiltModel;
 use modeling_module::ModelingModule;
@@ -48,9 +49,33 @@ impl Failed {
 /// A build running in the background.
 #[derive(Debug)]
 pub struct Running {
-    view: Arc<ProjectView>,
+    pub(crate) view: Arc<ProjectView>,
     /// The newest view asked for while it runs, built next unless the build holds on it.
-    next: Option<Arc<ProjectView>>,
+    pub(crate) next: Option<Arc<ProjectView>>,
+    /// The request a replica builds it under, `None` on a thread.
+    request: Option<u64>,
+}
+
+impl Running {
+    pub(crate) fn sent(view: &Arc<ProjectView>, request: u64) -> Self {
+        Self {
+            view: Arc::clone(view),
+            next: None,
+            request: Some(request),
+        }
+    }
+
+    pub(crate) const fn request(&self) -> Option<u64> {
+        self.request
+    }
+
+    pub(crate) const fn resend(&mut self, request: u64) {
+        self.request = Some(request);
+    }
+
+    pub(crate) fn into_views(self) -> (Arc<ProjectView>, Option<Arc<ProjectView>>) {
+        (self.view, self.next)
+    }
 }
 
 impl ModelCache {
@@ -158,9 +183,9 @@ impl ModelCache {
             return (found, true);
         }
         let build_here = || (self.entry(view, key.0, key.1, &Chain::default()), true);
-        let Some(background) = self.background.clone() else {
+        if self.background.is_none() && self.remote.as_ref().is_none_or(Link::abandoned) {
             return build_here();
-        };
+        }
         let Some(stand_in) = stand_in() else {
             return build_here();
         };
@@ -168,9 +193,16 @@ impl ModelCache {
             .failed()
             .get(&key)
             .is_some_and(|failed| failed.holds(key, view));
-        if !failed && self.request(view, key, background) {
-            if let Some(found) = self.wait(view, key) {
-                return (found, true);
+        if !failed {
+            match self.background.clone() {
+                Some(background) => {
+                    if self.request(view, key, background) {
+                        if let Some(found) = self.wait(view, key) {
+                            return (found, true);
+                        }
+                    }
+                }
+                None => self.send(view, key),
             }
         }
         let found = Found {
@@ -201,6 +233,7 @@ impl ModelCache {
             Running {
                 view: Arc::clone(view),
                 next: None,
+                request: None,
             },
         );
         drop(running);
@@ -280,7 +313,9 @@ impl ModelCache {
         Some(self.lock().get(&key)?.first()?.value.clone())
     }
 
-    fn running(&self) -> MutexGuard<'_, std::collections::HashMap<(DataId, Build), Running>> {
+    pub(crate) fn running(
+        &self,
+    ) -> MutexGuard<'_, std::collections::HashMap<(DataId, Build), Running>> {
         self.running
             .lock()
             .expect("no build panics while holding the lock")

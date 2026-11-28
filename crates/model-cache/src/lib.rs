@@ -15,8 +15,10 @@ mod background;
 mod building;
 mod inputs;
 mod reads;
+mod remote;
 
 pub use background::Background;
+pub use remote::{Remote, Replica, ServeError};
 
 use assembly_module::build::{BuiltAssembly, SourceError};
 use assembly_module::AssemblyModule;
@@ -67,7 +69,7 @@ fn same(a: &Built, b: &Built) -> bool {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 enum Build {
     /// To its end, ignoring the session.
     Built,
@@ -111,6 +113,10 @@ pub struct ModelCache {
     walks: Mutex<HashMap<DataId, Arc<WalkCache>>>,
     /// Runs builds away from the threads asking for them, `None` to build where asked.
     background: Option<Arc<dyn Background>>,
+    /// Sends builds to a replica of the project instead.
+    remote: Option<remote::Link>,
+    /// Readies each model built where asked before anyone can take it.
+    prepare: Option<fn(&BuiltModel)>,
     running: Mutex<HashMap<(DataId, Build), background::Running>>,
     /// Signalled whenever a background build lands.
     landed: Condvar,
@@ -293,6 +299,8 @@ impl ModelCache {
         let prepare = |model: &BuiltModel| {
             if let Some(background) = &self.background {
                 background.prepare(model);
+            } else if let Some(prepare) = self.prepare {
+                prepare(model);
             }
         };
         if let Some(part) = tracked.open_data_by_id::<ModelingModule>(data) {

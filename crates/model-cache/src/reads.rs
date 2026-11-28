@@ -5,7 +5,7 @@ use assembly_module::AssemblyModule;
 use modeling_module::ModelingModule;
 use project::{AttachmentId, DataId, TrackedProjectView};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Read {
     /// The module and persistent data of a part or assembly.
     Data(DataId),
