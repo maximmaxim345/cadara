@@ -188,22 +188,9 @@ impl ModelCache {
             };
         };
         let key = (data, build);
-        let cached = {
-            let mut entries = self.lock();
-            valid(&entries, key, view, &mut HashMap::new()).map(|(index, value)| {
-                let kept = entries.get_mut(&key).expect("a valid entry is kept");
-                kept[..=index].rotate_right(1);
-                kept[0].used = self.clock.fetch_add(1, Ordering::Relaxed);
-                (value, Arc::clone(&kept[0].reads))
-            })
-        };
-        if let Some((value, reads)) = cached {
+        if let Some(found) = self.cached(view, key) {
             chain.leave();
-            return Found {
-                value,
-                looped: false,
-                reads,
-            };
+            return found;
         }
         let Some(_claim) = self.building.claim(key, view) else {
             chain.leave();
@@ -236,6 +223,21 @@ impl ModelCache {
             looped: looped.is_some_and(|start| start < depth),
             reads,
         }
+    }
+
+    /// The entry at `key` when it holds on `view`, which becomes the one used last.
+    fn cached(&self, view: &ProjectView, key: (DataId, Build)) -> Option<Found> {
+        let mut entries = self.lock();
+        valid(&entries, key, view, &mut HashMap::new()).map(|(index, value)| {
+            let kept = entries.get_mut(&key).expect("a valid entry is kept");
+            kept[..=index].rotate_right(1);
+            kept[0].used = self.clock.fetch_add(1, Ordering::Relaxed);
+            Found {
+                value,
+                looped: false,
+                reads: Arc::clone(&kept[0].reads),
+            }
+        })
     }
 
     fn walk_of(&self, data: DataId) -> Arc<WalkCache> {
