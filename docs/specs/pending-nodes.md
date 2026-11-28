@@ -187,6 +187,56 @@ What stays synchronous: sketch solving and sketch drags (they answer in the
 frame of the pointer move), the sketch overlay, picking on the drawn mesh,
 tool fits, project changes and undo, and export natively.
 
+## Builds in a Web Worker (plan step 2)
+
+What the user sees on the web, like natively since the background builds:
+- The first model of a part or assembly builds on the page when it opens,
+  so it shows at once. Every later build runs in a Web Worker, the view
+  keeps the model on screen meanwhile and orbit, pan, zoom, hover and picks
+  keep working on it. The page never waits for the worker, unlike native
+  builds, which show a build done within 16 ms at once.
+- A build that fails in the worker shows the same notice as a native
+  background build that fails, and the next change starts a new worker.
+- Each open project has its own worker, holding its own copy of the
+  kernel and the project, started with the first build it sends. A
+  worker ends when its project closes.
+- A worker that fails to start or stops leaves the builds of its project
+  to the page from then on.
+- A page that doesn't name the script the worker loads (the single-file
+  bundle, until it does) builds on the page as before.
+
+How it works:
+- The page compiles the wasm once and posts the compiled module to the
+  worker, which instantiates it without downloading anything.
+- The worker keeps a replica of the project view. With each build request
+  the page sends what changed since the view it sent last: the whole data
+  of every part or assembly any section of which changed (persistent,
+  user, session, shared), the documents and folders when they changed, the
+  data that is gone and the attachments the worker lacks. The worker
+  applies them and builds on the result with its own model cache, so
+  step reuse works there as natively.
+- Validity: the worker returns, with each built entry, the record of what
+  the build read (the documents, data and data sections, as the project
+  crate records them for every cached build) and the reads the model cache
+  repeats for its callers. The page keeps the entry against the view it
+  sent the request for. That view and the replica the worker built on hold
+  the same data in everything the record names (numbers cross exactly), so checking the record
+  between that page view and a later one answers as if the page had built
+  it. An assembly's reply carries the entries of the parts it placed too.
+  The page keeps its own entry of a part still valid on that view, else
+  takes the one from the reply. It also keeps its own entry when that holds
+  on the view asked for last, so an undo while the worker builds stays
+  undone, as in a native background build.
+- A built model crosses as bytes: every shape it holds (bodies, preview,
+  named subshapes, placed sources) as the children of one `BinTools`
+  compound with its triangles, so shared subshapes stay shared and the
+  page meshes without triangulating, the rest as JSON naming each shape by
+  its index. A source placed twice crosses once.
+
+Left out of this step: meshing in the worker, sending only the changed
+section of a data, one worker shared by all open projects, and the
+readers that keep the kernel on the page (plan step 3).
+
 ## Measured on this branch
 
 Native dev build on the 29 step part, driven by the debug driver. The
