@@ -880,13 +880,21 @@ pub struct Turn {
 /// points on the rim of a circle or arc centered at `point`, when they alone pin it.
 #[must_use]
 pub fn turned(sketch: &Sketch, point: Uuid) -> Turn {
-    let Some((groups, start, attachments)) = attachment_groups(sketch, point) else {
+    turned_on(
+        sketch,
+        point,
+        |entity| matches!(sketch.entity(entity), Some(SketchEntity::Circle { center, .. } | SketchEntity::Arc { center, .. }) if center == point),
+    )
+}
+
+/// The automatic Point on curve of free points on the curves `on` in the group of `subject`, when they alone pin `subject`.
+fn turned_on(sketch: &Sketch, subject: Uuid, on: impl Fn(Uuid) -> bool) -> Turn {
+    let Some((groups, start, attachments)) = attachment_groups(sketch, subject) else {
         return Turn::default();
     };
-    let centered = |entity: Uuid| matches!(sketch.entity(entity), Some(SketchEntity::Circle { center, .. } | SketchEntity::Arc { center, .. }) if center == point);
     let rim: Vec<(&Attachment, Uuid)> = attachments
         .iter()
-        .filter(|a| a.follows == start && a.onto.len() == 1 && centered(a.snapped))
+        .filter(|a| a.follows == start && a.onto.len() == 1 && on(a.snapped))
         .filter_map(|a| {
             let (_, constraint) = sketch.constraints.iter().find(|(id, _)| *id == a.id)?;
             match constraint {
@@ -910,8 +918,8 @@ pub fn turned(sketch: &Sketch, point: Uuid) -> Turn {
         .collect();
     let without_rim: Vec<Uuid> = followers.iter().chain(&rim_ids).copied().collect();
     if rim.is_empty()
-        || !pinned_in(sketch, &groups, start, &others, &[point])
-        || pinned_in(sketch, &groups, start, &without_rim, &[point])
+        || !pinned_in(sketch, &groups, start, &others, &[subject])
+        || pinned_in(sketch, &groups, start, &without_rim, &[subject])
     {
         return Turn::default();
     }
