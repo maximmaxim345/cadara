@@ -84,6 +84,10 @@ In sketch mode the header replaces the Document and Create groups with:
 
 - `Select` is not a button (no active tool means select). Esc from any tool
   returns to it.
+- `Line` draws a chain, each click starting the next line where the last
+  ended. A click on the chain's first point, or on a free end of curves
+  joined to the line (drawn with other tools too), closes the loop: the
+  chain ends and Line stays armed for a new one, like Fusion.
 - `Constr` becomes `Construction` (toggle, X): converts selected curves to
   construction (dashed) or back. With nothing selected it arms the next drawn
   shape as construction.
