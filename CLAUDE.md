@@ -479,15 +479,20 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   snapped onto, never back, down chains (a circle whose center snapped
   onto a free square's edge slides along it and the square stays, dragging
   the square carries the circle and a line end on its rim). Only a drag
-  of a circle's or arc's center turns attachments around: when the
-  automatic Point on curve of points on its rim alone pin the center and
-  those points' geometry moves freely, the drag carries that geometry
-  instead (`sketch_solve::turned`), so a 3-point circle drawn through a
-  free triangle's corners carries the triangle, like Fusion, and the
-  carried geometry takes no snaps. Every other automatic attachment still
-  breaks when pulled, and a rim drag of that circle still breaks. An automatic
-  Symmetric moves the point with the end it mirrors, which a drag of the
-  point holds still, so it breaks past its hold. `solve_drag`
+  of a circle's or arc's center or rim turns attachments around: when the
+  automatic Point on curve of points on its rim alone pin the center (the
+  radius for a rim drag) and those points' geometry moves freely (for a
+  rim drag, follows a new radius), the drag carries that geometry instead
+  (`sketch_solve::turned`, `sketch_solve::rim_turned`), so a 3-point
+  circle drawn through a free triangle's corners carries the triangle when
+  its center is dragged and deforms it, the corners staying on the rim,
+  when its rim is, like Fusion. A rim drag of such a circle whose radius
+  the constraints hold moves it and carries the triangle along, and one
+  through a triangle with dimensioned sides breaks one Point on curve past
+  its hold. The carried geometry takes no snaps, and every other automatic
+  attachment still breaks when pulled.
+  An automatic Symmetric moves the point with the end it mirrors, which a
+  drag of the point holds still, so it breaks past its hold. `solve_drag`
   holds still what the dragged group follows and solves what it carries
   after it, level by level with radii kept (a circle drawn through
   points it follows resizes), and breaks at once the

@@ -3,7 +3,9 @@
 use modeling_module::operation::sketch::{
     projected_point_ids, Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity, SketchPoint,
 };
-use modeling_module::operation::sketch_solve::{detached, solve_curve_drag, DragSolve};
+use modeling_module::operation::sketch_solve::{
+    detached, rim_turned, solve_curve_drag, DragSolve, Turn,
+};
 use modeling_module::operation::Operation;
 use uuid::Uuid;
 
@@ -37,6 +39,8 @@ pub struct CurveDrag {
     /// Where a rim drag leads the center and the arc ends while the constraints hold the radius: moved by the cursor's travel.
     moves: Vec<(Uuid, Point2D)>,
     holder: Option<Holder>,
+    /// The rim attachments a rim drag turns around, found on its first move.
+    turn: Option<Turn>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -115,6 +119,7 @@ impl CurveDrag {
             guides: vec![],
             moves: vec![],
             holder: None,
+            turn: None,
         })
     }
 
@@ -155,9 +160,15 @@ impl CurveDrag {
         base
     }
 
-    /// `sketch` without the constraints this drag broke, and while free without the ones it lets go of.
+    /// `sketch` without the constraints this drag broke, its turned attachments turned, and while free without the ones it lets go of.
     fn base(&self, sketch: &Sketch) -> Sketch {
         let mut base = self.unbroken(sketch);
+        for (id, on) in self.turn.iter().flat_map(|turn| &turn.snapped) {
+            base.apply_change(SketchChange::SetAutomatic {
+                id: *id,
+                snapped: Some(*on),
+            });
+        }
         if self.free {
             for id in self.detached(&base) {
                 base.apply_change(SketchChange::DeleteConstraint { id });
@@ -230,6 +241,13 @@ impl CurveDrag {
         self.cursor = cursor.pos;
         self.px_per_world = cursor.px_per_world;
         let rigged = self.rigged(sketch);
+        if self.turn.is_none() {
+            self.turn = Some(if self.rim.is_some() {
+                rim_turned(&self.unbroken(sketch), self.curve)
+            } else {
+                Turn::default()
+            });
+        }
         let (dx, dy) = (cursor.pos.x - self.grab.x, cursor.pos.y - self.grab.y);
         let pulled = self
             .rim

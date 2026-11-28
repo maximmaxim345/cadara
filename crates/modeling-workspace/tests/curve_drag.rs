@@ -1,5 +1,5 @@
 use modeling_module::operation::sketch::{
-    Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity, SketchPoint,
+    DistanceAxis, Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity, SketchPoint,
 };
 use modeling_module::operation::sketch_pattern::{copy_id, PatternKind, SketchPattern};
 use modeling_module::operation::sketch_solve::DragSolve;
@@ -270,6 +270,126 @@ fn a_side_through_the_origin_corner_holds_then_lets_go_of_the_origin() {
     assert_eq!(broke.broken.len(), 1, "{:?}", broke.broken);
     let after = released(&broke, &sketch, &solved);
     assert!(near(moved(&after, origin_corner), -0.2, 0.0));
+}
+
+/// The corners of a free triangle that a 3-point circle of radius 13/12 around (2, 17/12) is drawn through.
+const TRIANGLE: [(f64, f64); 3] = [(1.0, 1.0), (3.0, 1.0), (2.0, 2.5)];
+
+/// [`TRIANGLE`] with its circle, the circle and the corners.
+fn circle_through_triangle() -> (Sketch, Uuid, [Uuid; 3]) {
+    let [a, b, c] = TRIANGLE;
+    let sketch = draw(&[
+        (SketchTool::Line, &[a, b, c, a]),
+        (SketchTool::ThreePointCircle, &TRIANGLE),
+    ]);
+    let circle = entity_of(&sketch, |e| matches!(e, SketchEntity::Circle { .. }));
+    let rims = sketch
+        .constraints
+        .iter()
+        .filter(|(id, c)| {
+            sketch.is_automatic(*id)
+                && matches!(c, SketchConstraint::PointOnEntity { entity, .. } if *entity == circle)
+        })
+        .count();
+    assert_eq!(rims, 3, "{:?}", sketch.constraints);
+    let corners = TRIANGLE.map(|(x, y)| point_at(&sketch, x, y));
+    (sketch, circle, corners)
+}
+
+/// The bottom of the circle of [`circle_through_triangle`], pulled 0.3 down and `dx` sideways in 20 steps.
+fn pull_down_from_bottom(dx: f64) -> ((f64, f64), Vec<(f64, f64)>) {
+    let bottom = 2.5 - 2.0 * 13.0 / 12.0;
+    let path = (1..=20)
+        .map(|i| f64::from(i) / 20.0)
+        .map(|t| (dx.mul_add(t, 2.0), 0.3f64.mul_add(-t, bottom)))
+        .collect();
+    ((2.0, bottom), path)
+}
+
+#[test]
+fn a_rim_drag_of_a_circle_through_a_free_triangle_deforms_the_triangle() {
+    let (sketch, circle, corners) = circle_through_triangle();
+    let center = point_at(&sketch, 2.0, 17.0 / 12.0);
+    let (grab, path) = pull_down_from_bottom(0.0);
+    let (curve_drag, solved) = drag(&sketch, circle, grab, &path);
+    assert!(curve_drag.broken.is_empty(), "{:?}", curve_drag.broken);
+    let after = released(&curve_drag, &sketch, &solved);
+    assert_eq!(after.constraints, sketch.constraints);
+    assert!(near(moved(&after, center), 2.0, 17.0 / 12.0));
+    let radius = 13.0 / 12.0 + 0.3;
+    assert!(
+        matches!(after.entity(circle), Some(SketchEntity::Circle { radius: r, .. }) if (r - radius).abs() < 1e-6)
+    );
+    for (n, (x, y)) in corners.into_iter().zip(TRIANGLE) {
+        let at = moved(&after, n);
+        assert!(
+            (at.distance(Point2D::new(2.0, 17.0 / 12.0)) - radius).abs() < 1e-6,
+            "{n} at {at:?}"
+        );
+        assert!(at.distance(Point2D::new(x, y)) > 0.2, "{n} at {at:?}");
+    }
+}
+
+#[test]
+fn a_rim_drag_of_a_dimensioned_circle_through_a_free_triangle_carries_the_triangle() {
+    let (mut sketch, circle, corners) = circle_through_triangle();
+    sketch.apply_change(SketchChange::AddConstraint {
+        id: Uuid::from_u128(99),
+        constraint: SketchConstraint::Radius {
+            entity: circle,
+            value: 13.0 / 12.0,
+        },
+    });
+    let (grab, path) = pull_down_from_bottom(0.2);
+    let (curve_drag, solved) = drag(&sketch, circle, grab, &path);
+    assert!(curve_drag.broken.is_empty(), "{:?}", curve_drag.broken);
+    let after = released(&curve_drag, &sketch, &solved);
+    for (n, (x, y)) in corners.into_iter().zip(TRIANGLE) {
+        let at = moved(&after, n);
+        assert!(near(at, x + 0.2, y - 0.3), "{n} at {at:?}");
+    }
+}
+
+#[test]
+fn a_rim_drag_of_a_circle_through_a_dimensioned_rectangle_breaks_one_rim_constraint_past_its_hold()
+{
+    let mut sketch = draw(&[
+        (SketchTool::Rectangle, &[(1.0, 1.0), (3.0, 2.0)]),
+        (
+            SketchTool::ThreePointCircle,
+            &[(1.0, 1.0), (3.0, 1.0), (3.0, 2.0)],
+        ),
+    ]);
+    for (n, a, b, value) in [
+        (97, (1.0, 1.0), (3.0, 1.0), 2.0),
+        (98, (3.0, 1.0), (3.0, 2.0), 1.0),
+    ] {
+        sketch.apply_change(SketchChange::AddConstraint {
+            id: Uuid::from_u128(n),
+            constraint: SketchConstraint::Distance {
+                a: point_at(&sketch, a.0, a.1),
+                b: point_at(&sketch, b.0, b.1),
+                value,
+                axis: DistanceAxis::Aligned,
+            },
+        });
+    }
+    let circle = entity_of(&sketch, |e| matches!(e, SketchEntity::Circle { .. }));
+    let bottom = 1.5 - 1.25f64.sqrt();
+    let path = |to: f64| -> Vec<(f64, f64)> {
+        (1..=100)
+            .map(|i| (2.0, bottom - 0.005 * f64::from(i)))
+            .take_while(|(_, y)| *y >= bottom - to - 1e-9)
+            .collect()
+    };
+    let (held, _) = drag(&sketch, circle, (2.0, bottom), &path(0.02));
+    assert!(held.broken.is_empty(), "{:?}", held.broken);
+    let (broke, solved) = drag(&sketch, circle, (2.0, bottom), &path(0.3));
+    assert_eq!(broke.broken.len(), 1, "{:?}", broke.broken);
+    let after = released(&broke, &sketch, &solved);
+    for (x, y) in [(1.0, 1.0), (3.0, 1.0), (3.0, 2.0), (1.0, 2.0)] {
+        assert!(near(moved(&after, point_at(&sketch, x, y)), x, y));
+    }
 }
 
 /// A free line from (0.5, 0.5) to (1.5, 0.5) and a circle whose center snapped onto its midpoint.

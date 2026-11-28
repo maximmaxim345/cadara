@@ -868,7 +868,7 @@ fn attachment_groups(sketch: &Sketch, point: Uuid) -> Option<(Groups, Uuid, Vec<
     Some((groups, start, attachments))
 }
 
-/// The automatic rim attachments a drag of a circle's or arc's center turns around, and the geometry they then carry.
+/// The automatic rim attachments a drag of a circle's or arc's center or rim turns around, and the geometry they then carry.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Turn {
     /// Each turned attachment with the point on the rim, which then follows.
@@ -884,11 +884,44 @@ pub fn turned(sketch: &Sketch, point: Uuid) -> Turn {
         sketch,
         point,
         |entity| matches!(sketch.entity(entity), Some(SketchEntity::Circle { center, .. } | SketchEntity::Arc { center, .. }) if center == point),
+        None,
     )
 }
 
-/// The automatic Point on curve of free points on the curves `on` in the group of `subject`, when they alone pin `subject`.
-fn turned_on(sketch: &Sketch, subject: Uuid, on: impl Fn(Uuid) -> bool) -> Turn {
+/// What a rim drag of the circle or arc `curve` turns around.
+///
+/// The automatic Point on curve of free points on it that follow a change of
+/// its radius, when they alone pin it, and while the constraints hold its radius what a drag of its center turns.
+#[must_use]
+pub fn rim_turned(sketch: &Sketch, curve: Uuid) -> Turn {
+    let Some(SketchEntity::Circle { center, .. } | SketchEntity::Arc { center, .. }) =
+        sketch.entity(curve)
+    else {
+        return Turn::default();
+    };
+    let Some((groups, start, attachments)) = attachment_groups(sketch, curve) else {
+        return Turn::default();
+    };
+    let touching: Vec<Uuid> = attachments
+        .iter()
+        .filter(|a| a.follows == start || a.onto.contains(&start))
+        .map(|a| a.id)
+        .collect();
+    if pinned_in(sketch, &groups, start, &touching, &[curve]) {
+        turned(sketch, center)
+    } else {
+        turned_on(sketch, curve, |entity| entity == curve, Some(curve))
+    }
+}
+
+/// The automatic Point on curve of free points on the curves `on` in the group
+/// of `subject`, when they alone pin `subject`, and when given they follow a change of the radius of `resized`.
+fn turned_on(
+    sketch: &Sketch,
+    subject: Uuid,
+    on: impl Fn(Uuid) -> bool,
+    resized: Option<Uuid>,
+) -> Turn {
     let Some((groups, start, attachments)) = attachment_groups(sketch, subject) else {
         return Turn::default();
     };
@@ -938,7 +971,15 @@ fn turned_on(sketch: &Sketch, subject: Uuid, on: impl Fn(Uuid) -> bool) -> Turn 
             .collect();
         pinned_in(sketch, &groups, *group, &dropped, &points)
     });
-    if held {
+    let follows_radius = || {
+        let dropped: Vec<Uuid> = attachments
+            .iter()
+            .filter(|a| !rim_ids.contains(&a.id) && a.onto.iter().any(|g| onto.contains(g)))
+            .map(|a| a.id)
+            .collect();
+        resized.is_none_or(|curve| !radius_pinned(sketch, &groups, curve, &onto, &dropped))
+    };
+    if held || !follows_radius() {
         return Turn::default();
     }
     Turn {
@@ -952,7 +993,41 @@ fn turned_on(sketch: &Sketch, subject: Uuid, on: impl Fn(Uuid) -> bool) -> Turn 
     }
 }
 
-/// Whether any of `points` can't move while only the group `moving` moves, without the constraints `dropped`.
+/// Whether the radius of `curve` can't change while its center holds still and only the groups `moving` and its own rim points move, without the constraints `dropped`.
+fn radius_pinned(
+    sketch: &Sketch,
+    groups: &Groups,
+    curve: Uuid,
+    moving: &HashSet<Uuid>,
+    dropped: &[Uuid],
+) -> bool {
+    let rim = match sketch.entity(curve) {
+        Some(SketchEntity::Arc { start, end, .. }) => vec![start, end],
+        _ => vec![],
+    };
+    let moves =
+        |id: &Uuid| rim.contains(id) || groups.root(*id).is_some_and(|r| moving.contains(&r));
+    let mut still = sketch.clone();
+    still.constraints.retain(|(id, _)| !dropped.contains(id));
+    for (id, p) in &mut still.points {
+        p.fixed |= !moves(id);
+    }
+    let local = connected(&still, &[curve]);
+    let fixed_radii = local
+        .entities
+        .iter()
+        .filter(|(id, e)| matches!(e, SketchEntity::Circle { .. }) && *id != curve && !moves(id))
+        .map(|(id, _)| *id)
+        .collect();
+    let mut translated = translate(&local, &fixed_radii);
+    translated.sys.solve().status != SolveStatus::Converged
+        || translated
+            .scalars
+            .get(&curve)
+            .is_none_or(|h| translated.sys.determined().scalar(*h))
+}
+
+/// Whether any of `points`, or the radius of a curve among them, can't move while only the group `moving` moves, without the constraints `dropped`.
 fn pinned_in(
     sketch: &Sketch,
     groups: &Groups,
@@ -983,6 +1058,10 @@ fn pinned_in(
             .points
             .get(p)
             .is_some_and(|h| determined.point(*h))
+            || translated
+                .scalars
+                .get(p)
+                .is_some_and(|h| determined.scalar(*h))
     })
 }
 
