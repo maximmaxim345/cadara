@@ -153,7 +153,12 @@ impl App {
                 crate::assembly::inline_host(view, *data)?.1,
             ),
         };
-        Some(icara::explorer::drag_ghost(self.home.cursor, glyph, name))
+        Some(icara::explorer::drag_ghost(
+            self.home.cursor,
+            glyph,
+            name,
+            None,
+        ))
     }
 
     /// Follows the cursor with a pressed explorer row.

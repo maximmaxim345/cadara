@@ -866,6 +866,7 @@ impl App {
                 self.home.cursor,
                 icara::Icon::Part,
                 project_name(&drag.path),
+                None,
             ));
         }
         if let Some(menu) = self.home_menu() {

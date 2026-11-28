@@ -2,8 +2,8 @@
 
 use crate::icon::{icon, Icon};
 use crate::theme::{
-    ACTIVE_FILL, DISABLED_INK, DISABLED_OUTLINE, HOVER_FILL, INK, PANEL, RADIUS_SM, TEXT_LARGE,
-    TEXT_ROW, TEXT_SMALL,
+    ACTIVE_FILL, DANGER, DISABLED_INK, DISABLED_OUTLINE, HOVER_FILL, INK, PANEL, RADIUS_SM,
+    TEXT_LARGE, TEXT_ROW, TEXT_SMALL,
 };
 use iced::widget::{button, column, container, image, row, space, stack, text};
 use iced::{Background, Border, Element, Length};
@@ -268,26 +268,30 @@ pub fn drop_outline(active: bool) -> Border {
     }
 }
 
-/// A faded copy of a dragged row's `glyph` and `name`, pinned beside the cursor at `position`.
+/// A faded copy of a dragged row beside the cursor at `position`, with the `refusal` under it.
 #[must_use]
 pub fn drag_ghost<'a, Message: 'a>(
     position: iced::Point,
     glyph: Icon,
     name: String,
+    refusal: Option<String>,
 ) -> Element<'a, Message> {
     let faded = iced::Color { a: 0.55, ..INK };
+    let fill = if refusal.is_some() { 1.0 } else { 0.75 };
     iced::widget::pin(
         container(
-            row![
+            column![row![
                 icon(glyph, 16.0, faded),
                 text(name).size(TEXT_ROW).color(faded)
             ]
             .spacing(8)
-            .align_y(iced::Alignment::Center),
+            .align_y(iced::Alignment::Center)]
+            .push(refusal.map(|r| text(r).size(TEXT_SMALL).color(DANGER)))
+            .spacing(2),
         )
         .padding([6, 12])
         .style(move |_theme| container::Style {
-            background: Some(Background::Color(iced::Color { a: 0.75, ..PANEL })),
+            background: Some(Background::Color(iced::Color { a: fill, ..PANEL })),
             border: Border {
                 color: iced::Color { a: 0.35, ..INK },
                 width: 1.0,

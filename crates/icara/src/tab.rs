@@ -1,7 +1,7 @@
 //! Document tabs: rounded-top outlined tabs.
 
 use crate::theme::{
-    ghost_button_style, ACTIVE_FILL, INK, OUTLINE, PANEL, RADIUS_LG, STRIP, TEXT_ROW,
+    ghost_button_style, ACCENT, ACTIVE_FILL, INK, OUTLINE, PANEL, RADIUS_LG, STRIP, TEXT_ROW,
 };
 use iced::border::Radius;
 use iced::widget::{button, container, text};
@@ -95,8 +95,10 @@ pub struct DocumentTab<'a, Message> {
     kept: bool,
     active: bool,
     width: f32,
+    drop_target: bool,
     on_press: Message,
     on_enter: Option<Message>,
+    on_exit: Option<Message>,
     on_close: Message,
 }
 
@@ -114,8 +116,10 @@ pub fn document_tab<'a, Message>(
         kept: false,
         active: false,
         width: TAB_MAX_WIDTH,
+        drop_target: false,
         on_press,
         on_enter: None,
+        on_exit: None,
         on_close,
     }
 }
@@ -149,10 +153,24 @@ impl<'a, Message> DocumentTab<'a, Message> {
         self
     }
 
+    /// Outlines the tab as the place a dragged item drops into.
+    #[must_use]
+    pub const fn drop_target(mut self, drop_target: bool) -> Self {
+        self.drop_target = drop_target;
+        self
+    }
+
     /// Sends `message` when the cursor enters the tab.
     #[must_use]
     pub fn on_enter(mut self, message: Message) -> Self {
         self.on_enter = Some(message);
+        self
+    }
+
+    /// Sends `message` when the cursor leaves the tab.
+    #[must_use]
+    pub fn on_exit(mut self, message: Message) -> Self {
+        self.on_exit = Some(message);
         self
     }
 }
@@ -165,8 +183,10 @@ impl<'a, Message: Clone + 'a> From<DocumentTab<'a, Message>> for Element<'a, Mes
             kept,
             active,
             width,
+            drop_target,
             on_press,
             on_enter,
+            on_exit,
             on_close,
         } = tab;
         #[allow(
@@ -203,7 +223,7 @@ impl<'a, Message: Clone + 'a> From<DocumentTab<'a, Message>> for Element<'a, Mes
                 background: Some(Background::Color(if active { PANEL } else { ACTIVE_FILL })),
                 text_color: Some(INK),
                 border: Border {
-                    color: OUTLINE,
+                    color: if drop_target { ACCENT } else { OUTLINE },
                     width: TAB_BORDER,
                     radius: Radius::default().top_left(RADIUS_LG).top_right(RADIUS_LG),
                 },
@@ -216,6 +236,9 @@ impl<'a, Message: Clone + 'a> From<DocumentTab<'a, Message>> for Element<'a, Mes
         let mut area = iced::widget::mouse_area(body).on_middle_press(on_close);
         if let Some(message) = on_enter {
             area = area.on_enter(message);
+        }
+        if let Some(message) = on_exit {
+            area = area.on_exit(message);
         }
         seated(crate::hit_area(area), active)
     }
