@@ -24,15 +24,24 @@ impl WalkState<'_> {
             self.fail_without(step, s.path_sketch, ProfileError::MissingPathSketch);
             return;
         };
-        let Some(path_edges) = s
-            .path
+        if s.path
             .iter()
-            .map(|entity| path.entity_edges.get(entity).cloned())
-            .collect::<Option<Vec<Edge>>>()
-        else {
+            .any(|entity| !path.entity_edges.contains_key(entity))
+        {
             self.fail(step, ProfileError::MissingPath);
             return;
+        }
+        let order = match path.sketch.joined_path(&s.path) {
+            Ok(order) => order,
+            Err(error) => {
+                self.fail(step, ProfileError::Path(error));
+                return;
+            }
         };
+        let path_edges: Vec<Edge> = order
+            .iter()
+            .filter_map(|entity| path.entity_edges.get(entity).cloned())
+            .collect();
         let path_arc = match s.path[..] {
             [entity] => path
                 .sketch
@@ -41,8 +50,7 @@ impl WalkState<'_> {
             _ => None,
         };
         let path_frame = path.frame.clone();
-        let path_keys: Vec<CurveFragmentKey> = s
-            .path
+        let path_keys: Vec<CurveFragmentKey> = order
             .iter()
             .map(|&entity| CurveFragmentKey {
                 entity,

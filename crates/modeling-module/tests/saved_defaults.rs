@@ -41,6 +41,7 @@ fn fields_newer_than_the_user_test_build_read_as_recorded() {
         "mode": "Add"
     });
     let mut read = sweep.clone();
+    read["chain"] = json!(true);
     read["start_on_profile"] = json!(false);
     reads_as::<Sweep>(&sweep, &read);
 }

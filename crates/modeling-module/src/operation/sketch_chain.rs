@@ -1,6 +1,7 @@
-//! Tangent chains: drawn curves joined end to end without a corner.
+//! Tangent chains and paths: drawn curves joined end to end.
 
 use super::sketch::{Point2D, Sketch, SketchEntity};
+use crate::step_error::PathError;
 use std::collections::VecDeque;
 use uuid::Uuid;
 
@@ -78,6 +79,66 @@ impl Sketch {
                     .iter()
                     .any(|next| joins(end, next) && !continues(*end, *next))
             })
+    }
+
+    /// `curves` ordered end to end into one open or closed path without a corner.
+    ///
+    /// # Errors
+    ///
+    /// [`PathError::Gap`] when the curves leave a gap, branch, or hold a circle beside other
+    /// curves, [`PathError::Corner`] when two of them meet at a corner.
+    pub fn joined_path(&self, curves: &[Uuid]) -> Result<Vec<Uuid>, PathError> {
+        if curves.len() < 2 {
+            return Ok(curves.to_vec());
+        }
+        let ends: Vec<(Uuid, [End; 2])> = curves
+            .iter()
+            .map(|id| Some((*id, self.curve_ends(*id)?)))
+            .collect::<Option<_>>()
+            .ok_or(PathError::Gap)?;
+        let meets = |a: End, b: End| a.0.distance(b.0) <= JOIN_DISTANCE;
+        let meeting = |p: End| {
+            ends.iter()
+                .flat_map(|(_, e)| e)
+                .filter(|q| meets(p, **q))
+                .count()
+        };
+        if ends.iter().flat_map(|(_, e)| e).any(|p| meeting(*p) > 2) {
+            return Err(PathError::Gap);
+        }
+        let (first, start, mut at) = ends
+            .iter()
+            .find_map(|(id, [a, b])| match (meeting(*a), meeting(*b)) {
+                (1, _) => Some((*id, None, *b)),
+                (_, 1) => Some((*id, None, *a)),
+                _ => None,
+            })
+            .unwrap_or((ends[0].0, Some(ends[0].1[0]), ends[0].1[1]));
+        let mut path = vec![first];
+        while let Some((id, near, far)) = ends.iter().find_map(|(id, [a, b])| {
+            if path.contains(id) {
+                None
+            } else if meets(*a, at) {
+                Some((*id, *a, *b))
+            } else if meets(*b, at) {
+                Some((*id, *b, *a))
+            } else {
+                None
+            }
+        }) {
+            if !continues(at, near) {
+                return Err(PathError::Corner);
+            }
+            path.push(id);
+            at = far;
+        }
+        if path.len() < ends.len() {
+            return Err(PathError::Gap);
+        }
+        match start {
+            Some(start) if !continues(at, start) => Err(PathError::Corner),
+            _ => Ok(path),
+        }
     }
 
     /// The start and end of a line or arc, `None` for other entities.

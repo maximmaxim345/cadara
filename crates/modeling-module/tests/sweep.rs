@@ -5,7 +5,7 @@ use modeling_module::operation::sketch::{
 use modeling_module::operation::sweep::Sweep;
 use modeling_module::operation::{ModelingChange, ModelingOperation};
 use modeling_module::persistent_data::{ModelingTransaction, PersistentData};
-use modeling_module::step_error::{ProfileError, WalkError};
+use modeling_module::step_error::{PathError, ProfileError, WalkError};
 use modeling_module::topo::name::{CapSide, NameTag, RefSelector, TopoRef};
 use modeling_module::topo::registry::NameRegistry;
 use module::DataSection;
@@ -102,6 +102,7 @@ fn sweep_step() -> ModelingOperation {
         regions: RegionSelection::All,
         path_sketch: Uuid::from_u128(PATH),
         path: vec![Uuid::from_u128(PATH_ENTITY)],
+        chain: true,
         mode: ExtrudeMode::Add,
         start_on_profile: true,
     })
@@ -338,7 +339,132 @@ fn tangent_chain_runs_end_to_end_until_a_corner() {
 }
 
 #[test]
-fn sweep_along_a_tangent_chain_follows_every_curve() {
+fn joined_path_keeps_a_stored_chain_in_its_direction() {
+    let path = bent_path();
+    let ids = |ids: &[u128]| {
+        ids.iter()
+            .map(|id| Uuid::from_u128(*id))
+            .collect::<Vec<_>>()
+    };
+    for chain in [ids(&[52, 51, 50]), ids(&[50, 51, 52])] {
+        assert_eq!(path.joined_path(&chain), Ok(chain));
+    }
+}
+
+/// A closed loop of the lines and counterclockwise arcs `curves` names by their point ids.
+fn loop_sketch(points: Vec<(u128, (f64, f64))>, curves: &[(u128, &[u128])]) -> Sketch {
+    let id = |id: &u128| Uuid::from_u128(*id);
+    Sketch {
+        entities: curves
+            .iter()
+            .map(|(entity, ends)| {
+                let curve = match ends {
+                    [start, end] => SketchEntity::Line {
+                        start: id(start),
+                        end: id(end),
+                    },
+                    [center, start, end] => SketchEntity::Arc {
+                        center: id(center),
+                        start: id(start),
+                        end: id(end),
+                    },
+                    _ => unreachable!("a curve names two or three points"),
+                };
+                (id(entity), curve)
+            })
+            .collect(),
+        ..path_sketch(
+            points,
+            SketchEntity::Circle {
+                center: Uuid::from_u128(40),
+                radius: 1.0,
+            },
+        )
+    }
+}
+
+#[test]
+fn joined_path_closes_a_tangent_loop_and_refuses_a_corner_where_it_closes() {
+    let ids = |ids: &[u128]| {
+        ids.iter()
+            .map(|id| Uuid::from_u128(*id))
+            .collect::<Vec<_>>()
+    };
+    let slot = loop_sketch(
+        vec![
+            (40, (-2.0, 0.0)),
+            (41, (2.0, 0.0)),
+            (42, (2.0, 10.0)),
+            (43, (-2.0, 10.0)),
+            (44, (0.0, 0.0)),
+            (45, (0.0, 10.0)),
+        ],
+        &[
+            (50, &[41, 42]),
+            (51, &[45, 42, 43]),
+            (52, &[43, 40]),
+            (53, &[44, 40, 41]),
+        ],
+    );
+    assert_eq!(
+        slot.joined_path(&ids(&[50, 51, 52, 53])),
+        Ok(ids(&[50, 51, 52, 53]))
+    );
+    // A teardrop: an arc and the two lines tangent to it meeting at a point below.
+    let (x, y) = (3f64.sqrt() / 2.0, -0.5);
+    let teardrop = loop_sketch(
+        vec![
+            (40, (0.0, -2.0)),
+            (41, (x, y)),
+            (42, (-x, y)),
+            (43, (0.0, 0.0)),
+        ],
+        &[(50, &[40, 41]), (51, &[43, 41, 42]), (52, &[42, 40])],
+    );
+    assert_eq!(
+        teardrop.joined_path(&ids(&[50, 51, 52])),
+        Err(PathError::Corner)
+    );
+}
+
+#[test]
+fn joined_path_refuses_gaps_branches_and_corners() {
+    let ids = |ids: &[u128]| {
+        ids.iter()
+            .map(|id| Uuid::from_u128(*id))
+            .collect::<Vec<_>>()
+    };
+    let mut branched = bent_path();
+    branched.points.push((
+        Uuid::from_u128(46),
+        SketchPoint {
+            pos: Point2D::new(45.0, 45.0),
+            fixed: false,
+        },
+    ));
+    branched.entities.push((
+        Uuid::from_u128(54),
+        SketchEntity::Line {
+            start: Uuid::from_u128(44),
+            end: Uuid::from_u128(46),
+        },
+    ));
+    assert_eq!(
+        bent_path().joined_path(&ids(&[50, 52])),
+        Err(PathError::Gap)
+    );
+    assert_eq!(
+        branched.joined_path(&ids(&[52, 53, 54])),
+        Err(PathError::Gap)
+    );
+    assert_eq!(
+        bent_path().joined_path(&ids(&[52, 53])),
+        Err(PathError::Corner)
+    );
+}
+
+#[test]
+fn sweep_along_curves_picked_out_of_order_follows_every_curve() {
     let mut pd = PersistentData::default();
     add(
         &mut pd,
@@ -346,7 +472,7 @@ fn sweep_along_a_tangent_chain_follows_every_curve() {
         ModelingOperation::Sketch(disc_profile(5.0)),
     );
     add(&mut pd, PATH, ModelingOperation::Sketch(bent_path()));
-    let path = [52, 51, 50].map(Uuid::from_u128).to_vec();
+    let path = [51, 50, 52].map(Uuid::from_u128).to_vec();
     add(
         &mut pd,
         SWEEP,
@@ -445,6 +571,7 @@ fn sweep_with_missing_path_entity_reports_error() {
             regions: RegionSelection::All,
             path_sketch: Uuid::from_u128(PATH),
             path: vec![Uuid::from_u128(999)],
+            chain: true,
             mode: ExtrudeMode::Add,
             start_on_profile: true,
         }),

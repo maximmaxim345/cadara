@@ -9,8 +9,11 @@ pub struct Sweep {
     pub profile_sketch: Uuid,
     pub regions: RegionSelection,
     pub path_sketch: Uuid,
-    /// Sketch entities swept along, in the path sketch, end to end. Empty until picked.
+    /// Sketch entities swept along, in the path sketch, joined end to end. Empty until picked.
     pub path: Vec<Uuid>,
+    /// Whether a click in the Path field picks the clicked curve's whole tangent chain.
+    #[serde(default = "picks_chains")]
+    pub chain: bool,
     pub mode: ExtrudeMode,
     /// Names the cap on the profile's plane the start, else the cap where the path starts, as a sweep saved without this field does.
     #[serde(default)]
@@ -24,10 +27,15 @@ impl Default for Sweep {
             regions: RegionSelection::All,
             path_sketch: Uuid::nil(),
             path: Vec::new(),
+            chain: true,
             mode: ExtrudeMode::Add,
             start_on_profile: true,
         }
     }
+}
+
+const fn picks_chains() -> bool {
+    true
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -36,6 +44,7 @@ pub enum SweepChange {
     SetRegions(RegionSelection),
     SetPathSketch(Uuid),
     SetPath(Vec<Uuid>),
+    SetChain(bool),
     SetMode(ExtrudeMode),
 }
 
@@ -48,6 +57,7 @@ impl crate::operation::Operation for Sweep {
             SweepChange::SetRegions(r) => self.regions = r,
             SweepChange::SetPathSketch(id) => self.path_sketch = id,
             SweepChange::SetPath(path) => self.path = path,
+            SweepChange::SetChain(chain) => self.chain = chain,
             SweepChange::SetMode(m) => self.mode = m,
         }
     }
@@ -66,6 +76,9 @@ impl crate::operation::Operation for Sweep {
         if self.path != target.path {
             changes.push(SweepChange::SetPath(target.path.clone()));
         }
+        if self.chain != target.chain {
+            changes.push(SweepChange::SetChain(target.chain));
+        }
         if self.mode != target.mode {
             changes.push(SweepChange::SetMode(target.mode));
         }
@@ -81,6 +94,7 @@ impl SweepChange {
             Self::SetRegions(_) => "Set regions",
             Self::SetPathSketch(_) => "Set path sketch",
             Self::SetPath(_) => "Set path",
+            Self::SetChain(_) => "Set chain selection",
             Self::SetMode(_) => "Set mode",
         }
     }

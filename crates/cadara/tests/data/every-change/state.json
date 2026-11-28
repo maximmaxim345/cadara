@@ -786,6 +786,7 @@
                 "name": "a5a562b2c7fd7cf3a47848fb866a2ac51fa8c7749b64cbc1f0ae58256471ea9c",
                 "operation": {
                   "Sweep": {
+                    "chain": false,
                     "mode": "Add",
                     "path": [
                       "c180303d-b592-2d3f-d50d-5629a29fa6a5"

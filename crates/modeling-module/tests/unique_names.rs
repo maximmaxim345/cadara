@@ -321,6 +321,7 @@ fn sweeps_and_lofts_name_rings_and_lenses_apart() {
                 regions,
                 path_sketch: id(3),
                 path: vec![id(120)],
+                chain: true,
                 mode: ExtrudeMode::Add,
                 start_on_profile: true,
             }),

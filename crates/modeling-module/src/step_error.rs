@@ -206,6 +206,15 @@ impl std::fmt::Display for ProfileFeature {
     }
 }
 
+/// Why picked curves do not form one sweep path.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
+pub enum PathError {
+    #[error("The path curves don't join end to end into one path. Pick curves that form one chain without branches.")]
+    Gap,
+    #[error("The path turns at a corner. Round the corner with an arc, or pick curves that join without one.")]
+    Corner,
+}
+
 /// Why an extrude, revolve, sweep or loft could not be applied.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
 pub enum ProfileError {
@@ -235,6 +244,8 @@ pub enum ProfileError {
     MissingPathSketch,
     #[error("The path curve is no longer in its sketch. Pick the path again.")]
     MissingPath,
+    #[error(transparent)]
+    Path(#[from] PathError),
     #[error("The path curves don't join end to end. Pick curves that form one chain.")]
     PathWire,
     #[error("The sweep has no volume. The profile must sit on the start of the path, across it.")]
