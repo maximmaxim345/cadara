@@ -8,4 +8,5 @@ const fn test_send_sync() {
     assert_send_sync::<DynamicNode>();
     assert_send_sync::<InputPort<()>>();
     assert_send_sync::<OutputPort<()>>();
+    assert_send_sync::<ComputationCache>();
 }

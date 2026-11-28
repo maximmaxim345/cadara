@@ -247,12 +247,16 @@
 /// # assert_eq!(<Node as NodeFactory>::inputs(), <Node2 as NodeFactory>::inputs());
 /// # assert_eq!(<Node as NodeFactory>::outputs(), <Node2 as NodeFactory>::outputs());
 /// ```
+mod background;
+
+pub use background::{Background, Job, Spawn};
 pub use computegraph_macros::node;
 use dyn_clone::DynClone;
 use std::{
     any::{Any, TypeId},
     collections::{BTreeMap, HashMap, VecDeque},
     fmt,
+    sync::Arc,
 };
 
 /// Represents a computation graph.
@@ -505,6 +509,7 @@ enum Fallback {
 pub struct ComputationContext {
     overrides: Vec<InputPortValue>,
     fallback_values: Vec<(TypeId, Fallback)>,
+    spawner: Option<Arc<dyn Spawn>>,
 }
 
 impl ComputationContext {
@@ -512,6 +517,11 @@ impl ComputationContext {
     #[must_use]
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Runs the work of [`Background`] outputs through `spawner` when computing with a cache.
+    pub fn set_spawner(&mut self, spawner: Arc<dyn Spawn>) {
+        self.spawner = Some(spawner);
     }
 
     /// Manually override the connection of a [`InputPort`] with the specified value.
@@ -773,6 +783,8 @@ struct NodeCacheEntry {
     outputs: Vec<ComputedValue>,
     /// The generations of the connected inputs the node last ran with.
     inputs: Vec<u64>,
+    /// The work of a [`Background`] output under way.
+    runs: background::Runs,
 }
 
 /// A cache for storing the results of node computations in a `ComputeGraph`.
@@ -822,6 +834,12 @@ impl ComputationCache {
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.node.is_empty()
+    }
+
+    /// Whether the work of a [`Background`] output is under way, so its last output stands in.
+    #[must_use]
+    pub fn pending(&self) -> bool {
+        self.node.values().any(|entry| entry.runs.pending())
     }
 }
 
@@ -1009,6 +1027,7 @@ fn store_outputs(
                     })
                     .collect(),
                 inputs,
+                runs: background::Runs::default(),
             });
     }
     Ok(())
@@ -1322,6 +1341,9 @@ impl ComputeGraph {
             }
         }
 
+        let spawner = options
+            .context
+            .and_then(|context| context.spawner.as_deref());
         let mut visited: Vec<bool> = vec![false; self.nodes.len()];
         let mut queue: VecDeque<usize> = VecDeque::new();
 
@@ -1452,6 +1474,24 @@ impl ComputeGraph {
             let mut recompute_required = node_changed
                 || cache.is_none()
                 || !computed_results.contains_key(&current_node.handle);
+
+            if let Some(spawner) = spawner {
+                if let Some((landed, inputs)) = computed_results
+                    .get_mut(&current_node.handle)
+                    .and_then(|entry| {
+                        Some((entry.runs.take_landed(spawner)?, entry.inputs.clone()))
+                    })
+                {
+                    store_outputs(
+                        computed_results,
+                        generation,
+                        current_node,
+                        false,
+                        inputs,
+                        vec![landed],
+                    )?;
+                }
+            }
 
             let mut input_values = vec![];
             let mut input_generations = vec![];
@@ -1611,7 +1651,23 @@ impl ComputeGraph {
             if recompute_required {
                 // Execute the node and store the result
                 let input: Vec<_> = input_values.iter().map(InputValue::as_any).collect();
-                let output_values = current_node.node.run(&input);
+                let mut output_values = current_node.node.run(&input);
+                if let [NodeOutput::Background(_)] = output_values.as_slice() {
+                    let Some(NodeOutput::Background(job)) = output_values.pop() else {
+                        unreachable!("matched above");
+                    };
+                    match (spawner, computed_results.get_mut(&current_node.handle)) {
+                        (Some(spawner), Some(entry)) => {
+                            entry.node = current_node.node.clone();
+                            entry.inputs = input_generations;
+                            entry.runs.request(job, spawner);
+                            continue;
+                        }
+                        (None, Some(entry)) => entry.runs = background::Runs::default(),
+                        (_, None) => {}
+                    }
+                    output_values.push(job.run());
+                }
 
                 store_outputs(
                     computed_results,
@@ -2027,6 +2083,8 @@ pub enum NodeOutput {
     ///
     /// The comparison will be used to detect changes when running with a cache.
     Comparable(Box<dyn SendSyncPartialEqAny>),
+    /// Returned for a [`Background`] output, whose job gives one of the others.
+    Background(Job),
 }
 
 impl NodeOutput {
@@ -2035,6 +2093,7 @@ impl NodeOutput {
         match self {
             Self::Opaque(a) => a.as_ref().type_id(),
             Self::Comparable(a) => a.as_ref().type_id(),
+            Self::Background(job) => job.type_id(),
         }
     }
     #[must_use]
@@ -2042,6 +2101,7 @@ impl NodeOutput {
         match self {
             Self::Opaque(a) => a.as_ref().as_any(),
             Self::Comparable(a) => a.as_ref().as_any(),
+            Self::Background(job) => job,
         }
     }
     #[must_use]
@@ -2049,6 +2109,7 @@ impl NodeOutput {
         match self {
             Self::Opaque(a) => a,
             Self::Comparable(a) => a.into_send_sync(),
+            Self::Background(job) => Box::new(job),
         }
     }
 }

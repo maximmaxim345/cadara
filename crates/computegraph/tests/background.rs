@@ -1,0 +1,235 @@
+mod common;
+use common::*;
+use computegraph::*;
+use std::sync::{Arc, Mutex};
+
+/// Holds spawned work until the test runs it.
+#[derive(Default)]
+struct Queue(Mutex<Vec<Box<dyn FnOnce() + Send>>>);
+
+impl std::fmt::Debug for Queue {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Queue").finish_non_exhaustive()
+    }
+}
+
+impl Spawn for Queue {
+    fn spawn(&self, work: Box<dyn FnOnce() + Send>) {
+        self.0.lock().unwrap().push(work);
+    }
+}
+
+impl Queue {
+    fn run_all(&self) {
+        let work = std::mem::take(&mut *self.0.lock().unwrap());
+        for work in work {
+            work();
+        }
+    }
+}
+
+/// Multiplies by ten in the background, noting every value it was run for.
+#[derive(Debug, Clone)]
+struct Slow(Arc<Mutex<Vec<usize>>>);
+
+impl PartialEq for Slow {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+#[node(Slow)]
+fn run(&self, value: &usize) -> Background<usize> {
+    let (value, ran) = (*value, Arc::clone(&self.0));
+    Background::new(move || {
+        ran.lock().unwrap().push(value);
+        value * 10
+    })
+}
+
+#[derive(Debug, Clone, PartialEq)]
+struct Panics;
+
+#[node(Panics)]
+fn run(&self, value: &usize) -> Background<usize> {
+    let value = *value;
+    Background::new(move || {
+        assert!(value < 2, "too large");
+        value
+    })
+}
+
+/// `value` through the slow node into an addition of one.
+fn graph(value: usize, slow: &Slow) -> (ComputeGraph, OutputPort<usize>) {
+    let mut graph = ComputeGraph::new();
+    let source = graph
+        .add_node(TestNodeConstant::new(value), "source".to_string())
+        .unwrap();
+    let one = graph
+        .add_node(TestNodeConstant::new(1), "one".to_string())
+        .unwrap();
+    let slow = graph.add_node(slow.clone(), "slow".to_string()).unwrap();
+    let sum = graph
+        .add_node(TestNodeAddition::new(), "sum".to_string())
+        .unwrap();
+    graph.connect(source.output(), slow.input_value()).unwrap();
+    graph.connect(slow.output(), sum.input_a()).unwrap();
+    graph.connect(one.output(), sum.input_b()).unwrap();
+    (graph, sum.output())
+}
+
+fn compute(value: usize, slow: &Slow, queue: &Arc<Queue>, cache: &mut ComputationCache) -> usize {
+    let (graph, output) = graph(value, slow);
+    let mut context = ComputationContext::new();
+    context.set_spawner(Arc::clone(queue) as Arc<dyn Spawn>);
+    graph
+        .compute_with(
+            output,
+            &ComputationOptions {
+                context: Some(&context),
+            },
+            Some(cache),
+        )
+        .unwrap()
+}
+
+#[test]
+fn dependents_read_the_last_output_until_the_work_lands() {
+    let (slow, queue, mut cache) = (
+        Slow(Arc::default()),
+        Arc::new(Queue::default()),
+        ComputationCache::new(),
+    );
+    assert_eq!(compute(1, &slow, &queue, &mut cache), 11);
+    assert!(!cache.pending());
+
+    assert_eq!(compute(2, &slow, &queue, &mut cache), 11);
+    assert!(cache.pending());
+    queue.run_all();
+    assert_eq!(compute(2, &slow, &queue, &mut cache), 21);
+    assert!(!cache.pending());
+}
+
+#[test]
+fn work_waiting_for_a_newer_state_never_runs() {
+    let (slow, queue, mut cache) = (
+        Slow(Arc::default()),
+        Arc::new(Queue::default()),
+        ComputationCache::new(),
+    );
+    compute(1, &slow, &queue, &mut cache);
+    compute(2, &slow, &queue, &mut cache);
+    compute(3, &slow, &queue, &mut cache);
+    assert_eq!(compute(4, &slow, &queue, &mut cache), 11);
+
+    queue.run_all();
+    assert_eq!(compute(4, &slow, &queue, &mut cache), 21);
+    assert!(cache.pending());
+    queue.run_all();
+    assert_eq!(compute(4, &slow, &queue, &mut cache), 41);
+    assert_eq!(*slow.0.lock().unwrap(), [1, 2, 4]);
+}
+
+#[test]
+fn without_a_spawner_the_work_runs_where_the_graph_computes() {
+    let slow = Slow(Arc::default());
+    let mut cache = ComputationCache::new();
+    for value in [1, 2] {
+        let (graph, output) = graph(value, &slow);
+        let result = graph
+            .compute_with(output, &ComputationOptions::default(), Some(&mut cache))
+            .unwrap();
+        assert_eq!(result, value * 10 + 1);
+    }
+    assert!(!cache.pending());
+}
+
+#[test]
+fn a_panic_in_the_work_reaches_the_thread_computing_the_graph() {
+    let queue = Arc::new(Queue::default());
+    let mut cache = ComputationCache::new();
+    let mut context = ComputationContext::new();
+    context.set_spawner(Arc::clone(&queue) as Arc<dyn Spawn>);
+    let mut compute = |value: usize| {
+        let mut graph = ComputeGraph::new();
+        let source = graph
+            .add_node(TestNodeConstant::new(value), "source".to_string())
+            .unwrap();
+        let panics = graph.add_node(Panics, "panics".to_string()).unwrap();
+        let sum = graph
+            .add_node(TestNodeAddition::new(), "sum".to_string())
+            .unwrap();
+        graph
+            .connect(source.output(), panics.input_value())
+            .unwrap();
+        graph.connect(panics.output(), sum.input_a()).unwrap();
+        graph.connect(source.output(), sum.input_b()).unwrap();
+        let options = ComputationOptions {
+            context: Some(&context),
+        };
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            graph.compute_with(sum.output(), &options, Some(&mut cache))
+        }))
+        .is_err()
+    };
+    assert!(!compute(1));
+    assert!(!compute(5));
+    queue.run_all();
+    assert!(compute(5));
+}
+
+#[test]
+fn a_landing_taken_by_another_output_reaches_this_one() {
+    let (slow, queue, mut cache) = (
+        Slow(Arc::default()),
+        Arc::new(Queue::default()),
+        ComputationCache::new(),
+    );
+    let mut compute = |value: usize, render: bool| {
+        let mut graph = ComputeGraph::new();
+        let source = graph
+            .add_node(TestNodeConstant::new(value), "source".to_string())
+            .unwrap();
+        let one = graph
+            .add_node(TestNodeConstant::new(1), "one".to_string())
+            .unwrap();
+        let slow = graph.add_node(slow.clone(), "slow".to_string()).unwrap();
+        let bounds = graph
+            .add_node(TestNodeAddition::new(), "bounds".to_string())
+            .unwrap();
+        let update = graph
+            .add_node(TestNodeAddition::new(), "update".to_string())
+            .unwrap();
+        let draw = graph
+            .add_node(TestNodeAddition::new(), "draw".to_string())
+            .unwrap();
+        graph.connect(source.output(), slow.input_value()).unwrap();
+        graph.connect(slow.output(), bounds.input_a()).unwrap();
+        graph.connect(one.output(), bounds.input_b()).unwrap();
+        graph.connect(bounds.output(), update.input_a()).unwrap();
+        graph.connect(one.output(), update.input_b()).unwrap();
+        graph.connect(slow.output(), draw.input_a()).unwrap();
+        graph.connect(one.output(), draw.input_b()).unwrap();
+        let mut context = ComputationContext::new();
+        context.set_spawner(Arc::clone(&queue) as Arc<dyn Spawn>);
+        let output = if render {
+            draw.output()
+        } else {
+            update.output()
+        };
+        graph
+            .compute_with(
+                output,
+                &ComputationOptions {
+                    context: Some(&context),
+                },
+                Some(&mut cache),
+            )
+            .unwrap()
+    };
+    assert_eq!(compute(1, false), 12);
+    assert_eq!(compute(2, false), 12);
+    queue.run_all();
+    assert_eq!(compute(2, true), 21);
+    assert_eq!(compute(2, false), 22);
+}
