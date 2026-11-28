@@ -27,7 +27,7 @@ impl PartWorkspace {
     /// sketching the suggestion bar.
     pub(crate) fn viewport_insets(&self, cx: &ViewCx<'_>) -> Option<iced::Padding> {
         if self.selected_step.is_none() && !self.analysis.section_shown() {
-            return Some(crate::view_frame::column_insets(&cx.layout));
+            return Some(crate::view_frame::column_insets(cx.viewport, &cx.layout));
         }
         let insets =
             crate::view_frame::dialog_insets(cx.viewport, &cx.layout, cx.shared.dialog_height)?;

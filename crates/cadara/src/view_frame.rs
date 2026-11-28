@@ -12,9 +12,12 @@ use workspace::DialogPlace;
 /// Gap between the floating panels and the window edge.
 pub const MARGIN: f32 = 10.0;
 
+/// Height of the view buttons under the view cube, with their gap.
+const VIEW_CONTROLS: f32 = 40.0;
+
 /// Viewport margins under the floating header, the side panels, the floating buttons and the view cube.
-pub fn column_insets(layout: &workspace::Layout) -> iced::Padding {
-    around_safe_area(layout, safe_column_insets(layout))
+pub fn column_insets(viewport: &viewport::Viewport, layout: &workspace::Layout) -> iced::Padding {
+    around_safe_area(layout, safe_column_insets(viewport, layout))
 }
 
 /// `insets` from the edges of the safe area as margins from the edges of the view.
@@ -37,15 +40,37 @@ fn safe_size(viewport: &viewport::Viewport, layout: &workspace::Layout) -> iced:
     )
 }
 
-fn safe_column_insets(layout: &workspace::Layout) -> iced::Padding {
-    iced::Padding {
+/// Margins beside the view cube, or below it and its buttons when that leaves more of the view,
+/// as in a window held upright.
+fn safe_column_insets(viewport: &viewport::Viewport, layout: &workspace::Layout) -> iced::Padding {
+    let open = iced::Padding {
         top: layout.top,
         left: layout
             .column
             .map_or(MARGIN, |column| column.left + column.width + MARGIN),
-        right: VIEW_CUBE_MARGIN + layout.cube + MARGIN,
+        right: MARGIN,
         bottom: layout.bottom,
+    };
+    let beside = iced::Padding {
+        right: VIEW_CUBE_MARGIN + layout.cube + MARGIN,
+        ..open
+    };
+    let below = iced::Padding {
+        top: layout.top + layout.cube + icara::density::height(VIEW_CONTROLS) + MARGIN,
+        ..open
+    };
+    let bounds = safe_size(viewport, layout);
+    if area(bounds, below) > area(bounds, beside) {
+        below
+    } else {
+        beside
     }
+}
+
+/// The area `bounds` leaves inside `insets`.
+fn area(bounds: iced::Size, insets: iced::Padding) -> f32 {
+    (bounds.width - insets.left - insets.right).max(0.0)
+        * (bounds.height - insets.top - insets.bottom).max(0.0)
 }
 
 /// Tells the viewport which part of it lies inside `insets`, if known, and where the view cube goes.
@@ -118,7 +143,7 @@ pub fn dialog_insets(
     if dialog_height <= 0.0 {
         return None;
     }
-    let column = safe_column_insets(layout);
+    let column = safe_column_insets(viewport, layout);
     let bounds = safe_size(viewport, layout);
     let insets = match shown_place(layout) {
         DialogPlace::Float { at, width } => {
@@ -130,11 +155,7 @@ pub fn dialog_insets(
                 top: at.y + dialog_height + MARGIN,
                 ..column
             };
-            let area = |p: iced::Padding| {
-                (bounds.width - p.left - p.right).max(0.0)
-                    * (bounds.height - p.top - p.bottom).max(0.0)
-            };
-            if area(below) > area(beside) {
+            if area(bounds, below) > area(bounds, beside) {
                 below
             } else {
                 beside
@@ -160,8 +181,6 @@ pub fn covers(
     layout: &workspace::Layout,
     dialog_height: f32,
 ) -> Vec<iced::Rectangle> {
-    /// Height of the view buttons under the view cube, with their gap.
-    const VIEW_CONTROLS: f32 = 40.0;
     let (view, safe) = (viewport.bounds(), layout.safe_area);
     let bounds = safe_size(viewport, layout);
     let fraction = |x: f32, y: f32, width: f32, height: f32| iced::Rectangle {

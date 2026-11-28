@@ -237,7 +237,9 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   from before the sketch. Opening the document again shows that view
   instead of framing the first body.
 - `F` or Fit in the `View ▾` menu frame the scene inside the area
-  the floating panels leave free. Leaving a sketch turns back to the view
+  the floating panels leave free, beside the view cube or, when that
+  leaves more (a window held upright), below it and its `View ▾`
+  button (`view_frame::column_insets`). Leaving a sketch turns back to the view
   from before it (also for a sketch reopened after a relaunch) and frames
   the scene. A face view comes back orthographic until the next orbit, like
   after a face click. Closing the dialog of the first body frames the scene

@@ -342,7 +342,7 @@ impl AssemblyWorkspace {
         let insets = if Self::draft(cx).is_some() || self.analysis.section_shown() {
             crate::view_frame::dialog_insets(cx.viewport, &cx.layout, self.dialog_height)
         } else {
-            Some(crate::view_frame::column_insets(&cx.layout))
+            Some(crate::view_frame::column_insets(cx.viewport, &cx.layout))
         };
         crate::view_frame::sync_free_frame(cx.viewport, &cx.layout, insets);
     }
