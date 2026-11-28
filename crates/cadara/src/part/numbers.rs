@@ -30,6 +30,8 @@ pub enum Field {
     SketchPattern(modeling_module::operation::sketch_pattern::PatternValue),
     /// The real distance between the calibration points of a reference image.
     Calibration,
+    /// The side count of the open polygon dialog, else of the next polygon drawn.
+    PolygonSides,
 }
 
 /// A completion offered under a number field while a name is typed.
@@ -90,6 +92,7 @@ impl PartWorkspace {
                 Unit::Millimeter
             }
             Field::SketchPattern(value) => value.number().unit(),
+            Field::PolygonSides => Unit::Count,
         }
     }
 
@@ -113,6 +116,9 @@ impl PartWorkspace {
             Field::SketchPattern(pattern) => {
                 pattern.accepts(value) && Self::pattern_fits(cx, pattern, value)
             }
+            Field::PolygonSides => {
+                modeling_module::operation::sketch_polygon::SketchPolygon::accepts_sides(value)
+            }
         };
         if accepted {
             Ok(value)
@@ -130,6 +136,7 @@ impl PartWorkspace {
         match field {
             Field::Step(number) => number.hint(),
             Field::SketchPattern(value) => value.hint(),
+            Field::PolygonSides => "Enter a whole number from 3 to 100.",
             _ if self.field_unit(field) == Unit::Degree => "Enter an angle above 0, like 30.",
             Field::Dimension | Field::Calibration | Field::DrawSize => {
                 "Enter a length above 0, like 5 or 5 mm."
@@ -395,6 +402,7 @@ impl PartWorkspace {
             }
             Field::SketchPattern(value) => self.pattern_number_input(cx, value, text),
             Field::DrawSize => self.set_draw_size_text(&cx.read(), text),
+            Field::PolygonSides => self.polygon_sides_input(cx, text),
             Field::Calibration => {
                 if let Some(calibration) = &mut self.calibration {
                     calibration.distance = Some(text);
@@ -420,6 +428,7 @@ impl PartWorkspace {
             Field::SketchPattern(value) => Self::pattern_field_text(cx, value),
             Field::Calibration => self.calibration.as_ref()?.distance.clone(),
             Field::DrawSize => self.draw_size_text(),
+            Field::PolygonSides => Self::polygon_sides_text(cx),
         }
     }
 

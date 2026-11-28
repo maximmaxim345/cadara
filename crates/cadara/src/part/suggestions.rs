@@ -7,6 +7,7 @@ use crate::part::params::DraftMessage;
 use crate::part::parts_panel::PanelMessage;
 use crate::part::selection::{describe, pick_snapshot, PickSnapshot, Preselection};
 use crate::part::sketch::SketchMessage;
+use crate::part::sketch_polygons::PolygonMessage;
 use crate::part::step_kind::{step_icon, step_kind, StepKind};
 use crate::part::tool_fit::ToolFit;
 use crate::part::{Cx, Message, PartWorkspace, ViewCx};
@@ -19,6 +20,7 @@ use modeling_module::operation::sketch::{
     axis_line, Plane, Sketch, SketchChange, SketchConstraint, SketchEntity, SketchPlane, ORIGIN,
     X_AXIS, Y_AXIS,
 };
+use modeling_module::operation::sketch_polygon::PolygonPart;
 use modeling_module::operation::sketch_solve::{self, solve_sketch};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::BuiltModel;
@@ -192,7 +194,7 @@ impl PartWorkspace {
     /// Whether the bar shows: no step dialog, sketch pattern dialog, Section or Measure is open.
     pub(crate) fn bar_shown(&self, cx: &ViewCx<'_>) -> bool {
         let dialog = if Self::session(cx).active_sketch.is_some() {
-            Self::pattern_draft(cx).is_some()
+            Self::pattern_draft(cx).is_some() || Self::polygon_draft(cx).is_some()
         } else {
             Self::draft(cx)
                 .is_some_and(|d| !matches!(d.step.operation, ModelingOperation::Sketch(_)))
@@ -849,7 +851,7 @@ fn capitalized(text: &str) -> String {
 fn tool_name(tool: SketchTool) -> &'static str {
     crate::part::draw_tools::FAMILIES
         .iter()
-        .flatten()
+        .flat_map(|family| family.iter())
         .find(|variant| variant.tool == tool)
         .map_or(
             match tool {
@@ -1087,5 +1089,25 @@ fn sketch_candidates(
         ],
         _ => vec![construction, delete],
     };
-    (label, candidates.into_iter().flatten().collect())
+    let mut polygons = selection.iter().filter_map(|pick| {
+        let id = match *pick {
+            SketchPick::Point(id) | SketchPick::Entity(id) => id,
+        };
+        match sketch.polygon_of(id)? {
+            (_, PolygonPart::Center) => None,
+            (polygon, _) => Some(polygon),
+        }
+    });
+    let edit = polygons
+        .next()
+        .filter(|first| polygons.all(|p| p == *first))
+        .map(|polygon| {
+            Candidate::Action(
+                "Edit polygon".into(),
+                Icon::Polygon,
+                Message::SketchPolygon(PolygonMessage::Edit(polygon)),
+            )
+        });
+    let candidates = edit.into_iter().chain(candidates.into_iter().flatten());
+    (label, candidates.collect())
 }

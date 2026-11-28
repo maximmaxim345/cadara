@@ -176,7 +176,10 @@ impl PartWorkspace {
     ) -> Option<(&'static str, Option<Message>)> {
         let drafting = Self::drafting(cx, step.id);
         if matches!(error, WalkError::Sketch(SketchError::Plane(_))) {
-            let pick = drafting && self.plane_pick.is_none() && Self::pattern_draft(cx).is_none();
+            let pick = drafting
+                && self.plane_pick.is_none()
+                && Self::pattern_draft(cx).is_none()
+                && Self::polygon_draft(cx).is_none();
             return Some((
                 "Plane",
                 pick.then_some(Message::Sketch(SketchMessage::ChangeSketchPlane)),
@@ -199,6 +202,9 @@ impl PartWorkspace {
         if let ModelingOperation::Sketch(sketch) = &step.operation {
             if Self::pattern_draft(cx).is_some() {
                 return self.pattern_dialog(cx);
+            }
+            if Self::polygon_draft(cx).is_some() {
+                return self.polygon_dialog(cx);
             }
             let sketch = Self::shown_sketch(cx, step.id, sketch.clone());
             return Self::drafting(cx, step.id).then(|| self.sketch_dialog(cx, step.id, &sketch));

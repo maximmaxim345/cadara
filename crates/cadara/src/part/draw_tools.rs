@@ -17,9 +17,9 @@ const fn draw_tool(tool: SketchTool, icon: Icon, name: &'static str) -> DrawTool
     DrawTool { tool, icon, name }
 }
 
-/// The variants of the Rect, Circle and Arc buttons, the default first.
-pub const FAMILIES: [[DrawTool; 3]; 3] = [
-    [
+/// The variants of the Rect, Circle, Arc and Polygon buttons, the default first.
+pub const FAMILIES: [&[DrawTool]; 4] = [
+    &[
         draw_tool(SketchTool::Rectangle, Icon::Rectangle, "2-point rectangle"),
         draw_tool(
             SketchTool::CenterRectangle,
@@ -32,7 +32,7 @@ pub const FAMILIES: [[DrawTool; 3]; 3] = [
             "3-point rectangle",
         ),
     ],
-    [
+    &[
         draw_tool(SketchTool::Circle, Icon::Circle, "Center circle"),
         draw_tool(
             SketchTool::TwoPointCircle,
@@ -45,15 +45,28 @@ pub const FAMILIES: [[DrawTool; 3]; 3] = [
             "3-point circle",
         ),
     ],
-    [
+    &[
         draw_tool(SketchTool::Arc, Icon::Arc, "3-point arc"),
         draw_tool(SketchTool::CenterArc, Icon::CenterArc, "Center arc"),
         draw_tool(SketchTool::TangentArc, Icon::TangentArc, "Tangent arc"),
     ],
+    &[
+        draw_tool(SketchTool::Polygon, Icon::Polygon, "Inscribed polygon"),
+        draw_tool(
+            SketchTool::CircumscribedPolygon,
+            Icon::CircumscribedPolygon,
+            "Circumscribed polygon",
+        ),
+    ],
 ];
 
 /// The button labels and keys of the families, in order.
-const BUTTONS: [(&str, &str); 3] = [("Rect", "R"), ("Circle", "C"), ("Arc", "A")];
+const BUTTONS: [(&str, Option<&str>); 4] = [
+    ("Rect", Some("R")),
+    ("Circle", Some("C")),
+    ("Arc", Some("A")),
+    ("Polygon", None),
+];
 
 fn family(tool: SketchTool) -> Option<usize> {
     FAMILIES
@@ -62,8 +75,24 @@ fn family(tool: SketchTool) -> Option<usize> {
 }
 
 /// The variant each Draw button runs, kept for the user in the library state.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub struct DrawVariants([SketchTool; 3]);
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct DrawVariants([SketchTool; 4]);
+
+impl<'de> Deserialize<'de> for DrawVariants {
+    /// Each button takes its stored variant, its default where that is missing or no variant of it.
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let stored = Vec::<serde_json::Value>::deserialize(deserializer)?;
+        let mut variants = Self::default();
+        for (index, value) in stored.into_iter().enumerate().take(FAMILIES.len()) {
+            if let Ok(tool) = serde_json::from_value::<SketchTool>(value) {
+                if family(tool) == Some(index) {
+                    variants.0[index] = tool;
+                }
+            }
+        }
+        Ok(variants)
+    }
+}
 
 impl Default for DrawVariants {
     fn default() -> Self {
@@ -91,7 +120,7 @@ impl DrawVariants {
             .unwrap_or(tool)
     }
 
-    /// The Rect, Circle and Arc buttons, each running its variant and listing the others under its chevron.
+    /// The Rect, Circle, Arc and Polygon buttons, each running its variant and listing the others under its chevron.
     pub(crate) fn buttons(
         self,
         active: SketchTool,
@@ -108,16 +137,19 @@ impl DrawVariants {
                     .unwrap_or(&family[0]);
                 let is_active = family.iter().any(|variant| variant.tool == active);
                 let pressed = if is_active { active } else { current.tool };
-                Tool::new(
+                let tool = Tool::new(
                     current.icon,
                     label,
                     is_active,
                     Some(Message::Sketch(SketchMessage::ToolButton(pressed))),
                 )
                 .locked(is_active && locked == Some(active))
-                .tip(Some(current.name))
-                .key(key)
-                .variants(
+                .tip(Some(current.name));
+                let tool = match key {
+                    Some(key) => tool.key(key),
+                    None => tool,
+                };
+                tool.variants(
                     family
                         .iter()
                         .map(|variant| {

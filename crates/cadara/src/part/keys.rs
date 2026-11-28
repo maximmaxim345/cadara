@@ -10,6 +10,7 @@ use crate::part::numbers::NumberMessage;
 use crate::part::params::DraftMessage;
 use crate::part::sketch::SketchMessage;
 use crate::part::sketch_patterns::PatternMessage;
+use crate::part::sketch_polygons::PolygonMessage;
 use crate::part::{design_panel, parameters};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::session_data::{Draft, SessionChange, SketchTool};
@@ -24,7 +25,17 @@ impl PartWorkspace {
     ) -> Option<iced::Task<Message>> {
         let confirming_delete = self.confirm_delete_step.is_some();
         let pattern_open = Self::pattern_draft(&cx.read()).is_some();
+        let polygon_open = Self::polygon_draft(&cx.read()).is_some();
         match message {
+            Message::Confirm | Message::Step(StepMessage::AcceptStep) if polygon_open => {
+                self.update_sketch_polygon(cx, PolygonMessage::Accept);
+                Some(iced::Task::none())
+            }
+            Message::Step(StepMessage::CancelStep) if polygon_open => {
+                self.update_sketch_polygon(cx, PolygonMessage::Cancel);
+                Some(iced::Task::none())
+            }
+            Message::Draft(DraftMessage::AddStep(_)) if polygon_open => Some(iced::Task::none()),
             // The pattern dialog takes the sketch dialog's keys and footer while it is open.
             Message::Confirm | Message::Step(StepMessage::AcceptStep) if pattern_open => {
                 self.update_sketch_pattern(cx, PatternMessage::Accept);
@@ -96,6 +107,7 @@ impl PartWorkspace {
             || self.plane_pick.is_some()
             || self.calibration.is_some()
             || Self::pattern_draft(cx).is_some()
+            || Self::polygon_draft(cx).is_some()
         {
             return;
         }
@@ -197,6 +209,10 @@ impl PartWorkspace {
                 self.notify(KEEPS_CHANGES.into());
             } else {
                 self.update_sketch_pattern(cx, PatternMessage::Cancel);
+            }
+        } else if Self::polygon_draft(&cx.read()).is_some() {
+            if !Self::polygon_changed(&cx.read()) {
+                self.update_sketch_polygon(cx, PolygonMessage::Cancel);
             }
         } else if self.confirm_delete_step.is_some() {
             let _ = self.update_tree(cx, &StepMessage::CancelDeleteStep);

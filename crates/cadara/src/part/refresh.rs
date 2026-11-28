@@ -110,6 +110,7 @@ impl PartWorkspace {
         self.expire_notices();
         self.apply_projections(cx);
         self.apply_pattern_picks(cx);
+        Self::sync_polygon_dialog(cx);
         let clicks = cx
             .viewport
             .state

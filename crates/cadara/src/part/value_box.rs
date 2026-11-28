@@ -203,6 +203,7 @@ impl PartWorkspace {
         let operation = &Self::draft(cx)?.step.operation;
         if Self::session(cx).active_sketch.is_some()
             || Self::pattern_draft(cx).is_some()
+            || Self::polygon_draft(cx).is_some()
             || self.calibration.is_some()
             || (self.end_face_pending && PickField::EndFace.summary(operation).is_none())
         {

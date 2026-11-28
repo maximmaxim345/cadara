@@ -28,6 +28,7 @@ pub mod sketch;
 pub mod sketch_dialog;
 pub mod sketch_patterns;
 pub mod sketch_plane;
+pub mod sketch_polygons;
 pub mod step_kind;
 pub mod suggestions;
 pub mod tool_fit;

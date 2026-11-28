@@ -1032,6 +1032,12 @@ fn taken_pick(
                     "A pattern's copies can't be copied again. Pick the curves they copy.".into(),
                 ));
             }
+            if let Some((polygon, _)) = sketch.polygon_of(target) {
+                return Err(Some(format!(
+                    "{} can't be copied. Take control of it in its dialog first.",
+                    crate::part::sketch_polygons::polygon_name(sketch, polygon)
+                )));
+            }
             pattern.can_copy(sketch, target)
         }
         (PatternField::Center, SketchPick::Point(target)) => {

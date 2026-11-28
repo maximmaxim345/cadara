@@ -14,6 +14,8 @@ use iced::{Alignment, Element, Length};
 pub const TILE_WIDTH: f32 = 104.0;
 /// Height of every tile, room for the glyph, one line of label and one line of note.
 const TILE_HEIGHT: f32 = 64.0;
+/// Height of the label and note lines, which a label without a note wraps into.
+const LINES_HEIGHT: f32 = 30.0;
 /// Size of the dot on a tool the selection fills.
 const DOT: f32 = 7.0;
 
@@ -25,7 +27,7 @@ fn clipped<'a, Message: 'a>(line: text::Text<'a>) -> Element<'a, Message> {
         .into()
 }
 
-/// A tile with `glyph` above `label` and a line kept for `note` under them, drawn as `look`.
+/// A tile with `glyph` above `label` and a line kept for `note` under them, drawn as `look`. A label without a note wraps onto the note's line.
 fn tile<'a, Message: Clone + 'a>(
     glyph: Element<'a, Message>,
     label: impl text::IntoFragment<'a>,
@@ -33,17 +35,24 @@ fn tile<'a, Message: Clone + 'a>(
     look: Look,
     on_press: Option<Message>,
 ) -> button::Button<'a, Message> {
-    let content = column![
-        glyph,
-        clipped(text(label).size(TEXT_CAPTION)),
-        clipped(
-            text(note.unwrap_or_default())
-                .size(TEXT_TINY)
-                .color(DIMMED_INK)
-        ),
-    ]
-    .align_x(Alignment::Center)
-    .spacing(2);
+    let lines: Element<'a, Message> = match note {
+        Some(note) => column![
+            clipped(text(label).size(TEXT_CAPTION)),
+            clipped(text(note).size(TEXT_TINY).color(DIMMED_INK)),
+        ]
+        .spacing(2)
+        .into(),
+        None => container(
+            text(label)
+                .size(TEXT_CAPTION)
+                .width(Length::Fill)
+                .align_x(Alignment::Center),
+        )
+        .height(LINES_HEIGHT)
+        .clip(true)
+        .into(),
+    };
+    let content = column![glyph, lines].align_x(Alignment::Center).spacing(2);
     button(
         container(content)
             .center_x(Length::Fill)

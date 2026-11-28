@@ -325,6 +325,9 @@ impl PartWorkspace {
             Field::SketchPattern(value) => {
                 Self::pattern_draft(&cx.read()).and_then(|e| value.get(&e.pattern.kind))
             }
+            Field::PolygonSides => {
+                Self::polygon_draft(&cx.read()).map(|edit| f64::from(edit.polygon.sides))
+            }
         }
         .unwrap_or(0.0);
         let units = Self::units(&cx.read());

@@ -11,7 +11,7 @@ use modeling_module::operation::sketch::{
     axis_line, Sketch, SketchChange, SketchConstraint, SketchEntity,
 };
 use modeling_module::operation::sketch_collapse::Collapse;
-use modeling_module::operation::sketch_solve::{converged_moves, typed_moves};
+use modeling_module::operation::sketch_solve::{converged_moves, polygon_moves, typed_moves};
 use modeling_module::operation::Operation;
 use modeling_module::operation::{ModelingChange, ModelingOperation};
 use modeling_module::persistent_data::ModelingTransaction;
@@ -313,6 +313,11 @@ impl PartWorkspace {
         let solving = shown(&sketch);
         let moves = if typed {
             typed_moves(&solving)
+        } else if changes
+            .iter()
+            .any(|c| matches!(c, SketchChange::SetPolygon { .. }))
+        {
+            polygon_moves(&solving)
         } else {
             converged_moves(&solving)
         };
@@ -381,7 +386,9 @@ impl PartWorkspace {
             ),
             tool(Icon::Line, "Line", "L", SketchTool::Line),
         ];
-        draw.extend(cx.shared.draw_variants.buttons(active_tool, locked));
+        let mut families = cx.shared.draw_variants.buttons(active_tool, locked);
+        let polygon = families.split_off(3);
+        draw.extend(families);
         let slot = Tool::new(
             Icon::Slot,
             "Slot",
@@ -391,6 +398,7 @@ impl PartWorkspace {
         .locked(locked == Some(SketchTool::Slot))
         .tip(Some("Center-to-center slot"));
         draw.push(slot);
+        draw.extend(polygon);
         let draw = ToolGroup::new("Draw", draw).pinned();
         let modify = ToolGroup::new(
             "Modify",
@@ -436,6 +444,7 @@ impl PartWorkspace {
                 .into_iter()
                 .find(|tool| tool.label == constrain::name(ConstraintKind::Dimension))
         });
+        let polygon = draw.pop();
         let slot = draw.pop();
         if let Some(select) = draw.first_mut() {
             select.variants.clear();
@@ -443,6 +452,7 @@ impl PartWorkspace {
         draw.into_iter()
             .chain(dimension)
             .chain(slot)
+            .chain(polygon)
             .chain(modify)
             .chain(pattern)
             .collect()
@@ -568,6 +578,7 @@ impl PartWorkspace {
             })
             .unwrap_or_default();
         self.notify_copies(&sketch, &picks);
+        self.notify_deleted_polygon(&sketch, &picks);
         let changes: Vec<SketchChange> = self
             .selected_constraint
             .take()

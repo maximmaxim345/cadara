@@ -1,6 +1,7 @@
 use cadara_lib::ui::files::write_project;
 use cadara_lib::ui::library::{
-    log_path, move_project, record_document_opened, record_opened, scan, Listing, RECENT_DOCUMENTS,
+    library_dir, load_state, log_path, move_project, record_document_opened, record_opened, scan,
+    Listing, RECENT_DOCUMENTS,
 };
 use modeling_module::ModelingModule;
 use std::path::{Path, PathBuf};
@@ -192,5 +193,25 @@ fn moved_projects_list_in_their_new_collection_and_stay_recent() {
     let back = move_project(&root, &moved, "Personal").unwrap();
 
     assert_eq!(back, root.join("Drone"));
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
+fn draw_button_variants_missing_or_unknown_take_their_defaults_and_keep_the_rest_of_the_state() {
+    let root = fresh_root();
+    std::fs::create_dir_all(library_dir(&root)).unwrap();
+    std::fs::write(
+        library_dir(&root).join("state.json"),
+        r#"{"recent":[{"path":"Old","opened":100}],"draw_variants":["CenterRectangle","Circle","Spiral"]}"#,
+    )
+    .unwrap();
+
+    let state = load_state(&root);
+
+    assert_eq!(state.recent.len(), 1);
+    assert_eq!(
+        serde_json::to_value(state.draw_variants).unwrap(),
+        serde_json::json!(["CenterRectangle", "Circle", "Arc", "Polygon"])
+    );
     std::fs::remove_dir_all(&root).unwrap();
 }

@@ -39,6 +39,7 @@ pub enum Message {
     DimensionKey,
     Constraint(constraint_tool::ConstraintMessage),
     SketchPattern(sketch_patterns::PatternMessage),
+    SketchPolygon(crate::part::sketch_polygons::PolygonMessage),
     Panel(parts_panel::PanelMessage),
     Step(design_panel::StepMessage),
     OpenMenu(design_panel::MenuTarget, iced::Point),
@@ -127,6 +128,7 @@ impl PartWorkspace {
             }
             Message::Constraint(message) => return self.update_constraints(cx, &message),
             Message::SketchPattern(message) => self.update_sketch_pattern(cx, message),
+            Message::SketchPolygon(message) => self.update_sketch_polygon(cx, message),
             Message::Step(message) => return self.update_tree(cx, &message),
             Message::OpenMenu(target, position) => self.open_menu(&cx.read(), &target, position),
             Message::CloseMenu => self.menu = None,
@@ -317,6 +319,12 @@ impl Workspace for PartWorkspace {
             }
             self.update_sketch_pattern(cx, PatternMessage::Cancel);
             Some("Undid the sketch pattern".into())
+        } else if Self::polygon_draft(&cx.read()).is_some() {
+            if redo {
+                return None;
+            }
+            self.update_sketch_polygon(cx, crate::part::sketch_polygons::PolygonMessage::Cancel);
+            Some("Undid the polygon change".into())
         } else if self.confirm_delete_step.is_none() {
             self.undo_redo(cx, !redo)
         } else {

@@ -18,6 +18,7 @@ pub struct DialogKey {
     step: Option<uuid::Uuid>,
     sketching: bool,
     pattern: bool,
+    polygon: bool,
     section: Option<uuid::Uuid>,
 }
 
@@ -157,6 +158,7 @@ impl PartWorkspace {
             step: self.selected_step,
             sketching: Self::session(cx).active_sketch.is_some(),
             pattern: Self::pattern_draft(cx).is_some(),
+            polygon: Self::polygon_draft(cx).is_some(),
             section: self.analysis.section_edited(),
         }
     }
