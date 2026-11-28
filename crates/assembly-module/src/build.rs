@@ -9,9 +9,11 @@ use modeling_module::persistent_data::BuiltModel;
 use modeling_module::placement::Placement;
 use modeling_module::snap::SnapError;
 use modeling_module::topo::registry::NameRegistry;
+use modeling_module::transfer::{ModelIndex, Reader, Writer};
 use nalgebra::{Isometry3, Translation3, UnitQuaternion, Vector3};
 use occara::shape::{Compound, Shape};
 use project::DataId;
+use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 use uuid::Uuid;
@@ -26,7 +28,7 @@ pub trait Sources {
 }
 
 /// Why an instance places nothing.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
 pub enum SourceError {
     #[error("What this row places can't be found. Delete the row from the Parts panel.")]
     Missing,
@@ -43,7 +45,7 @@ pub enum SourceError {
 }
 
 /// Why a joint holds nothing.
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
 pub enum JointError {
     #[error("Both snaps of this joint are on the same part.")]
     SamePart,
@@ -72,7 +74,7 @@ pub struct BuiltAssembly {
 }
 
 /// A joint as it holds the built placements.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct AppliedJoint {
     pub kind: JointKind,
     pub parts: [Uuid; 2],
@@ -80,6 +82,47 @@ pub(crate) struct AppliedJoint {
     /// second snap's part moved, so a positive turn or slide about Z moves
     /// that part as a growing angle or offset does.
     pub axis: Isometry3<f64>,
+}
+
+/// A [`BuiltAssembly`] in a message, its model among the message's models.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct WrittenAssembly {
+    model: ModelIndex,
+    instance_errors: Vec<(Uuid, SourceError)>,
+    joint_errors: Vec<(Uuid, JointError)>,
+    joint_moves: Vec<(Uuid, Option<Uuid>)>,
+    joined: Vec<(Uuid, Uuid)>,
+    applied: Vec<AppliedJoint>,
+}
+
+impl BuiltAssembly {
+    /// Writes the model into `writer` and keeps the rest for the message's content.
+    #[must_use]
+    pub fn write(&self, writer: &mut Writer) -> WrittenAssembly {
+        WrittenAssembly {
+            model: writer.model(&self.model),
+            instance_errors: self.instance_errors.clone(),
+            joint_errors: self.joint_errors.clone(),
+            joint_moves: self.joint_moves.clone(),
+            joined: self.joined.iter().map(|(a, b)| (*a, *b)).collect(),
+            applied: self.applied.clone(),
+        }
+    }
+}
+
+impl WrittenAssembly {
+    /// The assembly with its model from `reader`, `None` when the message lacks it.
+    #[must_use]
+    pub fn read(self, reader: &Reader) -> Option<BuiltAssembly> {
+        Some(BuiltAssembly {
+            model: Arc::clone(reader.model(self.model)?),
+            instance_errors: self.instance_errors,
+            joint_errors: self.joint_errors,
+            joint_moves: self.joint_moves,
+            joined: self.joined.into_iter().collect(),
+            applied: self.applied,
+        })
+    }
 }
 
 impl Assembly {

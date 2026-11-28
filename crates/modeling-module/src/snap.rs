@@ -26,7 +26,9 @@ pub enum SnapGeometry {
 }
 
 /// Why a snap has no frame.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, thiserror::Error,
+)]
 pub enum SnapError {
     #[error("The face this joint used is no longer in the part. Pick the snap again.")]
     FaceGone,
