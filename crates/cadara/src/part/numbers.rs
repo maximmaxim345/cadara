@@ -329,7 +329,13 @@ impl PartWorkspace {
         } else {
             vec![]
         };
-        let ready = matches!(field, Field::Step(number) if self.field_ready(cx, number));
+        let ready = match field {
+            Field::Step(number) => self.field_ready(cx, number),
+            Field::SketchPattern(value) => {
+                self.focused_pattern.is_none() && Self::pattern_typing_target(cx) == Some(value)
+            }
+            _ => false,
+        };
         let mut input = icara::value_field(label, text, Self::units(cx).suffix(unit))
             .on_input(move |text| Message::Number(NumberMessage::NumberText(field, text)))
             .on_focus(Message::Number(NumberMessage::NumberFocused(field)))
@@ -496,11 +502,13 @@ impl PartWorkspace {
             NumberMessage::TypeKey(text) => return self.type_key(cx, &text),
             NumberMessage::Submit => return self.submit_number(cx),
             NumberMessage::CancelTyping => self.cancel_typing(cx),
-            NumberMessage::NumberBlurred(field) => {
-                if let Field::Step(number) = field {
-                    self.number_blurred(number);
+            NumberMessage::NumberBlurred(field) => match field {
+                Field::Step(number) => self.number_blurred(number),
+                Field::SketchPattern(value) if self.focused_pattern == Some(value) => {
+                    self.focused_pattern = None;
                 }
-            }
+                _ => {}
+            },
             NumberMessage::SetUnits(units) => {
                 if units != Self::units(&cx.read()) {
                     self.set_units(cx, units);
@@ -513,8 +521,10 @@ impl PartWorkspace {
                 self.update_number_text(cx, field, text);
             }
             NumberMessage::NumberFocused(field) => {
-                if let Field::Step(number) = field {
-                    self.focused_number = Some(number);
+                match field {
+                    Field::Step(number) => self.focused_number = Some(number),
+                    Field::SketchPattern(value) => self.focused_pattern = Some(value),
+                    _ => {}
                 }
                 if self.params.typing != Some(field) {
                     self.params.typing = None;

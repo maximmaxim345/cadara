@@ -896,7 +896,10 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   from the draft. In sketch mode a digit nothing takes shows what to do
   ("Pick what to dimension first", `PartWorkspace::drop_sketch_typing`).
   Sketch notices like this float above the suggestion bar
-  (`Panels::notice`), so the dialog never moves.
+  (`Panels::notice`), so the dialog never moves. The sketch pattern
+  dialog's Count shows ready the same way while no field has the focus
+  (`PartWorkspace::pattern_typing_target`), and such a digit replaces it
+  and focuses its field.
 - A click on a Parameters row's value opens the row with the value
   selected, a double click on the row with the name selected, and Tab
   from the name selects the value, so typing replaces it. A new row's

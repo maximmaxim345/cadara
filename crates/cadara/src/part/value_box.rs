@@ -4,6 +4,7 @@
 
 use crate::part::numbers::{Field, Number, NumberMessage, Unit};
 use crate::part::{Cx, Message, PartWorkspace, ViewCx};
+use modeling_module::operation::sketch_pattern::PatternValue;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use modeling_workspace::viewport::value_handle::ValueHandle;
 use workspace::Read;
@@ -122,8 +123,10 @@ impl PartWorkspace {
             )
         });
         format!(
-            "target={:?} ready={ready} edit={edit:?}",
-            self.typing_target(cx).map(Number::label)
+            "target={:?} ready={ready} edit={edit:?} pattern={:?} pattern_focused={:?}",
+            self.typing_target(cx).map(Number::label),
+            Self::pattern_typing_target(cx).map(PatternValue::label),
+            self.focused_pattern.map(PatternValue::label),
         )
     }
 
@@ -221,6 +224,9 @@ impl PartWorkspace {
             (edit.number, edit.in_box, format!("{typed}{text}"))
         } else {
             let Some(number) = self.typing_target(&cx.read()) else {
+                if let Some(task) = self.type_pattern_key(cx, text) {
+                    return task;
+                }
                 if let Some(task) = self.type_draw_size(&cx.read(), text) {
                     return task;
                 }

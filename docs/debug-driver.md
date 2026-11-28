@@ -154,7 +154,9 @@ takes typing like a real key press, `key Tab` moves typing to its next
 number and `key Enter` keeps the typed value or, with nothing typed,
 finishes the dialog. `dump` logs that number, whether its value box or its
 dialog field shows it ready and what is typed into
-(`debug dump typing: target=Some("Depth") ready=box edit=None`).
+(`debug dump typing: target=Some("Depth") ready=box edit=None`), then the
+open sketch pattern dialog's number that takes typing and the one whose
+field has the focus (`pattern=Some("Count") pattern_focused=None`).
 `msg edgekind:<fillet|chamfer>` presses the Fillet or Chamfer switch of the
 open edge dialog.
 

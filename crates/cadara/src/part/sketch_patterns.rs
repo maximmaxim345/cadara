@@ -416,6 +416,7 @@ impl PartWorkspace {
 
     fn close_pattern_dialog(&mut self, cx: &mut Cx<'_>) {
         self.pattern_field = None;
+        self.focused_pattern = None;
         if Self::pattern_draft(&cx.read()).is_some() {
             Self::commit_session(cx, SessionChange::SetSketchPattern(None));
         }
@@ -777,7 +778,30 @@ impl PartWorkspace {
             value.label(),
             Self::pattern_field_text(cx, value).unwrap_or_default(),
             Some(Message::SketchPattern(PatternMessage::Accept)),
-            None,
+            Some(pattern_field_id(value)),
+        )
+    }
+
+    /// The first number of the open pattern dialog, which takes typing like a step dialog's.
+    pub(crate) fn pattern_typing_target(cx: &ViewCx<'_>) -> Option<PatternValue> {
+        let edit = Self::pattern_draft(cx)?;
+        Some(PatternValue::Count).filter(|value| value.get(&edit.pattern.kind).is_some())
+    }
+
+    /// A digit typed outside text fields: replaces the dialog's first number with `text` and opens its field for more.
+    pub(crate) fn type_pattern_key(
+        &mut self,
+        cx: &mut Cx<'_>,
+        text: &str,
+    ) -> Option<iced::Task<Message>> {
+        let value = Self::pattern_typing_target(&cx.read())?;
+        self.update_number_text(cx, Field::SketchPattern(value), text.to_string());
+        self.focused_pattern = Some(value);
+        cx.request(workspace::Request::ShowDialogInputs);
+        let id = pattern_field_id(value);
+        Some(
+            icara::system_keyboard::focus(id.clone())
+                .chain(iced::widget::operation::move_cursor_to_end(id)),
         )
     }
 
@@ -828,6 +852,11 @@ impl PartWorkspace {
         });
         format!("patterns=[{}] {dialog:?}", patterns.join("; "))
     }
+}
+
+/// The id of the pattern dialog's field of `value`.
+fn pattern_field_id(value: PatternValue) -> iced::widget::Id {
+    iced::widget::Id::from(format!("pattern-number-{}", value.label()))
 }
 
 /// The selection field of one pick input of the pattern dialog.
