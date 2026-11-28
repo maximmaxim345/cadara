@@ -15,7 +15,7 @@ const GAP_SHARE: f64 = 1e-3;
 /// Steps a removal trial takes from where the solve stalled, enough for one that resolves it to converge.
 const TRIAL_ITERATIONS: usize = 30;
 /// Solver work the trials of one search may spend, in steps times free variables times rows.
-const WORK_BUDGET: usize = 8_000_000;
+const WORK_BUDGET: usize = 24_000_000;
 
 /// A constraint that takes another form while a candidate is left out.
 #[derive(Debug, Clone, PartialEq)]
