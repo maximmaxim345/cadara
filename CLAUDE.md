@@ -994,7 +994,7 @@ The project is organized as a Cargo workspace with the following key crates:
 #### ComputeGraph System
 
 The `computegraph` crate provides a DAG-based computation framework that:
-- Executes nodes in dependency order with automatic parallelization
+- Executes nodes in dependency order
 - Caches intermediate results to avoid redundant computation
 - Dynamically rebuilds the graph each frame (viewport use case)
 - Supports typed and untyped node connections

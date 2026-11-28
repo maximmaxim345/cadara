@@ -8,7 +8,6 @@
 //!
 //! - **Dynamic Graph Construction**: Nodes and connections can be added, removed, or modified at runtime, providing great flexibility.
 //! - **Custom Node Implementation**: Users can define their own nodes with custom computation logic by using the [`node`] macro.
-//! - **Concurrency Support**: Nodes that can be computed independently are executed in parallel, enhancing performance.
 //! - **Cache Optimization**: The graph automatically caches intermediate results to avoid redundant computations.
 //!
 //! ## Usage
@@ -282,8 +281,6 @@ pub enum ComputeError {
     CycleDetected,
     #[error("Output type mismatch when computing node {node:?}")]
     OutputTypeMismatch { node: NodeHandle },
-    #[error("Error while building schedule to run the graph: {0:?}")]
-    ErrorBuildingSchedule(dagga::DaggaError),
 }
 
 /// Errors that can occur when connecting nodes with [`ComputeGraph::connect`].
@@ -1309,48 +1306,50 @@ impl ComputeGraph {
             }
         }
 
-        // Create a DAG to represent the dependencies between nodes
-        let mut dependency_graph = dagga::Dag::<usize, usize>::default();
-
-        // Add nodes to the DAG, including their dependencies
-        dependency_graph.add_nodes(self.nodes.iter().enumerate().filter_map(
-            |(node_index, node)| {
-                if visited[node_index] {
-                    Some(
-                        dagga::Node::new(node_index)
-                            .with_name(node.handle.node_name.clone())
-                            .with_reads(
-                                // Add each input parameter as a read
-                                node.inputs.iter().filter_map(|(input_name, _input_type)| {
-                                    // This is the connection coming into this input
-                                    let connection = self.edges.iter().find(|c| {
-                                        c.to.node == node.handle && c.to.input_name == *input_name
-                                    })?;
-                                    // This is the index of the node, `node` depends on
-                                    let result_node_index = self
-                                        .nodes
-                                        .iter()
-                                        .enumerate()
-                                        .find(|(_, n)| n.handle == connection.from.node)?
-                                        .0;
-                                    Some(result_node_index)
-                                }),
-                            )
-                            .with_result(node_index),
-                    )
-                } else {
-                    None
+        // Order the needed nodes so that each runs after the nodes it reads from.
+        let mut waiting = vec![0usize; self.nodes.len()];
+        let mut readers: Vec<Vec<usize>> = vec![Vec::new(); self.nodes.len()];
+        for (node_index, node) in self.nodes.iter().enumerate() {
+            if !visited[node_index] {
+                continue;
+            }
+            for (input_name, _) in &node.inputs {
+                let Some(connection) = self
+                    .edges
+                    .iter()
+                    .find(|c| c.to.node == node.handle && c.to.input_name == *input_name)
+                else {
+                    continue;
+                };
+                let Some(from) = self
+                    .nodes
+                    .iter()
+                    .position(|n| n.handle == connection.from.node)
+                else {
+                    continue;
+                };
+                if visited[from] {
+                    waiting[node_index] += 1;
+                    readers[from].push(node_index);
                 }
-            },
-        ));
-
-        // Build the execution schedule from the DAG
-        let execution_schedule = dependency_graph
-            .build_schedule()
-            .map_err(|error| match error.source {
-                dagga::DaggaError::Cycle { start: _, path: _ } => ComputeError::CycleDetected,
-                err => ComputeError::ErrorBuildingSchedule(err),
-            })?;
+            }
+        }
+        let mut ready: VecDeque<usize> = (0..self.nodes.len())
+            .filter(|&index| visited[index] && waiting[index] == 0)
+            .collect();
+        let mut execution_order = Vec::new();
+        while let Some(node_index) = ready.pop_front() {
+            execution_order.push(node_index);
+            for &reader in &readers[node_index] {
+                waiting[reader] -= 1;
+                if waiting[reader] == 0 {
+                    ready.push_back(reader);
+                }
+            }
+        }
+        if execution_order.len() != visited.iter().filter(|&&v| v).count() {
+            return Err(ComputeError::CycleDetected);
+        }
 
         // Create a map to store the computed results of each node
         let (computed_results, mut cache) = if let Some(c) = cache {
@@ -1365,234 +1364,227 @@ impl ComputeGraph {
             (&mut HashMap::new(), None)
         };
 
-        // Execute the nodes in the order specified by the schedule
-        for batch in execution_schedule.batches {
-            for batch_node in batch {
-                let node_index = *batch_node.inner();
-                let current_node = &self.nodes[node_index];
+        // Execute the nodes in that order
+        for node_index in execution_order {
+            let current_node = &self.nodes[node_index];
 
-                // If recompute_required is false, we can reuse the result in the cache.
-                // Checking if input arguments where changed is done at the input gathering
-                // stage below.
-                let node_changed = cache.is_some()
-                    && computed_results
-                        .get(&current_node.handle)
-                        .is_some_and(|node_cache| {
-                            !node_cache
-                                .node
-                                .as_ref()
-                                .partial_eq(current_node.node.as_ref().as_ref())
-                        });
-                let mut recompute_required = node_changed
-                    || cache.is_none()
-                    || !computed_results.contains_key(&current_node.handle);
+            // If recompute_required is false, we can reuse the result in the cache.
+            // Checking if input arguments where changed is done at the input gathering
+            // stage below.
+            let node_changed = cache.is_some()
+                && computed_results
+                    .get(&current_node.handle)
+                    .is_some_and(|node_cache| {
+                        !node_cache
+                            .node
+                            .as_ref()
+                            .partial_eq(current_node.node.as_ref().as_ref())
+                    });
+            let mut recompute_required = node_changed
+                || cache.is_none()
+                || !computed_results.contains_key(&current_node.handle);
 
-                let mut input_values = vec![];
+            let mut input_values = vec![];
 
-                // Gather input values for the current node
-                for input in &current_node.inputs {
-                    // Check if the input is overridden by the context
+            // Gather input values for the current node
+            for input in &current_node.inputs {
+                // Check if the input is overridden by the context
+                if let Some(context) = options.context {
+                    if let Some(override_value) = context.overrides.iter().find(|override_value| {
+                        override_value.port.node == current_node.handle
+                            && override_value.port.input_name == input.0
+                    }) {
+                        // Use the override value
+                        input_values
+                            .push(InputValue::Borrowed(override_value.value.as_ref().as_any()));
+                        recompute_required = true;
+                        continue;
+                    }
+                }
+
+                // Find the connection that provides the input
+                let connection = self.edges.iter().find(|connection| {
+                    connection.to.node == current_node.handle && connection.to.input_name == input.0
+                });
+
+                let connection = if let Some(connection) = connection {
+                    Ok(connection)
+                } else {
+                    // Check if a fallback value is provided by the context
                     if let Some(context) = options.context {
-                        if let Some(override_value) =
-                            context.overrides.iter().find(|override_value| {
-                                override_value.port.node == current_node.handle
-                                    && override_value.port.input_name == input.0
-                            })
+                        if let Some(fallback_value) = context
+                            .fallback_values
+                            .iter()
+                            .find(|fallback_value| fallback_value.0 == input.1)
                         {
-                            // Use the override value
-                            input_values
-                                .push(InputValue::Borrowed(override_value.value.as_ref().as_any()));
-                            recompute_required = true;
+                            // Use the fallback value
+                            let value = match &fallback_value.1 {
+                                Fallback::Value(value) => {
+                                    // Check if the value changed
+                                    if match &value {
+                                        FallbackValue::Opaque(_) => true,
+                                        FallbackValue::Cacheable(value) => {
+                                            cache.as_mut().is_none_or(|cache| {
+                                                if let Some(fb) =
+                                                    cache.fallback_cache.get_mut(&input.1)
+                                                {
+                                                    if fb.partial_eq(value.as_partial_eq_any()) {
+                                                        false
+                                                    } else {
+                                                        // update
+                                                        *fb = value.clone();
+                                                        true
+                                                    }
+                                                } else {
+                                                    // insert
+                                                    cache
+                                                        .fallback_cache
+                                                        .insert(input.1, value.clone());
+                                                    true
+                                                }
+                                            })
+                                        }
+                                    } {
+                                        recompute_required = true;
+                                    }
+                                    InputValue::Borrowed(value.as_any())
+                                }
+                                Fallback::Generator(gen) => {
+                                    let handle = current_node.handle.clone();
+                                    let generated_value = (gen.0)(&handle.node_name);
+
+                                    let should_recompute = match &mut cache {
+                                        None => true,
+                                        Some(cache) => match cache
+                                            .generated_fallback_cache
+                                            .get_mut(&(handle.clone(), input.1))
+                                        {
+                                            None => {
+                                                // No existing cache entry
+                                                if let FallbackValue::Cacheable(b) =
+                                                    &generated_value
+                                                {
+                                                    cache
+                                                        .generated_fallback_cache
+                                                        .insert((handle, input.1), b.clone());
+                                                }
+                                                true
+                                            }
+                                            Some(fb) => match &generated_value {
+                                                FallbackValue::Opaque(_) => true,
+                                                FallbackValue::Cacheable(b) => {
+                                                    if fb.partial_eq(b.as_partial_eq_any()) {
+                                                        false // Value didn't change
+                                                    } else {
+                                                        *fb = b.clone(); // Update cache
+                                                        true
+                                                    }
+                                                }
+                                            },
+                                        },
+                                    };
+
+                                    if should_recompute {
+                                        recompute_required = true;
+                                    }
+                                    InputValue::Generated(generated_value)
+                                }
+                            };
+                            input_values.push(value);
                             continue;
                         }
                     }
+                    // No connection or fallback value found, return an error
+                    Err(ComputeError::InputPortNotConnected(InputPortUntyped {
+                        node: current_node.handle.clone(),
+                        input_name: input.0,
+                    }))
+                }?;
 
-                    // Find the connection that provides the input
-                    let connection = self.edges.iter().find(|connection| {
-                        connection.to.node == current_node.handle
-                            && connection.to.input_name == input.0
-                    });
+                let providing_node_handle = &connection.from.node;
+                let providing_node = self
+                    .nodes
+                    .iter()
+                    .find(|node| node.handle == *providing_node_handle)
+                    .ok_or_else(|| ComputeError::NodeNotFound(providing_node_handle.clone()))?;
 
-                    let connection = if let Some(connection) = connection {
-                        Ok(connection)
-                    } else {
-                        // Check if a fallback value is provided by the context
-                        if let Some(context) = options.context {
-                            if let Some(fallback_value) = context
-                                .fallback_values
-                                .iter()
-                                .find(|fallback_value| fallback_value.0 == input.1)
-                            {
-                                // Use the fallback value
-                                let value = match &fallback_value.1 {
-                                    Fallback::Value(value) => {
-                                        // Check if the value changed
-                                        if match &value {
-                                            FallbackValue::Opaque(_) => true,
-                                            FallbackValue::Cacheable(value) => {
-                                                cache.as_mut().is_none_or(|cache| {
-                                                    if let Some(fb) =
-                                                        cache.fallback_cache.get_mut(&input.1)
-                                                    {
-                                                        if fb.partial_eq(value.as_partial_eq_any())
-                                                        {
-                                                            false
-                                                        } else {
-                                                            // update
-                                                            *fb = value.clone();
-                                                            true
-                                                        }
-                                                    } else {
-                                                        // insert
-                                                        cache
-                                                            .fallback_cache
-                                                            .insert(input.1, value.clone());
-                                                        true
-                                                    }
-                                                })
-                                            }
-                                        } {
-                                            recompute_required = true;
-                                        }
-                                        InputValue::Borrowed(value.as_any())
-                                    }
-                                    Fallback::Generator(gen) => {
-                                        let handle = current_node.handle.clone();
-                                        let generated_value = (gen.0)(&handle.node_name);
-
-                                        let should_recompute = match &mut cache {
-                                            None => true,
-                                            Some(cache) => match cache
-                                                .generated_fallback_cache
-                                                .get_mut(&(handle.clone(), input.1))
-                                            {
-                                                None => {
-                                                    // No existing cache entry
-                                                    if let FallbackValue::Cacheable(b) =
-                                                        &generated_value
-                                                    {
-                                                        cache
-                                                            .generated_fallback_cache
-                                                            .insert((handle, input.1), b.clone());
-                                                    }
-                                                    true
-                                                }
-                                                Some(fb) => match &generated_value {
-                                                    FallbackValue::Opaque(_) => true,
-                                                    FallbackValue::Cacheable(b) => {
-                                                        if fb.partial_eq(b.as_partial_eq_any()) {
-                                                            false // Value didn't change
-                                                        } else {
-                                                            *fb = b.clone(); // Update cache
-                                                            true
-                                                        }
-                                                    }
-                                                },
-                                            },
-                                        };
-
-                                        if should_recompute {
-                                            recompute_required = true;
-                                        }
-                                        InputValue::Generated(generated_value)
-                                    }
-                                };
-                                input_values.push(value);
-                                continue;
-                            }
-                        }
-                        // No connection or fallback value found, return an error
-                        Err(ComputeError::InputPortNotConnected(InputPortUntyped {
-                            node: current_node.handle.clone(),
-                            input_name: input.0,
-                        }))
-                    }?;
-
-                    let providing_node_handle = &connection.from.node;
-                    let providing_node = self
-                        .nodes
-                        .iter()
-                        .find(|node| node.handle == *providing_node_handle)
-                        .ok_or_else(|| ComputeError::NodeNotFound(providing_node_handle.clone()))?;
-
-                    let providing_output_name = connection.from.output_name;
-                    let providing_output = providing_node
-                        .outputs
-                        .iter()
-                        .enumerate()
-                        .find(|(_, (name, _))| *name == providing_output_name)
-                        .ok_or_else(|| ComputeError::PortNotFound {
+                let providing_output_name = connection.from.output_name;
+                let providing_output = providing_node
+                    .outputs
+                    .iter()
+                    .enumerate()
+                    .find(|(_, (name, _))| *name == providing_output_name)
+                    .ok_or_else(|| ComputeError::PortNotFound {
+                        node: providing_node_handle.clone(),
+                        port: OutputPortUntyped {
                             node: providing_node_handle.clone(),
-                            port: OutputPortUntyped {
-                                node: providing_node_handle.clone(),
-                                output_name: providing_output_name,
-                            },
-                        })?;
-                    let providing_output_index = providing_output.0;
+                            output_name: providing_output_name,
+                        },
+                    })?;
+                let providing_output_index = providing_output.0;
 
-                    // Get the computed result of the providing node
-                    let cached_output = &computed_results
-                        .get(&providing_node.handle)
-                        .and_then(|e| e.outputs.get(providing_output_index))
-                        .expect("Result should be computed in a previous batch");
-                    if cached_output.changed {
-                        recompute_required = true;
-                    }
-                    input_values.push(InputValue::Borrowed(cached_output.value.as_any()));
+                // Get the computed result of the providing node
+                let cached_output = &computed_results
+                    .get(&providing_node.handle)
+                    .and_then(|e| e.outputs.get(providing_output_index))
+                    .expect("Result should be computed by an earlier node");
+                if cached_output.changed {
+                    recompute_required = true;
+                }
+                input_values.push(InputValue::Borrowed(cached_output.value.as_any()));
+            }
+
+            if recompute_required {
+                // Execute the node and store the result
+                let input: Vec<_> = input_values.iter().map(InputValue::as_any).collect();
+                let output_values = current_node.node.run(&input);
+
+                // Validate output types
+                if output_values
+                    .iter()
+                    .zip(current_node.outputs.iter())
+                    .any(|(result, output)| result.type_id() != output.1)
+                    // Check if the length is the same, .zip() stops at the shortest iterator
+                    || output_values.len() != current_node.outputs.len()
+                {
+                    return Err(ComputeError::OutputTypeMismatch {
+                        node: current_node.handle.clone(),
+                    });
                 }
 
-                if recompute_required {
-                    // Execute the node and store the result
-                    let input: Vec<_> = input_values.iter().map(InputValue::as_any).collect();
-                    let output_values = current_node.node.run(&input);
-
-                    // Validate output types
-                    if output_values
-                        .iter()
-                        .zip(current_node.outputs.iter())
-                        .any(|(result, output)| result.type_id() != output.1)
-                        // Check if the length is the same, .zip() stops at the shortest iterator
-                        || output_values.len() != current_node.outputs.len()
-                    {
-                        return Err(ComputeError::OutputTypeMismatch {
-                            node: current_node.handle.clone(),
+                // Store the results of the node, indexed by (node handle, output name)
+                if let Some(a) = computed_results.get_mut(&current_node.handle) {
+                    if node_changed {
+                        a.node = current_node.node.clone();
+                    }
+                    for (cache, output) in a.outputs.iter_mut().zip(output_values) {
+                        cache.changed = match (&cache.value, &output) {
+                            (NodeOutput::Opaque(_any1), NodeOutput::Opaque(_any2)) => true,
+                            (NodeOutput::Comparable(any1), NodeOutput::Comparable(any2)) => {
+                                !any1.as_ref().partial_eq(any2.as_ref())
+                            }
+                            (_, _) => {
+                                panic!("This should not happen. Node changed its output type???")
+                            }
+                        };
+                        cache.value = output;
+                    }
+                } else {
+                    computed_results
+                        .entry(current_node.handle.clone())
+                        .insert_entry(NodeCacheEntry {
+                            node: current_node.node.clone(),
+                            outputs: output_values
+                                .into_iter()
+                                .map(|output| {
+                                    let was_changed = true;
+                                    ComputedValue {
+                                        value: output,
+                                        changed: was_changed,
+                                    }
+                                })
+                                .collect(),
                         });
-                    }
-
-                    // Store the results of the node, indexed by (node handle, output name)
-                    if let Some(a) = computed_results.get_mut(&current_node.handle) {
-                        if node_changed {
-                            a.node = current_node.node.clone();
-                        }
-                        for (cache, output) in a.outputs.iter_mut().zip(output_values) {
-                            cache.changed = match (&cache.value, &output) {
-                                (NodeOutput::Opaque(_any1), NodeOutput::Opaque(_any2)) => true,
-                                (NodeOutput::Comparable(any1), NodeOutput::Comparable(any2)) => {
-                                    !any1.as_ref().partial_eq(any2.as_ref())
-                                }
-                                (_, _) => panic!(
-                                    "This should not happen. Node changed its output type???"
-                                ),
-                            };
-                            cache.value = output;
-                        }
-                    } else {
-                        computed_results
-                            .entry(current_node.handle.clone())
-                            .insert_entry(NodeCacheEntry {
-                                node: current_node.node.clone(),
-                                outputs: output_values
-                                    .into_iter()
-                                    .map(|output| {
-                                        let was_changed = true;
-                                        ComputedValue {
-                                            value: output,
-                                            changed: was_changed,
-                                        }
-                                    })
-                                    .collect(),
-                            });
-                    }
                 }
             }
         }
