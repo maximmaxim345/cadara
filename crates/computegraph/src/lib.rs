@@ -755,8 +755,8 @@ impl ComputationContext {
 struct ComputedValue {
     /// The computed output value.
     value: NodeOutput,
-    /// A flag indicating whether the value changed during this `compute()` call
-    changed: bool,
+    /// Taken from the cache's counter whenever the value changes, so it differs from every value stored before.
+    generation: u64,
 }
 
 #[derive(Debug)]
@@ -771,6 +771,8 @@ struct NodeCacheEntry {
     /// The order of `ComputedValue` instances in this vector corresponds to the order
     /// of outputs defined by the node.
     outputs: Vec<ComputedValue>,
+    /// The generations of the connected inputs the node last ran with.
+    inputs: Vec<u64>,
 }
 
 /// A cache for storing the results of node computations in a `ComputeGraph`.
@@ -799,6 +801,8 @@ pub struct ComputationCache {
     ///
     /// Compared to [`Self::fallback`], there can be multiple fallbacks with the same [`TypeId`].
     generated_fallback: HashMap<(NodeHandle, TypeId), Box<dyn CacheableFallback>>,
+    /// The last generation given to a changed output.
+    generation: u64,
 }
 
 impl ComputationCache {
@@ -1352,16 +1356,17 @@ impl ComputeGraph {
         }
 
         // Create a map to store the computed results of each node
-        let (computed_results, mut cache) = if let Some(c) = cache {
+        let (computed_results, mut cache, generation) = if let Some(c) = cache {
             (
                 &mut c.node,
                 Some(Cache {
                     fallback_cache: &mut c.fallback,
                     generated_fallback_cache: &mut c.generated_fallback,
                 }),
+                &mut c.generation,
             )
         } else {
-            (&mut HashMap::new(), None)
+            (&mut HashMap::new(), None, &mut 0)
         };
 
         // Execute the nodes in that order
@@ -1385,6 +1390,7 @@ impl ComputeGraph {
                 || !computed_results.contains_key(&current_node.handle);
 
             let mut input_values = vec![];
+            let mut input_generations = vec![];
 
             // Gather input values for the current node
             for input in &current_node.inputs {
@@ -1528,10 +1534,14 @@ impl ComputeGraph {
                     .get(&providing_node.handle)
                     .and_then(|e| e.outputs.get(providing_output_index))
                     .expect("Result should be computed by an earlier node");
-                if cached_output.changed {
-                    recompute_required = true;
-                }
+                input_generations.push(cached_output.generation);
                 input_values.push(InputValue::Borrowed(cached_output.value.as_any()));
+            }
+            if computed_results
+                .get(&current_node.handle)
+                .is_some_and(|entry| entry.inputs != input_generations)
+            {
+                recompute_required = true;
             }
 
             if recompute_required {
@@ -1558,7 +1568,7 @@ impl ComputeGraph {
                         a.node = current_node.node.clone();
                     }
                     for (cache, output) in a.outputs.iter_mut().zip(output_values) {
-                        cache.changed = match (&cache.value, &output) {
+                        let changed = match (&cache.value, &output) {
                             (NodeOutput::Opaque(_any1), NodeOutput::Opaque(_any2)) => true,
                             (NodeOutput::Comparable(any1), NodeOutput::Comparable(any2)) => {
                                 !any1.as_ref().partial_eq(any2.as_ref())
@@ -1567,8 +1577,13 @@ impl ComputeGraph {
                                 panic!("This should not happen. Node changed its output type???")
                             }
                         };
+                        if changed {
+                            *generation += 1;
+                            cache.generation = *generation;
+                        }
                         cache.value = output;
                     }
+                    a.inputs = input_generations;
                 } else {
                     computed_results
                         .entry(current_node.handle.clone())
@@ -1577,13 +1592,14 @@ impl ComputeGraph {
                             outputs: output_values
                                 .into_iter()
                                 .map(|output| {
-                                    let was_changed = true;
+                                    *generation += 1;
                                     ComputedValue {
                                         value: output,
-                                        changed: was_changed,
+                                        generation: *generation,
                                     }
                                 })
                                 .collect(),
+                            inputs: input_generations,
                         });
                 }
             }
@@ -1592,11 +1608,6 @@ impl ComputeGraph {
         if let Some(cache) = cache {
             // Discard all cached values of nodes that are no longer in the graph.
             computed_results.retain(|node, _cache| self.nodes.iter().any(|n| n.handle == *node));
-            for c in computed_results.values_mut() {
-                for a in &mut c.outputs {
-                    a.changed = false;
-                }
-            }
             if let Some(context) = options.context {
                 cache.fallback_cache.retain(|t, _cache| {
                     context
