@@ -552,6 +552,14 @@ inline std::unique_ptr<ShapeOperation> Shape_transform_op(const Shape& s, const 
     }
 }
 
+inline std::unique_ptr<ShapeOperation> Shape_moved_op(const Shape& s, const geom::Transformation& t) {
+    try {
+        return std::make_unique<ShapeOperation>(ShapeOperation::moved(s, t));
+    } catch (const Standard_Failure&) {
+        return std::make_unique<ShapeOperation>();
+    }
+}
+
 inline std::unique_ptr<ShapeOperation> Face_pipe_op(const Face& f, const Wire& spine) {
     try {
         return std::make_unique<ShapeOperation>(ShapeOperation::pipe(f, spine));

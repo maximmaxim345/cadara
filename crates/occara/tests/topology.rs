@@ -1,5 +1,5 @@
 use occara::{
-    geom::{Point, Vector},
+    geom::{Direction, PlaneAxis, Point, Transformation, Vector},
     shape::{Edge, Shape, ShapeType, Wire},
 };
 use wasm_bindgen_test::*;
@@ -274,4 +274,19 @@ fn revolution_axis_runs_through_the_middle_of_cones_and_cylinders() {
         assert!((axis.direction().get_components().2.abs() - 1.0).abs() < 1e-9);
     }
     assert!(unit_box().faces().all(|f| f.revolution_axis().is_none()));
+}
+
+#[wasm_bindgen_test(unsupported = test)]
+fn moved_shape_reuses_the_source_triangulation() {
+    wasm_libc::init();
+    let axis = PlaneAxis::new(&Point::new(0.0, 0.0, 0.0), &Direction::new(0.0, 0.0, 1.0));
+    let cylinder = Shape::cylinder(&axis, 1.0, 1.0);
+    let fine = cylinder.mesh_mapped(0.01).indices().len();
+    let moved = cylinder
+        .moved_op(&Transformation::translation(&Vector::new(10.0, 0.0, 0.0)))
+        .shape()
+        .unwrap();
+    let mesh = moved.mesh_mapped(0.5);
+    assert_eq!(mesh.indices().len(), fine);
+    assert!(mesh.vertices().iter().all(|p| (8.9..=11.1).contains(&p[0])));
 }

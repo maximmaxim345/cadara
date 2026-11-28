@@ -321,6 +321,11 @@ pub mod ffi {
             transformation: &Transformation,
         ) -> UniquePtr<ShapeOperation>;
         #[namespace = "occara::shape"]
+        fn Shape_moved_op(
+            shape: &Shape,
+            transformation: &Transformation,
+        ) -> UniquePtr<ShapeOperation>;
+        #[namespace = "occara::shape"]
         fn ShapeOperation_generated_pipe(
             operation: &ShapeOperation,
             spine_sub: &Shape,

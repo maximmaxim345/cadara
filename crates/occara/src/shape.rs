@@ -310,6 +310,13 @@ impl Shape {
         ShapeOperation(ffi::Shape_transform_op(&self.0, &transformation.0))
     }
 
+    /// This shape moved by a rigid `transformation`, sharing its geometry and
+    /// triangulation unlike [`Shape::transform_op`], with per-subshape history.
+    #[must_use]
+    pub fn moved_op(&self, transformation: &geom::Transformation) -> ShapeOperation {
+        ShapeOperation(ffi::Shape_moved_op(&self.0, &transformation.0))
+    }
+
     #[must_use]
     pub fn subtract_op(&self, other: &Self) -> ShapeOperation {
         ShapeOperation(ffi::Shape_subtract_op(&self.0, &other.0))

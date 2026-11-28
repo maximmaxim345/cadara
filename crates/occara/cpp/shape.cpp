@@ -432,6 +432,15 @@ ShapeOperation::transform(const Shape &shape,
   return op;
 }
 
+ShapeOperation
+ShapeOperation::moved(const Shape &shape,
+                      const occara::geom::Transformation &transformation) {
+  ShapeOperation op;
+  op.maker = std::make_unique<BRepBuilderAPI_Transform>(
+      shape.shape, transformation.transformation, Standard_False);
+  return op;
+}
+
 Shape ShapeOperation::shape() const {
   if (!is_done()) {
     return Shape{TopoDS_Shape()};

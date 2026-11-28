@@ -293,6 +293,10 @@ struct ShapeOperation {
   // Transformed copy of the shape, with per-subshape history.
   static ShapeOperation
   transform(const Shape &shape, const occara::geom::Transformation &transformation);
+  // The shape moved by a rigid transformation, sharing its geometry and
+  // triangulation, with per-subshape history.
+  static ShapeOperation
+  moved(const Shape &shape, const occara::geom::Transformation &transformation);
   // Pipe-only two-argument history: faces swept from a profile subshape
   // along a spine subshape. Empty for other makers.
   ShapeList generated_pipe(const Shape &spine_sub,
