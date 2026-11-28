@@ -120,6 +120,23 @@ impl ViewportState {
         let mut guard = self.state.lock().unwrap();
         guard.with_plugin_state_mut(f)
     }
+
+    /// Runs the work of background outputs through `spawner`.
+    ///
+    /// # Panics
+    /// Panics when the state mutex is poisoned.
+    pub fn set_spawner(&self, spawner: Arc<dyn computegraph::Spawn>) {
+        self.state.lock().unwrap().spawner = Some(spawner);
+    }
+
+    /// Whether a background output is still being computed, so the view draws its last value.
+    ///
+    /// # Panics
+    /// Panics when the state mutex is poisoned.
+    #[must_use]
+    pub fn pending(&self) -> bool {
+        self.state.lock().unwrap().pending()
+    }
 }
 
 #[derive(Clone)]

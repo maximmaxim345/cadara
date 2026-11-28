@@ -1,7 +1,7 @@
 use crate::ViewportEvent;
 use computegraph::{
     node, ComputationCache, ComputationContext, ComputationOptions, ComputeGraph, DynamicNode,
-    InputPort, InputPortUntyped, NodeFactory, NodeHandle, OutputPort, OutputPortUntyped,
+    InputPort, InputPortUntyped, NodeFactory, NodeHandle, OutputPort, OutputPortUntyped, Spawn,
 };
 use project::{CacheValidator, ProjectView, TrackedProjectView};
 use std::{
@@ -205,6 +205,8 @@ pub struct ViewportPipelineState {
     prev_project_view: Option<Arc<ProjectView>>,
     scenegraph_cache: ViewportCache,
     pipeline_cache: ViewportCache,
+    /// Runs the work of background outputs of the scene graph, which otherwise runs where it computes.
+    pub spawner: Option<Arc<dyn Spawn>>,
 }
 
 impl ViewportPipelineState {
@@ -230,6 +232,15 @@ impl ViewportPipelineState {
         let state = self.state.as_mut()?.as_mut_any().downcast_mut::<T>()?;
         self.snapshot = None;
         Some(f(state))
+    }
+
+    /// Whether a background output is still being computed, so its last value stands in.
+    ///
+    /// # Panics
+    /// Panics when the cache mutex is poisoned.
+    #[must_use]
+    pub fn pending(&self) -> bool {
+        self.scenegraph_cache.cache.lock().unwrap().pending()
     }
 }
 
@@ -827,6 +838,9 @@ impl ViewportPipeline {
 
         // setup the computation context
         let mut ctx = ComputationContext::default();
+        if let Some(spawner) = &state.spawner {
+            ctx.set_spawner(Arc::clone(spawner));
+        }
         ctx.set_override_untyped(scene.update_state_in.clone(), s);
         ctx.set_override(scene.update_event_in, events);
 
@@ -900,6 +914,9 @@ impl ViewportPipeline {
 
         // setup the computation context
         let mut ctx = ComputationContext::default();
+        if let Some(spawner) = &state.spawner {
+            ctx.set_spawner(Arc::clone(spawner));
+        }
         ctx.set_override_untyped(scene.render_state_in.clone(), s);
 
         let cache_metadata = Arc::new(cache_metadata);
