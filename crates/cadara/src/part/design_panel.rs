@@ -603,24 +603,30 @@ impl PartWorkspace {
     pub(crate) fn design_panel<'a>(&'a self, cx: &ViewCx<'a>) -> iced::Element<'a, Message> {
         use iced::widget::{column, container, scrollable, text};
 
-        let mut body = column![scrollable(self.timeline(cx)).width(iced::Length::Fill)];
-        if let Some(notice) = self
+        // A column lays out in order, so the notice goes above the list to keep its room under a long list.
+        // Its slot stays when empty so the list keeps its scroll position.
+        let notice = self
             .reorder_notice
             .as_ref()
             .filter(|_| Self::draft(cx).is_none())
-        {
-            body = body.push(
-                text(notice.clone())
-                    .size(icara::theme::TEXT_SMALL)
-                    .color(icara::theme::DANGER),
-            );
-        }
+            .map(|notice| {
+                container(
+                    text(notice.clone())
+                        .size(icara::theme::TEXT_SMALL)
+                        .color(icara::theme::DANGER),
+                )
+                .padding(iced::Padding::default().bottom(4))
+            });
+        let body = column![
+            column![].push(notice),
+            scrollable(self.timeline(cx)).width(iced::Length::Fill)
+        ];
         icara::collapsible_panel(
             "Design",
             cx.shared.design_collapsed,
             Message::Panel(PanelMessage::ToggleDesignPanel),
             None,
-            container(body.spacing(4)).max_height(Self::design_max_height(cx)),
+            container(body).max_height(Self::design_max_height(cx)),
         )
         .style(icara::theme::panel_translucent_style)
         .width(iced::Length::Fill)
