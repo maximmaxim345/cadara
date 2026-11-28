@@ -68,7 +68,9 @@ and **look at the screenshot**.
 
 Launch with `CADARA_DEBUG_DRIVER=<path>` pointing at a command file. Every
 20 ms tick the app reads the file, deletes it, and executes its lines in file
-order (lines after `ui*` or `key` lines wait a tick for their replay):
+order (lines after `ui*` or `key` lines wait a tick for their replay, and
+`shot`, `dump` and `meshdump` wait a tick after other lines, so they see
+those lines drawn):
 
 - `move X Y` / `press` / `release` / `rpress` / `rrelease` - synthetic mouse
   events in window-logical coordinates, injected through the same pipeline as

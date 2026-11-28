@@ -23,9 +23,14 @@ impl App {
         }
         let mut tasks = Vec::new();
         // Widget tree lines replay on the next UI event, so later lines wait for that replay.
+        // Lines that look at the app wait for a tick after others, so the app has drawn their changes.
         while let Some(line) = driver.pending.front() {
             let replays = line.starts_with("ui") || line.starts_with("key");
-            if !replays && !driver.ui.queue.lock().unwrap().is_empty() {
+            let looks = ["shot", "dump", "meshdump"]
+                .contains(&line.split_whitespace().next().unwrap_or_default());
+            if (!replays && !driver.ui.queue.lock().unwrap().is_empty())
+                || (looks && !tasks.is_empty())
+            {
                 break;
             }
             let line = driver.pending.pop_front().expect("front checked above");
