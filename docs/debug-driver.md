@@ -18,8 +18,9 @@ and `CADARA_BACKGROUND`.
 ## General
 
 `shot`, `dump` and `meshdump` wait for the next tick when a line ran
-before them in this one, then until no model build runs in the background
-and the last one to land had a tick to show, at most 5 s, so they see the
+before them in this one, then until no model build runs in the background,
+the tab draws no stand-in for a background output such as the mesh, and
+the last one to land had a tick to show, at most 5 s, so they see the
 model of the commands before them, also in the same command file. After
 5 s they run anyway and log `debug: builds still run`.
 

@@ -165,9 +165,11 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
 - Kill leftover instances before relaunching: `pkill -f target/debug/cadara`.
 - A model build that takes longer than a frame runs on its own thread
   (`crates/cadara/src/builds.rs`, `docs/specs/background-rebuild.md`) while
-  the view keeps the model it showed. `shot`, `dump` and `meshdump` wait
-  for the builds the lines before them start to land, also in the same
-  command file (at most 5 s, `docs/debug-driver.md`).
+  the view keeps the model it showed, and keeps the mesh it drew while the
+  mesh of a landed model is made (`docs/specs/pending-nodes.md`). `shot`, `dump` and `meshdump` wait
+  for the builds the lines before them start to land and for the tab to
+  draw their mesh, also in the same command file (at most 5 s,
+  `docs/debug-driver.md`).
 
 ### Viewport interaction semantics
 
@@ -1597,6 +1599,10 @@ When creating custom nodes:
 4. Input parameter names become port names (e.g., `param1` → `node.input_param1()`)
 5. Output types implementing `PartialEq` will be cached (use `-> !` to opt out)
 6. Connect nodes with `graph.connect(from_port, to_port)`
+7. A slow node returns `Background<T>` (its port has type `T`): the work
+   runs through the context's spawner while the node's last output stands
+   in, and `ComputationCache::pending` says whether any still runs
+   (`docs/specs/pending-nodes.md`)
 
 ## Contribution Conventions
 

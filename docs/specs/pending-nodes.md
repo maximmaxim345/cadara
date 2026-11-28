@@ -187,6 +187,28 @@ What stays synchronous: sketch solving and sketch drags (they answer in the
 frame of the pointer move), the sketch overlay, picking on the drawn mesh,
 tool fits, project changes and undo, and export natively.
 
+## Measured on this branch
+
+Native dev build on the 29 step part, driven by the debug driver. The
+number is the longest single step on the drawing thread (an app update, a
+viewport event or a frame) after the action, in ms. An orbit runs as a
+right drag of 30 moves while the rebuild runs.
+
+| Action | Before | After |
+|---|---|---|
+| Open the Fillet dialog | 37.9 | 18.9 |
+| Fillet keystroke | 35.7 | 19.1 |
+| Orbit during the fillet rebuild | 14.9 | 5.0 |
+| Finish the edit of Extrude 1 (replays 28 steps, 126 to 175 ms) | 19.0 | 18.7 |
+| Orbit during that replay | 17.1 | 6.9 |
+| Open the document | 14.5 | 13.2 |
+| Orbit, nothing building | 3.3 | 2.5 |
+
+The rest of a keystroke's 19 ms is the model cache waiting up to 16 ms
+for the new build before standing in. Opening the document still meshes
+its first model where asked. Finishing a step spends its 19 ms in the app
+update, not in the model or the mesh.
+
 ## Left out
 
 - Interrupting work that already runs when a newer state arrives. Meshing
