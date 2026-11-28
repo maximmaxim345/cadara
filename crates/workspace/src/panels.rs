@@ -9,7 +9,8 @@ pub struct Panels<'a, M> {
     pub annotations: Vec<Element<'a, M>>,
     /// Centered on the viewport while the data is empty.
     pub empty_state: Option<Element<'a, M>>,
-    /// Under the shell's title box in the left column.
+    /// Under the shell's title box in the left column. When they don't fit,
+    /// the first keeps a share of the column and the others scroll.
     pub side: Vec<Element<'a, M>>,
     /// The controls under the view cube, which the shell's drawer covers.
     pub view_controls: Option<Element<'a, M>>,

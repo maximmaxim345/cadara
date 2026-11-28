@@ -647,7 +647,15 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   below, and a window under 560 px tall counts one class smaller. Wide and
   Medium keep the tab strip, the toolbar and the left column, which the
   panel button in the title box hides. It then floats at the same spot and
-  a dialog moves beside it. Compact shows the toolbar alone and Phone no
+  a dialog moves beside it. When the panels don't fit the left column or
+  the drawer, the first (Design, an Assembly's Parts) keeps at least the
+  lower of its content and 40 % of the column, and the others give up
+  height in proportion to their content down to 120 px each
+  (`icara::share_column`). When that doesn't fit either, the first gives
+  up its 40 % down to 120 px, no panel goes below the lower of its
+  content and 120 px, and a column still too short scrolls like the
+  drawer. A panel that gives up height scrolls inside
+  itself. Compact shows the toolbar alone and Phone no
   header. There the panels open as a drawer over the dimmed view from the
   round panel button at the bottom left, next to the document switcher (a
   list of Projects and the open tabs, a sideways swipe switches to the

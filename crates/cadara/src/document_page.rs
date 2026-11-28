@@ -11,6 +11,10 @@ use iced::Length::Fill;
 
 /// Inset of the panel button inside the title box, which the floating one keeps.
 const TITLE_INSET: f32 = 4.0;
+/// Share of the left column the first side panel keeps when the panels don't fit.
+const SIDE_MAIN_SHARE: f32 = 0.4;
+/// Least height the side panels after the first keep when the panels don't fit.
+const SIDE_PANEL_FLOOR: f32 = 120.0;
 /// Most width of the panel button and the document switcher at the bottom left.
 const FLOATING_LEFT: f32 = 264.0;
 /// Gap between the suggestion bar and the bottom of the viewport.
@@ -184,13 +188,20 @@ impl App {
         Option<iced::Element<'a, Message>>,
         Option<iced::Element<'a, Message>>,
     ) {
-        let side = column(std::iter::once(self.doc_title()).chain(side)).spacing(10);
+        let side = icara::share_column(
+            std::iter::once(self.doc_title()).chain(side).collect(),
+            1,
+            SIDE_MAIN_SHARE,
+            SIDE_PANEL_FLOOR,
+            10.0,
+        );
         if page.small() {
             let top = if page.header() {
                 page.top() - FLOAT_MARGIN
             } else {
                 0.0
             };
+            let side = side.max_height(2.0f32.mul_add(-FLOAT_MARGIN, page.window.height - top));
             let drawer = page.panels.then(|| {
                 drawer(
                     page,
@@ -202,11 +213,15 @@ impl App {
             return (None, drawer);
         }
         let layer = if page.panels {
+            let side = side.max_height(page.window.height - PANEL_TOP - crate::COLUMN_MARGIN);
             container(
-                iced::widget::sensor(shield(side.width(crate::SIDE_PANEL_WIDTH)))
-                    .key(data)
-                    .on_show(Message::ColumnResized)
-                    .on_resize(Message::ColumnResized),
+                iced::widget::sensor(shield(
+                    iced::widget::scrollable(container(side).width(crate::SIDE_PANEL_WIDTH))
+                        .spacing(0.0),
+                ))
+                .key(data)
+                .on_show(Message::ColumnResized)
+                .on_resize(Message::ColumnResized),
             )
             .padding(iced::Padding {
                 top: PANEL_TOP,

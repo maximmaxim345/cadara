@@ -353,7 +353,7 @@ impl PartWorkspace {
 
     pub(crate) fn parameters_panel<'a>(&'a self, cx: &ViewCx<'a>) -> iced::Element<'a, Message> {
         use icara::theme::{DANGER, TEXT_CAPTION};
-        use iced::widget::{column, container, row, text};
+        use iced::widget::{column, container, row, scrollable, text};
 
         let mut rows = column![].spacing(2);
         let editing = self.params.edit.as_ref();
@@ -442,10 +442,11 @@ impl PartWorkspace {
             cx.shared.params_collapsed,
             Message::Panel(PanelMessage::ToggleParamsPanel),
             Some(("+ Parameter", Message::Params(ParamMessage::Add))),
-            container(rows).padding(iced::Padding {
+            scrollable(container(rows).padding(iced::Padding {
                 left: icara::timeline::GUTTER,
                 ..iced::Padding::ZERO
-            }),
+            }))
+            .width(iced::Length::Fill),
         )
         .style(icara::theme::panel_translucent_style)
         .width(iced::Length::Fill)

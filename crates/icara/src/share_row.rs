@@ -44,7 +44,7 @@ struct ShareRow<'a, Message> {
 }
 
 /// The widths of cells with `natural` and `minimum` widths sharing `room`.
-fn share(natural: &[f32], minimum: &[f32], room: f32) -> Vec<f32> {
+pub(crate) fn share(natural: &[f32], minimum: &[f32], room: f32) -> Vec<f32> {
     let mut widths = natural.to_vec();
     let mut missing = natural.iter().sum::<f32>() - room;
     let mut flexible: Vec<usize> = (0..natural.len())
