@@ -317,6 +317,71 @@ sketch point drags), joint limits, Planar and Ball, turning a free part by
 drag, snapping a free drag onto faces, a reason shown when a held part
 won't move.
 
+## 8. Animating joints
+
+Like Fusion's `Animate Joint` and `Animate Model`, a joint plays through
+its motion so the user sees how the assembly moves. It stores nothing:
+the play is a session preview, no undo step, and the parts go back to
+their stored places when it stops. Phase: after 0.1.
+
+Starting:
+- A joint row's menu in the Joints panel has `Animate joint` and `Animate
+  model` after Edit. `Animate joint` plays that joint, `Animate model` plays
+  every joint that can move at once (Fusion's Animate Model).
+- A joint can play when a drag can move along it: it is Revolute, Slider
+  or Cylindrical and it is the one joint placing its part, outside a loop
+  (`BuiltAssembly::freedom` of the part it moves names it). Otherwise the
+  entry is greyed with the reason: "Rigid joints don't move" or "Held by
+  other joints". `Animate model` is greyed with "No joint can move" when no
+  joint can play. Both are greyed while a dialog is open, like Edit.
+- The Joint dialog has an `Animate` toggle beside Flip (Fusion's play
+  button in its Joint dialog). It plays the drafted joint with the values
+  in the dialog, once both snaps are picked and the motion can play, and
+  pressing it again stops. Greyed, its tip says why ("Pick both snaps
+  first", or the row menu's reasons).
+- Starting from the drawer (Compact, Phone) closes the drawer, so the view
+  shows. Starting closes Measure, so clicks in the view don't measure
+  while it plays.
+
+What plays, from the stored Angle and Offset (or the dialog's):
+- Revolute: turns a full turn every 4 s, the angle growing, without end.
+  Joints have no limits yet, so there is never a range between limits.
+- Slider: slides out along the joint axis by the moving part's length
+  along the axis, back through the start the same distance the other way
+  and back to the start, eased like a pendulum (a sine), 4 s per cycle. A
+  part thinner than 10 mm along the axis slides 10 mm.
+- Cylindrical: both at once.
+- Parts jointed onto the moving part follow, as in a drag. With `Animate
+  model` chains add up: a part on a turning arm turns with the arm and
+  about its own joint.
+- Speed and range are fixed (Fusion has no setting for Animate Joint
+  either). The play follows the clock, not the frame rate.
+
+While it plays:
+- The suggestion bar names it ("Playing Revolute 1", "Playing all
+  joints") with a `Stop` tile, also on Phone where the bar sits above the
+  floating buttons. Parts don't drag in the view.
+- Camera moves keep it playing: drags, orbit, pan, zoom, the view cube and
+  the `View` menu. So does opening the drawer on Compact and Phone, which
+  only covers the view.
+- Everything else stops it: Esc, a click or tap in the view (which then
+  does nothing else, like Fusion), `Stop`, any tool, shortcut, row action
+  or menu, Undo and Redo, Measure and Section, leaving the tab, and a change
+  of the joint from elsewhere (an edit in another tab, a deleted part).
+  In the Joint dialog any edit of the draft, Accept and Cancel stop it.
+
+Stored: nothing. The session holds the played joints
+(`AssemblySession::animated`) for the build, like a part drag's preview.
+
+Left out: joint limits and playing between them, Fusion's `Animate Joint
+Relationships` (motion links), motion studies, a speed setting, recording
+the play to a video.
+
+Debug driver: `msg animate:<n>` plays the n-th joint, `msg animatemodel`
+every joint, `msg janimate` toggles the Joint dialog's Animate, and `msg
+stopanimation` stops. `dump` logs what plays with the angle and offset it
+shows.
+
 ## icara mapping
 
 Existing: `panel` (Insert, Move, Joint), `segment_button` (motion type),
