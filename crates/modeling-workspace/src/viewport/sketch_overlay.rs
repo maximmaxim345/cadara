@@ -263,19 +263,26 @@ pub(super) fn resolved_sketch(
 
 /// Shaded triangles of every enclosed region, none for a broken sketch.
 fn region_meshes(step_id: Uuid, sketch: &Sketch, frame: &ResolvedFrame) -> Vec<RegionMesh> {
-    compute_regions(step_id, sketch, frame)
-        .unwrap_or_default()
+    let regions = compute_regions(step_id, sketch, frame).unwrap_or_default();
+    let mut compound = occara::shape::Compound::builder();
+    for region in &regions {
+        compound.add(&occara::shape::Shape::from_face(&region.face));
+    }
+    let mapped = compound.build().mesh_mapped(0.05);
+    regions
         .into_iter()
-        .map(|region| {
-            let shape = occara::shape::Shape::from_face(&region.face);
-            let mapped = shape.mesh_mapped(0.05);
+        .zip(mapped.face_spans())
+        .map(|(region, span)| {
+            let indices = &mapped.indices()[span.start..span.start + span.count];
+            // Each face's vertices form one block of the shared mesh.
+            let first = indices.iter().copied().min().unwrap_or(0);
+            let last = indices.iter().copied().max().map_or(first, |i| i + 1);
             RegionMesh {
-                vertices: mapped
-                    .vertices()
+                vertices: mapped.vertices()[first..last]
                     .iter()
                     .map(|p| glam::Vec3::new(p[0] as f32, p[1] as f32, p[2] as f32))
                     .collect(),
-                indices: mapped.indices().iter().map(|i| *i as u32).collect(),
+                indices: indices.iter().map(|i| (i - first) as u32).collect(),
                 boundary: region.key.boundary,
             }
         })
