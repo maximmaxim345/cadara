@@ -267,3 +267,13 @@ fn test_cache_validation_edge_cases() {
     // Validate cache with edge cases
     assert!(!validator.is_cache_valid(&view, &new_view));
 }
+
+#[test]
+fn an_unsettled_read_holds_for_no_view() {
+    let reg = ModuleRegistry::new();
+    let project = Project::new();
+    let view = Arc::new(project.create_view(&reg).unwrap());
+    let (tracked_view, recorder) = TrackedProjectView::new(Arc::clone(&view));
+    tracked_view.mark_unsettled();
+    assert!(!recorder.freeze().is_cache_valid(&view, &view));
+}

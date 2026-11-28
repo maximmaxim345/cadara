@@ -22,6 +22,8 @@ enum AccessEvent {
     AccessSession(DataId),
     Attachment(AttachmentId),
     Owner(DataId),
+    /// A result that stands in for one still being made, which no view keeps valid.
+    Unsettled,
 }
 
 /// A log of read accesses on a [`TrackedProjectView`] for caching purposes.
@@ -214,6 +216,7 @@ impl CacheValidator {
                         return false;
                     }
                 }
+                AccessEvent::Unsettled => return false,
             }
         }
 
@@ -260,6 +263,12 @@ impl TrackedProjectView {
     pub fn new(pv: Arc<ProjectView>) -> (Self, AccessRecorder) {
         let accesses = AccessRecorder(Arc::new(Mutex::new(Vec::new())));
         (Self(pv, accesses.clone()), accesses)
+    }
+
+    /// Marks what was read through this view as standing in for a result
+    /// still being made, so a cache built on its reads holds for no view.
+    pub fn mark_unsettled(&self) {
+        self.1.track(AccessEvent::Unsettled);
     }
 
     /// The wrapped view. Reads through it are not recorded.
