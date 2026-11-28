@@ -16,6 +16,8 @@ pub struct AssemblySession {
     pub hidden: BTreeSet<Uuid>,
     /// Why the open draft may not show what was drafted, shown in its dialog.
     pub draft_notice: Option<String>,
+    /// The instance or joint a part drag in the view changes, as the drag leaves it so far.
+    pub drag: Option<DraftItem>,
 }
 
 /// An instance or joint open in its dialog, previewed by the build but not in the assembly until accepted.
@@ -62,6 +64,14 @@ impl DraftItem {
         }
     }
 
+    /// Puts the item into the lists, replacing the item with its id or appended.
+    pub fn splice_into(&self, instances: &mut Vec<Instance>, joints: &mut Vec<Joint>) {
+        match self {
+            Self::Instance(instance) => splice(instances, instance, |i| i.id),
+            Self::Joint(joint) => splice(joints, joint, |j| j.id),
+        }
+    }
+
     /// The committed item with this item's id in `assembly`.
     fn committed(&self, assembly: &Assembly) -> Option<Self> {
         match self {
@@ -71,7 +81,7 @@ impl DraftItem {
     }
 
     /// Applies `edit` when it edits this item, ignoring every other transaction.
-    fn apply_edit(&mut self, edit: AssemblyTransaction) {
+    pub fn apply_edit(&mut self, edit: AssemblyTransaction) {
         match (self, edit) {
             (Self::Instance(instance), AssemblyTransaction::EditInstance { id, change })
                 if id == instance.id =>
@@ -101,10 +111,7 @@ impl AssemblyDraft {
         if !self.preview {
             return;
         }
-        match &self.item {
-            DraftItem::Instance(instance) => splice(instances, instance, |i| i.id),
-            DraftItem::Joint(joint) => splice(joints, joint, |j| j.id),
-        }
+        self.item.splice_into(instances, joints);
     }
 
     /// Whether the draft was edited since it opened, counting edits that were undone.
@@ -216,6 +223,8 @@ pub enum SessionChange {
     NoteDraft(Option<String>),
     CloseDraft,
     ToggleHidden(Uuid),
+    /// Shows the item a part drag changes as dragged, `None` when the drag ends.
+    Drag(Option<DraftItem>),
 }
 
 impl DataSection for AssemblySession {
@@ -263,6 +272,7 @@ impl DataSection for AssemblySession {
                     self.hidden.insert(id);
                 }
             }
+            SessionChange::Drag(item) => self.drag = item,
         }
     }
 
@@ -277,6 +287,7 @@ impl DataSection for AssemblySession {
             SessionChange::NoteDraft(_) => "Note in dialog",
             SessionChange::CloseDraft => "Close dialog",
             SessionChange::ToggleHidden(_) => "Toggle part visibility",
+            SessionChange::Drag(_) => "Drag part",
         }
         .into()
     }

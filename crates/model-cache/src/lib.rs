@@ -265,5 +265,5 @@ fn plain_session(view: &ProjectView, data: DataId) -> Option<bool> {
         );
     }
     let session = view.open_data_by_id::<AssemblyModule>(data)?.session_data;
-    Some(session.draft.is_none() && session.hidden.is_empty())
+    Some(session.draft.is_none() && session.drag.is_none() && session.hidden.is_empty())
 }

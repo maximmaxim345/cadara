@@ -83,14 +83,17 @@ pub(crate) struct AppliedJoint {
 }
 
 impl Assembly {
-    /// Places the instances and applies the joints in creation order. With a
-    /// session, its draft is spliced in and its hidden instances are left out of the shape.
+    /// Places the instances and applies the joints in creation order. With a session, its
+    /// draft and dragged item are spliced in and its hidden instances are left out of the shape.
     #[must_use]
     pub fn build(&self, session: Option<&AssemblySession>, sources: &dyn Sources) -> BuiltAssembly {
         let mut instances = self.instances().to_vec();
         let mut joints = self.joints().to_vec();
         if let Some(draft) = session.and_then(|s| s.draft.as_ref()) {
             draft.splice_into(&mut instances, &mut joints);
+        }
+        if let Some(dragged) = session.and_then(|s| s.drag.as_ref()) {
+            dragged.splice_into(&mut instances, &mut joints);
         }
         let mut state = BuildState::default();
         for instance in &instances {
