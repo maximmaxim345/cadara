@@ -147,7 +147,7 @@ impl System {
     }
 
     /// The free variable slots the residuals of `c` read.
-    fn reads(&self, c: &Constraint) -> Vec<usize> {
+    pub(crate) fn reads(&self, c: &Constraint) -> Vec<usize> {
         let (points, scalars) = c.operands();
         let mut slots: Vec<usize> = scalars.iter().map(|s| self.scalar_slots()[s.0]).collect();
         for p in points {

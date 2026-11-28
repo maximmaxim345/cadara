@@ -356,9 +356,39 @@ impl System {
         self.central_differences(free, rows, values)
     }
 
-    /// Central-difference Jacobian over the free variables.
+    /// Central-difference Jacobian over the free variables, evaluating only the constraints that read each one.
     pub(crate) fn numeric_jacobian(&mut self, free: &[usize], m: usize) -> DMatrix<f64> {
-        self.central_differences(free, m, Self::residual_vector)
+        let mut first_rows = Vec::with_capacity(self.constraints.len());
+        let mut readers: Vec<Vec<usize>> = vec![Vec::new(); self.vars.len()];
+        let mut values = Vec::new();
+        for (i, c) in self.constraints.iter().enumerate() {
+            first_rows.push(values.len());
+            c.residuals(self, &mut values);
+            for slot in self.reads(c) {
+                if readers[slot].last() != Some(&i) {
+                    readers[slot].push(i);
+                }
+            }
+        }
+        let mut jacobian = DMatrix::zeros(m, free.len());
+        let (mut plus, mut minus) = (Vec::new(), Vec::new());
+        for (col, &slot) in free.iter().enumerate() {
+            let original = self.vars[slot];
+            let h = 1e-7 * original.abs().max(1.0);
+            for &i in &readers[slot] {
+                plus.clear();
+                minus.clear();
+                self.vars[slot] = original + h;
+                self.constraints[i].residuals(self, &mut plus);
+                self.vars[slot] = original - h;
+                self.constraints[i].residuals(self, &mut minus);
+                for (k, (p, q)) in plus.iter().zip(&minus).enumerate() {
+                    jacobian[(first_rows[i] + k, col)] = (p - q) / (2.0 * h);
+                }
+            }
+            self.vars[slot] = original;
+        }
+        jacobian
     }
 
     /// Central-difference derivatives of the `m` long `values` over the free variables.
