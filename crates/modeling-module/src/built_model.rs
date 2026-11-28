@@ -305,7 +305,11 @@ impl BuiltModel {
         let mut refs: Vec<TopoRef> = Vec::new();
         for face in self.shape.faces() {
             let sub = Shape::from_face(&face);
-            if !faces.contains(&NameRegistry::fingerprint(&sub)) {
+            if !self
+                .names
+                .live_of(&sub)
+                .is_some_and(|(_, fingerprint)| faces.contains(&fingerprint))
+            {
                 continue;
             }
             for edge in sub.edges() {

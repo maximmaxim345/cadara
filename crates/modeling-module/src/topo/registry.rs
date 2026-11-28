@@ -765,10 +765,11 @@ impl Neighbors<'_> {
     /// A reference to `sub`, see [`NameRegistry::reference`].
     #[must_use]
     pub fn reference(&self, sub: &Shape) -> Option<TopoRef> {
+        let (name, fingerprint) = self.names.live_of(sub)?;
         Some(TopoRef {
-            name: self.names.name_of(sub)?.clone(),
+            name: name.clone(),
             selector: RefSelector::Single,
-            fingerprint: NameRegistry::fingerprint(sub),
+            fingerprint,
             adjacency: self.of(sub),
         })
     }

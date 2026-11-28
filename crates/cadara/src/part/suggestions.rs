@@ -21,7 +21,6 @@ use modeling_module::persistent_data::BuiltModel;
 use modeling_module::profile::RegionRef;
 use modeling_module::session_data::ConstraintKind;
 use modeling_module::topo::name::SubshapeKind;
-use modeling_module::topo::registry::NameRegistry;
 use modeling_workspace::viewport::constrain::{self, Fit};
 use modeling_workspace::viewport::sketch_mode::SketchPick;
 use modeling_workspace::viewport::state::{ModelingViewportState, SelectedPick};
@@ -330,9 +329,7 @@ impl PartWorkspace {
             .shape
             .edges()
             .find(|edge| {
-                let shape = Shape::from_edge(edge);
-                model.names.name_of(&shape) == Some(&pick.name)
-                    && NameRegistry::fingerprint(&shape) == pick.fingerprint
+                model.names.live_of(&Shape::from_edge(edge)) == Some((&pick.name, pick.fingerprint))
             })
             .is_some_and(|edge| edge.circle_radius().is_some())
     }

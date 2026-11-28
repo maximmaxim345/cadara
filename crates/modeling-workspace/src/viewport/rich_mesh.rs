@@ -191,11 +191,11 @@ pub fn rich_mesh(built: &BuiltModel) -> RichMesh {
     let mut faces = Vec::new();
     for (span, face) in mapped.face_spans().iter().zip(built.shape.faces()) {
         let sub = Shape::from_face(&face);
-        if let Some(name) = semantic_name(&built.names, &sub) {
+        if let Some((name, fingerprint)) = built.names.live_of(&sub) {
             let planar = face.surface().as_plane().is_some();
             faces.push(PickableFace {
-                name,
-                fingerprint: NameRegistry::fingerprint(&sub),
+                name: name.clone(),
+                fingerprint,
                 adjacency: around.of(&sub),
                 planar,
                 axial: planar || face.revolution_axis().is_some(),
@@ -230,10 +230,10 @@ pub fn rich_mesh(built: &BuiltModel) -> RichMesh {
             continue;
         }
         let polyline = polyline.iter().map(point).collect();
-        if let Some(name) = semantic_name(&built.names, &sub) {
+        if let Some((name, fingerprint)) = built.names.live_of(&sub) {
             edges.push(PickableEdge {
-                name,
-                fingerprint: NameRegistry::fingerprint(&sub),
+                name: name.clone(),
+                fingerprint,
                 adjacency: around.of(&sub),
                 polyline,
                 snaps: edge_snaps(&edge),

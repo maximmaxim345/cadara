@@ -7,7 +7,6 @@ use modeling_module::expression::{AngleUnit, Units};
 use modeling_module::number::Unit;
 use modeling_module::persistent_data::BuiltModel;
 use modeling_module::topo::name::SubshapeKind;
-use modeling_module::topo::registry::NameRegistry;
 use modeling_workspace::measure::{Measurement, Quantity, Target};
 use modeling_workspace::viewport::state::{
     ModelingViewportState, PickMode, SelectedPick, SharedModel, SnapPick,
@@ -164,8 +163,7 @@ impl Analysis {
 /// The geometry of `pick` in `built`, `None` when the picked face or edge is gone.
 fn target(built: &BuiltModel, pick: &Pick) -> Option<Target> {
     let is_pick = |sub: &Shape, pick: &SelectedPick| {
-        built.names.name_of(sub) == Some(&pick.name)
-            && NameRegistry::fingerprint(sub) == pick.fingerprint
+        built.names.live_of(sub) == Some((&pick.name, pick.fingerprint))
     };
     match pick {
         Pick::Point(snap) => Some(Target::Point(snap.point.at.as_dvec3().into())),
