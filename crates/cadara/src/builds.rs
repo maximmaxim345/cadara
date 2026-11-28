@@ -1,15 +1,22 @@
-//! Builds models and computes background outputs of the viewport on threads
-//! of their own, and wakes the app when one lands.
+//! Builds models and computes background outputs of the viewport away from
+//! the drawing thread (natively on threads, on the web in a Web Worker), and
+//! wakes the app when one lands.
 
+use crate::Message;
+use iced::futures::channel::mpsc;
+use iced::futures::{Stream, StreamExt};
 use model_cache::ModelCache;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
+
+/// Where landed builds wake the app, once its subscription runs.
+static WAKE: Mutex<Option<mpsc::UnboundedSender<()>>> = Mutex::new(None);
 
 /// The model cache of a project the app opens.
 pub fn model_cache() -> Arc<ModelCache> {
     #[cfg(not(target_arch = "wasm32"))]
     return Arc::new(ModelCache::in_background(Arc::new(native::Threads)));
     #[cfg(target_arch = "wasm32")]
-    Arc::new(ModelCache::new())
+    crate::worker::model_cache().unwrap_or_else(|| Arc::new(ModelCache::new()))
 }
 
 /// Runs the background outputs of a viewport.
@@ -19,21 +26,26 @@ pub fn spawner() -> Arc<dyn computegraph::Spawn> {
 }
 
 /// Wakes the app whenever a build or background output lands, which redraws what showed a stand-in.
-#[cfg(not(target_arch = "wasm32"))]
-pub fn subscription() -> iced::Subscription<crate::Message> {
-    iced::Subscription::run(native::landings)
+pub fn subscription() -> iced::Subscription<Message> {
+    iced::Subscription::run(landings)
+}
+
+pub fn wake() {
+    if let Some(wake) = &*WAKE.lock().expect("no wake panics while holding the lock") {
+        let _ = wake.unbounded_send(());
+    }
+}
+
+fn landings() -> impl Stream<Item = Message> {
+    let (wake, woken) = mpsc::unbounded();
+    *WAKE.lock().expect("no wake panics while holding the lock") = Some(wake);
+    woken.map(|()| Message::ModelLanded)
 }
 
 #[cfg(not(target_arch = "wasm32"))]
 mod native {
-    use crate::Message;
-    use iced::futures::channel::mpsc;
-    use iced::futures::{Stream, StreamExt};
+    use super::wake;
     use modeling_module::persistent_data::BuiltModel;
-    use std::sync::Mutex;
-
-    /// Where landed builds wake the app, once its subscription runs.
-    static WAKE: Mutex<Option<mpsc::UnboundedSender<()>>> = Mutex::new(None);
 
     #[derive(Debug)]
     pub struct Threads;
@@ -48,12 +60,6 @@ mod native {
             }
             work();
         });
-    }
-
-    fn wake() {
-        if let Some(wake) = &*WAKE.lock().expect("no wake panics while holding the lock") {
-            let _ = wake.unbounded_send(());
-        }
     }
 
     impl model_cache::Background for Threads {
@@ -77,11 +83,5 @@ mod native {
                 wake();
             }));
         }
-    }
-
-    pub fn landings() -> impl Stream<Item = Message> {
-        let (wake, woken) = mpsc::unbounded();
-        *WAKE.lock().expect("no wake panics while holding the lock") = Some(wake);
-        woken.map(|()| Message::ModelLanded)
     }
 }

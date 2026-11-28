@@ -62,6 +62,7 @@ wasm-bindgen-futures.workspace = true
 js-sys.workspace = true
 web-sys = { workspace = true, features = [
   "Blob",
+  "BlobPropertyBag",
   "CssStyleDeclaration",
   "Document",
   "DomException",
@@ -85,6 +86,7 @@ web-sys = { workspace = true, features = [
   "IdbTransactionMode",
   "KeyboardEvent",
   "KeyboardEventInit",
+  "MessageEvent",
   "Navigator",
   "Node",
   "StorageManager",
@@ -94,6 +96,9 @@ web-sys = { workspace = true, features = [
   "Url",
   "VisualViewport",
   "Window",
+  "Worker",
+  "WorkerOptions",
+  "WorkerType",
 ] }
 
 [lib]

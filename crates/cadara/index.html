@@ -74,6 +74,8 @@
     <script type="module">
       import init from "./pkg/cadara_lib.js";
 
+      globalThis.cadaraGlue = new URL("./pkg/cadara_lib.js", document.baseURI).href;
+
       (async () => {
         if (await window.cadaraSupported) {
           await init();

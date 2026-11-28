@@ -14,7 +14,6 @@ use modeling_module::operation::sketch_collapse::Collapse;
 use modeling_module::operation::sketch_solve::{converged_moves, typed_moves};
 use modeling_module::operation::Operation;
 use modeling_module::operation::{ModelingChange, ModelingOperation};
-use modeling_module::persistent_data::BuiltModel;
 use modeling_module::persistent_data::ModelingTransaction;
 use modeling_module::session_data::{ConstraintKind, SessionChange, SketchTool};
 use modeling_module::topo::name::{SubshapeKind, TopoName};
@@ -195,7 +194,7 @@ impl PartWorkspace {
         else {
             return;
         };
-        let built = Self::build_session(&cx.read());
+        let built = Self::model_in_view(&cx.read());
         let mut names: Vec<TopoName> = sketch
             .entities
             .iter()
@@ -232,15 +231,6 @@ impl PartWorkspace {
             }
         }
         Self::edit_sketch(cx, step_id, changes);
-    }
-
-    /// The model with the open draft, as the viewport shows it.
-    pub(crate) fn build_session(cx: &ViewCx<'_>) -> BuiltModel {
-        cx.view
-            .open_data_by_id::<modeling_module::ModelingModule>(cx.data)
-            .expect("the open document holds its modeling data")
-            .persistent
-            .build_session_with(Self::session(cx), &**cx.view)
     }
 
     /// Sketch `step_id` as stored when the viewport last walked it, and as walked.

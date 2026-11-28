@@ -39,6 +39,8 @@ pub mod ui;
 mod view_frame;
 #[cfg(target_arch = "wasm32")]
 mod web;
+#[cfg(target_arch = "wasm32")]
+mod worker;
 mod workspaces;
 
 use keys::app_event;
@@ -425,7 +427,6 @@ impl App {
         ];
         #[cfg(target_arch = "wasm32")]
         subscriptions.extend([web::keyboard_edits(), web::hides()]);
-        #[cfg(not(target_arch = "wasm32"))]
         subscriptions.push(builds::subscription());
         if self.waits_on_time() || self.shell_notice.is_some() {
             subscriptions.push(time::every(time::Duration::from_millis(20)).map(|_| Message::Poll));
@@ -485,6 +486,10 @@ pub fn run_cadara() {
         console_log::init().expect("Initialize logger");
         std::panic::set_hook(Box::new(console_error_panic_hook::hook));
         wasm_libc::init();
+        // A build worker runs this program without a window, only to build.
+        if web_sys::window().is_none() {
+            return;
+        }
         web::install();
         wasm_bindgen_futures::spawn_local(async {
             ui::storage::load().await;

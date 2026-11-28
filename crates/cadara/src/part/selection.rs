@@ -1436,18 +1436,8 @@ impl PartWorkspace {
         if draft.preview != preview {
             Self::commit_session(cx, SessionChange::SetDraftPreview(preview));
         }
-        let view = std::sync::Arc::clone(cx.view);
-        let data_uuid = cx.data;
-        let model = std::cell::OnceCell::new();
-        let built = || {
-            model.get_or_init(|| {
-                let data = view
-                    .open_data_by_id::<modeling_module::ModelingModule>(data_uuid)
-                    .expect("the open document holds its modeling data");
-                data.persistent
-                    .build_session_with(data.session_data, &*view)
-            })
-        };
+        let model = Self::model_in_view(&cx.read());
+        let built = || &*model;
         cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
@@ -1474,8 +1464,7 @@ impl PartWorkspace {
         if preselection.no_picks() && preselection.body().is_none() && preselection.row.is_none() {
             return Filled::default();
         }
-        let model =
-            Self::shown_model(cx).unwrap_or_else(|| std::sync::Arc::new(Self::build_session(cx)));
+        let model = Self::model_in_view(cx);
         let row_face = preselection.row.and_then(|step| model.face_of_step(step));
         let steps = Self::steps(cx);
         let face_frame = |reference: &TopoRef, hint: &PlaneFrame| model.face_frame(reference, hint);
@@ -1620,6 +1609,13 @@ impl PartWorkspace {
             .state
             .plugin_state::<ModelingViewportState>()
             .and_then(|s| s.model.as_ref().map(|m| std::sync::Arc::clone(&m.0)))
+    }
+
+    /// The model the view shows, which picks name, else an empty one before the first draw.
+    pub(crate) fn model_in_view(cx: &ViewCx<'_>) -> std::sync::Arc<BuiltModel> {
+        Self::shown_model(cx).unwrap_or_else(|| {
+            std::sync::Arc::new(modeling_module::persistent_data::PersistentData::default().build())
+        })
     }
 
     /// Ends the preview hold of the open draft and drops its notice, `true` when it had one.
@@ -1808,22 +1804,12 @@ impl PartWorkspace {
         read.selected.retain(|p| p.name.step != draft.step.id);
         let mut operation = draft.step.operation.clone();
         let steps = Self::steps(&cx.read());
-        let face_frame = |reference: &TopoRef, hint: &PlaneFrame| {
-            Self::build_session(&cx.read()).face_frame(reference, hint)
-        };
-        let built = std::cell::OnceCell::new();
-        let body_of = |face: &TopoName| {
-            let built = built.get_or_init(|| Self::build_session(&cx.read()));
-            built.body_of_face(face).cloned()
-        };
-        let body_faces = |id: &BodyId| {
-            built
-                .get_or_init(|| Self::build_session(&cx.read()))
-                .body_faces(id)
-        };
+        let built = Self::model_in_view(&cx.read());
+        let face_frame = |reference: &TopoRef, hint: &PlaneFrame| built.face_frame(reference, hint);
+        let body_of = |face: &TopoName| built.body_of_face(face).cloned();
+        let body_faces = |id: &BodyId| built.body_faces(id);
         let gives_axis = |reference: &AxisRef| {
             built
-                .get_or_init(|| Self::build_session(&cx.read()))
                 .axis_line(&Axis {
                     reference: reference.clone(),
                     flip: false,
@@ -1916,7 +1902,7 @@ impl PartWorkspace {
                 spacing,
                 ..
             }) => {
-                let built = Self::build_session(cx);
+                let built = Self::model_in_view(cx);
                 let Some((_, direction)) = built.axis_line(direction) else {
                     return;
                 };
@@ -1949,16 +1935,7 @@ impl PartWorkspace {
                 spacing,
                 ..
             }) => {
-                let mut session = Self::session(cx).clone();
-                if let Some(draft) = &mut session.draft {
-                    draft.preview = false;
-                }
-                let built = cx
-                    .view
-                    .open_data_by_id::<modeling_module::ModelingModule>(cx.data)
-                    .expect("the open document holds its modeling data")
-                    .persistent
-                    .build_session_with(&session, &**cx.view);
+                let built = Self::model_in_view(cx);
                 let body = built.body_of_steps(source_steps).unwrap_or(&built.shape);
                 if let (Some(body), Some(feature)) =
                     (body.bounding_box(), built.steps_bounds(source_steps))
