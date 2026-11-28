@@ -11,9 +11,12 @@
 //! shown build used, and the entries of the sources it placed still hold
 //! what it used.
 
+mod background;
 mod building;
 mod inputs;
 mod reads;
+
+pub use background::Background;
 
 use assembly_module::build::{BuiltAssembly, SourceError};
 use assembly_module::AssemblyModule;
@@ -27,7 +30,7 @@ use reads::Read;
 use std::any::{Any, TypeId};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 
 /// A data as built, by its module.
 #[derive(Debug, Clone)]
@@ -106,6 +109,15 @@ pub struct ModelCache {
     building: Building,
     /// The walk state after each step of every part's last walk.
     walks: Mutex<HashMap<DataId, Arc<WalkCache>>>,
+    /// Runs builds away from the threads asking for them, `None` to build where asked.
+    background: Option<Arc<dyn Background>>,
+    running: Mutex<HashMap<(DataId, Build), background::Running>>,
+    /// Signalled whenever a background build lands.
+    landed: Condvar,
+    /// The builds that panicked, by what they built.
+    failed: Mutex<HashMap<(DataId, Build), background::Failed>>,
+    /// A drafted model without its preview, by the model it copies, which stands in once the draft closed.
+    closed: Mutex<HashMap<DataId, (Shown, Shown)>>,
 }
 
 impl ModelCache {
@@ -136,18 +148,28 @@ impl ModelCache {
         self.entry(view, data, build, &Chain::default()).value.ok()
     }
 
-    /// Like [`Self::shown`], also making every read the result depends on
-    /// through `view`, so a cache keyed on its recorder sees when it changes.
+    /// Like [`Self::shown_ready`], also making every read the result depends
+    /// on through `view`, so a cache keyed on its recorder sees when it
+    /// changes, and whether the result is the model of `view`. A stand-in
+    /// marks `view` unsettled.
     #[must_use]
-    pub fn shown_tracked(&self, view: &TrackedProjectView, data: DataId) -> Option<Shown> {
+    pub fn shown_tracked(
+        self: &Arc<Self>,
+        view: &TrackedProjectView,
+        data: DataId,
+    ) -> Option<(Shown, bool)> {
         Read::Data(data).repeat(view);
         Read::Session(data).repeat(view);
-        let build = shown_build(view.untracked(), data)?;
-        let found = self.entry(view.untracked(), data, build, &Chain::default());
-        for read in found.reads.iter() {
-            read.repeat(view);
+        let (shown, reads) = self.ready_shown(view.untracked(), data)?;
+        match &reads {
+            Some(reads) => {
+                for read in reads.iter() {
+                    read.repeat(view);
+                }
+            }
+            None => view.mark_unsettled(),
         }
-        found.value.ok()
+        Some((shown, reads.is_some()))
     }
 
     /// The `T` kept with this cache, one per type, made by `T::default` on first use.
@@ -176,9 +198,13 @@ impl ModelCache {
         });
         self.walks()
             .retain(|data, _| view.open_data_by_id::<ModelingModule>(*data).is_some());
+        self.failed()
+            .retain(|(data, _), _| plain_session(view, *data).is_some());
+        self.closed()
+            .retain(|data, _| plain_session(view, *data).is_some());
     }
 
-    /// The valid entry of `data`, else a new build.
+    /// The valid entry of `data`, else a new build, which the background readies before it is kept.
     fn entry(&self, view: &Arc<ProjectView>, data: DataId, build: Build, chain: &Chain) -> Found {
         let Some(depth) = chain.enter(data) else {
             return Found {
@@ -198,7 +224,16 @@ impl ModelCache {
         };
         let (tracked, recorder) = TrackedProjectView::new(Arc::clone(view));
         let inputs = Inputs::new(self, data, view, &tracked, chain);
-        let value = build_data(&tracked, data, build, &inputs, &self.walk_of(data));
+        let value = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            self.build_data(&tracked, data, build, &inputs)
+        })) {
+            Ok(value) => value,
+            Err(panic) => {
+                self.failed()
+                    .insert(key, background::Failed::new(view, recorder.freeze()));
+                std::panic::resume_unwind(panic);
+            }
+        };
         let (sources, reads) = inputs.into_parts();
         let reads: Arc<[Read]> = reads.into();
         let looped = chain.leave();
@@ -240,6 +275,56 @@ impl ModelCache {
         })
     }
 
+    /// Builds `data` and readies it for showing, a part before other walks may take what it shares.
+    fn build_data(
+        &self,
+        tracked: &TrackedProjectView,
+        data: DataId,
+        build: Build,
+        inputs: &Inputs,
+    ) -> Built {
+        inputs.note(Read::Data(data));
+        let session = if build == Build::Shown {
+            inputs.note(Read::Session(data));
+            shown_session(tracked.untracked(), data)
+        } else {
+            None
+        };
+        let prepare = |model: &BuiltModel| {
+            if let Some(background) = &self.background {
+                background.prepare(model);
+            }
+        };
+        if let Some(part) = tracked.open_data_by_id::<ModelingModule>(data) {
+            let walk = self.walk_of(data);
+            // A walk of another view running on the cache keeps this one from it instead of waiting.
+            let walking = walk.try_walk();
+            let model = match (session, &walking) {
+                (Some(Session::Part(session)), Some(walking)) => part
+                    .persistent()
+                    .build_shown_cached(session, inputs, walking),
+                (Some(Session::Part(session)), None) => {
+                    part.persistent().build_shown(session, inputs)
+                }
+                (_, Some(walking)) => part.persistent().build_cached(inputs, walking),
+                (_, None) => part.persistent().build_with(inputs),
+            };
+            prepare(&model);
+            drop(walking);
+            return Ok(Shown::Part(Arc::new(model)));
+        }
+        let assembly = tracked
+            .open_data_by_id::<AssemblyModule>(data)
+            .ok_or(SourceError::Missing)?;
+        let session = match session {
+            Some(Session::Assembly(session)) => Some(session),
+            _ => None,
+        };
+        let assembly = assembly.persistent().build_shown(session, inputs);
+        prepare(&assembly.model);
+        Ok(Shown::Assembly(Arc::new(assembly)))
+    }
+
     fn walk_of(&self, data: DataId) -> Arc<WalkCache> {
         Arc::clone(self.walks().entry(data).or_default())
     }
@@ -275,46 +360,6 @@ fn drop_oldest(entries: &mut HashMap<(DataId, Build), Vec<Entry>>) {
     }
 }
 
-fn build_data(
-    tracked: &TrackedProjectView,
-    data: DataId,
-    build: Build,
-    inputs: &Inputs,
-    walk: &WalkCache,
-) -> Built {
-    inputs.note(Read::Data(data));
-    let session = if build == Build::Shown {
-        inputs.note(Read::Session(data));
-        shown_session(tracked.untracked(), data)
-    } else {
-        None
-    };
-    if let Some(part) = tracked.open_data_by_id::<ModelingModule>(data) {
-        // A walk of another view running on the cache keeps this one from it instead of waiting.
-        let walking = walk.try_walk();
-        let model = match (session, &walking) {
-            (Some(Session::Part(session)), Some(walking)) => part
-                .persistent()
-                .build_shown_cached(session, inputs, walking),
-            (Some(Session::Part(session)), None) => part.persistent().build_shown(session, inputs),
-            (_, Some(walking)) => part.persistent().build_cached(inputs, walking),
-            (_, None) => part.persistent().build_with(inputs),
-        };
-        drop(walking);
-        return Ok(Shown::Part(Arc::new(model)));
-    }
-    let assembly = tracked
-        .open_data_by_id::<AssemblyModule>(data)
-        .ok_or(SourceError::Missing)?;
-    let session = match session {
-        Some(Session::Assembly(session)) => Some(session),
-        _ => None,
-    };
-    Ok(Shown::Assembly(Arc::new(
-        assembly.persistent().build_shown(session, inputs),
-    )))
-}
-
 /// The index and value of the first entry at `key` that holds on `view`
 /// with its sources, `checked` holding the sources already checked.
 fn valid(
@@ -337,11 +382,7 @@ fn holds(
     view: &ProjectView,
     checked: &mut HashMap<DataId, Option<Built>>,
 ) -> bool {
-    if entry.looped
-        || !entry.validator.is_cache_valid(&entry.view, view)
-        || (key.1 == Build::Shown
-            && shown_session(&entry.view, key.0) != shown_session(view, key.0))
-    {
+    if entry.looped || !holds_alone(&entry.view, &entry.validator, key, view) {
         return false;
     }
     entry.sources.iter().all(|(source, used)| {
@@ -356,6 +397,17 @@ fn holds(
             .as_ref()
             .is_some_and(|current| same(current, used))
     })
+}
+
+/// Whether a build of `key` on `built` that `validator` recorded holds on `view`, ignoring its sources.
+fn holds_alone(
+    built: &ProjectView,
+    validator: &CacheValidator,
+    key: (DataId, Build),
+    view: &ProjectView,
+) -> bool {
+    validator.is_cache_valid(built, view)
+        && (key.1 == Build::Built || shown_session(built, key.0) == shown_session(view, key.0))
 }
 
 /// What a shown build reads of a session, which leaves out a draft's undo history.

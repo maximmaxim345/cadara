@@ -322,7 +322,7 @@ fn a_part_inside_another_assembly_is_not_insertable() {
 #[test]
 fn a_tracked_view_of_a_cached_model_records_the_parts_it_places() {
     let (mut f, [leg, other, table]) = table();
-    let (cache, before) = (ModelCache::new(), f.view());
+    let (cache, before) = (Arc::new(ModelCache::new()), f.view());
     let _ = cache.shown(&before, table);
     let (tracked, recorder) = project::TrackedProjectView::new(Arc::clone(&before));
     let _ = cache.shown_tracked(&tracked, table);

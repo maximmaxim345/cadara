@@ -96,7 +96,7 @@ fn run(&self, project: &ProjectState) -> SharedModel {
             .shown_tracked(project, self.data_uuid)
             .map_or_else(
                 || std::sync::Arc::new(PersistentData::default().build()),
-                |shown| std::sync::Arc::clone(shown.model()),
+                |(shown, _)| std::sync::Arc::clone(shown.model()),
             ),
     )
 }
