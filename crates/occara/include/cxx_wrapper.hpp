@@ -1,5 +1,6 @@
 #pragma once
 #include "geom.hpp"
+#include "pipe_shell.hpp"
 #include "shape.hpp"
 #include "step.hpp"
 #include <BOPAlgo_ArgumentAnalyzer.hxx>
@@ -582,6 +583,38 @@ inline std::unique_ptr<ShapeOperation> Face_pipe_op(const Face& f, const Wire& s
     } catch (const Standard_Failure&) {
         return std::make_unique<ShapeOperation>();
     }
+}
+
+inline std::unique_ptr<PipeShell> Face_pipe_shell(const Face& f, const Wire& spine, bool parallel, double twist, double taper) {
+    return std::make_unique<PipeShell>(PipeShell::sweep(f, spine, parallel, twist, taper));
+}
+
+inline std::unique_ptr<PipeShell> Face_guided_pipe_shell(const Face& f, const Wire& spine, const Wire& guide, bool scale) {
+    return std::make_unique<PipeShell>(PipeShell::guided(f, spine, guide, scale));
+}
+
+inline std::unique_ptr<PipeShell> PipeShell_loft(const ShapeList& sections, const Wire& spine) {
+    return std::make_unique<PipeShell>(PipeShell::loft(sections, spine));
+}
+
+inline uint8_t PipeShell_status(const PipeShell& p) {
+    return static_cast<uint8_t>(p.status);
+}
+
+inline std::unique_ptr<Shape> PipeShell_shape(const PipeShell& p) {
+    return std::make_unique<Shape>(p.shape());
+}
+
+inline std::unique_ptr<ShapeList> PipeShell_generated(const PipeShell& p, const Shape& sub) {
+    return std::make_unique<ShapeList>(p.generated(sub));
+}
+
+inline std::unique_ptr<Shape> PipeShell_first_shape(const PipeShell& p) {
+    return std::make_unique<Shape>(p.first_shape());
+}
+
+inline std::unique_ptr<Shape> PipeShell_last_shape(const PipeShell& p) {
+    return std::make_unique<Shape>(p.last_shape());
 }
 
 inline std::unique_ptr<ShapeList> ShapeOperation_generated_pipe(const ShapeOperation& op, const Shape& spine_sub, const Shape& profile_sub) {

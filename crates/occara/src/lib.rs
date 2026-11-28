@@ -10,6 +10,7 @@ mod ffi;
 
 pub mod geom;
 mod make_bottle;
+pub mod pipe_shell;
 pub mod shape;
 pub mod step;
 

@@ -609,7 +609,7 @@ unsafe impl Send for MappedMesh {}
 // C++ type is designed for thread-safe read operations.
 unsafe impl Sync for MappedMesh {}
 
-fn to_shapes(list: &ffi::ShapeList) -> Vec<Shape> {
+pub(crate) fn to_shapes(list: &ffi::ShapeList) -> Vec<Shape> {
     ffi::ShapeList_shapes(list)
         .iter()
         .map(|shape| Shape(ffi::Shape_clone(shape)))
