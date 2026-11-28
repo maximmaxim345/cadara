@@ -246,6 +246,9 @@ Toolbar: a `Pattern` group between Modify and Constrain with `Mirror`,
   step with a new one built from the sketch as the dialog found it, so copies
   appear and move as real geometry while typing, and a count passed on the
   way never deletes constraints or curves on the copies it would remove.
+  A pick that changes a complete pattern frames the sketch like an opening
+  dialog when the copies reach under a panel or out of the view, so a
+  Circular pattern about a far Center shows its copies at once.
   Accept leaves one undo step. Cancel and Undo revert
   to the checkpoint, Esc stops the active field first and cancels next
   unless the dialog has changes.
