@@ -351,47 +351,51 @@ impl PartWorkspace {
         })
     }
 
-    pub(crate) fn parameters_panel<'a>(&'a self, cx: &ViewCx<'a>) -> iced::Element<'a, Message> {
+    /// The name and value fields of a row being typed, with why it cannot be saved.
+    fn parameter_editor<'a>(cx: &ViewCx<'_>, edit: &'a ParamEdit) -> iced::Element<'a, Message> {
         use icara::theme::{DANGER, TEXT_CAPTION};
+        use iced::widget::{column, row, text};
+
+        let field = |id, value: &'a str, on_input: fn(String) -> ParamMessage, portion| {
+            let input = icara::inline_text(
+                id,
+                value,
+                move |t| Message::Params(on_input(t)),
+                Message::Params(ParamMessage::Commit),
+            );
+            icara::system_keyboard(input.width(iced::Length::FillPortion(portion)), value)
+        };
+        let fields = row![
+            field(NAME_FIELD, &edit.name, ParamMessage::NameInput, 2),
+            field(
+                EXPRESSION_FIELD,
+                &edit.expression,
+                ParamMessage::ExpressionInput,
+                3
+            ),
+        ]
+        .spacing(4);
+        let error = (!edit.name.trim().is_empty() || !edit.expression.trim().is_empty())
+            .then(|| Self::edit_error(cx, edit))
+            .flatten();
+        icara::commit_outside(
+            column![fields]
+                .push(error.map(|e| text(e).size(TEXT_CAPTION).color(DANGER)))
+                .spacing(2),
+            Message::Params(ParamMessage::Commit),
+            Message::Escape,
+        )
+    }
+
+    pub(crate) fn parameters_panel<'a>(&'a self, cx: &ViewCx<'a>) -> iced::Element<'a, Message> {
         use iced::widget::{column, container, row, scrollable, text};
 
         let mut rows = column![].spacing(2);
         let editing = self.params.edit.as_ref();
         let parameters = Self::persistent(cx).parameters();
-        let editor = |edit: &ParamEdit| -> iced::Element<'_, Message> {
-            let field = |id, value: &str, on_input: fn(String) -> ParamMessage, portion| {
-                let input = icara::inline_text(
-                    id,
-                    value,
-                    move |t| Message::Params(on_input(t)),
-                    Message::Params(ParamMessage::Commit),
-                );
-                icara::system_keyboard(input.width(iced::Length::FillPortion(portion)), value)
-            };
-            let fields = row![
-                field(NAME_FIELD, &edit.name, ParamMessage::NameInput, 2),
-                field(
-                    EXPRESSION_FIELD,
-                    &edit.expression,
-                    ParamMessage::ExpressionInput,
-                    3
-                ),
-            ]
-            .spacing(4);
-            let error = (!edit.name.trim().is_empty() || !edit.expression.trim().is_empty())
-                .then(|| Self::edit_error(cx, edit))
-                .flatten();
-            icara::commit_outside(
-                column![fields]
-                    .push(error.map(|e| text(e).size(TEXT_CAPTION).color(DANGER)))
-                    .spacing(2),
-                Message::Params(ParamMessage::Commit),
-                Message::Escape,
-            )
-        };
         for parameter in parameters {
             if let Some(edit) = editing.filter(|e| e.original.as_ref() == Some(&parameter.name)) {
-                rows = rows.push(editor(edit));
+                rows = rows.push(Self::parameter_editor(cx, edit));
                 continue;
             }
             let name = parameter.name.clone();
@@ -425,7 +429,7 @@ impl PartWorkspace {
             );
         }
         if let Some(edit) = editing.filter(|e| e.original.is_none()) {
-            rows = rows.push(editor(edit));
+            rows = rows.push(Self::parameter_editor(cx, edit));
         }
         if parameters.is_empty() && editing.is_none() {
             rows = rows.push(
