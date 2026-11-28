@@ -244,10 +244,104 @@ fn closing_click_reuses_snapped_point() {
             .any(|c| matches!(c, SketchChange::AddPoint { .. })),
         "closing click must not add a point"
     );
-    assert!(close.finished, "closing the chain ends the tool");
+    assert!(!close.finished, "closing the chain keeps the tool");
+    assert!(state.pending.is_empty() && state.chain_start.is_none());
     apply_all(&mut sketch, &close.changes);
     assert_eq!(sketch.points.len(), 3);
     assert_eq!(sketch.entities.len(), 3);
+}
+
+/// Clicks the Line tool at `cursor` and applies what it commits.
+fn line_click(sketch: &mut Sketch, state: &mut ToolState, cursor: Cursor) {
+    let out = tool_click(SketchTool::Line, state, cursor, sketch);
+    apply_all(sketch, &out.changes);
+}
+
+fn at_point(sketch: &Sketch, index: usize) -> Cursor {
+    Cursor {
+        pos: sketch.points[index].1.pos,
+        px_per_world: 1e6,
+    }
+}
+
+#[test]
+fn a_chain_ends_on_a_free_end_it_joins_through_other_curves() {
+    let mut sketch = Sketch::default();
+    let mut state = ToolState::default();
+    line_click(&mut sketch, &mut state, free(0.0, 0.0));
+    line_click(&mut sketch, &mut state, free(2.0, 0.0));
+    line_click(&mut sketch, &mut state, free(2.0, 2.0));
+    let mut state = ToolState::default();
+    let point = at_point(&sketch, 2);
+    line_click(&mut sketch, &mut state, point);
+    line_click(&mut sketch, &mut state, free(0.0, 2.0));
+    assert!(state.chain_start.is_some());
+
+    let point = at_point(&sketch, 0);
+    line_click(&mut sketch, &mut state, point);
+
+    assert!(state.pending.is_empty() && state.chain_start.is_none());
+    assert_eq!(sketch.entities.len(), 4);
+}
+
+#[test]
+fn a_chain_goes_on_through_a_corner_of_a_closed_loop() {
+    let mut sketch = Sketch::default();
+    let mut state = ToolState::default();
+    for (x, y) in [(0.0, 0.0), (2.0, 0.0), (2.0, 2.0)] {
+        line_click(&mut sketch, &mut state, free(x, y));
+    }
+    let point = at_point(&sketch, 0);
+    line_click(&mut sketch, &mut state, point);
+    let mut state = ToolState::default();
+    let point = at_point(&sketch, 0);
+    line_click(&mut sketch, &mut state, point);
+    line_click(&mut sketch, &mut state, free(1.2, 0.4));
+
+    let point = at_point(&sketch, 1);
+    line_click(&mut sketch, &mut state, point);
+
+    assert_eq!(state.pending.len(), 1, "the chain goes on from the corner");
+}
+
+#[test]
+fn a_chain_goes_on_through_a_corner_joined_by_coincident() {
+    let id = Uuid::from_u128;
+    let mut sketch = Sketch {
+        points: vec![
+            (id(1), pt(0.0, 0.0)),
+            (id(2), pt(2.0, 0.0)),
+            (id(3), pt(2.0, 0.0)),
+            (id(4), pt(2.0, 2.0)),
+        ],
+        entities: vec![
+            (
+                id(11),
+                SketchEntity::Line {
+                    start: id(1),
+                    end: id(2),
+                },
+            ),
+            (
+                id(12),
+                SketchEntity::Line {
+                    start: id(3),
+                    end: id(4),
+                },
+            ),
+        ],
+        constraints: vec![(id(21), SketchConstraint::Coincident { a: id(2), b: id(3) })],
+        ..Sketch::default()
+    };
+    let mut state = ToolState::default();
+    let point = at_point(&sketch, 3);
+    line_click(&mut sketch, &mut state, point);
+    line_click(&mut sketch, &mut state, free(0.5, 1.5));
+
+    let point = at_point(&sketch, 1);
+    line_click(&mut sketch, &mut state, point);
+
+    assert_eq!(state.pending.len(), 1, "the chain goes on from the corner");
 }
 
 #[test]

@@ -525,6 +525,57 @@ fn materialize(sketch: &Sketch, subject: Uuid, inference: &Inference, ids: &mut 
     }
 }
 
+/// Whether a line from `start` to the stored point `end` closes a loop: `end` is the
+/// free end of the curves joined to `start`, through shared points or Coincident.
+fn closes_loop(sketch: &Sketch, start: Uuid, end: Uuid) -> bool {
+    let ends: Vec<[Uuid; 2]> = sketch
+        .entities
+        .iter()
+        .filter_map(|(_, entity)| match entity {
+            SketchEntity::Line { start, end } | SketchEntity::Arc { start, end, .. } => {
+                Some([*start, *end])
+            }
+            _ => None,
+        })
+        .collect();
+    let coincident: Vec<[Uuid; 2]> = sketch
+        .constraints
+        .iter()
+        .filter_map(|(_, c)| match c {
+            SketchConstraint::Coincident { a, b } => Some([*a, *b]),
+            _ => None,
+        })
+        .collect();
+    let corner = joined(end, &coincident);
+    if ends.iter().flatten().filter(|p| corner.contains(p)).count() != 1 {
+        return false;
+    }
+    let joins: Vec<[Uuid; 2]> = coincident.into_iter().chain(ends).collect();
+    joined(start, &joins).contains(&end)
+}
+
+/// `point` and the points `joins` link it to, directly or through others, never through the origin.
+fn joined(point: Uuid, joins: &[[Uuid; 2]]) -> Vec<Uuid> {
+    let mut reached = vec![point];
+    let mut next = 0;
+    while let Some(&point) = reached.get(next) {
+        next += 1;
+        for &[a, b] in joins {
+            let other = if a == point {
+                b
+            } else if b == point {
+                a
+            } else {
+                continue;
+            };
+            if other != ORIGIN && !reached.contains(&other) {
+                reached.push(other);
+            }
+        }
+    }
+    reached
+}
+
 /// Circumcenter of three points, `None` when collinear.
 fn circumcenter(a: Point2D, b: Point2D, c: Point2D) -> Option<Point2D> {
     let d = 2.0
@@ -689,7 +740,8 @@ fn draw(
                 .filter(|c| !holds_point(c, subject));
             let (changes, inferred) = line_changes(first, &placed, line, on_line, ids);
             let chain_start = state.chain_start.unwrap_or(first.point);
-            let closes = placed.point == chain_start;
+            let closes =
+                placed.point == chain_start || closes_loop(sketch, first.point, placed.point);
             proposal.pending = if closes {
                 vec![]
             } else {
@@ -706,7 +758,7 @@ fn draw(
                 changes,
                 inferred,
                 committed: true,
-                finished: closes,
+                ..ToolOutput::default()
             };
         }
         SketchTool::Rectangle => {

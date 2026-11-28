@@ -910,6 +910,9 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   A sketch whose closed profile (curves joined end to end without a
   branch) crosses or touches itself warns "The profile crosses itself,
   check its dimensions." (`profile::chain_crosses_itself`).
+- A Line chain ends, with Line still armed, on a click that closes a loop:
+  on its first point or on a free end of curves joined to the line
+  (`sketch_mode::closes_loop`), like Fusion.
 - Undo inside a draft steps the draft's own history, Finish makes the whole
   draft one undo step. An undo in the middle of a line chain moves the
   chain's end back to the last of its points left, else restarts the chain
