@@ -950,6 +950,70 @@ impl<T: NodeFactory + Clone + 'static> From<T> for DynamicNode {
     }
 }
 
+/// Checks `output_values` against the ports of `node` and keeps them as its
+/// outputs, giving each changed one a new generation.
+fn store_outputs(
+    computed_results: &mut HashMap<NodeHandle, NodeCacheEntry>,
+    generation: &mut u64,
+    node: &GraphNode,
+    node_changed: bool,
+    inputs: Vec<u64>,
+    output_values: Vec<NodeOutput>,
+) -> Result<(), ComputeError> {
+    // Validate output types
+    if output_values
+        .iter()
+        .zip(node.outputs.iter())
+        .any(|(result, output)| result.type_id() != output.1)
+        // Check if the length is the same, .zip() stops at the shortest iterator
+        || output_values.len() != node.outputs.len()
+    {
+        return Err(ComputeError::OutputTypeMismatch {
+            node: node.handle.clone(),
+        });
+    }
+
+    // Store the results of the node, indexed by (node handle, output name)
+    if let Some(a) = computed_results.get_mut(&node.handle) {
+        if node_changed {
+            a.node = node.node.clone();
+        }
+        for (cache, output) in a.outputs.iter_mut().zip(output_values) {
+            let changed = match (&cache.value, &output) {
+                (NodeOutput::Opaque(_any1), NodeOutput::Opaque(_any2)) => true,
+                (NodeOutput::Comparable(any1), NodeOutput::Comparable(any2)) => {
+                    !any1.as_ref().partial_eq(any2.as_ref())
+                }
+                (_, _) => panic!("This should not happen. Node changed its output type???"),
+            };
+            if changed {
+                *generation += 1;
+                cache.generation = *generation;
+            }
+            cache.value = output;
+        }
+        a.inputs = inputs;
+    } else {
+        computed_results
+            .entry(node.handle.clone())
+            .insert_entry(NodeCacheEntry {
+                node: node.node.clone(),
+                outputs: output_values
+                    .into_iter()
+                    .map(|output| {
+                        *generation += 1;
+                        ComputedValue {
+                            value: output,
+                            generation: *generation,
+                        }
+                    })
+                    .collect(),
+                inputs,
+            });
+    }
+    Ok(())
+}
+
 impl ComputeGraph {
     /// Creates a new, empty `ComputeGraph`.
     #[must_use]
@@ -1549,59 +1613,14 @@ impl ComputeGraph {
                 let input: Vec<_> = input_values.iter().map(InputValue::as_any).collect();
                 let output_values = current_node.node.run(&input);
 
-                // Validate output types
-                if output_values
-                    .iter()
-                    .zip(current_node.outputs.iter())
-                    .any(|(result, output)| result.type_id() != output.1)
-                    // Check if the length is the same, .zip() stops at the shortest iterator
-                    || output_values.len() != current_node.outputs.len()
-                {
-                    return Err(ComputeError::OutputTypeMismatch {
-                        node: current_node.handle.clone(),
-                    });
-                }
-
-                // Store the results of the node, indexed by (node handle, output name)
-                if let Some(a) = computed_results.get_mut(&current_node.handle) {
-                    if node_changed {
-                        a.node = current_node.node.clone();
-                    }
-                    for (cache, output) in a.outputs.iter_mut().zip(output_values) {
-                        let changed = match (&cache.value, &output) {
-                            (NodeOutput::Opaque(_any1), NodeOutput::Opaque(_any2)) => true,
-                            (NodeOutput::Comparable(any1), NodeOutput::Comparable(any2)) => {
-                                !any1.as_ref().partial_eq(any2.as_ref())
-                            }
-                            (_, _) => {
-                                panic!("This should not happen. Node changed its output type???")
-                            }
-                        };
-                        if changed {
-                            *generation += 1;
-                            cache.generation = *generation;
-                        }
-                        cache.value = output;
-                    }
-                    a.inputs = input_generations;
-                } else {
-                    computed_results
-                        .entry(current_node.handle.clone())
-                        .insert_entry(NodeCacheEntry {
-                            node: current_node.node.clone(),
-                            outputs: output_values
-                                .into_iter()
-                                .map(|output| {
-                                    *generation += 1;
-                                    ComputedValue {
-                                        value: output,
-                                        generation: *generation,
-                                    }
-                                })
-                                .collect(),
-                            inputs: input_generations,
-                        });
-                }
+                store_outputs(
+                    computed_results,
+                    generation,
+                    current_node,
+                    node_changed,
+                    input_generations,
+                    output_values,
+                )?;
             }
         }
 
