@@ -389,8 +389,8 @@ where:
 - `SessionData`: the draft and the sketch pattern, polygon and fillet
   drafts, the rollback bar, the active sketch and tool and the session's
   copy of the visibility of a part (`session_data.rs`), the draft, the live
-  drag and hidden instances of an assembly (`AssemblySession`,
-  `session.rs`).
+  drag, the animated joints and hidden instances of an assembly
+  (`AssemblySession`, `session.rs`).
 - `SharedData`: neither uses it. `modeling-module/src/shared_data.rs` and
   `AssemblyShared` are empty with `()` args.
 
@@ -501,9 +501,10 @@ subshapes kept shared.
 `Assembly` (`src/assembly.rs`) holds instances (a placement and a target,
 a part, one body of it, or an inline part), joints and inline parts.
 `AssemblySession` (`src/session.rs`) holds the assembly draft (Insert,
-Move, Joint dialogs) with its own checkpoints, the live drag and hidden
-instances. `Assembly::build_shown` (`src/build.rs`) places every instance,
-then applies joints in list order (`BuildState::join`): a joint between two
+Move, Joint dialogs) with its own checkpoints, the live drag, the animated
+joints and hidden instances. `Assembly::build_shown` (`src/build.rs`)
+splices the draft, the drag and the animated joints in, places every
+instance, then applies joints in list order (`BuildState::join`): a joint between two
 groups moves the ungrounded group onto the other, and only a joint inside
 one group (a loop) runs the Levenberg-Marquardt pose solver
 (`src/joint_solver.rs`). A joint that fails is recorded as an error and
@@ -643,6 +644,11 @@ state, and caches sit in `RefCell`s so drawing can fill them.
 **Assembly workspace** (`crates/cadara/src/assembly.rs`,
 `crates/cadara/src/assembly/`). Insert, Move and Joint drafts, the Parts
 and Joints panels, the part drag (`assembly/drag.rs`) and joint handles.
+Animate (`assembly/animation.rs`) subscribes to `iced::window::frames` while
+it plays and commits each frame's joint values as `SessionChange::Animate`,
+so the assembly rebuilds with the played joints in place of the stored ones
+while the placed parts and their meshes come from the model cache and the
+mesh cache. Stopping commits an empty list, which puts the parts back.
 
 ### 3.9 The shell (`crates/cadara/src/*.rs`)
 
