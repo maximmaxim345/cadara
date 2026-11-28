@@ -16,12 +16,13 @@ mod reads;
 use assembly_module::build::{BuiltAssembly, SourceError};
 use assembly_module::AssemblyModule;
 use inputs::{Chain, Inputs};
+use modeling_module::expression::ParameterOverrides;
 use modeling_module::persistent_data::BuiltModel;
 use modeling_module::session_data::Rollback;
 use modeling_module::ModelingModule;
 use project::{CacheValidator, DataId, ProjectView, TrackedProjectView};
 use reads::Read;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
 /// A data as built, by its module.
@@ -59,6 +60,29 @@ fn same(a: &Built, b: &Built) -> bool {
     }
 }
 
+/// What one entry builds.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+struct Key {
+    data: DataId,
+    build: Build,
+    /// Only those that change a parameter of a part, so equal builds share one entry.
+    overrides: ParameterOverrides,
+}
+
+impl Key {
+    /// The key of `data` built as `build` with the overrides of `overrides` that change it on `view`.
+    fn new(view: &ProjectView, data: DataId, build: Build, overrides: &ParameterOverrides) -> Self {
+        let overrides = view
+            .open_data_by_id::<ModelingModule>(data)
+            .map_or_default(|part| part.persistent.effective_overrides(overrides));
+        Self {
+            data,
+            build,
+            overrides,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum Build {
     /// To its end, ignoring the session.
@@ -72,7 +96,7 @@ struct Entry {
     view: Arc<ProjectView>,
     validator: CacheValidator,
     /// The built entries of the sources this build placed, with what each held then.
-    sources: Vec<(DataId, Built)>,
+    sources: Vec<(Key, Built)>,
     /// What the build and the builds of its sources read.
     reads: Arc<[Read]>,
     /// Built while placing one of the data being built, which never holds again.
@@ -89,7 +113,7 @@ struct Found {
 
 #[derive(Debug, Default)]
 pub struct ModelCache {
-    entries: Mutex<HashMap<(DataId, Build), Entry>>,
+    entries: Mutex<HashMap<Key, Entry>>,
 }
 
 impl ModelCache {
@@ -107,7 +131,8 @@ impl ModelCache {
         view: &Arc<ProjectView>,
         data: DataId,
     ) -> Result<Arc<BuiltModel>, SourceError> {
-        self.entry(view, data, Build::Built, &Chain::default())
+        let key = Key::new(view, data, Build::Built, &ParameterOverrides::new());
+        self.entry(view, key, &Chain::default())
             .value
             .map(|shown| Arc::clone(shown.model()))
     }
@@ -116,8 +141,13 @@ impl ModelCache {
     /// when `data` is neither a part nor an assembly of `view`.
     #[must_use]
     pub fn shown(&self, view: &Arc<ProjectView>, data: DataId) -> Option<Shown> {
-        let build = shown_build(view, data)?;
-        self.entry(view, data, build, &Chain::default()).value.ok()
+        let key = Key::new(
+            view,
+            data,
+            shown_build(view, data)?,
+            &ParameterOverrides::new(),
+        );
+        self.entry(view, key, &Chain::default()).value.ok()
     }
 
     /// Like [`Self::shown`], also making every read the result depends on
@@ -127,34 +157,40 @@ impl ModelCache {
         Read::Data(data).repeat(view);
         Read::Session(data).repeat(view);
         let build = shown_build(view.untracked(), data)?;
-        let found = self.entry(view.untracked(), data, build, &Chain::default());
+        let key = Key::new(view.untracked(), data, build, &ParameterOverrides::new());
+        let found = self.entry(view.untracked(), key, &Chain::default());
         for read in found.reads.iter() {
             read.repeat(view);
         }
         found.value.ok()
     }
 
-    /// Drops the entries of data `view` no longer holds, and those of the
-    /// session views `view` shows as built.
+    /// Drops the entries of data `view` no longer holds, those of the
+    /// session views `view` shows as built, and overridden builds no entry places.
     pub fn retain(&self, view: &ProjectView) {
-        self.lock().retain(|(data, build), _| {
-            plain_session(view, *data).is_some_and(|plain| *build == Build::Built || !plain)
+        let mut entries = self.lock();
+        let placed: HashSet<Key> = entries
+            .values()
+            .flat_map(|e| e.sources.iter().map(|(key, _)| key.clone()))
+            .collect();
+        entries.retain(|key, _| {
+            plain_session(view, key.data).is_some_and(|plain| key.build == Build::Built || !plain)
+                && (key.overrides.is_empty() || placed.contains(key))
         });
     }
 
-    /// The valid entry of `data`, else a new build.
-    fn entry(&self, view: &Arc<ProjectView>, data: DataId, build: Build, chain: &Chain) -> Found {
-        let Some(depth) = chain.enter(data) else {
+    /// The valid entry of `key`, else a new build.
+    fn entry(&self, view: &Arc<ProjectView>, key: Key, chain: &Chain) -> Found {
+        let Some(depth) = chain.enter(key.data) else {
             return Found {
                 value: Err(SourceError::Loop),
                 looped: true,
                 reads: Arc::from([]),
             };
         };
-        let key = (data, build);
         let cached = {
             let entries = self.lock();
-            valid(&entries, key, view, &mut HashMap::new())
+            valid(&entries, &key, view, &mut HashMap::new())
                 .map(|value| (value, Arc::clone(&entries[&key].reads)))
         };
         if let Some((value, reads)) = cached {
@@ -166,8 +202,8 @@ impl ModelCache {
             };
         }
         let (tracked, recorder) = TrackedProjectView::new(Arc::clone(view));
-        let inputs = Inputs::new(self, data, view, &tracked, chain);
-        let value = build_data(&tracked, data, build, &inputs);
+        let inputs = Inputs::new(self, key.data, view, &tracked, chain);
+        let value = build_data(&tracked, &key, &inputs);
         let (sources, reads) = inputs.into_parts();
         let reads: Arc<[Read]> = reads.into();
         let looped = chain.leave();
@@ -189,21 +225,26 @@ impl ModelCache {
         }
     }
 
-    fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<(DataId, Build), Entry>> {
+    fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<Key, Entry>> {
         self.entries
             .lock()
             .expect("no build panics while holding the lock")
     }
 }
 
-fn build_data(tracked: &TrackedProjectView, data: DataId, build: Build, inputs: &Inputs) -> Built {
+fn build_data(tracked: &TrackedProjectView, key: &Key, inputs: &Inputs) -> Built {
+    let (data, build) = (key.data, key.build);
     inputs.note(Read::Data(data));
     if build == Build::Shown {
         inputs.note(Read::Session(data));
     }
     if let Some(part) = tracked.open_data_by_id::<ModelingModule>(data) {
         let model = match build {
-            Build::Built => part.persistent().build_with(inputs),
+            Build::Built if key.overrides.is_empty() => part.persistent().build_with(inputs),
+            Build::Built => part
+                .persistent()
+                .overridden(&key.overrides)
+                .build_with(inputs),
             Build::Shown => part
                 .persistent()
                 .build_session_with(part.session_data(), inputs),
@@ -222,21 +263,21 @@ fn build_data(tracked: &TrackedProjectView, data: DataId, build: Build, inputs: 
 /// The value of the entry at `key` when it and its sources still hold on
 /// `view`, `checked` holding the sources already checked.
 fn valid(
-    entries: &HashMap<(DataId, Build), Entry>,
-    key: (DataId, Build),
+    entries: &HashMap<Key, Entry>,
+    key: &Key,
     view: &ProjectView,
-    checked: &mut HashMap<DataId, Option<Built>>,
+    checked: &mut HashMap<Key, Option<Built>>,
 ) -> Option<Built> {
-    let entry = entries.get(&key)?;
+    let entry = entries.get(key)?;
     if entry.looped || !entry.validator.is_cache_valid(&entry.view, view) {
         return None;
     }
     for (source, used) in &entry.sources {
         if !checked.contains_key(source) {
             // A source met again while its own check runs is on a loop, which never holds.
-            checked.insert(*source, None);
-            let current = valid(entries, (*source, Build::Built), view, checked);
-            checked.insert(*source, current);
+            checked.insert(source.clone(), None);
+            let current = valid(entries, source, view, checked);
+            checked.insert(source.clone(), current);
         }
         if !same(checked[source].as_ref()?, used) {
             return None;

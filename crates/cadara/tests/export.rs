@@ -2,6 +2,7 @@ use assembly_module::assembly::{AssemblyTransaction, Instance, InstanceTarget};
 use assembly_module::AssemblyModule;
 use cadara_lib::export::{assembly_shape, write, Choices, Format};
 use model_cache::ModelCache;
+use modeling_module::expression::ParameterOverrides;
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
@@ -109,6 +110,7 @@ impl Fixture {
                 name: String::new(),
                 placement,
                 grounded: false,
+                overrides: ParameterOverrides::new(),
             }),
             &mut cb,
         );

@@ -2,6 +2,7 @@
 
 use assembly_module::assembly::{Assembly, AssemblyTransaction, Instance, InstanceTarget};
 use assembly_module::build::{SourceError, Sources};
+use modeling_module::expression::ParameterOverrides;
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
@@ -41,6 +42,7 @@ pub fn instance(id: u128, source: project::DataId, x: f64, grounded: bool) -> In
         name: String::new(),
         placement: at(x),
         grounded,
+        overrides: ParameterOverrides::new(),
     }
 }
 
@@ -71,7 +73,11 @@ impl Fixed {
 }
 
 impl Sources for Fixed {
-    fn built(&self, data: project::DataId) -> Result<Arc<BuiltModel>, SourceError> {
+    fn built(
+        &self,
+        data: project::DataId,
+        _overrides: &ParameterOverrides,
+    ) -> Result<Arc<BuiltModel>, SourceError> {
         self.0
             .get(&data)
             .cloned()

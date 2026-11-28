@@ -1,9 +1,10 @@
 //! What a build reads from the rest of its project, built through the cache.
 
 use crate::reads::Read;
-use crate::{Build, Built, ModelCache};
+use crate::{Build, Built, Key, ModelCache};
 use assembly_module::build::{SourceError, Sources};
 use assembly_module::references::insertable;
+use modeling_module::expression::ParameterOverrides;
 use modeling_module::inputs::ProjectInputs;
 use modeling_module::persistent_data::BuiltModel;
 use project::{Attachment, AttachmentId, DataId, ProjectView, TrackedProjectView};
@@ -54,7 +55,7 @@ pub struct Inputs<'a> {
     view: &'a Arc<ProjectView>,
     tracked: &'a TrackedProjectView,
     chain: &'a Chain,
-    sources: RefCell<Vec<(DataId, Built)>>,
+    sources: RefCell<Vec<(Key, Built)>>,
     reads: RefCell<Vec<Read>>,
 }
 
@@ -78,7 +79,7 @@ impl<'a> Inputs<'a> {
     }
 
     /// The source entries, and the reads of this build and of its sources.
-    pub fn into_parts(self) -> (Vec<(DataId, Built)>, Vec<Read>) {
+    pub fn into_parts(self) -> (Vec<(Key, Built)>, Vec<Read>) {
         (self.sources.into_inner(), self.reads.into_inner())
     }
 
@@ -89,14 +90,15 @@ impl<'a> Inputs<'a> {
         }
     }
 
-    fn source(&self, data: DataId) -> Built {
-        let found = self.cache.entry(self.view, data, Build::Built, self.chain);
+    fn source(&self, data: DataId, overrides: &ParameterOverrides) -> Built {
+        let key = Key::new(self.view, data, Build::Built, overrides);
+        let found = self.cache.entry(self.view, key.clone(), self.chain);
         for read in found.reads.iter() {
             self.note(*read);
         }
         let mut sources = self.sources.borrow_mut();
-        if sources.iter().all(|(recorded, _)| *recorded != data) {
-            sources.push((data, found.value.clone()));
+        if sources.iter().all(|(recorded, _)| *recorded != key) {
+            sources.push((key, found.value.clone()));
         }
         drop(sources);
         if found.looped {
@@ -108,13 +110,18 @@ impl<'a> Inputs<'a> {
 }
 
 impl Sources for Inputs<'_> {
-    fn built(&self, data: DataId) -> Result<Arc<BuiltModel>, SourceError> {
+    fn built(
+        &self,
+        data: DataId,
+        overrides: &ParameterOverrides,
+    ) -> Result<Arc<BuiltModel>, SourceError> {
         self.note(Read::Placeable {
             host: self.host,
             source: data,
         });
         insertable(self.tracked, self.host, data)?;
-        self.source(data).map(|shown| Arc::clone(shown.model()))
+        self.source(data, overrides)
+            .map(|shown| Arc::clone(shown.model()))
     }
 }
 

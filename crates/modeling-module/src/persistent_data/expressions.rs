@@ -1,5 +1,5 @@
 use super::{PersistentData, Step};
-use crate::expression::{Expression, Parameter};
+use crate::expression::{Expression, Parameter, ParameterOverrides};
 use crate::number::Input;
 use crate::operation::{ModelingOperation, Operation};
 use crate::step_error::InputError;
@@ -32,6 +32,32 @@ impl PersistentData {
             }
         }
         (Cow::Owned(resolved), error)
+    }
+
+    /// The overrides of `overrides` that change a parameter of this document.
+    #[must_use]
+    pub fn effective_overrides(&self, overrides: &ParameterOverrides) -> ParameterOverrides {
+        overrides
+            .iter()
+            .filter(|(id, expression)| {
+                self.parameters
+                    .iter()
+                    .any(|p| p.id == **id && p.expression != **expression)
+            })
+            .map(|(id, expression)| (*id, expression.clone()))
+            .collect()
+    }
+
+    /// This document with the parameters of `overrides` reading their override.
+    #[must_use]
+    pub fn overridden(&self, overrides: &ParameterOverrides) -> Self {
+        let mut overridden = self.clone();
+        for parameter in &mut overridden.parameters {
+            if let Some(expression) = overrides.get(&parameter.id) {
+                parameter.expression = expression.clone();
+            }
+        }
+        overridden
     }
 
     /// Every expression of the document: parameters first, then step inputs.

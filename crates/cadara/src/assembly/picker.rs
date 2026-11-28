@@ -77,6 +77,7 @@ impl AssemblyWorkspace {
             name: String::new(),
             placement,
             grounded: Self::assembly(&cx.read()).instances().is_empty(),
+            overrides: modeling_module::expression::ParameterOverrides::new(),
         };
         self.open_draft(cx, DraftItem::Instance(instance), true);
     }

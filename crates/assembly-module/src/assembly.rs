@@ -2,6 +2,7 @@
 
 use crate::joint::{Joint, JointChange};
 use modeling_module::body::BodyId;
+use modeling_module::expression::ParameterOverrides;
 use modeling_module::placement::Placement;
 use module::DataSection;
 use project::DataId;
@@ -27,6 +28,8 @@ pub struct Instance {
     pub placement: Placement,
     /// Joints never move a grounded instance.
     pub grounded: bool,
+    /// Values the placed part builds with in place of its parameters' own.
+    pub overrides: ParameterOverrides,
 }
 
 /// What of its source an instance places.
@@ -51,6 +54,7 @@ pub enum InstanceChange {
     SetGrounded(bool),
     SetTarget(InstanceTarget),
     Rename(String),
+    SetOverrides(ParameterOverrides),
 }
 
 impl Instance {
@@ -60,6 +64,7 @@ impl Instance {
             InstanceChange::SetGrounded(grounded) => self.grounded = grounded,
             InstanceChange::SetTarget(target) => self.target = target,
             InstanceChange::Rename(name) => self.name = name,
+            InstanceChange::SetOverrides(overrides) => self.overrides = overrides,
         }
     }
 }
@@ -209,6 +214,7 @@ impl DataSection for Assembly {
                 InstanceChange::SetGrounded(false) => "Unground part",
                 InstanceChange::SetTarget(_) => "Set placed body",
                 InstanceChange::Rename(_) => "Rename part",
+                InstanceChange::SetOverrides(_) => "Set part parameters",
             },
             AssemblyTransaction::RemoveInstance(_) => "Remove part",
             AssemblyTransaction::AddJoint(_) => "Add joint",
