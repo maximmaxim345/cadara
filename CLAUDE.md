@@ -866,6 +866,12 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   ("Pick what to dimension first", `PartWorkspace::drop_sketch_typing`).
   Sketch notices like this float above the suggestion bar
   (`Panels::notice`), so the dialog never moves.
+- A click on a Parameters row's value opens the row with the value
+  selected, a double click on the row with the name selected, and Tab
+  from the name selects the value, so typing replaces it. A new row's
+  fields read Name and Value. A plain number shows the unit the inputs
+  reading it take, directly or through other parameters (mm when nothing
+  reads it, none when they disagree or take a count).
 - The suggestion bar (`part/suggestions.rs`, `Panels::suggestions`) floats
   at the bottom center: the selection's name and up to three tiles, the
   first entries of a fixed list per kind of selection that the selection

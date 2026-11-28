@@ -69,7 +69,7 @@ pub use gallery::{all_tools_button, tool_gallery};
 pub use grab::grab;
 pub use hit_area::hit_area;
 pub use icon::{eye_toggle, icon, icon_toggle, inline_icon, Icon};
-pub use inline_text::{commit_outside, inline_text};
+pub use inline_text::{commit_outside, inline_text, inline_text_hint};
 pub use menu::{bounded_context_menu, context_menu, menu_item, menu_separator, MenuItem};
 pub use overflow::{anchored, overflow};
 pub use panel::{

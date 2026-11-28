@@ -95,6 +95,20 @@ fn changing_a_parameter_rebuilds_the_extrude_using_it() {
 }
 
 #[test]
+fn parameter_units_follow_readers_through_other_parameters() {
+    let mut pd = PersistentData::default();
+    cube(&mut pd, 0.0, 1);
+    pd.apply(ModelingTransaction::SetParameter(Parameter::new("a", "3")));
+    pd.apply(ModelingTransaction::SetParameter(Parameter::new(
+        "b", "a * 2",
+    )));
+    with_depth(&mut pd, "b");
+    pd.apply(ModelingTransaction::SetParameter(Parameter::new("c", "4")));
+    assert_eq!(pd.parameter_units("a", None), vec![Unit::Millimeter]);
+    assert!(pd.parameter_units("c", None).is_empty());
+}
+
+#[test]
 fn parameter_uses_follow_parameters_and_skip_inputs_the_step_lost() {
     let mut pd = PersistentData::default();
     cube(&mut pd, 0.0, 1);

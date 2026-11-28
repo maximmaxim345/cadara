@@ -1,6 +1,6 @@
 use super::{PersistentData, Step};
 use crate::expression::{Expression, Parameter};
-use crate::number::Input;
+use crate::number::{Input, Unit};
 use crate::operation::{ModelingOperation, Operation};
 use crate::step_error::InputError;
 use std::borrow::Cow;
@@ -83,6 +83,33 @@ impl PersistentData {
             })
             .map(|s| s.id)
             .collect()
+    }
+
+    /// The units of the step inputs reading parameter `name` directly or through other
+    /// parameters, with `draft` in place of its step.
+    #[must_use]
+    pub fn parameter_units(&self, name: &str, draft: Option<&Step>) -> Vec<Unit> {
+        let using = self.reading(name);
+        let new_draft = draft.filter(|d| self.steps.iter().all(|s| s.id != d.id));
+        let mut units = vec![];
+        for step in self
+            .steps
+            .iter()
+            .map(|s| draft.filter(|d| d.id == s.id).unwrap_or(s))
+            .chain(new_draft)
+        {
+            for (input, expression) in step.live_expressions() {
+                let unit = input.unit(&step.operation);
+                if !units.contains(&unit)
+                    && crate::expression::names(&expression.text)
+                        .iter()
+                        .any(|n| using.contains(n))
+                {
+                    units.push(unit);
+                }
+            }
+        }
+        units
     }
 }
 

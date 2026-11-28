@@ -348,12 +348,49 @@ impl PartWorkspace {
         );
     }
 
+    /// The unit the fields reading a value without a unit take it in: a length while
+    /// nothing reads it, `None` for counts or fields of different units.
+    fn plain_unit(cx: &ViewCx<'_>, parameter: &Parameter) -> Option<Unit> {
+        let parameters = Self::persistent(cx).parameters();
+        parameter
+            .expression
+            .evaluate(Unit::Count, parameters)
+            .ok()?;
+        let units =
+            Self::persistent(cx).parameter_units(&parameter.name, Self::draft(cx).map(|d| &d.step));
+        match units.as_slice() {
+            [] => Some(Unit::Millimeter),
+            [unit @ (Unit::Millimeter | Unit::Degree)] => Some(*unit),
+            _ => None,
+        }
+    }
+
+    /// The expression of a row, with the unit it is read in after a number without one.
+    fn parameter_expression_text(cx: &ViewCx<'_>, parameter: &Parameter) -> String {
+        let text = &parameter.expression.text;
+        match Self::plain_unit(cx, parameter) {
+            Some(unit) if expression::is_literal(text) => {
+                format!("{text} {}", parameter.expression.units.suffix(unit))
+            }
+            _ => text.clone(),
+        }
+    }
+
     /// The value next to a row, unless the expression is a plain number.
     fn parameter_value_text(cx: &ViewCx<'_>, parameter: &Parameter) -> Option<String> {
         if expression::is_literal(&parameter.expression.text) {
             return None;
         }
-        let value = expression::parameter_value(&parameter.name, Self::persistent(cx).parameters());
+        let parameters = Self::persistent(cx).parameters();
+        if let Some(unit) = Self::plain_unit(cx, parameter) {
+            let value = parameter.expression.evaluate(unit, parameters).ok()?;
+            return Some(format!(
+                "= {} {}",
+                Self::value_text(cx, unit, value),
+                Self::units(cx).suffix(unit)
+            ));
+        }
+        let value = expression::parameter_value(&parameter.name, parameters);
         Some(match value {
             Ok(value) => format!(
                 "= {}",
@@ -371,8 +408,9 @@ impl PartWorkspace {
         use icara::theme::{DANGER, TEXT_CAPTION};
         use iced::widget::{column, row, text};
 
-        let field = |id, value: &'a str, on_input: fn(String) -> ParamMessage, portion| {
-            let input = icara::inline_text(
+        let field = |id, hint, value: &'a str, on_input: fn(String) -> ParamMessage, portion| {
+            let input = icara::inline_text_hint(
+                hint,
                 id,
                 value,
                 move |t| Message::Params(on_input(t)),
@@ -389,9 +427,10 @@ impl PartWorkspace {
             )
         };
         let fields = row![
-            field(NAME_FIELD, &edit.name, ParamMessage::NameInput, 2),
+            field(NAME_FIELD, "Name", &edit.name, ParamMessage::NameInput, 2),
             field(
                 EXPRESSION_FIELD,
+                "Value",
                 &edit.expression,
                 ParamMessage::ExpressionInput,
                 3
@@ -427,7 +466,7 @@ impl PartWorkspace {
                     .size(icara::theme::TEXT_ROW)
                     .width(iced::Length::FillPortion(2)),
                 icara::tap_area(
-                    text(parameter.expression.text.clone())
+                    text(Self::parameter_expression_text(cx, parameter))
                         .size(icara::theme::TEXT_ROW)
                         .width(iced::Length::FillPortion(3)),
                 )

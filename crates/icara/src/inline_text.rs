@@ -14,7 +14,18 @@ pub fn inline_text<'a, Message: Clone + 'a>(
     on_input: impl Fn(String) -> Message + 'a,
     on_submit: Message,
 ) -> text_input::TextInput<'a, Message> {
-    text_input("", value)
+    inline_text_hint("", id, value, on_input, on_submit)
+}
+
+/// An [`inline_text`] showing `placeholder` while it is empty.
+pub fn inline_text_hint<'a, Message: Clone + 'a>(
+    placeholder: &str,
+    id: impl Into<iced::widget::Id>,
+    value: &str,
+    on_input: impl Fn(String) -> Message + 'a,
+    on_submit: Message,
+) -> text_input::TextInput<'a, Message> {
+    text_input(placeholder, value)
         .id(id)
         .on_input(on_input)
         .on_submit(on_submit)
