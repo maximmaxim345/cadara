@@ -353,6 +353,84 @@ sketch point drags), joint limits, Planar and Ball, turning a free part by
 drag, snapping a free drag onto faces, a reason shown when a held part
 won't move.
 
+## 8. Dragging documents from Projects onto an assembly
+
+Fusion drags a design from its Data Panel into the canvas,
+the drop places it there and Move opens. CADara keeps its documents on
+the Projects page, so the drag starts there and lands on an Assembly
+through the tab strip, which sits above both pages on Wide and Medium.
+
+What the user does:
+1. On the Projects page, drag a Part or Assembly row (more than 4 px with
+   a mouse, a long press and then a move with a finger), or an inline part
+   row under its assembly. The faded row follows the cursor as when it
+   moves into a folder.
+2. Over a document tab, the tab says whether it takes the drop: an
+   Assembly tab that can place the document gets an `ACCENT` outline,
+   any other tab none, tab tips hide during the drag, and a line under the faded row says why it
+   refuses (below).
+3. Drop on the Assembly tab: the tab comes to the front and the Insert
+   draft opens with the document placed beside the parts already there,
+   as Insert places it (section 1, step 5).
+4. Or hold the drag over the Assembly tab for 0.5 s: the tab comes to the
+   front (like a collapsed folder opening during a drag, or a browser tab
+   during a drag), and the drag goes on over its view. Dropping on the
+   free view, where no panel, dialog or the header covers it, places the
+   document under the cursor and opens the Insert draft.
+5. The Insert draft is the same as from the picker: manipulator, Position
+   and Rotation fields, Accept stores one undo step, Cancel leaves nothing.
+   The first part of an empty assembly is grounded, as always. Like the
+   picker, the drop closes Measure and Section and ends Box select.
+
+Dropping anywhere else (the header, a panel, a refusing tab, the Projects
+page outside its folders) does nothing. Esc cancels the drag on either
+page, and so does a lost finger.
+
+Under the cursor: the part's origin sits on the ground plane (world XY)
+where the cursor ray meets it, rounded to the 0.01 mm the Position fields
+show. Insert places a part by its origin too, so a part keeps the height
+it was modeled at, and the drop needs no build of the part, so a part
+still building lands under the cursor as well. When the ray runs along
+the plane or meets it behind the camera, the plane through the view's
+center facing the camera takes its place. The part keeps its own
+rotation. A drop over another part lands on the ground plane too: Move
+then puts it where it goes.
+
+Refused, with the line under the faded row:
+- a Part tab: "Only an assembly places parts"
+- the assembly itself: "An assembly can't be placed in itself"
+- the loop rule, an assembly that uses this one: "Crankshaft already uses
+  this assembly"
+- an inline part of another assembly: "Leg belongs to Table"
+- a document whose content is gone: "Bracket has nothing to place"
+- a tab of another project: "Assemblies place documents of their own
+  project"
+- an assembly with an open dialog: "Press Accept or Cancel in the open
+  dialog first"
+- a folder: "Drag a document to place it"
+
+Only tabs that would take the drop come to the front on a hold, so a
+refusing tab never takes over the page.
+
+Stored: nothing new. The drop opens the Insert draft, and Accept stores
+the instance as Insert does.
+
+Left out: a ghost of the part following the cursor in the view, snapping
+onto a face under the cursor (section 1, Path B step 2), drops on Compact
+and Phone (no tab strip on the Projects page there, the document switcher
+takes no drops), a hold on the Projects tab taking the drag back, dragging
+several rows at once, and drags from the Insert picker or a `+ Insert`
+browser.
+
+Choices made where the request left one open, after Fusion:
+- The drop opens the Insert draft with its manipulator at once, like
+  Fusion opening Move after a drop, so the drop never stores anything on
+  its own.
+- A drop in the view lands under the cursor, a drop on the tab beside the
+  parts, since the tab has no point in the scene.
+- The hold switches tabs because CADara has no Data Panel beside the
+  view, the tab strip is the way from the Projects page to the document.
+
 ## icara mapping
 
 Existing: `panel` (Insert, Move, Joint), `segment_button` (motion type),
