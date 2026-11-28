@@ -240,7 +240,7 @@ impl PartWorkspace {
             sources: Vec::new(),
             kind: layouts[slot(kind)].clone(),
         };
-        pattern.sources = cx
+        let mut picks: Vec<Uuid> = cx
             .viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
@@ -249,11 +249,28 @@ impl PartWorkspace {
             .unwrap_or_default()
             .into_iter()
             .filter_map(|pick| match pick {
-                SketchPick::Entity(id) if pattern.can_copy(&sketch, id) => Some(id),
-                _ => None,
+                SketchPick::Entity(id) => Some(id),
+                SketchPick::Point(_) => None,
             })
             .collect();
-        let field = if pattern.sources.is_empty() {
+        // A selected construction line is the mirror line, as construction lines rarely get copied.
+        let axis = (kind == PatternType::Mirror)
+            .then(|| {
+                picks.iter().rev().copied().find(|id| {
+                    sketch.construction.contains(id)
+                        && matches!(sketch.entity(*id), Some(SketchEntity::Line { .. }))
+                })
+            })
+            .flatten();
+        if let Some(axis) = axis {
+            picks.retain(|id| *id != axis);
+            pattern.kind = PatternKind::Mirror { axis };
+        }
+        pattern.sources = picks
+            .into_iter()
+            .filter(|id| pattern.can_copy(&sketch, *id))
+            .collect();
+        let field = if pattern.sources.is_empty() || axis.is_some() {
             PatternField::Curves
         } else {
             match kind {

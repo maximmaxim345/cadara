@@ -809,8 +809,9 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   (`selection::Preselection`): each field in dialog order takes the picks it
   can hold that no earlier field took, picks no field holds are ignored.
   Faces stand for their edges in Fillet and Chamfer, a selected Parts row
-  for its body in Pattern (which then copies Bodies) and Move, and Extrude
-  takes selected regions over faces. The selection, the Parts row included,
+  for its body in Pattern (which then copies Bodies) and Move, Extrude
+  takes selected regions over faces, and a sketch Mirror takes a selected
+  construction line as its mirror line. The selection, the Parts row included,
   ends once the tool opens. The dialog then picks into its first empty
   field, else into its first field when picking there keeps the preview
   (regions and sketch curves). Editing a step opens it the same way, the
