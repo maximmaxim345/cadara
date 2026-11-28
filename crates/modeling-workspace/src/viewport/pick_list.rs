@@ -54,6 +54,8 @@ pub struct PickList {
     pub hovered: Option<usize>,
     /// A finger held the press.
     pub touch: bool,
+    /// Whether the press that opened the list is still down, so its release picks the hovered entry.
+    pub held: bool,
     bounds: iced::Rectangle,
 }
 
@@ -91,6 +93,7 @@ pub fn open(
         candidates,
         hovered: None,
         touch: state.pointer_touch,
+        held: state.recognizer.holding(),
         bounds,
     });
     clear_hover(state);
@@ -224,6 +227,18 @@ pub fn choose(state: &mut ModelingViewportState, index: usize) {
     clear_hover(state);
     if let Some(candidate) = list.candidates.into_iter().nth(index) {
         apply_candidate(state, candidate, list.bounds);
+    }
+}
+
+/// The press that opened the list came up: picks the entry it was released on, like Fusion.
+pub fn release(state: &mut ModelingViewportState) {
+    let Some(list) = &mut state.pick_list else {
+        return;
+    };
+    if std::mem::take(&mut list.held) {
+        if let Some(index) = list.hovered {
+            choose(state, index);
+        }
     }
 }
 

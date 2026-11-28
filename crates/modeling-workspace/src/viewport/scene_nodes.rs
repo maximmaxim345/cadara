@@ -253,6 +253,9 @@ pub fn run(
         // The open pick list shows its hovered entry and takes no clicks.
         if state.pick_list.is_some() {
             state.cursor_position = gesture.position;
+            if matches!(gesture.kind, GestureKind::Tap | GestureKind::DragEnd) {
+                pick_list::release(&mut state);
+            }
             continue;
         }
         // Only plain selection opens or fits on a double tap, drawing and pick fields take two taps.

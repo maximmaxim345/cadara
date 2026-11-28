@@ -345,9 +345,10 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   curves of shown sketches and, while a Plane field picks, every plane.
   Hovering an entry shows it in the view, choosing it picks it like a
   click (the body entry selects its Parts row), and the release of the
-  held press clicks nothing. Entries that would read alike are numbered in
-  list order ("Edge 2 of Extrude 1"). A finger's list opens 56 px above the
-  finger (else below, right or left of it), a mouse's beside the cursor.
+  held press picks the entry it lands on, like Fusion, else nothing.
+  Entries that would read alike are numbered in list order ("Edge 2 of
+  Extrude 1"). A finger's list opens 56 px above the finger (else below,
+  right or left of it), a mouse's beside the cursor.
   Sketch mode has no pick list.
 - A sketch hides once a built step builds from its regions or curves
   (Extrude, Revolve, Sweep profile and path, Loft sections), like in Fusion.
