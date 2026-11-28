@@ -326,6 +326,7 @@ impl AssemblyWorkspace {
                 Self::commit_tx(
                     cx,
                     AssemblyTransaction::SetParameter(Parameter {
+                        id: Uuid::new_v4(),
                         name: name.clone(),
                         expression: Expression::new(text, UNITS),
                     }),

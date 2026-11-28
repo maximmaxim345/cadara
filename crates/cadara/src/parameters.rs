@@ -3,6 +3,7 @@
 use icara::menu_item;
 use modeling_module::expression::{self, AngleUnit, Expression, Parameter, Units};
 use modeling_module::number::Unit;
+use uuid::Uuid;
 
 pub const NAME_FIELD: &str = "parameter-name";
 pub const EXPRESSION_FIELD: &str = "parameter-expression";
@@ -134,6 +135,7 @@ fn edited(own: &[Parameter], edit: &ParamEdit, units: Units) -> Vec<Parameter> {
         })
         .collect();
     parameters.push(Parameter {
+        id: Uuid::nil(),
         name: name.to_string(),
         expression: Expression::new(edit.expression.trim(), units),
     });
@@ -197,6 +199,7 @@ pub fn saved(own: &[Parameter], edit: ParamEdit, units: Units) -> Saved {
     let set = match old {
         Some(old) if old.expression.text == text => None,
         _ => Some(Parameter {
+            id: old.map_or_else(Uuid::new_v4, |p| p.id),
             name: edit.original.clone().unwrap_or_else(|| name.clone()),
             expression: Expression::new(text, units),
         }),

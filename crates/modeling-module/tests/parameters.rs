@@ -485,3 +485,62 @@ fn a_parameter_resizes_a_tangent_chain_and_its_lines_follow() {
         );
     }
 }
+
+#[test]
+fn a_parameter_keeps_its_id_through_new_values_and_renames() {
+    let mut pd = PersistentData::default();
+    let length = Parameter::new("length", "60 mm");
+    pd.apply(ModelingTransaction::SetParameter(length.clone()));
+    pd.apply(ModelingTransaction::SetParameter(Parameter::new(
+        "length", "80 mm",
+    )));
+    pd.apply(ModelingTransaction::RenameParameter {
+        from: "length".into(),
+        to: "span".into(),
+    });
+    let parameter = &pd.parameters()[0];
+    assert_eq!(
+        (
+            parameter.id,
+            parameter.name.as_str(),
+            parameter.expression.text.as_str()
+        ),
+        (length.id, "span", "80 mm")
+    );
+}
+
+#[test]
+fn a_parameter_saved_without_an_id_loads_with_the_same_id_and_saves_without_one() {
+    let saved = r#"{"name":"length","expression":{"text":"60 mm","units":{"length":"Millimeter","angle":"Degree"}}}"#;
+    let first: Parameter = serde_json::from_str(saved).expect("a 0.1 parameter loads");
+    let second: Parameter = serde_json::from_str(saved).expect("a 0.1 parameter loads");
+    assert_eq!(
+        (
+            first.id == second.id,
+            serde_json::to_string(&first).expect("it saves")
+        ),
+        (true, saved.to_string())
+    );
+}
+
+#[test]
+fn a_new_parameter_under_a_renamed_ones_old_name_takes_another_id_on_every_replay() {
+    let loaded = |name: &str| -> Parameter {
+        serde_json::from_str(&format!(
+            r#"{{"name":"{name}","expression":{{"text":"1 mm","units":{{"length":"Millimeter","angle":"Degree"}}}}}}"#
+        ))
+        .expect("a 0.1 parameter loads")
+    };
+    let replay = || {
+        let mut pd = PersistentData::default();
+        pd.apply(ModelingTransaction::SetParameter(loaded("a")));
+        pd.apply(ModelingTransaction::RenameParameter {
+            from: "a".into(),
+            to: "b".into(),
+        });
+        pd.apply(ModelingTransaction::SetParameter(loaded("a")));
+        pd.parameters().iter().map(|p| p.id).collect::<Vec<_>>()
+    };
+    let ids = replay();
+    assert_eq!((ids.len(), ids[0] != ids[1], replay()), (2, true, ids));
+}

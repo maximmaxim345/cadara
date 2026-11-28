@@ -23,11 +23,15 @@ impl Parameters {
         self.0.is_empty()
     }
 
-    /// Replaces the parameter with the same name, else adds it.
-    pub fn set(&mut self, parameter: Parameter) {
+    /// Sets the expression of the parameter with the same name, else adds it, under another
+    /// id derived from its own while that one is taken.
+    pub fn set(&mut self, mut parameter: Parameter) {
         if let Some(slot) = self.0.iter_mut().find(|p| p.name == parameter.name) {
-            *slot = parameter;
+            slot.expression = parameter.expression;
         } else {
+            while self.0.iter().any(|p| p.id == parameter.id) {
+                parameter.id = expression::next_id(parameter.id);
+            }
             self.0.push(parameter);
         }
     }
@@ -114,6 +118,7 @@ impl Parameters {
                 expression::parameter_literal(&p.name, &self.0).map_or_else(
                     || p.clone(),
                     |value| Parameter {
+                        id: p.id,
                         name: p.name.clone(),
                         expression: Expression::new(value, Units::default()),
                     },

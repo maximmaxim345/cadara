@@ -269,6 +269,7 @@ impl PartWorkspace {
         Self::commit_tx(
             cx,
             ModelingTransaction::SetParameter(Parameter {
+                id: Uuid::new_v4(),
                 name: name.to_string(),
                 expression: Expression::new(text, units),
             }),

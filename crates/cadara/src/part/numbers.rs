@@ -231,6 +231,7 @@ impl PartWorkspace {
             .iter()
             .filter_map(|p| {
                 Some(ModelingTransaction::SetParameter(Parameter {
+                    id: p.id,
                     name: p.name.clone(),
                     expression: explicit(&p.expression, None)?,
                 }))
