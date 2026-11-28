@@ -177,6 +177,9 @@ pub fn render_shape(shape: &occara::shape::Shape) -> Option<Vec<u8>> {
     if shape.is_null() {
         return None;
     }
+    // Threads of the native build mesh a copy, never the triangulations the views share.
+    #[cfg(not(target_arch = "wasm32"))]
+    let shape = &shape.deep_copy();
     let mesh = shape.mesh();
     let indices = mesh.indices();
     if indices.is_empty() {
