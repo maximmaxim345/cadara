@@ -163,10 +163,7 @@ impl ValueHandle {
             HandleShape::Arrow { zero, direction } | HandleShape::Knob { zero, direction } => {
                 zero + direction * value as f32
             }
-            HandleShape::Arc { center, axis, from } => {
-                let turn = Quat::from_axis_angle(axis.normalize(), (value as f32).to_radians());
-                center + turn * (from - center)
-            }
+            HandleShape::Arc { center, axis, from } => turned(center, axis, from, value as f32),
         }
     }
 
@@ -385,15 +382,7 @@ impl ValueDrag {
                 let moved = along_axis(&ray, at, unit)? - along_axis(&self.press, at, unit)?;
                 start + f64::from(moved / direction.length())
             }
-            HandleShape::Arc { center, axis, from } => {
-                let axis = axis.try_normalize()?;
-                let hub = center + axis * axis.dot(from - center);
-                let from = on_plane(&self.press, hub, axis)? - hub;
-                let to = on_plane(&ray, hub, axis)? - hub;
-                let wrapped = f64::from(axis.dot(from.cross(to)).atan2(from.dot(to))).to_degrees();
-                self.turned += (wrapped - self.turned + 180.0).rem_euclid(360.0) - 180.0;
-                start + self.turned
-            }
+            HandleShape::Arc { center, axis, from } => start + self.turn(&ray, center, axis, from)?,
         };
         let step = (!fine).then(|| self.handle.step_at(raw, self.floor));
         let value = step.map_or(raw, |step| (raw / step).round() * step);
@@ -412,6 +401,23 @@ impl ValueDrag {
             signed: self.handle.signed(),
         })
     }
+
+    /// Degrees the cursor on `ray` turned about `axis` through `center` since the press, unwrapped across drags past a half turn.
+    fn turn(&mut self, ray: &Ray, center: Vec3, axis: Vec3, from: Vec3) -> Option<f64> {
+        let axis = axis.try_normalize()?;
+        let hub = center + axis * axis.dot(from - center);
+        let from = on_plane(&self.press, hub, axis)? - hub;
+        let to = on_plane(ray, hub, axis)? - hub;
+        let wrapped = f64::from(axis.dot(from.cross(to)).atan2(from.dot(to))).to_degrees();
+        self.turned += (wrapped - self.turned + 180.0).rem_euclid(360.0) - 180.0;
+        Some(self.turned)
+    }
+}
+
+/// `from` turned `degrees` about `axis` through `center`.
+fn turned(center: Vec3, axis: Vec3, from: Vec3, degrees: f32) -> Vec3 {
+    let turn = Quat::from_axis_angle(axis.normalize(), degrees.to_radians());
+    center + turn * (from - center)
 }
 
 /// Starts a handle drag when the press lands within `grab_px` of the handle.
