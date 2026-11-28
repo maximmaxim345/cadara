@@ -8,7 +8,7 @@ use crate::part::numbers::{Field, Input, Unit};
 use crate::part::sketch::SketchMessage;
 use crate::part::sketch_plane::PlanePick;
 
-use modeling_module::operation::sketch::{Sketch, SketchChange, SketchPlane};
+use modeling_module::operation::sketch::{Sketch, SketchChange};
 use modeling_module::operation::sketch_solve::solve_sketch;
 use modeling_module::operation::ModelingOperation;
 use sketch_solver::{ConstraintState, SolveStatus};
@@ -40,27 +40,14 @@ impl PartWorkspace {
         .spacing(3)]
         .spacing(8);
         let offset_error = self.offset_error(cx);
-        let origin_plane = matches!(
-            sketch.plane,
-            SketchPlane::World(_) | SketchPlane::Offset { .. }
-        );
-        if origin_plane && self.plane_pick.is_none() {
+        if self.plane_pick.is_none() {
             body = body.push(self.number_field(
                 cx,
                 Field::SketchOffset,
-                "Offset from plane",
+                "Offset",
                 &self.offset_input,
                 Some(Message::Sketch(SketchMessage::CommitSketchOffset)),
                 None,
-            ));
-        } else {
-            body = body.push(icara::tooltip(
-                icara::value_field(
-                    "Offset from plane",
-                    &self.offset_input,
-                    Self::units(cx).length.suffix(),
-                ),
-                "Offsets work on origin planes. Use a Datum plane for other offsets.",
             ));
         }
         if self.plane_pick.is_none() && !sketch.entities.is_empty() {
@@ -119,16 +106,7 @@ impl PartWorkspace {
                 .iter()
                 .find(|(input, _)| *input == Input::SketchOffset)
                 .map_or_else(
-                    || {
-                        Self::value_text(
-                            cx,
-                            Unit::Millimeter,
-                            match sketch.plane {
-                                SketchPlane::Offset { distance, .. } => distance,
-                                _ => 0.0,
-                            },
-                        )
-                    },
+                    || Self::value_text(cx, Unit::Millimeter, sketch.plane.offset()),
                     |(_, expression)| expression.text.clone(),
                 ),
         )
@@ -141,7 +119,7 @@ impl PartWorkspace {
         }
     }
 
-    /// Moves an origin-plane sketch along its normal by the typed offset.
+    /// Moves the sketch along its plane's normal by the typed offset.
     pub(crate) fn commit_sketch_offset(&mut self, cx: &mut Cx<'_>) {
         if Self::offset_text(&cx.read()).as_ref() == Some(&self.offset_input) {
             return;
@@ -156,9 +134,7 @@ impl PartWorkspace {
         let ModelingOperation::Sketch(sketch) = &step.operation else {
             return;
         };
-        let Some(plane) = sketch.plane.with_offset(distance) else {
-            return;
-        };
+        let plane = sketch.plane.with_offset(distance);
         let expression = Self::typed_expression(&cx.read(), &self.offset_input);
         if plane == sketch.plane {
             self.type_draft_expression(cx, None, step.id, Input::SketchOffset, expression);

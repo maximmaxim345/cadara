@@ -54,10 +54,7 @@ fn placement_turns_and_mirrors_the_image_in_its_plane() {
             center: [5.0, 0.0],
             rotation_deg: 90.0,
             flipped: true,
-            ..image(SketchPlane::Offset {
-                base: Plane::XY,
-                distance: 3.0,
-            })
+            ..image(SketchPlane::World(Plane::XY).with_offset(3.0))
         }),
     );
     // A quarter turn runs the 2 x 1 image's width along Y, the flip puts its left edge at +Y.

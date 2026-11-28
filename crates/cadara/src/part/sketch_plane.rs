@@ -60,7 +60,7 @@ impl PartWorkspace {
         let current = Self::draft(&cx.read())
             .filter(|_| pick == PlanePick::Change)
             .and_then(|d| match &d.step.operation {
-                ModelingOperation::Sketch(sketch) => Some(sketch.plane.clone()),
+                ModelingOperation::Sketch(sketch) => Some(sketch.plane.base().clone()),
                 _ => None,
             });
         Self::commit(cx, |data, cb| {
@@ -120,7 +120,10 @@ impl PartWorkspace {
             return;
         };
         let step_id = draft.step.id;
-        let plane = for_sketch(plane);
+        let plane = match &draft.step.operation {
+            ModelingOperation::Sketch(sketch) => sketch.plane.with_base(&for_sketch(plane)),
+            _ => for_sketch(plane),
+        };
         Self::commit(cx, |data, cb| {
             if pick == PlanePick::Change {
                 data.apply_session(SessionChange::CheckpointDraft, cb);
@@ -191,9 +194,10 @@ impl PartWorkspace {
     /// What the drafted sketch sits on, for the dialog chip.
     pub(crate) fn sketch_plane_label(cx: &ViewCx<'_>, plane: &SketchPlane) -> String {
         match plane {
-            SketchPlane::World(plane) | SketchPlane::Offset { base: plane, .. } => {
+            SketchPlane::World(plane) => {
                 Self::plane_candidate_label(cx, &PlaneCandidate::World(*plane))
             }
+            SketchPlane::Offset { base, .. } => Self::sketch_plane_label(cx, base),
             SketchPlane::Datum(id) => Self::plane_candidate_label(cx, &PlaneCandidate::Datum(*id)),
             SketchPlane::Face { reference, .. } => Self::steps(cx)
                 .into_iter()
@@ -227,8 +231,8 @@ impl PartWorkspace {
             icara::segment_button(
                 label,
                 matches!(
-                    current,
-                    Some(SketchPlane::World(p) | SketchPlane::Offset { base: p, .. }) if *p == plane
+                    current.map(SketchPlane::base),
+                    Some(SketchPlane::World(p)) if *p == plane
                 ),
                 Some(Message::Draft(crate::part::params::DraftMessage::SetPlane(
                     SketchPlane::World(plane),

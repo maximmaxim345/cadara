@@ -3,7 +3,7 @@ use modeling_module::operation::extrude::{
     Extrude, ExtrudeChange, ExtrudeExtent, ExtrudeMode, RegionSelection,
 };
 use modeling_module::operation::sketch::{
-    Plane, PlaneFrame, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
+    Plane, PlaneFrame, Point2D, Sketch, SketchChange, SketchEntity, SketchPlane, SketchPoint,
 };
 use modeling_module::operation::{ModelingChange, ModelingOperation};
 use modeling_module::persistent_data::{Delete, ModelingTransaction, PersistentData};
@@ -93,10 +93,7 @@ fn sketch_on_offset_plane_extrudes_from_the_offset() {
         &mut pd,
         SKETCH1,
         ModelingOperation::Sketch(square(
-            SketchPlane::Offset {
-                base: Plane::XY,
-                distance: 0.3,
-            },
+            SketchPlane::World(Plane::XY).with_offset(0.3),
             0.0,
             0.0,
             1.0,
@@ -226,6 +223,43 @@ fn face_sketch_follows_the_moved_face() {
     assert!(
         (hi - 1.0).abs() < 1e-6,
         "boss follows the face to z = 0.8 + 0.2: top {hi}"
+    );
+}
+
+#[test]
+fn offset_face_sketch_follows_the_moved_face() {
+    let mut pd = face_sketch_model();
+    let sketch = Uuid::from_u128(300);
+    let plane = SketchPlane::Face {
+        reference: Box::new(top_cap_ref()),
+        frame_hint: PlaneFrame {
+            origin_hint: [0.5, 0.5, 0.5],
+            x_hint: [1.0, 0.0, 0.0],
+        },
+    }
+    .with_offset(0.3);
+    pd.apply(ModelingTransaction::Edit {
+        step_id: sketch,
+        change: ModelingChange::Sketch(SketchChange::SetPlane(plane.clone())),
+    });
+    assert!(
+        ModelingOperation::Sketch(square(plane, 0.0, 0.0, 1.0, 30))
+            .referenced_steps()
+            .contains(&Uuid::from_u128(EXTRUDE1)),
+        "an offset face plane depends on the face's step"
+    );
+    pd.apply(ModelingTransaction::Edit {
+        step_id: Uuid::from_u128(EXTRUDE1),
+        change: ModelingChange::Extrude(ExtrudeChange::SetExtent(ExtrudeExtent::Blind {
+            depth: 0.8,
+        })),
+    });
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    let (_, hi) = bbox_z(&pd);
+    assert!(
+        (hi - 1.3).abs() < 1e-6,
+        "boss starts 0.3 above the face at z = 0.8: top {hi}"
     );
 }
 

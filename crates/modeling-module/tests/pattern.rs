@@ -242,10 +242,7 @@ fn mirrored_bump() -> PersistentData {
         &mut pd,
         BUMP_SKETCH,
         ModelingOperation::Sketch(rectangle_sketch(
-            SketchPlane::Offset {
-                base: Plane::XY,
-                distance: 0.3,
-            },
+            SketchPlane::World(Plane::XY).with_offset(0.3),
             40,
             [(0.5, 0.25), (1.0, 0.25), (1.0, 0.75), (0.5, 0.75)],
         )),
@@ -259,10 +256,7 @@ fn mirrored_bump() -> PersistentData {
                 Uuid::from_u128(BUMP_SKETCH),
                 Uuid::from_u128(BUMP_EXTRUDE),
             ]),
-            plane: SketchPlane::Offset {
-                base: Plane::YZ,
-                distance: 1.0,
-            },
+            plane: SketchPlane::World(Plane::YZ).with_offset(1.0),
         }),
     );
     pd
@@ -366,10 +360,7 @@ fn mirror_through_the_feature_does_not_warn() {
         PATTERN,
         ModelingOperation::Pattern(Pattern::Mirror {
             source: PatternSource::Features(vec![Uuid::from_u128(HOLE)]),
-            plane: SketchPlane::Offset {
-                base: Plane::YZ,
-                distance: 0.5,
-            },
+            plane: SketchPlane::World(Plane::YZ).with_offset(0.5),
         }),
     );
     let built = pd.build();
@@ -654,10 +645,7 @@ fn plate_with_pin() -> PersistentData {
         &mut pd,
         PIN_SKETCH,
         ModelingOperation::Sketch(rectangle_sketch(
-            SketchPlane::Offset {
-                base: Plane::XY,
-                distance: 0.2,
-            },
+            SketchPlane::World(Plane::XY).with_offset(0.2),
             80,
             [(-0.2, -0.2), (0.2, -0.2), (0.2, 0.2), (-0.2, 0.2)],
         )),
@@ -719,10 +707,7 @@ fn circular_pattern_of_a_boss_leaves_a_touching_body_alone() {
         &mut pd,
         BUMP_SKETCH,
         ModelingOperation::Sketch(rectangle_sketch(
-            SketchPlane::Offset {
-                base: Plane::XY,
-                distance: 0.2,
-            },
+            SketchPlane::World(Plane::XY).with_offset(0.2),
             40,
             [(0.6, -0.1), (0.8, -0.1), (0.8, 0.1), (0.6, 0.1)],
         )),

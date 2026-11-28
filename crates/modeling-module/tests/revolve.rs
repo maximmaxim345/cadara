@@ -429,10 +429,7 @@ fn extrude_after_a_refused_revolve_keeps_the_box() {
         &mut pd,
         5,
         ModelingOperation::Sketch(common::rect_sketch(
-            SketchPlane::Offset {
-                base: Plane::XY,
-                distance: 10.0,
-            },
+            SketchPlane::World(Plane::XY).with_offset(10.0),
             2000,
             (-25.0, -20.0),
             (-15.0, -10.0),

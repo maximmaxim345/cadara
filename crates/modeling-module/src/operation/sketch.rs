@@ -95,13 +95,14 @@ pub enum Plane {
     XZ,
 }
 
-/// Where a sketch lives: a world plane, an offset of one, a datum step, or a
-/// planar face of the model.
+/// Where a sketch lives: a world plane, a datum step, a planar face of the
+/// model, or one of those moved along its normal.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum SketchPlane {
     World(Plane),
+    /// `base` is never an offset itself, [`SketchPlane::with_offset`] keeps it so.
     Offset {
-        base: Plane,
+        base: Box<Self>,
         distance: f64,
     },
     Datum(Uuid),
@@ -113,20 +114,44 @@ pub enum SketchPlane {
 }
 
 impl SketchPlane {
-    /// This origin plane moved to `distance` from its base, `None` for other planes.
+    /// The plane this one is offset from, else itself.
     #[must_use]
-    pub const fn with_offset(&self, distance: f64) -> Option<Self> {
-        let (Self::World(base) | Self::Offset { base, .. }) = self else {
-            return None;
-        };
-        Some(if distance == 0.0 {
-            Self::World(*base)
+    pub fn base(&self) -> &Self {
+        match self {
+            Self::Offset { base, .. } => base,
+            other => other,
+        }
+    }
+
+    #[must_use]
+    pub const fn offset(&self) -> f64 {
+        match self {
+            Self::Offset { distance, .. } => *distance,
+            _ => 0.0,
+        }
+    }
+
+    /// The base of this plane moved to `distance` along its normal.
+    #[must_use]
+    pub fn with_offset(&self, distance: f64) -> Self {
+        self.base().clone().offset_by(distance)
+    }
+
+    /// `base` at this plane's offset.
+    #[must_use]
+    pub fn with_base(&self, base: &Self) -> Self {
+        base.base().clone().offset_by(self.offset())
+    }
+
+    fn offset_by(self, distance: f64) -> Self {
+        if distance == 0.0 {
+            self
         } else {
             Self::Offset {
-                base: *base,
+                base: Box::new(self),
                 distance,
             }
-        })
+        }
     }
 }
 

@@ -873,9 +873,8 @@ const fn plane_of_mut(operation: &mut ModelingOperation) -> Option<&mut SketchPl
 
 fn plane_summary(plane: &SketchPlane) -> String {
     match plane {
-        SketchPlane::World(plane) | SketchPlane::Offset { base: plane, .. } => {
-            format!("{plane:?} plane")
-        }
+        SketchPlane::World(plane) => format!("{plane:?} plane"),
+        SketchPlane::Offset { base, .. } => plane_summary(base),
         SketchPlane::Datum(_) => "Datum plane".into(),
         SketchPlane::Face { .. } => "1 face".into(),
     }
@@ -1832,10 +1831,8 @@ impl PartWorkspace {
         };
         match Self::step(cx, step)?.operation {
             ModelingOperation::Extrude(e) => frame_of(&built.sketch_frames, e.sketch_id),
-            ModelingOperation::Hole(h) => match &h.plane {
-                SketchPlane::World(plane) | SketchPlane::Offset { base: plane, .. } => {
-                    Some(ResolvedFrame::world(*plane).normal.into())
-                }
+            ModelingOperation::Hole(h) => match h.plane.base() {
+                SketchPlane::World(plane) => Some(ResolvedFrame::world(*plane).normal.into()),
                 SketchPlane::Datum(id) => frame_of(&built.datum_frames, *id),
                 SketchPlane::Face {
                     reference,
@@ -1843,6 +1840,7 @@ impl PartWorkspace {
                 } => built
                     .face_frame(reference, frame_hint)
                     .map(|f| f.normal.into()),
+                SketchPlane::Offset { .. } => None,
             },
             _ => None,
         }

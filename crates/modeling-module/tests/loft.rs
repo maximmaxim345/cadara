@@ -67,10 +67,7 @@ fn lofted_frustum() -> PersistentData {
         &mut pd,
         TOP,
         ModelingOperation::Sketch(square_sketch(
-            SketchPlane::Offset {
-                base: Plane::XY,
-                distance: 1.0,
-            },
+            SketchPlane::World(Plane::XY).with_offset(1.0),
             40,
             0.25,
         )),

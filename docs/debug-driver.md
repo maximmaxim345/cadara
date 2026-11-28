@@ -258,8 +258,8 @@ clicks its glyph, which selects it and offers Keep and Remove beside it.
 `msg keepcon` presses Keep, keeping it as `msg constraint:<name>` on its
 geometry does, and `msg delcon` presses Remove.
 
-`msg value:offset=<mm>` types into the sketch dialog's Offset from plane field
-and `msg offsetcommit` commits it, like Enter.
+`msg value:offset=<mm>` types into the sketch dialog's Offset field (an
+expression works too) and `msg offsetcommit` commits it, like Enter.
 
 Sketches slice the model at their plane (the dialog's Slice checkbox,
 `msg slice` / `msg slice:off`, kept for the session). The dialog's Snap

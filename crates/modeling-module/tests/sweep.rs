@@ -444,10 +444,7 @@ fn mug_handle(path_x: f64, through_x: f64) -> PersistentData {
     let (s, e, m) = ((path_x, -12.1), (path_x, -38.1), (through_x, -25.1));
     let center_x = m.0 + (13.0f64.powi(2) + (s.0 - m.0).powi(2)) / (2.0 * (s.0 - m.0));
     let mut profile = Sketch {
-        plane: SketchPlane::Offset {
-            base: Plane::YZ,
-            distance: -23.5,
-        },
+        plane: SketchPlane::World(Plane::YZ).with_offset(-23.5),
         points: vec![(
             Uuid::from_u128(10),
             SketchPoint {

@@ -165,15 +165,14 @@ impl PartWorkspace {
                     ModelingOperation::Sketch(sketch) => Some(sketch.plane),
                     _ => None,
                 });
-                // A sketch offset from the origin plane it is put on keeps its offset.
-                if let (Some(SketchPlane::Offset { base, .. }), SketchPlane::World(plane)) =
-                    (&current, plane)
-                {
-                    if base == plane {
-                        return;
-                    }
+                let Some(current) = current else {
+                    return;
+                };
+                if current.base() == plane {
+                    return;
                 }
-                let plane = crate::part::sketch_plane::for_sketch(plane.clone());
+                let plane =
+                    current.with_base(&crate::part::sketch_plane::for_sketch(plane.clone()));
                 Self::edit_sketch(cx, step_id, vec![SketchChange::SetPlane(plane)]);
                 self.sync_offset_input(&cx.read());
             }

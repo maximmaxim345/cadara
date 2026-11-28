@@ -9,7 +9,6 @@ use crate::part::parts_panel::PanelMessage;
 
 use icara::menu_item;
 use modeling_module::expression::{self, AngleUnit, Expression, Parameter};
-use modeling_module::operation::sketch::{Sketch, SketchPlane};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::ModelingTransaction;
 use modeling_module::session_data::SessionChange;
@@ -300,10 +299,7 @@ impl PartWorkspace {
             Field::Step(number) => resolved.and_then(|s| number.get(&s.operation)),
             Field::Dimension => self.dimension_edit.as_ref().map(|e| e.ruler.value),
             Field::SketchOffset => resolved.map(|s| match s.operation {
-                ModelingOperation::Sketch(Sketch {
-                    plane: SketchPlane::Offset { distance, .. },
-                    ..
-                }) => distance,
+                ModelingOperation::Sketch(sketch) => sketch.plane.offset(),
                 _ => 0.0,
             }),
             Field::SectionOffset | Field::Calibration => None,

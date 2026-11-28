@@ -281,10 +281,7 @@ fn up_to_next_stops_at_the_body() {
     pd.apply(ModelingTransaction::Edit {
         step_id: Uuid::from_u128(SKETCH1),
         change: ModelingChange::Sketch(modeling_module::operation::sketch::SketchChange::SetPlane(
-            SketchPlane::Offset {
-                base: Plane::XY,
-                distance: 1.0,
-            },
+            SketchPlane::World(Plane::XY).with_offset(1.0),
         )),
     });
     add(

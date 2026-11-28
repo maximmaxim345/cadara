@@ -131,9 +131,7 @@ fn resolve_input(
             sketch.set_pattern_value(*pattern, *field, value);
         }
         (Input::SketchOffset, ModelingOperation::Sketch(sketch)) => {
-            if let Some(plane) = sketch.plane.with_offset(value) {
-                sketch.plane = plane;
-            }
+            sketch.plane = sketch.plane.with_offset(value);
         }
         _ => {}
     }

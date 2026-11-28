@@ -304,7 +304,8 @@ fn axis_refs<'a>(axis: &'a AxisRef, refs: &mut Refs<'a>) {
 
 fn plane_refs<'a>(plane: &'a SketchPlane, refs: &mut Refs<'a>) {
     match plane {
-        SketchPlane::World(_) | SketchPlane::Offset { .. } => {}
+        SketchPlane::World(_) => {}
+        SketchPlane::Offset { base, .. } => plane_refs(base, refs),
         SketchPlane::Datum(id) => refs.steps.push(*id),
         SketchPlane::Face { reference, .. } => topo_refs(reference, refs),
     }
@@ -324,8 +325,10 @@ fn axis_refs_mut<'a>(axis: &'a mut AxisRef, refs: &mut Vec<&'a mut TopoRef>) {
 }
 
 fn plane_refs_mut<'a>(plane: &'a mut SketchPlane, refs: &mut Vec<&'a mut TopoRef>) {
-    if let SketchPlane::Face { reference, .. } = plane {
-        refs.push(reference);
+    match plane {
+        SketchPlane::Face { reference, .. } => refs.push(reference),
+        SketchPlane::Offset { base, .. } => plane_refs_mut(base, refs),
+        SketchPlane::World(_) | SketchPlane::Datum(_) => {}
     }
 }
 

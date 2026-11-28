@@ -289,6 +289,11 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
 - A sketch on a model face has its origin at the world origin projected onto
   the face. Datums and images on a face center on the face, holes on the
   first click.
+- The Sketch dialog's Offset moves the sketch along the normal of any plane
+  it sits on (origin plane, datum or face), stored as
+  `SketchPlane::Offset` around that plane. Picking another plane keeps the
+  offset, a face plane keeps it when a rebuild moves the face, and it has no
+  drag handle.
 - Picking: faces by ray-triangle, edges win within 12 px of their polyline
   (20 px under touch density, which also grabs handles from 22 px).
   On a face narrower on screen than that, with its own edges on both sides

@@ -21,7 +21,7 @@ impl WalkState<'_> {
         match plane {
             SketchPlane::World(p) => Ok(ResolvedFrame::world(*p)),
             SketchPlane::Offset { base, distance } => {
-                Ok(ResolvedFrame::world(*base).offset(*distance))
+                Ok(self.resolve_sketch_plane(base)?.offset(*distance))
             }
             SketchPlane::Datum(id) => self
                 .datum_frames

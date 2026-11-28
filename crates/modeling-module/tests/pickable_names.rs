@@ -217,10 +217,7 @@ fn everything_named_after_loft() {
         &mut pd,
         2,
         ModelingOperation::Sketch(rect_sketch(
-            SketchPlane::Offset {
-                base: Plane::XY,
-                distance: 1.0,
-            },
+            SketchPlane::World(Plane::XY).with_offset(1.0),
             200,
             (-0.25, -0.25),
             (0.25, 0.25),
@@ -254,10 +251,7 @@ fn everything_named_after_body_mirror() {
         &mut pd,
         3,
         ModelingOperation::Sketch(rect_sketch(
-            SketchPlane::Offset {
-                base: Plane::XY,
-                distance: 1.0,
-            },
+            SketchPlane::World(Plane::XY).with_offset(1.0),
             300,
             (0.5, 0.25),
             (1.0, 0.75),
@@ -279,10 +273,7 @@ fn everything_named_after_body_mirror() {
         5,
         ModelingOperation::Pattern(Pattern::Mirror {
             source: PatternSource::Features(vec![Uuid::from_u128(3), Uuid::from_u128(4)]),
-            plane: SketchPlane::Offset {
-                base: Plane::YZ,
-                distance: 1.0,
-            },
+            plane: SketchPlane::World(Plane::YZ).with_offset(1.0),
         }),
     );
     assert_all_named(&pd.build());
