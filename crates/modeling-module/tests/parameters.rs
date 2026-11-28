@@ -461,3 +461,26 @@ fn a_parameter_resizes_a_tangent_chain_and_its_lines_follow() {
         );
     }
 }
+
+#[test]
+fn a_parameter_keeps_its_id_through_new_values_and_renames() {
+    let mut pd = PersistentData::default();
+    let length = Parameter::new("length", "60 mm");
+    pd.apply(ModelingTransaction::SetParameter(length.clone()));
+    pd.apply(ModelingTransaction::SetParameter(Parameter::new(
+        "length", "80 mm",
+    )));
+    pd.apply(ModelingTransaction::RenameParameter {
+        from: "length".into(),
+        to: "span".into(),
+    });
+    let parameter = &pd.parameters()[0];
+    assert_eq!(
+        (
+            parameter.id,
+            parameter.name.as_str(),
+            parameter.expression.text.as_str()
+        ),
+        (length.id, "span", "80 mm")
+    );
+}

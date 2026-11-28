@@ -222,6 +222,7 @@ impl PartWorkspace {
             })
             .collect();
         parameters.push(Parameter {
+            id: Uuid::nil(),
             name: name.to_string(),
             expression: Expression::new(edit.expression.trim(), Self::units(cx)),
         });
@@ -250,6 +251,7 @@ impl PartWorkspace {
                 .cloned()
         });
         let mut transactions = vec![];
+        let id = old.as_ref().map_or_else(Uuid::new_v4, |p| p.id);
         let expression = match old {
             Some(old) if old.expression.text == text => None,
             _ => Some(Expression::new(text, Self::units(&cx.read()))),
@@ -257,6 +259,7 @@ impl PartWorkspace {
         // Setting the value under the old name leaves a `name` created meanwhile alone.
         if let Some(expression) = expression {
             transactions.push(ModelingTransaction::SetParameter(Parameter {
+                id,
                 name: edit.original.clone().unwrap_or_else(|| name.clone()),
                 expression,
             }));
@@ -327,6 +330,7 @@ impl PartWorkspace {
         Self::commit_tx(
             cx,
             ModelingTransaction::SetParameter(Parameter {
+                id: Uuid::new_v4(),
                 name: name.to_string(),
                 expression: Expression::new(text.trim_end(), units),
             }),

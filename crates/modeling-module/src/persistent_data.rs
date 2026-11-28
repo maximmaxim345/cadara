@@ -177,7 +177,7 @@ impl DataSection for PersistentData {
                     .iter_mut()
                     .find(|p| p.name == parameter.name)
                 {
-                    *slot = parameter;
+                    slot.expression = parameter.expression;
                 } else {
                     self.parameters.push(parameter);
                 }

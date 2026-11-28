@@ -12,6 +12,7 @@
 use crate::number::Unit;
 use serde::{Deserialize, Serialize};
 use std::ops::Range;
+use uuid::Uuid;
 
 /// The length unit a document shows and reads plain numbers in.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -135,15 +136,18 @@ pub struct Expression {
 /// A named value of a document that number fields can use.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Parameter {
+    /// Kept by renames and value changes, so other documents can refer to the parameter.
+    pub id: Uuid,
     pub name: String,
     pub expression: Expression,
 }
 
 impl Parameter {
-    /// A parameter typed in the default units, millimeters and degrees.
+    /// A new parameter typed in the default units, millimeters and degrees.
     #[must_use]
     pub fn new(name: impl Into<String>, expression: impl Into<String>) -> Self {
         Self {
+            id: Uuid::new_v4(),
             name: name.into(),
             expression: Expression::new(expression, Units::default()),
         }
