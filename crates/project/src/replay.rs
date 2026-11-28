@@ -3,7 +3,7 @@
 
 use crate::branch::BranchId;
 use crate::document::Document;
-use crate::module_data::{self, ModuleRegistry};
+use crate::module_data::{self, ModuleId, ModuleRegistry};
 use crate::oplog::{Change, LogEntry, LogPayload};
 use crate::user::{SessionId, UserId};
 use crate::{folder, resolve, DataId, DocumentId, Path, ProjectViewError};
@@ -11,10 +11,25 @@ use log::error;
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 /// Documents, folders and data with their persistent and user data, as the log leaves them.
+///
+/// [`Replay::extend`] relies on a replay of the whole log, built with `as_of` `u64::MAX`.
+#[derive(Debug)]
 pub struct Replay {
     pub data: HashMap<DataId, module_data::ErasedData>,
     pub documents: HashMap<DocumentId, Document>,
     pub folders: BTreeSet<Path>,
+    branch: BranchId,
+    /// Entries of the log replayed, from its start.
+    len: usize,
+    /// The largest `(lamport, session)` key replayed.
+    last: Option<(u64, SessionId)>,
+    sessions: HashMap<SessionId, UserId>,
+    session_branch: HashMap<SessionId, BranchId>,
+    /// Sessions with any entry replayed.
+    seen: HashSet<SessionId>,
+    merges: HashMap<BranchId, Vec<(BranchId, u64)>>,
+    /// The modules of the registry, sorted.
+    modules: Vec<ModuleId>,
 }
 
 impl Replay {
@@ -92,8 +107,102 @@ impl Replay {
             data,
             documents,
             folders,
+            branch,
+            len: log.len(),
+            last: ordered.last().map(|e| (e.lamport, e.session)),
+            sessions,
+            session_branch,
+            seen: ordered.iter().map(|e| e.session).collect(),
+            merges: merges_idx,
+            modules: modules(reg),
         })
     }
+
+    /// Whether the entries `log` holds past this replay sort after it and change nothing it replayed.
+    pub fn continues(&self, log: &[LogEntry], branch: BranchId, reg: &ModuleRegistry) -> bool {
+        let Some(appended) = log.get(self.len..) else {
+            return false;
+        };
+        if self.branch != branch || self.modules != modules(reg) {
+            return false;
+        }
+        let mut last = self.last;
+        let mut seen = HashSet::new();
+        for entry in appended {
+            let key = (entry.lamport, entry.session);
+            if last.is_some_and(|last| key <= last) {
+                return false;
+            }
+            last = Some(key);
+            match entry.payload {
+                LogPayload::Undo | LogPayload::Redo | LogPayload::MergeBranch { .. } => {
+                    return false;
+                }
+                LogPayload::NewSession { .. }
+                    if self.seen.contains(&entry.session) || seen.contains(&entry.session) =>
+                {
+                    return false;
+                }
+                _ => {}
+            }
+            seen.insert(entry.session);
+        }
+        true
+    }
+
+    /// Replays the entries `log` holds past this replay, which [`Replay::continues`] accepts.
+    pub fn extend(
+        &mut self,
+        log: &[LogEntry],
+        reg: &ModuleRegistry,
+        viewer: UserId,
+    ) -> Result<(), ProjectViewError> {
+        for entry in &log[self.len..] {
+            self.last = Some((entry.lamport, entry.session));
+            self.seen.insert(entry.session);
+            match &entry.payload {
+                LogPayload::NewSession { user, branch } => {
+                    self.sessions.insert(entry.session, *user);
+                    self.session_branch.insert(entry.session, *branch);
+                }
+                LogPayload::Changes(changes) | LogPayload::UserState(changes) => {
+                    let Some(&op_branch) = self.session_branch.get(&entry.session) else {
+                        continue;
+                    };
+                    if !resolve::op_is_visible(
+                        entry.lamport,
+                        op_branch,
+                        self.branch,
+                        u64::MAX,
+                        &self.merges,
+                    ) {
+                        continue;
+                    }
+                    for change in changes {
+                        apply_change(
+                            change,
+                            &mut self.data,
+                            &mut self.documents,
+                            &mut self.folders,
+                            &self.sessions,
+                            viewer,
+                            entry.session,
+                            reg,
+                        )?;
+                    }
+                }
+                _ => {}
+            }
+        }
+        self.len = log.len();
+        Ok(())
+    }
+}
+
+fn modules(reg: &ModuleRegistry) -> Vec<ModuleId> {
+    let mut modules: Vec<ModuleId> = reg.0.keys().copied().collect();
+    modules.sort_unstable();
+    modules
 }
 
 /// Group entries by session and union their per-session active sets into a

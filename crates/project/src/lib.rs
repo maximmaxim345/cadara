@@ -408,6 +408,8 @@ pub struct Project {
     uuid: uuid::Uuid,
     /// What this session can undo and redo, with the log length and session it was read at.
     history: std::sync::Mutex<Option<(usize, SessionId, Arc<resolve::ScopeHistory>)>>,
+    /// The replay of the last view of the whole log, without session and shared data.
+    replay: std::sync::Mutex<Option<replay::Replay>>,
 }
 
 impl Default for Project {
@@ -423,6 +425,7 @@ impl Default for Project {
             attachments: AttachmentStore::default(),
             uuid: uuid::Uuid::new_v4(),
             history: std::sync::Mutex::default(),
+            replay: std::sync::Mutex::default(),
         }
     }
 }
@@ -479,6 +482,9 @@ impl Project {
     /// Only log entries with `lamport <= as_of` are included. Each op is
     /// further gated by the per-op branch visibility check.
     ///
+    /// With `as_of` `u64::MAX` it keeps its replay of the log and replays only appended entries
+    /// when they can't change what it replayed.
+    ///
     /// # Errors
     /// Returns an error if a required module is not found in the registry.
     pub fn create_view_at(
@@ -487,11 +493,36 @@ impl Project {
         branch: BranchId,
         as_of: u64,
     ) -> Result<ProjectView, ProjectViewError> {
-        let replay::Replay {
-            mut data,
-            documents,
-            folders,
-        } = replay::Replay::full(&self.log, reg, self.user, branch, as_of)?;
+        let latest = as_of == u64::MAX;
+        let cached = if latest {
+            self.replay
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .take()
+        } else {
+            None
+        };
+        let replay = match cached {
+            Some(mut replay) if replay.continues(&self.log, branch, reg) => {
+                replay.extend(&self.log, reg, self.user)?;
+                replay
+            }
+            _ => replay::Replay::full(&self.log, reg, self.user, branch, as_of)?,
+        };
+        let (mut data, documents, folders) = if latest {
+            let state = (
+                replay.data.clone(),
+                replay.documents.clone(),
+                replay.folders.clone(),
+            );
+            *self
+                .replay
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(replay);
+            state
+        } else {
+            (replay.data, replay.documents, replay.folders)
+        };
 
         for (id, session_data) in &self.session_data {
             match data.get_mut(id) {
@@ -570,6 +601,7 @@ impl Project {
             attachments: Arc::clone(&self.attachments),
             uuid: self.uuid,
             history: std::sync::Mutex::default(),
+            replay: std::sync::Mutex::default(),
         }
     }
 
