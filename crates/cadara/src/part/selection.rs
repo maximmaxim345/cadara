@@ -104,6 +104,7 @@ impl PickField {
             WalkError::Profile(
                 ProfileError::MissingPathSketch
                 | ProfileError::MissingPath
+                | ProfileError::Path(_)
                 | ProfileError::SweepPathCorner,
             )
             | WalkError::InputFailed {
@@ -1236,13 +1237,30 @@ fn seed_regions(
 }
 
 /// A picked curve takes its tangent chain as the path, unpicking a curve of the path drops it.
+/// Without chain selection the picked curves of the newest pick's sketch are the path.
 fn read_path(
     sweep: &mut modeling_module::operation::sweep::Sweep,
     state: &mut ModelingViewportState,
     steps: &[Step],
 ) {
     let held: Vec<(Uuid, Uuid)> = sweep.path.iter().map(|e| (sweep.path_sketch, *e)).collect();
-    if let Some(&(sketch, entity)) = state.picked_curves.iter().rev().find(|c| !held.contains(c)) {
+    let newest = state
+        .picked_curves
+        .iter()
+        .rev()
+        .find(|c| !held.contains(c))
+        .copied();
+    if !sweep.chain {
+        if let Some((sketch, _)) = newest {
+            sweep.path_sketch = sketch;
+        }
+        sweep.path = state
+            .picked_curves
+            .iter()
+            .filter(|(sketch, _)| *sketch == sweep.path_sketch)
+            .map(|(_, entity)| *entity)
+            .collect();
+    } else if let Some((sketch, entity)) = newest {
         let walked = state
             .walked_sketches
             .iter()

@@ -71,6 +71,8 @@ pub enum DraftMessage {
     SetPatternKind(PatternKind),
     SetPatternObjects(PatternObjects),
     TogglePatternNewBody,
+    /// The Chain selection checkbox of the Sweep dialog's Path field.
+    ToggleSweepChain,
     /// Puts the sketch being placed, the draft's Plane field or the selected sketch on the plane.
     SetPlane(SketchPlane),
     /// The Fillet or Chamfer switch of an edge step.
@@ -142,6 +144,11 @@ impl PartWorkspace {
                     if let PatternSource::Bodies { new_body, .. } = p.source_mut() {
                         *new_body = !*new_body;
                     }
+                }
+            }),
+            DraftMessage::ToggleSweepChain => self.edit_draft(cx, |op| {
+                if let ModelingOperation::Sweep(s) = op {
+                    s.chain = !s.chain;
                 }
             }),
             DraftMessage::SetPlane(plane) if self.plane_pick.is_some() => {

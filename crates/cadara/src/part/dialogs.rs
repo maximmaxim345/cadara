@@ -306,6 +306,9 @@ impl PartWorkspace {
             ModelingOperation::Sweep(sweep) => {
                 panel = panel.push(self.pick_field(cx, PickField::Profiles, &step.operation));
                 panel = panel.push(self.pick_field(cx, PickField::Path, &step.operation));
+                panel = panel.push(icara::checkbox("Chain selection", sweep.chain, |_| {
+                    Message::Draft(DraftMessage::ToggleSweepChain)
+                }));
                 panel = panel.push(caption("Operation", mode_row(sweep.mode)));
             }
             ModelingOperation::Loft(loft) => {

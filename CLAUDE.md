@@ -370,7 +370,13 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   (`Sketch::tangent_chain`): the drawn lines and arcs joined end to end
   without a corner, up to a corner, a branch or where the chain closes, like
   Fusion's chain selection. A click on a curve of the picked chain drops it.
-  A sweep that intersects itself or has no volume fails, naming the cause.
+  Unchecking `Chain selection` under the field (saved with the step) makes
+  a click pick or drop just that curve, in any order, and a click on a
+  curve of another sketch starts the path over. Either way the path must
+  join end to end into one path without a corner, also where a chain's two
+  ends meet (`Sketch::joined_path`, the kernel sweep keeps the profile flat
+  past a corner), or the sweep fails naming the gap or the corner. A sweep
+  that intersects itself or has no volume fails, naming the cause.
 - A sketch on a model face has its origin at the world origin projected onto
   the face. Datums and images on a face center on the face, holes on the
   first click.

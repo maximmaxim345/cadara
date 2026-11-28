@@ -513,6 +513,7 @@ impl PartWorkspace {
                 _ => return None,
             })),
             "pnewbody" => Message::Draft(DraftMessage::TogglePatternNewBody),
+            "chain" => Message::Draft(DraftMessage::ToggleSweepChain),
             "flip" if self.analysis.section_shown() => {
                 Message::Analysis(AnalysisMessage::Section(SectionMessage::ToggleFlip))
             }

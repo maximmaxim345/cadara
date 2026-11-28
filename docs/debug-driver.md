@@ -166,6 +166,7 @@ axis, the axis drawn in the view (`shown`) and the one under the cursor
 `msg ptype:<mirror|linear|circular>` sets the Pattern type,
 `msg psource:<features|bodies>` what it copies (and picks into that field),
 and `msg pnewbody` toggles New body for copied bodies.
+`msg chain` toggles Chain selection under the Sweep dialog's Path field.
 A press held in place for 0.5 s or a right click (`rpress`, `rrelease`)
 outside sketch mode opens the pick list when more than one face, edge,
 region, sketch curve or plane the pick mode takes lies under it (`press`,
