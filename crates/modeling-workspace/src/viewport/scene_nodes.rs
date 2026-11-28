@@ -288,6 +288,21 @@ pub fn run(
         if view_cube_gesture(&mut state, &gesture, event.bounds) {
             continue;
         }
+        if state.animating
+            && matches!(
+                gesture.kind,
+                GestureKind::Tap
+                    | GestureKind::DoubleTap
+                    | GestureKind::LongPress
+                    | GestureKind::TwoFingerTap
+            )
+        {
+            state.animating = false;
+            state.animation_stopped = true;
+            state.press_position = None;
+            state.dragging = false;
+            continue;
+        }
         // A finger drawing places its point above itself, so it never hides the snap.
         let lifts =
             touch && in_sketch_mode && state.pick_mode == PickMode::Normal && drag_draws(tool);

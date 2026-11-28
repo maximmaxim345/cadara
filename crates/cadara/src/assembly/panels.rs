@@ -1,6 +1,7 @@
 //! The Parts and Joints panels: one row per instance and per joint, their
 //! menus, inline rename, grounding, hiding and deleting.
 
+use crate::assembly::animation::AnimationMessage;
 use crate::assembly::boundary::{Message, RowMessage};
 use crate::assembly::document::{and_list, delete_part_question};
 use crate::assembly::{AssemblyWorkspace, Cx, ViewCx};
@@ -332,6 +333,23 @@ impl AssemblyWorkspace {
             }
             RowTarget::Joint(id) => vec![
                 menu_item("Edit", when(RowMessage::EditJoint(id))),
+                self.animate_blocker(cx, id).map_or_else(
+                    || {
+                        menu_item(
+                            "Animate joint",
+                            free.then_some(Message::Animation(AnimationMessage::Joint(id))),
+                        )
+                    },
+                    |reason| menu_item("Animate joint", None).detail(reason),
+                ),
+                if self.model_animates(cx) {
+                    menu_item(
+                        "Animate model",
+                        free.then_some(Message::Animation(AnimationMessage::Model)),
+                    )
+                } else {
+                    menu_item("Animate model", None).detail("No joint can move")
+                },
                 menu_item("Rename", when(RowMessage::StartRename(target))),
                 menu_item("Delete", when(RowMessage::DeleteJoint(id))),
             ],

@@ -338,13 +338,20 @@ row (`msg hoverjoint` ends it), `msg deljoint:<n>` deletes it,
 A part drags with `move`/`press`/`move`/`release` on it while no dialog is
 open (`touch` with one finger the same), `key Escape` cancels the drag.
 
+`msg animate:<n>` plays the n-th joint through its motion (its row menu's
+`Animate joint`), `msg animatemodel` every joint that can move, `msg
+janimate` toggles the Joint dialog's Animate, `msg stopanimation` stops
+(the suggestion bar's Stop). A click or tap in the view, `key Escape` and
+any other action stop it too.
+
 `dump` logs each instance with its grounding, freedom (`held`, `free`,
 `turns`, `slides`, `turns+slides`), placement, world bounds and errors, each
 joint with its kind, axis, offset, angle, both snaps (kind, instance, world
 origin, X and Z), the instance it moved and its error, the hovered snap
 candidate with its frame, the manipulator, the part drag (how many parts
-drag, the dragged instance, the angle and offset it sets and its shift), and
-the open draft and pick field.
+drag, the dragged instance, the angle and offset it sets and its shift), the
+animation (what plays, whether it plays the dialog's joint, and each played
+joint with the angle and offset it shows), and the open draft and pick field.
 It also logs each inline part with its data id and how many instances place
 it.
 

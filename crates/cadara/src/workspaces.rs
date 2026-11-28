@@ -538,7 +538,8 @@ impl App {
                 self.sheet
                     .update(self.page(), crate::layout::SheetMessage::Set(false));
             }
-            Request::ShowDialogInputs => {}
+            Request::ShowView if self.page().small() => self.panels_shown = false,
+            Request::ShowDialogInputs | Request::ShowView => {}
         }
     }
 }

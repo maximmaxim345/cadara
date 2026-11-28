@@ -20,6 +20,8 @@ pub enum Request {
     Notice(String),
     /// Opens the dialog's sheet to its short height when it shows only its title row.
     ShowDialogInputs,
+    /// Closes the drawer on Compact and Phone, so the view shows.
+    ShowView,
 }
 
 /// Write access to the data of a tab, for a workspace handling a message.

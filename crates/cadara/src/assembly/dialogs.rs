@@ -384,11 +384,17 @@ impl AssemblyWorkspace {
             .push(self.number_field(cx, Number::Offset))
             .push(self.number_field(cx, Number::Angle));
         fields
-            .push(row![icara::segment_button(
-                "Flip",
-                joint.flip,
-                Some(Message::Draft(DraftMessage::ToggleFlip))
-            )])
+            .push(
+                row![
+                    icara::segment_button(
+                        "Flip",
+                        joint.flip,
+                        Some(Message::Draft(DraftMessage::ToggleFlip))
+                    ),
+                    self.animate_button(cx),
+                ]
+                .spacing(6),
+            )
             .into()
     }
 }

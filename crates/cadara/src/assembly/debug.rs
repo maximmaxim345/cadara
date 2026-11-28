@@ -1,6 +1,7 @@
 //! Debug driver messages and dumps of the Assembly workspace.
 
 use crate::analysis::{AnalysisMessage, SectionMessage};
+use crate::assembly::animation::AnimationMessage;
 use crate::assembly::boundary::{DraftMessage, Message, PickerMessage, RowMessage};
 use crate::assembly::dialogs::Number;
 use crate::assembly::export::ExportMessage;
@@ -147,6 +148,10 @@ impl AssemblyWorkspace {
             ),
             "renametext" => Message::Row(RowMessage::RenameInput(arg.replace('_', " "))),
             "renamecommit" => Message::Row(RowMessage::CommitRename),
+            "animate" => Message::Animation(AnimationMessage::Joint(nth_joint(arg)?)),
+            "animatemodel" => Message::Animation(AnimationMessage::Model),
+            "janimate" => Message::Animation(AnimationMessage::Draft),
+            "stopanimation" => Message::Animation(AnimationMessage::Stop),
             _ => return None,
         })
     }
@@ -274,6 +279,7 @@ impl AssemblyWorkspace {
                     .map(|d| (d.instance, d.angle_deg, d.offset, d.shift)),
             ));
         }
+        lines.push(self.animation_dump(cx));
         lines.push(format!(
             "debug dump assembly: field={:?} draft={:?} picker={:?} hidden={:?}",
             self.field,

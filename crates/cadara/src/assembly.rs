@@ -1,5 +1,6 @@
 //! The Assembly workspace: places parts and joins them together.
 
+mod animation;
 mod boundary;
 #[cfg(not(target_arch = "wasm32"))]
 mod debug;
@@ -73,6 +74,8 @@ pub struct AssemblyWorkspace {
     dialog_frame: crate::view_frame::DialogFrame<(Option<Uuid>, Option<Uuid>)>,
     /// Height of the open dialog, for the free part of the view.
     dialog_height: f32,
+    /// The joints playing through their motion.
+    animation: Option<animation::Animation>,
 }
 
 impl AssemblyWorkspace {
@@ -96,6 +99,7 @@ impl AssemblyWorkspace {
             restore_pending: true,
             dialog_frame: crate::view_frame::DialogFrame::default(),
             dialog_height: 0.0,
+            animation: None,
         }
     }
 }

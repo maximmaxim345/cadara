@@ -328,6 +328,10 @@ pub struct ModelingViewportState {
     pub part_drag: Option<super::part_drag::PartDrag>,
     /// The part drag the last release ended, drained by the application.
     pub part_dropped: Option<super::part_drag::PartDrag>,
+    /// An assembly animation plays, set by the application: a click or tap stops it and picks nothing.
+    pub animating: bool,
+    /// A click or tap stopped the animation, drained by the application.
+    pub animation_stopped: bool,
     /// The drag handle on the drafted step's number, placed from the last build.
     pub value_handle: Option<super::value_handle::ValueHandle>,
     pub value_handle_hover: bool,

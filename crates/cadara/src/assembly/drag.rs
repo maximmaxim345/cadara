@@ -85,7 +85,8 @@ impl AssemblyWorkspace {
         cancelled
     }
 
-    /// How each part that can move drags, none while a dialog, field, menu or analysis takes presses.
+    /// How each part that can move drags, none while a dialog, field, menu, analysis or
+    /// animation takes presses.
     fn part_motions(&self, cx: &ViewCx<'_>) -> Vec<(Uuid, PartMotion)> {
         let busy = Self::draft(cx).is_some()
             || self.field.is_some()
@@ -93,7 +94,8 @@ impl AssemblyWorkspace {
             || self.menu.is_some()
             || self.export.is_some()
             || self.analysis.measuring()
-            || self.analysis.section_shown();
+            || self.analysis.section_shown()
+            || self.animation.is_some();
         match self.built(cx) {
             Some(built) if !busy => {
                 let assembly = Self::assembly(cx);

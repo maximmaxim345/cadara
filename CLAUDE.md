@@ -762,6 +762,16 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   session previews the drag (`AssemblySession::drag`), release commits one
   undo step and a drag back to its start stores nothing. Esc, a second
   finger, Undo, a dialog or menu opening or Ground cancel it.
+- `Animate joint` and `Animate model` in a joint row's menu, and Animate in
+  the Joint dialog, play joints through their motion like Fusion
+  (`assembly/animation.rs`, `docs/specs/assembly.md` section 8): a full
+  turn every 4 s, a slide out and back each way by the moving part's
+  length along the axis (at least 10 mm), parts on it follow. Only joints a
+  drag could move play. The session shows it (`AssemblySession::animated`),
+  nothing is stored. Camera moves and the drawer keep it playing, starting
+  closes Measure, and a click or tap in the
+  view (which picks nothing), Esc, Stop in the suggestion bar and every
+  other action stop it and put the parts back.
 - The Joint dialog (J) picks Snap 1, then Snap 2, with the parts held still
   while picking. The hovered candidate shows a triad (X red, Y green, Z
   blue), picked snaps smaller ones, and the joint axis is an `ACCENT` line
