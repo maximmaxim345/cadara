@@ -71,6 +71,7 @@ fn sketch(points: Vec<(u128, f64, f64)>, entities: Vec<(u128, SketchEntity)>) ->
         driven: vec![],
         patterns: vec![],
         polygons: vec![],
+        fillets: vec![],
     }
 }
 

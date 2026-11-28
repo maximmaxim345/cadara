@@ -67,6 +67,7 @@ fn square(plane: SketchPlane, x0: f64, y0: f64, side: f64, base: u128) -> Sketch
         driven: vec![],
         patterns: vec![],
         polygons: vec![],
+        fillets: vec![],
     }
 }
 
@@ -397,6 +398,7 @@ fn empty_sketch_still_resolves_its_frame() {
             driven: vec![],
             patterns: vec![],
             polygons: vec![],
+            fillets: vec![],
         }),
     );
     let built = pd.build();

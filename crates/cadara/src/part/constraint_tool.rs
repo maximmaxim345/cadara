@@ -91,6 +91,7 @@ pub const fn constraint_label(constraint: &SketchConstraint) -> &'static str {
         SketchConstraint::Perpendicular { .. } => "Perpendicular",
         SketchConstraint::Angle { .. } => "Angle",
         SketchConstraint::EqualLength { .. } | SketchConstraint::EqualRadius { .. } => "Equal",
+        SketchConstraint::EqualDistance { .. } => "Equal distance",
         SketchConstraint::Tangent { .. } => "Tangent",
         SketchConstraint::PointOnEntity { .. } => "Point on curve",
         SketchConstraint::Symmetric { .. } => "Symmetric",

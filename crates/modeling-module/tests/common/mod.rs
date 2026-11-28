@@ -103,6 +103,7 @@ pub fn rect_sketch(plane: SketchPlane, id_base: u128, min: (f64, f64), max: (f64
         driven: vec![],
         patterns: vec![],
         polygons: vec![],
+        fillets: vec![],
     }
 }
 

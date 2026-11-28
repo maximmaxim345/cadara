@@ -495,7 +495,7 @@ struct EarlyEdit {
 
 enum EditKind {
     /// A dimension of the first sketch, with the sketch to solve it in.
-    Dimension(Sketch, Uuid, f64),
+    Dimension(Box<Sketch>, Uuid, f64),
     Depth(Extrude, f64),
 }
 
@@ -554,7 +554,7 @@ fn early_edit(pd: &PersistentData) -> Option<EarlyEdit> {
                 (!sketch.driven.contains(id)).then(|| EarlyEdit {
                     label: format!("edit a dimension of {}", step.name),
                     step: step.id,
-                    kind: EditKind::Dimension(sketch.clone(), *id, value),
+                    kind: EditKind::Dimension(Box::new(sketch.clone()), *id, value),
                 })
             })
         })

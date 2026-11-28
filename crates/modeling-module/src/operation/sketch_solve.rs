@@ -690,6 +690,16 @@ fn translate_constraint(
                 sys.constrain(Constraint::EqualLength { a, b });
             }
         }
+        SketchConstraint::EqualDistance { a, b } => {
+            if let (Some(a0), Some(a1), Some(b0), Some(b1)) =
+                (point(&a[0]), point(&a[1]), point(&b[0]), point(&b[1]))
+            {
+                sys.constrain(Constraint::EqualLength {
+                    a: (a0, a1),
+                    b: (b0, b1),
+                });
+            }
+        }
         SketchConstraint::Tangent { a, b, internal } => {
             // The distance form loses rank exactly at a touch on a shared point.
             let touch = touch_point(sketch, a, b).and_then(|id| point(&id));

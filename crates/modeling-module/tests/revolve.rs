@@ -80,6 +80,7 @@ fn ring_sketch() -> Sketch {
         driven: vec![],
         patterns: vec![],
         polygons: vec![],
+        fillets: vec![],
     }
 }
 

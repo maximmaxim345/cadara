@@ -57,6 +57,7 @@ fn profile_sketch() -> Sketch {
         driven: vec![],
         patterns: vec![],
         polygons: vec![],
+        fillets: vec![],
     }
 }
 
@@ -84,6 +85,7 @@ fn path_sketch(points: Vec<(u128, (f64, f64))>, entity: SketchEntity) -> Sketch 
         driven: vec![],
         patterns: vec![],
         polygons: vec![],
+        fillets: vec![],
     }
 }
 

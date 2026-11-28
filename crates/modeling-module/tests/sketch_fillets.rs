@@ -1,0 +1,665 @@
+use modeling_module::operation::sketch::{
+    DistanceAxis, Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity, SketchPoint,
+    ORIGIN,
+};
+use modeling_module::operation::sketch_fillet::{
+    fillet_changes, CornerError, CornerSize, FilletError,
+};
+use modeling_module::operation::sketch_polygon::{
+    polygon_part, PolygonFit, PolygonPart, SketchPolygon,
+};
+use modeling_module::operation::sketch_solve::{apply_solution, solve_sketch};
+use modeling_module::operation::Operation;
+use sketch_solver::{ConstraintState, SolveStatus};
+use uuid::Uuid;
+
+const FILLET: Uuid = Uuid::from_u128(0xf111e7);
+
+/// A fully defined 40 x 20 rectangle with its first corner fixed, points 1 to 4 and lines 11 to 14.
+fn rectangle() -> Sketch {
+    let corners = [(0.0, 0.0), (40.0, 0.0), (40.0, 20.0), (0.0, 20.0)];
+    let mut sketch = Sketch::default();
+    for (i, (x, y)) in (1u128..).zip(corners) {
+        sketch.apply_change(SketchChange::AddPoint {
+            id: Uuid::from_u128(i),
+            point: SketchPoint {
+                pos: Point2D::new(x, y),
+                fixed: i == 1,
+            },
+        });
+    }
+    for i in 0..4u128 {
+        sketch.apply_change(SketchChange::AddEntity {
+            id: Uuid::from_u128(11 + i),
+            entity: SketchEntity::Line {
+                start: Uuid::from_u128(1 + i),
+                end: Uuid::from_u128(1 + (i + 1) % 4),
+            },
+        });
+    }
+    let constraints = [
+        SketchConstraint::Horizontal {
+            line: Uuid::from_u128(11),
+        },
+        SketchConstraint::Horizontal {
+            line: Uuid::from_u128(13),
+        },
+        SketchConstraint::Vertical {
+            line: Uuid::from_u128(12),
+        },
+        SketchConstraint::Vertical {
+            line: Uuid::from_u128(14),
+        },
+        SketchConstraint::Distance {
+            a: Uuid::from_u128(1),
+            b: Uuid::from_u128(2),
+            value: 40.0,
+            axis: DistanceAxis::Aligned,
+        },
+        SketchConstraint::Distance {
+            a: Uuid::from_u128(2),
+            b: Uuid::from_u128(3),
+            value: 20.0,
+            axis: DistanceAxis::Aligned,
+        },
+    ];
+    for (i, constraint) in (21u128..).zip(constraints) {
+        sketch.apply_change(SketchChange::AddConstraint {
+            id: Uuid::from_u128(i),
+            constraint,
+        });
+    }
+    sketch
+}
+
+fn corners(
+    sketch: &Sketch,
+    points: &[u128],
+) -> Vec<modeling_module::operation::sketch_fillet::Corner> {
+    points
+        .iter()
+        .map(|p| {
+            sketch
+                .corner_at(Uuid::from_u128(*p))
+                .expect("a rectangle corner joins two lines")
+        })
+        .collect()
+}
+
+fn apply(sketch: &mut Sketch, changes: Vec<SketchChange>) {
+    for change in changes {
+        sketch.apply_change(change);
+    }
+    let solved = solve_sketch(sketch, None);
+    assert_eq!(solved.status, SolveStatus::Converged);
+    apply_solution(sketch, &solved);
+}
+
+fn filleted(size: CornerSize, points: &[u128]) -> Sketch {
+    let mut sketch = rectangle();
+    let changes = fillet_changes(&sketch, FILLET, &corners(&sketch, points), size)
+        .expect("the size fits the rectangle");
+    apply(&mut sketch, changes);
+    sketch
+}
+
+fn constraint(sketch: &Sketch, id: Uuid) -> Option<&SketchConstraint> {
+    sketch
+        .constraints
+        .iter()
+        .find_map(|(cid, c)| (*cid == id).then_some(c))
+}
+
+fn pos(sketch: &Sketch, id: Uuid) -> Point2D {
+    sketch.point_position(id).expect("the point is stored")
+}
+
+#[test]
+fn filleting_every_corner_keeps_the_rectangle_fully_defined() {
+    let sketch = filleted(CornerSize::Radius(3.0), &[1, 2, 3, 4]);
+    let solved = solve_sketch(&sketch, None);
+    assert_eq!(solved.state, Some(ConstraintState::FullyConstrained));
+    let fillet = sketch.fillet(FILLET).expect("the fillet is recorded");
+    assert_eq!(fillet.corners.len(), 4);
+    let radii = sketch
+        .constraints
+        .iter()
+        .filter(|(_, c)| matches!(c, SketchConstraint::Radius { .. }))
+        .count();
+    let equal = sketch
+        .constraints
+        .iter()
+        .filter(|(_, c)| matches!(c, SketchConstraint::EqualRadius { .. }))
+        .count();
+    assert_eq!((radii, equal), (1, 3));
+    // The width still measures between the sharp corners.
+    let width = pos(&sketch, Uuid::from_u128(1)).distance(pos(&sketch, Uuid::from_u128(2)));
+    assert!((width - 40.0).abs() < 1e-7, "width {width}");
+    for corner in &fillet.corners {
+        let Some(SketchEntity::Arc { center, start, .. }) = sketch.entity(corner.curve) else {
+            panic!("a fillet corner is an arc");
+        };
+        let radius = pos(&sketch, center).distance(pos(&sketch, start));
+        assert!((radius - 3.0).abs() < 1e-7, "radius {radius}");
+        let sharp = pos(&sketch, corner.sharp);
+        for side in &corner.sides {
+            let end = pos(&sketch, side.end);
+            assert!((sharp.distance(end) - 3.0).abs() < 1e-7);
+        }
+    }
+}
+
+#[test]
+fn deleting_the_fillet_puts_the_corners_back() {
+    let original = rectangle();
+    let mut sketch = filleted(CornerSize::Radius(3.0), &[1, 2, 3, 4]);
+    sketch.apply_change(SketchChange::DeleteFillet { id: FILLET });
+    assert_eq!(sketch.entities, original.entities);
+    assert_eq!(sketch.constraints, original.constraints);
+    assert_eq!(sketch.points.len(), original.points.len());
+    assert!(sketch.fillets.is_empty());
+}
+
+#[test]
+fn taking_control_keeps_the_arcs_and_drops_unused_sharps() {
+    let mut sketch = filleted(CornerSize::Radius(3.0), &[1, 4]);
+    let fillet = sketch
+        .fillet(FILLET)
+        .cloned()
+        .expect("the fillet is recorded");
+    let constraints = sketch.constraints.len();
+    sketch.apply_change(SketchChange::ReleaseFillet { id: FILLET });
+    assert!(sketch.fillets.is_empty());
+    assert!(fillet
+        .corners
+        .iter()
+        .all(|c| sketch.entity(c.curve).is_some()));
+    // Corner 4 held nothing else, corner 1 keeps the width dimension and its anchor.
+    assert!(sketch.point_position(Uuid::from_u128(4)).is_none());
+    assert!(sketch.point_position(Uuid::from_u128(1)).is_some());
+    assert_eq!(sketch.constraints.len(), constraints - 2);
+    assert_eq!(
+        solve_sketch(&sketch, None).state,
+        Some(ConstraintState::FullyConstrained)
+    );
+}
+
+#[test]
+fn taking_control_of_a_corner_of_two_coincident_points_drops_both() {
+    let mut sketch = Sketch::default();
+    for (i, (x, y)) in (1u128..).zip([(0.0, 0.0), (20.0, 0.0), (20.0, 0.0), (20.0, 20.0)]) {
+        sketch.apply_change(SketchChange::AddPoint {
+            id: Uuid::from_u128(i),
+            point: SketchPoint {
+                pos: Point2D::new(x, y),
+                fixed: false,
+            },
+        });
+    }
+    for (id, start, end) in [(11, 1, 2), (12, 3, 4)] {
+        sketch.apply_change(SketchChange::AddEntity {
+            id: Uuid::from_u128(id),
+            entity: SketchEntity::Line {
+                start: Uuid::from_u128(start),
+                end: Uuid::from_u128(end),
+            },
+        });
+    }
+    sketch.apply_change(SketchChange::AddConstraint {
+        id: Uuid::from_u128(21),
+        constraint: SketchConstraint::Coincident {
+            a: Uuid::from_u128(3),
+            b: Uuid::from_u128(2),
+        },
+    });
+    let corner = sketch.corner_at(Uuid::from_u128(2)).expect("a corner");
+    let changes =
+        fillet_changes(&sketch, FILLET, &[corner], CornerSize::Radius(3.0)).expect("fits");
+    apply(&mut sketch, changes);
+    sketch.apply_change(SketchChange::ReleaseFillet { id: FILLET });
+    for point in [2, 3] {
+        assert!(sketch.point_position(Uuid::from_u128(point)).is_none());
+    }
+}
+
+#[test]
+fn deleting_a_trimmed_line_releases_its_corner() {
+    let mut sketch = filleted(CornerSize::Radius(3.0), &[2, 3]);
+    let arc = sketch.fillet(FILLET).expect("recorded").corners[0].curve;
+    sketch.apply_change(SketchChange::DeleteEntity {
+        id: Uuid::from_u128(11),
+    });
+    let fillet = sketch.fillet(FILLET).expect("corner 3 stays");
+    assert_eq!(fillet.corners.len(), 1);
+    assert!(sketch.entity(arc).is_some());
+}
+
+#[test]
+fn a_radius_past_the_line_is_refused() {
+    let sketch = rectangle();
+    let result = fillet_changes(
+        &sketch,
+        FILLET,
+        &corners(&sketch, &[2, 3]),
+        CornerSize::Radius(12.0),
+    );
+    assert_eq!(result, Err(FilletError::TooLarge(Uuid::from_u128(12))));
+}
+
+#[test]
+fn chamfer_angle_sets_the_corner_at_the_first_line() {
+    let mut sketch = rectangle();
+    let corner = sketch
+        .corner_at(Uuid::from_u128(2))
+        .expect("a rectangle corner");
+    let changes = fillet_changes(
+        &sketch,
+        FILLET,
+        &[corner],
+        CornerSize::DistanceAngle(4.0, 30f64.to_radians()),
+    )
+    .expect("fits");
+    apply(&mut sketch, changes);
+    let fillet = sketch.fillet(FILLET).expect("recorded");
+    let corner = &fillet.corners[0];
+    let sharp = pos(&sketch, corner.sharp);
+    let first = pos(&sketch, corner.sides[0].end);
+    let second = pos(&sketch, corner.sides[1].end);
+    assert!((sharp.distance(first) - 4.0).abs() < 1e-7);
+    let back = (sharp.x - first.x, sharp.y - first.y);
+    let across = (second.x - first.x, second.y - first.y);
+    let angle =
+        (back.0 * across.0 + back.1 * across.1) / (back.0.hypot(back.1) * across.0.hypot(across.1));
+    assert!(
+        (angle.acos().to_degrees() - 30.0).abs() < 1e-6,
+        "angle {}",
+        angle.acos().to_degrees()
+    );
+}
+
+#[test]
+fn a_fillet_between_a_line_and_an_arc_touches_both() {
+    let mut sketch = Sketch::default();
+    let point = |sketch: &mut Sketch, id: u128, x: f64, y: f64| {
+        sketch.apply_change(SketchChange::AddPoint {
+            id: Uuid::from_u128(id),
+            point: SketchPoint {
+                pos: Point2D::new(x, y),
+                fixed: false,
+            },
+        });
+    };
+    point(&mut sketch, 1, -20.0, 0.0);
+    point(&mut sketch, 2, 0.0, 0.0);
+    point(&mut sketch, 3, 10.0, 0.0);
+    point(&mut sketch, 4, 10.0, 10.0);
+    sketch.apply_change(SketchChange::AddEntity {
+        id: Uuid::from_u128(11),
+        entity: SketchEntity::Line {
+            start: Uuid::from_u128(1),
+            end: Uuid::from_u128(2),
+        },
+    });
+    // A quarter circle around (10, 0) from the corner up to (10, 10).
+    sketch.apply_change(SketchChange::AddEntity {
+        id: Uuid::from_u128(12),
+        entity: SketchEntity::Arc {
+            center: Uuid::from_u128(3),
+            start: Uuid::from_u128(4),
+            end: Uuid::from_u128(2),
+        },
+    });
+    let corner = sketch.corner_at(Uuid::from_u128(2)).expect("a corner");
+    let changes =
+        fillet_changes(&sketch, FILLET, &[corner], CornerSize::Radius(2.0)).expect("fits");
+    apply(&mut sketch, changes);
+    let corner = &sketch.fillet(FILLET).expect("recorded").corners[0];
+    let Some(SketchEntity::Arc { center, start, .. }) = sketch.entity(corner.curve) else {
+        panic!("a fillet corner is an arc");
+    };
+    let c = pos(&sketch, center);
+    assert!((c.distance(pos(&sketch, start)) - 2.0).abs() < 1e-7);
+    // Tangent to the line y = 0 and to the circle of radius 10.
+    assert!((c.y.abs() - 2.0).abs() < 1e-7);
+    let to_arc_center = c.distance(Point2D::new(10.0, 0.0));
+    assert!(
+        (to_arc_center - 12.0).abs() < 1e-7 || (to_arc_center - 8.0).abs() < 1e-7,
+        "{to_arc_center}"
+    );
+}
+
+#[test]
+fn losing_the_first_corner_hands_its_radius_on() {
+    let mut sketch = filleted(CornerSize::Radius(5.0), &[2, 3]);
+    let (radius, released) = {
+        let first = &sketch.fillet(FILLET).expect("recorded").corners[0];
+        let radius = first
+            .constraints
+            .iter()
+            .copied()
+            .find(|c| {
+                matches!(
+                    constraint(&sketch, *c),
+                    Some(SketchConstraint::Radius { .. })
+                )
+            })
+            .expect("the first corner holds the radius");
+        (radius, first.curve)
+    };
+    sketch.apply_change(SketchChange::DeleteEntity {
+        id: Uuid::from_u128(11),
+    });
+    let first = &sketch.fillet(FILLET).expect("corner 3 stays").corners[0];
+    assert!(first.constraints.contains(&radius));
+    assert_eq!(
+        constraint(&sketch, radius),
+        Some(&SketchConstraint::Radius {
+            entity: first.curve,
+            value: 5.0,
+        })
+    );
+    let solved = solve_sketch(&sketch, None);
+    assert_eq!(solved.status, SolveStatus::Converged);
+    apply_solution(&mut sketch, &solved);
+    let Some(SketchEntity::Arc { center, start, .. }) = sketch.entity(released) else {
+        panic!("the released corner keeps its arc");
+    };
+    let size = pos(&sketch, center).distance(pos(&sketch, start));
+    assert!((size - 5.0).abs() < 1e-7, "radius {size}");
+}
+
+#[test]
+fn a_polygon_corner_is_refused_naming_the_polygon() {
+    let id = Uuid::from_u128(77);
+    let mut sketch = Sketch::default();
+    sketch.apply_change(SketchChange::AddPoint {
+        id: polygon_part(id, PolygonPart::Corner(0)),
+        point: SketchPoint {
+            pos: Point2D::new(20.0, 0.0),
+            fixed: false,
+        },
+    });
+    sketch.apply_change(SketchChange::SetPolygon {
+        id,
+        polygon: SketchPolygon {
+            center: ORIGIN,
+            sides: 6,
+            fit: PolygonFit::Inscribed,
+        },
+    });
+    for corner in [0, 3] {
+        assert_eq!(
+            sketch.corner_at(polygon_part(id, PolygonPart::Corner(corner))),
+            Err(CornerError::Polygon(id))
+        );
+    }
+    assert_eq!(
+        sketch.corner_of(
+            polygon_part(id, PolygonPart::Side(0)),
+            polygon_part(id, PolygonPart::Side(1))
+        ),
+        Err(CornerError::Polygon(id))
+    );
+}
+
+/// The dialog's corners of a stored fillet, as editing it finds them.
+fn stored_corners(
+    sketch: &Sketch,
+    points: &[u128],
+) -> Vec<modeling_module::operation::sketch_fillet::Corner> {
+    let base = sketch.without_fillet(FILLET);
+    points
+        .iter()
+        .map(|p| {
+            let sharp = Uuid::from_u128(*p);
+            sketch
+                .stored_corner(FILLET, sharp)
+                .or_else(|| base.corner_at(sharp).ok())
+                .expect("a rectangle corner joins two lines")
+        })
+        .collect()
+}
+
+fn edited(sketch: &mut Sketch, points: &[u128], size: CornerSize) -> Vec<SketchChange> {
+    let changes =
+        fillet_changes(sketch, FILLET, &stored_corners(sketch, points), size).expect("fits");
+    apply(sketch, changes.clone());
+    changes
+}
+
+/// A circle around the center of the fillet's first arc, sharing its point.
+fn circle_on_first_center(sketch: &mut Sketch) -> Uuid {
+    let arc = sketch.fillet(FILLET).expect("recorded").corners[0].curve;
+    let Some(SketchEntity::Arc { center, .. }) = sketch.entity(arc) else {
+        panic!("a fillet corner is an arc");
+    };
+    let circle = Uuid::from_u128(99);
+    sketch.apply_change(SketchChange::AddEntity {
+        id: circle,
+        entity: SketchEntity::Circle {
+            center,
+            radius: 1.0,
+        },
+    });
+    circle
+}
+
+#[test]
+fn every_edit_keeps_the_ids_of_the_corners_it_keeps() {
+    let mut sketch = filleted(CornerSize::Radius(3.0), &[1, 2, 3]);
+    let circle = circle_on_first_center(&mut sketch);
+    let before = sketch.fillet(FILLET).cloned().expect("recorded");
+    let changes = edited(&mut sketch, &[1, 2, 4], CornerSize::Radius(5.0));
+    assert!(!changes.iter().any(|c| matches!(
+        c,
+        SketchChange::DeleteEntity { id } if before.corners[..2].iter().any(|k| k.curve == *id)
+    )));
+    let after = sketch.fillet(FILLET).expect("still recorded");
+    for (old, new) in before.corners[..2].iter().zip(&after.corners) {
+        assert_eq!((old.curve, old.sides), (new.curve, new.sides));
+        assert_eq!(old.constraints, new.constraints);
+    }
+    assert!(sketch.entity(circle).is_some());
+    assert!(sketch.entity(before.corners[2].curve).is_none());
+    assert_eq!(after.corners[2].sharp, Uuid::from_u128(4));
+}
+
+#[test]
+fn dropping_the_first_corner_hands_its_radius_dimension_to_the_new_first() {
+    let mut sketch = filleted(CornerSize::Radius(3.0), &[1, 2]);
+    let radius = |sketch: &Sketch| {
+        sketch
+            .fillet(FILLET)
+            .expect("recorded")
+            .corners
+            .iter()
+            .flat_map(|c| c.constraints.iter().copied())
+            .find(|c| {
+                matches!(
+                    constraint(sketch, *c),
+                    Some(SketchConstraint::Radius { .. })
+                )
+            })
+            .expect("the fillet keeps one radius")
+    };
+    let first = radius(&sketch);
+    edited(&mut sketch, &[2], CornerSize::Radius(4.0));
+    assert_eq!(radius(&sketch), first);
+    // Corner 1 is sharp again: both its lines end at it.
+    for line in [11, 14] {
+        let entity = sketch.entity(Uuid::from_u128(line)).expect("kept");
+        assert!(entity.points().contains(&Uuid::from_u128(1)));
+    }
+}
+
+#[test]
+fn moving_the_first_corner_last_keeps_its_radius_dimension_first() {
+    let mut sketch = filleted(CornerSize::Radius(3.0), &[1, 2, 3]);
+    let radius = |sketch: &Sketch| {
+        sketch
+            .constraints
+            .iter()
+            .find_map(|(id, c)| matches!(c, SketchConstraint::Radius { .. }).then_some(*id))
+            .expect("the fillet keeps one radius")
+    };
+    let first = radius(&sketch);
+    edited(&mut sketch, &[2, 3, 1], CornerSize::Radius(4.0));
+    let fillet = sketch.fillet(FILLET).expect("recorded");
+    assert_eq!(radius(&sketch), first);
+    assert!(fillet.corners[0].constraints.contains(&first));
+    for id in fillet.corners.iter().flat_map(|c| &c.constraints) {
+        assert!(constraint(&sketch, *id).is_some());
+    }
+}
+
+#[test]
+fn flipping_a_chamfer_keeps_each_end_on_its_line() {
+    let mut sketch = rectangle();
+    let corner = sketch.corner_at(Uuid::from_u128(2)).expect("a corner");
+    let changes = fillet_changes(
+        &sketch,
+        FILLET,
+        &[corner],
+        CornerSize::TwoDistances(4.0, 2.0),
+    )
+    .expect("fits");
+    apply(&mut sketch, changes);
+    let before = sketch.fillet(FILLET).expect("recorded").corners[0].clone();
+    let mut flipped = stored_corners(&sketch, &[2]);
+    flipped[0].sides.swap(0, 1);
+    let changes = fillet_changes(
+        &sketch,
+        FILLET,
+        &flipped,
+        CornerSize::TwoDistances(4.0, 2.0),
+    )
+    .expect("fits");
+    apply(&mut sketch, changes);
+    let after = &sketch.fillet(FILLET).expect("recorded").corners[0];
+    assert_eq!(after.sides, [before.sides[1], before.sides[0]]);
+    assert_eq!(after.curve, before.curve);
+    let first = pos(&sketch, after.sides[0].end);
+    assert!((pos(&sketch, after.sharp).distance(first) - 4.0).abs() < 1e-7);
+}
+
+#[test]
+fn an_edit_keeps_the_stored_side_order_of_a_corner() {
+    let mut sketch = rectangle();
+    let mut corner = sketch.corner_at(Uuid::from_u128(2)).expect("a corner");
+    corner.sides.swap(0, 1);
+    let changes = fillet_changes(
+        &sketch,
+        FILLET,
+        &[corner],
+        CornerSize::TwoDistances(4.0, 2.0),
+    )
+    .expect("fits");
+    apply(&mut sketch, changes);
+    let before = sketch.fillet(FILLET).expect("recorded").corners[0].sides;
+    edited(&mut sketch, &[2], CornerSize::TwoDistances(5.0, 2.0));
+    let after = &sketch.fillet(FILLET).expect("recorded").corners[0];
+    assert_eq!(after.sides, before);
+    let first = pos(&sketch, after.sides[0].end);
+    assert!((pos(&sketch, after.sharp).distance(first) - 5.0).abs() < 1e-7);
+}
+
+#[test]
+fn deleting_the_fillet_keeps_geometry_on_its_points_and_hands_on_end_constraints() {
+    let mut sketch = filleted(CornerSize::Radius(3.0), &[1, 2]);
+    let circle = circle_on_first_center(&mut sketch);
+    let end = sketch.fillet(FILLET).expect("recorded").corners[1].sides[0].end;
+    let dimension = Uuid::from_u128(98);
+    sketch.apply_change(SketchChange::AddConstraint {
+        id: dimension,
+        constraint: SketchConstraint::Distance {
+            a: Uuid::from_u128(4),
+            b: end,
+            value: 30.0,
+            axis: DistanceAxis::Aligned,
+        },
+    });
+    sketch.apply_change(SketchChange::DeleteFillet { id: FILLET });
+    assert!(sketch.entity(circle).is_some());
+    assert!(sketch.point_position(end).is_none());
+    let Some(SketchConstraint::Distance { b, .. }) = constraint(&sketch, dimension) else {
+        panic!("the dimension stays");
+    };
+    assert_eq!(*b, Uuid::from_u128(2));
+}
+
+#[test]
+fn a_pattern_and_an_offset_of_the_fillet_keep_their_sources_through_an_edit() {
+    use modeling_module::operation::sketch_pattern::{PatternKind, PatternRow, SketchPattern};
+    let mut sketch = filleted(CornerSize::Radius(3.0), &[1, 2, 3, 4]);
+    let fillet = sketch.fillet(FILLET).cloned().expect("recorded");
+    let chain: Vec<Uuid> = (11..15)
+        .map(Uuid::from_u128)
+        .chain(fillet.corners.iter().map(|c| c.curve))
+        .collect();
+    let linear = SketchPattern {
+        sources: chain.clone(),
+        kind: PatternKind::Linear {
+            first: PatternRow {
+                direction: Uuid::from_u128(11),
+                count: 2,
+                spacing: 60.0,
+            },
+            second: None,
+        },
+    };
+    let mut offset = SketchPattern {
+        sources: chain.clone(),
+        kind: PatternKind::Offset {
+            distance: 2.0,
+            right: Vec::new(),
+        },
+    };
+    offset.resolve_offset_sides(&sketch, None);
+    for (n, pattern) in [(201u128, linear), (202, offset)] {
+        sketch.apply_change(SketchChange::SetPattern {
+            id: Uuid::from_u128(n),
+            pattern,
+        });
+    }
+    edited(&mut sketch, &[1, 2, 3, 4], CornerSize::Radius(5.0));
+    for n in [201u128, 202] {
+        let pattern = sketch
+            .pattern(Uuid::from_u128(n))
+            .expect("the pattern stays");
+        assert_eq!(pattern.sources, chain);
+    }
+}
+
+#[test]
+fn a_corner_dropped_with_its_line_leaves_no_lone_sharp() {
+    let mut sketch = filleted(CornerSize::Radius(3.0), &[3, 4]);
+    sketch.apply_change(SketchChange::DeleteEntity {
+        id: Uuid::from_u128(13),
+    });
+    assert!(sketch.fillets.is_empty());
+    assert!(sketch.point_position(Uuid::from_u128(4)).is_none());
+    // Corner 3 keeps its sharp, the height dimension measures to it.
+    assert!(sketch.point_position(Uuid::from_u128(3)).is_some());
+}
+
+#[test]
+fn a_chamfer_corner_dropped_with_its_line_takes_its_size_links_along() {
+    let mut sketch = filleted(CornerSize::TwoDistances(4.0, 2.0), &[1, 2, 3, 4]);
+    sketch.apply_change(SketchChange::DeleteEntity {
+        id: Uuid::from_u128(13),
+    });
+    assert_eq!(sketch.fillet(FILLET).map(|f| f.corners.len()), Some(2));
+    assert!(sketch.point_position(Uuid::from_u128(4)).is_none());
+    assert!(sketch.point_position(Uuid::from_u128(3)).is_some());
+}
+
+#[test]
+fn chamfer_distances_start_on_the_side_nearer_horizontal() {
+    let sketch = rectangle();
+    for corner in corners(&sketch, &[1, 2, 3, 4]) {
+        assert!(
+            [11, 13].map(Uuid::from_u128).contains(&corner.sides[0].0),
+            "{corner:?}"
+        );
+    }
+}

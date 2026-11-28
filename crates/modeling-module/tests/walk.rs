@@ -65,6 +65,7 @@ fn square_sketch(x0: f64, y0: f64, side: f64, point_base: u128, line_base: u128)
         driven: vec![],
         patterns: vec![],
         polygons: vec![],
+        fillets: vec![],
     }
 }
 
@@ -377,6 +378,7 @@ fn disconnected_sketch_walks_without_aborting() {
             driven: vec![],
             patterns: vec![],
             polygons: vec![],
+            fillets: vec![],
         }),
     );
     add(

@@ -1,3 +1,4 @@
+use crate::operation::sketch_fillet::{CornerShape, SketchFillet};
 use crate::operation::sketch_pattern::{PatternKind, SketchPattern};
 use crate::operation::sketch_polygon::{PolygonPart, SketchPolygon};
 use crate::profile::{build_profile, FragmentCurve, Profile, ProfileLoop};
@@ -348,6 +349,9 @@ pub struct Sketch {
         deserialize_with = "crate::operation::sketch_polygon::valid_polygons"
     )]
     pub polygons: Vec<(Uuid, SketchPolygon)>,
+    /// Fillets and chamfers, whose geometry and constraints the other fields hold.
+    #[serde(default)]
+    pub fillets: Vec<(Uuid, SketchFillet)>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -522,6 +526,11 @@ pub enum SketchConstraint {
         a: Uuid,
         b: Uuid,
     },
+    /// The distance between the points of `a` equals the one between the points of `b`.
+    EqualDistance {
+        a: [Uuid; 2],
+        b: [Uuid; 2],
+    },
 }
 
 impl Eq for SketchConstraint {}
@@ -636,6 +645,11 @@ impl Hash for SketchConstraint {
                 a.hash(state);
                 b.hash(state);
             }
+            Self::EqualDistance { a, b } => {
+                19u8.hash(state);
+                a.hash(state);
+                b.hash(state);
+            }
         }
     }
 }
@@ -733,6 +747,19 @@ pub enum SketchChange {
     },
     /// Drops the polygon, keeping its geometry as plain geometry.
     BreakPolygon {
+        id: Uuid,
+    },
+    /// Records fillet `id` over the geometry and constraints the changes before it added.
+    SetFillet {
+        id: Uuid,
+        fillet: SketchFillet,
+    },
+    /// Puts the fillet's corners back, deleting its curves, points and constraints.
+    DeleteFillet {
+        id: Uuid,
+    },
+    /// Drops the fillet, keeping its geometry and constraints as plain ones.
+    ReleaseFillet {
         id: Uuid,
     },
 }
@@ -844,6 +871,19 @@ impl Hash for SketchChange {
             }
             Self::BreakPolygon { id } => {
                 21u8.hash(state);
+                id.hash(state);
+            }
+            Self::SetFillet { id, fillet } => {
+                22u8.hash(state);
+                id.hash(state);
+                fillet.hash(state);
+            }
+            Self::DeleteFillet { id } => {
+                23u8.hash(state);
+                id.hash(state);
+            }
+            Self::ReleaseFillet { id } => {
+                24u8.hash(state);
                 id.hash(state);
             }
         }
@@ -992,6 +1032,10 @@ impl Sketch {
                     b: b2,
                 },
             ) => point == p2 && pair(a, b, a2, b2),
+            (C::EqualDistance { a, b }, C::EqualDistance { a: a2, b: b2 }) => {
+                let same = |p: &[Uuid; 2], q: &[Uuid; 2]| pair(&p[0], &p[1], &q[0], &q[1]);
+                (same(a, a2) && same(b, b2)) || (same(a, b2) && same(b, a2))
+            }
             _ => false,
         });
         found.map(|(id, _)| *id)
@@ -1191,6 +1235,7 @@ impl SketchConstraint {
             Self::Midpoint { point, line } | Self::PointLineDistance { point, line, .. } => {
                 vec![*point, *line]
             }
+            Self::EqualDistance { a, b } => vec![a[0], a[1], b[0], b[1]],
         }
     }
 
@@ -1218,6 +1263,10 @@ impl SketchConstraint {
             Self::Midpoint { point, line } | Self::PointLineDistance { point, line, .. } => {
                 vec![point, line]
             }
+            Self::EqualDistance {
+                a: [a0, a1],
+                b: [b0, b1],
+            } => vec![a0, a1, b0, b1],
         };
         for id in refs.into_iter().filter(|id| **id == from) {
             *id = to;
@@ -1268,6 +1317,11 @@ impl crate::operation::Operation for Sketch {
         } else {
             HashSet::new()
         };
+        let trimmed = structural
+            || matches!(
+                change,
+                SketchChange::DeleteConstraint { .. } | SketchChange::SetFillet { .. }
+            );
         let moved = match &change {
             SketchChange::MovePoint { id, .. } | SketchChange::SetCircleRadius { id, .. } => {
                 Some(*id)
@@ -1423,11 +1477,22 @@ impl crate::operation::Operation for Sketch {
             SketchChange::SetPolygon { id, polygon } => self.set_polygon(id, polygon),
             SketchChange::DeletePolygon { id } => self.delete_polygon(id),
             SketchChange::BreakPolygon { id } => self.break_polygon(id),
+            SketchChange::SetFillet { id, fillet } => {
+                match self.fillets.iter_mut().find(|(i, _)| *i == id) {
+                    Some((_, stored)) => *stored = fillet,
+                    None => self.fillets.push((id, fillet)),
+                }
+            }
+            SketchChange::DeleteFillet { id } => self.delete_fillet(id),
+            SketchChange::ReleaseFillet { id } => self.release_fillet(id),
         }
         if structural && !self.polygons.is_empty() {
             self.reconcile_polygons();
         } else if moved.is_some() && !self.polygons.is_empty() {
             self.place_polygons();
+        }
+        if trimmed {
+            self.reconcile_fillets();
         }
         if structural {
             self.reconcile_patterns(&copies);
@@ -1492,7 +1557,12 @@ impl SketchChange {
             Self::DeletePattern { .. } => "Del pattern",
             Self::SetPolygon { .. } => "Polygon",
             Self::DeletePolygon { .. } => "Del polygon",
-            Self::BreakPolygon { .. } => "Take control",
+            Self::BreakPolygon { .. } | Self::ReleaseFillet { .. } => "Take control",
+            Self::SetFillet { fillet, .. } => match fillet.shape {
+                CornerShape::Fillet => "Fillet",
+                CornerShape::Chamfer(_) => "Chamfer",
+            },
+            Self::DeleteFillet { .. } => "Del fillet",
         }
     }
 }

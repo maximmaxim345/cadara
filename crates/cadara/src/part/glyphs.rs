@@ -124,7 +124,9 @@ pub const fn glyph_icon(constraint: &SketchConstraint, automatic: bool) -> Optio
         C::Vertical { .. } | C::VerticalPoints { .. } => constraint_icon(K::Vertical),
         C::Parallel { .. } => constraint_icon(K::Parallel),
         C::Perpendicular { .. } => constraint_icon(K::Perpendicular),
-        C::EqualLength { .. } | C::EqualRadius { .. } => constraint_icon(K::Equal),
+        C::EqualLength { .. } | C::EqualRadius { .. } | C::EqualDistance { .. } => {
+            constraint_icon(K::Equal)
+        }
         C::Tangent { .. } => constraint_icon(K::Tangent),
         C::Concentric { .. } => constraint_icon(K::Concentric),
         C::PointOnEntity { .. } => Icon::PointOnCurve,
@@ -160,6 +162,7 @@ fn glyph_of(
             .take(1)
             .collect(),
         C::HorizontalPoints { .. } | C::VerticalPoints { .. } => picks,
+        C::EqualDistance { a, b } => vec![SketchPick::Point(a[1]), SketchPick::Point(b[1])],
         _ => picks
             .into_iter()
             .filter(|p| matches!(p, SketchPick::Entity(_)))
