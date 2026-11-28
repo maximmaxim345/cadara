@@ -4,7 +4,7 @@
 use super::constrain::{evaluate, Fit};
 use super::sketch_mode::SketchPick;
 use modeling_module::operation::sketch::{
-    DimensionPlacement, DistanceAxis, Point2D, Sketch, SketchConstraint, SketchEntity,
+    axis_line, DimensionPlacement, DistanceAxis, Point2D, Sketch, SketchConstraint, SketchEntity,
 };
 use modeling_module::session_data::ConstraintKind;
 use std::borrow::Cow;
@@ -52,8 +52,8 @@ fn line_ends(sketch: &Sketch, id: uuid::Uuid) -> Option<(Point2D, Point2D)> {
     }
 }
 
-/// Where two lines meet, and the direction along `a` that faces its midpoint.
-fn corner(a: (Point2D, Point2D), b: (Point2D, Point2D)) -> Option<(Point2D, f64)> {
+/// Where lines `a` and `b` meet, `None` for parallel lines.
+fn meet(a: (Point2D, Point2D), b: (Point2D, Point2D)) -> Option<Point2D> {
     let (da, db) = (
         (a.1.x - a.0.x, a.1.y - a.0.y),
         (b.1.x - b.0.x, b.1.y - b.0.y),
@@ -63,11 +63,60 @@ fn corner(a: (Point2D, Point2D), b: (Point2D, Point2D)) -> Option<(Point2D, f64)
         return None;
     }
     let along = (b.0.x - a.0.x).mul_add(db.1, -(b.0.y - a.0.y) * db.0) / cross;
-    let vertex = Point2D::new(along.mul_add(da.0, a.0.x), along.mul_add(da.1, a.0.y));
+    Some(Point2D::new(
+        along.mul_add(da.0, a.0.x),
+        along.mul_add(da.1, a.0.y),
+    ))
+}
+
+/// Where two lines meet, and the direction along `a` that faces its midpoint.
+fn corner(a: (Point2D, Point2D), b: (Point2D, Point2D)) -> Option<(Point2D, f64)> {
+    let vertex = meet(a, b)?;
+    let da = (a.1.x - a.0.x, a.1.y - a.0.y);
     let middle = midpoint(a.0, a.1);
     let toward = (middle.x - vertex.x).mul_add(da.0, (middle.y - vertex.y) * da.1) >= 0.0;
     let (dx, dy) = if toward { da } else { (-da.0, -da.1) };
     Some((vertex, dy.atan2(dx)))
+}
+
+/// The ends of lines `a` and `b` an angle between them measures.
+///
+/// A sketch axis has its middle as far from the corner as the other line's,
+/// on the side `reversed` picks for a stored angle, else on that line's side.
+#[must_use]
+pub fn angle_lines(
+    sketch: &Sketch,
+    a: Uuid,
+    b: Uuid,
+    reversed: Option<bool>,
+) -> Option<((Point2D, Point2D), (Point2D, Point2D))> {
+    let (la, lb) = (line_ends(sketch, a)?, line_ends(sketch, b)?);
+    let Some(vertex) = meet(la, lb) else {
+        return Some((la, lb));
+    };
+    let beside = |axis: (Point2D, Point2D), other: (Point2D, Point2D)| {
+        let (dx, dy) = (axis.1.x - axis.0.x, axis.1.y - axis.0.y);
+        let to_other = midpoint(other.0, other.1);
+        let (ox, oy) = (to_other.x - vertex.x, to_other.y - vertex.y);
+        let forward = reversed.map_or_else(
+            || ox.mul_add(dx, oy * dy) >= 0.0,
+            |reversed| {
+                let (ex, ey) = (other.1.x - other.0.x, other.1.y - other.0.y);
+                reversed != (ox.mul_add(ex, oy * ey) >= 0.0)
+            },
+        );
+        let along = ox.hypot(oy).copysign(if forward { 1.0 } else { -1.0 }) / dx.hypot(dy);
+        let middle = Point2D::new(along.mul_add(dx, vertex.x), along.mul_add(dy, vertex.y));
+        (
+            Point2D::new(middle.x - dx / 2.0, middle.y - dy / 2.0),
+            Point2D::new(middle.x + dx / 2.0, middle.y + dy / 2.0),
+        )
+    };
+    Some(match (axis_line(a).is_some(), axis_line(b).is_some()) {
+        (true, false) => (beside(la, lb), lb),
+        (false, true) => (la, beside(lb, la)),
+        _ => (la, lb),
+    })
 }
 
 impl Ruler {
@@ -138,8 +187,13 @@ impl Ruler {
                     ruler(Measure::Radius, *value, center, rim(1.0))
                 })
             }
-            SketchConstraint::Angle { a, b, radians, .. } => {
-                let (a, b) = (line_ends(sketch, *a)?, line_ends(sketch, *b)?);
+            SketchConstraint::Angle {
+                a,
+                b,
+                radians,
+                reversed,
+            } => {
+                let (a, b) = angle_lines(sketch, *a, *b, Some(*reversed))?;
                 Some(Self {
                     corner: corner(a, b),
                     ..ruler(

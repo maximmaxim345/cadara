@@ -173,11 +173,7 @@ fn touches_inside(sketch: &Sketch, a: Uuid, b: Uuid) -> bool {
 /// Signed angle at the corner of lines `a` and `b`, from the ray along `a` to the
 /// ray along `b`, and whether the ray along `b` runs against it. `None` for parallel lines.
 fn corner_angle(sketch: &Sketch, a: Uuid, b: Uuid) -> Option<(f64, bool)> {
-    let ends = |id| {
-        let (s, e) = line_ends(sketch, id)?;
-        Some((sketch.point_position(s)?, sketch.point_position(e)?))
-    };
-    let ((a0, a1), (b0, b1)) = (ends(a)?, ends(b)?);
+    let ((a0, a1), (b0, b1)) = super::ruler::angle_lines(sketch, a, b, None)?;
     let (da, db) = ((a1.x - a0.x, a1.y - a0.y), (b1.x - b0.x, b1.y - b0.y));
     let cross = da.0.mul_add(db.1, -(da.1 * db.0));
     if cross.abs() <= 1e-9 * da.0.hypot(da.1) * db.0.hypot(db.1) {

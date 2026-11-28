@@ -505,7 +505,9 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   from then on it stays there. A press and release in place opens its value. A length's
   line runs through its value and a radial line points at it, so a value
   past an end of the line or outside the circle has the line run on to it
-  (`Ruler::run_on`). An angle's value sits on the middle of its arc.
+  (`Ruler::run_on`). An angle's value sits on the middle of its arc. A
+  new angle against a sketch axis takes the corner on the line's side of where
+  they meet, its arc as far out as the line's middle (`ruler::angle_lines`).
 - A distance between two points that are not the ends of one line measures
   the way its value is placed (`DistanceAxis::placed`), live while placing
   and dragging: above or below both points horizontally, beside both

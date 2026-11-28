@@ -1,5 +1,5 @@
 use modeling_module::operation::sketch::{
-    DistanceAxis, Point2D, Sketch, SketchConstraint, SketchEntity, SketchPoint,
+    DistanceAxis, Point2D, Sketch, SketchConstraint, SketchEntity, SketchPoint, X_AXIS,
 };
 use modeling_workspace::viewport::ruler::{dimension_for, measure, Measure};
 use modeling_workspace::viewport::sketch_mode::SketchPick;
@@ -206,6 +206,56 @@ fn two_lines_at_an_angle_measure_it() {
     let ruler = measure(&sketch, &lines).unwrap();
     assert_eq!(ruler.measure, Measure::Angle);
     assert!((ruler.value - 4f64.atan2(3.0).to_degrees()).abs() < 1e-9);
+}
+
+#[test]
+fn an_angle_to_an_axis_shows_its_value_mid_arc_at_the_lines_middle() {
+    let picks = [
+        SketchPick::Entity(Uuid::from_u128(11)),
+        SketchPick::Entity(X_AXIS),
+    ];
+    let ruler = measure(&sketch(), &picks).unwrap();
+    let (_, label) = ruler.layout(None, 1.0);
+    let half = 4f64.atan2(3.0) / 2.0;
+    let expected = Point2D::new(2.5 * half.cos(), 2.5 * half.sin());
+    assert!(label.distance(expected) < 1e-6, "{label:?}");
+}
+
+#[test]
+fn an_angle_to_an_axis_measures_on_the_lines_side_of_the_corner() {
+    let mut sketch = sketch();
+    sketch.points[0].1.pos = Point2D::new(-10.0, 0.0);
+    sketch.points[1].1.pos = Point2D::new(-13.0, 4.0);
+    let picks = [
+        SketchPick::Entity(Uuid::from_u128(11)),
+        SketchPick::Entity(X_AXIS),
+    ];
+    let ruler = measure(&sketch, &picks).unwrap();
+    assert!(
+        (ruler.value - 4f64.atan2(3.0).to_degrees()).abs() < 1e-9,
+        "{}",
+        ruler.value
+    );
+}
+
+#[test]
+fn a_stored_obtuse_angle_from_an_axis_shows_its_value_on_the_lines_side() {
+    use modeling_workspace::viewport::ruler::Ruler;
+    let mut sketch = sketch();
+    let (sin, cos) = 120f64.to_radians().sin_cos();
+    sketch.points[1].1.pos = Point2D::new(5.0 * cos, 5.0 * sin);
+    let angle = SketchConstraint::Angle {
+        a: X_AXIS,
+        b: Uuid::from_u128(11),
+        radians: 120f64.to_radians(),
+        reversed: false,
+    };
+    let (_, label) = Ruler::of(&sketch, &angle).unwrap().layout(None, 1.0);
+    let (sin, cos) = 60f64.to_radians().sin_cos();
+    assert!(
+        label.distance(Point2D::new(2.5 * cos, 2.5 * sin)) < 1e-6,
+        "{label:?}"
+    );
 }
 
 #[test]
