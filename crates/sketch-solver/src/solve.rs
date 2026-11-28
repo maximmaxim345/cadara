@@ -149,8 +149,7 @@ impl System {
         iterations: usize,
     ) -> (f64, usize) {
         let mut residuals = self.residual_vector() - target;
-        let residual_count = residuals.len();
-        let mut jacobian = self.numeric_jacobian(free, residual_count);
+        let (mut normal, mut gradient) = self.normal_equations(free, &residuals);
         let mut lambda = 1e-3;
 
         let mut taken = 0;
@@ -159,10 +158,9 @@ impl System {
                 break;
             }
             taken += 1;
-            let damped = jacobian.transpose() * &jacobian + metric * lambda;
-            let gradient = jacobian.transpose() * &residuals;
+            let damped = &normal + metric * lambda;
             let improved = damped.cholesky().is_some_and(|cholesky| {
-                let step = cholesky.solve(&(-gradient));
+                let step = cholesky.solve(&(-&gradient));
                 let saved: Vec<f64> = free.iter().map(|&slot| self.vars[slot]).collect();
                 for (col, &slot) in free.iter().enumerate() {
                     self.vars[slot] += step[col];
@@ -180,7 +178,7 @@ impl System {
             });
             if improved {
                 lambda = (lambda / 10.0).max(1e-12);
-                jacobian = self.numeric_jacobian(free, residual_count);
+                (normal, gradient) = self.normal_equations(free, &residuals);
             } else {
                 lambda *= 10.0;
                 if lambda > 1e10 {
@@ -189,6 +187,17 @@ impl System {
             }
         }
         (residuals.amax(), taken)
+    }
+
+    /// The normal matrix `J^T J` and the gradient `J^T r` of the residuals at the current values.
+    fn normal_equations(
+        &mut self,
+        free: &[usize],
+        residuals: &DVector<f64>,
+    ) -> (DMatrix<f64>, DVector<f64>) {
+        let jacobian = self.numeric_jacobian(free, residuals.len());
+        let transposed = jacobian.transpose();
+        (&transposed * &jacobian, transposed * residuals)
     }
 
     /// Reports degrees of freedom at the current variable values. Call after
