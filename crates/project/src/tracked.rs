@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 use uuid::Uuid;
 
 /// Represents specific events related to accessing project data.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 enum AccessEvent {
     OpenDocument(DocumentId),
     OpenDataById(DataId),
@@ -58,7 +58,7 @@ impl AccessRecorder {
 /// An immutable record of read accesses performed on a [`TrackedProjectView`].
 ///
 /// This is used to determine if a cached result derived from that view is still valid.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct CacheValidator(Vec<AccessEvent>);
 
 impl CacheValidator {

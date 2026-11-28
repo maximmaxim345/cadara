@@ -1,0 +1,164 @@
+//! Keeping a copy of a project view up to date in another instance of the program, such as a Web Worker.
+
+use crate::attachment::{Attachment, AttachmentId};
+use crate::document::{Document, DocumentId};
+use crate::module_data::ErasedData;
+use crate::saved::with_registry;
+use crate::user::UserId;
+use crate::{DataId, ModuleRegistry, Path, ProjectView};
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeSet, HashMap};
+use std::sync::Arc;
+
+/// What turns one view of a project into a later one, for a replica holding the earlier one.
+#[derive(Debug)]
+pub struct ViewChanges {
+    head: Head,
+    attachments: Vec<(AttachmentId, Arc<Attachment>)>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct Head {
+    uuid: uuid::Uuid,
+    user: UserId,
+    /// Every data some section of which changed, whole.
+    data: Vec<(DataId, ErasedData)>,
+    removed: Vec<DataId>,
+    documents: Option<HashMap<DocumentId, Document>>,
+    folders: Option<BTreeSet<Path>>,
+    /// The length of each attachment's bytes, which follow the JSON in this order.
+    attachments: Vec<(AttachmentId, usize)>,
+}
+
+/// Error of [`ViewChanges::from_bytes`].
+#[derive(Debug, thiserror::Error)]
+pub enum ReadChangesError {
+    #[error("The changes are cut short.")]
+    Short,
+    #[error("The changes are not valid: {0}.")]
+    Json(#[from] serde_json::Error),
+}
+
+impl ProjectView {
+    /// What turns `old`, or no view at all, into this view.
+    #[must_use]
+    pub fn changes_since(&self, old: Option<&Self>) -> ViewChanges {
+        let data = self
+            .data
+            .iter()
+            .filter(|(id, data)| {
+                old.and_then(|old| old.data.get(id)).is_none_or(|old| {
+                    old.module != data.module
+                        || !old.data.persistent_eq(data.data.as_ref())
+                        || !old.data.persistent_user_eq(data.data.as_ref())
+                        || !old.data.session_eq(data.data.as_ref())
+                        || !old.data.shared_eq(data.data.as_ref())
+                })
+            })
+            .map(|(id, data)| (*id, data.clone()))
+            .collect();
+        let removed = old.map_or_default(|old| {
+            old.data
+                .keys()
+                .filter(|id| !self.data.contains_key(id))
+                .copied()
+                .collect()
+        });
+        let attachments: Vec<_> = self
+            .attachments
+            .iter()
+            .filter(|(id, _)| old.is_none_or(|old| !old.attachments.contains_key(id)))
+            .map(|(id, attachment)| (*id, Arc::clone(attachment)))
+            .collect();
+        ViewChanges {
+            head: Head {
+                uuid: self.uuid,
+                user: self.user,
+                data,
+                removed,
+                documents: old
+                    .is_none_or(|old| old.documents != self.documents)
+                    .then(|| self.documents.clone()),
+                folders: old
+                    .is_none_or(|old| old.folders != self.folders)
+                    .then(|| self.folders.clone()),
+                attachments: attachments.iter().map(|(id, a)| (*id, a.len())).collect(),
+            },
+            attachments,
+        }
+    }
+}
+
+impl ViewChanges {
+    /// The changes as bytes for [`Self::from_bytes`].
+    ///
+    /// # Panics
+    /// When a module's data has no JSON form, which the saved format rules out.
+    #[must_use]
+    pub fn to_bytes(&self) -> Vec<u8> {
+        let json = serde_json::to_vec(&self.head).expect("module data serializes to JSON");
+        let mut bytes = Vec::with_capacity(8 + json.len());
+        bytes.extend_from_slice(&(json.len() as u64).to_le_bytes());
+        bytes.extend_from_slice(&json);
+        for (_, attachment) in &self.attachments {
+            bytes.extend_from_slice(attachment);
+        }
+        bytes
+    }
+
+    /// Reads what [`Self::to_bytes`] wrote, every module of the data registered in `reg`.
+    ///
+    /// # Errors
+    /// Returns [`ReadChangesError`] when the bytes are cut short or hold data of an unknown module.
+    pub fn from_bytes(bytes: &[u8], reg: &ModuleRegistry) -> Result<Self, ReadChangesError> {
+        let (length, rest) = bytes
+            .split_first_chunk::<8>()
+            .ok_or(ReadChangesError::Short)?;
+        let length =
+            usize::try_from(u64::from_le_bytes(*length)).map_err(|_| ReadChangesError::Short)?;
+        let (json, mut rest) = rest
+            .split_at_checked(length)
+            .ok_or(ReadChangesError::Short)?;
+        let head: Head = with_registry(reg, || serde_json::from_slice(json))?;
+        let mut attachments = Vec::with_capacity(head.attachments.len());
+        for (id, length) in &head.attachments {
+            let (bytes, after) = rest
+                .split_at_checked(*length)
+                .ok_or(ReadChangesError::Short)?;
+            attachments.push((*id, Arc::new(Attachment::new(bytes.to_vec()))));
+            rest = after;
+        }
+        Ok(Self { head, attachments })
+    }
+
+    /// `base`, the view these changes were taken against, or none, with the changes applied.
+    #[must_use]
+    pub fn apply(self, base: Option<ProjectView>, reg: &ModuleRegistry) -> ProjectView {
+        let head = self.head;
+        let mut view = base.unwrap_or_else(|| ProjectView {
+            user: head.user,
+            data: HashMap::new(),
+            documents: HashMap::new(),
+            folders: BTreeSet::new(),
+            attachments: Arc::default(),
+            references: reg.reference_fns(),
+            uuid: head.uuid,
+        });
+        view.user = head.user;
+        view.uuid = head.uuid;
+        for id in &head.removed {
+            view.data.remove(id);
+        }
+        view.data.extend(head.data);
+        if let Some(documents) = head.documents {
+            view.documents = documents;
+        }
+        if let Some(folders) = head.folders {
+            view.folders = folders;
+        }
+        if !self.attachments.is_empty() {
+            Arc::make_mut(&mut view.attachments).extend(self.attachments);
+        }
+        view
+    }
+}

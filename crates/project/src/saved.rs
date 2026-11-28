@@ -93,7 +93,7 @@ impl Project {
 }
 
 /// Runs `f` with `reg` reachable by the deserializers of type-erased module data.
-fn with_registry<T>(reg: &ModuleRegistry, f: impl FnOnce() -> T) -> T {
+pub fn with_registry<T>(reg: &ModuleRegistry, f: impl FnOnce() -> T) -> T {
     MODULE_REGISTRY.with(|r| *r.borrow_mut() = Some(reg));
     let out = f();
     // Clear the pointer so it never outlives `reg`.
