@@ -507,6 +507,7 @@ version = "0.1.0"
 dependencies = [
  "assembly-module",
  "block2 0.6.2",
+ "computegraph",
  "console_error_panic_hook",
  "console_log",
  "getrandom 0.4.2",

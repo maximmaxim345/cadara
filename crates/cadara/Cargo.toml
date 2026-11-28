@@ -20,6 +20,7 @@ iced = { workspace = true, features = ["fira-sans"] }
 tracing-subscriber.workspace = true
 getrandom.workspace = true          # Required for the wasm_js backend on wasm builds
 viewport.workspace = true
+computegraph.workspace = true
 icara.workspace = true
 workspace.workspace = true
 module.workspace = true

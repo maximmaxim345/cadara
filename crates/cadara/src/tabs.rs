@@ -59,6 +59,8 @@ impl Tab {
     ) -> Option<Self> {
         let workspace = WorkspaceState::new(view, cache, data)?;
         let mut viewport = viewport::Viewport::new(view.clone());
+        #[cfg(not(target_arch = "wasm32"))]
+        viewport.state.set_spawner(crate::builds::spawner());
         for plugin in workspace.viewport_plugins(&workspace::Embedding::default()) {
             viewport
                 .pipeline

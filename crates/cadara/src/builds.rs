@@ -1,4 +1,5 @@
-//! Builds models on threads of their own and wakes the app when one lands.
+//! Builds models and computes background outputs of the viewport on threads
+//! of their own, and wakes the app when one lands.
 
 use model_cache::ModelCache;
 use std::sync::Arc;
@@ -11,7 +12,13 @@ pub fn model_cache() -> Arc<ModelCache> {
     Arc::new(ModelCache::new())
 }
 
-/// Wakes the app whenever a build lands, which redraws what showed a stand-in.
+/// Runs the background outputs of a viewport.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn spawner() -> Arc<dyn computegraph::Spawn> {
+    Arc::new(native::Threads)
+}
+
+/// Wakes the app whenever a build or background output lands, which redraws what showed a stand-in.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn subscription() -> iced::Subscription<crate::Message> {
     iced::Subscription::run(native::landings)
@@ -60,6 +67,15 @@ mod native {
 
         fn landed(&self) {
             wake();
+        }
+    }
+
+    impl computegraph::Spawn for Threads {
+        fn spawn(&self, work: Box<dyn FnOnce() + Send>) {
+            spawn(Box::new(move || {
+                work();
+                wake();
+            }));
         }
     }
 
