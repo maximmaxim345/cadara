@@ -247,7 +247,9 @@ fn trimmed(
     at: Point2D,
 ) -> Option<(SketchEntity, Vec<Piece>, usize)> {
     let definition = sketch.entity(entity)?;
-    if sketch.pattern_copy(entity).is_some() || matches!(definition, SketchEntity::Projected { .. })
+    if sketch.pattern_copy(entity).is_some()
+        || sketch.polygon_of(entity).is_some()
+        || matches!(definition, SketchEntity::Projected { .. })
     {
         return None;
     }
@@ -404,7 +406,10 @@ fn length_constraints(sketch: &Sketch, entity: Uuid) -> impl Iterator<Item = Uui
 /// when nothing is hit.
 #[must_use]
 pub fn extend_changes(sketch: &Sketch, entity: Uuid, endpoint: Uuid) -> Option<Vec<SketchChange>> {
-    if sketch.pattern_copy(entity).is_some() || sketch.pattern_copy(endpoint).is_some() {
+    if sketch.pattern_copy(entity).is_some()
+        || sketch.pattern_copy(endpoint).is_some()
+        || sketch.polygon_of(entity).is_some()
+    {
         return None;
     }
     let pos = |id: Uuid| sketch.point_position(id);

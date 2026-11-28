@@ -100,6 +100,7 @@ impl WalkState<'_> {
                     .iter()
                     .flat_map(|(_, p)| p.kind.references()),
             )
+            .chain(sketch.polygons.iter().map(|(_, p)| p.center))
             .collect();
         let mut ends: Vec<(Uuid, Point2D)> = Vec::new();
         // Vertices first, so an edge ending at a projected vertex takes its point.
@@ -157,6 +158,7 @@ impl WalkState<'_> {
             }
         }
         // Copies of projected geometry get their positions once the projections resolve.
+        out.place_polygons();
         let patterns: Vec<Uuid> = out.patterns.iter().map(|(id, _)| *id).collect();
         out.place_copies(&patterns);
         if solve && !out.constraints.is_empty() {

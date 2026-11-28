@@ -208,6 +208,7 @@ fn unit_square() -> Sketch {
         automatic: vec![],
         driven: vec![],
         patterns: vec![],
+        polygons: vec![],
     }
 }
 

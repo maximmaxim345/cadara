@@ -739,7 +739,8 @@
                           }
                         }
                       ]
-                    ]
+                    ],
+                    "polygons": []
                   }
                 },
                 "part_number": 1,
@@ -1466,7 +1467,8 @@
                           }
                         }
                       ]
-                    ]
+                    ],
+                    "polygons": []
                   }
                 },
                 "part_number": 1,
@@ -1711,7 +1713,8 @@
                           }
                         }
                       ]
-                    ]
+                    ],
+                    "polygons": []
                   }
                 },
                 "part_number": 1,
@@ -1856,7 +1859,8 @@
                           }
                         }
                       ]
-                    ]
+                    ],
+                    "polygons": []
                   }
                 },
                 "part_number": 3,
@@ -2002,7 +2006,8 @@
                           }
                         }
                       ]
-                    ]
+                    ],
+                    "polygons": []
                   }
                 },
                 "part_number": 2,
@@ -2096,7 +2101,8 @@
                           }
                         }
                       ]
-                    ]
+                    ],
+                    "polygons": []
                   }
                 },
                 "part_number": null,
@@ -2231,7 +2237,8 @@
                           }
                         }
                       ]
-                    ]
+                    ],
+                    "polygons": []
                   }
                 },
                 "part_number": 1,
@@ -2332,7 +2339,8 @@
                           }
                         }
                       ]
-                    ]
+                    ],
+                    "polygons": []
                   }
                 },
                 "part_number": null,
@@ -2477,7 +2485,8 @@
                           }
                         }
                       ]
-                    ]
+                    ],
+                    "polygons": []
                   }
                 },
                 "part_number": 1,
@@ -2639,7 +2648,8 @@
                           }
                         }
                       ]
-                    ]
+                    ],
+                    "polygons": []
                   }
                 },
                 "part_number": 3,
@@ -2788,7 +2798,8 @@
                           }
                         }
                       ]
-                    ]
+                    ],
+                    "polygons": []
                   }
                 },
                 "part_number": 3,
@@ -2884,7 +2895,8 @@
                           }
                         }
                       ]
-                    ]
+                    ],
+                    "polygons": []
                   }
                 },
                 "part_number": 2,
@@ -3051,7 +3063,8 @@
                           }
                         }
                       ]
-                    ]
+                    ],
+                    "polygons": []
                   }
                 },
                 "part_number": 2,
@@ -3155,7 +3168,8 @@
                           }
                         }
                       ]
-                    ]
+                    ],
+                    "polygons": []
                   }
                 },
                 "part_number": 3,
@@ -3240,7 +3254,8 @@
                           }
                         }
                       ]
-                    ]
+                    ],
+                    "polygons": []
                   }
                 },
                 "part_number": 2,
@@ -3329,7 +3344,8 @@
                           }
                         }
                       ]
-                    ]
+                    ],
+                    "polygons": []
                   }
                 },
                 "part_number": 1,
@@ -3475,7 +3491,8 @@
                           }
                         }
                       ]
-                    ]
+                    ],
+                    "polygons": []
                   }
                 },
                 "part_number": 3,
@@ -3655,6 +3672,101 @@
                   }
                 },
                 "part_number": null,
+                "suppressed": false
+              },
+              {
+                "expressions": [],
+                "id": "3377eeba-01fd-093a-108c-b8ef50cbfda8",
+                "name": "f286806cde96bc092bc834acb9c90f1279b196a463250aaad6a9ea3b0027286e",
+                "operation": {
+                  "Sketch": {
+                    "automatic": [
+                      [
+                        "b1385bda-e89e-17b9-babe-f0bf7391e5d6",
+                        "fd81e79a-328f-739d-49e0-d2021f312a3a"
+                      ]
+                    ],
+                    "constraints": [
+                      [
+                        "6117833a-57f7-a58c-c0fc-7c56798ea9c7",
+                        {
+                          "Symmetric": {
+                            "a": "1d8c9ae2-de4a-7e1e-4e9e-edfc9c6ead62",
+                            "axis": "35858cd9-6c16-aa21-bd24-8059504a2f35",
+                            "b": "eb1c6a2f-7a21-68b8-0a56-3551894a0469"
+                          }
+                        }
+                      ]
+                    ],
+                    "construction": [
+                      "c77c9e0b-19d1-d62b-5982-046e7fdc9f47"
+                    ],
+                    "dimension_labels": [
+                      [
+                        "f28834c2-ffde-86ee-6226-f155dd9b4063",
+                        {
+                          "across": 5.0,
+                          "along": 4.25
+                        }
+                      ]
+                    ],
+                    "driven": [
+                      "18aaa274-7649-f62a-85b5-80df6c91af46"
+                    ],
+                    "entities": [
+                      [
+                        "f2dd3f7d-3140-16e0-ad57-cf91c4612ecd",
+                        {
+                          "Line": {
+                            "end": "960ad611-a93c-68d6-28b1-e22d8360e587",
+                            "start": "fb3e128d-5ccb-bc2f-f5d1-60578236c097"
+                          }
+                        }
+                      ]
+                    ],
+                    "patterns": [
+                      [
+                        "56eab600-f8fb-9d98-f8b1-94f1ad180ca3",
+                        {
+                          "kind": {
+                            "Mirror": {
+                              "axis": "7b03d528-1ee9-ccce-3714-01251490ecd7"
+                            }
+                          },
+                          "sources": [
+                            "379bedba-e121-747a-9b43-0c9f22156812"
+                          ]
+                        }
+                      ]
+                    ],
+                    "plane": {
+                      "World": "XZ"
+                    },
+                    "points": [
+                      [
+                        "62ad8b81-35d2-984f-feb8-364c8d68cebf",
+                        {
+                          "fixed": false,
+                          "pos": {
+                            "x": 1.0,
+                            "y": 7.25
+                          }
+                        }
+                      ]
+                    ],
+                    "polygons": [
+                      [
+                        "33be0cc0-5684-18ce-67fb-a27132c8e37f",
+                        {
+                          "center": "cdd212d4-e408-4d79-b005-13b1013a23a3",
+                          "fit": "Circumscribed",
+                          "sides": 3
+                        }
+                      ]
+                    ]
+                  }
+                },
+                "part_number": 3,
                 "suppressed": false
               }
             ],

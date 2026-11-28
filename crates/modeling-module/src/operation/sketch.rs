@@ -1,4 +1,5 @@
 use crate::operation::sketch_pattern::{PatternKind, SketchPattern};
+use crate::operation::sketch_polygon::{PolygonPart, SketchPolygon};
 use crate::profile::{build_profile, FragmentCurve, Profile, ProfileLoop};
 use crate::topo::name::{CurveFragmentKey, FragmentStart, RegionKey, SubshapeKind, TopoRef};
 use nalgebra::{Point3, Vector3};
@@ -341,6 +342,12 @@ pub struct Sketch {
     pub driven: Vec<Uuid>,
     /// Patterns, whose copies [`Sketch::points`] and [`Sketch::entities`] hold as well.
     pub patterns: Vec<(Uuid, SketchPattern)>,
+    /// Regular polygons, whose sides, corners and circles [`Sketch::points`] and [`Sketch::entities`] hold as well.
+    #[serde(
+        default,
+        deserialize_with = "crate::operation::sketch_polygon::valid_polygons"
+    )]
+    pub polygons: Vec<(Uuid, SketchPolygon)>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -715,11 +722,25 @@ pub enum SketchChange {
     DeletePattern {
         id: Uuid,
     },
+    /// Adds polygon `id` or replaces it. A new one needs its corner 0 and own center added first.
+    SetPolygon {
+        id: Uuid,
+        polygon: SketchPolygon,
+    },
+    /// Also deletes everything the polygon owns.
+    DeletePolygon {
+        id: Uuid,
+    },
+    /// Drops the polygon, keeping its geometry as plain geometry.
+    BreakPolygon {
+        id: Uuid,
+    },
 }
 
 impl Eq for SketchChange {}
 
 impl Hash for SketchChange {
+    #[allow(clippy::too_many_lines, reason = "one arm per change kind")]
     fn hash<H: Hasher>(&self, state: &mut H) {
         match self {
             Self::SetPlane(p) => {
@@ -811,6 +832,19 @@ impl Hash for SketchChange {
                 18u8.hash(state);
                 id.hash(state);
                 axis.hash(state);
+            }
+            Self::SetPolygon { id, polygon } => {
+                19u8.hash(state);
+                id.hash(state);
+                polygon.hash(state);
+            }
+            Self::DeletePolygon { id } => {
+                20u8.hash(state);
+                id.hash(state);
+            }
+            Self::BreakPolygon { id } => {
+                21u8.hash(state);
+                id.hash(state);
             }
         }
     }
@@ -1016,9 +1050,31 @@ impl Sketch {
             );
             *entity = resolved.clone();
         }
+        out.place_polygons();
         let patterns: Vec<Uuid> = out.patterns.iter().map(|(id, _)| *id).collect();
         out.place_copies(&patterns);
         out
+    }
+
+    /// Whether `change` edits polygon geometry that only follows its polygon.
+    fn polygon_edit_ignored(&self, change: &SketchChange) -> bool {
+        if self.polygons.is_empty() {
+            return false;
+        }
+        match change {
+            SketchChange::DeletePoint { id }
+            | SketchChange::DeleteEntity { id }
+            | SketchChange::SetEntity { id, .. }
+            | SketchChange::SetPointFixed { id, .. } => self.polygon_of(*id).is_some(),
+            SketchChange::MovePoint { id, .. } => matches!(
+                self.polygon_of(*id),
+                Some((_, PolygonPart::Corner(k))) if k > 0
+            ),
+            SketchChange::SetConstruction { id, .. } => {
+                matches!(self.polygon_of(*id), Some((_, PolygonPart::Circle)))
+            }
+            _ => false,
+        }
     }
 }
 
@@ -1188,6 +1244,9 @@ impl crate::operation::Operation for Sketch {
                 return;
             }
         }
+        if self.polygon_edit_ignored(&change) {
+            return;
+        }
         let structural = matches!(
             change,
             SketchChange::DeletePoint { .. }
@@ -1197,6 +1256,9 @@ impl crate::operation::Operation for Sketch {
                 | SketchChange::SetConstruction { .. }
                 | SketchChange::SetPattern { .. }
                 | SketchChange::DeletePattern { .. }
+                | SketchChange::SetPolygon { .. }
+                | SketchChange::DeletePolygon { .. }
+                | SketchChange::BreakPolygon { .. }
         );
         let copies: HashSet<Uuid> = if structural {
             self.pattern_copies()
@@ -1351,6 +1413,14 @@ impl crate::operation::Operation for Sketch {
                 }
             }
             SketchChange::DeletePattern { id } => self.patterns.retain(|(i, _)| *i != id),
+            SketchChange::SetPolygon { id, polygon } => self.set_polygon(id, polygon),
+            SketchChange::DeletePolygon { id } => self.delete_polygon(id),
+            SketchChange::BreakPolygon { id } => self.break_polygon(id),
+        }
+        if structural && !self.polygons.is_empty() {
+            self.reconcile_polygons();
+        } else if moved.is_some() && !self.polygons.is_empty() {
+            self.place_polygons();
         }
         if structural {
             self.reconcile_patterns(&copies);
@@ -1412,6 +1482,9 @@ impl SketchChange {
                 PatternKind::Circular { .. } => "Circular pattern",
             },
             Self::DeletePattern { .. } => "Del pattern",
+            Self::SetPolygon { .. } => "Polygon",
+            Self::DeletePolygon { .. } => "Del polygon",
+            Self::BreakPolygon { .. } => "Take control",
         }
     }
 }

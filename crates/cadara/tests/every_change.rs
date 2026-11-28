@@ -671,16 +671,21 @@ enum Target {
     AssemblyUser,
 }
 
+/// A sampled value with what `seen` holds once it counts the variants the value keeps when read back.
 fn sample<T: DeserializeOwned + Serialize>(
     seen: &Seen,
     random: &Cell<u64>,
-) -> Result<Value, Error> {
+) -> Result<(Value, Seen), Error> {
+    let trial = seen.clone();
     let value = T::deserialize(Sampler {
-        seen,
+        seen: &trial,
         random,
         depth: 0,
     })?;
-    serde_json::to_value(&value).map_err(serde::de::Error::custom)
+    let value = serde_json::to_value(&value).map_err(serde::de::Error::custom)?;
+    let kept = seen.clone();
+    kept.trace::<T>(&value)?;
+    Ok((value, kept))
 }
 
 /// Transaction arguments using the variants `seen` lacks, adding them to `seen`.
@@ -695,25 +700,24 @@ fn samples(seen: &mut Seen) -> Vec<(Target, Value)> {
             Target::Assembly,
             Target::AssemblyUser,
         ] {
-            let trial = seen.clone();
             let value = match target {
                 Target::Part => {
-                    sample::<modeling_module::persistent_data::ModelingTransaction>(&trial, &random)
+                    sample::<modeling_module::persistent_data::ModelingTransaction>(seen, &random)
                 }
                 Target::PartUser => {
-                    sample::<modeling_module::persistent_user_data::UserChange>(&trial, &random)
+                    sample::<modeling_module::persistent_user_data::UserChange>(seen, &random)
                 }
                 Target::Assembly => {
-                    sample::<assembly_module::assembly::AssemblyTransaction>(&trial, &random)
+                    sample::<assembly_module::assembly::AssemblyTransaction>(seen, &random)
                 }
                 Target::AssemblyUser => {
-                    sample::<assembly_module::user_data::UserChange>(&trial, &random)
+                    sample::<assembly_module::user_data::UserChange>(seen, &random)
                 }
             };
-            if let Ok(value) = value {
-                if trial.count() > seen.count() {
+            if let Ok((value, kept)) = value {
+                if kept.count() > seen.count() {
                     found.push((target, value));
-                    *seen = trial;
+                    *seen = kept;
                     fruitless = 0;
                     continue;
                 }

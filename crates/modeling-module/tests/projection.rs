@@ -70,6 +70,7 @@ fn sketch(points: Vec<(u128, f64, f64)>, entities: Vec<(u128, SketchEntity)>) ->
         automatic: vec![],
         driven: vec![],
         patterns: vec![],
+        polygons: vec![],
     }
 }
 

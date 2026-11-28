@@ -57,6 +57,7 @@ fn square(x0: f64, y0: f64, side: f64, base: u128) -> Sketch {
         automatic: vec![],
         driven: vec![],
         patterns: vec![],
+        polygons: vec![],
     }
 }
 

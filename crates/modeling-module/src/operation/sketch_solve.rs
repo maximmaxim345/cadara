@@ -5,6 +5,7 @@ use super::sketch::{
     SketchEntity, SketchPoint, ORIGIN, X_AXIS, Y_AXIS,
 };
 use crate::operation::sketch_pattern::{copy_id, row_counts, PatternKind};
+use crate::operation::sketch_polygon::{polygon_part, PolygonFit, PolygonPart};
 use crate::operation::Operation;
 use sketch_solver::{
     Constraint, ConstraintState, Kept, PointHandle, ScalarHandle, SolveStatus, Swap, System,
@@ -74,11 +75,12 @@ fn translate(sketch: &Sketch, fixed_radii: &HashSet<Uuid>) -> Translated {
         points.insert(id, sys.add_fixed_point(pos.x, pos.y));
     }
 
-    let copies: HashSet<Uuid> = sketch
+    let mut copies: HashSet<Uuid> = sketch
         .pattern_copies()
         .into_iter()
         .map(|(id, _)| id)
         .collect();
+    copies.extend(sketch.turned_corners());
     for (id, p) in sketch.points.iter().filter(|(id, _)| !copies.contains(id)) {
         let handle = if p.fixed {
             sys.add_fixed_point(p.pos.x, p.pos.y)
@@ -89,6 +91,7 @@ fn translate(sketch: &Sketch, fixed_radii: &HashSet<Uuid>) -> Translated {
     }
 
     translate_pattern_points(sketch, &mut sys, &mut points);
+    translate_polygon_corners(sketch, &mut sys, &mut points);
     let pos_of = |id: &Uuid| sketch.point_position(*id);
     for (id, entity) in sketch
         .entities
@@ -143,6 +146,7 @@ fn translate(sketch: &Sketch, fixed_radii: &HashSet<Uuid>) -> Translated {
             }
         }
     }
+    tie_polygon_circles(sketch, &points, &scalars, &mut sys);
     // Copies of a pattern whose references have no position yet hold still.
     for (id, p) in &sketch.points {
         points
@@ -350,6 +354,61 @@ fn translate_pattern_points(
     }
 }
 
+/// Adds the corners after the first of every polygon as corner 0 turned about the center.
+fn translate_polygon_corners(
+    sketch: &Sketch,
+    sys: &mut System,
+    points: &mut HashMap<Uuid, PointHandle>,
+) {
+    for (id, polygon) in &sketch.polygons {
+        let first = polygon_part(*id, PolygonPart::Corner(0));
+        let (Some(&center), Some(&base)) = (points.get(&polygon.center), points.get(&first)) else {
+            continue;
+        };
+        for k in 1..polygon.sides {
+            let handle = sys.add_rotated_point(base, center, f64::from(k) * polygon.step());
+            points.insert(polygon_part(*id, PolygonPart::Corner(k)), handle);
+        }
+    }
+}
+
+/// Ties each polygon's circle to its corners: through corner 0, or touching side 0.
+fn tie_polygon_circles(
+    sketch: &Sketch,
+    points: &HashMap<Uuid, PointHandle>,
+    scalars: &HashMap<Uuid, ScalarHandle>,
+    sys: &mut System,
+) {
+    for (id, polygon) in &sketch.polygons {
+        let corner = |k| {
+            points
+                .get(&polygon_part(*id, PolygonPart::Corner(k)))
+                .copied()
+        };
+        let (Some(&center), Some(&radius), Some(c0), Some(c1)) = (
+            points.get(&polygon.center),
+            scalars.get(&polygon_part(*id, PolygonPart::Circle)),
+            corner(0),
+            corner(1 % polygon.sides.max(1)),
+        ) else {
+            continue;
+        };
+        sys.constrain(match polygon.fit {
+            PolygonFit::Inscribed => Constraint::PointAtRadius {
+                center,
+                point: c0,
+                radius,
+            },
+            PolygonFit::Circumscribed => Constraint::TangentLineCircle {
+                a: c0,
+                b: c1,
+                center,
+                radius,
+            },
+        });
+    }
+}
+
 /// Solves the sketch, pulling a point toward a drag target when given.
 #[must_use]
 pub fn solve_sketch(sketch: &Sketch, drag: Option<(Uuid, Point2D)>) -> SolvedSketch {
@@ -407,6 +466,26 @@ pub fn solve_typed(sketch: &Sketch) -> SolvedSketch {
         return plain;
     }
     shaped
+}
+
+/// Solves with every polygon's size held, else like [`solve_sketch`].
+fn solve_polygons(sketch: &Sketch) -> SolvedSketch {
+    let circles: HashSet<Uuid> = sketch
+        .polygons
+        .iter()
+        .map(|(id, _)| polygon_part(*id, PolygonPart::Circle))
+        .collect();
+    let mut translated = translate(sketch, &circles);
+    if circles.is_empty() || translated.sys.solve().status != SolveStatus::Converged {
+        return solve_sketch(sketch, None);
+    }
+    let (positions, radii) = read_solution(sketch, &translated);
+    SolvedSketch {
+        status: SolveStatus::Converged,
+        state: None,
+        positions,
+        radii,
+    }
 }
 
 /// How many lines of `sketch` collapse or turn more than 45 degrees.
@@ -704,6 +783,12 @@ pub fn converged_moves(sketch: &Sketch) -> Vec<SketchChange> {
     moves(sketch, solve_sketch(sketch, None))
 }
 
+/// Like [`converged_moves`], but turning polygons onto the constraints of their sides rather than resizing them where it can, as after a side count change.
+#[must_use]
+pub fn polygon_moves(sketch: &Sketch) -> Vec<SketchChange> {
+    moves(sketch, solve_polygons(sketch))
+}
+
 /// Like [`converged_moves`], solving with [`solve_typed`].
 #[must_use]
 pub fn typed_moves(sketch: &Sketch) -> Vec<SketchChange> {
@@ -715,11 +800,12 @@ fn moves(sketch: &Sketch, solved: SolvedSketch) -> Vec<SketchChange> {
         return Vec::new();
     }
     // Copies are placed from their sources, so only the sources move.
-    let copies: HashSet<Uuid> = sketch
+    let mut copies: HashSet<Uuid> = sketch
         .pattern_copies()
         .into_iter()
         .map(|(id, _)| id)
         .collect();
+    copies.extend(sketch.turned_corners());
     let stored: HashMap<Uuid, Point2D> = sketch.points.iter().map(|(id, p)| (*id, p.pos)).collect();
     let moves = solved
         .positions
@@ -744,11 +830,12 @@ fn moves(sketch: &Sketch, solved: SolvedSketch) -> Vec<SketchChange> {
 
 /// Writes a solve's positions and radii into the sketch at once, placing the pattern copies from them.
 pub fn apply_solution(sketch: &mut Sketch, solved: &SolvedSketch) {
-    let copies: HashSet<Uuid> = sketch
+    let mut copies: HashSet<Uuid> = sketch
         .pattern_copies()
         .into_iter()
         .map(|(id, _)| id)
         .collect();
+    copies.extend(sketch.turned_corners());
     let positions: HashMap<Uuid, Point2D> = solved.positions.iter().copied().collect();
     let radii: HashMap<Uuid, f64> = solved.radii.iter().copied().collect();
     for (id, point) in &mut sketch.points {
@@ -761,6 +848,7 @@ pub fn apply_solution(sketch: &mut Sketch, solved: &SolvedSketch) {
             *radius = *solved;
         }
     }
+    sketch.place_polygons();
     let patterns: Vec<Uuid> = sketch.patterns.iter().map(|(id, _)| *id).collect();
     sketch.place_copies(&patterns);
 }
@@ -968,6 +1056,9 @@ impl Groups {
             }
             groups.join(ids);
         }
+        for (id, polygon) in &sketch.polygons {
+            groups.join(polygon.parts(*id).into_iter().map(|(part, _)| part));
+        }
         groups
     }
 
@@ -1005,6 +1096,8 @@ fn connected(sketch: &Sketch, seeds: &[Uuid]) -> Sketch {
         .retain(|(id, e)| matches!(e, SketchEntity::Projected { .. }) || inside(id));
     sub.constraints.retain(|(_, c)| c.refs().iter().any(inside));
     sub.patterns.retain(|(_, p)| p.sources.iter().any(inside));
+    sub.polygons
+        .retain(|(id, _)| inside(&polygon_part(*id, PolygonPart::Corner(0))));
     sub
 }
 

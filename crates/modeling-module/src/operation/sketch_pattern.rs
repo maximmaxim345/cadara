@@ -339,6 +339,7 @@ impl SketchPattern {
             SketchEntity::Line { .. } | SketchEntity::Circle { .. } | SketchEntity::Arc { .. }
         ) && !entity.points().iter().any(projected)
             && sketch.pattern_copy(id).is_none()
+            && sketch.polygon_of(id).is_none()
             && !self.kind.references().contains(&id)
     }
 
@@ -496,7 +497,7 @@ impl Sketch {
     }
 
     /// Whether `id` is a point of the sketch or of one of its projected edges.
-    fn has_point(&self, id: Uuid) -> bool {
+    pub(crate) fn has_point(&self, id: Uuid) -> bool {
         self.point_position(id).is_some()
             || self.entities.iter().any(|(e, entity)| {
                 matches!(entity, SketchEntity::Projected { .. })

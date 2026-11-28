@@ -59,6 +59,7 @@ fn rectangle_sketch(plane: SketchPlane, id_base: u128, corners: [(f64, f64); 4])
         automatic: vec![],
         driven: vec![],
         patterns: vec![],
+        polygons: vec![],
     }
 }
 

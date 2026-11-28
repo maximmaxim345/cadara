@@ -45,6 +45,7 @@ fn square_sketch() -> Sketch {
         automatic: vec![],
         driven: vec![],
         patterns: vec![],
+        polygons: vec![],
     }
 }
 
