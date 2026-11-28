@@ -391,7 +391,9 @@ place.
 ## Parameters
 
 `msg addparam:<name>=<expression>` adds a row through the panel's own editing
-(`_` types a space), `msg editparam:<name>` opens a row for editing,
+(`_` types a space), `msg editparam:<name>` opens a row for editing with its
+name selected (a double click on the row), `msg editparamvalue:<name>` with
+its value selected (a click on the value),
 `msg paramname:<text>`, `msg paramexpr:<text>` and `msg paramcommit` type
 into and save it, `msg delparam:<name>` deletes (or asks first when steps use
 it, `msg confirmdelparam` answers), `msg showuses:<name>` highlights the using

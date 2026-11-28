@@ -9,8 +9,9 @@ use iced::{Element, Event, Length, Point, Rectangle, Size, Vector};
 
 type InputState = text_input::State<<iced::Renderer as iced::advanced::text::Renderer>::Paragraph>;
 
-/// Wraps a text input so a click or tap that focuses it selects all of its text,
-/// the way CAD dialogs let typing replace a value. Publishes `on_focus` when it gains focus,
+/// Wraps a text input so a click or tap that focuses it selects all of its text.
+///
+/// This is how CAD dialogs let typing replace a value. Publishes `on_focus` when it gains focus,
 /// `on_blur` when it loses it and `on_escape` on Esc while focused.
 pub fn select_on_focus<'a, Message: Clone + 'a>(
     input: text_input::TextInput<'a, Message>,

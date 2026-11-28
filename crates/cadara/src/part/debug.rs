@@ -580,6 +580,7 @@ impl PartWorkspace {
                 iced::Point::new(120.0, 600.0),
             ),
             "editparam" => Message::Params(ParamMessage::Edit(arg.into())),
+            "editparamvalue" => Message::Params(ParamMessage::EditValue(arg.into())),
             "paramname" => Message::Params(ParamMessage::NameInput(arg.into())),
             "paramexpr" => Message::Params(ParamMessage::ExpressionInput(arg.replace('_', " "))),
             "paramcommit" => Message::Params(ParamMessage::Commit),

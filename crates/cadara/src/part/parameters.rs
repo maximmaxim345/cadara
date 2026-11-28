@@ -42,6 +42,8 @@ pub struct ParamsUi {
 pub enum ParamMessage {
     Add,
     Edit(String),
+    /// Opens the row for editing with its value selected.
+    EditValue(String),
     Select(String),
     NameInput(String),
     ExpressionInput(String),
@@ -69,22 +71,9 @@ impl PartWorkspace {
                 cx.shared.params_collapsed = false;
                 return icara::system_keyboard::focus(NAME_FIELD);
             }
-            ParamMessage::Edit(name) => {
-                self.menu = None;
-                let Some(parameter) = Self::persistent(&cx.read())
-                    .parameters()
-                    .iter()
-                    .find(|p| p.name == name)
-                else {
-                    return iced::Task::none();
-                };
-                self.params.edit = Some(ParamEdit {
-                    original: Some(name),
-                    name: parameter.name.clone(),
-                    expression: parameter.expression.text.clone(),
-                });
-                return icara::system_keyboard::focus(NAME_FIELD)
-                    .chain(iced::widget::operation::select_all(NAME_FIELD));
+            ParamMessage::Edit(name) => return self.edit_parameter(cx, name, NAME_FIELD),
+            ParamMessage::EditValue(name) => {
+                return self.edit_parameter(cx, name, EXPRESSION_FIELD);
             }
             ParamMessage::Select(name) => {
                 self.params.selected = Some(name);
@@ -125,6 +114,29 @@ impl PartWorkspace {
             }
         }
         iced::Task::none()
+    }
+
+    /// Opens row `name` for editing with the whole text of `field` selected.
+    fn edit_parameter(
+        &mut self,
+        cx: &Cx<'_>,
+        name: String,
+        field: &'static str,
+    ) -> iced::Task<Message> {
+        self.menu = None;
+        let Some(parameter) = Self::persistent(&cx.read())
+            .parameters()
+            .iter()
+            .find(|p| p.name == name)
+        else {
+            return iced::Task::none();
+        };
+        self.params.edit = Some(ParamEdit {
+            original: Some(name),
+            name: parameter.name.clone(),
+            expression: parameter.expression.text.clone(),
+        });
+        icara::system_keyboard::focus(field).chain(iced::widget::operation::select_all(field))
     }
 
     fn parameter_uses(cx: &ViewCx<'_>, name: &str) -> Vec<Uuid> {
@@ -175,7 +187,10 @@ impl PartWorkspace {
     /// Tab in the name field of a parameter row moves to its expression.
     pub(crate) fn tab_in_parameter(&self) -> Option<iced::Task<Message>> {
         self.params.edit.as_ref()?;
-        Some(icara::system_keyboard::focus(EXPRESSION_FIELD))
+        Some(
+            icara::system_keyboard::focus(EXPRESSION_FIELD)
+                .chain(iced::widget::operation::select_all(EXPRESSION_FIELD)),
+        )
     }
 
     /// Why the typed row cannot be saved, `None` when it can.
@@ -363,7 +378,15 @@ impl PartWorkspace {
                 move |t| Message::Params(on_input(t)),
                 Message::Params(ParamMessage::Commit),
             );
-            icara::system_keyboard(input.width(iced::Length::FillPortion(portion)), value)
+            icara::system_keyboard(
+                icara::select_on_focus(
+                    input.width(iced::Length::FillPortion(portion)),
+                    None,
+                    None,
+                    None,
+                ),
+                value,
+            )
         };
         let fields = row![
             field(NAME_FIELD, &edit.name, ParamMessage::NameInput, 2),
@@ -403,9 +426,13 @@ impl PartWorkspace {
                 text(parameter.name.clone())
                     .size(icara::theme::TEXT_ROW)
                     .width(iced::Length::FillPortion(2)),
-                text(parameter.expression.text.clone())
-                    .size(icara::theme::TEXT_ROW)
-                    .width(iced::Length::FillPortion(3)),
+                icara::tap_area(
+                    text(parameter.expression.text.clone())
+                        .size(icara::theme::TEXT_ROW)
+                        .width(iced::Length::FillPortion(3)),
+                )
+                .on_press(Message::Params(ParamMessage::EditValue(name.clone())))
+                .interaction(iced::mouse::Interaction::Text),
             ]
             .push(
                 text(Self::parameter_value_text(cx, parameter).unwrap_or_default())
