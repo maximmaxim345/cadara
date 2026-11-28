@@ -820,6 +820,7 @@ impl PartWorkspace {
     }
 
     /// Debug summary of the patterns of the active sketch and the open dialog.
+    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn pattern_dump(&self, cx: &ViewCx<'_>) -> String {
         let Some((_, sketch)) = Self::active_sketch(cx) else {
             return String::new();

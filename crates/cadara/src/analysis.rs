@@ -106,9 +106,11 @@ impl Analysis {
     /// Whether `message` opens the Section or Measure panel.
     pub const fn opens(&self, message: AnalysisMessage) -> bool {
         match message {
-            AnalysisMessage::Section(
-                SectionMessage::Toggle | SectionMessage::OnPlane(_) | SectionMessage::Edit(_),
-            ) => !self.section_shown(),
+            AnalysisMessage::Section(SectionMessage::Toggle | SectionMessage::Edit(_)) => {
+                !self.section_shown()
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            AnalysisMessage::Section(SectionMessage::OnPlane(_)) => !self.section_shown(),
             AnalysisMessage::ToggleMeasure => !self.measuring(),
             _ => false,
         }

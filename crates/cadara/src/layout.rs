@@ -363,6 +363,7 @@ impl App {
     }
 
     /// Keeps the pages clear of `safe_area`, which the debug driver sets in place of a notch.
+    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn set_safe_area(&mut self, safe_area: iced::Padding) {
         let old = self.safe_area;
         let window = self.density.window;

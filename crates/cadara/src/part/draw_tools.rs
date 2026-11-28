@@ -6,79 +6,49 @@ use icara::{Icon, Tool};
 use modeling_module::session_data::SketchTool;
 use serde::{Deserialize, Serialize};
 
-/// A drawing tool's icon, name and debug driver name.
+/// A drawing tool's icon and name.
 pub struct DrawTool {
     pub tool: SketchTool,
     pub icon: Icon,
     pub name: &'static str,
-    pub debug: &'static str,
 }
 
-const fn draw_tool(
-    tool: SketchTool,
-    icon: Icon,
-    name: &'static str,
-    debug: &'static str,
-) -> DrawTool {
-    DrawTool {
-        tool,
-        icon,
-        name,
-        debug,
-    }
+const fn draw_tool(tool: SketchTool, icon: Icon, name: &'static str) -> DrawTool {
+    DrawTool { tool, icon, name }
 }
 
 /// The variants of the Rect, Circle and Arc buttons, the default first.
 pub const FAMILIES: [[DrawTool; 3]; 3] = [
     [
-        draw_tool(
-            SketchTool::Rectangle,
-            Icon::Rectangle,
-            "2-point rectangle",
-            "rect",
-        ),
+        draw_tool(SketchTool::Rectangle, Icon::Rectangle, "2-point rectangle"),
         draw_tool(
             SketchTool::CenterRectangle,
             Icon::CenterRectangle,
             "Center rectangle",
-            "rect-center",
         ),
         draw_tool(
             SketchTool::ThreePointRectangle,
             Icon::ThreePointRectangle,
             "3-point rectangle",
-            "rect-3pt",
         ),
     ],
     [
-        draw_tool(SketchTool::Circle, Icon::Circle, "Center circle", "circle"),
+        draw_tool(SketchTool::Circle, Icon::Circle, "Center circle"),
         draw_tool(
             SketchTool::TwoPointCircle,
             Icon::TwoPointCircle,
             "2-point circle",
-            "circle-2pt",
         ),
         draw_tool(
             SketchTool::ThreePointCircle,
             Icon::ThreePointCircle,
             "3-point circle",
-            "circle-3pt",
         ),
     ],
     [
-        draw_tool(SketchTool::Arc, Icon::Arc, "3-point arc", "arc"),
-        draw_tool(
-            SketchTool::CenterArc,
-            Icon::CenterArc,
-            "Center arc",
-            "arc-center",
-        ),
-        draw_tool(
-            SketchTool::TangentArc,
-            Icon::TangentArc,
-            "Tangent arc",
-            "arc-tangent",
-        ),
+        draw_tool(SketchTool::Arc, Icon::Arc, "3-point arc"),
+        draw_tool(SketchTool::CenterArc, Icon::CenterArc, "Center arc"),
+        draw_tool(SketchTool::TangentArc, Icon::TangentArc, "Tangent arc"),
     ],
 ];
 
@@ -89,16 +59,6 @@ fn family(tool: SketchTool) -> Option<usize> {
     FAMILIES
         .iter()
         .position(|family| family.iter().any(|variant| variant.tool == tool))
-}
-
-/// The drawing tool with the debug driver name `name`.
-#[must_use]
-pub fn by_debug_name(name: &str) -> Option<SketchTool> {
-    FAMILIES
-        .iter()
-        .flatten()
-        .find(|variant| variant.debug == name)
-        .map(|variant| variant.tool)
 }
 
 /// The variant each Draw button runs, kept for the user in the library state.

@@ -1,6 +1,8 @@
 //! Parameter edits and pick sessions of the selected step.
 
-use crate::part::{Cx, Message, PartWorkspace, ViewCx};
+#[cfg(not(target_arch = "wasm32"))]
+use crate::part::Message;
+use crate::part::{Cx, PartWorkspace, ViewCx};
 use workspace::Read;
 
 use crate::part::draft::DraftBatch;
@@ -456,6 +458,7 @@ impl PartWorkspace {
     }
 
     /// A `SetPlane(Face)` message when exactly one face is selected.
+    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn picked_face_plane(cx: &ViewCx<'_>) -> Option<Message> {
         Some(Message::Draft(DraftMessage::SetPlane(
             crate::part::sketch_plane::face_plane(Self::picked_face_ref(cx)?),

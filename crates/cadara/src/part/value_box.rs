@@ -4,6 +4,7 @@
 
 use crate::part::numbers::{Field, Number, NumberMessage, Unit};
 use crate::part::{Cx, Message, PartWorkspace, ViewCx};
+#[cfg(not(target_arch = "wasm32"))]
 use modeling_module::operation::sketch_pattern::PatternValue;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use modeling_workspace::viewport::value_handle::ValueHandle;
@@ -97,12 +98,13 @@ impl PartWorkspace {
     }
 
     /// The box's center in the view and whether it is typed into, for the debug driver.
+    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn value_box_at(&self, cx: &ViewCx<'_>) -> Option<(glam::Vec2, bool)> {
         let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
         let shown = Self::value_box_shown(cx, &state)?;
         Some((
             Self::value_box_center(cx, &state, &shown)?,
-            self.typing_in_box(),
+            self.number_edit.as_ref().is_some_and(|e| e.in_box),
         ))
     }
 
@@ -163,10 +165,6 @@ impl PartWorkspace {
     /// Whether the dialog field of `number` shows that typing goes into it.
     pub(crate) fn field_ready(&self, cx: &ViewCx<'_>, number: Number) -> bool {
         self.ready_number(cx) == Some(number) && Self::box_number(cx) != Some(number)
-    }
-
-    pub(crate) fn typing_in_box(&self) -> bool {
-        self.number_edit.as_ref().is_some_and(|e| e.in_box)
     }
 
     /// The dialog field of `number` lost the focus, which ends typing into it and keeps what was typed.

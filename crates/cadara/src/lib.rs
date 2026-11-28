@@ -178,6 +178,7 @@ enum Message {
     Sheet(layout::SheetMessage),
     WindowResized(iced::Size),
     /// Keeps the pages clear of these edges as if a notch covered them, from the debug driver.
+    #[cfg(not(target_arch = "wasm32"))]
     SafeArea(iced::Padding),
     /// The system keyboard edited a text field.
     #[cfg(target_arch = "wasm32")]
@@ -299,6 +300,7 @@ impl App {
             Message::DialogShown => self.dialog_shown(),
             Message::Sheet(message) => self.sheet.update(self.page(), message),
             Message::WindowResized(size) => self.resize_window(size),
+            #[cfg(not(target_arch = "wasm32"))]
             Message::SafeArea(safe_area) => self.set_safe_area(safe_area),
             #[cfg(target_arch = "wasm32")]
             Message::KeyboardEdited => {}
