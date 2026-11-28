@@ -23,6 +23,24 @@ pub(super) fn value_handle_triangles(
     handle_triangles(camera, bounds, &handle, value, highlighted)
 }
 
+/// Triangles of the open sketch pattern dialog's handles at the dialog's values, which a drag sets.
+pub(super) fn pattern_handle_triangles(
+    camera: &Camera,
+    bounds: iced::Rectangle,
+    state: &ModelingViewportState,
+) -> Vec<ColorVertex> {
+    let dragged = state.value_drag.as_ref().map(|d| d.handle.target);
+    state
+        .pattern_handles
+        .iter()
+        .flat_map(|handle| {
+            let highlighted =
+                dragged.map_or(state.pattern_handle_hover, Some) == Some(handle.target);
+            handle_triangles(camera, bounds, handle, handle.value, highlighted)
+        })
+        .collect()
+}
+
 /// Triangles of `handle` at `value`, in the highlight color when `highlighted`.
 fn handle_triangles(
     camera: &Camera,
@@ -55,7 +73,7 @@ fn handle_triangles(
             let knob = KNOB_PX * unit;
             shapes.square(at, camera.right() * knob, camera.up() * knob, color);
         }
-        HandleShape::Knob { .. } => {
+        HandleShape::Knob { .. } | HandleShape::Steps { .. } => {
             shapes.strip(&line[..2], width * 0.6, color);
             if let [_, base, tip] = line.as_slice() {
                 shapes.arrowhead(*base, *tip, 4.0 * unit, color);

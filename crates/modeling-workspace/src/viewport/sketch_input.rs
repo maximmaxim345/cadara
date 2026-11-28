@@ -25,7 +25,7 @@ use super::{
     },
     sketch_picks::VisibleSketch,
     state::{ModelingViewportState, PickMode},
-    value_handle::{drag_value_handle, grab_value_handle},
+    value_handle::{drag_value_handle, grab_pattern_handle, grab_value_handle},
 };
 
 /// The primary pointer started dragging at `from`: grabs the manipulator,
@@ -53,6 +53,9 @@ pub(super) fn start_drag(
         && (grab_manipulator(state, bounds, state.grab_px(touch))
             || grab_value_handle(state, bounds, state.grab_px(touch), touch))
     {
+        return;
+    }
+    if in_sketch_mode && grab_pattern_handle(state, bounds, state.grab_px(touch), touch) {
         return;
     }
     if !in_sketch_mode && !modifiers.shift() && grab_part(state, mesh, bounds, touch) {

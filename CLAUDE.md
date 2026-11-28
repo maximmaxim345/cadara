@@ -602,7 +602,23 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   another point on its spot, a projected one or the origin
   (`SketchPattern::center_pick`). Editing a stored pattern
   keeps its type: the dialog names it without the Type segment and the
-  other Pattern buttons are greyed.
+  other Pattern buttons are greyed. While the dialog shows a linear or
+  circular pattern with its references, the view shows drag handles on it
+  (`viewport/pattern_handles.rs`, `part/pattern_handles.rs`, section 5 of
+  the spec), placed from the center of the box around the source points
+  (for a circular pattern the source point farthest from its center):
+  a spacing arrow on the first copy of each direction, an angle knob at
+  the end of a circular pattern's spread (on the first copy for Step), and
+  a count knob half a step past the last copy (and past the spacing
+  arrow's head on screen) that adds one instance per step dragged, in
+  whole numbers. They take presses before sketch
+  geometry, snap and take Shift like draft handles, and change the dialog
+  like typing, the dragged value replacing an expression on Accept. Esc
+  during a drag puts the pattern back. Each has a value box like a draft
+  handle's, typed into like its dialog field, hidden while the handle's
+  tip lies outside the view or the tip or box under a panel or another
+  box (a box overlapping an earlier one tries the handle's other side
+  first).
 - A notice at the bottom names the file an export made ("Exported
   Untitled 1.stl", "Downloading Untitled 1.stl" on the web) and replaces
   the error banner, which says why an export made none.

@@ -20,6 +20,7 @@ pub mod point_drag;
 pub mod reference_images;
 mod rendering;
 pub use rendering::AXIS_COLORS;
+pub mod pattern_handles;
 pub mod rich_mesh;
 pub mod ruler;
 pub mod scene_nodes;

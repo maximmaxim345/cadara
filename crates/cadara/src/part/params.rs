@@ -392,9 +392,16 @@ impl PartWorkspace {
                     Self::set_step_expression(cx, step, Input::Number(dragged.number), None);
                 }
             }
+            Some(ValueDragged {
+                target: HandleTarget::Pattern(value),
+                value: dragged,
+                first,
+                ..
+            }) => self.drag_pattern_value(cx, value, dragged, first),
             _ => {}
         }
         if !dragging {
+            self.end_pattern_drag();
             self.value_drag_history = None;
             self.end_selection_drag(cx);
             self.leave_zero(cx);
@@ -421,6 +428,7 @@ impl PartWorkspace {
                 self.rename_draft.clone_from(&draft.step.name);
             }
         }
+        self.cancel_pattern_drag(cx);
         self.apply_value_drags(cx);
         self.load_numbers();
         true

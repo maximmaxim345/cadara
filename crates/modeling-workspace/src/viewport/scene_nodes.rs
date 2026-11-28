@@ -11,6 +11,7 @@ use super::{
         end_orbit, fit_if_covered, fit_new_body, navigate, orbit, pan, roll, update_pivot_dot,
         view_cube_gesture, zoom, ORBIT_RATE, TOUCH_ORBIT_RATE,
     },
+    pattern_handles::pattern_handles,
     pick_list,
     reference_images::ImageDrawData,
     rendering::RenderPrimitive,
@@ -198,6 +199,7 @@ pub fn run(
         &mut state.sketch_profiles,
     );
     sync_value_handle(&mut state, session, persistent, mesh);
+    sync_pattern_handles(&mut state, session, active_sketch.as_ref(), event.bounds);
     if let iced::Event::Keyboard(iced::keyboard::Event::ModifiersChanged(modifiers)) = &event.event
     {
         state.modifiers = *modifiers;
@@ -595,6 +597,39 @@ fn sync_value_handle(
     }
     if state.value_handle != handle {
         state.value_handle = handle;
+    }
+}
+
+/// Places the handles of the open sketch pattern dialog, dropping a drag on them once none show.
+fn sync_pattern_handles(
+    state: &mut ModelingViewportState,
+    session: &modeling_module::session_data::SessionData,
+    active_sketch: Option<&(
+        uuid::Uuid,
+        modeling_module::operation::sketch::Sketch,
+        ResolvedFrame,
+    )>,
+    bounds: iced::Rectangle,
+) {
+    let handles = session
+        .sketch_pattern
+        .as_ref()
+        .zip(active_sketch)
+        .map_or_else(Vec::new, |(edit, (_, sketch, frame))| {
+            pattern_handles(&edit.pattern, sketch, frame, &state.camera, bounds.height)
+        });
+    if handles.is_empty() {
+        state.pattern_handle_hover = None;
+        if state
+            .value_drag
+            .as_ref()
+            .is_some_and(|d| matches!(d.handle.target, HandleTarget::Pattern(_)))
+        {
+            state.value_drag = None;
+        }
+    }
+    if state.pattern_handles != handles {
+        state.pattern_handles = handles;
     }
 }
 

@@ -42,10 +42,10 @@ pub fn step_field_id(number: Number) -> iced::widget::Id {
 }
 
 /// What the box shows: the handle, the value and whether a finger drags.
-struct Shown {
-    handle: ValueHandle,
-    value: f64,
-    finger: Option<iced::Point>,
+pub struct Shown {
+    pub handle: ValueHandle,
+    pub value: f64,
+    pub finger: Option<iced::Point>,
 }
 
 impl PartWorkspace {
@@ -69,7 +69,7 @@ impl PartWorkspace {
     }
 
     /// Where the box's center sits in the view: beside the handle's tip, above a dragging finger, below the header.
-    fn value_box_center(
+    pub(crate) fn value_box_center(
         cx: &ViewCx<'_>,
         state: &ModelingViewportState,
         shown: &Shown,

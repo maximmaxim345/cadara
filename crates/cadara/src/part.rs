@@ -20,6 +20,7 @@ pub mod numbers;
 pub mod parameters;
 pub mod params;
 pub mod parts_panel;
+pub mod pattern_handles;
 pub mod pick_list;
 pub mod reference_images;
 pub mod selection;
@@ -141,6 +142,7 @@ pub struct PartWorkspace {
     /// A typed draft number changed the model, which frames into the free view.
     typed_fit_pending: bool,
     draw_size: crate::part::draw_size::DrawSize,
+    pattern_handles: crate::part::pattern_handles::PatternHandles,
 }
 
 impl PartWorkspace {
@@ -193,6 +195,7 @@ impl PartWorkspace {
             typed_fit_pending: false,
             draw_size: crate::part::draw_size::DrawSize::default(),
             value_drag_history: None,
+            pattern_handles: crate::part::pattern_handles::PatternHandles::default(),
         }
     }
 }

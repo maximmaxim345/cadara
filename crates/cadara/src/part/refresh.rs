@@ -118,6 +118,7 @@ impl PartWorkspace {
         self.apply_manipulator_moves(cx);
         self.apply_value_drags(cx);
         self.sync_value_box(&cx.read());
+        self.sync_pattern_handles(&cx.read());
         cx.viewport.update(cx.view.clone());
         self.cache.retain(cx.view);
         self.sync_field(cx);

@@ -6,6 +6,7 @@ use modeling_module::operation::shell::Shell;
 use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
 };
+use modeling_module::operation::sketch_pattern::PatternValue;
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{Create, ModelingTransaction, PersistentData, Step};
 use modeling_module::session_data::{Draft, DraftOrigin, SessionData};
@@ -282,6 +283,24 @@ fn an_arc_drag_turns_the_angle_in_15_degree_steps() {
     assert!(close(handle.at(90.0), Vec3::Y));
     let (_, value) = drag_to(&camera, handle, 128.0, false);
     assert_eq!(value, Some(135.0));
+}
+
+#[test]
+fn a_count_knob_turns_one_instance_per_step_in_whole_numbers_also_when_fine() {
+    let camera = iso();
+    let handle = ValueHandle {
+        target: HandleTarget::Pattern(PatternValue::Count),
+        number: Number::Count,
+        value: 6.0,
+        shape: HandleShape::Steps {
+            center: Vec3::ZERO,
+            axis: Vec3::Z,
+            from: Vec3::X,
+            step: 30.0,
+        },
+    };
+    let (_, value) = drag_to(&camera, handle, 7.4, true);
+    assert_eq!(value, Some(7.0));
 }
 
 /// A front view straight onto XZ that spans `height` millimeters across the view.

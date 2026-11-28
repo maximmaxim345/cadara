@@ -168,6 +168,9 @@ impl PartWorkspace {
             self.cancel_typing(cx);
             return;
         }
+        if self.cancel_pattern_box(cx) {
+            return;
+        }
         if self.cancel_draw_size(&cx.read()) {
             return;
         }

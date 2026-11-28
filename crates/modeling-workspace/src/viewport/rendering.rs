@@ -51,7 +51,7 @@ use planes::{datum_buffers, PlanePickBuffers};
 use reference_images::ImageRenderer;
 use sketch_overlay::{build_overlay_buffers, OverlayBuffers};
 use snap_markers::{calibration_marks, snap_markers};
-use value_handle_mesh::value_handle_triangles;
+use value_handle_mesh::{pattern_handle_triangles, value_handle_triangles};
 use view_cube::view_cube_triangles;
 
 #[derive(Debug)]
@@ -588,7 +588,11 @@ impl RenderPipeline {
                 "value handle",
             )
         } else {
-            None
+            color_buffer(
+                device,
+                &pattern_handle_triangles(&camera, bounds, &primitive.state),
+                "pattern handles",
+            )
         };
         // The sketch overlay brings its own plane axes, the ground grid
         // only shows while modeling.

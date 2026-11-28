@@ -2,7 +2,8 @@
 //! fillet or chamfer size or a shell thickness, or a knob on a revolve's arc,
 //! and how dragging it changes the number.
 //!
-//! A selection handle drags the first number of a step the drag opens.
+//! A selection handle drags the first number of a step the drag opens, a
+//! pattern handle a value of the open sketch pattern dialog.
 
 use super::camera::Camera;
 use super::manipulator::{
@@ -14,6 +15,7 @@ use super::sketch_picks::to_screen;
 use super::state::ModelingViewportState;
 use glam::{Quat, Vec3};
 use modeling_module::number::{Number, Unit};
+use modeling_module::operation::sketch_pattern::PatternValue;
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::HandleAnchor;
 use uuid::Uuid;
@@ -80,6 +82,8 @@ pub enum HandleTarget {
     Step(Uuid),
     /// The first number of a step the drag opens on the selection.
     Selection(SelectionTool),
+    /// A value of the open sketch pattern dialog.
+    Pattern(PatternValue),
 }
 
 /// The tool a selection handle opens.
@@ -113,6 +117,13 @@ pub enum HandleShape {
     },
     /// A knob at `zero + direction * value` with a short arrow along `direction`.
     Knob { zero: Vec3, direction: Vec3 },
+    /// A knob at `from` turned `value * step` degrees about `axis` through `center`, with a short arrow along the turn.
+    Steps {
+        center: Vec3,
+        axis: Vec3,
+        from: Vec3,
+        step: f32,
+    },
 }
 
 /// A value produced by a drag, drained by the application.
@@ -164,6 +175,12 @@ impl ValueHandle {
                 zero + direction * value as f32
             }
             HandleShape::Arc { center, axis, from } => turned(center, axis, from, value as f32),
+            HandleShape::Steps {
+                center,
+                axis,
+                from,
+                step,
+            } => turned(center, axis, from, value as f32 * step),
         }
     }
 
@@ -212,6 +229,22 @@ impl ValueHandle {
                         .collect(),
                 )
             }
+            HandleShape::Steps {
+                center, axis, step, ..
+            } => {
+                let axis = axis.try_normalize()?;
+                if axis.dot(view).abs() <= 0.15 {
+                    return None;
+                }
+                let hub = center + axis * axis.dot(at - center);
+                let pointing = (axis.cross(at - hub) * step.signum()).try_normalize()?;
+                let px = camera.world_per_pixel_at(at, bounds.height);
+                Some(vec![
+                    at,
+                    at + pointing * KNOB_ARROW_PX * px,
+                    at + pointing * (KNOB_ARROW_PX + ARROW_HEAD_PX) * px,
+                ])
+            }
         }
     }
 
@@ -257,13 +290,17 @@ impl ValueHandle {
     #[must_use]
     pub const fn signed(&self) -> bool {
         matches!(self.target, HandleTarget::Selection(_))
-            || matches!(self.shape, HandleShape::Knob { .. })
+            || matches!(
+                (self.target, self.shape),
+                (HandleTarget::Step(_), HandleShape::Knob { .. })
+            )
     }
 
     /// The number and its value the handle shows at `value`: a knob dragged against its arrow sizes a chamfer.
     #[must_use]
     pub fn shown(&self, value: f64) -> (Number, f64) {
         match self.shape {
+            _ if !self.signed() => (self.number, value),
             HandleShape::Knob { .. } if value < 0.0 => (Number::Distance, -value),
             HandleShape::Knob { .. } => (Number::Radius, value),
             _ => (self.number, value),
@@ -318,7 +355,7 @@ impl ValueHandle {
         match self.shape {
             HandleShape::Arrow { .. } => on_arrow(),
             HandleShape::Arc { .. } => on_knob(),
-            HandleShape::Knob { .. } => on_knob() || on_arrow(),
+            HandleShape::Knob { .. } | HandleShape::Steps { .. } => on_knob() || on_arrow(),
         }
     }
 }
@@ -382,9 +419,19 @@ impl ValueDrag {
                 let moved = along_axis(&ray, at, unit)? - along_axis(&self.press, at, unit)?;
                 start + f64::from(moved / direction.length())
             }
-            HandleShape::Arc { center, axis, from } => start + self.turn(&ray, center, axis, from)?,
+            HandleShape::Arc { center, axis, from } => {
+                start + self.turn(&ray, center, axis, from)?
+            }
+            HandleShape::Steps {
+                center,
+                axis,
+                from,
+                step,
+            } => start + self.turn(&ray, center, axis, from)? / f64::from(step),
         };
-        let step = (!fine).then(|| self.handle.step_at(raw, self.floor));
+        // A count drags in whole instances only.
+        let whole = self.handle.number.unit() == Unit::Count;
+        let step = (!fine || whole).then(|| self.handle.step_at(raw, self.floor));
         let value = step.map_or(raw, |step| (raw / step).round() * step);
         if !self.handle.signed() && !self.handle.number.accepts(value) {
             return None;
@@ -441,6 +488,44 @@ pub(super) fn grab_value_handle(
     true
 }
 
+/// Starts a drag on the pattern handle nearest the press, when one lies within `grab_px` of it.
+pub(super) fn grab_pattern_handle(
+    state: &mut ModelingViewportState,
+    bounds: iced::Rectangle,
+    grab_px: f32,
+    touch: bool,
+) -> bool {
+    let cursor = state.cursor_position;
+    let Some(handle) = pattern_handle_at(state, bounds, cursor, grab_px) else {
+        return false;
+    };
+    state.value_drag = Some(ValueDrag::new(handle, &state.camera, bounds, cursor, touch));
+    state.press_position = None;
+    state.dragging = false;
+    true
+}
+
+/// The pattern handle within `grab_px` of `cursor` whose knob or tip lies nearest it.
+fn pattern_handle_at(
+    state: &ModelingViewportState,
+    bounds: iced::Rectangle,
+    cursor: iced::Point,
+    grab_px: f32,
+) -> Option<ValueHandle> {
+    let at = glam::Vec2::new(cursor.x, cursor.y);
+    state
+        .pattern_handles
+        .iter()
+        .filter(|h| h.grabs(&state.camera, bounds, cursor, grab_px))
+        .min_by(|a, b| {
+            let distance = |h: &ValueHandle| {
+                to_screen(&state.camera, bounds, h.at(h.value)).map_or(f32::MAX, |p| p.distance(at))
+            };
+            distance(a).total_cmp(&distance(b))
+        })
+        .copied()
+}
+
 /// Moves the dragged handle to `position`, or updates whether it is hovered.
 /// Returns whether the handle took the move.
 pub(super) fn drag_value_handle(
@@ -462,5 +547,7 @@ pub(super) fn drag_value_handle(
     state.value_handle_hover = state
         .value_handle
         .is_some_and(|h| h.grabs(&state.camera, bounds, position, state.grab_px(false)));
+    state.pattern_handle_hover =
+        pattern_handle_at(state, bounds, position, state.grab_px(false)).map(|h| h.target);
     false
 }
