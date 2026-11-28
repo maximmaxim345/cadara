@@ -30,6 +30,14 @@ struct InstanceFit {
 
 /// Whether a pattern copy lands on its original, as a mirror through the feature does.
 fn coincides(copy: &Shape, original: &Shape) -> bool {
+    if let (Some((a_min, a_max)), Some((b_min, b_max))) =
+        (copy.enclosing_box(), original.enclosing_box())
+    {
+        // Copies whose enclosing boxes lie apart differ in their tight boxes too, so those are skipped.
+        if (0..3).any(|i| a_min[i] - b_max[i] > 1e-3 || b_min[i] - a_max[i] > 1e-3) {
+            return false;
+        }
+    }
     match (copy.bounding_box(), original.bounding_box()) {
         (Some((a_min, a_max)), Some((b_min, b_max))) => {
             (0..3).all(|i| (a_min[i] - b_min[i]).abs() < 1e-6 && (a_max[i] - b_max[i]).abs() < 1e-6)

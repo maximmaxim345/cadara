@@ -328,6 +328,16 @@ bool Shape::bounding_box(double *out) const {
   return true;
 }
 
+bool Shape::enclosing_box(double *out) const {
+  Bnd_Box box;
+  BRepBndLib::Add(shape, box, Standard_True);
+  if (box.IsVoid()) {
+    return false;
+  }
+  box.Get(out[0], out[1], out[2], out[3], out[4], out[5]);
+  return true;
+}
+
 bool Shape::distance(const Shape &other, double *out) const {
   try {
     BRepExtrema_DistShapeShape extrema(shape, other.shape);

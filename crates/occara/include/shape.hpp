@@ -127,6 +127,7 @@ struct Shape {
   Standard_Boolean is_closed() const;
   Standard_Real mass() const;
   bool bounding_box(double *out) const;
+  bool enclosing_box(double *out) const;
   bool distance(const Shape &other, double *out) const;
   ShapeList solids() const;
 

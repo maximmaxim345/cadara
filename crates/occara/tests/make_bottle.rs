@@ -174,3 +174,24 @@ fn test_make_bottle_wasm() {
     assert!(error_rust_cpp < EPSILON);
     assert!(error_cpp_rust < EPSILON);
 }
+
+#[wasm_bindgen_test(unsupported = test)]
+fn enclosing_box_holds_the_tight_box() {
+    #[cfg(target_arch = "wasm32")]
+    wasm_libc::init();
+
+    let bottle = make_bottle_rust(50.0, 70.0, 30.0);
+    let (tight_min, tight_max) = bottle.bounding_box().unwrap();
+    for meshed in [false, true] {
+        if meshed {
+            let _ = bottle.mesh_mapped(0.01);
+        }
+        let (min, max) = bottle.enclosing_box().unwrap();
+        for i in 0..3 {
+            assert!(
+                min[i] <= tight_min[i] && max[i] >= tight_max[i],
+                "meshed {meshed}, axis {i}"
+            );
+        }
+    }
+}
