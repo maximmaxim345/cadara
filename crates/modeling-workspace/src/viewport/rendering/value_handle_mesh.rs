@@ -1,7 +1,7 @@
 use super::colors::{HALO_COLOR, MANIPULATOR_ACTIVE_COLOR, VALUE_HANDLE_COLOR};
 use super::manipulator_mesh::HandleTriangles;
 use super::ColorVertex;
-use crate::viewport::value_handle::{HandleShape, KNOB_PX};
+use crate::viewport::value_handle::{HandleShape, ValueHandle, KNOB_PX};
 use crate::viewport::{camera::Camera, state::ModelingViewportState};
 use glam::Vec3;
 
@@ -23,10 +23,22 @@ pub(super) fn value_handle_triangles(
     else {
         return Vec::new();
     };
+    let highlighted = state.value_handle_hover || state.value_drag.is_some();
+    handle_triangles(camera, bounds, state, &handle, value, highlighted)
+}
+
+/// Triangles of `handle` at `value`, in the highlight color when `highlighted`.
+fn handle_triangles(
+    camera: &Camera,
+    bounds: iced::Rectangle,
+    state: &ModelingViewportState,
+    handle: &ValueHandle,
+    value: f64,
+    highlighted: bool,
+) -> Vec<ColorVertex> {
     let Some(line) = handle.outline(value, camera, bounds) else {
         return Vec::new();
     };
-    let highlighted = state.value_handle_hover || state.value_drag.is_some();
     let color = if highlighted {
         MANIPULATOR_ACTIVE_COLOR
     } else {

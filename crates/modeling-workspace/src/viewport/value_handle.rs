@@ -198,8 +198,7 @@ impl ValueHandle {
                 ..
             } => {
                 let degrees = if both_ways { value / 2.0 } else { value };
-                let turn = Quat::from_axis_angle(axis.normalize(), (degrees as f32).to_radians());
-                center + turn * (from - center)
+                turned(center, axis, from, degrees as f32)
             }
         }
     }
@@ -495,18 +494,8 @@ impl ValueDrag {
                 both_ways,
                 ..
             } => {
-                let axis = axis.try_normalize()?;
-                let hub = center + axis * axis.dot(from - center);
-                let from = on_plane(&self.press, hub, axis)? - hub;
-                let to = on_plane(&ray, hub, axis)? - hub;
-                let wrapped = f64::from(axis.dot(from.cross(to)).atan2(from.dot(to))).to_degrees();
-                self.turned += (wrapped - self.turned + 180.0).rem_euclid(360.0) - 180.0;
-                start
-                    + if both_ways {
-                        2.0 * self.turned
-                    } else {
-                        self.turned
-                    }
+                let turned = self.turn(&ray, center, axis, from)?;
+                start + if both_ways { 2.0 * turned } else { turned }
             }
         };
         let floor = self.finger.map_or(self.floor, |(_, travel)| {
@@ -536,6 +525,23 @@ impl ValueDrag {
             signed: self.handle.signed(),
         })
     }
+
+    /// Degrees the cursor on `ray` turned about `axis` through `center` since the press, unwrapped across drags past a half turn.
+    fn turn(&mut self, ray: &Ray, center: Vec3, axis: Vec3, from: Vec3) -> Option<f64> {
+        let axis = axis.try_normalize()?;
+        let hub = center + axis * axis.dot(from - center);
+        let from = on_plane(&self.press, hub, axis)? - hub;
+        let to = on_plane(ray, hub, axis)? - hub;
+        let wrapped = f64::from(axis.dot(from.cross(to)).atan2(from.dot(to))).to_degrees();
+        self.turned += (wrapped - self.turned + 180.0).rem_euclid(360.0) - 180.0;
+        Some(self.turned)
+    }
+}
+
+/// `from` turned `degrees` about `axis` through `center`.
+fn turned(center: Vec3, axis: Vec3, from: Vec3, degrees: f32) -> Vec3 {
+    let turn = Quat::from_axis_angle(axis.normalize(), degrees.to_radians());
+    center + turn * (from - center)
 }
 
 /// The arrow on the copy of the top curve of the offset the open pattern dialog edits in `sketch`.
