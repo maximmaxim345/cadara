@@ -608,7 +608,7 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   on a copy does nothing. Opening the pattern dialog ends the drawing
   tool. While the pattern dialog is open, sketch clicks go to its
   active field. A click inside a region away from its curves while Curves
-  picks adds the curves bounding it, or removes them when each is picked
+  picks, also near the origin or an axis, adds the curves bounding it, or removes them when each is picked
   already, keeping those of other regions picked whole
   (`SketchPattern::toggle_region`). Copies and projected edges never become
   sources. A Center click on a point of the pattern's own curves takes

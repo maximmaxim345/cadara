@@ -1,5 +1,5 @@
 use iced::time::Instant;
-use modeling_module::operation::sketch::{Point2D, ResolvedFrame, Sketch};
+use modeling_module::operation::sketch::{Point2D, ResolvedFrame, Sketch, ORIGIN, X_AXIS, Y_AXIS};
 use modeling_module::profile::build_profile;
 use modeling_module::session_data::{ConstraintKind, SketchTool};
 use modeling_module::topo::name::CurveFragmentKey;
@@ -312,6 +312,11 @@ fn sketch_hover(
         let cursor = cursor_on_plane(&ray, frame);
         let px_per_world = px_per_world(state, bounds);
         let pick = cursor.and_then(|cursor| pick_at(&hit, cursor, px_per_world));
+        let pick = if active_tool == SketchTool::Select {
+            select_pick(state, pick)
+        } else {
+            pick
+        };
         state.sketch_hover = match (active_tool, cursor) {
             (SketchTool::Select, _) => pick,
             (SketchTool::Constrain(kind), Some(pos)) => {
@@ -424,8 +429,18 @@ fn sketch_pick_at(
     let pos = cursor_on_plane(&ray, frame)?;
     let px_per_world = px_per_world(state, bounds);
     let pick = pick_at(hit, pos, px_per_world);
-    armed.map_or(pick, |kind| {
-        constraint_pick(state, kind, sketch, pick, Cursor { pos, px_per_world })
+    match armed {
+        Some(kind) => constraint_pick(state, kind, sketch, pick, Cursor { pos, px_per_world }),
+        None => select_pick(state, pick),
+    }
+}
+
+/// What the Select tool picks: while clicks pick regions, the origin and the axes, which no
+/// region picking field takes, give way to the region under them.
+fn select_pick(state: &ModelingViewportState, pick: Option<SketchPick>) -> Option<SketchPick> {
+    pick.filter(|pick| {
+        state.sketch_region_curves.is_none()
+            || !matches!(pick, SketchPick::Point(id) | SketchPick::Entity(id) if [ORIGIN, X_AXIS, Y_AXIS].contains(id))
     })
 }
 
