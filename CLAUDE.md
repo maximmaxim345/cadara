@@ -251,7 +251,10 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   scene into the free area at that zoom, unless the scene reaches behind
   the camera or past its far plane. A press or wheel scroll drops the
   framing, a camera turn postpones it until the turn ends, and preview
-  rebuilds never frame.
+  rebuilds never frame. A pick that changes a complete sketch pattern
+  frames the same way when its copies reach under a panel, the suggestion
+  bar or out of the view, zooming out when they don't fit at the user's
+  zoom (`PartWorkspace::request_sketch_fit`).
 - Entering a sketch aligns the camera orthographically onto the plane and
   frames the scene into the free area once the sketch dialog has its size.
   An empty sketch puts its origin at the center of the free area, which in

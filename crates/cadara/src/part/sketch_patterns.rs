@@ -449,6 +449,7 @@ impl PartWorkspace {
         let Some((step, sketch)) = Self::active_sketch(&cx.read()) else {
             return;
         };
+        let before = Self::pattern_draft(&cx.read()).map(|edit| edit.pattern.clone());
         if let Some(boundary) = region.filter(|_| field == PatternField::Curves) {
             let profile = build_profile(step, &sketch);
             let mut toggled = false;
@@ -485,6 +486,10 @@ impl PartWorkspace {
                     set_reference(&mut edit.pattern.kind, field, id);
                 }
             });
+        }
+        let after = Self::pattern_draft(&cx.read()).map(|edit| &edit.pattern);
+        if after.is_some_and(|pattern| complete(pattern) && Some(pattern) != before.as_ref()) {
+            self.pattern_fit_pending = true;
         }
     }
 

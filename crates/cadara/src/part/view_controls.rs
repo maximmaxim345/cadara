@@ -53,6 +53,20 @@ impl PartWorkspace {
         covers
     }
 
+    /// Frames the scene beside the open dialog when the sketch reaches under a panel or out of the view.
+    pub(crate) fn request_sketch_fit(cx: &ViewCx<'_>) {
+        let fit = FitIfCovered {
+            draft: Self::draft(cx).map(|d| d.step.id),
+            covers: Self::sketch_covers(cx),
+            zoom_out: true,
+        };
+        cx.viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                s.fit_if_covered = Some(fit);
+            });
+    }
+
     /// Tells the viewport which part of it fits, where the view cube goes and which panels cover the sketch.
     pub(crate) fn sync_free_frame(&self, cx: &ViewCx<'_>) {
         crate::view_frame::sync_free_frame(cx.viewport, &cx.layout, self.viewport_insets(cx));
@@ -136,7 +150,7 @@ impl PartWorkspace {
         );
     }
 
-    /// Frames the scene beside the dialog after a typed draft number, if it reaches under a panel.
+    /// Frames the scene beside the dialog after a typed draft number or a sketch pattern pick, if it reaches under a panel.
     pub(crate) fn request_typed_fit(&mut self, cx: &ViewCx<'_>) {
         if Self::session(cx).active_sketch.is_some() || Self::draft(cx).is_none() {
             self.typed_fit_pending = false;
@@ -145,6 +159,9 @@ impl PartWorkspace {
                 .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                     s.fit_if_covered.take_if(|r| r.zoom_out);
                 });
+            if std::mem::take(&mut self.pattern_fit_pending) {
+                Self::request_sketch_fit(cx);
+            }
             return;
         }
         let holding = cx
