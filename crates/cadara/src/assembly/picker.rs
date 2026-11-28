@@ -10,11 +10,28 @@ use workspace::Read;
 use assembly_module::assembly::{Instance, InstanceTarget};
 use assembly_module::build::SourceError;
 use assembly_module::session::DraftItem;
-use project::{DataId, FolderPath, Path as DocPath};
+use project::{DataId, FolderPath, Path as DocPath, ProjectView};
 use std::collections::BTreeSet;
 use uuid::Uuid;
 
 const INSERT_FILTER_ID: &str = "insert-filter";
+
+/// Why `source` can't be placed in the assembly `host`.
+pub fn placeable(view: &ProjectView, host: DataId, source: DataId) -> Result<(), String> {
+    if source == host {
+        return Err("An assembly can't be placed in itself".into());
+    }
+    assembly_module::references::insertable(view, host, source).map_err(|e| match e {
+        SourceError::Loop => {
+            let name = view
+                .owner_of(source)
+                .and_then(|d| view.open_document(d))
+                .map_or_default(|d| d.name().into_owned());
+            format!("{name} already uses this assembly")
+        }
+        e => e.to_string(),
+    })
+}
 
 /// The open Insert picker.
 #[derive(Debug, Clone, Default)]
@@ -27,22 +44,7 @@ pub struct InsertPicker {
 impl AssemblyWorkspace {
     /// Why `source` can't be placed in the assembly on screen.
     pub(crate) fn insertable(cx: &ViewCx<'_>, source: DataId) -> Result<(), String> {
-        if source == cx.data {
-            return Err("An assembly can't be placed in itself".into());
-        }
-        assembly_module::references::insertable(cx.view.as_ref(), cx.data, source).map_err(|e| {
-            match e {
-                SourceError::Loop => {
-                    let name = cx
-                        .view
-                        .owner_of(source)
-                        .and_then(|d| cx.view.open_document(d))
-                        .map_or_default(|d| d.name().into_owned());
-                    format!("{name} already uses this assembly")
-                }
-                e => e.to_string(),
-            }
-        })
+        placeable(cx.view, cx.data, source)
     }
 
     pub(crate) fn open_picker(&mut self, cx: &mut Cx<'_>, selected: Option<DataId>) {
