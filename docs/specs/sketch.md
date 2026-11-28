@@ -40,10 +40,11 @@ a planar face or plane is selected, then `Sketch` enters step 5 directly.
 
 Changing the plane later: the dialog's `Plane` row shows the chosen plane as a
 selection chip (`selection_field`), clicking it re-enters "choose plane".
-Geometry keeps its 2D coordinates on the new plane.
+Geometry keeps its 2D coordinates on the new plane. Origin planes pick in
+the view like datums and faces: the dialog has no XY, XZ and YZ buttons.
 
-Offset: the dialog has one `Offset` field (0 mm by default) under `Plane`
-and its XY, XZ and YZ buttons, for every plane the sketch sits on: an origin
+Offset: the dialog has one `Offset` field (0 mm by default) under `Plane`,
+for every plane the sketch sits on: an origin
 plane, a datum plane or a flat face. Positive moves the sketch along the
 plane's normal (out of the solid for a face). It takes expressions and
 parameters like every number field. The offset belongs to the sketch, not to
