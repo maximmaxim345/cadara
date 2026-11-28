@@ -14,6 +14,7 @@ use super::{
     manipulator::{drag_manipulator, grab_manipulator},
     model_picks::{model_hover, project_hit, selected_pick, toggle_model_pick},
     navigation::{orbit, orbiting, pan, ORBIT_RATE},
+    part_drag::{drag_part, grab_part},
     picking::screen_ray,
     plane_pick,
     point_drag::PointDrag,
@@ -39,6 +40,7 @@ pub(super) fn start_drag(
     in_sketch_mode: bool,
     active_tool: SketchTool,
     active_sketch: Option<&(Uuid, Sketch, ResolvedFrame)>,
+    mesh: &RichMesh,
     bounds: iced::Rectangle,
 ) {
     state.cursor_position = from;
@@ -51,6 +53,9 @@ pub(super) fn start_drag(
         && (grab_manipulator(state, bounds, state.grab_px(touch))
             || grab_value_handle(state, bounds, state.grab_px(touch), touch))
     {
+        return;
+    }
+    if !in_sketch_mode && !modifiers.shift() && grab_part(state, mesh, bounds, touch) {
         return;
     }
     state.press_position = Some(from);
@@ -103,6 +108,7 @@ pub(super) fn drag_to(
     if drag_dimension(state, active_sketch, position, bounds)
         || (state.manipulator_drag.is_some() && drag_manipulator(state, position, bounds))
         || (state.value_drag.is_some() && drag_value_handle(state, position, bounds))
+        || drag_part(state, position, bounds)
     {
         state.cursor_position = position;
         return;

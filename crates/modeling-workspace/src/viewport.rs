@@ -12,6 +12,7 @@ pub mod inference;
 pub mod manipulator;
 mod model_picks;
 pub mod navigation;
+pub mod part_drag;
 pub mod pick_list;
 pub mod picking;
 pub mod plane_pick;

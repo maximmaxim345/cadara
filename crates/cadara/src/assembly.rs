@@ -5,6 +5,7 @@ mod boundary;
 mod debug;
 mod dialogs;
 mod document;
+mod drag;
 mod export;
 mod inline;
 mod joints;

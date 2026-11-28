@@ -257,11 +257,14 @@ impl AssemblyWorkspace {
         }
     }
 
-    /// Esc backs out one level: the Export dialog, a menu or rename, the
+    /// Esc backs out one level: a part drag, the Export dialog, a menu or rename, the
     /// picker, the Measure picks and panel, the Section panel, the selection,
     /// the pick field, then an unchanged dialog. Only Cancel discards a
     /// changed draft.
     fn escape_key(&mut self, cx: &mut Cx<'_>) {
+        if Self::cancel_part_drag(cx) {
+            return;
+        }
         if self.export.take().is_some()
             || self.menu.take().is_some()
             || self.renaming.take().is_some()
@@ -471,7 +474,7 @@ impl AssemblyWorkspace {
                         .or_else(|| self.analysis.view_menu(cx.viewport, &cx.layout, false))
                         .map(|menu| menu.map(Message::Analysis))
                 }),
-            crate::view_frame::drag_label(cx.viewport, UNITS),
+            crate::view_frame::drag_label(cx.viewport, UNITS).or_else(|| Self::part_drag_label(cx)),
         ];
         let dialog = self
             .draft_dialog(cx)
@@ -538,11 +541,14 @@ impl AssemblyWorkspace {
 
     fn catch_up(&mut self, cx: &mut Cx<'_>) {
         self.apply_manipulator_moves(cx);
+        self.drop_stale_part_drag(cx);
+        Self::apply_part_drag(cx);
         cx.viewport.update(cx.view.clone());
         self.cache.retain(cx.view);
         self.sync_field(cx);
         self.sync_joint_draft(cx);
         Self::sync_manipulator(&cx.read());
+        self.sync_part_motions(&cx.read());
         let key = (
             Self::draft(&cx.read()).map(|d| d.item.id()),
             self.analysis.section_edited(),
@@ -665,6 +671,7 @@ impl Workspace for AssemblyWorkspace {
     }
 
     fn undo(&mut self, cx: &mut Cx<'_>, redo: bool) -> Option<String> {
+        Self::cancel_part_drag(cx);
         if self.confirm_delete.is_none() {
             self.undo_redo(cx, redo)
         } else {

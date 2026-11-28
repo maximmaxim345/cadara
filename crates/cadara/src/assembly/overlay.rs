@@ -3,6 +3,7 @@
 use crate::assembly::dialogs::axis_color;
 use crate::assembly::joints::SnapField;
 use crate::assembly::{AssemblyWorkspace, Message, ViewCx};
+use assembly_module::freedom::Freedom;
 
 use iced::widget::canvas::{self, Frame, Geometry, Path, Stroke};
 use iced::{mouse, Color, Point, Rectangle, Renderer, Theme, Vector};
@@ -180,6 +181,17 @@ impl AssemblyWorkspace {
                 let frame = second * joint.axis.from_z();
                 let turns = joint.kind.turns() || joint.angle_deg != 0.0;
                 projector.joint_axis(&frame, turns, joint.kind.slides(), &mut lines);
+            }
+        }
+        if let (Some(drag), Some(built)) = (&state.part_drag, self.built(cx)) {
+            if let Freedom::Joint {
+                axis,
+                turns,
+                slides,
+                ..
+            } = built.freedom(drag.instance)
+            {
+                projector.joint_axis(&axis, turns, slides, &mut lines);
             }
         }
         (!lines.0.is_empty()).then(|| {

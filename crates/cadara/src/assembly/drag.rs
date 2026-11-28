@@ -1,0 +1,237 @@
+//! Dragging parts in the view along the motion their joints leave them.
+
+use crate::assembly::dialogs::{axis_index, edit_joint, UNITS};
+use crate::assembly::{AssemblyWorkspace, Cx, ViewCx};
+use assembly_module::assembly::{AssemblyTransaction, InstanceChange};
+use assembly_module::freedom::Freedom;
+use assembly_module::session::{DraftItem, SessionChange};
+use modeling_module::number::Unit;
+use modeling_workspace::viewport::part_drag::{PartDrag, PartMotion};
+use modeling_workspace::viewport::state::ModelingViewportState;
+use uuid::Uuid;
+use workspace::Read;
+
+/// Whether `a` and `b` start a drag from the same stored values, whatever their axis.
+fn same_start(a: &PartMotion, b: &PartMotion) -> bool {
+    match (a, b) {
+        (
+            PartMotion::Joint {
+                joint,
+                turns,
+                slides,
+                angle_deg,
+                offset,
+                ..
+            },
+            PartMotion::Joint {
+                joint: other,
+                turns: other_turns,
+                slides: other_slides,
+                angle_deg: other_angle,
+                offset: other_offset,
+                ..
+            },
+        ) => {
+            (joint, turns, slides, angle_deg, offset)
+                == (other, other_turns, other_slides, other_angle, other_offset)
+        }
+        _ => a == b,
+    }
+}
+
+impl AssemblyWorkspace {
+    /// Lets the view drag the parts that can move.
+    pub(crate) fn sync_part_motions(&self, cx: &ViewCx<'_>) {
+        let motions = self.part_motions(cx);
+        cx.viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                if s.part_motions != motions {
+                    s.part_motions = motions;
+                }
+            });
+    }
+
+    /// Drops the live part drag, like Esc, once its part no longer moves the way the drag started.
+    pub(crate) fn drop_stale_part_drag(&self, cx: &mut Cx<'_>) {
+        let motions = self.part_motions(&cx.read());
+        let stale = cx
+            .viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                s.part_drag.as_ref().map(|d| (d.instance, d.motion))
+            })
+            .flatten()
+            .is_some_and(|(instance, started)| {
+                !motions
+                    .iter()
+                    .any(|(id, motion)| *id == instance && same_start(motion, &started))
+            });
+        if stale {
+            Self::cancel_part_drag(cx);
+        }
+    }
+
+    /// Puts the dragged part back and stores nothing. `false` when no part drag is live.
+    pub(crate) fn cancel_part_drag(cx: &mut Cx<'_>) -> bool {
+        let cancelled = cx
+            .viewport
+            .state
+            .with_plugin_state_mut(ModelingViewportState::cancel_part_drag)
+            .unwrap_or(false);
+        if cancelled {
+            Self::apply_part_drag(cx);
+        }
+        cancelled
+    }
+
+    /// How each part that can move drags, none while a dialog, field, menu or analysis takes presses.
+    fn part_motions(&self, cx: &ViewCx<'_>) -> Vec<(Uuid, PartMotion)> {
+        let busy = Self::draft(cx).is_some()
+            || self.field.is_some()
+            || self.picker.is_some()
+            || self.menu.is_some()
+            || self.export.is_some()
+            || self.analysis.measuring()
+            || self.analysis.section_shown();
+        match self.built(cx) {
+            Some(built) if !busy => {
+                let assembly = Self::assembly(cx);
+                assembly
+                    .instances()
+                    .iter()
+                    .filter_map(|instance| {
+                        let motion = match built.freedom(instance.id) {
+                            Freedom::Held => return None,
+                            Freedom::Free { root } => PartMotion::Free { root },
+                            Freedom::Joint {
+                                joint,
+                                axis,
+                                turns,
+                                slides,
+                            } => {
+                                let stored = assembly.joint(joint)?;
+                                PartMotion::Joint {
+                                    joint,
+                                    axis,
+                                    turns,
+                                    slides,
+                                    angle_deg: stored.angle_deg,
+                                    offset: stored.offset[axis_index(stored.axis)],
+                                }
+                            }
+                        };
+                        Some((instance.id, motion))
+                    })
+                    .collect()
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    /// Previews the live part drag in the session, and commits a released one as one undo step.
+    pub(crate) fn apply_part_drag(cx: &mut Cx<'_>) {
+        let (live, dropped) = cx
+            .viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                (s.part_drag.clone(), s.part_dropped.take())
+            })
+            .unwrap_or_default();
+        let shown = Self::session(&cx.read()).drag.clone();
+        if let Some(drag) = dropped {
+            let edits = Self::drag_edits(&cx.read(), &drag);
+            Self::commit(cx, |data, cb| {
+                for edit in edits {
+                    data.apply_persistent(edit, cb);
+                }
+                if shown.is_some() {
+                    data.apply_session(SessionChange::Drag(None), cb);
+                }
+            });
+            return;
+        }
+        let dragged = live.and_then(|drag| {
+            let read = cx.read();
+            let edits = Self::drag_edits(&read, &drag);
+            let mut item = match drag.motion {
+                PartMotion::Free { root } => {
+                    DraftItem::Instance(Self::assembly(&read).instance(root)?.clone())
+                }
+                PartMotion::Joint { joint, .. } => {
+                    DraftItem::Joint(Self::assembly(&read).joint(joint)?.clone())
+                }
+            };
+            for edit in edits {
+                item.apply_edit(edit);
+            }
+            Some(item)
+        });
+        if dragged != shown {
+            Self::commit_session(cx, SessionChange::Drag(dragged));
+        }
+    }
+
+    /// The edits `drag` makes to the stored placement or joint, none while it moved nothing.
+    fn drag_edits(cx: &ViewCx<'_>, drag: &PartDrag) -> Vec<AssemblyTransaction> {
+        let assembly = Self::assembly(cx);
+        match drag.motion {
+            PartMotion::Free { root } => {
+                let Some(instance) = assembly.instance(root) else {
+                    return Vec::new();
+                };
+                if drag.shift.iter().all(|c| *c == 0.0) {
+                    return Vec::new();
+                }
+                let mut placement = instance.placement;
+                for (at, by) in placement.translation.iter_mut().zip(drag.shift) {
+                    *at += by;
+                }
+                vec![AssemblyTransaction::EditInstance {
+                    id: root,
+                    change: InstanceChange::SetPlacement(placement),
+                }]
+            }
+            PartMotion::Joint { joint, .. } => assembly.joint(joint).map_or_else(Vec::new, |j| {
+                j.dragged(drag.angle_deg, drag.offset)
+                    .into_iter()
+                    .map(|change| edit_joint(j, change))
+                    .collect()
+            }),
+        }
+    }
+
+    /// The dragged part's stored values beside the cursor.
+    pub(crate) fn part_drag_label<'a, M: 'a>(cx: &ViewCx<'_>) -> Option<iced::Element<'a, M>> {
+        let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
+        let drag = state.part_drag.as_ref()?;
+        let text = |unit, value| crate::ui::numbers::value_text(UNITS, unit, value);
+        let label = match drag.motion {
+            PartMotion::Free { .. } => {
+                let moved = drag.shift.iter().map(|c| c * c).sum::<f64>().sqrt();
+                format!("Moved {} mm", text(Unit::Millimeter, moved))
+            }
+            PartMotion::Joint { turns, slides, .. } => {
+                let angle = format!("Angle {}\u{b0}", text(Unit::Degree, drag.angle_deg));
+                let offset = format!("Offset {} mm", text(Unit::Millimeter, drag.offset));
+                match (turns, slides) {
+                    (true, true) => format!("{angle}  {offset}"),
+                    (true, false) => angle,
+                    _ => offset,
+                }
+            }
+        };
+        let bounds = cx.viewport.bounds();
+        let at = state.cursor_position;
+        Some(
+            iced::widget::container(icara::tip(label))
+                .padding(iced::Padding {
+                    top: bounds.y + at.y + 18.0,
+                    left: bounds.x + at.x + 14.0,
+                    right: 0.0,
+                    bottom: 0.0,
+                })
+                .into(),
+        )
+    }
+}

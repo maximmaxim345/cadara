@@ -321,6 +321,11 @@ pub struct ModelingViewportState {
     pub manipulator_drag: Option<super::manipulator::Drag>,
     /// The placement the last drag moves produced, drained by the application.
     pub manipulator_moved: Option<super::manipulator::Moved>,
+    /// How each assembly part a drag may move moves, set by the application, empty while parts don't drag.
+    pub part_motions: Vec<(Uuid, super::part_drag::PartMotion)>,
+    pub part_drag: Option<super::part_drag::PartDrag>,
+    /// The part drag the last release ended, drained by the application.
+    pub part_dropped: Option<super::part_drag::PartDrag>,
     /// The drag handle on the drafted step's number, placed from the last build.
     pub value_handle: Option<super::value_handle::ValueHandle>,
     pub value_handle_hover: bool,
@@ -490,6 +495,15 @@ impl ModelingViewportState {
         true
     }
 
+    /// Drops a part drag without committing it, ending its press. `false` when none is live.
+    pub fn cancel_part_drag(&mut self) -> bool {
+        if self.part_drag.is_none() {
+            return false;
+        }
+        self.release_pointer();
+        true
+    }
+
     /// Drops a handle drag, ending its press. `false` when no handle drag is live.
     pub fn cancel_value_drag(&mut self) -> bool {
         if self.value_drag.is_none() {
@@ -510,6 +524,7 @@ impl ModelingViewportState {
         self.press_position = None;
         self.manipulator_drag = None;
         self.value_drag = None;
+        self.part_drag = None;
         self.pick_list = None;
     }
 

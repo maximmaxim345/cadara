@@ -758,7 +758,7 @@ fn a_drag_in_a_chain_turns_the_parts_jointed_onto_the_dragged_part() {
     };
     assert_eq!(id, Uuid::from_u128(JOINT));
     let drag = 90f64.to_radians();
-    for change in joint.dragged(drag, 0.0) {
+    for change in joint.dragged(90.0, 0.0) {
         f.assembly.apply(AssemblyTransaction::EditJoint {
             id: Uuid::from_u128(JOINT),
             change,
@@ -813,7 +813,8 @@ fn a_drag_about_the_joint_axis_turns_the_part_by_as_much() {
         let Freedom::Joint { axis, .. } = before.freedom(Uuid::from_u128(B)) else {
             panic!("B turns on its revolute joint");
         };
-        let changes = joint.dragged(drag, 0.0);
+        assert!(joint.dragged(10.0, 0.0).is_empty());
+        let changes = joint.dragged(40.0, 0.0);
         assert_eq!(changes, [JointChange::SetAngle(40.0)]);
         for change in changes {
             f.assembly.apply(AssemblyTransaction::EditJoint {

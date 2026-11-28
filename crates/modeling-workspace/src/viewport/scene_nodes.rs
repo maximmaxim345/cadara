@@ -321,6 +321,7 @@ pub fn run(
                     in_sketch_mode,
                     tool,
                     active_sketch.as_ref(),
+                    mesh,
                     event.bounds,
                 );
                 drag_to(
@@ -349,6 +350,9 @@ pub fn run(
                 state.cursor_position = at;
                 state.manipulator_drag = None;
                 state.value_drag = None;
+                if let Some(drag) = state.part_drag.take() {
+                    state.part_dropped = Some(drag);
+                }
                 if let Some(drag) = state.dimension_drag.take() {
                     match (drag.at, active_sketch.as_ref()) {
                         (Some(at), Some((step_id, sketch, _))) => state.pending_changes.extend(
@@ -527,6 +531,7 @@ fn drop_drag(state: &mut ModelingViewportState) {
     state.press_position = None;
     state.manipulator_drag = None;
     state.value_drag = None;
+    state.part_drag = None;
     state.dimension_drag = None;
     state.view_cube_press = None;
 }

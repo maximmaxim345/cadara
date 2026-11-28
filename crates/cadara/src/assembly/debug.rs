@@ -265,6 +265,14 @@ impl AssemblyWorkspace {
                 state.scene_bounds,
                 state.free_frame,
             ));
+            lines.push(format!(
+                "debug dump part drag: draggable={} drag={:?}",
+                state.part_motions.len(),
+                state
+                    .part_drag
+                    .as_ref()
+                    .map(|d| (d.instance, d.angle_deg, d.offset, d.shift)),
+            ));
         }
         lines.push(format!(
             "debug dump assembly: field={:?} draft={:?} picker={:?} hidden={:?}",

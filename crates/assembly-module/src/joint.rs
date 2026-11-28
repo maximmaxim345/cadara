@@ -129,17 +129,31 @@ impl Joint {
             .any(|snap| snap.instance == instance)
     }
 
-    /// The changes a drag of `turn` radians about and `slide` mm along the joint axis makes.
+    /// The changes a drag to `angle_deg` and to `offset` mm along the joint axis makes, none for values it keeps.
     #[must_use]
-    pub fn dragged(&self, turn: f64, slide: f64) -> Vec<JointChange> {
+    #[allow(
+        clippy::float_cmp,
+        reason = "a drag that ends where it started hands back the stored values themselves"
+    )]
+    pub fn dragged(&self, angle_deg: f64, offset: f64) -> Vec<JointChange> {
         let mut changes = Vec::new();
-        if turn != 0.0 && self.kind.turns() {
-            changes.push(JointChange::SetAngle(self.angle_deg + turn.to_degrees()));
+        if self.kind.turns() && angle_deg != self.angle_deg {
+            changes.push(JointChange::SetAngle(angle_deg));
         }
-        if slide != 0.0 && self.kind.slides() {
-            let along = self.axis.direction() * slide;
+        let axis = self.axis.direction();
+        let along = self
+            .offset
+            .iter()
+            .zip(axis.iter())
+            .map(|(o, a)| o * a)
+            .sum::<f64>();
+        if self.kind.slides() && offset != along {
             changes.push(JointChange::SetOffset(std::array::from_fn(|i| {
-                self.offset[i] + along[i]
+                if axis[i] == 0.0 {
+                    self.offset[i]
+                } else {
+                    offset
+                }
             })));
         }
         changes

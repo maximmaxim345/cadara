@@ -700,6 +700,18 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   draft of the selected instance's placement, offered only while it is free
   (`BuiltAssembly::freedom`), its menu entry naming the joint or grounding
   that holds it otherwise. Ground (G) is a direct change.
+- A left drag (one finger) on an assembly part moves it like Fusion
+  (`viewport/part_drag.rs`, `assembly/drag.rs`, `docs/specs/assembly.md`
+  section 7) while no dialog, field, menu, Measure or Section is open: a
+  part placed by one Revolute, Slider or Cylindrical joint turns or slides
+  along it (`BuiltAssembly::freedom`, parts jointed onto it follow) and the
+  drag stores the joint's Angle and Offset, snapped like a draft handle
+  unless Shift is held. A free part or any part of a group without a
+  grounded part moves the group root's placement in the view plane. Held
+  parts (grounded, placed by two joints, in a group with a loop) pan. The
+  session previews the drag (`AssemblySession::drag`), release commits one
+  undo step and a drag back to its start stores nothing. Esc, a second
+  finger, Undo, a dialog or menu opening or Ground cancel it.
 - The Joint dialog (J) picks Snap 1, then Snap 2, with the parts held still
   while picking. The hovered candidate shows a triad (X red, Y green, Z
   blue), picked snaps smaller ones, and the joint axis is an `ACCENT` line
