@@ -57,6 +57,8 @@ pub struct SectionPanel {
     /// The camera position when the plane was set.
     eye: Vec3,
     flip: bool,
+    /// The offset waits to put a newly set plane through the middle of the model.
+    centering: bool,
     /// The section as the panel opened on it, to tell whether it changed.
     opened: Option<SectionView>,
 }
@@ -72,6 +74,7 @@ impl SectionPanel {
             offset: 0.0,
             eye: Vec3::ZERO,
             flip: false,
+            centering: false,
             opened: None,
         }
     }
@@ -86,6 +89,7 @@ impl SectionPanel {
             offset: section.offset,
             eye: Vec3::from(section.eye),
             flip: section.flip,
+            centering: false,
             opened: None,
         };
         panel.opened = panel.section();
@@ -298,6 +302,7 @@ impl Analysis {
             panel.plane = Some(plane);
             panel.eye = eye;
             panel.flip = false;
+            panel.centering = true;
             panel.picking = false;
             set_plane_picking(viewport, false);
         }
@@ -305,11 +310,13 @@ impl Analysis {
 
     /// Saves the section changes of the data on screen for this user, takes a
     /// plane clicked in the view, and shows the cut, closing the panel while `covered`.
-    /// `built` builds the data to its end, the model a lost face or datum is missing from.
+    /// `built` builds the data to its end, the model a new plane cuts through the
+    /// middle of and a lost face or datum is missing from.
     pub fn sync_sections<M: UserSections, S>(
         &mut self,
         cx: &mut workspace::Context<'_, S>,
         covered: bool,
+        units: Units,
         built: impl FnOnce(&Arc<ProjectView>, DataId) -> Option<Arc<BuiltModel>>,
     ) {
         if covered {
@@ -344,27 +351,39 @@ impl Analysis {
             .view
             .open_data_by_id::<M>(cx.data)
             .map_or_default(|data| M::sections(data.persistent_user).to_vec());
+        let centering = self.section.as_ref().is_some_and(|s| s.centering);
+        let model = (centering
+            || stored
+                .iter()
+                .map(|s| &s.plane)
+                .chain(self.section.as_ref().and_then(|s| s.plane.as_ref()))
+                .any(|plane| !matches!(plane, SectionPlane::World(_))))
+        .then(|| built(cx.view, cx.data))
+        .flatten();
+        if let Some(panel) = self.section.as_mut().filter(|s| s.centering) {
+            panel.centering = false;
+            panel.offset = panel
+                .plane
+                .as_ref()
+                .zip(model.as_deref())
+                .and_then(|(plane, model)| plane.center_offset(model))
+                .unwrap_or(0.0);
+            panel.offset_input =
+                crate::ui::numbers::value_text(units, Unit::Millimeter, panel.offset);
+        }
         let drafted = self.section.as_ref().and_then(SectionPanel::section);
-        self.sections_lost = if stored
-            .iter()
-            .chain(&drafted)
-            .any(|s| !matches!(s.plane, SectionPlane::World(_)))
-        {
-            built(cx.view, cx.data).map_or_else(Vec::new, |model| {
-                stored
-                    .iter()
-                    .chain(&drafted)
-                    .filter(|s| match &s.plane {
-                        SectionPlane::World(_) => false,
-                        SectionPlane::Datum(id) => !model.datum_frames.iter().any(|(d, _)| d == id),
-                        SectionPlane::Face(name) => model.names.resolve(name).is_empty(),
-                    })
-                    .map(|s| s.id)
-                    .collect()
-            })
-        } else {
-            Vec::new()
-        };
+        self.sections_lost = model.map_or_else(Vec::new, |model| {
+            stored
+                .iter()
+                .chain(&drafted)
+                .filter(|s| match &s.plane {
+                    SectionPlane::World(_) => false,
+                    SectionPlane::Datum(id) => !model.datum_frames.iter().any(|(d, _)| d == id),
+                    SectionPlane::Face(name) => model.names.resolve(name).is_empty(),
+                })
+                .map(|s| s.id)
+                .collect()
+        });
         let mut shown: Vec<SectionView> = drafted.iter().cloned().collect();
         shown.extend(
             stored

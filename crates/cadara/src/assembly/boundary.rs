@@ -550,7 +550,7 @@ impl AssemblyWorkspace {
         let covered = Self::draft(&cx.read()).is_some();
         let cache = &self.cache;
         self.analysis
-            .sync_sections::<AssemblyModule, _>(cx, covered, |view, data| {
+            .sync_sections::<AssemblyModule, _>(cx, covered, UNITS, |view, data| {
                 cache.built(view, data).ok()
             });
         self.analysis.sync_measure(cx.viewport);

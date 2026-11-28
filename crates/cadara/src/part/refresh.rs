@@ -108,11 +108,15 @@ impl PartWorkspace {
             });
         let covered =
             self.selected_step.is_some() || Self::session(&cx.read()).active_sketch.is_some();
+        let units = Self::units(&cx.read());
         let cache = &self.cache;
         self.analysis
-            .sync_sections::<modeling_module::ModelingModule, _>(cx, covered, |view, data| {
-                cache.built(view, data).ok()
-            });
+            .sync_sections::<modeling_module::ModelingModule, _>(
+                cx,
+                covered,
+                units,
+                |view, data| cache.built(view, data).ok(),
+            );
         self.apply_plane_pick(cx);
         self.apply_axis_pick(cx);
         self.apply_manipulator_moves(cx);
