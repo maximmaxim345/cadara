@@ -695,9 +695,9 @@ switcher next to the panel button, on the Projects page too (5.6).
   the bottom right, the view cube stays at the top right.
 - In sketch mode a tool strip sits above the suggestion bar: one row that
   scrolls sideways, with Select, Line, Rect, Circle, Arc and Dimension
-  first, then Slot, Trim, Extend, Construction, Project, Mirror, Linear and
-  Circular. Select draws pressed while no tool is armed, the armed tool
-  draws armed, and a press on it or on Select disarms it.
+  first, then Slot, Trim, Extend, Offset, Construction, Project, Fillet,
+  Chamfer, Mirror, Linear and Circular. Select draws pressed while no tool
+  is armed, the armed tool draws armed, and a press on it or on Select disarms it.
 - In sketch mode the bottom row holds `Finish` between the document
   switcher and Undo.
 - Phone has no `All tools` button. `More` in the suggestion bar opens the

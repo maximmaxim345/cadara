@@ -7,6 +7,7 @@ use crate::part::params::DraftMessage;
 use crate::part::parts_panel::PanelMessage;
 use crate::part::selection::{describe, pick_snapshot, PickSnapshot, Preselection};
 use crate::part::sketch::SketchMessage;
+use crate::part::sketch_fillets::FilletMessage;
 use crate::part::sketch_polygons::PolygonMessage;
 use crate::part::step_kind::{step_icon, step_kind, StepKind};
 use crate::part::tool_fit::ToolFit;
@@ -20,6 +21,7 @@ use modeling_module::operation::sketch::{
     axis_line, Plane, Sketch, SketchChange, SketchConstraint, SketchEntity, SketchPlane, ORIGIN,
     X_AXIS, Y_AXIS,
 };
+use modeling_module::operation::sketch_fillet::CornerShape;
 use modeling_module::operation::sketch_polygon::PolygonPart;
 use modeling_module::operation::sketch_solve::{self, solve_sketch};
 use modeling_module::operation::ModelingOperation;
@@ -194,7 +196,9 @@ impl PartWorkspace {
     /// Whether the bar shows: no step dialog, sketch pattern dialog, Section or Measure is open.
     pub(crate) fn bar_shown(&self, cx: &ViewCx<'_>) -> bool {
         let dialog = if Self::session(cx).active_sketch.is_some() {
-            Self::pattern_draft(cx).is_some() || Self::polygon_draft(cx).is_some()
+            Self::pattern_draft(cx).is_some()
+                || Self::polygon_draft(cx).is_some()
+                || Self::fillet_draft(cx).is_some()
         } else {
             Self::draft(cx)
                 .is_some_and(|d| !matches!(d.step.operation, ModelingOperation::Sketch(_)))
@@ -1133,6 +1137,28 @@ fn sketch_candidates(
                 Message::SketchPolygon(PolygonMessage::Edit(polygon)),
             )
         });
-    let candidates = edit.into_iter().chain(candidates.into_iter().flatten());
+    let mut fillets = selection.iter().map(|pick| {
+        let (SketchPick::Point(id) | SketchPick::Entity(id)) = *pick;
+        sketch.fillet_owning(id)
+    });
+    let edit_fillet = fillets
+        .next()
+        .flatten()
+        .filter(|first| fillets.all(|f| f == Some(*first)))
+        .and_then(|id| {
+            let (label, icon) = match sketch.fillet(id)?.shape {
+                CornerShape::Fillet => ("Edit fillet", Icon::Fillet),
+                CornerShape::Chamfer(_) => ("Edit chamfer", Icon::Chamfer),
+            };
+            Some(Candidate::Action(
+                label.into(),
+                icon,
+                Message::SketchFillet(FilletMessage::Edit(id)),
+            ))
+        });
+    let candidates = edit
+        .into_iter()
+        .chain(edit_fillet)
+        .chain(candidates.into_iter().flatten());
     (label, candidates.collect())
 }

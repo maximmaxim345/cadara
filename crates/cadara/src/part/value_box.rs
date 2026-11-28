@@ -211,6 +211,7 @@ impl PartWorkspace {
         if Self::session(cx).active_sketch.is_some()
             || Self::pattern_draft(cx).is_some()
             || Self::polygon_draft(cx).is_some()
+            || Self::fillet_draft(cx).is_some()
             || self.calibration.is_some()
             || (self.end_face_pending && PickField::EndFace.summary(operation).is_none())
         {
@@ -296,6 +297,9 @@ impl PartWorkspace {
                 if let Some(task) = self.type_pattern_key(cx, text) {
                     return task;
                 }
+                if let Some(task) = self.type_fillet(cx, text) {
+                    return task;
+                }
                 if let Some(task) = self.type_draw_size(&cx.read(), text) {
                     return task;
                 }
@@ -319,6 +323,9 @@ impl PartWorkspace {
 
     /// Enter in a dialog number field: keeps what was typed, or finishes the dialog when nothing was.
     pub(crate) fn submit_number(&mut self, cx: &mut Cx<'_>) -> iced::Task<Message> {
+        if Self::fillet_draft(&cx.read()).is_some() {
+            return self.submit_fillet(cx);
+        }
         if Self::polygon_draft(&cx.read()).is_some() {
             if self.polygon_typing.take().is_some() {
                 self.params.typing = None;
@@ -354,6 +361,10 @@ impl PartWorkspace {
     /// Esc while typing: puts the number back, reverting the draft to where typing started
     /// without an undo step when nothing else changed since.
     pub(crate) fn cancel_typing(&mut self, cx: &mut Cx<'_>) {
+        if self.cancel_fillet_typing(cx) {
+            self.params.typing = None;
+            return;
+        }
         if self.cancel_polygon_typing(cx) {
             self.params.typing = None;
             return;
@@ -385,6 +396,9 @@ impl PartWorkspace {
 
     /// Tab: keeps what was typed and moves typing to the step's next number, after its last to its first.
     pub(crate) fn next_number(&mut self, cx: &ViewCx<'_>) -> iced::Task<Message> {
+        if let Some(task) = self.tab_fillet(cx) {
+            return task;
+        }
         if let Some(task) = self.next_pattern_number(cx) {
             self.params.typing = None;
             return task;

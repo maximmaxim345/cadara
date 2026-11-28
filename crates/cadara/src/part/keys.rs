@@ -9,6 +9,7 @@ use crate::part::design_panel::StepMessage;
 use crate::part::numbers::NumberMessage;
 use crate::part::params::DraftMessage;
 use crate::part::sketch::SketchMessage;
+use crate::part::sketch_fillets::FilletMessage;
 use crate::part::sketch_patterns::PatternMessage;
 use crate::part::sketch_polygons::PolygonMessage;
 use crate::part::{design_panel, parameters};
@@ -26,6 +27,7 @@ impl PartWorkspace {
         let confirming_delete = self.confirm_delete_step.is_some();
         let pattern_open = Self::pattern_draft(&cx.read()).is_some();
         let polygon_open = Self::polygon_draft(&cx.read()).is_some();
+        let fillet_open = Self::fillet_draft(&cx.read()).is_some();
         match message {
             Message::Confirm | Message::Step(StepMessage::AcceptStep) if polygon_open => {
                 self.update_sketch_polygon(cx, PolygonMessage::Accept);
@@ -36,6 +38,16 @@ impl PartWorkspace {
                 Some(iced::Task::none())
             }
             Message::Draft(DraftMessage::AddStep(_)) if polygon_open => Some(iced::Task::none()),
+            Message::Confirm if fillet_open => Some(self.submit_fillet(cx)),
+            Message::Step(StepMessage::AcceptStep) if fillet_open => {
+                self.update_sketch_fillet(cx, FilletMessage::Accept);
+                Some(iced::Task::none())
+            }
+            Message::Step(StepMessage::CancelStep) if fillet_open => {
+                self.update_sketch_fillet(cx, FilletMessage::Cancel);
+                Some(iced::Task::none())
+            }
+            Message::Draft(DraftMessage::AddStep(_)) if fillet_open => Some(iced::Task::none()),
             // The pattern dialog takes the sketch dialog's keys and footer while it is open.
             Message::Confirm | Message::Step(StepMessage::AcceptStep) if pattern_open => {
                 self.update_sketch_pattern(cx, PatternMessage::Accept);
@@ -108,6 +120,7 @@ impl PartWorkspace {
             || self.calibration.is_some()
             || Self::pattern_draft(cx).is_some()
             || Self::polygon_draft(cx).is_some()
+            || Self::fillet_draft(cx).is_some()
         {
             return;
         }
@@ -184,7 +197,8 @@ impl PartWorkspace {
         if crate::box_select::cancel_box(cx.viewport) {
             return;
         }
-        if self.number_edit.is_some() || self.pattern_edit.is_some() {
+        if self.number_edit.is_some() || self.pattern_edit.is_some() || self.fillet_typing.is_some()
+        {
             self.cancel_typing(cx);
             return;
         }
@@ -202,7 +216,15 @@ impl PartWorkspace {
         if cancelled {
             return;
         }
-        if Self::pattern_draft(&cx.read()).is_some() {
+        if Self::fillet_draft(&cx.read()).is_some() {
+            if self.fillet_picking {
+                self.update_sketch_fillet(cx, FilletMessage::Activate);
+            } else if Self::fillet_changed(&cx.read()) {
+                self.notify(KEEPS_CHANGES.into());
+            } else {
+                self.update_sketch_fillet(cx, FilletMessage::Cancel);
+            }
+        } else if Self::pattern_draft(&cx.read()).is_some() {
             if let Some(field) = self.pattern_field {
                 self.update_sketch_pattern(cx, PatternMessage::Activate(field));
             } else if Self::pattern_changed(&cx.read()) {

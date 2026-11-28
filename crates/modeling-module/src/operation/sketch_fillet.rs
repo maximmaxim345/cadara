@@ -71,6 +71,106 @@ impl CornerSize {
     }
 }
 
+/// A number of the fillet dialog.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub enum FilletValue {
+    Radius,
+    Distance,
+    SecondDistance,
+    Angle,
+}
+
+impl FilletValue {
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Radius => "Radius",
+            Self::Distance => "Distance",
+            Self::SecondDistance => "Distance 2",
+            Self::Angle => "Angle",
+        }
+    }
+
+    /// The values the dialog of `shape` shows.
+    #[must_use]
+    pub const fn of(shape: CornerShape) -> &'static [Self] {
+        match shape {
+            CornerShape::Fillet => &[Self::Radius],
+            CornerShape::Chamfer(ChamferKind::Equal) => &[Self::Distance],
+            CornerShape::Chamfer(ChamferKind::TwoDistances) => {
+                &[Self::Distance, Self::SecondDistance]
+            }
+            CornerShape::Chamfer(ChamferKind::DistanceAngle) => &[Self::Distance, Self::Angle],
+        }
+    }
+}
+
+/// The dialog's values, lengths in mm and the angle in radians.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct FilletValues {
+    pub radius: f64,
+    pub distance: f64,
+    pub second_distance: f64,
+    pub angle: f64,
+}
+
+impl Default for FilletValues {
+    fn default() -> Self {
+        Self {
+            radius: 2.0,
+            distance: 2.0,
+            second_distance: 2.0,
+            angle: PI / 4.0,
+        }
+    }
+}
+
+impl Eq for FilletValues {}
+
+impl std::hash::Hash for FilletValues {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        for v in [self.radius, self.distance, self.second_distance, self.angle] {
+            v.to_bits().hash(state);
+        }
+    }
+}
+
+impl FilletValues {
+    #[must_use]
+    pub const fn get(&self, value: FilletValue) -> f64 {
+        match value {
+            FilletValue::Radius => self.radius,
+            FilletValue::Distance => self.distance,
+            FilletValue::SecondDistance => self.second_distance,
+            FilletValue::Angle => self.angle,
+        }
+    }
+
+    pub const fn set(&mut self, value: FilletValue, to: f64) {
+        match value {
+            FilletValue::Radius => self.radius = to,
+            FilletValue::Distance => self.distance = to,
+            FilletValue::SecondDistance => self.second_distance = to,
+            FilletValue::Angle => self.angle = to,
+        }
+    }
+
+    /// The size these values give a corner of `shape`.
+    #[must_use]
+    pub const fn size(&self, shape: CornerShape) -> CornerSize {
+        match shape {
+            CornerShape::Fillet => CornerSize::Radius(self.radius),
+            CornerShape::Chamfer(ChamferKind::Equal) => CornerSize::Equal(self.distance),
+            CornerShape::Chamfer(ChamferKind::TwoDistances) => {
+                CornerSize::TwoDistances(self.distance, self.second_distance)
+            }
+            CornerShape::Chamfer(ChamferKind::DistanceAngle) => {
+                CornerSize::DistanceAngle(self.distance, self.angle)
+            }
+        }
+    }
+}
+
 /// Two curves ending at one point, in the order they get the chamfer's first and second value.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Corner {
@@ -250,6 +350,13 @@ impl Sketch {
     /// # Errors
     /// [`CornerError`] when no two curves make a corner there that a fillet may round.
     pub fn corner_at(&self, id: Uuid) -> Result<Corner, CornerError> {
+        if let Some((owner, _)) = self
+            .fillets
+            .iter()
+            .find(|(_, f)| f.corners.iter().any(|c| c.sharp == id))
+        {
+            return Err(CornerError::Owned(*owner));
+        }
         let class = self.coincident_with(id);
         let mut sides: Vec<(Uuid, Uuid)> = Vec::new();
         for (curve, entity) in &self.entities {

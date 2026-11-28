@@ -898,6 +898,34 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   which keeps the geometry as plain geometry, and the plain Equal sides and
   corners Point on curve of a construction circle through them, as one
   undo step.
+- Sketch fillets and chamfers (`docs/specs/sketch-fillets.md`,
+  `Sketch::fillets`) record plain geometry and constraints they own: Fillet
+  and Chamfer in the Modify group open a dialog in place of the Sketch
+  dialog that picks corners (a point where two curves end, or the two
+  curves) and previews every change. The corner point stays as a virtual
+  sharp held on both curves, drawn with dashed lines to the new ends, so
+  constraints on it keep their meaning. The first corner carries the
+  dimensions, other corners are Equal to it (`EqualDistance` for chamfer
+  distances), and a chamfer's first distance runs along the side nearer
+  the sketch's X axis (`Sketch::corner_at`), Flip swapping it. Edit
+  changes the stored fillet in place (`fillet_changes`): the corners it
+  keeps keep the ids of their points, curves and constraints through a
+  size, type or Flip change, so what uses them (a circle on an arc's
+  center, a pattern or offset of the arcs) stays. Delete on the plate, the
+  arc or line, its points or the sharp deletes the whole fillet and puts
+  the corners back (`SketchChange::DeleteFillet`, `corner_removal`) without
+  deleting other curves: a point another curve uses stays, a new end's
+  constraints go to the sharp, and a notice names the user constraints it
+  removes. Take control keeps the geometry plain (`ReleaseFillet`), its
+  dimensions refuse deletion, and a corner whose geometry goes is dropped
+  from it with its lone sharp (`reconcile_fillets`), a dropped first corner
+  handing its dimensions to the next. A dimension folding a trimmed line
+  back past its corner is refused (`Collapse::Folded`). Its first number
+  takes typing on open like a step dialog's (`PartWorkspace::type_fillet`).
+  A selection of one fillet's geometry offers `Edit fillet` or `Edit
+  chamfer` in the suggestion bar. A polygon's corner is refused with a
+  notice naming Take control (`CornerError::Polygon`), a corner of pattern
+  or offset copies with one naming the pattern (`CornerError::Pattern`).
 - A notice at the bottom names the file an export made ("Exported
   Untitled 1.stl", "Downloading Untitled 1.stl" on the web) and replaces
   the error banner, which says why an export made none. Both show only
@@ -1028,9 +1056,10 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   sketch mode Phone shows a tool strip on the suggestion bar
   (`Panels::strip`, `icara::tool_strip`): one row scrolling sideways with
   Select, Line, Rect, Circle, Arc and Dimension first, then Slot, Trim,
-  Extend, Offset, Construction, Project, Mirror, Linear and Circular, each pressed,
-  armed, locked by a double tap and with its `▾` like its toolbar button,
-  and framing counts it with the bar (`Layout::with_strip`). A bottom sheet
+  Extend, Offset, Construction, Project, Fillet, Chamfer, Mirror, Linear
+  and Circular, each pressed, armed, locked by a double tap and with its
+  `▾` like its toolbar button, and framing counts it with the bar
+  (`Layout::with_strip`). A bottom sheet
   opens short, down to its first number field (else its first pick field
   or checkbox, `icara::first_input`, the Joint sheet down to Snap 2, an
   Extrude To face down to End face, `icara::short_end`), framing counting the floating buttons on its edge

@@ -425,6 +425,34 @@ pub struct PatternDraft {
     pub preview_from: Option<usize>,
 }
 
+/// What the sketch fillet dialog makes.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct FilletDialog {
+    pub shape: crate::operation::sketch_fillet::CornerShape,
+    /// Corners by their corner point, in pick order.
+    pub corners: Vec<Uuid>,
+    pub values: crate::operation::sketch_fillet::FilletValues,
+    /// The chamfer's first value goes onto each corner's other curve.
+    pub flip: bool,
+}
+
+/// The sketch fillet or chamfer dialog open over the draft's sketch.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct FilletDraft {
+    pub id: Uuid,
+    pub dialog: FilletDialog,
+    /// The dialog as it opened.
+    pub opened: FilletDialog,
+    /// The dialog edits a stored fillet.
+    pub existing: bool,
+    /// Text typed into the number fields.
+    pub texts: BTreeMap<crate::operation::sketch_fillet::FilletValue, String>,
+    /// Draft undo steps when the dialog opened, Cancel undoes back to it.
+    pub history: usize,
+    /// Draft undo steps before the dialog's newest preview step, `None` while the draft shows no preview.
+    pub preview_from: Option<usize>,
+}
+
 /// Per-session editing context, not persisted and not undo-tracked.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SessionData {
@@ -449,6 +477,8 @@ pub struct SessionData {
     pub sketch_pattern: Option<PatternDraft>,
     /// The polygon dialog open over the draft's sketch, which ends with the draft.
     pub sketch_polygon: Option<PolygonDraft>,
+    /// The sketch fillet dialog open over the draft's sketch, which ends with the draft.
+    pub sketch_fillet: Option<FilletDraft>,
 }
 
 impl SessionData {
@@ -579,6 +609,8 @@ pub enum SessionChange {
     /// Opens, changes or closes (`None`) the sketch pattern dialog of the open draft.
     SetSketchPattern(Option<PatternDraft>),
     SetSketchPolygon(Option<PolygonDraft>),
+    /// Opens, changes or closes (`None`) the sketch fillet dialog of the open draft.
+    SetSketchFillet(Option<FilletDraft>),
     CloseDraft,
 }
 
@@ -613,6 +645,7 @@ impl DataSection for SessionData {
                 self.draft_notice = None;
                 self.sketch_pattern = None;
                 self.sketch_polygon = None;
+                self.sketch_fillet = None;
             }
             SessionChange::EditDraft(edit) => {
                 if let Some(draft) = &mut self.draft {
@@ -659,11 +692,13 @@ impl DataSection for SessionData {
             SessionChange::NoteDraft(notice) => self.draft_notice = notice,
             SessionChange::SetSketchPattern(pattern) => self.sketch_pattern = pattern,
             SessionChange::SetSketchPolygon(polygon) => self.sketch_polygon = polygon,
+            SessionChange::SetSketchFillet(fillet) => self.sketch_fillet = fillet,
             SessionChange::CloseDraft => {
                 self.draft = None;
                 self.draft_notice = None;
                 self.sketch_pattern = None;
                 self.sketch_polygon = None;
+                self.sketch_fillet = None;
             }
         }
     }
@@ -690,6 +725,7 @@ impl DataSection for SessionData {
             SessionChange::NoteDraft(_) => "Note in step dialog",
             SessionChange::SetSketchPattern(_) => "Change sketch pattern dialog",
             SessionChange::SetSketchPolygon(_) => "Change polygon dialog",
+            SessionChange::SetSketchFillet(_) => "Change sketch fillet dialog",
             SessionChange::CloseDraft => "Close step dialog",
         }
         .into()

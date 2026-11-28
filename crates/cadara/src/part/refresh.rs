@@ -4,7 +4,7 @@ use crate::part::design_panel::StepMessage;
 use crate::part::parts_panel::PanelMessage;
 use crate::part::{Cx, Message, PartWorkspace};
 use modeling_module::body::PartId;
-use modeling_module::operation::sketch::{SketchChange, SketchEntity};
+use modeling_module::operation::sketch::{Sketch, SketchChange, SketchEntity};
 use modeling_module::operation::sketch_edit;
 use modeling_module::session_data::{SessionChange, SketchTool};
 use modeling_workspace::viewport::state::ModelingViewportState;
@@ -54,9 +54,22 @@ impl PartWorkspace {
         else {
             return;
         };
-        let mut names: Vec<String> = sketch_edit::dropped(&sketch, changes)
+        let dropped = sketch_edit::dropped(&sketch, changes);
+        self.name_removed(cx, sketch_id, &sketch, dropped, "Trim");
+    }
+
+    /// Names in a notice constraints `removed` of `sketch` as gone: "Trim removed Distance 12 mm".
+    pub(crate) fn name_removed(
+        &mut self,
+        cx: &Cx<'_>,
+        sketch_id: Uuid,
+        sketch: &Sketch,
+        removed: Vec<Uuid>,
+        what: &str,
+    ) {
+        let mut names: Vec<String> = removed
             .into_iter()
-            .map(|id| Self::conflict_name(&cx.read(), sketch_id, &sketch, id))
+            .map(|id| Self::conflict_name(&cx.read(), sketch_id, sketch, id))
             .collect();
         let Some(last) = names.pop() else {
             return;
@@ -66,7 +79,7 @@ impl PartWorkspace {
         } else {
             format!("{} and {last}", names.join(", "))
         };
-        self.notify(format!("Trim removed {names}"));
+        self.notify(format!("{what} removed {names}"));
     }
 
     /// Drains pending viewport gestures into one committed batch, then hands the part's state to the viewport.
@@ -110,6 +123,7 @@ impl PartWorkspace {
         self.expire_notices();
         self.apply_projections(cx);
         self.apply_pattern_picks(cx);
+        self.apply_fillet_picks(cx);
         let clicks = cx
             .viewport
             .state
@@ -175,6 +189,7 @@ impl PartWorkspace {
         self.request_typed_fit(&cx.read());
         self.analysis.sync_measure(cx.viewport);
         self.sync_pattern_highlight(&cx.read());
+        self.sync_fillet_highlight(&cx.read());
         Self::sync_picked_image(&cx.read());
         placement
     }

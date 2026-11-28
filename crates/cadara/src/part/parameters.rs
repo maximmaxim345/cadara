@@ -328,6 +328,14 @@ impl PartWorkspace {
             Field::PolygonSides => {
                 Self::polygon_draft(&cx.read()).map(|edit| f64::from(edit.polygon.sides))
             }
+            Field::SketchFillet(value) => Self::fillet_draft(&cx.read()).map(|e| {
+                let stored = e.dialog.values.get(value);
+                if unit == Unit::Degree {
+                    stored.to_degrees()
+                } else {
+                    stored
+                }
+            }),
         }
         .unwrap_or(0.0);
         let units = Self::units(&cx.read());

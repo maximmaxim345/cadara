@@ -180,6 +180,63 @@ impl PartWorkspace {
         }
     }
 
+    /// Sketch fillet messages, `None` for names the fillet dialog does not take.
+    pub(crate) fn debug_fillet_message(cx: &ViewCx<'_>, head: &str, arg: &str) -> Option<Message> {
+        use crate::part::sketch_fillets::FilletMessage;
+        use modeling_module::operation::sketch_fillet::{ChamferKind, CornerShape, FilletValue};
+        let (_, sketch) = Self::active_sketch(cx)?;
+        let index = || arg.parse::<usize>().ok();
+        let nth_fillet = || Some(sketch.fillets.get(index()?)?.0);
+        let message = |m| Some(Message::SketchFillet(m));
+        match head {
+            "sfillet" => message(FilletMessage::Open(match arg {
+                "chamfer" => CornerShape::Chamfer(ChamferKind::Equal),
+                _ => CornerShape::Fillet,
+            })),
+            "sfcorner" => message(FilletMessage::Pick(SketchPick::Point(
+                sketch.points.get(index()?)?.0,
+            ))),
+            "sfcurve" => message(FilletMessage::Pick(SketchPick::Entity(
+                sketch.entities.get(index()?)?.0,
+            ))),
+            "sfkind" => message(FilletMessage::SetKind(match arg {
+                "two" => ChamferKind::TwoDistances,
+                "angle" => ChamferKind::DistanceAngle,
+                _ => ChamferKind::Equal,
+            })),
+            "sfpick" => message(FilletMessage::Activate),
+            "sfflip" | "flip" if Self::fillet_draft(cx).is_some() => message(FilletMessage::Flip),
+            "sfaccept" => message(FilletMessage::Accept),
+            "sfcancel" => message(FilletMessage::Cancel),
+            "editfillet" => message(FilletMessage::Edit(nth_fillet()?)),
+            "releasefillet" => message(FilletMessage::Release(nth_fillet()?)),
+            "delfillet" => message(FilletMessage::Delete(nth_fillet()?)),
+            "selfillet" => Some(Message::Constraint(ConstraintMessage::SelectConstraint(
+                nth_fillet()?,
+            ))),
+            "sfvalue" | "value" if Self::fillet_draft(cx).is_some() => {
+                let (name, text) = arg.split_once('=')?;
+                let value = [
+                    FilletValue::Radius,
+                    FilletValue::Distance,
+                    FilletValue::SecondDistance,
+                    FilletValue::Angle,
+                ]
+                .into_iter()
+                .find(|v| {
+                    v.label()
+                        .replace(' ', "")
+                        .eq_ignore_ascii_case(&name.replace('_', ""))
+                })?;
+                Some(Message::Number(NumberMessage::NumberText(
+                    crate::part::numbers::Field::SketchFillet(value),
+                    text.into(),
+                )))
+            }
+            _ => None,
+        }
+    }
+
     /// Lists each reference image's corners and the calibration in progress.
     pub(crate) fn dump_images(&self, cx: &ViewCx<'_>, lines: &mut Vec<String>) {
         let Some(s) = cx.viewport.state.plugin_state::<ModelingViewportState>() else {
@@ -422,6 +479,7 @@ impl PartWorkspace {
                 Self::dump_draft(cx, &mut lines);
                 lines.push(format!("debug dump patterns: {}", self.pattern_dump(cx)));
                 lines.push(format!("debug dump polygons: {}", self.polygon_dump(cx)));
+                lines.push(format!("debug dump fillets: {}", self.fillet_dump(cx)));
                 lines.push(format!("debug dump typing: {}", self.typing_dump(cx)));
                 lines.push(format!("debug dump drawsize: {}", self.draw_size_dump(cx)));
                 self.dump_images(cx, &mut lines);
@@ -463,6 +521,9 @@ impl PartWorkspace {
             return Some(message);
         }
         if let Some(message) = Self::debug_pattern_message(cx, head, arg) {
+            return Some(message);
+        }
+        if let Some(message) = Self::debug_fillet_message(cx, head, arg) {
             return Some(message);
         }
         if let Some(message) = crate::analysis::debug_message(head, arg, &Self::user(cx).sections) {

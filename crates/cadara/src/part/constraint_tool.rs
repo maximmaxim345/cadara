@@ -134,6 +134,13 @@ pub fn collapse_notice(sketch: &Sketch, collapse: &Collapse) -> String {
                 names.join(", ")
             )
         }
+        Collapse::Folded { line, fillet } => format!(
+            "That would fold {} back past {}",
+            element_name(sketch, SketchPick::Entity(*line)),
+            sketch.fillet(*fillet).map_or_default(|f| {
+                crate::part::sketch_fillets::fillet_name(sketch, *fillet, f.shape)
+            })
+        ),
     }
 }
 

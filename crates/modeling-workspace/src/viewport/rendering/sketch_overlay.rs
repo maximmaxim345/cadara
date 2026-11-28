@@ -1,6 +1,6 @@
 use iced::wgpu::{self, util::DeviceExt};
 use modeling_module::operation::sketch::{
-    Point2D, ResolvedFrame, SketchPoint, ORIGIN, X_AXIS, Y_AXIS,
+    Point2D, ResolvedFrame, Sketch, SketchPoint, ORIGIN, X_AXIS, Y_AXIS,
 };
 use modeling_module::session_data::{ConstraintKind, SketchTool};
 
@@ -84,6 +84,15 @@ fn in_hovered_region(
         return false;
     };
     state.sketch_region_hover.contains(id)
+}
+
+/// Each fillet corner's virtual sharp with one of its new ends, joined by a dashed line.
+fn sharp_lines(sketch: &Sketch) -> impl Iterator<Item = (uuid::Uuid, uuid::Uuid)> + '_ {
+    sketch
+        .fillets
+        .iter()
+        .flat_map(|(_, fillet)| &fillet.corners)
+        .flat_map(|corner| corner.sides.iter().map(|side| (corner.sharp, side.end)))
 }
 
 /// Plane axes, dimension leaders, and the tool guides as one line list,
@@ -179,7 +188,8 @@ fn overlay_line_list(
         .flat_map(|drag| drag.pulls.iter())
         .filter_map(|(point, cursor)| Some((at(*point)?, *cursor)))
         .filter(|(at, cursor)| at.distance(*cursor) > tether_px * f64::from(world_per_px));
-    for (at, cursor) in point_tether.into_iter().chain(curve_tethers) {
+    let sharps = sharp_lines(&active.sketch).filter_map(|(a, b)| Some((at(a)?, at(b)?)));
+    for (at, cursor) in point_tether.into_iter().chain(curve_tethers).chain(sharps) {
         let ends = [
             lift_vec3(&active.frame, at),
             lift_vec3(&active.frame, cursor),

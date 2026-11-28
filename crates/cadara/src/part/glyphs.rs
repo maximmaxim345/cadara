@@ -5,6 +5,7 @@ use crate::part::{Cx, Message, PartWorkspace, ViewCx};
 use crate::part::constraint_tool::{constraint_icon, constraint_label, ConstraintMessage};
 use crate::part::dimension;
 use crate::part::sketch::SketchMessage;
+use crate::part::sketch_fillets::{fillet_name, fillet_picks, FilletMessage};
 use crate::part::sketch_patterns::{
     pattern_name, pattern_picks, pattern_symbol, type_of, PatternMessage,
 };
@@ -13,6 +14,7 @@ use icara::Icon;
 use modeling_module::operation::sketch::{
     Point2D, ResolvedFrame, Sketch, SketchConstraint, SketchEntity, ORIGIN, X_AXIS, Y_AXIS,
 };
+use modeling_module::operation::sketch_fillet::CornerShape;
 use modeling_module::operation::sketch_pattern::PatternKind;
 use modeling_module::session_data::ConstraintKind;
 use modeling_workspace::viewport::dimension_layout;
@@ -203,6 +205,10 @@ impl PartWorkspace {
             .collect();
         let mut out = Vec::new();
         for (id, constraint) in &sketch.constraints {
+            // A fillet shows one glyph for the constraints it owns.
+            if sketch.fillet_owning(*id).is_some() {
+                continue;
+            }
             let automatic = sketch.is_automatic(*id);
             let Some((plate, beside)) = glyph_of(&sketch, constraint, automatic) else {
                 continue;
@@ -249,6 +255,61 @@ impl PartWorkspace {
             }));
         }
         out.extend(self.pattern_glyphs(cx, &sketch, &state, &frame, &focus));
+        out.extend(self.fillet_glyphs(cx, &sketch, &state, &frame, &focus));
+        out
+    }
+
+    /// One glyph per fillet beside its first corner's curve, shown like constraint glyphs.
+    fn fillet_glyphs(
+        &self,
+        cx: &ViewCx<'_>,
+        sketch: &Sketch,
+        state: &ModelingViewportState,
+        frame: &ResolvedFrame,
+        focus: &[SketchPick],
+    ) -> Vec<Glyph> {
+        let bounds = cx.viewport.bounds();
+        let mut out = Vec::new();
+        for (id, fillet) in &sketch.fillets {
+            let picks = fillet_picks(sketch, *id);
+            let Some(at) = picks
+                .first()
+                .and_then(|first| anchor(sketch, *first))
+                .and_then(|p| {
+                    let world = frame.lift(p);
+                    state
+                        .camera
+                        .world_to_screen([world.x(), world.y(), world.z()], bounds)
+                })
+            else {
+                continue;
+            };
+            let plate = at + PLATE_OFFSET + iced::Vector::new(8.0, 8.0);
+            let visible = cx.shared.show_constraints
+                || plate.distance(state.cursor_position) < 20.0
+                || self.hovered_glyph == Some(*id)
+                || self.selected_constraint == Some(*id)
+                || picks.iter().any(|p| focus.contains(p));
+            if !visible {
+                continue;
+            }
+            let icon = match fillet.shape {
+                CornerShape::Fillet => Icon::Fillet,
+                CornerShape::Chamfer(_) => Icon::Chamfer,
+            };
+            let corners = match fillet.corners.len() {
+                1 => "1 corner".to_string(),
+                n => format!("{n} corners"),
+            };
+            out.push(Glyph {
+                id: *id,
+                icon,
+                at,
+                tip: format!("{}: {corners}", fillet_name(sketch, *id, fillet.shape)),
+                alert: false,
+                automatic: false,
+            });
+        }
         out
     }
 
@@ -342,6 +403,7 @@ impl PartWorkspace {
                 let (_, sketch) = Self::active_sketch(cx)?;
                 match sketch.constraints.iter().find(|(i, _)| *i == id) {
                     Some((_, constraint)) => Some(constraint_picks(&sketch, constraint)),
+                    None if sketch.fillet(id).is_some() => Some(fillet_picks(&sketch, id)),
                     None => Some(pattern_picks(&sketch, id)),
                 }
             })
@@ -494,9 +556,9 @@ impl PartWorkspace {
                     ));
                     row = row.push(self.refusal_caption(cx, id));
                     if selected {
-                        let pattern = Self::active_sketch(cx)
-                            .is_some_and(|(_, sketch)| sketch.pattern(id).is_some());
-                        row = row.extend(glyph_actions(id, pattern, glyph.automatic));
+                        let owner = Self::active_sketch(cx)
+                            .map_or(Owner::Constraint, |(_, sketch)| Owner::of(&sketch, id));
+                        row = row.extend(glyph_actions(id, owner, glyph.automatic));
                     }
                 }
             }
@@ -515,17 +577,51 @@ impl PartWorkspace {
     }
 }
 
-/// The buttons beside a selected glyph: Edit for a pattern, Keep and Remove for an automatic constraint, else delete.
-fn glyph_actions<'a>(id: Uuid, pattern: bool, automatic: bool) -> Vec<iced::Element<'a, Message>> {
+/// What a glyph stands for.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Owner {
+    Constraint,
+    Pattern,
+    Fillet,
+}
+
+impl Owner {
+    fn of(sketch: &Sketch, id: Uuid) -> Self {
+        if sketch.pattern(id).is_some() {
+            Self::Pattern
+        } else if sketch.fillet(id).is_some() {
+            Self::Fillet
+        } else {
+            Self::Constraint
+        }
+    }
+}
+
+/// The buttons beside a selected glyph: Edit for a pattern, Edit and Take control for a fillet, Keep and Remove for an automatic constraint, else delete.
+fn glyph_actions<'a>(id: Uuid, owner: Owner, automatic: bool) -> Vec<iced::Element<'a, Message>> {
     let mut actions = vec![];
-    if pattern {
-        actions.push(
+    match owner {
+        Owner::Pattern => actions.push(
             icara::pill_button(
                 "Edit",
                 Some(Message::SketchPattern(PatternMessage::Edit(id))),
             )
             .into(),
-        );
+        ),
+        Owner::Fillet => {
+            actions.push(
+                icara::pill_button("Edit", Some(Message::SketchFillet(FilletMessage::Edit(id))))
+                    .into(),
+            );
+            actions.push(
+                icara::pill_button(
+                    "Take control",
+                    Some(Message::SketchFillet(FilletMessage::Release(id))),
+                )
+                .into(),
+            );
+        }
+        Owner::Constraint => {}
     }
     let delete = Some(Message::Constraint(ConstraintMessage::DeleteConstraint));
     if automatic {

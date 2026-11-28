@@ -60,7 +60,8 @@ impl PartWorkspace {
     pub(crate) fn dialog_layout(cx: &ViewCx<'_>) -> workspace::Layout {
         let sketch = Self::draft(cx)
             .is_some_and(|d| matches!(d.step.operation, ModelingOperation::Sketch(_)))
-            && Self::pattern_draft(cx).is_none();
+            && Self::pattern_draft(cx).is_none()
+            && Self::fillet_draft(cx).is_none();
         if sketch {
             cx.layout.chipped().with_strip()
         } else {
@@ -157,7 +158,7 @@ impl PartWorkspace {
         DialogKey {
             step: self.selected_step,
             sketching: Self::session(cx).active_sketch.is_some(),
-            pattern: Self::pattern_draft(cx).is_some(),
+            pattern: Self::pattern_draft(cx).is_some() || Self::fillet_draft(cx).is_some(),
             polygon: Self::polygon_draft(cx).is_some(),
             section: self.analysis.section_edited(),
         }

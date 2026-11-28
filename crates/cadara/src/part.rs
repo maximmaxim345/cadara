@@ -27,6 +27,7 @@ pub mod selection;
 pub mod selection_handle;
 pub mod sketch;
 pub mod sketch_dialog;
+pub mod sketch_fillets;
 pub mod sketch_patterns;
 pub mod sketch_plane;
 pub mod sketch_polygons;
@@ -121,6 +122,17 @@ pub struct PartWorkspace {
     dimension_edit: Option<crate::part::dimension::DimensionEdit>,
     /// The pick field of the open sketch pattern dialog that clicks go to.
     pattern_field: Option<crate::part::sketch_patterns::PatternField>,
+    /// Clicks go to the open fillet dialog's corners.
+    fillet_picking: bool,
+    /// The curve the fillet dialog took as the first of a corner, waiting for the second.
+    fillet_curve: Option<Uuid>,
+    /// The fillet dialog number being typed into, with the dialog as typing found it.
+    fillet_typing: Option<(
+        modeling_module::operation::sketch_fillet::FilletValue,
+        modeling_module::session_data::FilletDraft,
+    )>,
+    /// The fillet dialog number Tab moved typing to.
+    fillet_target: Option<modeling_module::operation::sketch_fillet::FilletValue>,
     /// Constraint glyph under the cursor.
     hovered_glyph: Option<Uuid>,
     /// Sketch clicks already seen, see `ModelingViewportState::sketch_clicks`.
@@ -143,6 +155,8 @@ pub struct PartWorkspace {
     suggestion_cache: std::cell::RefCell<crate::part::suggestions::SuggestionCache>,
     /// The last sketch the sketch dialog showed and how its solve ended.
     solved_sketch: std::cell::RefCell<crate::part::sketch_dialog::SolvedState>,
+    /// The sketch and fillet dialog the fillet blocker last judged, with its answer.
+    fillet_blocked: std::cell::RefCell<crate::part::sketch_fillets::BlockedState>,
     /// The draft's number being typed into.
     number_edit: Option<crate::part::value_box::NumberEdit>,
     /// The number of the open step dialog Tab moved typing to.
@@ -214,6 +228,10 @@ impl PartWorkspace {
             prompt_blink: None,
             dimension_edit: None,
             pattern_field: None,
+            fillet_picking: false,
+            fillet_curve: None,
+            fillet_typing: None,
+            fillet_target: None,
             hovered_glyph: None,
             seen_sketch_clicks: 0,
             reorder_notice: None,
@@ -226,6 +244,7 @@ impl PartWorkspace {
             tool_fits: std::cell::RefCell::default(),
             suggestion_cache: std::cell::RefCell::default(),
             solved_sketch: std::cell::RefCell::default(),
+            fillet_blocked: std::cell::RefCell::default(),
             number_edit: None,
             number_target: None,
             timeline_hovered: false,

@@ -78,8 +78,12 @@ impl PartWorkspace {
                     self.drop_ruler_edit(&cx.read());
                     existing
                 };
-                if let (Some(id), Some((_, sketch))) = (id, Self::active_sketch(&cx.read())) {
-                    Self::edit_active_sketch(cx, glyph_delete(&sketch, id));
+                if let (Some(id), Some((step_id, sketch))) = (id, Self::active_sketch(&cx.read())) {
+                    if !self.refuse_fillet_dimension(&sketch, id) {
+                        let change = glyph_delete(&sketch, id);
+                        self.name_fillet_drops(cx, step_id, &sketch, std::slice::from_ref(&change));
+                        Self::edit_active_sketch(cx, change);
+                    }
                 }
             }
             ConstraintMessage::SelectDimension(id) => return self.edit_dimension(cx, *id),
@@ -416,7 +420,10 @@ impl PartWorkspace {
                 .key("X"),
                 tool(Icon::Project, "Project", "P", SketchTool::Project)
                     .tip(Some("Project model edges into this sketch")),
-            ],
+            ]
+            .into_iter()
+            .chain(Self::fillet_tools(cx))
+            .collect(),
         );
         let mut groups = vec![draw, modify, Self::pattern_group(cx)];
         groups.extend(
@@ -571,7 +578,7 @@ impl PartWorkspace {
         let Some((step_id, sketch)) = Self::active_sketch(&cx.read()) else {
             return;
         };
-        let picks = cx
+        let mut picks = cx
             .viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
@@ -580,11 +587,25 @@ impl PartWorkspace {
             .unwrap_or_default();
         self.notify_copies(&sketch, &picks);
         self.notify_deleted_polygon(&sketch, &picks);
-        let changes: Vec<SketchChange> = self
+        let mut fillets = Self::fillet_deletes(&sketch, &mut picks);
+        let glyph = self
             .selected_constraint
             .take()
+            .filter(|id| !self.refuse_fillet_dimension(&sketch, *id))
+            .map(|id| glyph_delete(&sketch, id));
+        let glyph = match glyph {
+            Some(change @ SketchChange::DeleteFillet { .. }) => {
+                if !fillets.contains(&change) {
+                    fillets.push(change);
+                }
+                None
+            }
+            other => other,
+        };
+        self.name_fillet_drops(cx, step_id, &sketch, &fillets);
+        let changes: Vec<SketchChange> = glyph
             .into_iter()
-            .map(|id| glyph_delete(&sketch, id))
+            .chain(fillets)
             .chain(modeling_workspace::viewport::sketch_mode::delete_changes(
                 &sketch, &picks,
             ))
@@ -651,10 +672,12 @@ impl PartWorkspace {
     }
 }
 
-/// Deletes the constraint or pattern a glyph stands for.
+/// Deletes the constraint, pattern or fillet a glyph stands for.
 fn glyph_delete(sketch: &Sketch, id: Uuid) -> SketchChange {
     if sketch.pattern(id).is_some() {
         SketchChange::DeletePattern { id }
+    } else if sketch.fillet(id).is_some() {
+        SketchChange::DeleteFillet { id }
     } else {
         SketchChange::DeleteConstraint { id }
     }

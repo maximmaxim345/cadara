@@ -28,6 +28,8 @@ pub enum Field {
     SectionOffset,
     /// A value of the open sketch pattern dialog.
     SketchPattern(modeling_module::operation::sketch_pattern::PatternValue),
+    /// A value of the open sketch fillet dialog.
+    SketchFillet(modeling_module::operation::sketch_fillet::FilletValue),
     /// The real distance between the calibration points of a reference image.
     Calibration,
     /// The side count of the open polygon dialog or of the polygon being drawn.
@@ -93,6 +95,7 @@ impl PartWorkspace {
             }
             Field::SketchPattern(value) => value.number().unit(),
             Field::PolygonSides => Unit::Count,
+            Field::SketchFillet(value) => crate::part::sketch_fillets::fillet_unit(value),
         }
     }
 
@@ -119,6 +122,11 @@ impl PartWorkspace {
             Field::PolygonSides => {
                 modeling_module::operation::sketch_polygon::SketchPolygon::accepts_sides(value)
             }
+            Field::SketchFillet(fillet) => {
+                value > 0.0
+                    && (fillet != modeling_module::operation::sketch_fillet::FilletValue::Angle
+                        || value < 180.0)
+            }
         };
         if accepted {
             Ok(value)
@@ -138,7 +146,7 @@ impl PartWorkspace {
             Field::SketchPattern(value) => value.hint(),
             Field::PolygonSides => "Enter a whole number from 3 to 100.",
             _ if self.field_unit(field) == Unit::Degree => "Enter an angle above 0, like 30.",
-            Field::Dimension | Field::Calibration | Field::DrawSize => {
+            Field::Dimension | Field::Calibration | Field::DrawSize | Field::SketchFillet(_) => {
                 "Enter a length above 0, like 5 or 5 mm."
             }
             _ => "Enter a length, like 5 or 5 mm.",
@@ -344,6 +352,7 @@ impl PartWorkspace {
                     && !Self::offset_box_takes(cx, value)
             }
             Field::PolygonSides => !self.polygon_focused && Self::polygon_draft(cx).is_some(),
+            Field::SketchFillet(value) => self.fillet_field_ready(cx, value),
             _ => false,
         };
         let mut input = icara::value_field(label, text, Self::units(cx).suffix(unit))
@@ -406,6 +415,7 @@ impl PartWorkspace {
             Field::SketchPattern(value) => self.pattern_number_input(cx, value, text),
             Field::DrawSize => self.set_draw_size_text(&cx.read(), text),
             Field::PolygonSides => self.polygon_sides_input(cx, text),
+            Field::SketchFillet(value) => self.fillet_number_input(cx, value, text),
             Field::Calibration => {
                 if let Some(calibration) = &mut self.calibration {
                     calibration.distance = Some(text);
@@ -429,6 +439,7 @@ impl PartWorkspace {
             Field::SketchOffset => Some(self.offset_input.clone()),
             Field::SectionOffset => self.analysis.section_offset_input().map(str::to_string),
             Field::SketchPattern(value) => Self::pattern_field_text(cx, value),
+            Field::SketchFillet(value) => Self::fillet_field_text(cx, value),
             Field::Calibration => self.calibration.as_ref()?.distance.clone(),
             Field::DrawSize => self.draw_size_text(),
             Field::PolygonSides => Self::polygon_sides_text(cx),
@@ -531,6 +542,14 @@ impl PartWorkspace {
                     self.polygon_focused = false;
                     self.polygon_typing = None;
                 }
+                Field::SketchFillet(value)
+                    if self
+                        .fillet_typing
+                        .as_ref()
+                        .is_some_and(|(v, _)| *v == value) =>
+                {
+                    self.fillet_typing = None;
+                }
                 _ => {}
             },
             NumberMessage::SetUnits(units) => {
@@ -543,6 +562,7 @@ impl PartWorkspace {
                     Field::Step(number) => self.note_number_edit(&cx.read(), number, false),
                     Field::SketchPattern(value) => self.note_pattern_edit(&cx.read(), value),
                     Field::PolygonSides => self.note_polygon_typing(&cx.read()),
+                    Field::SketchFillet(value) => self.note_fillet_typing(&cx.read(), value),
                     _ => {}
                 }
                 self.update_number_text(cx, field, text);
@@ -552,6 +572,7 @@ impl PartWorkspace {
                     Field::Step(number) => self.focused_number = Some(number),
                     Field::SketchPattern(value) => self.focused_pattern = Some(value),
                     Field::PolygonSides => self.polygon_focused = true,
+                    Field::SketchFillet(value) => self.note_fillet_typing(&cx.read(), value),
                     _ => {}
                 }
                 if self.params.typing != Some(field) {

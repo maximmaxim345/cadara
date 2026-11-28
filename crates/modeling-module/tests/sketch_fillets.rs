@@ -631,6 +631,26 @@ fn a_pattern_and_an_offset_of_the_fillet_keep_their_sources_through_an_edit() {
 }
 
 #[test]
+fn a_line_folded_past_its_chamfer_collapses() {
+    use modeling_module::operation::sketch_collapse::Collapse;
+    let before = filleted(CornerSize::Equal(2.0), &[2, 3]);
+    let mut after = before.clone();
+    after.apply_change(SketchChange::SetConstraintValue {
+        id: Uuid::from_u128(26),
+        value: 3.0,
+    });
+    let solved = solve_sketch(&after, None);
+    apply_solution(&mut after, &solved);
+    assert_eq!(
+        after.new_collapse(&before),
+        Some(Collapse::Folded {
+            line: Uuid::from_u128(12),
+            fillet: FILLET,
+        })
+    );
+}
+
+#[test]
 fn a_corner_dropped_with_its_line_leaves_no_lone_sharp() {
     let mut sketch = filleted(CornerSize::Radius(3.0), &[3, 4]);
     sketch.apply_change(SketchChange::DeleteEntity {

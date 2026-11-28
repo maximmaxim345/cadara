@@ -386,6 +386,23 @@ logs the offset's `distance=` with its copies and logs its box under
 `debug dump value box:`. `msg editpat:<n>` reopens a stored offset like a
 pattern.
 
+Fillets and chamfers (`docs/specs/sketch-fillets.md`): `msg
+sfillet:<fillet|chamfer>` presses Fillet or Chamfer in the Modify group,
+`msg sfcorner:<n>` toggles the corner at the sketch's n-th stored point and
+`msg sfcurve:<n>` picks its n-th stored entity (two curves sharing an end
+toggle their corner), like clicks while Corners picks. `msg sfpick` toggles
+the Corners field, `msg sfkind:<equal|two|angle>` sets the chamfer type,
+`msg sfvalue:<radius|distance|distance2|angle>=<text>` types into a number
+field, `msg sfflip` presses Flip, `msg sfaccept` and `msg sfcancel` close
+the dialog. While it is open `msg value:` and `msg flip` do the same as
+`msg sfvalue:` and `msg sfflip`, and `msg accept` and `msg cancel` close it
+first. `msg selfillet:<n>` selects the glyph of the n-th fillet of the
+active sketch, `msg editfillet:<n>` reopens its dialog, `msg
+releasefillet:<n>` takes control of it and `msg delfillet:<n>` deletes it
+and puts its corners back. `dump` logs every fillet with its corner and
+constraint count, and the open dialog's shape, corners, values and what
+blocks Accept.
+
 ## Assemblies
 
 In an Assembly tab, `n` counts instances in the Parts panel and joints in

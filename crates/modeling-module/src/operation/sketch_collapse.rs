@@ -14,6 +14,8 @@ pub enum Collapse {
     Curve(Uuid),
     /// The drawn lines of a closed loop, all on one straight line, in sketch order.
     Region(Vec<Uuid>),
+    /// A line that fillet `fillet` trims, its kept part no longer running toward the corner it ends at.
+    Folded { line: Uuid, fillet: Uuid },
 }
 
 impl Sketch {
@@ -43,7 +45,38 @@ impl Sketch {
             .into_iter()
             .filter(|lines| self.flat(lines))
             .map(Collapse::Region);
-        curves.chain(regions).collect()
+        curves.chain(regions).chain(self.folded()).collect()
+    }
+
+    /// The lines a fillet trims whose new end no longer lies between their other end and the sharp corner.
+    fn folded(&self) -> impl Iterator<Item = Collapse> + '_ {
+        self.fillets.iter().flat_map(move |(fillet, f)| {
+            f.corners.iter().flat_map(move |corner| {
+                corner.sides.iter().filter_map(move |side| {
+                    let Some(SketchEntity::Line { start, end }) = self.entity(side.curve) else {
+                        return None;
+                    };
+                    let far = if start == side.end { end } else { start };
+                    let (from, to, sharp) = (
+                        self.point_position(far)?,
+                        self.point_position(side.end)?,
+                        self.point_position(corner.sharp)?,
+                    );
+                    let span = (sharp.x - from.x, sharp.y - from.y);
+                    let length = span.0.mul_add(span.0, span.1 * span.1);
+                    if length < COLLAPSE_TOLERANCE * COLLAPSE_TOLERANCE {
+                        return None;
+                    }
+                    let t = (to.x - from.x).mul_add(span.0, (to.y - from.y) * span.1) / length;
+                    (t <= COLLAPSE_TOLERANCE || t >= 1.0 - COLLAPSE_TOLERANCE).then_some(
+                        Collapse::Folded {
+                            line: side.curve,
+                            fillet: *fillet,
+                        },
+                    )
+                })
+            })
+        })
     }
 
     /// The first collapse of `self` that `before` does not have.
