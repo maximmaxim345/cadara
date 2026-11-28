@@ -3,10 +3,10 @@
 
 use super::camera::Camera;
 use super::picking::{screen_ray, Ray};
-use super::rich_mesh::RichMesh;
 use super::sketch_mode::{cursor_on_plane, tessellate_entity};
 use super::sketch_overlay::resolved_sketch;
 use modeling_module::operation::sketch::{ResolvedFrame, Sketch, SketchEntity};
+use modeling_module::persistent_data::BuiltModel;
 use modeling_module::profile::{build_profile, Profile, RegionRef};
 use uuid::Uuid;
 
@@ -30,7 +30,7 @@ pub struct VisibleSketch {
 pub(super) fn visible_sketches(
     session: &modeling_module::session_data::SessionData,
     steps: &[modeling_module::persistent_data::Step],
-    mesh: &RichMesh,
+    model: &BuiltModel,
     profiles: &mut Vec<(Uuid, Sketch, Profile)>,
 ) -> Vec<VisibleSketch> {
     if session.active_sketch.is_some() {
@@ -42,12 +42,12 @@ pub(super) fn visible_sketches(
         .filter(|s| !hidden.contains(&s.id))
         .filter_map(|s| match &s.operation {
             modeling_module::operation::ModelingOperation::Sketch(sk) => {
-                let frame = mesh
+                let frame = model
                     .sketch_frames
                     .iter()
                     .find(|(id, _)| *id == s.id)
                     .map(|(_, f)| f.clone())?;
-                let sketch = resolved_sketch(mesh, s, sk);
+                let sketch = resolved_sketch(model, s, sk);
                 let profile = profiles
                     .iter()
                     .find(|(id, cached, _)| *id == s.id && *cached == sketch)

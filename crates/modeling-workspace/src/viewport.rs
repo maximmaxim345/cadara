@@ -138,7 +138,10 @@ fn run(&self, _project: &ProjectState) -> (viewport::SceneGraph, ModelingViewpor
         .connect(meshing_node.output(), sketch_overlay_node.input_mesh())
         .expect("just created the nodes");
     graph
-        .connect(meshing_node.output(), active_sketch_node.input_mesh())
+        .connect(model_node.output(), sketch_overlay_node.input_model())
+        .expect("just created the nodes");
+    graph
+        .connect(model_node.output(), active_sketch_node.input_model())
         .expect("just created the nodes");
     graph
         .connect(
@@ -163,6 +166,9 @@ fn run(&self, _project: &ProjectState) -> (viewport::SceneGraph, ModelingViewpor
         .unwrap();
     graph
         .connect(meshing_node.output(), update_node.input_mesh())
+        .expect("just created the nodes");
+    graph
+        .connect(model_node.output(), update_node.input_model())
         .expect("just created the nodes");
     let bounds_node = graph
         .add_node(scene_nodes::SceneBoundsNode {}, "scene_bounds".to_string())

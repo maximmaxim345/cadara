@@ -1,5 +1,5 @@
-use computegraph::node;
-use modeling_module::persistent_data::PersistentData;
+use computegraph::{node, Background};
+use modeling_module::persistent_data::{BuiltModel, PersistentData};
 use modeling_module::topo::name::SubshapeKind;
 use modeling_module::ModelingModule;
 use viewport::{ErasedPrimitive, ProjectState, ViewportEvent};
@@ -105,11 +105,14 @@ pub struct MeshingNode {
 }
 
 #[node(MeshingNode)]
-fn run(&self, model: &SharedModel) -> std::sync::Arc<RichMesh> {
-    self.cache
-        .0
-        .attached::<super::mesh_cache::MeshCache>()
-        .mesh(model)
+fn run(&self, model: &SharedModel) -> Background<std::sync::Arc<RichMesh>> {
+    let (cache, model) = (self.cache.clone(), model.clone());
+    Background::new(move || {
+        cache
+            .0
+            .attached::<super::mesh_cache::MeshCache>()
+            .mesh(&model)
+    })
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -145,11 +148,16 @@ pub struct UpdateStateNode {
     clippy::too_many_lines,
     reason = "dispatches every viewport event in one place"
 )]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "every input port of the node is an argument"
+)]
 pub fn run(
     &self,
     event: &ViewportEvent,
     state: &ModelingViewportState,
     project: &ProjectState,
+    model: &SharedModel,
     mesh: &std::sync::Arc<RichMesh>,
     scene: &DrawnPoints,
     sketch: &SketchDrawData,
@@ -174,7 +182,7 @@ pub fn run(
     if state.sketch_conflicts != conflicts {
         state.sketch_conflicts = conflicts.to_vec();
     }
-    apply_session_transitions(&mut state, session, mesh);
+    apply_session_transitions(&mut state, session, mesh, &model.0);
     let named_shown = state.named.as_ref().is_some_and(|named| {
         mesh.errors.iter().any(|e| {
             session
@@ -193,7 +201,7 @@ pub fn run(
         .map(|(id, _)| *id)
         .filter(|id| hidden.contains(id))
         .collect();
-    mirror_walked_sketches(&mut state, session, persistent.steps(), mesh);
+    mirror_walked_sketches(&mut state, session, persistent.steps(), &model.0);
     state.projectable = match (session.active_sketch, &mesh.model) {
         (Some(sketch), Some(model)) => Some(
             state
@@ -207,7 +215,8 @@ pub fn run(
     let in_sketch_mode = session.active_sketch.is_some();
     // The sketch being edited plus its resolved frame, for tool gestures.
     let active_sketch = session.active_sketch.and_then(|step_id| {
-        let frame = mesh
+        let frame = model
+            .0
             .sketch_frames
             .iter()
             .find(|(id, _)| *id == step_id)
@@ -216,7 +225,7 @@ pub fn run(
             .step(persistent.steps(), step_id)
             .and_then(|s| match &s.operation {
                 modeling_module::operation::ModelingOperation::Sketch(sk) => {
-                    Some((step_id, resolved_sketch(mesh, s, sk), frame))
+                    Some((step_id, resolved_sketch(&model.0, s, sk), frame))
                 }
                 _ => None,
             })
@@ -224,10 +233,10 @@ pub fn run(
     let sketches = visible_sketches(
         session,
         persistent.steps(),
-        mesh,
+        &model.0,
         &mut state.sketch_profiles,
     );
-    sync_value_handle(&mut state, session, persistent, mesh);
+    sync_value_handle(&mut state, session, persistent, mesh, &model.0);
     if let iced::Event::Keyboard(iced::keyboard::Event::ModifiersChanged(modifiers)) = &event.event
     {
         state.modifiers = *modifiers;
@@ -258,7 +267,9 @@ pub fn run(
         fit_if_covered(
             &mut state,
             &event.event,
-            mesh.model.as_ref().is_none_or(|model| model.1),
+            mesh.model
+                .as_ref()
+                .is_none_or(|drawn| drawn == model && model.1),
             |step| part.is_none() || session.draft.as_ref().map(|d| d.step.id) == Some(step),
             &scene.points,
             event.bounds,
@@ -749,6 +760,7 @@ fn sync_value_handle(
     session: &modeling_module::session_data::SessionData,
     persistent: &modeling_module::persistent_data::PersistentData,
     mesh: &RichMesh,
+    model: &BuiltModel,
 ) {
     let drafted = session.draft.as_ref().map(|d| d.step.id);
     if let (Some(drag), Some(step)) = (&state.value_drag, drafted) {
@@ -778,7 +790,7 @@ fn sync_value_handle(
     } else {
         state
             .handle_offer
-            .and_then(|tool| selection_handle(state, mesh, tool))
+            .and_then(|tool| selection_handle(state, mesh, &model.sketch_frames, tool))
     };
     // A drag outlives a failed rebuild of its step, but not the step's dialog.
     if state
@@ -821,9 +833,9 @@ fn mirror_walked_sketches(
     state: &mut ModelingViewportState,
     session: &modeling_module::session_data::SessionData,
     steps: &[modeling_module::persistent_data::Step],
-    mesh: &RichMesh,
+    model: &BuiltModel,
 ) {
-    let walked = mesh.sketches.iter().filter_map(|(id, walked)| {
+    let walked = model.sketches.iter().filter_map(|(id, walked)| {
         let step = session.step(steps, *id)?;
         match &step.operation {
             modeling_module::operation::ModelingOperation::Sketch(stored)
@@ -849,11 +861,13 @@ fn apply_session_transitions(
     state: &mut ModelingViewportState,
     session: &modeling_module::session_data::SessionData,
     mesh: &RichMesh,
+    model: &BuiltModel,
 ) {
     // The camera realigns whenever the edited sketch or its resolved plane
     // changes, so plane switches mid-edit keep clicks projectable.
     let frame = session.active_sketch.map(|step_id| {
-        mesh.sketch_frames
+        model
+            .sketch_frames
             .iter()
             .find(|(id, _)| *id == step_id)
             .map_or_else(

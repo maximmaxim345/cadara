@@ -1,3 +1,8 @@
+#![allow(dead_code)]
+
+use modeling_module::persistent_data::{BuiltModel, PersistentData};
+use modeling_workspace::viewport::scene_nodes::{rich_mesh, RichMesh};
+use modeling_workspace::viewport::state::SharedModel;
 use occara::geom::{Point, Vector};
 use occara::shape::{Edge, Shape, Wire};
 
@@ -15,4 +20,23 @@ pub fn cube(size: f64) -> Shape {
         .unwrap()
         .extrude(&Vector::new(0.0, 0.0, size))
         .unwrap()
+}
+
+/// The mesh of the settled `model`, made from it like the meshing node makes it.
+pub fn drawn(model: BuiltModel) -> std::sync::Arc<RichMesh> {
+    let model = SharedModel(std::sync::Arc::new(model), true);
+    std::sync::Arc::new(RichMesh {
+        model: Some(model.clone()),
+        ..rich_mesh(&model.0)
+    })
+}
+
+/// The model `mesh` was made from, or an empty settled one.
+pub fn shown(mesh: &RichMesh) -> SharedModel {
+    mesh.model.clone().unwrap_or_else(|| {
+        drawn(PersistentData::default().build())
+            .model
+            .clone()
+            .expect("drawn attaches its model")
+    })
 }

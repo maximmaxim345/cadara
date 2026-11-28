@@ -3,12 +3,14 @@ use modeling_module::operation::sketch::{
     compute_regions, projected_point_ids, ResolvedFrame, Sketch, SketchEntity,
 };
 use modeling_module::operation::sketch_solve::{sketch_definition, SketchDefinition};
+use modeling_module::persistent_data::BuiltModel;
 use modeling_module::topo::name::CurveFragmentKey;
 use uuid::Uuid;
 use viewport::ProjectState;
 
 use super::{
     inference::ModelSnaps, plane_pick, rich_mesh::RichMesh, sketch_mode::tessellate_entity,
+    state::SharedModel,
 };
 
 /// The sketch being edited as the walk resolved it, empty outside sketch mode.
@@ -18,7 +20,7 @@ pub struct ActiveSketchNode {
 }
 
 #[node(ActiveSketchNode)]
-fn run(&self, project: &ProjectState, mesh: &std::sync::Arc<RichMesh>) -> Sketch {
+fn run(&self, project: &ProjectState, model: &SharedModel) -> Sketch {
     let Some(data_view) =
         project.open_data_by_id::<modeling_module::ModelingModule>(self.data_uuid)
     else {
@@ -34,7 +36,7 @@ fn run(&self, project: &ProjectState, mesh: &std::sync::Arc<RichMesh>) -> Sketch
     let modeling_module::operation::ModelingOperation::Sketch(sketch) = &step.operation else {
         return Sketch::default();
     };
-    resolved_sketch(mesh, step, sketch)
+    resolved_sketch(&model.0, step, sketch)
 }
 
 /// Which curves the constraints of the sketch being edited hold or over define.
@@ -94,6 +96,7 @@ pub struct SketchOverlayNode {
 fn run(
     &self,
     project: &ProjectState,
+    model: &SharedModel,
     mesh: &std::sync::Arc<RichMesh>,
     definition: &SketchDefinition,
 ) -> SketchDrawData {
@@ -121,8 +124,8 @@ fn run(
         let modeling_module::operation::ModelingOperation::Sketch(sk) = &step.operation else {
             continue;
         };
-        let sk = &resolved_sketch(mesh, step, sk);
-        let Some(frame) = mesh.sketch_frames.iter().find(|(id, _)| *id == step.id) else {
+        let sk = &resolved_sketch(&model.0, step, sk);
+        let Some(frame) = model.0.sketch_frames.iter().find(|(id, _)| *id == step.id) else {
             continue;
         };
         idle_regions.extend(
@@ -184,7 +187,8 @@ fn run(
     };
     // The walk resolved the sketch frame; a sketch it never reached (broken
     // plane reference) shows no overlay geometry.
-    let Some(frame) = mesh
+    let Some(frame) = model
+        .0
         .sketch_frames
         .iter()
         .find(|(id, _)| *id == step_id)
@@ -193,7 +197,9 @@ fn run(
         return idle(idle_curves);
     };
     SketchDrawData {
-        sketch: Some(ActiveSketchDraw::new(step, frame, sketch, mesh, definition)),
+        sketch: Some(ActiveSketchDraw::new(
+            step, frame, sketch, &model.0, definition,
+        )),
         idle_curves,
         idle_curve_ids: Vec::new(),
         idle_regions: Vec::new(),
@@ -207,7 +213,7 @@ impl ActiveSketchDraw {
         step: &modeling_module::persistent_data::Step,
         frame: ResolvedFrame,
         stored: &Sketch,
-        mesh: &RichMesh,
+        model: &BuiltModel,
         definition: &SketchDefinition,
     ) -> Self {
         let step_id = step.id;
@@ -217,7 +223,7 @@ impl ActiveSketchDraw {
             .filter(|(_, e)| matches!(e, SketchEntity::Projected { .. }))
             .flat_map(|(id, _)| std::iter::once(*id).chain(projected_point_ids(*id)))
             .collect();
-        let sketch = resolved_sketch(mesh, step, stored);
+        let sketch = resolved_sketch(model, step, stored);
         Self {
             step_id,
             region_meshes: region_meshes(step_id, &sketch, &frame),
@@ -248,14 +254,15 @@ impl ActiveSketchDraw {
 
 /// The stored sketch of `step` as the walk built it when the walk solves it.
 pub(super) fn resolved_sketch(
-    mesh: &RichMesh,
+    model: &BuiltModel,
     step: &modeling_module::persistent_data::Step,
     stored: &Sketch,
 ) -> Sketch {
     if !step.solves_in_walk() {
         return stored.clone();
     }
-    mesh.sketches
+    model
+        .sketches
         .iter()
         .find(|(id, _)| *id == step.id)
         .map_or_else(|| stored.clone(), |(_, walked)| walked.clone())

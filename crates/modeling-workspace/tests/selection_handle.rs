@@ -97,7 +97,8 @@ fn knob_on_edge_at(mesh: &RichMesh, middle: Vec3) -> Vec3 {
         planar: false,
         adjacency: edge.adjacency.clone(),
     });
-    let handle = selection_handle(&state, mesh, SelectionTool::Edge).expect("an edge shows a knob");
+    let handle =
+        selection_handle(&state, mesh, &[], SelectionTool::Edge).expect("an edge shows a knob");
     let HandleShape::Knob { zero, direction } = handle.shape else {
         panic!("an edge handle is a knob, got {:?}", handle.shape);
     };

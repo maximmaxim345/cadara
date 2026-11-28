@@ -1,3 +1,5 @@
+mod common;
+use common::shown;
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
@@ -767,6 +769,7 @@ fn click_toggles_selection() {
             },
             state,
             &project_state,
+            &shown(&mesh),
             &mesh,
             &modeling_workspace::viewport::state::DrawnPoints::default(),
             &modeling_workspace::viewport::sketch_overlay::SketchDrawData::default(),
@@ -816,7 +819,7 @@ fn face_clicks_in_an_edge_field(
     let (tracked, _recorder) = project::TrackedProjectView::new(view);
     let project_state = ProjectState::Valid(tracked, 1);
 
-    let mesh = std::sync::Arc::new(rich_mesh(built));
+    let mesh = common::drawn(built.clone());
     let node = UpdateStateNode { data_uuid };
     let bounds = test_bounds();
     let center = iced::Point::new(400.0, 400.0);
@@ -835,6 +838,7 @@ fn face_clicks_in_an_edge_field(
             },
             state,
             &project_state,
+            &shown(&mesh),
             &mesh,
             &modeling_workspace::viewport::state::DrawnPoints::default(),
             &modeling_workspace::viewport::sketch_overlay::SketchDrawData::default(),
@@ -948,6 +952,7 @@ fn measure_clicks(points: &[Vec3]) -> modeling_workspace::viewport::state::Model
                 },
                 &state,
                 &project_state,
+                &shown(&mesh),
                 &mesh,
                 &modeling_workspace::viewport::state::DrawnPoints::default(),
                 &modeling_workspace::viewport::sketch_overlay::SketchDrawData::default(),
@@ -1013,6 +1018,7 @@ fn hover_follows_the_camera_under_a_resting_pointer() {
             },
             state,
             &project_state,
+            &shown(&mesh),
             &mesh,
             &modeling_workspace::viewport::state::DrawnPoints::default(),
             &modeling_workspace::viewport::sketch_overlay::SketchDrawData::default(),
@@ -1107,6 +1113,7 @@ fn a_held_press_on_an_edge_lists_it_with_its_face_and_picks_nothing() {
             },
             &state,
             &project_state,
+            &shown(&mesh),
             &mesh,
             &modeling_workspace::viewport::state::DrawnPoints::default(),
             &modeling_workspace::viewport::sketch_overlay::SketchDrawData::default(),
@@ -1141,7 +1148,7 @@ fn rich_mesh_carries_walk_errors() {
         }),
         part_number: None,
     }));
-    let mesh = rich_mesh(&pd.build());
+    let mesh = common::drawn(pd.build());
     assert_eq!(mesh.errors.len(), 1);
     assert_eq!(mesh.errors[0].step, Uuid::from_u128(200));
 }
@@ -1183,9 +1190,13 @@ fn first_line_lands_in_a_fresh_empty_sketch() {
     // The mesh of the same model: empty body, but the frame must be there.
     let mut pd = PersistentData::default();
     pd.apply(create);
-    let mesh = std::sync::Arc::new(rich_mesh(&pd.build()));
+    let mesh = common::drawn(pd.build());
     assert!(
-        mesh.sketch_frames.iter().any(|(id, _)| *id == sketch_id),
+        shown(&mesh)
+            .0
+            .sketch_frames
+            .iter()
+            .any(|(id, _)| *id == sketch_id),
         "an empty sketch still resolves its frame"
     );
 
@@ -1201,6 +1212,7 @@ fn first_line_lands_in_a_fresh_empty_sketch() {
             },
             state,
             &project_state,
+            &shown(&mesh),
             &mesh,
             &modeling_workspace::viewport::state::DrawnPoints::default(),
             &modeling_workspace::viewport::sketch_overlay::SketchDrawData::default(),
@@ -1272,6 +1284,7 @@ fn camera_realigns_when_active_sketch_plane_changes() {
             .unwrap()
             .persistent
             .clone();
+        let mesh = common::drawn(pd.build());
         node.run(
             &ViewportEvent {
                 event: iced::Event::Mouse(iced::mouse::Event::CursorMoved {
@@ -1282,7 +1295,8 @@ fn camera_realigns_when_active_sketch_plane_changes() {
             },
             state,
             &ProjectState::Valid(tracked, 1),
-            &std::sync::Arc::new(rich_mesh(&pd.build())),
+            &shown(&mesh),
+            &mesh,
             &modeling_workspace::viewport::state::DrawnPoints::default(),
             &modeling_workspace::viewport::sketch_overlay::SketchDrawData::default(),
         )
@@ -1356,7 +1370,7 @@ fn jittery_touchpad_click_still_draws() {
 
     let mut pd = PersistentData::default();
     pd.apply(create);
-    let mesh = std::sync::Arc::new(rich_mesh(&pd.build()));
+    let mesh = common::drawn(pd.build());
     let node = UpdateStateNode { data_uuid };
     let bounds = test_bounds();
     let mut state = ModelingViewportState::default();
@@ -1369,6 +1383,7 @@ fn jittery_touchpad_click_still_draws() {
             },
             state,
             &project_state,
+            &shown(&mesh),
             &mesh,
             &modeling_workspace::viewport::state::DrawnPoints::default(),
             &modeling_workspace::viewport::sketch_overlay::SketchDrawData::default(),
@@ -1547,7 +1562,7 @@ impl RectangleSketch {
             sketch_id,
             node: modeling_workspace::viewport::scene_nodes::UpdateStateNode { data_uuid },
             project: viewport::ProjectState::Valid(tracked, 1),
-            mesh: std::sync::Arc::new(rich_mesh(&pd.build())),
+            mesh: common::drawn(pd.build()),
             bounds,
         }
     }
@@ -1565,6 +1580,7 @@ impl RectangleSketch {
             },
             state,
             &self.project,
+            &shown(&self.mesh),
             &self.mesh,
             &modeling_workspace::viewport::state::DrawnPoints::default(),
             &modeling_workspace::viewport::sketch_overlay::SketchDrawData::default(),
@@ -1639,8 +1655,8 @@ fn drawn_rectangle_corners_project_back_under_the_cursor() {
         height: 768.0,
     };
     let sketch = RectangleSketch::new(Uuid::from_u128(79), bounds);
-    let frame = sketch
-        .mesh
+    let frame = shown(&sketch.mesh)
+        .0
         .sketch_frames
         .iter()
         .find(|(id, _)| *id == sketch.sketch_id)
@@ -1772,7 +1788,7 @@ fn click_center_in(
     let view = std::sync::Arc::new(proj.create_view(&reg).unwrap());
     let (tracked, _recorder) = project::TrackedProjectView::new(view);
     let project_state = viewport::ProjectState::Valid(tracked, 1);
-    let mesh = std::sync::Arc::new(rich_mesh(&pd.build()));
+    let mesh = common::drawn(pd.build());
     let node = modeling_workspace::viewport::scene_nodes::UpdateStateNode { data_uuid };
     let center = iced::Point::new(400.0, 400.0);
     let mut state = state.clone();
@@ -1789,6 +1805,7 @@ fn click_center_in(
             },
             &state,
             &project_state,
+            &shown(&mesh),
             &mesh,
             &modeling_workspace::viewport::state::DrawnPoints::default(),
             &modeling_workspace::viewport::sketch_overlay::SketchDrawData::default(),
@@ -2351,6 +2368,7 @@ fn a_drag_orbit_after_a_face_click_returns_to_the_chosen_projection() {
             },
             state,
             &project_state,
+            &shown(&mesh),
             &mesh,
             &DrawnPoints::default(),
             &modeling_workspace::viewport::sketch_overlay::SketchDrawData::default(),
@@ -2409,4 +2427,68 @@ fn the_pick_list_of_an_edge_field_offers_the_face_for_its_edges() {
             if face.kind == SubshapeKind::Face && edges.len() == 4)),
         "the top cap stands for its four edges: {under:?}"
     );
+}
+
+#[test]
+fn a_dialog_frames_only_once_the_drawn_mesh_is_the_settled_model() {
+    use modeling_workspace::viewport::scene_nodes::UpdateStateNode;
+    use modeling_workspace::viewport::state::{
+        DrawnPoints, FitIfCovered, ModelingViewportState, SharedModel,
+    };
+    use viewport::{ProjectState, ViewportEvent};
+
+    let mut reg = project::ModuleRegistry::new();
+    reg.register::<modeling_module::ModelingModule>();
+    let mut proj = project::Project::new();
+    let view = proj.create_view(&reg).unwrap();
+    let mut cb = project::ChangeBuilder::from(&view);
+    let mut doc = view
+        .create_document::<modeling_module::ModelingModule>(&mut cb, "/doc".try_into().unwrap());
+    let data_uuid = *doc.primary_data::<modeling_module::ModelingModule>();
+    proj.apply_changes(cb, &reg).unwrap();
+    let view = std::sync::Arc::new(proj.create_view(&reg).unwrap());
+    let (tracked, _recorder) = project::TrackedProjectView::new(view);
+    let project_state = ProjectState::Valid(tracked, 1);
+
+    let mesh = common::drawn(demo_box());
+    let points = DrawnPoints {
+        points: mesh.mesh.vertices.iter().map(|v| v.pos).collect(),
+        bounds: None,
+    };
+    let state = ModelingViewportState {
+        free_frame: Some(iced::Rectangle::new(
+            iced::Point::new(0.5, 0.0),
+            iced::Size::new(0.5, 1.0),
+        )),
+        fit_if_covered: Some(FitIfCovered {
+            draft: None,
+            covers: vec![iced::Rectangle::new(
+                iced::Point::ORIGIN,
+                iced::Size::new(0.5, 1.0),
+            )],
+            zoom_out: false,
+        }),
+        ..Default::default()
+    };
+    let tick = |model: &SharedModel| {
+        UpdateStateNode { data_uuid }.run(
+            &ViewportEvent {
+                event: iced::Event::Mouse(iced::mouse::Event::CursorMoved {
+                    position: iced::Point::new(1.0, 1.0),
+                }),
+                bounds: test_bounds(),
+                cursor: iced::advanced::mouse::Cursor::Available(iced::Point::new(1.0, 1.0)),
+            },
+            &state,
+            &project_state,
+            model,
+            &mesh,
+            &points,
+            &modeling_workspace::viewport::sketch_overlay::SketchDrawData::default(),
+        )
+    };
+
+    let newer = SharedModel(std::sync::Arc::new(demo_box()), true);
+    assert!(tick(&newer).fit_if_covered.is_some());
+    assert!(tick(&shown(&mesh)).fit_if_covered.is_none());
 }

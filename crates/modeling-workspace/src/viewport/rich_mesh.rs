@@ -1,5 +1,5 @@
 use modeling_module::body::PartId;
-use modeling_module::operation::sketch::{ResolvedFrame, Sketch};
+use modeling_module::operation::sketch::ResolvedFrame;
 use modeling_module::persistent_data::{BuiltModel, HandleAnchor, StepError, StepWarning};
 use modeling_module::topo::name::{Fingerprint, TopoName};
 use modeling_module::topo::registry::NameRegistry;
@@ -26,10 +26,6 @@ pub struct RichMesh {
     pub errors: Vec<StepError>,
     /// Steps that applied but likely not as meant.
     pub warnings: Vec<StepWarning>,
-    /// Resolved world frame of every sketch step.
-    pub sketch_frames: Vec<(uuid::Uuid, ResolvedFrame)>,
-    /// Every walked sketch, projected edges resolved.
-    pub sketches: Vec<(uuid::Uuid, Sketch)>,
     /// Resolved world frame of every datum plane step.
     pub datum_frames: Vec<(uuid::Uuid, ResolvedFrame)>,
     /// Every part, hidden ones included, with the part number of bodies.
@@ -290,8 +286,6 @@ pub fn rich_mesh(built: &BuiltModel) -> RichMesh {
         unnamed,
         errors: built.errors.clone(),
         warnings: built.warnings.clone(),
-        sketch_frames: built.sketch_frames.clone(),
-        sketches: built.sketches.clone(),
         datum_frames: built.datum_frames.clone(),
         parts: built
             .bodies

@@ -1,3 +1,5 @@
+mod common;
+
 use glam::Vec3;
 use iced::keyboard::Modifiers;
 use iced::mouse::{Button, Event as Mouse};
@@ -11,7 +13,7 @@ use modeling_module::persistent_data::{Create, ModelingTransaction, PersistentDa
 use modeling_module::topo::name::{CapSide, NameTag, SubshapeKind};
 use modeling_workspace::viewport::camera::Camera;
 use modeling_workspace::viewport::gesture::BOX_HOLD;
-use modeling_workspace::viewport::scene_nodes::{rich_mesh, RichMesh, UpdateStateNode};
+use modeling_workspace::viewport::scene_nodes::{RichMesh, UpdateStateNode};
 use modeling_workspace::viewport::sketch_overlay::SketchDrawData;
 use modeling_workspace::viewport::state::{DrawnPoints, ModelingViewportState};
 use module::DataSection;
@@ -60,7 +62,7 @@ impl View {
         Self {
             project: ProjectState::Valid(tracked, 1),
             data,
-            mesh: Arc::new(rich_mesh(&slab().build())),
+            mesh: common::drawn(slab().build()),
             camera,
         }
     }
@@ -118,6 +120,7 @@ impl View {
                 },
                 &state,
                 &self.project,
+                &common::shown(&self.mesh),
                 &self.mesh,
                 &DrawnPoints::default(),
                 &SketchDrawData::default(),

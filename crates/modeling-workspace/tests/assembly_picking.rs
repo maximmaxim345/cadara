@@ -1,5 +1,7 @@
+mod common;
 use assembly_module::assembly::{AssemblyTransaction, Instance, InstanceTarget};
 use assembly_module::AssemblyModule;
+use common::shown;
 use model_cache::ModelCache;
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::sketch::{
@@ -191,6 +193,7 @@ impl Fixture {
                 &event,
                 &state,
                 &project_state,
+                &shown(&mesh),
                 &mesh,
                 &DrawnPoints::default(),
                 &modeling_workspace::viewport::sketch_overlay::SketchDrawData::default(),

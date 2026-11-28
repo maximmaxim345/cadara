@@ -6,6 +6,7 @@ use super::state::{ModelingViewportState, SelectedPick};
 use super::value_handle::{HandleShape, HandleTarget, SelectionTool, ValueHandle};
 use glam::Vec3;
 use modeling_module::number::Number;
+use modeling_module::operation::sketch::ResolvedFrame;
 use modeling_module::topo::name::SubshapeKind;
 
 /// The handle of `tool` on the selection of `state`, `None` when the selection is not what the tool's handle sits on.
@@ -13,12 +14,13 @@ use modeling_module::topo::name::SubshapeKind;
 pub fn selection_handle(
     state: &ModelingViewportState,
     mesh: &RichMesh,
+    sketch_frames: &[(uuid::Uuid, ResolvedFrame)],
     tool: SelectionTool,
 ) -> Option<ValueHandle> {
     let only = |kind| state.selected.iter().all(|p| p.kind == kind);
     let shape = match tool {
         SelectionTool::Extrude if state.selected.is_empty() => {
-            let (zero, direction) = region_anchor(state, mesh)?;
+            let (zero, direction) = region_anchor(state, sketch_frames)?;
             HandleShape::Arrow { zero, direction }
         }
         SelectionTool::Extrude
@@ -97,14 +99,17 @@ fn contains([a, b, c]: &[Vec3; 3], p: Vec3) -> bool {
 }
 
 /// The point inside the last picked region farthest from its outline, and the sketch plane's normal.
-fn region_anchor(state: &ModelingViewportState, mesh: &RichMesh) -> Option<(Vec3, Vec3)> {
+fn region_anchor(
+    state: &ModelingViewportState,
+    sketch_frames: &[(uuid::Uuid, ResolvedFrame)],
+) -> Option<(Vec3, Vec3)> {
     let (sketch, region) = state.picked_regions.last()?;
     let (_, _, profile) = state.sketch_profiles.iter().find(|(id, ..)| id == sketch)?;
     let probe = profile
         .covered_by(region)
         .first()
         .map_or(region.probe, |r| r.probe);
-    let (_, frame) = mesh.sketch_frames.iter().find(|(id, _)| id == sketch)?;
+    let (_, frame) = sketch_frames.iter().find(|(id, _)| id == sketch)?;
     let world = frame.origin + frame.x_axis * probe.x + frame.y_axis * probe.y;
     #[allow(clippy::cast_possible_truncation, reason = "the viewport draws in f32")]
     let lift = |v: [f64; 3]| Vec3::new(v[0] as f32, v[1] as f32, v[2] as f32);
