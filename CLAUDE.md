@@ -163,6 +163,11 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
 - A blank or unchanged screenshot is a finding, not a failure to test. Compare
   against what the change should look like.
 - Kill leftover instances before relaunching: `pkill -f target/debug/cadara`.
+- A model build that takes longer than a frame runs on its own thread
+  (`crates/cadara/src/builds.rs`, `docs/specs/background-rebuild.md`) while
+  the view keeps the model it showed. `shot`, `dump` and `meshdump` wait
+  for the builds the lines before them start to land, also in the same
+  command file (at most 5 s, `docs/debug-driver.md`).
 
 ### Viewport interaction semantics
 
