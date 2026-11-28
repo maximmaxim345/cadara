@@ -102,8 +102,9 @@ In sketch mode the header replaces the Document and Create groups with:
 - Degrees of freedom: dialog line `Not fully defined: 7 free` (tooltip "The
   sketch can still move or resize in 7 ways. Add dimensions or constraints
   until it is fully defined"), `Fully defined` with a check, or `Over
-  defined` in `DANGER` with the conflicting constraints highlighted. The
-  suggestion bar reads the same line while nothing is selected.
+  defined` in `DANGER` with the conflicting constraints highlighted
+  (section 3, "Over defined sketches"). The suggestion bar reads the same
+  line while nothing is selected.
 - A closed profile (curves joined end to end without a branch) that
   crosses or touches itself warns in the dialog's status block and on its
   Design tree row: "The profile crosses itself, check its dimensions." Its
@@ -188,6 +189,48 @@ Both directions:
     "This would over define the sketch (conflicts with Perpendicular 2)".
 17. Redundant constraints (already implied, like Horizontal on a line that is
     already Horizontal) are not added. The prompt says "Already horizontal".
+
+### Over defined sketches
+
+Rule 16 keeps new constraints from over defining a sketch, but a typed
+value, a parameter or the model under a projected edge can still leave
+constraints that contradict each other (the sketch no longer solves) or
+repeat each other (one follows from the others). The sketch then names
+the constraints that cause it, so nobody searches the whole sketch.
+
+18. The conflicting constraints are the constraints whose removal alone
+    makes the sketch solve without repeats, like SolidWorks' conflicting
+    relations. A rectangle whose top side repeats its width names both
+    widths and the two verticals between them, a triangle dimensioned on
+    all three sides with a 30 degree angle its lengths don't allow names
+    the angle and the lengths, not the Horizontal or the Coincident that
+    place it. Only the constraints the failed solve leaves its gap on, or
+    whose equations repeat each other, are tried first, so one the failed
+    solve still meets may go unnamed: a Horizontal that helps only by
+    letting the longer side tilt, or one of that triangle's lengths at
+    some sizes. When no single
+    removal is enough (two separate conflicts), every conflict names a
+    smallest set of its own, each of whose constraints resolves that
+    conflict. Such a set keeps user constraints over automatic ones and
+    newer over older ones. Driven dimensions never conflict. The search
+    has a fixed amount of solver work, so a large sketch may name only
+    some of its conflicting constraints, or none.
+19. Their glyphs show in `DANGER` without hover and with `Show all
+    constraints` off, their dimension values draw as pills outlined and
+    lettered in `DANGER`, and the curves they hold draw in `DANGER`.
+20. The sketch dialog's status block says "These constraints over define
+    the sketch. Remove or change one:" with one `DANGER` pill per
+    conflicting constraint, named "Vertical 2" or, for a dimension, by its
+    kind and value as its pill shows it ("Distance 20 mm"). Hovering a pill
+    highlights its geometry like hovering its glyph. Clicking a constraint
+    selects it like a click on its glyph, with its Remove beside the glyph,
+    clicking a dimension opens its value like a click on its pill. The line
+    replaces the walk's "do not solve with these dimension values" error
+    and its error for projected geometry, which say the same.
+21. Rule 16 names the constraints a refused one conflicts with by the same
+    rule 18 and the same names: "This would over define the sketch
+    (conflicts with Distance 20 mm, Vertical 2)". Their glyphs and pills
+    flash in `DANGER` with the notice.
 
 ## 4. The ruler and dimensions
 
