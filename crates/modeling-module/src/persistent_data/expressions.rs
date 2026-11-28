@@ -43,9 +43,8 @@ impl PersistentData {
         )
     }
 
-    /// Steps using parameter `name` directly or through other parameters, with `draft` in place of its step.
-    #[must_use]
-    pub fn parameter_uses(&self, name: &str, draft: Option<&Step>) -> Vec<Uuid> {
+    /// `name` and the parameters reading it directly or through other parameters.
+    fn reading(&self, name: &str) -> Vec<String> {
         let mut using = vec![name.to_string()];
         loop {
             let more: Vec<String> = self
@@ -60,10 +59,16 @@ impl PersistentData {
                 .map(|p| p.name.clone())
                 .collect();
             if more.is_empty() {
-                break;
+                return using;
             }
             using.extend(more);
         }
+    }
+
+    /// Steps using parameter `name` directly or through other parameters, with `draft` in place of its step.
+    #[must_use]
+    pub fn parameter_uses(&self, name: &str, draft: Option<&Step>) -> Vec<Uuid> {
+        let using = self.reading(name);
         let new_draft = draft.filter(|d| self.steps.iter().all(|s| s.id != d.id));
         self.steps
             .iter()
