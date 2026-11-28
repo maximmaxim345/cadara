@@ -35,13 +35,22 @@ impl NameRegistry {
     /// The first name, in registration order, holding `sub`.
     #[must_use]
     pub fn name_of(&self, sub: &Shape) -> Option<&TopoName> {
+        self.live_of(sub).map(|(name, _)| name)
+    }
+
+    /// The name [`Self::name_of`] gives `sub`, with the fingerprint registered for `sub`.
+    #[must_use]
+    pub fn live_of(&self, sub: &Shape) -> Option<(&TopoName, Fingerprint)> {
         self.by_shape
             .get(&sub.identity_hash())?
             .iter()
-            .copied()
-            .filter(|&index| self.entries[index].1.iter().any(|s| s.shape.is_same(sub)))
-            .min()
-            .map(|index| &self.entries[index].0)
+            .filter_map(|&index| {
+                let (name, live) = &self.entries[index];
+                let held = live.iter().find(|s| s.shape.is_same(sub))?;
+                Some((index, name, held.fingerprint))
+            })
+            .min_by_key(|(index, ..)| *index)
+            .map(|(_, name, fingerprint)| (name, fingerprint))
     }
 
     /// Registers a subshape created by the current step. Ignores duplicates under
