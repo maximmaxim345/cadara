@@ -42,17 +42,21 @@ Changing the plane later: the dialog's `Plane` row shows the chosen plane as a
 selection chip (`selection_field`), clicking it re-enters "choose plane".
 Geometry keeps its 2D coordinates on the new plane.
 
-Offset: the dialog has an `Offset from plane` field (0 mm by default) under
-`Plane`. Positive moves along the plane normal, shown by a small arrow at the
-plane center while the field has focus. This replaces the unlabeled field.
-Later, a dedicated `Plane` feature covers offsets from faces and angles
-(Fusion "Offset Plane").
+Offset: the dialog has one `Offset` field (0 mm by default) under `Plane`
+and its XY, XZ and YZ buttons, for every plane the sketch sits on: an origin
+plane, a datum plane or a flat face. Positive moves the sketch along the
+plane's normal (out of the solid for a face). It takes expressions and
+parameters like every number field. The offset belongs to the sketch, not to
+the picked plane: picking another plane keeps it, and a face plane keeps it
+when a rebuild moves the face. Setting it is one step of the sketch's own
+undo history. It has no drag handle, since sketch mode looks straight onto
+the plane and a handle along the normal would point at the camera.
 
 ```
 choose plane                            sketching
 ┌ Sketch 2 ───────────────────┐        ┌ Sketch 2 ───────────────────┐
 │ Pick a plane or a flat face │        │ Plane   [ XY plane      ✕ ] │
-│ in the view.                │        │ Offset from plane [ 0 mm  ] │
+│ in the view.                │        │ Offset            [ 0 mm  ] │
 │ Plane   [ nothing picked  ] │        │ Not fully defined: 7 free   │
 │                             │        │ ☐ Show all constraints      │
 ├──────────────┬──────────────┤        ├──────────────┬──────────────┤
@@ -273,8 +277,8 @@ in-progress visibility work.
 Rule: no number appears without a label and a unit, before, during and after
 editing.
 
-- Every numeric input is a `value_field`: label left ("Depth", "Offset from
-  plane", "Angle", "Thickness", "Diameter"), field right, unit shown as a grey
+- Every numeric input is a `value_field`: label left ("Depth", "Offset",
+  "Angle", "Thickness", "Diameter"), field right, unit shown as a grey
   suffix inside the field ("10 mm", "360 °"). The placeholder never replaces
   the label.
 - After commit the field keeps showing the value with its unit. No
