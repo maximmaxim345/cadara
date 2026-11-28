@@ -231,6 +231,8 @@ fn contradicting_constraints_mark_their_curves() {
     let definition = sketch_definition(&sketch);
     assert!(definition.defined.is_empty());
     assert!(definition.conflicting.contains(&Uuid::from_u128(12)));
+    // The right Vertical resolves it too by letting that side tilt, which the search tries only when no suspect resolves it.
+    assert_eq!(definition.conflicts, [22, 26, 27].map(Uuid::from_u128));
 }
 
 #[test]
@@ -526,6 +528,59 @@ fn an_arc_ending_exactly_tangent_on_a_line_reads_fully_defined() {
     assert_eq!(
         solve_sketch(&sketch, None).state,
         Some(ConstraintState::FullyConstrained)
+    );
+}
+
+#[test]
+fn a_coincident_a_tangent_touches_through_is_named_only_when_removing_it_resolves() {
+    let line = |id: u128, start: u128, end: u128| {
+        (
+            Uuid::from_u128(id),
+            SketchEntity::Line {
+                start: Uuid::from_u128(start),
+                end: Uuid::from_u128(end),
+            },
+        )
+    };
+    let sketch = Sketch {
+        points: vec![
+            at(1, 0.0, 0.0, true),
+            at(2, 5.0, 0.0, false),
+            at(3, 0.0, 5.0, false),
+            at(4, 0.0, 5.0, false),
+            at(5, 4.0, 5.0, false),
+        ],
+        entities: vec![arc(11, 1, 2, 3), line(12, 4, 5)],
+        constraints: vec![
+            (
+                Uuid::from_u128(21),
+                SketchConstraint::Coincident {
+                    a: Uuid::from_u128(3),
+                    b: Uuid::from_u128(4),
+                },
+            ),
+            (Uuid::from_u128(22), tangent(12, 11)),
+            (Uuid::from_u128(23), radius(11, 5.0)),
+            (
+                Uuid::from_u128(24),
+                SketchConstraint::Distance {
+                    a: Uuid::from_u128(1),
+                    b: Uuid::from_u128(5),
+                    value: 3.0,
+                    axis: DistanceAxis::Aligned,
+                },
+            ),
+        ],
+        automatic: vec![
+            (Uuid::from_u128(21), Uuid::from_u128(3)),
+            (Uuid::from_u128(22), Uuid::from_u128(11)),
+        ],
+        ..Sketch::default()
+    };
+    // Without the Coincident the line still touches the circle, so its far end stays 5 from the center.
+    assert_eq!(
+        sketch_definition(&sketch).conflicts,
+        [22, 23, 24].map(Uuid::from_u128)
     );
 }
 

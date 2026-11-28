@@ -7,7 +7,7 @@ use super::sketch::{
 use crate::operation::sketch_pattern::{copy_id, row_counts, PatternKind};
 use crate::operation::Operation;
 use sketch_solver::{
-    Constraint, ConstraintState, Kept, PointHandle, ScalarHandle, SolveStatus, System,
+    Constraint, ConstraintState, Kept, PointHandle, ScalarHandle, SolveStatus, Swap, System,
 };
 use std::collections::hash_map::Entry;
 use std::collections::HashMap;
@@ -61,6 +61,8 @@ struct Translated {
     points: HashMap<Uuid, PointHandle>,
     /// Radius scalar of every circle and arc.
     scalars: HashMap<Uuid, ScalarHandle>,
+    /// The solver constraint index of each translated sketch constraint, in sketch order.
+    constraints: Vec<(Uuid, usize)>,
 }
 
 fn translate(sketch: &Sketch, fixed_radii: &HashSet<Uuid>) -> Translated {
@@ -149,18 +151,115 @@ fn translate(sketch: &Sketch, fixed_radii: &HashSet<Uuid>) -> Translated {
     }
 
     // Constraints referencing missing ids are skipped, data may be mid-edit.
-    for (_, constraint) in sketch
+    let mut constraints = Vec::new();
+    for (id, constraint) in sketch
         .constraints
         .iter()
         .filter(|(id, _)| !sketch.is_driven(*id))
     {
+        let index = sys.constraint_count();
         translate_constraint(sketch, &points, &scalars, constraint, &mut sys);
+        if sys.constraint_count() > index {
+            constraints.push((*id, index));
+        }
     }
     Translated {
         sys,
         points,
         scalars,
+        constraints,
     }
+}
+
+/// The constraints of `sketch` that over define it, see [`System::conflicts`], among those `blamed` takes, automatic ones leaving a smallest set first.
+fn conflicts(sketch: &Sketch, blamed: impl Fn(Uuid) -> bool) -> Vec<Uuid> {
+    let translated = translate(sketch, &HashSet::new());
+    let index = |translated: &Translated, id: Uuid| {
+        translated
+            .constraints
+            .iter()
+            .find(|(c, _)| *c == id)
+            .map(|(_, index)| *index)
+    };
+    let mut swaps = Vec::new();
+    for (holder, without, tangents) in touch_holders(sketch) {
+        // Both translations add the same points and radii in the same order, so the form's handles hold here.
+        let alone = translate(&without, &HashSet::new());
+        for tangent in tangents {
+            if let (Some(dropped), Some(at), Some(other)) = (
+                index(&translated, holder),
+                index(&translated, tangent),
+                index(&alone, tangent),
+            ) {
+                swaps.push(Swap {
+                    dropped,
+                    index: at,
+                    form: alone.sys.constraint(other).clone(),
+                });
+            }
+        }
+    }
+    let mut candidates: Vec<(Uuid, usize)> = translated
+        .constraints
+        .iter()
+        .copied()
+        .filter(|(id, _)| blamed(*id))
+        .collect();
+    candidates.sort_by_key(|(id, _)| !sketch.is_automatic(*id));
+    let indices: Vec<usize> = candidates.iter().map(|(_, index)| *index).collect();
+    let found = translated.sys.conflicts(&indices, &swaps);
+    translated
+        .constraints
+        .into_iter()
+        .filter(|(_, index)| found.contains(index))
+        .map(|(id, _)| id)
+        .collect()
+}
+
+/// The constraints a Tangent finds the point its curves touch at through, each with the sketch without it and the Tangents whose touch it changes.
+fn touch_holders(sketch: &Sketch) -> Vec<(Uuid, Sketch, Vec<Uuid>)> {
+    let tangents: Vec<(Uuid, Uuid, Uuid)> = sketch
+        .constraints
+        .iter()
+        .filter_map(|(id, c)| match *c {
+            SketchConstraint::Tangent { a, b, .. } => Some((*id, a, b)),
+            _ => None,
+        })
+        .collect();
+    if tangents.is_empty() {
+        return vec![];
+    }
+    let touches = |sketch: &Sketch| -> Vec<Option<Uuid>> {
+        tangents
+            .iter()
+            .map(|&(_, a, b)| touch_point(sketch, a, b))
+            .collect()
+    };
+    let touching = touches(sketch);
+    sketch
+        .constraints
+        .iter()
+        .filter(|(id, c)| {
+            matches!(
+                c,
+                SketchConstraint::Coincident { .. }
+                    | SketchConstraint::PointOnEntity { .. }
+                    | SketchConstraint::Midpoint { .. }
+            ) && !sketch.is_driven(*id)
+        })
+        .filter_map(|(id, _)| {
+            let mut without = sketch.clone();
+            without.constraints.retain(|(c, _)| c != id);
+            let changed: Vec<Uuid> = touches(&without)
+                .into_iter()
+                .zip(&touching)
+                .zip(&tangents)
+                .filter(|((after, before), _)| after != *before)
+                .map(|(_, &(tangent, _, _))| tangent)
+                .collect();
+            (!changed.is_empty()).then_some((*id, without, changed))
+        })
+        .collect()
 }
 
 /// Adds the copy points of every pattern as points computed from their sources.
@@ -703,6 +802,18 @@ fn trial(sketch: &Sketch, changes: &[SketchChange], solve: fn(&Sketch) -> Solved
     Trial::Constrains
 }
 
+/// Whether each of `changes`, added one after another, takes freedom from the sketch.
+#[must_use]
+pub fn constrains(sketch: &Sketch, changes: &[SketchChange]) -> bool {
+    trial(sketch, changes, plain) == Trial::Constrains
+}
+
+/// Whether one of `changes`, added one after another, follows from the constraints before it.
+#[must_use]
+pub fn implied(sketch: &Sketch, changes: &[SketchChange]) -> bool {
+    trial(sketch, changes, plain) == Trial::Implied
+}
+
 /// Classifies adding `changes`, naming the constraints a contradiction comes from.
 #[must_use]
 pub fn classify_addition(sketch: &Sketch, changes: &[SketchChange]) -> Addition {
@@ -710,19 +821,15 @@ pub fn classify_addition(sketch: &Sketch, changes: &[SketchChange]) -> Addition 
         Trial::Constrains => Addition::Constrains,
         Trial::Implied => Addition::Implied,
         Trial::Inconsistent => Addition::Inconsistent,
-        Trial::Conflicts => Addition::Conflicts(
-            sketch
-                .constraints
-                .iter()
-                .map(|(id, _)| *id)
-                .filter(|id| !sketch.is_driven(*id))
-                .filter(|id| {
-                    let mut without = sketch.clone();
-                    without.constraints.retain(|(i, _)| i != id);
-                    trial(&without, changes, plain) == Trial::Constrains
-                })
-                .collect(),
-        ),
+        Trial::Conflicts => {
+            let mut added = sketch.clone();
+            for change in changes {
+                added.apply_change(change.clone());
+            }
+            Addition::Conflicts(conflicts(&added, |id| {
+                sketch.constraints.iter().any(|(i, _)| *i == id) && !sketch.is_driven(id)
+            }))
+        }
     }
 }
 
@@ -1625,8 +1732,7 @@ pub fn driving_changes(sketch: &Sketch, id: Uuid, value: f64) -> Option<Vec<Sket
     let drive = SketchChange::SetDriven { id, driven: false };
     let mut valued = sketch.clone();
     valued.apply_change(set.clone());
-    (classify_addition(&valued, std::slice::from_ref(&drive)) == Addition::Constrains)
-        .then(|| vec![set, drive])
+    constrains(&valued, std::slice::from_ref(&drive)).then(|| vec![set, drive])
 }
 
 /// Which curves the constraints hold in place or contradict.
@@ -1636,6 +1742,8 @@ pub struct SketchDefinition {
     pub defined: Vec<Uuid>,
     /// Entities constrained by constraints that contradict or repeat others.
     pub conflicting: Vec<Uuid>,
+    /// The constraints that over define the sketch, see [`System::conflicts`].
+    pub conflicts: Vec<Uuid>,
 }
 
 /// Whether the sketch solves without contradicting or repeating constraints.
@@ -1653,19 +1761,16 @@ pub fn sketch_definition(sketch: &Sketch) -> SketchDefinition {
         sys,
         points,
         scalars,
+        ..
     }) = consistent(sketch)
     else {
+        let conflicts = conflicts(sketch, |_| true);
         let mut conflicting = vec![];
-        for (id, constraint) in sketch
+        for (_, constraint) in sketch
             .constraints
             .iter()
-            .filter(|(id, _)| !sketch.is_driven(*id))
+            .filter(|(id, _)| conflicts.contains(id))
         {
-            let mut without = sketch.clone();
-            without.constraints.retain(|(i, _)| i != id);
-            if consistent(&without).is_none() {
-                continue;
-            }
             for reference in constraint.refs() {
                 conflicting.extend(
                     sketch
@@ -1683,6 +1788,7 @@ pub fn sketch_definition(sketch: &Sketch) -> SketchDefinition {
         return SketchDefinition {
             defined: vec![],
             conflicting,
+            conflicts,
         };
     };
     let determined = sys.determined();
@@ -1704,5 +1810,6 @@ pub fn sketch_definition(sketch: &Sketch) -> SketchDefinition {
     SketchDefinition {
         defined,
         conflicting: vec![],
+        conflicts: vec![],
     }
 }
