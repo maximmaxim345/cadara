@@ -1,10 +1,11 @@
 use crate::expression::ExpressionError;
 use crate::operation::sketch::ComputeRegionsError;
 use crate::persistent_data::ModelingTransaction;
+use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 /// A step that could not be applied. The walk skips it and continues.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StepError {
     pub step: Uuid,
     pub error: WalkError,
@@ -22,7 +23,7 @@ impl std::fmt::Display for StepError {
 }
 
 /// A step that applied but likely not as meant.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StepWarning {
     pub step: Uuid,
     pub message: String,
@@ -32,7 +33,7 @@ pub struct StepWarning {
     pub pick_again: Option<WalkError>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
 pub enum WalkError {
     #[error(transparent)]
     Input(#[from] InputError),
@@ -90,22 +91,25 @@ impl WalkError {
 }
 
 /// Why a typed input does not evaluate.
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
 pub enum InputError {
     #[error("{label}: {error}")]
     Expression {
-        label: &'static str,
+        #[serde(deserialize_with = "crate::transfer::label")]
+        label: crate::transfer::Label,
         error: ExpressionError,
     },
     #[error("{label}: {hint}")]
     OutOfRange {
-        label: &'static str,
-        hint: &'static str,
+        #[serde(deserialize_with = "crate::transfer::label")]
+        label: crate::transfer::Label,
+        #[serde(deserialize_with = "crate::transfer::label")]
+        hint: crate::transfer::Label,
     },
 }
 
 /// Why a sketch plane does not resolve.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
 pub enum PlaneError {
     #[error("The datum plane this step uses is no longer in the model. Pick another plane.")]
     MissingDatum,
@@ -114,7 +118,7 @@ pub enum PlaneError {
 }
 
 /// Why a rotation or direction axis does not resolve.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
 pub enum AxisError {
     #[error("The datum plane of the axis is no longer in the model. Pick another axis.")]
     MissingDatum,
@@ -135,7 +139,7 @@ pub enum AxisError {
 }
 
 /// Why an extent does not resolve to distances.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
 pub enum ExtentError {
     #[error("The depth is 0. Enter another depth.")]
     Zero,
@@ -154,7 +158,7 @@ pub enum ExtentError {
 }
 
 /// Why the regions of a sketch could not be built or projected into.
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
 pub enum SketchError {
     #[error(transparent)]
     Plane(#[from] PlaneError),
@@ -174,14 +178,14 @@ pub enum SketchError {
 }
 
 /// Why a model edge can't be projected into a sketch.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
 pub enum ProjectionError {
     #[error("This edge projects to a curve that is not a line, circle or arc, which a sketch can't hold.")]
     Unsupported,
 }
 
 /// A feature that turns sketch profiles into a tool solid.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ProfileFeature {
     Extrude,
     Revolve,
@@ -201,7 +205,7 @@ impl std::fmt::Display for ProfileFeature {
 }
 
 /// Why an extrude, revolve, sweep or loft could not be applied.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
 pub enum ProfileError {
     #[error("The sketch of this {0} was deleted. Pick other regions.")]
     MissingSketch(ProfileFeature),
@@ -262,7 +266,7 @@ pub enum ProfileError {
 }
 
 /// A length the user can type, held in whole nanometres and shown rounded to two significant digits.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Length(u64);
 
 impl Length {
@@ -296,7 +300,7 @@ impl std::fmt::Display for Length {
 }
 
 /// The picked edge a failure names, `None` when the edges were not picked one by one.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PickedEdge(pub Option<usize>);
 
 impl std::fmt::Display for PickedEdge {
@@ -309,7 +313,7 @@ impl std::fmt::Display for PickedEdge {
 }
 
 /// Where a fillet or chamfer that reaches a corner it can't end at runs into it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Corner {
     pub edge: PickedEdge,
     /// The corner lies on the edges running smoothly on from the picked edge, which the feature follows.
@@ -329,7 +333,7 @@ impl Corner {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
 pub enum FilletError {
     #[error("The picked edges are no longer in the model. Pick the edges again.")]
     MissingTarget,
@@ -363,7 +367,7 @@ pub enum FilletError {
     KernelOnEdge,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
 pub enum ChamferError {
     #[error("The picked edges are no longer in the model. Pick the edges again.")]
     MissingTarget,
@@ -401,7 +405,7 @@ pub enum ChamferError {
     KernelOnEdge,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
 pub enum ShellError {
     #[error("Shell needs a body to hollow. Make a body first.")]
     NoBody,
@@ -421,7 +425,7 @@ pub enum ShellError {
     Kernel,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
 pub enum HoleError {
     #[error("Hole needs a body to cut into. Make a body first.")]
     NoBody,
@@ -433,7 +437,7 @@ pub enum HoleError {
     Kernel,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
 pub enum PatternError {
     #[error("A picked feature is no longer before the pattern. Pick the features again.")]
     MissingSource,
@@ -455,7 +459,7 @@ pub enum PatternError {
     Boolean,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
 pub enum MoveError {
     #[error("The body to move is no longer in the model.")]
     MissingBody,
@@ -464,7 +468,7 @@ pub enum MoveError {
 }
 
 /// Why an import step brings in no solids.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
 pub enum ImportError {
     #[error("The imported file is missing from this project.")]
     MissingFile,

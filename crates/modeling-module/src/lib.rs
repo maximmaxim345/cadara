@@ -21,6 +21,7 @@ mod shared_data;
 pub mod snap;
 pub mod step_error;
 pub mod topo;
+pub mod transfer;
 mod walk;
 
 #[derive(Debug, Clone, Default)]

@@ -212,7 +212,7 @@ impl Hash for PlaneFrame {
 }
 
 /// A resolved world-space sketch coordinate frame.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ResolvedFrame {
     pub origin: Point3<f64>,
     pub x_axis: Vector3<f64>,
@@ -1441,7 +1441,7 @@ pub struct BoundaryEdge {
 }
 
 /// Error computing the enclosed regions of a sketch.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
 pub enum ComputeRegionsError {
     #[error(
         "A closed loop of curves could not make a region. Check it for gaps or overlapping curves."

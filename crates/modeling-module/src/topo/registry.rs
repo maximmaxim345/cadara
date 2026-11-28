@@ -84,6 +84,19 @@ impl NameRegistry {
         }
     }
 
+    pub(crate) fn entries(&self) -> &[(TopoName, Vec<LiveSubshape>)] {
+        &self.entries
+    }
+
+    pub(crate) fn from_entries(entries: Vec<(TopoName, Vec<LiveSubshape>)>) -> Self {
+        let mut registry = Self {
+            entries,
+            ..Self::default()
+        };
+        registry.reindex();
+        registry
+    }
+
     /// Rebuilds the lookups after `entries` changed as a whole.
     fn reindex(&mut self) {
         self.by_name.clear();

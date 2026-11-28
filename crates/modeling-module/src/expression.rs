@@ -150,7 +150,7 @@ impl Parameter {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, thiserror::Error)]
 pub enum ExpressionError {
     #[error("This is not a number or expression.")]
     Invalid,
@@ -159,7 +159,7 @@ pub enum ExpressionError {
     #[error("Parameter \u{201c}{0}\u{201d} depends on itself.")]
     Cycle(String),
     #[error("This is not {0}.")]
-    WrongKind(&'static str),
+    WrongKind(#[serde(deserialize_with = "crate::transfer::label")] crate::transfer::Label),
     #[error("This divides by zero.")]
     DivisionByZero,
     #[error("Put the unit on the whole value, like (10 / 2) mm.")]

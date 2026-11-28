@@ -76,7 +76,7 @@ impl ModelProjection {
 }
 
 /// A reference image placed in the world.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct PlacedImage {
     pub image: project::AttachmentId,
     pub frame: ResolvedFrame,
@@ -98,7 +98,7 @@ pub struct ToolPreview {
 }
 
 /// Where a previewed step's first number ends in the world, for its drag handle.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum HandleAnchor {
     /// A length ends at `origin + direction * length`.
     Arrow {

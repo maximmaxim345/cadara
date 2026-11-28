@@ -1,0 +1,318 @@
+//! Built models as bytes, to hand them to another instance of the same build.
+//!
+//! A message holds every shape of its models as the children of one kernel
+//! compound, so subshapes shared between them stay shared when read back, and
+//! the rest as JSON naming each shape by its index among those children.
+
+use crate::body::{Body, BodyId};
+use crate::built_model::{BuiltModel, HandleAnchor, PlacedImage, ToolPreview};
+use crate::occurrence::Occurrence;
+use crate::operation::sketch::{ResolvedFrame, Sketch};
+use crate::step_error::{StepError, StepWarning};
+use crate::topo::name::{Fingerprint, TopoName};
+use crate::topo::registry::{LiveSubshape, NameRegistry};
+use nalgebra::Isometry3;
+use occara::shape::{Compound, OperationError, Shape};
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Deserializer, Serialize};
+use std::collections::{BTreeSet, HashMap};
+use std::sync::{Arc, Mutex};
+use uuid::Uuid;
+
+/// Where a model sits in a message.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct ModelIndex(usize);
+
+/// Writes built models and the shapes they hold into one message.
+#[derive(Debug, Default)]
+pub struct Writer {
+    shapes: Vec<Shape>,
+    models: Vec<Model>,
+    /// The models written, kept alive so their addresses stay theirs.
+    kept: Vec<Arc<BuiltModel>>,
+    /// Index in `models` of each written model, by its address.
+    written: HashMap<usize, usize>,
+}
+
+impl Writer {
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Writes `model` and the sources it places, each model once however often it is passed.
+    pub fn model(&mut self, model: &Arc<BuiltModel>) -> ModelIndex {
+        let address = Arc::as_ptr(model).addr();
+        if let Some(&index) = self.written.get(&address) {
+            return ModelIndex(index);
+        }
+        let occurrences = model
+            .occurrences
+            .iter()
+            .map(|occurrence| PlacedSource {
+                id: occurrence.id,
+                source: self.model(&occurrence.source),
+                placement: occurrence.placement,
+                grounded: occurrence.grounded,
+            })
+            .collect();
+        let written = Model {
+            shape: self.shape(&model.shape),
+            occurrences,
+            names: model
+                .names
+                .entries()
+                .iter()
+                .map(|(name, live)| {
+                    let live = live
+                        .iter()
+                        .map(|live| (self.shape(&live.shape), live.fingerprint))
+                        .collect();
+                    (name.clone(), live)
+                })
+                .collect(),
+            errors: model.errors.clone(),
+            warnings: model.warnings.clone(),
+            sketch_frames: model.sketch_frames.clone(),
+            sketches: model.sketches.clone(),
+            datum_frames: model.datum_frames.clone(),
+            images: model.images.clone(),
+            bodies: model
+                .bodies
+                .iter()
+                .map(|body| WrittenBody {
+                    id: body.id.clone(),
+                    number: body.number,
+                    label: body.label.clone(),
+                    shape: self.shape(&body.shape),
+                })
+                .collect(),
+            preview: model.preview.as_ref().map(|preview| Preview {
+                added: preview.added.iter().map(|s| self.shape(s)).collect(),
+                removed: preview.removed.iter().map(|s| self.shape(s)).collect(),
+                handle: preview.handle,
+            }),
+        };
+        self.models.push(written);
+        self.kept.push(Arc::clone(model));
+        let index = self.models.len() - 1;
+        self.written.insert(address, index);
+        ModelIndex(index)
+    }
+
+    fn shape(&mut self, shape: &Shape) -> usize {
+        self.shapes.push(shape.clone());
+        self.shapes.len() - 1
+    }
+
+    /// The message holding `content`, which names the written models by their [`ModelIndex`].
+    ///
+    /// # Errors
+    /// Returns [`OperationError`] when the kernel can't write the shapes.
+    ///
+    /// # Panics
+    /// When `content` has no JSON form, such as a map with keys other than strings.
+    pub fn finish<T: Serialize>(self, content: &T) -> Result<Vec<u8>, OperationError> {
+        let json = serde_json::to_vec(&Message {
+            models: self.models,
+            content,
+        })
+        .expect("models and their content serialize to JSON");
+        let mut all = Compound::builder();
+        for shape in &self.shapes {
+            all.add(shape);
+        }
+        let shapes = all.build().write_binary()?;
+        let mut bytes = Vec::with_capacity(8 + json.len() + shapes.len());
+        bytes.extend_from_slice(&(json.len() as u64).to_le_bytes());
+        bytes.extend_from_slice(&json);
+        bytes.extend_from_slice(&shapes);
+        Ok(bytes)
+    }
+}
+
+/// The models of a message [`Writer::finish`] wrote.
+#[derive(Debug)]
+pub struct Reader {
+    models: Vec<Arc<BuiltModel>>,
+}
+
+/// Error of [`Reader::read`].
+#[derive(Debug, thiserror::Error)]
+pub enum ReadError {
+    #[error("The message is cut short.")]
+    Short,
+    #[error("The message is not valid: {0}.")]
+    Json(#[from] serde_json::Error),
+    #[error("The message names a shape or model it does not hold.")]
+    Index,
+    #[error(transparent)]
+    Shapes(#[from] OperationError),
+}
+
+impl Reader {
+    /// Reads a message that [`Writer::finish`] of this same build wrote, with its content.
+    ///
+    /// # Errors
+    /// Returns [`ReadError`] when the message is cut short, its JSON is not one
+    /// `Writer` writes or the kernel can't read its shapes.
+    pub fn read<T: DeserializeOwned>(bytes: &[u8]) -> Result<(Self, T), ReadError> {
+        let (length, rest) = bytes.split_first_chunk::<8>().ok_or(ReadError::Short)?;
+        let length = usize::try_from(u64::from_le_bytes(*length)).map_err(|_| ReadError::Short)?;
+        if rest.len() < length {
+            return Err(ReadError::Short);
+        }
+        let (json, shapes) = rest.split_at(length);
+        let message: Message<T> = serde_json::from_slice(json)?;
+        let shapes = Shape::read_binary(shapes)?.children();
+        let mut reader = Self { models: Vec::new() };
+        for model in message.models {
+            let model = reader.build(model, &shapes).ok_or(ReadError::Index)?;
+            reader.models.push(Arc::new(model));
+        }
+        Ok((reader, message.content))
+    }
+
+    #[must_use]
+    pub fn model(&self, index: ModelIndex) -> Option<&Arc<BuiltModel>> {
+        self.models.get(index.0)
+    }
+
+    fn build(&self, model: Model, shapes: &[Shape]) -> Option<BuiltModel> {
+        let shape = |index: usize| shapes.get(index).cloned();
+        let occurrences = model
+            .occurrences
+            .into_iter()
+            .map(|placed| {
+                Some(Occurrence {
+                    id: placed.id,
+                    source: Arc::clone(self.model(placed.source)?),
+                    placement: placed.placement,
+                    grounded: placed.grounded,
+                })
+            })
+            .collect::<Option<_>>()?;
+        let names = model
+            .names
+            .into_iter()
+            .map(|(name, live)| {
+                let live = live
+                    .into_iter()
+                    .map(|(index, fingerprint)| {
+                        Some(LiveSubshape {
+                            shape: shape(index)?,
+                            fingerprint,
+                        })
+                    })
+                    .collect::<Option<_>>()?;
+                Some((name, live))
+            })
+            .collect::<Option<_>>()?;
+        let bodies = model
+            .bodies
+            .into_iter()
+            .map(|body| {
+                Some(Body {
+                    id: body.id,
+                    number: body.number,
+                    label: body.label,
+                    shape: shape(body.shape)?,
+                })
+            })
+            .collect::<Option<_>>()?;
+        let preview = match model.preview {
+            Some(preview) => Some(ToolPreview {
+                added: preview
+                    .added
+                    .into_iter()
+                    .map(shape)
+                    .collect::<Option<_>>()?,
+                removed: preview
+                    .removed
+                    .into_iter()
+                    .map(shape)
+                    .collect::<Option<_>>()?,
+                handle: preview.handle,
+            }),
+            None => None,
+        };
+        Some(BuiltModel {
+            shape: shape(model.shape)?,
+            occurrences,
+            names: NameRegistry::from_entries(names),
+            errors: model.errors,
+            warnings: model.warnings,
+            sketch_frames: model.sketch_frames,
+            sketches: model.sketches,
+            datum_frames: model.datum_frames,
+            images: model.images,
+            bodies,
+            preview,
+        })
+    }
+}
+
+#[derive(Serialize, Deserialize)]
+struct Message<T> {
+    models: Vec<Model>,
+    content: T,
+}
+
+/// A [`BuiltModel`] with shapes as indices among the message's shapes.
+#[derive(Debug, Serialize, Deserialize)]
+struct Model {
+    shape: usize,
+    occurrences: Vec<PlacedSource>,
+    names: Vec<(TopoName, Vec<(usize, Fingerprint)>)>,
+    errors: Vec<StepError>,
+    warnings: Vec<StepWarning>,
+    sketch_frames: Vec<(Uuid, ResolvedFrame)>,
+    sketches: Vec<(Uuid, Sketch)>,
+    datum_frames: Vec<(Uuid, ResolvedFrame)>,
+    images: Vec<(Uuid, PlacedImage)>,
+    bodies: Vec<WrittenBody>,
+    preview: Option<Preview>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct PlacedSource {
+    id: Uuid,
+    source: ModelIndex,
+    placement: Isometry3<f64>,
+    grounded: bool,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct WrittenBody {
+    id: BodyId,
+    number: u32,
+    label: Option<String>,
+    shape: usize,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct Preview {
+    added: Vec<usize>,
+    removed: Vec<usize>,
+    handle: Option<HandleAnchor>,
+}
+
+/// Text the code names as a literal, an alias working around serde's derive, which borrows every field spelled `&str`.
+pub type Label = &'static str;
+
+/// Reads a [`Label`], keeping one copy of each for the rest of the run.
+pub(crate) fn label<'de, D: Deserializer<'de>>(deserializer: D) -> Result<&'static str, D::Error> {
+    static LABELS: Mutex<BTreeSet<&'static str>> = Mutex::new(BTreeSet::new());
+    let label = String::deserialize(deserializer)?;
+    let mut labels = LABELS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let known = labels.get(label.as_str()).copied();
+    let known = known.unwrap_or_else(|| {
+        let leaked: &'static str = Box::leak(label.into_boxed_str());
+        labels.insert(leaked);
+        leaked
+    });
+    drop(labels);
+    Ok(known)
+}
