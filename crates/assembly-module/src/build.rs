@@ -3,7 +3,7 @@
 use crate::assembly::{Assembly, Instance, InstanceTarget};
 use crate::joint::{Joint, JointKind, Snap};
 use crate::joint_solver::{self, JointConstraint};
-use crate::session::AssemblySession;
+use crate::session::{splice, AssemblySession};
 use modeling_module::occurrence::{isometry, Occurrence};
 use modeling_module::persistent_data::BuiltModel;
 use modeling_module::placement::Placement;
@@ -84,7 +84,8 @@ pub(crate) struct AppliedJoint {
 
 impl Assembly {
     /// Places the instances and applies the joints in creation order. With a session, its
-    /// draft and dragged item are spliced in and its hidden instances are left out of the shape.
+    /// draft, dragged item and animated joints are spliced in and its hidden instances are
+    /// left out of the shape.
     #[must_use]
     pub fn build(&self, session: Option<&AssemblySession>, sources: &dyn Sources) -> BuiltAssembly {
         let mut instances = self.instances().to_vec();
@@ -94,6 +95,9 @@ impl Assembly {
         }
         if let Some(dragged) = session.and_then(|s| s.drag.as_ref()) {
             dragged.splice_into(&mut instances, &mut joints);
+        }
+        for played in session.iter().flat_map(|s| &s.animated) {
+            splice(&mut joints, played, |j| j.id);
         }
         let mut state = BuildState::default();
         for instance in &instances {

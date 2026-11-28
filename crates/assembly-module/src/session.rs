@@ -18,6 +18,8 @@ pub struct AssemblySession {
     pub draft_notice: Option<String>,
     /// The instance or joint a part drag in the view changes, as the drag leaves it so far.
     pub drag: Option<DraftItem>,
+    /// The joints an animation plays, at the values it shows now.
+    pub animated: Vec<Joint>,
 }
 
 /// An instance or joint open in its dialog, previewed by the build but not in the assembly until accepted.
@@ -201,7 +203,7 @@ impl AssemblyDraft {
     }
 }
 
-fn splice<T: Clone>(items: &mut Vec<T>, item: &T, id: impl Fn(&T) -> Uuid) {
+pub(crate) fn splice<T: Clone>(items: &mut Vec<T>, item: &T, id: impl Fn(&T) -> Uuid) {
     match items.iter_mut().find(|i| id(i) == id(item)) {
         Some(slot) => *slot = item.clone(),
         None => items.push(item.clone()),
@@ -225,6 +227,8 @@ pub enum SessionChange {
     ToggleHidden(Uuid),
     /// Shows the item a part drag changes as dragged, `None` when the drag ends.
     Drag(Option<DraftItem>),
+    /// Shows the joints an animation plays at these values, empty when it stops.
+    Animate(Vec<Joint>),
 }
 
 impl DataSection for AssemblySession {
@@ -273,6 +277,7 @@ impl DataSection for AssemblySession {
                 }
             }
             SessionChange::Drag(item) => self.drag = item,
+            SessionChange::Animate(joints) => self.animated = joints,
         }
     }
 
@@ -288,6 +293,7 @@ impl DataSection for AssemblySession {
             SessionChange::CloseDraft => "Close dialog",
             SessionChange::ToggleHidden(_) => "Toggle part visibility",
             SessionChange::Drag(_) => "Drag part",
+            SessionChange::Animate(_) => "Animate joints",
         }
         .into()
     }

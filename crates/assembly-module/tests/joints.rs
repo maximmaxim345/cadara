@@ -835,3 +835,31 @@ fn a_drag_about_the_joint_axis_turns_the_part_by_as_much() {
         }
     }
 }
+
+#[test]
+fn a_session_shows_its_animated_joints_in_place_of_the_stored_ones() {
+    let mut f = Fixture::cubes(&[(A, 0.0, true), (B, 5.0, false)]);
+    f.join(
+        JOINT,
+        Joint {
+            kind: JointKind::Slider,
+            ..stack(&f.source, B, A)
+        },
+    );
+    let stored = f.assembly.joint(Uuid::from_u128(JOINT)).unwrap().clone();
+    let mut played = stored.clone();
+    for change in stored.dragged(0.0, 3.0) {
+        played.apply_change(change);
+    }
+    let session = assembly_module::session::AssemblySession {
+        animated: vec![played],
+        ..Default::default()
+    };
+    let before = placed(&f.build(), B, [0.0, 0.0, 0.0]);
+    let shown = placed(
+        &f.assembly.build(Some(&session), &f.sources),
+        B,
+        [0.0, 0.0, 0.0],
+    );
+    assert!((shown - before).norm() > 2.9, "{before:?} {shown:?}");
+}
