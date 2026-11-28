@@ -763,8 +763,8 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   pick after two starts a new measurement, like Fusion. Sections are
   saved per user in `PersistentUserData`, outside undo like the camera.
   Each one is a row
-  with an eye in the Sections group under the Design timeline (a Sections
-  panel in an Assembly), shown once one exists. Shown sections cut
+  with an eye in the Sections panel, between Design and Parts in a Part and
+  after Joints in an Assembly, shown once one exists. Shown sections cut
   together, the view keeps what every plane keeps. At most six cut at once,
   the open draft first, and the rows of the others say so. Section (`V`)
   opens the panel on a new section, a double-click or the row menu (Edit,

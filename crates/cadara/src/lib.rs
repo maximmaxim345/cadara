@@ -206,6 +206,7 @@ impl App {
             reg,
             part_session: part::PartSession {
                 design_collapsed: false,
+                sections_collapsed: false,
                 parts_collapsed: false,
                 params_collapsed: false,
                 dialog_height: 0.0,

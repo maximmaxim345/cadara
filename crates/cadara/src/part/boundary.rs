@@ -206,11 +206,21 @@ impl PartWorkspace {
                     )],
                 )
             }),
-            side: vec![
-                self.design_panel(cx),
-                self.parts_panel(cx),
-                self.parameters_panel(cx),
-            ],
+            side: [
+                Some(self.design_panel(cx)),
+                self.analysis.sections_panel(
+                    &Self::user(cx).sections,
+                    Self::draft(cx).is_some(),
+                    cx.shared.sections_collapsed,
+                    Message::Panel(parts_panel::PanelMessage::ToggleSectionsPanel),
+                    Message::Analysis,
+                ),
+                Some(self.parts_panel(cx)),
+                Some(self.parameters_panel(cx)),
+            ]
+            .into_iter()
+            .flatten()
+            .collect(),
             view_controls: Some(Self::view_controls(cx)),
             dialog,
             overlays: overlays

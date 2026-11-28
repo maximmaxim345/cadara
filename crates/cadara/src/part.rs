@@ -203,6 +203,8 @@ impl PartWorkspace {
 pub struct PartSession {
     /// Design tree collapsed to its heading.
     pub design_collapsed: bool,
+    /// Sections panel collapsed to its heading.
+    pub sections_collapsed: bool,
     /// Parts panel collapsed to its heading.
     pub parts_collapsed: bool,
     /// Parameters panel collapsed to its heading.

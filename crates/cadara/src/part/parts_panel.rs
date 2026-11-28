@@ -21,6 +21,7 @@ use uuid::Uuid;
 pub enum PanelMessage {
     ToggleStepVisibility(Uuid),
     ToggleDesignPanel,
+    ToggleSectionsPanel,
     TogglePartsPanel,
     TogglePartVisibility(modeling_module::body::PartId),
     SelectPart(modeling_module::body::PartId),
@@ -256,6 +257,9 @@ impl PartWorkspace {
         match message {
             PanelMessage::ToggleDesignPanel => {
                 cx.shared.design_collapsed = !cx.shared.design_collapsed;
+            }
+            PanelMessage::ToggleSectionsPanel => {
+                cx.shared.sections_collapsed = !cx.shared.sections_collapsed;
             }
             PanelMessage::TogglePartsPanel => {
                 cx.shared.parts_collapsed = !cx.shared.parts_collapsed;

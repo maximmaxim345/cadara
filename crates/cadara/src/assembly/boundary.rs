@@ -116,29 +116,6 @@ struct KeptDraft {
 }
 
 impl AssemblyWorkspace {
-    /// The saved sections with their eyes, once there is one.
-    fn sections_panel<'a>(&'a self, cx: &ViewCx<'a>) -> Option<iced::Element<'a, Message>> {
-        let rows = self
-            .analysis
-            .section_rows(&Self::user(cx).sections, Self::draft(cx).is_some())?;
-        let rows = iced::widget::container(rows.map(Message::Analysis)).padding(iced::Padding {
-            left: icara::timeline::GUTTER,
-            ..iced::Padding::ZERO
-        });
-        Some(
-            icara::collapsible_panel(
-                "Sections",
-                cx.shared.sections_collapsed,
-                Message::ToggleSectionsPanel,
-                None,
-                rows,
-            )
-            .style(icara::theme::panel_translucent_style)
-            .width(iced::Length::Fill)
-            .into(),
-        )
-    }
-
     pub(crate) fn close_analysis(&mut self, cx: &ViewCx<'_>) {
         self.analysis.close_measure(cx.viewport);
         self.analysis.hide_section_panel(cx.viewport);
@@ -519,7 +496,13 @@ impl AssemblyWorkspace {
             side: [
                 Some(self.parts_panel(cx)),
                 Some(self.joints_panel(cx)),
-                self.sections_panel(cx),
+                self.analysis.sections_panel(
+                    &Self::user(cx).sections,
+                    Self::draft(cx).is_some(),
+                    cx.shared.sections_collapsed,
+                    Message::ToggleSectionsPanel,
+                    Message::Analysis,
+                ),
             ]
             .into_iter()
             .flatten()

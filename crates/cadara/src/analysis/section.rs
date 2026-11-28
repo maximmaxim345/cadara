@@ -478,6 +478,30 @@ impl Analysis {
         Some(iced::widget::column(rows).into())
     }
 
+    /// The Sections panel of `section_rows`, `None` while there are none.
+    pub fn sections_panel<'a, M: Clone + 'a>(
+        &'a self,
+        sections: &'a [SectionView],
+        locked: bool,
+        collapsed: bool,
+        on_toggle: M,
+        map: impl Fn(AnalysisMessage) -> M + 'a,
+    ) -> Option<iced::Element<'a, M>> {
+        let rows = self.section_rows(sections, locked)?;
+        let body = iced::widget::scrollable(iced::widget::container(rows.map(map)).padding(
+            iced::Padding {
+                left: icara::timeline::GUTTER,
+                ..iced::Padding::ZERO
+            },
+        ));
+        Some(
+            icara::collapsible_panel("Sections", collapsed, on_toggle, None, body)
+                .style(icara::theme::panel_translucent_style)
+                .width(iced::Length::Fill)
+                .into(),
+        )
+    }
+
     /// The open section row menu, kept inside `window`.
     pub fn section_menu<'a>(
         &'a self,
