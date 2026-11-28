@@ -43,16 +43,26 @@ fn run(&self, mesh: &RichMesh, sketch: &SketchDrawData, images: &ImageDrawData) 
     // Datum quads take their size from the model, so only their centers count.
     points.extend(sketch.datum_planes.iter().map(|q| (q[0] + q[2]) / 2.0));
     if let Some(active) = &sketch.sketch {
-        for (entity_id, _) in &active.sketch.entities {
-            for p in tessellate_entity(&active.sketch, *entity_id, &[], &[]).unwrap_or_default() {
-                let point = active.frame.lift(p);
-                #[allow(clippy::cast_possible_truncation)]
-                points.push(glam::Vec3::new(
-                    point.x() as f32,
-                    point.y() as f32,
-                    point.z() as f32,
-                ));
-            }
+        let curves = active.sketch.entities.iter().flat_map(|(entity_id, _)| {
+            tessellate_entity(&active.sketch, *entity_id, &[], &[]).unwrap_or_default()
+        });
+        // Values the user placed count too, so framing keeps them out from under the panels.
+        let values = active
+            .sketch
+            .constraints
+            .iter()
+            .filter_map(|(id, constraint)| {
+                let placement = active.sketch.dimension_label(*id)?;
+                Some(super::ruler::of_stored(&active.sketch, *id, constraint)?.placed_at(placement))
+            });
+        for p in curves.chain(values) {
+            let point = active.frame.lift(p);
+            #[allow(clippy::cast_possible_truncation)]
+            points.push(glam::Vec3::new(
+                point.x() as f32,
+                point.y() as f32,
+                point.z() as f32,
+            ));
         }
     }
     let bounds = points.first().map(|first| {

@@ -256,8 +256,10 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   bar or out of the view, zooming out when they don't fit at the user's
   zoom (`PartWorkspace::request_sketch_fit`).
 - Entering a sketch aligns the camera orthographically onto the plane and
-  frames the scene into the free area once the sketch dialog has its size.
-  An empty sketch puts its origin at the center of the free area, which in
+  frames the scene into the free area once the sketch dialog has its size,
+  the dimension values the user placed counted with the sketch's curves
+  (`SceneBoundsNode`), so a reopened sketch shows them clear of the
+  suggestion bar. An empty sketch puts its origin at the center of the free area, which in
   sketch mode also leaves out the suggestion bar. The camera realigns
   whenever the active sketch's resolved frame changes. A typed dimension or
   a parameter it reads never moves the camera, also when the sketch then
