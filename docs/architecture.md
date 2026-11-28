@@ -500,7 +500,13 @@ subshapes kept shared.
 
 `Assembly` (`src/assembly.rs`) holds instances (a placement and a target,
 a part, one body of it, or an inline part), joints, inline parts and a
-parameter table (the `Parameters` type of the modeling module).
+parameter table (the `Parameters` type of the modeling module). An
+instance may hold overrides of its part's parameters, by
+`Parameter::id`, which `Sources::built` passes to the build of its part.
+When that build has errors, the assembly build also asks for the part
+with its own values and records in `BuiltAssembly::override_failures`
+the first step that fails only with the overrides, which the Parts panel
+and the dialog show without building.
 Instances and joints keep the numbers typed as expressions beside their
 values (`src/number.rs`, `Numbered`), and the build resolves them against
 the table before it places and joins, recording what can't resolve in
@@ -533,7 +539,10 @@ for identity, not a second cache. Specs: `docs/specs/assembly.md`,
 `ModelCache` (`src/lib.rs`) is one per open project, shared by its tabs,
 instances, thumbnails and export. Three builds per data: `Built` (to the
 end, ignoring the session), `Shown` (as the session shows it) and
-`BeforeDraft` (the steps before an open draft, for edge picks). Each entry
+`BeforeDraft` (the steps before an open draft, for edge picks), plus
+`Overridden` for a part placed with parameter overrides, keyed by an id
+of the overrides that change it, so instances with equal values share
+one build. An overridden build walks without the part's walk cache. Each entry
 keeps its view, its validator, the entries of the sources it placed, and
 its reads. An inline part's walk reads the parameters of its host
 assembly through `ProjectInputs::outer_parameters`, and its entry keeps

@@ -647,22 +647,23 @@ Where the user sets them:
 - The Insert and Move dialogs show a `Parameters` group under the
   placement fields when the placed part has parameters (Onshape
   configures on insert).
-- The row menu of an instance (Parts panel, viewport) has `Parameters`,
+- The row menu of an instance in the Parts panel has `Parameters`,
   which opens the same instance draft with only the `Parameters` group,
   titled "Parameters of Leg 2". It is greyed with "Leg has no
   parameters" for a part without any, and with "Only parts have
   parameters" for a placed assembly. A held instance (jointed,
   grounded) can be configured too, which Move can't do.
 - One value field per parameter of the part, in the part's order,
-  labeled with its name, showing the expression in effect. An overridden
-  field notes the part's own value ("In Leg: 60 mm") with `Reset` beside
-  it. Typing the part's own text back or clearing the field resets it.
+  labeled with its name and the unit of the part's value, showing the
+  expression in effect and its value when it is no plain number
+  ("= 120 mm"). An overridden field notes the part's own value ("In Leg:
+  60 mm") with `Reset` beside it. Typing the part's own text back or clearing the field resets it.
 - An override takes an expression like any number field, read in the
   part's units and with the part's other parameters, so `width * 2`
   works and a `width` that reads `length` follows an overridden
   `length`. It must be the same kind of value as the part's own (a
-  length stays a length), else the field says "Enter a length, like
-  60 mm.". Invalid text is never stored.
+  length stays a length), else the field says "This is not a length.".
+  Invalid text is never stored and keeps Accept greyed.
 - Every parameter of the part can be overridden. Fusion and Onshape ask
   the part to declare which ones are configurable, CADara has no such
   flag yet.
@@ -683,9 +684,11 @@ What is stored:
   stable `id: Uuid`, kept by renames and by changing their expression.
 - One `InstanceChange::SetOverrides` sets the whole map, so a draft's
   edits supersede each other like `SetPlacement`.
-- Overrides can't read the assembly's parameters, since assemblies have
-  none yet (document-kinds.md question 2). That comes with assembly
-  parameters.
+- An override of an inline part reads the assembly's parameters beside
+  the part's own, like the part's numbers do (`assembly-parameters.md`).
+  Renaming or deleting an assembly parameter rewrites the overrides
+  reading it in the same undo step, and Delete names their instances
+  among its users.
 
 When the part changes:
 - Renaming a parameter keeps its id, so the override follows and shows
@@ -697,6 +700,15 @@ When the part changes:
 - A parameter whose kind changes (a length becomes an angle) makes the
   stored override fail where steps read it, as a wrong value in the part
   would, and the dialog shows the error under its field.
+- An override reading another parameter by name (`width * 2`) is text:
+  renaming `width` in the part leaves it reading a missing name, and its
+  field shows the error until it is typed again.
+- An override that makes a step of the part fail, where the part's own
+  values build, marks the instance's Parts row with the error badge and
+  the Parameters group names the step ("Fillet 1 fails with these
+  values." and why). One that leaves the part with nothing to build says
+  "Leg builds nothing with these values." instead of the instance
+  vanishing silently.
 
 Undo: typing into a field is one draft undo step per field, like the
 placement numbers, and Accept commits the whole draft (placement and
@@ -724,10 +736,10 @@ instance with its overrides, a placed sub-assembly with the overrides of
 its own instances. A part's thumbnail and export use its own values.
 
 Left out: named configurations (Fusion's configuration table, Onshape's
-configuration inputs), overrides on placed assemblies, overrides that
-read assembly parameters, suppressing features per instance, and an
-error badge on a row whose overrides make a step of the part fail (the
-part shows the failure in its own tab only when its own values do).
+configuration inputs), overrides on placed assemblies, overrides of a
+part from its own document reading the assembly's parameters,
+suppressing features per instance, and renaming parameter names inside
+override text along with the part or the assembly.
 
 Debug driver: `msg partparams:N` opens the `Parameters` dialog of the
 Nth instance, `msg override:name=text` types into a parameter field of

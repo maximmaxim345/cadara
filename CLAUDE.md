@@ -334,7 +334,7 @@ Product principles every UI change is judged against:
 
 Each file in `docs/specs/` describes one area of what the user sees and does:
 
-- `assembly.md`: inserting parts, moving them, joints, grounding and limits in an Assembly
+- `assembly.md`: inserting parts, moving them, joints, grounding, limits and parameter overrides per instance in an Assembly
 - `assembly-parameters.md`: the parameters of an Assembly, expressions in its numbers and inline parts reading them
 - `attachments-and-step-import.md`: imported files kept in the project, STEP import and the `.cadara` export
 - `background-rebuild.md`: step reuse and builds that run off the drawing thread
