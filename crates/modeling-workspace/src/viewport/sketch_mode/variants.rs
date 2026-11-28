@@ -759,6 +759,11 @@ fn polygon(
     );
     let at = inference.pos;
     proposal.pos = at;
+    let sides = state.sides();
+    if !SketchPolygon::accepts_sides(f64::from(sides)) {
+        proposal.guide = vec![center.pos];
+        return;
+    }
     proposal.pending = vec![];
     if dist2d(center.pos, at) < 1e-12 {
         proposal.guide = vec![center.pos];
@@ -766,9 +771,13 @@ fn polygon(
     }
     let shape = SketchPolygon {
         center: center.point,
-        sides: state.sides(),
+        sides,
         fit,
     };
+    proposal.sizes = vec![SketchConstraint::Radius {
+        entity: polygon_part(id, PolygonPart::Circle),
+        value: dist2d(center.pos, at),
+    }];
     changes.push(add_point(first, shape.first_corner(center.pos, at)));
     changes.push(SketchChange::SetPolygon { id, polygon: shape });
     if fit == PolygonFit::Inscribed {

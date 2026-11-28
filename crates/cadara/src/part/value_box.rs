@@ -282,6 +282,9 @@ impl PartWorkspace {
             (edit.number, edit.in_box, format!("{typed}{text}"))
         } else {
             let Some(number) = self.typing_target(&cx.read()) else {
+                if let Some(task) = self.type_polygon_key(cx, text) {
+                    return task;
+                }
                 if let Some(task) = self.type_pattern_key(cx, text) {
                     return task;
                 }
@@ -308,6 +311,14 @@ impl PartWorkspace {
 
     /// Enter in a dialog number field: keeps what was typed, or finishes the dialog when nothing was.
     pub(crate) fn submit_number(&mut self, cx: &mut Cx<'_>) -> iced::Task<Message> {
+        if Self::polygon_draft(&cx.read()).is_some() {
+            if self.polygon_typing.take().is_some() {
+                self.params.typing = None;
+                return unfocus();
+            }
+            self.update_sketch_polygon(cx, crate::part::sketch_polygons::PolygonMessage::Accept);
+            return iced::Task::none();
+        }
         if Self::pattern_draft(&cx.read()).is_some() {
             if self.pattern_edit.take().is_some() {
                 self.params.typing = None;
@@ -334,6 +345,10 @@ impl PartWorkspace {
 
     /// Esc while typing: reverts the draft to where typing started, leaving no undo step.
     pub(crate) fn cancel_typing(&mut self, cx: &mut Cx<'_>) {
+        if self.cancel_polygon_typing(cx) {
+            self.params.typing = None;
+            return;
+        }
         if self.cancel_pattern_typing(cx) {
             self.params.typing = None;
             return;

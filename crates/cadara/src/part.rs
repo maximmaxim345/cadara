@@ -158,6 +158,10 @@ pub struct PartWorkspace {
     pattern_edit: Option<crate::part::sketch_patterns::PatternEdit>,
     /// The sketch pattern dialog's number Tab moved typing to.
     pattern_target: Option<modeling_module::operation::sketch_pattern::PatternValue>,
+    /// The polygon dialog's Sides field has the focus.
+    polygon_focused: bool,
+    /// What the polygon dialog's Sides held when typing into it started.
+    polygon_typing: Option<(u32, Option<String>)>,
     /// The drag on the selection's handle in progress.
     selection_drag: Option<crate::part::selection_handle::SelectionDrag>,
     /// How many undo steps the open draft had when the handle drag in progress first moved.
@@ -227,6 +231,8 @@ impl PartWorkspace {
             focused_pattern: None,
             pattern_edit: None,
             pattern_target: None,
+            polygon_focused: false,
+            polygon_typing: None,
             selection_drag: None,
             zero_rest: None,
             typed_fit_pending: false,
@@ -258,6 +264,8 @@ pub struct PartSession {
     pub show_constraints: bool,
     /// The variant each Draw button runs, kept in the library state for all documents.
     pub draw_variants: crate::part::draw_tools::DrawVariants,
+    /// The side count of the next polygon drawn, kept in the library state for all documents.
+    pub polygon_sides: Option<u32>,
     /// Sketches cut away the model in front of their plane, for this session.
     pub sketch_slice: bool,
     /// Drawing and point drags snap to nothing, for this session.

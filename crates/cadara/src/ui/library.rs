@@ -141,6 +141,9 @@ pub struct LibraryState {
     /// The variant each Draw button of the sketch toolbar runs.
     #[serde(default)]
     pub draw_variants: crate::part::draw_tools::DrawVariants,
+    /// The side count of the last polygon placed, which the next one takes, `None` before any.
+    #[serde(default)]
+    pub polygon_sides: Option<u32>,
     /// The Joint dialog's first-use explanation was dismissed.
     #[serde(default)]
     pub joint_intro_dismissed: bool,
@@ -352,6 +355,7 @@ fn decode_state(bytes: &[u8]) -> (LibraryState, bool) {
             .collect(),
         show_constraints: field(&mut fields, "show_constraints", &mut lossy),
         draw_variants: field(&mut fields, "draw_variants", &mut lossy),
+        polygon_sides: field(&mut fields, "polygon_sides", &mut lossy),
         joint_intro_dismissed: field(&mut fields, "joint_intro_dismissed", &mut lossy),
         scroll_input: field(&mut fields, "scroll_input", &mut lossy),
         touch_density: field(&mut fields, "touch_density", &mut lossy),
@@ -538,6 +542,16 @@ pub fn set_draw_variants(
 ) -> Result<(), SaveStateError> {
     let mut state = load_state(root);
     state.draw_variants = variants;
+    save_state(root, &state)
+}
+
+/// Remembers the side count of the next polygon drawn.
+///
+/// # Errors
+/// Returns [`SaveStateError`] when the state can not be written.
+pub fn set_polygon_sides(root: &Path, sides: u32) -> Result<(), SaveStateError> {
+    let mut state = load_state(root);
+    state.polygon_sides = Some(sides);
     save_state(root, &state)
 }
 

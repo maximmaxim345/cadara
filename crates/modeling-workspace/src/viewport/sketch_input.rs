@@ -301,6 +301,7 @@ fn sketch_hover(
     bounds: iced::Rectangle,
 ) {
     state.hovered = None;
+    state.edit_hit = None;
     if drag_draws(active_tool) {
         state.sketch_hover = None;
         state.sketch_region_hover.clear();
@@ -324,6 +325,10 @@ fn sketch_hover(
     ) {
         state.sketch_cursor = Some(hit.pos());
         state.tool_state.preview = super::sketch_mode::edit_preview(active_tool, &hit, sketch);
+        if let Snap::OnEntity(id, _) = hit {
+            state.edit_hit =
+                matches!(active_tool, SketchTool::Trim | SketchTool::Extend).then_some(id);
+        }
         let ray = screen_ray(&state.camera, position, bounds);
         let cursor = cursor_on_plane(&ray, frame);
         let px_per_world = px_per_world(state, bounds);

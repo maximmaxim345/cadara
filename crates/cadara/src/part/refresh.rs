@@ -110,7 +110,6 @@ impl PartWorkspace {
         self.expire_notices();
         self.apply_projections(cx);
         self.apply_pattern_picks(cx);
-        Self::sync_polygon_dialog(cx);
         let clicks = cx
             .viewport
             .state
@@ -121,6 +120,7 @@ impl PartWorkspace {
             self.seen_sketch_clicks = clicks;
             self.selected_constraint = None;
         }
+        self.catch_up_polygons(cx, &drained, clicked);
         self.sync_ruler_edit(cx, clicked);
         let mut placement = self.apply_dimension_placement(cx);
         let pill_clicked = cx

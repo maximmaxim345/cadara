@@ -492,6 +492,7 @@ and the Draw group gains Slot after Arc:
 | Circle (C) | Center circle, 2-point circle, 3-point circle |
 | Arc (A) | 3-point arc, Center arc, Tangent arc |
 | Slot | Center-to-center slot (no key) |
+| Polygon | Inscribed polygon, Circumscribed polygon (no key, after Slot) |
 
 Dropdown: a button with variants is a split button, the tool on the left
 and a narrow `▾` on the right. The `▾` opens a menu of the variants, each
@@ -554,20 +555,24 @@ ones stay automatic.
   line), then a third click whose distance from that line sets the width,
   never snapping. Two lines and two arcs, each line Tangent to both arcs,
   and Equal radius on the arcs.
+- Inscribed and circumscribed polygon: the center, then a corner or the
+  middle of a side. The sketch stores an editable polygon that owns its
+  lines (`sketch-polygons.md`).
 
-Debug driver: `msg tool:<rect|rect-center|rect-3pt|circle|circle-2pt|circle-3pt|arc|arc-center|arc-tangent|slot>`
+Debug driver: `msg tool:<rect|rect-center|rect-3pt|circle|circle-2pt|circle-3pt|arc|arc-center|arc-tangent|slot|polygon|polygon-out>`
 arms a variant and remembers it like the menu, `msg toolmenu:<label>` opens
 the `▾` menu of the toolbar button with that label (`rect`, `circle`,
-`arc`).
+`arc`, `polygon`).
 
 ## 9. Live size while drawing
 
-The 2-point rectangle, the center rectangle and the center circle show
-their size while the shape follows the cursor, and take a typed size, like
-Fusion 360. Other tools show no size yet.
+The 2-point rectangle, the center rectangle, the center circle and both
+polygons show their size while the shape follows the cursor, and take a
+typed size, like Fusion 360. Other tools show no size yet.
 
 - Values: a rectangle shows its width and height, a circle its diameter,
-  as grey rulers with value pills placed like a new dimension's (section
+  a polygon its circle's diameter and its side count (`Sides 6`, below the
+  center, without a unit or ruler, `sketch-polygons.md`), as grey rulers with value pills placed like a new dimension's (section
   4), clear of each other and of the panels where a side allows. A
   rectangle measures on the sides away from the cursor, so moving toward
   a pill never pushes it away. Each length's pill takes the first spot
@@ -592,11 +597,12 @@ Fusion 360. Other tools show no size yet.
   like a dimension's field and keeps the number they give.
 - A typed value holds that size on the side of the first point the cursor
   is on, and the cursor sets the rest. While a size is held the second
-  click snaps nothing. The camera stays still while the shape follows the
+  click snaps nothing, and a polygon's side count holds no size. The camera stays still while the shape follows the
   cursor, and the value being typed stays inside the view.
 - Enter or a click places the shape. Each typed value becomes a driving
   dimension in the same undo step: the width on a horizontal side, the
-  height on a vertical one, the circle's diameter. Untyped sizes stay
+  height on a vertical one, the circle's diameter, the polygon circle's
+  diameter (its side count only sets the count). Untyped sizes stay
   free. When the placed shape reaches outside the free part of the
   view, the view zooms out until it fits, its first point held still on
   screen (unless it lies near the edge), like after a typed dimension
@@ -609,7 +615,7 @@ Fusion 360. Other tools show no size yet.
   what to do.
 
 Debug driver: `msg drawsize:<n>` types into value `n` (0 for the width or
-diameter) like a click on its pill.
+diameter, 1 for the height or a polygon's sides) like a click on its pill.
 
 ## icara mapping
 

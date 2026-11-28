@@ -344,7 +344,7 @@ pub fn edit_snap(sketch: &Sketch, cursor: Point2D, px_per_world: f64) -> Snap {
 use modeling_module::operation::sketch::{
     projected_point_ids, SketchChange, SketchConstraint, SketchPoint, ORIGIN, X_AXIS, Y_AXIS,
 };
-use modeling_module::operation::sketch_polygon::PolygonPart;
+use modeling_module::operation::sketch_polygon::{PolygonPart, DEFAULT_SIDES};
 use modeling_module::operation::Operation;
 
 use super::inference::{
@@ -482,23 +482,31 @@ pub struct ToolState {
     side_held: bool,
     /// The first point of a shape the last click placed with typed sizes, which the view holds still while it follows the shape.
     pub typed_placed: Option<Point2D>,
-    /// The side count of the next polygon, set by the workspace before every gesture.
+    /// The side count of the next polygon unless one is typed, set by the workspace before every gesture.
     pub polygon_sides: u32,
 }
 
 impl ToolState {
-    /// The side count of the next polygon, 6 until the workspace sets one.
+    /// The side count of the next polygon: the typed one, else the workspace's, else the default.
     #[must_use]
-    pub const fn sides(&self) -> u32 {
-        if self.polygon_sides == 0 {
-            6
-        } else {
-            self.polygon_sides
-        }
+    pub fn sides(&self) -> u32 {
+        // Typed side counts are whole numbers from 3 to 100, or 0 for text that gives none.
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        self.typed[1].map_or(
+            if self.polygon_sides == 0 {
+                DEFAULT_SIDES
+            } else {
+                self.polygon_sides
+            },
+            |typed| typed as u32,
+        )
     }
 
+    /// Whether a typed size holds where the next click lands, which a typed count never does.
     fn holds_size(&self) -> bool {
-        self.typed.iter().any(Option::is_some)
+        self.typed.iter().enumerate().any(|(i, typed)| {
+            typed.is_some() && self.sizes.get(i).is_none_or(|size| size.measure.is_some())
+        })
     }
 
     /// The last point of a line chain that drew a line, where its check dot draws.

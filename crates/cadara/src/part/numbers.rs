@@ -30,7 +30,7 @@ pub enum Field {
     SketchPattern(modeling_module::operation::sketch_pattern::PatternValue),
     /// The real distance between the calibration points of a reference image.
     Calibration,
-    /// The side count of the open polygon dialog, else of the next polygon drawn.
+    /// The side count of the open polygon dialog or of the polygon being drawn.
     PolygonSides,
 }
 
@@ -341,6 +341,7 @@ impl PartWorkspace {
             Field::SketchPattern(value) => {
                 self.focused_pattern.is_none() && self.pattern_typing_target(cx) == Some(value)
             }
+            Field::PolygonSides => !self.polygon_focused && Self::polygon_draft(cx).is_some(),
             _ => false,
         };
         let mut input = icara::value_field(label, text, Self::units(cx).suffix(unit))
@@ -524,6 +525,10 @@ impl PartWorkspace {
                         self.pattern_edit = None;
                     }
                 }
+                Field::PolygonSides => {
+                    self.polygon_focused = false;
+                    self.polygon_typing = None;
+                }
                 _ => {}
             },
             NumberMessage::SetUnits(units) => {
@@ -535,6 +540,7 @@ impl PartWorkspace {
                 match field {
                     Field::Step(number) => self.note_number_edit(&cx.read(), number, false),
                     Field::SketchPattern(value) => self.note_pattern_edit(&cx.read(), value),
+                    Field::PolygonSides => self.note_polygon_typing(&cx.read()),
                     _ => {}
                 }
                 self.update_number_text(cx, field, text);
@@ -543,6 +549,7 @@ impl PartWorkspace {
                 match field {
                     Field::Step(number) => self.focused_number = Some(number),
                     Field::SketchPattern(value) => self.focused_pattern = Some(value),
+                    Field::PolygonSides => self.polygon_focused = true,
                     _ => {}
                 }
                 if self.params.typing != Some(field) {

@@ -5,11 +5,14 @@ use workspace::Read;
 
 use crate::part::numbers::Field;
 use modeling_module::operation::sketch::{Sketch, SketchChange};
-use modeling_module::operation::sketch_polygon::{PolygonFit, PolygonPart};
-use modeling_module::session_data::{PolygonDraft, SessionChange};
+use modeling_module::operation::sketch_polygon::{PolygonFit, PolygonPart, DEFAULT_SIDES};
+use modeling_module::operation::{ModelingOperation, Operation};
+use modeling_module::session_data::{PolygonDraft, SessionChange, SketchTool};
 use modeling_workspace::viewport::sketch_mode::SketchPick;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use uuid::Uuid;
+
+const SIDES_FIELD: &str = "polygon-sides";
 
 #[derive(Debug, Clone, Copy)]
 pub enum PolygonMessage {
@@ -35,6 +38,71 @@ impl PartWorkspace {
     /// The open polygon dialog.
     pub(crate) fn polygon_draft<'v>(cx: &ViewCx<'v>) -> Option<&'v PolygonDraft> {
         Self::session(cx).sketch_polygon.as_ref()
+    }
+
+    /// Hands the polygon tool and dialog what the viewport and the drawn changes asked for. Runs after every message.
+    pub(crate) fn catch_up_polygons(
+        &mut self,
+        cx: &mut Cx<'_>,
+        drained: &[(Uuid, SketchChange)],
+        clicked: bool,
+    ) {
+        Self::remember_drawn_sides(cx, drained);
+        Self::sync_polygon_dialog(cx);
+        if clicked && drained.is_empty() {
+            self.name_kept_polygon(cx);
+        }
+        let sides = cx.shared.polygon_sides.unwrap_or(DEFAULT_SIDES);
+        cx.viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.polygon_sides = sides);
+    }
+
+    /// Makes the side count of a polygon the tool drew the next polygon's, for the user.
+    fn remember_drawn_sides(cx: &mut Cx<'_>, drawn: &[(Uuid, SketchChange)]) {
+        let Some(sides) = drawn.iter().find_map(|(_, change)| match change {
+            SketchChange::SetPolygon { polygon, .. } => Some(polygon.sides),
+            _ => None,
+        }) else {
+            return;
+        };
+        if cx.shared.polygon_sides == Some(sides) {
+            return;
+        }
+        cx.shared.polygon_sides = Some(sides);
+        let root = crate::ui::library::projects_root();
+        if let Err(e) = crate::ui::library::set_polygon_sides(&root, sides) {
+            cx.request(workspace::Request::FileError(format!(
+                "Saving the polygon side count failed. {e}"
+            )));
+        }
+    }
+
+    /// Says why a Trim or Extend click on a polygon's geometry changed nothing.
+    fn name_kept_polygon(&mut self, cx: &Cx<'_>) {
+        let verb = match Self::session(&cx.read()).active_tool {
+            SketchTool::Trim => "trim",
+            SketchTool::Extend => "extend",
+            _ => return,
+        };
+        let hit = cx
+            .viewport
+            .state
+            .plugin_state::<ModelingViewportState>()
+            .and_then(|s| s.edit_hit);
+        let Some((_, sketch)) = Self::active_sketch(&cx.read()) else {
+            return;
+        };
+        let Some((polygon, _)) = hit.and_then(|id| sketch.polygon_of(id)) else {
+            return;
+        };
+        self.notify(
+            icara::pointer::tap_word(&format!(
+                "{} keeps its sides whole. Double-click it and Take control to {verb} them.",
+                polygon_name(&sketch, polygon)
+            ))
+            .into_owned(),
+        );
     }
 
     /// Says that deleting part of a polygon deleted it whole.
@@ -85,6 +153,9 @@ impl PartWorkspace {
         let Some(polygon) = sketch.polygon(id).copied() else {
             return;
         };
+        cx.viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.sketch_selection.clear());
         let history = Self::draft(&cx.read()).map_or(0, |d| d.history.len());
         Self::commit_session(
             cx,
@@ -158,13 +229,16 @@ impl PartWorkspace {
             return;
         };
         let mut changes = Vec::new();
+        let mut sketch = sketch;
         if sketch.polygon(edit.id) != Some(&edit.polygon) {
-            changes.push(SketchChange::SetPolygon {
+            let set = SketchChange::SetPolygon {
                 id: edit.id,
                 polygon: edit.polygon,
-            });
+            };
+            sketch.apply_change(set.clone());
+            changes.push(set);
         }
-        changes.push(SketchChange::BreakPolygon { id: edit.id });
+        changes.extend(sketch.take_control_changes(edit.id, Uuid::new_v4));
         Self::edit_sketch(cx, step, changes);
         Self::close_polygon_dialog(cx);
     }
@@ -200,6 +274,71 @@ impl PartWorkspace {
             .then_some("This would over define the sketch.")
     }
 
+    /// What the dialog's side count takes away with the sides and corners it drops, `None` when nothing.
+    fn polygon_drops(cx: &ViewCx<'_>) -> Option<String> {
+        let edit = Self::polygon_draft(cx)?;
+        edit.preview_from?;
+        let opened = Self::draft(cx)?.history.get(edit.history)?;
+        let ModelingOperation::Sketch(opened) = &opened.operation else {
+            return None;
+        };
+        let (step, now) = Self::active_sketch(cx)?;
+        let mut names: Vec<String> = opened
+            .constraints
+            .iter()
+            .filter(|(id, _)| now.constraints.iter().all(|(i, _)| i != id))
+            .map(|(id, _)| Self::conflict_name(cx, step, opened, *id))
+            .collect();
+        let last = names.pop()?;
+        let names = if names.is_empty() {
+            last
+        } else {
+            format!("{} and {last}", names.join(", "))
+        };
+        Some(format!(
+            "{} sides removes {names} with the sides it drops.",
+            edit.polygon.sides
+        ))
+    }
+
+    /// Remembers what Sides held before typing into it, unless typing into it already started.
+    pub(crate) fn note_polygon_typing(&mut self, cx: &ViewCx<'_>) {
+        if self.polygon_typing.is_none() {
+            self.polygon_typing =
+                Self::polygon_draft(cx).map(|edit| (edit.polygon.sides, edit.sides_text.clone()));
+        }
+    }
+
+    /// A digit typed outside text fields while the dialog is open: replaces Sides with `text` and opens its field for more.
+    pub(crate) fn type_polygon_key(
+        &mut self,
+        cx: &mut Cx<'_>,
+        text: &str,
+    ) -> Option<iced::Task<Message>> {
+        Self::polygon_draft(&cx.read())?;
+        self.note_polygon_typing(&cx.read());
+        self.update_number_text(cx, Field::PolygonSides, text.to_string());
+        self.polygon_focused = true;
+        cx.request(workspace::Request::ShowDialogInputs);
+        let id = iced::widget::Id::new(SIDES_FIELD);
+        Some(
+            icara::system_keyboard::focus(id.clone())
+                .chain(iced::widget::operation::move_cursor_to_end(id)),
+        )
+    }
+
+    /// Esc while typing into Sides: puts back what it held when typing started.
+    pub(crate) fn cancel_polygon_typing(&mut self, cx: &mut Cx<'_>) -> bool {
+        let Some((sides, text)) = self.polygon_typing.take() else {
+            return false;
+        };
+        Self::change_polygon(cx, |edit| {
+            edit.polygon.sides = sides;
+            edit.sides_text = text;
+        });
+        true
+    }
+
     /// The text of the open dialog's Sides field.
     pub(crate) fn polygon_sides_text(cx: &ViewCx<'_>) -> Option<String> {
         Self::polygon_draft(cx).map(|edit| {
@@ -209,7 +348,7 @@ impl PartWorkspace {
         })
     }
 
-    /// Takes typed text of the Sides field, previewing the count when it is one.
+    /// Takes typed text of the dialog's Sides field, previewing the count when it is one.
     pub(crate) fn polygon_sides_input(&self, cx: &mut Cx<'_>, text: String) {
         let parsed = self.parse_field(&cx.read(), Field::PolygonSides, &text);
         // Parsing only accepts whole numbers from 3 to 100.
@@ -224,7 +363,7 @@ impl PartWorkspace {
     }
 
     /// Opens the polygon a double tap in the view asked for, and shows the open one's geometry. Runs after every message.
-    pub(crate) fn sync_polygon_dialog(cx: &mut Cx<'_>) {
+    fn sync_polygon_dialog(cx: &mut Cx<'_>) {
         let open = cx
             .viewport
             .state
@@ -256,6 +395,7 @@ impl PartWorkspace {
     }
 
     /// Polygon messages of the debug driver, `None` for names they don't take.
+    #[cfg(debug_driver)]
     pub(crate) fn debug_polygon_message(cx: &ViewCx<'_>, head: &str, arg: &str) -> Option<Message> {
         let open = Self::polygon_draft(cx).is_some();
         let message = |m| Some(Message::SketchPolygon(m));
@@ -282,6 +422,7 @@ impl PartWorkspace {
     }
 
     /// The polygons of the active sketch and the open dialog, for the debug driver.
+    #[cfg(debug_driver)]
     pub(crate) fn polygon_dump(&self, cx: &ViewCx<'_>) -> String {
         let Some((_, sketch)) = Self::active_sketch(cx) else {
             return String::new();
@@ -308,7 +449,11 @@ impl PartWorkspace {
                 self.polygon_blocker(cx)
             )
         });
-        format!("polygons=[{}] {dialog:?}", polygons.join("; "))
+        format!(
+            "polygons=[{}] next_sides={} {dialog:?}",
+            polygons.join("; "),
+            cx.shared.polygon_sides.unwrap_or(DEFAULT_SIDES)
+        )
     }
 
     /// The polygon dialog in place of the Sketch dialog.
@@ -339,8 +484,8 @@ impl PartWorkspace {
                 Field::PolygonSides,
                 "Sides",
                 Self::polygon_sides_text(cx).unwrap_or_default(),
-                Some(message(PolygonMessage::Accept)),
-                None,
+                Some(Message::Number(crate::part::numbers::NumberMessage::Submit)),
+                Some(iced::widget::Id::new(SIDES_FIELD)),
             ),
             caption(
                 "Fit",
@@ -369,7 +514,11 @@ impl PartWorkspace {
         let body = column![
             iced::widget::container(icara::prompt_line(prompt, self.prompt_blink.is_some()))
                 .padding(iced::Padding::default().bottom(8)),
-            Self::step(cx, step).map(|step| self.step_status(cx, &step)),
+            Self::step(cx, step).map(|step| {
+                let mut lines = self.status_lines(cx, &step, |_| false);
+                lines.extend(Self::polygon_drops(cx).map(icara::StatusLine::warning));
+                icara::status_block(lines)
+            }),
             body
         ];
         Some(icara::Dialog::new(polygon_name(&sketch, edit.id), body).footer(footer))

@@ -231,6 +231,11 @@ impl App {
                 last_sizes: crate::part::draft::LastSizes::default(),
                 show_constraints: library_state.show_constraints,
                 draw_variants: library_state.draw_variants,
+                polygon_sides: library_state.polygon_sides.filter(|sides| {
+                    (modeling_module::operation::sketch_polygon::MIN_SIDES
+                        ..=modeling_module::operation::sketch_polygon::MAX_SIDES)
+                        .contains(sides)
+                }),
                 sketch_slice: true,
                 snap_off: false,
                 preview_guards: preview_guards.clone(),

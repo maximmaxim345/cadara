@@ -232,6 +232,8 @@ pub struct ModelingViewportState {
     pub sketch_clicks: u32,
     /// Sketch element under the cursor (Select tool).
     pub sketch_hover: Option<SketchPick>,
+    /// The curve a Trim or Extend click at the cursor acts on.
+    pub edit_hit: Option<Uuid>,
     /// While clicks inside a region of the active sketch pick it, the curves they may take, set by the application.
     pub sketch_region_curves: Option<Vec<Uuid>>,
     /// Curves of `sketch_region_curves` bounding the region under the cursor.

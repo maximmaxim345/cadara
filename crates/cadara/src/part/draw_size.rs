@@ -71,7 +71,8 @@ impl PartWorkspace {
                     return iced::Task::none();
                 };
                 self.draw_size.target = index;
-                let text = Self::value_text(cx, Unit::Millimeter, size.value);
+                let unit = size.measure.map_or(Unit::Count, |_| Unit::Millimeter);
+                let text = Self::value_text(cx, unit, size.value);
                 self.set_draw_size_text(cx, text);
                 let id = iced::widget::Id::new(DRAW_SIZE_FIELD);
                 return iced::widget::operation::focus(id.clone())
@@ -111,8 +112,9 @@ impl PartWorkspace {
 
     /// Holds the target size at what `text` gives, at 0 when it gives none so no click places, free while it is empty.
     pub(crate) fn set_draw_size_text(&mut self, cx: &ViewCx<'_>, text: String) {
-        let value = (!text.trim().is_empty())
-            .then(|| self.parse_field(cx, Field::DrawSize, &text).unwrap_or(0.0));
+        let field = Self::size_field(cx, self.draw_size.target);
+        let value =
+            (!text.trim().is_empty()).then(|| self.parse_field(cx, field, &text).unwrap_or(0.0));
         self.draw_size.text = Some(text);
         Self::hold_draw_size(cx, self.draw_size.target, value);
     }
@@ -124,7 +126,20 @@ impl PartWorkspace {
             .text
             .as_deref()
             .filter(|t| !t.trim().is_empty())?;
-        self.evaluate_field(cx, Field::DrawSize, text).err()
+        self.evaluate_field(cx, Self::size_field(cx, self.draw_size.target), text)
+            .err()
+    }
+
+    /// The field that reads text typed into size `index`: a side count for a count, else a length.
+    fn size_field(cx: &ViewCx<'_>, index: usize) -> Field {
+        if Self::live_sizes(cx)
+            .get(index)
+            .is_some_and(|size| size.measure.is_none())
+        {
+            Field::PolygonSides
+        } else {
+            Field::DrawSize
+        }
     }
 
     fn hold_draw_size(cx: &ViewCx<'_>, index: usize, value: Option<f64>) {
@@ -247,8 +262,8 @@ impl PartWorkspace {
             |text| Message::DrawSize(DrawSizeMessage::Text(text)),
             Message::DrawSize(DrawSizeMessage::Submit),
         );
-        let unit = Self::units(cx).length.suffix();
-        let name = if size.measure == Measure::Diameter {
+        let unit = size.measure.map_or("", |_| Self::units(cx).length.suffix());
+        let name = if size.measure == Some(Measure::Diameter) {
             "\u{2300}"
         } else {
             size.name
@@ -283,7 +298,16 @@ impl PartWorkspace {
         size: &LiveSize,
         target: bool,
     ) -> (iced::Element<'a, Message>, iced::Vector, f32) {
-        let label = Self::measure_label(cx, size.measure, size.value);
+        let label = size.measure.map_or_else(
+            || {
+                format!(
+                    "{} {}",
+                    size.name,
+                    Self::value_text(cx, Unit::Count, size.value)
+                )
+            },
+            |measure| Self::measure_label(cx, measure, size.value),
+        );
         let offset = iced::Vector::new(
             pill_offset(&label).x,
             -icara::density::height(icara::VALUE_BOX_HEIGHT) / 2.0,

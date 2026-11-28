@@ -253,7 +253,8 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   sketch region or curve that sketch, like a double click on its Design
   tree row (`ModelingViewportState::open_step`), and the second click
   leaves the selection as the first made it. In sketch mode and while a
-  field picks it is two clicks.
+  field picks it is two clicks, except that with Select a double click on
+  a polygon opens its Polygon dialog (`ModelingViewportState::open_polygon`).
 - The view cube sits in the top-right corner below the header. Hovering
   highlights a face, edge or corner, clicking one animates the camera to it
   and frames the scene, dragging it orbits, in sketch mode too, and a
@@ -533,16 +534,20 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   (`PartWorkspace::press_tool`): its button draws armed with a lock mark,
   and a tool that acts once (a drawing tool, a Constrain tool) stays armed
   after each shape or constraint until Done, Esc, Select or another tool.
-- Rect, Circle and Arc are split buttons (`part/draw_tools.rs`): the `▾`
+- Rect, Circle, Arc and Polygon are split buttons (`part/draw_tools.rs`): the `▾`
   lists their variants (`docs/specs/sketch.md` section 8, drawn in
   `sketch_mode/variants.rs`), a pick arms one and makes it the button's
   variant for its press and key, remembered per user in the library state.
   The pinned Draw group keeps the `▾` in the Compact and Phone scrolling
-  toolbar, and the tool gallery shows a tile per variant. Slot has its own
-  button and no key. Each variant draws one shape and hands back to Select.
-- The 2-point and center rectangle and the center circle show their sizes
-  while the shape follows the cursor (`ToolState::sizes`, `docs/specs/sketch.md`
-  section 9): grey rulers with value pills (width and height, diameter)
+  toolbar, and the tool gallery shows a tile per variant, whose label wraps
+  onto the line a greyed tile keeps for its reason. Slot has its own
+  button and no key, Polygon sits after it and has no key either. Each
+  variant draws one shape and hands back to Select.
+- The 2-point and center rectangle, the center circle and both polygons
+  show their sizes while the shape follows the cursor (`ToolState::sizes`,
+  `docs/specs/sketch.md` section 9): grey rulers with value pills (width
+  and height, diameter, a polygon's diameter and `Sides 6` without unit
+  or ruler)
   on the rectangle's sides away from the cursor, each pill at the first
   spot along and across its side, inside the shape last, clear of the other
   pill, the panels, the suggestion bar and the view's edge
@@ -840,6 +845,30 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   as they were. Drawing never builds or waits (`NoBuildsHere` asserts it in
   debug builds), and Export refuses a model not built yet ("The model is
   still building", natively after waiting 1 s, `ModelCache::built_soon`).
+- Sketch polygons (`docs/specs/sketch-polygons.md`) own their sides,
+  corners and construction circle the same way (`Sketch::polygons`,
+  `polygon_part` ids): corner 0 and the polygon's own center are free
+  points, the other corners solver points turned about the center, and the
+  circle's radius is tied by an equation the sketch doesn't store, so it
+  stays regular with only center, size and turn free. Each one placed
+  makes its side count the next one's, remembered per user in the library
+  state (`part::Shared::polygon_sides`), and a typed Sides pill only sets
+  the count and leaves the second click snapping. Its dialog (Sides, Fit, Take
+  control) previews live, Sides takes typing like a step dialog's first
+  number, Accept keeps it as one undo step and changing Sides keeps the
+  size and the constraints on the sides and corners that remain
+  (`sketch_solve::polygon_moves` holds its radius), warning which ones it
+  drops with the sides. A region bounded by its sides stays picked through
+  a side count change (`Sketch::following_polygon`). A selection of its
+  geometry offers `Edit polygon` in the suggestion bar, which opens the
+  dialog like a double click, and a side within 2 px of a click wins over
+  its circle (`sketch_mode::snap`). Delete on any of its geometry deletes
+  the whole polygon with a notice naming Take control, Trim and Extend skip
+  it with such a notice, and a pattern refuses its sides as curves. Take
+  control (`Sketch::take_control_changes`) stores `SketchChange::BreakPolygon`,
+  which keeps the geometry as plain geometry, and the plain Equal sides and
+  corners Point on curve of a construction circle through them, as one
+  undo step.
 - A notice at the bottom names the file an export made ("Exported
   Untitled 1.stl", "Downloading Untitled 1.stl" on the web) and replaces
   the error banner, which says why an export made none. Both show only

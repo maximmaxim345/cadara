@@ -13,7 +13,8 @@ use crate::viewport::ruler::{Measure, Ruler};
 #[derive(Debug, Clone, PartialEq)]
 pub struct LiveSize {
     pub name: &'static str,
-    pub measure: Measure,
+    /// What the value measures, `None` for a count.
+    pub measure: Option<Measure>,
     /// The shown value, a diameter for circles.
     pub value: f64,
     /// Its dimension on the drawn shape, `None` while the shape has no area.
@@ -28,6 +29,7 @@ pub const fn size_names(tool: SketchTool) -> &'static [&'static str] {
     match tool {
         SketchTool::Rectangle | SketchTool::CenterRectangle => &["Width", "Height"],
         SketchTool::Circle => &["Diameter"],
+        SketchTool::Polygon | SketchTool::CircumscribedPolygon => &["Diameter", "Sides"],
         _ => &[],
     }
 }
@@ -48,7 +50,10 @@ pub(super) fn sized(tool: SketchTool, state: &ToolState, cursor: Cursor) -> Curs
         (SketchTool::Rectangle | SketchTool::CenterRectangle, _) => {
             (held(state.typed[0], dx), held(state.typed[1], dy))
         }
-        (SketchTool::Circle, Some(diameter)) => {
+        (
+            SketchTool::Circle | SketchTool::Polygon | SketchTool::CircumscribedPolygon,
+            Some(diameter),
+        ) => {
             let length = dx.hypot(dy);
             let (ux, uy) = if length > 1e-12 {
                 (dx / length, dy / length)
@@ -68,9 +73,13 @@ pub(super) fn sized(tool: SketchTool, state: &ToolState, cursor: Cursor) -> Curs
 /// Screen radius from which a drawn circle's value keeps its side.
 const SIDE_HOLD_PX: f64 = 10.0;
 
-/// Puts a circle's value on the side away from the cursor at `at` until its radius reaches [`SIDE_HOLD_PX`], then holds it there.
+/// Puts a circle's or polygon's diameter on the side away from the cursor at `at` until its radius reaches [`SIDE_HOLD_PX`], then holds it there.
 pub(super) fn hold_side(tool: SketchTool, state: &mut ToolState, at: Point2D, px_per_world: f64) {
-    let ([first], SketchTool::Circle, false) = (state.pending.as_slice(), tool, state.side_held)
+    let (
+        [first],
+        SketchTool::Circle | SketchTool::Polygon | SketchTool::CircumscribedPolygon,
+        false,
+    ) = (state.pending.as_slice(), tool, state.side_held)
     else {
         return;
     };
@@ -116,10 +125,15 @@ pub(super) fn live(
         return vec![];
     };
     let (dx, dy) = ((at.x - first.pos.x).abs(), (at.y - first.pos.y).abs());
-    let (values, measure) = match tool {
-        SketchTool::Rectangle => (vec![dx, dy], Measure::Length),
-        SketchTool::CenterRectangle => (vec![2.0 * dx, 2.0 * dy], Measure::Length),
-        SketchTool::Circle => (vec![2.0 * dx.hypot(dy)], Measure::Diameter),
+    let length = Some(Measure::Length);
+    let diameter = (2.0 * dx.hypot(dy), Some(Measure::Diameter));
+    let values = match tool {
+        SketchTool::Rectangle => vec![(dx, length), (dy, length)],
+        SketchTool::CenterRectangle => vec![(2.0 * dx, length), (2.0 * dy, length)],
+        SketchTool::Circle => vec![diameter],
+        SketchTool::Polygon | SketchTool::CircumscribedPolygon => {
+            vec![diameter, (f64::from(state.sides()), None)]
+        }
         _ => return vec![],
     };
     size_names(tool)
@@ -127,7 +141,7 @@ pub(super) fn live(
         .zip(values)
         .zip(state.typed)
         .enumerate()
-        .map(|(i, ((name, value), typed))| LiveSize {
+        .map(|(i, ((name, (value, measure)), typed))| LiveSize {
             name,
             measure,
             value: typed.unwrap_or(value),

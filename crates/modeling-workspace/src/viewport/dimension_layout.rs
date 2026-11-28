@@ -376,13 +376,13 @@ fn least_covered(
     best.map(|(_, at)| at)
 }
 
-/// Whether the two sizes of a rectangle show in one joined value, while both are shorter on screen than a pill.
+/// Whether the two lengths of a rectangle show in one joined value, while both are shorter on screen than a pill.
 #[must_use]
 pub fn joined(sizes: &[LiveSize], world_per_px: f64) -> bool {
     sizes.len() == 2
         && sizes
             .iter()
-            .all(|size| size.value < DEFAULT_PILL_PX * world_per_px)
+            .all(|size| size.measure.is_some() && size.value < DEFAULT_PILL_PX * world_per_px)
 }
 
 /// Pixels between the joined value and the shape's first point.

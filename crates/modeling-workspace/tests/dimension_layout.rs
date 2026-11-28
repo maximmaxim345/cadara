@@ -322,7 +322,7 @@ fn a_live_length_under_a_panel_moves_clear_of_it() {
 fn size(value: f64) -> LiveSize {
     LiveSize {
         name: "Width",
-        measure: Measure::Length,
+        measure: Some(Measure::Length),
         value,
         ruler: None,
         origin: Point2D::new(0.0, 0.0),
@@ -334,6 +334,16 @@ fn a_rectangle_smaller_than_a_pill_both_ways_shows_its_sizes_joined() {
     assert!(joined(&[size(3.0), size(2.0)], WORLD_PER_PX));
     assert!(!joined(&[size(10.0), size(2.0)], WORLD_PER_PX));
     assert!(!joined(&[size(2.0)], WORLD_PER_PX));
+}
+
+#[test]
+fn a_small_polygon_never_joins_its_side_count_to_its_diameter() {
+    let sides = LiveSize {
+        name: "Sides",
+        measure: None,
+        ..size(6.0)
+    };
+    assert!(!joined(&[size(3.0), sides], WORLD_PER_PX));
 }
 
 #[test]

@@ -1,6 +1,7 @@
 use modeling_module::operation::sketch::{
-    Point2D, Sketch, SketchChange, SketchConstraint, SketchPoint,
+    Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity, SketchPoint,
 };
+use modeling_module::operation::sketch_polygon::{polygon_part, PolygonPart};
 use modeling_module::operation::Operation;
 use modeling_module::session_data::SketchTool;
 use modeling_workspace::viewport::sketch_mode::{
@@ -241,4 +242,36 @@ fn a_click_without_area_keeps_the_first_point_and_the_typed_size() {
     let mut values = dimensions(&sketch);
     values.sort_by(f64::total_cmp);
     assert_eq!(values, vec![1.0, 4.0]);
+}
+
+#[test]
+fn a_typed_diameter_and_side_count_shape_the_polygon_and_only_the_diameter_drives() {
+    for tool in [SketchTool::Polygon, SketchTool::CircumscribedPolygon] {
+        let sketch = draw_typed(tool, (0.3, 0.4), &[(0, 10.0), (1, 5.0)]);
+        assert_eq!(dimensions(&sketch), vec![5.0], "{tool:?}");
+        let [(id, polygon)] = sketch.polygons.as_slice() else {
+            panic!("one polygon");
+        };
+        assert_eq!(polygon.sides, 5);
+        let circle = polygon_part(*id, PolygonPart::Circle);
+        let Some(SketchEntity::Circle { radius, .. }) = sketch.entity(circle) else {
+            panic!("the polygon has its circle");
+        };
+        assert!((radius - 5.0).abs() < 1e-9, "{tool:?}");
+    }
+}
+
+#[test]
+fn a_side_count_typed_at_zero_places_nothing() {
+    let sketch = Sketch::default();
+    let mut state = ToolState::default();
+    let tool = SketchTool::Polygon;
+    let _ = tool_click(tool, &mut state, at(0.0, 0.0), &sketch);
+    tool_hover(tool, &mut state, at(2.0, 0.0), &sketch);
+    type_size(tool, &mut state, 1, Some(0.0), &sketch);
+    let out = place_at_cursor(tool, &mut state, &sketch).expect("hovered");
+    assert!(out.changes.is_empty() && !out.committed);
+    type_size(tool, &mut state, 1, Some(5.0), &sketch);
+    let out = place_at_cursor(tool, &mut state, &sketch).expect("hovered");
+    assert!(out.committed, "the center stays placed");
 }

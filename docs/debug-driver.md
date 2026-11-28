@@ -280,14 +280,14 @@ assembly.
 
 ## Sketch
 
-`msg tool:<select|line|rect|rect-center|rect-3pt|circle|circle-2pt|circle-3pt|arc|arc-center|arc-tangent|slot|trim|project|extend>`
-picks a tool (a Rect, Circle or Arc variant also becomes its button's
+`msg tool:<select|line|rect|rect-center|rect-3pt|circle|circle-2pt|circle-3pt|arc|arc-center|arc-tangent|slot|polygon|polygon-out|trim|project|extend>`
+picks a tool (a Rect, Circle, Arc or Polygon variant also becomes its button's
 remembered variant), `msg selecttool` presses the `Select` button of the
 toolbar on screen (in a Part or an Assembly outside a sketch it closes
 Measure, Section and the Insert picker), `msg done` sends Done (it ends a
 running Line chain, else the armed tool), `msg toolbutton:<tool>` presses
 that tool's toolbar button (the `tool:` names or a constraint name, two in
-one command file lock it), `msg toolmenu:<rect|circle|arc>` opens that button's
+one command file lock it), `msg toolmenu:<rect|circle|arc|polygon>` opens that button's
 variant menu at the top left of the panels (a real one opens from its
 chevron with `uipress`),
 `msg constraint:<name>` presses a Constrain button (e.g.
@@ -360,6 +360,20 @@ pattern of the active sketch (then `msg delcon` deletes the pattern) and
 `msg editpat:<n>` reopens its dialog. `dump` logs every pattern with its
 copy count, and the open dialog's field, whether it edits a stored pattern
 (`existing`) and what blocks Accept.
+
+Polygons: `msg tool:polygon` and `msg tool:polygon-out` arm the inscribed
+and circumscribed variants. While one follows the cursor `msg drawsize:0`
+and `msg drawsize:1` type into its diameter and Sides pills, and
+`msg value:sides=<n>` types into the Sides field of the open Polygon
+dialog, as `key 5` does like a step dialog's first number (`key Enter`
+keeps it, a second accepts, `key Escape` puts it back). `msg
+toolmenu:polygon` opens the button's variant menu. `msg editpoly:<n>` opens the dialog of the n-th polygon of the
+active sketch (from 0), like a double click on it, `msg polyfit:<in|out>`
+sets Fit and `msg polycontrol` presses Take control. `msg accept` and
+`msg cancel` close the dialog first. `dump` logs every polygon with its
+center, sides and fit, the side count of the next one (`next_sides`,
+remembered per user) and the open
+dialog's values and what blocks Accept (`debug dump polygons:`).
 
 ## Assemblies
 
