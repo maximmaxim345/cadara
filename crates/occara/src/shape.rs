@@ -199,6 +199,25 @@ impl Shape {
         ))
     }
 
+    /// The shape in OCCT's binary format with its triangulation, which
+    /// [`Self::read_binary`] reads back with every shared subshape shared.
+    ///
+    /// # Errors
+    /// Returns [`OperationError`] when the kernel can't write the shape.
+    pub fn write_binary(&self) -> Result<Vec<u8>, OperationError> {
+        Ok(ffi::Shape_write_binary(&self.0).map_err(KernelError::from)?)
+    }
+
+    /// Reads what [`Self::write_binary`] of the same build wrote.
+    ///
+    /// # Errors
+    /// Returns [`OperationError`] when the kernel can't read `bytes`.
+    pub fn read_binary(bytes: &[u8]) -> Result<Self, OperationError> {
+        Ok(Self(
+            ffi::Shape_read_binary(bytes).map_err(KernelError::from)?,
+        ))
+    }
+
     /// # Errors
     /// Returns [`MeshError`] when the kernel can't triangulate the shape.
     pub fn mesh(&self) -> Result<Mesh, MeshError> {
@@ -286,6 +305,12 @@ impl Shape {
     #[must_use]
     pub fn solids(&self) -> Vec<Self> {
         to_shapes(&ffi::Shape_solids(&self.0))
+    }
+
+    /// The shapes this one directly holds, such as the shapes added to a compound, in order.
+    #[must_use]
+    pub fn children(&self) -> Vec<Self> {
+        to_shapes(&ffi::Shape_children(&self.0))
     }
 
     /// Returns whether both shapes share the same underlying `TShape` and

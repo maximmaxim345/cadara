@@ -9,6 +9,7 @@
 #include <TopExp_Explorer.hxx>
 #include <TopoDS.hxx>
 #include <BRepTopAdaptor_FClass2d.hxx>
+#include <BinTools.hxx>
 #include <Precision.hxx>
 #include <Standard_Failure.hxx>
 #include <StdFail_NotDone.hxx>
@@ -16,6 +17,7 @@
 #include <rust/cxx.h>
 #include <exception>
 #include <memory>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <typeinfo>
@@ -321,6 +323,26 @@ inline std::unique_ptr<Shape> Shape_deep_copy(const Shape& s) {
     return std::make_unique<Shape>(s.deep_copy());
 }
 
+inline rust::Vec<std::uint8_t> Shape_write_binary(const Shape& s) {
+    std::ostringstream out(std::ios::binary);
+    BinTools::Write(s.shape, out, Standard_True, Standard_False, BinTools_FormatVersion_CURRENT);
+    const std::string bytes = out.str();
+    rust::Vec<std::uint8_t> result;
+    result.reserve(bytes.size());
+    for (const char c : bytes) {
+        result.push_back(static_cast<std::uint8_t>(c));
+    }
+    return result;
+}
+
+inline std::unique_ptr<Shape> Shape_read_binary(rust::Slice<const std::uint8_t> bytes) {
+    std::istringstream in(
+        std::string(reinterpret_cast<const char*>(bytes.data()), bytes.size()), std::ios::binary);
+    TopoDS_Shape shape;
+    BinTools::Read(shape, in);
+    return std::make_unique<Shape>(Shape{shape});
+}
+
 inline std::unique_ptr<FilletBuilder> Shape_fillet(const Shape& s) {
     return std::make_unique<FilletBuilder>(s.fillet());
 }
@@ -411,6 +433,10 @@ inline bool Shape_distance(const Shape& s, const Shape& other, rust::Slice<doubl
 
 inline std::unique_ptr<ShapeList> Shape_solids(const Shape& s) {
     return std::make_unique<ShapeList>(s.solids());
+}
+
+inline std::unique_ptr<ShapeList> Shape_children(const Shape& s) {
+    return std::make_unique<ShapeList>(s.children());
 }
 
 inline bool Shape_is_same(const Shape& s, const Shape& other) {

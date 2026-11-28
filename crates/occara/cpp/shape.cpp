@@ -36,6 +36,7 @@
 #include <Standard_ConstructionError.hxx>
 #include <Standard_NullObject.hxx>
 #include <StdFail_NotDone.hxx>
+#include <TopoDS_Iterator.hxx>
 #include <TopTools_IndexedDataMapOfShapeListOfShape.hxx>
 #include <cmath>
 #include <memory>
@@ -519,6 +520,14 @@ ShapeList Shape::solids() const {
   for (TopExp_Explorer explorer(shape, TopAbs_SOLID); explorer.More();
        explorer.Next()) {
     list.shapes.push_back(Shape{explorer.Current()});
+  }
+  return list;
+}
+
+ShapeList Shape::children() const {
+  ShapeList list;
+  for (TopoDS_Iterator it(shape); it.More(); it.Next()) {
+    list.shapes.push_back(Shape{it.Value()});
   }
   return list;
 }

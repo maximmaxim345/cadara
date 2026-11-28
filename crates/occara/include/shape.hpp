@@ -131,6 +131,7 @@ struct Shape {
   bool enclosing_box(double *out) const;
   bool distance(const Shape &other, double *out) const;
   ShapeList solids() const;
+  ShapeList children() const;
 
   bool is_same(const Shape &other) const;
   bool is_equal(const Shape &other) const;

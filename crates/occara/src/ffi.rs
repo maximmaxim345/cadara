@@ -469,6 +469,10 @@ pub mod ffi {
         #[namespace = "occara::shape"]
         fn Shape_deep_copy(shape: &Shape) -> Result<UniquePtr<Shape>>;
         #[namespace = "occara::shape"]
+        fn Shape_write_binary(shape: &Shape) -> Result<Vec<u8>>;
+        #[namespace = "occara::shape"]
+        fn Shape_read_binary(bytes: &[u8]) -> Result<UniquePtr<Shape>>;
+        #[namespace = "occara::shape"]
         fn Shape_fillet(shape: &Shape) -> Result<UniquePtr<FilletBuilder>>;
         #[namespace = "occara::shape"]
         fn Shape_fuse(shape: &Shape, other: &Shape) -> Result<UniquePtr<Shape>>;
@@ -507,6 +511,8 @@ pub mod ffi {
         fn Shape_enclosing_box(shape: &Shape, out: &mut [f64]) -> Result<bool>;
         #[namespace = "occara::shape"]
         fn Shape_solids(shape: &Shape) -> UniquePtr<ShapeList>;
+        #[namespace = "occara::shape"]
+        fn Shape_children(shape: &Shape) -> UniquePtr<ShapeList>;
         #[namespace = "occara::shape"]
         fn Shape_distance(shape: &Shape, other: &Shape, out: &mut [f64]) -> Result<bool>;
         #[namespace = "occara::shape"]
