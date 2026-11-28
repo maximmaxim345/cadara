@@ -164,7 +164,7 @@ counted from 1.
 
 ## Design panel
 
-`n` counts steps from the top. `msg row:<n>` selects a row (a selected
+`n` counts steps from 0 at the top. `msg row:<n>` selects a row (a selected
 sketch draws through the model), `msg eye:<n>` clicks its eye, `msg select:<n>`
 or `msg edit:<n>` opens its step like Edit in its menu (a sketch in sketch
 mode), `msg menu:<n>` opens its context menu, `msg rename:<n>`, `msg renametext:<text>` and
@@ -175,7 +175,7 @@ and `dump` lists the suppressed steps. `msg title_menu`
 opens the document title menu, `msg docrename`, `msg docname:<text>` and
 `msg doccommit` rename the document. `msg part:<n>`, `msg parthide:<n>`,
 `msg partrename:<n>` and `msg partmenu:<n>` select, hide or show, rename, or
-open the menu of the n-th part.
+open the menu of the part at `n`, counted from 0.
 
 ## Projects tab
 
