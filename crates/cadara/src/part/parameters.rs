@@ -515,7 +515,7 @@ impl PartWorkspace {
         let (_, expression) = step.expressions.iter().find(|(i, _)| *i == input)?;
         let names = expression::names(&expression.text);
         match names.as_slice() {
-            [one] => Some(one.clone()),
+            [one] if expression.text.trim() == one => Some(one.clone()),
             _ => None,
         }
     }
