@@ -293,13 +293,19 @@ fn front(height: f32) -> Camera {
 }
 
 #[test]
-fn an_arrow_drag_snaps_to_the_step_of_its_length() {
-    let camera = front(20.0);
-    let handle = arrow(Number::Depth, 2.0, Vec3::Z);
-    for (to, snapped) in [(0.43, 0.4), (7.4, 7.0), (34.0, 30.0), (240.0, 200.0)] {
+fn an_arrow_drag_snaps_coarser_the_farther_it_goes_and_finer_toward_zero() {
+    let camera = front(150.0);
+    for (from, to, snapped) in [
+        (20.0, 21.3, 21.0),
+        (20.0, 46.6, 46.0),
+        (20.0, 93.0, 95.0),
+        (20.0, 3.3, 3.0),
+        (20.9, 30.7, 30.0),
+    ] {
+        let handle = arrow(Number::Depth, from, Vec3::Z);
         let (_, value) = drag_to(&camera, handle, to, false);
         let value = value.expect("the view answers the drag");
-        assert!((value - snapped).abs() < 1e-6, "{to}: {value}");
+        assert!((value - snapped).abs() < 1e-6, "{from} to {to}: {value}");
     }
 }
 

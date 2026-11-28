@@ -776,9 +776,11 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   the old one back. A kept value that changed the number frames the scene
   like an opening dialog when the draft reaches under a panel or out of
   the view, and after a zoom the user chose zooms out too when a pan cannot
-  fit it, unless a press in the view kept it. Lengths snap by
-  size: 0.1 mm below 1 mm, then 1, 10 and 100 mm from 1, 10 and 100 mm,
-  never finer than a step that spans 4 px on screen (8 px for a finger).
+  fit it, unless a press in the view kept it. Lengths snap to the round
+  step (0.01 to 100 mm in 1, 2, 5 steps) at most a fifth of the distance
+  dragged and a tenth of the value, never finer than a step that spans
+  4 px on screen (8 px for a finger), so a drag gets coarser the farther
+  it goes and finer toward zero.
   Angles snap to 15, 5 or 1 degree as the knob's circle has a radius
   under 150, under 600 or more px. Shift drags freely.
 - A step dialog's first number takes typing as soon as it opens, also

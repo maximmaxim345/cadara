@@ -144,7 +144,7 @@ Value handles: a previewed Extrude (Distance or Symmetric), Revolve, Fillet,
 Chamfer or Shell shows a drag handle on its number (an arrow, or a knob on
 the Revolve arc). `dump` logs the label and value its box shows and its `grab` point: drag it
 with `move`/`press`/`move`/`release` split over several command files. Drags
-snap to steps by value and zoom (see `CLAUDE.md`), Shift drags freely. The
+snap to steps by the distance dragged, the value and zoom (see `CLAUDE.md`), Shift drags freely. The
 same line names the handle on the selection (`Selection(Extrude)` or
 `Selection(Edge)`) with its anchor and step while no draft is open.
 `dump` logs where the value box sits and whether it is typed into

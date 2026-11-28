@@ -24,32 +24,38 @@ pub const KNOB_PX: f32 = 6.0;
 pub const KNOB_ARROW_PX: f32 = 30.0;
 /// A selection handle hides once its arrow shows shorter than this share of its length.
 const SHORTEST_SHOWN: f32 = 0.5;
-/// The finest length steps a zoom allows, in millimeters.
-const LENGTH_FLOORS_MM: [f64; 13] = [
+/// The round length steps a drag snaps to, in millimeters.
+const LENGTH_STEPS_MM: [f64; 13] = [
     0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1.0, 2.0, 5.0, 10.0, 20.0, 50.0, 100.0,
 ];
 /// The shortest a length step spans along a handle dragged with a mouse, in logical pixels.
 const MOUSE_STEP_PX: f64 = 4.0;
 /// The shortest a length step spans along a handle dragged with a finger, in logical pixels.
 const TOUCH_STEP_PX: f64 = 8.0;
+/// A length step is at most this share of the distance dragged from the start value.
+const STEP_PER_TRAVEL: f64 = 0.2;
+/// A length step is at most this share of the value it snaps.
+const STEP_PER_VALUE: f64 = 0.1;
 
-/// The snap step of a length of `value` millimeters by its size, never finer than `floor`.
+/// The snap step of a length dragged from `start` to `value` millimeters, coarser the farther it went and finer toward zero, never finer than `floor`.
 #[must_use]
-pub fn length_step(value: f64, floor: f64) -> f64 {
-    let size: f64 = match value.abs() {
-        v if v < 1.0 => 0.1,
-        v if v < 10.0 => 1.0,
-        v if v < 100.0 => 10.0,
-        _ => 100.0,
-    };
-    size.max(floor)
+pub fn length_step(start: f64, value: f64, floor: f64) -> f64 {
+    LENGTH_STEPS_MM
+        .into_iter()
+        .rev()
+        .filter(|step| *step >= floor)
+        .find(|step| {
+            let from = (start / step).round() * step;
+            (value - from).abs() * STEP_PER_TRAVEL >= *step && value.abs() * STEP_PER_VALUE >= *step
+        })
+        .unwrap_or(floor)
 }
 
 /// The finest length step that spans at least the hand's reach on screen, at `px_per_mm` along the handle.
 #[must_use]
 pub fn length_floor(px_per_mm: f64, touch: bool) -> f64 {
     let reach = if touch { TOUCH_STEP_PX } else { MOUSE_STEP_PX };
-    LENGTH_FLOORS_MM
+    LENGTH_STEPS_MM
         .into_iter()
         .find(|step| step * px_per_mm >= reach)
         .unwrap_or(100.0)
@@ -241,11 +247,11 @@ impl ValueHandle {
         }
     }
 
-    /// The step `value` snaps to with `floor`, see [`ValueHandle::floor`].
+    /// The step `value` snaps to when dragged from the handle's value with `floor`, see [`ValueHandle::floor`].
     #[must_use]
     pub fn step_at(&self, value: f64, floor: f64) -> f64 {
         match self.number.unit() {
-            Unit::Millimeter => length_step(value, floor),
+            Unit::Millimeter => length_step(self.value, value, floor),
             _ => floor,
         }
     }
