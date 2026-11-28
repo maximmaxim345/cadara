@@ -740,7 +740,7 @@ fn shape_list(shapes: &[Shape]) -> cxx::UniquePtr<ffi::ShapeList> {
     list
 }
 
-fn to_shapes(list: &ffi::ShapeList) -> Vec<Shape> {
+pub(crate) fn to_shapes(list: &ffi::ShapeList) -> Vec<Shape> {
     ffi::ShapeList_shapes(list)
         .iter()
         .map(|shape| Shape(ffi::Shape_clone(shape)))
