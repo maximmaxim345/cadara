@@ -19,7 +19,7 @@ use assembly_module::build::{BuiltAssembly, SourceError};
 use assembly_module::AssemblyModule;
 use building::Building;
 use inputs::{Chain, Inputs};
-use modeling_module::persistent_data::BuiltModel;
+use modeling_module::persistent_data::{BuiltModel, WalkCache};
 use modeling_module::session_data::Rollback;
 use modeling_module::ModelingModule;
 use project::{CacheValidator, DataId, ProjectView, TrackedProjectView};
@@ -104,6 +104,8 @@ pub struct ModelCache {
     clock: AtomicU64,
     attached: Mutex<HashMap<TypeId, Arc<dyn Any + Send + Sync>>>,
     building: Building,
+    /// The walk state after each step of every part's last walk.
+    walks: Mutex<HashMap<DataId, Arc<WalkCache>>>,
 }
 
 impl ModelCache {
@@ -172,6 +174,8 @@ impl ModelCache {
         self.lock().retain(|(data, build), _| {
             plain_session(view, *data).is_some_and(|plain| *build == Build::Built || !plain)
         });
+        self.walks()
+            .retain(|data, _| view.open_data_by_id::<ModelingModule>(*data).is_some());
     }
 
     /// The valid entry of `data`, else a new build.
@@ -207,7 +211,7 @@ impl ModelCache {
         };
         let (tracked, recorder) = TrackedProjectView::new(Arc::clone(view));
         let inputs = Inputs::new(self, data, view, &tracked, chain);
-        let value = build_data(&tracked, data, build, &inputs);
+        let value = build_data(&tracked, data, build, &inputs, &self.walk_of(data));
         let (sources, reads) = inputs.into_parts();
         let reads: Arc<[Read]> = reads.into();
         let looped = chain.leave();
@@ -232,6 +236,16 @@ impl ModelCache {
             looped: looped.is_some_and(|start| start < depth),
             reads,
         }
+    }
+
+    fn walk_of(&self, data: DataId) -> Arc<WalkCache> {
+        Arc::clone(self.walks().entry(data).or_default())
+    }
+
+    fn walks(&self) -> std::sync::MutexGuard<'_, HashMap<DataId, Arc<WalkCache>>> {
+        self.walks
+            .lock()
+            .expect("no build panics while holding the lock")
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<(DataId, Build), Vec<Entry>>> {
@@ -259,7 +273,13 @@ fn drop_oldest(entries: &mut HashMap<(DataId, Build), Vec<Entry>>) {
     }
 }
 
-fn build_data(tracked: &TrackedProjectView, data: DataId, build: Build, inputs: &Inputs) -> Built {
+fn build_data(
+    tracked: &TrackedProjectView,
+    data: DataId,
+    build: Build,
+    inputs: &Inputs,
+    walk: &WalkCache,
+) -> Built {
     inputs.note(Read::Data(data));
     let session = if build == Build::Shown {
         inputs.note(Read::Session(data));
@@ -268,11 +288,17 @@ fn build_data(tracked: &TrackedProjectView, data: DataId, build: Build, inputs: 
         None
     };
     if let Some(part) = tracked.open_data_by_id::<ModelingModule>(data) {
-        let model = if let Some(Session::Part(session)) = session {
-            part.persistent().build_shown(session, inputs)
-        } else {
-            part.persistent().build_with(inputs)
+        // A walk of another view running on the cache keeps this one from it instead of waiting.
+        let walking = walk.try_walk();
+        let model = match (session, &walking) {
+            (Some(Session::Part(session)), Some(walking)) => part
+                .persistent()
+                .build_shown_cached(session, inputs, walking),
+            (Some(Session::Part(session)), None) => part.persistent().build_shown(session, inputs),
+            (_, Some(walking)) => part.persistent().build_cached(inputs, walking),
+            (_, None) => part.persistent().build_with(inputs),
         };
+        drop(walking);
         return Ok(Shown::Part(Arc::new(model)));
     }
     let assembly = tracked
