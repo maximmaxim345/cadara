@@ -67,8 +67,9 @@ impl Occurrence {
         Ok(self.placement * frame_at(&self.source.names, &self.source.shape, at, on)?)
     }
 
-    /// The source model moved into place, with every named face and edge
-    /// registered under the instance. `None` when the kernel fails.
+    /// The source model moved into place, sharing its geometry and triangulation,
+    /// with every named face and edge registered under the instance. `None` when
+    /// the kernel fails.
     #[must_use]
     pub fn placed(&self) -> Option<(Shape, NameRegistry)> {
         let built = &self.source;
@@ -81,7 +82,7 @@ impl Occurrence {
             .collect();
         let mut shape = built.shape.clone();
         for transformation in kernel_steps(&self.placement) {
-            let op = shape.transform_op(&transformation);
+            let op = shape.moved_op(&transformation);
             let moved = op.shape().ok()?;
             for (_, subs) in &mut tracked {
                 *subs = subs.iter().flat_map(|sub| op.modified(sub)).collect();
