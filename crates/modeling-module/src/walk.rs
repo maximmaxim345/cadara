@@ -69,19 +69,8 @@ impl PersistentData {
         sources: &dyn ProjectInputs,
         hidden: &BTreeSet<PartId>,
     ) -> BuiltModel {
-        use crate::session_data::Rollback;
-        let mut state = WalkState::new(sources, &self.steps);
-        if rollback != Rollback::Start {
-            for step in &self.steps {
-                if !step.suppressed {
-                    state.apply(&self.resolved(step));
-                }
-                if rollback == Rollback::After(step.id) {
-                    break;
-                }
-            }
-        }
-        state.into_built(hidden)
+        let plan = Plan::until(&self.steps, rollback);
+        self.walk(&self.steps, &plan, sources, hidden)
     }
 
     /// Replays steps as this session sees them, up to an open draft or else the rollback bar.
@@ -113,32 +102,108 @@ impl PersistentData {
         };
         let mut steps = self.steps.clone();
         draft.splice_into(&mut steps);
-        let mut state = WalkState::new(sources, &steps);
-        state.preview_step = draft.preview.then_some(draft.step.id);
-        state.handle_drag = session.handle_drag;
-        for step in &steps {
-            if step.suppressed && step.id != draft.step.id {
-                continue;
-            }
-            if step.id == draft.step.id && !draft.preview {
-                // Builds the hidden draft aside so its failure still reaches the dialog.
-                let mut trial = state.clone();
-                trial.apply(&self.resolved(step));
-                state.errors = trial.errors;
-                state.warnings = trial.warnings;
-                break;
-            }
-            state.apply(&self.resolved(step));
-            if step.id == draft.step.id {
-                break;
+        let plan = Plan::drafted(&steps, &draft, session.handle_drag);
+        self.walk(&steps, &plan, sources, session.hidden_parts)
+    }
+
+    /// Applies the planned steps of `steps` and builds the result, leaving the `hidden` parts out of the shape.
+    fn walk(
+        &self,
+        steps: &[Step],
+        plan: &Plan<'_>,
+        sources: &dyn ProjectInputs,
+        hidden: &BTreeSet<PartId>,
+    ) -> BuiltModel {
+        let mut state = WalkState::new(sources, steps);
+        state.preview_step = plan.preview;
+        state.handle_drag = plan.handle_drag;
+        for (step, role) in &plan.steps {
+            let resolved = self.resolved(step);
+            match role {
+                Role::Apply => state.apply(&resolved),
+                Role::Trial => {
+                    // Builds the hidden draft aside so its failure still reaches the dialog.
+                    let mut trial = state.clone();
+                    trial.apply(&resolved);
+                    state.errors = trial.errors;
+                    state.warnings = trial.warnings;
+                }
             }
         }
-        state.into_built(session.hidden_parts)
+        state.into_built(hidden)
     }
 
     #[must_use]
     pub fn shape(&self) -> Shape {
         self.build().shape
+    }
+}
+
+/// How the walk takes a planned step.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Role {
+    Apply,
+    /// Applied aside, keeping only its errors and warnings.
+    Trial,
+}
+
+/// The steps one walk applies, in order.
+struct Plan<'s> {
+    steps: Vec<(&'s Step, Role)>,
+    /// The draft step shown as a preview.
+    preview: Option<Uuid>,
+    handle_drag: bool,
+}
+
+impl<'s> Plan<'s> {
+    /// Every step not suppressed, up to `rollback`.
+    fn until(steps: &'s [Step], rollback: crate::session_data::Rollback) -> Self {
+        use crate::session_data::Rollback;
+        let mut planned = Vec::new();
+        if rollback != Rollback::Start {
+            for step in steps {
+                if !step.suppressed {
+                    planned.push((step, Role::Apply));
+                }
+                if rollback == Rollback::After(step.id) {
+                    break;
+                }
+            }
+        }
+        Self {
+            steps: planned,
+            preview: None,
+            handle_drag: false,
+        }
+    }
+
+    /// The steps of `steps` up to the spliced `draft`, which ends the walk.
+    fn drafted(
+        steps: &'s [Step],
+        draft: &crate::session_data::ShownDraft<'_>,
+        handle_drag: bool,
+    ) -> Self {
+        let mut planned = Vec::new();
+        for step in steps {
+            if step.suppressed && step.id != draft.step.id {
+                continue;
+            }
+            if step.id == draft.step.id {
+                let role = if draft.preview {
+                    Role::Apply
+                } else {
+                    Role::Trial
+                };
+                planned.push((step, role));
+                break;
+            }
+            planned.push((step, Role::Apply));
+        }
+        Self {
+            steps: planned,
+            preview: draft.preview.then_some(draft.step.id),
+            handle_drag,
+        }
     }
 }
 
