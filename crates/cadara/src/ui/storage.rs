@@ -12,13 +12,13 @@ mod memory;
 
 #[cfg(target_arch = "wasm32")]
 pub use browser::{
-    busy, create_dir_all, exists, list, load, poll_writes, read, read_blob, remove_dir_all,
-    remove_file, rename, request_blob, take_blobs, write_atomic, write_blob,
+    busy, create_dir, create_dir_all, exists, list, load, poll_writes, read, read_blob,
+    remove_dir_all, remove_file, rename, request_blob, take_blobs, write_atomic, write_blob,
 };
 #[cfg(not(target_arch = "wasm32"))]
 pub use disk::{
-    busy, create_dir_all, exists, list, poll_writes, read, remove_dir_all, remove_file, rename,
-    request_blob, take_blobs, write_atomic, write_blob,
+    busy, create_dir, create_dir_all, exists, list, poll_writes, read, remove_dir_all, remove_file,
+    rename, request_blob, take_blobs, write_atomic, write_blob,
 };
 pub use memory::{Change, MemoryFs, Node};
 

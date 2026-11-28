@@ -232,7 +232,7 @@ row or card, `uipress`, `uimove` in steps across the target, `uirelease`.
 `msg newdoc:<folder>` inside that folder), `msg newassembly` and
 `msg newassembly:<folder>` (the same for a new Assembly), `msg newdocmenu` and `msg newdocmenu:<folder>` (open the
 `+ New document` menu at the cursor, Enter then picks Part), `msg openproject:<n>` (n-th listed
-project), `msg renameproject:<n>` (starts renaming the n-th listed project,
+project, a fresh projects folder lists the example project `Examples`), `msg renameproject:<n>` (starts renaming the n-th listed project,
 then `msg draft:<name>` and `msg submitdraft`), `msg projectmenu:<n>` (opens the
 menu of the n-th listed project at the cursor), `msg delproject:<n>` (asks to delete the
 n-th listed project, `msg confirmdelproject` confirms), `msg movetocollection:<n>:<collection>`

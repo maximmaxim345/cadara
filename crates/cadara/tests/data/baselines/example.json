@@ -1,0 +1,156 @@
+{
+  "assemblies": [],
+  "parts": [
+    {
+      "data": "b11069b5-9239-4eb4-85dc-d9003cef76a4",
+      "name": "Mounting plate 0",
+      "steps": [
+        {
+          "bodies": 0,
+          "bounds": null,
+          "edges": 0,
+          "error": null,
+          "faces": 0,
+          "name": "Plate outline",
+          "solids": 0,
+          "vertices": 0,
+          "volume": 0.0,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            0.0,
+            0.0,
+            0.0,
+            120.0,
+            80.0,
+            8.0
+          ],
+          "edges": 12,
+          "error": null,
+          "faces": 6,
+          "name": "Plate",
+          "solids": 1,
+          "vertices": 8,
+          "volume": 76800.0,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            -1.7763568394002505e-15,
+            -1.7763568394002505e-15,
+            0.0,
+            120.0,
+            80.0,
+            8.0
+          ],
+          "edges": 24,
+          "error": null,
+          "faces": 10,
+          "name": "Corner rounds",
+          "solids": 1,
+          "vertices": 16,
+          "volume": 76113.27412287184,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            -0.004934496342693535,
+            -0.004934496342699244,
+            -0.004934496342701038,
+            120.0049344963427,
+            80.0049344963427,
+            8.0049344963427
+          ],
+          "edges": 27,
+          "error": null,
+          "faces": 11,
+          "name": "Mounting hole",
+          "solids": 1,
+          "vertices": 18,
+          "volume": 75839.57857089108,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            -0.004934496342693535,
+            -0.004934496342699244,
+            -0.004934496342701038,
+            120.0049344963427,
+            80.0049344963427,
+            8.0049344963427
+          ],
+          "edges": 30,
+          "error": null,
+          "faces": 12,
+          "name": "Hole row",
+          "solids": 1,
+          "vertices": 20,
+          "volume": 75565.88301891036,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            -0.004934496342693535,
+            -0.004934496342699244,
+            -0.004934496342701038,
+            120.0049344963427,
+            80.0049344963427,
+            8.0049344963427
+          ],
+          "edges": 36,
+          "error": null,
+          "faces": 14,
+          "name": "Hole grid",
+          "solids": 1,
+          "vertices": 24,
+          "volume": 75018.49191494889,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            -0.004934496342693535,
+            -0.004934496342699244,
+            -0.004934496342701038,
+            120.0049344963427,
+            80.0049344963427,
+            8.0049344963427
+          ],
+          "edges": 36,
+          "error": null,
+          "faces": 14,
+          "name": "Cutout sketch",
+          "solids": 1,
+          "vertices": 24,
+          "volume": 75018.49191494889,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            -0.004934496342693535,
+            -0.004934496342699244,
+            -0.004934496342701038,
+            120.0049344963427,
+            80.0049344963427,
+            8.0049344963427
+          ],
+          "edges": 39,
+          "error": null,
+          "faces": 15,
+          "name": "Cutout",
+          "solids": 1,
+          "vertices": 26,
+          "volume": 69363.62513848726,
+          "warnings": []
+        }
+      ]
+    }
+  ]
+}

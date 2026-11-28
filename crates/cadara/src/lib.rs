@@ -208,7 +208,12 @@ impl App {
         let reg = registry();
         let (project, project_view) = Self::blank_project(&reg);
         let model_cache = builds::model_cache();
-        let (library_state, state_reset) = ui::library::open_state(&ui::library::projects_root());
+        let root = ui::library::projects_root();
+        let example = ui::example::add_to_fresh(&root, &reg).unwrap_or_else(|e| {
+            log::error!("adding the example project failed: {e}");
+            None
+        });
+        let (library_state, state_reset) = ui::library::open_state(&root);
         let preview_guards = ui::recovery::PreviewGuards::default();
         let mut app = Self {
             project,
@@ -266,6 +271,11 @@ impl App {
             app.report_file_error(reset.to_string());
         }
         app.rescan();
+        if let Some(path) = example {
+            if app.ensure_open(&path) {
+                app.refresh_missing_thumbnails_in(&path);
+            }
+        }
         app
     }
 

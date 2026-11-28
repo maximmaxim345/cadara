@@ -70,6 +70,12 @@ pub fn create_dir_all(path: &Path) -> io::Result<()> {
     std::fs::create_dir_all(path)
 }
 
+/// # Errors
+/// Returns [`io::ErrorKind::AlreadyExists`] when `path` exists, else the [`io::Error`] of the failed creation.
+pub fn create_dir(path: &Path) -> io::Result<()> {
+    std::fs::create_dir(path)
+}
+
 #[must_use]
 pub fn exists(path: &Path) -> bool {
     path.exists()

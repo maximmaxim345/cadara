@@ -370,3 +370,8 @@ fn tester_a_jar_keeps_its_numbered_names() {
         serde_json::to_value(names_of("tester-a.cadara", "Jar")).expect("a record serializes")
     });
 }
+
+#[test]
+fn example_project_builds_as_recorded() {
+    check("example");
+}

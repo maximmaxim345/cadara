@@ -391,6 +391,15 @@ pub fn create_dir_all(path: &Path) -> io::Result<()> {
     change(|fs| fs.create_dir_all(path))
 }
 
+/// # Errors
+/// Returns [`io::ErrorKind::AlreadyExists`] when `path` exists, else the [`io::Error`] of [`MemoryFs::create_dir_all`].
+pub fn create_dir(path: &Path) -> io::Result<()> {
+    if exists(path) {
+        return Err(io::ErrorKind::AlreadyExists.into());
+    }
+    create_dir_all(path)
+}
+
 #[must_use]
 pub fn exists(path: &Path) -> bool {
     STATE.with_borrow(|state| state.fs.exists(path))
