@@ -791,7 +791,9 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   face` puts it on the other face along its edge (an edge picked from the
   front face of the usual view takes the front face). A new second snap
   sets the axis to Y for edge and vertex snaps, Z otherwise, unless the
-  axis was chosen. A new joint is named after its type ("Revolute 1").
+  axis was chosen. A new joint is named after its type ("Revolute 1"),
+  and a joint the user never renamed takes the new type's name when its
+  type changes, also while editing it.
   Tab in a number of the Insert, Move or Joint dialog keeps the value and
   moves typing to the next number (outlined in `ACCENT`), so letters are
   shortcuts again and a digit types into that number.

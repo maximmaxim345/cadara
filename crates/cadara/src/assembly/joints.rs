@@ -2,11 +2,12 @@
 //! edge snap sits on, and what the Joint dialog says about them.
 
 use crate::assembly::dialogs::{axis_index, edit_joint};
+use crate::assembly::document::joint_number;
 use crate::assembly::{AssemblyWorkspace, Cx, ViewCx};
 use workspace::Read;
 
 use assembly_module::joint::{Joint, JointAxis, JointChange, JointKind, Snap};
-use assembly_module::session::{DraftItem, DraftOrigin, SessionChange};
+use assembly_module::session::{DraftItem, SessionChange};
 use modeling_module::persistent_data::BuiltModel;
 use modeling_module::snap::SnapGeometry;
 use modeling_module::topo::name::TopoRef;
@@ -283,9 +284,16 @@ impl AssemblyWorkspace {
             return;
         }
         let mut changes = vec![JointChange::SetKind(kind)];
-        // A new joint keeps its default name in step with its type.
-        let default = |kind| Self::next_joint_name(&cx.read(), kind);
-        if matches!(draft.origin, DraftOrigin::New) && joint.name == default(joint.kind) {
+        // A joint keeps its default name in step with its type until the user renames it.
+        let read = cx.read();
+        let committed = Self::assembly(&read).joint(joint.id);
+        let default = |kind| match committed {
+            Some(c) if c.kind == kind => c.name.clone(),
+            _ => Self::next_joint_name(&read, kind),
+        };
+        if committed.is_none_or(|c| joint_number(&c.name, c.kind).is_some())
+            && joint.name == default(joint.kind)
+        {
             changes.push(JointChange::Rename(default(kind)));
         }
         let joint = joint.clone();
