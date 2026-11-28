@@ -1374,21 +1374,18 @@ impl ComputeGraph {
                 // If recompute_required is false, we can reuse the result in the cache.
                 // Checking if input arguments where changed is done at the input gathering
                 // stage below.
-                let mut recompute_required = if cache.is_some() {
-                    computed_results
+                let node_changed = cache.is_some()
+                    && computed_results
                         .get(&current_node.handle)
-                        .is_none_or(|node_cache| {
-                            // We already computed a node with the same name, check if it changed
-                            let is_equal = node_cache
+                        .is_some_and(|node_cache| {
+                            !node_cache
                                 .node
                                 .as_ref()
-                                .partial_eq(current_node.node.as_ref().as_ref());
-
-                            !is_equal
-                        })
-                } else {
-                    true
-                };
+                                .partial_eq(current_node.node.as_ref().as_ref())
+                        });
+                let mut recompute_required = node_changed
+                    || cache.is_none()
+                    || !computed_results.contains_key(&current_node.handle);
 
                 let mut input_values = vec![];
 
@@ -1564,6 +1561,9 @@ impl ComputeGraph {
 
                     // Store the results of the node, indexed by (node handle, output name)
                     if let Some(a) = computed_results.get_mut(&current_node.handle) {
+                        if node_changed {
+                            a.node = current_node.node.clone();
+                        }
                         for (cache, output) in a.outputs.iter_mut().zip(output_values) {
                             cache.changed = match (&cache.value, &output) {
                                 (NodeOutput::Opaque(_any1), NodeOutput::Opaque(_any2)) => true,
