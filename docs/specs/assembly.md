@@ -328,7 +328,7 @@ Where the user sets them:
 - The Insert and Move dialogs show a `Parameters` group under the
   placement fields when the placed part has parameters (Onshape
   configures on insert).
-- The row menu of an instance (Parts panel, viewport) has `Parameters`,
+- The row menu of an instance in the Parts panel has `Parameters`,
   which opens the same instance draft with only the `Parameters` group,
   titled "Parameters of Leg 2". It is greyed with "Leg has no
   parameters" for a part without any, and with "Only parts have
@@ -342,8 +342,8 @@ Where the user sets them:
   part's units and with the part's other parameters, so `width * 2`
   works and a `width` that reads `length` follows an overridden
   `length`. It must be the same kind of value as the part's own (a
-  length stays a length), else the field says "Enter a length, like
-  60 mm.". Invalid text is never stored.
+  length stays a length), else the field says "This is not a length.".
+  Invalid text is never stored and keeps Accept greyed.
 - Every parameter of the part can be overridden. Fusion and Onshape ask
   the part to declare which ones are configurable, CADara has no such
   flag yet.
@@ -378,6 +378,15 @@ When the part changes:
 - A parameter whose kind changes (a length becomes an angle) makes the
   stored override fail where steps read it, as a wrong value in the part
   would, and the dialog shows the error under its field.
+- An override reading another parameter by name (`width * 2`) is text:
+  renaming `width` in the part leaves it reading a missing name, and its
+  field shows the error until it is typed again.
+- An override that makes a step of the part fail, where the part's own
+  values build, marks the instance's Parts row with the error badge and
+  the Parameters group names the step ("Fillet 1 fails with these
+  values." and why). One that leaves the part with nothing to build says
+  "Leg builds nothing with these values." instead of the instance
+  vanishing silently.
 
 Undo: typing into a field is one draft undo step per field, like the
 placement numbers, and Accept commits the whole draft (placement and
@@ -406,9 +415,8 @@ its own instances. A part's thumbnail and export use its own values.
 
 Left out: named configurations (Fusion's configuration table, Onshape's
 configuration inputs), overrides on placed assemblies, overrides that
-read assembly parameters, suppressing features per instance, and an
-error badge on a row whose overrides make a step of the part fail (the
-part shows the failure in its own tab only when its own values do).
+read assembly parameters, suppressing features per instance, and
+renaming parameter names inside override text along with the part.
 
 Debug driver: `msg partparams:N` opens the `Parameters` dialog of the
 Nth instance, `msg override:name=text` types into a parameter field of

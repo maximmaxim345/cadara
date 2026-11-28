@@ -798,6 +798,13 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   and what lies deeper in the cut solid hides behind them. An assembly
   saves its camera per user like a part, and an open assembly draft is kept
   in `draft.recovery` and guarded by `draft.opening` like a step draft.
+- An instance can build its part with its own parameter values
+  (`Instance::overrides`, by `Parameter::id`, `docs/specs/assembly.md`
+  section 8): the Insert and Move dialogs show a Parameters group and the
+  row menu's `Parameters` opens it alone, also for a held part. An override
+  is an expression read in the part, of the parameter's kind, and the Parts
+  row notes it ("from Leg, length 120 mm"). The model cache keys part
+  builds on the overrides that change them, so equal ones share a build.
 - Opening a tool fills its pick fields from the selection
   (`selection::Preselection`): each field in dialog order takes the picks it
   can hold that no earlier field took, picks no field holds are ignored.
