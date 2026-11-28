@@ -54,10 +54,29 @@ struct Reading {
 }
 
 /// What the box shows: the handle, the value and whether a finger drags.
-struct Shown {
-    handle: ValueHandle,
-    value: f64,
+pub struct Shown {
+    pub handle: ValueHandle,
+    pub value: f64,
     finger: Option<iced::Point>,
+}
+
+impl Shown {
+    /// The handle being dragged, else the handle that shows.
+    pub fn of(state: &ModelingViewportState) -> Option<Self> {
+        if let Some(drag) = &state.value_drag {
+            return Some(Self {
+                handle: drag.handle,
+                value: drag.value,
+                finger: drag.touch.then_some(state.cursor_position),
+            });
+        }
+        let handle = state.value_handle?;
+        Some(Self {
+            handle,
+            value: handle.value,
+            finger: None,
+        })
+    }
 }
 
 impl PartWorkspace {
@@ -65,19 +84,7 @@ impl PartWorkspace {
         if Self::session(cx).active_sketch.is_some() || Self::draft(cx).is_none() {
             return None;
         }
-        if let Some(drag) = &state.value_drag {
-            return Some(Shown {
-                handle: drag.handle,
-                value: drag.value,
-                finger: drag.touch.then_some(state.cursor_position),
-            });
-        }
-        let handle = state.value_handle?;
-        Some(Shown {
-            handle,
-            value: handle.value,
-            finger: None,
-        })
+        Shown::of(state)
     }
 
     /// What the box reads for `shown`: the number shown, its value or the text typed into it, the unit and the box's width.
@@ -122,7 +129,7 @@ impl PartWorkspace {
     }
 
     /// Where the box's center sits in the view: beside the handle's tip clear of the panels, or above a dragging finger.
-    fn value_box_center(
+    pub(crate) fn value_box_center(
         cx: &ViewCx<'_>,
         state: &ModelingViewportState,
         shown: &Shown,
@@ -411,7 +418,6 @@ impl PartWorkspace {
     pub(crate) fn value_box<'a>(&'a self, cx: &ViewCx<'a>) -> Option<iced::Element<'a, Message>> {
         let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
         let shown = Self::value_box_shown(cx, &state)?;
-        let bounds = cx.viewport.bounds();
         let Reading {
             number,
             text,
@@ -419,7 +425,6 @@ impl PartWorkspace {
             editing,
             width,
         } = self.value_box_reading(cx, &shown);
-        let half = glam::Vec2::new(width, icara::VALUE_BOX_HEIGHT) / 2.0;
         let center = Self::value_box_center(cx, &state, &shown, width)?;
         let content = if editing {
             let field = icara::system_keyboard(
@@ -456,16 +461,7 @@ impl PartWorkspace {
                 Message::ValueBox(ValueBoxMessage::Edit),
             )
         };
-        Some(
-            iced::widget::container(icara::shield(content))
-                .padding(iced::Padding {
-                    top: bounds.y + center.y - half.y,
-                    left: bounds.x + center.x - half.x,
-                    right: 0.0,
-                    bottom: 0.0,
-                })
-                .into(),
-        )
+        Some(placed(cx, center, width, content))
     }
 
     /// Ends typing once the draft closes or its number reloads, like after an undo.
@@ -532,6 +528,25 @@ impl PartWorkspace {
         }
         iced::Task::none()
     }
+}
+
+/// A value box `content` `width` wide centered on `center` in the view.
+pub fn placed<'a>(
+    cx: &ViewCx<'_>,
+    center: glam::Vec2,
+    width: f32,
+    content: iced::Element<'a, Message>,
+) -> iced::Element<'a, Message> {
+    let bounds = cx.viewport.bounds();
+    let half = glam::Vec2::new(width, icara::VALUE_BOX_HEIGHT) / 2.0;
+    iced::widget::container(icara::shield(content))
+        .padding(iced::Padding {
+            top: bounds.y + center.y - half.y,
+            left: bounds.x + center.x - half.x,
+            right: 0.0,
+            bottom: 0.0,
+        })
+        .into()
 }
 
 /// Takes the focus from the focused text field.
