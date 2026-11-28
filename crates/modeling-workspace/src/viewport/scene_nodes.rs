@@ -133,6 +133,7 @@ pub fn run(
     project: &ProjectState,
     mesh: &RichMesh,
     scene: &DrawnPoints,
+    sketch: &SketchDrawData,
 ) -> ModelingViewportState {
     let mut state = (*state).clone();
     // Keep the pick camera on the aspect the renderer draws with.
@@ -146,6 +147,13 @@ pub fn run(
         .as_ref()
         .map_or_default(|part| (*part.session_data()).clone());
     state.scene_bounds = scene.bounds;
+    let conflicts = sketch
+        .sketch
+        .as_ref()
+        .map_or_default(|active| &active.definition.conflicts[..]);
+    if state.sketch_conflicts != conflicts {
+        state.sketch_conflicts = conflicts.to_vec();
+    }
     apply_session_transitions(&mut state, &session, mesh);
     let hidden = session.hidden_steps(persistent.steps());
     state.hidden_datums = mesh

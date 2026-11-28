@@ -288,8 +288,13 @@ impl PartWorkspace {
                     } else {
                         "user".to_string()
                     };
+                    let conflict = if s.sketch_conflicts.contains(id) {
+                        " conflict"
+                    } else {
+                        ""
+                    };
                     lines.push(format!(
-                        "debug dump constraint: {i} {} {class}",
+                        "debug dump constraint: {i} {} {class}{conflict}",
                         named(constraint)
                     ));
                 }

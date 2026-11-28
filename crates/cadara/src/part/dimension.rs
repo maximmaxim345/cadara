@@ -9,9 +9,7 @@ use crate::part::sketch::SketchMessage;
 
 use modeling_module::expression::Expression;
 use modeling_module::operation::sketch::{Point2D, Sketch, SketchChange, SketchConstraint};
-use modeling_module::operation::sketch_solve::{
-    classify_addition, driving_changes, solve_typed, Addition,
-};
+use modeling_module::operation::sketch_solve::{driving_changes, implied, solve_typed};
 use modeling_module::operation::Operation;
 use modeling_module::session_data::{ConstraintKind, SketchTool};
 use modeling_workspace::viewport::dimension_layout::{self, DimensionDrag, Placed};
@@ -202,8 +200,7 @@ impl PartWorkspace {
             id,
             constraint: ruler.constraint.clone(),
         };
-        if sketch.has_equivalent(&ruler.constraint)
-            || classify_addition(&sketch, std::slice::from_ref(&add)) != Addition::Implied
+        if sketch.has_equivalent(&ruler.constraint) || !implied(&sketch, std::slice::from_ref(&add))
         {
             return false;
         }

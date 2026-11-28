@@ -192,6 +192,7 @@ impl Fixture {
                 &project_state,
                 &mesh,
                 &DrawnPoints::default(),
+                &modeling_workspace::viewport::sketch_overlay::SketchDrawData::default(),
             );
         }
         state

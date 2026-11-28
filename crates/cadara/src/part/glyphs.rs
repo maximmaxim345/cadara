@@ -180,10 +180,7 @@ impl PartWorkspace {
             return vec![];
         };
         let bounds = cx.viewport.bounds();
-        let conflicts = self
-            .sketch_notice
-            .as_ref()
-            .map_or_default(|n| n.conflicts.clone());
+        let conflicts = self.shown_conflicts(cx);
         let focus: Vec<SketchPick> = state
             .sketch_hover
             .into_iter()
@@ -374,6 +371,7 @@ impl PartWorkspace {
                 pos.y += 16.0;
             }
         }
+        let conflicts = self.shown_conflicts(cx);
         let mut overlays = Vec::new();
         for (id, pos, plate) in annotations {
             let mut row = iced::widget::row![].spacing(2);
@@ -392,6 +390,8 @@ impl PartWorkspace {
                             icara::quiet_pill_button(label, select),
                             "Driven dimension: shows the measured value",
                         )
+                    } else if conflicts.contains(&id) {
+                        icara::alert_pill_button(label, select).into()
                     } else {
                         icara::pill_button(label, select).into()
                     };

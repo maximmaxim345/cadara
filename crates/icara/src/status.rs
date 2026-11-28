@@ -9,6 +9,7 @@ pub struct StatusLine<'a, Message> {
     error: bool,
     message: String,
     action: Option<(&'a str, Message)>,
+    below: Option<Element<'a, Message>>,
 }
 
 impl<'a, Message> StatusLine<'a, Message> {
@@ -18,6 +19,7 @@ impl<'a, Message> StatusLine<'a, Message> {
             error: true,
             message: message.into(),
             action: None,
+            below: None,
         }
     }
 
@@ -27,6 +29,7 @@ impl<'a, Message> StatusLine<'a, Message> {
             error: false,
             message: message.into(),
             action: None,
+            below: None,
         }
     }
 
@@ -34,6 +37,13 @@ impl<'a, Message> StatusLine<'a, Message> {
     #[must_use]
     pub fn action(mut self, label: &'a str, message: Option<Message>) -> Self {
         self.action = message.map(|message| (label, message));
+        self
+    }
+
+    /// Shows `content` under the message, such as buttons for what the line names.
+    #[must_use]
+    pub fn below(mut self, content: impl Into<Element<'a, Message>>) -> Self {
+        self.below = Some(content.into());
         self
     }
 }
@@ -50,7 +60,7 @@ pub fn status_block<'a, Message: Clone + 'a>(
             } else {
                 (crate::warning_badge(), WARNING_INK)
             };
-            row![
+            let head = row![
                 badge,
                 text(line.message)
                     .size(TEXT_CAPTION)
@@ -62,8 +72,8 @@ pub fn status_block<'a, Message: Clone + 'a>(
                     .map(|(label, message)| crate::pill_button(label, Some(message))),
             )
             .spacing(6)
-            .align_y(iced::Alignment::Center)
-            .into()
+            .align_y(iced::Alignment::Center);
+            column![head].push(line.below).spacing(4).into()
         })
         .collect();
     let gap = if lines.is_empty() { 0.0 } else { 8.0 };

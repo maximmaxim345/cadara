@@ -102,7 +102,7 @@ impl PartWorkspace {
     }
 
     /// The text of a dimension's pill: its value, in parentheses when driven, after its parameter name when bound.
-    fn dimension_pill_text(
+    pub(crate) fn dimension_pill_text(
         cx: &ViewCx<'_>,
         step: Option<&modeling_module::persistent_data::Step>,
         sketch: &modeling_module::operation::sketch::Sketch,

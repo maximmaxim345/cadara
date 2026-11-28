@@ -239,7 +239,7 @@ hovers the glyph of the n-th constraint of the active sketch, highlighting
 its geometry like a real hover. `dump` lists each constraint of the active
 sketch with its number, kind, the elements it holds and `auto` (with
 `snapped:` naming the element that snapped onto the others), `user` or
-`driven`, as `debug dump points:` every stored point with its position,
+`driven`, then `conflict` when it over defines the sketch, as `debug dump points:` every stored point with its position,
 as `model_picks` in `debug dump sketch:` how many model vertices and edges
 not stored yet the hover, the armed constraint's picks or the typed
 dimension use,

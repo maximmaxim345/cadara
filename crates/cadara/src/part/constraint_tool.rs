@@ -11,7 +11,7 @@ use modeling_module::operation::sketch_solve::{classify_addition, classify_typed
 use modeling_module::session_data::{ConstraintKind, SessionChange, SketchTool};
 use modeling_workspace::viewport::constrain::{self, Fit};
 use modeling_workspace::viewport::inference::ModelSnaps;
-use modeling_workspace::viewport::ruler::Ruler;
+use modeling_workspace::viewport::ruler::{self, Ruler};
 use modeling_workspace::viewport::sketch_mode::SketchPick;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use uuid::Uuid;
@@ -107,6 +107,41 @@ fn constraint_name(sketch: &Sketch, id: Uuid) -> String {
         .count()
         + 1;
     format!("{name} {number}")
+}
+
+impl PartWorkspace {
+    /// How an over defined sketch names its constraint `id`: "Vertical 2", or "Distance 20 mm" for a dimension.
+    pub(crate) fn conflict_name(
+        cx: &ViewCx<'_>,
+        step_id: Uuid,
+        sketch: &Sketch,
+        id: Uuid,
+    ) -> String {
+        let step = Self::step(cx, step_id);
+        sketch
+            .constraints
+            .iter()
+            .find(|(i, _)| *i == id)
+            .and_then(|(_, constraint)| {
+                let ruler = ruler::of_stored(sketch, id, constraint)?;
+                let value = Self::dimension_pill_text(cx, step.as_ref(), sketch, id, &ruler);
+                Some(format!("{} {value}", constraint_label(constraint)))
+            })
+            .unwrap_or_else(|| constraint_name(sketch, id))
+    }
+
+    /// The constraints shown as conflicting: those over defining the sketch and those a refused one conflicts with.
+    pub(crate) fn shown_conflicts(&self, cx: &ViewCx<'_>) -> Vec<Uuid> {
+        let mut conflicts = cx
+            .viewport
+            .state
+            .plugin_state::<ModelingViewportState>()
+            .map_or_default(|s| s.sketch_conflicts);
+        if let Some(notice) = &self.sketch_notice {
+            conflicts.extend(&notice.conflicts);
+        }
+        conflicts
+    }
 }
 
 /// Constraint messages, see `PartWorkspace::update_constraints`.
@@ -276,7 +311,7 @@ impl PartWorkspace {
             Addition::Conflicts(conflicts) => {
                 let names: Vec<String> = conflicts
                     .iter()
-                    .map(|id| constraint_name(&sketch, *id))
+                    .map(|id| Self::conflict_name(&cx.read(), step_id, &sketch, *id))
                     .collect();
                 let text = if names.is_empty() {
                     "This would over define the sketch".to_string()

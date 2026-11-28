@@ -550,6 +550,24 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   measured value in parentheses, "(7.07 mm)", in grey and never constrains.
   Typing a value into it makes it driving only once it takes freedom and the
   value is reachable, otherwise "Still defined by other constraints".
+- An over defined sketch (a typed value, a parameter or a projection
+  left constraints that contradict or repeat each other) names its
+  conflicting constraints (`SketchDefinition::conflicts`,
+  `System::conflicts`): those whose removal alone makes it solve without
+  repeats, else a smallest set per separate conflict, keeping user and
+  newer constraints over automatic and older ones. Each group of geometry
+  sharing no free variable is searched on its own, trying first only the
+  constraints a stalled solve leaves its gap on or whose rows repeat, from
+  where it stalled, within a fixed amount of solver work (`WORK_BUDGET`
+  in `conflicts.rs`), so a large sketch may name only some, or none. A Tangent touching through a Coincident, Point on
+  curve or Midpoint the search leaves out takes the form it has without
+  it (`sketch_solver::Swap`). The search runs once per sketch state, in
+  the viewport's `SketchDefinitionNode`. Their glyphs show and their
+  dimension pills draw in `DANGER`, and the sketch dialog's status
+  block lists them as pills ("Vertical 2", "Distance 20 mm") in place of
+  the unsolved errors: hovering one highlights its geometry, clicking
+  selects it like its glyph or opens a dimension's value like its pill.
+  A refused constraint names the ones it conflicts with the same way.
 - Coincident on two circles or arcs adds Concentric. Tangent between two
   circles of different size touches from inside when one lies inside the
   other (or both centers sit on the same side of a point they share), and

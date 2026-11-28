@@ -31,6 +31,24 @@ pub fn quiet_pill_button<'a, Message: Clone + 'a>(
     })
 }
 
+/// A [`pill_button`] outlined and lettered in [`DANGER`], for something at fault.
+pub fn alert_pill_button<'a, Message: Clone + 'a>(
+    label: impl text::IntoFragment<'a>,
+    on_press: Option<Message>,
+) -> button::Button<'a, Message> {
+    pill_button(label, on_press).style(|_theme, status| {
+        let style = button_style(status, false, 1.2, RADIUS_MD);
+        button::Style {
+            text_color: DANGER,
+            border: Border {
+                color: DANGER,
+                ..style.border
+            },
+            ..style
+        }
+    })
+}
+
 /// Borderless small text button, for secondary actions at the end of a list.
 pub fn link_button<'a, Message: Clone + 'a>(
     label: impl text::IntoFragment<'a>,

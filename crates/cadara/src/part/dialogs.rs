@@ -64,13 +64,26 @@ impl PartWorkspace {
         cx: &ViewCx<'_>,
         step: &Step,
     ) -> iced::Element<'static, Message> {
+        icara::status_block(self.status_lines(cx, step, |_| false))
+    }
+
+    /// The lines of [`Self::step_status`], without the errors `hidden` takes.
+    pub(crate) fn status_lines(
+        &self,
+        cx: &ViewCx<'_>,
+        step: &Step,
+        hidden: impl Fn(&WalkError) -> bool,
+    ) -> Vec<icara::StatusLine<'static, Message>> {
         let (errors, warnings) = cx
             .viewport
             .state
             .plugin_state::<ModelingViewportState>()
             .map_or_default(|s| (s.step_errors, s.step_warnings));
         let mut lines = Vec::new();
-        for error in errors.into_iter().filter(|e| e.step == step.id) {
+        for error in errors
+            .into_iter()
+            .filter(|e| e.step == step.id && !hidden(&e.error))
+        {
             let line = match self.failed_input(cx, &error.error, step) {
                 Some((label, repair)) => icara::StatusLine::error(format!("{label}: {error}"))
                     .action("Pick again", repair),
@@ -87,7 +100,7 @@ impl PartWorkspace {
         if let Some(notice) = Self::draft_notice(cx) {
             lines.push(icara::StatusLine::warning(notice));
         }
-        icara::status_block(lines)
+        lines
     }
 
     /// The label of the input `error` reports as failed, with the message

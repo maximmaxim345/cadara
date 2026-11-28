@@ -496,6 +496,7 @@ fn click_toggles_selection() {
             &project_state,
             &mesh,
             &modeling_workspace::viewport::state::DrawnPoints::default(),
+            &modeling_workspace::viewport::sketch_overlay::SketchDrawData::default(),
         )
     };
     let press = iced::Event::Mouse(iced::mouse::Event::ButtonPressed(iced::mouse::Button::Left));
@@ -569,6 +570,7 @@ fn measure_clicks(points: &[Vec3]) -> modeling_workspace::viewport::state::Model
                 &project_state,
                 &mesh,
                 &modeling_workspace::viewport::state::DrawnPoints::default(),
+                &modeling_workspace::viewport::sketch_overlay::SketchDrawData::default(),
             );
         }
     }
@@ -633,6 +635,7 @@ fn hover_follows_the_camera_under_a_resting_pointer() {
             &project_state,
             &mesh,
             &modeling_workspace::viewport::state::DrawnPoints::default(),
+            &modeling_workspace::viewport::sketch_overlay::SketchDrawData::default(),
         )
     };
 
@@ -726,6 +729,7 @@ fn a_held_press_on_an_edge_lists_it_with_its_face_and_picks_nothing() {
             &project_state,
             &mesh,
             &modeling_workspace::viewport::state::DrawnPoints::default(),
+            &modeling_workspace::viewport::sketch_overlay::SketchDrawData::default(),
         );
     }
     let list = state.pick_list.expect("the held press opens the pick list");
@@ -819,6 +823,7 @@ fn first_line_lands_in_a_fresh_empty_sketch() {
             &project_state,
             &mesh,
             &modeling_workspace::viewport::state::DrawnPoints::default(),
+            &modeling_workspace::viewport::sketch_overlay::SketchDrawData::default(),
         )
     };
     let press = iced::Event::Mouse(iced::mouse::Event::ButtonPressed(iced::mouse::Button::Left));
@@ -899,6 +904,7 @@ fn camera_realigns_when_active_sketch_plane_changes() {
             &ProjectState::Valid(tracked, 1),
             &rich_mesh(&pd.build()),
             &modeling_workspace::viewport::state::DrawnPoints::default(),
+            &modeling_workspace::viewport::sketch_overlay::SketchDrawData::default(),
         )
     };
     // The application reports the free part of the view.
@@ -985,6 +991,7 @@ fn jittery_touchpad_click_still_draws() {
             &project_state,
             &mesh,
             &modeling_workspace::viewport::state::DrawnPoints::default(),
+            &modeling_workspace::viewport::sketch_overlay::SketchDrawData::default(),
         )
     };
     let press = iced::Event::Mouse(iced::mouse::Event::ButtonPressed(iced::mouse::Button::Left));
@@ -1180,6 +1187,7 @@ impl RectangleSketch {
             &self.project,
             &self.mesh,
             &modeling_workspace::viewport::state::DrawnPoints::default(),
+            &modeling_workspace::viewport::sketch_overlay::SketchDrawData::default(),
         )
     }
 
@@ -1403,6 +1411,7 @@ fn click_center_in(
             &project_state,
             &mesh,
             &modeling_workspace::viewport::state::DrawnPoints::default(),
+            &modeling_workspace::viewport::sketch_overlay::SketchDrawData::default(),
         );
     }
     state
@@ -1964,6 +1973,7 @@ fn a_drag_orbit_after_a_face_click_returns_to_the_chosen_projection() {
             &project_state,
             &mesh,
             &DrawnPoints::default(),
+            &modeling_workspace::viewport::sketch_overlay::SketchDrawData::default(),
         )
     };
     let (from, to) = (

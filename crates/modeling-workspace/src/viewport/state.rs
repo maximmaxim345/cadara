@@ -257,6 +257,8 @@ pub struct ModelingViewportState {
     pub snap_candidates: Vec<glam::Vec3>,
     /// Walk errors of the last build, mirrored for the application.
     pub step_errors: Vec<StepError>,
+    /// The constraints that over define the edited sketch, mirrored for the application.
+    pub sketch_conflicts: Vec<Uuid>,
     /// Walk warnings of the last build, mirrored for the application.
     pub step_warnings: Vec<StepWarning>,
     /// One face of each step in the last build, for picking steps from the timeline.

@@ -11,7 +11,7 @@ use modeling_module::operation::sketch::{
     axis_line, DistanceAxis, Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity, X_AXIS,
     Y_AXIS,
 };
-use modeling_module::operation::sketch_solve::{classify_addition, touch_point, Addition};
+use modeling_module::operation::sketch_solve::{self, touch_point};
 use modeling_module::session_data::ConstraintKind;
 use uuid::Uuid;
 
@@ -568,7 +568,7 @@ fn constrains(sketch: &Sketch, picks: &[SketchPick], pick: SketchPick) -> bool {
             constraint,
         })
         .collect();
-    classify_addition(sketch, &changes) == Addition::Constrains
+    sketch_solve::constrains(sketch, &changes)
 }
 
 /// Applies a click on `pick`, or on empty canvas for `None`.

@@ -3,6 +3,7 @@
 use crate::part::{Cx, Message, PartWorkspace, ViewCx};
 use workspace::Read;
 
+use crate::part::constraint_tool::ConstraintMessage;
 use crate::part::design_panel::StepMessage;
 use crate::part::numbers::{Field, Input, Unit};
 use crate::part::sketch::SketchMessage;
@@ -11,6 +12,10 @@ use crate::part::sketch_plane::PlanePick;
 use modeling_module::operation::sketch::{Sketch, SketchChange};
 use modeling_module::operation::sketch_solve::solve_sketch;
 use modeling_module::operation::ModelingOperation;
+use modeling_module::persistent_data::Step;
+use modeling_module::step_error::{SketchError, WalkError};
+use modeling_workspace::viewport::ruler;
+use modeling_workspace::viewport::state::ModelingViewportState;
 use sketch_solver::{ConstraintState, SolveStatus};
 
 impl PartWorkspace {
@@ -75,13 +80,64 @@ impl PartWorkspace {
         // Always present prompt and status slots keep the offset field's widget state when they change.
         let body = column![
             iced::widget::container(prompt).padding(iced::Padding::default().bottom(gap)),
-            Self::step(cx, step).map(|step| self.step_status(cx, &step)),
+            Self::step(cx, step).map(|step| self.sketch_status(cx, &step, sketch)),
             body
         ];
         icara::Dialog::new(&self.rename_draft, body).footer(icara::dialog_footer(
             ("Cancel", Some(Message::Step(StepMessage::CancelStep))),
             ("Accept", accept),
         ))
+    }
+
+    /// The step's status block, naming the constraints that over define the sketch in place of its unsolved error.
+    fn sketch_status(
+        &self,
+        cx: &ViewCx<'_>,
+        step: &Step,
+        sketch: &Sketch,
+    ) -> iced::Element<'static, Message> {
+        let conflicts = cx
+            .viewport
+            .state
+            .plugin_state::<ModelingViewportState>()
+            .map_or_default(|s| s.sketch_conflicts);
+        if conflicts.is_empty() {
+            return self.step_status(cx, step);
+        }
+        let pills = conflicts.iter().map(|id| {
+            let dimension = sketch
+                .constraints
+                .iter()
+                .any(|(i, c)| i == id && ruler::of_stored(sketch, *id, c).is_some());
+            let select = if dimension {
+                ConstraintMessage::SelectDimension(*id)
+            } else {
+                ConstraintMessage::SelectConstraint(*id)
+            };
+            iced::widget::mouse_area(icara::alert_pill_button(
+                Self::conflict_name(cx, step.id, sketch, *id),
+                Some(Message::Constraint(select)),
+            ))
+            .on_enter(Message::Sketch(SketchMessage::HoverGlyph(Some(*id))))
+            .on_exit(Message::Sketch(SketchMessage::HoverGlyph(None)))
+            .into()
+        });
+        let conflict = icara::StatusLine::error(
+            "These constraints over define the sketch. Remove or change one:",
+        )
+        .below(
+            iced::widget::row(pills)
+                .spacing(4)
+                .wrap()
+                .vertical_spacing(4),
+        );
+        let lines = self.status_lines(cx, step, |error| {
+            matches!(
+                error,
+                WalkError::Sketch(SketchError::Unsolved | SketchError::ProjectionsUnsolved)
+            )
+        });
+        icara::status_block(std::iter::once(conflict).chain(lines))
     }
 
     pub(crate) fn offset_error(&self, cx: &ViewCx<'_>) -> Option<String> {

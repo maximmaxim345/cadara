@@ -54,8 +54,9 @@ pub mod tree_row;
 pub mod value_box;
 
 pub use button::{
-    colored_segment_button, glyph_button, icon_button, icon_pill_button, labeled_button,
-    link_button, menu_button, pill_button, quiet_pill_button, segment_button, GlyphButton,
+    alert_pill_button, colored_segment_button, glyph_button, icon_button, icon_pill_button,
+    labeled_button, link_button, menu_button, pill_button, quiet_pill_button, segment_button,
+    GlyphButton,
 };
 pub use card::{card, card_row, card_title, display_heading};
 pub use dialog::{Dialog, SheetHeight};

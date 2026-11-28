@@ -15,7 +15,7 @@ use modeling_module::operation::pattern::{Axis, AxisRef};
 use modeling_module::operation::sketch::{
     Plane, Sketch, SketchChange, SketchConstraint, SketchEntity, SketchPlane,
 };
-use modeling_module::operation::sketch_solve::{classify_addition, solve_sketch, Addition};
+use modeling_module::operation::sketch_solve::{self, solve_sketch};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::BuiltModel;
 use modeling_module::profile::RegionRef;
@@ -495,7 +495,7 @@ fn constrains(sketch: &Sketch, constraints: Vec<SketchConstraint>) -> bool {
             constraint,
         })
         .collect();
-    !changes.is_empty() && classify_addition(sketch, &changes) == Addition::Constrains
+    !changes.is_empty() && sketch_solve::constrains(sketch, &changes)
 }
 
 /// Extrude, Revolve about a line of the sketch and Edit sketch for picked sketch regions.

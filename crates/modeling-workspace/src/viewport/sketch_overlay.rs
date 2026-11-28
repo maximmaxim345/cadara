@@ -11,6 +11,41 @@ use super::{
     inference::ModelSnaps, plane_pick, rich_mesh::RichMesh, sketch_mode::tessellate_entity,
 };
 
+/// The sketch being edited as the walk resolved it, empty outside sketch mode.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ActiveSketchNode {
+    pub data_uuid: project::DataId,
+}
+
+#[node(ActiveSketchNode)]
+fn run(&self, project: &ProjectState, mesh: &RichMesh) -> Sketch {
+    let Some(data_view) =
+        project.open_data_by_id::<modeling_module::ModelingModule>(self.data_uuid)
+    else {
+        return Sketch::default();
+    };
+    let session = data_view.session_data();
+    let Some(step) = session
+        .active_sketch
+        .and_then(|id| session.step(data_view.persistent().steps(), id))
+    else {
+        return Sketch::default();
+    };
+    let modeling_module::operation::ModelingOperation::Sketch(sketch) = &step.operation else {
+        return Sketch::default();
+    };
+    resolved_sketch(mesh, step, sketch)
+}
+
+/// Which curves the constraints of the sketch being edited hold or over define.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SketchDefinitionNode;
+
+#[node(SketchDefinitionNode)]
+fn run(&self, sketch: &Sketch) -> SketchDefinition {
+    sketch_definition(sketch)
+}
+
 /// Overlay data for the sketch being edited, `None` outside sketch mode.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct SketchDrawData {
@@ -56,7 +91,12 @@ pub struct SketchOverlayNode {
 }
 
 #[node(SketchOverlayNode)]
-fn run(&self, project: &ProjectState, mesh: &RichMesh) -> SketchDrawData {
+fn run(
+    &self,
+    project: &ProjectState,
+    mesh: &RichMesh,
+    definition: &SketchDefinition,
+) -> SketchDrawData {
     let Some(data_view) =
         project.open_data_by_id::<modeling_module::ModelingModule>(self.data_uuid)
     else {
@@ -153,7 +193,7 @@ fn run(&self, project: &ProjectState, mesh: &RichMesh) -> SketchDrawData {
         return idle(idle_curves);
     };
     SketchDrawData {
-        sketch: Some(ActiveSketchDraw::new(step, frame, sketch, mesh)),
+        sketch: Some(ActiveSketchDraw::new(step, frame, sketch, mesh, definition)),
         idle_curves,
         idle_curve_ids: Vec::new(),
         idle_regions: Vec::new(),
@@ -168,6 +208,7 @@ impl ActiveSketchDraw {
         frame: ResolvedFrame,
         stored: &Sketch,
         mesh: &RichMesh,
+        definition: &SketchDefinition,
     ) -> Self {
         let step_id = step.id;
         let projected = stored
@@ -180,7 +221,7 @@ impl ActiveSketchDraw {
         Self {
             step_id,
             region_meshes: region_meshes(step_id, &sketch, &frame),
-            definition: sketch_definition(&sketch),
+            definition: definition.clone(),
             frame,
             sketch,
             projected,

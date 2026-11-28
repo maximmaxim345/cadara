@@ -57,6 +57,10 @@ pub struct ModelingViewportPlugin {
 }
 
 #[node(ModelingViewportPlugin -> (scene, output))]
+#[expect(
+    clippy::too_many_lines,
+    reason = "wires every node of the scene graph in one place"
+)]
 fn run(&self, _project: &ProjectState) -> (viewport::SceneGraph, ModelingViewportPluginOutput) {
     let mut graph = ComputeGraph::new();
     let model_node = graph
@@ -80,6 +84,21 @@ fn run(&self, _project: &ProjectState) -> (viewport::SceneGraph, ModelingViewpor
                 data_uuid: self.data_uuid,
             },
             "sketch_overlay".to_string(),
+        )
+        .unwrap();
+
+    let active_sketch_node = graph
+        .add_node(
+            sketch_overlay::ActiveSketchNode {
+                data_uuid: self.data_uuid,
+            },
+            "active_sketch".to_string(),
+        )
+        .unwrap();
+    let sketch_definition_node = graph
+        .add_node(
+            sketch_overlay::SketchDefinitionNode,
+            "sketch_definition".to_string(),
         )
         .unwrap();
 
@@ -109,6 +128,21 @@ fn run(&self, _project: &ProjectState) -> (viewport::SceneGraph, ModelingViewpor
     graph
         .connect(meshing_node.output(), sketch_overlay_node.input_mesh())
         .expect("just created the nodes");
+    graph
+        .connect(meshing_node.output(), active_sketch_node.input_mesh())
+        .expect("just created the nodes");
+    graph
+        .connect(
+            active_sketch_node.output(),
+            sketch_definition_node.input_sketch(),
+        )
+        .expect("just created the nodes");
+    graph
+        .connect(
+            sketch_definition_node.output(),
+            sketch_overlay_node.input_definition(),
+        )
+        .expect("just created the nodes");
 
     let update_node = graph
         .add_node(
@@ -135,6 +169,9 @@ fn run(&self, _project: &ProjectState) -> (viewport::SceneGraph, ModelingViewpor
         .expect("just created the nodes");
     graph
         .connect(bounds_node.output(), update_node.input_scene())
+        .expect("just created the nodes");
+    graph
+        .connect(sketch_overlay_node.output(), update_node.input_sketch())
         .expect("just created the nodes");
     let init_node = graph
         .add_node(scene_nodes::InitStateNode {}, "init".to_string())
