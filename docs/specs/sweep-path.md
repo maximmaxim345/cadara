@@ -103,9 +103,10 @@ chain order when on. No other saved format changes.
 - Paths across several sketches or along model edges.
 - Adding a second chain to the path while chain selection is on (Fusion
   adds connected chains). A click on another curve still replaces the path.
-- Chain selection anywhere else: the Sweep path is the only field that
-  picks tangent chains. Loft sections pick one region per sketch, and there
-  is no sketch curve Offset tool yet.
+- Chain selection anywhere else: the Sweep path and guide rail and the Loft
+  centerline (sweep-loft.md) are the only fields that pick tangent chains.
+  Loft sections pick one region per sketch, and there is no sketch curve
+  Offset tool yet.
 
 ## Debug driver
 
