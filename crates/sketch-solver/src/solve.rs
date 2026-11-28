@@ -65,7 +65,7 @@ pub enum Kept {
     Scalar(ScalarHandle),
 }
 
-const TOLERANCE: f64 = 1e-10;
+pub const TOLERANCE: f64 = 1e-10;
 const MAX_ITERATIONS: usize = 200;
 const STAGES: u32 = 8;
 /// Weight of moving a variable against changing a kept quantity.
@@ -104,7 +104,7 @@ impl System {
         };
         let start = self.vars.clone();
         let none = DVector::zeros(self.residual_vector().len());
-        let mut residual = self.descend(&free, &none, &metric);
+        let mut residual = self.descend(&free, &none, &metric, MAX_ITERATIONS).0;
         let drags = self
             .constraints
             .iter()
@@ -113,11 +113,14 @@ impl System {
             let stalled = std::mem::replace(&mut self.vars, start);
             let initial = self.residual_vector();
             for stage in (0..STAGES).rev() {
-                residual = self.descend(
-                    &free,
-                    &(&initial * (f64::from(stage) / f64::from(STAGES))),
-                    &metric,
-                );
+                residual = self
+                    .descend(
+                        &free,
+                        &(&initial * (f64::from(stage) / f64::from(STAGES))),
+                        &metric,
+                        MAX_ITERATIONS,
+                    )
+                    .0;
                 if residual >= TOLERANCE {
                     break;
                 }
@@ -137,17 +140,25 @@ impl System {
         }
     }
 
-    /// Damped least-squares steps until the residuals reach `target`, returning the largest gap left.
-    fn descend(&mut self, free: &[usize], target: &DVector<f64>, metric: &DMatrix<f64>) -> f64 {
+    /// At most `iterations` damped least-squares steps until the residuals reach `target`, returning the largest gap left and the steps taken.
+    pub(crate) fn descend(
+        &mut self,
+        free: &[usize],
+        target: &DVector<f64>,
+        metric: &DMatrix<f64>,
+        iterations: usize,
+    ) -> (f64, usize) {
         let mut residuals = self.residual_vector() - target;
         let residual_count = residuals.len();
         let mut jacobian = self.numeric_jacobian(free, residual_count);
         let mut lambda = 1e-3;
 
-        for _ in 0..MAX_ITERATIONS {
+        let mut taken = 0;
+        while taken < iterations {
             if residuals.amax() < TOLERANCE {
                 break;
             }
+            taken += 1;
             let damped = jacobian.transpose() * &jacobian + metric * lambda;
             let gradient = jacobian.transpose() * &residuals;
             let improved = damped.cholesky().is_some_and(|cholesky| {
@@ -177,7 +188,7 @@ impl System {
                 }
             }
         }
-        residuals.amax()
+        (residuals.amax(), taken)
     }
 
     /// Reports degrees of freedom at the current variable values. Call after

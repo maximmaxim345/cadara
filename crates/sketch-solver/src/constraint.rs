@@ -130,6 +130,41 @@ fn wrap(x: f64) -> f64 {
 }
 
 impl Constraint {
+    /// The points and scalars the residuals read.
+    pub(crate) fn operands(&self) -> (Vec<PointHandle>, Vec<ScalarHandle>) {
+        match *self {
+            Self::Coincident(p, q)
+            | Self::Horizontal(p, q)
+            | Self::Vertical(p, q)
+            | Self::Distance(p, q, _)
+            | Self::HorizontalDistance(p, q, _)
+            | Self::VerticalDistance(p, q, _) => (vec![p, q], vec![]),
+            Self::PointAtRadius {
+                center,
+                point,
+                radius,
+            } => (vec![center, point], vec![radius]),
+            Self::ScalarValue(s, _) => (vec![], vec![s]),
+            Self::EqualScalar(r1, r2) => (vec![], vec![r1, r2]),
+            Self::PointOnLine { point, a, b }
+            | Self::PointLineDistance { point, a, b, .. }
+            | Self::Midpoint { p: point, a, b } => (vec![point, a, b], vec![]),
+            Self::Parallel { a, b }
+            | Self::Perpendicular { a, b }
+            | Self::Angle { a, b, .. }
+            | Self::EqualLength { a, b } => (vec![a.0, a.1, b.0, b.1], vec![]),
+            Self::TangentLineCircle {
+                a,
+                b,
+                center,
+                radius,
+            } => (vec![a, b, center], vec![radius]),
+            Self::TangentCircles { c1, r1, c2, r2, .. } => (vec![c1, c2], vec![r1, r2]),
+            Self::Symmetric { p, q, a, b } => (vec![p, q, a, b], vec![]),
+            Self::Drag { p, .. } => (vec![p], vec![]),
+        }
+    }
+
     pub(crate) fn residuals(&self, sys: &System, out: &mut Vec<f64>) {
         match *self {
             Self::Coincident(p, q) => {

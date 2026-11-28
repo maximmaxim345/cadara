@@ -28,11 +28,13 @@
 //! assert!((x - 2.0).abs() < 1e-8 && (y - 1.0).abs() < 1e-8);
 //! ```
 
+mod conflicts;
 mod constraint;
 mod solve;
 mod system;
 pub mod transform;
 
+pub use conflicts::Swap;
 pub use constraint::Constraint;
 pub use solve::{ConstraintState, Determination, Kept, SolveResult, SolveStatus};
 pub use system::{PointHandle, ScalarHandle, System};
