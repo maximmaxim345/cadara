@@ -4,14 +4,17 @@ use assembly_module::session::AssemblySession;
 use modeling_module::body::Body;
 use modeling_module::persistent_data::PersistentData;
 use modeling_module::placement::Placement;
-use modeling_module::topo::name::{NameTag, TopoName};
+use modeling_module::topo::name::{GeometryKey, NameTag, TopoName};
+use modeling_module::topo::registry::NameRegistry;
 use module::DataSection;
 use occara::shape::Shape;
 use std::sync::Arc;
 use uuid::Uuid;
 
 mod common;
-use common::{assembly_of, assert_near, bounds, cube, data_id, instance, source_cube, Fixed};
+use common::{
+    assembly_of, assert_near, bounds, cube, data_id, instance, source_cube, source_cylinder, Fixed,
+};
 
 const LEG: u128 = 900;
 const TOP: u128 = 901;
@@ -90,6 +93,58 @@ fn placed_faces_are_named_after_their_source_faces() {
         assert_eq!(name.step, Uuid::from_u128(LEG));
         assert_eq!(name.tag, NameTag::Inserted);
         assert!(!source.names.resolve(&name.parents[0]).is_empty());
+    }
+}
+
+fn direction(key: &GeometryKey) -> Option<[f64; 3]> {
+    match *key {
+        GeometryKey::Plane { normal } => Some(normal),
+        GeometryKey::Cylinder { axis, .. } | GeometryKey::Circle { axis, .. } => Some(axis),
+        GeometryKey::Line { direction } => Some(direction),
+        _ => None,
+    }
+}
+
+#[test]
+fn placed_fingerprints_are_their_source_fingerprints_moved() {
+    let source = source_cylinder();
+    let assembly = placed_at(Placement {
+        translation: [3.0, -2.0, 1.0],
+        rotation_deg: [30.0, 0.0, 45.0],
+    });
+    let built = assembly.build(
+        None,
+        &Fixed::of(&[(source_of(&assembly), Arc::clone(&source))]),
+    );
+    let placement = built.model.occurrences[0].placement;
+    let shape = &built.model.shape;
+    let subs: Vec<Shape> = shape
+        .faces()
+        .map(|f| Shape::from_face(&f))
+        .chain(shape.edges().map(|e| Shape::from_edge(&e)))
+        .collect();
+    assert_eq!(subs.len(), 6);
+    for sub in subs {
+        let (name, fingerprint) = built
+            .model
+            .names
+            .live_of(&sub)
+            .expect("every placed subshape is named");
+        let [held] = source.names.resolve(&name.parents[0]) else {
+            panic!("each source name holds one subshape");
+        };
+        assert_eq!(fingerprint, held.fingerprint.transformed(&placement));
+        let measured = NameRegistry::fingerprint(&sub);
+        assert_near(fingerprint.centroid, measured.centroid);
+        assert!((fingerprint.size - measured.size).abs() < 1e-6);
+        assert_eq!(
+            std::mem::discriminant(&fingerprint.geometry),
+            std::mem::discriminant(&measured.geometry)
+        );
+        assert_near(
+            direction(&fingerprint.geometry).expect("a cylinder has only directed geometry"),
+            direction(&measured.geometry).expect("a cylinder has only directed geometry"),
+        );
     }
 }
 

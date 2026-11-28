@@ -63,7 +63,7 @@ impl NameRegistry {
         self.insert_live(name, live);
     }
 
-    fn insert_live(&mut self, name: TopoName, live: LiveSubshape) {
+    pub(crate) fn insert_live(&mut self, name: TopoName, live: LiveSubshape) {
         let hash = live.shape.identity_hash();
         let index = if let Some(&index) = self.by_name.get(&name) {
             let existing = &mut self.entries[index].1;

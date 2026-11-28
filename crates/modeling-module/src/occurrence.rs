@@ -3,8 +3,8 @@
 use crate::persistent_data::BuiltModel;
 use crate::placement::Placement;
 use crate::snap::{frame_at, SnapError, SnapGeometry};
-use crate::topo::name::{NameTag, TopoName, TopoRef};
-use crate::topo::registry::NameRegistry;
+use crate::topo::name::{Fingerprint, NameTag, TopoName, TopoRef};
+use crate::topo::registry::{LiveSubshape, NameRegistry};
 use nalgebra::{Isometry3, Translation3, UnitQuaternion, Vector3};
 use occara::geom::{self, Direction, Point, Vector};
 use occara::shape::{Shape, ShapeHistory};
@@ -68,38 +68,45 @@ impl Occurrence {
     }
 
     /// The source model moved into place, sharing its geometry and triangulation,
-    /// with every named face and edge registered under the instance. `None` when
-    /// the kernel fails.
+    /// with every named face and edge registered under the instance with its
+    /// fingerprint moved along. `None` when the kernel fails.
     #[must_use]
     pub fn placed(&self) -> Option<(Shape, NameRegistry)> {
         let built = &self.source;
-        let mut tracked: Vec<(TopoName, Vec<Shape>)> = built
+        let mut tracked: Vec<(TopoName, Fingerprint, Vec<Shape>)> = built
             .shape
             .faces()
             .map(|f| Shape::from_face(&f))
             .chain(built.shape.edges().map(|e| Shape::from_edge(&e)))
-            .filter_map(|sub| Some((built.names.name_of(&sub)?.clone(), vec![sub])))
+            .filter_map(|sub| {
+                let (name, fingerprint) = built.names.live_of(&sub)?;
+                Some((name.clone(), fingerprint, vec![sub]))
+            })
             .collect();
         let mut shape = built.shape.clone();
         for transformation in kernel_steps(&self.placement) {
             let op = shape.moved_op(&transformation);
             let moved = op.shape().ok()?;
-            for (_, subs) in &mut tracked {
+            for (_, _, subs) in &mut tracked {
                 *subs = subs.iter().flat_map(|sub| op.modified(sub)).collect();
             }
             shape = moved;
         }
         let mut names = NameRegistry::default();
-        for (source, subs) in tracked {
+        for (source, fingerprint, subs) in tracked {
+            let fingerprint = fingerprint.transformed(&self.placement);
             for sub in subs {
-                names.insert(
+                names.insert_live(
                     TopoName {
                         step: self.id,
                         kind: source.kind,
                         tag: NameTag::Inserted,
                         parents: vec![source.clone()],
                     },
-                    sub,
+                    LiveSubshape {
+                        shape: sub,
+                        fingerprint,
+                    },
                 );
             }
         }
