@@ -1,6 +1,7 @@
 //! The Assembly workspace behind the shell's `Workspace` boundary.
 
 use crate::analysis::{AnalysisMessage, SectionEscape};
+use crate::assembly::animation::AnimationMessage;
 use crate::assembly::dialogs::{evaluate, Batch, Number, UNITS};
 use crate::assembly::export::ExportMessage;
 use crate::assembly::joints::SnapField;
@@ -34,6 +35,7 @@ pub enum Message {
     /// A frame was drawn while the camera turns, or a menu row was hovered.
     Poll,
     Analysis(AnalysisMessage),
+    Animation(AnimationMessage),
     Export(ExportMessage),
     Picker(PickerMessage),
     Draft(DraftMessage),
@@ -159,6 +161,9 @@ impl AssemblyWorkspace {
     }
 
     pub(crate) fn handle(&mut self, cx: &mut Cx<'_>, message: Message) -> iced::Task<Message> {
+        if stops_animation(&message) {
+            self.stop_animation(cx);
+        }
         if self.confirm_delete.is_some()
             && !matches!(
                 message,
@@ -183,6 +188,7 @@ impl AssemblyWorkspace {
                     cx.request(workspace::Request::ForceTouchDensity(forced));
                 }
             }
+            Message::Animation(message) => self.update_animation(cx, message),
             Message::Export(message) => self.update_export(cx, message),
             Message::Picker(message) => self.update_picker(cx, message),
             Message::Draft(message) => return self.update_draft(cx, message),
@@ -303,12 +309,13 @@ impl AssemblyWorkspace {
         iced::Task::none()
     }
 
-    /// Esc backs out one level: a part or handle drag, the Export dialog, a menu or rename, the
+    /// Esc backs out one level: an animation, a part or handle drag, the Export dialog, a menu or rename, the
     /// picker, the Measure picks and panel, the Section panel, the selection,
     /// the pick field, then an unchanged dialog. Only Cancel discards a
     /// changed draft, which Esc says.
     fn escape_key(&mut self, cx: &mut Cx<'_>) {
-        if Self::cancel_part_drag(cx)
+        if self.stop_animation(cx)
+            || Self::cancel_part_drag(cx)
             || self.cancel_manipulator_drag(cx)
             || crate::box_select::cancel_box(cx.viewport)
         {
@@ -798,6 +805,7 @@ impl AssemblyWorkspace {
     }
 
     fn catch_up(&mut self, cx: &mut Cx<'_>) {
+        self.sync_animation(cx);
         self.apply_manipulator_moves(cx);
         self.end_handle_drag(cx);
         self.drop_stale_part_drag(cx);
@@ -1033,7 +1041,11 @@ impl Workspace for AssemblyWorkspace {
     }
 
     fn subscription(&self, cx: &ViewCx<'_>) -> iced::Subscription<Message> {
-        if cx.shown && crate::view_frame::animating(cx.viewport) {
+        if !cx.shown {
+            iced::Subscription::none()
+        } else if self.animation.is_some() {
+            iced::window::frames().map(|now| Message::Animation(AnimationMessage::Frame(now)))
+        } else if crate::view_frame::animating(cx.viewport) {
             iced::window::frames().map(|_| Message::Poll)
         } else {
             iced::Subscription::none()
@@ -1041,6 +1053,7 @@ impl Workspace for AssemblyWorkspace {
     }
 
     fn undo(&mut self, cx: &mut Cx<'_>, redo: bool) -> Option<String> {
+        self.stop_animation(cx);
         Self::cancel_part_drag(cx);
         if self.confirm_delete.is_none() {
             self.undo_redo(cx, redo)
@@ -1067,6 +1080,7 @@ impl Workspace for AssemblyWorkspace {
     }
 
     fn leave(&mut self, cx: &mut Cx<'_>) {
+        self.stop_animation(cx);
         cx.shared.preview_guards.disarm(cx.path, cx.data);
         Self::save_view(cx);
         self.hovered_joint = None;
@@ -1143,6 +1157,30 @@ impl Workspace for AssemblyWorkspace {
     fn debug_dump(&self, cx: &ViewCx<'_>, command: &str) -> Vec<String> {
         self.debug_lines(cx, command)
     }
+}
+
+/// Whether `message` is an action that stops a playing animation, which camera moves and
+/// hovers are not.
+const fn stops_animation(message: &Message) -> bool {
+    !matches!(
+        message,
+        Message::Poll
+            | Message::Animation(_)
+            | Message::Escape
+            | Message::DialogResized(_)
+            | Message::Row(RowMessage::HoverJoint(_))
+            | Message::Analysis(
+                AnalysisMessage::FitView
+                    | AnalysisMessage::LookAt
+                    | AnalysisMessage::SetView(_)
+                    | AnalysisMessage::ToggleProjection
+                    | AnalysisMessage::SetOrthographic(_)
+                    | AnalysisMessage::SetScrollInput(_)
+                    | AnalysisMessage::ForceTouchDensity(_)
+                    | AnalysisMessage::ToggleViewMenu
+                    | AnalysisMessage::HoverViewMenu
+            )
+    )
 }
 
 /// What the section dialog calls a plane of an assembly, which has no datums.

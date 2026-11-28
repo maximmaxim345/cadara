@@ -677,13 +677,16 @@ impl AssemblyWorkspace {
             .into()
     }
 
-    /// Flip, and beside it whether the joint seats a boss in a hole.
+    /// Flip and Animate, and beside them whether the joint seats a boss in a hole.
     fn flip_row<'a>(&'a self, cx: &ViewCx<'a>, joint: &Joint) -> iced::Element<'a, Message> {
-        iced::widget::row![icara::segment_button(
-            "Flip",
-            joint.flip,
-            Some(Message::Draft(DraftMessage::ToggleFlip))
-        )]
+        iced::widget::row![
+            icara::segment_button(
+                "Flip",
+                joint.flip,
+                Some(Message::Draft(DraftMessage::ToggleFlip))
+            ),
+            self.animate_button(cx),
+        ]
         .push(self.seat_note(cx, joint).map(|note| {
             iced::widget::text(note)
                 .size(icara::theme::TEXT_ROW)

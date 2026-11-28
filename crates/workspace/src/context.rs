@@ -22,6 +22,8 @@ pub enum Request {
     ShowDialogInputs,
     /// Closes the popover of a dialog shown as a chip, so the view takes a pick.
     HideDialogPopover,
+    /// Closes the drawer on Compact and Phone, so the view shows.
+    ShowView,
 }
 
 /// Write access to the data of a tab, for a workspace handling a message.
