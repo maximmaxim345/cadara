@@ -1,7 +1,7 @@
 //! A row whose cells give up width in proportion to their size when it runs out of room.
 
 use iced::advanced::layout::{self, Layout};
-use iced::advanced::widget::{Operation, Tree};
+use iced::advanced::widget::{tree, Operation, Tree};
 use iced::advanced::{mouse, overlay, renderer, Clipboard, Shell, Widget};
 use iced::{Element, Event, Length, Point, Rectangle, Size, Vector};
 
@@ -41,6 +41,41 @@ struct ShareRow<'a, Message> {
     minimums: Vec<Option<Element<'a, Message>>>,
     has_end: bool,
     spacing: f32,
+}
+
+/// The trees the cells are measured in, kept so their text stays shaped between layouts.
+#[derive(Default)]
+struct Scratch {
+    natural: Vec<Option<Tree>>,
+    minimum: Vec<Option<Tree>>,
+}
+
+/// The scratch tree of `element`, updated to it.
+pub(crate) fn scratch_tree<'t, Message>(
+    scratch: &'t mut Option<Tree>,
+    element: &Element<'_, Message>,
+) -> &'t mut Tree {
+    match scratch {
+        Some(tree) => {
+            tree.diff(element);
+            tree
+        }
+        None => scratch.insert(Tree::new(element)),
+    }
+}
+
+fn measure<Message>(
+    scratch: &mut Option<Tree>,
+    element: &mut Element<'_, Message>,
+    renderer: &iced::Renderer,
+    limits: &layout::Limits,
+) -> f32 {
+    let tree = scratch_tree(scratch, element);
+    element
+        .as_widget_mut()
+        .layout(tree, renderer, limits)
+        .size()
+        .width
 }
 
 /// The widths of cells with `natural` and `minimum` widths sharing `room`.
@@ -90,6 +125,14 @@ pub(crate) fn share(natural: &[f32], minimum: &[f32], room: f32) -> Vec<f32> {
 }
 
 impl<Message> Widget<Message, iced::Theme, iced::Renderer> for ShareRow<'_, Message> {
+    fn tag(&self) -> tree::Tag {
+        tree::Tag::of::<Scratch>()
+    }
+
+    fn state(&self) -> tree::State {
+        tree::State::new(Scratch::default())
+    }
+
     fn children(&self) -> Vec<Tree> {
         self.children.iter().map(Tree::new).collect()
     }
@@ -117,16 +160,11 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for ShareRow<'_, Mess
     ) -> layout::Node {
         let max = limits.max();
         let unbounded = layout::Limits::new(Size::ZERO, Size::new(f32::INFINITY, max.height));
-        // Measures in scratch trees, since text shaped against unbounded width keeps its offsets.
-        let mut measure = |element: &mut Element<'_, Message>| {
-            let mut scratch = Tree::new(&*element);
-            element
-                .as_widget_mut()
-                .layout(&mut scratch, renderer, &unbounded)
-                .size()
-                .width
-        };
         let cells = self.children.len() - usize::from(self.has_end);
+        // Measures in scratch trees, since text shaped against unbounded width keeps its offsets.
+        let scratch = tree.state.downcast_mut::<Scratch>();
+        scratch.natural.resize_with(cells, || None);
+        scratch.minimum.resize_with(cells, || None);
         let mut end = self.has_end.then(|| {
             let last = self.children.len() - 1;
             self.children[last].as_widget_mut().layout(
@@ -137,12 +175,21 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for ShareRow<'_, Mess
         });
         let natural: Vec<f32> = self.children[..cells]
             .iter_mut()
-            .map(&mut measure)
+            .zip(&mut scratch.natural)
+            .map(|(child, scratch)| measure(scratch, child, renderer, &unbounded))
             .collect();
         let minimum: Vec<f32> = self.minimums[..cells]
             .iter_mut()
+            .zip(&mut scratch.minimum)
             .zip(&natural)
-            .map(|(minimum, natural)| minimum.as_mut().map_or(*natural, measure).min(*natural))
+            .map(|((minimum, scratch), natural)| {
+                minimum
+                    .as_mut()
+                    .map_or(*natural, |minimum| {
+                        measure(scratch, minimum, renderer, &unbounded)
+                    })
+                    .min(*natural)
+            })
             .collect();
         let end_width = end
             .as_ref()

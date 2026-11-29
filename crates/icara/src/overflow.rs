@@ -21,7 +21,18 @@ struct Overflow<'a, Message> {
     shown: usize,
 }
 
+/// The tree `wide` is measured in, kept so its text stays shaped between layouts.
+struct Scratch(Option<Tree>);
+
 impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Overflow<'_, Message> {
+    fn tag(&self) -> tree::Tag {
+        tree::Tag::of::<Scratch>()
+    }
+
+    fn state(&self) -> tree::State {
+        tree::State::new(Scratch(None))
+    }
+
     fn children(&self) -> Vec<Tree> {
         self.children.iter().map(Tree::new).collect()
     }
@@ -43,10 +54,13 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Overflow<'_, Mess
         let unbounded =
             layout::Limits::new(limits.min(), Size::new(f32::INFINITY, limits.max().height));
         // Measures in a scratch tree, since text shaped against unbounded width keeps its offsets.
-        let mut scratch = Tree::new(&self.children[0]);
+        let scratch = crate::share_row::scratch_tree(
+            &mut tree.state.downcast_mut::<Scratch>().0,
+            &self.children[0],
+        );
         let natural = self.children[0]
             .as_widget_mut()
-            .layout(&mut scratch, renderer, &unbounded)
+            .layout(scratch, renderer, &unbounded)
             .size();
         self.shown = usize::from(natural.width > limits.max().width);
         let node = self.children[self.shown].as_widget_mut().layout(
