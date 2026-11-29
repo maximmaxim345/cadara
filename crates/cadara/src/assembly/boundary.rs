@@ -629,6 +629,14 @@ impl Workspace for AssemblyWorkspace {
             can_redo: draft.map_or_else(|| cx.project.can_redo_in(cx.data), |d| !d.redo.is_empty()),
             undo_tip: draft.is_some().then_some(OPEN_DIALOG_TIP),
             redo_tip: draft.is_some().then_some(OPEN_DIALOG_TIP),
+            undo_name: draft
+                .is_none()
+                .then(|| Self::history_name(cx, false))
+                .flatten(),
+            redo_name: draft
+                .is_none()
+                .then(|| Self::history_name(cx, true))
+                .flatten(),
             export: draft
                 .is_none()
                 .then_some(Message::Export(ExportMessage::Open)),

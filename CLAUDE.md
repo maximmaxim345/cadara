@@ -965,7 +965,10 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   on its first point or on a free end of curves joined to the line
   (`sketch_mode::closes_loop`), like Fusion.
 - Undo inside a draft steps the draft's own history, Finish makes the whole
-  draft one undo step. An undo in the middle of a line chain moves the
+  draft one undo step. Outside a draft the tips of Undo and Redo name the
+  step or change they reach ("Undo Extrude 1 (Cmd+Z)", a rename of a
+  step, part, parameter, joint or the document "Undo renaming to Bracket",
+  `Project::history_changes_in`). An undo in the middle of a line chain moves the
   chain's end back to the last of its points left, else restarts the chain
   (`ToolState::forget_missing`). A sketch with nothing of its own to undo greys out
   Undo and Ctrl+Z only shows a notice.
@@ -1211,7 +1214,9 @@ Product principles every UI change is judged against:
   the workspace's `Panels` and the shell's layers float above it (header with
   tab bar and toolbar groups, the title box over the workspace's side panels,
   the workspace's dialogs and tips). The first toolbar group is the shell's
-  history group with Undo and Redo, labeled by the workspace's `History`:
+  history group with Undo and Redo, labeled by the workspace's `History`,
+  whose `undo_name` and `redo_name` name what their tips reach ("Undo
+  Sketch 1 (Cmd+Z)", plain while a draft is open):
   `Document` (with Export, which the title box menu also has and Compact
   and Phone keep only there and in the tool gallery) in model mode and in
   an Assembly without an open dialog, `Sketch` with the sketch's own history in sketch mode. The stack

@@ -107,6 +107,10 @@ pub struct History<M> {
     pub undo_tip: Option<&'static str>,
     /// Why Redo is greyed out, shown on hover instead of its shortcut.
     pub redo_tip: Option<&'static str>,
+    /// What Undo takes back, named in its tip.
+    pub undo_name: Option<String>,
+    /// What Redo brings back, named in its tip.
+    pub redo_name: Option<String>,
     /// What the group's Export button sends, no button while `None`.
     pub export: Option<M>,
 }
@@ -120,6 +124,8 @@ impl<M> History<M> {
             can_redo: self.can_redo,
             undo_tip: self.undo_tip,
             redo_tip: self.redo_tip,
+            undo_name: self.undo_name,
+            redo_name: self.redo_name,
             export: self.export.map(f),
         }
     }

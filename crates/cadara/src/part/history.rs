@@ -96,6 +96,43 @@ impl PartWorkspace {
         notice
     }
 
+    /// The step or change Undo, or Redo for `redo`, would reach, as its tip names it.
+    pub(crate) fn history_name(cx: &ViewCx<'_>, redo: bool) -> Option<String> {
+        use modeling_module::persistent_data::{
+            Delete, ModelingTransaction as T, PersistentData, Rename, RenameBody, Reorder,
+        };
+        use module::DataSection;
+        let changes = cx.project.history_changes_in(cx.data, redo);
+        let steps = Self::steps(cx);
+        changes
+            .iter()
+            .filter_map(|c| c.transaction::<modeling_module::ModelingModule>())
+            .find(|(data, _)| *data == cx.data)
+            .map(|(_, transaction)| {
+                let step = match transaction {
+                    T::Create(create) => return create.name.clone(),
+                    T::Rename(Rename { new_name, .. })
+                    | T::RenameBody(RenameBody { new_name, .. })
+                    | T::RenameParameter { to: new_name, .. } => {
+                        return crate::history::renaming(new_name)
+                    }
+                    T::Delete(Delete { id })
+                    | T::Reorder(Reorder { id, .. })
+                    | T::Suppress { step_id: id, .. }
+                    | T::Edit { step_id: id, .. }
+                    | T::SetExpression { step_id: id, .. }
+                    | T::ReplaceReferences { step_id: id, .. } => Some(*id),
+                    _ => None,
+                };
+                step.and_then(|id| steps.iter().find(|s| s.id == id))
+                    .map_or_else(
+                        || PersistentData::undo_history_name(transaction),
+                        |s| s.name.clone(),
+                    )
+            })
+            .or_else(|| crate::history::rename_name(changes, cx.data))
+    }
+
     /// Whether the sketch being edited has no edits of its own to undo.
     pub(crate) fn sketch_undo_empty(cx: &ViewCx<'_>) -> bool {
         Self::session(cx)

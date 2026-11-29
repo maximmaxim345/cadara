@@ -4,9 +4,9 @@
 use crate::assembly::{AssemblyWorkspace, Cx, ViewCx};
 use workspace::Read;
 
-use assembly_module::assembly::{Assembly, AssemblyTransaction, Instance};
+use assembly_module::assembly::{Assembly, AssemblyTransaction, Instance, InstanceChange};
 use assembly_module::build::BuiltAssembly;
-use assembly_module::joint::{Joint, JointKind};
+use assembly_module::joint::{Joint, JointChange, JointKind};
 use assembly_module::session::{AssemblyDraft, AssemblySession, DraftItem, SessionChange};
 use assembly_module::user_data::UserChange;
 use assembly_module::AssemblyModule;
@@ -388,6 +388,57 @@ impl AssemblyWorkspace {
         .or_else(|| crate::history::change_notice(undo, &joints(&before), &joints(after)))
         .or_else(|| crate::history::rename_notice(undo, &view_before, cx.view, cx.data))
         .or_else(|| (*after != before).then(|| crate::history::last_change_notice(undo)))
+    }
+
+    /// The part, joint or change Undo, or Redo for `redo`, would reach, as its tip names it.
+    pub(crate) fn history_name(cx: &ViewCx<'_>, redo: bool) -> Option<String> {
+        use AssemblyTransaction as T;
+        let changes = cx.project.history_changes_in(cx.data, redo);
+        let assembly = Self::assembly(cx);
+        let instances = assembly.instances();
+        changes
+            .iter()
+            .filter_map(|c| c.transaction::<AssemblyModule>())
+            .find(|(data, transaction)| {
+                *data == cx.data && !matches!(transaction, T::RenameInlinePart { .. })
+            })
+            .map(|(_, transaction)| {
+                if let T::EditInstance {
+                    change: InstanceChange::Rename(name),
+                    ..
+                }
+                | T::EditJoint {
+                    change: JointChange::Rename(name),
+                    ..
+                } = transaction
+                {
+                    return crate::history::renaming(name);
+                }
+                let instance = match transaction {
+                    T::AddInstance(Instance { id, .. })
+                    | T::EditInstance { id, .. }
+                    | T::RemoveInstance(id) => Some(*id),
+                    _ => None,
+                };
+                let joint = match transaction {
+                    T::AddJoint(Joint { id, .. })
+                    | T::EditJoint { id, .. }
+                    | T::RemoveJoint(id) => Some(*id),
+                    _ => None,
+                };
+                instance
+                    .filter(|id| instances.iter().any(|i| i.id == *id))
+                    .map(|id| instance_name(cx.view, instances, id))
+                    .or_else(|| {
+                        joint
+                            .and_then(|id| assembly.joints().iter().find(|j| j.id == id))
+                            .map(|j| j.name.clone())
+                    })
+                    .unwrap_or_else(|| {
+                        <Assembly as module::DataSection>::undo_history_name(transaction)
+                    })
+            })
+            .or_else(|| crate::history::rename_name(changes, cx.data))
     }
 }
 

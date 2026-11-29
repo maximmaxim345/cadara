@@ -130,6 +130,28 @@ pub fn rename_notice(
     })
 }
 
+/// What a rename to `name` reads as in an Undo or Redo tip.
+pub fn renaming(name: &str) -> String {
+    format!("renaming to {name}")
+}
+
+/// What renaming the document or inline part `data` among `changes` reads as in an Undo or Redo tip.
+pub fn rename_name(changes: &[project::Change], data: project::DataId) -> Option<String> {
+    changes.iter().find_map(|change| match change {
+        project::Change::RenameDocument { new_name, .. } => Some(renaming(new_name)),
+        _ => match change.transaction::<assembly_module::AssemblyModule>() {
+            Some((
+                _,
+                assembly_module::assembly::AssemblyTransaction::RenameInlinePart {
+                    data: part,
+                    name,
+                },
+            )) if *part == data => Some(renaming(name)),
+            _ => None,
+        },
+    })
+}
+
 /// The notice of an undo or redo inside the draft named `name`.
 pub fn draft_notice(undo: bool, name: &str) -> String {
     format!("{} the last change in {name}", verb(undo))

@@ -67,11 +67,17 @@ impl App {
             })
         };
         let primary = crate::keys::primary_name();
+        let named = |verb: &str, name: Option<&String>| {
+            name.map_or_else(|| verb.into(), |name| format!("{verb} {name}"))
+        };
         let mut tools = vec![
             tool(
                 icara::Icon::Undo,
                 "Undo",
-                format!("Undo ({primary}+Z)"),
+                format!(
+                    "{} ({primary}+Z)",
+                    named("Undo", history.undo_name.as_ref())
+                ),
                 Message::Undo,
                 history.can_undo,
                 history.undo_tip,
@@ -79,7 +85,10 @@ impl App {
             tool(
                 icara::Icon::Redo,
                 "Redo",
-                format!("Redo ({primary}+Y)"),
+                format!(
+                    "{} ({primary}+Y)",
+                    named("Redo", history.redo_name.as_ref())
+                ),
                 Message::Redo,
                 history.can_redo,
                 history.redo_tip,

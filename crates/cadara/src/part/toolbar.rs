@@ -50,6 +50,16 @@ impl PartWorkspace {
                 session.draft.is_some().then_some(OPEN_STEP_TIP)
             },
             redo_tip: (session.draft.is_some() && !sketching).then_some(OPEN_STEP_TIP),
+            undo_name: session
+                .draft
+                .is_none()
+                .then(|| Self::history_name(cx, false))
+                .flatten(),
+            redo_name: session
+                .draft
+                .is_none()
+                .then(|| Self::history_name(cx, true))
+                .flatten(),
             export: (!sketching).then_some(Message::Export(export::ExportMessage::Open(None))),
         }
     }
