@@ -35,6 +35,8 @@ struct PressTip<'a, Message> {
 #[derive(Default)]
 struct State {
     until: Option<Instant>,
+    /// Whether the cursor has left the content since it appeared, which the hover tip waits for.
+    left: bool,
 }
 
 impl<Message> Widget<Message, iced::Theme, iced::Renderer> for PressTip<'_, Message> {
@@ -118,6 +120,9 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for PressTip<'_, Mess
         viewport: &Rectangle,
     ) {
         let state = tree.state.downcast_mut::<State>();
+        if !cursor.is_over(layout.bounds()) {
+            state.left = true;
+        }
         match event {
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))
             | Event::Touch(touch::Event::FingerPressed { .. })
@@ -142,7 +147,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for PressTip<'_, Mess
             }
         }
         // The content's own hover tip stays closed while the pressed one shows.
-        let content_cursor = if state.until.is_some() {
+        let content_cursor = if state.until.is_some() || !state.left {
             cursor.levitate()
         } else {
             cursor
