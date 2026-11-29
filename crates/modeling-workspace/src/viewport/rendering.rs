@@ -168,6 +168,9 @@ impl ErasedPrimitive for RenderPrimitive {
     }
 }
 
+/// How many meshes besides the one drawn keep their buffers.
+const KEPT_MESHES: usize = 4;
+
 #[derive(Debug)]
 struct RenderPipeline {
     pipeline: wgpu::RenderPipeline,
@@ -206,6 +209,8 @@ struct RenderPipeline {
     value_handle: Option<(wgpu::Buffer, u32)>,
     colors: Colors,
     mesh: Option<MeshBuffers>,
+    /// Buffers of the meshes drawn before `mesh`, oldest first, for undo and tab switches.
+    kept_meshes: Vec<MeshBuffers>,
     /// Material the previewed draft adds and removes.
     added_ghost: Option<GhostBuffers>,
     removed_ghost: Option<GhostBuffers>,
@@ -468,6 +473,7 @@ impl RenderPipeline {
             value_handle: None,
             colors,
             mesh: None,
+            kept_meshes: Vec::new(),
             added_ghost: None,
             removed_ghost: None,
             overlay: None,
@@ -598,12 +604,19 @@ impl RenderPipeline {
             None
         };
 
-        // Update the vertex/index buffers if the mesh has changed
-        match self.mesh {
-            Some(MeshBuffers { id, .. }) if id == mesh_data.id => {
-                // The mesh did not change, reuse existing buffers
+        if self.mesh.as_ref().map(|mesh| mesh.id) != Some(mesh_data.id) {
+            let kept = self
+                .kept_meshes
+                .iter()
+                .position(|mesh| mesh.id == mesh_data.id)
+                .map(|index| self.kept_meshes.remove(index));
+            let shown = kept.unwrap_or_else(|| MeshBuffers::build(device, &primitive.mesh));
+            if let Some(previous) = self.mesh.replace(shown) {
+                self.kept_meshes.push(previous);
+                if self.kept_meshes.len() > KEPT_MESHES {
+                    self.kept_meshes.remove(0);
+                }
             }
-            _ => self.mesh = Some(MeshBuffers::build(device, &primitive.mesh)),
         }
         let preview = primitive.mesh.preview.as_ref();
         for (buffers, ghost) in [
