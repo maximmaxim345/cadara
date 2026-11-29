@@ -750,6 +750,20 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   draft of the selected instance's placement, offered only while it is free
   (`BuiltAssembly::freedom`), its menu entry naming the joint or grounding
   that holds it otherwise. Ground (G) is a direct change.
+- An Assembly has its own parameter table (`docs/specs/assembly-parameters.md`,
+  `modeling_module::parameters::Parameters`), edited in its Parameters
+  panel after Joints like a Part's, each change one undo step of the
+  assembly. Placement fields and a joint's Offset and Angle take
+  expressions (`assembly_module::number`), stored beside their values and
+  synced into them after every change, so the parts follow a parameter. A
+  drag or the manipulator unbinds the numbers it changes. Inline parts read
+  the assembly's parameters behind their own, their own parameters too
+  (`Parameters::scoped`, the model cache keeps the names a build read with
+  their values and rebuilds when those change), and their panel lists them
+  read only under the assembly's name ("From Table"). Renaming or deleting
+  an assembly parameter rewrites the inline parts reading it too, a rename
+  to a name such a part owns is refused, and Move to own document copies
+  the assembly parameters the part reads into it.
 - A left drag (one finger) on an assembly part moves it like Fusion
   (`viewport/part_drag.rs`, `assembly/drag.rs`, `docs/specs/assembly.md`
   section 7) while no dialog, field, menu, Measure or Section is open: a
