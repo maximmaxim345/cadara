@@ -203,9 +203,9 @@ struct Shared {
 }
 
 impl Shared {
-    /// Hands the input's text and selection to the field that wants the keyboard, when they
-    /// changed.
-    fn read(&self, input: &web_sys::HtmlInputElement) {
+    /// Hands the input's text and selection to the field that wants the keyboard, when the
+    /// user `typed` or they changed.
+    fn read(&self, input: &web_sys::HtmlInputElement, typed: bool) {
         if !self.wanted.get() {
             return;
         }
@@ -214,13 +214,15 @@ impl Shared {
         let start = at(input.selection_start().ok().flatten());
         let end = at(input.selection_end().ok().flatten());
         let read = (value, start..end);
-        if *self.known.borrow() == read {
+        if !typed && *self.known.borrow() == read {
             return;
         }
+        let typed = typed || matches!(*self.edit.borrow(), Some(Edit::Text { typed: true, .. }));
         *self.known.borrow_mut() = read.clone();
         *self.edit.borrow_mut() = Some(Edit::Text {
             value: read.0,
             selection: read.1,
+            typed,
         });
         wake();
     }
@@ -283,14 +285,14 @@ impl WebKeyboard {
         let shared = Rc::new(Shared::default());
         {
             let (input_ref, shared) = (input.clone(), shared.clone());
-            listen(&input, "input", move |_| shared.read(&input_ref));
+            listen(&input, "input", move |_| shared.read(&input_ref, true));
         }
         {
             // Caret moves from a hardware keyboard change no text.
             let (input_ref, shared) = (input.clone(), shared.clone());
             listen(&document, "selectionchange", move |_| {
                 if is_focused(&input_ref) {
-                    shared.read(&input_ref);
+                    shared.read(&input_ref, false);
                 }
             });
         }

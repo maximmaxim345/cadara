@@ -24,6 +24,8 @@ pub enum Edit {
     Text {
         value: String,
         selection: Range<usize>,
+        /// The user typed it, which edits the field also when the text stays the same.
+        typed: bool,
     },
     /// The user closed the keyboard.
     Dismissed,
@@ -305,8 +307,12 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for SystemKeyboard<'_
             with_keyboard(|k| k.take()).flatten()
         };
         match edit {
-            Some(Edit::Text { value, selection }) => {
-                if value != self.value {
+            Some(Edit::Text {
+                value,
+                selection,
+                typed,
+            }) => {
+                if typed || value != self.value {
                     if let Some(input) = input_state(&mut tree.children[0]) {
                         input.select_all();
                     }

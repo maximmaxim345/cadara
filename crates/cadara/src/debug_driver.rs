@@ -335,6 +335,7 @@ impl DebugKeyboard {
             *edit.borrow_mut() = Some(icara::system_keyboard::Edit::Text {
                 selection: value.len()..value.len(),
                 value,
+                typed: true,
             });
         });
     }
