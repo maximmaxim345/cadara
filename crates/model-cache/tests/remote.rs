@@ -1,4 +1,4 @@
-use model_cache::{ModelCache, Remote, Replica};
+use model_cache::{ModelCache, Remote, Replica, Soon};
 use modeling_module::persistent_data::BuiltModel;
 use occara::shape::Shape;
 use std::sync::{Arc, Mutex};
@@ -117,6 +117,23 @@ fn an_undo_while_the_replica_builds_keeps_the_model_from_before_the_edit() {
     let shown = cache.shown_ready(&undone, part).unwrap();
     assert_eq!(shown.model().bodies.len(), 1);
     assert!(wire.sent.lock().unwrap().is_empty());
+}
+
+#[test]
+fn a_part_never_shown_builds_in_the_replica_when_asked_for_soon() {
+    let mut f = Fixture::new();
+    let part = f.part(0.0).1;
+    let (wire, cache) = remote();
+    let view = f.view();
+
+    assert!(matches!(cache.built_soon(&view, part), Soon::Building));
+    assert!(matches!(cache.built_soon(&view, part), Soon::Building));
+    assert_eq!(serve(&f, &wire, &mut Replica::new(|_| {}), &cache), 1);
+
+    let Soon::Built(Ok(model)) = cache.built_soon(&view, part) else {
+        panic!("the replica's model holds");
+    };
+    assert_eq!(model.bodies.len(), 1);
 }
 
 #[test]

@@ -18,7 +18,7 @@ mod reads;
 mod remote;
 
 pub use background::Background;
-pub use remote::{Remote, Replica, ServeError};
+pub use remote::{Remote, Replica, ServeError, Soon};
 
 use assembly_module::build::{BuiltAssembly, SourceError};
 use assembly_module::AssemblyModule;

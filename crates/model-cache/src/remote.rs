@@ -66,6 +66,16 @@ enum WrittenShown {
     Assembly(WrittenAssembly),
 }
 
+/// What [`ModelCache::built_soon`] has for a data.
+#[derive(Debug)]
+pub enum Soon {
+    Built(Result<Arc<BuiltModel>, SourceError>),
+    /// The replica builds it, [`ModelCache::land`] takes the result.
+    Building,
+    /// The replica failed on it, until the data changes.
+    Failed,
+}
+
 /// Error of [`Replica::serve`].
 #[derive(Debug, thiserror::Error)]
 pub enum ServeError {
@@ -150,6 +160,27 @@ impl ModelCache {
         }
         self.landed.notify_all();
         true
+    }
+
+    /// The model `data` builds to on `view`, asking the replica for it when
+    /// none holds. Without a replica it builds here.
+    pub fn built_soon(&self, view: &Arc<ProjectView>, data: DataId) -> Soon {
+        let key = (data, Build::Built);
+        if let Some(found) = self.cached(view, key) {
+            return Soon::Built(found.value.map(|shown| Arc::clone(shown.model())));
+        }
+        if self.remote.as_ref().is_none_or(Link::abandoned) {
+            return Soon::Built(self.built(view, data));
+        }
+        if self
+            .failed()
+            .get(&key)
+            .is_some_and(|failed| failed.holds(key, view))
+        {
+            return Soon::Failed;
+        }
+        self.send(view, key);
+        Soon::Building
     }
 
     /// Builds where asked from now on, dropping the requests still waiting, for a replica that never runs.

@@ -41,7 +41,7 @@ impl Failed {
         }
     }
 
-    fn holds(&self, key: (DataId, Build), view: &ProjectView) -> bool {
+    pub(crate) fn holds(&self, key: (DataId, Build), view: &ProjectView) -> bool {
         crate::holds_alone(&self.view, &self.validator, key, view)
     }
 }
