@@ -19,7 +19,10 @@ let ready;
 self.onmessage = (event) => {
   const { module, id, request } = event.data;
   if (module) {
-    ready = init({ module_or_path: module });
+    ready = init({ module_or_path: module }).catch((error) => {
+      self.postMessage({ startFailed: String(error) });
+      return new Promise(() => {});
+    });
     return;
   }
   ready.then(() => serve_build(request)).then(
@@ -103,10 +106,15 @@ fn start(worker: u64, cache: Weak<ModelCache>) -> Option<Slot> {
     })
 }
 
-/// Lands the worker's reply, after replacing a worker that failed.
+/// Lands the worker's reply, after replacing a worker that failed on a build.
 fn reply(worker: u64, event: &web_sys::MessageEvent) {
     let data = event.data();
     let field = |name: &str| js_sys::Reflect::get(&data, &name.into()).ok();
+    if let Some(failed) = field("startFailed").and_then(|failed| failed.as_string()) {
+        log::error!("the build worker failed to start, models build on the page: {failed}");
+        abandon(worker);
+        return;
+    }
     let Some(id) = field("id").and_then(|id| id.as_f64()) else {
         return;
     };
