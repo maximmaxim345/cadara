@@ -767,8 +767,9 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   that don't fit scroll sideways inside their border by wheel, touchpad or
   finger (`icara::side_scroll`) and give up width in proportion down to
   three tools (`icara::share_row`), and `All tools` at the right opens the
-  tool gallery. The suggestion bar's `More` and on Phone a floating
-  `All tools` open it too: every group with every tool as tiles of one
+  tool gallery. The suggestion bar's `More` (which heads it with a group
+  `For this selection` holding every candidate of the bar) and on Phone a
+  floating `All tools` open it too: every group with every tool as tiles of one
   size, `Invalid` ones greyed with the start of their reason and all of it
   on a press (`icara::press_tip`), the armed tool's tile armed, a tap on it
   disarming like its toolbar button, `Complete` ones dotted. On Compact and Phone the

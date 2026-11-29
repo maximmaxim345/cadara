@@ -1,6 +1,7 @@
 //! The tool gallery: every toolbar group with every tool, behind `All tools` and the suggestion bar's `More`.
 
 use crate::layout::{Gallery, Page, FLOAT_MARGIN};
+use crate::workspaces::WorkspaceMessage;
 use crate::{App, Message};
 use icara::shield;
 use iced::widget::{column, container, mouse_area, scrollable, space, stack};
@@ -12,18 +13,49 @@ const PANEL_WIDTH: f32 = 520.0;
 const SHEET_HEIGHT: f32 = 0.6;
 
 impl App {
+    /// What the suggestion bar's `More` lists first, nothing while the gallery opened from elsewhere.
+    pub(crate) fn gallery_candidates(
+        &self,
+        bar: Option<&workspace::SuggestionBar<WorkspaceMessage>>,
+    ) -> Vec<workspace::Suggestion<WorkspaceMessage>> {
+        bar.filter(|_| self.gallery == Some(Gallery::Suggestions))
+            .map_or_else(Vec::new, |bar| bar.suggestions.clone())
+    }
+
     /// The open tool gallery, a bottom sheet on Compact and Phone, else a
-    /// panel under `All tools` or `bar_top` above the bottom, over the suggestion bar.
+    /// panel under `All tools` or `bar_top` above the bottom, over the
+    /// suggestion bar, starting with the bar's `candidates`.
     pub(crate) fn gallery_layer(
         &self,
         page: Page,
         bar_top: f32,
+        candidates: Vec<workspace::Suggestion<WorkspaceMessage>>,
     ) -> Option<iced::Element<'_, Message>> {
         let at = self.gallery?;
-        let groups: Vec<_> = self
-            .toolbar_groups(true)
+        let pick = |message| Message::GalleryPick(Box::new(message));
+        let selection = (!candidates.is_empty()).then(|| {
+            icara::ToolGroup::new(
+                "For this selection",
+                candidates
+                    .into_iter()
+                    .map(|candidate| {
+                        icara::Tool::new(
+                            candidate.icon,
+                            candidate.label,
+                            false,
+                            Some(pick(Message::Workspace(candidate.message))),
+                        )
+                    })
+                    .collect(),
+            )
+        });
+        let groups: Vec<_> = selection
             .into_iter()
-            .map(|group| group.map(|message| Message::GalleryPick(Box::new(message))))
+            .chain(
+                self.toolbar_groups(true)
+                    .into_iter()
+                    .map(|group| group.map(pick)),
+            )
             .collect();
         let tiles = icara::tool_gallery(&groups);
         let close = |style: fn(&iced::Theme) -> container::Style| {

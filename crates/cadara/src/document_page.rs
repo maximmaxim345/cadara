@@ -75,6 +75,7 @@ impl App {
         } else {
             SUGGESTION_BAR_GAP
         } + page.layout().bottom;
+        let candidates = self.gallery_candidates(panels.bar.as_ref());
         let (suggestions, bar) =
             self.suggestion_bar(page, sheet, panels.bar, panels.dialog.is_some());
         let (column_layer, drawer) = self.side_layers(
@@ -121,7 +122,7 @@ impl App {
             FLOAT_MARGIN
         };
         let above: [Option<iced::Element<'_, Message>>; 4] = [
-            self.gallery_layer(page, notice_bottom),
+            self.gallery_layer(page, notice_bottom, candidates),
             self.menu_layer(title_entries),
             self.switcher_list(switcher_left, FLOAT_MARGIN + FLOATING_HEIGHT + 8.0),
             self.close_tab_dialog(),

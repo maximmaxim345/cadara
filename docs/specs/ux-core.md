@@ -377,6 +377,8 @@ suggestion bar can never disagree with the toolbar.
   it, and the first tile is `Done`. A tool that takes several picks shows
   them as numbered chips in pick order in place of the other tiles: picked
   ones ticked, the next one outlined in `ACCENT`.
+- `More` opens the tool gallery (5.3), which starts with a group `For this
+  selection` holding every candidate.
 - Framing counts the bar as covered in every mode.
 
 ### 3.2 What it shows
