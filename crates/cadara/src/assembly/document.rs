@@ -386,6 +386,7 @@ impl AssemblyWorkspace {
             &instances(cx.view, after),
         )
         .or_else(|| crate::history::change_notice(undo, &joints(&before), &joints(after)))
+        .or_else(|| crate::history::rename_notice(undo, &view_before, cx.view, cx.data))
         .or_else(|| (*after != before).then(|| crate::history::last_change_notice(undo)))
     }
 }

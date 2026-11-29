@@ -62,6 +62,7 @@ impl PartWorkspace {
         }
         let before = Self::steps(&cx.read());
         let data_before = Self::persistent(&cx.read()).clone();
+        let view_before = std::sync::Arc::clone(cx.view);
         cx.step_history(!undo);
         let after = Self::steps(&cx.read());
         let named = |steps: &[modeling_module::persistent_data::Step]| -> Vec<_> {
@@ -70,8 +71,9 @@ impl PartWorkspace {
                 .map(|s| (s.id, s.name.clone(), s.clone()))
                 .collect()
         };
-        let notice =
-            crate::history::change_notice(undo, &named(&before), &named(&after)).or_else(|| {
+        let notice = crate::history::change_notice(undo, &named(&before), &named(&after))
+            .or_else(|| crate::history::rename_notice(undo, &view_before, cx.view, cx.data))
+            .or_else(|| {
                 (*Self::persistent(&cx.read()) != data_before)
                     .then(|| crate::history::last_change_notice(undo))
             });

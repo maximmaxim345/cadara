@@ -14,7 +14,7 @@ mod panels;
 mod picker;
 
 pub use boundary::Message;
-pub use document::{and_list, delete_part_question, instance_name};
+pub use document::{and_list, delete_part_question, instance_name, source_name};
 
 use std::collections::BTreeMap;
 use std::sync::Arc;

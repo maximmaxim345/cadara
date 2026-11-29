@@ -115,6 +115,21 @@ pub fn last_change_notice(undo: bool) -> String {
     format!("{} the last change", verb(undo))
 }
 
+/// The notice of an undo or redo that renamed `data`, from the view `before` it to the one `after`.
+pub fn rename_notice(
+    undo: bool,
+    before: &project::ProjectView,
+    after: &project::ProjectView,
+    data: project::DataId,
+) -> Option<String> {
+    let old = crate::assembly::source_name(before, data);
+    let new = crate::assembly::source_name(after, data);
+    (old != new).then(|| {
+        let (from, to) = if undo { (new, old) } else { (old, new) };
+        format!("{} renaming {from} to {to}", verb(undo))
+    })
+}
+
 /// The notice of an undo or redo inside the draft named `name`.
 pub fn draft_notice(undo: bool, name: &str) -> String {
     format!("{} the last change in {name}", verb(undo))
