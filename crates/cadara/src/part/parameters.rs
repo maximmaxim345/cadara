@@ -184,7 +184,7 @@ impl PartWorkspace {
         }
     }
 
-    /// Tab in the name field of a parameter row moves to its expression.
+    /// Tab outside the name field of a parameter row being typed moves to its expression.
     pub(crate) fn tab_in_parameter(&self) -> Option<iced::Task<Message>> {
         self.params.edit.as_ref()?;
         Some(
@@ -426,17 +426,21 @@ impl PartWorkspace {
                 value,
             )
         };
-        let fields = row![
-            field(NAME_FIELD, "Name", &edit.name, ParamMessage::NameInput, 2),
-            field(
-                EXPRESSION_FIELD,
-                "Value",
-                &edit.expression,
-                ParamMessage::ExpressionInput,
-                3
-            ),
-        ]
-        .spacing(4);
+        let fields = icara::tab_to(
+            row![
+                field(NAME_FIELD, "Name", &edit.name, ParamMessage::NameInput, 2),
+                field(
+                    EXPRESSION_FIELD,
+                    "Value",
+                    &edit.expression,
+                    ParamMessage::ExpressionInput,
+                    3
+                ),
+            ]
+            .spacing(4),
+            NAME_FIELD,
+            EXPRESSION_FIELD,
+        );
         let error = (!edit.name.trim().is_empty() || !edit.expression.trim().is_empty())
             .then(|| Self::edit_error(cx, edit))
             .flatten();
