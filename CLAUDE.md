@@ -934,7 +934,10 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   (a drafted value returns to where the drag found it, a draft the drag
   opened closes), then cancels a point or curve drag, then ends the active tool, then clears the selection, then stops the active pick
   field, then closes the open dialog. A draft with changes (a sketch, a step dialog, the sketch pattern
-  dialog or a section) never closes on Esc, only Cancel discards it.
+  dialog or a section) never closes on Esc, only Cancel discards it. The
+  Dimension tool armed without a selection stays armed after each dimension, like Fusion's: an Esc
+  while one waits for its placement or value cancels that one, the next
+  ends the tool.
 - Every dialog, the sketch and sketch pattern dialogs included, shows the
   step's errors, warnings and draft notice in one status block above its
   inputs. An error that names a pick input offers Pick again, which

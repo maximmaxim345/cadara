@@ -199,6 +199,8 @@ pub struct ModelingViewportState {
     pub dimension_preview: Option<(SketchConstraint, Option<Point2D>)>,
     /// A Dimension placed by clicking empty canvas, drained by the application.
     pub dimension_placed: Option<(Vec<SketchConstraint>, Point2D)>,
+    /// The armed Dimension started from a complete selection and ends once placed, set by the application.
+    pub dimension_from_selection: bool,
     /// Cursor on the sketch plane, snapped like a drawing click.
     pub sketch_cursor: Option<Point2D>,
     /// Pixel widths of the dimension pills of the active sketch, set by the application.

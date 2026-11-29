@@ -469,7 +469,7 @@ pub enum Click {
     Rejected,
     /// The picks are complete, the list is cleared.
     Complete(Vec<SketchConstraint>),
-    /// Empty canvas with a complete Dimension: it goes where the click was.
+    /// Empty canvas with a complete Dimension: it goes where the click was, the list is cleared.
     Place(Vec<SketchConstraint>),
 }
 
@@ -581,6 +581,7 @@ pub fn click(
     let Some(pick) = pick else {
         return match evaluate(kind, sketch, picks) {
             Fit::Complete(constraints) if kind == ConstraintKind::Dimension => {
+                picks.clear();
                 Click::Place(constraints)
             }
             _ => Click::Ignored,

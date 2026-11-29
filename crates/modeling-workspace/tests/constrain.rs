@@ -139,6 +139,18 @@ fn a_dimension_waits_for_placement_so_a_second_line_makes_an_angle() {
 }
 
 #[test]
+fn placing_a_dimension_clears_the_picks_so_the_next_pick_starts_another() {
+    let sketch = sketch();
+    let mut picks = vec![LINE_A];
+    let kind = ConstraintKind::Dimension;
+    assert!(matches!(
+        click(kind, &sketch, &mut picks, None),
+        Click::Place(_)
+    ));
+    assert!(picks.is_empty());
+}
+
+#[test]
 fn a_point_line_dimension_refuses_the_line_s_own_endpoint() {
     let sketch = sketch();
     let fit = |picks: &[SketchPick]| evaluate(ConstraintKind::Dimension, &sketch, picks);

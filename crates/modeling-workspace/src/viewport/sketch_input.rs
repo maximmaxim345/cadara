@@ -559,7 +559,7 @@ pub(super) fn handle_left_release(
                         }
                         constrain::Click::Place(constraints) => {
                             state.dimension_placed = Some((constraints, hit.pos()));
-                            state.tool_done = true;
+                            state.tool_done = std::mem::take(&mut state.dimension_from_selection);
                         }
                         constrain::Click::Rejected => state.pick_rejected = true,
                         constrain::Click::Ignored | constrain::Click::Changed => {}

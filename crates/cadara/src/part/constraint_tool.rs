@@ -217,6 +217,11 @@ impl PartWorkspace {
             // A complete Dimension still waits for the user to place its value.
             Fit::Complete(_) if kind == ConstraintKind::Dimension => {
                 Self::set_sketch_picks(&cx.read(), vec![], source);
+                cx.viewport
+                    .state
+                    .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                        s.dimension_from_selection = true;
+                    });
                 Self::commit_session(cx, SessionChange::SetTool(SketchTool::Constrain(kind)));
             }
             Fit::Complete(constraints) => {
@@ -427,6 +432,11 @@ impl PartWorkspace {
             return false;
         }
         Self::set_sketch_picks(cx, selection, vec![]);
+        cx.viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                s.dimension_from_selection = false;
+            });
         true
     }
 

@@ -23,7 +23,7 @@ use super::{
     value_handle::{value_handle, HandleShape, HandleTarget, SelectionTool, ValueHandle},
 };
 use modeling_module::operation::sketch::ResolvedFrame;
-use modeling_module::session_data::{SessionData, SketchTool};
+use modeling_module::session_data::{ConstraintKind, SessionData, SketchTool};
 
 pub use super::rich_mesh::{rich_mesh, RichMesh};
 
@@ -713,6 +713,9 @@ fn apply_session_transitions(
         state.tool_state = super::sketch_mode::ToolState::default();
         if !matches!(session.active_tool, SketchTool::Constrain(_)) {
             state.constraint_picks.clear();
+        }
+        if session.active_tool != SketchTool::Constrain(ConstraintKind::Dimension) {
+            state.dimension_from_selection = false;
         }
         state.last_tool = session.active_tool;
     }
