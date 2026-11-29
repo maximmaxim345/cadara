@@ -137,7 +137,7 @@ impl PartWorkspace {
         use iced::Length::Fill;
 
         let empty = Self::steps(cx).is_empty() && Self::draft(cx).is_none();
-        let (selection, suggestions) = self.suggestion_bar(cx);
+        let bar = self.suggestion_bar(cx);
         let section = || {
             self.analysis.section_dialog(
                 |plane| Self::section_plane_label(cx, plane),
@@ -228,8 +228,7 @@ impl PartWorkspace {
                 .map(|layer| container(layer).into())
                 .collect(),
             title_menu: Self::units_menu_items(cx),
-            selection,
-            suggestions,
+            bar,
             notice: self.sketch_notice.as_ref().map(|n| n.text.clone()),
         }
     }

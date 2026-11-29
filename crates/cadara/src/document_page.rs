@@ -62,7 +62,7 @@ impl App {
                 .on_show(resized)
                 .on_resize(resized)
         };
-        let bar_shown = !panels.suggestions.is_empty();
+        let bar_shown = panels.bar.is_some();
         let notice_bottom = if bar_shown {
             crate::view_frame::SUGGESTION_BAR_SPACE
         } else {
@@ -76,8 +76,7 @@ impl App {
             Some(workspace::DialogPlace::Side { width, .. }) => width,
             _ => 0.0,
         };
-        let (suggestions, bar) =
-            self.suggestion_bar(page, sheet, panels.selection, panels.suggestions);
+        let (suggestions, bar) = self.suggestion_bar(page, sheet, panels.bar);
         let (column_layer, drawer) = self.side_layers(
             page,
             tab.data,
@@ -149,21 +148,20 @@ impl App {
         &self,
         page: Page,
         sheet: f32,
-        selection: Option<String>,
-        suggestions: Vec<workspace::Suggestion<WorkspaceMessage>>,
+        bar: Option<workspace::SuggestionBar<WorkspaceMessage>>,
     ) -> (
         Option<iced::Element<'_, Message>>,
         Option<iced::Element<'_, Message>>,
     ) {
-        if suggestions.is_empty() {
+        let Some(bar) = bar else {
             return (None, None);
-        }
+        };
         let more = Message::Gallery(
             (self.gallery != Some(Gallery::Suggestions)).then_some(Gallery::Suggestions),
         );
         let bar = shield(icara::suggestion_bar(
-            selection,
-            suggestions.into_iter().map(|suggestion| {
+            Some(bar.label),
+            bar.suggestions.into_iter().map(|suggestion| {
                 (
                     suggestion.icon,
                     suggestion.label,

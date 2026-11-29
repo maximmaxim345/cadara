@@ -22,10 +22,8 @@ pub struct Panels<'a, M> {
     pub overlays: Vec<Element<'a, M>>,
     /// Entries the title box menu shows after Rename.
     pub title_menu: Vec<icara::MenuItem<M>>,
-    /// The name of the selection the suggestion bar shows left of its suggestions.
-    pub selection: Option<String>,
-    /// What the suggestion bar at the bottom of the viewport offers, no bar while empty.
-    pub suggestions: Vec<Suggestion<M>>,
+    /// The suggestion bar at the bottom of the viewport, none while `None`.
+    pub bar: Option<SuggestionBar<M>>,
     /// A short notice the shell floats above the suggestion bar.
     pub notice: Option<String>,
 }
@@ -75,6 +73,29 @@ impl<'a, M: 'a> Dialog<'a, M> {
             content: self.content.map(f),
             key: self.key,
             resized,
+        }
+    }
+}
+
+/// What the suggestion bar shows.
+#[derive(Debug, Clone)]
+pub struct SuggestionBar<M> {
+    /// The name of the selection, left of the tiles.
+    pub label: String,
+    /// Every action that fits, in order. The bar shows the first ones it has room for.
+    pub suggestions: Vec<Suggestion<M>>,
+}
+
+impl<M> SuggestionBar<M> {
+    /// The same bar sending `f` of its messages.
+    pub fn map<B>(self, f: impl Fn(M) -> B) -> SuggestionBar<B> {
+        SuggestionBar {
+            label: self.label,
+            suggestions: self
+                .suggestions
+                .into_iter()
+                .map(|suggestion| suggestion.map(&f))
+                .collect(),
         }
     }
 }

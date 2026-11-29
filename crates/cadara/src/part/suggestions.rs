@@ -28,7 +28,7 @@ use occara::shape::Shape;
 use sketch_solver::{ConstraintState, SolveStatus};
 use std::sync::{Arc, Weak};
 use uuid::Uuid;
-use workspace::{Read, Suggestion};
+use workspace::{Read, Suggestion, SuggestionBar};
 
 /// Degrees from parallel or perpendicular within which two lines suggest that constraint first.
 const NEAR_DEGREES: f64 = 10.0;
@@ -107,7 +107,7 @@ pub struct SuggestionCache {
     view: Weak<project::ProjectView>,
     model: Option<Weak<BuiltModel>>,
     key: Option<SuggestionKey>,
-    bar: (Option<String>, Vec<Suggestion<Message>>),
+    bar: Option<SuggestionBar<Message>>,
 }
 
 type SuggestionKey = (
@@ -120,15 +120,10 @@ type SuggestionKey = (
 
 impl PartWorkspace {
     /// The selection's name and the actions the suggestion bar offers, nothing while a dialog or a drag is open.
-    pub(crate) fn suggestion_bar(
-        &self,
-        cx: &ViewCx<'_>,
-    ) -> (Option<String>, Vec<Suggestion<Message>>) {
-        let Some(state) = cx.viewport.state.plugin_state::<ModelingViewportState>() else {
-            return (None, Vec::new());
-        };
+    pub(crate) fn suggestion_bar(&self, cx: &ViewCx<'_>) -> Option<SuggestionBar<Message>> {
+        let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
         if self.bar_hidden(cx, &state) {
-            return (None, Vec::new());
+            return None;
         }
         let model = Self::shown_model(cx).map(|m| Arc::downgrade(&m));
         let key = (
@@ -184,10 +179,8 @@ impl PartWorkspace {
         &self,
         cx: &ViewCx<'_>,
         state: &ModelingViewportState,
-    ) -> (Option<String>, Vec<Suggestion<Message>>) {
-        let Some((label, candidates)) = self.candidates(cx, state) else {
-            return (None, Vec::new());
-        };
+    ) -> Option<SuggestionBar<Message>> {
+        let (label, candidates) = self.candidates(cx, state)?;
         let preselection = Preselection::of(state, self.body_selected.clone());
         let fits = self.tool_fits(cx);
         let suggestions: Vec<_> = candidates
@@ -195,7 +188,7 @@ impl PartWorkspace {
             .filter_map(|candidate| Self::suggestion(cx, candidate, &preselection, &fits))
             .take(icara::suggestion_bar::SLOTS)
             .collect();
-        (Some(label), suggestions)
+        (!suggestions.is_empty()).then_some(SuggestionBar { label, suggestions })
     }
 
     /// The selection's name and its list of candidates in order.
