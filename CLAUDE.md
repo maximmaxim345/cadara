@@ -647,7 +647,10 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   other Pattern buttons are greyed.
 - A notice at the bottom names the file an export made ("Exported
   Untitled 1.stl", "Downloading Untitled 1.stl" on the web) and replaces
-  the error banner, which says why an export made none.
+  the error banner, which says why an export made none. Both show only
+  on the tab that made them, while errors of the project (a failed
+  autosave) show on every page. A tab's error ends with its next notice
+  or its closing, a failed autosave's once a write succeeds.
 - An Assembly exports its shown instances where they are placed, each
   instance's solids separate and sub-assemblies flattened in STL and 3MF,
   nested in STEP. A placed sub-assembly exports as it shows, with every
@@ -684,7 +687,8 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   cursor, or the folder holding the row under it, open or collapsed, or the
   whole listing for the page's own folder. The folder it is already in never
   lights up. A thin line marks where a dragged document lands among that
-  folder's documents, which stay sorted by name. Hovering a collapsed folder
+  folder's documents, which stay sorted by name ignoring case, like
+  every listing of documents and folders. Hovering a collapsed folder
   for 0.5 s opens it, Esc cancels the drag. Each tree level draws a faint
   guide line under its parent's chevron, inline parts included. Project cards
   drag onto the collection cards of the home page, and the project menu's
@@ -799,7 +803,11 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   parts noted "in this assembly", inline parts no instance places greyed
   with `Place`, and with one part placed a note under `+ Insert` that a
   second part joins them) and its joints in `Joints` (hover shows
-  both snaps and outlines both parts, double-click edits). Insert (I) opens
+  both snaps and outlines both parts, double-click edits, a press selects
+  the row until a press outside the rows, a view selection or Esc, and
+  Delete then deletes the joint as one undo step). An instance not renamed shows its source's
+  name, numbered from its second placement ("Leg 2", "Untitled 1 (2)"),
+  and keeps its number when others go, like Fusion. Insert (I) opens
   the picker of the assembly's own parts ("In this assembly") and the
   project's Parts and Assemblies, greying the assembly
   itself and every document that already uses it (the loop rule), then an
@@ -836,6 +844,8 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   axis was chosen. A new joint is named after its type ("Revolute 1"),
   and a joint the user never renamed takes the new type's name when its
   type changes, also while editing it.
+  The Insert, Move and Joint dialogs' first number takes typing as they
+  open, like a step dialog's.
   Tab in a number of the Insert, Move or Joint dialog keeps the value and
   moves typing to the next number (outlined in `ACCENT`), so letters are
   shortcuts again and a digit types into that number.
