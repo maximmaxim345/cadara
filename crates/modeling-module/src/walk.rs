@@ -176,6 +176,9 @@ struct WalkState<'a> {
     /// Whether the preview shows the body difference of a step that records no material itself.
     diff_preview: bool,
     preview: ToolPreview,
+    preview_model: PreviewModel,
+    /// The bodies of [`PreviewModel::Made`], which the Parts panel lists while the draft is open.
+    preview_bodies: Option<Vec<crate::body::Body>>,
     /// The shape whose volume was measured last, with that volume.
     measured_volume: Option<(Shape, f64)>,
 }
@@ -203,6 +206,8 @@ impl<'a> WalkState<'a> {
             preview_step: None,
             diff_preview: true,
             preview: ToolPreview::default(),
+            preview_model: PreviewModel::None,
+            preview_bodies: None,
             measured_volume: None,
         }
     }
@@ -255,7 +260,7 @@ impl<'a> WalkState<'a> {
                 .map(|(id, frame)| (*id, frame.clone()))
                 .collect(),
             images: self.images,
-            bodies,
+            bodies: self.preview_bodies.unwrap_or(bodies),
             preview: self.preview_step.map(|_| self.preview),
         }
     }
@@ -277,7 +282,9 @@ impl<'a> WalkState<'a> {
         names: NameRegistry,
     ) -> Result<Shape, OperationError> {
         if body_is_empty(&self.body) {
-            if !self.preview_adds(step, &tool) {
+            if self.preview_adds(step, &tool) {
+                self.keep_preview_model(&tool, names, None);
+            } else {
                 self.names.merge(names);
                 self.body = tool.clone();
             }
@@ -295,7 +302,9 @@ impl<'a> WalkState<'a> {
         };
         if reached.is_empty() {
             let result = Compound::builder().add(&self.body).add(&tool).build();
-            if !self.preview_adds(step, &tool) {
+            if self.preview_adds(step, &tool) {
+                self.keep_preview_model(&result, names, None);
+            } else {
                 self.body = result.clone();
                 self.names.merge(names);
             }
@@ -323,6 +332,7 @@ impl<'a> WalkState<'a> {
             result.build()
         };
         if self.preview_adds(step, &tool) {
+            self.keep_preview_model(&result, names, Some(&op));
             return Ok(result);
         }
         self.names.merge(names);
@@ -342,8 +352,11 @@ impl<'a> WalkState<'a> {
             return self.fuse_into_body(step, tool, names).map(drop);
         }
         // No boolean touches the existing body, so both name sets carry over unchanged.
-        if !self.preview_adds(step, &tool) {
-            self.body = Compound::builder().add(&self.body).add(&tool).build();
+        let result = Compound::builder().add(&self.body).add(&tool).build();
+        if self.preview_adds(step, &tool) {
+            self.keep_preview_model(&result, names, None);
+        } else {
+            self.body = result;
             self.names.merge(names);
         }
         Ok(())
@@ -468,8 +481,26 @@ impl<'a> WalkState<'a> {
             self.bodies
                 .update(step.id, step.part_number, &self.body, &self.names);
         }
+        if let PreviewModel::Made(model, mut names) = std::mem::take(&mut self.preview_model) {
+            names.separate_solids(step.id, &model);
+            names.name_unnamed(step.id, &model);
+            names.orient_faces(&model);
+            let mut bodies = self.bodies.clone();
+            bodies.update(step.id, step.part_number, &model, &names);
+            self.preview_bodies = Some(bodies.bodies());
+        }
         self.snapshots.push((step.id, self.body.clone()));
     }
+}
+
+/// The model the previewed draft's additions make, which stay out of the body.
+#[derive(Clone, Default)]
+enum PreviewModel {
+    #[default]
+    None,
+    Made(Shape, NameRegistry),
+    /// The draft added more than once, like a pattern's copies, so no single model holds it.
+    Several,
 }
 
 /// `result` with neighboring faces and edges on one surface or curve merged in

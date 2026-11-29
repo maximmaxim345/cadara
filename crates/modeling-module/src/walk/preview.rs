@@ -1,8 +1,9 @@
-use super::{body_is_empty, WalkState};
+use super::{body_is_empty, PreviewModel, WalkState};
 use crate::built_model::HandleAnchor;
 use crate::operation::extrude::ExtrudeExtent;
+use crate::topo::registry::NameRegistry;
 use occara::geom::{self, Direction, Point};
-use occara::shape::{Edge, Face, Shape, Vertex};
+use occara::shape::{Edge, Face, Shape, ShapeOperation, Vertex};
 use uuid::Uuid;
 
 fn coordinates(point: &Point) -> [f64; 3] {
@@ -44,6 +45,25 @@ impl WalkState<'_> {
         }
         self.preview.added.push(tool.clone());
         true
+    }
+
+    /// Keeps `model`, which the previewed draft's addition with its `names` and `op` makes, for its parts.
+    pub(super) fn keep_preview_model(
+        &mut self,
+        model: &Shape,
+        names: NameRegistry,
+        op: Option<&ShapeOperation>,
+    ) {
+        if !matches!(self.preview_model, PreviewModel::None) {
+            self.preview_model = PreviewModel::Several;
+            return;
+        }
+        let mut all = self.names.clone();
+        all.merge(names);
+        if let Some(op) = op {
+            all.apply_history(op, model);
+        }
+        self.preview_model = PreviewModel::Made(model.clone(), all);
     }
 
     /// Records the material `tool` cuts out of the body when `step` is the previewed draft.

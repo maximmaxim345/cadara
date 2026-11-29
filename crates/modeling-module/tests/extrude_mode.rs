@@ -1,10 +1,11 @@
+use modeling_module::body::Body;
 use modeling_module::expression::{Expression, Parameter, Units};
 use modeling_module::number::{Input, Number};
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::sketch::{Plane, PlaneFrame, SketchPlane};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{ModelingTransaction, PersistentData, Step};
-use modeling_module::session_data::{Draft, DraftOrigin};
+use modeling_module::session_data::{Draft, DraftOrigin, SessionData};
 use modeling_module::topo::name::{RefSelector, TopoRef};
 use modeling_module::topo::registry::NameRegistry;
 use module::DataSection;
@@ -341,6 +342,28 @@ fn cube_and_side_body() -> PersistentData {
         }),
     );
     pd
+}
+
+#[test]
+fn editing_a_step_keeps_its_part_while_previewed() {
+    let pd = cube_and_side_body();
+    let step = pd.steps()[2].clone();
+    assert_eq!(step.id, Uuid::from_u128(SIDE_BODY));
+    let session = SessionData {
+        draft: Some(Draft {
+            step,
+            origin: DraftOrigin::Edit { edits: vec![] },
+            preview: true,
+            history: vec![],
+            redo: vec![],
+        }),
+        ..SessionData::default()
+    };
+    let ids = |bodies: &[Body]| bodies.iter().map(|b| b.id.clone()).collect::<Vec<_>>();
+    assert_eq!(
+        ids(&pd.build_session(&session).bodies),
+        ids(&pd.build().bodies)
+    );
 }
 
 #[test]

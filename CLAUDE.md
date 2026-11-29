@@ -1095,7 +1095,9 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   draw faded where the model hides them, so a pocket's depth shows from
   outside. While a handle drags, the faces are
   tinted and the difference shows on release. The walk also records where the drag
-  handle on the step's first number sits (`ToolPreview::handle`).
+  handle on the step's first number sits (`ToolPreview::handle`). The
+  Parts panel lists the parts the previewed step makes, also while editing
+  a step, unless it adds more than once like a pattern's copies.
 - Pattern copies features or whole bodies (the dialog's Objects switch).
   Bodies are picked by any of their faces or their row in the Parts panel,
   and a picked body highlights whole. A body row selected before pressing
