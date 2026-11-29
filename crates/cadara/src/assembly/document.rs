@@ -327,6 +327,8 @@ impl AssemblyWorkspace {
     /// Forgets the dialog's typed numbers and stops its pick field.
     pub(crate) fn close_dialog_state(&mut self, cx: &Cx<'_>) {
         self.numbers.clear();
+        self.number_target = None;
+        self.focused_number = None;
         self.batch = None;
         self.axis_chosen = false;
         self.deactivate_field(&cx.read());

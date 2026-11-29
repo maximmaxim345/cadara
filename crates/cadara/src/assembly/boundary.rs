@@ -71,6 +71,12 @@ pub enum DraftMessage {
     Accept,
     Cancel,
     Number(Number, String),
+    NumberFocused(Number),
+    NumberBlurred(Number),
+    /// Tab outside widgets that take it.
+    TabKey,
+    /// A digit, `.` or `-` typed outside text fields.
+    TypeKey(String),
     ToggleGrounded,
     SetKind(JointKind),
     SetAxis(JointAxis),
@@ -154,7 +160,7 @@ impl AssemblyWorkspace {
             }
             Message::Export(message) => self.update_export(cx, message),
             Message::Picker(message) => self.update_picker(cx, message),
-            Message::Draft(message) => self.update_draft(cx, message),
+            Message::Draft(message) => return self.update_draft(cx, message),
             Message::Row(message) => return self.update_rows(cx, message),
             Message::OpenMenu(target, at) => self.menu = Some((target, at)),
             Message::CloseMenu => self.menu = None,
@@ -205,11 +211,19 @@ impl AssemblyWorkspace {
         iced::Task::none()
     }
 
-    fn update_draft(&mut self, cx: &mut Cx<'_>, message: DraftMessage) {
+    fn update_draft(&mut self, cx: &mut Cx<'_>, message: DraftMessage) -> iced::Task<Message> {
         match message {
             DraftMessage::Accept => self.accept_draft(cx),
             DraftMessage::Cancel => self.cancel_draft(cx),
             DraftMessage::Number(number, text) => self.type_number(cx, number, text),
+            DraftMessage::NumberFocused(number) => self.focused_number = Some(number),
+            DraftMessage::NumberBlurred(number) => {
+                if self.focused_number == Some(number) {
+                    self.focused_number = None;
+                }
+            }
+            DraftMessage::TabKey => return self.next_number(&cx.read()),
+            DraftMessage::TypeKey(text) => return self.type_key(cx, text),
             DraftMessage::ToggleGrounded => {
                 if let Some(instance) = Self::draft_instance(&cx.read()).cloned() {
                     self.edit_draft(
@@ -232,6 +246,7 @@ impl AssemblyWorkspace {
             DraftMessage::Clear(field) => self.clear_snap(cx, field),
             DraftMessage::OtherFace(field) => self.use_other_face(cx, field),
         }
+        iced::Task::none()
     }
 
     /// Esc backs out one level: a part drag, the Export dialog, a menu or rename, the
@@ -625,7 +640,7 @@ impl Workspace for AssemblyWorkspace {
 
     fn shortcut(
         &self,
-        _cx: &ViewCx<'_>,
+        cx: &ViewCx<'_>,
         key: &iced::keyboard::Key,
         modifiers: iced::keyboard::Modifiers,
     ) -> Option<Message> {
@@ -637,6 +652,18 @@ impl Workspace for AssemblyWorkspace {
         }
         match key.as_ref() {
             Key::Named(Named::Enter) => Some(Message::Confirm),
+            Key::Named(Named::Tab) if !modifiers.shift() && Self::draft(cx).is_some() => {
+                Some(Message::Draft(DraftMessage::TabKey))
+            }
+            Key::Character(c)
+                if !modifiers.command()
+                    && !modifiers.control()
+                    && !modifiers.alt()
+                    && crate::part::keys::starts_number(c)
+                    && self.typing_target(cx).is_some() =>
+            {
+                Some(Message::Draft(DraftMessage::TypeKey(c.to_string())))
+            }
             Key::Character("i") if plain => Some(Message::Picker(PickerMessage::Open(None))),
             Key::Character("j") if plain => Some(Message::AddJoint),
             Key::Character("g") if plain => Some(Message::Ground),

@@ -281,7 +281,7 @@ impl PartWorkspace {
 }
 
 /// Whether a key typing `text` starts typing a number: a digit, `.` or `-`.
-fn starts_number(text: &str) -> bool {
+pub fn starts_number(text: &str) -> bool {
     let mut chars = text.chars();
     matches!((chars.next(), chars.next()), (Some(c), None) if c.is_ascii_digit() || c == '.' || c == '-')
 }

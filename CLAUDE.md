@@ -783,6 +783,9 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   front face of the usual view takes the front face). A new second snap
   sets the axis to Y for edge and vertex snaps, Z otherwise, unless the
   axis was chosen. A new joint is named after its type ("Revolute 1").
+  Tab in a number of the Insert, Move or Joint dialog keeps the value and
+  moves typing to the next number (outlined in `ACCENT`), so letters are
+  shortcuts again and a digit types into that number.
 - Section, Measure and the view controls are shared by both workspaces
   (`crates/cadara/src/analysis.rs`). Measure picks faces, edges and,
   within 16 px, their ends and centers as points. A click on an edge's

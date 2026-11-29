@@ -119,6 +119,11 @@ impl Number {
     }
 }
 
+/// The id of `number`'s dialog field.
+fn field_id(number: Number) -> iced::widget::Id {
+    iced::widget::Id::from(format!("assembly-number-{}", number.label()))
+}
+
 pub const fn axis_index(axis: JointAxis) -> usize {
     match axis {
         JointAxis::X => 0,
@@ -198,10 +203,53 @@ impl AssemblyWorkspace {
             .then(|| evaluate(number, &text).err())
             .flatten();
         icara::value_field(number.label(), text, UNITS.suffix(number.unit()))
+            .id(field_id(number))
             .on_input(move |text| Message::Draft(DraftMessage::Number(number, text)))
+            .on_focus(Message::Draft(DraftMessage::NumberFocused(number)))
+            .on_blur(Message::Draft(DraftMessage::NumberBlurred(number)))
             .on_submit(Message::Draft(DraftMessage::Accept))
+            .ready(self.focused_number.is_none() && self.typing_target(cx) == Some(number))
             .error(error)
             .into()
+    }
+
+    /// The number Tab moved typing to, while the open dialog shows it.
+    pub(crate) fn typing_target(&self, cx: &ViewCx<'_>) -> Option<Number> {
+        let draft = Self::draft(cx)?;
+        self.number_target
+            .filter(|n| Number::of(&draft.item).contains(n))
+    }
+
+    /// Tab: keeps what was typed and moves typing to the dialog's next number, after its last to its first.
+    pub(crate) fn next_number(&mut self, cx: &ViewCx<'_>) -> iced::Task<Message> {
+        let Some(draft) = Self::draft(cx) else {
+            return iced::Task::none();
+        };
+        let numbers = Number::of(&draft.item);
+        let next = self
+            .focused_number
+            .or_else(|| self.typing_target(cx))
+            .and_then(|current| numbers.iter().position(|n| *n == current))
+            .map_or(0, |i| (i + 1) % numbers.len());
+        self.number_target = numbers.get(next).copied();
+        if self.focused_number.take().is_some() {
+            return iced::advanced::widget::operate(
+                iced::advanced::widget::operation::focusable::unfocus(),
+            );
+        }
+        iced::Task::none()
+    }
+
+    /// A digit, `.` or `-` typed outside text fields: replaces the number Tab moved typing to and opens it for more.
+    pub(crate) fn type_key(&mut self, cx: &mut Cx<'_>, text: String) -> iced::Task<Message> {
+        let Some(number) = self.typing_target(&cx.read()) else {
+            return iced::Task::none();
+        };
+        self.type_number(cx, number, text);
+        cx.request(workspace::Request::ShowDialogInputs);
+        let id = field_id(number);
+        icara::system_keyboard::focus(id.clone())
+            .chain(iced::widget::operation::move_cursor_to_end(id))
     }
 
     /// The open draft's dialog.

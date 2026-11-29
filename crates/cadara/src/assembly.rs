@@ -63,6 +63,10 @@ pub struct AssemblyWorkspace {
     axis_chosen: bool,
     /// Text typed into the open dialog's number fields.
     numbers: BTreeMap<dialogs::Number, String>,
+    /// The number of the open dialog Tab moved typing to.
+    number_target: Option<dialogs::Number>,
+    /// The number whose dialog field has the focus.
+    focused_number: Option<dialogs::Number>,
     /// The field the newest draft undo step groups typing in, extended while it continues.
     batch: Option<dialogs::Batch>,
     /// Joint row under the pointer, whose snaps and parts show.
@@ -91,6 +95,8 @@ impl AssemblyWorkspace {
             shown_picks: Vec::new(),
             axis_chosen: false,
             numbers: BTreeMap::new(),
+            number_target: None,
+            focused_number: None,
             batch: None,
             hovered_joint: None,
             restore_pending: true,
