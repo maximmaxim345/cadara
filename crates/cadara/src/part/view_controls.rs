@@ -191,6 +191,7 @@ impl PartWorkspace {
                 return;
             }
             self.selected_step = None;
+            self.blur_tree();
             if matches!(message, AnalysisMessage::ToggleMeasure) {
                 if Self::session(cx).active_sketch.is_some() {
                     return;

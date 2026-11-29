@@ -937,7 +937,9 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   dialog or a section) never closes on Esc, only Cancel discards it. The
   Dimension tool armed without a selection stays armed after each dimension, like Fusion's: an Esc
   while one waits for its placement or value cancels that one, the next
-  ends the tool.
+  ends the tool. Opening Measure or Section ends the Design tree and
+  Parameters selection, so Esc reaches them: an Esc drops Measure's picks,
+  the next closes it.
 - Every dialog, the sketch and sketch pattern dialogs included, shows the
   step's errors, warnings and draft notice in one status block above its
   inputs. An error that names a pick input offers Pick again, which
