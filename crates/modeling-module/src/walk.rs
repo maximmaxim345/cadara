@@ -98,8 +98,18 @@ impl PersistentData {
         session: &crate::session_data::SessionData,
         sources: &dyn ProjectInputs,
     ) -> BuiltModel {
-        let Some(draft) = &session.draft else {
-            return self.build_hiding(session.rollback, sources, &session.hidden_parts);
+        self.build_shown(session.shown(), sources)
+    }
+
+    /// Like [`Self::build_session_with`], reading only what the build uses of the session.
+    #[must_use]
+    pub fn build_shown(
+        &self,
+        session: crate::session_data::ShownSession<'_>,
+        sources: &dyn ProjectInputs,
+    ) -> BuiltModel {
+        let Some(draft) = session.draft else {
+            return self.build_hiding(session.rollback, sources, session.hidden_parts);
         };
         let mut steps = self.steps.clone();
         draft.splice_into(&mut steps);
@@ -123,7 +133,7 @@ impl PersistentData {
                 break;
             }
         }
-        state.into_built(&session.hidden_parts)
+        state.into_built(session.hidden_parts)
     }
 
     #[must_use]

@@ -97,22 +97,67 @@ pub enum DraftOrigin {
     Edit { edits: Vec<ModelingTransaction> },
 }
 
-impl Draft {
+/// What the shown build reads of a session.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ShownSession<'a> {
+    pub draft: Option<ShownDraft<'a>>,
+    pub rollback: Rollback,
+    pub hidden_parts: &'a BTreeSet<crate::body::PartId>,
+    pub handle_drag: bool,
+}
+
+/// What the shown build reads of an open draft: its step as it stands, without its undo history.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ShownDraft<'a> {
+    pub step: &'a Step,
+    pub splice: Splice,
+    pub preview: bool,
+}
+
+/// Where a draft's step goes into the steps.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Splice {
+    /// A new step, before `before` or appended.
+    Insert { before: Option<Uuid> },
+    /// An edited step, in place of its committed version.
+    Replace,
+}
+
+impl ShownDraft<'_> {
     /// Puts the draft into `steps`: inserted when new, replacing its step when edited.
     pub fn splice_into(&self, steps: &mut Vec<Step>) {
-        match &self.origin {
-            DraftOrigin::New { before } => {
+        match self.splice {
+            Splice::Insert { before } => {
                 let pos = before
                     .and_then(|b| steps.iter().position(|s| s.id == b))
                     .unwrap_or(steps.len());
                 steps.insert(pos, self.step.clone());
             }
-            DraftOrigin::Edit { .. } => {
+            Splice::Replace => {
                 if let Some(slot) = steps.iter_mut().find(|s| s.id == self.step.id) {
                     *slot = self.step.clone();
                 }
             }
         }
+    }
+}
+
+impl Draft {
+    #[must_use]
+    pub const fn shown(&self) -> ShownDraft<'_> {
+        ShownDraft {
+            step: &self.step,
+            splice: match &self.origin {
+                DraftOrigin::New { before } => Splice::Insert { before: *before },
+                DraftOrigin::Edit { .. } => Splice::Replace,
+            },
+            preview: self.preview,
+        }
+    }
+
+    /// Puts the draft into `steps`: inserted when new, replacing its step when edited.
+    pub fn splice_into(&self, steps: &mut Vec<Step>) {
+        self.shown().splice_into(steps);
     }
 
     /// Whether a step before the draft in `steps` puts material into the own
@@ -354,6 +399,16 @@ pub struct SessionData {
 }
 
 impl SessionData {
+    #[must_use]
+    pub fn shown(&self) -> ShownSession<'_> {
+        ShownSession {
+            draft: self.draft.as_ref().map(Draft::shown),
+            rollback: self.rollback,
+            hidden_parts: &self.hidden_parts,
+            handle_drag: self.handle_drag,
+        }
+    }
+
     /// The step as this session sees it: the draft version while drafting.
     #[must_use]
     pub fn step<'a>(&'a self, steps: &'a [Step], id: Uuid) -> Option<&'a Step> {
