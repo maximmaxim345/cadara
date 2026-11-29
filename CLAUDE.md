@@ -805,8 +805,8 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   Wide or Medium and Compact or Phone shows the panels by its default.
   The shell places the workspace's dialog (`Panels::dialog`): floating on
   Wide and Medium, else a bottom sheet in portrait and a side sheet on the
-  left in landscape, with the floating buttons and the suggestion bar (on
-  Phone else `All tools`) on its edge, and a dialog moving between these
+  left in landscape, with the floating buttons and the suggestion bar on
+  its edge, and a dialog moving between these
   places frames the scene again. On Phone a sketch has no sheet: a chip at
   the top left names it (`Sketch 1 on XY`, `workspace::Layout::chip`),
   carries a warning mark while its status block holds an error or a
@@ -834,11 +834,12 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   finger (`icara::side_scroll`) and give up width in proportion down to
   three tools (`icara::share_row`), and `All tools` at the right opens the
   tool gallery. The suggestion bar's `More` (which heads it with a group
-  `For this selection` holding every candidate of the bar) and on Phone a
-  floating `All tools` open it too: every group with every tool as tiles of one
+  `For this selection` holding every candidate of the bar) opens it too,
+  on Phone the only way to it: every group with every tool as tiles of one
   size, `Invalid` ones greyed with the start of their reason and all of it
-  on a press (`icara::press_tip`), the armed tool's tile armed, a tap on it
-  disarming like its toolbar button, `Complete` ones dotted. On Compact and Phone the
+  on a press (`icara::press_tip`), the armed tool's tile armed and a
+  pressed one pressed (Select while no tool is armed) like their toolbar
+  buttons, a tap on the armed one disarming it, `Complete` ones dotted. On Compact and Phone the
   suggestion bar sits beside or above the floating buttons. The Projects
   page drops the tab strip on Compact and Phone, lays its cards in 3, 2 or
   1 columns, puts the Collection or Project panel with its filter in the

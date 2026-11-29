@@ -1,5 +1,6 @@
 //! The tool gallery: every toolbar group with every tool, as tiles.
 
+use crate::button::Look;
 use crate::icon::{icon, inline_icon, Icon};
 use crate::theme::{
     armed_style, button_style, ACCENT, DIMMED_INK, DISABLED_INK, RADIUS_MD, TEXT_CAPTION,
@@ -24,12 +25,12 @@ fn clipped<'a, Message: 'a>(line: text::Text<'a>) -> Element<'a, Message> {
         .into()
 }
 
-/// A tile with `glyph` above `label` and a line kept for `note` under them, drawn armed when `active`.
-pub fn tile<'a, Message: Clone + 'a>(
+/// A tile with `glyph` above `label` and a line kept for `note` under them, drawn as `look`.
+fn tile<'a, Message: Clone + 'a>(
     glyph: Element<'a, Message>,
     label: impl text::IntoFragment<'a>,
     note: Option<String>,
-    active: bool,
+    look: Look,
     on_press: Option<Message>,
 ) -> button::Button<'a, Message> {
     let content = column![
@@ -49,12 +50,9 @@ pub fn tile<'a, Message: Clone + 'a>(
             .center_y(Length::Fill)
             .clip(true),
     )
-    .style(move |_theme, status| {
-        if active {
-            armed_style(RADIUS_MD)
-        } else {
-            button_style(status, false, 1.2, RADIUS_MD)
-        }
+    .style(move |_theme, status| match look {
+        Look::Armed => armed_style(RADIUS_MD),
+        Look::Pressed | Look::Normal => button_style(status, look == Look::Pressed, 1.2, RADIUS_MD),
     })
     .padding([6, 6])
     .width(TILE_WIDTH)
@@ -65,11 +63,12 @@ pub fn tile<'a, Message: Clone + 'a>(
 /// Every group of `groups` captioned above a wrapping row of tiles of one size.
 ///
 /// Tools that can't run are greyed with the start of their reason under
-/// them and the whole reason on a press, the armed tool's tile draws armed,
-/// and a dot marks the tools the selection fills.
+/// them and the whole reason on a press, the armed tool's tile draws armed
+/// and a pressed one pressed, like their toolbar buttons, and a dot marks
+/// the tools the selection fills.
 ///
-/// A tool with variants shows a tile per variant instead, the armed one
-/// being its checked variant while the tool is active.
+/// A tool with variants shows a tile per variant instead, the armed or
+/// pressed one being its checked variant.
 #[must_use]
 pub fn tool_gallery<'a, Message: Clone + 'a>(
     groups: &[ToolGroup<Message>],
@@ -82,13 +81,15 @@ pub fn tool_gallery<'a, Message: Clone + 'a>(
                     .iter()
                     .map(|variant| {
                         let glyph = inline_icon(variant.icon.unwrap_or(tool.icon), TOOL_ICON);
-                        let armed = tool.active && variant.checked == Some(true);
+                        let checked = variant.checked == Some(true);
+                        let armed = tool.active && checked;
                         let on_press = if armed {
                             tool.on_press.clone()
                         } else {
                             variant.on_press.clone()
                         };
-                        crate::finger_tap(tile(glyph, variant.label.clone(), None, armed, on_press))
+                        let look = Look::from_flags(armed, tool.pressed && checked);
+                        crate::finger_tap(tile(glyph, variant.label.clone(), None, look, on_press))
                     })
                     .collect();
             }
@@ -102,7 +103,7 @@ pub fn tool_gallery<'a, Message: Clone + 'a>(
                 glyph,
                 tool.label.clone(),
                 note.clone(),
-                tool.active,
+                Look::from_flags(tool.active, tool.pressed),
                 tool.on_press.clone(),
             )
             .into();

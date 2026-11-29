@@ -123,7 +123,12 @@ impl App {
                 })
             }),
         ];
-        let mut middle = Some(self.bar_or_all_tools(page, sheet, history.finish.is_some(), bar));
+        let mut middle = Some(bar_among_buttons(
+            page,
+            sheet,
+            history.finish.is_some(),
+            bar,
+        ));
         let floating = (page.small() && !page.panels && !sheet_shown)
             .then(|| self.floating_buttons(page, &history, middle.take()));
         let dialog = panels.dialog.map(|dialog| {
@@ -298,6 +303,20 @@ enum Middle<'a> {
     Above(iced::Element<'a, Message>),
 }
 
+/// The suggestion bar where it fits among the floating buttons.
+fn bar_among_buttons(
+    page: Page,
+    sheet: f32,
+    finish: bool,
+    bar: Option<iced::Element<'_, Message>>,
+) -> Middle<'_> {
+    match bar {
+        Some(bar) if page.bar_place(sheet, finish).1 => Middle::Above(bar),
+        Some(bar) => Middle::Between(bar),
+        None => Middle::Between(space().into()),
+    }
+}
+
 fn map(element: iced::Element<'_, WorkspaceMessage>) -> iced::Element<'_, Message> {
     element.map(Message::Workspace)
 }
@@ -371,46 +390,6 @@ impl App {
             .push(above)
             .push(self.floating_row(page, history, middle))
             .spacing(FLOATING_GAP)
-    }
-
-    /// The suggestion bar where it fits among the floating buttons, on a
-    /// phone `All tools` while it shows nothing.
-    fn bar_or_all_tools<'a>(
-        &self,
-        page: Page,
-        sheet: f32,
-        finish: bool,
-        bar: Option<iced::Element<'a, Message>>,
-    ) -> Middle<'a> {
-        let phone = page.class == SizeClass::Phone;
-        match bar {
-            Some(bar) if page.bar_place(sheet, finish).1 => Middle::Above(bar),
-            Some(bar) => Middle::Between(bar),
-            None if phone => {
-                let open = self.gallery == Some(Gallery::Toolbar);
-                let glyph = icara::inline_icon(icara::Icon::Tools, 18.0);
-                let content: iced::Element<'a, Message> = if page.landscape {
-                    iced::widget::row![
-                        glyph,
-                        iced::widget::text("All tools").size(icara::theme::TEXT_BODY),
-                    ]
-                    .spacing(6)
-                    .align_y(iced::Alignment::Center)
-                    .into()
-                } else {
-                    glyph
-                };
-                Middle::Between(icara::tooltip(
-                    shield(icara::floating_button(
-                        content,
-                        open,
-                        Some(Message::Gallery((!open).then_some(Gallery::Toolbar))),
-                    )),
-                    "All tools",
-                ))
-            }
-            None => Middle::Between(space().into()),
-        }
     }
 
     /// The row of [`App::floating_buttons`] spanning the width it gets, with

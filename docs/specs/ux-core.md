@@ -528,11 +528,11 @@ What changes per class:
 | Design, Parts, Parameters | Left column as today, the panel button hides it | Drawer, open by default, floats over the viewport | Drawer, closed by default | Drawer, 85 % wide, closed by default | Drawer, at most 340 px, closed by default |
 | Panel button | In the title box, at the view's top left while the panels are hidden | same | Floating at the bottom left of the view | same | same |
 | Step dialogs | Float next to the panels, else right of the panel button | Float next to the open drawer, else right of the panel button | Bottom sheet, side sheet in landscape | Bottom sheet | Side sheet on the left |
-| Toolbar | Every tool, `Invalid` greyed | Every tool, `Invalid` greyed, groups that don't fit scroll sideways, then `All tools` | same | None, `All tools` in the suggestion bar | same |
+| Toolbar | Every tool, `Invalid` greyed | Every tool, `Invalid` greyed, groups that don't fit scroll sideways, then `All tools` | same | None, `More` in the suggestion bar | same |
 | Document tabs | Tabs | Tabs, scroll sideways | Document switcher floating next to the panel button | same | same |
 | History group | Undo, Redo, Export | same | Undo, Redo | Undo and Redo floating at the bottom right | same |
 | Header | Tab strip and toolbar | same | Toolbar only | None | None |
-| Suggestion bar | Bottom center | same | Bottom, right of the floating buttons | Between the floating buttons when it shows only `All tools`, else right above them | Between the floating buttons |
+| Suggestion bar | Bottom center | same | Bottom, right of the floating buttons | Right above the floating buttons | Between the floating buttons |
 | View cube | 96 px, `View ▾` under it | same | same | 64 px, `View ▾` under it | same |
 | Touch targets | 28 px | 28 px, 44 px after a touch | 44 px | 44 px | 44 px |
 
@@ -620,14 +620,14 @@ switcher next to the panel button, on the Projects page too (5.6).
   The tool cut at an edge with more fades out, the border stays solid, so
   it shows there is more without a label. The order never changes, with
   the selection or the width.
-- `All tools` in the toolbar and on the phone, and the suggestion bar's
-  `More`, open the
+- `All tools` in the toolbar and the suggestion bar's `More` open the
   tool gallery: every toolbar group with every tool in toolbar order, starting with the Document group
   (Undo, Redo, Export), so a desktop user finds Export where the toolbar
   has it. Every tile has one size.
   `Invalid` tools are greyed with one clipped line of their reason under
   them and the whole reason on a press, the armed tool's tile draws armed
-  and a tap on it disarms the tool like its toolbar button, and
+  and a pressed one pressed (Select while no tool is armed), a tap on the
+  armed one disarms the tool like its toolbar button, and
   `Complete` ones are marked with a dot. On Compact and Phone the gallery
   is a bottom sheet, on Wide and Medium a panel under `All tools` or above
   the suggestion bar.
@@ -662,9 +662,10 @@ switcher next to the panel button, on the Projects page too (5.6).
   draws armed, and a press on it or on Select disarms it.
 - In sketch mode the bottom row holds `Finish` between the document
   switcher and Undo.
+- Phone has no `All tools` button. `More` in the suggestion bar opens the
+  tool gallery.
 - The suggestion bar sits between the floating buttons when it fits there
-  (sideways always, upright while it shows only `All tools`), else right above
-  them across the width.
+  (sideways), else right above them across the width.
 - While a bottom sheet is open the floating buttons ride on its top edge,
   while a side sheet or the drawer is open they move to its right edge.
 
@@ -807,7 +808,7 @@ Each step in its own command file with a short sleep, as the other specs.
     sheet at its short height with `All inputs` and a grab bar. Dragging
     the grab bar up 100 px shows every input, down again the short height.
 13. `resize 390 844`: no header, the panel button and the switcher at the bottom left,
-    Undo and Redo at the bottom right, `All tools` between them. Tap the Design tree row of
+    Undo and Redo at the bottom right, the suggestion bar above them. Tap the Design tree row of
     a step in the drawer (touch commands): it selects. Long press on it:
     its menu opens. A tap on the dimmed view closes the drawer and selects
     nothing.

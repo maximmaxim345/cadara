@@ -77,7 +77,7 @@ const SHEET_TAP: f32 = 4.0;
 /// What the open tool gallery hangs from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Gallery {
-    /// `All tools` in the toolbar or on the phone.
+    /// `All tools` in the toolbar.
     Toolbar,
     /// The suggestion bar's `More`.
     Suggestions,
