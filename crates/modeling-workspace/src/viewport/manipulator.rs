@@ -98,6 +98,8 @@ pub struct Drag {
 pub struct Moved {
     pub step: Uuid,
     pub placement: Placement,
+    /// The placement its drag started from.
+    pub start: Placement,
     /// The first placement of its drag.
     pub first: bool,
 }
@@ -248,7 +250,7 @@ impl Drag {
                 let axis = self.axes[i];
                 let delta =
                     f64::from(along_axis(&ray, at, axis)? - along_axis(&self.press, at, axis)?);
-                placement.translation[i] = snapped(self.start.translation[i] + delta, fine);
+                placement.translation[i] = self.start.translation[i] + snapped(delta, fine);
                 self.value = placement.translation[i] - self.start.translation[i];
             }
             Handle::Center => {
@@ -261,10 +263,8 @@ impl Drag {
                 for (i, axis) in self.axes.iter().enumerate() {
                     // An axis along the normal stays out of the plane.
                     if axis.cross(normal).length() > 1e-4 {
-                        placement.translation[i] = snapped(
-                            self.start.translation[i] + f64::from(delta.dot(*axis)),
-                            fine,
-                        );
+                        placement.translation[i] =
+                            self.start.translation[i] + snapped(f64::from(delta.dot(*axis)), fine);
                     }
                 }
                 let moved = (0..3).map(|i| placement.translation[i] - self.start.translation[i]);
@@ -276,13 +276,11 @@ impl Drag {
                 let to = on_plane(&ray, at, axis)? - at;
                 let wrapped = f64::from(axis.dot(from.cross(to)).atan2(from.dot(to))).to_degrees();
                 self.turned += (wrapped - self.turned + 180.0).rem_euclid(360.0) - 180.0;
-                let mut angle = self.turned;
-                if !fine {
-                    let start = self.start.rotation_deg[i];
-                    angle = ((start + angle) / ROTATION_STEP_DEG)
-                        .round()
-                        .mul_add(ROTATION_STEP_DEG, -start);
-                }
+                let angle = if fine {
+                    self.turned
+                } else {
+                    (self.turned / ROTATION_STEP_DEG).round() * ROTATION_STEP_DEG
+                };
                 self.rotation = rotated(&self.start, i, angle, self.rotation);
                 placement.rotation_deg = self.rotation;
                 self.value = angle;
@@ -293,6 +291,7 @@ impl Drag {
         Some(Moved {
             step,
             placement,
+            start: self.start,
             first,
         })
     }
@@ -329,6 +328,9 @@ pub(super) fn on_plane(ray: &Ray, at: Vec3, normal: Vec3) -> Option<Vec3> {
 /// The Euler angles of `start` turned by `angle` degrees about world axis `axis`, nearest `near`.
 fn rotated(start: &Placement, axis: usize, angle: f64, near: [f64; 3]) -> [f64; 3] {
     let mut rotation = start.rotation_deg;
+    if angle.abs() < 1e-12 {
+        return rotation;
+    }
     // The outermost Euler rotation is about Z, so a Z turn adds to its angle alone.
     if axis == 2 {
         rotation[2] += angle;

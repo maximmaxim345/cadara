@@ -830,6 +830,18 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   session previews the drag (`AssemblySession::drag`), release commits one
   undo step and a drag back to its start stores nothing. Esc, a second
   finger, Undo, a dialog or menu opening or Ground cancel it.
+- A selected assembly part shows its handles while no dialog, field, menu,
+  Measure or Section is open (`docs/specs/assembly.md` section 2). A free
+  part shows the Move draft's manipulator at the middle of the part's box,
+  and its rings and typed Rotate values turn the part about that point,
+  also in the Move and Insert drafts. The first travel of a handle opens
+  the Move draft with the drag's placement as its opening state, the
+  dialog staying open after the release. Manipulator drags snap their
+  travel (1 mm, 15 degrees), so a drag released back at the stored
+  placement drops the draft and keeps the selection, like the Part's
+  selection handles. Esc during the drag closes the draft it opened and
+  selects the part again, else puts the part back where the drag found
+  it.
 - The Joint dialog (J) picks Snap 1, then Snap 2, with the parts held still
   while picking. The hovered candidate shows a triad (X red, Y green, Z
   blue), picked snaps smaller ones, and the joint axis is an `ACCENT` line

@@ -13,8 +13,11 @@ use assembly_module::joint::{JointAxis, JointKind};
 use assembly_module::session::{AssemblyDraft, SessionChange};
 use assembly_module::user_data::UserChange;
 use assembly_module::AssemblyModule;
-use modeling_workspace::viewport::manipulator::Manipulator;
+use modeling_module::occurrence::isometry;
+use modeling_module::placement::Placement;
+use modeling_workspace::viewport::manipulator::{Manipulator, Moved};
 use modeling_workspace::viewport::state::ModelingViewportState;
+use nalgebra::Vector3;
 use project::{ChangeBuilder, DataId, ProjectView};
 use std::sync::Arc;
 use uuid::Uuid;
@@ -252,12 +255,12 @@ impl AssemblyWorkspace {
         iced::Task::none()
     }
 
-    /// Esc backs out one level: a part drag, the Export dialog, a menu or rename, the
+    /// Esc backs out one level: a part or handle drag, the Export dialog, a menu or rename, the
     /// picker, the Measure picks and panel, the Section panel, the selection,
     /// the pick field, then an unchanged dialog. Only Cancel discards a
     /// changed draft, which Esc says.
     fn escape_key(&mut self, cx: &mut Cx<'_>) {
-        if Self::cancel_part_drag(cx) {
+        if Self::cancel_part_drag(cx) || self.cancel_manipulator_drag(cx) {
             return;
         }
         if self.export.take().is_some()
@@ -300,30 +303,68 @@ impl AssemblyWorkspace {
         }
     }
 
-    /// Shows the manipulator on the drafted instance unless it is grounded.
-    fn sync_manipulator(cx: &ViewCx<'_>) {
-        let drafted = Self::draft_instance(cx)
+    /// Shows the manipulator on the drafted instance unless it is grounded, else on the selected part while it is free to move.
+    fn sync_manipulator(&self, cx: &ViewCx<'_>) {
+        let shown = Self::draft_instance(cx)
             .filter(|i| !i.grounded)
-            .map(|instance| Manipulator {
-                step: instance.id,
-                placement: instance.placement,
-                pivot: [0.0; 3],
-                plane: None,
+            .or_else(|| self.free_selection(cx))
+            .map(|instance| {
+                let pivot =
+                    isometry(&instance.placement).rotation * self.part_middle(cx, instance.id);
+                Manipulator {
+                    step: instance.id,
+                    placement: instance.placement,
+                    pivot: pivot.into(),
+                    plane: None,
+                }
             });
         cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                if drafted.is_none() {
+                if shown.is_none() {
                     s.manipulator_drag = None;
                     s.manipulator_hover = None;
                 }
-                if s.manipulator != drafted {
-                    s.manipulator = drafted;
+                if s.manipulator != shown {
+                    s.manipulator = shown;
                 }
             });
     }
 
+    /// The middle of the box around what `id` places, in the part's own coordinates, its origin while it places nothing.
+    pub(crate) fn part_middle(&self, cx: &ViewCx<'_>, id: Uuid) -> Vector3<f64> {
+        self.built(cx)
+            .and_then(|built| {
+                let occurrence = built.model.occurrences.iter().find(|o| o.id == id)?;
+                let (min, max) = occurrence.source.shape.bounding_box()?;
+                Some((Vector3::from(min) + Vector3::from(max)) / 2.0)
+            })
+            .unwrap_or_else(Vector3::zeros)
+    }
+
+    /// The placement `moved` sets, turned about the part's middle where the manipulator sits rather than its origin.
+    fn about_middle(&self, cx: &ViewCx<'_>, moved: &Moved) -> Placement {
+        turned_about(
+            self.part_middle(cx, moved.step),
+            &moved.start,
+            moved.placement,
+        )
+    }
+
+    /// The selected part while presses reach it, it shows and nothing holds it.
+    fn free_selection<'v>(
+        &self,
+        cx: &ViewCx<'v>,
+    ) -> Option<&'v assembly_module::assembly::Instance> {
+        let id = Self::selected_instance(cx)?;
+        let shows = !Self::session(cx).hidden.contains(&id);
+        (shows && self.parts_take_presses(cx) && self.move_blocker(cx, id).is_none())
+            .then(|| Self::assembly(cx).instance(id))
+            .flatten()
+    }
+
     /// Moves the drafted instance where the manipulator was dragged, one draft undo step per drag.
+    /// Without a draft, the first travel of the selected part's manipulator opens its Move draft.
     fn apply_manipulator_moves(&mut self, cx: &mut Cx<'_>) {
         let Some(moved) = cx
             .viewport
@@ -333,6 +374,10 @@ impl AssemblyWorkspace {
         else {
             return;
         };
+        if Self::draft(&cx.read()).is_none() {
+            self.open_move_from_handle(cx, moved);
+            return;
+        }
         let Some(instance) = Self::draft_instance(&cx.read()).cloned() else {
             return;
         };
@@ -343,14 +388,98 @@ impl AssemblyWorkspace {
             self.batch = None;
         }
         self.numbers.clear();
+        let placement = self.about_middle(&cx.read(), &moved);
         self.edit_draft(
             cx,
             Some(Batch::Drag),
             vec![AssemblyTransaction::EditInstance {
                 id: instance.id,
-                change: InstanceChange::SetPlacement(moved.placement),
+                change: InstanceChange::SetPlacement(placement),
             }],
         );
+    }
+
+    /// Opens the Move draft of the dragged part once its placement leaves the stored one, the drag's placement as its opening state.
+    fn open_move_from_handle(&mut self, cx: &mut Cx<'_>, moved: Moved) {
+        let Some(instance) = Self::assembly(&cx.read()).instance(moved.step).cloned() else {
+            return;
+        };
+        let placement = self.about_middle(&cx.read(), &moved);
+        if instance.placement == placement {
+            return;
+        }
+        self.move_instance(cx, instance.id);
+        if Self::draft_instance(&cx.read()).map(|i| i.id) != Some(instance.id) {
+            return;
+        }
+        self.handle_draft = Some(instance.id);
+        self.batch = Some(Batch::Drag);
+        self.edit_draft(
+            cx,
+            Some(Batch::Drag),
+            vec![AssemblyTransaction::EditInstance {
+                id: instance.id,
+                change: InstanceChange::SetPlacement(placement),
+            }],
+        );
+    }
+
+    /// Drops a live manipulator drag: the draft it opened closes with the part selected again, else the part returns to where the drag found it.
+    fn cancel_manipulator_drag(&mut self, cx: &mut Cx<'_>) -> bool {
+        let Some(start) = cx
+            .viewport
+            .state
+            .with_plugin_state_mut(ModelingViewportState::cancel_manipulator_drag)
+            .flatten()
+        else {
+            return false;
+        };
+        if let Some(id) = self.handle_draft.take() {
+            self.cancel_draft(cx);
+            Self::select_instance(&cx.read(), Some(id));
+        } else if let Some(instance) = Self::draft_instance(&cx.read()).cloned() {
+            if instance.placement != start {
+                self.edit_draft(
+                    cx,
+                    Some(Batch::Drag),
+                    vec![AssemblyTransaction::EditInstance {
+                        id: instance.id,
+                        change: InstanceChange::SetPlacement(start),
+                    }],
+                );
+            }
+        }
+        true
+    }
+
+    /// Ends the drag that opened a Move draft: back at the stored placement it drops the draft and keeps the selection.
+    fn end_handle_drag(&mut self, cx: &mut Cx<'_>) {
+        let Some(id) = self.handle_draft else {
+            return;
+        };
+        let dragging = cx
+            .viewport
+            .state
+            .plugin_state::<ModelingViewportState>()
+            .is_some_and(|s| s.manipulator_drag.is_some());
+        if dragging {
+            return;
+        }
+        self.handle_draft = None;
+        let read = cx.read();
+        let (Some(drafted), Some(stored)) = (
+            Self::draft_instance(&read).filter(|i| i.id == id),
+            Self::assembly(&read).instance(id),
+        ) else {
+            return;
+        };
+        if drafted.placement != stored.placement {
+            // The held press kept the new dialog from framing the scene beside it.
+            crate::view_frame::request_fit(cx.viewport, &cx.layout, Some(id), self.dialog_height);
+            return;
+        }
+        self.cancel_draft(cx);
+        Self::select_instance(&cx.read(), Some(id));
     }
 
     /// The free part of the view, beside or below the dialog while one is open.
@@ -555,13 +684,14 @@ impl AssemblyWorkspace {
 
     fn catch_up(&mut self, cx: &mut Cx<'_>) {
         self.apply_manipulator_moves(cx);
+        self.end_handle_drag(cx);
         self.drop_stale_part_drag(cx);
         Self::apply_part_drag(cx);
         cx.viewport.update(cx.view.clone());
         self.cache.retain(cx.view);
         self.sync_field(cx);
         self.sync_joint_draft(cx);
-        Self::sync_manipulator(&cx.read());
+        self.sync_manipulator(&cx.read());
         self.sync_part_motions(&cx.read());
         let key = (
             Self::draft(&cx.read()).map(|d| d.item.id()),
@@ -821,4 +951,13 @@ fn plane_label(plane: &modeling_module::section_view::SectionPlane) -> String {
         SectionPlane::World(plane) => format!("{plane:?} plane"),
         SectionPlane::Datum(_) | SectionPlane::Face(_) => "Face".into(),
     }
+}
+
+/// `to` shifted so that its turn from `from` keeps `middle`, in the part's own coordinates, in place.
+pub fn turned_about(middle: Vector3<f64>, from: &Placement, mut to: Placement) -> Placement {
+    let shift = isometry(from).rotation * middle - isometry(&to).rotation * middle;
+    for (at, by) in to.translation.iter_mut().zip(shift.iter()) {
+        *at += by;
+    }
+    to
 }

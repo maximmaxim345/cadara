@@ -131,7 +131,10 @@ fn ring_drags_snap_to_15_degrees() {
     let (drag, moved) = drag(&camera, Handle::Ring(2), start, from, to, false);
     let z = moved.placement.rotation_deg[2];
     assert!(drag.value.abs() >= 1.0);
-    assert!((z / 15.0 - (z / 15.0).round()).abs() < 1e-9, "{z}");
+    assert!(
+        (drag.value / 15.0 - (drag.value / 15.0).round()).abs() < 1e-9,
+        "{z}"
+    );
     assert!((z - 7.0 - drag.value).abs() < 1e-9);
 }
 
@@ -144,9 +147,29 @@ fn arrow_drags_snap_to_whole_millimeters() {
     let outward = along(&camera, origin, Vec3::X, 413.0);
     let (drag, moved) = drag(&camera, Handle::Arrow(0), start, grab, outward, false);
     let x = moved.placement.translation[0];
-    assert!(x >= 1.0, "{x}");
-    assert!((x - x.round()).abs() < 1e-9, "{x}");
+    assert!(drag.value >= 1.0, "{x}");
+    assert!((drag.value - drag.value.round()).abs() < 1e-9, "{x}");
     assert!((drag.value - (x - 0.37)).abs() < 1e-9);
+}
+
+#[test]
+fn a_snapped_drag_back_to_its_press_returns_the_start_off_the_grid() {
+    let camera = camera(StandardView::Iso);
+    let start = Placement {
+        translation: [0.37, 0.2, 0.0],
+        rotation_deg: [10.0, 7.0, 3.0],
+    };
+    let origin = Vec3::new(0.37, 0.2, 0.0);
+    let press = along(&camera, origin, Vec3::Y, 40.0);
+    let away = along(&camera, origin, Vec3::new(0.3, 1.0, 0.6).normalize(), 90.0);
+    for handle in [Handle::Arrow(0), Handle::Center, Handle::Ring(0)] {
+        let mut drag = Drag::new(handle, &on_axes(start, None), &camera, bounds(), press);
+        let out = drag.update(&camera, bounds(), away, false, Uuid::nil(), None);
+        let back = drag
+            .update(&camera, bounds(), press, false, Uuid::nil(), out)
+            .expect("the view answers the drag");
+        assert_eq!(back.placement, start, "{handle:?}");
+    }
 }
 
 #[test]

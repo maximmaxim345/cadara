@@ -1,7 +1,7 @@
 //! The dialogs of an open draft: Insert and Move with the placement fields,
 //! and Joint with its snaps, motion and axis.
 
-use crate::assembly::boundary::{DraftMessage, Message};
+use crate::assembly::boundary::{turned_about, DraftMessage, Message};
 use crate::assembly::joints::SnapField;
 use crate::assembly::{AssemblyWorkspace, Cx, ViewCx};
 use workspace::Read;
@@ -11,6 +11,7 @@ use assembly_module::joint::{Joint, JointAxis, JointChange, JointKind};
 use assembly_module::session::{DraftItem, DraftOrigin};
 use modeling_module::expression::{Expression, ExpressionError, Units};
 use modeling_module::number::Unit;
+use nalgebra::Vector3;
 
 /// A number field of the open dialog.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -91,8 +92,13 @@ impl Number {
         }
     }
 
-    /// The draft edit setting this number of `item` to `value`.
-    const fn edit(self, item: &DraftItem, value: f64) -> Option<AssemblyTransaction> {
+    /// The draft edit setting this number of `item` to `value`, turning an instance about `middle` in its own coordinates.
+    fn edit(
+        self,
+        item: &DraftItem,
+        value: f64,
+        middle: Vector3<f64>,
+    ) -> Option<AssemblyTransaction> {
         match (self, item) {
             (Self::Position(i) | Self::Rotation(i), DraftItem::Instance(instance)) => {
                 let mut placement = instance.placement;
@@ -100,6 +106,7 @@ impl Number {
                     placement.translation[i] = value;
                 } else {
                     placement.rotation_deg[i] = value;
+                    placement = turned_about(middle, &instance.placement, placement);
                 }
                 Some(AssemblyTransaction::EditInstance {
                     id: instance.id,
@@ -186,7 +193,17 @@ impl AssemblyWorkspace {
         let Some(value) = value else {
             return;
         };
-        let Some(edit) = Self::draft(&cx.read()).and_then(|d| number.edit(&d.item, value)) else {
+        let edit = {
+            let read = cx.read();
+            Self::draft(&read).and_then(|d| {
+                let middle = match &d.item {
+                    DraftItem::Instance(instance) => self.part_middle(&read, instance.id),
+                    DraftItem::Joint(_) => Vector3::zeros(),
+                };
+                number.edit(&d.item, value, middle)
+            })
+        };
+        let Some(edit) = edit else {
             return;
         };
         if Self::draft(&cx.read()).and_then(|d| number.get(&d.item)) == Some(value) {

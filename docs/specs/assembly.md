@@ -97,8 +97,8 @@ on the part, see section 2. `Accept` commits the insert as one undo entry,
 
 ## 2. Placing and moving: the manipulator
 
-Manipulator (viewport widget, Fusion Move/Copy, Onshape triad), at the part's
-placement origin, oriented to world axes (a toggle switches to the part's own
+Manipulator (viewport widget, Fusion Move/Copy, Onshape triad), at the middle
+of the part's box, oriented to world axes (a toggle switches to the part's own
 axes in phase 2):
 - three arrows (X red, Y green, Z blue, 60 px long on screen): drag translates
   along the axis in 1 mm steps, freely with Shift
@@ -128,6 +128,10 @@ Moving a part later:
   row holds the placement). See decision 1.
 - Direct drag in the viewport: a plain drag on a part moves it along the
   motion it has left, see section 7.
+
+Handles on a selected part:
+- A selected part shows its handles without a dialog, while no dialog, field, menu, Measure or Section is open.
+- A free part shows the manipulator of the Move draft, at the same place. The first travel of a handle opens the Move draft with the drag's value as its opening state, and the dialog stays open after the release.
 
 ## 3. Joints
 

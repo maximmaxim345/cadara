@@ -510,6 +510,14 @@ impl ModelingViewportState {
         true
     }
 
+    /// Drops a manipulator drag, ending its press, and returns the placement it started from.
+    pub fn cancel_manipulator_drag(&mut self) -> Option<modeling_module::placement::Placement> {
+        let start = self.manipulator_drag.as_ref()?.start;
+        self.manipulator_moved = None;
+        self.release_pointer();
+        Some(start)
+    }
+
     /// Drops a handle drag, ending its press. `false` when no handle drag is live or dropped.
     pub fn cancel_value_drag(&mut self) -> bool {
         if self.value_drag.is_none() && !std::mem::take(&mut self.value_drag_dropped) {

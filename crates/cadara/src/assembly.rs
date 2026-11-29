@@ -79,6 +79,8 @@ pub struct AssemblyWorkspace {
     dialog_frame: crate::view_frame::DialogFrame<(Option<Uuid>, Option<Uuid>)>,
     /// Height of the open dialog, for the free part of the view.
     dialog_height: f32,
+    /// The instance whose Move draft the drag of its handle opened, until the drag ends.
+    handle_draft: Option<Uuid>,
 }
 
 impl AssemblyWorkspace {
@@ -105,6 +107,7 @@ impl AssemblyWorkspace {
             restore_pending: true,
             dialog_frame: crate::view_frame::DialogFrame::default(),
             dialog_height: 0.0,
+            handle_draft: None,
         }
     }
 }
