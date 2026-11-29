@@ -284,6 +284,8 @@ pub struct Panel<'a, 'd, M> {
     pub scope: &'d [Parameter],
     pub units: Units,
     pub edit: Option<&'a ParamEdit>,
+    /// Why the workspace refuses `edit` where the table alone would take it.
+    pub refusal: Option<String>,
     pub selected: Option<&'a str>,
     pub collapsed: bool,
     pub wrap: fn(ParamMessage) -> M,
@@ -319,7 +321,7 @@ impl<'a, M: Clone + 'a> Panel<'a, '_, M> {
         let error = (!edit.name.trim().is_empty() || !edit.expression.trim().is_empty())
             .then(|| {
                 let outer = self.outer.as_ref().map_or(&[][..], |o| o.values);
-                edit_error(self.own, outer, edit, self.units)
+                edit_error(self.own, outer, edit, self.units).or_else(|| self.refusal.clone())
             })
             .flatten();
         icara::commit_outside(

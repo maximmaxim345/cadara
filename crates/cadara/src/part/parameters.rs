@@ -264,6 +264,7 @@ impl PartWorkspace {
             scope: &scope,
             units: Self::units(cx),
             edit: self.params.edit.as_ref(),
+            refusal: None,
             selected: self.params.selected.as_deref(),
             collapsed: cx.shared.params_collapsed,
             wrap: Message::Params,

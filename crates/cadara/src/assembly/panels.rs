@@ -83,14 +83,23 @@ impl AssemblyWorkspace {
                 .joint_errors
                 .iter()
                 .any(|(j, _)| joints.iter().any(|joint| joint.id == *j && joint.uses(id)))
+            || built.input_errors.iter().any(|(i, _)| *i == id)
     }
 
     fn joint_error(&self, cx: &ViewCx<'_>, id: Uuid) -> Option<String> {
-        self.built(cx)?
+        let built = self.built(cx)?;
+        built
             .joint_errors
             .iter()
             .find(|(j, _)| *j == id)
             .map(|(_, e)| e.to_string())
+            .or_else(|| {
+                built
+                    .input_errors
+                    .iter()
+                    .find(|(j, _)| *j == id)
+                    .map(|(_, e)| e.to_string())
+            })
     }
 
     fn name_cell(
@@ -179,7 +188,7 @@ impl AssemblyWorkspace {
                 )
                 .trailing(trailing)
                 .error(self.instance_failed(cx, id))
-                .selected(selected == Some(id))
+                .selected(selected == Some(id) || self.params.shown_uses.contains(&id))
                 .on_press(Message::Row(RowMessage::Select(id)))
                 .on_double_click(Message::Row(RowMessage::Open(id)))
                 .on_right_press(move |at| Message::OpenMenu(target, at)),
@@ -264,6 +273,7 @@ impl AssemblyWorkspace {
             let name = self.name_cell(target, joint.name.clone(), None);
             let row = icara::tree_row(icara::RowIcon::Icon(joint_icon(joint.kind)), name)
                 .error(error.is_some())
+                .selected(self.params.shown_uses.contains(&id))
                 .state(if drafted == Some(id) {
                     icara::RowState::Draft
                 } else {

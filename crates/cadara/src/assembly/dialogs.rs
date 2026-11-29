@@ -8,22 +8,12 @@ use workspace::Read;
 
 use assembly_module::assembly::{AssemblyTransaction, InstanceChange};
 use assembly_module::joint::{Joint, JointAxis, JointChange, JointKind};
+use assembly_module::number::Numbered;
 use assembly_module::session::{DraftItem, DraftOrigin};
-use modeling_module::expression::{Expression, ExpressionError, Units};
+use modeling_module::expression::{Expression, ExpressionError, Parameter, Units};
 use modeling_module::number::Unit;
 
-/// A number field of the open dialog.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Number {
-    /// Shift of the placement along a world axis.
-    Position(usize),
-    /// Turn of the placement about a world axis.
-    Rotation(usize),
-    /// Shift along the joint axis.
-    Offset,
-    /// Turn about the joint axis.
-    Angle,
-}
+pub use assembly_module::number::{axis_index, Number};
 
 /// What one draft undo step groups.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -33,98 +23,73 @@ pub enum Batch {
     Drag,
 }
 
-const PLACEMENT: [Number; 6] = [
-    Number::Position(0),
-    Number::Position(1),
-    Number::Position(2),
-    Number::Rotation(0),
-    Number::Rotation(1),
-    Number::Rotation(2),
-];
-
 /// Assembly values are plain millimeters and degrees.
 pub const UNITS: Units = Units {
     length: modeling_module::expression::LengthUnit::Millimeter,
     angle: modeling_module::expression::AngleUnit::Degree,
 };
 
-impl Number {
-    pub const fn label(self) -> &'static str {
-        match self {
-            Self::Position(0) => "X",
-            Self::Position(1) => "Y",
-            Self::Position(_) => "Z",
-            Self::Rotation(0) => "Rotate X",
-            Self::Rotation(1) => "Rotate Y",
-            Self::Rotation(_) => "Rotate Z",
-            Self::Offset => "Offset",
-            Self::Angle => "Angle",
-        }
-    }
-
-    const fn unit(self) -> Unit {
-        match self {
-            Self::Position(_) | Self::Offset => Unit::Millimeter,
-            Self::Rotation(_) | Self::Angle => Unit::Degree,
-        }
-    }
-
-    /// The numbers the dialog of `item` shows.
-    pub const fn of(item: &DraftItem) -> &'static [Self] {
-        match item {
-            DraftItem::Instance(_) => &PLACEMENT,
-            DraftItem::Joint(_) => &[Self::Offset, Self::Angle],
-        }
-    }
-
-    pub const fn get(self, item: &DraftItem) -> Option<f64> {
-        match (self, item) {
-            (Self::Position(i), DraftItem::Instance(instance)) => {
-                Some(instance.placement.translation[i])
-            }
-            (Self::Rotation(i), DraftItem::Instance(instance)) => {
-                Some(instance.placement.rotation_deg[i])
-            }
-            (Self::Offset, DraftItem::Joint(joint)) => Some(joint.offset[axis_index(joint.axis)]),
-            (Self::Angle, DraftItem::Joint(joint)) => Some(joint.angle_deg),
-            _ => None,
-        }
-    }
-
-    /// The draft edit setting this number of `item` to `value`.
-    const fn edit(self, item: &DraftItem, value: f64) -> Option<AssemblyTransaction> {
-        match (self, item) {
-            (Self::Position(i) | Self::Rotation(i), DraftItem::Instance(instance)) => {
-                let mut placement = instance.placement;
-                if matches!(self, Self::Position(_)) {
-                    placement.translation[i] = value;
-                } else {
-                    placement.rotation_deg[i] = value;
-                }
-                Some(AssemblyTransaction::EditInstance {
-                    id: instance.id,
-                    change: InstanceChange::SetPlacement(placement),
-                })
-            }
-            (Self::Offset, DraftItem::Joint(joint)) => {
-                let mut offset = joint.offset;
-                offset[axis_index(joint.axis)] = value;
-                Some(edit_joint(joint, JointChange::SetOffset(offset)))
-            }
-            (Self::Angle, DraftItem::Joint(joint)) => {
-                Some(edit_joint(joint, JointChange::SetAngle(value)))
-            }
-            _ => None,
-        }
+/// The numbers the dialog of `item` shows.
+pub const fn numbers_of(item: &DraftItem) -> &'static [Number] {
+    match item {
+        DraftItem::Instance(_) => &Number::PLACEMENT,
+        DraftItem::Joint(_) => &Number::JOINT,
     }
 }
 
-pub const fn axis_index(axis: JointAxis) -> usize {
-    match axis {
-        JointAxis::X => 0,
-        JointAxis::Y => 1,
-        JointAxis::Z => 2,
+pub fn number_value(item: &DraftItem, number: Number) -> Option<f64> {
+    match item {
+        DraftItem::Instance(instance) => instance.value(number),
+        DraftItem::Joint(joint) => joint.value(number),
     }
+}
+
+pub fn number_expression(item: &DraftItem, number: Number) -> Option<&Expression> {
+    match item {
+        DraftItem::Instance(instance) => instance.expressions.get(number),
+        DraftItem::Joint(joint) => joint.expressions.get(number),
+    }
+}
+
+/// The edits typing `number` of `item` as `expression`, then storing `value` in it.
+pub fn number_edits(
+    item: &DraftItem,
+    number: Number,
+    value: Option<f64>,
+    expression: Option<Expression>,
+) -> Vec<AssemblyTransaction> {
+    let set_value = value.map(|value| match item {
+        DraftItem::Instance(instance) => {
+            let mut moved = instance.clone();
+            moved.set_value(number, value);
+            AssemblyTransaction::EditInstance {
+                id: instance.id,
+                change: InstanceChange::SetPlacement(moved.placement),
+            }
+        }
+        DraftItem::Joint(joint) => {
+            let mut moved = joint.clone();
+            moved.set_value(number, value);
+            edit_joint(
+                joint,
+                if number == Number::Angle {
+                    JointChange::SetAngle(moved.angle_deg)
+                } else {
+                    JointChange::SetOffset(moved.offset)
+                },
+            )
+        }
+    });
+    let set_expression = match item {
+        DraftItem::Instance(instance) => AssemblyTransaction::EditInstance {
+            id: instance.id,
+            change: InstanceChange::SetExpression(number, expression),
+        },
+        DraftItem::Joint(joint) => {
+            edit_joint(joint, JointChange::SetExpression(number, expression))
+        }
+    };
+    std::iter::once(set_expression).chain(set_value).collect()
 }
 
 pub const fn edit_joint(joint: &Joint, change: JointChange) -> AssemblyTransaction {
@@ -134,10 +99,10 @@ pub const fn edit_joint(joint: &Joint, change: JointChange) -> AssemblyTransacti
     }
 }
 
-/// The value `text` stands for in `number`, in mm or degrees.
-pub fn evaluate(number: Number, text: &str) -> Result<f64, String> {
+/// The value `text` stands for in `number`, in mm or degrees, reading `parameters`.
+pub fn evaluate(number: Number, text: &str, parameters: &[Parameter]) -> Result<f64, String> {
     Expression::new(text, UNITS)
-        .evaluate(number.unit(), &[])
+        .evaluate(number.unit(), parameters)
         .map_err(|e| match e {
             ExpressionError::Invalid if number.unit() == Unit::Degree => {
                 "Enter an angle, like 30.".to_string()
@@ -154,12 +119,19 @@ pub const fn axis_color(index: usize) -> iced::Color {
 }
 
 impl AssemblyWorkspace {
-    /// The text a number field shows: what was typed, else the draft's value.
-    fn number_text(&self, cx: &ViewCx<'_>, number: Number) -> String {
+    /// The text a number field shows: what was typed, else the draft's expression or value.
+    pub(crate) fn number_text(&self, cx: &ViewCx<'_>, number: Number) -> String {
         self.numbers.get(&number).cloned().unwrap_or_else(|| {
-            Self::draft(cx)
-                .and_then(|d| number.get(&d.item))
-                .map_or_default(|v| crate::ui::numbers::value_text(UNITS, number.unit(), v))
+            Self::draft(cx).map_or_default(|d| {
+                number_expression(&d.item, number).map_or_else(
+                    || {
+                        number_value(&d.item, number).map_or_default(|v| {
+                            crate::ui::numbers::value_text(UNITS, number.unit(), v)
+                        })
+                    },
+                    |e| e.text.clone(),
+                )
+            })
         })
     }
 
@@ -167,40 +139,66 @@ impl AssemblyWorkspace {
         let Some(draft) = Self::draft(cx) else {
             return false;
         };
-        Number::of(&draft.item).iter().any(|n| {
+        let parameters = Self::assembly(cx).parameters();
+        numbers_of(&draft.item).iter().any(|n| {
             self.numbers
                 .get(n)
-                .is_some_and(|text| evaluate(*n, text).is_err())
+                .is_some_and(|text| evaluate(*n, text, parameters).is_err())
         })
     }
 
     /// Types `text` into `number`, editing the draft when it reads as a value.
     pub(crate) fn type_number(&mut self, cx: &mut Cx<'_>, number: Number, text: String) {
-        let value = evaluate(number, &text).ok();
+        self.params.typing = Some(number);
+        let value = evaluate(number, &text, Self::assembly(&cx.read()).parameters()).ok();
+        let typed = Expression::new(text.trim(), UNITS);
         self.numbers.insert(number, text);
-        let Some(value) = value else {
+        let (Some(value), Some(item)) = (value, Self::draft(&cx.read()).map(|d| d.item.clone()))
+        else {
             return;
         };
-        let Some(edit) = Self::draft(&cx.read()).and_then(|d| number.edit(&d.item, value)) else {
-            return;
-        };
-        if Self::draft(&cx.read()).and_then(|d| number.get(&d.item)) == Some(value) {
+        let expression = (!typed.is_plain()).then_some(typed);
+        if number_value(&item, number) == Some(value)
+            && number_expression(&item, number) == expression.as_ref()
+        {
             return;
         }
-        self.edit_draft(cx, Some(Batch::Typing(number)), vec![edit]);
+        let edits = number_edits(&item, number, Some(value), expression);
+        self.edit_draft(cx, Some(Batch::Typing(number)), edits);
     }
 
     fn number_field<'a>(&'a self, cx: &ViewCx<'a>, number: Number) -> iced::Element<'a, Message> {
         let text = self.number_text(cx, number);
-        let error = self
-            .numbers
-            .contains_key(&number)
-            .then(|| evaluate(number, &text).err())
+        let parameters = Self::assembly(cx).parameters();
+        let evaluated = evaluate(number, &text, parameters);
+        let is_expression = !Expression::new(text.trim(), UNITS).is_plain();
+        let note = match &evaluated {
+            Ok(value) if is_expression => Some(format!(
+                "= {} {}",
+                crate::ui::numbers::value_text(UNITS, number.unit(), *value),
+                UNITS.suffix(number.unit())
+            )),
+            _ => None,
+        };
+        let error = (is_expression || self.numbers.contains_key(&number))
+            .then(|| evaluated.err())
             .flatten();
-        icara::value_field(number.label(), text, UNITS.suffix(number.unit()))
+        let suggestions = if self.params.typing == Some(number) {
+            crate::parameters::suggestions(parameters, &text, true)
+        } else {
+            vec![]
+        };
+        let input = icara::value_field(number.label(), text, UNITS.suffix(number.unit()))
             .on_input(move |text| Message::Draft(DraftMessage::Number(number, text)))
+            .on_focus(Message::Draft(DraftMessage::Focus(number)))
             .on_submit(Message::Draft(DraftMessage::Accept))
             .error(error)
+            .note(note);
+        iced::widget::column![input]
+            .push(crate::parameters::suggestion_list(suggestions, move |s| {
+                Message::Draft(DraftMessage::Suggest(number, s))
+            }))
+            .spacing(2)
             .into()
     }
 
@@ -257,6 +255,9 @@ impl AssemblyWorkspace {
             for (_, error) in built.joint_errors.iter().filter(|(j, _)| *j == id) {
                 lines.push(icara::StatusLine::error(error.to_string()));
             }
+            for (_, error) in built.input_errors.iter().filter(|(i, _)| *i == id) {
+                lines.push(icara::StatusLine::error(error.to_string()));
+            }
         }
         if let Some(notice) = Self::session(cx)
             .draft_notice
@@ -291,7 +292,7 @@ impl AssemblyWorkspace {
             text(format!("From {}", Self::source_name(cx, instance.source)))
                 .size(icara::theme::TEXT_SMALL),
         );
-        for number in PLACEMENT {
+        for number in Number::PLACEMENT {
             fields = fields.push(self.number_field(cx, number));
         }
         fields

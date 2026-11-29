@@ -2,11 +2,11 @@
 
 use crate::analysis::{AnalysisMessage, SectionMessage};
 use crate::assembly::boundary::{DraftMessage, Message, PickerMessage, RowMessage};
-use crate::assembly::dialogs::Number;
 use crate::assembly::export::ExportMessage;
 use crate::assembly::joints::SnapField;
 use crate::assembly::panels::RowTarget;
 use crate::assembly::{AssemblyWorkspace, ViewCx};
+use crate::parameters::ParamMessage;
 
 use assembly_module::freedom::Freedom;
 use assembly_module::joint::{JointAxis, JointKind, Snap};
@@ -105,9 +105,11 @@ impl AssemblyWorkspace {
             "value" => {
                 let (name, text) = arg.split_once('=').unwrap_or(("", arg));
                 let draft = Self::draft(cx)?;
-                let number = Number::of(&draft.item).iter().find(|n| {
-                    name.is_empty() || n.label().eq_ignore_ascii_case(&name.replace('_', " "))
-                })?;
+                let number = crate::assembly::dialogs::numbers_of(&draft.item)
+                    .iter()
+                    .find(|n| {
+                        name.is_empty() || n.label().eq_ignore_ascii_case(&name.replace('_', " "))
+                    })?;
                 Message::Draft(DraftMessage::Number(*number, text.into()))
             }
             "accept" | "finish" => Message::Draft(DraftMessage::Accept),
@@ -147,6 +149,15 @@ impl AssemblyWorkspace {
             ),
             "renametext" => Message::Row(RowMessage::RenameInput(arg.replace('_', " "))),
             "renamecommit" => Message::Row(RowMessage::CommitRename),
+            "parammenu" => Message::ParamMenu(arg.into(), iced::Point::new(200.0, 300.0)),
+            "editparam" => Message::Params(ParamMessage::Edit(arg.into())),
+            "paramname" => Message::Params(ParamMessage::NameInput(arg.into())),
+            "paramexpr" => Message::Params(ParamMessage::ExpressionInput(arg.replace('_', " "))),
+            "paramcommit" => Message::Params(ParamMessage::Commit),
+            "delparam" => Message::Params(ParamMessage::AskDelete(arg.into())),
+            "confirmdelparam" => Message::Params(ParamMessage::ConfirmDelete),
+            "showuses" => Message::Params(ParamMessage::ShowUses(arg.into())),
+            "tabkey" => Message::TabKey,
             _ => return None,
         })
     }
@@ -201,6 +212,15 @@ impl AssemblyWorkspace {
                 instance.placement,
             ));
         }
+        for parameter in Self::assembly(cx).parameters().iter() {
+            lines.push(format!(
+                "debug dump parameter: {} = {}",
+                parameter.name, parameter.expression.text
+            ));
+        }
+        for (id, error) in built.iter().flat_map(|b| b.input_errors.iter()) {
+            lines.push(format!("debug dump input error: {id} {error}"));
+        }
         for part in Self::assembly(cx).parts() {
             let placed = Self::instances(cx)
                 .iter()
@@ -235,7 +255,7 @@ impl AssemblyWorkspace {
                 .moved_by(cx, joint.id)
                 .map(|id| Self::instance_name(cx, id));
             lines.push(format!(
-                "debug dump joint: {} kind={:?} axis={:?} offset={:?} angle={} flip={} first=[{}] second=[{}] moves={moved:?} error={error:?}",
+                "debug dump joint: {} kind={:?} axis={:?} offset={:?} angle={} flip={} first=[{}] second=[{}] moves={moved:?} error={error:?} expressions={:?}",
                 joint.name,
                 joint.kind,
                 joint.axis,
@@ -244,6 +264,11 @@ impl AssemblyWorkspace {
                 joint.flip,
                 snap(joint.first.as_deref()),
                 snap(joint.second.as_deref()),
+                joint
+                    .expressions
+                    .iter()
+                    .map(|(n, e)| format!("{}={}", n.label(), e.text))
+                    .collect::<Vec<_>>(),
             ));
         }
         if let Some(state) = &state {

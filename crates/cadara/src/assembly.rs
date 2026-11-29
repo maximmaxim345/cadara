@@ -11,6 +11,7 @@ mod inline;
 mod joints;
 mod overlay;
 mod panels;
+mod parameters;
 mod picker;
 
 pub use boundary::Message;
@@ -73,6 +74,7 @@ pub struct AssemblyWorkspace {
     dialog_frame: crate::view_frame::DialogFrame<(Option<Uuid>, Option<Uuid>)>,
     /// Height of the open dialog, for the free part of the view.
     dialog_height: f32,
+    params: parameters::ParamsUi,
 }
 
 impl AssemblyWorkspace {
@@ -96,6 +98,7 @@ impl AssemblyWorkspace {
             restore_pending: true,
             dialog_frame: crate::view_frame::DialogFrame::default(),
             dialog_height: 0.0,
+            params: parameters::ParamsUi::default(),
         }
     }
 }
@@ -110,6 +113,8 @@ pub struct Shared {
     pub joints_collapsed: bool,
     /// Sections panel collapsed to its heading.
     pub sections_collapsed: bool,
+    /// Parameters panel collapsed to its heading.
+    pub params_collapsed: bool,
     /// The Joint dialog's first-use explanation was dismissed on this machine.
     pub joint_intro_dismissed: bool,
     /// Drafts whose preview crashed the app or still waits for its first drawn build, shared with the Part workspace.

@@ -1,9 +1,10 @@
 //! Dragging parts in the view along the motion their joints leave them.
 
-use crate::assembly::dialogs::{axis_index, edit_joint, UNITS};
+use crate::assembly::dialogs::{axis_index, edit_joint, Number, UNITS};
 use crate::assembly::{AssemblyWorkspace, Cx, ViewCx};
 use assembly_module::assembly::{AssemblyTransaction, InstanceChange};
 use assembly_module::freedom::Freedom;
+use assembly_module::joint::JointChange;
 use assembly_module::session::{DraftItem, SessionChange};
 use modeling_module::number::Unit;
 use modeling_workspace::viewport::part_drag::{PartDrag, PartMotion};
@@ -187,14 +188,29 @@ impl AssemblyWorkspace {
                 for (at, by) in placement.translation.iter_mut().zip(drag.shift) {
                     *at += by;
                 }
-                vec![AssemblyTransaction::EditInstance {
-                    id: root,
-                    change: InstanceChange::SetPlacement(placement),
-                }]
+                // The dragged value replaces the expression of each number it changes.
+                let unbound = (0..3)
+                    .filter(|i| drag.shift[*i] != 0.0)
+                    .map(Number::Position)
+                    .filter(|n| instance.expressions.get(*n).is_some());
+                unbound
+                    .map(|n| InstanceChange::SetExpression(n, None))
+                    .chain([InstanceChange::SetPlacement(placement)])
+                    .map(|change| AssemblyTransaction::EditInstance { id: root, change })
+                    .collect()
             }
             PartMotion::Joint { joint, .. } => assembly.joint(joint).map_or_else(Vec::new, |j| {
-                j.dragged(drag.angle_deg, drag.offset)
-                    .into_iter()
+                let changes = j.dragged(drag.angle_deg, drag.offset);
+                let unbound = changes
+                    .iter()
+                    .map(|change| match change {
+                        JointChange::SetAngle(_) => Number::Angle,
+                        _ => Number::Offset,
+                    })
+                    .filter(|n| j.expressions.get(*n).is_some())
+                    .map(|n| JointChange::SetExpression(n, None));
+                unbound
+                    .chain(changes.iter().cloned())
                     .map(|change| edit_joint(j, change))
                     .collect()
             }),

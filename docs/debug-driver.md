@@ -399,3 +399,11 @@ steps and `msg parammenu:<name>` opens the row menu. Number fields take
 expressions: `msg value:depth*2`, `msg dimval:width`, then `key Tab` takes
 the first completion shown under the field. `msg units:<mm|cm|m|in|deg|rad>`
 sets the document units.
+
+The same messages work in an Assembly tab on its own table, `msg showuses`
+selecting the rows of the instances and joints that read the parameter and
+`msg delparam` naming the steps of inline parts too. There the placement and
+joint numbers take expressions: `msg value:x=gap*2` or `msg value:offset=gap`,
+and `msg tabkey` (or `key Tab`) takes the first completion. `dump` logs each
+parameter, each number that does not evaluate (`input error`) and each joint's
+expressions.
