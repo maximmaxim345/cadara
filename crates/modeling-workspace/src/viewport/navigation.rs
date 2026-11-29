@@ -359,12 +359,17 @@ pub(super) fn view_cube_gesture(
 ) -> bool {
     let rect = state.view_cube_rect(bounds);
     let at = gesture.position;
+    let pressed = match gesture.kind {
+        GestureKind::DragStart { from } => from,
+        _ => at,
+    };
+    let cube = region_at(&state.camera, rect, pressed);
     if !matches!(gesture.kind, GestureKind::Hover) {
         state.view_cube_hover = None;
     }
     match gesture.kind {
-        GestureKind::Hover if rect.contains(at) => {
-            state.view_cube_hover = region_at(&state.camera, rect, at);
+        GestureKind::Hover if cube.is_some() => {
+            state.view_cube_hover = cube;
             state.hovered = None;
             state.hovered_region = None;
             state.hovered_curve = None;
@@ -382,7 +387,7 @@ pub(super) fn view_cube_gesture(
             state.view_cube_hover = None;
             false
         }
-        GestureKind::DragStart { from } if rect.contains(from) => {
+        GestureKind::DragStart { from } if cube.is_some() => {
             state.view_cube_press = Some(from);
             state.dragging = true;
             state.cursor_position = from;
@@ -398,14 +403,12 @@ pub(super) fn view_cube_gesture(
             state.dragging = false;
             true
         }
-        GestureKind::LongPress if rect.contains(at) => true,
-        GestureKind::Tap | GestureKind::DoubleTap if rect.contains(at) => {
+        GestureKind::LongPress if cube.is_some() => true,
+        GestureKind::Tap | GestureKind::DoubleTap => cube.is_some_and(|region| {
             state.cursor_position = at;
-            if let Some(region) = region_at(&state.camera, rect, at) {
-                state.orient(region.yaw_pitch(), region.is_face());
-            }
+            state.orient(region.yaw_pitch(), region.is_face());
             true
-        }
+        }),
         _ => false,
     }
 }

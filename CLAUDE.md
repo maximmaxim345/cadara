@@ -216,7 +216,8 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
 - The view cube sits in the top-right corner below the header. Hovering
   highlights a face, edge or corner, clicking one animates the camera to it
   and frames the scene, dragging it orbits, in sketch mode too, and a
-  finger taps and drags it the same way. A face click (or `msg view:` with
+  finger taps and drags it the same way. Only the cube's own shape takes
+  the pointer, the rest of its square passes to the view. A face click (or `msg view:` with
   a face) ends orthographic, and the first orbit after it returns to the
   chosen projection. Edge and corner clicks end in the chosen projection.
   The `View ▾` button under it opens a menu: Home view (animates back to
