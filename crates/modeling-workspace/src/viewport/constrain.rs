@@ -124,6 +124,15 @@ fn line_ends(sketch: &Sketch, id: Uuid) -> Option<(Uuid, Uuid)> {
     }
 }
 
+/// The line that `a` and `b` end.
+fn line_between(sketch: &Sketch, a: Uuid, b: Uuid) -> Option<Uuid> {
+    sketch.entities.iter().find_map(|(id, _)| {
+        line_ends(sketch, *id)
+            .filter(|&(s, e)| (s, e) == (a, b) || (e, s) == (a, b))
+            .map(|_| *id)
+    })
+}
+
 fn distance(sketch: &Sketch, a: Uuid, b: Uuid) -> Option<f64> {
     let (a, b) = (sketch.point_position(a)?, sketch.point_position(b)?);
     Some((a.x - b.x).hypot(a.y - b.y))
@@ -260,13 +269,7 @@ pub fn evaluate(kind: ConstraintKind, sketch: &Sketch, picks: &[SketchPick]) -> 
                 .collect(),
         ),
         (K::Horizontal | K::Vertical, (2, 0, 0)) => {
-            let line = sketch.entities.iter().find_map(|(id, _)| {
-                line_ends(sketch, *id)
-                    .filter(|&(s, e)| {
-                        (s, e) == (points[0], points[1]) || (e, s) == (points[0], points[1])
-                    })
-                    .map(|_| *id)
-            });
+            let line = line_between(sketch, points[0], points[1]);
             Fit::Complete(vec![match (kind, line) {
                 (K::Horizontal, Some(line)) => C::Horizontal { line },
                 (K::Horizontal, None) => C::HorizontalPoints {
