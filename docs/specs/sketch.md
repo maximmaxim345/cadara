@@ -395,6 +395,67 @@ and then the distance values of the sketch's offsets:
   line's side of where they meet, its arc as far out as the line's middle
   (`ruler::angle_lines`).
 
+### The first dimension scales the sketch
+
+Goal from the owner: a sketch drawn at whatever size the screen gave keeps
+its shape when its first dimension is typed, instead of one line stretching
+off screen. Fusion has this as its "Scale entire sketch on first
+dimension" preference ([Autodesk support][fusion-option]), and SolidWorks
+scales all sketch entities uniformly on the first dimension
+([SolidWorks help][sw-proportion]).
+
+What the user does: draws a rough profile, then adds its first length,
+distance or radius dimension (from the ruler's `+`, D or the Dimension
+tool) and types a value, also an expression reading a parameter.
+
+What they see: every curve of the sketch grows or shrinks by the same
+factor about the sketch origin, so the new dimension holds its value and
+the shape stays as drawn. Points on the origin or the X and Y axes stay on
+them, and the value of the new dimension sits where it was placed, scaled
+with the sketch. No notice shows.
+
+When it scales, all of these hold:
+- The new dimension is a length: a distance, a point to line distance, a
+  radius or a diameter. An angle never scales, since it keeps every size.
+- The sketch has no driving length dimension yet, and no sketch fillet or
+  chamfer, which holds its size as one. Driven dimensions and angles fix
+  no size, so they don't count, and the values of driven ones move with
+  the sketch.
+- Nothing else fixes the sketch's size: no projected model vertex or edge
+  (also not one the new dimension itself picks), no fixed point, no linear
+  pattern and no offset, whose spacing and distance are lengths.
+- The part has no body yet: no earlier step built geometry, and the sketch
+  does not lie on a face or a plane offset from one.
+- No reference image lies on the sketch's plane. The image never scales
+  along.
+- The geometry measures more than zero along the new dimension.
+- The value was typed: accepting the prefilled measured value unchanged
+  (Enter, a click away, a new selection) keeps the sketch as drawn, since
+  that value is rounded to the shown decimals.
+
+Otherwise the typed value solves as above, keeping the nearest shape.
+
+What is stored: nothing new. The scale is the moved points and changed
+circle radii, in the same undo step as the dimension, so one Undo takes
+both back.
+
+Camera: like after every typed value (above), the view zooms out when the
+scaled curves leave the free part of the view, holding the point that
+moved least (the one nearest the sketch origin) still on screen, and
+stays put when the sketch shrinks or stays in view. In Fusion the view
+fits after the first dimension only when the sketch left it
+([Autodesk forum][fusion-fit]).
+
+Left out: a preference to turn the scaling off (Fusion has one),
+scaling on a later edit of the first dimension's value, and the sizes
+typed while drawing a shape, which draw it at that size and so need no
+scale. Those sizes become driving dimensions (section 9), so a sketch
+started with a typed size keeps its size from then on.
+
+[fusion-option]: https://www.autodesk.com/support/technical/article/caas/sfdcarticles/sfdcarticles/How-to-enable-Scale-Entire-Sketch-on-First-Dimension-option-in-Autodesk-Fusion.html
+[sw-proportion]: https://help.solidworks.com/2016/English/SolidWorks/sldworks/c_maintain_proportion.htm
+[fusion-fit]: https://forums.autodesk.com/t5/fusion-support-forum/no-auto-fit-after-first-dimension/m-p/10353187
+
 ## 5. Constraint glyphs
 
 Complaint: glyphs are always visible and not connected to what they
