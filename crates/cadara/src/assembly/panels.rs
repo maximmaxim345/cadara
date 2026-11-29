@@ -166,16 +166,20 @@ impl AssemblyWorkspace {
                 hidden.contains(&id),
                 Some(Message::Row(RowMessage::ToggleHidden(id))),
             );
-            let trailing: iced::Element<'_, Message> = if instance.grounded {
-                row![
-                    icara::icon(icara::Icon::Ground, 14.0, icara::theme::INK),
-                    eye
-                ]
-                .spacing(6)
-                .align_y(iced::Alignment::Center)
-                .into()
+            let mark: Option<iced::Element<'_, Message>> = if instance.grounded {
+                Some(icara::icon(icara::Icon::Ground, 14.0, icara::theme::INK))
+            } else if self.move_blocker(cx, id).is_none() {
+                let free = text("free").size(icara::theme::TEXT_SMALL);
+                Some(free.color(icara::theme::DISABLED_INK).into())
             } else {
-                eye
+                None
+            };
+            let trailing: iced::Element<'_, Message> = match mark {
+                Some(mark) => row![mark, eye]
+                    .spacing(6)
+                    .align_y(iced::Alignment::Center)
+                    .into(),
+                None => eye,
             };
             rows = rows.push(
                 icara::tree_row(

@@ -135,6 +135,8 @@ Handles on a selected part:
 - A part placed by one joint shows only what the joint leaves free: a turn arc with a knob for a Revolute, an arrow for a Slider, both for a Cylindrical. A drag stores the joint's Angle or Offset as in section 7.
 - A grounded part and a part held by its joints show no handles and a lock mark, whose tip names what holds the part.
 - At touch density the handles draw one and a half times as large and grab within 44 px.
+- `Move` is a tool in the Assemble group and the tool gallery, after `Joint`. For a held part it is greyed and its tip names what holds the part.
+- A Parts row reads `free` for a part no joint or grounding holds.
 
 ## 3. Joints
 

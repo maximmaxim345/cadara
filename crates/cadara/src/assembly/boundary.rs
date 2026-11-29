@@ -10,7 +10,7 @@ use crate::keys::KEEPS_CHANGES;
 use crate::ui::recovery::{KEPT_CHECKPOINTS, PREVIEW_HELD};
 use assembly_module::assembly::{AssemblyTransaction, InstanceChange};
 use assembly_module::joint::{JointAxis, JointKind};
-use assembly_module::session::{AssemblyDraft, SessionChange};
+use assembly_module::session::{AssemblyDraft, DraftItem, DraftOrigin, SessionChange};
 use assembly_module::user_data::UserChange;
 use assembly_module::AssemblyModule;
 use modeling_module::occurrence::isometry;
@@ -535,6 +535,13 @@ impl AssemblyWorkspace {
         let grounded = selected
             .and_then(|id| Self::assembly(cx).instance(id))
             .is_some_and(|i| i.grounded);
+        let move_blocker = selected.and_then(|id| self.move_blocker(cx, id));
+        let moving = Self::draft(cx).is_some_and(|d| {
+            matches!(
+                (&d.origin, &d.item),
+                (DraftOrigin::Edit { .. }, DraftItem::Instance(_))
+            )
+        });
         let assemble = icara::ToolGroup::new(
             "Assemble",
             vec![
@@ -564,6 +571,23 @@ impl AssemblyWorkspace {
                     (instances.len() < 2).then_some("Insert two parts to join them")
                 } else {
                     busy_tip
+                }),
+                Tool::new(
+                    icara::Icon::Move,
+                    "Move",
+                    moving,
+                    (free && selected.is_some() && move_blocker.is_none()).then_some(Message::Move),
+                )
+                .key("M")
+                .tip(match (free, selected) {
+                    (false, _) => busy_tip.map(String::from),
+                    (true, None) => Some("Select a part to move it".into()),
+                    (true, Some(_)) => move_blocker.clone(),
+                })
+                .fit(match (free, selected, &move_blocker) {
+                    (true, Some(_), None) => icara::Fit::Complete,
+                    (true, None, _) => icara::Fit::Partial,
+                    _ => icara::Fit::Invalid,
                 }),
                 Tool::new(
                     icara::Icon::Ground,

@@ -797,10 +797,11 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   it was chosen moves it back. Deleting an inline part takes its instances
   and the joints on them, behind a confirm naming them. A part with nothing
   modeled yet shows no error dot.
-- An Assembly tab lists its instances in `Parts` (pin when grounded, error
-  badge, eye, menu Rename, Move, Ground or Unground, Open, Move to own
-  document for inline parts, Delete, double-click opens the source, inline
-  parts noted "in this assembly", inline parts no instance places greyed
+- An Assembly tab lists its instances in `Parts` (pin when grounded, `free`
+  for a part no joint or grounding holds, error badge, eye, menu Rename,
+  Move, Ground or Unground, Open, Move to own document for inline parts,
+  Delete, double-click opens the source, inline parts noted "in this
+  assembly", inline parts no instance places greyed
   with `Place`, and with one part placed a note under `+ Insert` that a
   second part joins them) and its joints in `Joints` (hover shows
   both snaps and outlines both parts, double-click edits, a press selects
@@ -812,10 +813,11 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   project's Parts and Assemblies, greying the assembly
   itself and every document that already uses it (the loop rule), then an
   Insert draft beside the parts already placed, with the manipulator and
-  the placement fields. The first instance is grounded. Move (M) is an edit
-  draft of the selected instance's placement, offered only while it is free
-  (`BuiltAssembly::freedom`), its menu entry naming the joint or grounding
-  that holds it otherwise. Ground (G) is a direct change that keeps the
+  the placement fields. The first instance is grounded. Move (M), a tool in
+  the Assemble group after Joint, is an edit draft of the selected
+  instance's placement, offered only while it is free
+  (`BuiltAssembly::freedom`), its tool and menu entry greyed and naming the
+  joint or grounding that holds it otherwise. Ground (G) is a direct change that keeps the
   part where its joints show it, storing that placement in the same undo
   step, so the joints still hold.
 - A left drag (one finger) on an assembly part moves it like Fusion
