@@ -321,6 +321,28 @@ pub fn is_literal(text: &str) -> bool {
     }
 }
 
+/// `text` with a space between each number and the unit written right after it, like `18 mm`.
+#[must_use]
+pub fn spaced_units(text: &str) -> String {
+    let Ok(tokens) = tokens(text) else {
+        return text.to_string();
+    };
+    let mut out = String::new();
+    let mut at = 0;
+    for pair in tokens.windows(2) {
+        let [(Token::Number(_), number), (Token::Name(unit), name)] = pair else {
+            continue;
+        };
+        if number.end == name.start && unit_quantity(unit).is_some() {
+            out.push_str(&text[at..name.start]);
+            out.push(' ');
+            at = name.start;
+        }
+    }
+    out.push_str(&text[at..]);
+    out
+}
+
 /// The parameter names `text` uses, in order of appearance.
 #[must_use]
 pub fn names(text: &str) -> Vec<String> {

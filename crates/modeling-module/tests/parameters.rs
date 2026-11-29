@@ -1,5 +1,5 @@
 use modeling_module::expression::{
-    AngleUnit, Expression, ExpressionError, LengthUnit, Parameter, Units,
+    self, AngleUnit, Expression, ExpressionError, LengthUnit, Parameter, Units,
 };
 use modeling_module::number::{Input, Number, Unit};
 use modeling_module::operation::extrude::{ExtrudeChange, ExtrudeExtent};
@@ -129,6 +129,15 @@ fn parameter_uses_follow_parameters_and_skip_inputs_the_step_lost() {
     });
     assert!(pd.parameter_uses("b", None).is_empty());
     assert!(pd.resolve(&pd.steps()[1]).is_ok());
+}
+
+#[test]
+fn spacing_units_spaces_only_units_written_against_a_number() {
+    assert_eq!(
+        expression::spaced_units("18mm + 2*h_mm - 3 in"),
+        "18 mm + 2*h_mm - 3 in"
+    );
+    assert_eq!(expression::spaced_units("2e3deg"), "2e3 deg");
 }
 
 #[test]

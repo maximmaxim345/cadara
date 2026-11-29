@@ -372,7 +372,7 @@ impl PartWorkspace {
             Some(unit) if expression::is_literal(text) => {
                 format!("{text} {}", parameter.expression.units.suffix(unit))
             }
-            _ => text.clone(),
+            _ => expression::spaced_units(text),
         }
     }
 
