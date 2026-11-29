@@ -755,8 +755,11 @@ impl RenderPipeline {
                     .iter()
                     .any(|snap| &snap.pick.name == name)
         };
-        let is_hovered =
-            |name: &TopoName| state.hovered.as_ref() == Some(name) && hovered_part.is_none();
+        let boxed = state.box_drag.as_ref().map(|b| &b.picks);
+        let is_hovered = |name: &TopoName| {
+            (state.hovered.as_ref() == Some(name) && hovered_part.is_none())
+                || boxed.is_some_and(|b| b.picks.iter().any(|p| &p.name == name))
+        };
         self.selected_face_spans = primitive
             .mesh
             .faces
@@ -794,7 +797,10 @@ impl RenderPipeline {
                 && state.outlined_parts.contains(&edge.name.step)
             {
                 Stroke::Outline
-            } else if is_hovered(&edge.name) || in_part(&edge.name, hovered_part.as_slice()) {
+            } else if is_hovered(&edge.name)
+                || in_part(&edge.name, hovered_part.as_slice())
+                || boxed.is_some_and(|b| b.takes(&edge.name))
+            {
                 Stroke::Hovered
             } else {
                 return None;

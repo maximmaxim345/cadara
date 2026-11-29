@@ -1,0 +1,325 @@
+use glam::Vec3;
+use iced::keyboard::Modifiers;
+use iced::mouse::{Button, Event as Mouse};
+use iced::time::Instant;
+use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
+use modeling_module::operation::sketch::{
+    Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
+};
+use modeling_module::operation::ModelingOperation;
+use modeling_module::persistent_data::{Create, ModelingTransaction, PersistentData};
+use modeling_module::topo::name::{CapSide, NameTag, SubshapeKind};
+use modeling_workspace::viewport::camera::Camera;
+use modeling_workspace::viewport::gesture::BOX_HOLD;
+use modeling_workspace::viewport::scene_nodes::{rich_mesh, RichMesh, UpdateStateNode};
+use modeling_workspace::viewport::sketch_overlay::SketchDrawData;
+use modeling_workspace::viewport::state::{DrawnPoints, ModelingViewportState};
+use module::DataSection;
+use std::sync::Arc;
+use uuid::Uuid;
+use viewport::{ProjectState, ViewportEvent};
+
+const BOUNDS: iced::Rectangle = iced::Rectangle {
+    x: 0.0,
+    y: 0.0,
+    width: 800.0,
+    height: 800.0,
+};
+
+/// A unit square extruded 0.3 seen from the default corner, and an empty part document the view reads.
+struct View {
+    project: ProjectState,
+    data: project::DataId,
+    mesh: Arc<RichMesh>,
+    camera: Camera,
+}
+
+impl View {
+    fn new() -> Self {
+        let mut reg = project::ModuleRegistry::new();
+        reg.register::<modeling_module::ModelingModule>();
+        let mut proj = project::Project::new();
+        let view = proj.create_view(&reg).unwrap();
+        let mut cb = project::ChangeBuilder::from(&view);
+        let data = view
+            .create_document::<modeling_module::ModelingModule>(&mut cb, "/doc".try_into().unwrap())
+            .primary;
+        proj.apply_changes(cb, &reg).unwrap();
+        let (tracked, _recorder) =
+            project::TrackedProjectView::new(Arc::new(proj.create_view(&reg).unwrap()));
+        let mut camera = Camera {
+            aspect: 1.0,
+            ..Camera::default()
+        };
+        camera.default_perspective();
+        camera.fit(
+            Vec3::ZERO,
+            Vec3::new(1.0, 1.0, 0.3),
+            iced::Rectangle::new(iced::Point::ORIGIN, iced::Size::new(1.0, 1.0)),
+        );
+        Self {
+            project: ProjectState::Valid(tracked, 1),
+            data,
+            mesh: Arc::new(rich_mesh(&slab().build())),
+            camera,
+        }
+    }
+
+    fn screen(&self, p: Vec3) -> iced::Point {
+        let ndc = self.camera.view_projection_matrix().project_point3(p);
+        iced::Point::new(
+            (ndc.x + 1.0) / 2.0 * BOUNDS.width,
+            (1.0 - ndc.y) / 2.0 * BOUNDS.height,
+        )
+    }
+
+    /// The corners of the screen box around the slab, `margin` px outside it.
+    fn around(&self, margin: f32) -> (iced::Point, iced::Point) {
+        let corners: Vec<iced::Point> = (0..8)
+            .map(|i| {
+                self.screen(Vec3::new(
+                    (i & 1) as f32,
+                    ((i >> 1) & 1) as f32,
+                    0.3 * ((i >> 2) & 1) as f32,
+                ))
+            })
+            .collect();
+        let min = corners
+            .iter()
+            .fold(iced::Point::new(f32::MAX, f32::MAX), |m, p| {
+                iced::Point::new(m.x.min(p.x), m.y.min(p.y))
+            });
+        let max = corners
+            .iter()
+            .fold(iced::Point::new(f32::MIN, f32::MIN), |m, p| {
+                iced::Point::new(m.x.max(p.x), m.y.max(p.y))
+            });
+        (
+            iced::Point::new(min.x - margin, min.y - margin),
+            iced::Point::new(max.x + margin, max.y + margin),
+        )
+    }
+
+    /// Runs `events`, each with where the pointer is, from `state`.
+    fn run(
+        &self,
+        mut state: ModelingViewportState,
+        events: &[(iced::Event, iced::Point)],
+    ) -> ModelingViewportState {
+        for (event, at) in events {
+            state = UpdateStateNode {
+                data_uuid: self.data,
+            }
+            .run(
+                &ViewportEvent {
+                    event: event.clone(),
+                    bounds: BOUNDS,
+                    cursor: iced::advanced::mouse::Cursor::Available(*at),
+                },
+                &state,
+                &self.project,
+                &self.mesh,
+                &DrawnPoints::default(),
+                &SketchDrawData::default(),
+            );
+        }
+        state
+    }
+
+    fn state(&self) -> ModelingViewportState {
+        ModelingViewportState {
+            camera: self.camera.clone(),
+            ..ModelingViewportState::default()
+        }
+    }
+}
+
+fn slab() -> PersistentData {
+    let corners = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)];
+    let sketch = Sketch {
+        plane: SketchPlane::World(Plane::XY),
+        points: corners
+            .iter()
+            .enumerate()
+            .map(|(i, (x, y))| {
+                (
+                    Uuid::from_u128(1 + i as u128),
+                    SketchPoint {
+                        pos: Point2D::new(*x, *y),
+                        fixed: false,
+                    },
+                )
+            })
+            .collect(),
+        entities: (0..4u128)
+            .map(|i| {
+                (
+                    Uuid::from_u128(11 + i),
+                    SketchEntity::Line {
+                        start: Uuid::from_u128(1 + i),
+                        end: Uuid::from_u128(1 + (i + 1) % 4),
+                    },
+                )
+            })
+            .collect(),
+        ..Sketch::default()
+    };
+    let mut pd = PersistentData::default();
+    for (id, operation) in [
+        (100, ModelingOperation::Sketch(sketch)),
+        (
+            101,
+            ModelingOperation::Extrude(Extrude {
+                sketch_id: Uuid::from_u128(100),
+                extent: ExtrudeExtent::Blind { depth: 0.3 },
+                picked_mode: Some(ExtrudeMode::Add),
+                regions: RegionSelection::All,
+                faces: Vec::new(),
+            }),
+        ),
+    ] {
+        pd.apply(ModelingTransaction::Create(Create {
+            id: Uuid::from_u128(id),
+            before: None,
+            name: format!("Step {id}"),
+            operation,
+            part_number: None,
+        }));
+    }
+    pd
+}
+
+fn mouse(event: Mouse) -> iced::Event {
+    iced::Event::Mouse(event)
+}
+
+fn moved(to: iced::Point) -> (iced::Event, iced::Point) {
+    (mouse(Mouse::CursorMoved { position: to }), to)
+}
+
+/// A press at `from` held for the box hold, then a drag to `to` and its release.
+fn held_drag(from: iced::Point, to: iced::Point) -> Vec<(iced::Event, iced::Point)> {
+    let start = Instant::now()
+        .checked_sub(BOX_HOLD)
+        .expect("the clock runs past the hold");
+    vec![
+        moved(from),
+        (mouse(Mouse::ButtonPressed(Button::Left)), from),
+        (
+            iced::Event::Window(iced::window::Event::RedrawRequested(start)),
+            from,
+        ),
+        (
+            iced::Event::Window(iced::window::Event::RedrawRequested(start + BOX_HOLD)),
+            from,
+        ),
+        moved(to),
+        (mouse(Mouse::ButtonReleased(Button::Left)), to),
+    ]
+}
+
+/// A drag from `from` to `to` with Cmd (Ctrl off macOS) held.
+fn command_drag(from: iced::Point, to: iced::Point) -> Vec<(iced::Event, iced::Point)> {
+    vec![
+        (
+            iced::Event::Keyboard(iced::keyboard::Event::ModifiersChanged(Modifiers::COMMAND)),
+            from,
+        ),
+        moved(from),
+        (mouse(Mouse::ButtonPressed(Button::Left)), from),
+        moved(to),
+        (mouse(Mouse::ButtonReleased(Button::Left)), to),
+    ]
+}
+
+fn counts(state: &ModelingViewportState) -> (usize, usize) {
+    let of = |kind| state.selected.iter().filter(|p| p.kind == kind).count();
+    (of(SubshapeKind::Face), of(SubshapeKind::Edge))
+}
+
+#[test]
+fn a_box_dragged_right_takes_only_the_faces_and_edges_the_view_shows() {
+    let view = View::new();
+    let (from, to) = view.around(20.0);
+    let state = view.run(view.state(), &held_drag(from, to));
+    assert_eq!(
+        counts(&state),
+        (3, 9),
+        "three faces and nine edges face the camera"
+    );
+}
+
+#[test]
+fn a_box_dragged_left_also_takes_what_it_crosses() {
+    let view = View::new();
+    let (min, max) = view.around(20.0);
+    let top = view.screen(Vec3::new(0.5, 0.5, 0.3));
+    let to = iced::Point::new(top.x, top.y + 3.0);
+    let crossing = view.run(
+        view.state(),
+        &command_drag(iced::Point::new(max.x, top.y), to),
+    );
+    assert!(crossing.selected.iter().any(|p| matches!(
+        p.name.tag,
+        NameTag::ExtrudeCap {
+            side: CapSide::End,
+            ..
+        }
+    )));
+    let window = view.run(
+        view.state(),
+        &command_drag(iced::Point::new(min.x, top.y), to),
+    );
+    assert!(window.selected.is_empty(), "{:?}", window.selected);
+}
+
+#[test]
+fn a_held_press_released_in_place_keeps_the_selection() {
+    let view = View::new();
+    let top = view.screen(Vec3::new(0.5, 0.5, 0.3));
+    let (empty, _) = view.around(20.0);
+    let click = [
+        moved(top),
+        (mouse(Mouse::ButtonPressed(Button::Left)), top),
+        (mouse(Mouse::ButtonReleased(Button::Left)), top),
+    ];
+    let picked = view.run(view.state(), &click);
+    assert_eq!(counts(&picked), (1, 0));
+    let held = view.run(picked, &held_drag(empty, empty));
+    assert_eq!(counts(&held), (1, 0));
+}
+
+#[test]
+fn a_press_dragged_before_the_hold_fills_pans() {
+    let view = View::new();
+    let top = view.screen(Vec3::new(0.5, 0.5, 0.3));
+    let (empty, _) = view.around(20.0);
+    let click = [
+        moved(top),
+        (mouse(Mouse::ButtonPressed(Button::Left)), top),
+        (mouse(Mouse::ButtonReleased(Button::Left)), top),
+    ];
+    let picked = view.run(view.state(), &click);
+    let to = iced::Point::new(empty.x + 200.0, empty.y + 200.0);
+    let dragged = view.run(
+        picked.clone(),
+        &[
+            moved(empty),
+            (mouse(Mouse::ButtonPressed(Button::Left)), empty),
+            (
+                iced::Event::Window(iced::window::Event::RedrawRequested(Instant::now())),
+                empty,
+            ),
+            moved(iced::Point::new(empty.x + 100.0, empty.y + 100.0)),
+            (
+                iced::Event::Window(iced::window::Event::RedrawRequested(Instant::now())),
+                to,
+            ),
+            moved(to),
+            (mouse(Mouse::ButtonReleased(Button::Left)), to),
+        ],
+    );
+    assert!(dragged.box_drag.is_none());
+    assert_eq!(dragged.selected, picked.selected);
+    assert_ne!(dragged.camera.target, picked.camera.target, "the drag pans");
+}

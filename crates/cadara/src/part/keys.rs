@@ -169,6 +169,9 @@ impl PartWorkspace {
         if Self::close_pick_list(cx.viewport) {
             return;
         }
+        if crate::box_select::cancel_box(cx.viewport) {
+            return;
+        }
         if self.number_edit.is_some() || self.pattern_edit.is_some() {
             self.cancel_typing(cx);
             return;
@@ -250,6 +253,9 @@ impl PartWorkspace {
         let sketching = session.active_sketch.is_some();
         if sketching && session.active_tool != SketchTool::Select {
             Self::commit_session(cx, SessionChange::SetTool(SketchTool::Select));
+            return;
+        }
+        if crate::box_select::end_box_next(cx.viewport) {
             return;
         }
         let drafting = session.draft.is_some();

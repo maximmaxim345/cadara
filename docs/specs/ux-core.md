@@ -221,6 +221,29 @@ only navigate once a pen was seen".
   `pixelscroll DX DY [ctrl|shift]` for touchpad swipes and browser
   pinches.
 
+### 1.7 Box selection
+
+- A press on empty space held in place for 0.4 s (`gesture::BOX_HOLD`)
+  starts a box. During the hold a dashed square shows at the pointer with
+  a ring that fills. Travel past the drag slop before the ring is full
+  pans as before.
+- A drag from there draws the box. Dragged to the right it has a solid
+  `ACCENT` outline and takes what lies fully inside it. Dragged to the left
+  it has a dashed `SUCCESS` outline and also takes what it crosses.
+- The release selects what the box takes and replaces the selection. With
+  Shift held it adds. A release within the slop selects nothing and keeps
+  the selection.
+- The box takes what the pick mode takes: in sketch mode points and curves
+  (never the origin or the axes), in a Part faces and edges, in an Assembly
+  parts. While a field picks, the box adds its picks to that field.
+- Cmd drag (Ctrl off macOS) from empty space draws a box without the hold.
+- The Select button's menu has `Box select`. Once chosen, the next drag
+  draws a box from wherever it starts, also on a curve, a handle or a part,
+  and Select returns after it.
+- Esc or a second finger cancels a box. Two fingers then take over as for
+  any drag.
+- A drawing tool armed in sketch mode draws no box.
+
 ## 2. Handles on the selection
 
 ### 2.1 When they show
@@ -847,8 +870,7 @@ The owner answered the first round of questions on 2026-10-18. The
 numbers stay so older notes still match.
 
 1. A handle drag leaves the dialog open, Finish accepts.
-2. Left drag on empty space pans. Box select may come later on ctrl or
-   cmd drag.
+2. Left drag on empty space pans. Box selection is in 1.7.
 3. A touchpad two-finger swipe pans, Shift swipe orbits. No swap setting.
 4. In a sketch on touch one finger draws, two fingers pan and pinch.
 5. Pens are out of 0.1 (section 1.5).

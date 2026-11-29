@@ -5,6 +5,7 @@ use modeling_module::ModelingModule;
 use viewport::{ErasedPrimitive, ProjectState, ViewportEvent};
 
 use super::{
+    box_select::{BoxDrag, BoxHold, BoxMode},
     dimension_layout,
     gesture::{Gesture, GestureKind, PointerKind},
     navigation::{
@@ -15,7 +16,10 @@ use super::{
     reference_images::ImageDrawData,
     rendering::RenderPrimitive,
     selection_handle::selection_handle,
-    sketch_input::{drag_to, handle_left_release, hover_at, lift_line, start_drag, TOUCH_LIFT_PX},
+    sketch_input::{
+        drag_to, handle_left_release, hover_at, lift_line, sketch_empty_at, start_drag,
+        TOUCH_LIFT_PX,
+    },
     sketch_mode::{drag_draws, tessellate_entity, ToolState},
     sketch_overlay::{resolved_sketch, SketchDrawData},
     sketch_picks::visible_sketches,
@@ -255,6 +259,10 @@ pub fn run(
         );
     }
     let tool = session.active_tool;
+    // Box select gives way to an armed drawing tool.
+    if in_sketch_mode && tool != SketchTool::Select {
+        state.box_next = false;
+    }
     for mut gesture in gestures {
         state.tool_state.free = !state.snaps();
         // The open pick list shows its hovered entry and takes no clicks.
@@ -313,6 +321,22 @@ pub fn run(
             state.hover_camera = Some(state.camera.clone());
         }
         if view_cube_gesture(&mut state, &gesture, event.bounds) {
+            continue;
+        }
+        let box_mode = BoxMode::of(&state, in_sketch_mode, tool);
+        let active = active_sketch
+            .as_ref()
+            .map(|(_, sketch, frame)| (sketch, frame));
+        if box_gesture(
+            &mut state,
+            &gesture,
+            box_mode,
+            mesh,
+            &sketches,
+            active,
+            event.bounds,
+            now,
+        ) {
             continue;
         }
         // A finger drawing places its point above itself, so it never hides the snap.
@@ -500,6 +524,15 @@ pub fn run(
     if let Some((id, sketch, _)) = &active_sketch {
         state.follow_typed_placement(*id, sketch);
     }
+    let boxes = BoxMode::of(&state, in_sketch_mode, tool).is_some();
+    sync_box_hold(
+        &mut state,
+        boxes,
+        &sketches,
+        mesh,
+        active_sketch.as_ref(),
+        event.bounds,
+    );
     // The camera moved under a resting pointer, so the hover names what lies under it now.
     if state
         .hover_camera
@@ -561,6 +594,122 @@ fn dimension_spots(
     .collect()
 }
 
+/// Starts, drags and releases a box, and keeps the selection on the release of a press held
+/// long enough to draw one. `true` when the gesture went to the box.
+#[allow(clippy::too_many_arguments)]
+fn box_gesture(
+    state: &mut ModelingViewportState,
+    gesture: &Gesture,
+    mode: Option<BoxMode>,
+    mesh: &RichMesh,
+    sketches: &[super::sketch_picks::VisibleSketch],
+    active: Option<(&modeling_module::operation::sketch::Sketch, &ResolvedFrame)>,
+    bounds: iced::Rectangle,
+    now: iced::time::Instant,
+) -> bool {
+    let armed = state.box_hold.is_some_and(|hold| hold.armed(now));
+    match gesture.kind {
+        GestureKind::DragStart { from } => {
+            let hold = state.box_hold.filter(|hold| hold.from == from);
+            let starts = state.box_next
+                || hold.is_some_and(|hold| {
+                    hold.armed(now) || (hold.empty && gesture.modifiers.command())
+                });
+            let Some(mode) = mode.filter(|_| starts) else {
+                return false;
+            };
+            state.box_hold = None;
+            state.clear_hover();
+            let mut drag = BoxDrag::new(from, mode, state, mesh, sketches, active, bounds);
+            drag.move_to(gesture.position);
+            state.box_drag = Some(drag);
+            state.dragging = true;
+            true
+        }
+        GestureKind::Drag => {
+            let Some(drag) = &mut state.box_drag else {
+                return false;
+            };
+            drag.move_to(gesture.position);
+            true
+        }
+        GestureKind::DragEnd => {
+            let Some(drag) = state.box_drag.take() else {
+                return false;
+            };
+            drag.release(state, gesture.modifiers.shift());
+            state.box_next = false;
+            state.gesture_start = None;
+            state.dragging = false;
+            state.press_position = None;
+            state.cursor_position = gesture.position;
+            true
+        }
+        GestureKind::Tap | GestureKind::DoubleTap | GestureKind::LongPress => armed,
+        _ => false,
+    }
+}
+
+/// Follows the press held in place, noting once whether it went down on empty space.
+fn sync_box_hold(
+    state: &mut ModelingViewportState,
+    boxes: bool,
+    sketches: &[super::sketch_picks::VisibleSketch],
+    mesh: &RichMesh,
+    active_sketch: Option<&(
+        uuid::Uuid,
+        modeling_module::operation::sketch::Sketch,
+        ResolvedFrame,
+    )>,
+    bounds: iced::Rectangle,
+) {
+    let pressed = state
+        .recognizer
+        .hold()
+        .filter(|_| boxes && state.box_drag.is_none() && state.dimension_drag.is_none());
+    state.box_hold = pressed.map(|(from, since)| match state.box_hold {
+        Some(hold) if hold.from == from => BoxHold { since, ..hold },
+        _ => BoxHold {
+            from,
+            since,
+            empty: empty_at(state, sketches, mesh, active_sketch, from, bounds),
+        },
+    });
+}
+
+/// Whether nothing a click picks, no handle and no view cube lies at `at`.
+fn empty_at(
+    state: &ModelingViewportState,
+    sketches: &[super::sketch_picks::VisibleSketch],
+    mesh: &RichMesh,
+    active_sketch: Option<&(
+        uuid::Uuid,
+        modeling_module::operation::sketch::Sketch,
+        ResolvedFrame,
+    )>,
+    at: iced::Point,
+    bounds: iced::Rectangle,
+) -> bool {
+    let grab = state.grab_px(state.pointer_touch);
+    let on_handle = state.manipulator.is_some_and(|m| {
+        let scale = state.manipulator_scale(&m);
+        super::manipulator::handle_at(&state.camera, bounds, &m, at, grab, scale).is_some()
+    }) || state.joint_handles.is_some_and(|h| {
+        h.handle_at(&state.camera, bounds, at, grab, state.handle_scale())
+            .is_some()
+    }) || state
+        .value_handle
+        .is_some_and(|h| h.grabs(&state.camera, bounds, at, grab));
+    if on_handle || state.view_cube_rect(bounds).contains(at) {
+        return false;
+    }
+    if active_sketch.is_some() {
+        sketch_empty_at(state, active_sketch, at, bounds)
+    } else {
+        pick_list::candidates(state, sketches, mesh, at, bounds).is_empty()
+    }
+}
+
 /// Drops the drag in progress without committing it: the first click of a drawn shape, the
 /// moves of a point or curve drag, a grabbed handle or dimension.
 fn drop_drag(state: &mut ModelingViewportState) {
@@ -578,6 +727,7 @@ fn drop_drag(state: &mut ModelingViewportState) {
     state.part_drag = None;
     state.dimension_drag = None;
     state.view_cube_press = None;
+    state.box_drag = None;
 }
 
 /// Places the drag handle on the drafted step's number outside sketch mode, else on the selection whose tool is offered.

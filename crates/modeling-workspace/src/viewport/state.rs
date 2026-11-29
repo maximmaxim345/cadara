@@ -187,6 +187,15 @@ pub struct ModelingViewportState {
     pub last_tool: SketchTool,
     /// Selected sketch points and entities (Select tool).
     pub sketch_selection: Vec<SketchPick>,
+    /// The sketch selection came from a box, which adds to a pick field instead of toggling.
+    pub sketch_boxed: bool,
+    /// A press held on the view, which draws a box once held on empty space.
+    pub box_hold: Option<super::box_select::BoxHold>,
+    pub box_drag: Option<super::box_select::BoxDrag>,
+    /// The next drag draws a box from wherever it starts, set by the application's Box select.
+    pub box_next: bool,
+    /// A field that takes one pick picks in sketch mode, so no box draws, set by the application.
+    pub single_pick: bool,
     /// Picks of the armed constraint, in pick order.
     pub constraint_picks: Vec<SketchPick>,
     /// Constraints completed by picking, drained by the application.
@@ -530,6 +539,16 @@ impl ModelingViewportState {
         true
     }
 
+    /// Drops the box being dragged, ending its press. `false` when none is.
+    pub fn cancel_box(&mut self) -> bool {
+        if self.box_drag.take().is_none() {
+            return false;
+        }
+        self.box_next = false;
+        self.release_pointer();
+        true
+    }
+
     /// Drops a part drag without committing it, ending its press. `false` when none is live.
     pub fn cancel_part_drag(&mut self) -> bool {
         if self.part_drag.is_none() {
@@ -568,6 +587,8 @@ impl ModelingViewportState {
         self.manipulator_drag = None;
         self.value_drag = None;
         self.part_drag = None;
+        self.box_hold = None;
+        self.box_drag = None;
         self.pick_list = None;
     }
 

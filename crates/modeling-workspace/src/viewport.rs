@@ -2,6 +2,7 @@ use computegraph::{node, ComputeGraph};
 use viewport::{ProjectState, RenderNodePorts, SceneGraphBuilder, UpdateNodePorts};
 
 pub mod axis_pick;
+pub mod box_select;
 pub mod calibration;
 pub mod camera;
 pub mod constrain;

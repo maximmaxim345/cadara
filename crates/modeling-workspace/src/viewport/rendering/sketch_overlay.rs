@@ -63,6 +63,10 @@ fn sketch_stroke(
         Stroke::Selected
     } else if state.sketch_hover.as_ref() == Some(pick)
         || state.highlighted.contains(pick)
+        || state
+            .box_drag
+            .as_ref()
+            .is_some_and(|b| b.picks.sketch.contains(pick))
         || in_hovered_region(state, pick)
     {
         Stroke::Hovered

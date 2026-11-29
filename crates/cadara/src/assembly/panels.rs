@@ -41,6 +41,13 @@ pub const fn joint_icon(kind: JointKind) -> icara::Icon {
 }
 
 impl AssemblyWorkspace {
+    pub(crate) fn several_selected(cx: &ViewCx<'_>) -> bool {
+        cx.viewport
+            .state
+            .plugin_state::<ModelingViewportState>()
+            .is_some_and(|s| s.selected_parts.len() > 1)
+    }
+
     /// The one instance selected as a whole part in the view or in its row.
     pub(crate) fn selected_instance(cx: &ViewCx<'_>) -> Option<Uuid> {
         let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;

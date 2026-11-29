@@ -423,6 +423,22 @@ pub(super) fn sketch_snap_at(
     Some((*step_id, hit))
 }
 
+/// Whether a Select click at `position` in the edited sketch picks nothing.
+pub(super) fn sketch_empty_at(
+    state: &ModelingViewportState,
+    active_sketch: Option<&(Uuid, Sketch, ResolvedFrame)>,
+    position: iced::Point,
+    bounds: iced::Rectangle,
+) -> bool {
+    let (Some((_, hit)), Some((_, cursor))) = (
+        sketch_snap_at(state, active_sketch, position, bounds),
+        plane_cursor(state, active_sketch, position, bounds),
+    ) else {
+        return true;
+    };
+    pick_at(&hit, cursor.pos, cursor.px_per_world).is_none()
+}
+
 /// What a selecting or constraining click on `hit` picks.
 fn sketch_pick_at(
     state: &mut ModelingViewportState,
@@ -611,6 +627,7 @@ pub(super) fn handle_left_release(
 
 /// A Select-tool click toggles the snapped element, a miss clears.
 fn toggle_sketch_pick(state: &mut ModelingViewportState, pick: Option<SketchPick>) {
+    state.sketch_boxed = false;
     match pick {
         Some(pick) => {
             if let Some(index) = state.sketch_selection.iter().position(|p| *p == pick) {

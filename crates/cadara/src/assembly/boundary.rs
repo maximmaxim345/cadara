@@ -268,7 +268,10 @@ impl AssemblyWorkspace {
     /// the pick field, then an unchanged dialog. Only Cancel discards a
     /// changed draft, which Esc says.
     fn escape_key(&mut self, cx: &mut Cx<'_>) {
-        if Self::cancel_part_drag(cx) || self.cancel_manipulator_drag(cx) {
+        if Self::cancel_part_drag(cx)
+            || self.cancel_manipulator_drag(cx)
+            || crate::box_select::cancel_box(cx.viewport)
+        {
             return;
         }
         if self.export.take().is_some()
@@ -291,8 +294,16 @@ impl AssemblyWorkspace {
             SectionEscape::BackedOut => return,
             SectionEscape::NotOpen => {}
         }
+        if crate::box_select::end_box_next(cx.viewport) {
+            return;
+        }
         let drafting = Self::draft(&cx.read());
-        if drafting.is_none() && Self::selected_instance(&cx.read()).is_some() {
+        let parts = cx
+            .viewport
+            .state
+            .plugin_state::<ModelingViewportState>()
+            .is_some_and(|s| !s.selected_parts.is_empty());
+        if drafting.is_none() && (parts || Self::selected_instance(&cx.read()).is_some()) {
             Self::select_instance(&cx.read(), None);
             return;
         }
@@ -552,6 +563,7 @@ impl AssemblyWorkspace {
         let busy_tip = (!free).then_some(OPEN_DIALOG_TIP);
         let instances = Self::assembly(cx).instances();
         let selected = Self::selected_instance(cx);
+        let several = Self::several_selected(cx);
         let grounded = selected
             .and_then(|id| Self::assembly(cx).instance(id))
             .is_some_and(|i| i.grounded);
@@ -606,6 +618,7 @@ impl AssemblyWorkspace {
                 .key("M")
                 .tip(match (free, selected) {
                     (false, _) => busy_tip.map(String::from),
+                    (true, None) if several => Some("Select one part to move it".into()),
                     (true, None) => Some("Select a part to move it".into()),
                     (true, Some(_)) => move_blocker.clone(),
                 })
@@ -622,10 +635,12 @@ impl AssemblyWorkspace {
                 )
                 .pressed(free && grounded)
                 .key("G")
-                .tip(if free {
-                    selected.is_none().then_some("Select a part to ground it")
-                } else {
+                .tip(if !free {
                     busy_tip
+                } else if several {
+                    Some("Select one part to ground it")
+                } else {
+                    selected.is_none().then_some("Select a part to ground it")
                 })
                 .fit(if free {
                     icara::Fit::Partial
@@ -689,6 +704,7 @@ impl AssemblyWorkspace {
             annotations: vec![
                 container(self.snap_overlay(cx)).into(),
                 container(self.lock_mark(cx)).into(),
+                container(crate::box_select::overlay(cx.viewport)).into(),
                 container(
                     self.analysis
                         .measure_overlay(cx.viewport, UNITS)

@@ -49,6 +49,8 @@ pub enum AnalysisMessage {
     ToggleViewMenu,
     /// The pointer moved over the `View` menu.
     HoverViewMenu,
+    /// The next drag in the view draws a box from wherever it starts.
+    BoxSelect,
 }
 
 impl Analysis {
@@ -92,6 +94,7 @@ impl Analysis {
             AnalysisMessage::ToggleMeasure => self.toggle_measure(viewport),
             AnalysisMessage::FitView => state(ModelingViewportState::fit_all),
             AnalysisMessage::LookAt => state(ModelingViewportState::look_at_sketch),
+            AnalysisMessage::BoxSelect => state(|s| s.box_next = true),
             AnalysisMessage::ToggleProjection => state(ModelingViewportState::toggle_projection),
             AnalysisMessage::SetView(view) => {
                 viewport
@@ -282,6 +285,7 @@ pub fn debug_message(name: &str, arg: &str, sections: &[SectionView]) -> Option<
         "fit" => AnalysisMessage::FitView,
         "projection" => AnalysisMessage::ToggleProjection,
         "lookat" => AnalysisMessage::LookAt,
+        "boxselect" => AnalysisMessage::BoxSelect,
         "viewmenu" => AnalysisMessage::ToggleViewMenu,
         "perspective" => AnalysisMessage::SetOrthographic(false),
         "orthographic" => AnalysisMessage::SetOrthographic(true),

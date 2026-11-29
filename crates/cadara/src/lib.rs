@@ -9,6 +9,7 @@ use std::sync::Arc;
 
 mod analysis;
 mod assembly;
+mod box_select;
 #[cfg(not(target_arch = "wasm32"))]
 mod debug_commands;
 #[cfg(not(target_arch = "wasm32"))]

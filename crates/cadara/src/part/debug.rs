@@ -342,6 +342,7 @@ impl PartWorkspace {
         }
         if let Some(s) = state {
             lines.push(format!("debug dump hovered: {:?}", s.hovered));
+            lines.push(crate::box_select::dump(&s));
             lines.push(format!(
                 "debug dump axis: shown={:?} hover={:?} draft={:?}",
                 s.shown_axis,

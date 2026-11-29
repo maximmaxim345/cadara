@@ -207,6 +207,7 @@ impl PartWorkspace {
                         .map(|overlay| overlay.map(Message::Analysis)),
                 )
                 .into(),
+                container(crate::box_select::overlay(cx.viewport)).into(),
             ],
             empty_state: empty.then(|| {
                 icara::empty_state(

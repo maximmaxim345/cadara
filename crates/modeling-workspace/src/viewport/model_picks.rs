@@ -269,7 +269,7 @@ fn snap_of(
         .or_else(|| nearest(snaps))
 }
 
-fn face_pick(face: &PickableFace) -> SelectedPick {
+pub(super) fn face_pick(face: &PickableFace) -> SelectedPick {
     SelectedPick {
         name: face.name.clone(),
         kind: modeling_module::topo::name::SubshapeKind::Face,
@@ -339,7 +339,7 @@ fn face_snaps(mesh: &RichMesh, face: &PickableFace) -> Vec<SnapPick> {
         .collect()
 }
 
-fn edge_pick(edge: &PickableEdge) -> SelectedPick {
+pub(super) fn edge_pick(edge: &PickableEdge) -> SelectedPick {
     SelectedPick {
         name: edge.name.clone(),
         kind: modeling_module::topo::name::SubshapeKind::Edge,

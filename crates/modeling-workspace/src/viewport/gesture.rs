@@ -12,6 +12,8 @@ pub const MOUSE_SLOP: f32 = 4.0;
 pub const TOUCH_SLOP: f32 = 10.0;
 /// How long a press stays in place before it counts as a long press.
 pub const LONG_PRESS: Duration = Duration::from_millis(500);
+/// How long a press on empty space stays in place before a drag from it draws a box.
+pub const BOX_HOLD: Duration = Duration::from_millis(400);
 /// Longest time between the taps of a double tap.
 pub const DOUBLE_TAP: Duration = Duration::from_millis(300);
 /// Farthest the second tap of a double tap lands from the first.
@@ -236,6 +238,15 @@ impl Recognizer {
     pub fn waiting(&self) -> bool {
         self.press
             .is_some_and(|p| p.held == Held::Primary && !p.dragging && !p.long)
+    }
+
+    /// The primary press that has not travelled past the slop: where it went
+    /// down and its first frame, `None` until it was drawn.
+    #[must_use]
+    pub fn hold(&self) -> Option<(Point, Option<Instant>)> {
+        self.press
+            .filter(|p| p.held == Held::Primary && !p.dragging)
+            .map(|p| (p.from, p.since))
     }
 
     /// Forgets the presses in progress, for a view that misses their release.

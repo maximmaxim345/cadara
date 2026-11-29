@@ -466,11 +466,15 @@ impl PartWorkspace {
                 self.blink_prompt();
             }
         }
-        let picks = cx
+        // A box adds what the field takes and passes over the rest, a click toggles its pick.
+        let (picks, boxed) = cx
             .viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                std::mem::take(&mut s.sketch_selection)
+                (
+                    std::mem::take(&mut s.sketch_selection),
+                    std::mem::take(&mut s.sketch_boxed),
+                )
             })
             .unwrap_or_default();
         for pick in picks {
@@ -479,17 +483,21 @@ impl PartWorkspace {
             {
                 Some(Ok(pick)) => pick,
                 refused => {
-                    if let Some(Err(Some(reason))) = refused {
-                        self.notify(reason);
+                    if !boxed {
+                        if let Some(Err(Some(reason))) = refused {
+                            self.notify(reason);
+                        }
+                        self.blink_prompt();
                     }
-                    self.blink_prompt();
                     continue;
                 }
             };
             Self::change_pattern(cx, |edit| match (field, pick) {
                 (PatternField::Curves, SketchPick::Entity(id)) => {
                     if let Some(at) = edit.pattern.sources.iter().position(|s| *s == id) {
-                        edit.pattern.sources.remove(at);
+                        if !boxed {
+                            edit.pattern.sources.remove(at);
+                        }
                     } else {
                         edit.pattern.sources.push(id);
                     }
@@ -507,7 +515,22 @@ impl PartWorkspace {
 
     /// Shows the dialog's curves and references in the view. Runs after every message.
     pub(crate) fn sync_pattern_highlight(&self, cx: &ViewCx<'_>) {
-        let Some(edit) = Self::pattern_draft(cx) else {
+        let edit = Self::pattern_draft(cx);
+        let single = edit.is_some()
+            && self
+                .pattern_field
+                .is_some_and(|f| f != PatternField::Curves);
+        if cx
+            .viewport
+            .state
+            .plugin_state::<ModelingViewportState>()
+            .is_some_and(|s| s.single_pick != single)
+        {
+            cx.viewport
+                .state
+                .with_plugin_state_mut(|s: &mut ModelingViewportState| s.single_pick = single);
+        }
+        let Some(edit) = edit else {
             return;
         };
         let mut picks: Vec<SketchPick> = edit

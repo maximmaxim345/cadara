@@ -259,6 +259,7 @@ impl AssemblyWorkspace {
                     pick.point.kind
                 ));
             }
+            lines.push(crate::box_select::dump(state));
             lines.push(format!(
                 "debug dump manipulator: {:?} drag={:?} selected={:?} scene={:?} frame={:?}",
                 state.manipulator,

@@ -31,7 +31,12 @@ pub(super) fn idle_through_strokes(
         .map(|(id, polyline)| {
             let stroke = if state.picked_curves.contains(id) {
                 Stroke::Selected
-            } else if state.hovered_curve.as_ref() == Some(id) {
+            } else if state.hovered_curve.as_ref() == Some(id)
+                || state
+                    .box_drag
+                    .as_ref()
+                    .is_some_and(|b| b.picks.curves.contains(id))
+            {
                 Stroke::Hovered
             } else {
                 Stroke::Idle
@@ -126,7 +131,12 @@ pub(super) fn idle_pick_strokes(
     for (id, polyline) in sketch.idle_curve_ids.iter().zip(&sketch.idle_curves) {
         let stroke = if state.picked_curves.contains(id) {
             Stroke::Selected
-        } else if state.hovered_curve.as_ref() == Some(id) {
+        } else if state.hovered_curve.as_ref() == Some(id)
+            || state
+                .box_drag
+                .as_ref()
+                .is_some_and(|b| b.picks.curves.contains(id))
+        {
             Stroke::Hovered
         } else {
             continue;
@@ -141,16 +151,25 @@ pub(super) fn idle_pick_strokes(
             matches!(p, crate::viewport::state::PointPick::Sketch { sketch, point }
                 if sketch == sketch_id && point == point_id)
         });
-        if picked {
-            strokes.push((
-                Stroke::Selected,
-                vec![Segment {
-                    a: *at,
-                    b: *at,
-                    width: Stroke::Selected.dot_width(),
-                }],
-            ));
-        }
+        let boxed = state
+            .box_drag
+            .as_ref()
+            .is_some_and(|b| b.picks.points.contains(&(*sketch_id, *point_id)));
+        let stroke = if picked {
+            Stroke::Selected
+        } else if boxed {
+            Stroke::Hovered
+        } else {
+            continue;
+        };
+        strokes.push((
+            stroke,
+            vec![Segment {
+                a: *at,
+                b: *at,
+                width: stroke.dot_width(),
+            }],
+        ));
     }
     for pick in &state.picked_points {
         if let crate::viewport::state::PointPick::Face { at, .. } = pick {

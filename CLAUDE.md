@@ -207,6 +207,28 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   framing, Fit, a view cube turn, a sketch aligning, a wheel zoom) the
   hover is computed again where the pointer rests, once per camera change
   and not while a button is down (`hover_camera`).
+- Box selection (`viewport/box_select.rs`, `docs/specs/ux-core.md`
+  section 1.7): a press on empty space (nothing a click picks, no handle,
+  not the view cube) held in place for 0.4 s (`gesture::BOX_HOLD`) shows a
+  dashed square with a ring that fills (from 0.1 s in, so a click shows
+  none), and a drag from there draws a box, while travel before the ring
+  fills pans. Cmd drag (Ctrl off macOS) from empty space draws one without
+  the hold, and `AnalysisMessage::BoxSelect` (`msg boxselect`,
+  `ModelingViewportState::box_next`) makes the next drag draw one from
+  wherever it starts. Dragged right it has a solid `ACCENT` outline and
+  takes what lies fully inside it, dragged left a dashed `SUCCESS` one and
+  also takes what it crosses, faces and edges only where the view shows
+  them (a depth grid of the view taken when the box starts), and what it
+  takes draws hovered while it drags. The release replaces the selection,
+  Shift adds, a pick field always adds (the sketch pattern dialog's Curves
+  field passes over what it can't copy), and a release of the held press
+  in place keeps the selection. It takes points and curves without the
+  origin and axes in sketch mode, only with Select armed, faces and edges
+  in a Part, whole parts in an Assembly (`selected_parts`), and the picks
+  of a field taking several (edges, faces, regions, curves, sketch points,
+  for Profiles planar faces and regions), none while Plane, Axis, Snaps,
+  Measure or Calibrate pick. Esc or a second finger cancels it, and it
+  counts as a drag (`dragging`).
 - A double click or double tap within 300 ms and 10 px on empty space
   fits the scene. On a face it opens the step that made the face, on a
   sketch region or curve that sketch, like a double click on its Design
@@ -1075,10 +1097,14 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   showing as numbered chips (`constrain::next_picks`), and a two-finger
   undo notice shows above it.
 - Esc backs out one level per press: it closes an open pick list, then
-  puts back the number being typed into (its value box or dialog field), then cancels a handle drag
-  (a drafted value returns to where the drag found it, a draft the drag
-  opened closes), then cancels a point or curve drag, then ends a running Line chain, then ends the active tool, then clears the selection, then stops the active pick
-  field, then closes the open dialog. A draft with changes (a sketch, a step dialog, the sketch pattern
+  cancels a box being dragged, then puts back the number being typed into
+  (its value box or dialog field), then cancels a handle drag (a drafted
+  value returns to where the drag found it, a draft the drag opened
+  closes), then cancels a point or curve drag, then ends a running Line
+  chain, then ends the active tool, then Box select chosen for the next
+  drag, then clears the selection, then stops the active pick field, then
+  closes the open dialog. A draft with changes (a sketch, a step dialog,
+  the sketch pattern
   dialog, a section or an Assembly draft) never closes on Esc, only Cancel
   discards it, and that Esc shows "Press Cancel to discard the changes" at
   the bottom. The
