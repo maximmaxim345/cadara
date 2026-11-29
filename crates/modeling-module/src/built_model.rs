@@ -298,10 +298,16 @@ impl BuiltModel {
         face_frame(&self.names, reference, hint)
     }
 
-    /// Semantic references to the boundary edges of the given faces.
+    /// Semantic references to the boundary edges of the given faces, without the smooth ones of a face that has sharp ones.
     #[must_use]
     pub fn face_boundary_edges(&self, faces: &[crate::topo::name::Fingerprint]) -> Vec<TopoRef> {
         let around = self.names.neighbors(&self.shape);
+        let smooth: std::collections::HashSet<u64> = self
+            .shape
+            .smooth_edges()
+            .iter()
+            .map(Shape::identity_hash)
+            .collect();
         let mut refs: Vec<TopoRef> = Vec::new();
         for face in self.shape.faces() {
             let sub = Shape::from_face(&face);
@@ -312,11 +318,18 @@ impl BuiltModel {
             {
                 continue;
             }
-            for edge in sub.edges() {
-                if face.is_seam(&edge) {
-                    continue;
-                }
-                let Some(reference) = around.reference(&Shape::from_edge(&edge)) else {
+            let edges: Vec<_> = sub.edges().filter(|e| !face.is_seam(e)).collect();
+            let sharp: Vec<_> = edges
+                .iter()
+                .filter(|e| !smooth.contains(&Shape::from_edge(e).identity_hash()))
+                .collect();
+            let edges = if sharp.is_empty() {
+                edges.iter().collect()
+            } else {
+                sharp
+            };
+            for edge in edges {
+                let Some(reference) = around.reference(&Shape::from_edge(edge)) else {
                     continue;
                 };
                 if refs.iter().all(|r| r.fingerprint != reference.fingerprint) {

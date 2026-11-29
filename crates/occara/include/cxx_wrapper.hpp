@@ -410,6 +410,10 @@ inline bool Shape_is_smooth_edge(const Shape& s, const Edge& edge) {
     return s.is_smooth_edge(edge);
 }
 
+inline std::unique_ptr<ShapeList> Shape_smooth_edges(const Shape& s) {
+    return std::make_unique<ShapeList>(s.smooth_edges());
+}
+
 inline std::uint64_t Shape_identity_hash(const Shape& s) {
     return std::hash<TopoDS_Shape>{}(s.shape);
 }

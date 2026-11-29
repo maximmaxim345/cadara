@@ -407,6 +407,24 @@ bool Shape::is_smooth_edge(const Edge &edge) const {
                                 TopoDS::Face(owners->Last()));
 }
 
+ShapeList Shape::smooth_edges() const {
+  TopTools_IndexedDataMapOfShapeListOfShape faces;
+  TopExp::MapShapesAndAncestors(shape, TopAbs_EDGE, TopAbs_FACE, faces);
+  ShapeList list;
+  for (int i = 1; i <= faces.Extent(); ++i) {
+    const TopTools_ListOfShape &owners = faces(i);
+    if (owners.IsEmpty()) {
+      continue;
+    }
+    const TopoDS_Edge &edge = TopoDS::Edge(faces.FindKey(i));
+    if (ChFi3d::IsTangentFaces(edge, TopoDS::Face(owners.First()),
+                               TopoDS::Face(owners.Last()))) {
+      list.shapes.push_back(Shape{edge});
+    }
+  }
+  return list;
+}
+
 Shape Shape::from_face(const Face &face) { return Shape{face.face}; }
 
 Shape Shape::from_edge(const Edge &edge) { return Shape{edge.edge}; }

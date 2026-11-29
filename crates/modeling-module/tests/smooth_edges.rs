@@ -202,3 +202,27 @@ fn a_fillet_seeded_from_a_cylinder_face_takes_its_rims_without_the_seam() {
     let built = pd.build();
     assert_eq!((built.errors, built.warnings), (vec![], vec![]));
 }
+
+#[test]
+fn a_fillet_seeded_from_a_face_beside_a_fillet_takes_its_sharp_edges_only() {
+    let mut pd = rounded_cube();
+    let built = pd.build();
+    let back = built
+        .shape
+        .faces()
+        .map(|f| NameRegistry::fingerprint(&Shape::from_face(&f)))
+        .find(|f| (f.centroid[1] - 2.0).abs() < 1e-6 && f.centroid[0] < 1.0)
+        .expect("the box has a back face beside the fillet");
+    let edges = built.face_boundary_edges(&[back]);
+    assert_eq!(edges.len(), 3);
+    add(
+        &mut pd,
+        4,
+        ModelingOperation::Fillet(Fillet {
+            radius: 0.1,
+            target: FilletTarget::Edges(edges),
+        }),
+    );
+    let built = pd.build();
+    assert_eq!((built.errors, built.warnings), (vec![], vec![]));
+}

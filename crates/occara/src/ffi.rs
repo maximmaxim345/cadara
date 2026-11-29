@@ -465,6 +465,8 @@ pub mod ffi {
         #[namespace = "occara::shape"]
         fn Shape_is_smooth_edge(shape: &Shape, edge: &Edge) -> bool;
         #[namespace = "occara::shape"]
+        fn Shape_smooth_edges(shape: &Shape) -> UniquePtr<ShapeList>;
+        #[namespace = "occara::shape"]
         fn Shape_identity_hash(shape: &Shape) -> u64;
 
         #[namespace = "occara::shape"]

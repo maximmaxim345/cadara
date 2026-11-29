@@ -137,6 +137,7 @@ struct Shape {
   // intersection. Empty when either cut fails.
   ShapeList differences(const Shape &other) const;
   bool is_smooth_edge(const Edge &edge) const;
+  ShapeList smooth_edges() const;
 
   static Shape from_face(const Face &face);
   static Shape from_edge(const Edge &edge);
