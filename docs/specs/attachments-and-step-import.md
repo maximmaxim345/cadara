@@ -158,7 +158,8 @@ it shows a read-only dialog with the file name and its size.
   returning C's failure values, since reading STEP from memory never uses
   them.
 - Part names that OCCT's own writer puts on unnamed parts ("Open CASCADE
-  STEP translator …") count as no name, so our exports import numbered.
+  STEP translator …") count as no name, so files without names import
+  numbered.
 - `BRepAlgoAPI_Defeaturing` is in `TKBO`, which both builds already link.
   Direct edits stay out of scope.
 

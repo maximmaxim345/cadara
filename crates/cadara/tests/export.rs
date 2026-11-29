@@ -1,6 +1,6 @@
 use assembly_module::assembly::{AssemblyTransaction, Instance, InstanceTarget};
 use assembly_module::AssemblyModule;
-use cadara_lib::export::{assembly_shape, write, Choices, Format};
+use cadara_lib::export::{assembly_product, write, Choices, Format};
 use model_cache::ModelCache;
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::sketch::{
@@ -97,7 +97,14 @@ impl Fixture {
         part
     }
 
-    fn place(&mut self, assembly: DataId, id: u128, source: DataId, placement: Placement) {
+    fn place(
+        &mut self,
+        assembly: DataId,
+        id: u128,
+        source: DataId,
+        name: &str,
+        placement: Placement,
+    ) {
         let view = self.view();
         let data = view.open_data_by_id::<AssemblyModule>(assembly).unwrap();
         let mut cb = ChangeBuilder::from(&data);
@@ -106,7 +113,7 @@ impl Fixture {
                 id: Uuid::from_u128(id),
                 source,
                 target: InstanceTarget::Whole,
-                name: String::new(),
+                name: name.into(),
                 placement,
                 grounded: false,
             }),
@@ -116,8 +123,8 @@ impl Fixture {
     }
 }
 
-#[test]
-fn a_step_export_holds_each_instance_as_a_solid_where_it_is_placed() {
+/// Two unnamed cubes, and a sub-assembly placing a cube named Lid, at their placements.
+fn table() -> (Fixture, DataId) {
     let mut reg = ModuleRegistry::new();
     reg.register::<ModelingModule>();
     reg.register_references::<AssemblyModule>();
@@ -126,44 +133,110 @@ fn a_step_export_holds_each_instance_as_a_solid_where_it_is_placed() {
         project: Project::new(),
     };
     let cube = f.cube();
-    let assembly = f.document::<AssemblyModule>("/assembly");
-    f.place(assembly, 1, cube, Placement::default());
+    let assembly = f.document::<AssemblyModule>("/table");
+    f.place(assembly, 1, cube, "", Placement::default());
     f.place(
         assembly,
         2,
         cube,
+        "",
         Placement {
             translation: [5.0, 2.0, 3.0],
             rotation_deg: [0.0, 0.0, 90.0],
         },
     );
+    let sub = f.document::<AssemblyModule>("/sub");
+    let at = |translation| Placement {
+        translation,
+        rotation_deg: [0.0; 3],
+    };
+    f.place(sub, 3, cube, "Lid", at([0.0, 0.0, 10.0]));
+    f.place(assembly, 4, sub, "", at([20.0, 0.0, 0.0]));
+    (f, assembly)
+}
 
-    let shape = assembly_shape(&ModelCache::new(), &f.view(), assembly).unwrap();
-    let path = std::env::temp_dir().join(format!("cadara-export-{}.step", std::process::id()));
+/// Writes the table as `format` and reads it back.
+fn export(format: Format) -> Vec<u8> {
+    let (f, assembly) = table();
+    let product = assembly_product(&ModelCache::new(), &f.view(), assembly).unwrap();
+    let path =
+        std::env::temp_dir().join(format!("cadara-export-{}-{format:?}", std::process::id()));
     let choices = Choices {
-        format: Format::Step,
+        format,
         ..Choices::default()
     };
-    write(&shape, choices, &path).unwrap();
+    write(&product, choices, &path).unwrap();
     let file = std::fs::read(&path).unwrap();
     std::fs::remove_file(&path).unwrap();
+    file
+}
 
-    let mut bounds: Vec<([f64; 3], [f64; 3])> = occara::step::read(&file)
-        .unwrap()
-        .solids
-        .iter()
-        .map(|solid| solid.shape.bounding_box().unwrap())
-        .collect();
-    bounds.sort_by(|a, b| a.0[0].total_cmp(&b.0[0]));
-    let expected = [
-        ([0.0, 0.0, 0.0], [1.0, 1.0, 1.0]),
-        ([4.0, 2.0, 3.0], [5.0, 3.0, 4.0]),
-    ];
-    assert_eq!(bounds.len(), expected.len(), "{bounds:?}");
-    for ((min, max), (expected_min, expected_max)) in bounds.iter().zip(expected) {
+const PLACED: [(&str, [f64; 3]); 3] = [
+    ("cube 1", [0.0, 0.0, 0.0]),
+    ("cube 2", [4.0, 2.0, 3.0]),
+    ("Lid", [20.0, 0.0, 10.0]),
+];
+
+fn assert_placed(mut solids: Vec<(String, [f64; 3])>) {
+    solids.sort_by(|a, b| a.1[0].total_cmp(&b.1[0]));
+    assert_eq!(solids.len(), PLACED.len(), "{solids:?}");
+    for ((name, min), (expected_name, expected_min)) in solids.iter().zip(PLACED) {
+        assert_eq!(name, expected_name, "{solids:?}");
         for axis in 0..3 {
-            assert!((min[axis] - expected_min[axis]).abs() < 1e-3, "{bounds:?}");
-            assert!((max[axis] - expected_max[axis]).abs() < 1e-3, "{bounds:?}");
+            assert!((min[axis] - expected_min[axis]).abs() < 1e-3, "{solids:?}");
         }
     }
+}
+
+#[test]
+fn a_step_export_names_each_instance_where_it_is_placed() {
+    let file = export(Format::Step);
+    assert_placed(
+        occara::step::read(&file)
+            .unwrap()
+            .solids
+            .iter()
+            .map(|solid| {
+                (
+                    solid.name.clone().unwrap_or_default(),
+                    solid.shape.bounding_box().unwrap().0,
+                )
+            })
+            .collect(),
+    );
+    let text = String::from_utf8_lossy(&file);
+    assert!(text.contains("'table'") && text.contains("'sub'"), "{text}");
+}
+
+#[test]
+fn a_three_mf_export_names_each_instance_where_it_is_placed() {
+    let file = export(Format::ThreeMf);
+    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(file)).unwrap();
+    let mut model = String::new();
+    std::io::Read::read_to_string(
+        &mut archive.by_name("3D/3dmodel.model").unwrap(),
+        &mut model,
+    )
+    .unwrap();
+    let attribute = |tag: &str, name: &str| -> f64 {
+        let start = tag.find(&format!("{name}=\"")).unwrap() + name.len() + 2;
+        tag[start..].split('"').next().unwrap().parse().unwrap()
+    };
+    assert_placed(
+        model
+            .split("<object ")
+            .skip(1)
+            .map(|object| {
+                let name = object.split("name=\"").nth(1).unwrap().split('"').next();
+                let min = object
+                    .split("<vertex ")
+                    .skip(1)
+                    .fold([f64::MAX; 3], |min, v| {
+                        let at = [attribute(v, "x"), attribute(v, "y"), attribute(v, "z")];
+                        std::array::from_fn(|axis| min[axis].min(at[axis]))
+                    });
+                (name.unwrap().to_owned(), min)
+            })
+            .collect(),
+    );
 }

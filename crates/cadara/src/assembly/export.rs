@@ -36,7 +36,7 @@ impl AssemblyWorkspace {
                     .open_document(cx.document)
                     .map_or_else(|| "Untitled".into(), |d| d.name().into_owned());
                 crate::export::save(&name, choices, || {
-                    crate::export::assembly_shape(&self.cache, cx.view, self.data)
+                    crate::export::assembly_product(&self.cache, cx.view, self.data)
                 })
             }),
             #[cfg(not(target_arch = "wasm32"))]
@@ -45,9 +45,9 @@ impl AssemblyWorkspace {
                     format,
                     ..self.export.take().unwrap_or_default()
                 };
-                crate::export::assembly_shape(&self.cache, cx.view, self.data)
+                crate::export::assembly_product(&self.cache, cx.view, self.data)
                     .ok_or(crate::export::ExportError::Empty)
-                    .and_then(|shape| crate::export::write(&shape, choices, &path))
+                    .and_then(|product| crate::export::write(&product, choices, &path))
                     .map(Some)
             }
             ExportMessage::Close => {

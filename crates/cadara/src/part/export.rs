@@ -74,9 +74,9 @@ impl PartWorkspace {
                     ..dialog.choices
                 };
                 let written = self
-                    .export_solids(&cx.read(), dialog.exported_part())
+                    .export_product(&cx.read(), dialog.exported_part())
                     .ok_or(crate::export::ExportError::Empty)
-                    .and_then(|shape| crate::export::write(&shape, choices, &path));
+                    .and_then(|product| crate::export::write(&product, choices, &path));
                 if let Some(request) = crate::export::outcome(written.map(Some)) {
                     cx.request(request);
                 }
@@ -92,39 +92,33 @@ impl PartWorkspace {
             |part| Self::part_title(&cx.read(), part),
         );
         let saved = crate::export::save(&name, dialog.choices, || {
-            self.export_solids(&cx.read(), dialog.exported_part())
+            self.export_product(&cx.read(), dialog.exported_part())
         });
         if let Some(request) = crate::export::outcome(saved) {
             cx.request(request);
         }
     }
 
-    /// The solids of the visible parts or of one part, `None` when there are none.
-    fn export_solids(
+    /// The visible parts or one part, named as the Parts panel names them, `None` when there are none.
+    fn export_product(
         &self,
         cx: &ViewCx<'_>,
         part: Option<&PartId>,
-    ) -> Option<occara::shape::Shape> {
+    ) -> Option<occara::step::Product> {
         let hidden = &cx
             .view
             .open_data_by_id::<ModelingModule>(cx.data)?
             .session_data
             .hidden_parts;
         let built = self.cache.built(cx.view, cx.data).ok()?;
-        let shown =
-            |body: &&modeling_module::body::Body| !hidden.contains(&PartId::Body(body.id.clone()));
-        let shape = match part {
-            Some(PartId::Body(id)) => built.bodies.iter().find(|b| b.id == *id)?.shape.clone(),
-            None if !built.bodies.iter().all(|b| shown(&b)) => {
-                let mut visible = occara::shape::Compound::builder();
-                for body in built.bodies.iter().filter(shown) {
-                    visible.add(&body.shape);
-                }
-                visible.build()
-            }
-            None => built.shape.clone(),
-        };
-        (!shape.solids().is_empty()).then_some(shape)
+        let bodies = built.bodies.iter().filter(|body| match part {
+            Some(PartId::Body(id)) => body.id == *id,
+            None => !hidden.contains(&PartId::Body(body.id.clone())),
+        });
+        crate::export::bundle(
+            Self::document_name(cx),
+            crate::export::named_bodies(cx.view, cx.data, bodies),
+        )
     }
 
     /// The Export dialog, centered over the document.

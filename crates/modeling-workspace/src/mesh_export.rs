@@ -64,6 +64,17 @@ impl Triangles {
             .collect();
         result
     }
+
+    /// These triangles moved by `location`.
+    #[must_use]
+    pub fn placed(mut self, location: &occara::step::Location) -> Self {
+        for vertex in &mut self.vertices {
+            let [x, y, z] = vertex.map(f64::from);
+            *vertex =
+                location.map(|[a, b, c, d]| a.mul_add(x, b.mul_add(y, c.mul_add(z, d))) as f32);
+        }
+        self
+    }
 }
 
 /// Binary STL of all `parts` in one file.
@@ -102,9 +113,9 @@ fn normal(a: [f32; 3], b: [f32; 3], c: [f32; 3]) -> [f32; 3] {
         .into()
 }
 
-/// 3MF package with one object per part.
+/// 3MF package with one object per part, named by its name.
 #[must_use]
-pub fn three_mf(parts: &[Triangles]) -> Vec<u8> {
+pub fn three_mf(parts: &[(String, Triangles)]) -> Vec<u8> {
     use std::fmt::Write as _;
     let mut model = String::from(concat!(
         r#"<?xml version="1.0" encoding="UTF-8"?>"#,
@@ -112,8 +123,16 @@ pub fn three_mf(parts: &[Triangles]) -> Vec<u8> {
         r#"<model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">"#,
         "\n<resources>\n",
     ));
-    for (id, part) in (1..).zip(parts) {
-        let _ = writeln!(model, r#"<object id="{id}" type="model"><mesh><vertices>"#);
+    for (id, (name, part)) in (1..).zip(parts) {
+        let name = name
+            .replace('&', "&amp;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;")
+            .replace('"', "&quot;");
+        let _ = writeln!(
+            model,
+            r#"<object id="{id}" name="{name}" type="model"><mesh><vertices>"#
+        );
         for [x, y, z] in &part.vertices {
             let _ = writeln!(model, r#"<vertex x="{x}" y="{y}" z="{z}"/>"#);
         }
