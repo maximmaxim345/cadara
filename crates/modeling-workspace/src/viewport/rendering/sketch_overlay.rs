@@ -8,7 +8,7 @@ use super::Vertex;
 use crate::viewport::{
     camera::{Camera, Projection, DEFAULT_VIEW_SIZE},
     dimension_layout, ruler,
-    sketch_mode::tessellate_entity,
+    sketch_mode::{tessellate_entity, PreviewLine},
     state::ModelingViewportState,
     strokes::{Segment, Stroke, StrokeBuffer},
 };
@@ -82,8 +82,8 @@ fn in_hovered_region(
     state.sketch_region_hover.contains(id)
 }
 
-/// Plane axes, dimension leaders, and the tool preview as one line list,
-/// plus the entity polylines as strokes.
+/// Plane axes, dimension leaders, and the tool guides as one line list,
+/// plus the entity and tool curves as strokes.
 fn overlay_line_list(
     active: &crate::viewport::sketch_overlay::ActiveSketchDraw,
     state: &ModelingViewportState,
@@ -141,10 +141,17 @@ fn overlay_line_list(
             strokes.push((stroke, Segment::polyline(&points, stroke.width()).collect()));
         }
     }
-    // Rubber-band preview of the active drawing tool.
-    for pair in state.tool_state.preview.iter().flat_map(|p| p.windows(2)) {
-        segment(pair[0], pair[1]);
+    for (_, guide) in state
+        .tool_state
+        .preview
+        .iter()
+        .filter(|(line, _)| *line == PreviewLine::Guide)
+    {
+        for pair in guide.windows(2) {
+            segment(pair[0], pair[1]);
+        }
     }
+    strokes.extend(tool_curves(active, state, world_per_px));
     if let Some(line) = state.touch_lift {
         let ends = line.map(|p| lift_vec3(&active.frame, p));
         strokes.push((
@@ -183,6 +190,34 @@ fn overlay_line_list(
         ));
     }
     (lines, strokes)
+}
+
+/// The curves the active drawing tool's next click adds, as strokes.
+fn tool_curves(
+    active: &crate::viewport::sketch_overlay::ActiveSketchDraw,
+    state: &ModelingViewportState,
+    world_per_px: f32,
+) -> Vec<(Stroke, Vec<Segment>)> {
+    let width = Stroke::Free.width();
+    state
+        .tool_state
+        .preview
+        .iter()
+        .filter_map(|(line, polyline)| {
+            let points: Vec<glam::Vec3> = polyline
+                .iter()
+                .map(|p| lift_vec3(&active.frame, *p))
+                .collect();
+            let segments = match line {
+                PreviewLine::Curve => Segment::polyline(&points, width).collect(),
+                PreviewLine::Construction => {
+                    Segment::dashed(&points, width, CONSTRUCTION_DASH_PX * world_per_px)
+                }
+                PreviewLine::Guide => return None,
+            };
+            Some((Stroke::Free, segments))
+        })
+        .collect()
 }
 
 /// Dimension line and dashed extension lines of one dimension.

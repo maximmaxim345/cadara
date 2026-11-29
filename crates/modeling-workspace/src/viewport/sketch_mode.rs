@@ -338,13 +338,22 @@ pub struct Placed {
     pub inferred: Vec<(Uuid, Uuid)>,
 }
 
+/// How a polyline of what the next click adds draws.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PreviewLine {
+    Curve,
+    Construction,
+    /// A guide toward a shape the next click doesn't complete.
+    Guide,
+}
+
 /// Clicks accumulated toward the current shape plus what the next click adds.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ToolState {
     /// Points placed toward the current shape.
     pub pending: Vec<Placed>,
     /// Polylines of what the next click adds, for the renderer.
-    pub preview: Vec<Vec<Point2D>>,
+    pub preview: Vec<(PreviewLine, Vec<Point2D>)>,
     /// First point of the line chain being drawn.
     pub chain_start: Option<Uuid>,
     /// Points the line chain passed before its pending end, oldest first.
@@ -1180,14 +1189,24 @@ pub fn tool_hover(
             .changes
             .iter()
             .filter_map(|change| match change {
-                SketchChange::AddEntity { id, .. } => tessellate_entity(drawn, *id, &[], &[]),
+                SketchChange::AddEntity { id, .. } => {
+                    let line = if drawn.construction.contains(id) {
+                        PreviewLine::Construction
+                    } else {
+                        PreviewLine::Curve
+                    };
+                    Some((line, tessellate_entity(drawn, *id, &[], &[])?))
+                }
                 _ => None,
             })
             .collect()
     } else if proposal.guide.is_empty() {
-        vec![proposal.pending.iter().map(|p| p.pos).collect()]
+        vec![(
+            PreviewLine::Guide,
+            proposal.pending.iter().map(|p| p.pos).collect(),
+        )]
     } else {
-        vec![proposal.guide]
+        vec![(PreviewLine::Guide, proposal.guide)]
     };
     proposal.pos
 }
