@@ -132,6 +132,10 @@ pub struct PartWorkspace {
     number_edit: Option<crate::part::value_box::NumberEdit>,
     /// The number of the open step dialog Tab moved typing to.
     number_target: Option<crate::part::numbers::Number>,
+    /// The pointer rests on the Design timeline.
+    timeline_hovered: bool,
+    /// The timeline holds back its tip how to leave the draft until the pointer leaves it.
+    finish_tip_held: bool,
     /// The number whose dialog field has the focus.
     focused_number: Option<crate::part::numbers::Number>,
     /// The drag on the selection's handle in progress.
@@ -192,6 +196,8 @@ impl PartWorkspace {
             solved_sketch: std::cell::RefCell::default(),
             number_edit: None,
             number_target: None,
+            timeline_hovered: false,
+            finish_tip_held: false,
             focused_number: None,
             selection_drag: None,
             zero_rest: None,

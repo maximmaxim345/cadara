@@ -79,6 +79,8 @@ pub enum StepMessage {
     CommitRename,
     SetRollback(Rollback),
     TreeKey(TreeKey),
+    /// The pointer entered or left the timeline.
+    HoverTimeline(bool),
     AcceptStep,
     CancelStep,
 }
@@ -207,6 +209,10 @@ impl PartWorkspace {
             }
             StepMessage::TreeKey(key) => return self.tree_key(cx, *key),
             StepMessage::EditStep(id) => self.edit_step_from_tree(cx, *id),
+            StepMessage::HoverTimeline(hovered) => {
+                self.timeline_hovered = *hovered;
+                self.finish_tip_held &= *hovered;
+            }
             StepMessage::CursorDrag(gap) => {
                 let steps = Self::steps(&cx.read());
                 let rollback = match *gap {
@@ -308,6 +314,7 @@ impl PartWorkspace {
         self.menu = None;
         self.tree_selected = Some(id);
         self.value_input.clear();
+        self.finish_tip_held = self.timeline_hovered;
         if matches!(step.operation, ModelingOperation::Sketch(_)) {
             self.enter_sketch(cx, id);
         } else {
@@ -742,12 +749,16 @@ impl PartWorkspace {
         }
         let body =
             icara::tap_area(timeline).on_press(Message::Step(StepMessage::ClearRowSelection));
-        match draft {
-            Some(draft) if finish_first => {
+        let body = match draft {
+            Some(draft) if finish_first && !self.finish_tip_held => {
                 icara::tooltip(body, format!("Finish or cancel {} first", draft.step.name))
             }
             _ => body.into(),
-        }
+        };
+        iced::widget::mouse_area(body)
+            .on_enter(Message::Step(StepMessage::HoverTimeline(true)))
+            .on_exit(Message::Step(StepMessage::HoverTimeline(false)))
+            .into()
     }
 
     /// One timeline row: glyph, name, and an eye for reference geometry.
