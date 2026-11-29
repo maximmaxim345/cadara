@@ -11,8 +11,8 @@ use modeling_workspace::viewport::state::ModelingViewportState;
 
 /// The text field of the size being typed into.
 const DRAW_SIZE_FIELD: &str = "draw-size";
-/// How far below the shape's first point the values of a shape without area sit, one row each.
-const ROW_PX: f32 = 30.0;
+/// Space between the stacked values of a shape without area, which sit one row each below its first point.
+const ROW_GAP_PX: f32 = 2.0;
 
 #[derive(Debug, Clone)]
 pub enum DrawSizeMessage {
@@ -328,13 +328,15 @@ impl PartWorkspace {
         let rulers: Vec<&Ruler> = sizes.iter().filter_map(|s| s.ruler.as_ref()).collect();
         let mut spots = Self::live_size_spots(cx, &rulers).into_iter();
         let bounds = cx.viewport.bounds();
+        let pill_height = icara::density::height(icara::VALUE_BOX_HEIGHT);
+        let row = pill_height + ROW_GAP_PX;
         let mut layers = vec![];
         for (i, size) in sizes.iter().enumerate() {
             #[allow(clippy::cast_precision_loss)]
             let at = size.ruler.as_ref().map_or_else(
                 || {
                     Self::sketch_to_screen(cx, size.origin)
-                        .map(|p| iced::Point::new(p.x, ROW_PX.mul_add(i as f32 + 1.0, p.y)))
+                        .map(|p| iced::Point::new(p.x, row.mul_add(i as f32 + 1.0, p.y)))
                 },
                 |ruler| Self::dimension_anchor(cx, ruler, spots.next()),
             );
@@ -345,9 +347,15 @@ impl PartWorkspace {
                 || self.size_pill(cx, i, size, target),
                 |text| Self::size_editor(cx, size, text),
             );
+            #[allow(clippy::cast_precision_loss)]
+            let below = if size.ruler.is_none() {
+                (sizes.len() - 1 - i) as f32 * row
+            } else {
+                0.0
+            };
             let left = (at.x + offset.x).min(bounds.width - width).max(0.0);
             let top = (at.y + offset.y)
-                .min(bounds.height - icara::VALUE_BOX_HEIGHT)
+                .min(bounds.height - pill_height - below)
                 .max(0.0);
             layers.push(
                 container(icara::shield(content))
