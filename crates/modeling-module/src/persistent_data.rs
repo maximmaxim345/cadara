@@ -1,5 +1,5 @@
 use crate::body::BodyId;
-use crate::expression::{Expression, Parameter, Units};
+use crate::expression::{Expression, Units};
 use crate::number::{Input, Number};
 use crate::operation::{ModelingOperation, Operation};
 use crate::parameters::Parameters;
@@ -107,7 +107,7 @@ impl PersistentData {
     }
 
     #[must_use]
-    pub fn parameters(&self) -> &[Parameter] {
+    pub const fn parameters(&self) -> &Parameters {
         &self.parameters
     }
 

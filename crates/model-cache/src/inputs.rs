@@ -4,6 +4,7 @@ use crate::reads::Read;
 use crate::{Build, Built, ModelCache};
 use assembly_module::build::{SourceError, Sources};
 use assembly_module::references::insertable;
+use modeling_module::expression::Parameter;
 use modeling_module::inputs::ProjectInputs;
 use modeling_module::persistent_data::BuiltModel;
 use project::{Attachment, AttachmentId, DataId, ProjectView, TrackedProjectView};
@@ -56,6 +57,7 @@ pub struct Inputs<'a> {
     chain: &'a Chain,
     sources: RefCell<Vec<(DataId, Built)>>,
     reads: RefCell<Vec<Read>>,
+    outer: RefCell<Option<OuterRead>>,
 }
 
 impl<'a> Inputs<'a> {
@@ -74,7 +76,13 @@ impl<'a> Inputs<'a> {
             chain,
             sources: RefCell::new(Vec::new()),
             reads: RefCell::new(Vec::new()),
+            outer: RefCell::new(None),
         }
+    }
+
+    /// The outer parameters the build read, `None` when it read none.
+    pub fn take_outer(&self) -> Option<OuterRead> {
+        self.outer.take()
     }
 
     /// The source entries, and the reads of this build and of its sources.
@@ -123,4 +131,41 @@ impl ProjectInputs for Inputs<'_> {
         self.note(Read::Attachment(id));
         self.tracked.attachment(id).cloned()
     }
+
+    fn outer_parameters(&self, names: &[String]) -> Vec<Parameter> {
+        if names.is_empty() {
+            return Vec::new();
+        }
+        self.note(Read::Outer(self.host));
+        let read = OuterRead::new(self.view, self.host, names.to_vec());
+        let values = read.values.clone();
+        *self.outer.borrow_mut() = Some(read);
+        values
+    }
+}
+
+/// The names a part build read from the assembly around it, and what they held.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OuterRead {
+    names: Vec<String>,
+    values: Vec<Parameter>,
+}
+
+impl OuterRead {
+    fn new(view: &ProjectView, part: DataId, names: Vec<String>) -> Self {
+        let values = assembly_module::host_parameters(view, part)
+            .map_or_default(|(_, table)| table.as_outer_of(&names));
+        Self { names, values }
+    }
+
+    /// Whether the names still hold the same in `view`.
+    pub fn holds(&self, view: &ProjectView, part: DataId) -> bool {
+        Self::new(view, part, self.names.clone()) == *self
+    }
+}
+
+/// The parameters of the assembly `part` sits inline in, as the part reads them.
+#[must_use]
+pub fn outer_parameters(view: &ProjectView, part: DataId) -> Vec<Parameter> {
+    assembly_module::host_parameters(view, part).map_or_default(|(_, table)| table.as_outer())
 }

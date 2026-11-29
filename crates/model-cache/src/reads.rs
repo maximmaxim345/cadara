@@ -11,6 +11,8 @@ pub enum Read {
     Data(DataId),
     Session(DataId),
     Attachment(AttachmentId),
+    /// The parameters of the assembly `part` sits inline in.
+    Outer(DataId),
     /// Whether `host` may place `source`.
     Placeable {
         host: DataId,
@@ -38,6 +40,15 @@ impl Read {
             }
             Self::Attachment(id) => {
                 let _ = view.attachment(id);
+            }
+            Self::Outer(part) => {
+                let host = view
+                    .owner_of(part)
+                    .and_then(|document| Some(view.open_document(document)?.primary()));
+                if let Some(assembly) = host.and_then(|h| view.open_data_by_id::<AssemblyModule>(h))
+                {
+                    let _ = assembly.persistent();
+                }
             }
             Self::Placeable { host, source } => {
                 let _ = insertable(view, host, source);

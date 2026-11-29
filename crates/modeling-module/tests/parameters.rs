@@ -114,7 +114,7 @@ fn parameter_uses_follow_parameters_and_skip_inputs_the_step_lost() {
         change: ModelingChange::Extrude(ExtrudeChange::SetExtent(ExtrudeExtent::ThroughAll)),
     });
     assert!(pd.parameter_uses("b", None).is_empty());
-    assert!(pd.resolve(&pd.steps()[1]).is_ok());
+    assert!(pd.resolve(&pd.steps()[1], &[]).is_ok());
 }
 
 #[test]

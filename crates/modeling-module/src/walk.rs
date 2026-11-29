@@ -70,11 +70,13 @@ impl PersistentData {
         hidden: &BTreeSet<PartId>,
     ) -> BuiltModel {
         use crate::session_data::Rollback;
+        let outer = sources.outer_parameters(&self.outer_names(&self.steps));
+        let parameters = self.parameters().scoped(&outer);
         let mut state = WalkState::new(sources, &self.steps);
         if rollback != Rollback::Start {
             for step in &self.steps {
                 if !step.suppressed {
-                    state.apply(&self.resolved(step));
+                    state.apply(&step.resolved(&parameters));
                 }
                 if rollback == Rollback::After(step.id) {
                     break;
@@ -103,6 +105,8 @@ impl PersistentData {
         };
         let mut steps = self.steps.clone();
         draft.splice_into(&mut steps);
+        let outer = sources.outer_parameters(&self.outer_names(&steps));
+        let parameters = self.parameters().scoped(&outer);
         let mut state = WalkState::new(sources, &steps);
         state.preview_step = draft.preview.then_some(draft.step.id);
         state.diff_preview = !session.handle_drag;
@@ -113,12 +117,12 @@ impl PersistentData {
             if step.id == draft.step.id && !draft.preview {
                 // Builds the hidden draft aside so its failure still reaches the dialog.
                 let mut trial = state.clone();
-                trial.apply(&self.resolved(step));
+                trial.apply(&step.resolved(&parameters));
                 state.errors = trial.errors;
                 state.warnings = trial.warnings;
                 break;
             }
-            state.apply(&self.resolved(step));
+            state.apply(&step.resolved(&parameters));
             if step.id == draft.step.id {
                 break;
             }

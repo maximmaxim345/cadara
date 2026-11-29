@@ -15,7 +15,8 @@ mod reads;
 
 use assembly_module::build::{BuiltAssembly, SourceError};
 use assembly_module::AssemblyModule;
-use inputs::{Chain, Inputs};
+pub use inputs::outer_parameters;
+use inputs::{Chain, Inputs, OuterRead};
 use modeling_module::persistent_data::BuiltModel;
 use modeling_module::session_data::Rollback;
 use modeling_module::ModelingModule;
@@ -77,6 +78,8 @@ struct Entry {
     reads: Arc<[Read]>,
     /// Built while placing one of the data being built, which never holds again.
     looped: bool,
+    /// The parameters of the assembly around it the build read, which must still read the same.
+    outer: Option<OuterRead>,
     value: Built,
 }
 
@@ -168,6 +171,7 @@ impl ModelCache {
         let (tracked, recorder) = TrackedProjectView::new(Arc::clone(view));
         let inputs = Inputs::new(self, data, view, &tracked, chain);
         let value = build_data(&tracked, data, build, &inputs);
+        let outer = inputs.take_outer();
         let (sources, reads) = inputs.into_parts();
         let reads: Arc<[Read]> = reads.into();
         let looped = chain.leave();
@@ -179,6 +183,7 @@ impl ModelCache {
                 sources,
                 reads: Arc::clone(&reads),
                 looped: looped.is_some(),
+                outer,
                 value: value.clone(),
             },
         );
@@ -229,6 +234,13 @@ fn valid(
 ) -> Option<Built> {
     let entry = entries.get(&key)?;
     if entry.looped || !entry.validator.is_cache_valid(&entry.view, view) {
+        return None;
+    }
+    if entry
+        .outer
+        .as_ref()
+        .is_some_and(|outer| !outer.holds(view, key.0))
+    {
         return None;
     }
     for (source, used) in &entry.sources {

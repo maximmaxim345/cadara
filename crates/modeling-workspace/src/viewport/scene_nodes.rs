@@ -197,7 +197,11 @@ pub fn run(
         mesh,
         &mut state.sketch_profiles,
     );
-    sync_value_handle(&mut state, session, persistent, mesh);
+    let outer = session
+        .draft
+        .as_ref()
+        .map_or_default(|_| model_cache::outer_parameters(project.untracked(), self.data_uuid));
+    sync_value_handle(&mut state, session, persistent, &outer, mesh);
     if let iced::Event::Keyboard(iced::keyboard::Event::ModifiersChanged(modifiers)) = &event.event
     {
         state.modifiers = *modifiers;
@@ -550,6 +554,7 @@ fn sync_value_handle(
     state: &mut ModelingViewportState,
     session: &modeling_module::session_data::SessionData,
     persistent: &modeling_module::persistent_data::PersistentData,
+    outer: &[modeling_module::expression::Parameter],
     mesh: &RichMesh,
 ) {
     let drafted = session.draft.as_ref().map(|d| d.step.id);
@@ -572,7 +577,7 @@ fn sync_value_handle(
         session
             .draft
             .as_ref()
-            .and_then(|draft| persistent.resolve(&draft.step).ok())
+            .and_then(|draft| persistent.resolve(&draft.step, outer).ok())
             .and_then(|step| {
                 knob_handle(state.knob_draft, step.id, &step.operation)
                     .or_else(|| value_handle(step.id, &step.operation, mesh))
