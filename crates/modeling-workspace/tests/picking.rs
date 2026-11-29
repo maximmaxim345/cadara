@@ -522,9 +522,10 @@ fn click_toggles_selection() {
     assert!(state.selected.is_empty(), "second click deselects");
 }
 
-#[test]
-fn face_click_in_an_edge_field_toggles_its_edges() {
-    use modeling_module::topo::name::SubshapeKind;
+/// Clicks the view center of `built` seen from above while an edge field picks, twice.
+fn face_clicks_in_an_edge_field(
+    built: &BuiltModel,
+) -> [modeling_workspace::viewport::state::ModelingViewportState; 2] {
     use modeling_workspace::viewport::scene_nodes::UpdateStateNode;
     use modeling_workspace::viewport::state::{ModelingViewportState, PickMode};
     use viewport::{ProjectState, ViewportEvent};
@@ -542,7 +543,7 @@ fn face_click_in_an_edge_field_toggles_its_edges() {
     let (tracked, _recorder) = project::TrackedProjectView::new(view);
     let project_state = ProjectState::Valid(tracked, 1);
 
-    let mesh = std::sync::Arc::new(rich_mesh(&demo_box()));
+    let mesh = std::sync::Arc::new(rich_mesh(built));
     let node = UpdateStateNode { data_uuid };
     let bounds = test_bounds();
     let center = iced::Point::new(400.0, 400.0);
@@ -571,13 +572,61 @@ fn face_click_in_an_edge_field_toggles_its_edges() {
 
     state = click(&state, press);
     state = click(&state, release);
-    assert_eq!(state.selected.len(), 4, "the top cap's four edges");
-    assert!(state.selected.iter().all(|p| p.kind == SubshapeKind::Edge));
-
+    let first = state.clone();
     std::thread::sleep(DOUBLE_TAP);
     state = click(&state, press);
     state = click(&state, release);
-    assert!(state.selected.is_empty(), "a second click drops them");
+    [first, state]
+}
+
+#[test]
+fn face_click_in_an_edge_field_toggles_its_edges() {
+    use modeling_module::topo::name::SubshapeKind;
+
+    let [first, second] = face_clicks_in_an_edge_field(&demo_box());
+    assert_eq!(first.selected.len(), 4, "the top cap's four edges");
+    assert!(first.selected.iter().all(|p| p.kind == SubshapeKind::Edge));
+    assert!(second.selected.is_empty(), "a second click drops them");
+}
+
+#[test]
+fn face_click_in_an_edge_field_leaves_out_its_smooth_edges() {
+    use modeling_module::operation::fillet::{Fillet, FilletTarget};
+    use modeling_module::topo::name::{RefSelector, TopoRef};
+    use modeling_module::topo::registry::NameRegistry;
+    use occara::shape::Shape;
+
+    let mut pd = demo_box_data();
+    let built = pd.build();
+    let back_top = built
+        .shape
+        .edges()
+        .map(|e| Shape::from_edge(&e))
+        .find(|s| {
+            let c = NameRegistry::fingerprint(s).centroid;
+            (c[0] - 0.5).abs() < 1e-6 && (c[1] - 1.0).abs() < 1e-6 && (c[2] - 0.3).abs() < 1e-6
+        })
+        .expect("the box has a top edge at its back");
+    pd.apply(ModelingTransaction::Create(Create {
+        id: Uuid::from_u128(500),
+        before: None,
+        name: "fillet".into(),
+        operation: ModelingOperation::Fillet(Fillet {
+            radius: 0.1,
+            target: FilletTarget::Edges(vec![TopoRef {
+                name: built.names.name_of(&back_top).expect("named").clone(),
+                selector: RefSelector::Single,
+                fingerprint: NameRegistry::fingerprint(&back_top),
+                adjacency: vec![],
+            }]),
+        }),
+        part_number: None,
+    }));
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+
+    let [first, _] = face_clicks_in_an_edge_field(&built);
+    assert_eq!(first.selected.len(), 3, "the top cap's sharp edges");
 }
 
 /// Clicks each of `points` on the demo box seen from above with the Measure tool.

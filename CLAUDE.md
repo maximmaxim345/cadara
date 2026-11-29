@@ -845,7 +845,8 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
 - Opening a tool fills its pick fields from the selection
   (`selection::Preselection`): each field in dialog order takes the picks it
   can hold that no earlier field took, picks no field holds are ignored.
-  Faces stand for their edges in Fillet and Chamfer, also when clicked
+  Faces stand for their edges in Fillet and Chamfer (only the sharp ones
+  when a face has any), also when clicked
   while the Edges field picks (a click on a face whose edges are all picked
   drops them), and a Fillet or Chamfer keeps the size its open dialog shows
   when edges are picked into it, like Fusion. A selected Parts row stands

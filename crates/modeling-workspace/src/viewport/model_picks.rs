@@ -58,10 +58,15 @@ fn model_hit(
                 .faces
                 .iter()
                 .find(|f| f.name == hit.name && f.fingerprint == hit.fingerprint)?;
-            let edges: Vec<SelectedPick> = mesh
+            let around: Vec<&PickableEdge> = mesh
                 .edges
                 .iter()
                 .filter(|e| face.edges.contains(&e.name))
+                .collect();
+            let sharp = around.iter().any(|e| !e.smooth);
+            let edges: Vec<SelectedPick> = around
+                .into_iter()
+                .filter(|e| !(sharp && e.smooth))
                 .map(edge_pick)
                 .collect();
             (!edges.is_empty()).then_some(ModelHit::FaceEdges(hit.name, edges))

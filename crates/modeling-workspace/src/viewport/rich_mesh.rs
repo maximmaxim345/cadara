@@ -112,6 +112,8 @@ pub struct PickableEdge {
     pub snaps: Vec<SnapPoint>,
     /// Straight and circular edges give an axis.
     pub axial: bool,
+    /// Its faces join tangentially, so a fillet or chamfer leaves it as it is.
+    pub smooth: bool,
 }
 
 pub(super) const fn point(p: &[f64; 3]) -> glam::Vec3 {
@@ -221,6 +223,12 @@ pub fn rich_mesh(built: &BuiltModel) -> RichMesh {
                 .collect::<Vec<_>>()
         })
         .collect();
+    let smooth: std::collections::HashSet<u64> = built
+        .shape
+        .smooth_edges()
+        .iter()
+        .map(Shape::identity_hash)
+        .collect();
     let mut edges = Vec::new();
     let mut unnamed_edges = Vec::new();
     for (polyline, edge) in mapped.edge_polylines().iter().zip(built.shape.edges()) {
@@ -238,6 +246,7 @@ pub fn rich_mesh(built: &BuiltModel) -> RichMesh {
                 polyline,
                 snaps: edge_snaps(&edge),
                 axial: edge.is_line() || edge.circle_axis().is_some(),
+                smooth: smooth.contains(&sub.identity_hash()),
             });
         } else {
             unnamed_edges.push(polyline);
