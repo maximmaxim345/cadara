@@ -1741,9 +1741,14 @@ impl PartWorkspace {
         if operation == draft.step.operation {
             return;
         }
+        // Fillet and chamfer keep the size their dialog shows, like Fusion.
         let first_pick = field.summary(&draft.step.operation).is_none()
             && matches!(draft.origin, DraftOrigin::New { .. })
-            && !self.numbers_edited;
+            && !self.numbers_edited
+            && !matches!(
+                operation,
+                ModelingOperation::Fillet(_) | ModelingOperation::Chamfer(_)
+            );
         if first_pick {
             Self::size_to_first_pick(&cx.read(), &mut operation);
         }
