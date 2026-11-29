@@ -7,6 +7,11 @@ use crate::{home, App, Message};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+/// Width the bottom row of a phone held upright takes besides the switcher's name: its margins,
+/// the panel button, the switcher's glyph, padding and chevron, and the two round buttons at the
+/// right, with their gaps.
+const PHONE_ROW: f32 = 242.0;
+
 /// One open tab: a data of a document and the workspace editing it.
 pub struct Tab {
     /// Project folder holding the document.
@@ -680,8 +685,9 @@ impl App {
             .into()
     }
 
-    /// The floating button naming the document on screen, or Projects, which opens the switcher.
-    pub(crate) fn switcher_button(&self) -> iced::Element<'_, Message> {
+    /// The floating button naming the document on screen, or Projects, which opens the switcher,
+    /// its name clipped on a phone held upright to leave `beside` px for other buttons on its row.
+    pub(crate) fn switcher_button(&self, beside: f32) -> iced::Element<'_, Message> {
         let (glyph, name) = match (self.active_tab, self.tab()) {
             (home::ActiveTab::Document, Some(tab)) => (
                 Kind::placeholder(
@@ -695,7 +701,7 @@ impl App {
         };
         let page = self.page();
         let max_label = if page.class == crate::layout::SizeClass::Phone && !page.landscape {
-            90.0
+            (page.window.width - PHONE_ROW - beside).clamp(0.0, 90.0)
         } else {
             150.0
         };

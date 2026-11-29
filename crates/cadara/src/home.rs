@@ -959,7 +959,7 @@ impl App {
                     Message::TogglePanels,
                 ))
             }))
-            .push((!upright_drawer).then(|| icara::shield(self.switcher_button())))
+            .push((!upright_drawer).then(|| icara::shield(self.switcher_button(0.0))))
             .spacing(8);
         let search = (phone && !upright_drawer).then(|| {
             icara::tooltip(

@@ -2,6 +2,7 @@
 
 use crate::part::{Message, PartWorkspace, ViewCx};
 
+use crate::part::design_panel::StepMessage;
 use crate::part::export;
 use crate::part::history::SKETCH_UNDO_TIP;
 use crate::part::params::DraftMessage;
@@ -33,8 +34,9 @@ pub const CREATE_TOOLS: [(&str, StepKind); 12] = [
 ];
 
 impl PartWorkspace {
-    /// The history group's label, and what Undo, Redo and Export do while a step dialog limits them to its own checkpoints.
-    pub(crate) fn history_group(cx: &ViewCx<'_>) -> History<Message> {
+    /// The history group's label, what Undo, Redo and Export do while a step dialog limits them to
+    /// its own checkpoints, and Finish in sketch mode while the suggestion bar shows.
+    pub(crate) fn history_group(&self, cx: &ViewCx<'_>) -> History<Message> {
         let session = Self::session(cx);
         let sketching = session.active_sketch.is_some();
         let open_tip = Self::open_step_tip(cx);
@@ -65,6 +67,8 @@ impl PartWorkspace {
                 .then(|| Self::history_name(cx, true))
                 .flatten(),
             export: (!sketching).then_some(Message::Export(export::ExportMessage::Open(None))),
+            finish: (sketching && self.bar_shown(cx))
+                .then_some(Message::Step(StepMessage::AcceptStep)),
         }
     }
 

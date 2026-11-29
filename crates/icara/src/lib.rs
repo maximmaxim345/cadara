@@ -15,6 +15,7 @@ pub mod density;
 pub mod dialog;
 pub mod dimension_line;
 pub mod drag_bar;
+mod ellipsized;
 pub mod explorer;
 pub mod field;
 pub mod finger_tap;
@@ -65,7 +66,9 @@ pub use dimension_line::dimension_line;
 pub use explorer::{empty_state, empty_state_with, file_row, thumbnail, FileRow, Landing, RowLead};
 pub use field::{checkbox, prompt_line, value_field};
 pub use finger_tap::finger_tap;
-pub use floating::{floating_button, floating_menu_button, panel_button, PanelButton};
+pub use floating::{
+    floating_button, floating_ink_button, floating_menu_button, panel_button, PanelButton,
+};
 pub use gallery::{all_tools_button, tool_gallery};
 pub use grab::grab;
 pub use hit_area::hit_area;

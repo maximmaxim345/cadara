@@ -150,6 +150,8 @@ pub struct History<M> {
     pub redo_name: Option<String>,
     /// What the group's Export button sends, no button while `None`.
     pub export: Option<M>,
+    /// Ends the open sketch, shown as `Finish` before Undo where Undo and Redo float, none while `None`.
+    pub finish: Option<M>,
 }
 
 impl<M> History<M> {
@@ -163,7 +165,8 @@ impl<M> History<M> {
             redo_tip: self.redo_tip,
             undo_name: self.undo_name,
             redo_name: self.redo_name,
-            export: self.export.map(f),
+            export: self.export.map(&f),
+            finish: self.finish.map(f),
         }
     }
 }

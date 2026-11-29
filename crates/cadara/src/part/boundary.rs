@@ -272,7 +272,7 @@ impl Workspace for PartWorkspace {
     }
 
     fn history(&self, cx: &ViewCx<'_>) -> History<Message> {
-        Self::history_group(cx)
+        self.history_group(cx)
     }
 
     fn panels<'a>(&'a self, cx: &ViewCx<'a>) -> Panels<'a, Message> {

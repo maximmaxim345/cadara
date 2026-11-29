@@ -660,6 +660,8 @@ switcher next to the panel button, on the Projects page too (5.6).
   first, then Slot, Trim, Extend, Construction, Project, Mirror, Linear and
   Circular. Select draws pressed while no tool is armed, the armed tool
   draws armed, and a press on it or on Select disarms it.
+- In sketch mode the bottom row holds `Finish` between the document
+  switcher and Undo.
 - The suggestion bar sits between the floating buttons when it fits there
   (sideways always, upright while it shows only `All tools`), else right above
   them across the width.

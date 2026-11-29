@@ -28,6 +28,8 @@ pub struct Layout {
     pub bar_between: bool,
     /// The suggestion bar sits between the floating buttons beside the dialog's side sheet.
     pub bar_between_beside_sheet: bool,
+    /// The suggestion bar with the tool strip sits between the floating buttons and `Finish`.
+    pub strip_between: bool,
 }
 
 impl Layout {
@@ -54,7 +56,8 @@ impl Layout {
 }
 
 impl Layout {
-    /// The layout counting the tool strip a workspace shows as part of the suggestion bar.
+    /// The layout counting the tool strip a workspace shows as part of the suggestion bar, and
+    /// `Finish` among the floating buttons.
     #[must_use]
     pub fn with_strip(self) -> Self {
         let taller = |size: iced::Size| iced::Size::new(size.width, size.height + self.strip);
@@ -62,6 +65,8 @@ impl Layout {
             bar: taller(self.bar),
             bar_beside_sheet: taller(self.bar_beside_sheet),
             strip: 0.0,
+            bar_between: self.strip_between,
+            bar_between_beside_sheet: self.strip_between,
             ..self
         }
     }

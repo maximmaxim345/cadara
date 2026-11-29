@@ -56,6 +56,8 @@ impl SizeClass {
 
 /// Gap between floating buttons and the window edges.
 pub const FLOAT_MARGIN: f32 = 12.0;
+/// Most width of the floating `Finish` button with its gap.
+pub const FINISH_WIDTH: f32 = 90.0;
 /// Gap between the tool strip and the suggestion bar under it.
 pub const STRIP_GAP: f32 = 8.0;
 /// Width of the panel button with its gap, which a dialog moves right of while the panels hide.
@@ -279,10 +281,10 @@ impl Page {
             }
         };
         let bar_size = |sheet| {
-            let shape = self.bar_place(sheet).0;
+            let shape = self.bar_place(sheet, false).0;
             iced::Size::new(shape.width(), shape.height())
         };
-        let between = |sheet| self.small() && !self.bar_place(sheet).1;
+        let between = |sheet, finish| self.small() && !self.bar_place(sheet, finish).1;
         let sheet = match dialog {
             workspace::DialogPlace::Side { width, .. } => width,
             _ => 0.0,
@@ -314,15 +316,16 @@ impl Page {
             } else {
                 0.0
             },
-            bar_between: between(0.0),
-            bar_between_beside_sheet: between(sheet),
+            bar_between: between(0.0, false),
+            bar_between_beside_sheet: between(sheet, false),
+            strip_between: between(0.0, true),
         }
     }
 
     /// The suggestion bar's shape, and whether on Compact and Phone it sits
     /// above the floating buttons, where it doesn't fit between them beside a
-    /// side sheet `sheet` px wide.
-    pub fn bar_place(self, sheet: f32) -> (icara::suggestion_bar::Shape, bool) {
+    /// side sheet `sheet` px wide and, on Phone, the `finish` button.
+    pub fn bar_place(self, sheet: f32, finish: bool) -> (icara::suggestion_bar::Shape, bool) {
         use icara::suggestion_bar::Shape;
         match self.class {
             SizeClass::Wide => return (Shape::WIDE, false),
@@ -330,10 +333,10 @@ impl Page {
             SizeClass::Compact | SizeClass::Phone => {}
         }
         let phone = self.class == SizeClass::Phone;
-        let history = if phone {
-            2.0f32.mul_add(icara::floating::FLOATING_HEIGHT, 16.0)
-        } else {
-            0.0
+        let history = match (phone, finish) {
+            (true, true) => 2.0f32.mul_add(icara::floating::FLOATING_HEIGHT, 16.0) + FINISH_WIDTH,
+            (true, false) => 2.0f32.mul_add(icara::floating::FLOATING_HEIGHT, 16.0),
+            (false, _) => 0.0,
         };
         let room = 2.0f32.mul_add(-FLOAT_MARGIN, self.window.width)
             - sheet

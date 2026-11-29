@@ -2,9 +2,9 @@
 
 use crate::icon::{icon, inline_icon, Icon};
 use crate::theme::{
-    button_style, panel_shadow, INK, OUTLINE, PANEL, RADIUS_MD, RADIUS_XL, TEXT_BODY,
+    button_style, ink_style, panel_shadow, INK, OUTLINE, PANEL, RADIUS_MD, RADIUS_XL, TEXT_BODY,
 };
-use iced::widget::{button, container, row, text};
+use iced::widget::{button, container, row};
 use iced::{Background, Border, Color, Element, Theme};
 
 /// Height of the round buttons floating over the view.
@@ -28,6 +28,17 @@ pub fn floating_button<'a, Message: Clone + 'a>(
     .padding([0, 12])
     .height(FLOATING_HEIGHT)
     .on_press_maybe(on_press)
+}
+
+/// A [`floating_button`] filled in ink, for the action that ends what the view shows.
+pub fn floating_ink_button<'a, Message: Clone + 'a>(
+    content: impl Into<Element<'a, Message>>,
+    on_press: Message,
+) -> button::Button<'a, Message> {
+    floating_button(content, false, Some(on_press)).style(|_theme, status| button::Style {
+        shadow: panel_shadow(),
+        ..ink_style(status, FLOATING_HEIGHT / 2.0)
+    })
 }
 
 /// Where the panel button sits.
@@ -75,19 +86,17 @@ pub fn panel_button<'a, Message: Clone + 'a>(
     )
 }
 
-/// A floating pill naming `label`, clipped at `max_label` wide, after
-/// `glyph`, with a chevron hinting at the list it opens.
+/// A floating pill naming `label`, cut short with an ellipsis past `max_label`
+/// wide, after `glyph`, with a chevron hinting at the list it opens.
 pub fn floating_menu_button<'a, Message: Clone + 'a>(
     glyph: Icon,
-    label: impl text::IntoFragment<'a>,
+    label: impl Into<String>,
     max_label: f32,
     on_press: Message,
 ) -> Element<'a, Message> {
     let content = row![
         inline_icon(glyph, 16.0),
-        container(text(label).size(TEXT_BODY).wrapping(text::Wrapping::None))
-            .max_width(max_label)
-            .clip(true),
+        crate::ellipsized::ellipsized(label, TEXT_BODY, max_label),
         inline_icon(Icon::ChevronDown, 10.0),
     ]
     .spacing(6)

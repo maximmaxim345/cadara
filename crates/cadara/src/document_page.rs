@@ -123,7 +123,7 @@ impl App {
                 })
             }),
         ];
-        let mut middle = Some(self.bar_or_all_tools(page, sheet, bar));
+        let mut middle = Some(self.bar_or_all_tools(page, sheet, history.finish.is_some(), bar));
         let floating = (page.small() && !page.panels && !sheet_shown)
             .then(|| self.floating_buttons(page, &history, middle.take()));
         let dialog = panels.dialog.map(|dialog| {
@@ -175,7 +175,7 @@ impl App {
         let more = Message::Gallery(
             (self.gallery != Some(Gallery::Suggestions)).then_some(Gallery::Suggestions),
         );
-        let shape = page.bar_place(sheet).0;
+        let shape = page.bar_place(sheet, false).0;
         let bar = shield(icara::suggestion_bar(
             icara::SuggestionBar {
                 label: bar.label,
@@ -379,11 +379,12 @@ impl App {
         &self,
         page: Page,
         sheet: f32,
+        finish: bool,
         bar: Option<iced::Element<'a, Message>>,
     ) -> Middle<'a> {
         let phone = page.class == SizeClass::Phone;
         match bar {
-            Some(bar) if page.bar_place(sheet).1 => Middle::Above(bar),
+            Some(bar) if page.bar_place(sheet, finish).1 => Middle::Above(bar),
             Some(bar) => Middle::Between(bar),
             None if phone => {
                 let open = self.gallery == Some(Gallery::Toolbar);
@@ -426,7 +427,13 @@ impl App {
             icara::PanelButton::Round,
             Message::TogglePanels,
         ))]
-        .push((!upright_drawer).then(|| shield(self.switcher_button())))
+        .push((!upright_drawer).then(|| {
+            shield(self.switcher_button(if history.finish.is_some() {
+                crate::layout::FINISH_WIDTH
+            } else {
+                0.0
+            }))
+        }))
         .spacing(8);
         let history = (page.class == SizeClass::Phone && !upright_drawer).then(|| {
             let button = |glyph, enabled: bool, message| {
@@ -436,21 +443,32 @@ impl App {
                     enabled.then_some(message),
                 ))
             };
-            row![
-                button(icara::Icon::Undo, history.can_undo, Message::Undo),
-                button(icara::Icon::Redo, history.can_redo, Message::Redo),
-            ]
-            .spacing(8)
+            let finish = history.finish.clone().map(|finish| {
+                let label = row![
+                    icara::inline_icon(icara::Icon::Check, 16.0),
+                    iced::widget::text("Finish").size(icara::theme::TEXT_BODY),
+                ]
+                .spacing(6)
+                .align_y(iced::Alignment::Center);
+                shield(icara::floating_ink_button(
+                    label,
+                    Message::Workspace(finish),
+                ))
+            });
+            row![]
+                .push(finish)
+                .push(button(icara::Icon::Undo, history.can_undo, Message::Undo))
+                .push(button(icara::Icon::Redo, history.can_redo, Message::Redo))
+                .spacing(8)
         });
-        let middle = if page.class == SizeClass::Phone {
-            container(middle).center_x(Fill)
-        } else {
-            container(middle).width(Fill)
-        };
-        row![left, middle]
-            .push(history)
-            .spacing(8)
-            .align_y(iced::Alignment::End)
+        let row = row![left].spacing(8).align_y(iced::Alignment::End);
+        match middle {
+            Some(middle) if page.class == SizeClass::Phone => {
+                row.push(container(middle).center_x(Fill)).push(history)
+            }
+            Some(middle) => row.push(container(middle).width(Fill)).push(history),
+            None => row.push(container(history).align_right(Fill)),
+        }
     }
 
     /// The open dialog where the layout puts it, measured for the workspace
@@ -494,9 +512,16 @@ impl App {
                     .chip
                     .take()
                     .expect("dialog_place shows only dialogs with a chip as one");
+                let above = page.bar_place(0.0, history.finish.is_some()).1;
+                let floating_row = if above {
+                    FLOATING_HEIGHT + FLOATING_GAP
+                } else {
+                    0.0
+                };
+                let bar_top = page.window.height - FLOAT_MARGIN - floating_row - layout.bar.height;
                 return self.chip_layer(
                     page,
-                    layout,
+                    bar_top,
                     at,
                     content,
                     chip,
@@ -544,26 +569,18 @@ impl App {
     }
 
     /// A dialog shown as a chip at `at`, its popover under it closing on a press outside it and
-    /// above the suggestion bar of `layout`.
+    /// above `bar_top`, the top of the suggestion bar.
     #[allow(clippy::too_many_arguments)]
     fn chip_layer<'a>(
         &self,
         page: Page,
-        layout: workspace::Layout,
+        bar_top: f32,
         at: iced::Point,
         content: icara::Dialog<'a, Message>,
         chip: icara::DialogChip<'a, Message>,
         key: u64,
         resized: Option<Box<dyn Fn(iced::Size) -> WorkspaceMessage + 'a>>,
     ) -> iced::Element<'a, Message> {
-        let above = page.bar_place(0.0).1;
-        let floating_row = if above {
-            FLOATING_HEIGHT + FLOATING_GAP
-        } else {
-            0.0
-        };
-        let bar = layout.bar.height;
-        let bar_top = page.window.height - FLOAT_MARGIN - floating_row - bar;
         let (chip, below) = content.chipped(
             chip,
             self.sheet.chip_open,

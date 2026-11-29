@@ -846,6 +846,7 @@ impl Workspace for AssemblyWorkspace {
             export: draft
                 .is_none()
                 .then_some(Message::Export(ExportMessage::Open)),
+            finish: None,
         }
     }
 

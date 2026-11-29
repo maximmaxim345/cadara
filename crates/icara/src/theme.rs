@@ -235,6 +235,26 @@ pub fn armed_style(radius: f32) -> button::Style {
     }
 }
 
+/// A button filled in ink with white text, for the one action a view leads to.
+#[must_use]
+pub fn ink_style(status: button::Status, radius: f32) -> button::Style {
+    let fill = match status {
+        button::Status::Hovered | button::Status::Pressed => Color::from_rgb(0.24, 0.24, 0.24),
+        button::Status::Active | button::Status::Disabled => INK,
+    };
+    button::Style {
+        background: Some(Background::Color(fill)),
+        text_color: INVERSE_INK,
+        border: Border {
+            color: fill,
+            width: 1.5,
+            radius: radius.into(),
+        },
+        shadow: Shadow::default(),
+        snap: false,
+    }
+}
+
 const fn button_fill(status: button::Status, active: bool) -> Color {
     if active {
         return ACTIVE_FILL;
