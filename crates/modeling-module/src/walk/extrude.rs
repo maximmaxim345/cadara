@@ -226,13 +226,22 @@ impl WalkState<'_> {
             ExtrudeMode::Add => {
                 let before = (!body_is_empty(&self.body)).then(|| {
                     let body = self.body.clone();
-                    (self.volume_of(&body), tool.mass())
+                    (self.volume_of(&body), tool.mass(), body.solids().len())
                 });
                 self.fuse_into_body(step, tool, new_names).map(|fused| {
-                    if before
-                        .is_some_and(|(body, added)| self.volume_of(&fused) - body <= added * 1e-6)
-                    {
+                    let Some((body, added, solids)) = before else {
+                        return;
+                    };
+                    if self.volume_of(&fused) - body <= added * 1e-6 {
                         warn(&mut self.warnings, "This adds nothing.", "extrude");
+                    } else if fused.solids().len() > solids {
+                        self.warnings.push(StepWarning {
+                            step,
+                            message: "This doesn't touch the body, so it makes a separate part."
+                                .into(),
+                            accept: None,
+                            pick_again: None,
+                        });
                     }
                 })
             }

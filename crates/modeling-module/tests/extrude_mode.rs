@@ -290,3 +290,37 @@ fn an_add_that_stays_inside_the_body_warns() {
         assert_eq!(messages, warning.into_iter().collect::<Vec<_>>(), "{depth}");
     }
 }
+
+#[test]
+fn an_add_apart_from_the_body_warns() {
+    for (min, warning) in [
+        (
+            3.0,
+            Some("This doesn't touch the body, so it makes a separate part."),
+        ),
+        (2.0, None),
+    ] {
+        let mut pd = cube();
+        add(
+            &mut pd,
+            PROFILE,
+            ModelingOperation::Sketch(rect_sketch(
+                SketchPlane::World(Plane::XY),
+                300,
+                (min, 0.0),
+                (min + 1.0, 1.0),
+            )),
+        );
+        add(
+            &mut pd,
+            EXTRUDE,
+            ModelingOperation::Extrude(Extrude {
+                sketch_id: Uuid::from_u128(PROFILE),
+                ..blind(1.0, Some(ExtrudeMode::Add))
+            }),
+        );
+        let built = pd.build();
+        let messages: Vec<&str> = built.warnings.iter().map(|w| w.message.as_str()).collect();
+        assert_eq!(messages, warning.into_iter().collect::<Vec<_>>(), "{min}");
+    }
+}
