@@ -48,11 +48,6 @@ responsive grid (3 columns at 1200 px and above, 2 below, 1 under 700 px).
  └─────────────────┘ └─────────────────┘ └─────────────────┘
  Collections                                   [ + New collection ]
  ┌ Personal  (icon) ┐ ┌ Experiments (icon)┐ ┌ Education (icon) ┐
- Learning Center
- ┌ Getting Started ┐ ┌ Assembly Design  ┐ ┌ Sketch Like a Pro┐
- │ (greyed)        │ │ (greyed)         │ │ (greyed)         │
- │ Under construction                    ...                  │
- └─────────────────┘ └──────────────────┘ └──────────────────┘
 ```
 
 - Recent Projects: up to 6 most recently opened projects. Card: small
@@ -67,10 +62,7 @@ responsive grid (3 columns at 1200 px and above, 2 below, 1 under 700 px).
   person, bulb, graduate). Click opens the collection page. The last card is a
   `+ New collection` card: click turns its title into a text field, Enter
   creates, Esc or a click elsewhere cancels.
-- Learning Center: the three mockup cards, whole card `DISABLED_INK` text and
-  `DISABLED_OUTLINE`, a small `Under construction` pill at the bottom right,
-  not clickable, tooltip "Tutorials are coming in a later version". Wording
-  follows the owner ("under construction", not "coming soon").
+- Learning Center: hidden until it has tutorials to show.
 
 ## Collection page
 
@@ -243,7 +235,6 @@ NEW:
   middle ellipsis. Plus a `tab_overflow_menu` (not built yet).
 - `tag_pill`: toggleable pill for tag filters (not built yet).
 - `empty_state`: centered message over a row of pill actions.
-- `under_construction_card` (in `cadara`): disabled card with a pill badge.
 - Reuse `inline_text`, `context_menu`, `tooltip` from design-panel.md.
 
 ## Phasing
@@ -268,27 +259,25 @@ New debug messages needed: `msg newdoc` (replaces `newpart` and
 `newassembly`), `msg newfolder:<name>`, `msg closetab:<n>`, `msg tab:<n>`,
 `msg nav:<breadcrumb index>`.
 
-1. App start, `shot`: the Projects tab is active and shows Recent Projects,
-   Collections and Learning Center, and the Learning Center cards are grey with
-   "Under construction" visible.
-2. `uipress` on a Learning Center card: nothing changes (same screenshot).
-3. Open a project page, `shot`: a breadcrumb `CADara / <collection> /
+1. App start, `shot`: the Projects tab is active and shows Recent Projects
+   and Collections, without a Learning Center.
+2. Open a project page, `shot`: a breadcrumb `CADara / <collection> /
    <project>` is visible, and no `New part` or `New assembly` button exists.
-4. `msg newfolder:Parts`, then move or create a document inside it: the tree
+3. `msg newfolder:Parts`, then move or create a document inside it: the tree
    shows `Parts` with a chevron and the document indented under it.
-5. After editing a document and switching to the Projects tab, `shot`: its row
+4. After editing a document and switching to the Projects tab, `shot`: its row
    shows a thumbnail of the model (non-placeholder pixels in the thumbnail
    rect).
-6. Open two documents: the tab strip shows three tabs. `msg tab:1` and
+5. Open two documents: the tab strip shows three tabs. `msg tab:1` and
    `msg tab:2` switch the viewport content. `msg closetab:2` leaves two tabs
    and the remaining document tab is active.
-7. With a draft open, `msg closetab:1` shows the discard dialog, and the tab
+6. With a draft open, `msg closetab:1` shows the discard dialog, and the tab
    stays open until `Discard and close`.
-8. Open 12 documents in a 1280 px window: no tab is narrower than 120 px and
+7. Open 12 documents in a 1280 px window: no tab is narrower than 120 px and
    the strip does not overflow the window (scrolls).
-9. Type a document name into the header search on Home: the dropdown lists
+8. Type a document name into the header search on Home: the dropdown lists
    it under `Documents` with its path, Enter opens it in a tab.
-10. `msg newdoc`: the new document opens with the Create and Assemble groups
+9. `msg newdoc`: the new document opens with the Create and Assemble groups
     both visible in the header.
 
 ## Decisions

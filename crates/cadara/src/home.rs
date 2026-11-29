@@ -1,5 +1,5 @@
-//! The Projects tab: home with recent projects, collections and the
-//! Learning Center, collection pages, and project pages, per
+//! The Projects tab: home with recent projects and collections,
+//! collection pages, and project pages, per
 //! `docs/mockups/projects.png`, `collection.png` and `project.png`.
 
 use crate::explorer::Item;
@@ -21,7 +21,7 @@ pub enum ActiveTab {
 /// Page shown inside the Projects tab.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub enum HomeView {
-    /// Recent projects, collections, learning center.
+    /// Recent projects and collections.
     #[default]
     Overview,
     /// Projects of one collection.
@@ -1075,7 +1075,7 @@ impl App {
         .into()
     }
 
-    /// Recent projects, collections, and the learning center.
+    /// Recent projects and collections.
     fn overview(&self) -> iced::Element<'_, Message> {
         use iced::widget::{column, text};
 
@@ -1099,33 +1099,6 @@ impl App {
             matches!(self.home.draft, Some(Draft::NewCollection(_))),
             HomeMessage::StartNewCollection,
         ));
-        let lessons: Vec<iced::Element<'_, Message>> = [
-            (
-                "Getting Started with CAD",
-                "Learn the basics of CAD and start creating your first project",
-                icara::Icon::Book,
-            ),
-            (
-                "Assembly Design Workflow",
-                "Learn how to create and manage complex assemblies efficiently",
-                icara::Icon::Part,
-            ),
-            (
-                "Sketch Like a Pro",
-                "Improve your sketching skills and create precise 2D drawings",
-                icara::Icon::Bulb,
-            ),
-        ]
-        .into_iter()
-        .map(|(title, body, icon)| {
-            under_construction_card(
-                title,
-                body,
-                icara::icon(icon, 56.0, icara::theme::DISABLED_INK),
-                "Tutorials are coming in a later version",
-            )
-        })
-        .collect();
         let mut sections = column![icara::display_heading("Recent Projects")].spacing(16);
         sections = if recent.is_empty() {
             sections.push(
@@ -1139,8 +1112,6 @@ impl App {
         sections
             .push(icara::display_heading("Collections"))
             .push(card_grid(collections, columns))
-            .push(icara::display_heading("Learning Center"))
-            .push(card_grid(lessons, columns))
             .into()
     }
 
@@ -1624,33 +1595,4 @@ fn wordmark<'a>() -> iced::Element<'a, Message> {
     ]
     .align_y(iced::Alignment::End)
     .into()
-}
-
-/// A greyed, unclickable card with an `Under construction` pill and a hover tip.
-fn under_construction_card<'a>(
-    title: &'a str,
-    body: &'a str,
-    aside: impl Into<iced::Element<'a, Message>>,
-    tip: &'a str,
-) -> iced::Element<'a, Message> {
-    use iced::widget::{container, text};
-
-    let pill = container(
-        text("Under construction")
-            .size(icara::theme::TEXT_CAPTION)
-            .color(icara::theme::DISABLED_INK),
-    )
-    .padding([2, 8])
-    .style(|_theme| container::Style {
-        border: iced::Border {
-            color: icara::theme::DISABLED_OUTLINE,
-            width: 1.0,
-            radius: 9.0.into(),
-        },
-        ..container::Style::default()
-    });
-    icara::tooltip(
-        icara::card(icara::card_title(title), body, pill, aside, None),
-        tip,
-    )
 }
