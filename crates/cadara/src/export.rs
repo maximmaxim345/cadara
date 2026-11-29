@@ -3,8 +3,9 @@
 use modeling_workspace::mesh_export::{Refinement, Triangles};
 use occara::step::{Content, Location, Product, IDENTITY};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Format {
+    #[default]
     Step,
     Stl,
     ThreeMf,
@@ -35,32 +36,13 @@ impl Format {
             Self::ThreeMf => "3MF",
         }
     }
-
-    /// Whether this build can write the format, which excludes STEP in the browser.
-    const fn available(self) -> bool {
-        !matches!(self, Self::Step) || cfg!(not(target_arch = "wasm32"))
-    }
 }
 
 /// What an Export dialog writes besides which solids.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Choices {
     pub format: Format,
     pub refinement: Refinement,
-}
-
-impl Default for Choices {
-    /// STEP where this build writes it, else STL.
-    fn default() -> Self {
-        Self {
-            format: if Format::Step.available() {
-                Format::Step
-            } else {
-                Format::Stl
-            },
-            refinement: Refinement::default(),
-        }
-    }
 }
 
 /// Why an export produced no file.
@@ -72,8 +54,6 @@ pub enum ExportError {
     Step(#[from] occara::step::StepWriteError),
     #[error(transparent)]
     Mesh(#[from] modeling_workspace::mesh_export::TrianglesError),
-    #[error("STEP export needs the desktop app.")]
-    StepInBrowser,
     #[error("The model is still building. Export again once it shows.")]
     Building,
     #[error("The model failed to build.")]
@@ -221,9 +201,6 @@ pub fn write(
 
 /// The file of `product` in the format `choices` names.
 fn bytes(product: &Product, choices: Choices) -> Result<Vec<u8>, ExportError> {
-    if !choices.format.available() {
-        return Err(ExportError::StepInBrowser);
-    }
     let meshes = || {
         product
             .parts()
@@ -310,14 +287,12 @@ pub(crate) fn dialog<'a, M: Clone + 'a>(
     close: M,
 ) -> iced::Element<'a, M> {
     use icara::caption;
-    use iced::widget::{column, row, text};
+    use iced::widget::{column, row};
     let format = |format: Format| {
         icara::segment_button(
             format.label(),
             choices.format == format,
-            format
-                .available()
-                .then(|| choose(Choices { format, ..choices })),
+            Some(choose(Choices { format, ..choices })),
         )
     };
     let mut body = column![caption(
@@ -329,13 +304,6 @@ pub(crate) fn dialog<'a, M: Clone + 'a>(
         ]
     )]
     .spacing(10);
-    if !Format::Step.available() {
-        body = body.push(
-            text("STEP export needs the desktop app.")
-                .size(icara::theme::TEXT_SMALL)
-                .color(icara::theme::DISABLED_INK),
-        );
-    }
     if choices.format != Format::Step {
         let refinement = |label, refinement: Refinement| {
             icara::segment_button(

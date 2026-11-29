@@ -811,7 +811,8 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   the error banner, which says why an export made none. Both show only
   on the tab that made them, while errors of the project (a failed
   autosave) show on every page. A tab's error ends with its next notice
-  or its closing, a failed autosave's once a write succeeds.
+  or its closing, a failed autosave's once a write succeeds. The web exports
+  STEP, STL and 3MF like the desktop, and the dialog opens on STEP.
 - An Assembly exports its shown instances where they are placed, each
   instance's solids separate and sub-assemblies flattened in STL and 3MF,
   nested in STEP. A placed sub-assembly exports as it shows, with every
