@@ -10,6 +10,7 @@ use modeling_module::operation::sketch::{Point2D, Sketch, SketchChange, SketchCo
 use modeling_module::operation::sketch_solve::{classify_addition, classify_typed, Addition};
 use modeling_module::session_data::{ConstraintKind, SessionChange, SketchTool};
 use modeling_workspace::viewport::constrain::{self, Fit};
+use modeling_workspace::viewport::dimension_layout;
 use modeling_workspace::viewport::inference::ModelSnaps;
 use modeling_workspace::viewport::ruler::{self, Ruler};
 use modeling_workspace::viewport::sketch_mode::SketchPick;
@@ -482,6 +483,30 @@ impl PartWorkspace {
         icara::ToolGroup::new("Constrain", tools)
     }
 
+    /// Where the cursor tip of `size` sits at `at`, stepped below the value pills it would cover, like the constraint glyphs.
+    fn below_pills(cx: &ViewCx<'_>, mut at: iced::Point, size: iced::Size) -> iced::Point {
+        let pills: Vec<iced::Rectangle> = Self::dimension_labels(cx)
+            .into_iter()
+            .map(|(_, label, pos, _)| {
+                #[allow(clippy::cast_possible_truncation)]
+                let width = dimension_layout::pill_width(&label) as f32;
+                iced::Rectangle::new(
+                    pos + crate::part::dimension::pill_offset(&label),
+                    iced::Size::new(width, 24.0),
+                )
+            })
+            .collect();
+        while let Some(pill) = pills.iter().find(|pill| {
+            pill.intersects(&iced::Rectangle::new(
+                at + iced::Vector::new(14.0, 18.0),
+                size,
+            ))
+        }) {
+            at.y = pill.y + pill.height - 16.0;
+        }
+        at
+    }
+
     /// Glyphs of what the next drawing click or the point drag adds, and of the automatic constraint holding the dragged point or curve.
     pub(crate) fn inference_tip<'a>(cx: &ViewCx<'a>) -> Option<iced::Element<'a, Message>> {
         Self::session(cx).active_sketch?;
@@ -511,9 +536,12 @@ impl PartWorkspace {
         );
         let mut tips: Vec<iced::Element<'a, Message>> = vec![];
         if !hints.is_empty() {
+            #[allow(clippy::cast_precision_loss)]
+            let size = iced::Size::new(20.0f32.mul_add(hints.len() as f32, 8.0), 22.0);
+            let at = Self::below_pills(cx, state.cursor_position, size);
             tips.push(
                 iced::widget::container(icara::icon_tip(hints))
-                    .padding(at_screen(state.cursor_position))
+                    .padding(at_screen(at))
                     .into(),
             );
         }

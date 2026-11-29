@@ -547,7 +547,8 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   while the view moves, until a panel, another value or a curve covers it
   or it reaches the view's edge (`ModelingViewportState::dimension_spots`). The creation click of a length
   only picks the side and distance of its line, and its value slides along
-  that line. Constraint glyphs step away from the pills. Dragging a pill
+  that line. Constraint glyphs and the tip of what the next drawing click
+  adds step away from the pills. Dragging a pill
   moves its value and stores where it was dropped, as one undo step, and
   from then on it stays there. A press and release in place opens its value. A length's
   line runs through its value and a radial line points at it, so a value
