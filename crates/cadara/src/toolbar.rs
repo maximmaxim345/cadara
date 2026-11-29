@@ -5,14 +5,25 @@ use crate::tabs::ShellMenu;
 use crate::{App, Message};
 use icara::{Tool, ToolGroup};
 
-/// The `Select` button leading a workspace's first group, pressed while no tool is armed.
-pub fn select_tool<M: Clone>(idle: bool, on_press: Option<M>) -> Tool<M> {
+/// The `Select` button leading a workspace's first group, pressed while no tool is armed, its
+/// menu holding `Box select`, checked while the next drag draws a box.
+pub fn select_tool<M: Clone>(
+    idle: bool,
+    on_press: Option<M>,
+    box_select: Option<M>,
+    boxing: bool,
+) -> Tool<M> {
     Tool::new(icara::Icon::Select, "Select", false, on_press.clone())
         .pressed(idle)
         .key("Esc")
-        .variants(vec![icara::menu_item("Select", on_press)
-            .icon(icara::Icon::Select)
-            .checked(true)])
+        .variants(vec![
+            icara::menu_item("Select", on_press)
+                .icon(icara::Icon::Select)
+                .checked(!boxing),
+            icara::menu_item("Box select", box_select)
+                .icon(icara::Icon::BoxSelect)
+                .checked(boxing),
+        ])
 }
 
 impl App {

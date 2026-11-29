@@ -65,6 +65,9 @@ impl Analysis {
         let state = |change: fn(&mut ModelingViewportState)| {
             viewport.state.with_plugin_state_mut(change);
         };
+        if self.opens(message) {
+            state(|s| s.box_next = false);
+        }
         self.view_menu = match message {
             AnalysisMessage::ToggleViewMenu => !self.view_menu,
             AnalysisMessage::HoverViewMenu => self.view_menu,

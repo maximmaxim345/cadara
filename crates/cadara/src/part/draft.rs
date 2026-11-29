@@ -129,6 +129,7 @@ impl PartWorkspace {
     }
 
     pub(crate) fn open_draft(&mut self, cx: &mut Cx<'_>, draft: Draft) {
+        crate::box_select::end_box_next(cx.viewport);
         Self::commit_session(cx, SessionChange::OpenDraft(draft));
         self.show_draft_dialog(cx);
     }

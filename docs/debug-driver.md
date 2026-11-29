@@ -55,8 +55,9 @@ A box starts from a press on empty space held for 0.4 s, so a command file
 holds `press` (or `touch 1 down X Y`), then a `sleep` of at least 0.5 s,
 then `move` lines and `release` in later files. `hold cmd` (`hold ctrl`
 off macOS) before `press` draws one without the hold, and `hold shift`
-before `release` adds to the selection. `msg boxselect` makes the next
-drag draw a box from wherever it starts, `msg escape` cancels a box being
+before `release` adds to the selection. `msg boxselect`, like `Box
+select` in the Select button's menu, disarms the armed tool and makes the
+next drag draw a box from wherever it starts, `msg escape` cancels a box being
 dragged. `dump` logs whether Box select waits for the next drag, the held
 press (where, on empty space, armed) and the box with what it takes
 (`debug dump box:`).

@@ -160,6 +160,11 @@ impl AssemblyWorkspace {
         }
         match message {
             Message::Poll => {}
+            Message::Analysis(AnalysisMessage::BoxSelect) => {
+                let task = self.handle(cx, Message::Select);
+                self.update_analysis(&cx.read(), AnalysisMessage::BoxSelect);
+                return task;
+            }
             Message::Analysis(message) => {
                 self.update_analysis(&cx.read(), message);
                 if let crate::analysis::AnalysisMessage::ForceTouchDensity(forced) = message {
@@ -557,6 +562,7 @@ impl AssemblyWorkspace {
         );
     }
 
+    #[allow(clippy::too_many_lines)]
     fn toolbar_groups(&self, cx: &ViewCx<'_>) -> Vec<icara::ToolGroup<Message>> {
         use icara::Tool;
         let free = Self::draft(cx).is_none();
@@ -580,6 +586,8 @@ impl AssemblyWorkspace {
                 crate::toolbar::select_tool(
                     free && self.picker.is_none() && !self.analysis.armed(),
                     free.then_some(Message::Select),
+                    free.then_some(Message::Analysis(AnalysisMessage::BoxSelect)),
+                    crate::box_select::waiting(cx.viewport),
                 )
                 .tip(busy_tip),
                 Tool::new(

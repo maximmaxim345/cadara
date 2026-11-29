@@ -84,7 +84,7 @@ In sketch mode the header replaces the Document and Create groups with:
 └─────────────────────────────────┘  └───────────────────────┘   └────────────────────────────────────────┘
 ```
 
-- `Select` is the first button of the Draw group, and of the Create group in a Part and the Assemble group in an Assembly. It draws pressed while no tool is armed. A press on it disarms the armed tool. Its menu holds `Select`.
+- `Select` is the first button of the Draw group, and of the Create group in a Part and the Assemble group in an Assembly. It draws pressed while no tool is armed. A press on it disarms the armed tool. Its menu holds `Select` and `Box select`.
 - An armed tool's button draws with an `ACCENT` fill and a white glyph and label. Constrain buttons carry no mark for the selection.
 - `Line` draws a chain, each click starting the next line where the last
   ended. A click on the chain's first point, or on a free end of curves

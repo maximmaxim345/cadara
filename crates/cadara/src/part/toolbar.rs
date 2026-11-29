@@ -1,5 +1,6 @@
 //! The part's toolbar groups: step creation and inspection, and its history group.
 
+use crate::analysis::AnalysisMessage;
 use crate::part::{Message, PartWorkspace, ViewCx};
 
 use crate::part::design_panel::StepMessage;
@@ -125,6 +126,8 @@ impl PartWorkspace {
         let select = crate::toolbar::select_tool(
             no_draft && !self.analysis.armed(),
             no_draft.then_some(Message::Select),
+            no_draft.then_some(Message::Analysis(AnalysisMessage::BoxSelect)),
+            crate::box_select::waiting(cx.viewport),
         )
         .tip((!no_draft).then_some(OPEN_STEP_TIP));
         let create = ToolGroup::new(

@@ -146,6 +146,8 @@ pub enum Icon {
     Tools,
     /// A pointer arrow, for selecting with no tool armed.
     Select,
+    /// A pointer arrow on the corner of a dashed box, for selecting with a box.
+    BoxSelect,
 }
 
 impl Icon {
@@ -242,6 +244,7 @@ impl Icon {
             Self::Panels => outlines::PANELS,
             Self::Tools => outlines::TOOLS,
             Self::Select => outlines::SELECT,
+            Self::BoxSelect => outlines::BOX_SELECT,
         };
         (outline, matches!(self, Self::ChevronUp))
     }

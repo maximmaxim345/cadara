@@ -67,6 +67,14 @@ pub fn end_box_next(viewport: &viewport::Viewport) -> bool {
         .unwrap_or_default()
 }
 
+/// Whether Box select waits for the next drag.
+pub fn waiting(viewport: &viewport::Viewport) -> bool {
+    viewport
+        .state
+        .plugin_state::<ModelingViewportState>()
+        .is_some_and(|s| s.box_next)
+}
+
 /// The box state of `state` for the debug driver's `dump`.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn dump(state: &ModelingViewportState) -> String {

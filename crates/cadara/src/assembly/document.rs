@@ -184,6 +184,7 @@ impl AssemblyWorkspace {
     pub(crate) fn open_draft(&mut self, cx: &mut Cx<'_>, item: DraftItem, new: bool) {
         self.close_dialog_state(cx);
         self.export = None;
+        crate::box_select::end_box_next(cx.viewport);
         Self::select_instance(&cx.read(), None);
         let origin = if new {
             assembly_module::session::DraftOrigin::New

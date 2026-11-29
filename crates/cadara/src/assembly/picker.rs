@@ -50,6 +50,7 @@ impl AssemblyWorkspace {
             return;
         }
         self.close_analysis(&cx.read());
+        crate::box_select::end_box_next(cx.viewport);
         self.picker = Some(InsertPicker {
             selected: selected.filter(|d| Self::insertable(&cx.read(), *d).is_ok()),
             ..InsertPicker::default()

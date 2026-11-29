@@ -213,22 +213,25 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   dashed square with a ring that fills (from 0.1 s in, so a click shows
   none), and a drag from there draws a box, while travel before the ring
   fills pans. Cmd drag (Ctrl off macOS) from empty space draws one without
-  the hold, and `AnalysisMessage::BoxSelect` (`msg boxselect`,
-  `ModelingViewportState::box_next`) makes the next drag draw one from
-  wherever it starts. Dragged right it has a solid `ACCENT` outline and
-  takes what lies fully inside it, dragged left a dashed `SUCCESS` one and
-  also takes what it crosses, faces and edges only where the view shows
-  them (a depth grid of the view taken when the box starts), and what it
-  takes draws hovered while it drags. The release replaces the selection,
-  Shift adds, a pick field always adds (the sketch pattern dialog's Curves
-  field passes over what it can't copy), and a release of the held press
-  in place keeps the selection. It takes points and curves without the
-  origin and axes in sketch mode, only with Select armed, faces and edges
-  in a Part, whole parts in an Assembly (`selected_parts`), and the picks
-  of a field taking several (edges, faces, regions, curves, sketch points,
-  for Profiles planar faces and regions), none while Plane, Axis, Snaps,
-  Measure or Calibrate pick. Esc or a second finger cancels it, and it
-  counts as a drag (`dragging`).
+  the hold, and `Box select` in the Select button's menu
+  (`AnalysisMessage::BoxSelect`, `msg boxselect`,
+  `ModelingViewportState::box_next`) disarms the armed tool like Select and
+  makes the next drag draw one from wherever it starts, also on a curve, a
+  handle or a part, then Select returns. Arming a sketch tool or opening
+  Measure, Section, the Insert picker or a dialog drops it. Dragged right it
+  has a solid `ACCENT` outline and takes what lies fully inside it, dragged
+  left a dashed `SUCCESS` one and also takes what it crosses, faces and
+  edges only where the view shows them (a depth grid of the view taken when
+  the box starts), and what it takes draws hovered while it drags. The
+  release replaces the selection, Shift adds, a pick field always adds (the
+  sketch pattern dialog's Curves field passes over what it can't copy), and
+  a release of the held press in place keeps the selection. It takes points
+  and curves without the origin and axes in sketch mode, only with Select
+  armed, faces and edges in a Part, whole parts in an Assembly
+  (`selected_parts`), and the picks of a field taking several (edges, faces,
+  regions, curves, sketch points, for Profiles planar faces and regions),
+  none while Plane, Axis, Snaps, Measure or Calibrate pick. Esc or a second
+  finger cancels it, and it counts as a drag (`dragging`).
 - A double click or double tap within 300 ms and 10 px on empty space
   fits the scene. On a face it opens the step that made the face, on a
   sketch region or curve that sketch, like a double click on its Design
@@ -420,15 +423,16 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   (`PickMode::Calibrate`), clicks land on its plane and its manipulator hides.
 - `Select` (`toolbar::select_tool`) leads the Draw group, the Create
   group of a Part and the Assemble group of an Assembly, with a menu
-  holding `Select`. It draws pressed while no tool is armed (outside a
-  sketch: no Measure, Section panel or Insert picker open), and a press
-  disarms the armed tool: the sketch tool, else Measure, the Section
-  panel (one holding changes stays open and says so like Esc) and the
-  Insert picker. An open dialog greys it like the other tools. An armed
-  tool's button (and gallery tile) draws filled in `ACCENT` with a white
-  glyph and label, a pressed one (Select, the Construction and Ground
-  toggles) grey, and Constrain buttons carry no mark for the selection.
-  A second press on a sketch tool's button within 300 ms
+  holding `Select` and `Box select` (checked while the next drag draws a
+  box), which the tool gallery shows as two tiles. It draws pressed while no
+  tool is armed (outside a sketch: no Measure, Section panel or Insert
+  picker open), and a press disarms the armed tool: the sketch tool, else
+  Measure, the Section panel (one holding changes stays open and says so
+  like Esc) and the Insert picker. An open dialog greys it like the other
+  tools. An armed tool's button (and gallery tile) draws filled in `ACCENT`
+  with a white glyph and label, a pressed one (Select, the Construction and
+  Ground toggles) grey, and Constrain buttons carry no mark for the
+  selection. A second press on a sketch tool's button within 300 ms
   (`gesture::DOUBLE_TAP`), a double click or double tap, locks the tool
   (`PartWorkspace::press_tool`): its button draws armed with a lock mark,
   and a tool that acts once (a drawing tool, a Constrain tool) stays armed

@@ -112,6 +112,11 @@ impl PartWorkspace {
                     self.release_fields(&cx.read());
                 }
             }
+            Message::Analysis(crate::analysis::AnalysisMessage::BoxSelect) => {
+                let task = self.handle(cx, Message::Select);
+                self.update_analysis(&cx.read(), crate::analysis::AnalysisMessage::BoxSelect);
+                return task;
+            }
             Message::Analysis(message) => {
                 self.update_analysis(&cx.read(), message);
                 if let crate::analysis::AnalysisMessage::ForceTouchDensity(forced) = message {
