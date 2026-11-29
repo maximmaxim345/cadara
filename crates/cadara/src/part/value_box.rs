@@ -125,10 +125,11 @@ impl PartWorkspace {
             )
         });
         format!(
-            "target={:?} ready={ready} edit={edit:?} pattern={:?} pattern_focused={:?}",
+            "target={:?} ready={ready} edit={edit:?} pattern={:?} pattern_focused={:?} pattern_edit={:?}",
             self.typing_target(cx).map(Number::label),
-            Self::pattern_typing_target(cx).map(PatternValue::label),
+            self.pattern_typing_target(cx).map(PatternValue::label),
             self.focused_pattern.map(PatternValue::label),
+            self.pattern_edit.as_ref().map(|e| e.value.label()),
         )
     }
 
@@ -248,6 +249,14 @@ impl PartWorkspace {
 
     /// Enter in a dialog number field: keeps what was typed, or finishes the dialog when nothing was.
     pub(crate) fn submit_number(&mut self, cx: &mut Cx<'_>) -> iced::Task<Message> {
+        if Self::pattern_draft(&cx.read()).is_some() {
+            if self.pattern_edit.take().is_some() {
+                self.params.typing = None;
+                return unfocus();
+            }
+            self.update_sketch_pattern(cx, crate::part::sketch_patterns::PatternMessage::Accept);
+            return iced::Task::none();
+        }
         if self.end_number_edit() {
             self.params.typing = None;
             return unfocus();
@@ -266,6 +275,10 @@ impl PartWorkspace {
 
     /// Esc while typing: reverts the draft to where typing started, leaving no undo step.
     pub(crate) fn cancel_typing(&mut self, cx: &mut Cx<'_>) {
+        if self.cancel_pattern_typing(cx) {
+            self.params.typing = None;
+            return;
+        }
         let Some(edit) = self.number_edit.take() else {
             return;
         };
@@ -285,6 +298,10 @@ impl PartWorkspace {
 
     /// Tab: keeps what was typed and moves typing to the step's next number, after its last to its first.
     pub(crate) fn next_number(&mut self, cx: &ViewCx<'_>) -> iced::Task<Message> {
+        if let Some(task) = self.next_pattern_number(cx) {
+            self.params.typing = None;
+            return task;
+        }
         let Some(draft) = Self::draft(cx) else {
             return iced::Task::none();
         };

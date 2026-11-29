@@ -417,6 +417,8 @@ impl PartWorkspace {
     fn close_pattern_dialog(&mut self, cx: &mut Cx<'_>) {
         self.pattern_field = None;
         self.focused_pattern = None;
+        self.pattern_edit = None;
+        self.pattern_target = None;
         if Self::pattern_draft(&cx.read()).is_some() {
             Self::commit_session(cx, SessionChange::SetSketchPattern(None));
         }
@@ -777,24 +779,73 @@ impl PartWorkspace {
             Field::SketchPattern(value),
             value.label(),
             Self::pattern_field_text(cx, value).unwrap_or_default(),
-            Some(Message::SketchPattern(PatternMessage::Accept)),
+            Some(Message::Number(crate::part::numbers::NumberMessage::Submit)),
             Some(pattern_field_id(value)),
         )
     }
 
-    /// The first number of the open pattern dialog, which takes typing like a step dialog's.
-    pub(crate) fn pattern_typing_target(cx: &ViewCx<'_>) -> Option<PatternValue> {
-        let edit = Self::pattern_draft(cx)?;
-        Some(PatternValue::Count).filter(|value| value.get(&edit.pattern.kind).is_some())
+    /// The number of the open pattern dialog that typing goes to: the one Tab moved to, else the first.
+    pub(crate) fn pattern_typing_target(&self, cx: &ViewCx<'_>) -> Option<PatternValue> {
+        let values = PatternValue::of(&Self::pattern_draft(cx)?.pattern.kind);
+        self.pattern_target
+            .filter(|value| values.contains(value))
+            .or_else(|| values.first().copied())
     }
 
-    /// A digit typed outside text fields: replaces the dialog's first number with `text` and opens its field for more.
+    /// Remembers what the pattern held before typing into `value`, unless typing into it already started.
+    pub(crate) fn note_pattern_edit(&mut self, cx: &ViewCx<'_>, value: PatternValue) {
+        if self.pattern_edit.as_ref().is_some_and(|e| e.value == value) {
+            return;
+        }
+        self.pattern_edit = Self::pattern_draft(cx).map(|draft| PatternEdit {
+            value,
+            kind: draft.pattern.kind.clone(),
+            text: draft.texts.get(&value).cloned(),
+        });
+    }
+
+    /// Esc while typing into a pattern number: puts back what it held when typing started.
+    pub(crate) fn cancel_pattern_typing(&mut self, cx: &mut Cx<'_>) -> bool {
+        let Some(edit) = self.pattern_edit.take() else {
+            return false;
+        };
+        Self::change_pattern(cx, |draft| {
+            draft.pattern.kind = edit.kind;
+            match edit.text {
+                Some(text) => draft.texts.insert(edit.value, text),
+                None => draft.texts.remove(&edit.value),
+            };
+        });
+        true
+    }
+
+    /// Tab in the pattern dialog: keeps what was typed and moves typing to its next number, after its last to its first.
+    pub(crate) fn next_pattern_number(&mut self, cx: &ViewCx<'_>) -> Option<iced::Task<Message>> {
+        let values = PatternValue::of(&Self::pattern_draft(cx)?.pattern.kind);
+        let current = self
+            .pattern_edit
+            .as_ref()
+            .map(|e| e.value)
+            .or(self.focused_pattern)
+            .or_else(|| self.pattern_typing_target(cx))?;
+        let index = values.iter().position(|v| *v == current)?;
+        self.pattern_target = Some(values[(index + 1) % values.len()]);
+        self.pattern_edit = None;
+        Some(if self.focused_pattern.take().is_some() {
+            crate::part::value_box::unfocus()
+        } else {
+            iced::Task::none()
+        })
+    }
+
+    /// A digit typed outside text fields: replaces the dialog's number that takes typing with `text` and opens its field for more.
     pub(crate) fn type_pattern_key(
         &mut self,
         cx: &mut Cx<'_>,
         text: &str,
     ) -> Option<iced::Task<Message>> {
-        let value = Self::pattern_typing_target(&cx.read())?;
+        let value = self.pattern_typing_target(&cx.read())?;
+        self.note_pattern_edit(&cx.read(), value);
         self.update_number_text(cx, Field::SketchPattern(value), text.to_string());
         self.focused_pattern = Some(value);
         cx.request(workspace::Request::ShowDialogInputs);
@@ -853,6 +904,14 @@ impl PartWorkspace {
         });
         format!("patterns=[{}] {dialog:?}", patterns.join("; "))
     }
+}
+
+/// A number of the pattern dialog being typed into, with what the pattern held when typing started.
+#[derive(Debug, Clone)]
+pub struct PatternEdit {
+    pub(crate) value: PatternValue,
+    kind: PatternKind,
+    text: Option<String>,
 }
 
 /// The id of the pattern dialog's field of `value`.

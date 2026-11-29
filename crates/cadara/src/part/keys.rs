@@ -164,7 +164,7 @@ impl PartWorkspace {
         if Self::close_pick_list(cx.viewport) {
             return;
         }
-        if self.number_edit.is_some() {
+        if self.number_edit.is_some() || self.pattern_edit.is_some() {
             self.cancel_typing(cx);
             return;
         }

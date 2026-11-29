@@ -332,7 +332,7 @@ impl PartWorkspace {
         let ready = match field {
             Field::Step(number) => self.field_ready(cx, number),
             Field::SketchPattern(value) => {
-                self.focused_pattern.is_none() && Self::pattern_typing_target(cx) == Some(value)
+                self.focused_pattern.is_none() && self.pattern_typing_target(cx) == Some(value)
             }
             _ => false,
         };
@@ -504,8 +504,13 @@ impl PartWorkspace {
             NumberMessage::CancelTyping => self.cancel_typing(cx),
             NumberMessage::NumberBlurred(field) => match field {
                 Field::Step(number) => self.number_blurred(number),
-                Field::SketchPattern(value) if self.focused_pattern == Some(value) => {
-                    self.focused_pattern = None;
+                Field::SketchPattern(value) => {
+                    if self.focused_pattern == Some(value) {
+                        self.focused_pattern = None;
+                    }
+                    if self.pattern_edit.as_ref().is_some_and(|e| e.value == value) {
+                        self.pattern_edit = None;
+                    }
                 }
                 _ => {}
             },
@@ -515,8 +520,10 @@ impl PartWorkspace {
                 }
             }
             NumberMessage::NumberText(field, text) => {
-                if let Field::Step(number) = field {
-                    self.note_number_edit(&cx.read(), number, false);
+                match field {
+                    Field::Step(number) => self.note_number_edit(&cx.read(), number, false),
+                    Field::SketchPattern(value) => self.note_pattern_edit(&cx.read(), value),
+                    _ => {}
                 }
                 self.update_number_text(cx, field, text);
             }

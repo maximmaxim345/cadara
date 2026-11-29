@@ -140,6 +140,10 @@ pub struct PartWorkspace {
     focused_number: Option<crate::part::numbers::Number>,
     /// The sketch pattern dialog's number whose field has the focus.
     focused_pattern: Option<modeling_module::operation::sketch_pattern::PatternValue>,
+    /// The sketch pattern dialog's number being typed into.
+    pattern_edit: Option<crate::part::sketch_patterns::PatternEdit>,
+    /// The sketch pattern dialog's number Tab moved typing to.
+    pattern_target: Option<modeling_module::operation::sketch_pattern::PatternValue>,
     /// The drag on the selection's handle in progress.
     selection_drag: Option<crate::part::selection_handle::SelectionDrag>,
     /// How many undo steps the open draft had when the handle drag in progress first moved.
@@ -202,6 +206,8 @@ impl PartWorkspace {
             finish_tip_held: false,
             focused_number: None,
             focused_pattern: None,
+            pattern_edit: None,
+            pattern_target: None,
             selection_drag: None,
             zero_rest: None,
             typed_fit_pending: false,
