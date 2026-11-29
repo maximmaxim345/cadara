@@ -986,6 +986,13 @@ impl Edge {
         ffi::Edge_length(&self.0, &mut length).then_some(length)
     }
 
+    /// [`Self::centroid`] and [`Self::length`] from one integration.
+    #[must_use]
+    pub fn centroid_and_length(&self) -> Option<([f64; 3], f64)> {
+        let mut out = [0.0; 4];
+        ffi::Edge_centroid_and_length(&self.0, &mut out).then(|| ([out[0], out[1], out[2]], out[3]))
+    }
+
     #[must_use]
     pub fn is_line(&self) -> bool {
         ffi::Edge_is_line(&self.0)
@@ -1089,6 +1096,13 @@ impl Face {
     pub fn area(&self) -> Option<f64> {
         let mut area = 0.0;
         ffi::Face_area(&self.0, &mut area).then_some(area)
+    }
+
+    /// [`Self::centroid`] and [`Self::area`] from one integration.
+    #[must_use]
+    pub fn centroid_and_area(&self) -> Option<([f64; 3], f64)> {
+        let mut out = [0.0; 4];
+        ffi::Face_centroid_and_area(&self.0, &mut out).then(|| ([out[0], out[1], out[2]], out[3]))
     }
 
     #[must_use]

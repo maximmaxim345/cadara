@@ -505,6 +505,16 @@ Standard_Real Edge::length() const {
   return props.Mass();
 }
 
+void Edge::centroid_and_length(double *out) const {
+  GProp_GProps props;
+  BRepGProp::LinearProperties(edge, props);
+  const gp_Pnt centroid = props.CentreOfMass();
+  out[0] = centroid.X();
+  out[1] = centroid.Y();
+  out[2] = centroid.Z();
+  out[3] = props.Mass();
+}
+
 bool Edge::is_line() const {
   Standard_Real first, last;
   if (BRep_Tool::Curve(edge, first, last).IsNull()) {
@@ -603,6 +613,16 @@ Standard_Real Face::area() const {
   GProp_GProps props;
   BRepGProp::SurfaceProperties(face, props);
   return props.Mass();
+}
+
+void Face::centroid_and_area(double *out) const {
+  GProp_GProps props;
+  BRepGProp::SurfaceProperties(face, props);
+  const gp_Pnt centroid = props.CentreOfMass();
+  out[0] = centroid.X();
+  out[1] = centroid.Y();
+  out[2] = centroid.Z();
+  out[3] = props.Mass();
 }
 
 bool Face::is_reversed() const {

@@ -724,6 +724,18 @@ inline bool Edge_length(const Edge& e, Standard_Real& length) {
     }
 }
 
+inline bool Edge_centroid_and_length(const Edge& e, rust::Slice<double> out) {
+    if (out.size() != 4) {
+        return false;
+    }
+    try {
+        e.centroid_and_length(out.data());
+        return true;
+    } catch (const Standard_Failure&) {
+        return false;
+    }
+}
+
 inline bool Edge_is_line(const Edge& e) {
     return e.is_line();
 }
@@ -835,6 +847,18 @@ inline std::unique_ptr<geom::Point> Face_centroid(const Face& f) {
 inline bool Face_area(const Face& f, Standard_Real& area) {
     try {
         area = f.area();
+        return true;
+    } catch (const Standard_Failure&) {
+        return false;
+    }
+}
+
+inline bool Face_centroid_and_area(const Face& f, rust::Slice<double> out) {
+    if (out.size() != 4) {
+        return false;
+    }
+    try {
+        f.centroid_and_area(out.data());
         return true;
     } catch (const Standard_Failure&) {
         return false;

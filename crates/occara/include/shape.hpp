@@ -152,6 +152,8 @@ struct Edge {
 
   geom::Point centroid() const;
   Standard_Real length() const;
+  // Centroid then length in `out`, from one integration.
+  void centroid_and_length(double *out) const;
   void endpoints(Vertex &first, Vertex &last) const;
   bool is_line() const;
   bool circle_axis(geom::Axis &axis) const;
@@ -184,6 +186,8 @@ struct Face {
 
   geom::Point centroid() const;
   Standard_Real area() const;
+  // Centroid then area in `out`, from one integration.
+  void centroid_and_area(double *out) const;
   bool contains_point(const geom::Point &point) const;
   bool is_reversed() const;
   bool cylinder_radius(Standard_Real &radius) const;

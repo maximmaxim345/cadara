@@ -105,16 +105,15 @@ impl NameRegistry {
     pub fn fingerprint(sub: &Shape) -> Fingerprint {
         let measured = match (sub.as_face(), sub.as_edge()) {
             (Some(face), _) => face
-                .centroid()
-                .zip(face.area())
+                .centroid_and_area()
                 .zip(face.surface_type().map(surface_key)),
             (_, Some(edge)) => edge
-                .centroid()
-                .zip(edge.length())
+                .centroid_and_length()
                 .zip(edge.curve_type().map(curve_key)),
-            _ => sub
-                .as_vertex()
-                .map(|vertex| ((vertex.point(), 0.0), GeometryKey::Point)),
+            _ => sub.as_vertex().map(|vertex| {
+                let p = vertex.point();
+                (([p.x(), p.y(), p.z()], 0.0), GeometryKey::Point)
+            }),
         };
         measured.map_or_else(
             || Fingerprint {
@@ -124,8 +123,8 @@ impl NameRegistry {
                 size: 0.0,
                 geometry: GeometryKey::Unknown,
             },
-            |((c, size), geometry)| Fingerprint {
-                centroid: [c.x(), c.y(), c.z()],
+            |((centroid, size), geometry)| Fingerprint {
+                centroid,
                 size,
                 geometry,
             },
