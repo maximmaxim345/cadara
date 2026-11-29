@@ -320,7 +320,7 @@ impl PartWorkspace {
         let held = Self::preview_held(&cx.read());
         // Preview the typed value while the field keeps picking.
         let preview_typed = |app: &Self, cx: &ViewCx<'_>| {
-            app.active_field.is_some_and(PickField::picks_model)
+            app.active_field.is_some_and(PickField::hides_preview)
                 && Self::draft(cx).is_some_and(|d| !d.preview)
         };
         if !held && preview_typed(self, &cx.read()) {

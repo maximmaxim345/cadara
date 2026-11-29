@@ -105,7 +105,7 @@ impl PartWorkspace {
         let checkpoint = batch.is_none() || batch != self.draft_batch;
         self.draft_batch = batch;
         let resume_preview =
-            Self::end_preview_hold(cx) && !self.active_field.is_some_and(PickField::picks_model);
+            Self::end_preview_hold(cx) && !self.active_field.is_some_and(PickField::hides_preview);
         Self::commit(cx, |data, cb| {
             if checkpoint {
                 data.apply_session(SessionChange::CheckpointDraft, cb);

@@ -43,7 +43,7 @@ impl PartWorkspace {
             let changed = Self::draft(&cx.read()).map(|d| &d.step) != before.as_ref();
             if changed
                 && Self::end_preview_hold(cx)
-                && !self.active_field.is_some_and(PickField::picks_model)
+                && !self.active_field.is_some_and(PickField::hides_preview)
             {
                 Self::commit_session(cx, SessionChange::SetDraftPreview(true));
             }

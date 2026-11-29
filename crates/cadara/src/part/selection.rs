@@ -115,6 +115,11 @@ impl PickField {
         !matches!(self, Self::Profiles | Self::Path | Self::Sections)
     }
 
+    /// Whether picking into the field turns the preview off, which features and bodies picked whole don't.
+    pub const fn hides_preview(self) -> bool {
+        self.picks_model() && !matches!(self, Self::Features | Self::Bodies)
+    }
+
     pub const fn label(self, operation: &ModelingOperation) -> &'static str {
         match self {
             Self::Plane => match operation {
@@ -1336,10 +1341,7 @@ impl PartWorkspace {
         self.active_field = Some(field);
         self.draft_batch = None;
         let steps = Self::steps(&cx.read());
-        // Features and bodies are picked whole, so the pattern's copies can show while picking them.
-        let preview = (matches!(field, PickField::Features | PickField::Bodies)
-            || !field.picks_model())
-            && !Self::preview_held(&cx.read());
+        let preview = !field.hides_preview() && !Self::preview_held(&cx.read());
         if draft.preview != preview {
             Self::commit_session(cx, SessionChange::SetDraftPreview(preview));
         }
