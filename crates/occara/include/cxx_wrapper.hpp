@@ -412,6 +412,14 @@ inline bool Shape_is_equal(const Shape& s, const Shape& other) {
     return s.is_equal(other);
 }
 
+inline std::unique_ptr<ShapeList> Shape_differences(const Shape& s, const Shape& other) {
+    try {
+        return std::make_unique<ShapeList>(s.differences(other));
+    } catch (const Standard_Failure&) {
+        return std::make_unique<ShapeList>();
+    }
+}
+
 inline std::uint64_t Shape_identity_hash(const Shape& s) {
     return std::hash<TopoDS_Shape>{}(s.shape);
 }

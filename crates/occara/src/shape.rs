@@ -332,6 +332,14 @@ impl Shape {
     pub fn intersect_op(&self, other: &Self) -> ShapeOperation {
         ShapeOperation(ffi::Shape_intersect_op(&self.0, &other.0))
     }
+
+    /// This shape without `other` and `other` without this shape, cut from one
+    /// intersection, `None` when either cut fails.
+    #[must_use]
+    pub fn differences(&self, other: &Self) -> Option<(Self, Self)> {
+        let mut cuts = to_shapes(&ffi::Shape_differences(&self.0, &other.0)).into_iter();
+        Some((cuts.next()?, cuts.next()?))
+    }
 }
 
 impl Clone for Shape {

@@ -3,6 +3,7 @@
 #include "BRepBuilderAPI_Copy.hxx"
 #include "BRepAlgoAPI_Cut.hxx"
 #include "BRepAlgoAPI_Fuse.hxx"
+#include <BOPAlgo_PaveFiller.hxx>
 #include "BRepPrimAPI_MakeCone.hxx"
 #include "BRepPrimAPI_MakeCylinder.hxx"
 #include <BRepBndLib.hxx>
@@ -345,6 +346,26 @@ bool Shape::distance(const Shape &other, double *out) const {
   } catch (const Standard_Failure &) {
     return false;
   }
+}
+
+ShapeList Shape::differences(const Shape &other) const {
+  ShapeList list;
+  TopTools_ListOfShape arguments;
+  arguments.Append(shape);
+  arguments.Append(other.shape);
+  BOPAlgo_PaveFiller intersection;
+  intersection.SetArguments(arguments);
+  intersection.Perform();
+  if (intersection.HasErrors()) {
+    return list;
+  }
+  BRepAlgoAPI_Cut forward(shape, other.shape, intersection, Standard_True);
+  BRepAlgoAPI_Cut backward(shape, other.shape, intersection, Standard_False);
+  if (forward.IsDone() && backward.IsDone()) {
+    list.shapes.push_back(Shape{forward.Shape()});
+    list.shapes.push_back(Shape{backward.Shape()});
+  }
+  return list;
 }
 
 ShapeList Shape::solids() const {

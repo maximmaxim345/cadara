@@ -69,10 +69,7 @@ impl WalkState<'_> {
         {
             return;
         }
-        let (Ok(removed), Ok(added)) = (
-            before.subtract_op(&self.body).shape(),
-            self.body.subtract_op(before).shape(),
-        ) else {
+        let Some((removed, added)) = before.differences(&self.body) else {
             return;
         };
         let (gone, new) = (removed.mass(), added.mass());
