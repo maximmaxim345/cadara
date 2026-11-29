@@ -1,6 +1,7 @@
 //! The project page: a file explorer tree of folders and documents.
 
 use crate::home::{Draft, HomeMessage, HomeView, MenuTarget, DRAFT_ID};
+use crate::ui::library::name_order;
 use crate::workspaces::{Kind, WorkspaceState};
 use crate::{App, Message};
 use assembly_module::assembly::InlinePart;
@@ -873,11 +874,14 @@ struct Tree<'a> {
 
 impl Tree<'_> {
     fn subfolders(&self, parent: &FolderPath) -> Vec<DocPath> {
-        self.view
+        let mut folders: Vec<_> = self
+            .view
             .folders()
             .into_iter()
             .filter(|f| f.parent() == *parent)
-            .collect()
+            .collect();
+        folders.sort_by(|a, b| name_order(&a.get_name(), &b.get_name()));
+        folders
     }
 
     fn documents(&self, parent: &FolderPath) -> Vec<(project::DocumentId, String)> {
@@ -887,7 +891,7 @@ impl Tree<'_> {
             .filter(|d| d.path().map_or(FolderPath::Root, DocPath::parent) == *parent)
             .map(|d| (d.id, d.name().into_owned()))
             .collect();
-        docs.sort_by(|a, b| a.1.cmp(&b.1));
+        docs.sort_by(|a, b| name_order(&a.1, &b.1));
         docs
     }
 
@@ -918,7 +922,7 @@ impl Tree<'_> {
         let docs = self.documents(parent);
         let landing = self.landing_name(parent).map(|dragged| {
             docs.iter()
-                .position(|(_, name)| *name > dragged)
+                .position(|(_, name)| name_order(name, &dragged).is_gt())
                 .unwrap_or(docs.len())
         });
         for (i, (id, name)) in docs.iter().enumerate() {
@@ -962,7 +966,7 @@ impl Tree<'_> {
             .view
             .open_data_by_id::<AssemblyModule>(primary)
             .map_or_default(|a| a.persistent.parts().to_vec());
-        parts.sort_by(|a, b| a.name.cmp(&b.name));
+        parts.sort_by(|a, b| name_order(&a.name, &b.name));
         parts
     }
 
@@ -985,10 +989,15 @@ impl Tree<'_> {
             FolderPath::Root => true,
             FolderPath::Path(root) => p.is_inside(root),
         };
-        for folder in self.view.folders() {
-            if inside(&folder) && folder.get_name().to_lowercase().contains(filter) {
-                rows.push(self.folder_row(&folder, 0, false));
-            }
+        let mut folders: Vec<_> = self
+            .view
+            .folders()
+            .into_iter()
+            .filter(|f| inside(f) && f.get_name().to_lowercase().contains(filter))
+            .collect();
+        folders.sort_by(|a, b| name_order(&a.get_name(), &b.get_name()));
+        for folder in folders {
+            rows.push(self.folder_row(&folder, 0, false));
         }
         let mut docs: Vec<_> = self
             .view
@@ -999,7 +1008,7 @@ impl Tree<'_> {
                 (d.id, d.name().into_owned(), folder)
             })
             .collect();
-        docs.sort_by(|a, b| a.1.cmp(&b.1));
+        docs.sort_by(|a, b| name_order(&a.1, &b.1));
         for (id, name, folder) in docs {
             let location = crate::ui::library::folder_names(&folder).join(" / ");
             rows.push(self.document_row(id, &name, 0, Some(location), None));
@@ -1020,7 +1029,7 @@ impl Tree<'_> {
             })
             .filter(|(label, _, _)| label.to_lowercase().contains(filter))
             .collect();
-        parts.sort_by(|a, b| a.0.cmp(&b.0));
+        parts.sort_by(|a, b| name_order(&a.0, &b.0));
         for (label, part, location) in parts {
             rows.push(self.part_row(
                 &InlinePart {
@@ -1270,7 +1279,7 @@ fn users_outside(view: &project::ProjectView, doomed: &[project::DocumentId]) ->
         .filter(|owner| !doomed.contains(owner))
         .filter_map(|owner| Some(view.open_document(owner)?.name().into_owned()))
         .collect();
-    names.sort();
+    names.sort_by(|a, b| name_order(a, b));
     names.dedup();
     names
 }

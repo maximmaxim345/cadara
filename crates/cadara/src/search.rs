@@ -138,7 +138,7 @@ impl App {
             }
         }
         for hits in [&mut projects, &mut folders, &mut documents] {
-            hits.sort_by(|a, b| a.name.cmp(&b.name));
+            hits.sort_by(|a, b| crate::ui::library::name_order(&a.name, &b.name));
             hits.truncate(PER_GROUP);
         }
         [

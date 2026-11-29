@@ -183,6 +183,14 @@ pub enum CreateCollectionError {
     State(#[from] SaveStateError),
 }
 
+/// The order listings show names in: ignoring case, then case-sensitively so equal names stay apart.
+#[must_use]
+pub fn name_order(a: &str, b: &str) -> std::cmp::Ordering {
+    a.to_lowercase()
+        .cmp(&b.to_lowercase())
+        .then_with(|| a.cmp(b))
+}
+
 /// Root folder holding all projects, `$CADARA_PROJECTS_DIR` or
 /// `~/CADara`.
 #[must_use]
@@ -668,9 +676,9 @@ pub fn scan(
         b.opened
             .cmp(&a.opened)
             .then(b.modified.cmp(&a.modified))
-            .then(a.name.cmp(&b.name))
+            .then_with(|| name_order(&a.name, &b.name))
     });
-    collections[1..].sort_by(|a, b| a.name.cmp(&b.name));
+    collections[1..].sort_by(|a, b| name_order(&a.name, &b.name));
     let recent_documents = state
         .recent_documents
         .iter()

@@ -56,7 +56,7 @@ impl AssemblyWorkspace {
                 .documents()
                 .map(|d| (d.name().into_owned(), d.primary()))
                 .collect();
-            docs.sort();
+            docs.sort_by(|a, b| crate::ui::library::name_order(&a.0, &b.0).then(a.1.cmp(&b.1)));
             Some(docs.get(nth(n)?)?.1)
         };
         let field = |name: &str| match name {

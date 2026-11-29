@@ -121,7 +121,7 @@ impl AssemblyWorkspace {
                 Some((d.name().into_owned(), d.primary(), folder, kind))
             })
             .collect();
-        docs.sort_by(|a, b| a.0.cmp(&b.0));
+        docs.sort_by(|a, b| crate::ui::library::name_order(&a.0, &b.0));
         docs
     }
 
@@ -263,12 +263,14 @@ impl AssemblyWorkspace {
         depth: usize,
         rows: &mut Vec<iced::Element<'static, Message>>,
     ) {
-        for folder in cx
+        let mut folders: Vec<_> = cx
             .view
             .folders()
             .into_iter()
             .filter(|f| f.parent() == *parent)
-        {
+            .collect();
+        folders.sort_by(|a, b| crate::ui::library::name_order(&a.get_name(), &b.get_name()));
+        for folder in folders {
             let expanded = picker.expanded.contains(&folder);
             let toggle = Message::Picker(PickerMessage::ToggleFolder(folder.clone()));
             rows.push(icara::file_row(icara::FileRow {
