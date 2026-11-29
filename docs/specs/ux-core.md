@@ -343,12 +343,17 @@ suggestion bar can never disagree with the toolbar.
   smallest of the same steps that does). Near the start of a drag the
   step is that floor, and zoomed out far small values snap coarser, never
   finer than the hand can hit.
+- A finger drags a length by its travel along the handle's direction on
+  screen, at least at the view's scale and slow enough that a step of a
+  tenth of the value, at least 1 mm, spans 8 px. A fillet knob seen nearly
+  end on, or a 2 mm fillet on a small part seen whole on a tablet, then
+  steps by 1 mm, and the knob lags the finger, which covers it anyway.
 - An angle step is 15 degrees while the knob's circle is under 150 px in
   radius on screen, 5 degrees under 600 px and 1 degree above.
 - Shift (mouse, touchpad) drags without snapping. On touch the user zooms
   in or types into the value box.
-- The floor is computed when the drag starts and kept for the drag, so
-  zooming with the other hand doesn't make the value jump.
+- With a mouse the floor is computed when the drag starts and kept for
+  the drag, so zooming with the other hand doesn't make the value jump.
 
 ## 3. Suggestion bar
 
