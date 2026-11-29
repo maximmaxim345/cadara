@@ -208,10 +208,18 @@ pub(super) fn hover_at(
     bounds: iced::Rectangle,
 ) {
     let in_sketch_mode = active_sketch.is_some() || state.last_active_sketch.is_some();
+    let over_panel = !state.pointer_free && !state.pointer_touch;
     if drag_dimension(state, active_sketch, position, bounds)
         || drag_manipulator(state, position, bounds)
         || drag_value_handle(state, position, bounds)
     {
+    } else if over_panel {
+        // A drawing tool's shape holds still under a mouse over a panel, so its value pills stay clickable.
+        if in_sketch_mode && drag_draws(active_tool) {
+            state.hovered = None;
+        } else {
+            state.clear_hover();
+        }
     } else if in_sketch_mode && active_tool == SketchTool::Project {
         state.hovered = project_hit(state, mesh, position, bounds).map(|hit| hit.name);
         state.sketch_hover = None;
@@ -283,10 +291,6 @@ fn sketch_hover(
 ) {
     state.hovered = None;
     if drag_draws(active_tool) {
-        // The shape holds still under a mouse over a panel, so its value pills stay clickable.
-        if !state.pointer_free && !state.pointer_touch {
-            return;
-        }
         state.sketch_hover = None;
         state.sketch_region_hover.clear();
         if let (Some((_, cursor)), Some((_, sketch, _))) = (

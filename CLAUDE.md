@@ -312,7 +312,8 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   the camera picks. While a
   plane cuts, edges whose faces all turn away from the camera lie behind
   the cap: they neither draw nor pick. Seams (where a cylinder or revolved
-  face meets itself) are never drawn or picked.
+  face meets itself) are never drawn or picked. A mouse over a floating
+  panel hovers nothing behind it, while drawing tools hold their shape still.
   In a sketch the origin and the X and Y axes (`X_AXIS`, `Y_AXIS`, never
   stored) pick like a point and lines for constraints and dimensions,
   where no sketch point or curve lies within its snap radius, so an edge
