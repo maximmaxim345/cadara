@@ -213,11 +213,12 @@ impl AssemblyWorkspace {
             .into()
     }
 
-    /// The number Tab moved typing to, while the open dialog shows it.
+    /// The number of the open dialog that typing goes to: the one Tab moved to, else the first.
     pub(crate) fn typing_target(&self, cx: &ViewCx<'_>) -> Option<Number> {
-        let draft = Self::draft(cx)?;
+        let numbers = Number::of(&Self::draft(cx)?.item);
         self.number_target
-            .filter(|n| Number::of(&draft.item).contains(n))
+            .filter(|n| numbers.contains(n))
+            .or_else(|| numbers.first().copied())
     }
 
     /// Tab: keeps what was typed and moves typing to the dialog's next number, after its last to its first.
@@ -240,11 +241,16 @@ impl AssemblyWorkspace {
         iced::Task::none()
     }
 
-    /// A digit, `.` or `-` typed outside text fields: replaces the number Tab moved typing to and opens it for more.
+    /// A digit, `.` or `-` typed outside text fields: replaces the number typing goes to and opens it for more, keys that follow before its field has the focus append.
     pub(crate) fn type_key(&mut self, cx: &mut Cx<'_>, text: String) -> iced::Task<Message> {
         let Some(number) = self.typing_target(&cx.read()) else {
             return iced::Task::none();
         };
+        let text = match self.numbers.get(&number) {
+            Some(typed) if self.focused_number == Some(number) => format!("{typed}{text}"),
+            _ => text,
+        };
+        self.focused_number = Some(number);
         self.type_number(cx, number, text);
         cx.request(workspace::Request::ShowDialogInputs);
         let id = field_id(number);

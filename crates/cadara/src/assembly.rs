@@ -65,7 +65,7 @@ pub struct AssemblyWorkspace {
     numbers: BTreeMap<dialogs::Number, String>,
     /// The number of the open dialog Tab moved typing to.
     number_target: Option<dialogs::Number>,
-    /// The number whose dialog field has the focus.
+    /// The number whose dialog field has the focus, or takes it for a key typed into it.
     focused_number: Option<dialogs::Number>,
     /// The field the newest draft undo step groups typing in, extended while it continues.
     batch: Option<dialogs::Batch>,

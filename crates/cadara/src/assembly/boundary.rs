@@ -677,6 +677,8 @@ impl Workspace for AssemblyWorkspace {
                 if !primary
                     && !modifiers.alt()
                     && crate::part::keys::starts_number(c)
+                    && self.menu.is_none()
+                    && self.export.is_none()
                     && self.typing_target(cx).is_some() =>
             {
                 Some(Message::Draft(DraftMessage::TypeKey(c.to_string())))
