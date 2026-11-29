@@ -230,6 +230,12 @@ impl Shape {
         ffi::Shape_is_same(&self.0, &other.0)
     }
 
+    /// Whether both shapes are [`Shape::is_same`] and oriented alike.
+    #[must_use]
+    pub fn is_equal(&self, other: &Self) -> bool {
+        ffi::Shape_is_equal(&self.0, &other.0)
+    }
+
     /// A hash that is equal for shapes [`Shape::is_same`] calls the same.
     #[must_use]
     pub fn identity_hash(&self) -> u64 {

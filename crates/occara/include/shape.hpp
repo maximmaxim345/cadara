@@ -131,6 +131,7 @@ struct Shape {
   ShapeList solids() const;
 
   bool is_same(const Shape &other) const;
+  bool is_equal(const Shape &other) const;
 
   static Shape from_face(const Face &face);
   static Shape from_edge(const Edge &edge);

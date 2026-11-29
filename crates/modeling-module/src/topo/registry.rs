@@ -137,6 +137,8 @@ impl NameRegistry {
     pub fn apply_history(&mut self, history: &(impl ShapeHistory + ?Sized), result: &Shape) {
         let in_result = ShapeMap::of([((), result.clone())]);
         let mut next: Vec<(TopoName, Vec<LiveSubshape>)> = Vec::new();
+        // A face holding several names is modified once per name, so each fragment is measured once.
+        let mut measured = Measured::default();
 
         for (name, live_shapes) in std::mem::take(&mut self.entries) {
             let mut remapped: Vec<LiveSubshape> = Vec::new();
@@ -154,7 +156,7 @@ impl NameRegistry {
                     }
                 } else if !history.is_deleted(&live.shape) {
                     // `RefSelector::Fragment` indexes into the deterministic order.
-                    for frag in sorted_deterministic(modified) {
+                    for frag in measured.sorted(modified) {
                         push(&mut remapped, frag);
                     }
                 }
@@ -850,15 +852,29 @@ fn subshapes_of_kind(shape: &Shape, kind: SubshapeKind) -> Vec<Shape> {
     }
 }
 
-/// Shapes with their fingerprints, ordered by centroid then size.
-fn sorted_deterministic(shapes: Vec<Shape>) -> Vec<LiveSubshape> {
-    let mut live: Vec<LiveSubshape> = shapes
-        .into_iter()
-        .map(|shape| LiveSubshape {
-            fingerprint: NameRegistry::fingerprint(&shape),
-            shape,
-        })
-        .collect();
-    live.sort_by_key(|l| l.fingerprint);
-    live
+/// Fingerprints already measured, by [`Shape::is_equal`] since a plane's normal follows the orientation.
+#[derive(Default)]
+struct Measured(HashMap<u64, Vec<LiveSubshape>>);
+
+impl Measured {
+    /// Shapes with their fingerprints, ordered by centroid then size.
+    fn sorted(&mut self, shapes: Vec<Shape>) -> Vec<LiveSubshape> {
+        let mut live: Vec<LiveSubshape> = shapes
+            .into_iter()
+            .map(|shape| {
+                let slot = self.0.entry(shape.identity_hash()).or_default();
+                if let Some(known) = slot.iter().find(|l| l.shape.is_equal(&shape)) {
+                    return known.clone();
+                }
+                let live = LiveSubshape {
+                    fingerprint: NameRegistry::fingerprint(&shape),
+                    shape,
+                };
+                slot.push(live.clone());
+                live
+            })
+            .collect();
+        live.sort_by_key(|l| l.fingerprint);
+        live
+    }
 }

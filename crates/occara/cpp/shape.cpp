@@ -360,6 +360,10 @@ bool Shape::is_same(const Shape &other) const {
   return shape.IsSame(other.shape);
 }
 
+bool Shape::is_equal(const Shape &other) const {
+  return shape.IsEqual(other.shape);
+}
+
 Shape Shape::from_face(const Face &face) { return Shape{face.face}; }
 
 Shape Shape::from_edge(const Edge &edge) { return Shape{edge.edge}; }
