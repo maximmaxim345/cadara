@@ -117,7 +117,7 @@ enum Candidate {
     Repair(Uuid),
     Finish,
     FinishAndExtrude,
-    Constraint(ConstraintKind, &'static str),
+    Constraint(ConstraintKind, String),
 }
 
 /// The bar of one document and selection, kept while neither changes.
@@ -606,7 +606,7 @@ impl PartWorkspace {
             Candidate::Constraint(kind, label) => {
                 Self::takes_freedom(cx, kind, None)?;
                 (
-                    label.to_string(),
+                    label,
                     constraint_icon(kind),
                     Message::Constraint(
                         crate::part::constraint_tool::ConstraintMessage::ConstraintButton(kind),
@@ -932,7 +932,7 @@ fn sketch_candidates(
             Message::Sketch(SketchMessage::DeleteSelection),
         )
     });
-    let constraint = |kind, label| Some(Candidate::Constraint(kind, label));
+    let constraint = |kind, label: &str| Some(Candidate::Constraint(kind, label.into()));
     let rounds = circles + arcs;
     let candidates: Vec<Option<Candidate>> = match (points, lines.len(), rounds) {
         (0, 1, 0) => {
@@ -942,8 +942,8 @@ fn sketch_candidates(
                 .all(|kind| takes_freedom(kind, sketch, selection));
             vec![
                 constraint(K::Dimension, "Dimension"),
-                free.then_some(Candidate::Constraint(K::Horizontal, "Horizontal")),
-                free.then_some(Candidate::Constraint(K::Vertical, "Vertical")),
+                free.then_some(Candidate::Constraint(K::Horizontal, "Horizontal".into())),
+                free.then_some(Candidate::Constraint(K::Vertical, "Vertical".into())),
                 construction,
                 delete,
             ]
@@ -992,21 +992,24 @@ fn sketch_candidates(
             });
             let (first, last) = if angle >= 90.0 - NEAR_DEGREES {
                 (
-                    Candidate::Constraint(K::Perpendicular, "Perpendicular"),
+                    Candidate::Constraint(K::Perpendicular, "Perpendicular".into()),
                     K::Parallel,
                 )
             } else if angle <= NEAR_DEGREES {
                 (
-                    Candidate::Constraint(K::Parallel, "Parallel"),
+                    Candidate::Constraint(K::Parallel, "Parallel".into()),
                     K::Perpendicular,
                 )
             } else if angle >= 45.0 {
                 (
-                    Candidate::Constraint(K::Dimension, "Angle"),
+                    Candidate::Constraint(K::Dimension, "Angle".into()),
                     K::Perpendicular,
                 )
             } else {
-                (Candidate::Constraint(K::Dimension, "Angle"), K::Parallel)
+                (
+                    Candidate::Constraint(K::Dimension, "Angle".into()),
+                    K::Parallel,
+                )
             };
             vec![
                 Some(first),
@@ -1017,7 +1020,7 @@ fn sketch_candidates(
             ]
         }
         (0, n, 0) if n >= 3 => vec![
-            (n == 3).then_some(Candidate::Constraint(K::Symmetric, "Symmetric")),
+            (n == 3).then_some(Candidate::Constraint(K::Symmetric, "Symmetric".into())),
             constraint(K::Equal, "Equal"),
             construction,
             constraint(K::Dimension, "Dimension"),
