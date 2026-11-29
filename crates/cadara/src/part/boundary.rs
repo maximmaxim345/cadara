@@ -174,7 +174,7 @@ impl PartWorkspace {
             })
             .or_else(|| {
                 self.analysis
-                    .measure_panel(Self::units(cx))
+                    .measure_panel(Self::units(cx), |_| "Part".into())
                     .map(|panel| workspace::Dialog::unmeasured(panel.map(Message::Analysis)))
             });
         let overlays: [Option<iced::Element<'a, Message>>; 12] = [

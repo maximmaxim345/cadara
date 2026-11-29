@@ -356,7 +356,8 @@ opens the menu of its greyed row (shown while no instance places it) and
 `msg confirmdelete`.
 
 `msg add:joint` (or `msg joint`, key `j`) opens the Joint dialog picking
-Snap 1, snaps are picked with `move`/`press`/`release`.
+Snap 1, or with two parts selected (a box) on both parts' origins, snaps
+are picked with `move`/`press`/`release`.
 `msg field:<first|second>` and `msg clear:<first|second>` pick into or
 empty a snap, `msg jface:<first|second>` puts an edge snap on the other face
 along its edge, `msg jtype:<rigid|revolute|slider|cylindrical>` sets the

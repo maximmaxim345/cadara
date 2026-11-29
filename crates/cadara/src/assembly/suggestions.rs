@@ -1,5 +1,6 @@
 //! The Assembly's suggestion bar.
 
+use crate::analysis::AnalysisMessage;
 use crate::assembly::boundary::{PickerMessage, RowMessage};
 use crate::assembly::panels::joint_icon;
 use crate::assembly::{AssemblyWorkspace, Message, ViewCx};
@@ -17,9 +18,11 @@ impl AssemblyWorkspace {
         let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
         let assembly = Self::assembly(cx);
         let joint = self.selected_joint(cx).and_then(|id| assembly.joint(id));
+        let parts = state.selected_parts.len();
         let (label, suggestions) = match (joint, Self::selected_instance(cx)) {
             (Some(joint), _) => (joint.name.clone(), joint_suggestions(joint)),
             (None, Some(id)) => (Self::instance_name(cx, id), self.part_suggestions(cx, id)),
+            (None, None) if parts > 1 => (format!("{parts} parts"), parts_suggestions(parts)),
             (None, None) => ("Nothing selected".to_owned(), Self::empty_suggestions(cx)),
         };
         Some(SuggestionBar {
@@ -105,6 +108,21 @@ impl AssemblyWorkspace {
         });
         joint.into_iter().chain([open, hide]).collect()
     }
+}
+
+/// Joint between the origins of two selected parts and Measure between them.
+fn parts_suggestions(parts: usize) -> Vec<Suggestion<Message>> {
+    if parts != 2 {
+        return Vec::new();
+    }
+    vec![
+        tile("Joint", Icon::Joint, Message::AddJoint),
+        tile(
+            "Measure",
+            Icon::Measure,
+            Message::Analysis(AnalysisMessage::ToggleMeasure),
+        ),
+    ]
 }
 
 /// What the joint row's menu offers: Edit and Delete.

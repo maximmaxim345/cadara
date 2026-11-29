@@ -42,3 +42,19 @@ fn hole_wall_measures_its_radius() {
         "{measured:?}"
     );
 }
+
+#[test]
+fn two_parts_measure_their_gap() {
+    let axis = Point::new(20.0, 5.0, 0.0).plane_axis_with(&Direction::z());
+    let measured = measure(&[
+        Target::Part(common::cube(10.0)),
+        Target::Part(Shape::cylinder(&axis, 2.0, 10.0)),
+    ]);
+    assert!(
+        matches!(
+            measured.quantities.as_slice(),
+            [Quantity::Distance(d)] if (d - 8.0).abs() < 1e-9
+        ),
+        "{measured:?}"
+    );
+}

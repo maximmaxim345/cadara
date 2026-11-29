@@ -8,6 +8,7 @@ use workspace::Read;
 
 use assembly_module::joint::{Joint, JointAxis, JointChange, JointKind, Snap};
 use assembly_module::session::{DraftItem, SessionChange};
+use modeling_module::operation::pattern::WorldAxis;
 use modeling_module::persistent_data::BuiltModel;
 use modeling_module::snap::SnapGeometry;
 use modeling_module::topo::name::TopoRef;
@@ -117,20 +118,53 @@ fn faces_along(model: &BuiltModel, instance: Uuid, edge: &TopoRef) -> Vec<TopoRe
 }
 
 impl AssemblyWorkspace {
-    /// Opens a new joint dialog picking its first snap.
+    /// Opens a new joint dialog picking its first snap, or joining the origins of two selected parts.
     pub(crate) fn add_joint(&mut self, cx: &mut Cx<'_>) {
         if Self::draft(&cx.read()).is_some() || Self::assembly(&cx.read()).instances().len() < 2 {
             return;
         }
         self.picker = None;
         self.close_analysis(&cx.read());
+        let (first, second) = Self::selected_origins(&cx.read()).unzip();
+        let seeded = first.is_some();
         let joint = Joint {
             id: Uuid::new_v4(),
             name: Self::next_joint_name(&cx.read(), JointKind::Rigid),
+            first: first.map(Box::new),
+            second: second.map(Box::new),
+            flip: seeded,
             ..Joint::default()
         };
         self.open_draft(cx, DraftItem::Joint(joint), true);
-        self.activate_field(&cx.read(), SnapField::First);
+        if seeded {
+            Self::select_instance(&cx.read(), None);
+        } else {
+            self.activate_field(&cx.read(), SnapField::First);
+        }
+    }
+
+    /// The origins of the two selected parts, a grounded one second so the other moves onto it.
+    fn selected_origins(cx: &ViewCx<'_>) -> Option<(Snap, Snap)> {
+        let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
+        let [a, b] = state.selected_parts[..] else {
+            return None;
+        };
+        let assembly = Self::assembly(cx);
+        let (a_grounded, b_grounded) = (
+            assembly.instance(a)?.grounded,
+            assembly.instance(b)?.grounded,
+        );
+        let (first, second) = if a_grounded && !b_grounded {
+            (b, a)
+        } else {
+            (a, b)
+        };
+        let origin = |instance| Snap {
+            instance,
+            at: SnapGeometry::Origin { axis: WorldAxis::Z },
+            on: None,
+        };
+        Some((origin(first), origin(second)))
     }
 
     /// Opens the dialog of a committed joint.

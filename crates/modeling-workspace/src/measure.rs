@@ -10,6 +10,8 @@ pub enum Target {
     Face(Face),
     Edge(Edge),
     Point([f64; 3]),
+    /// A whole placed part.
+    Part(Shape),
 }
 
 /// A measured quantity, in millimetres, square millimetres or degrees.
@@ -40,6 +42,7 @@ impl Target {
             Self::Point([x, y, z]) => {
                 Shape::from_vertex(&Vertex::from_point(&Point::new(*x, *y, *z)))
             }
+            Self::Part(shape) => shape.clone(),
         }
     }
 
@@ -62,6 +65,7 @@ impl Target {
                 quantities
             }
             Self::Point(at) => vec![Quantity::Position(*at)],
+            Self::Part(_) => Vec::new(),
         }
     }
 }

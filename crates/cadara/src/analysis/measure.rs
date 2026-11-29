@@ -19,6 +19,8 @@ enum Pick {
     /// Boxed like `Point`, both are large.
     Entity(Box<SelectedPick>),
     Point(Box<SnapPick>),
+    /// An instance selected as a whole part.
+    Part(uuid::Uuid),
 }
 
 /// The open Measure panel.
@@ -61,6 +63,7 @@ impl Analysis {
                 s.pick_mode = PickMode::Normal;
                 s.selected.clear();
                 s.picked_snaps.clear();
+                s.selected_parts.clear();
             });
         true
     }
@@ -78,6 +81,7 @@ impl Analysis {
                 .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                     s.selected.clear();
                     s.picked_snaps.clear();
+                    s.selected_parts.clear();
                 });
         }
         true
@@ -108,6 +112,7 @@ impl Analysis {
                     .cloned()
                     .map(|snap| Pick::Point(Box::new(snap))),
             )
+            .chain(state.selected_parts.iter().copied().map(Pick::Part))
             .collect();
         let mut picks: Vec<Pick> = tool
             .picks
@@ -144,6 +149,7 @@ impl Analysis {
                                 s.selected.remove(entity);
                             }
                             Pick::Point(point) => s.picked_snaps.retain(|p| p != point.as_ref()),
+                            Pick::Part(part) => s.selected_parts.retain(|p| p != part),
                         }
                     }
                 });
@@ -167,6 +173,12 @@ fn target(built: &BuiltModel, pick: &Pick) -> Option<Target> {
     };
     match pick {
         Pick::Point(snap) => Some(Target::Point(snap.point.at.as_dvec3().into())),
+        Pick::Part(part) => built
+            .occurrences
+            .iter()
+            .find(|o| o.id == *part)?
+            .placed()
+            .map(|(shape, _)| Target::Part(shape)),
         Pick::Entity(entity) if entity.kind == SubshapeKind::Face => built
             .shape
             .faces()
@@ -181,8 +193,12 @@ fn target(built: &BuiltModel, pick: &Pick) -> Option<Target> {
 }
 
 impl Analysis {
-    /// The Measure panel.
-    pub fn measure_panel(&self, units: Units) -> Option<icara::Dialog<'_, AnalysisMessage>> {
+    /// The Measure panel, naming picked parts with `part_name`.
+    pub fn measure_panel(
+        &self,
+        units: Units,
+        part_name: impl Fn(uuid::Uuid) -> String,
+    ) -> Option<icara::Dialog<'_, AnalysisMessage>> {
         use iced::widget::{column, row, text};
         let tool = self.measure.as_ref()?;
         let mut body = column![text(match tool.picks.len() {
@@ -194,13 +210,14 @@ impl Analysis {
         .color(icara::theme::DISABLED_INK)]
         .spacing(6);
         if !tool.picks.is_empty() {
-            let names: Vec<&str> = tool
+            let names: Vec<String> = tool
                 .picks
                 .iter()
                 .map(|pick| match pick {
-                    Pick::Entity(e) if e.kind == SubshapeKind::Face => "Face",
-                    Pick::Entity(_) => "Edge",
-                    Pick::Point(_) => "Point",
+                    Pick::Entity(e) if e.kind == SubshapeKind::Face => "Face".into(),
+                    Pick::Entity(_) => "Edge".into(),
+                    Pick::Point(_) => "Point".into(),
+                    Pick::Part(part) => part_name(*part),
                 })
                 .collect();
             body = body.push(result_row("Selection", names.join(", ")));

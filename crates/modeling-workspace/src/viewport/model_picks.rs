@@ -491,10 +491,11 @@ fn apply_model_hit(
     // A pick after a complete pair starts a new measurement, like Fusion.
     if state.pick_mode == PickMode::Measure
         && hit.is_some()
-        && state.selected.len() + state.picked_snaps.len() >= 2
+        && state.selected.len() + state.picked_snaps.len() + state.selected_parts.len() >= 2
     {
         state.selected.clear();
         state.picked_snaps.clear();
+        state.selected_parts.clear();
     }
     match hit {
         Some(ModelHit::Pick(hit)) if state.part_click_target(&hit.name).is_some() => {
@@ -503,7 +504,9 @@ fn apply_model_hit(
             state.selected_sketch = None;
         }
         Some(ModelHit::Pick(hit)) => {
-            state.selected_parts.clear();
+            if state.pick_mode != PickMode::Measure {
+                state.selected_parts.clear();
+            }
             state.selected_sketch = None;
             // Picks seeded from stored references differ in details, the
             // name identifies them.
@@ -579,6 +582,7 @@ fn apply_model_hit(
             } else if state.pick_mode == PickMode::Measure {
                 state.selected.clear();
                 state.picked_snaps.clear();
+                state.selected_parts.clear();
             }
         }
     }

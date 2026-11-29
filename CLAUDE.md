@@ -956,7 +956,7 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   (`crates/cadara/src/analysis.rs`). Measure picks faces, edges and,
   within 16 px, their ends and centers as points. A click on an edge's
   middle measures the edge (length, radius of an arc), one on a flat face
-  the face, and a
+  the face, parts selected in an Assembly count as picks, and a
   pick after two starts a new measurement, like Fusion. Sections are
   saved per user in `PersistentUserData`, outside undo like the camera.
   Each one is a row
@@ -1092,7 +1092,11 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   which goes between the other two ("Midpoint at origin").
   Dimension measures a line and a circle or arc from the line to the
   center. A selected Joints row offers Edit and Delete, like its menu.
-  The Assembly row for two parts is not built yet. Its size is fixed per
+  Two selected parts offer Joint and Measure. Joint (also from the
+  toolbar or J) then opens with both snaps on the parts' origins, Flip on
+  so the parts keep their turn, a grounded part as Snap 2
+  (`AssemblyWorkspace::selected_origins`), and Measure takes selected
+  parts as picks, measuring their minimum distance. Its size is fixed per
   size class (`icara::suggestion_bar::Shape`,
   `Layout::bar_size`, beside a side sheet too): five tile slots and `More`
   on Wide and Medium, three on Compact and Phone, where the label is a line
