@@ -63,11 +63,7 @@ impl PartWorkspace {
                 cx.shared.sketch_slice,
                 |slice| Message::Sketch(SketchMessage::SketchSlice(slice)),
             ));
-            #[cfg(target_arch = "wasm32")]
-            let mac = crate::web::on_mac();
-            #[cfg(not(target_arch = "wasm32"))]
-            let mac = cfg!(target_os = "macos");
-            let key = if mac { "Cmd" } else { "Ctrl" };
+            let key = crate::keys::primary_name();
             body = body.push(icara::tooltip(
                 icara::checkbox("Snap and add constraints", !cx.shared.snap_off, |snap| {
                     Message::Sketch(SketchMessage::Snap(snap))

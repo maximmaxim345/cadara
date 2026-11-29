@@ -645,8 +645,8 @@ impl Workspace for AssemblyWorkspace {
         modifiers: iced::keyboard::Modifiers,
     ) -> Option<Message> {
         use iced::keyboard::{key::Named, Key};
-        let plain =
-            !modifiers.command() && !modifiers.control() && !modifiers.alt() && !modifiers.shift();
+        let primary = crate::keys::primary_held(modifiers);
+        let plain = !primary && !modifiers.alt() && !modifiers.shift();
         if let Some(message) = crate::analysis::shortcut(key, modifiers) {
             return Some(Message::Analysis(message));
         }
@@ -656,8 +656,7 @@ impl Workspace for AssemblyWorkspace {
                 Some(Message::Draft(DraftMessage::TabKey))
             }
             Key::Character(c)
-                if !modifiers.command()
-                    && !modifiers.control()
+                if !primary
                     && !modifiers.alt()
                     && crate::part::keys::starts_number(c)
                     && self.typing_target(cx).is_some() =>

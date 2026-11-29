@@ -59,18 +59,19 @@ impl App {
             return Vec::new();
         };
         let history = workspace.history(show);
-        let tool = |glyph, label, shortcut, message, enabled: bool, tip: Option<&str>| {
+        let tool = |glyph, label, shortcut: String, message, enabled: bool, tip: Option<&str>| {
             Tool::new(glyph, label, false, enabled.then_some(message)).tip(if gallery {
-                tip.filter(|_| !enabled)
+                tip.filter(|_| !enabled).map(String::from)
             } else {
-                Some(tip.filter(|_| !enabled).unwrap_or(shortcut))
+                Some(tip.filter(|_| !enabled).map_or(shortcut, String::from))
             })
         };
+        let primary = crate::keys::primary_name();
         let mut tools = vec![
             tool(
                 icara::Icon::Undo,
                 "Undo",
-                "Undo (Ctrl+Z)",
+                format!("Undo ({primary}+Z)"),
                 Message::Undo,
                 history.can_undo,
                 history.undo_tip,
@@ -78,7 +79,7 @@ impl App {
             tool(
                 icara::Icon::Redo,
                 "Redo",
-                "Redo (Ctrl+Y)",
+                format!("Redo ({primary}+Y)"),
                 Message::Redo,
                 history.can_redo,
                 history.redo_tip,

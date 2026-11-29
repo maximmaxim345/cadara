@@ -1590,7 +1590,7 @@ pub fn event_message(event: &iced::Event, status: iced::event::Status) -> Option
             K::Named(Named::Escape) => HomeMessage::Escape,
             K::Named(Named::ArrowDown) => HomeMessage::Search(SearchMessage::Move(1)),
             K::Named(Named::ArrowUp) => HomeMessage::Search(SearchMessage::Move(-1)),
-            K::Character("f") if modifiers.command() || modifiers.control() => {
+            K::Character("f") if crate::keys::primary_held(*modifiers) => {
                 HomeMessage::Search(SearchMessage::Focus)
             }
             _ if status == iced::event::Status::Captured => return None,

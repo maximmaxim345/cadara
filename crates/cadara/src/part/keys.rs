@@ -292,7 +292,7 @@ pub fn shortcut(
     modifiers: iced::keyboard::Modifiers,
 ) -> Option<Message> {
     use iced::keyboard::{key::Named, Key};
-    let primary = modifiers.command() || modifiers.control();
+    let primary = crate::keys::primary_held(modifiers);
     let plain = !primary && !modifiers.alt() && !modifiers.shift();
     match key.as_ref() {
         Key::Named(Named::Enter) => Some(Message::Confirm),

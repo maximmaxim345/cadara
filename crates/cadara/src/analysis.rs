@@ -257,8 +257,7 @@ pub fn shortcut(
     modifiers: iced::keyboard::Modifiers,
 ) -> Option<AnalysisMessage> {
     use iced::keyboard::Key;
-    let plain =
-        !modifiers.command() && !modifiers.control() && !modifiers.alt() && !modifiers.shift();
+    let plain = !crate::keys::primary_held(modifiers) && !modifiers.alt() && !modifiers.shift();
     match key.as_ref() {
         Key::Character("v") if plain => Some(AnalysisMessage::Section(SectionMessage::Toggle)),
         Key::Character("u") if plain => Some(AnalysisMessage::ToggleMeasure),

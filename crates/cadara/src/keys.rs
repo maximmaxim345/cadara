@@ -68,10 +68,38 @@ pub fn app_event(event: &iced::Event, status: iced::event::Status) -> Option<Mes
     }
 }
 
+#[cfg(target_arch = "wasm32")]
+fn on_mac() -> bool {
+    crate::web::on_mac()
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+const fn on_mac() -> bool {
+    cfg!(target_os = "macos")
+}
+
+/// The key shortcuts hold where other systems hold Ctrl: Cmd on a Mac, also in a browser.
+#[allow(
+    clippy::missing_const_for_fn,
+    reason = "the web build asks the browser at run time"
+)]
+pub fn primary_name() -> &'static str {
+    if on_mac() {
+        "Cmd"
+    } else {
+        "Ctrl"
+    }
+}
+
+/// Whether the key shortcuts hold is down: Ctrl, or Cmd on a Mac, also in a browser.
+pub fn primary_held(modifiers: Modifiers) -> bool {
+    modifiers.command() || modifiers.control() || (on_mac() && modifiers.logo())
+}
+
 /// The shell's message bound to a key press.
 fn shortcut(key: &Key, modifiers: Modifiers) -> Option<Message> {
     use iced::keyboard::key::Named;
-    let primary = modifiers.command() || modifiers.control();
+    let primary = primary_held(modifiers);
     match key.as_ref() {
         Key::Character("z") if primary && modifiers.shift() => Some(Message::Redo),
         Key::Character("z") if primary => Some(Message::Undo),
