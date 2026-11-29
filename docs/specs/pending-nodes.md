@@ -203,8 +203,10 @@ What the user sees on the web, like natively since the background builds:
 - A worker that fails to start or reports an error, also after it built
   for a while, leaves the builds of its project to the page from then on.
   A build that fails in a running worker only replaces that worker.
-- A page that doesn't name the script the worker loads (the single-file
-  bundle, until it does) builds on the page as before.
+- Thumbnails build in the worker too, the page only rasterizes them.
+- A page that doesn't name the script the worker loads builds on the page
+  as before. The single-file bundle names a Blob URL of the glue it
+  carries.
 
 How it works:
 - The page compiles the wasm once and posts the compiled module to the
@@ -230,13 +232,19 @@ How it works:
   undone, as in a native background build.
 - A built model crosses as bytes: every shape it holds (bodies, preview,
   named subshapes, placed sources) as the children of one `BinTools`
-  compound with its triangles, so shared subshapes stay shared and the
-  page meshes without triangulating, the rest as JSON naming each shape by
-  its index. A source placed twice crosses once.
+  compound with its triangles, so shared subshapes stay shared, the rest
+  as JSON naming each shape by its index. A source placed twice crosses
+  once.
+- The worker meshes each model it builds and sends the mesh along, which
+  the view shows instead of meshing the model again. Thumbnails rasterize
+  that mesh.
 
-Left out of this step: meshing in the worker, sending only the changed
-section of a data, one worker shared by all open projects, and the
-readers that keep the kernel on the page (plan step 3).
+Left out of this step: sending only the changed section of a data, one
+worker shared by all open projects, and the readers that keep the kernel
+on the page (plan step 3). Export and Insert read the models the view
+built already, so they build on the page only while the view shows the
+data other than built (a step dialog open, the rollback bar moved, a body
+or instance hidden) and for inserting a part not built yet.
 
 ## Measured on this branch
 
