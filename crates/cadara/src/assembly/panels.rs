@@ -610,16 +610,26 @@ impl AssemblyWorkspace {
         if assembly.instance(id).is_some_and(|i| i.grounded) {
             return Some("Grounded, unground it first".into());
         }
-        let joint = built
-            .joint_moves
-            .iter()
-            .find(|(_, moved)| *moved == Some(id))
-            .and_then(|(joint, _)| assembly.joint(*joint))
-            .or_else(|| assembly.joints().iter().find(|j| j.uses(id)));
+        let joint = self
+            .holding_joint(cx, id)
+            .and_then(|joint| assembly.joint(joint));
         Some(joint.map_or_else(
             || "Held by its joints".into(),
             |joint| format!("Placed by {}", joint.name),
         ))
+    }
+
+    /// The joint that places `id`, else one that uses it.
+    pub(crate) fn holding_joint(&self, cx: &ViewCx<'_>, id: Uuid) -> Option<Uuid> {
+        let built = self.built(cx)?;
+        let assembly = Self::assembly(cx);
+        built
+            .joint_moves
+            .iter()
+            .find(|(_, moved)| *moved == Some(id))
+            .map(|(joint, _)| *joint)
+            .filter(|joint| assembly.joint(*joint).is_some())
+            .or_else(|| assembly.joints().iter().find(|j| j.uses(id)).map(|j| j.id))
     }
 
     /// Opens the Move dialog of `id`'s placement, else says what holds it.
