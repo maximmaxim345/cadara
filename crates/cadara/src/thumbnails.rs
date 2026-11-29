@@ -1,6 +1,6 @@
 //! Data thumbnails: rendered from the model of each data on worker threads,
-//! or between frames in the browser, cached in memory and under
-//! `.library/thumbnails`.
+//! or between frames in the browser from models its Web Worker builds,
+//! cached in memory and under `.library/thumbnails`.
 
 use crate::ui::{library, storage, thumbnail};
 use crate::workspaces::Kind;
@@ -93,15 +93,38 @@ struct Job {
 }
 
 impl Job {
+    #[cfg(not(target_arch = "wasm32"))]
     fn run(self) -> Event {
-        let rendered = render(&self.view, &self.cache, self.data);
-        if let Rendered::Image(pixels) = &rendered {
-            if let Err(e) = store(self.data, pixels) {
-                log::error!("storing a thumbnail failed: {e}");
-            }
-        }
-        Event::Rendered(self.data, rendered)
+        let rendered = unbuilt(&self.view, self.data)
+            .unwrap_or_else(|| rendered(self.cache.built(&self.view, self.data)));
+        stored(self.data, rendered)
     }
+
+    /// Renders once the model cache's worker built the model, which the page waits for without blocking.
+    #[cfg(target_arch = "wasm32")]
+    async fn run(self) -> Event {
+        let rendered = match unbuilt(&self.view, self.data) {
+            Some(rendered) => rendered,
+            None => loop {
+                let landed = crate::builds::landed();
+                match self.cache.built_soon(&self.view, self.data) {
+                    model_cache::Soon::Built(built) => break rendered(built),
+                    model_cache::Soon::Failed => break Rendered::Failed,
+                    model_cache::Soon::Building => landed.await,
+                }
+            },
+        };
+        stored(self.data, rendered)
+    }
+}
+
+fn stored(data: project::DataId, rendered: Rendered) -> Event {
+    if let Rendered::Image(pixels) = &rendered {
+        if let Err(e) = store(data, pixels) {
+            log::error!("storing a thumbnail failed: {e}");
+        }
+    }
+    Event::Rendered(data, rendered)
 }
 
 /// Renders running at once, leaving cores free for a document opened meanwhile.
@@ -125,7 +148,7 @@ fn worker() -> impl Stream<Item = Event> {
     #[cfg(target_arch = "wasm32")]
     let rendered = jobs.then(|job| async move {
         yield_to_browser().await;
-        job.run()
+        job.run().await
     });
     stream::once(std::future::ready(Event::Started(Queue(queue)))).chain(rendered)
 }
@@ -155,25 +178,51 @@ impl std::fmt::Debug for Thumbnails {
     }
 }
 
-/// Builds one data of `view` in `cache` and rasterizes it.
-fn render(
-    view: &Arc<project::ProjectView>,
-    cache: &model_cache::ModelCache,
-    data: project::DataId,
-) -> Rendered {
+/// What `data` of `view` renders to without building, `None` when it has a model to build.
+fn unbuilt(view: &project::ProjectView, data: project::DataId) -> Option<Rendered> {
     if view.owner_of(data).is_none() {
-        return Rendered::Failed;
+        return Some(Rendered::Failed);
     }
     let assembly = view.module_of(data) == Some(project::ModuleId::from_module::<AssemblyModule>());
-    if !assembly && view.open_data_by_id::<ModelingModule>(data).is_none() {
-        return Rendered::Empty;
+    (!assembly && view.open_data_by_id::<ModelingModule>(data).is_none()).then_some(Rendered::Empty)
+}
+
+/// Rasterizes `built`, with the mesh sent along with it when it has one.
+fn rendered(
+    built: Result<
+        Arc<modeling_module::persistent_data::BuiltModel>,
+        assembly_module::build::SourceError,
+    >,
+) -> Rendered {
+    let Ok(built) = built else {
+        return Rendered::Failed;
+    };
+    if !built.errors.is_empty() {
+        return Rendered::Failed;
     }
-    match cache.built(view, data) {
-        Ok(built) if built.errors.is_empty() => {
-            render_shape(&built.shape).map_or(Rendered::Empty, Rendered::Image)
+    let sent = built
+        .derived
+        .get(modeling_workspace::viewport::rich_mesh::RichMesh::from_bytes);
+    let pixels = match sent {
+        Some(sent) if !sent.mesh.indices.is_empty() => {
+            let positions: Vec<[f64; 3]> = sent
+                .mesh
+                .vertices
+                .iter()
+                .map(|v| v.pos.as_dvec3().to_array())
+                .collect();
+            let indices: Vec<usize> = sent.mesh.indices.iter().map(|i| *i as usize).collect();
+            Some(thumbnail::render(
+                &positions,
+                &indices,
+                thumbnail::WIDTH,
+                thumbnail::HEIGHT,
+            ))
         }
-        _ => Rendered::Failed,
-    }
+        Some(_) => None,
+        None => render_shape(&built.shape),
+    };
+    pixels.map_or(Rendered::Empty, Rendered::Image)
 }
 
 /// Thumbnail pixels of `shape`, `None` when it has no faces to show.

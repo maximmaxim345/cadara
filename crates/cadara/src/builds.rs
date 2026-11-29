@@ -11,6 +11,10 @@ use std::sync::{Arc, Mutex};
 /// Where landed builds wake the app, once its subscription runs.
 static WAKE: Mutex<Option<mpsc::UnboundedSender<()>>> = Mutex::new(None);
 
+/// What waits for the next landing.
+#[cfg(target_arch = "wasm32")]
+static WAITING: Mutex<Vec<iced::futures::channel::oneshot::Sender<()>>> = Mutex::new(Vec::new());
+
 /// The model cache of a project the app opens.
 pub fn model_cache() -> Arc<ModelCache> {
     #[cfg(not(target_arch = "wasm32"))]
@@ -33,6 +37,27 @@ pub fn subscription() -> iced::Subscription<Message> {
 pub fn wake() {
     if let Some(wake) = &*WAKE.lock().expect("no wake panics while holding the lock") {
         let _ = wake.unbounded_send(());
+    }
+    #[cfg(target_arch = "wasm32")]
+    for waiting in WAITING
+        .lock()
+        .expect("no wake panics while holding the lock")
+        .drain(..)
+    {
+        let _ = waiting.send(());
+    }
+}
+
+/// Resolves at the first landing after this call.
+#[cfg(target_arch = "wasm32")]
+pub fn landed() -> impl std::future::Future<Output = ()> {
+    let (waiting, landed) = iced::futures::channel::oneshot::channel();
+    WAITING
+        .lock()
+        .expect("no wake panics while holding the lock")
+        .push(waiting);
+    async move {
+        let _ = landed.await;
     }
 }
 
