@@ -634,6 +634,11 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   point held on it) is refused, naming the point. Of several constraints
   added at once, those the sketch already implies are left out
   (`sketch_solve::taking_freedom`).
+- Midpoint takes a point and a line, or three points, the one picked or
+  selected last going halfway between the other two
+  (`SketchConstraint::MidpointBetween`, the line's Midpoint when the two
+  end one line), so two opposite corners of a rectangle and the origin
+  center it on the origin.
 - A constraint or dimension value (Constrain tools, Dimension, a typed or
   driving value) whose solved sketch shrinks a line to zero length, a circle
   or arc to zero radius or a closed loop of drawn lines to zero area is

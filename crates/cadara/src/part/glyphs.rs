@@ -129,7 +129,7 @@ pub const fn glyph_icon(constraint: &SketchConstraint, automatic: bool) -> Optio
         C::Concentric { .. } => constraint_icon(K::Concentric),
         C::PointOnEntity { .. } => Icon::PointOnCurve,
         C::Symmetric { .. } => constraint_icon(K::Symmetric),
-        C::Midpoint { .. } => constraint_icon(K::Midpoint),
+        C::Midpoint { .. } | C::MidpointBetween { .. } => constraint_icon(K::Midpoint),
         // Coincident points share a dot, which already shows a user one. An automatic one needs a glyph to keep it by.
         C::Coincident { .. } if automatic => constraint_icon(K::Coincident),
         C::Coincident { .. }
@@ -153,6 +153,7 @@ fn glyph_of(
         C::PointOnEntity { .. }
         | C::Symmetric { .. }
         | C::Midpoint { .. }
+        | C::MidpointBetween { .. }
         | C::Coincident { .. } => picks
             .into_iter()
             .filter(|p| matches!(p, SketchPick::Point(_)))

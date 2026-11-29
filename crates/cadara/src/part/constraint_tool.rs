@@ -94,7 +94,7 @@ pub const fn constraint_label(constraint: &SketchConstraint) -> &'static str {
         SketchConstraint::Tangent { .. } => "Tangent",
         SketchConstraint::PointOnEntity { .. } => "Point on curve",
         SketchConstraint::Symmetric { .. } => "Symmetric",
-        SketchConstraint::Midpoint { .. } => "Midpoint",
+        SketchConstraint::Midpoint { .. } | SketchConstraint::MidpointBetween { .. } => "Midpoint",
         SketchConstraint::Concentric { .. } => "Concentric",
     }
 }

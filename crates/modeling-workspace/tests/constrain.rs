@@ -1,5 +1,5 @@
 use modeling_module::operation::sketch::{
-    Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity, SketchPoint, Y_AXIS,
+    Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity, SketchPoint, ORIGIN, Y_AXIS,
 };
 use modeling_module::operation::sketch_solve::{apply_solution, solve_sketch};
 use modeling_module::operation::Operation;
@@ -293,6 +293,32 @@ fn horizontal_on_two_points_levels_them_or_their_line() {
             SketchPick::Point(Uuid::from_u128(1))
         ]),
         Fit::Complete(vec![SketchConstraint::Horizontal {
+            line: Uuid::from_u128(11),
+        }])
+    );
+}
+
+#[test]
+fn midpoint_of_three_points_puts_the_last_between_the_others_or_on_their_line() {
+    let sketch = sketch();
+    let fit = |picks: &[SketchPick]| evaluate(ConstraintKind::Midpoint, &sketch, picks);
+    assert_eq!(fit(&[FREE_1, FREE_2]), Fit::Prefix);
+    assert_eq!(
+        fit(&[FREE_1, FREE_2, SketchPick::Point(ORIGIN)]),
+        Fit::Complete(vec![SketchConstraint::MidpointBetween {
+            point: ORIGIN,
+            a: Uuid::from_u128(7),
+            b: Uuid::from_u128(8),
+        }])
+    );
+    assert_eq!(
+        fit(&[
+            SketchPick::Point(Uuid::from_u128(2)),
+            SketchPick::Point(Uuid::from_u128(1)),
+            FREE_1
+        ]),
+        Fit::Complete(vec![SketchConstraint::Midpoint {
+            point: Uuid::from_u128(7),
             line: Uuid::from_u128(11),
         }])
     );

@@ -486,6 +486,12 @@ pub enum SketchConstraint {
         point: Uuid,
         line: Uuid,
     },
+    /// `point` halfway between points `a` and `b`.
+    MidpointBetween {
+        point: Uuid,
+        a: Uuid,
+        b: Uuid,
+    },
     /// Two circles or arcs.
     EqualRadius {
         a: Uuid,
@@ -611,6 +617,12 @@ impl Hash for SketchConstraint {
             }
             Self::VerticalPoints { a, b } => {
                 17u8.hash(state);
+                a.hash(state);
+                b.hash(state);
+            }
+            Self::MidpointBetween { point, a, b } => {
+                18u8.hash(state);
+                point.hash(state);
                 a.hash(state);
                 b.hash(state);
             }
@@ -922,6 +934,14 @@ impl Sketch {
                     axis: axis2,
                 },
             ) => axis == axis2 && pair(a, b, a2, b2),
+            (
+                C::MidpointBetween { point, a, b },
+                C::MidpointBetween {
+                    point: p2,
+                    a: a2,
+                    b: b2,
+                },
+            ) => point == p2 && pair(a, b, a2, b2),
             _ => false,
         });
         found.map(|(id, _)| *id)
@@ -1095,6 +1115,7 @@ impl SketchConstraint {
             Self::Radius { entity, .. } => vec![*entity],
             Self::PointOnEntity { point, entity } => vec![*point, *entity],
             Self::Symmetric { a, b, axis } => vec![*a, *b, *axis],
+            Self::MidpointBetween { point, a, b } => vec![*point, *a, *b],
             Self::Midpoint { point, line } | Self::PointLineDistance { point, line, .. } => {
                 vec![*point, *line]
             }

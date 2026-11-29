@@ -968,3 +968,37 @@ fn two_arcs_tangent_at_their_shared_end_keep_their_sides_at_any_radius() {
         }
     }
 }
+
+#[test]
+fn a_point_between_two_points_holds_their_middle() {
+    let (a, b) = (Uuid::from_u128(1), Uuid::from_u128(2));
+    let point = |id, x, y| {
+        (
+            id,
+            SketchPoint {
+                pos: Point2D::new(x, y),
+                fixed: false,
+            },
+        )
+    };
+    let sketch = Sketch {
+        points: vec![point(a, 1.0, 1.0), point(b, 5.0, 3.0)],
+        constraints: vec![(
+            Uuid::from_u128(3),
+            SketchConstraint::MidpointBetween {
+                point: ORIGIN,
+                a,
+                b,
+            },
+        )],
+        ..Sketch::default()
+    };
+    let solved = solve_sketch(&sketch, None);
+    assert_eq!(solved.status, SolveStatus::Converged);
+    let at = |id| solved.positions.iter().find(|(i, _)| *i == id).unwrap().1;
+    let (a, b) = (at(a), at(b));
+    assert!(
+        (a.x + b.x).abs() < 1e-9 && (a.y + b.y).abs() < 1e-9,
+        "{a:?} {b:?}"
+    );
+}

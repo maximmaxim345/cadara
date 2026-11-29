@@ -124,7 +124,7 @@ point and origin axes), an armed constraint A (at most one), and its pick list P
 
 ### Constraint table
 
-`Roles` are filled by type, so pick order never matters.
+`Roles` are filled by type, so pick order matters only for Midpoint on three points.
 
 | Constraint | Valid complete inputs | Valid partial (prefix) inputs |
 |---|---|---|
@@ -134,7 +134,7 @@ point and origin axes), an armed constraint A (at most one), and its pick list P
 | Parallel / Perpendicular | 2 lines | 1 line |
 | Tangent | line + circle/arc, or 2 circles/arcs | 1 line, 1 circle/arc |
 | Equal | 2..n lines, or 2..n circles/arcs (one type per use) | 1 line, 1 circle/arc |
-| Midpoint | point + line | 1 point, 1 line |
+| Midpoint | point + line, or 2 points + the point between them | 1 point, 1 line, 2 points |
 | Symmetric | 2 points + 1 line (mirror), or 3 lines (2 mirrored about the third) | 1 point, 2 points, 1 line, point + line, 2 lines |
 | Dimension | 1 line, 1 circle/arc, 2 points, point + line, 2 lines, 2 circles/arcs, line + circle/arc (to its center) (section 4) | 1 point |
 
@@ -152,7 +152,10 @@ that end on the mirror line. A mirror line through a picked point (its end,
 or a point held on it) is refused, naming the point: "Point 2 is on the
 mirror line and can only mirror onto itself".
 
-Horizontal and Vertical need 1 line or 2 points, Symmetric 3, all others 2. Equal and
+With three points for Midpoint the point picked last is the point between.
+From a selection it is the point selected last.
+
+Horizontal and Vertical need 1 line or 2 points, Midpoint 2 or 3, Symmetric 3, all others 2. Equal and
 Horizontal/Vertical accept more than the minimum when geometry comes first
 (Fusion applies Horizontal to every selected line).
 

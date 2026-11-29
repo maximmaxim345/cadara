@@ -629,6 +629,11 @@ fn translate_constraint(
                 sys.constrain(Constraint::Midpoint { p, a, b });
             }
         }
+        SketchConstraint::MidpointBetween { point: p, a, b } => {
+            if let (Some(p), Some(a), Some(b)) = (point(&p), point(&a), point(&b)) {
+                sys.constrain(Constraint::Midpoint { p, a, b });
+            }
+        }
     }
 }
 
