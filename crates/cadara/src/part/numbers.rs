@@ -80,7 +80,7 @@ impl PartWorkspace {
         text: &str,
     ) -> Result<f64, String> {
         let value = Expression::new(text, Self::units(cx))
-            .evaluate(self.field_unit(field), Self::persistent(cx).parameters())
+            .evaluate(self.field_unit(field), &Self::scope_parameters(cx))
             .map_err(|e| match e {
                 ExpressionError::Invalid => self.field_hint(field).to_string(),
                 e => e.to_string(),
@@ -186,10 +186,11 @@ impl PartWorkspace {
     /// Switches the document units, keeping every value.
     pub(crate) fn set_units(&mut self, cx: &mut Cx<'_>, units: Units) {
         let data = Self::persistent(&cx.read());
+        let scope = Self::scope_parameters(&cx.read());
         let parameters = data.parameters();
         let explicit = |expression: &Expression, unit: Option<Unit>| {
             (expression.units != units)
-                .then(|| expression.explicit(unit, parameters))
+                .then(|| expression.explicit(unit, &scope))
                 .flatten()
                 .map(|text| Expression::new(text, units))
         };
@@ -251,7 +252,7 @@ impl PartWorkspace {
     /// Completions for the name typed at the end of `text`.
     pub(crate) fn suggestions(cx: &ViewCx<'_>, field: Field, text: &str) -> Vec<Suggestion> {
         crate::parameters::suggestions(
-            Self::persistent(cx).parameters(),
+            &Self::scope_parameters(cx),
             text,
             !matches!(field, Field::SectionOffset | Field::Calibration),
         )

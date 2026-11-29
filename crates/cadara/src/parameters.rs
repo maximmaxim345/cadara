@@ -267,11 +267,21 @@ pub fn delete_dialog<'a, M: Clone + 'a>(
     )
 }
 
-/// A Parameters panel of editable rows.
-pub struct Panel<'a, M> {
-    pub own: &'a [Parameter],
-    /// What row values read.
-    pub scope: &'a [Parameter],
+/// Rows a Parameters panel shows from outside its own table, read only.
+pub struct Outer<'d> {
+    /// What the rows belong to, like "From Table".
+    pub heading: String,
+    pub parameters: &'d [Parameter],
+    /// `parameters` as the own rows read them.
+    pub values: &'d [Parameter],
+}
+
+/// A Parameters panel: its own editable rows, then the read-only rows of `outer`.
+pub struct Panel<'a, 'd, M> {
+    pub own: &'d [Parameter],
+    pub outer: Option<Outer<'d>>,
+    /// What row values read: the own rows, then the outer ones they leave visible.
+    pub scope: &'d [Parameter],
     pub units: Units,
     pub edit: Option<&'a ParamEdit>,
     pub selected: Option<&'a str>,
@@ -282,7 +292,7 @@ pub struct Panel<'a, M> {
     pub escape: M,
 }
 
-impl<'a, M: Clone + 'a> Panel<'a, M> {
+impl<'a, M: Clone + 'a> Panel<'a, '_, M> {
     fn editor(&self, edit: &'a ParamEdit) -> iced::Element<'a, M> {
         use icara::theme::{DANGER, TEXT_CAPTION};
         use iced::widget::{column, row, text};
@@ -307,7 +317,10 @@ impl<'a, M: Clone + 'a> Panel<'a, M> {
         ]
         .spacing(4);
         let error = (!edit.name.trim().is_empty() || !edit.expression.trim().is_empty())
-            .then(|| edit_error(self.own, &[], edit, self.units))
+            .then(|| {
+                let outer = self.outer.as_ref().map_or(&[][..], |o| o.values);
+                edit_error(self.own, outer, edit, self.units)
+            })
             .flatten();
         icara::commit_outside(
             column![fields]
@@ -374,6 +387,28 @@ impl<'a, M: Clone + 'a> Panel<'a, M> {
                 )
                 .padding([6, 6]),
             );
+        }
+        if let Some(outer) = &self.outer {
+            rows = rows.push(
+                container(
+                    text(outer.heading.clone())
+                        .size(icara::theme::TEXT_SMALL)
+                        .color(icara::theme::DISABLED_INK),
+                )
+                .padding([4, 6]),
+            );
+            for parameter in outer.parameters {
+                let hidden = self.own.iter().any(|p| p.name == parameter.name);
+                let value = if hidden {
+                    Some("hidden by own".to_string())
+                } else {
+                    value_text(parameter, outer.parameters, self.units)
+                };
+                rows = rows.push(icara::tree_row(
+                    icara::RowIcon::Icon(icara::Icon::Parameter),
+                    icara::NameCell::Editor(Self::line(parameter, value).into()),
+                ));
+            }
         }
         icara::collapsible_panel(
             "Parameters",

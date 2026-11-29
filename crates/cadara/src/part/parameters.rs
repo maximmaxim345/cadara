@@ -157,7 +157,7 @@ impl PartWorkspace {
     fn edit_error(cx: &ViewCx<'_>, edit: &ParamEdit) -> Option<String> {
         crate::parameters::edit_error(
             Self::persistent(cx).parameters(),
-            &[],
+            &Self::outer_parameters(cx),
             edit,
             Self::units(cx),
         )
@@ -248,9 +248,20 @@ impl PartWorkspace {
     }
 
     pub(crate) fn parameters_panel<'a>(&'a self, cx: &ViewCx<'a>) -> iced::Element<'a, Message> {
+        let own = Self::persistent(cx).parameters();
+        let host = assembly_module::host_parameters(cx.view, cx.data);
+        let values = host.as_ref().map_or_default(|(_, table)| table.as_outer());
+        let scope = own.scoped(&values);
         crate::parameters::Panel {
-            own: Self::persistent(cx).parameters(),
-            scope: Self::persistent(cx).parameters(),
+            own,
+            outer: host
+                .as_ref()
+                .map(|(assembly, table)| crate::parameters::Outer {
+                    heading: format!("From {}", crate::assembly::source_name(cx.view, *assembly)),
+                    parameters: table,
+                    values: &values,
+                }),
+            scope: &scope,
             units: Self::units(cx),
             edit: self.params.edit.as_ref(),
             selected: self.params.selected.as_deref(),
