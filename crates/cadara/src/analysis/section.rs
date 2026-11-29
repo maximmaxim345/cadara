@@ -115,6 +115,16 @@ impl SectionPanel {
     }
 }
 
+/// What Esc did to the Section panel.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SectionEscape {
+    NotOpen,
+    /// It stopped picking a plane or closed the unchanged panel.
+    BackedOut,
+    /// The panel stays open, since only Cancel discards its changes.
+    KeptChanges,
+}
+
 #[derive(Debug, Clone, Copy)]
 pub enum SectionMessage {
     /// The toolbar button: opens the panel on a new section, or closes the open panel.
@@ -278,18 +288,20 @@ impl Analysis {
     }
 
     /// Esc on the panel: stops picking a new plane, then closes the panel
-    /// unless it changed the section. `false` when the panel was not open.
-    pub fn escape_section(&mut self, viewport: &viewport::Viewport) -> bool {
+    /// unless it changed the section.
+    pub fn escape_section(&mut self, viewport: &viewport::Viewport) -> SectionEscape {
         let Some(panel) = &mut self.section else {
-            return false;
+            return SectionEscape::NotOpen;
         };
         if panel.picking && panel.plane.is_some() {
             panel.picking = false;
             set_plane_picking(viewport, false);
-        } else if !panel.changed() {
+        } else if panel.changed() {
+            return SectionEscape::KeptChanges;
+        } else {
             self.cancel_section(viewport);
         }
-        true
+        SectionEscape::BackedOut
     }
 
     /// Closes the section row menu, `false` when it was not open.

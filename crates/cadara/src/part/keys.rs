@@ -1,5 +1,7 @@
 //! Keys the part workspace takes and how Escape backs out of it.
 
+use crate::analysis::SectionEscape;
+use crate::keys::KEEPS_CHANGES;
 use crate::part::{Cx, Message, PartWorkspace};
 use workspace::Read;
 
@@ -185,7 +187,9 @@ impl PartWorkspace {
         if Self::pattern_draft(&cx.read()).is_some() {
             if let Some(field) = self.pattern_field {
                 self.update_sketch_pattern(cx, PatternMessage::Activate(field));
-            } else if !Self::pattern_changed(&cx.read()) {
+            } else if Self::pattern_changed(&cx.read()) {
+                self.notify(KEEPS_CHANGES.into());
+            } else {
                 self.update_sketch_pattern(cx, PatternMessage::Cancel);
             }
         } else if self.confirm_delete_step.is_some() {
@@ -194,20 +198,23 @@ impl PartWorkspace {
             self.params.edit = None;
         } else if self.params.selected.is_some() {
             self.clear_parameter_selection();
-        } else if !self.analysis.close_section_menu()
-            && !self.analysis.close_view_menu()
-            && !self.analysis.escape_section(cx.viewport)
-            && self.menu.take().is_none()
-            && self.renaming.take().is_none()
-        {
-            self.back_out(cx);
+        } else if !self.analysis.close_section_menu() && !self.analysis.close_view_menu() {
+            match self.analysis.escape_section(cx.viewport) {
+                SectionEscape::KeptChanges => self.notify(KEEPS_CHANGES.into()),
+                SectionEscape::BackedOut => {}
+                SectionEscape::NotOpen => {
+                    if self.menu.take().is_none() && self.renaming.take().is_none() {
+                        self.back_out(cx);
+                    }
+                }
+            }
         }
     }
 
     /// Escape backs out one level per press: the Export dialog or Measure
     /// panel closes (its picks first), a drawing tool ends, then selections
     /// clear, then an active pick field stops, then an unchanged draft or the
-    /// open dialog closes. Only Cancel discards a changed draft.
+    /// open dialog closes. Only Cancel discards a changed draft, which Esc says.
     pub(crate) fn back_out(&mut self, cx: &mut Cx<'_>) {
         if self.export.take().is_some() {
             return;
@@ -275,10 +282,10 @@ impl PartWorkspace {
         }
         if self.active_field.is_some() {
             self.deactivate_field(cx);
+        } else if changed {
+            self.notify(KEEPS_CHANGES.into());
         } else if drafting {
-            if !changed {
-                self.cancel_draft(cx);
-            }
+            self.cancel_draft(cx);
         } else {
             self.pending_step = None;
             self.selected_step = None;

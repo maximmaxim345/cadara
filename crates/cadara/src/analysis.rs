@@ -4,7 +4,7 @@
 mod measure;
 mod section;
 
-pub use section::SectionMessage;
+pub use section::{SectionEscape, SectionMessage};
 
 use modeling_module::expression::Units;
 use modeling_module::section_view::{SectionChange, SectionView};

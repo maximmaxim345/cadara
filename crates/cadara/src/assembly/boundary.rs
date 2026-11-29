@@ -1,11 +1,12 @@
 //! The Assembly workspace behind the shell's `Workspace` boundary.
 
-use crate::analysis::AnalysisMessage;
+use crate::analysis::{AnalysisMessage, SectionEscape};
 use crate::assembly::dialogs::{evaluate, Batch, Number, UNITS};
 use crate::assembly::export::ExportMessage;
 use crate::assembly::joints::SnapField;
 use crate::assembly::panels::RowTarget;
 use crate::assembly::{AssemblyWorkspace, Cx, Shared, ViewCx};
+use crate::keys::KEEPS_CHANGES;
 use crate::ui::recovery::{KEPT_CHECKPOINTS, PREVIEW_HELD};
 use assembly_module::assembly::{AssemblyTransaction, InstanceChange};
 use assembly_module::joint::{JointAxis, JointKind};
@@ -252,7 +253,7 @@ impl AssemblyWorkspace {
     /// Esc backs out one level: a part drag, the Export dialog, a menu or rename, the
     /// picker, the Measure picks and panel, the Section panel, the selection,
     /// the pick field, then an unchanged dialog. Only Cancel discards a
-    /// changed draft.
+    /// changed draft, which Esc says.
     fn escape_key(&mut self, cx: &mut Cx<'_>) {
         if Self::cancel_part_drag(cx) {
             return;
@@ -266,11 +267,16 @@ impl AssemblyWorkspace {
         {
             return;
         }
-        if self.analysis.close_section_menu()
-            || self.analysis.close_view_menu()
-            || self.analysis.escape_section(cx.viewport)
-        {
+        if self.analysis.close_section_menu() || self.analysis.close_view_menu() {
             return;
+        }
+        match self.analysis.escape_section(cx.viewport) {
+            SectionEscape::KeptChanges => {
+                cx.request(workspace::Request::Notice(KEEPS_CHANGES.into()));
+                return;
+            }
+            SectionEscape::BackedOut => return,
+            SectionEscape::NotOpen => {}
         }
         let drafting = Self::draft(&cx.read());
         if drafting.is_none() && Self::selected_instance(&cx.read()).is_some() {
@@ -279,8 +285,12 @@ impl AssemblyWorkspace {
         }
         if self.field.is_some() {
             self.deactivate_field(&cx.read());
-        } else if drafting.is_some_and(|d| !d.has_changes()) {
-            self.cancel_draft(cx);
+        } else if let Some(draft) = drafting {
+            if draft.has_changes() {
+                cx.request(workspace::Request::Notice(KEEPS_CHANGES.into()));
+            } else {
+                self.cancel_draft(cx);
+            }
         }
     }
 

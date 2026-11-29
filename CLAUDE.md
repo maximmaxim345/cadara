@@ -939,7 +939,9 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   (a drafted value returns to where the drag found it, a draft the drag
   opened closes), then cancels a point or curve drag, then ends the active tool, then clears the selection, then stops the active pick
   field, then closes the open dialog. A draft with changes (a sketch, a step dialog, the sketch pattern
-  dialog or a section) never closes on Esc, only Cancel discards it. The
+  dialog, a section or an Assembly draft) never closes on Esc, only Cancel
+  discards it, and that Esc shows "Press Cancel to discard the changes" at
+  the bottom. The
   Dimension tool armed without a selection stays armed after each dimension, like Fusion's: an Esc
   while one waits for its placement or value cancels that one, the next
   ends the tool. Opening Measure or Section ends the Design tree and

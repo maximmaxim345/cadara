@@ -5,6 +5,9 @@ use crate::workspaces::WorkspaceState;
 use crate::{home, App, Message};
 use iced::keyboard::{Key, Modifiers};
 
+/// The notice of an Esc that leaves a changed draft open.
+pub const KEEPS_CHANGES: &str = "Press Cancel to discard the changes";
+
 impl App {
     /// Esc: closes a row menu in the drawer before the drawer, ends the title rename or closes the title or toolbar menu, else backs out of the workspace one level.
     pub(crate) fn escape_key(&mut self) -> iced::Task<Message> {
