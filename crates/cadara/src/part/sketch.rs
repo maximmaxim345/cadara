@@ -10,6 +10,7 @@ use crate::part::sketch_plane;
 use modeling_module::operation::sketch::{
     axis_line, Sketch, SketchChange, SketchConstraint, SketchEntity,
 };
+use modeling_module::operation::sketch_collapse::Collapse;
 use modeling_module::operation::sketch_solve::{converged_moves, typed_moves};
 use modeling_module::operation::Operation;
 use modeling_module::operation::{ModelingChange, ModelingOperation};
@@ -259,13 +260,31 @@ impl PartWorkspace {
 
     /// Applies sketch changes plus the solver's `MovePoint`s as one undo step of the draft.
     pub(crate) fn edit_sketch(cx: &mut Cx<'_>, step_id: Uuid, changes: Vec<SketchChange>) {
+        Self::solve_edit(cx, step_id, changes, false);
+    }
+
+    /// Like [`Self::edit_sketch`], unless the solved sketch collapses a curve or closed loop, which it returns instead of editing.
+    pub(crate) fn edit_sketch_keeping_shape(
+        cx: &mut Cx<'_>,
+        step_id: Uuid,
+        changes: Vec<SketchChange>,
+    ) -> Option<Collapse> {
+        Self::solve_edit(cx, step_id, changes, true)
+    }
+
+    fn solve_edit(
+        cx: &mut Cx<'_>,
+        step_id: Uuid,
+        changes: Vec<SketchChange>,
+        keep_shape: bool,
+    ) -> Option<Collapse> {
         let Some(ModelingOperation::Sketch(mut sketch)) =
             Self::step(&cx.read(), step_id).map(|s| s.operation)
         else {
-            return;
+            return None;
         };
         if changes.is_empty() {
-            return;
+            return None;
         }
         let typed = changes.iter().any(|c| match c {
             SketchChange::SetConstraintValue { .. } => true,
@@ -280,19 +299,35 @@ impl PartWorkspace {
             .as_ref()
             .filter(|(built_from, _)| *built_from == sketch)
             .map_or_default(|(_, walked)| followed_changes(&sketch, walked));
-        let changes: Vec<SketchChange> = followed.into_iter().chain(changes).collect();
+        for change in &followed {
+            sketch.apply_change(change.clone());
+        }
+        let shown = |sketch: &Sketch| {
+            walked.as_ref().map_or_else(
+                || sketch.clone(),
+                |(_, walked)| sketch.with_projections(walked),
+            )
+        };
+        let before = shown(&sketch);
         for change in &changes {
             sketch.apply_change(change.clone());
         }
-        let solving = walked.map_or_else(
-            || sketch.clone(),
-            |(_, walked)| sketch.with_projections(&walked),
-        );
+        let changes: Vec<SketchChange> = followed.into_iter().chain(changes).collect();
+        let solving = shown(&sketch);
         let moves = if typed {
             typed_moves(&solving)
         } else {
             converged_moves(&solving)
         };
+        if keep_shape {
+            let mut solved = solving;
+            for change in &moves {
+                solved.apply_change(change.clone());
+            }
+            if let Some(collapse) = solved.new_collapse(&before) {
+                return Some(collapse);
+            }
+        }
         let to_draft = Self::drafting(&cx.read(), step_id);
         Self::commit(cx, |data, cb| {
             if to_draft {
@@ -310,6 +345,7 @@ impl PartWorkspace {
                 );
             }
         });
+        None
     }
 
     fn edit_active_sketch(cx: &mut Cx<'_>, change: SketchChange) {

@@ -7,6 +7,7 @@ use workspace::Read;
 
 use iced::time::{Duration, Instant};
 use modeling_module::operation::sketch::{Point2D, Sketch, SketchChange, SketchConstraint};
+use modeling_module::operation::sketch_collapse::Collapse;
 use modeling_module::operation::sketch_solve::{
     classify_addition, classify_typed, implying_automatic, taking_freedom, Addition,
 };
@@ -112,6 +113,27 @@ fn constraint_name(sketch: &Sketch, id: Uuid) -> String {
         .count()
         + 1;
     format!("{name} {number}")
+}
+
+/// The refusal of a change that would collapse `collapse`: "That would collapse Line 3".
+pub fn collapse_notice(sketch: &Sketch, collapse: &Collapse) -> String {
+    match collapse {
+        Collapse::Curve(id) => format!(
+            "That would collapse {}",
+            element_name(sketch, SketchPick::Entity(*id))
+        ),
+        Collapse::Region(lines) => {
+            let mut names: Vec<String> = lines
+                .iter()
+                .map(|id| element_name(sketch, SketchPick::Entity(*id)))
+                .collect();
+            let last = names.pop().unwrap_or_default();
+            format!(
+                "That would collapse the region inside {} and {last}",
+                names.join(", ")
+            )
+        }
+    }
 }
 
 impl PartWorkspace {
@@ -319,11 +341,14 @@ impl PartWorkspace {
                     [SketchChange::AddConstraint { id, .. }] => Some(*id),
                     _ => None,
                 };
-                Self::edit_sketch(
+                if let Some(collapse) = Self::edit_sketch_keeping_shape(
                     cx,
                     step_id,
                     model.stored_in(changes.into_iter().chain(label).chain(kept).collect()),
-                );
+                ) {
+                    self.notify(collapse_notice(&sketch, &collapse));
+                    return None;
+                }
                 return added;
             }
             Addition::Implied => self.keep_implied(cx, step_id, kind, &sketch, implying()),

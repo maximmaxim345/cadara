@@ -603,6 +603,12 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   point held on it) is refused, naming the point. Of several constraints
   added at once, those the sketch already implies are left out
   (`sketch_solve::taking_freedom`).
+- A constraint or dimension value (Constrain tools, Dimension, a typed or
+  driving value) whose solved sketch shrinks a line to zero length, a circle
+  or arc to zero radius or a closed loop of drawn lines to zero area is
+  refused, naming it ("That would collapse Line 3", `Sketch::new_collapse`),
+  so Horizontal then Vertical on one line or equal distances of both
+  rectangle sides to an axis change nothing.
 - Coincident on two circles or arcs adds Concentric. Tangent between two
   circles of different size touches from inside when one lies inside the
   other (or both centers sit on the same side of a point they share), and

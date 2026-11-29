@@ -3,7 +3,7 @@
 use crate::part::{Cx, Message, PartWorkspace, ViewCx};
 use workspace::Read;
 
-use crate::part::constraint_tool::ConstraintMessage;
+use crate::part::constraint_tool::{collapse_notice, ConstraintMessage};
 use crate::part::numbers::{Field, Input, Unit};
 use crate::part::sketch::SketchMessage;
 
@@ -290,7 +290,10 @@ impl PartWorkspace {
             self.notify("Still defined by other constraints".into());
             return false;
         };
-        Self::edit_sketch(cx, step_id, changes);
+        if let Some(collapse) = Self::edit_sketch_keeping_shape(cx, step_id, changes) {
+            self.notify(collapse_notice(&sketch, &collapse));
+            return false;
+        }
         true
     }
 
@@ -310,7 +313,10 @@ impl PartWorkspace {
         let change = SketchChange::SetConstraintValue { id, value };
         sketch.apply_change(change.clone());
         if solve_typed(&sketch).status == SolveStatus::Converged {
-            Self::edit_sketch(cx, step_id, vec![change]);
+            if let Some(collapse) = Self::edit_sketch_keeping_shape(cx, step_id, vec![change]) {
+                self.notify(collapse_notice(&sketch, &collapse));
+                return false;
+            }
             true
         } else {
             self.notify("The other constraints cannot reach this value".into());

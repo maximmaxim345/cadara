@@ -206,6 +206,11 @@ Both directions:
     two lines held by automatic Horizontals). Of several constraints added at once
     (Horizontal on several lines, Symmetric of two lines), those already
     implied are left out.
+18. A constraint or dimension value whose solved sketch shrinks a line to
+    zero length, a circle or arc to zero radius, or a closed loop of drawn
+    lines to zero area is refused, and the prompt names it: "That would
+    collapse Line 3", or "That would collapse the region inside Line 1,
+    Line 2 and Line 3". Only collapses the sketch did not have before count.
 
 ### Over defined sketches
 
