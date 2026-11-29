@@ -72,6 +72,8 @@ pub enum Icon {
     Slider,
     /// A pushpin, for grounding and grounded parts.
     Ground,
+    /// A padlock, for parts that can't move.
+    Lock,
     Section,
     Measure,
     /// A house, for returning to the home view.
@@ -178,6 +180,7 @@ impl Icon {
             Self::Revolute => outlines::REVOLUTE,
             Self::Slider => outlines::SLIDER,
             Self::Ground => outlines::GROUND,
+            Self::Lock => outlines::LOCK,
             Self::Section => outlines::SECTION,
             Self::Measure => outlines::MEASURE,
             Self::Home => outlines::HOME,
@@ -394,4 +397,21 @@ pub fn icon_toggle<'a, Message: Clone + 'a>(
         .style(move |_theme, status| crate::theme::button_style(status, active, 0.0, RADIUS_SM))
         .padding([4, 6])
         .on_press_maybe(on_press)
+}
+
+/// A round paper mark `side` wide holding `glyph`, set over the view on what it marks.
+#[must_use]
+pub fn icon_mark<'a, Message: 'a>(glyph: Icon, side: f32) -> Element<'a, Message> {
+    iced::widget::container(icon(glyph, side * 0.55, crate::theme::INK))
+        .center(side)
+        .style(move |_theme| iced::widget::container::Style {
+            background: Some(crate::theme::PANEL.into()),
+            border: iced::Border {
+                color: crate::theme::OUTLINE,
+                width: 1.5,
+                radius: (side / 2.0).into(),
+            },
+            ..iced::widget::container::Style::default()
+        })
+        .into()
 }

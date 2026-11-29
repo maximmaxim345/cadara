@@ -269,10 +269,19 @@ impl AssemblyWorkspace {
             lines.push(format!(
                 "debug dump part drag: draggable={} drag={:?}",
                 state.part_motions.len(),
-                state
-                    .part_drag
-                    .as_ref()
-                    .map(|d| (d.instance, d.angle_deg, d.offset, d.shift)),
+                state.part_drag.as_ref().map(|d| (
+                    d.instance,
+                    d.angle_deg,
+                    d.offset,
+                    d.shift,
+                    d.handle
+                )),
+            ));
+            lines.push(format!(
+                "debug dump handles: joint={:?} hover={:?} lock={:?}",
+                state.joint_handles.map(|h| h.instance),
+                state.joint_handle_hover,
+                self.held_selection(cx),
             ));
         }
         lines.push(format!(

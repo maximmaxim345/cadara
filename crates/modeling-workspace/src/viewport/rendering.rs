@@ -21,6 +21,7 @@ mod ghosts;
 mod gpu;
 mod grid;
 mod idle_sketches;
+mod joint_handle_mesh;
 mod manipulator_mesh;
 mod mesh_buffers;
 mod planes;
@@ -45,6 +46,7 @@ use grid::grid_lines;
 use idle_sketches::{
     idle_pick_strokes, idle_region_fills, idle_strokes, idle_through_strokes, Fill, RegionFills,
 };
+use joint_handle_mesh::joint_handle_triangles;
 use manipulator_mesh::manipulator_triangles;
 use mesh_buffers::MeshBuffers;
 use planes::{datum_buffers, PlanePickBuffers};
@@ -207,6 +209,8 @@ struct RenderPipeline {
     view_cube_rect: iced::Rectangle,
     /// Drag handle on the draft's number, drawn over the model.
     value_handle: Option<(wgpu::Buffer, u32)>,
+    /// Joint handles on the selected assembly part, drawn over the model.
+    joint_handles: Option<(wgpu::Buffer, u32)>,
     colors: Colors,
     mesh: Option<MeshBuffers>,
     /// Buffers of the meshes drawn before `mesh`, oldest first, for undo and tab switches.
@@ -471,6 +475,7 @@ impl RenderPipeline {
             manipulator: None,
             view_cube_rect: iced::Rectangle::default(),
             value_handle: None,
+            joint_handles: None,
             colors,
             mesh: None,
             kept_meshes: Vec::new(),
@@ -587,6 +592,11 @@ impl RenderPipeline {
                 let triangles = manipulator_triangles(&camera, bounds, &m, &primitive.state);
                 color_buffer(device, &triangles, "manipulator")
             });
+        self.joint_handles = color_buffer(
+            device,
+            &joint_handle_triangles(&camera, bounds, &primitive.state),
+            "joint handles",
+        );
         self.value_handle = if primitive.sketch.sketch.is_none() {
             color_buffer(
                 device,
@@ -1049,7 +1059,7 @@ impl RenderPipeline {
             self.draw_overlay(&mut render_pass, overlay, mesh_drawable);
         }
 
-        for (buffer, count) in [&self.manipulator, &self.value_handle]
+        for (buffer, count) in [&self.manipulator, &self.value_handle, &self.joint_handles]
             .into_iter()
             .flatten()
         {

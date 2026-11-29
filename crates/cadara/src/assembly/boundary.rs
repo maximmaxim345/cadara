@@ -316,6 +316,7 @@ impl AssemblyWorkspace {
                     placement: instance.placement,
                     pivot: pivot.into(),
                     plane: None,
+                    touch_sized: true,
                 }
             });
         cx.viewport
@@ -637,6 +638,7 @@ impl AssemblyWorkspace {
         Panels {
             annotations: vec![
                 container(self.snap_overlay(cx)).into(),
+                container(self.lock_mark(cx)).into(),
                 container(
                     self.analysis
                         .measure_overlay(cx.viewport, UNITS)

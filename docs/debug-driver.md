@@ -344,14 +344,19 @@ press (`key Delete` then deletes it), `msg deljoint:<n>` deletes it,
 
 A part drags with `move`/`press`/`move`/`release` on it while no dialog is
 open (`touch` with one finger the same), `key Escape` cancels the drag.
+A part selected with `msg part:<n>` shows its handles, which drag the same
+way: the manipulator of a free part opens its Move draft, the turn arc,
+knob and arrow of a part placed by one joint set its Angle or Offset.
 
 `dump` logs each instance with its grounding, freedom (`held`, `free`,
 `turns`, `slides`, `turns+slides`), placement, world bounds and errors, each
 joint with its kind, axis, offset, angle, both snaps (kind, instance, world
 origin, X and Z), the instance it moved and its error, the hovered snap
 candidate with its frame, the manipulator, the part drag (how many parts
-drag, the dragged instance, the angle and offset it sets and its shift), and
-the open draft and pick field.
+drag, the dragged instance, the angle and offset it sets, its shift and the
+joint handle it grabbed), the selected part's joint handles, the hovered one
+and the lock mark with what holds the part, and the open draft and pick
+field.
 It also logs each inline part with its data id and how many instances place
 it.
 

@@ -10,6 +10,7 @@ use iced::{mouse, Color, Point, Rectangle, Renderer, Theme, Vector};
 use modeling_workspace::viewport::camera::Camera;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use nalgebra::{Isometry3, Point3, Vector3};
+use uuid::Uuid;
 
 /// Length of the hovered candidate's triad axes on screen.
 const HOVER_TRIAD_PX: f32 = 40.0;
@@ -202,5 +203,60 @@ impl AssemblyWorkspace {
                 .height(iced::Length::Fill)
                 .into()
         })
+    }
+}
+
+/// Side of the lock mark on a held part.
+const LOCK_PX: f32 = 32.0;
+
+impl AssemblyWorkspace {
+    /// The selected part while it shows a lock mark, and what holds it. A part a joint turns or
+    /// slides, or whose group a drag moves, shows none.
+    pub(crate) fn held_selection(&self, cx: &ViewCx<'_>) -> Option<(Uuid, String)> {
+        let id = Self::selected_instance(cx)?;
+        let built = self.built(cx)?;
+        let moves = match built.freedom(id) {
+            Freedom::Joint { .. } => true,
+            Freedom::Free { root } => root != id,
+            Freedom::Held => false,
+        };
+        if Self::session(cx).hidden.contains(&id) || !self.parts_take_presses(cx) || moves {
+            return None;
+        }
+        Some((id, self.move_blocker(cx, id)?))
+    }
+
+    /// The lock mark on the selected part while nothing lets it move, its tip naming what holds it.
+    pub(crate) fn lock_mark<'a>(&self, cx: &ViewCx<'a>) -> Option<iced::Element<'a, Message>> {
+        let (id, reason) = self.held_selection(cx)?;
+        let built = self.built(cx)?;
+        let center = built
+            .model
+            .occurrences
+            .iter()
+            .find(|o| o.id == id)
+            .map(|o| o.placement * Point3::from(self.part_middle(cx, id)))
+            .or_else(|| {
+                let placed = Self::assembly(cx).instance(id)?.placement.translation;
+                Some(Point3::from(placed))
+            })?;
+        let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
+        let at = state
+            .camera
+            .world_to_screen([center.x, center.y, center.z], cx.viewport.bounds())?;
+        let side = LOCK_PX * state.handle_scale();
+        Some(
+            iced::widget::container(icara::tooltip(
+                icara::icon_mark(icara::Icon::Lock, side),
+                reason,
+            ))
+            .padding(iced::Padding {
+                top: (at.y - side / 2.0).max(0.0),
+                left: (at.x - side / 2.0).max(0.0),
+                right: 0.0,
+                bottom: 0.0,
+            })
+            .into(),
+        )
     }
 }

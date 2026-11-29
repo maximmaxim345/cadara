@@ -20,6 +20,7 @@ impl PartWorkspace {
                 placement: m.placement,
                 pivot: m.pivot,
                 plane: None,
+                touch_sized: false,
             }),
             ModelingOperation::ReferenceImage(image) => {
                 Self::image_manipulator(cx, step.id, &image)

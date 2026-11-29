@@ -9,6 +9,7 @@ pub mod curve_drag;
 pub mod dimension_layout;
 pub mod gesture;
 pub mod inference;
+pub mod joint_handle;
 pub mod manipulator;
 pub mod mesh_cache;
 mod model_picks;

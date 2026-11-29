@@ -328,6 +328,9 @@ pub struct ModelingViewportState {
     /// How each assembly part a drag may move moves, set by the application, empty while parts don't drag.
     pub part_motions: Vec<(Uuid, super::part_drag::PartMotion)>,
     pub part_drag: Option<super::part_drag::PartDrag>,
+    /// The selected part placed by one joint showing its handles, set by the application.
+    pub joint_handles: Option<super::joint_handle::JointHandles>,
+    pub joint_handle_hover: Option<super::joint_handle::JointHandle>,
     /// The part drag the last release ended, drained by the application.
     pub part_dropped: Option<super::part_drag::PartDrag>,
     /// The drag handle on the drafted step's number, placed from the last build.
@@ -476,6 +479,26 @@ impl ModelingViewportState {
     #[must_use]
     pub fn snaps(&self) -> bool {
         !self.snap_off && !self.modifiers.command() && !self.modifiers.logo()
+    }
+
+    /// How much larger the handles on a selected assembly part draw, one and a half times under touch density.
+    #[must_use]
+    pub const fn handle_scale(&self) -> f32 {
+        if self.touch_density {
+            1.5
+        } else {
+            1.0
+        }
+    }
+
+    /// How much larger `manipulator` draws.
+    #[must_use]
+    pub const fn manipulator_scale(&self, manipulator: &super::manipulator::Manipulator) -> f32 {
+        if manipulator.touch_sized {
+            self.handle_scale()
+        } else {
+            1.0
+        }
     }
 
     /// How far from a handle a press grabs it, wider for a finger and under touch density.

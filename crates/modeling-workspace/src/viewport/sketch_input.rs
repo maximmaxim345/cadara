@@ -11,6 +11,7 @@ use super::{
     curve_drag::CurveDrag,
     dimension_layout::DimensionDrag,
     inference::ModelSnaps,
+    joint_handle::{grab_joint_handle, hover_joint_handle},
     manipulator::{drag_manipulator, grab_manipulator},
     model_picks::{model_hover, project_hit, selected_pick, toggle_model_pick},
     navigation::{orbit, orbiting, pan, ORBIT_RATE},
@@ -51,6 +52,7 @@ pub(super) fn start_drag(
     if !in_sketch_mode
         && state.pick_mode != PickMode::Calibrate
         && (grab_manipulator(state, bounds, state.grab_px(touch))
+            || grab_joint_handle(state, bounds, touch)
             || grab_value_handle(state, bounds, state.grab_px(touch), touch))
     {
         return;
@@ -209,6 +211,7 @@ pub(super) fn hover_at(
 ) {
     let in_sketch_mode = active_sketch.is_some() || state.last_active_sketch.is_some();
     let over_panel = !state.pointer_free && !state.pointer_touch;
+    hover_joint_handle(state, position, bounds);
     if drag_dimension(state, active_sketch, position, bounds)
         || drag_manipulator(state, position, bounds)
         || drag_value_handle(state, position, bounds)

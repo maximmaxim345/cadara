@@ -132,6 +132,9 @@ Moving a part later:
 Handles on a selected part:
 - A selected part shows its handles without a dialog, while no dialog, field, menu, Measure or Section is open.
 - A free part shows the manipulator of the Move draft, at the same place. The first travel of a handle opens the Move draft with the drag's value as its opening state, and the dialog stays open after the release.
+- A part placed by one joint shows only what the joint leaves free: a turn arc with a knob for a Revolute, an arrow for a Slider, both for a Cylindrical. A drag stores the joint's Angle or Offset as in section 7.
+- A grounded part and a part held by its joints show no handles and a lock mark, whose tip names what holds the part.
+- At touch density the handles draw one and a half times as large and grab within 44 px.
 
 ## 3. Joints
 

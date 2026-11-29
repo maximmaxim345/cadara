@@ -50,6 +50,7 @@ fn on_axes(placement: Placement, plane: Option<PlaneAxes>) -> Manipulator {
         placement,
         pivot: [0.0; 3],
         plane,
+        touch_sized: false,
     }
 }
 
@@ -186,7 +187,7 @@ fn center_drags_stay_in_the_view_plane() {
 #[test]
 fn a_manipulator_in_a_plane_offers_only_in_plane_handles() {
     let camera = camera(StandardView::Iso);
-    let offered: Vec<Handle> = handles(&camera, bounds(), &on_axes(at(0.0), Some(XZ)))
+    let offered: Vec<Handle> = handles(&camera, bounds(), &on_axes(at(0.0), Some(XZ)), 1.0)
         .into_iter()
         .map(|(handle, _)| handle)
         .collect();

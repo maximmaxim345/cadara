@@ -351,6 +351,7 @@ impl PartWorkspace {
                 x: axis(frame.x_axis.into()),
                 y: axis(frame.y_axis.into()),
             }),
+            touch_sized: false,
         })
     }
 

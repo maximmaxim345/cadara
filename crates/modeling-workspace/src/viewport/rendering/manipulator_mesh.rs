@@ -85,9 +85,10 @@ pub(super) fn manipulator_triangles(
         .map(|d| d.handle)
         .or(state.manipulator_hover);
     let at = manipulator.origin();
-    let unit = camera.world_per_pixel_at(at, bounds.height);
+    let scale = state.manipulator_scale(manipulator);
+    let unit = scale * camera.world_per_pixel_at(at, bounds.height);
     let mut shapes = HandleTriangles::new(camera.front());
-    for (handle, line) in handles(camera, bounds, manipulator) {
+    for (handle, line) in handles(camera, bounds, manipulator, scale) {
         let (axis, width) = match handle {
             Handle::Arrow(i) => (i, 3.0),
             Handle::Ring(i) => (i, 2.5),

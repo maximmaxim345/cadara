@@ -6,6 +6,7 @@ use assembly_module::assembly::{AssemblyTransaction, InstanceChange};
 use assembly_module::freedom::Freedom;
 use assembly_module::session::{DraftItem, SessionChange};
 use modeling_module::number::Unit;
+use modeling_workspace::viewport::joint_handle::{JointHandle, JointHandles};
 use modeling_workspace::viewport::part_drag::{PartDrag, PartMotion};
 use modeling_workspace::viewport::state::ModelingViewportState;
 use uuid::Uuid;
@@ -40,14 +41,29 @@ fn same_start(a: &PartMotion, b: &PartMotion) -> bool {
 }
 
 impl AssemblyWorkspace {
-    /// Lets the view drag the parts that can move.
+    /// Lets the view drag the parts that can move, and shows the joint handles of the selected part placed by one joint.
     pub(crate) fn sync_part_motions(&self, cx: &ViewCx<'_>) {
         let motions = self.part_motions(cx);
+        let hidden = &Self::session(cx).hidden;
+        let handles = Self::selected_instance(cx)
+            .filter(|id| !hidden.contains(id))
+            .and_then(|id| motions.iter().find(|(i, _)| *i == id))
+            .filter(|(_, motion)| matches!(motion, PartMotion::Joint { .. }))
+            .map(|(instance, motion)| JointHandles {
+                instance: *instance,
+                motion: *motion,
+            });
         cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                 if s.part_motions != motions {
                     s.part_motions = motions;
+                }
+                if handles.is_none() {
+                    s.joint_handle_hover = None;
+                }
+                if s.joint_handles != handles {
+                    s.joint_handles = handles;
                 }
             });
     }
@@ -216,6 +232,8 @@ impl AssemblyWorkspace {
                 format!("Moved {} mm", text(Unit::Millimeter, moved))
             }
             PartMotion::Joint { turns, slides, .. } => {
+                let turns = turns && drag.handle != Some(JointHandle::Slide);
+                let slides = slides && drag.handle != Some(JointHandle::Turn);
                 let angle = format!("Angle {}\u{b0}", text(Unit::Degree, drag.angle_deg));
                 let offset = format!("Offset {} mm", text(Unit::Millimeter, drag.offset));
                 match (turns, slides) {

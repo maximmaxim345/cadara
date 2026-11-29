@@ -6,6 +6,7 @@ use nalgebra::Isometry3;
 use uuid::Uuid;
 
 use super::camera::Camera;
+use super::joint_handle::JointHandle;
 use super::manipulator::{along_axis, on_plane};
 use super::picking::{face_hit, screen_ray, Ray};
 use super::rich_mesh::RichMesh;
@@ -54,6 +55,8 @@ pub struct PartDrag {
     pub offset: f64,
     /// Shift of a free drag in world millimeters.
     pub shift: [f64; 3],
+    /// The joint handle the drag grabbed, which leaves the part only that handle's motion.
+    pub handle: Option<JointHandle>,
 }
 
 #[allow(clippy::cast_possible_truncation, reason = "the viewport draws in f32")]
@@ -118,6 +121,7 @@ impl PartDrag {
             angle_deg,
             offset,
             shift: [0.0; 3],
+            handle: None,
         }
     }
 
@@ -153,7 +157,7 @@ impl PartDrag {
                 let origin = vec3(axis.translation.vector);
                 let z = vec3(axis.rotation * nalgebra::Vector3::z());
                 let mut raw_slide = 0.0;
-                if slides {
+                if slides && self.handle != Some(JointHandle::Turn) {
                     if let (Some(to), Some(from)) = (
                         along_axis(&ray, self.grab, z),
                         along_axis(&self.press, self.grab, z),
@@ -169,7 +173,7 @@ impl PartDrag {
                         self.offset = settled(total, offset);
                     }
                 }
-                if turns {
+                if turns && self.handle != Some(JointHandle::Slide) {
                     self.turn_to(&ray, origin, z, raw_slide, per_px, angle_deg, fine);
                 }
             }

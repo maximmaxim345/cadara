@@ -35,6 +35,8 @@ pub struct Manipulator {
     pub pivot: [f64; 3],
     /// The plane it moves and turns within, `None` for all three world axes.
     pub plane: Option<PlaneAxes>,
+    /// Whether it draws as large as an assembly part's handles under touch density.
+    pub touch_sized: bool,
 }
 
 /// The axes a manipulator kept within a plane shifts along, it turns about their cross product.
@@ -125,15 +127,16 @@ pub(super) fn view_direction(camera: &Camera, bounds: iced::Rectangle, at: Vec3)
     )
 }
 
-/// World polylines of the handles the view can use. An arrow ends in its head's base and tip.
+/// World polylines of the handles the view can use, drawn `scale` times as large. An arrow ends in its head's base and tip.
 #[must_use]
 pub fn handles(
     camera: &Camera,
     bounds: iced::Rectangle,
     manipulator: &Manipulator,
+    scale: f32,
 ) -> Vec<(Handle, Vec<Vec3>)> {
     let at = manipulator.origin();
-    let unit = camera.world_per_pixel_at(at, bounds.height);
+    let unit = scale * camera.world_per_pixel_at(at, bounds.height);
     let view = view_direction(camera, bounds, at);
     let axes = manipulator.axes();
     let mut out = Vec::new();
@@ -177,7 +180,7 @@ pub(super) fn segment_distance(p: glam::Vec2, a: glam::Vec2, b: glam::Vec2) -> f
     p.distance(a + ab * along)
 }
 
-/// The handle under `cursor`: the square first, then the nearest arrow or ring within `grab_px`.
+/// The handle under `cursor` of a manipulator drawn `scale` times as large: the square first, then the nearest arrow or ring within `grab_px`.
 #[must_use]
 pub fn handle_at(
     camera: &Camera,
@@ -185,14 +188,16 @@ pub fn handle_at(
     manipulator: &Manipulator,
     cursor: iced::Point,
     grab_px: f32,
+    scale: f32,
 ) -> Option<Handle> {
     let cursor = glam::Vec2::new(cursor.x, cursor.y);
     let center = to_screen(camera, bounds, manipulator.origin())?;
     let offset = (cursor - center).abs();
-    if offset.x <= CENTER_PX + 2.0 && offset.y <= CENTER_PX + 2.0 {
+    let reach = CENTER_PX.mul_add(scale, 2.0);
+    if offset.x <= reach && offset.y <= reach {
         return Some(Handle::Center);
     }
-    handles(camera, bounds, manipulator)
+    handles(camera, bounds, manipulator, scale)
         .into_iter()
         .filter_map(|(handle, line)| {
             let points: Vec<glam::Vec2> = line
@@ -370,7 +375,9 @@ pub(super) fn grab_manipulator(
         return false;
     };
     let cursor = state.cursor_position;
-    let Some(handle) = handle_at(&state.camera, bounds, &manipulator, cursor, grab_px) else {
+    let scale = state.manipulator_scale(&manipulator);
+    let Some(handle) = handle_at(&state.camera, bounds, &manipulator, cursor, grab_px, scale)
+    else {
         return false;
     };
     state.manipulator_drag = Some(Drag::new(
@@ -415,6 +422,7 @@ pub(super) fn drag_manipulator(
         return true;
     }
     let grab = state.grab_px(false);
-    state.manipulator_hover = handle_at(&state.camera, bounds, &manipulator, position, grab);
+    let scale = state.manipulator_scale(&manipulator);
+    state.manipulator_hover = handle_at(&state.camera, bounds, &manipulator, position, grab, scale);
     false
 }

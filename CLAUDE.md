@@ -841,7 +841,17 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   placement drops the draft and keeps the selection, like the Part's
   selection handles. Esc during the drag closes the draft it opened and
   selects the part again, else puts the part back where the drag found
-  it.
+  it. A part placed
+  by one joint shows only what the joint leaves free
+  (`viewport/joint_handle.rs`): an `ACCENT` turn arc with a knob about the
+  joint axis for a Revolute, an arrow along it for a Slider, both for a
+  Cylindrical. A drag on one stores only its Angle or Offset, like a drag
+  on the part, as one undo step. A grounded part and a part held by its
+  joints show no handles but a lock mark whose tip names what holds it
+  (`AssemblyWorkspace::move_blocker`), and a part whose group a drag
+  moves shows none. Under touch density these handles, the lock mark and
+  the Assembly's manipulator (`Manipulator::touch_sized`) draw one and a
+  half times as large and take fingers within 22 px of their lines.
 - The Joint dialog (J) picks Snap 1, then Snap 2, with the parts held still
   while picking. The hovered candidate shows a triad (X red, Y green, Z
   blue), picked snaps smaller ones, and the joint axis is an `ACCENT` line
