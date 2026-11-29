@@ -7,7 +7,9 @@ use workspace::Read;
 
 use iced::time::{Duration, Instant};
 use modeling_module::operation::sketch::{Point2D, Sketch, SketchChange, SketchConstraint};
+use modeling_module::operation::sketch_scale::{first_dimension_scale, scaled};
 use modeling_module::operation::sketch_solve::{classify_addition, classify_typed, Addition};
+use modeling_module::operation::Operation;
 use modeling_module::session_data::{ConstraintKind, SessionChange, SketchTool};
 use modeling_workspace::viewport::constrain::{self, Fit};
 use modeling_workspace::viewport::inference::ModelSnaps;
@@ -243,16 +245,17 @@ impl PartWorkspace {
         kind: ConstraintKind,
         constraints: Vec<SketchConstraint>,
     ) {
-        self.add_constraints_placed(cx, kind, constraints, None);
+        self.add_constraints_placed(cx, kind, constraints, None, false);
     }
 
-    /// Adds constraints, placing a single added dimension at `placed` and returning its id.
+    /// Adds constraints, placing a single added dimension at `placed` and returning its id, a `typed` first length scaling the sketch.
     pub(crate) fn add_constraints_placed(
         &mut self,
         cx: &mut Cx<'_>,
         kind: ConstraintKind,
         constraints: Vec<SketchConstraint>,
         placed: Option<Point2D>,
+        typed: bool,
     ) -> Option<Uuid> {
         let (step_id, sketch) =
             Self::active_sketch(&cx.read()).filter(|(id, _)| Self::drafting(&cx.read(), *id))?;
@@ -281,13 +284,32 @@ impl PartWorkspace {
         } else {
             classify_addition
         };
-        match classify(&sketch, &changes) {
+        let scale = match &changes[..] {
+            [SketchChange::AddConstraint { constraint, .. }] if typed => {
+                first_dimension_scale(&sketch, constraint)
+            }
+            _ => None,
+        };
+        let classified = scale.as_ref().map_or_else(
+            || classify(&sketch, &changes),
+            |(_, scaling)| {
+                let mut scaled = sketch.clone();
+                for change in scaling {
+                    scaled.apply_change(change.clone());
+                }
+                classify(&scaled, &changes)
+            },
+        );
+        match classified {
             Addition::Constrains => {
                 let label = match (&changes[..], placed) {
                     ([SketchChange::AddConstraint { id, constraint }], Some(at)) => {
-                        Ruler::of(&sketch, constraint).map(|ruler| SketchChange::PlaceDimension {
-                            id: *id,
-                            at: ruler.click_placement(at),
+                        Ruler::of(&sketch, constraint).map(|ruler| {
+                            let at = ruler.click_placement(at);
+                            SketchChange::PlaceDimension {
+                                id: *id,
+                                at: scale.as_ref().map_or(at, |(f, _)| scaled(at, *f)),
+                            }
                         })
                     }
                     _ => None,
@@ -296,11 +318,17 @@ impl PartWorkspace {
                     [SketchChange::AddConstraint { id, .. }] => Some(*id),
                     _ => None,
                 };
-                Self::edit_sketch(
-                    cx,
-                    step_id,
-                    model.stored_in(changes.into_iter().chain(label).chain(kept).collect()),
-                );
+                let scaling = scale.is_some();
+                let changes = scale
+                    .map(|(_, s)| s)
+                    .into_iter()
+                    .flatten()
+                    .chain(changes)
+                    .chain(label)
+                    .chain(kept)
+                    .collect();
+                Self::edit_sketch(cx, step_id, model.stored_in(changes));
+                self.sketch_fit_pending |= scaling;
                 return added;
             }
             Addition::Implied if kept.is_empty() => self.notify(already(kind)),

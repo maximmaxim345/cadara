@@ -267,7 +267,8 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   sketch mode also leaves out the suggestion bar. The camera realigns
   whenever the active sketch's resolved frame changes. A typed dimension or
   a parameter it reads never moves the camera, also when the sketch then
-  reaches under a panel or out of the view.
+  reaches under a panel or out of the view, except a first dimension that
+  scales the sketch, which frames it like a sketch pattern pick.
 - Sketch frames follow the standard views: X is the screen right and Y the
   screen up of the view facing the sketch (XY opens as TOP, XZ as FRONT, YZ
   and a +X face as RIGHT). Faces facing straight up or down keep world X as
@@ -593,7 +594,12 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   more than 45 degrees: then lines keep their direction and length and
   circles and arcs their radius as far as the constraints allow, when that
   turns fewer lines (`solve_typed`), so a typed radius resizes a tangent
-  chain and its lines follow. Selecting
+  chain and its lines follow. The first length dimension added to a
+  sketch whose size nothing fixes (no driving length, projection, fixed
+  point or linear pattern) scales all its geometry about the sketch origin
+  to the typed value instead, in the dimension's undo step, like Fusion
+  (`sketch_scale::first_dimension_scale`), but not when its prefilled
+  value is accepted unchanged. Selecting
   two circles or arcs shows their center distance ruler, two lines that are
   not parallel the angle of the corner they show.
 - Trim and Extend act only on the editable line, arc or circle under the

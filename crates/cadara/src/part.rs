@@ -148,7 +148,7 @@ pub struct PartWorkspace {
     zero_rest: Option<(crate::part::numbers::Number, bool)>,
     /// A typed draft number changed the model, which frames into the free view.
     typed_fit_pending: bool,
-    /// A sketch pattern pick frames the sketch into the free view.
+    /// A sketch pattern pick or a scaled sketch frames the sketch into the free view.
     sketch_fit_pending: bool,
     draw_size: crate::part::draw_size::DrawSize,
 }

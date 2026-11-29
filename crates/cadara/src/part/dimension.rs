@@ -255,15 +255,20 @@ impl PartWorkspace {
             }
             return;
         }
+        let typed = edit.input != Self::dimension_text(&cx.read(), &edit.ruler, None);
         self.drop_ruler_edit(&cx.read());
         if placed.is_none() {
             cx.viewport
                 .state
                 .with_plugin_state_mut(|s: &mut ModelingViewportState| s.sketch_selection.clear());
         }
-        if let Some(id) =
-            self.add_constraints_placed(cx, ConstraintKind::Dimension, vec![constraint], placed)
-        {
+        if let Some(id) = self.add_constraints_placed(
+            cx,
+            ConstraintKind::Dimension,
+            vec![constraint],
+            placed,
+            typed,
+        ) {
             Self::set_sketch_expression(cx, Input::Dimension(id), expression);
         }
     }
@@ -345,6 +350,7 @@ impl PartWorkspace {
             let edit = edit.clone();
             let value = self.parse_field(&cx.read(), Field::Dimension, &edit.input);
             let expression = Self::typed_expression(&cx.read(), &edit.input);
+            let typed = edit.input != Self::dimension_text(&cx.read(), &edit.ruler, None);
             self.drop_ruler_edit(&cx.read());
             let Some(value) = value else {
                 return;
@@ -354,6 +360,7 @@ impl PartWorkspace {
                 ConstraintKind::Dimension,
                 vec![edit.ruler.constraint_with(value)],
                 None,
+                typed,
             ) {
                 Self::set_sketch_expression(cx, Input::Dimension(id), expression);
             }
