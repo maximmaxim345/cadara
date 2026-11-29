@@ -183,3 +183,11 @@ pub fn min_x(shape: &occara::shape::Shape) -> f64 {
         .iter()
         .fold(f64::INFINITY, |lo, v| lo.min(v.x()))
 }
+
+pub fn max_z(shape: &occara::shape::Shape) -> f64 {
+    shape
+        .mesh()
+        .vertices()
+        .iter()
+        .fold(f64::NEG_INFINITY, |hi, v| hi.max(v.z()))
+}

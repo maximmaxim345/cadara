@@ -304,7 +304,9 @@ impl Shown { pub fn model(&self) -> &Arc<BuiltModel>; }
   its own tab is built once per change.
 - An entry keeps the view it was built from and the `CacheValidator` of a
   `TrackedProjectView` the build read through, and stays valid while
-  `is_cache_valid(old, new)` holds. `built` reads only persistent data, so
+  `is_cache_valid(old, new)` holds and, for a `shown` entry, while its
+  session holds what the build read of it (the draft's undo history left
+  out). `built` reads only persistent data, so
   session changes (typing in a dialog) never rebuild instances elsewhere.
   An assembly's entry also lists the entries of its sources and stays valid
   only while they do, since their reads went through the cache and not

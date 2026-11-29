@@ -2,14 +2,16 @@ use assembly_module::build::SourceError;
 use assembly_module::session::{AssemblyDraft, DraftItem, DraftOrigin, SessionChange};
 use assembly_module::AssemblyModule;
 use model_cache::{ModelCache, Shown};
-use modeling_module::persistent_data::BuiltModel;
+use modeling_module::operation::extrude::{ExtrudeChange, ExtrudeExtent};
+use modeling_module::operation::ModelingChange;
+use modeling_module::persistent_data::{BuiltModel, ModelingTransaction};
 use modeling_module::session_data;
 use modeling_module::ModelingModule;
 use std::sync::Arc;
 use uuid::Uuid;
 
 mod common;
-use common::{instance, min_x, Fixture};
+use common::{instance, max_z, min_x, Fixture};
 
 const LEG: u128 = 1;
 const TABLE: u128 = 2;
@@ -107,6 +109,73 @@ fn session_changes_of_a_part_keep_its_instances() {
         &before,
         &cache.built(&f.view(), table).unwrap()
     ));
+}
+
+/// Opens an edit draft of the extrude of `part`, returning the change that types its depth.
+fn draft_extrude(
+    f: &mut Fixture,
+    part: project::DataId,
+) -> impl Fn(f64) -> session_data::SessionChange {
+    let extrude = f
+        .view()
+        .open_data_by_id::<ModelingModule>(part)
+        .unwrap()
+        .persistent
+        .steps()[1]
+        .clone();
+    let step_id = extrude.id;
+    f.session::<ModelingModule>(
+        part,
+        session_data::SessionChange::OpenDraft(session_data::Draft {
+            step: extrude,
+            origin: session_data::DraftOrigin::Edit { edits: vec![] },
+            preview: true,
+            history: vec![],
+            redo: vec![],
+        }),
+    );
+    move |depth| {
+        session_data::SessionChange::EditDraft(ModelingTransaction::Edit {
+            step_id,
+            change: ModelingChange::Extrude(ExtrudeChange::SetExtent(ExtrudeExtent::Blind {
+                depth,
+            })),
+        })
+    }
+}
+
+/// Types depths 3 and 2 into a new extrude draft of the leg as two undo steps, building each.
+fn type_three_then_two() -> (Fixture, project::DataId, ModelCache, Shown) {
+    let (mut f, [leg, _, _]) = table();
+    let depth = draft_extrude(&mut f, leg);
+    let cache = ModelCache::new();
+    f.session::<ModelingModule>(leg, session_data::SessionChange::CheckpointDraft);
+    f.session::<ModelingModule>(leg, depth(3.0));
+    let three = cache.shown(&f.view(), leg).unwrap();
+    f.session::<ModelingModule>(leg, session_data::SessionChange::CheckpointDraft);
+    f.session::<ModelingModule>(leg, depth(2.0));
+    let _ = cache.shown(&f.view(), leg);
+    (f, leg, cache, three)
+}
+
+#[test]
+fn undo_inside_a_draft_reuses_the_build_it_returns_to() {
+    let (mut f, leg, cache, three) = type_three_then_two();
+    f.session::<ModelingModule>(leg, session_data::SessionChange::UndoDraft);
+    assert!(Arc::ptr_eq(
+        three.model(),
+        cache.shown(&f.view(), leg).unwrap().model()
+    ));
+}
+
+#[test]
+fn undo_inside_a_draft_to_a_state_never_built_builds_it() {
+    let (mut f, leg, cache, _) = type_three_then_two();
+    f.session::<ModelingModule>(leg, session_data::SessionChange::UndoDraft);
+    f.session::<ModelingModule>(leg, session_data::SessionChange::UndoDraft);
+    let opened = cache.shown(&f.view(), leg).unwrap();
+    let added = &opened.model().preview.as_ref().unwrap().added;
+    assert!((max_z(&added[0]) - 1.0).abs() < 1e-6);
 }
 
 #[test]

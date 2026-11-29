@@ -7,8 +7,9 @@
 //! instance, thumbnail and export that shows them.
 //!
 //! An entry stays valid while the data its build read through a
-//! [`project::TrackedProjectView`] is unchanged and the entries of the
-//! sources it placed still hold what it used.
+//! [`project::TrackedProjectView`] is unchanged, a part's session holds
+//! what its shown build used, and the entries of the sources it placed
+//! still hold what it used.
 
 mod inputs;
 mod reads;
@@ -17,7 +18,7 @@ use assembly_module::build::{BuiltAssembly, SourceError};
 use assembly_module::AssemblyModule;
 use inputs::{Chain, Inputs};
 use modeling_module::persistent_data::BuiltModel;
-use modeling_module::session_data::Rollback;
+use modeling_module::session_data::{Rollback, ShownSession};
 use modeling_module::ModelingModule;
 use project::{CacheValidator, DataId, ProjectView, TrackedProjectView};
 use reads::Read;
@@ -257,12 +258,13 @@ fn build_data(tracked: &TrackedProjectView, data: DataId, build: Build, inputs: 
         inputs.note(Read::Session(data));
     }
     if let Some(part) = tracked.open_data_by_id::<ModelingModule>(data) {
-        let model = match build {
-            Build::Built => part.persistent().build_with(inputs),
-            Build::Shown => part
-                .persistent()
-                .build_session_with(part.session_data(), inputs),
-        };
+        let session = (build == Build::Shown)
+            .then(|| part_session(tracked.untracked(), data))
+            .flatten();
+        let model = session.map_or_else(
+            || part.persistent().build_with(inputs),
+            |session| part.persistent().build_shown(session, inputs),
+        );
         return Ok(Shown::Part(Arc::new(model)));
     }
     let assembly = tracked
@@ -285,17 +287,21 @@ fn valid(
     entries
         .get(&key)?
         .iter()
-        .position(|entry| holds(entries, entry, view, checked))
+        .position(|entry| holds(entries, key, entry, view, checked))
         .map(|index| (index, entries[&key][index].value.clone()))
 }
 
 fn holds(
     entries: &HashMap<(DataId, Build), Vec<Entry>>,
+    key: (DataId, Build),
     entry: &Entry,
     view: &ProjectView,
     checked: &mut HashMap<DataId, Option<Built>>,
 ) -> bool {
-    if entry.looped || !entry.validator.is_cache_valid(&entry.view, view) {
+    if entry.looped
+        || !entry.validator.is_cache_valid(&entry.view, view)
+        || (key.1 == Build::Shown && part_session(&entry.view, key.0) != part_session(view, key.0))
+    {
         return false;
     }
     entry.sources.iter().all(|(source, used)| {
@@ -310,6 +316,15 @@ fn holds(
             .as_ref()
             .is_some_and(|current| same(current, used))
     })
+}
+
+/// What a shown build of part `data` reads of its session, which leaves out the draft's undo history.
+fn part_session(view: &ProjectView, data: DataId) -> Option<ShownSession<'_>> {
+    Some(
+        view.open_data_by_id::<ModelingModule>(data)?
+            .session_data
+            .shown(),
+    )
 }
 
 fn shown_build(view: &ProjectView, data: DataId) -> Option<Build> {
