@@ -556,24 +556,7 @@ impl PartWorkspace {
                     _ => return None,
                 }))),
             },
-            "tool" => Message::Sketch(SketchMessage::SetTool(match arg {
-                "select" => SketchTool::Select,
-                "line" => SketchTool::Line,
-                "slot" => SketchTool::Slot,
-                "trim" => SketchTool::Trim,
-                "project" => SketchTool::Project,
-                "extend" => SketchTool::Extend,
-                "rect" => SketchTool::Rectangle,
-                "rect-center" => SketchTool::CenterRectangle,
-                "rect-3pt" => SketchTool::ThreePointRectangle,
-                "circle" => SketchTool::Circle,
-                "circle-2pt" => SketchTool::TwoPointCircle,
-                "circle-3pt" => SketchTool::ThreePointCircle,
-                "arc" => SketchTool::Arc,
-                "arc-center" => SketchTool::CenterArc,
-                "arc-tangent" => SketchTool::TangentArc,
-                _ => return None,
-            })),
+            "tool" => Message::Sketch(SketchMessage::SetTool(tool_named(arg)?)),
             "selecttool" => Message::Select,
             "done" => Message::Sketch(SketchMessage::Done),
             "select" | "edit" => Message::Step(StepMessage::EditStep(nth_step(arg)?)),
@@ -810,4 +793,26 @@ impl PartWorkspace {
             _ => return None,
         })
     }
+}
+
+/// The sketch tool `name` names in `msg tool:<name>`.
+fn tool_named(name: &str) -> Option<SketchTool> {
+    Some(match name {
+        "select" => SketchTool::Select,
+        "line" => SketchTool::Line,
+        "slot" => SketchTool::Slot,
+        "trim" => SketchTool::Trim,
+        "project" => SketchTool::Project,
+        "extend" => SketchTool::Extend,
+        "rect" => SketchTool::Rectangle,
+        "rect-center" => SketchTool::CenterRectangle,
+        "rect-3pt" => SketchTool::ThreePointRectangle,
+        "circle" => SketchTool::Circle,
+        "circle-2pt" => SketchTool::TwoPointCircle,
+        "circle-3pt" => SketchTool::ThreePointCircle,
+        "arc" => SketchTool::Arc,
+        "arc-center" => SketchTool::CenterArc,
+        "arc-tangent" => SketchTool::TangentArc,
+        _ => return None,
+    })
 }
