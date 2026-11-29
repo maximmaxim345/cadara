@@ -18,8 +18,8 @@ build on attachments too.
   into the projects root.
 - The walk reads other documents through `InsertSource`, implemented over a
   `ProjectView` or a `TrackedProjectView` by `ProjectInserts`.
-- STEP export uses `STEPControl_Writer` and is native only: the wasm OCCT
-  build leaves out the DataExchange toolkits.
+- STEP export uses `STEPCAFControl_Writer` and writes into a stream, so
+  the browser writes it too (Part 3).
 
 ## Part 1: attachments
 
@@ -223,6 +223,23 @@ imported face with a subtracting extrude, and checks of fillet, chamfer,
 project edge, measure, section, export, insert into another document and a
 joint on an imported body.
 
+## Part 3: STEP export in the browser
+
+- The Export dialog offers STEP in the browser as on the desktop and opens
+  on it, so the note "STEP export needs the desktop app." goes away.
+- Export downloads `<document>.step` and the notice reads "Downloading
+  Untitled 1.step", as for STL and 3MF. The file is the one the desktop
+  writes (`occara::step::write`): the same product names, assembly
+  structure and millimeters.
+- The page's thread writes the file from the model the build worker sent,
+  like STL and 3MF, so the page waits until it is written (about 0.1 s for
+  a 900 KB file on the first export, 0.06 s after, in headless Chromium on
+  the owner's Mac). Like STL and 3MF it refuses a model still building.
+- Nothing new is stored.
+- The file ends in `.step`, as on the desktop.
+- Left out: writing in a web worker and a progress indicator. Colors and
+  other STEP options are left out on the desktop too.
+
 ## Out of scope
 
 - Garbage collection of blobs.
@@ -230,6 +247,4 @@ joint on an imported body.
 - Replacing the file of an Import step, re-import of a newer revision.
 - Direct edits (delete face, defeaturing), colors, importing assemblies as
   inserted documents, IGES, STL and other formats.
-- STEP export on wasm (the toolkit would be there, but the writer needs a
-  stream instead of a path).
 - Importing STEP into an existing document from its toolbar.
