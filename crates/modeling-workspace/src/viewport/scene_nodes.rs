@@ -23,7 +23,7 @@ use super::{
     value_handle::{value_handle, HandleShape, HandleTarget, SelectionTool, ValueHandle},
 };
 use modeling_module::operation::sketch::ResolvedFrame;
-use modeling_module::session_data::SketchTool;
+use modeling_module::session_data::{SessionData, SketchTool};
 
 pub use super::rich_mesh::{rich_mesh, RichMesh};
 
@@ -143,9 +143,10 @@ pub fn run(
     let part = project.open_data_by_id::<ModelingModule>(self.data_uuid);
     let empty = PersistentData::default();
     let persistent = part.as_ref().map_or(&empty, |part| *part.persistent());
+    let empty_session = SessionData::default();
     let session = part
         .as_ref()
-        .map_or_default(|part| (*part.session_data()).clone());
+        .map_or(&empty_session, |part| *part.session_data());
     state.scene_bounds = scene.bounds;
     let conflicts = sketch
         .sketch
@@ -154,7 +155,7 @@ pub fn run(
     if state.sketch_conflicts != conflicts {
         state.sketch_conflicts = conflicts.to_vec();
     }
-    apply_session_transitions(&mut state, &session, mesh);
+    apply_session_transitions(&mut state, session, mesh);
     let hidden = session.hidden_steps(persistent.steps());
     state.hidden_datums = mesh
         .datum_frames
@@ -162,7 +163,7 @@ pub fn run(
         .map(|(id, _)| *id)
         .filter(|id| hidden.contains(id))
         .collect();
-    mirror_walked_sketches(&mut state, &session, persistent.steps(), mesh);
+    mirror_walked_sketches(&mut state, session, persistent.steps(), mesh);
     state.projectable = match (session.active_sketch, &mesh.model) {
         (Some(sketch), Some(model)) => Some(
             state
@@ -191,12 +192,12 @@ pub fn run(
             })
     });
     let sketches = visible_sketches(
-        &session,
+        session,
         persistent.steps(),
         mesh,
         &mut state.sketch_profiles,
     );
-    sync_value_handle(&mut state, &session, persistent, mesh);
+    sync_value_handle(&mut state, session, persistent, mesh);
     if let iced::Event::Keyboard(iced::keyboard::Event::ModifiersChanged(modifiers)) = &event.event
     {
         state.modifiers = *modifiers;
@@ -375,7 +376,7 @@ pub fn run(
                 if state.press_position.take().is_some() {
                     handle_left_release(
                         &mut state,
-                        &session,
+                        session,
                         active_sketch.as_ref(),
                         &sketches,
                         mesh,
@@ -392,7 +393,7 @@ pub fn run(
                 state.press_position = None;
                 handle_left_release(
                     &mut state,
-                    &session,
+                    session,
                     active_sketch.as_ref(),
                     &sketches,
                     mesh,
