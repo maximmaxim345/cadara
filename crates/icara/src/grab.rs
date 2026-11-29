@@ -6,7 +6,7 @@ use iced::advanced::{mouse, renderer, Clipboard, Shell, Widget};
 use iced::{touch, Element, Event, Length, Rectangle, Size, Vector};
 
 /// Sends `on_press` for a left press or a finger press on `content`, keeping the press from it,
-/// and `on_release` for a left release over it.
+/// and `on_release` for a left release or the pressing finger's lift over it.
 ///
 /// A left press is kept from the viewport too, a finger press reaches it so
 /// the viewport follows that finger. Moves and the release stay uncaptured,
@@ -25,6 +25,10 @@ pub fn grab<'a, Message: Clone + 'a>(
     })
 }
 
+/// The finger that pressed the content, whose lift alone releases it.
+#[derive(Default)]
+struct Pressing(Option<touch::Finger>);
+
 struct Grab<'a, Message> {
     content: Element<'a, Message>,
     on_press: Message,
@@ -33,19 +37,19 @@ struct Grab<'a, Message> {
 
 impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for Grab<'_, Message> {
     fn tag(&self) -> tree::Tag {
-        self.content.as_widget().tag()
+        tree::Tag::of::<Pressing>()
     }
 
     fn state(&self) -> tree::State {
-        self.content.as_widget().state()
+        tree::State::new(Pressing::default())
     }
 
     fn children(&self) -> Vec<Tree> {
-        self.content.as_widget().children()
+        vec![Tree::new(&self.content)]
     }
 
     fn diff(&self, tree: &mut Tree) {
-        self.content.as_widget().diff(tree);
+        tree.diff_children(std::slice::from_ref(&self.content));
     }
 
     fn size(&self) -> Size<Length> {
@@ -62,7 +66,9 @@ impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for Grab<'_, M
         renderer: &iced::Renderer,
         limits: &layout::Limits,
     ) -> layout::Node {
-        self.content.as_widget_mut().layout(tree, renderer, limits)
+        self.content
+            .as_widget_mut()
+            .layout(&mut tree.children[0], renderer, limits)
     }
 
     fn draw(
@@ -75,9 +81,15 @@ impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for Grab<'_, M
         cursor: mouse::Cursor,
         viewport: &Rectangle,
     ) {
-        self.content
-            .as_widget()
-            .draw(tree, renderer, theme, style, layout, cursor, viewport);
+        self.content.as_widget().draw(
+            &tree.children[0],
+            renderer,
+            theme,
+            style,
+            layout,
+            cursor,
+            viewport,
+        );
     }
 
     fn operate(
@@ -89,7 +101,7 @@ impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for Grab<'_, M
     ) {
         self.content
             .as_widget_mut()
-            .operate(tree, layout, renderer, operation);
+            .operate(&mut tree.children[0], layout, renderer, operation);
     }
 
     fn update(
@@ -116,16 +128,35 @@ impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for Grab<'_, M
             {
                 shell.publish(self.on_release.clone());
             }
-            Event::Touch(touch::Event::FingerPressed { position, .. })
+            Event::Touch(touch::Event::FingerPressed { id, position })
                 if layout.bounds().contains(*position) && !shell.is_event_captured() =>
             {
+                tree.state.downcast_mut::<Pressing>().0 = Some(*id);
                 shell.publish(self.on_press.clone());
                 return;
+            }
+            Event::Touch(
+                lift @ (touch::Event::FingerLifted { id, position }
+                | touch::Event::FingerLost { id, position }),
+            ) if tree.state.downcast_ref::<Pressing>().0 == Some(*id) => {
+                tree.state.downcast_mut::<Pressing>().0 = None;
+                if matches!(lift, touch::Event::FingerLifted { .. })
+                    && layout.bounds().contains(*position)
+                {
+                    shell.publish(self.on_release.clone());
+                }
             }
             _ => {}
         }
         self.content.as_widget_mut().update(
-            tree, event, layout, cursor, renderer, clipboard, shell, viewport,
+            &mut tree.children[0],
+            event,
+            layout,
+            cursor,
+            renderer,
+            clipboard,
+            shell,
+            viewport,
         );
     }
 
@@ -152,8 +183,12 @@ impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for Grab<'_, M
         viewport: &Rectangle,
         translation: Vector,
     ) -> Option<iced::advanced::overlay::Element<'b, Message, iced::Theme, iced::Renderer>> {
-        self.content
-            .as_widget_mut()
-            .overlay(tree, layout, renderer, viewport, translation)
+        self.content.as_widget_mut().overlay(
+            &mut tree.children[0],
+            layout,
+            renderer,
+            viewport,
+            translation,
+        )
     }
 }
