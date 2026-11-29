@@ -97,6 +97,8 @@ pub enum DraftMessage {
     SetKind(JointKind),
     SetAxis(JointAxis),
     ToggleFlip,
+    /// Turns a joint limit on at the joint's current value, or off.
+    ToggleLimit(Number),
     Activate(SnapField),
     Clear(SnapField),
     /// Puts an edge snap on the other face along its edge.
@@ -290,6 +292,7 @@ impl AssemblyWorkspace {
             DraftMessage::SetKind(kind) => self.set_joint_kind(cx, kind),
             DraftMessage::SetAxis(axis) => self.set_joint_axis(cx, axis),
             DraftMessage::ToggleFlip => self.toggle_joint_flip(cx),
+            DraftMessage::ToggleLimit(number) => self.toggle_joint_limit(cx, number),
             DraftMessage::Activate(field) if self.field == Some(field) => {
                 self.deactivate_field(&cx.read());
             }

@@ -1,7 +1,7 @@
 //! Joints between instances: picking their snaps in the view, the face an
 //! edge snap sits on, and what the Joint dialog says about them.
 
-use crate::assembly::dialogs::{axis_index, edit_joint};
+use crate::assembly::dialogs::{axis_index, edit_joint, Number, LIMITS};
 use crate::assembly::document::joint_number;
 use crate::assembly::{AssemblyWorkspace, Cx, ViewCx};
 use workspace::Read;
@@ -416,6 +416,31 @@ impl AssemblyWorkspace {
                 vec![edit_joint(&joint, JointChange::SetFlip(!joint.flip))],
             );
         }
+    }
+
+    pub(crate) fn toggle_joint_limit(&mut self, cx: &mut Cx<'_>, number: Number) {
+        let Some(joint) = Self::draft_joint(&cx.read()).cloned() else {
+            return;
+        };
+        let item = DraftItem::Joint(joint.clone());
+        let mut limits = joint.limits;
+        let Some(bound) = number.limit(&mut limits) else {
+            return;
+        };
+        self.numbers.retain(|n, _| {
+            *n != number.limited() && (!LIMITS.contains(n) || n.limited() != number.limited())
+        });
+        if bound.take().is_none() {
+            *bound = number.limited().get(&item);
+            self.number_target = Some(number);
+        } else if self.number_target == Some(number) {
+            self.number_target = None;
+        }
+        self.edit_draft(
+            cx,
+            None,
+            vec![edit_joint(&joint, JointChange::SetLimits(limits))],
+        );
     }
 
     /// The instance the build moved for the drafted or listed joint `id`.

@@ -7,7 +7,7 @@ use crate::assembly::{AssemblyWorkspace, Cx, ViewCx};
 use workspace::Read;
 
 use assembly_module::assembly::{AssemblyTransaction, InstanceChange};
-use assembly_module::joint::{Joint, JointAxis, JointChange, JointKind};
+use assembly_module::joint::{Joint, JointAxis, JointChange, JointKind, JointLimits};
 use assembly_module::session::{DraftItem, DraftOrigin};
 use modeling_module::expression::{Expression, ExpressionError, Units};
 use modeling_module::number::Unit;
@@ -24,6 +24,10 @@ pub enum Number {
     Offset,
     /// Turn about the joint axis.
     Angle,
+    MinAngle,
+    MaxAngle,
+    MinOffset,
+    MaxOffset,
 }
 
 /// What one draft undo step groups.
@@ -33,6 +37,14 @@ pub enum Batch {
     /// One drag of the manipulator.
     Drag,
 }
+
+/// The joint limits in dialog order.
+pub const LIMITS: [Number; 4] = [
+    Number::MinAngle,
+    Number::MaxAngle,
+    Number::MinOffset,
+    Number::MaxOffset,
+];
 
 const PLACEMENT: [Number; 6] = [
     Number::Position(0),
@@ -60,21 +72,83 @@ impl Number {
             Self::Rotation(_) => "Rotate Z",
             Self::Offset => "Offset",
             Self::Angle => "Angle",
+            Self::MinAngle => "Minimum angle",
+            Self::MaxAngle => "Maximum angle",
+            Self::MinOffset => "Minimum offset",
+            Self::MaxOffset => "Maximum offset",
         }
     }
 
     const fn unit(self) -> Unit {
         match self {
-            Self::Position(_) | Self::Offset => Unit::Millimeter,
-            Self::Rotation(_) | Self::Angle => Unit::Degree,
+            Self::Position(_) | Self::Offset | Self::MinOffset | Self::MaxOffset => {
+                Unit::Millimeter
+            }
+            Self::Rotation(_) | Self::Angle | Self::MinAngle | Self::MaxAngle => Unit::Degree,
         }
     }
 
     /// The numbers the dialog of `item` shows.
-    pub const fn of(item: &DraftItem) -> &'static [Self] {
+    pub fn of(item: &DraftItem) -> Vec<Self> {
         match item {
-            DraftItem::Instance(_) => &PLACEMENT,
-            DraftItem::Joint(_) => &[Self::Offset, Self::Angle],
+            DraftItem::Instance(_) => PLACEMENT.to_vec(),
+            DraftItem::Joint(joint) => [Self::Offset, Self::Angle]
+                .into_iter()
+                .chain(
+                    LIMITS
+                        .into_iter()
+                        .filter(|n| n.limits(joint.kind) && n.get(item).is_some()),
+                )
+                .collect(),
+        }
+    }
+
+    /// Whether this is a limit the motion `kind` has.
+    pub const fn limits(self, kind: JointKind) -> bool {
+        match self {
+            Self::MinAngle | Self::MaxAngle => kind.turns(),
+            Self::MinOffset | Self::MaxOffset => kind.slides(),
+            _ => false,
+        }
+    }
+
+    /// The bound of `limits` this limit sets, `None` for other numbers.
+    pub const fn limit(self, limits: &mut JointLimits) -> Option<&mut Option<f64>> {
+        Some(match self {
+            Self::MinAngle => &mut limits.angle.min,
+            Self::MaxAngle => &mut limits.angle.max,
+            Self::MinOffset => &mut limits.offset.min,
+            Self::MaxOffset => &mut limits.offset.max,
+            _ => return None,
+        })
+    }
+
+    /// The joint value this limit holds.
+    pub const fn limited(self) -> Self {
+        match self {
+            Self::MinOffset | Self::MaxOffset => Self::Offset,
+            _ => Self::Angle,
+        }
+    }
+
+    /// Why `value` can't be this limit of `joint`: it would pass the opposite limit.
+    fn order_error(self, joint: &Joint, value: f64) -> Option<String> {
+        let limits = joint.limits;
+        let (opposite, minimum) = match self {
+            Self::MinAngle => (limits.angle.max, true),
+            Self::MaxAngle => (limits.angle.min, false),
+            Self::MinOffset => (limits.offset.max, true),
+            Self::MaxOffset => (limits.offset.min, false),
+            _ => return None,
+        };
+        let opposite = opposite?;
+        let shown = value_with_unit(self.unit(), opposite);
+        if minimum && value > opposite {
+            Some(format!("Enter at most the maximum, {shown}."))
+        } else if !minimum && value < opposite {
+            Some(format!("Enter at least the minimum, {shown}."))
+        } else {
+            None
         }
     }
 
@@ -88,6 +162,10 @@ impl Number {
             }
             (Self::Offset, DraftItem::Joint(joint)) => Some(joint.offset[axis_index(joint.axis)]),
             (Self::Angle, DraftItem::Joint(joint)) => Some(joint.angle_deg),
+            (Self::MinAngle, DraftItem::Joint(joint)) => joint.limits.angle.min,
+            (Self::MaxAngle, DraftItem::Joint(joint)) => joint.limits.angle.max,
+            (Self::MinOffset, DraftItem::Joint(joint)) => joint.limits.offset.min,
+            (Self::MaxOffset, DraftItem::Joint(joint)) => joint.limits.offset.max,
             _ => None,
         }
     }
@@ -120,6 +198,11 @@ impl Number {
             }
             (Self::Angle, DraftItem::Joint(joint)) => {
                 Some(edit_joint(joint, JointChange::SetAngle(value)))
+            }
+            (_, DraftItem::Joint(joint)) => {
+                let mut limits = joint.limits;
+                *self.limit(&mut limits)? = Some(value);
+                Some(edit_joint(joint, JointChange::SetLimits(limits)))
             }
             _ => None,
         }
@@ -159,6 +242,24 @@ pub fn evaluate(number: Number, text: &str) -> Result<f64, String> {
         })
 }
 
+/// `value` in `unit` as the dialog shows it, with its unit: "110°", "5 mm".
+fn value_with_unit(unit: Unit, value: f64) -> String {
+    let text = crate::ui::numbers::value_text(UNITS, unit, value);
+    match unit {
+        Unit::Degree => format!("{text}\u{b0}"),
+        _ => format!("{text} {}", UNITS.suffix(unit)),
+    }
+}
+
+/// The value `text` stands for in `number` of `item`, refused when it would pass the opposite limit.
+pub fn value(item: &DraftItem, number: Number, text: &str) -> Result<f64, String> {
+    let value = evaluate(number, text)?;
+    match item {
+        DraftItem::Joint(joint) => number.order_error(joint, value).map_or(Ok(value), Err),
+        DraftItem::Instance(_) => Ok(value),
+    }
+}
+
 /// The color of axis `index` of a triad, as the viewport draws the axes.
 pub const fn axis_color(index: usize) -> iced::Color {
     let [r, g, b, _] = modeling_workspace::viewport::AXIS_COLORS[index];
@@ -182,34 +283,46 @@ impl AssemblyWorkspace {
         Number::of(&draft.item).iter().any(|n| {
             self.numbers
                 .get(n)
-                .is_some_and(|text| evaluate(*n, text).is_err())
+                .is_some_and(|text| value(&draft.item, *n, text).is_err())
         })
     }
 
-    /// Types `text` into `number`, editing the draft when it reads as a value.
+    /// Types `text` into `number`, editing the draft when it reads as a value, a limit holding the values from before its typing.
     pub(crate) fn type_number(&mut self, cx: &mut Cx<'_>, number: Number, text: String) {
-        let value = evaluate(number, &text).ok();
+        let Some(item) = Self::draft(&cx.read()).map(|d| d.item.clone()) else {
+            return;
+        };
+        let typed = value(&item, number, &text).ok();
+        if LIMITS.contains(&number) {
+            self.numbers.remove(&number.limited());
+        }
         self.numbers.insert(number, text);
-        let Some(value) = value else {
+        let Some(typed) = typed else {
             return;
         };
-        let edit = {
-            let read = cx.read();
-            Self::draft(&read).and_then(|d| {
-                let middle = match &d.item {
-                    DraftItem::Instance(instance) => self.part_middle(&read, instance.id),
-                    DraftItem::Joint(_) => Vector3::zeros(),
-                };
-                number.edit(&d.item, value, middle)
-            })
+        let middle = match &item {
+            DraftItem::Instance(instance) => self.part_middle(&cx.read(), instance.id),
+            DraftItem::Joint(_) => Vector3::zeros(),
         };
-        let Some(edit) = edit else {
+        let Some(edit) = number.edit(&item, typed, middle) else {
             return;
         };
-        if Self::draft(&cx.read()).and_then(|d| number.get(&d.item)) == Some(value) {
+        if number.get(&item) == Some(typed) {
             return;
         }
-        self.edit_draft(cx, Some(Batch::Typing(number)), vec![edit]);
+        let mut edits = vec![edit];
+        if let DraftItem::Joint(joint) = &item {
+            if LIMITS.contains(&number) {
+                if self.batch != Some(Batch::Typing(number)) {
+                    self.limit_start = Some((joint.angle_deg, joint.offset));
+                }
+                if let Some((angle, offset)) = self.limit_start {
+                    edits.push(edit_joint(joint, JointChange::SetAngle(angle)));
+                    edits.push(edit_joint(joint, JointChange::SetOffset(offset)));
+                }
+            }
+        }
+        self.edit_draft(cx, Some(Batch::Typing(number)), edits);
     }
 
     fn number_field<'a>(&'a self, cx: &ViewCx<'a>, number: Number) -> iced::Element<'a, Message> {
@@ -218,11 +331,24 @@ impl AssemblyWorkspace {
         if let Some(reason) = self.idle_reason(cx, number) {
             return icara::side_tooltip(field, reason);
         }
-        let error = self
+        let typed = self
             .numbers
             .contains_key(&number)
-            .then(|| evaluate(number, &text).err())
+            .then(|| Self::draft(cx).map(|d| value(&d.item, number, &text)))
             .flatten();
+        let error = typed.clone().and_then(Result::err);
+        let held = typed
+            .filter(|_| matches!(number, Number::Angle | Number::Offset))
+            .and_then(Result::ok)
+            .zip(Self::draft(cx).and_then(|d| number.get(&d.item)))
+            .filter(|(typed, held)| (typed - held).abs() > 1e-9)
+            .map(|(typed, held)| {
+                let side = if typed > held { "maximum" } else { "minimum" };
+                format!(
+                    "Held at the {side}, {}.",
+                    value_with_unit(number.unit(), held)
+                )
+            });
         field
             .id(field_id(number))
             .on_input(move |text| Message::Draft(DraftMessage::Number(number, text)))
@@ -235,10 +361,11 @@ impl AssemblyWorkspace {
                     && (number != Number::Offset || self.offset_box_at(cx).is_none()),
             )
             .error(error)
+            .note(held)
             .into()
     }
 
-    /// Why `number` of the open joint does nothing: the free motion of a joint closing a loop follows the other joints.
+    /// Why `number` of the open joint does nothing: the free motion of a joint closing a loop, and its limits, follow the other joints.
     pub(crate) fn idle_reason(&self, cx: &ViewCx<'_>, number: Number) -> Option<&'static str> {
         let joint = Self::draft_joint(cx)?;
         let closes = self
@@ -252,6 +379,9 @@ impl AssemblyWorkspace {
             }
             Number::Offset if closes && joint.kind.slides() => {
                 Some("This joint closes a loop, so the other joints set its offset.")
+            }
+            number if closes && number.limits(joint.kind) => {
+                Some("This joint closes a loop, so the other joints set where it stops.")
             }
             _ => None,
         }
@@ -515,11 +645,44 @@ impl AssemblyWorkspace {
             .push(self.number_field(cx, Number::Offset))
             .push(self.number_field(cx, Number::Angle));
         fields
+            .push(self.limit_fields(cx, joint))
             .push(row![icara::segment_button(
                 "Flip",
                 joint.flip,
                 Some(Message::Draft(DraftMessage::ToggleFlip))
             )])
             .into()
+    }
+
+    /// A checkbox per limit of the joint's motion, with its number once checked.
+    fn limit_fields<'a>(
+        &'a self,
+        cx: &ViewCx<'a>,
+        joint: &Joint,
+    ) -> Option<iced::Element<'a, Message>> {
+        use iced::widget::{column, row};
+        if self
+            .built(cx)
+            .is_some_and(|b| b.joint_moves.contains(&(joint.id, None)))
+        {
+            return None;
+        }
+        let item = DraftItem::Joint(joint.clone());
+        let mut rows = column![].spacing(4);
+        let mut any = false;
+        for number in LIMITS.into_iter().filter(|n| n.limits(joint.kind)) {
+            any = true;
+            let toggle = move |_| Message::Draft(DraftMessage::ToggleLimit(number));
+            rows = rows.push(if number.get(&item).is_some() {
+                row![
+                    icara::checkbox("", true, toggle),
+                    self.number_field(cx, number)
+                ]
+                .align_y(iced::Alignment::Center)
+            } else {
+                row![icara::checkbox(number.label(), false, toggle)]
+            });
+        }
+        any.then(|| icara::caption("Limits", rows))
     }
 }

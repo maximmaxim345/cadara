@@ -1053,7 +1053,10 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   part placed by one Revolute, Slider or Cylindrical joint turns or slides
   along it (`BuiltAssembly::freedom`, parts jointed onto it follow) and the
   drag stores the joint's Angle and Offset, snapped like a draft handle
-  unless Shift is held. A free part or any part of a group without a
+  unless Shift is held. It stops at the joint's limits, also from a joint
+  handle or the Joint dialog's Offset arrow, the axis drawing the limits
+  and the label naming the one it reached ("Angle 110° (maximum)"). A
+  free part or any part of a group without a
   grounded part moves the group root's placement in the view plane. Held
   parts (grounded, placed by two joints, in a group with a loop) pan. The
   session previews the drag (`AssemblySession::drag`), release commits one
@@ -1114,6 +1117,19 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   suggestion bar's), on the arrow's other side or the nearest clear spot. The
   chip of the part the build moves says "moves", and that part is outlined
   in `ACCENT`. Switching the axis carries the offset over to the new axis.
+  Under Angle, `Limits` has a checkbox per limit of the motion (Minimum
+  and Maximum angle for turning, offset for sliding, `JointLimits`), which
+  starts at the current value once checked. `Joint::apply_change` clamps
+  the angle and offset into them, so a typed value past a limit holds at
+  it ("Held at the maximum, 110°."), and a Minimum above the Maximum is
+  refused. A limit typed digit by digit clamps against the angle and
+  offset from before its typing. Tab and typing reach the shown limits
+  after Angle. A joint closing a loop shows no `Limits`, and typing and
+  Tab skip them. Limits read in the joint's own direction, positive along
+  the turn and Offset arrows, so a hinge opening against them reads -110
+  to 0. The axis draws the limits where the part the joint holds still
+  sets them (`Joint::motion_frame`): an arc with ticks and a line at the
+  current angle, bars across the axis for the offset.
   An edge or vertex snap names the face it sits on, and `Use the other
   face` puts it on the other face along its edge (an edge picked from the
   front face of the usual view takes the front face). A new second snap

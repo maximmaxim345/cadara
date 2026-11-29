@@ -76,6 +76,8 @@ pub struct AssemblyWorkspace {
     offset_box: Option<String>,
     /// The field the newest draft undo step groups typing in, extended while it continues.
     batch: Option<dialogs::Batch>,
+    /// The joint's angle and offset from before the batch typing a limit began.
+    limit_start: Option<(f64, [f64; 3])>,
     /// Joint row under the pointer, whose snaps and parts show.
     hovered_joint: Option<Uuid>,
     /// Joint row selected by a press, while the view selects nothing.
@@ -113,6 +115,7 @@ impl AssemblyWorkspace {
             number_target: None,
             focused_number: None,
             batch: None,
+            limit_start: None,
             hovered_joint: None,
             selected_joint: None,
             restore_pending: true,

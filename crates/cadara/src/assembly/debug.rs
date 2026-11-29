@@ -2,7 +2,7 @@
 
 use crate::analysis::{AnalysisMessage, SectionMessage};
 use crate::assembly::boundary::{DraftMessage, Message, PickerMessage, RowMessage};
-use crate::assembly::dialogs::Number;
+use crate::assembly::dialogs::{Number, LIMITS};
 use crate::assembly::export::ExportMessage;
 use crate::assembly::joints::SnapField;
 use crate::assembly::panels::RowTarget;
@@ -91,6 +91,11 @@ impl AssemblyWorkspace {
                 "z" => JointAxis::Z,
                 _ => return None,
             })),
+            "jlimit" => Message::Draft(DraftMessage::ToggleLimit(
+                LIMITS
+                    .into_iter()
+                    .find(|n| n.label().eq_ignore_ascii_case(&arg.replace('_', " ")))?,
+            )),
             "jface" => Message::Draft(DraftMessage::OtherFace(field(arg)?)),
             "field" => Message::Draft(DraftMessage::Activate(field(arg)?)),
             "clear" => Message::Draft(DraftMessage::Clear(field(arg)?)),
@@ -106,10 +111,10 @@ impl AssemblyWorkspace {
             "value" => {
                 let (name, text) = arg.split_once('=').unwrap_or(("", arg));
                 let draft = Self::draft(cx)?;
-                let number = Number::of(&draft.item).iter().find(|n| {
+                let number = Number::of(&draft.item).into_iter().find(|n| {
                     name.is_empty() || n.label().eq_ignore_ascii_case(&name.replace('_', " "))
                 })?;
-                Message::Draft(DraftMessage::Number(*number, text.into()))
+                Message::Draft(DraftMessage::Number(number, text.into()))
             }
             "accept" | "finish" => Message::Draft(DraftMessage::Accept),
             "cancel" => Message::Draft(DraftMessage::Cancel),
@@ -238,13 +243,14 @@ impl AssemblyWorkspace {
                 .moved_by(cx, joint.id)
                 .map(|id| Self::instance_name(cx, id));
             lines.push(format!(
-                "debug dump joint: {} kind={:?} axis={:?} offset={:?} angle={} flip={} first=[{}] second=[{}] moves={moved:?} error={error:?}",
+                "debug dump joint: {} kind={:?} axis={:?} offset={:?} angle={} flip={} limits={:?} first=[{}] second=[{}] moves={moved:?} error={error:?}",
                 joint.name,
                 joint.kind,
                 joint.axis,
                 joint.offset,
                 joint.angle_deg,
                 joint.flip,
+                joint.limits,
                 snap(joint.first.as_deref()),
                 snap(joint.second.as_deref()),
             ));

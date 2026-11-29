@@ -1,14 +1,15 @@
 //! Snap triads and the joint axis drawn over the viewport.
 
-use crate::assembly::dialogs::axis_color;
+use crate::assembly::dialogs::{axis_color, axis_index};
 use crate::assembly::joints::{kind_label, SnapField};
 use crate::assembly::{AssemblyWorkspace, Message, ViewCx};
 use assembly_module::freedom::Freedom;
+use assembly_module::joint::{Joint, Limits};
 
 use iced::widget::canvas::{self, Frame, Geometry, Path, Stroke};
 use iced::{mouse, Color, Point, Rectangle, Renderer, Theme, Vector};
 use modeling_workspace::viewport::camera::Camera;
-use modeling_workspace::viewport::joint_handle::JointHandles;
+use modeling_workspace::viewport::joint_handle::{self, JointHandle, JointHandles};
 use modeling_workspace::viewport::part_drag::PartMotion;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use nalgebra::{Isometry3, Point3, Vector3};
@@ -26,6 +27,14 @@ const TURN_PX: f32 = 16.0;
 pub const OFFSET_FROM_PX: f32 = PICKED_TRIAD_PX + 8.0;
 /// Half the size of the plus past the offset arrow's tip on screen.
 const PLUS_PX: f32 = 6.0;
+/// Radius of the arc between the angle limits on screen.
+const LIMIT_PX: f32 = 44.0;
+/// Half the length of a limit's tick on screen.
+const TICK_PX: f32 = 7.0;
+/// How far the arc of a single angle limit reaches toward the free side.
+const OPEN_LIMIT_DEG: f64 = 40.0;
+/// Gap between a joint handle's turn arc and the arc of the limits outside it on screen.
+const HANDLE_GAP_PX: f32 = 14.0;
 
 /// Screen lines of the overlay, each with its color and width.
 #[derive(Debug, Default)]
@@ -160,6 +169,101 @@ impl Projector<'_> {
             }
         }
     }
+
+    /// The angle limits `radius_px` around the joint axis of `frame`, from its X about its Z, and the current `angle_deg`.
+    fn angle_limits(
+        &self,
+        frame: &Isometry3<f64>,
+        limits: Limits,
+        angle_deg: f64,
+        radius_px: f32,
+        lines: &mut Lines,
+    ) {
+        let origin = Point3::from(frame.translation.vector);
+        let radius = self.world_per(origin, radius_px);
+        let tick = self.world_per(origin, TICK_PX);
+        let (x, y) = (frame.rotation * Vector3::x(), frame.rotation * Vector3::y());
+        let toward = |deg: f64| x * deg.to_radians().cos() + y * deg.to_radians().sin();
+        let (from, to) = match (limits.min, limits.max) {
+            (None, None) => return,
+            (Some(min), Some(max)) => (min, max.min(min + 360.0)),
+            (Some(min), None) => (min, min + OPEN_LIMIT_DEG),
+            (None, Some(max)) => (max - OPEN_LIMIT_DEG, max),
+        };
+        let accent = icara::theme::ACCENT;
+        let ink = icara::theme::INK;
+        let arc: Vec<Point> = (0..=48)
+            .filter_map(|i| {
+                let deg = (to - from).mul_add(f64::from(i) / 48.0, from);
+                self.screen(origin + toward(deg) * radius)
+            })
+            .collect();
+        if arc.len() > 1 {
+            lines.0.push((arc, ink, 1.5));
+        }
+        for bound in [limits.min, limits.max].into_iter().flatten() {
+            let along = toward(bound);
+            if let (Some(inner), Some(outer)) = (
+                self.screen(origin + along * (radius - tick)),
+                self.screen(origin + along * (radius + tick)),
+            ) {
+                lines
+                    .0
+                    .push((vec![inner, outer], reached(bound, angle_deg), 2.5));
+            }
+        }
+        if let (Some(center), Some(tip)) = (
+            self.screen(origin),
+            self.screen(origin + toward(angle_deg) * radius),
+        ) {
+            lines.0.push((vec![center, tip], accent, 1.5));
+        }
+    }
+
+    /// A bar across the axis of `frame` at each offset limit along its Z, the one at `offset` in accent.
+    fn offset_limits(
+        &self,
+        frame: &Isometry3<f64>,
+        limits: Limits,
+        offset: f64,
+        lines: &mut Lines,
+    ) {
+        let along = frame.rotation * Vector3::z();
+        let at = |offset: f64| Point3::from(frame.translation.vector + along * offset);
+        let ends: Vec<(Point, f64)> = [limits.min, limits.max]
+            .into_iter()
+            .flatten()
+            .filter_map(|bound| Some((self.screen(at(bound))?, bound)))
+            .collect();
+        let (Some(start), Some(end)) = (self.screen(at(0.0)), self.screen(at(1.0))) else {
+            return;
+        };
+        let d = end - start;
+        let length = d.x.hypot(d.y);
+        if length < f32::EPSILON {
+            return;
+        }
+        let across = Vector::new(-d.y / length * TICK_PX, d.x / length * TICK_PX);
+        if let [(first, _), (last, _)] = ends[..] {
+            lines.0.push((vec![first, last], icara::theme::INK, 1.5));
+        }
+        for (end, bound) in ends {
+            lines.0.push((
+                vec![end - across, end + across],
+                reached(bound, offset),
+                2.5,
+            ));
+        }
+    }
+}
+
+/// The color of a limit mark at `bound`: accent once the joint sits at it.
+fn reached(bound: f64, value: f64) -> iced::Color {
+    if (bound - value).abs() < 1e-9 {
+        icara::theme::ACCENT
+    } else {
+        icara::theme::INK
+    }
 }
 
 /// The two strokes of an arrowhead at `tip`, pointing away from `from`.
@@ -203,9 +307,9 @@ impl AssemblyWorkspace {
             self.hovered_joint
                 .and_then(|id| Self::assembly(cx).joint(id).cloned())
         });
-        if let Some(joint) = joint {
+        if let Some(joint) = &joint {
             for field in [SnapField::First, SnapField::Second] {
-                if let Some(frame) = field.snap(&joint).and_then(|snap| snap.frame(&model)) {
+                if let Some(frame) = field.snap(joint).and_then(|snap| snap.frame(&model)) {
                     projector.triad(&frame, PICKED_TRIAD_PX, &mut lines);
                 }
             }
@@ -224,18 +328,32 @@ impl AssemblyWorkspace {
                     &|h| matches!(h.motion, PartMotion::Joint { joint: j, .. } if j == joint.id),
                 );
                 projector.joint_axis(&frame, (turns, joint.kind.slides()), slide, &mut lines);
+                let motion = (joint.kind.turns(), joint.kind.slides());
+                self.joint_limits(cx, &projector, joint, motion, LIMIT_PX, &mut lines);
             }
         }
         if let (Some(drag), Some(built)) = (&state.part_drag, self.built(cx)) {
             if let Freedom::Joint {
+                joint: id,
                 axis,
                 turns,
                 slides,
-                ..
             } = built.freedom(drag.instance)
             {
                 let slide = slide_arrow(&|h| h.instance == drag.instance);
                 projector.joint_axis(&axis, (turns, slides), slide, &mut lines);
+                let dragged = Self::draft_joint(cx)
+                    .filter(|j| j.id == id)
+                    .or_else(|| Self::assembly(cx).joint(id))
+                    .filter(|_| joint.as_ref().is_none_or(|j| j.id != id));
+                if let Some(dragged) = dragged {
+                    let motion = (
+                        turns && drag.handle != Some(JointHandle::Slide),
+                        slides && drag.handle != Some(JointHandle::Turn),
+                    );
+                    let radius = (joint_handle::TURN_PX + HANDLE_GAP_PX) * state.handle_scale();
+                    self.joint_limits(cx, &projector, dragged, motion, radius, &mut lines);
+                }
             }
         }
         (!lines.0.is_empty()).then(|| {
@@ -244,6 +362,51 @@ impl AssemblyWorkspace {
                 .height(iced::Length::Fill)
                 .into()
         })
+    }
+}
+
+impl AssemblyWorkspace {
+    /// The limits of `joint` for the motion it `turns` and `slides`, drawn where the part it
+    /// holds still sets them, at the angle and offset it or its live drag has, the arc
+    /// `radius_px` round.
+    #[allow(clippy::too_many_arguments)]
+    fn joint_limits(
+        &self,
+        cx: &ViewCx<'_>,
+        projector: &Projector<'_>,
+        joint: &Joint,
+        (turns, slides): (bool, bool),
+        radius_px: f32,
+        lines: &mut Lines,
+    ) {
+        let Some(built) = self.built(cx) else {
+            return;
+        };
+        let (angle_deg, offset) = cx
+            .viewport
+            .state
+            .plugin_state::<ModelingViewportState>()
+            .and_then(|state| {
+                let drag = state.part_drag.as_ref()?;
+                matches!(drag.motion, PartMotion::Joint { joint: j, .. } if j == joint.id)
+                    .then_some((drag.angle_deg, drag.offset))
+            })
+            .unwrap_or_else(|| (joint.angle_deg, joint.offset[axis_index(joint.axis)]));
+        let second_moves = self
+            .moved_by(cx, joint.id)
+            .zip(joint.second.as_deref())
+            .map(|(moved, second)| moved == second.instance);
+        let Some(frame) = second_moves.and_then(|second| joint.motion_frame(&built.model, second))
+        else {
+            return;
+        };
+        if turns {
+            let at = frame * nalgebra::Translation3::new(0.0, 0.0, offset);
+            projector.angle_limits(&at, joint.limits.angle, angle_deg, radius_px, lines);
+        }
+        if slides {
+            projector.offset_limits(&frame, joint.limits.offset, offset, lines);
+        }
     }
 }
 

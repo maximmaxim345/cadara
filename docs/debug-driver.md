@@ -395,6 +395,10 @@ arrow on the joint axis drags the Offset with `move`/`press`/`move`/`release`,
 and `msg offsetbox` clicks the value box at its tip, which then takes typing
 (`dump` logs the box's center, the offset it shows and whether it is typed
 into).
+`msg jlimit:<minimum_angle|maximum_angle|minimum_offset|maximum_offset>`
+turns a limit of the motion on at the current value or off, and
+`msg value:maximum_angle=<deg>` (or `minimum_offset=<mm>`, ...) types into
+a limit that is on.
 `msg editjoint:<n>` opens the n-th joint, `msg hoverjoint:<n>` hovers its
 row (`msg hoverjoint` ends it), `msg selectjoint:<n>` selects its row like a
 press (`key Delete` then deletes it), `msg deljoint:<n>` deletes it,
@@ -408,7 +412,7 @@ knob and arrow of a part placed by one joint set its Angle or Offset.
 
 `dump` logs each instance with its grounding, freedom (`held`, `free`,
 `turns`, `slides`, `turns+slides`), placement, world bounds and errors, each
-joint with its kind, axis, offset, angle, both snaps (kind, instance, world
+joint with its kind, axis, offset, angle, limits, both snaps (kind, instance, world
 origin, X and Z), the instance it moved and its error, the hovered snap
 candidate with its pick's kind, the kind of what lights up, its distance from
 the cursor in px and its frame, the manipulator, the part drag (how many parts
