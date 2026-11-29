@@ -194,8 +194,9 @@ Rules:
 - Own parts (modeled in this document) are always grounded, they have no
   placement to change. Joints can still move inserted parts to them.
 - Toggle: context menu `Ground` / `Unground` on a Parts row or on a part in the
-  viewport, or Assemble > `Ground` (G) with a part selected. One undo entry. No
-  timeline row (Fusion keeps ground out of the timeline).
+  viewport, or Assemble > `Ground` (G) with a part selected. One undo entry,
+  which keeps the part where its joints show it. No timeline row (Fusion
+  keeps ground out of the timeline).
 - Grounded parts show a pin glyph `⚲` in the Parts row before the eye.
 
 ## 5. Timeline and Parts panel presentation

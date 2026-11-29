@@ -1,7 +1,9 @@
 //! The persistent data of an assembly: its instances, joints and inline parts.
 
+use crate::build::BuiltAssembly;
 use crate::joint::{Joint, JointChange};
 use modeling_module::body::BodyId;
+use modeling_module::occurrence::{isometry, placement};
 use modeling_module::placement::Placement;
 use module::DataSection;
 use project::DataId;
@@ -150,6 +152,32 @@ impl Assembly {
     pub const fn add_instance(&self, mut instance: Instance) -> AssemblyTransaction {
         instance.grounded |= self.instances.is_empty();
         AssemblyTransaction::AddInstance(instance)
+    }
+
+    /// Grounds or ungrounds `id`, grounding it where `built` shows it so the joints placing it keep holding.
+    #[must_use]
+    pub fn toggle_ground(&self, id: Uuid, built: &BuiltAssembly) -> Vec<AssemblyTransaction> {
+        let Some(instance) = self.instance(id) else {
+            return Vec::new();
+        };
+        let shown = built
+            .model
+            .occurrences
+            .iter()
+            .find(|o| o.id == id)
+            .map(|o| o.placement)
+            .filter(|shown| !instance.grounded && *shown != isometry(&instance.placement));
+        shown
+            .map(|shown| AssemblyTransaction::EditInstance {
+                id,
+                change: InstanceChange::SetPlacement(placement(&shown)),
+            })
+            .into_iter()
+            .chain([AssemblyTransaction::EditInstance {
+                id,
+                change: InstanceChange::SetGrounded(!instance.grounded),
+            }])
+            .collect()
     }
 }
 

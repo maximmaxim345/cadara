@@ -835,3 +835,24 @@ fn a_drag_about_the_joint_axis_turns_the_part_by_as_much() {
         }
     }
 }
+
+#[test]
+fn grounding_a_jointed_part_keeps_it_where_the_joint_put_it() {
+    let mut f = Fixture::cubes(&[(A, 0.0, true), (B, 5.0, false)]);
+    let joint = Joint {
+        kind: JointKind::Revolute,
+        angle_deg: 30.0,
+        ..stack(&f.source, B, A)
+    };
+    f.join(JOINT, joint);
+    let before = f.build();
+    for tx in f.assembly.toggle_ground(Uuid::from_u128(B), &before) {
+        f.assembly.apply(tx);
+    }
+    let built = f.build();
+    assert!(built.joint_errors.is_empty(), "{:?}", built.joint_errors);
+    assert!(f.assembly.instance(Uuid::from_u128(B)).unwrap().grounded);
+    for corner in [[0.0, 0.0, 0.0], [1.0, 1.0, 1.0]] {
+        assert_near(placed(&built, B, corner), placed(&before, B, corner).into());
+    }
+}

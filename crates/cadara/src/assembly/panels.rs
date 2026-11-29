@@ -430,7 +430,7 @@ impl AssemblyWorkspace {
                 }
             }
             RowMessage::Move(id) if editable => self.move_instance(cx, id),
-            RowMessage::ToggleGround(id) if editable => Self::toggle_ground(cx, id),
+            RowMessage::ToggleGround(id) if editable => self.toggle_ground(cx, id),
             RowMessage::ToggleHidden(id) => Self::toggle_hidden(cx, id),
             RowMessage::Delete(id) if editable => {
                 if Self::assembly(&cx.read())
@@ -535,18 +535,21 @@ impl AssemblyWorkspace {
         Self::commit_tx(cx, tx);
     }
 
-    /// Grounds or ungrounds `id` as one undo step.
-    pub(crate) fn toggle_ground(cx: &mut Cx<'_>, id: Uuid) {
-        let Some(grounded) = Self::assembly(&cx.read()).instance(id).map(|i| i.grounded) else {
+    /// Grounds or ungrounds `id` as one undo step, grounding it where it shows.
+    pub(crate) fn toggle_ground(&self, cx: &mut Cx<'_>, id: Uuid) {
+        Self::cancel_part_drag(cx);
+        let Some(built) = self.built(&cx.read()) else {
             return;
         };
-        Self::commit_tx(
-            cx,
-            AssemblyTransaction::EditInstance {
-                id,
-                change: InstanceChange::SetGrounded(!grounded),
-            },
-        );
+        let txs = Self::assembly(&cx.read()).toggle_ground(id, &built);
+        if txs.is_empty() {
+            return;
+        }
+        Self::commit(cx, |data, cb| {
+            for tx in txs {
+                data.apply_persistent(tx, cb);
+            }
+        });
     }
 
     /// Why Move can't place `id`, `None` while it is free to move.

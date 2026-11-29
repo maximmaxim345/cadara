@@ -163,7 +163,7 @@ impl AssemblyWorkspace {
             Message::Ground => {
                 if let Some(id) = Self::selected_instance(&cx.read()) {
                     if Self::draft(&cx.read()).is_none() {
-                        Self::toggle_ground(cx, id);
+                        self.toggle_ground(cx, id);
                     }
                 }
             }

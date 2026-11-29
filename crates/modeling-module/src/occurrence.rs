@@ -32,6 +32,16 @@ pub fn isometry(placement: &Placement) -> Isometry3<f64> {
     Isometry3::from_parts(Translation3::new(tx, ty, tz), rotation)
 }
 
+/// The placement whose [`isometry`] is `isometry`.
+#[must_use]
+pub fn placement(isometry: &Isometry3<f64>) -> Placement {
+    let rotation: [f64; 3] = isometry.rotation.euler_angles().into();
+    Placement {
+        translation: isometry.translation.vector.into(),
+        rotation_deg: rotation.map(f64::to_degrees),
+    }
+}
+
 /// Kernel transformations applying `isometry`, one rotation then one translation.
 pub(crate) fn kernel_steps(isometry: &Isometry3<f64>) -> Vec<geom::Transformation> {
     let mut steps = Vec::new();

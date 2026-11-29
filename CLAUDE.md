@@ -774,7 +774,8 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
 - The Joint dialog (J) picks Snap 1, then Snap 2, with the parts held still
   while picking. The hovered candidate shows a triad (X red, Y green, Z
   blue), picked snaps smaller ones, and the joint axis is an `ACCENT` line
-  through Snap 2 with a turn arc and slide arrows for the motion left. The
+  through Snap 2 moved by the joint's offset (in the dialog and on a Joints
+  row hover) with a turn arc and slide arrows for the motion left. The
   chip of the part the build moves says "moves", and that part is outlined
   in `ACCENT`. Switching the axis carries the offset over to the new axis.
   An edge or vertex snap names the face it sits on, and `Use the other
