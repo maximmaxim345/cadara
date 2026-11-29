@@ -760,7 +760,9 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   the placement fields. The first instance is grounded. Move (M) is an edit
   draft of the selected instance's placement, offered only while it is free
   (`BuiltAssembly::freedom`), its menu entry naming the joint or grounding
-  that holds it otherwise. Ground (G) is a direct change.
+  that holds it otherwise. Ground (G) is a direct change that keeps the
+  part where its joints show it, storing that placement in the same undo
+  step, so the joints still hold.
 - A left drag (one finger) on an assembly part moves it like Fusion
   (`viewport/part_drag.rs`, `assembly/drag.rs`, `docs/specs/assembly.md`
   section 7) while no dialog, field, menu, Measure or Section is open: a

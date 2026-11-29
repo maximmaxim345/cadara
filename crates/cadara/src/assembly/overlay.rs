@@ -178,7 +178,9 @@ impl AssemblyWorkspace {
             }
             let second = joint.second.as_deref().and_then(|snap| snap.frame(&model));
             if let (Some(_), Some(second)) = (&joint.first, second) {
-                let frame = second * joint.axis.from_z();
+                let frame = second
+                    * nalgebra::Translation3::from(Vector3::from(joint.offset))
+                    * joint.axis.from_z();
                 let turns = joint.kind.turns() || joint.angle_deg != 0.0;
                 projector.joint_axis(&frame, turns, joint.kind.slides(), &mut lines);
             }
