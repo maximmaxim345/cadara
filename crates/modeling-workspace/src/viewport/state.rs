@@ -334,6 +334,8 @@ pub struct ModelingViewportState {
     pub value_drag: Option<super::value_handle::ValueDrag>,
     /// The value the last handle drag move produced, drained by the application.
     pub value_dragged: Option<super::value_handle::ValueDragged>,
+    /// A lost or second finger dropped the handle drag, until the application puts its value back.
+    pub value_drag_dropped: bool,
     /// The tool whose handle the selection shows, set by the application from the tool fits.
     pub handle_offer: Option<super::value_handle::SelectionTool>,
     /// The face or edge picked last, where the selection's handle sits.
@@ -506,9 +508,9 @@ impl ModelingViewportState {
         true
     }
 
-    /// Drops a handle drag, ending its press. `false` when no handle drag is live.
+    /// Drops a handle drag, ending its press. `false` when no handle drag is live or dropped.
     pub fn cancel_value_drag(&mut self) -> bool {
-        if self.value_drag.is_none() {
+        if self.value_drag.is_none() && !std::mem::take(&mut self.value_drag_dropped) {
             return false;
         }
         self.value_dragged = None;

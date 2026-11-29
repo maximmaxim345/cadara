@@ -559,7 +559,7 @@ fn drop_drag(state: &mut ModelingViewportState) {
     state.dragging = false;
     state.press_position = None;
     state.manipulator_drag = None;
-    state.value_drag = None;
+    state.value_drag_dropped |= state.value_drag.take().is_some();
     state.part_drag = None;
     state.dimension_drag = None;
     state.view_cube_press = None;

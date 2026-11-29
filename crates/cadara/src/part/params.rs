@@ -356,6 +356,14 @@ impl PartWorkspace {
 
     /// Writes a dragged handle's value into the draft as one undo step per drag, opening the draft a selection handle drags.
     pub(crate) fn apply_value_drags(&mut self, cx: &mut Cx<'_>) {
+        let dropped = cx
+            .viewport
+            .state
+            .plugin_state::<ModelingViewportState>()
+            .is_some_and(|s| s.value_drag_dropped);
+        if dropped && self.cancel_value_drag(cx) {
+            return;
+        }
         let dragging = cx
             .viewport
             .state
@@ -403,7 +411,7 @@ impl PartWorkspace {
         }
     }
 
-    /// Esc on a handle drag: puts the draft back as the drag found it, a draft the drag opened closes.
+    /// Esc or a lost finger on a handle drag: puts the draft back as the drag found it, a draft the drag opened closes.
     pub(crate) fn cancel_value_drag(&mut self, cx: &mut Cx<'_>) -> bool {
         let cancelled = cx
             .viewport
