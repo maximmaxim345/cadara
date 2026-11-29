@@ -168,6 +168,7 @@ pub fn instance(id: u128, source: DataId, x: f64) -> Instance {
         source,
         target: InstanceTarget::Whole,
         name: String::new(),
+        number: 1,
         placement: Placement {
             translation: [x, 0.0, 0.0],
             rotation_deg: [0.0; 3],

@@ -39,6 +39,7 @@ pub fn instance(id: u128, source: project::DataId, x: f64, grounded: bool) -> In
         source,
         target: InstanceTarget::Whole,
         name: String::new(),
+        number: 1,
         placement: at(x),
         grounded,
     }

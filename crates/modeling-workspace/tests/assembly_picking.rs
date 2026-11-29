@@ -147,6 +147,7 @@ impl Fixture {
                 source,
                 target: InstanceTarget::Whole,
                 name: String::new(),
+                number: 1,
                 placement: Placement {
                     translation: [dx, 0.0, 0.0],
                     rotation_deg: [0.0; 3],

@@ -61,6 +61,7 @@ pub fn new_inline_part(
             source: part,
             target: InstanceTarget::Whole,
             name: String::new(),
+            number: 1,
             placement,
             grounded: host.persistent.instances().is_empty(),
         }),

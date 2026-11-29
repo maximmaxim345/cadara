@@ -452,7 +452,7 @@ pub fn source_name(view: &ProjectView, source: DataId) -> String {
 }
 
 /// The name the instance `id` of `instances` shows: its own, else its
-/// source's, numbered when placed several times.
+/// source's, numbered past the source's first placement.
 pub fn instance_name(view: &ProjectView, instances: &[Instance], id: Uuid) -> String {
     let Some(instance) = instances.iter().find(|i| i.id == id) else {
         return "Missing part".into();
@@ -461,17 +461,10 @@ pub fn instance_name(view: &ProjectView, instances: &[Instance], id: Uuid) -> St
         return instance.name.clone();
     }
     let name = source_name(view, instance.source);
-    let same: Vec<Uuid> = instances
-        .iter()
-        .filter(|i| i.source == instance.source && i.name.is_empty())
-        .map(|i| i.id)
-        .collect();
-    match same.iter().position(|i| *i == id) {
-        Some(index) if same.len() > 1 && name.ends_with(|c: char| c.is_ascii_digit()) => {
-            format!("{name} ({})", index + 1)
-        }
-        Some(index) if same.len() > 1 => format!("{name} {}", index + 1),
-        _ => name,
+    match instance.number {
+        0 | 1 => name,
+        n if name.ends_with(|c: char| c.is_ascii_digit()) => format!("{name} ({n})"),
+        n => format!("{name} {n}"),
     }
 }
 

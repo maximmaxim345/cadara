@@ -114,6 +114,7 @@ impl Fixture {
                 source,
                 target: InstanceTarget::Whole,
                 name: name.into(),
+                number: data.persistent.next_number(source),
                 placement,
                 grounded: false,
             }),
@@ -172,7 +173,7 @@ fn export(format: Format) -> Vec<u8> {
 }
 
 const PLACED: [(&str, [f64; 3]); 3] = [
-    ("cube 1", [0.0, 0.0, 0.0]),
+    ("cube", [0.0, 0.0, 0.0]),
     ("cube 2", [4.0, 2.0, 3.0]),
     ("Lid", [20.0, 0.0, 10.0]),
 ];

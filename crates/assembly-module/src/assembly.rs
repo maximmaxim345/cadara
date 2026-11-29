@@ -24,8 +24,10 @@ pub struct Instance {
     /// The primary data of a Part or Assembly document, or an inline part of this assembly.
     pub source: DataId,
     pub target: InstanceTarget,
-    /// Empty: the name follows the source, numbered when it is placed several times.
+    /// Empty: the name follows the source, with `number` past its first placement.
     pub name: String,
+    /// Which placement of its source this is, from 1, kept when other placements go.
+    pub number: u32,
     pub placement: Placement,
     /// Joints never move a grounded instance.
     pub grounded: bool,
@@ -145,6 +147,18 @@ impl Assembly {
     #[must_use]
     pub fn joint(&self, id: Uuid) -> Option<&Joint> {
         self.joints.iter().find(|j| j.id == id)
+    }
+
+    /// The number a new placement of `source` takes: one past the highest placed.
+    #[must_use]
+    pub fn next_number(&self, source: DataId) -> u32 {
+        self.instances
+            .iter()
+            .filter(|i| i.source == source)
+            .map(|i| i.number)
+            .max()
+            .unwrap_or(0)
+            + 1
     }
 
     /// Adds `instance`, grounded when it is the first one of the assembly.

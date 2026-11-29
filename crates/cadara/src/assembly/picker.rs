@@ -77,6 +77,7 @@ impl AssemblyWorkspace {
             source,
             target: InstanceTarget::Whole,
             name: String::new(),
+            number: Self::assembly(&cx.read()).next_number(source),
             placement,
             grounded: Self::assembly(&cx.read()).instances().is_empty(),
         };
