@@ -18,6 +18,7 @@
 #include <BRepAdaptor_Surface.hxx>
 #include <BRepExtrema_DistShapeShape.hxx>
 #include <BRepClass_FaceClassifier.hxx>
+#include <ChFi3d.hxx>
 #include <GCPnts_TangentialDeflection.hxx>
 #include <GProp_GProps.hxx>
 #include <Geom_Curve.hxx>
@@ -383,6 +384,17 @@ bool Shape::is_same(const Shape &other) const {
 
 bool Shape::is_equal(const Shape &other) const {
   return shape.IsEqual(other.shape);
+}
+
+bool Shape::is_smooth_edge(const Edge &edge) const {
+  TopTools_IndexedDataMapOfShapeListOfShape faces;
+  TopExp::MapShapesAndAncestors(shape, TopAbs_EDGE, TopAbs_FACE, faces);
+  const TopTools_ListOfShape *owners = faces.Seek(edge.edge);
+  if (owners == nullptr || owners->IsEmpty()) {
+    return false;
+  }
+  return ChFi3d::IsTangentFaces(edge.edge, TopoDS::Face(owners->First()),
+                                TopoDS::Face(owners->Last()));
 }
 
 Shape Shape::from_face(const Face &face) { return Shape{face.face}; }

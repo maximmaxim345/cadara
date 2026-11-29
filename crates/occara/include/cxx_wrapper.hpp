@@ -420,6 +420,10 @@ inline std::unique_ptr<ShapeList> Shape_differences(const Shape& s, const Shape&
     }
 }
 
+inline bool Shape_is_smooth_edge(const Shape& s, const Edge& edge) {
+    return s.is_smooth_edge(edge);
+}
+
 inline std::uint64_t Shape_identity_hash(const Shape& s) {
     return std::hash<TopoDS_Shape>{}(s.shape);
 }

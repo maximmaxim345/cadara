@@ -236,6 +236,12 @@ impl Shape {
         ffi::Shape_is_equal(&self.0, &other.0)
     }
 
+    /// Whether the faces of this shape meeting at `edge` join tangentially, so a fillet or chamfer has no corner to cut.
+    #[must_use]
+    pub fn is_smooth_edge(&self, edge: &Edge) -> bool {
+        ffi::Shape_is_smooth_edge(&self.0, &edge.0)
+    }
+
     /// A hash that is equal for shapes [`Shape::is_same`] calls the same.
     #[must_use]
     pub fn identity_hash(&self) -> u64 {

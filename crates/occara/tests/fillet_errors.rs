@@ -84,3 +84,13 @@ fn test_twisted_fillet_on_chamfered_side_arc_returns_err_not_crash() {
     wasm_libc::init();
     assert!(fillet_side_arc(&rounded_block(true), 12.0));
 }
+
+#[wasm_bindgen_test(unsupported = test)]
+fn test_only_the_edges_along_a_fillet_are_smooth() {
+    wasm_libc::init();
+    let block = rounded_block(false);
+    let smooth = |x: f64, y: f64, z: f64| block.is_smooth_edge(&edge_at(&block, x, y, z));
+    assert!(smooth(14.5, 18.0, 4.0));
+    assert!(smooth(14.5, 11.0, 11.0));
+    assert!(!smooth(14.5, 0.0, 11.0));
+}
