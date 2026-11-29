@@ -26,7 +26,8 @@ const SETTLED: f64 = 1e-9;
 pub enum PartMotion {
     /// The placement of `root` shifts in the view plane and its group follows.
     Free { root: Uuid },
-    /// Turns about and slides along Z of `axis`, from the joint's stored angle and offset.
+    /// Turns about and slides along Z of `axis`, from the joint's stored angle and offset,
+    /// held within the lowest and highest angle and offset, infinite where unlimited.
     Joint {
         joint: Uuid,
         axis: Isometry3<f64>,
@@ -34,6 +35,8 @@ pub enum PartMotion {
         slides: bool,
         angle_deg: f64,
         offset: f64,
+        angle_range: [f64; 2],
+        offset_range: [f64; 2],
     },
 }
 
@@ -152,6 +155,8 @@ impl PartDrag {
                 slides,
                 angle_deg,
                 offset,
+                angle_range,
+                offset_range,
                 ..
             } => {
                 let origin = vec3(axis.translation.vector);
@@ -170,11 +175,14 @@ impl PartDrag {
                             let step = length_step(offset, total, floor);
                             total = (total / step).round() * step;
                         }
-                        self.offset = settled(total, offset);
+                        let [low, high] = offset_range;
+                        self.offset = settled(total.min(high).max(low), offset);
                     }
                 }
                 if turns && self.handle != Some(JointHandle::Slide) {
                     self.turn_to(&ray, origin, z, raw_slide, per_px, angle_deg, fine);
+                    let [low, high] = angle_range;
+                    self.angle_deg = self.angle_deg.min(high).max(low);
                 }
             }
         }

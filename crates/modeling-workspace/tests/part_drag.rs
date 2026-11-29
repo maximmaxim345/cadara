@@ -32,6 +32,8 @@ fn joint(axis: Vector3<f64>, turns: bool, slides: bool) -> PartMotion {
         slides,
         angle_deg: 0.0,
         offset: 0.0,
+        angle_range: [f64::NEG_INFINITY, f64::INFINITY],
+        offset_range: [f64::NEG_INFINITY, f64::INFINITY],
     }
 }
 
@@ -115,6 +117,32 @@ fn a_cylindrical_part_slides_and_turns_in_one_drag() {
 }
 
 #[test]
+fn a_drag_past_the_limits_holds_the_part_at_them() {
+    let PartMotion::Joint { axis, .. } = joint(Vector3::x(), true, true) else {
+        unreachable!("`joint` makes a joint motion");
+    };
+    let limited = PartMotion::Joint {
+        joint: Uuid::nil(),
+        axis,
+        turns: true,
+        slides: true,
+        angle_deg: 0.0,
+        offset: 0.0,
+        angle_range: [-2.5, 2.5],
+        offset_range: [-1.0, 1.0],
+    };
+    let moved = drag(
+        StandardView::Top,
+        limited,
+        Vec3::new(0.0, -10.0, 0.0),
+        Vec3::new(4.0, -7.0, 0.0),
+        false,
+    );
+    assert_eq!(moved.offset, 1.0);
+    assert_eq!(moved.angle_deg.abs(), 2.5);
+}
+
+#[test]
 fn a_drag_back_to_its_start_keeps_the_stored_values() {
     let mut camera = camera(StandardView::Front);
     camera.set_distance(20.0);
@@ -128,6 +156,8 @@ fn a_drag_back_to_its_start_keeps_the_stored_values() {
         slides: true,
         angle_deg: 45.0,
         offset: 0.3,
+        angle_range: [f64::NEG_INFINITY, f64::INFINITY],
+        offset_range: [f64::NEG_INFINITY, f64::INFINITY],
     };
     let grab = Vec3::new(0.0, -6.0, 8.0);
     let mut drag = PartDrag::new(

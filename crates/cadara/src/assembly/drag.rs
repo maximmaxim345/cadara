@@ -5,7 +5,7 @@ use crate::assembly::overlay::OFFSET_FROM_PX;
 use crate::assembly::{AssemblyWorkspace, Cx, ViewCx};
 use assembly_module::assembly::{AssemblyTransaction, InstanceChange};
 use assembly_module::freedom::Freedom;
-use assembly_module::joint::{Joint, JointChange};
+use assembly_module::joint::{Joint, JointChange, Limits};
 use assembly_module::session::{DraftItem, SessionChange};
 use modeling_module::number::Unit;
 use modeling_workspace::viewport::joint_handle::{JointHandle, JointHandles, SLIDE_FROM_PX};
@@ -39,6 +39,30 @@ fn same_start(a: &PartMotion, b: &PartMotion) -> bool {
                 == (other, other_turns, other_slides, other_angle, other_offset)
         }
         _ => a == b,
+    }
+}
+
+/// The lowest and highest value `limits` let a drag reach, infinite where unlimited or `off`.
+fn range(limits: Limits, off: bool) -> [f64; 2] {
+    let limits = if off { Limits::default() } else { limits };
+    [
+        limits.min.unwrap_or(f64::NEG_INFINITY),
+        limits.max.unwrap_or(f64::INFINITY),
+    ]
+}
+
+/// " (minimum)" or " (maximum)" after a dragged value that reached that end of `range`.
+#[allow(
+    clippy::float_cmp,
+    reason = "a drag held at a limit takes the limit itself"
+)]
+fn held_at(value: f64, [low, high]: [f64; 2]) -> &'static str {
+    if value == high {
+        " (maximum)"
+    } else if value == low {
+        " (minimum)"
+    } else {
+        ""
     }
 }
 
@@ -102,6 +126,8 @@ impl AssemblyWorkspace {
                 slides: true,
                 angle_deg: joint.angle_deg,
                 offset: joint.offset[axis_index(joint.axis)],
+                angle_range: range(joint.limits.angle, !joint.kind.turns()),
+                offset_range: range(joint.limits.offset, !joint.kind.slides()),
             },
             slide_from_px: OFFSET_FROM_PX,
         })
@@ -206,6 +232,11 @@ impl AssemblyWorkspace {
                                     slides,
                                     angle_deg: stored.angle_deg,
                                     offset: stored.offset[axis_index(stored.axis)],
+                                    angle_range: range(stored.limits.angle, !stored.kind.turns()),
+                                    offset_range: range(
+                                        stored.limits.offset,
+                                        !stored.kind.slides(),
+                                    ),
                                 }
                             }
                         };
@@ -311,11 +342,25 @@ impl AssemblyWorkspace {
                 let moved = drag.shift.iter().map(|c| c * c).sum::<f64>().sqrt();
                 format!("Moved {} mm", text(Unit::Millimeter, moved))
             }
-            PartMotion::Joint { turns, slides, .. } => {
+            PartMotion::Joint {
+                turns,
+                slides,
+                angle_range,
+                offset_range,
+                ..
+            } => {
                 let turns = turns && drag.handle != Some(JointHandle::Slide);
                 let slides = slides && drag.handle != Some(JointHandle::Turn);
-                let angle = format!("Angle {}\u{b0}", text(Unit::Degree, drag.angle_deg));
-                let offset = format!("Offset {} mm", text(Unit::Millimeter, drag.offset));
+                let angle = format!(
+                    "Angle {}\u{b0}{}",
+                    text(Unit::Degree, drag.angle_deg),
+                    held_at(drag.angle_deg, angle_range)
+                );
+                let offset = format!(
+                    "Offset {} mm{}",
+                    text(Unit::Millimeter, drag.offset),
+                    held_at(drag.offset, offset_range)
+                );
                 match (turns, slides) {
                     (true, true) => format!("{angle}  {offset}"),
                     (true, false) => angle,
