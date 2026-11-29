@@ -228,7 +228,7 @@ pub fn serve_build(request: &[u8]) -> Result<Vec<u8>, JsError> {
         let mut replica = replica.borrow_mut();
         let (replica, reg) = replica.get_or_insert_with(|| {
             (
-                Replica::new(modeling_workspace::viewport::rich_mesh::triangulate),
+                Replica::new(modeling_workspace::viewport::rich_mesh::mesh_with),
                 crate::registry(),
             )
         });
