@@ -358,6 +358,9 @@ pub enum PreviewLine {
     Guide,
 }
 
+/// Screen radius of the check dot that ends a line chain.
+pub const CHECK_DOT_RADIUS: f32 = 11.0;
+
 /// Clicks accumulated toward the current shape plus what the next click adds.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ToolState {
@@ -398,6 +401,22 @@ pub struct ToolState {
 impl ToolState {
     fn holds_size(&self) -> bool {
         self.typed.iter().any(Option::is_some)
+    }
+
+    /// The last point of a line chain that drew a line, where its check dot draws.
+    #[must_use]
+    pub fn chain_end(&self) -> Option<Point2D> {
+        self.chain_start
+            .and_then(|_| self.pending.first().map(|p| p.pos))
+    }
+
+    /// Drops the points placed toward the shape, `false` when there were none.
+    pub fn end_chain(&mut self) -> bool {
+        if self.pending.is_empty() && self.chain_start.is_none() {
+            return false;
+        }
+        *self = Self::default();
+        true
     }
 
     /// Moves a line chain's pending end back to the last of its points `sketch`
@@ -1017,6 +1036,19 @@ fn add_inferred(
     kept
 }
 
+/// Whether a line click lands on the chain end's check dot: it snaps onto the end, or lies
+/// within the dot while nothing snaps, so a nearer point or a closing click draws instead.
+fn on_check_dot(state: &ToolState, proposal: &Proposal, px_per_world: f64) -> bool {
+    state.chain_end().is_some_and(|end| {
+        let px = dist2d(proposal.pos, end) * px_per_world;
+        if state.free {
+            px <= f64::from(CHECK_DOT_RADIUS)
+        } else {
+            px < 1e-6 && !proposal.output.committed
+        }
+    })
+}
+
 /// Feed one primary click at `cursor` into the active tool.
 #[must_use]
 pub fn tool_click(
@@ -1050,6 +1082,10 @@ pub fn tool_click(
         sketch,
     );
     state.classified = classified;
+    if tool == SketchTool::Line && on_check_dot(state, &proposal, cursor.px_per_world) {
+        state.end_chain();
+        return ToolOutput::default();
+    }
     if state.holds_size() && !proposal.output.committed {
         // A held size keeps the first point until the shape has an area.
         state.ids = pool;
@@ -1193,6 +1229,12 @@ pub fn tool_hover(
     );
     state.classified = classified;
     state.ids = pool;
+    if tool == SketchTool::Line && on_check_dot(state, &proposal, cursor.px_per_world) {
+        state.hints.clear();
+        state.preview.clear();
+        state.sizes.clear();
+        return proposal.pos;
+    }
     state.hints = proposal
         .hints
         .into_iter()

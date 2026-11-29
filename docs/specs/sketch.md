@@ -90,6 +90,7 @@ In sketch mode the header replaces the Document and Create groups with:
   ended. A click on the chain's first point, or on a free end of curves
   joined to the line (drawn with other tools too), closes the loop: the
   chain ends and Line stays armed for a new one, like Fusion.
+- The last point of a running Line chain draws a check dot. A click or tap on it, a double click or Enter ends the chain and leaves Line armed. Done or Esc ends a running chain first, and the tool on the next press.
 - `Constr` becomes `Construction` (toggle, X): converts selected curves to
   construction (dashed) or back. With nothing selected it arms the next drawn
   shape as construction.

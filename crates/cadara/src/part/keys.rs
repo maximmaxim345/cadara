@@ -120,6 +120,9 @@ impl PartWorkspace {
         if let Some(task) = self.place_drawn(&cx.read()) {
             return task;
         }
+        if Self::end_line_chain(&cx.read()) {
+            return iced::Task::none();
+        }
         if self.dimension_edit.is_some() {
             self.commit_ruler(cx, true);
         } else if Self::ruler(&cx.read()).is_some() {
@@ -212,9 +215,10 @@ impl PartWorkspace {
     }
 
     /// Escape backs out one level per press: the Export dialog or Measure
-    /// panel closes (its picks first), a drawing tool ends, then selections
-    /// clear, then an active pick field stops, then an unchanged draft or the
-    /// open dialog closes. Only Cancel discards a changed draft, which Esc says.
+    /// panel closes (its picks first), a running line chain ends, a drawing
+    /// tool ends, then selections clear, then an active pick field stops,
+    /// then an unchanged draft or the open dialog closes. Only Cancel
+    /// discards a changed draft, which Esc says.
     pub(crate) fn back_out(&mut self, cx: &mut Cx<'_>) {
         if self.export.take().is_some() {
             return;
@@ -237,6 +241,9 @@ impl PartWorkspace {
             return;
         }
         if Self::clear_constraint_picks(&cx.read()) {
+            return;
+        }
+        if Self::end_line_chain(&cx.read()) {
             return;
         }
         let session = Self::session(&cx.read());

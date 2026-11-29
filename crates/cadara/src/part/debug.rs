@@ -575,6 +575,7 @@ impl PartWorkspace {
                 _ => return None,
             })),
             "selecttool" => Message::Select,
+            "done" => Message::Sketch(SketchMessage::Done),
             "select" | "edit" => Message::Step(StepMessage::EditStep(nth_step(arg)?)),
             "row" => Message::Step(StepMessage::SelectRow(nth_step(arg)?)),
             "eye" => Message::Panel(PanelMessage::ToggleStepVisibility(nth_step(arg)?)),

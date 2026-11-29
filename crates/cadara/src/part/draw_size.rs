@@ -227,7 +227,7 @@ impl PartWorkspace {
     }
 
     /// Where the view shows the sketch point `at`.
-    fn sketch_to_screen(cx: &ViewCx<'_>, at: Point2D) -> Option<iced::Point> {
+    pub(crate) fn sketch_to_screen(cx: &ViewCx<'_>, at: Point2D) -> Option<iced::Point> {
         let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
         let world = state.last_sketch_frame.as_ref()?.lift(at);
         state

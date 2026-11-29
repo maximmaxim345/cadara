@@ -200,6 +200,7 @@ impl PartWorkspace {
                     .width(Fill)
                     .height(Fill)
                     .into(),
+                container(Self::chain_end_mark(cx)).into(),
                 container(
                     self.analysis
                         .measure_overlay(cx.viewport, Self::units(cx))

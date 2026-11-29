@@ -1064,7 +1064,7 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
 - Esc backs out one level per press: it closes an open pick list, then
   puts back the number being typed into (its value box or dialog field), then cancels a handle drag
   (a drafted value returns to where the drag found it, a draft the drag
-  opened closes), then cancels a point or curve drag, then ends the active tool, then clears the selection, then stops the active pick
+  opened closes), then cancels a point or curve drag, then ends a running Line chain, then ends the active tool, then clears the selection, then stops the active pick
   field, then closes the open dialog. A draft with changes (a sketch, a step dialog, the sketch pattern
   dialog, a section or an Assembly draft) never closes on Esc, only Cancel
   discards it, and that Esc shows "Press Cancel to discard the changes" at
@@ -1088,7 +1088,14 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   check its dimensions." (`profile::chain_crosses_itself`).
 - A Line chain ends, with Line still armed, on a click that closes a loop:
   on its first point or on a free end of curves joined to the line
-  (`sketch_mode::closes_loop`), like Fusion.
+  (`sketch_mode::closes_loop`), like Fusion. Once it drew a line its last
+  point draws a check dot (`ToolState::chain_end`, a widget that lets
+  clicks through), and a click or tap that would snap onto that point (or
+  lands on the dot with snapping off), so also a double click, or Enter
+  ends the chain the same way, while a nearer point or a click closing the
+  loop draws (`on_check_dot`). Its hover shows no line.
+  Done (`SketchMessage::Done`) and Esc end a
+  chain that has a point placed first, and the tool on the next press.
 - Undo inside a draft steps the draft's own history, Accept (Finish for
   a sketch) makes the whole draft one undo step. Outside a draft the tips of
   Undo and Redo name the step or change they reach ("Undo Extrude 1
