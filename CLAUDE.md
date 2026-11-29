@@ -268,10 +268,19 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   the dimension values the user placed counted with the sketch's curves
   (`SceneBoundsNode`), so a reopened sketch shows them clear of the
   suggestion bar. An empty sketch puts its origin at the center of the free area, which in
-  sketch mode also leaves out the suggestion bar. The camera realigns
-  whenever the active sketch's resolved frame changes. A typed dimension or
-  a parameter it reads never moves the camera, also when the sketch then
-  reaches under a panel or out of the view.
+  sketch mode also leaves out the suggestion bar, at 4 px per mm, held
+  between 100 mm and 200 mm across the free area's shorter side. The camera realigns
+  whenever the active sketch's resolved frame changes. Once a typed
+  dimension, or a shape placed with typed sizes, shows, the view zooms out
+  (animated) when the curves it changed or added leave the free area, until
+  they fit, holding the shape's fixed point still: the first point of a
+  typed shape, else the changed point that moved least. It zooms about the
+  free area's center instead when that point lies near or outside the free
+  area's edge, so that holding it would zoom out more than 1.5 times as far
+  (`sketch_follow.rs`). It
+  never zooms in and never moves for a change that stays in the free area,
+  and a parameter never moves the camera. A press or wheel scroll before
+  the change shows, or 1 s without it, drops the wait.
 - Sketch frames follow the standard views: X is the screen right and Y the
   screen up of the view facing the sketch (XY opens as TOP, XZ as FRONT, YZ
   and a +X face as RIGHT). Faces facing straight up or down keep world X as
@@ -407,8 +416,8 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   `icara::system_keyboard`), and the shape holds still while the mouse is
   over a pill or a panel (`pointer_free`). A typed size holds on the side
   of the first point the cursor is on, the second click then snaps
-  nothing (`ToolState::typed`) and the camera stays still like after a
-  typed dimension, with the field kept inside the view. Text a size does
+  nothing (`ToolState::typed`) and the camera stays still until the shape
+  is placed, with the field kept inside the view. Text a size does
   not take holds it at 0.
   Enter or a click places the shape with a driving dimension per typed
   size in its undo step, but while a size reads 0 a click places nothing

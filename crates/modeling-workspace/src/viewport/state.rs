@@ -307,6 +307,10 @@ pub struct ModelingViewportState {
     /// Part of the view not covered by floating panels, in fractions of
     /// its size, `None` until the application reports it.
     pub free_frame: Option<iced::Rectangle>,
+    /// The view's size in logical pixels, zero until the application reports it.
+    pub view_size: iced::Size,
+    /// A typed change of the active sketch the view waits for, to zoom out when it leaves the free area.
+    pub sketch_follow: Option<super::sketch_follow::SketchFollow>,
     /// A just opened dialog asking to frame the scene once if it reaches under a floating panel.
     pub fit_if_covered: Option<FitIfCovered>,
     /// The view height the last automatic framing left, another one is a zoom the user chose.
@@ -631,6 +635,18 @@ impl ModelingViewportState {
         self.view_animation = Some(ViewAnimation::new(from, to));
     }
 
+    /// The part of the screen the floating panels leave free.
+    #[must_use]
+    pub fn free_rect(&self, bounds: iced::Rectangle) -> iced::Rectangle {
+        let frame = self.fit_frame();
+        iced::Rectangle {
+            x: frame.x.mul_add(bounds.width, bounds.x),
+            y: frame.y.mul_add(bounds.height, bounds.y),
+            width: frame.width * bounds.width,
+            height: frame.height * bounds.height,
+        }
+    }
+
     /// The part of the screen a fit fills, inside the free frame.
     #[must_use]
     pub fn free_screen_rect(&self, bounds: iced::Rectangle) -> iced::Rectangle {
@@ -675,6 +691,11 @@ impl ModelingViewportState {
     /// Frames the scene from the camera's direction and animates there from `from`.
     fn animate_from(&mut self, from: Camera) {
         self.fit_camera_to_scene();
+        self.animate_to(from);
+    }
+
+    /// Starts moving the camera from `from` to where it is now.
+    pub(super) fn animate_to(&mut self, from: Camera) {
         let to = std::mem::replace(&mut self.camera, from.clone());
         self.view_animation = Some(ViewAnimation::new(from, to));
     }
@@ -853,11 +874,33 @@ impl ModelingViewportState {
         if self.scene_bounds.is_some() {
             self.fit_camera_to_scene();
         } else {
+            if let Some(height) = self.empty_sketch_height() {
+                self.camera.projection = super::camera::Projection::Orthographic { height };
+            }
             self.camera.center_in(self.fit_frame());
             self.framed_zoom = Some(self.camera.view_height());
         }
     }
+
+    /// The view height at which the shorter side of the free area spans
+    /// [`EMPTY_SKETCH_SPAN`], fewer millimeters where it has fewer pixels.
+    fn empty_sketch_height(&self) -> Option<f32> {
+        let frame = self.fit_frame();
+        let shorter =
+            (frame.width * self.view_size.width).min(frame.height * self.view_size.height);
+        (shorter > 0.0).then(|| {
+            let span =
+                (shorter * EMPTY_SKETCH_MM_PER_PX).clamp(EMPTY_SKETCH_SPAN.0, EMPTY_SKETCH_SPAN.1);
+            span / shorter * self.view_size.height
+        })
+    }
 }
+
+/// Millimeters the shorter side of the free area spans in an empty sketch, at least and at most.
+const EMPTY_SKETCH_SPAN: (f32, f32) = (100.0, 200.0);
+
+/// Millimeters per pixel of an empty sketch between those spans.
+const EMPTY_SKETCH_MM_PER_PX: f32 = 0.25;
 
 fn view_of(camera: &Camera, orthographic: bool) -> SavedView {
     let mut camera = camera.clone();

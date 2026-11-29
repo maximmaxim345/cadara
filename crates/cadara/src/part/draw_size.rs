@@ -207,6 +207,7 @@ impl PartWorkspace {
                     s.pending_changes
                         .extend(out.changes.into_iter().map(|c| (step_id, c)));
                 }
+                s.follow_typed_placement(step_id, &sketch);
             });
         self.draw_size = DrawSize::default();
         Some(crate::part::value_box::unfocus())

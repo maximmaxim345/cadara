@@ -32,7 +32,9 @@ Flow A, pick after invoking (Fusion 360, Onshape):
    Non-planar faces show the not-allowed cursor and no highlight.
 5. Click: the plane is chosen, origin planes fade out, the camera animates
    orthographically onto it (existing behavior), the dialog switches to the
-   "sketching" state, the header shows the sketch toolbar.
+   "sketching" state, the header shows the sketch toolbar. A sketch with
+   nothing to frame opens at 4 px per mm, held between 100 mm and 200 mm
+   across the shorter side of the free view.
 6. Esc or `Cancel` in step 2 to 4 cancels the whole sketch draft.
 
 Flow B, preselect (Notes.md "selection prior to invocation is the default"):
@@ -305,7 +307,13 @@ rule 16. A typed value, also one typed while the dimension is created or read
 from a parameter, moves the geometry to the nearest shape, unless that fails
 to solve or turns a line more than 45 degrees: then lines keep their direction
 and length and circles and arcs their radius as far as the constraints allow,
-when that turns fewer lines, like in Fusion.
+when that turns fewer lines, like in Fusion. When the curves a typed value
+moved leave the free part of the view, the view zooms out until they fit,
+holding the point that moved least still on screen, or zooming about the
+free part's center when that point lies so near its edge that holding it
+would zoom out more than 1.5 times as far. It never zooms in and
+never moves for a change that stays in view. A parameter never moves the
+view.
 
 ## 5. Constraint glyphs
 
@@ -553,12 +561,15 @@ Fusion 360. Other tools show no size yet.
   like a dimension's field and keeps the number they give.
 - A typed value holds that size on the side of the first point the cursor
   is on, and the cursor sets the rest. While a size is held the second
-  click snaps nothing. Like a typed dimension it never moves the camera,
-  and the value being typed stays inside the view.
+  click snaps nothing. The camera stays still while the shape follows the
+  cursor, and the value being typed stays inside the view.
 - Enter or a click places the shape. Each typed value becomes a driving
   dimension in the same undo step: the width on a horizontal side, the
   height on a vertical one, the circle's diameter. Untyped sizes stay
-  free. While a size reads 0 a click places nothing and Enter moves typing
+  free. When the placed shape reaches outside the free part of the
+  view, the view zooms out until it fits, its first point held still on
+  screen (unless it lies near the edge), like after a typed dimension
+  (section 4). While a size reads 0 a click places nothing and Enter moves typing
   to that size. Text a value does not take shows why on Enter or a click
   and places nothing.
 - Esc puts the value being typed back to live, else every held size, and

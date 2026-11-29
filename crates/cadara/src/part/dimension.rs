@@ -241,6 +241,7 @@ impl PartWorkspace {
             return;
         };
         let (constraint, placed) = (edit.ruler.constraint_with(value), edit.placed);
+        let before = Self::active_sketch(&cx.read());
         let expression = Self::typed_expression(&cx.read(), &edit.input);
         if let Some(id) = edit.existing {
             let typed = edit.input != Self::dimension_text(&cx.read(), &edit.ruler, Some(id));
@@ -252,6 +253,7 @@ impl PartWorkspace {
             };
             if changed {
                 Self::set_sketch_expression(cx, Input::Dimension(id), expression);
+                Self::follow_typed_change(&cx.read(), before);
             }
             return;
         }
@@ -265,6 +267,18 @@ impl PartWorkspace {
             self.add_constraints_placed(cx, ConstraintKind::Dimension, vec![constraint], placed)
         {
             Self::set_sketch_expression(cx, Input::Dimension(id), expression);
+            Self::follow_typed_change(&cx.read(), before);
+        }
+    }
+
+    /// Zooms out once the typed change of the sketch shown as `before` shows, when what it changed leaves the free part of the view.
+    fn follow_typed_change(cx: &ViewCx<'_>, before: Option<(Uuid, Sketch)>) {
+        if let Some((step_id, before)) = before {
+            cx.viewport
+                .state
+                .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                    s.follow_sketch_change(step_id, before, None);
+                });
         }
     }
 

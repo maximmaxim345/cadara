@@ -246,6 +246,13 @@ pub fn run(
             &scene.points,
             event.bounds,
         );
+        super::sketch_follow::follow(
+            &mut state,
+            active_sketch.as_ref().map(|(id, sketch, _)| (*id, sketch)),
+            &event.event,
+            event.bounds,
+            now,
+        );
     }
     let tool = session.active_tool;
     for mut gesture in gestures {
@@ -489,6 +496,9 @@ pub fn run(
         {
             state.gesture_start = None;
         }
+    }
+    if let Some((id, sketch, _)) = &active_sketch {
+        state.follow_typed_placement(*id, sketch);
     }
     // The camera moved under a resting pointer, so the hover names what lies under it now.
     if state

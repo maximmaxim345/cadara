@@ -356,6 +356,23 @@ fn empty_sketch_centers_its_origin_in_the_free_area() {
 }
 
 #[test]
+fn empty_sketch_opens_at_four_pixels_per_millimeter_up_to_200_mm() {
+    use modeling_module::operation::sketch::{Plane, ResolvedFrame};
+    let span = |view: iced::Size| {
+        let mut state = ModelingViewportState::default();
+        state.camera.set_aspect(view.width, view.height);
+        state.free_frame = Some(free_frame());
+        state.view_size = view;
+        state.align_to_sketch(&ResolvedFrame::world(Plane::XY));
+        let frame = free_frame();
+        let shorter = (frame.width * view.width).min(frame.height * view.height);
+        state.camera.world_per_pixel(view.height) * shorter
+    };
+    assert!((span(bounds().size()) - 0.67 * 600.0 / 4.0).abs() < 1e-3);
+    assert!((span(iced::Size::new(3000.0, 2000.0)) - 200.0).abs() < 1e-3);
+}
+
+#[test]
 fn a_sketch_restored_on_reopening_ends_in_the_saved_view() {
     let (front_yaw, front_pitch) = StandardView::Front.yaw_pitch();
     let mut saved = ModelingViewportState::default();

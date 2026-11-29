@@ -391,6 +391,8 @@ pub struct ToolState {
     /// Radians from a drawn circle's center toward its value, away from where the cursor started.
     pub size_side: Option<f64>,
     side_held: bool,
+    /// The first point of a shape the last click placed with typed sizes, which the view holds still while it follows the shape.
+    pub typed_placed: Option<Point2D>,
 }
 
 impl ToolState {
@@ -1052,6 +1054,9 @@ pub fn tool_click(
         // A held size keeps the first point until the shape has an area.
         state.ids = pool;
         return ToolOutput::default();
+    }
+    if proposal.output.committed && state.holds_size() {
+        state.typed_placed = state.pending.first().map(|p| p.pos);
     }
     match (proposal.chain_start, state.pending.first()) {
         (None, _) => state.chain.clear(),
