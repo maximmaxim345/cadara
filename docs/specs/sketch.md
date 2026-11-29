@@ -281,6 +281,66 @@ to solve or turns a line more than 45 degrees: then lines keep their direction
 and length and circles and arcs their radius as far as the constraints allow,
 when that turns fewer lines, like in Fusion.
 
+### The first dimension scales the sketch
+
+Goal from the owner: a sketch drawn at whatever size the screen gave keeps
+its shape when its first dimension is typed, instead of one line stretching
+off screen. Fusion has this as its "Scale entire sketch on first
+dimension" preference ([Autodesk support][fusion-option]), and SolidWorks
+scales all sketch entities uniformly on the first dimension
+([SolidWorks help][sw-proportion]).
+
+What the user does: draws a rough profile, then adds its first length,
+distance or radius dimension (from the ruler's `+`, D or the Dimension
+tool) and types a value, also an expression reading a parameter.
+
+What they see: every curve of the sketch grows or shrinks by the same
+factor about the sketch origin, so the new dimension holds its value and
+the shape stays as drawn. Points on the origin or the X and Y axes stay on
+them, and the value of the new dimension sits where it was placed, scaled
+with the sketch. No notice shows.
+
+When it scales, all of these hold:
+- The new dimension is a length: a distance, a point to line distance, a
+  radius or a diameter. An angle never scales, since it keeps every size.
+- The sketch has no driving length dimension yet. Driven dimensions and
+  angles fix no size, so they don't count, and the values of driven ones
+  move with the sketch.
+- Nothing else fixes the sketch's size: no projected model vertex or edge
+  (also not one the new dimension itself picks), no fixed point and no
+  linear pattern, whose spacing is a length.
+- The geometry measures more than zero along the new dimension.
+- The value was typed: accepting the prefilled measured value unchanged
+  (Enter, a click away, a new selection) keeps the sketch as drawn, since
+  that value is rounded to the shown decimals.
+
+Otherwise the typed value solves as above, keeping the nearest shape. A
+sketch on a face scales about its own origin, the world origin projected
+onto the face, like any other, since CADara projects no face edges into
+a new sketch unasked.
+
+What is stored: nothing new. The scale is the moved points and changed
+circle radii, in the same undo step as the dimension, so one Undo takes
+both back.
+
+Camera: a typed dimension never moves the camera, except this one: when
+the scaled sketch reaches under a panel or out of the view, the view
+frames it once like after a sketch pattern pick (panning, and zooming out
+when it does not fit at the user's zoom). A sketch that shrinks stays at
+the user's zoom. In Fusion the view fits after the first dimension only
+when the sketch left it, and an Autodesk employee called fitting the whole
+model rather than the sketch a bug ([Autodesk forum][fusion-fit]), so
+CADara frames the sketch.
+
+Left out: a preference to turn the scaling off (Fusion has one),
+scaling on a later edit of the first dimension's value, and the sizes
+typed while drawing a shape, which draw it at that size and so need no
+scale.
+
+[fusion-option]: https://www.autodesk.com/support/technical/article/caas/sfdcarticles/sfdcarticles/How-to-enable-Scale-Entire-Sketch-on-First-Dimension-option-in-Autodesk-Fusion.html
+[sw-proportion]: https://help.solidworks.com/2016/English/SolidWorks/sldworks/c_maintain_proportion.htm
+[fusion-fit]: https://forums.autodesk.com/t5/fusion-support-forum/no-auto-fit-after-first-dimension/m-p/10353187
+
 ## 5. Constraint glyphs
 
 Owner complaint: glyphs are always visible and not connected to what they
