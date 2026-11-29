@@ -2,6 +2,7 @@ use assembly_module::build::SourceError;
 use assembly_module::session::{AssemblyDraft, DraftItem, DraftOrigin, SessionChange};
 use assembly_module::AssemblyModule;
 use model_cache::{ModelCache, Shown};
+use modeling_module::persistent_data::BuiltModel;
 use modeling_module::session_data;
 use modeling_module::ModelingModule;
 use std::sync::Arc;
@@ -62,6 +63,35 @@ fn editing_a_part_inside_a_sub_assembly_rebuilds_the_outer_one() {
     f.cube(leg, -4.0, 3);
     let edited = cache.built(&f.view(), room).unwrap();
     assert!((min_x(&edited.shape) - 1.0).abs() < 1e-6);
+}
+
+#[test]
+fn undoing_an_edit_finds_the_builds_from_before_it() {
+    let (mut f, [leg, _, table]) = table();
+    let cache = ModelCache::new();
+    let before = f.view();
+    let built = cache.built(&before, table).unwrap();
+    f.cube(leg, -4.0, 3);
+    let edited = cache.built(&f.view(), table).unwrap();
+    assert!(!Arc::ptr_eq(&built, &edited));
+    assert!(Arc::ptr_eq(&built, &cache.built(&before, table).unwrap()));
+}
+
+#[test]
+fn only_the_builds_used_last_are_kept() {
+    let (mut f, [leg, _, _]) = table();
+    let cache = ModelCache::new();
+    let mut builds = Vec::new();
+    for edit in 0..10u8 {
+        let view = f.view();
+        builds.push((cache.built(&view, leg).unwrap(), view));
+        f.cube(leg, f64::from(edit), 10 * (u128::from(edit) + 1));
+    }
+    let found = |(built, view): &(Arc<BuiltModel>, Arc<project::ProjectView>)| {
+        Arc::ptr_eq(built, &cache.built(view, leg).unwrap())
+    };
+    assert!(found(&builds[8]));
+    assert!(!found(&builds[0]));
 }
 
 #[test]

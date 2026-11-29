@@ -23,6 +23,7 @@ use project::{CacheValidator, DataId, ProjectView, TrackedProjectView};
 use reads::Read;
 use std::any::{Any, TypeId};
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 /// A data as built, by its module.
@@ -79,6 +80,8 @@ struct Entry {
     /// Built while placing one of the data being built, which never holds again.
     looped: bool,
     value: Built,
+    /// When the entry was built or found last, by the cache's clock.
+    used: u64,
 }
 
 /// An entry's value, whether its build ran into a loop above its data, and every read it depends on.
@@ -88,9 +91,14 @@ struct Found {
     reads: Arc<[Read]>,
 }
 
+/// How many builds besides the one used last of each data the cache keeps, so undo and redo find theirs.
+const OLDER: usize = 8;
+
 #[derive(Debug, Default)]
 pub struct ModelCache {
-    entries: Mutex<HashMap<(DataId, Build), Entry>>,
+    /// The builds of each data, the one used last first.
+    entries: Mutex<HashMap<(DataId, Build), Vec<Entry>>>,
+    clock: AtomicU64,
     attached: Mutex<HashMap<TypeId, Arc<dyn Any + Send + Sync>>>,
 }
 
@@ -173,9 +181,13 @@ impl ModelCache {
         };
         let key = (data, build);
         let cached = {
-            let entries = self.lock();
-            valid(&entries, key, view, &mut HashMap::new())
-                .map(|value| (value, Arc::clone(&entries[&key].reads)))
+            let mut entries = self.lock();
+            valid(&entries, key, view, &mut HashMap::new()).map(|(index, value)| {
+                let kept = entries.get_mut(&key).expect("a valid entry is kept");
+                kept[..=index].rotate_right(1);
+                kept[0].used = self.clock.fetch_add(1, Ordering::Relaxed);
+                (value, Arc::clone(&kept[0].reads))
+            })
         };
         if let Some((value, reads)) = cached {
             chain.leave();
@@ -191,8 +203,10 @@ impl ModelCache {
         let (sources, reads) = inputs.into_parts();
         let reads: Arc<[Read]> = reads.into();
         let looped = chain.leave();
-        self.lock().insert(
-            key,
+        let mut entries = self.lock();
+        let kept = entries.entry(key).or_default();
+        kept.insert(
+            0,
             Entry {
                 view: Arc::clone(view),
                 validator: recorder.freeze(),
@@ -200,8 +214,11 @@ impl ModelCache {
                 reads: Arc::clone(&reads),
                 looped: looped.is_some(),
                 value: value.clone(),
+                used: self.clock.fetch_add(1, Ordering::Relaxed),
             },
         );
+        drop_oldest(&mut entries);
+        drop(entries);
         Found {
             value,
             looped: looped.is_some_and(|start| start < depth),
@@ -209,10 +226,28 @@ impl ModelCache {
         }
     }
 
-    fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<(DataId, Build), Entry>> {
+    fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<(DataId, Build), Vec<Entry>>> {
         self.entries
             .lock()
             .expect("no build panics while holding the lock")
+    }
+}
+
+/// Drops the builds used longest ago until at most [`OLDER`] are left
+/// besides the one used last of each data.
+fn drop_oldest(entries: &mut HashMap<(DataId, Build), Vec<Entry>>) {
+    let mut older: Vec<u64> = entries
+        .values()
+        .flat_map(|kept| kept.iter().skip(1).map(|entry| entry.used))
+        .collect();
+    if older.len() <= OLDER {
+        return;
+    }
+    older.sort_unstable();
+    let oldest_kept = older[older.len() - OLDER];
+    for kept in entries.values_mut() {
+        let mut first = true;
+        kept.retain(|entry| std::mem::take(&mut first) || entry.used >= oldest_kept);
     }
 }
 
@@ -239,30 +274,42 @@ fn build_data(tracked: &TrackedProjectView, data: DataId, build: Build, inputs: 
     )))
 }
 
-/// The value of the entry at `key` when it and its sources still hold on
-/// `view`, `checked` holding the sources already checked.
+/// The index and value of the first entry at `key` that holds on `view`
+/// with its sources, `checked` holding the sources already checked.
 fn valid(
-    entries: &HashMap<(DataId, Build), Entry>,
+    entries: &HashMap<(DataId, Build), Vec<Entry>>,
     key: (DataId, Build),
     view: &ProjectView,
     checked: &mut HashMap<DataId, Option<Built>>,
-) -> Option<Built> {
-    let entry = entries.get(&key)?;
+) -> Option<(usize, Built)> {
+    entries
+        .get(&key)?
+        .iter()
+        .position(|entry| holds(entries, entry, view, checked))
+        .map(|index| (index, entries[&key][index].value.clone()))
+}
+
+fn holds(
+    entries: &HashMap<(DataId, Build), Vec<Entry>>,
+    entry: &Entry,
+    view: &ProjectView,
+    checked: &mut HashMap<DataId, Option<Built>>,
+) -> bool {
     if entry.looped || !entry.validator.is_cache_valid(&entry.view, view) {
-        return None;
+        return false;
     }
-    for (source, used) in &entry.sources {
+    entry.sources.iter().all(|(source, used)| {
         if !checked.contains_key(source) {
             // A source met again while its own check runs is on a loop, which never holds.
             checked.insert(*source, None);
-            let current = valid(entries, (*source, Build::Built), view, checked);
+            let current =
+                valid(entries, (*source, Build::Built), view, checked).map(|(_, value)| value);
             checked.insert(*source, current);
         }
-        if !same(checked[source].as_ref()?, used) {
-            return None;
-        }
-    }
-    Some(entry.value.clone())
+        checked[source]
+            .as_ref()
+            .is_some_and(|current| same(current, used))
+    })
 }
 
 fn shown_build(view: &ProjectView, data: DataId) -> Option<Build> {
