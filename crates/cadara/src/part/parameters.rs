@@ -69,6 +69,7 @@ impl PartWorkspace {
                     expression: String::new(),
                 });
                 cx.shared.params_collapsed = false;
+                cx.shared.params_opened = true;
                 return icara::system_keyboard::focus(NAME_FIELD);
             }
             ParamMessage::Edit(name) => return self.edit_parameter(cx, name, NAME_FIELD),
@@ -119,7 +120,7 @@ impl PartWorkspace {
     /// Opens row `name` for editing with the whole text of `field` selected.
     fn edit_parameter(
         &mut self,
-        cx: &Cx<'_>,
+        cx: &mut Cx<'_>,
         name: String,
         field: &'static str,
     ) -> iced::Task<Message> {
@@ -136,6 +137,7 @@ impl PartWorkspace {
             name: parameter.name.clone(),
             expression: parameter.expression.text.clone(),
         });
+        cx.shared.params_opened = true;
         icara::system_keyboard::focus(field).chain(iced::widget::operation::select_all(field))
     }
 
@@ -453,9 +455,24 @@ impl PartWorkspace {
         )
     }
 
+    /// The Parameters panel folded to its title row with the number of parameters.
+    pub(crate) fn folded_parameters_panel<'a>(cx: &ViewCx<'_>) -> iced::Element<'a, Message> {
+        icara::folded_panel(
+            "Parameters",
+            Self::persistent(cx).parameters().len(),
+            Message::Panel(PanelMessage::OpenParamsPanel),
+        )
+        .style(icara::theme::panel_translucent_style)
+        .width(iced::Length::Fill)
+        .into()
+    }
+
     pub(crate) fn parameters_panel<'a>(&'a self, cx: &ViewCx<'a>) -> iced::Element<'a, Message> {
         use iced::widget::{column, container, row, scrollable, text};
 
+        if cx.shared.params_collapsed {
+            return Self::folded_parameters_panel(cx);
+        }
         let mut rows = column![].spacing(2);
         let editing = self.params.edit.as_ref();
         let parameters = Self::persistent(cx).parameters();
@@ -513,7 +530,7 @@ impl PartWorkspace {
         }
         icara::collapsible_panel(
             "Parameters",
-            cx.shared.params_collapsed,
+            false,
             Message::Panel(PanelMessage::ToggleParamsPanel),
             Some(("+ Parameter", Message::Params(ParamMessage::Add))),
             scrollable(container(rows).padding(iced::Padding {

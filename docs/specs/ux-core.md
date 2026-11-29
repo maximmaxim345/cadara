@@ -518,6 +518,10 @@ switcher next to the panel button, on the Projects page too (5.6).
 - Selecting a row in the drawer selects in the view as on desktop. Editing
   a step from the drawer (double tap on its row) closes the drawer on
   Compact and Phone.
+- When the panels don't fit the left column or the drawer, Parameters
+  folds to its title row, which then shows its count, before any panel
+  gives up height. A press on its title opens it again and the panels
+  share the height as before.
 
 ### 5.2 Sheets
 

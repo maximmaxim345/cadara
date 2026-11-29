@@ -230,6 +230,8 @@ pub struct PartSession {
     pub parts_collapsed: bool,
     /// Parameters panel collapsed to its heading.
     pub params_collapsed: bool,
+    /// Parameters panel opened or worked in, so it stays open while the panels don't fit.
+    pub params_opened: bool,
     /// Height of the open parameter dialog, for the free part of the view.
     pub dialog_height: f32,
     pub last_sizes: crate::part::draft::LastSizes,

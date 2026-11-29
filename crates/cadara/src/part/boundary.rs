@@ -217,6 +217,10 @@ impl PartWorkspace {
             .into_iter()
             .flatten()
             .collect(),
+            side_folded: (!cx.shared.params_collapsed
+                && !cx.shared.params_opened
+                && self.params.edit.is_none())
+            .then(|| Self::folded_parameters_panel(cx)),
             view_controls: Some(Self::view_controls(cx)),
             dialog,
             overlays: overlays

@@ -693,6 +693,7 @@ impl AssemblyWorkspace {
             .into_iter()
             .flatten()
             .collect(),
+            side_folded: None,
             view_controls: Some(
                 crate::analysis::Analysis::view_controls(&cx.layout).map(Message::Analysis),
             ),

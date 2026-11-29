@@ -722,7 +722,10 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   Medium keep the tab strip, the toolbar and the left column, which the
   panel button in the title box hides. It then floats at the same spot and
   a dialog moves beside it. When the panels don't fit the left column or
-  the drawer, the first (Design, an Assembly's Parts) keeps at least the
+  the drawer, a Part's Parameters folds to its title row with its count
+  first (`ShareColumn::fold_last`), until a press on that row, adding a
+  parameter or editing one opens it for the session. When they still don't fit, the first (Design, an
+  Assembly's Parts) keeps at least the
   lower of its content and 40 % of the column, and the others give up
   height in proportion to their content down to 120 px each
   (`icara::share_column`). When that doesn't fit either, the first gives

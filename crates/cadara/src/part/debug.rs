@@ -592,6 +592,7 @@ impl PartWorkspace {
             "delparam" => Message::Params(ParamMessage::AskDelete(arg.into())),
             "confirmdelparam" => Message::Params(ParamMessage::ConfirmDelete),
             "showuses" => Message::Params(ParamMessage::ShowUses(arg.into())),
+            "openparams" => Message::Panel(PanelMessage::OpenParamsPanel),
             "tabkey" => Message::Number(NumberMessage::TabKey),
             "units" => {
                 let units = Self::units(cx);

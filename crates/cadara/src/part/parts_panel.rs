@@ -26,6 +26,7 @@ pub enum PanelMessage {
     TogglePartVisibility(modeling_module::body::PartId),
     SelectPart(modeling_module::body::PartId),
     ToggleParamsPanel,
+    OpenParamsPanel,
 }
 
 impl PartWorkspace {
@@ -268,8 +269,12 @@ impl PartWorkspace {
             PanelMessage::TogglePartsPanel => {
                 cx.shared.parts_collapsed = !cx.shared.parts_collapsed;
             }
-            PanelMessage::ToggleParamsPanel => {
-                cx.shared.params_collapsed = !cx.shared.params_collapsed;
+            PanelMessage::ToggleParamsPanel if !cx.shared.params_collapsed => {
+                cx.shared.params_collapsed = true;
+            }
+            PanelMessage::ToggleParamsPanel | PanelMessage::OpenParamsPanel => {
+                cx.shared.params_collapsed = false;
+                cx.shared.params_opened = true;
             }
             PanelMessage::TogglePartVisibility(part) => {
                 self.menu = None;

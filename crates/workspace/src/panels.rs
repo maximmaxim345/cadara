@@ -12,6 +12,8 @@ pub struct Panels<'a, M> {
     /// Under the shell's title box in the left column. When they don't fit,
     /// the first keeps a share of the column and the others scroll.
     pub side: Vec<Element<'a, M>>,
+    /// The last side panel folded to its title row, shown in its place while the panels don't fit.
+    pub side_folded: Option<Element<'a, M>>,
     /// The controls under the view cube, which the shell's drawer covers.
     pub view_controls: Option<Element<'a, M>>,
     /// The open dialog, which the shell places beside the panels or as a sheet.

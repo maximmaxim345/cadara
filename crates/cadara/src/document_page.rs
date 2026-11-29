@@ -22,6 +22,7 @@ pub const SUGGESTION_BAR_GAP: f32 = 16.0;
 
 impl App {
     /// The document tab: the viewport under the shell's and the workspace's layers.
+    #[allow(clippy::too_many_lines)]
     pub(crate) fn document_page(&self) -> iced::Element<'_, Message> {
         use iced::widget::stack;
 
@@ -72,6 +73,7 @@ impl App {
             page,
             tab.data,
             panels.side.into_iter().map(map).collect(),
+            panels.side_folded.map(map),
             &history,
         );
         let sheet_shown = panels.dialog.is_some()
@@ -183,6 +185,7 @@ impl App {
         page: Page,
         data: project::DataId,
         side: Vec<iced::Element<'a, Message>>,
+        folded: Option<iced::Element<'a, Message>>,
         history: &workspace::History<WorkspaceMessage>,
     ) -> (
         Option<iced::Element<'a, Message>>,
@@ -194,7 +197,8 @@ impl App {
             SIDE_MAIN_SHARE,
             SIDE_PANEL_FLOOR,
             10.0,
-        );
+        )
+        .fold_last(folded);
         if page.small() {
             let top = if page.header() {
                 page.top() - FLOAT_MARGIN

@@ -210,6 +210,7 @@ impl App {
                 sections_collapsed: false,
                 parts_collapsed: false,
                 params_collapsed: false,
+                params_opened: false,
                 dialog_height: 0.0,
                 last_sizes: crate::part::draft::LastSizes::default(),
                 show_constraints: library_state.show_constraints,

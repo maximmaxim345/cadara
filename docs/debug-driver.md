@@ -410,7 +410,8 @@ its value selected (a click on the value),
 `msg paramname:<text>`, `msg paramexpr:<text>` and `msg paramcommit` type
 into and save it, `msg delparam:<name>` deletes (or asks first when steps use
 it, `msg confirmdelparam` answers), `msg showuses:<name>` highlights the using
-steps and `msg parammenu:<name>` opens the row menu. Number fields take
+steps and `msg parammenu:<name>` opens the row menu. `msg openparams` opens
+the panel like a press on its folded title row. Number fields take
 expressions: `msg value:depth*2`, `msg dimval:width`, then `key Tab` takes
 the first completion shown under the field. `msg units:<mm|cm|m|in|deg|rad>`
 sets the document units.
