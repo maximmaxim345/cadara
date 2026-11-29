@@ -22,6 +22,7 @@ pub fn value_box<'a, Message: Clone + 'a>(
     let line = row![
         text(label).size(TEXT_SMALL).color(DISABLED_INK),
         text(value).size(TEXT_BODY).font(iced::Font {
+            family: crate::theme::SANS,
             weight: iced::font::Weight::Semibold,
             ..iced::Font::default()
         }),

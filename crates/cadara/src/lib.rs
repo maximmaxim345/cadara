@@ -483,8 +483,10 @@ pub fn run_cadara() {
 }
 
 fn run_app() {
-    let app = iced::application(App::boot, App::update, App::view);
-    #[cfg(target_arch = "wasm32")]
+    let app = iced::application(App::boot, App::update, App::view).default_font(iced::Font {
+        family: icara::theme::SANS,
+        ..iced::Font::DEFAULT
+    });
     let app = icara::theme::SERIF_FONTS
         .into_iter()
         .chain(icara::theme::SANS_FONTS)

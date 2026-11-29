@@ -4,33 +4,22 @@ use iced::border::Radius;
 use iced::widget::{button, container};
 use iced::{Background, Border, Color, Shadow, Theme, Vector};
 
-/// Serif family of headings, bundled on wasm since browsers expose no system fonts.
-#[cfg(not(target_arch = "wasm32"))]
-pub const SERIF: iced::font::Family = iced::font::Family::Serif;
-/// Serif family of headings, bundled on wasm since browsers expose no system fonts.
-#[cfg(target_arch = "wasm32")]
+/// Serif family of headings.
 pub const SERIF: iced::font::Family = iced::font::Family::Name("Source Serif 4");
 /// Regular and Semibold of the [`SERIF`] family, for the app to load.
-#[cfg(target_arch = "wasm32")]
 pub const SERIF_FONTS: [&[u8]; 2] = [
     include_bytes!("../fonts/SourceSerif4-Regular.ttf"),
     include_bytes!("../fonts/SourceSerif4-Semibold.ttf"),
 ];
 
-/// Sans family of body text, bundled on wasm since browsers expose no system fonts.
-#[cfg(not(target_arch = "wasm32"))]
-pub const SANS: iced::font::Family = iced::font::Family::SansSerif;
-/// Sans family of body text, bundled on wasm since browsers expose no system fonts.
-#[cfg(target_arch = "wasm32")]
+/// Sans family of body text.
 pub const SANS: iced::font::Family = iced::font::Family::Name("Fira Sans");
 /// Semibold and Italic of the [`SANS`] family, for the app to load next to the Regular iced bundles.
-#[cfg(target_arch = "wasm32")]
 pub const SANS_FONTS: [&[u8]; 2] = [
     include_bytes!("../fonts/FiraSans-SemiBold.ttf"),
     include_bytes!("../fonts/FiraSans-Italic.ttf"),
 ];
 /// `DejaVu Sans` cut down to symbols the text fonts lack, like the diameter sign.
-#[cfg(target_arch = "wasm32")]
 pub const SYMBOL_FONT: &[u8] = include_bytes!("../fonts/DejaVuSans-Symbols.ttf");
 
 /// Paper-gray application canvas behind the viewport.
