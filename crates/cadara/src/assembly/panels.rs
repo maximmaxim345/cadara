@@ -194,6 +194,16 @@ impl AssemblyWorkspace {
                 .is_none()
                 .then_some(Message::Picker(super::boundary::PickerMessage::Open(None))),
         ));
+        if Self::assembly(cx).instances().len() == 1 {
+            rows = rows.push(
+                container(
+                    text("Insert a second part to join them")
+                        .size(icara::theme::TEXT_SMALL)
+                        .color(icara::theme::DISABLED_INK),
+                )
+                .padding([2, 6]),
+            );
+        }
         let body = scrollable(container(rows).padding(iced::Padding {
             left: icara::timeline::GUTTER,
             ..iced::Padding::ZERO

@@ -774,7 +774,8 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   badge, eye, menu Rename, Move, Ground or Unground, Open, Move to own
   document for inline parts, Delete, double-click opens the source, inline
   parts noted "in this assembly", inline parts no instance places greyed
-  with `Place`) and its joints in `Joints` (hover shows
+  with `Place`, and with one part placed a note under `+ Insert` that a
+  second part joins them) and its joints in `Joints` (hover shows
   both snaps and outlines both parts, double-click edits). Insert (I) opens
   the picker of the assembly's own parts ("In this assembly") and the
   project's Parts and Assemblies, greying the assembly
