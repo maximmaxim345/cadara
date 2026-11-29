@@ -144,6 +144,8 @@ pub enum Icon {
     Panels,
     /// A grid of squares, for the gallery of every tool.
     Tools,
+    /// A pointer arrow, for selecting with no tool armed.
+    Select,
 }
 
 impl Icon {
@@ -239,6 +241,7 @@ impl Icon {
             Self::ChevronRight => outlines::CHEVRON_RIGHT,
             Self::Panels => outlines::PANELS,
             Self::Tools => outlines::TOOLS,
+            Self::Select => outlines::SELECT,
         };
         (outline, matches!(self, Self::ChevronUp))
     }

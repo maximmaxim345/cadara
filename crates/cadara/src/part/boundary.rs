@@ -11,7 +11,7 @@ use crate::part::{
 };
 use crate::ui::recovery::{KEPT_CHECKPOINTS, PREVIEW_HELD};
 use modeling_module::operation::ModelingOperation;
-use modeling_module::session_data::{Draft, PatternDraft, SessionChange};
+use modeling_module::session_data::{Draft, PatternDraft, SessionChange, SketchTool};
 use modeling_module::ModelingModule;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use project::{ChangeBuilder, DataId, ProjectView};
@@ -64,6 +64,8 @@ pub enum Message {
     ValueBox(crate::part::value_box::ValueBoxMessage),
     DrawSize(crate::part::draw_size::DrawSizeMessage),
     Suggest(crate::part::suggestions::Suggest),
+    /// The `Select` button: disarms the sketch tool, or ends Measure and Section.
+    Select,
 }
 
 /// The message for a pointer press, given whether a widget captured it.
@@ -97,6 +99,18 @@ impl PartWorkspace {
             Message::DimensionKey => return self.dimension_key(cx),
             Message::Escape => {
                 self.escape_key(cx);
+            }
+            Message::Select if Self::session(&cx.read()).active_sketch.is_some() => {
+                Self::commit_session(cx, SessionChange::SetTool(SketchTool::Select));
+            }
+            Message::Select => {
+                let measured = self.analysis.measuring();
+                if !self.analysis.disarm(cx.viewport) {
+                    self.notify(crate::keys::KEEPS_CHANGES.into());
+                }
+                if measured {
+                    self.release_fields(&cx.read());
+                }
             }
             Message::Analysis(message) => {
                 self.update_analysis(&cx.read(), message);

@@ -396,6 +396,13 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
 - Reference images never take viewport clicks, picks pass through to the
   faces and regions behind them. While a drafted image calibrates
   (`PickMode::Calibrate`), clicks land on its plane and its manipulator hides.
+- `Select` (`toolbar::select_tool`) leads the Draw group, the Create
+  group of a Part and the Assemble group of an Assembly, with a menu
+  holding `Select`. It draws pressed while no tool is armed (outside a
+  sketch: no Measure, Section panel or Insert picker open), and a press
+  disarms the armed tool: the sketch tool, else Measure, the Section
+  panel (one holding changes stays open and says so like Esc) and the
+  Insert picker. An open dialog greys it like the other tools.
 - Rect, Circle and Arc are split buttons (`part/draw_tools.rs`): the `▾`
   lists their variants (`docs/specs/sketch.md` section 8, drawn in
   `sketch_mode/variants.rs`), a pick arms one and makes it the button's

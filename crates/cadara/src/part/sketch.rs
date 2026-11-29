@@ -376,7 +376,10 @@ impl PartWorkspace {
             )
             .key(key)
         };
-        let mut draw = vec![tool(Icon::Line, "Line", "L", SketchTool::Line)];
+        let mut draw = vec![
+            crate::toolbar::select_tool(active_tool == SketchTool::Select, Some(Message::Select)),
+            tool(Icon::Line, "Line", "L", SketchTool::Line),
+        ];
         draw.extend(cx.shared.draw_variants.buttons(active_tool));
         let slot = Tool::new(
             Icon::Slot,

@@ -118,11 +118,19 @@ impl PartWorkspace {
                 ToolFit::Complete { .. } => icara::Fit::Complete,
             })
         };
+        let select = crate::toolbar::select_tool(
+            no_draft && !self.analysis.armed(),
+            no_draft.then_some(Message::Select),
+        )
+        .tip((!no_draft).then_some(OPEN_STEP_TIP));
         let create = ToolGroup::new(
             "Create",
-            CREATE_TOOLS
-                .into_iter()
-                .map(|(label, kind)| add(label, kind))
+            std::iter::once(select)
+                .chain(
+                    CREATE_TOOLS
+                        .into_iter()
+                        .map(|(label, kind)| add(label, kind)),
+                )
                 .collect(),
         );
         let inspect = ToolGroup::new(

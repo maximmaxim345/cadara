@@ -112,6 +112,7 @@ impl AssemblyWorkspace {
             }
             "accept" | "finish" => Message::Draft(DraftMessage::Accept),
             "cancel" => Message::Draft(DraftMessage::Cancel),
+            "selecttool" => Message::Select,
             "ground" if arg.is_empty() => Message::Ground,
             "ground" => Message::Row(RowMessage::ToggleGround(nth_instance(arg)?)),
             "move" if arg.is_empty() => Message::Move,

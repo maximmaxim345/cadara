@@ -286,6 +286,16 @@ impl Analysis {
         }
     }
 
+    /// The `Select` button: closes Measure and the Section panel, `false` when the panel keeps its changes.
+    pub fn disarm(&mut self, viewport: &viewport::Viewport) -> bool {
+        self.close_measure(viewport);
+        if self.section.as_ref().is_some_and(SectionPanel::changed) {
+            return false;
+        }
+        self.cancel_section(viewport);
+        true
+    }
+
     /// Esc on the panel: stops picking a new plane, then closes the panel
     /// unless it changed the section.
     pub fn escape_section(&mut self, viewport: &viewport::Viewport) -> SectionEscape {

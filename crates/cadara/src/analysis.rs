@@ -115,6 +115,11 @@ impl Analysis {
         }
     }
 
+    /// Whether Measure or the Section panel is open.
+    pub const fn armed(&self) -> bool {
+        self.measuring() || self.section_shown()
+    }
+
     /// The Inspect group's tools, greyed while `locked`.
     pub fn tools(&self, locked: bool) -> Vec<icara::Tool<AnalysisMessage>> {
         vec![

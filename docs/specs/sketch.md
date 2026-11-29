@@ -77,15 +77,14 @@ aligned (see design-panel.md).
 In sketch mode the header replaces the Document and Create groups with:
 
 ```
- Draw                          Modify                       Constrain
-┌──────────────────────────┐  ┌───────────────────────┐   ┌────────────────────────────────────────┐
-│ Line Rect Circle Arc Slot│  │ Trim Extend Constr.   │   │ Dim Coinc Conc Horiz Vert Para Perp    │
-│  L    R     C    A       │  │  T     E    X   Proj  │   │  D   ...  Tan Equal Mid Sym            │
-└──────────────────────────┘  └───────────────────────┘   └────────────────────────────────────────┘
+ Draw                                Modify                      Constrain
+┌─────────────────────────────────┐  ┌───────────────────────┐   ┌────────────────────────────────────────┐
+│ Select Line Rect Circle Arc Slot│  │ Trim Extend Constr.   │   │ Dim Coinc Conc Horiz Vert Para Perp    │
+│ Esc     L    R     C    A       │  │  T     E    X   Proj  │   │  D   ...  Tan Equal Mid Sym            │
+└─────────────────────────────────┘  └───────────────────────┘   └────────────────────────────────────────┘
 ```
 
-- `Select` is not a button (no active tool means select). Esc from any tool
-  returns to it.
+- `Select` is the first button of the Draw group, and of the Create group in a Part and the Assemble group in an Assembly. It draws pressed while no tool is armed. A press on it disarms the armed tool. Its menu holds `Select`.
 - `Line` draws a chain, each click starting the next line where the last
   ended. A click on the chain's first point, or on a free end of curves
   joined to the line (drawn with other tools too), closes the loop: the

@@ -235,7 +235,9 @@ assembly.
 
 `msg tool:<select|line|rect|rect-center|rect-3pt|circle|circle-2pt|circle-3pt|arc|arc-center|arc-tangent|slot|trim|project|extend>`
 picks a tool (a Rect, Circle or Arc variant also becomes its button's
-remembered variant), `msg toolmenu:<rect|circle|arc>` opens that button's
+remembered variant), `msg selecttool` presses the `Select` button of the
+toolbar on screen (in a Part or an Assembly outside a sketch it closes
+Measure, Section and the Insert picker), `msg toolmenu:<rect|circle|arc>` opens that button's
 variant menu at the top left of the panels (a real one opens from its
 chevron with `uipress`),
 `msg constraint:<name>` presses a Constrain button (e.g.

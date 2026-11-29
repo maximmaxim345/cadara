@@ -58,6 +58,8 @@ pub enum Message {
     DialogResized(iced::Size),
     /// Text typed into the Section Analysis offset.
     SectionOffset(String),
+    /// The `Select` button of the Assemble group: closes the picker, Measure and Section.
+    Select,
 }
 
 #[derive(Debug, Clone)]
@@ -208,6 +210,12 @@ impl AssemblyWorkspace {
                 }
             }
             Message::Escape => self.escape_key(cx),
+            Message::Select => {
+                self.picker = None;
+                if !self.analysis.disarm(cx.viewport) {
+                    cx.request(workspace::Request::Notice(KEEPS_CHANGES.into()));
+                }
+            }
             Message::DialogResized(size) => self.dialog_height = size.height,
             Message::SectionOffset(text) => {
                 let offset = evaluate(Number::Offset, &text).ok();
@@ -557,6 +565,11 @@ impl AssemblyWorkspace {
         let assemble = icara::ToolGroup::new(
             "Assemble",
             vec![
+                crate::toolbar::select_tool(
+                    free && self.picker.is_none() && !self.analysis.armed(),
+                    free.then_some(Message::Select),
+                )
+                .tip(busy_tip),
                 Tool::new(
                     icara::Icon::NewPart,
                     "New part",
