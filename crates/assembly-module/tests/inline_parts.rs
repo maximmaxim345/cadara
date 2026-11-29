@@ -2,6 +2,7 @@ use assembly_module::assembly::AssemblyTransaction;
 use assembly_module::joint::{Joint, Snap};
 use assembly_module::{delete_inline_part, new_inline_part, AssemblyModule};
 use modeling_module::operation::pattern::WorldAxis;
+use modeling_module::placement::Placement;
 use modeling_module::snap::SnapGeometry;
 use modeling_module::ModelingModule;
 use project::{ChangeBuilder, DataId, ModuleRegistry, Project, ProjectView};
@@ -56,7 +57,9 @@ impl Fixture {
         });
         let table = table.unwrap();
         let mut part = None;
-        self.apply(|view, cb| part = Some(new_inline_part(view, cb, table).unwrap()));
+        self.apply(|view, cb| {
+            part = Some(new_inline_part(view, cb, table, Placement::default()).unwrap())
+        });
         let part = part.unwrap();
         self.apply(|view, cb| {
             let assembly = view.open_data_by_id::<AssemblyModule>(table).unwrap();

@@ -120,13 +120,15 @@ impl Assembly {
 const INSERT_GAP: f64 = 10.0;
 
 /// Where a new instance of `source` goes: the origin, or beside the parts of `scene` on +X.
+/// A `source` without shape puts its origin there.
 #[must_use]
-pub fn placement_beside(scene: &BuiltModel, source: &BuiltModel) -> Placement {
-    let (Some((_, scene_max)), Some((source_min, _))) =
-        (scene.shape.bounding_box(), source.shape.bounding_box())
-    else {
+pub fn placement_beside(scene: &BuiltModel, source: Option<&BuiltModel>) -> Placement {
+    let Some((_, scene_max)) = scene.shape.bounding_box() else {
         return Placement::default();
     };
+    let source_min = source
+        .and_then(|s| s.shape.bounding_box())
+        .map_or([0.0; 3], |(min, _)| min);
     Placement {
         translation: [scene_max[0] + INSERT_GAP - source_min[0], 0.0, 0.0],
         rotation_deg: [0.0; 3],

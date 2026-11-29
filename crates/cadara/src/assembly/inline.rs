@@ -2,12 +2,13 @@
 //! moving one into a document of its own and deleting one.
 
 use crate::assembly::{AssemblyWorkspace, Cx};
+use modeling_module::placement::Placement;
 use project::ChangeBuilder;
 use std::sync::Arc;
 use workspace::{Read, Request};
 
 impl AssemblyWorkspace {
-    /// Makes a new part placed at the origin and opens it in its own tab.
+    /// Makes a new part placed beside the parts already placed and opens it in its own tab.
     pub(crate) fn new_part(&mut self, cx: &mut Cx<'_>) {
         if Self::draft(&cx.read()).is_some() {
             return;
@@ -15,8 +16,12 @@ impl AssemblyWorkspace {
         self.picker = None;
         self.close_analysis(&cx.read());
         let view = Arc::clone(cx.view);
+        let placement = self.cache.built(cx.view, self.data).map_or_else(
+            |_| Placement::default(),
+            |scene| assembly_module::build::placement_beside(&scene, None),
+        );
         let mut cb = ChangeBuilder::from(view.as_ref());
-        match assembly_module::new_inline_part(&view, &mut cb, cx.data) {
+        match assembly_module::new_inline_part(&view, &mut cb, cx.data, placement) {
             Ok(part) => {
                 cx.commit(cb);
                 cx.request(Request::OpenTab {

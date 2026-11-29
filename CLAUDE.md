@@ -734,8 +734,10 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   every programmatic focus of such a field, such as Rename or a dimension
   value). Text typed while no field has the keyboard is dropped.
 - `New part` in an Assembly makes an inline part "Part N" (a part data of
-  the assembly's document, listed in its `parts`) with one instance at the
-  origin, as one undo step, and opens it in its own tab "Part 1 (in
+  the assembly's document, listed in its `parts`) with one instance whose
+  origin sits where Insert places a part, 10 mm past the parts already
+  placed on +X (the origin in an empty assembly), as one undo step, and
+  opens it in its own tab "Part 1 (in
   Table)". Its title box shows the part's name with "in Table" below, its
   menu adds Move to own document and Show assembly, and Rename renames the
   inline part. Move to own document makes a Part document named after it

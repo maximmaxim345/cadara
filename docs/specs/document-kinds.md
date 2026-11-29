@@ -369,7 +369,8 @@ impl ProjectView {
   parts are inline in 0.1, never sub-assemblies.
 - New part (in an assembly): one entry with `CreateData` (owner the
   assembly's document), `AddInlinePart { name: "Part N" }` and `AddInstance`
-  at the origin (grounded when it is the first instance). The part opens in
+  with its origin where Insert places a part, beside the parts already placed
+  (grounded when it is the first instance). The part opens in
   its own tab.
 - It can have any number of instances in its assembly, and can't be placed
   in any other assembly (rule above). The assembly holding it can still be

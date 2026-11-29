@@ -22,7 +22,7 @@ pub enum DeletePartError {
 }
 
 /// Plans a new inline part of `assembly` named `Part N`, numbered past
-/// every part already named so, placed once at the origin and grounded
+/// every part already named so, placed once at `placement` and grounded
 /// when it is the assembly's first instance, as one entry.
 ///
 /// # Errors
@@ -34,6 +34,7 @@ pub fn new_inline_part(
     view: &ProjectView,
     cb: &mut ChangeBuilder,
     assembly: DataId,
+    placement: Placement,
 ) -> Result<DataId, NewPartError> {
     let host = view
         .open_data_by_id::<AssemblyModule>(assembly)
@@ -60,7 +61,7 @@ pub fn new_inline_part(
             source: part,
             target: InstanceTarget::Whole,
             name: String::new(),
-            placement: Placement::default(),
+            placement,
             grounded: host.persistent.instances().is_empty(),
         }),
     ] {

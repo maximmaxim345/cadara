@@ -263,12 +263,14 @@ fn new_instances_sit_beside_earlier_parts() {
     let sources = Fixed::of(&[(source, source_cube())]);
     let empty = Assembly::default().build(None, &sources).model;
     assert_eq!(
-        placement_beside(&empty, &source_cube()),
+        placement_beside(&empty, Some(&source_cube())),
         Placement::default()
     );
     let placed = assembly_of(source, &[(LEG, 2.0, true)])
         .build(None, &sources)
         .model;
-    let beside = placement_beside(&placed, &source_cube());
+    let beside = placement_beside(&placed, Some(&source_cube()));
     assert_eq!(beside.translation, [13.0, 0.0, 0.0]);
+    let empty_part = placement_beside(&placed, None);
+    assert_eq!(empty_part.translation, [13.0, 0.0, 0.0]);
 }

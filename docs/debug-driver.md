@@ -317,7 +317,7 @@ both only while that instance is free (its menu names what holds it).
 `msg partowndoc:<n>` moves the inline part of the n-th instance to its own
 document.
 
-`msg newpart` makes a new inline part placed at the origin and opens it in
+`msg newpart` makes a new inline part placed beside the others and opens it in
 its tab. Inline parts count from the top of the assembly's own parts:
 `msg place:<n>` opens the Insert draft of the n-th one, `msg inlinemenu:<n>`
 opens the menu of its greyed row (shown while no instance places it) and
