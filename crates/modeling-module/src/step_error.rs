@@ -252,6 +252,10 @@ pub enum ShellError {
         "The shell can't wall around a blind hole or boss in the opened face. Cut the hole through the body, or open other faces."
     )]
     FaceWithHoles,
+    #[error(
+        "The shell can't open a face that runs smoothly into a curved face, like a fillet. Open other faces, or add the fillet after the shell with a radius under the thickness."
+    )]
+    SmoothOpening,
     #[error("The shell failed for this body. Try a smaller thickness or other faces.")]
     Kernel,
 }

@@ -36,6 +36,13 @@ impl WalkState<'_> {
             } else if picked.iter().any(|face| face.has_holes()) {
                 // The kernel builds no wall around a blind hole or boss in an opened face.
                 ShellError::FaceWithHoles
+            } else if picked.iter().any(|face| {
+                Shape::from_face(face)
+                    .edges()
+                    .any(|edge| self.body.is_smooth_edge(&edge))
+            }) {
+                // The kernel offsets no face tangent to an opened one.
+                ShellError::SmoothOpening
             } else {
                 ShellError::Kernel
             };

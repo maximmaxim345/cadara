@@ -262,11 +262,8 @@ fn shell_opening_tangent_to_fillet_reports_error() {
     );
     let built = pd.build();
     assert!(
-        built
-            .errors
-            .iter()
-            .any(|e| e.step == Uuid::from_u128(SHELL)
-                && e.error == WalkError::Shell(ShellError::Kernel)),
+        built.errors.iter().any(|e| e.step == Uuid::from_u128(SHELL)
+            && e.error == WalkError::Shell(ShellError::SmoothOpening)),
         "{:?}",
         built.errors
     );
