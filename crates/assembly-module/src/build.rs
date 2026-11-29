@@ -3,7 +3,7 @@
 use crate::assembly::{Assembly, Instance, InstanceTarget};
 use crate::joint::{Joint, JointKind, Snap};
 use crate::joint_solver::{self, JointConstraint};
-use crate::session::AssemblySession;
+use crate::session::{AssemblySession, ShownSession};
 use modeling_module::occurrence::{isometry, Occurrence};
 use modeling_module::persistent_data::BuiltModel;
 use modeling_module::placement::Placement;
@@ -87,12 +87,22 @@ impl Assembly {
     /// draft and dragged item are spliced in and its hidden instances are left out of the shape.
     #[must_use]
     pub fn build(&self, session: Option<&AssemblySession>, sources: &dyn Sources) -> BuiltAssembly {
+        self.build_shown(session.map(AssemblySession::shown), sources)
+    }
+
+    /// Like [`Self::build`], reading only what the build uses of the session.
+    #[must_use]
+    pub fn build_shown(
+        &self,
+        session: Option<ShownSession<'_>>,
+        sources: &dyn Sources,
+    ) -> BuiltAssembly {
         let mut instances = self.instances().to_vec();
         let mut joints = self.joints().to_vec();
-        if let Some(draft) = session.and_then(|s| s.draft.as_ref()) {
+        if let Some(draft) = session.and_then(|s| s.draft) {
             draft.splice_into(&mut instances, &mut joints);
         }
-        if let Some(dragged) = session.and_then(|s| s.drag.as_ref()) {
+        if let Some(dragged) = session.and_then(|s| s.drag) {
             dragged.splice_into(&mut instances, &mut joints);
         }
         let mut state = BuildState::default();
@@ -102,7 +112,7 @@ impl Assembly {
         for joint in &joints {
             state.join(joint);
         }
-        state.into_built(session.map(|s| &s.hidden))
+        state.into_built(session.map(|s| s.hidden))
     }
 }
 

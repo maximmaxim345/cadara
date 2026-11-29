@@ -20,6 +20,26 @@ pub struct AssemblySession {
     pub drag: Option<DraftItem>,
 }
 
+impl AssemblySession {
+    #[must_use]
+    pub fn shown(&self) -> ShownSession<'_> {
+        ShownSession {
+            draft: self.draft.as_ref().filter(|d| d.preview).map(|d| &d.item),
+            drag: self.drag.as_ref(),
+            hidden: &self.hidden,
+        }
+    }
+}
+
+/// What the build reads of a session.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ShownSession<'a> {
+    /// The draft's item while the build includes it, without the draft's undo history.
+    pub draft: Option<&'a DraftItem>,
+    pub drag: Option<&'a DraftItem>,
+    pub hidden: &'a BTreeSet<Uuid>,
+}
+
 /// An instance or joint open in its dialog, previewed by the build but not in the assembly until accepted.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct AssemblyDraft {
