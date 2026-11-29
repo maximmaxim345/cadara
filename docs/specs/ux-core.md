@@ -660,6 +660,7 @@ switcher next to the panel button, on the Projects page too (5.6).
   setting can force it.
 - It raises rows, buttons and pick chips to 44 px, the edge pick radius to
   20 px and the handle grab radius to 22 px.
+- Toolbar buttons draw at 48 x 52 px with 11 px labels.
 
 ### 6.3 Keyboard on the web
 

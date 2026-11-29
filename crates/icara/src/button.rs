@@ -182,6 +182,20 @@ impl<'a, Message: Clone + 'a> From<GlyphButton<Message>> for Element<'a, Message
     }
 }
 
+/// Size of a toolbar button under touch density, wider where its label needs it.
+const TOUCH_TOOL: iced::Size = iced::Size::new(48.0, 52.0);
+/// Label size of a toolbar button under touch density.
+const TOUCH_TOOL_LABEL: f32 = 11.0;
+
+/// The label under a toolbar button's icon.
+pub(crate) fn tool_label<'a>(label: impl text::IntoFragment<'a>) -> text::Text<'a> {
+    text(label).size(if density::touch() {
+        TOUCH_TOOL_LABEL
+    } else {
+        TEXT_TINY
+    })
+}
+
 /// Icon-over-label toolbar button. The text label keeps the icon
 /// legible for users who do not know it yet.
 pub fn labeled_button<'a, Message: Clone + 'a>(
@@ -192,7 +206,7 @@ pub fn labeled_button<'a, Message: Clone + 'a>(
 ) -> button::Button<'a, Message> {
     tool_button(
         inline_icon(glyph, TOOL_ICON),
-        text(label).size(TEXT_TINY).into(),
+        tool_label(label).into(),
         active,
         on_press,
     )
@@ -207,7 +221,21 @@ pub(crate) fn tool_button<'a, Message: Clone + 'a>(
     let content = iced::widget::column![icon, label]
         .align_x(iced::Alignment::Center)
         .spacing(1);
-    button(content)
+    let touch = density::touch();
+    let content: Element<'a, Message> = if touch {
+        iced::widget::container(
+            iced::widget::column![
+                content,
+                iced::widget::space().width(TOUCH_TOOL.width - 10.0)
+            ]
+            .align_x(iced::Alignment::Center),
+        )
+        .center_y(iced::Length::Fill)
+        .into()
+    } else {
+        content.into()
+    };
+    let button = button(content)
         .style(move |_theme, status| {
             let style = button_style(status, active, 1.2, RADIUS_MD);
             // The accent outline tells an armed tool from a hovered one, whose fills look alike.
@@ -225,7 +253,12 @@ pub(crate) fn tool_button<'a, Message: Clone + 'a>(
             }
         })
         .padding([3, 5])
-        .on_press_maybe(on_press)
+        .on_press_maybe(on_press);
+    if touch {
+        button.height(TOUCH_TOOL.height)
+    } else {
+        button
+    }
 }
 
 /// A segment whose label is `color`, like the X, Y and Z of an axis choice.

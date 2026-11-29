@@ -1,14 +1,12 @@
 //! Toolbar strips holding groups of buttons.
 
-use crate::button::tool_button;
+use crate::button::{tool_button, tool_label};
 use crate::icon::{inline_icon, Icon};
 use crate::menu::{menu_item, MenuItem};
 use crate::overflow::{anchored, overflow};
 use crate::share_row::{share_row, Cell};
 use crate::side_scroll::side_scroll;
-use crate::theme::{
-    button_style, toolbar_group_style, ACCENT, RADIUS_MD, TEXT_CAPTION, TEXT_TINY, TOOL_ICON,
-};
+use crate::theme::{button_style, toolbar_group_style, ACCENT, RADIUS_MD, TEXT_CAPTION, TOOL_ICON};
 use iced::widget::{container, row, scrollable, text};
 use iced::{Element, Point};
 
@@ -208,7 +206,7 @@ impl<Message: Clone> ToolGroup<Message> {
                 };
                 let button: Element<'a, Message> = tool_button(
                     icon,
-                    text(tool.label.clone()).size(TEXT_TINY).into(),
+                    tool_label(tool.label.clone()).into(),
                     tool.active,
                     tool.on_press.clone(),
                 )
@@ -280,12 +278,9 @@ impl<Message: Clone> ToolGroup<Message> {
     {
         let icon = self.tools.first().map_or(Icon::ChevronDown, |t| t.icon);
         let active = self.tools.iter().any(|t| t.active);
-        let label = row![
-            text("Tools").size(TEXT_TINY),
-            inline_icon(Icon::ChevronDown, 10.0)
-        ]
-        .spacing(2)
-        .align_y(iced::Alignment::Center);
+        let label = row![tool_label("Tools"), inline_icon(Icon::ChevronDown, 10.0)]
+            .spacing(2)
+            .align_y(iced::Alignment::Center);
         let button = tool_button(
             inline_icon(icon, TOOL_ICON),
             label.into(),

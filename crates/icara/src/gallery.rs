@@ -136,7 +136,7 @@ pub fn all_tools_button<'a, Message: Clone + 'a>(
 ) -> Element<'a, Message> {
     crate::toolbar::toolbar_group(crate::hit_area(crate::button::tool_button(
         inline_icon(Icon::Tools, TOOL_ICON),
-        text("All tools").size(TEXT_TINY).into(),
+        crate::button::tool_label("All tools").into(),
         open,
         Some(on_press),
     )))
