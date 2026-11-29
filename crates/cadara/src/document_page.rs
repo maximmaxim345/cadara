@@ -17,6 +17,11 @@ const SIDE_MAIN_SHARE: f32 = 0.4;
 const SIDE_PANEL_FLOOR: f32 = 120.0;
 /// Most width of the panel button and the document switcher at the bottom left.
 const FLOATING_LEFT: f32 = 264.0;
+/// Gap between a dialog's chip and its popover or note.
+const CHIP_GAP: f32 = 6.0;
+
+/// Gap between the suggestion bar and the row of floating buttons under it.
+const FLOATING_GAP: f32 = 8.0;
 /// Gap between the suggestion bar and the bottom of the viewport.
 pub const SUGGESTION_BAR_GAP: f32 = 16.0;
 
@@ -63,8 +68,12 @@ impl App {
         } else {
             SUGGESTION_BAR_GAP
         } + page.layout().bottom;
-        let sheet = match (&panels.dialog, page.layout().dialog) {
-            (Some(_), workspace::DialogPlace::Side { width, .. }) => width,
+        let place = panels
+            .dialog
+            .as_ref()
+            .map(|dialog| dialog_place(page, dialog));
+        let sheet = match place {
+            Some(workspace::DialogPlace::Side { width, .. }) => width,
             _ => 0.0,
         };
         let (suggestions, bar) =
@@ -76,8 +85,7 @@ impl App {
             panels.side_folded.map(map),
             &history,
         );
-        let sheet_shown = panels.dialog.is_some()
-            && !matches!(page.layout().dialog, workspace::DialogPlace::Float { .. });
+        let sheet_shown = place.is_some_and(workspace::DialogPlace::is_sheet);
         let notice = self.notice(panels.notice);
         let (notice, sheet_notice) = if sheet_shown {
             (None, notice)
@@ -103,11 +111,11 @@ impl App {
             }),
         ];
         let mut middle = Some(self.bar_or_all_tools(page, sheet, bar));
-        let floating = (page.small() && !page.panels && panels.dialog.is_none())
+        let floating = (page.small() && !page.panels && !sheet_shown)
             .then(|| self.floating_buttons(page, &history, middle.take()));
-        let dialog = panels
-            .dialog
-            .map(|dialog| self.dialog_layer(page, dialog, &history, middle.take(), sheet_notice));
+        let dialog = panels.dialog.zip(place).map(|(dialog, place)| {
+            self.dialog_layer(page, place, dialog, &history, middle.take(), sheet_notice)
+        });
         let switcher_left = if page.dims() {
             page.drawer_width() + FLOAT_MARGIN
         } else {
@@ -347,7 +355,7 @@ impl App {
         column![]
             .push(above)
             .push(self.floating_row(page, history, middle))
-            .spacing(8)
+            .spacing(FLOATING_GAP)
     }
 
     /// The suggestion bar where it fits among the floating buttons, on a
@@ -435,13 +443,14 @@ impl App {
     fn dialog_layer<'a>(
         &'a self,
         page: Page,
+        place: workspace::DialogPlace,
         dialog: workspace::Dialog<'a, WorkspaceMessage>,
         history: &workspace::History<WorkspaceMessage>,
         middle: Option<Middle<'a>>,
         notice: Option<iced::Element<'a, Message>>,
     ) -> iced::Element<'a, Message> {
-        let content = dialog.content.map(Message::Workspace);
-        let placed = match page.layout().dialog {
+        let mut content = dialog.content.map(Message::Workspace);
+        let placed = match place {
             workspace::DialogPlace::Float { width, .. } => content.floating(width),
             workspace::DialogPlace::Bottom { collapsed } => content.bottom_sheet(
                 icara::SheetHeight {
@@ -464,36 +473,30 @@ impl App {
                     SheetMessage::Collapse
                 }),
             ),
-        };
-        let placed = shield(placed);
-        let placed: iced::Element<'_, Message> = match dialog.resized {
-            Some(resized) => {
-                let resized = std::rc::Rc::new(resized);
-                let shown = std::rc::Rc::clone(&resized);
-                iced::widget::sensor(placed)
-                    .key(dialog.key)
-                    .on_show(move |size| Message::Workspace(shown(size)))
-                    .on_resize(move |size| Message::Workspace(resized(size)))
-                    .into()
+            workspace::DialogPlace::Chip { at } => {
+                let chip = content
+                    .chip
+                    .take()
+                    .expect("dialog_place shows only dialogs with a chip as one");
+                return self.chip_layer(page, at, content, chip, dialog.key, dialog.resized);
             }
-            None => placed,
         };
-        let placed = iced::widget::sensor(placed)
-            .key(dialog.key)
-            .on_show(|_| Message::DialogShown);
+        let placed = measured_dialog(shield(placed), dialog.key, dialog.resized);
         let floating = column![]
             .push(notice.map(|notice| container(notice).center_x(Fill)))
             .push(self.floating_column(page, history, middle))
             .spacing(8);
-        match page.layout().dialog {
-            workspace::DialogPlace::Float { at, .. } => container(placed)
-                .padding(iced::Padding {
-                    top: at.y,
-                    left: at.x,
-                    right: 0.0,
-                    bottom: crate::COLUMN_MARGIN,
-                })
-                .into(),
+        match place {
+            workspace::DialogPlace::Float { at, .. } | workspace::DialogPlace::Chip { at } => {
+                container(placed)
+                    .padding(iced::Padding {
+                        top: at.y,
+                        left: at.x,
+                        right: 0.0,
+                        bottom: crate::COLUMN_MARGIN,
+                    })
+                    .into()
+            }
             workspace::DialogPlace::Bottom { .. } => column![
                 space().height(Fill),
                 container(floating).padding(FLOAT_MARGIN),
@@ -515,4 +518,91 @@ impl App {
             .into(),
         }
     }
+
+    /// A dialog shown as a chip at `at`, its popover under it closing on a press outside it.
+    fn chip_layer<'a>(
+        &self,
+        page: Page,
+        at: iced::Point,
+        content: icara::Dialog<'a, Message>,
+        chip: icara::DialogChip<'a, Message>,
+        key: u64,
+        resized: Option<Box<dyn Fn(iced::Size) -> WorkspaceMessage + 'a>>,
+    ) -> iced::Element<'a, Message> {
+        let (narrow, above) = bar_place(page, 0.0);
+        let floating_row = if above {
+            FLOATING_HEIGHT + FLOATING_GAP
+        } else {
+            0.0
+        };
+        let bar = if narrow {
+            icara::suggestion_bar::narrow_height()
+        } else {
+            icara::suggestion_bar::HEIGHT
+        };
+        let bar_top = page.window.height - FLOAT_MARGIN - floating_row - bar;
+        let (chip, below) = content.chipped(
+            chip,
+            self.sheet.chip_open,
+            |open| Message::Sheet(SheetMessage::Chip(open)),
+            2.0f32
+                .mul_add(-FLOAT_MARGIN, page.window.width)
+                .min(crate::DIALOG_WIDTH),
+            2.0f32.mul_add(-CHIP_GAP, bar_top - at.y - FLOATING_HEIGHT),
+        );
+        let chip = column![measured_dialog(shield(chip), key, resized)]
+            .push(below.map(shield))
+            .spacing(CHIP_GAP);
+        let chip = container(chip).padding(iced::Padding {
+            top: at.y,
+            left: at.x,
+            ..iced::Padding::ZERO
+        });
+        // The chip keeps its place in the tree, so opening the popover never shows the dialog anew.
+        let outside = container(space()).width(Fill).height(Fill);
+        let outside: iced::Element<'a, Message> = if self.sheet.chip_open {
+            iced::widget::mouse_area(outside)
+                .on_press(Message::Sheet(SheetMessage::Chip(false)))
+                .into()
+        } else {
+            outside.into()
+        };
+        iced::widget::stack![outside, chip].into()
+    }
+}
+
+/// Where `dialog` shows: as its chip where the window shows chips, else where the page puts dialogs.
+pub fn dialog_place(
+    page: Page,
+    dialog: &workspace::Dialog<'_, WorkspaceMessage>,
+) -> workspace::DialogPlace {
+    if dialog.content.chip.is_some() {
+        page.layout().chipped().dialog
+    } else {
+        page.layout().dialog
+    }
+}
+
+/// `placed` sending the workspace's `resized` of its size and telling the shell once it shows.
+fn measured_dialog<'a>(
+    placed: iced::Element<'a, Message>,
+    key: u64,
+    resized: Option<Box<dyn Fn(iced::Size) -> WorkspaceMessage + 'a>>,
+) -> iced::Element<'a, Message> {
+    let placed: iced::Element<'_, Message> = match resized {
+        Some(resized) => {
+            let resized = std::rc::Rc::new(resized);
+            let shown = std::rc::Rc::clone(&resized);
+            iced::widget::sensor(placed)
+                .key(key)
+                .on_show(move |size| Message::Workspace(shown(size)))
+                .on_resize(move |size| Message::Workspace(resized(size)))
+                .into()
+        }
+        None => placed,
+    };
+    iced::widget::sensor(placed)
+        .key(key)
+        .on_show(|_| Message::DialogShown)
+        .into()
 }

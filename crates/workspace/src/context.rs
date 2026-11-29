@@ -20,6 +20,8 @@ pub enum Request {
     Notice(String),
     /// Opens the dialog's sheet to its short height when it shows only its title row.
     ShowDialogInputs,
+    /// Closes the popover of a dialog shown as a chip, so the view takes a pick.
+    HideDialogPopover,
 }
 
 /// Write access to the data of a tab, for a workspace handling a message.

@@ -9,13 +9,16 @@ use iced::keyboard::{Key, Modifiers};
 pub const KEEPS_CHANGES: &str = "Press Cancel to discard the changes";
 
 impl App {
-    /// Esc: closes a row menu in the drawer before the drawer, ends the title rename or closes the title or toolbar menu, else backs out of the workspace one level.
+    /// Esc: closes the gallery, the switcher or a dialog chip's popover, a row menu in the drawer before the drawer, ends the title rename or closes the title or toolbar menu, else backs out of the workspace one level.
     pub(crate) fn escape_key(&mut self) -> iced::Task<Message> {
         // The Projects tab handles its own Esc.
         if self.active_tab != home::ActiveTab::Document {
             return iced::Task::none();
         }
-        if self.gallery.take().is_some() || std::mem::take(&mut self.tab_strip.switcher) {
+        if self.gallery.take().is_some()
+            || std::mem::take(&mut self.tab_strip.switcher)
+            || std::mem::take(&mut self.sheet.chip_open)
+        {
             return iced::Task::none();
         }
         if self.page().dims() {

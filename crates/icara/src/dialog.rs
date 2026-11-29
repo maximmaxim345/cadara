@@ -3,7 +3,9 @@
 use crate::floating::{bottom_sheet_style, drawer_style};
 use crate::icon::{inline_icon, Icon};
 use crate::panel::{hairline, heading, panel};
-use crate::theme::{panel_translucent_style, OUTLINE, TEXT_SMALL};
+use crate::theme::{
+    panel_translucent_style, DANGER, DIMMED_INK, OUTLINE, TEXT_BODY, TEXT_SMALL, WARNING_INK,
+};
 use iced::widget::{button, column, container, mouse_area, row, scrollable, space, text};
 use iced::{Element, Length};
 
@@ -21,6 +23,20 @@ pub struct SheetHeight<Message> {
     pub on_toggle: Message,
 }
 
+/// How a dialog names itself where it shows as a chip.
+pub struct DialogChip<'a, Message> {
+    pub icon: Icon,
+    /// What the dialog works on, like `on XY`, after its title.
+    pub detail: Option<String>,
+    /// The status block holds an error or a warning.
+    pub warning: bool,
+    /// A line under the closed chip, like the prompt of a pick.
+    pub note: Option<Element<'a, Message>>,
+    /// Label of the button closing the popover, which discards the dialog.
+    pub discard: &'a str,
+    pub on_discard: Message,
+}
+
 /// A dialog's title, inputs and footer, laid out by whoever places it.
 pub struct Dialog<'a, Message> {
     pub title: text::Fragment<'a>,
@@ -28,6 +44,8 @@ pub struct Dialog<'a, Message> {
     pub body: Element<'a, Message>,
     /// Cancel and Accept, which stay in view in a sheet.
     pub footer: Option<Element<'a, Message>>,
+    /// The dialog can show as a chip, with its body and discard button in a popover.
+    pub chip: Option<DialogChip<'a, Message>>,
 }
 
 impl<'a, Message: 'a> Dialog<'a, Message> {
@@ -36,7 +54,14 @@ impl<'a, Message: 'a> Dialog<'a, Message> {
             title: title.into_fragment(),
             body: body.into(),
             footer: None,
+            chip: None,
         }
+    }
+
+    #[must_use]
+    pub fn chip(mut self, chip: DialogChip<'a, Message>) -> Self {
+        self.chip = Some(chip);
+        self
     }
 
     #[must_use]
@@ -50,8 +75,71 @@ impl<'a, Message: 'a> Dialog<'a, Message> {
         Dialog {
             title: self.title,
             body: self.body.map(f.clone()),
-            footer: self.footer.map(|footer| footer.map(f)),
+            footer: self.footer.map(|footer| footer.map(f.clone())),
+            chip: self.chip.map(|chip| DialogChip {
+                icon: chip.icon,
+                detail: chip.detail,
+                warning: chip.warning,
+                note: chip.note.map(|note| note.map(f.clone())),
+                discard: chip.discard,
+                on_discard: f(chip.on_discard),
+            }),
         }
+    }
+
+    /// The dialog as `chip`, and under it its popover `width` wide and at most `max_height` tall while `open`, else its note.
+    pub fn chipped(
+        self,
+        chip: DialogChip<'a, Message>,
+        open: bool,
+        on_toggle: impl Fn(bool) -> Message,
+        width: f32,
+        max_height: f32,
+    ) -> (Element<'a, Message>, Option<Element<'a, Message>>)
+    where
+        Message: Clone,
+    {
+        let name = text(self.title).size(TEXT_BODY).font(iced::Font {
+            weight: iced::font::Weight::Semibold,
+            ..iced::Font::DEFAULT
+        });
+        let label = row![inline_icon(chip.icon, 18.0), name]
+            .push(
+                chip.detail
+                    .map(|detail| text(detail).size(TEXT_BODY).color(DIMMED_INK)),
+            )
+            .push(
+                chip.warning
+                    .then(|| crate::icon(Icon::Warning, 16.0, WARNING_INK)),
+            )
+            .push(inline_icon(
+                if open {
+                    Icon::ChevronUp
+                } else {
+                    Icon::ChevronDown
+                },
+                12.0,
+            ))
+            .spacing(6)
+            .align_y(iced::Alignment::Center);
+        let button = crate::floating::floating_button(label, open, Some(on_toggle(!open))).into();
+        if !open {
+            return (button, chip.note);
+        }
+        let inputs = 2.0f32.mul_add(-POPOVER_PADDING, max_height) - discard_height();
+        let popover = container(column![
+            container(
+                scrollable(container(self.body).padding([10, 12]).width(Length::Fill))
+                    .width(Length::Fill),
+            )
+            .max_height(inputs.max(0.0)),
+            discard_footer(chip.discard, chip.on_discard),
+        ])
+        .style(crate::floating::popover_style)
+        .padding(POPOVER_PADDING)
+        .width(width)
+        .max_height(max_height);
+        (button, Some(popover.into()))
     }
 
     /// The dialog as a floating panel `width` wide.
@@ -199,5 +287,42 @@ fn sheet_button<'a, Message: Clone + 'a>(
         10.0,
     ])
     .on_press(on_press)
+    .into()
+}
+
+/// Padding of a chip's popover around its inputs and discard button.
+const POPOVER_PADDING: f32 = 4.0;
+
+/// Height of a chip's discard button and the hairline over it.
+fn discard_height() -> f32 {
+    crate::density::height(crate::density::line(TEXT_BODY) + 16.0) + 1.0
+}
+
+/// A full-width button lettered in [`DANGER`] that discards a dialog shown as a chip.
+fn discard_footer<'a, Message: Clone + 'a>(
+    label: &'a str,
+    on_press: Message,
+) -> Element<'a, Message> {
+    column![
+        hairline(OUTLINE),
+        button(
+            container(
+                row![
+                    crate::icon(Icon::Close, 14.0, DANGER),
+                    text(label).size(TEXT_BODY).color(DANGER),
+                ]
+                .spacing(8)
+                .align_y(iced::Alignment::Center),
+            )
+            .center_y(Length::Fill),
+        )
+        .style(|_theme, status| {
+            crate::theme::button_style(status, false, 0.0, crate::theme::RADIUS_MD)
+        })
+        .padding([0, 12])
+        .height(discard_height() - 1.0)
+        .width(Length::Fill)
+        .on_press(on_press),
+    ]
     .into()
 }

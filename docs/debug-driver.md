@@ -45,7 +45,8 @@ only a Compact or Phone window keeps touch density. `dump` logs the size
 class, the orientation, the window size, whether touch density is on, the
 side panels (`column`, `hidden`, `drawer open`, `drawer closed`), how step
 dialogs show (`dialog`, `bottom sheet`, `side sheet`, `collapsed bottom
-sheet`, `collapsed side sheet`) and the tool gallery
+sheet`, `collapsed side sheet`, and `chip open` or `chip closed` while the
+open dialog shows as a chip) and the tool gallery
 (`closed`, `open from All tools`, `open from More`) (`debug dump layout:`).
 
 ## Layout
@@ -56,7 +57,9 @@ closes the drawer on Compact and Phone, on the Projects page too.
 `msg sheet:full` and `msg sheet:short` set the height of an open bottom
 sheet, also opening a collapsed one, `msg sheet:collapse` collapses a bottom or side sheet to its title
 row and footer, a `uipress` on its grab bar followed by `uimove` lines and
-`uirelease` drags it. `msg gallery` opens the tool gallery as `All tools`
+`uirelease` drags it. On Phone the sketch shows as a chip at the top left:
+`msg chip:open` and `msg chip:close` open and close its popover, and the
+layout dump names whether it is open. `msg gallery` opens the tool gallery as `All tools`
 does or closes it, `msg gallery:more` opens it as the suggestion bar's
 `More` does and `msg gallery:close` closes it. `msg searchbutton` presses
 the search button of the Projects page on Phone. The document switcher at

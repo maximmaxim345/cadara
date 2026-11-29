@@ -549,6 +549,7 @@ impl App {
                     .update(self.page(), crate::layout::SheetMessage::Set(false));
             }
             Request::ShowDialogInputs => {}
+            Request::HideDialogPopover => self.sheet.chip_open = false,
         }
     }
 }

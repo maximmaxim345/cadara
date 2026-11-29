@@ -489,6 +489,7 @@ impl PartWorkspace {
             }
             SketchMessage::CommitRuler => self.commit_ruler(cx, true),
             SketchMessage::ChangeSketchPlane => {
+                cx.request(workspace::Request::HideDialogPopover);
                 if self.plane_pick.is_none() {
                     self.start_plane_pick(cx, sketch_plane::PlanePick::Change);
                 }

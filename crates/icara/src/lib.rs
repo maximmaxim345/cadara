@@ -60,7 +60,7 @@ pub use button::{
     GlyphButton,
 };
 pub use card::{card, card_row, card_title, display_heading};
-pub use dialog::{Dialog, SheetHeight};
+pub use dialog::{Dialog, DialogChip, SheetHeight};
 pub use dimension_line::dimension_line;
 pub use explorer::{empty_state, empty_state_with, file_row, thumbnail, FileRow, Landing, RowLead};
 pub use field::{checkbox, prompt_line, value_field};

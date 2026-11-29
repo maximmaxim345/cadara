@@ -747,7 +747,13 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   Wide and Medium, else a bottom sheet in portrait and a side sheet on the
   left in landscape, with the floating buttons and the suggestion bar (on
   Phone else `All tools`) on its edge, and a dialog moving between these
-  places frames the scene again. A bottom sheet
+  places frames the scene again. On Phone a sketch has no sheet: a chip at
+  the top left names it (`Sketch 1 on XY`, `workspace::Layout::chip`),
+  carries a warning mark while its status block holds an error or a
+  warning, shows the pick prompt under it and opens a popover with Plane,
+  Offset, the three checkboxes, the status block and `Cancel sketch`
+  (`icara::Dialog::chipped`). A press outside the popover, Esc or the
+  Plane field picking closes it, and framing counts only the chip. A bottom sheet
   opens short, down to its first number field (else its first pick field
   or checkbox, `icara::first_input`), and grows to every input (both at
   most 60 % of the window) from `All inputs`, a tap on its title or a drag of its grab bar, which snaps

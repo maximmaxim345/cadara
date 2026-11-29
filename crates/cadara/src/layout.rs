@@ -94,6 +94,8 @@ pub enum SheetMessage {
     Set(bool),
     /// The inputs measured this tall without a cap, and this tall down to the first number field.
     Measured { full: f32, short: f32 },
+    /// Opens or closes the popover of a dialog shown as a chip.
+    Chip(bool),
 }
 
 /// The height of the bottom sheet, which opens short.
@@ -106,6 +108,8 @@ pub struct Sheet {
     drag: Option<f32>,
     /// Height of every input of the open dialog and of those down to its first number field.
     content: Option<(f32, f32)>,
+    /// A dialog shown as a chip shows its popover.
+    pub chip_open: bool,
 }
 
 impl Sheet {
@@ -117,6 +121,7 @@ impl Sheet {
             SheetMessage::Set(full) => self.set(full),
             SheetMessage::Drag(dy) => self.drag = Some(dy),
             SheetMessage::Measured { full, short } => self.content = Some((full, short)),
+            SheetMessage::Chip(open) => self.chip_open = open,
             SheetMessage::Release(dy) => {
                 self.drag = None;
                 let (short, full) = self.heights(page);
@@ -173,6 +178,7 @@ impl Sheet {
     pub const fn reset(&mut self) {
         self.full = false;
         self.collapsed = false;
+        self.chip_open = false;
         self.drag = None;
     }
 }
@@ -278,6 +284,8 @@ impl Page {
                 width: crate::SIDE_PANEL_WIDTH,
             }),
             dialog,
+            chip: (self.class == SizeClass::Phone)
+                .then(|| iced::Point::new(FLOAT_MARGIN, self.top())),
             bottom: if self.small() {
                 2.0f32.mul_add(FLOAT_MARGIN, icara::floating::FLOATING_HEIGHT)
             } else {
@@ -442,7 +450,14 @@ impl App {
             (true, true) => "drawer open",
             (true, false) => "drawer closed",
         };
-        let dialog = match page.layout().dialog {
+        let place = self
+            .shown_workspace()
+            .and_then(|(workspace, show)| workspace.panels(show).dialog)
+            .map_or_else(
+                || page.layout().dialog,
+                |dialog| crate::document_page::dialog_place(page, &dialog),
+            );
+        let dialog = match place {
             workspace::DialogPlace::Float { .. } => "dialog",
             workspace::DialogPlace::Bottom { collapsed: false } => "bottom sheet",
             workspace::DialogPlace::Bottom { collapsed: true } => "collapsed bottom sheet",
@@ -452,6 +467,8 @@ impl App {
             workspace::DialogPlace::Side {
                 collapsed: true, ..
             } => "collapsed side sheet",
+            workspace::DialogPlace::Chip { .. } if self.sheet.chip_open => "chip open",
+            workspace::DialogPlace::Chip { .. } => "chip closed",
         };
         let gallery = match self.gallery {
             None => "closed",

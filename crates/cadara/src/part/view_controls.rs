@@ -29,8 +29,9 @@ impl PartWorkspace {
         if self.selected_step.is_none() && !self.analysis.section_shown() {
             return Some(crate::view_frame::column_insets(cx.viewport, &cx.layout));
         }
+        let layout = Self::dialog_layout(cx);
         let insets =
-            crate::view_frame::dialog_insets(cx.viewport, &cx.layout, cx.shared.dialog_height)?;
+            crate::view_frame::dialog_insets(cx.viewport, &layout, cx.shared.dialog_height)?;
         Some(if Self::session(cx).active_sketch.is_some() {
             iced::Padding {
                 bottom: crate::view_frame::bottom_with_suggestion_bar(&cx.layout, insets.bottom),
@@ -41,13 +42,25 @@ impl PartWorkspace {
         })
     }
 
+    /// The layout with the open dialog where the shell shows it, a sketch as a chip on Phone.
+    pub(crate) fn dialog_layout(cx: &ViewCx<'_>) -> workspace::Layout {
+        let sketch = Self::draft(cx)
+            .is_some_and(|d| matches!(d.step.operation, ModelingOperation::Sketch(_)))
+            && Self::pattern_draft(cx).is_none();
+        if sketch {
+            cx.layout.chipped()
+        } else {
+            cx.layout
+        }
+    }
+
     /// The floating panels over the sketch: the header, the left column, the sketch dialog, the view cube and the suggestion bar.
     fn sketch_covers(cx: &ViewCx<'_>) -> Vec<iced::Rectangle> {
-        let mut covers =
-            crate::view_frame::covers(cx.viewport, &cx.layout, cx.shared.dialog_height);
+        let layout = Self::dialog_layout(cx);
+        let mut covers = crate::view_frame::covers(cx.viewport, &layout, cx.shared.dialog_height);
         covers.push(crate::view_frame::suggestion_bar_cover(
             cx.viewport,
-            &cx.layout,
+            &layout,
             cx.shared.dialog_height,
         ));
         covers
@@ -138,13 +151,14 @@ impl PartWorkspace {
     pub(crate) fn sync_dialog_frame(&mut self, cx: &mut Cx<'_>) {
         let key = self.dialog_key(&cx.read());
         let frames = key.step.is_some() || key.section.is_some();
+        let layout = Self::dialog_layout(&cx.read());
         self.dialog_frame
-            .show(key, &cx.layout, frames, &mut cx.shared.dialog_height);
+            .show(key, &layout, frames, &mut cx.shared.dialog_height);
         let cx = &cx.read();
         self.sync_free_frame(cx);
         self.dialog_frame.request(
             cx.viewport,
-            &cx.layout,
+            &layout,
             Self::draft(cx).map(|d| d.step.id),
             cx.shared.dialog_height,
         );
@@ -172,7 +186,11 @@ impl PartWorkspace {
         if std::mem::take(&mut self.typed_fit_pending) && !holding {
             let fit = FitIfCovered {
                 draft: Self::draft(cx).map(|d| d.step.id),
-                covers: crate::view_frame::covers(cx.viewport, &cx.layout, cx.shared.dialog_height),
+                covers: crate::view_frame::covers(
+                    cx.viewport,
+                    &Self::dialog_layout(cx),
+                    cx.shared.dialog_height,
+                ),
                 zoom_out: true,
             };
             cx.viewport

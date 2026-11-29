@@ -283,7 +283,18 @@ impl PartWorkspace {
         if self.active_field.is_some() {
             self.deactivate_field(cx);
         } else if changed {
-            self.notify(KEEPS_CHANGES.into());
+            let chipped = matches!(
+                Self::dialog_layout(&cx.read()).dialog,
+                workspace::DialogPlace::Chip { .. }
+            );
+            self.notify(if chipped {
+                format!(
+                    "Open {} and press Cancel sketch to discard the changes",
+                    self.rename_draft
+                )
+            } else {
+                KEEPS_CHANGES.into()
+            });
         } else if drafting {
             self.cancel_draft(cx);
         } else {

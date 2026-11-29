@@ -21,6 +21,8 @@ const SPACING: f32 = 6.0;
 const PADDING: f32 = 5.0;
 /// Height of the bar.
 pub const HEIGHT: f32 = 2.0f32.mul_add(PADDING, TILE_HEIGHT);
+/// Space between a narrow bar's name and its tiles.
+const NARROW_GAP: f32 = 4.0;
 /// Width of a narrow bar.
 pub const NARROW_WIDTH: f32 = 2.0f32.mul_add(
     PADDING,
@@ -32,6 +34,12 @@ pub const WIDTH: f32 = 2.0f32.mul_add(PADDING, TILES.mul_add(TILE_WIDTH + SPACIN
 pub const SLOTS: usize = 3;
 /// The tiles with `More`, as a width factor.
 const TILES: f32 = 4.0;
+
+/// Height of a narrow bar, which names the selection above its tiles.
+#[must_use]
+pub fn narrow_height() -> f32 {
+    HEIGHT + crate::density::line(TEXT_SMALL) + NARROW_GAP
+}
 
 /// The bar reading `selection`, a tile per `(icon, label, message)` and a `More` tile sending `more`.
 pub fn suggestion_bar<'a, Message: Clone + 'a>(
@@ -77,7 +85,7 @@ pub fn suggestion_bar<'a, Message: Clone + 'a>(
         .color(DIMMED_INK);
     let content: Element<'a, Message> = if narrow {
         column![container(label).padding([0, 4]), tiles]
-            .spacing(4)
+            .spacing(NARROW_GAP)
             .into()
     } else {
         row![container(label).padding([0, 6]).width(LABEL_WIDTH), tiles]

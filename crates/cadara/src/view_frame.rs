@@ -169,6 +169,10 @@ pub fn dialog_insets(
             left: width + MARGIN,
             ..column
         },
+        DialogPlace::Chip { at } => iced::Padding {
+            top: column.top.max(at.y + dialog_height + MARGIN),
+            ..column
+        },
     };
     Some(around_safe_area(layout, insets))
 }
@@ -213,6 +217,7 @@ pub fn covers(
             dialog_height,
         ),
         DialogPlace::Side { width, .. } => fraction(0.0, 0.0, width, bounds.height),
+        DialogPlace::Chip { at } => fraction(0.0, 0.0, bounds.width, at.y + dialog_height),
     };
     std::iter::once(fraction(0.0, 0.0, bounds.width, header))
         .chain(
@@ -287,7 +292,7 @@ pub fn suggestion_bar_cover(
         let (left, sheet) = match layout.dialog {
             DialogPlace::Bottom { .. } => (0.0, dialog_height),
             DialogPlace::Side { width, .. } => (width, 0.0),
-            DialogPlace::Float { .. } => (0.0, 0.0),
+            DialogPlace::Float { .. } | DialogPlace::Chip { .. } => (0.0, 0.0),
         };
         let height = layout.bottom + SUGGESTION_BAR_SPACE;
         return fraction(

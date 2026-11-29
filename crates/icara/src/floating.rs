@@ -120,6 +120,19 @@ pub fn drawer_style(_theme: &Theme) -> container::Style {
     }
 }
 
+/// A surface floating under the button that opened it.
+#[must_use]
+pub fn popover_style(theme: &Theme) -> container::Style {
+    let drawer = drawer_style(theme);
+    container::Style {
+        border: Border {
+            radius: RADIUS_XL.into(),
+            ..drawer.border
+        },
+        ..drawer
+    }
+}
+
 /// A surface along the bottom window edge, rounded on its top.
 #[must_use]
 pub fn bottom_sheet_style(theme: &Theme) -> container::Style {

@@ -547,6 +547,10 @@ switcher next to the panel button, on the Projects page too (5.6).
 - The sketch dialog and the sketch pattern dialog become sheets too.
   Workspace dialogs that aren't steps (Export, Section, Insert) become full
   height bottom sheets in portrait and side sheets in landscape.
+- On Phone a sketch has no sheet. A chip at the top left names it
+  (`Sketch 1 on XY`) and opens a popover with Plane, Offset, the three
+  checkboxes, the status block and `Cancel sketch`. The chip carries a
+  warning mark while the status block holds an error or a warning.
 - To make this possible, `Panels` gets `dialog: Option<Element>` as its own
   slot beside `overlays`, so the shell decides where the dialog goes.
 

@@ -9,7 +9,7 @@ use crate::part::numbers::{Field, Input, Unit};
 use crate::part::sketch::SketchMessage;
 use crate::part::sketch_plane::PlanePick;
 
-use modeling_module::operation::sketch::{Sketch, SketchChange};
+use modeling_module::operation::sketch::{Sketch, SketchChange, SketchPlane};
 use modeling_module::operation::sketch_solve::solve_sketch;
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::Step;
@@ -36,6 +36,12 @@ impl PartWorkspace {
             self.constraint_prompt(cx, sketch)
                 .map(|(prompt, blink)| icara::prompt_line(prompt, blink))
         };
+        let chipped = cx.layout.chip.is_some();
+        let (prompt, note) = if chipped {
+            (None, prompt)
+        } else {
+            (prompt, None)
+        };
         let gap = if prompt.is_some() { 8.0 } else { 0.0 };
         let mut body = column![self.plane_chip(cx, &sketch.plane)].spacing(8);
         let offset_error = self.offset_error(cx);
@@ -49,7 +55,7 @@ impl PartWorkspace {
                 None,
             ));
         }
-        if self.plane_pick.is_none() && !sketch.entities.is_empty() {
+        if self.plane_pick.is_none() && !sketch.entities.is_empty() && !chipped {
             body = body.push(self.dof_line(sketch));
         }
         if self.plane_pick.is_none() {
@@ -73,16 +79,51 @@ impl PartWorkspace {
         }
         let accept = (self.plane_pick != Some(PlanePick::First) && offset_error.is_none())
             .then_some(Message::Step(StepMessage::AcceptStep));
+        let step = Self::step(cx, step);
         // Always present prompt and status slots keep the offset field's widget state when they change.
         let body = column![
             iced::widget::container(prompt).padding(iced::Padding::default().bottom(gap)),
-            Self::step(cx, step).map(|step| self.sketch_status(cx, &step, sketch)),
+            step.as_ref()
+                .map(|step| self.sketch_status(cx, step, sketch)),
             body
         ];
-        icara::Dialog::new(&self.rename_draft, body).footer(icara::dialog_footer(
-            ("Cancel", Some(Message::Step(StepMessage::CancelStep))),
-            ("Finish", accept),
-        ))
+        let cancel = Message::Step(StepMessage::CancelStep);
+        if !chipped {
+            return icara::Dialog::new(&self.rename_draft, body).footer(icara::dialog_footer(
+                ("Cancel", Some(cancel)),
+                ("Finish", accept),
+            ));
+        }
+        let warning = step.as_ref().is_some_and(|step| {
+            !Self::sketch_conflicts(cx).is_empty()
+                || !self.status_lines(cx, step, |_| false).is_empty()
+        });
+        let detail = (self.plane_pick != Some(PlanePick::First))
+            .then(|| format!("on {}", Self::chip_plane_label(cx, &sketch.plane)));
+        icara::Dialog::new(&self.rename_draft, body).chip(icara::DialogChip {
+            icon: icara::Icon::Sketch,
+            detail,
+            warning,
+            note: note.map(Into::into),
+            discard: "Cancel sketch",
+            on_discard: cancel,
+        })
+    }
+
+    /// The constraints that over define the drafted sketch.
+    fn sketch_conflicts(cx: &ViewCx<'_>) -> Vec<uuid::Uuid> {
+        cx.viewport
+            .state
+            .plugin_state::<ModelingViewportState>()
+            .map_or_default(|s| s.sketch_conflicts.clone())
+    }
+
+    /// What the sketch sits on, short for its chip: `XY` for an origin plane.
+    fn chip_plane_label(cx: &ViewCx<'_>, plane: &SketchPlane) -> String {
+        match plane.base() {
+            SketchPlane::World(plane) => format!("{plane:?}"),
+            base => Self::sketch_plane_label(cx, base),
+        }
     }
 
     /// The step's status block, naming the constraints that over define the sketch in place of its unsolved error.
@@ -92,11 +133,7 @@ impl PartWorkspace {
         step: &Step,
         sketch: &Sketch,
     ) -> iced::Element<'static, Message> {
-        let conflicts = cx
-            .viewport
-            .state
-            .plugin_state::<ModelingViewportState>()
-            .map_or_default(|s| s.sketch_conflicts.clone());
+        let conflicts = Self::sketch_conflicts(cx);
         if conflicts.is_empty() {
             return self.step_status(cx, step);
         }

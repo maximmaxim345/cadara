@@ -481,6 +481,8 @@ impl App {
             ("sheet", "full") => Message::Sheet(SheetMessage::Set(true)),
             ("sheet", "short") => Message::Sheet(SheetMessage::Set(false)),
             ("sheet", "collapse") => Message::Sheet(SheetMessage::Collapse),
+            ("chip", "open") => Message::Sheet(SheetMessage::Chip(true)),
+            ("chip", "close") => Message::Sheet(SheetMessage::Chip(false)),
             ("safearea", edges) => {
                 let edges: Vec<f32> = edges
                     .split(',')

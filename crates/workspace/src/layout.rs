@@ -12,10 +12,31 @@ pub struct Layout {
     pub column: Option<Column>,
     /// Where an open dialog shows.
     pub dialog: DialogPlace,
+    /// Top left corner of a dialog that shows as a chip, `None` where dialogs show whole.
+    pub chip: Option<iced::Point>,
     /// Height the floating buttons take along the bottom of the view.
     pub bottom: f32,
     /// Side of the square the view cube draws in at the top right corner.
     pub cube: f32,
+}
+
+impl Layout {
+    /// The layout showing its dialog as a chip where the window shows chips.
+    #[must_use]
+    pub fn chipped(self) -> Self {
+        self.chip.map_or(self, |at| Self {
+            dialog: DialogPlace::Chip { at },
+            ..self
+        })
+    }
+}
+
+impl DialogPlace {
+    /// The dialog lies along a window edge, carrying the floating buttons.
+    #[must_use]
+    pub const fn is_sheet(self) -> bool {
+        matches!(self, Self::Bottom { .. } | Self::Side { .. })
+    }
 }
 
 /// The side panels' left edge and width.
@@ -35,4 +56,6 @@ pub enum DialogPlace {
     /// A sheet down the left side of the window, `width` wide, or only its title row and footer
     /// at the top while `collapsed`.
     Side { width: f32, collapsed: bool },
+    /// A chip naming the dialog with its top left corner at `at`, its inputs in a popover under it.
+    Chip { at: iced::Point },
 }
