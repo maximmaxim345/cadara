@@ -338,7 +338,8 @@ along its edge, `msg jtype:<rigid|revolute|slider|cylindrical>` sets the
 motion, `msg jaxis:<x|y|z>` the axis, `msg value:offset=<mm>` and
 `msg value:angle=<deg>` the numbers, and `msg flip` toggles Flip.
 `msg editjoint:<n>` opens the n-th joint, `msg hoverjoint:<n>` hovers its
-row (`msg hoverjoint` ends it), `msg deljoint:<n>` deletes it,
+row (`msg hoverjoint` ends it), `msg selectjoint:<n>` selects its row like a
+press (`key Delete` then deletes it), `msg deljoint:<n>` deletes it,
 `msg jointmenu:<n>` and `msg jointrename:<n>` open its menu or rename it.
 
 A part drags with `move`/`press`/`move`/`release` on it while no dialog is

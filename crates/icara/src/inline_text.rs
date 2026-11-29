@@ -52,14 +52,26 @@ pub fn commit_outside<'a, Message: Clone + 'a>(
     Element::new(CommitOutside {
         content: content.into(),
         on_commit,
-        on_cancel,
+        on_cancel: Some(on_cancel),
+    })
+}
+
+/// Wraps `content` so a press or finger press outside it sends `on_press`.
+pub fn press_outside<'a, Message: Clone + 'a>(
+    content: impl Into<Element<'a, Message>>,
+    on_press: Message,
+) -> Element<'a, Message> {
+    Element::new(CommitOutside {
+        content: content.into(),
+        on_commit: on_press,
+        on_cancel: None,
     })
 }
 
 struct CommitOutside<'a, Message> {
     content: Element<'a, Message>,
     on_commit: Message,
-    on_cancel: Message,
+    on_cancel: Option<Message>,
 }
 
 impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for CommitOutside<'_, Message> {
@@ -130,12 +142,15 @@ impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for CommitOuts
         shell: &mut Shell<'_, Message>,
         viewport: &Rectangle,
     ) {
-        if let Event::Keyboard(iced::keyboard::Event::KeyPressed {
-            key: iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape),
-            ..
-        }) = event
+        if let (
+            Some(on_cancel),
+            Event::Keyboard(iced::keyboard::Event::KeyPressed {
+                key: iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape),
+                ..
+            }),
+        ) = (&self.on_cancel, event)
         {
-            shell.publish(self.on_cancel.clone());
+            shell.publish(on_cancel.clone());
             shell.capture_event();
             return;
         }

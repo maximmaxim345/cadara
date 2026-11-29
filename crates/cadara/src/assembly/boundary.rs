@@ -109,6 +109,8 @@ pub enum RowMessage {
     ConfirmDelete,
     CancelDelete,
     EditJoint(Uuid),
+    SelectJoint(Uuid),
+    EndJointSelection,
     DeleteJoint(Uuid),
     HoverJoint(Option<Uuid>),
     StartRename(RowTarget),
@@ -281,6 +283,10 @@ impl AssemblyWorkspace {
         let drafting = Self::draft(&cx.read());
         if drafting.is_none() && Self::selected_instance(&cx.read()).is_some() {
             Self::select_instance(&cx.read(), None);
+            return;
+        }
+        if self.selected_joint(&cx.read()).is_some() {
+            self.selected_joint = None;
             return;
         }
         if self.field.is_some() {
@@ -586,6 +592,7 @@ impl AssemblyWorkspace {
         {
             self.renaming = None;
         }
+        self.selected_joint = self.selected_joint(&cx.read());
     }
 
     fn row_exists(cx: &ViewCx<'_>, target: RowTarget) -> bool {
@@ -683,6 +690,9 @@ impl Workspace for AssemblyWorkspace {
             {
                 Some(Message::Draft(DraftMessage::TypeKey(c.to_string())))
             }
+            Key::Named(Named::Delete | Named::Backspace) if plain => self
+                .selected_joint(cx)
+                .map(|id| Message::Row(RowMessage::DeleteJoint(id))),
             Key::Character("i") if plain => Some(Message::Picker(PickerMessage::Open(None))),
             Key::Character("j") if plain => Some(Message::AddJoint),
             Key::Character("g") if plain => Some(Message::Ground),

@@ -137,6 +137,7 @@ impl AssemblyWorkspace {
             "confirmdelete" => Message::Row(RowMessage::ConfirmDelete),
             "editjoint" => Message::Row(RowMessage::EditJoint(nth_joint(arg)?)),
             "hoverjoint" => Message::Row(RowMessage::HoverJoint(nth_joint(arg))),
+            "selectjoint" => Message::Row(RowMessage::SelectJoint(nth_joint(arg)?)),
             "deljoint" => Message::Row(RowMessage::DeleteJoint(nth_joint(arg)?)),
             "jointrename" => {
                 Message::Row(RowMessage::StartRename(RowTarget::Joint(nth_joint(arg)?)))

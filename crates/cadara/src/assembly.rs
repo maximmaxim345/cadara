@@ -71,6 +71,8 @@ pub struct AssemblyWorkspace {
     batch: Option<dialogs::Batch>,
     /// Joint row under the pointer, whose snaps and parts show.
     hovered_joint: Option<Uuid>,
+    /// Joint row selected by a press, while the view selects nothing.
+    selected_joint: Option<Uuid>,
     /// The saved camera of a newly shown assembly still waits to be shown.
     restore_pending: bool,
     /// The draft's dialog or the Section panel shown on the last update.
@@ -99,6 +101,7 @@ impl AssemblyWorkspace {
             focused_number: None,
             batch: None,
             hovered_joint: None,
+            selected_joint: None,
             restore_pending: true,
             dialog_frame: crate::view_frame::DialogFrame::default(),
             dialog_height: 0.0,

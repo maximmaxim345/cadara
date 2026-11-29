@@ -57,6 +57,15 @@ impl AssemblyWorkspace {
             .filter(|id| instances.iter().any(|i| i.id == *id))
     }
 
+    /// The joint whose row a press selected, until a press outside the rows, a view selection or its deletion.
+    pub(crate) fn selected_joint(&self, cx: &ViewCx<'_>) -> Option<Uuid> {
+        let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
+        let view_selects = state.selected_part.is_some() || !state.selected.is_empty();
+        self.selected_joint.filter(|id| {
+            !view_selects && Self::draft(cx).is_none() && Self::assembly(cx).joint(*id).is_some()
+        })
+    }
+
     /// Selects `instance` as a whole part, or nothing.
     pub(crate) fn select_instance(cx: &ViewCx<'_>, instance: Option<Uuid>) {
         cx.viewport
@@ -257,6 +266,7 @@ impl AssemblyWorkspace {
         let mut rows = column![];
         let joints = Self::joints(cx);
         let drafted = Self::draft_joint(cx).map(|j| j.id);
+        let selected = self.selected_joint(cx);
         if joints.is_empty() {
             rows = rows.push(
                 container(
@@ -279,7 +289,8 @@ impl AssemblyWorkspace {
                 } else {
                     icara::RowState::Normal
                 })
-                .on_press(Message::Row(RowMessage::HoverJoint(Some(id))))
+                .selected(selected == Some(id))
+                .on_press(Message::Row(RowMessage::SelectJoint(id)))
                 .on_double_click(Message::Row(RowMessage::EditJoint(id)))
                 .on_right_press(move |at| Message::OpenMenu(target, at));
             let row: iced::Element<'_, Message> = match error {
@@ -292,6 +303,11 @@ impl AssemblyWorkspace {
                     .on_exit(Message::Row(RowMessage::HoverJoint(None))),
             );
         }
+        let rows: iced::Element<'_, Message> = if selected.is_some() {
+            icara::press_outside(rows, Message::Row(RowMessage::EndJointSelection))
+        } else {
+            rows.into()
+        };
         let body = scrollable(container(rows).padding(iced::Padding {
             left: icara::timeline::GUTTER,
             ..iced::Padding::ZERO
@@ -428,7 +444,10 @@ impl AssemblyWorkspace {
         self.menu = None;
         let editable = Self::draft(&cx.read()).is_none();
         match message {
-            RowMessage::Select(id) => Self::select_instance(&cx.read(), Some(id)),
+            RowMessage::Select(id) => {
+                self.selected_joint = None;
+                Self::select_instance(&cx.read(), Some(id));
+            }
             RowMessage::Open(id) => {
                 if let Some(source) = Self::assembly(&cx.read()).instance(id).map(|i| i.source) {
                     if let Some(document) = cx.view.owner_of(source) {
@@ -476,7 +495,16 @@ impl AssemblyWorkspace {
             }
             RowMessage::CancelDelete => self.confirm_delete = None,
             RowMessage::EditJoint(id) => self.edit_joint(cx, id),
+            RowMessage::SelectJoint(id) => {
+                self.hovered_joint = Some(id);
+                self.selected_joint = Some(id);
+                Self::select_instance(&cx.read(), None);
+            }
+            RowMessage::EndJointSelection => self.selected_joint = None,
             RowMessage::DeleteJoint(id) if editable => {
+                if self.selected_joint == Some(id) {
+                    self.selected_joint = None;
+                }
                 Self::commit_tx(cx, AssemblyTransaction::RemoveJoint(id));
             }
             RowMessage::HoverJoint(id) => self.hovered_joint = id,
