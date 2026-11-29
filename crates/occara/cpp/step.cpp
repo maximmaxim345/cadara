@@ -1,11 +1,16 @@
 #include "step.hpp"
+#include <BRepBuilderAPI_Copy.hxx>
+#include <BRepBuilderAPI_Transform.hxx>
 #include <IFSelect_ReturnStatus.hxx>
 #include <STEPCAFControl_Reader.hxx>
+#include <STEPCAFControl_Writer.hxx>
 #include <Standard_Failure.hxx>
 #include <TDF_LabelSequence.hxx>
 #include <TDataStd_Name.hxx>
 #include <TDocStd_Document.hxx>
 #include <TopExp_Explorer.hxx>
+#include <TopTools_MapOfShape.hxx>
+#include <UnitsMethods_LengthUnit.hxx>
 #include <XCAFApp_Application.hxx>
 #include <XCAFDoc_DocumentTool.hxx>
 #include <XCAFDoc_ShapeTool.hxx>
@@ -17,6 +22,11 @@
 namespace occara::step {
 
 namespace {
+
+#if !defined(__wasm__)
+// The XCAF application and the STEP translators share unguarded global state.
+std::mutex translating;
+#endif
 
 std::string label_name(const TDF_Label &label) {
   Handle(TDataStd_Name) name;
@@ -66,9 +76,7 @@ void collect(const TDF_Label &label, const TopLoc_Location &location,
 
 std::unique_ptr<StepModel> read(const std::uint8_t *data, std::size_t len) {
 #if !defined(__wasm__)
-  // The XCAF application and the STEP translator share unguarded global state.
-  static std::mutex reading;
-  const std::lock_guard<std::mutex> lock(reading);
+  const std::lock_guard<std::mutex> lock(translating);
 #endif
   Handle(XCAFApp_Application) app = XCAFApp_Application::GetApplication();
   Handle(TDocStd_Document) document;
@@ -100,6 +108,70 @@ std::unique_ptr<StepModel> read(const std::uint8_t *data, std::size_t len) {
       app->Close(document);
     }
     return nullptr;
+  }
+}
+
+std::vector<std::uint8_t> write(const StepWriter &writer) {
+#if !defined(__wasm__)
+  const std::lock_guard<std::mutex> lock(translating);
+#endif
+  Handle(XCAFApp_Application) app = XCAFApp_Application::GetApplication();
+  Handle(TDocStd_Document) document;
+  try {
+    app->NewDocument("BinXCAF", document);
+    XCAFDoc_DocumentTool::SetLengthUnit(document, 1.0,
+                                        UnitsMethods_LengthUnit_Millimeter);
+    Handle(XCAFDoc_ShapeTool) tool =
+        XCAFDoc_DocumentTool::ShapeTool(document->Main());
+    const auto name = [](const TDF_Label &label, const std::string &text) {
+      TDataStd_Name::Set(label, TCollection_ExtendedString(text.c_str(), true));
+    };
+    std::vector<TDF_Label> labels;
+    TopTools_MapOfShape added;
+    for (const StepProduct &product : writer.products) {
+      if (product.shape.IsNull()) {
+        labels.push_back(tool->NewShape());
+      } else {
+        TopoDS_Shape shape = product.shape;
+        if (!shape.Location().IsIdentity()) {
+          // The translator names no product of a located shape, so the location moves into the geometry.
+          shape = BRepBuilderAPI_Transform(shape.Located(TopLoc_Location()),
+                                           shape.Location().Transformation(), true)
+                      .Shape();
+        } else if (!added.Add(shape)) {
+          // The translator writes one product per shape, so a repeated shape is copied to keep its name.
+          shape = BRepBuilderAPI_Copy(shape).Shape();
+        }
+        labels.push_back(tool->AddShape(shape, false, false));
+      }
+      name(labels.back(), product.name);
+    }
+    for (std::size_t i = 0; i < writer.products.size(); ++i) {
+      for (const auto &[placed, trsf] : writer.products[i].components) {
+        name(tool->AddComponent(labels[i], labels[placed],
+                                TopLoc_Location(trsf)),
+             writer.products[placed].name);
+      }
+    }
+    tool->UpdateAssemblies();
+    STEPCAFControl_Writer step;
+    step.SetColorMode(false);
+    step.SetLayerMode(false);
+    step.SetNameMode(true);
+    std::ostringstream stream;
+    const bool written = step.Transfer(document, STEPControl_AsIs) &&
+                         step.WriteStream(stream) == IFSelect_RetDone;
+    app->Close(document);
+    if (!written) {
+      return {};
+    }
+    const std::string bytes = stream.str();
+    return {bytes.begin(), bytes.end()};
+  } catch (const Standard_Failure &) {
+    if (!document.IsNull()) {
+      app->Close(document);
+    }
+    return {};
   }
 }
 

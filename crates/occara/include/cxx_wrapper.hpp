@@ -1196,6 +1196,46 @@ inline std::size_t StepModel_skipped(const StepModel& model) {
     return model.skipped;
 }
 
+inline std::unique_ptr<StepWriter> StepWriter_new() {
+    return std::make_unique<StepWriter>();
+}
+
+inline std::size_t StepWriter_part(StepWriter& writer, rust::Str name, const occara::shape::Shape& shape) {
+    writer.products.push_back(StepProduct{std::string(name), shape.shape, {}});
+    return writer.products.size() - 1;
+}
+
+inline std::size_t StepWriter_assembly(StepWriter& writer, rust::Str name) {
+    writer.products.push_back(StepProduct{std::string(name), TopoDS_Shape(), {}});
+    return writer.products.size() - 1;
+}
+
+// Returns false when an index is out of range or the rows are no rigid placement.
+inline bool StepWriter_place(StepWriter& writer, std::size_t assembly, std::size_t product,
+                             rust::Slice<const double> rows) {
+    if (assembly >= writer.products.size() || product >= writer.products.size() ||
+        rows.size() != 12) {
+        return false;
+    }
+    try {
+        gp_Trsf trsf;
+        trsf.SetValues(rows[0], rows[1], rows[2], rows[3], rows[4], rows[5], rows[6], rows[7],
+                       rows[8], rows[9], rows[10], rows[11]);
+        writer.products[assembly].components.emplace_back(product, trsf);
+        return true;
+    } catch (const Standard_Failure&) {
+        return false;
+    }
+}
+
+inline rust::Vec<std::uint8_t> StepWriter_write(const StepWriter& writer) {
+    rust::Vec<std::uint8_t> bytes;
+    for (const std::uint8_t byte : write(writer)) {
+        bytes.push_back(byte);
+    }
+    return bytes;
+}
+
 } // namespace step
 } // namespace occara
 

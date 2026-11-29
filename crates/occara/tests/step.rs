@@ -1,37 +1,74 @@
 use wasm_bindgen_test::*;
 
-#[cfg(not(target_arch = "wasm32"))]
-#[test]
-fn written_solids_read_back_in_place() {
-    use occara::geom::{Direction, Point};
-    use occara::shape::{Compound, Shape};
+#[wasm_bindgen_test(unsupported = test)]
+fn written_products_read_back_named_and_in_place() {
+    use occara::geom::{Direction, Point, Transformation, Vector};
+    use occara::shape::Shape;
+    use occara::step::{Content, Product, IDENTITY};
 
-    let near = Point::new(0.0, 0.0, 0.0).plane_axis_with(&Direction::z());
-    let far = Point::new(10.0, 0.0, 0.0).plane_axis_with(&Direction::z());
-    let compound = Compound::builder()
-        .add(&Shape::cylinder(&near, 1.0, 2.0))
-        .add(&Shape::cylinder(&far, 2.0, 1.0))
-        .build();
-    let dir = std::env::temp_dir().join(format!("occara_step_read_{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    let path = dir.join("two.step");
-    compound.write_step(&path).unwrap();
-    let bytes = std::fs::read(&path).unwrap();
-    std::fs::remove_dir_all(&dir).ok();
+    wasm_libc::init();
+    let origin = Point::new(0.0, 0.0, 0.0).plane_axis_with(&Direction::z());
+    let part = |name: &str, radius: f64| Product {
+        name: name.into(),
+        content: Content::Part(Shape::cylinder(&origin, radius, 2.0)),
+    };
+    let turned_and_moved = [
+        [0.0, -1.0, 0.0, 10.0],
+        [1.0, 0.0, 0.0, 0.0],
+        [0.0, 0.0, 1.0, 5.0],
+    ];
+    let leg = Product {
+        name: "Leg (2)".into(),
+        content: Content::Assembly(vec![(IDENTITY, part("Füße & <Rad>", 2.0))]),
+    };
+    let moved = Shape::cylinder(&origin, 1.5, 2.0)
+        .moved_op(&Transformation::translation(&Vector::new(30.0, 0.0, 0.0)))
+        .shape()
+        .unwrap();
+    let table = Product {
+        name: "Table".into(),
+        content: Content::Assembly(vec![
+            (IDENTITY, part("Top", 1.0)),
+            (turned_and_moved, leg),
+            (
+                IDENTITY,
+                Product {
+                    name: "Moved".into(),
+                    content: Content::Part(moved),
+                },
+            ),
+        ]),
+    };
+    let bytes = occara::step::write(&table).unwrap();
 
     let model = occara::step::read(&bytes).unwrap();
-    assert_eq!(model.solids.len(), 2);
-    assert_eq!(model.skipped, 0);
-    assert!(model.solids.iter().all(|s| s.name.is_none()));
-    let mut solids: Vec<(f64, f64)> = model
+    let mut solids: Vec<(Option<String>, [f64; 3])> = model
         .solids
         .iter()
-        .map(|s| (s.shape.bounding_box().unwrap().0[0], s.shape.mass()))
+        .map(|s| (s.name.clone(), s.shape.bounding_box().unwrap().0))
         .collect();
-    solids.sort_by(|a, b| a.0.total_cmp(&b.0));
-    assert!((solids[0].0 + 1.0).abs() < 1e-6, "{solids:?}");
-    assert!((solids[0].1 - 2.0 * std::f64::consts::PI).abs() < 1e-6);
-    assert!((solids[1].0 - 8.0).abs() < 1e-6, "{solids:?}");
+    solids.sort_by(|a, b| a.1[0].total_cmp(&b.1[0]));
+    let expected = [
+        ("Top", [-1.0, -1.0, 0.0]),
+        ("Füße & <Rad>", [8.0, -2.0, 5.0]),
+        ("Moved", [28.5, -1.5, 0.0]),
+    ];
+    assert_eq!(solids.len(), expected.len(), "{solids:?}");
+    for ((name, min), (expected_name, expected_min)) in solids.iter().zip(expected) {
+        assert_eq!(name.as_deref(), Some(expected_name), "{solids:?}");
+        for (min, expected) in min.iter().zip(expected_min) {
+            assert!((min - expected).abs() < 1e-6, "{solids:?}");
+        }
+    }
+    assert!(
+        bytes.is_ascii(),
+        "names outside ASCII are written as directives"
+    );
+    let text = String::from_utf8_lossy(&bytes);
+    assert!(
+        text.contains("'Table'") && text.contains("'Leg (2)'"),
+        "{text}"
+    );
 }
 
 #[wasm_bindgen_test(unsupported = test)]

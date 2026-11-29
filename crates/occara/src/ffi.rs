@@ -673,6 +673,23 @@ pub mod ffi {
         fn StepModel_name(model: &StepModel, index: usize) -> String;
         #[namespace = "occara::step"]
         fn StepModel_skipped(model: &StepModel) -> usize;
+        #[namespace = "occara::step"]
+        type StepWriter;
+        #[namespace = "occara::step"]
+        fn StepWriter_new() -> UniquePtr<StepWriter>;
+        #[namespace = "occara::step"]
+        fn StepWriter_part(writer: Pin<&mut StepWriter>, name: &str, shape: &Shape) -> usize;
+        #[namespace = "occara::step"]
+        fn StepWriter_assembly(writer: Pin<&mut StepWriter>, name: &str) -> usize;
+        #[namespace = "occara::step"]
+        fn StepWriter_place(
+            writer: Pin<&mut StepWriter>,
+            assembly: usize,
+            product: usize,
+            rows: &[f64],
+        ) -> bool;
+        #[namespace = "occara::step"]
+        fn StepWriter_write(writer: &StepWriter) -> Vec<u8>;
 
         // MakeBottle function (in global namespace, returns occara::shape::Shape)
         fn MakeBottle_wrapper(theWidth: f64, theHeight: f64, theThickness: f64)
