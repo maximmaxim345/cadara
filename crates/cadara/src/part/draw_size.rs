@@ -55,7 +55,7 @@ impl PartWorkspace {
         cx.viewport
             .state
             .plugin_state::<ModelingViewportState>()
-            .map_or_default(|s| s.tool_state.sizes)
+            .map_or_default(|s| s.tool_state.sizes.clone())
     }
 
     pub(crate) fn update_draw_size(

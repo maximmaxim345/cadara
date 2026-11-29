@@ -200,17 +200,25 @@ impl ViewportCache {
 #[derive(Default, Debug)]
 pub struct ViewportPipelineState {
     state: Option<Box<dyn computegraph::SendSyncAny>>,
+    /// A shared copy of `state` handed to readers until the state changes.
+    snapshot: Option<Arc<dyn std::any::Any + Send + Sync>>,
     prev_project_view: Option<Arc<ProjectView>>,
     scenegraph_cache: ViewportCache,
     pipeline_cache: ViewportCache,
 }
 
 impl ViewportPipelineState {
-    /// Returns a clone of the plugin state, `None` before the first update or
-    /// on a type mismatch.
-    #[must_use]
-    pub fn plugin_state<T: Clone + 'static>(&self) -> Option<T> {
-        self.state.as_ref()?.as_any().downcast_ref::<T>().cloned()
+    /// Returns the plugin state as it is now, `None` before the first update or
+    /// on a type mismatch. Reads share one copy until the state changes.
+    pub fn plugin_state<T: Clone + Send + Sync + 'static>(&mut self) -> Option<Arc<T>> {
+        if let Some(snapshot) = self.snapshot.clone() {
+            if let Ok(snapshot) = snapshot.downcast::<T>() {
+                return Some(snapshot);
+            }
+        }
+        let snapshot = Arc::new(self.state.as_ref()?.as_any().downcast_ref::<T>()?.clone());
+        self.snapshot = Some(snapshot.clone());
+        Some(snapshot)
     }
 
     /// Runs `f` on the plugin state. `None` before the first update or on a
@@ -219,7 +227,9 @@ impl ViewportPipelineState {
         &mut self,
         f: impl FnOnce(&mut T) -> R,
     ) -> Option<R> {
-        self.state.as_mut()?.as_mut_any().downcast_mut::<T>().map(f)
+        let state = self.state.as_mut()?.as_mut_any().downcast_mut::<T>()?;
+        self.snapshot = None;
+        Some(f(state))
     }
 }
 
@@ -850,6 +860,9 @@ impl ViewportPipeline {
         state.scenegraph_cache.metadata = Some(cache_metadata);
 
         let changed = created || previous.is_none_or(|p| !(scene.state_eq)(&*p, &*result));
+        if changed {
+            state.snapshot = None;
+        }
         state.state = Some(result);
         Ok(changed)
     }

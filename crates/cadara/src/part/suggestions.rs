@@ -469,7 +469,7 @@ impl PartWorkspace {
                         .viewport
                         .state
                         .plugin_state::<ModelingViewportState>()?;
-                    let error = state.step_errors.into_iter().find(|e| e.step == id)?;
+                    let error = state.step_errors.iter().find(|e| e.step == id)?;
                     self.failed_input(&read, &error.error, &step)?.1
                 });
                 if let Some(repair) = repair {

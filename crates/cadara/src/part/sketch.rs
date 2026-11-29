@@ -153,7 +153,7 @@ impl PartWorkspace {
             .viewport
             .state
             .plugin_state::<ModelingViewportState>()
-            .map_or_default(|s| s.sketch_selection);
+            .map_or_default(|s| s.sketch_selection.clone());
         self.notify_copies(&sketch, &selection);
         let changes: Vec<SketchChange> = selection
             .iter()

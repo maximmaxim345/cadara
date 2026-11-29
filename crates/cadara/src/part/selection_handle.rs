@@ -73,7 +73,7 @@ impl PartWorkspace {
                 .viewport
                 .state
                 .plugin_state::<ModelingViewportState>()
-                .map(|s| (s.selected, s.picked_regions))
+                .map(|s| (s.selected.clone(), s.picked_regions.clone()))
             else {
                 return;
             };

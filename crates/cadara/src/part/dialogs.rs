@@ -35,10 +35,10 @@ impl PartWorkspace {
             .plugin_state::<ModelingViewportState>()
             .and_then(|s| {
                 s.step_warnings
-                    .into_iter()
+                    .iter()
                     .find(|w| w.step == step_id && w.accept.is_some())
+                    .and_then(|w| w.accept.clone())
             })
-            .and_then(|w| w.accept)
         else {
             return;
         };
@@ -78,7 +78,7 @@ impl PartWorkspace {
             .viewport
             .state
             .plugin_state::<ModelingViewportState>()
-            .map_or_default(|s| (s.step_errors, s.step_warnings));
+            .map_or_default(|s| (s.step_errors.clone(), s.step_warnings.clone()));
         let mut lines = Vec::new();
         for error in errors
             .into_iter()

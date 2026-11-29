@@ -101,15 +101,14 @@ pub struct ViewportState {
 }
 
 impl ViewportState {
-    /// Returns a clone of the plugin state, `None` before the first update or
-    /// on a type mismatch.
+    /// Returns the plugin state as it is now, `None` before the first update or
+    /// on a type mismatch. Reads share one copy until the state changes.
     ///
     /// # Panics
     /// Panics when the state mutex is poisoned.
     #[must_use]
-    pub fn plugin_state<T: Clone + 'static>(&self) -> Option<T> {
-        let guard = self.state.lock().unwrap();
-        guard.plugin_state()
+    pub fn plugin_state<T: Clone + Send + Sync + 'static>(&self) -> Option<Arc<T>> {
+        self.state.lock().unwrap().plugin_state()
     }
 
     /// Runs `f` on the plugin state. `None` before the first update or on a

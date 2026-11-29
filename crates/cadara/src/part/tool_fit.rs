@@ -71,7 +71,7 @@ impl PartWorkspace {
     /// How the shown document and the current selection fit each tool of the toolbar.
     pub(crate) fn tool_fits(&self, cx: &ViewCx<'_>) -> Vec<(StepKind, ToolFit)> {
         let state = cx.viewport.state.plugin_state::<ModelingViewportState>();
-        let picks = state.as_ref().map(crate::part::selection::pick_snapshot);
+        let picks = state.as_deref().map(crate::part::selection::pick_snapshot);
         let model = Self::shown_model(cx).map(|m| std::sync::Arc::downgrade(&m));
         let mut cache = self.tool_fits.borrow_mut();
         let current = cache.view.ptr_eq(&std::sync::Arc::downgrade(cx.view))

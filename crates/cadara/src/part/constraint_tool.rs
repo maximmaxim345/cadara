@@ -136,7 +136,7 @@ impl PartWorkspace {
             .viewport
             .state
             .plugin_state::<ModelingViewportState>()
-            .map_or_default(|s| s.sketch_conflicts);
+            .map_or_default(|s| s.sketch_conflicts.clone());
         if let Some(notice) = &self.sketch_notice {
             conflicts.extend(&notice.conflicts);
         }
@@ -175,7 +175,7 @@ impl PartWorkspace {
         cx.viewport
             .state
             .plugin_state::<ModelingViewportState>()
-            .map_or_default(|s| (s.sketch_selection, s.constraint_picks))
+            .map_or_default(|s| (s.sketch_selection.clone(), s.constraint_picks.clone()))
     }
 
     /// The model vertices and edges the constraint picks can take, stored by the constraint that uses them.
@@ -183,7 +183,7 @@ impl PartWorkspace {
         cx.viewport
             .state
             .plugin_state::<ModelingViewportState>()
-            .map_or_default(|s| s.model_picks)
+            .map_or_default(|s| s.model_picks.clone())
     }
 
     fn set_sketch_picks(cx: &ViewCx<'_>, selection: Vec<SketchPick>, picks: Vec<SketchPick>) {
@@ -474,19 +474,22 @@ impl PartWorkspace {
             bottom: 0.0,
         };
         let drag = state.point_drag.as_ref().filter(|_| state.dragging);
-        let hints: Vec<(Icon, bool)> = match drag {
-            Some(drag) => drag
-                .held
-                .iter()
-                .filter_map(|(id, c)| Some((glyph_icon(c, true)?, drag.dropping.contains(id))))
-                .collect(),
-            None => state
-                .tool_state
-                .hints
-                .iter()
-                .filter_map(|c| Some((glyph_icon(c, true)?, false)))
-                .collect(),
-        };
+        let hints: Vec<(Icon, bool)> = drag.map_or_else(
+            || {
+                state
+                    .tool_state
+                    .hints
+                    .iter()
+                    .filter_map(|c| Some((glyph_icon(c, true)?, false)))
+                    .collect()
+            },
+            |drag| {
+                drag.held
+                    .iter()
+                    .filter_map(|(id, c)| Some((glyph_icon(c, true)?, drag.dropping.contains(id))))
+                    .collect()
+            },
+        );
         let mut tips: Vec<iced::Element<'a, Message>> = vec![];
         if !hints.is_empty() {
             tips.push(

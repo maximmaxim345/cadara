@@ -99,5 +99,17 @@ fn only_events_changing_the_state_publish() {
     );
     assert!(!publishes(&viewport, moved));
     assert!(publishes(&viewport, pressed));
-    assert_eq!(viewport.state.plugin_state::<u32>(), Some(1));
+    assert_eq!(viewport.state.plugin_state::<u32>().as_deref(), Some(&1));
+}
+
+#[test]
+fn reads_follow_every_change_of_the_state() {
+    let viewport = viewport_with(ViewportPlugin::new(PressCounterPlugin).unwrap());
+    let pressed = iced::mouse::Event::ButtonPressed(iced::mouse::Button::Left);
+    publishes(&viewport, pressed);
+    assert_eq!(viewport.state.plugin_state::<u32>().as_deref(), Some(&1));
+    publishes(&viewport, pressed);
+    assert_eq!(viewport.state.plugin_state::<u32>().as_deref(), Some(&2));
+    viewport.state.with_plugin_state_mut(|s: &mut u32| *s = 7);
+    assert_eq!(viewport.state.plugin_state::<u32>().as_deref(), Some(&7));
 }

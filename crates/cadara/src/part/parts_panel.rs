@@ -38,7 +38,7 @@ impl PartWorkspace {
         cx.viewport
             .state
             .plugin_state::<ModelingViewportState>()
-            .and_then(|s| s.model)
+            .and_then(|s| s.model.clone())
             .and_then(|model| {
                 model
                     .0
@@ -55,7 +55,7 @@ impl PartWorkspace {
         cx.viewport
             .state
             .plugin_state::<ModelingViewportState>()
-            .map_or_default(|s| s.parts)
+            .map_or_default(|s| s.parts.clone())
     }
 
     /// Shows or hides a step or part as `change` says, saving the choice for
@@ -189,7 +189,11 @@ impl PartWorkspace {
         let Some(state) = cx.viewport.state.plugin_state::<ModelingViewportState>() else {
             return Vec::new();
         };
-        let Some(model) = state.model.filter(|_| state.pick_mode == PickMode::Normal) else {
+        let Some(model) = state
+            .model
+            .as_ref()
+            .filter(|_| state.pick_mode == PickMode::Normal)
+        else {
             return Vec::new();
         };
         state

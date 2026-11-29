@@ -183,7 +183,7 @@ impl PartWorkspace {
                     .viewport
                     .state
                     .plugin_state::<ModelingViewportState>()
-                    .map(|s| s.selected);
+                    .map(|s| s.selected.clone());
                 self.release_fields(cx);
             }
         }

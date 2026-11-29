@@ -48,7 +48,8 @@ impl PartWorkspace {
             .viewport
             .state
             .plugin_state::<ModelingViewportState>()?
-            .pick_list?;
+            .pick_list
+            .clone()?;
         let items: Vec<icara::MenuItem<Message>> = list
             .candidates
             .iter()
@@ -82,7 +83,8 @@ impl PartWorkspace {
             .viewport
             .state
             .plugin_state::<ModelingViewportState>()?
-            .model?;
+            .model
+            .clone()?;
         Some(model.0.body_of_face(face)?.id.clone())
     }
 

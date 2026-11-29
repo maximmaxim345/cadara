@@ -116,7 +116,7 @@ impl Analysis {
             .cloned()
             .collect();
         picks.extend(current.into_iter().filter(|p| !tool.picks.contains(p)));
-        let model = state.model;
+        let model = state.model.clone();
         let mut dropped: Vec<Pick> = picks.drain(..picks.len().saturating_sub(2)).collect();
         let unchanged = picks == tool.picks && model == tool.measured;
         let mut targets = Vec::new();

@@ -100,7 +100,7 @@ impl PartWorkspace {
             .viewport
             .state
             .plugin_state::<ModelingViewportState>()
-            .map_or_default(|s| s.sketch_conflicts);
+            .map_or_default(|s| s.sketch_conflicts.clone());
         if conflicts.is_empty() {
             return self.step_status(cx, step);
         }

@@ -1666,7 +1666,7 @@ impl PartWorkspace {
         if self.read_picks.as_ref() == Some(&picks) {
             return;
         }
-        let mut read = state.clone();
+        let mut read = (*state).clone();
         // A previewed draft shows its own faces and edges, which cannot be its inputs.
         read.selected.retain(|p| p.name.step != draft.step.id);
         let mut operation = draft.step.operation.clone();
@@ -1706,7 +1706,7 @@ impl PartWorkspace {
             },
         );
         self.read_picks = Some(pick_snapshot(&read));
-        if read != state {
+        if read != *state {
             cx.viewport
                 .state
                 .with_plugin_state_mut(|s: &mut ModelingViewportState| *s = read);
