@@ -441,12 +441,14 @@ impl PickField {
     }
 
     /// Keeps the picks a click into the field could make. Faces stand for their
-    /// edges in an edge field, and the selected body row for its faces in a body field.
+    /// edges in an edge field, the selected body row for its faces in a body field
+    /// and the selected Design tree row for its face `row_face` in the Features field.
     fn admit(
         self,
         operation: &ModelingOperation,
         picks: &mut ModelingViewportState,
         body: Option<&BodyId>,
+        row_face: Option<&TopoRef>,
         context: &ReadContext,
         boundary_edges: &dyn Fn(&[Fingerprint]) -> Vec<TopoRef>,
     ) {
@@ -478,6 +480,9 @@ impl PickField {
                     .iter()
                     .map(|face| to_pick(face, SubshapeKind::Face)),
             );
+        }
+        if let (Self::Features, Some(face)) = (self, row_face) {
+            picks.selected.insert(to_pick(face, SubshapeKind::Face));
         }
         picks.selected.retain(|p| match mode {
             PickMode::Edges => p.kind == SubshapeKind::Edge,
@@ -674,6 +679,8 @@ pub struct Preselection {
     picks: ModelingViewportState,
     /// The body whose Parts row is selected.
     body: Option<BodyId>,
+    /// The step whose Design tree row is selected.
+    row: Option<Uuid>,
 }
 
 impl Preselection {
@@ -696,6 +703,7 @@ impl Preselection {
                 ..ModelingViewportState::default()
             },
             body,
+            row: None,
         }
     }
 
@@ -715,13 +723,22 @@ impl Preselection {
         self.body.as_ref()
     }
 
+    /// Adds the step of the selected Design tree row, whose feature seeds the Features field.
+    #[must_use]
+    pub const fn with_row(mut self, row: Option<Uuid>) -> Self {
+        self.row = row;
+        self
+    }
+
     /// Fills the pick fields of `operation` in dialog order, each with the picks
-    /// it holds that no earlier field took. `true` when a field took one.
+    /// it holds that no earlier field took. `row_face` is a face of the selected
+    /// Design tree row's step. `true` when a field took one.
     fn fill(
         &self,
         operation: &mut ModelingOperation,
         context: &ReadContext,
         boundary_edges: &dyn Fn(&[Fingerprint]) -> Vec<TopoRef>,
+        mut row_face: Option<&TopoRef>,
     ) -> Filled {
         let mut left = self.picks.clone();
         let mut body = self.body.clone();
@@ -732,6 +749,7 @@ impl Preselection {
                 operation,
                 &mut picks,
                 body.as_ref(),
+                row_face,
                 context,
                 boundary_edges,
             );
@@ -766,6 +784,9 @@ impl Preselection {
                 .retain(|p| !picks.picked_snaps.contains(p));
             if matches!(field, PickField::Bodies | PickField::MoveBody) {
                 body = None;
+            }
+            if field == PickField::Features {
+                row_face = None;
             }
         }
         Filled {
@@ -1357,11 +1378,12 @@ impl PartWorkspace {
         operation: &mut ModelingOperation,
         id: Uuid,
     ) -> Filled {
-        if preselection.no_picks() && preselection.body().is_none() {
+        if preselection.no_picks() && preselection.body().is_none() && preselection.row.is_none() {
             return Filled::default();
         }
         let model =
             Self::shown_model(cx).unwrap_or_else(|| std::sync::Arc::new(Self::build_session(cx)));
+        let row_face = preselection.row.and_then(|step| model.face_of_step(step));
         let steps = Self::steps(cx);
         let face_frame = |reference: &TopoRef, hint: &PlaneFrame| model.face_frame(reference, hint);
         let body_of = |face: &TopoName| model.body_of_face(face).cloned();
@@ -1385,6 +1407,7 @@ impl PartWorkspace {
                 body_faces: &body_faces,
             },
             &|faces| model.face_boundary_edges(faces),
+            row_face.as_ref(),
         )
     }
 

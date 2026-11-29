@@ -68,7 +68,7 @@ pub struct Timeline<'a, Message> {
     marks: Vec<RailMark>,
     on_cursor_drag: Option<Box<dyn Fn(usize) -> Message + 'a>>,
     on_cursor_drop: Option<Message>,
-    on_press_outside: Option<Message>,
+    on_press_outside: Option<Box<dyn Fn(Point) -> Message + 'a>>,
     on_reorder: Option<Reorder<'a, Message>>,
     on_pick_up: Option<Message>,
 }
@@ -88,10 +88,10 @@ impl<'a, Message> Timeline<'a, Message> {
         self
     }
 
-    /// Sends `message` on a press anywhere outside the timeline.
+    /// Sends `on_press(at)` on a press anywhere outside the timeline.
     #[must_use]
-    pub fn on_press_outside(mut self, message: Message) -> Self {
-        self.on_press_outside = Some(message);
+    pub fn on_press_outside(mut self, on_press: impl Fn(Point) -> Message + 'a) -> Self {
+        self.on_press_outside = Some(Box::new(on_press));
         self
     }
 
@@ -584,10 +584,11 @@ impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for Timeline<'
         viewport: &Rectangle,
     ) {
         let pointer = Pointer::from_event(event, cursor);
-        if let Some(message) = &self.on_press_outside {
-            if pointer.is_some_and(|p| p.phase == Phase::Press) && !cursor.is_over(layout.bounds())
+        if let Some(on_press) = &self.on_press_outside {
+            if let Some(p) =
+                pointer.filter(|p| p.phase == Phase::Press && !cursor.is_over(layout.bounds()))
             {
-                shell.publish(message.clone());
+                shell.publish(on_press(p.position));
             }
         }
         let dragging = tree.state.downcast_ref::<State>().dragging;

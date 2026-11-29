@@ -207,6 +207,7 @@ impl PartWorkspace {
         if crate::part::draft::uses_draft(&operation) {
             let preselection = self.preselection(&cx.read());
             self.body_selected = None;
+            self.tree_selected = None;
             Self::pick_bodies(&preselection, &mut operation);
             self.add_draft_step(
                 cx,
@@ -570,6 +571,7 @@ impl PartWorkspace {
             .state
             .plugin_state::<ModelingViewportState>()
             .map_or_default(|s| Preselection::of(&s, self.body_selected.clone()))
+            .with_row(self.tree_selected)
     }
 
     /// A pattern copies the selected body row's body while no face is picked.

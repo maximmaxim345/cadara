@@ -254,9 +254,15 @@ impl PartWorkspace {
                             || !s.picked_regions.is_empty()
                             || !s.picked_curves.is_empty()))
             });
-        if has_selection || self.selected_constraint.is_some() || self.body_selected.is_some() {
+        let row_selected = model_picks && self.tree_selected.is_some();
+        if has_selection
+            || row_selected
+            || self.selected_constraint.is_some()
+            || self.body_selected.is_some()
+        {
             if model_picks {
                 self.release_fields(&cx.read());
+                self.tree_selected = None;
             }
             self.body_selected = None;
             cx.viewport

@@ -62,6 +62,8 @@ const fn has_eye(kind: StepKind) -> bool {
 pub enum StepMessage {
     SelectRow(Uuid),
     ClearRowSelection,
+    /// A press outside the timeline, at this window position.
+    PressOutside(iced::Point),
     EditStep(Uuid),
     /// The timeline cursor was dragged to the gap after this many steps.
     CursorDrag(usize),
@@ -181,6 +183,12 @@ impl PartWorkspace {
                 self.tree_focused = true;
                 self.clear_parameter_selection();
                 self.select_row_sketch(&cx.read());
+            }
+            StepMessage::PressOutside(at) => {
+                // A press on the toolbar keeps the row selected for the tool it opens.
+                let row = self.tree_selected.filter(|_| at.y < cx.layout.top);
+                self.blur_tree();
+                self.tree_selected = row;
             }
             StepMessage::StartRename(target) => {
                 self.menu = None;
@@ -741,7 +749,8 @@ impl PartWorkspace {
         } else if draft_index.is_none() && cursor == steps.len() {
             rows.push(cursor_row());
         }
-        let mut timeline = icara::timeline(rows).on_press_outside(Message::Blur);
+        let mut timeline = icara::timeline(rows)
+            .on_press_outside(|at| Message::Step(StepMessage::PressOutside(at)));
         if draft.is_none() && !steps.is_empty() {
             let design = Self::persistent(cx).clone();
             timeline = timeline

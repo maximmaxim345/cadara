@@ -836,7 +836,9 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   (`selection::Preselection`): each field in dialog order takes the picks it
   can hold that no earlier field took, picks no field holds are ignored.
   Faces stand for their edges in Fillet and Chamfer, a selected Parts row
-  for its body in Pattern (which then copies Bodies) and Move, Extrude
+  for its body in Pattern (which then copies Bodies) and Move, a selected
+  Design tree row for its feature in Pattern's Features (a press on the
+  toolbar keeps the row selected, a press elsewhere or Esc ends it), Extrude
   takes selected regions over faces, and a sketch Mirror takes a selected
   construction line as its mirror line. The selection, the Parts row included,
   ends once the tool opens. The dialog then picks into its first empty
