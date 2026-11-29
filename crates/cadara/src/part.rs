@@ -90,6 +90,8 @@ pub struct PartWorkspace {
     tree_selected: Option<Uuid>,
     /// Body row selected in the Parts panel.
     body_selected: Option<modeling_module::body::BodyId>,
+    /// The view offers the origin planes of an empty part without a tool.
+    origin_planes: bool,
     /// The Design panel takes the tree keys, set by a press inside it.
     tree_focused: bool,
     /// Inline rename in progress in the timeline.
@@ -180,6 +182,7 @@ impl PartWorkspace {
             calibration: None,
             tree_selected: None,
             body_selected: None,
+            origin_planes: false,
             tree_focused: false,
             renaming: None,
             analysis: crate::analysis::Analysis::default(),

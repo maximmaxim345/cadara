@@ -258,6 +258,7 @@ impl PartWorkspace {
                     || (model_picks
                         && (!s.selected.is_empty()
                             || s.selected_sketch.is_some()
+                            || (self.origin_planes && s.held_plane.is_some())
                             || !s.picked_regions.is_empty()
                             || !s.picked_curves.is_empty()))
             });

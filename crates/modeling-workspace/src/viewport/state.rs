@@ -294,6 +294,8 @@ pub struct ModelingViewportState {
     pub hidden_datums: Vec<Uuid>,
     /// Plane clicked while choosing a sketch plane, drained by the application.
     pub plane_picked: Option<PlaneCandidate>,
+    /// A click while choosing a plane hit none, drained by the application.
+    pub plane_missed: bool,
     /// The plane a plane field holds, drawn while it picks another, set by the application.
     pub held_plane: Option<PlaneCandidate>,
     /// Axis candidate under the cursor while an axis field picks.

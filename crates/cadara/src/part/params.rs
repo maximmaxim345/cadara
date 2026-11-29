@@ -205,6 +205,12 @@ impl PartWorkspace {
             sketch.plane = plane.clone();
         }
         if crate::part::draft::uses_draft(&operation) {
+            let held = cx
+                .viewport
+                .state
+                .plugin_state::<ModelingViewportState>()
+                .and_then(|state| self.selected_plane(&cx.read(), &state))
+                .map(SketchPlane::World);
             let preselection = self.preselection(&cx.read());
             self.body_selected = None;
             self.tree_selected = None;
@@ -224,6 +230,11 @@ impl PartWorkspace {
                     .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                         s.selected.clear();
                     });
+            }
+            if let (Some(plane), StepKind::Sketch | StepKind::Datum | StepKind::Image) =
+                (held, kind)
+            {
+                self.update_params(cx, &DraftMessage::SetPlane(plane));
             }
             return;
         }

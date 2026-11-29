@@ -90,14 +90,29 @@ impl PartWorkspace {
 
     /// Applies a plane clicked in the view.
     pub(crate) fn apply_plane_pick(&mut self, cx: &mut Cx<'_>) {
+        let origin_planes = self.origin_planes && self.plane_pick.is_none();
         let Some(candidate) = cx
             .viewport
             .state
-            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.plane_picked.take())
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                let picked = s.plane_picked.take();
+                if std::mem::take(&mut s.plane_missed) && origin_planes {
+                    s.held_plane = None;
+                }
+                picked
+            })
             .flatten()
         else {
             return;
         };
+        if origin_planes {
+            cx.viewport
+                .state
+                .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                    s.held_plane = (s.held_plane.as_ref() != Some(&candidate)).then_some(candidate);
+                });
+            return;
+        }
         let draft = Self::draft(&cx.read()).map(|d| d.step.id);
         let plane = match candidate {
             // A previewed draft shows its own datum and faces, which cannot be its inputs.
@@ -112,6 +127,37 @@ impl PartWorkspace {
             return;
         }
         self.choose_sketch_plane(cx, plane);
+    }
+
+    /// Offers the origin planes in the view of a part with no steps while nothing else picks.
+    pub(crate) fn sync_origin_planes(&mut self, cx: &ViewCx<'_>) {
+        let offer = Self::steps(cx).is_empty()
+            && Self::draft(cx).is_none()
+            && self.plane_pick.is_none()
+            && self.active_field.is_none()
+            && !self.analysis.measuring()
+            && !self.analysis.section_shown();
+        if offer == self.origin_planes {
+            return;
+        }
+        cx.viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                match (offer, s.pick_mode) {
+                    (true, PickMode::Normal) => s.pick_mode = PickMode::Plane,
+                    (true, _) => return,
+                    // A sketch plane picker or a Plane field keeps the mode and the plane it holds.
+                    (false, PickMode::Plane)
+                        if self.plane_pick.is_none() && self.active_field.is_none() =>
+                    {
+                        s.pick_mode = PickMode::Normal;
+                        s.held_plane = None;
+                        s.plane_hover = None;
+                    }
+                    (false, _) => {}
+                }
+                self.origin_planes = offer;
+            });
     }
 
     /// Places the drafted sketch on `plane` and continues sketching on it.

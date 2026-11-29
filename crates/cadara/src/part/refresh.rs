@@ -117,6 +117,7 @@ impl PartWorkspace {
                 units,
                 |view, data| cache.built(view, data).ok(),
             );
+        self.sync_origin_planes(&cx.read());
         self.apply_plane_pick(cx);
         self.apply_axis_pick(cx);
         self.apply_manipulator_moves(cx);

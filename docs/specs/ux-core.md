@@ -385,29 +385,46 @@ suggestion bar can never disagree with the toolbar.
 
 Each kind of selection has a fixed list of candidates in order. A candidate
 shows only when its tool's fit is `Complete`, so every suggestion opens
-with its inputs filled. The first three that pass show, the rest are in
-the gallery behind `More`. Non-step actions (Measure, Hide, Ground, constraints) have their own
-checks.
+with its inputs filled. The first five candidates that pass show on Wide
+and Medium, the first three on Compact and Phone, the rest are in the
+gallery behind `More`. Non-step actions (Measure, Hide, Ground,
+constraints) have their own checks.
 
 | Selection | Candidates in order |
 |---|---|
-| Nothing, empty part | Sketch on XY, Sketch on XZ, Sketch on YZ |
+| Nothing, empty part | Sketch (opens the plane picker) |
+| Nothing, a part with bodies | Sketch |
+| An origin plane | Sketch on it, Datum |
 | One flat face | Extrude, Sketch on face, Shell with this face open, Measure |
 | Several flat faces | Extrude, Shell with these faces open, Measure (two faces) |
-| Two faces on different parts (assembly) | Joint, Measure |
 | A curved face | Fillet its edges, Shell with this face open, Measure |
 | One straight edge | Fillet, Chamfer, Measure |
 | A circular edge | Fillet, Circular pattern around its axis, Measure |
 | Several edges | Fillet, Chamfer |
 | A body (Parts row) | Move, Pattern, Hide |
 | Sketch regions (outside sketch mode) | Extrude, Revolve (when the sketch has a line), Edit sketch |
-| An inserted part without joints | Joint, Ground |
 | A step row with an error | its repair (`Pick again` for the named input), Edit step |
-| Sketch mode, nothing selected, a closed profile | Finish and extrude, Finish |
-| Sketch mode, nothing selected, under defined | `3 free`, Show free (highlights what can still move). Missing dimensions are never added automatically |
-| Two sketch lines | The constraint that fits best first (Perpendicular near 90°, Parallel near 0°, else Angle), then Equal, then the other of the two |
+| A step row | Edit, Hide or Show (rows with an eye), Suppress or Unsuppress, Roll back to here, Delete |
+| Sketch mode, nothing selected | Finish and extrude (a closed profile no step uses), Finish |
+| One sketch line | Dimension, Horizontal, Vertical, Construction, Delete |
+| One circle or arc | Dimension, Construction, Delete |
+| One sketch point | Coincident with the origin, Dimension, Delete |
+| Two sketch points | Coincident, Horizontal, Vertical, Distance, Symmetric about the X or the Y axis |
+| Two points and a line | Symmetric, Distance |
+| Two lines and a third line or axis | Symmetric, Equal |
+| Two sketch lines | The constraint that fits best first (Perpendicular near 90°, Parallel near 0°, else Angle), then Equal, then the other of the two, then Construction, Delete |
+| A line and a circle or arc | Tangent, Coincident, Distance |
 | Two circles or arcs | Concentric, Equal, Distance (center to center) |
 | A point and a line | Coincident, Midpoint, Distance |
+| Three or more lines | Equal, Construction, Dimension, Delete |
+| Any other sketch selection | Construction, Delete |
+| Assembly, nothing selected, no parts | Insert, New part |
+| Assembly, nothing selected, parts placed | Insert, New part, Joint |
+| One free part | Joint, Move, Ground, Open, Hide |
+| One grounded part | Unground, Open, Hide |
+| One part held by a joint | Edit joint, Open, Hide |
+| Two parts, or two faces on different parts | Joint (both snaps filled), Measure |
+| A joint row | Edit, Delete |
 
 - Some candidates send picks to a field the preselection wouldn't choose on
   its own (the circular edge goes into Pattern's Axis field, not its
@@ -418,6 +435,10 @@ checks.
   lines for the order.
 - "Finish and extrude" finishes the sketch and opens Extrude with its
   closed regions picked.
+- A constraint or dimension shows only when it takes freedom, as today.
+- No candidate is specific to one drawn shape. A rectangle gets what its
+  four lines get.
+- In an empty part the origin planes show and pick without a tool.
 - Lists are static, never learned from use.
 
 ### 3.3 Relation to the toolbar and tool fits
@@ -735,8 +756,9 @@ Each step in its own command file with a short sleep, as the other specs.
    linear Pattern, Tab moves the outline to the second number.
 7. Select an edge: the Shell tip names the dropped edge, and Shell is not
    in the suggestions.
-8. Empty part: the suggestion bar shows Sketch on XY, XZ, YZ. Extrude is
-   greyed with "Draw a sketch first".
+8. Empty part: the suggestion bar shows Sketch, and a click on an origin
+   plane shows Sketch on it and Datum. Extrude is greyed with "Draw a
+   sketch first".
 9. `touch 1 down`, `touch 2 down`, both moved 80 px right: the camera
    orbits around the point under the midpoint, `shot` shows the pivot dot.
    Moving them apart zooms at the midpoint.

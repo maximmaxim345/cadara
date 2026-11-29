@@ -596,6 +596,7 @@ pub(super) fn handle_left_release(
         }
     } else if state.pick_mode == PickMode::Plane {
         state.plane_picked = plane_pick::plane_at(state, mesh, state.cursor_position, bounds);
+        state.plane_missed = state.plane_picked.is_none();
     } else if state.pick_mode == PickMode::Axis {
         state.axis_picked =
             axis_pick::axis_at(state, sketches, mesh, state.cursor_position, bounds);

@@ -1,10 +1,11 @@
 //! The suggestion bar: the first actions of a fixed list per kind of selection that the selection fills.
 
 use crate::part::constraint_tool::constraint_icon;
-use crate::part::design_panel::StepMessage;
+use crate::part::design_panel::{has_eye, StepMessage};
 use crate::part::params::DraftMessage;
 use crate::part::parts_panel::PanelMessage;
 use crate::part::selection::{describe, pick_snapshot, PickSnapshot, Preselection};
+use crate::part::sketch::SketchMessage;
 use crate::part::step_kind::{step_icon, step_kind, StepKind};
 use crate::part::tool_fit::ToolFit;
 use crate::part::{Cx, Message, PartWorkspace, ViewCx};
@@ -14,16 +15,18 @@ use modeling_module::body::{BodyId, PartId};
 use modeling_module::operation::extrude::RegionSelection;
 use modeling_module::operation::pattern::{Axis, AxisRef};
 use modeling_module::operation::sketch::{
-    Plane, Sketch, SketchChange, SketchConstraint, SketchEntity, SketchPlane,
+    axis_line, Plane, Sketch, SketchChange, SketchConstraint, SketchEntity, SketchPlane, ORIGIN,
+    X_AXIS, Y_AXIS,
 };
 use modeling_module::operation::sketch_solve::{self, solve_sketch};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::BuiltModel;
 use modeling_module::profile::RegionRef;
-use modeling_module::session_data::ConstraintKind;
 use modeling_module::session_data::SketchTool;
+use modeling_module::session_data::{ConstraintKind, Rollback};
 use modeling_module::topo::name::SubshapeKind;
 use modeling_workspace::viewport::constrain::{self, Fit};
+use modeling_workspace::viewport::plane_pick::PlaneCandidate;
 use modeling_workspace::viewport::sketch_mode::SketchPick;
 use modeling_workspace::viewport::state::{ModelingViewportState, SelectedPick};
 use occara::shape::Shape;
@@ -31,6 +34,9 @@ use sketch_solver::{ConstraintState, SolveStatus};
 use std::sync::{Arc, Weak};
 use uuid::Uuid;
 use workspace::{Read, Suggestion, SuggestionBar};
+
+/// The bar's label in a part without steps.
+const EMPTY_PART: &str = "Empty part";
 
 /// Degrees from parallel or perpendicular within which two lines suggest that constraint first.
 const NEAR_DEGREES: f64 = 10.0;
@@ -89,17 +95,26 @@ pub enum Suggest {
     Measure,
     /// Ends the armed tool the way Esc does.
     Done,
+    /// A new datum plane on an origin plane.
+    DatumOn(Plane),
+    /// Applies the constraint to the sketch selection with one more pick.
+    Constrain(ConstraintKind, SketchPick),
 }
 
 /// One entry of a selection's list, shown when the selection fills it.
 enum Candidate {
     Tool(StepKind, &'static str),
+    /// A tool that opens with its inputs to pick, shown unless the document lacks what it needs.
+    Start(StepKind, &'static str),
+    /// A plain action, always shown.
+    Action(String, Icon, Message),
+    /// A constraint on the selection and one more pick.
+    ConstraintWith(ConstraintKind, &'static str, SketchPick),
     Preset(StepKind, Preset, &'static str, Icon),
     Measure,
     Hide(BodyId),
     Edit(Uuid, &'static str, Icon),
     Repair(Uuid),
-    SketchOn(Plane),
     Finish,
     FinishAndExtrude,
     Constraint(ConstraintKind, &'static str),
@@ -114,7 +129,13 @@ pub struct SuggestionCache {
     bar: Option<SuggestionBar<Message>>,
 }
 
-type SuggestionKey = (PickSnapshot, Vec<SketchPick>, Option<BodyId>, Option<Uuid>);
+type SuggestionKey = (
+    PickSnapshot,
+    Vec<SketchPick>,
+    Option<BodyId>,
+    Option<Uuid>,
+    Option<PlaneCandidate>,
+);
 
 impl PartWorkspace {
     /// The selection's name and the actions the suggestion bar offers, no bar while a dialog or Measure is open.
@@ -129,6 +150,7 @@ impl PartWorkspace {
             state.sketch_selection.clone(),
             self.body_selected.clone(),
             self.tree_selected,
+            state.held_plane.clone(),
         );
         let mut cache = self.suggestion_cache.borrow_mut();
         let current = cache.view.ptr_eq(&Arc::downgrade(cx.view))
@@ -245,6 +267,7 @@ impl PartWorkspace {
             .filter(|_| state.sketch_selection.is_empty());
         let (label, detail) = match sketch {
             Some(draft) => (draft.step.name.clone(), Some(label)),
+            None if label == EMPTY_PART => (label, Some(tap("Click a plane to sketch on"))),
             None => (label, None),
         };
         let preselection = Preselection::of(state, self.body_selected.clone());
@@ -263,6 +286,54 @@ impl PartWorkspace {
         }
     }
 
+    /// The name and candidates while no face, edge or region is picked.
+    fn unpicked_candidates(
+        &self,
+        cx: &ViewCx<'_>,
+        state: &ModelingViewportState,
+    ) -> Option<(String, Vec<Candidate>)> {
+        if let Some(body) = &self.body_selected {
+            let label = Self::part_title(cx, &PartId::Body(body.clone()));
+            return Some((
+                label,
+                vec![
+                    Candidate::Tool(StepKind::Move, "Move"),
+                    Candidate::Tool(StepKind::Pattern, "Pattern"),
+                    Candidate::Hide(body.clone()),
+                ],
+            ));
+        }
+        if let Some(id) = self.tree_selected {
+            return self.step_row_candidates(cx, state, id);
+        }
+        if let Some(plane) = self.selected_plane(cx, state) {
+            return Some((
+                format!("{} plane", plane_name(plane)),
+                vec![
+                    Candidate::Action(
+                        "Sketch on it".into(),
+                        Icon::Sketch,
+                        Message::Suggest(Suggest::SketchOn(plane)),
+                    ),
+                    Candidate::Action(
+                        "Datum".into(),
+                        Icon::Datum,
+                        Message::Suggest(Suggest::DatumOn(plane)),
+                    ),
+                ],
+            ));
+        }
+        let label = if Self::steps(cx).is_empty() {
+            EMPTY_PART
+        } else {
+            "Nothing selected"
+        };
+        Some((
+            label.into(),
+            vec![Candidate::Start(StepKind::Sketch, "Sketch")],
+        ))
+    }
+
     /// The selection's name and its list of candidates in order.
     fn candidates(
         &self,
@@ -279,30 +350,7 @@ impl PartWorkspace {
         }
         let picked = !state.selected.is_empty() || !state.picked_regions.is_empty();
         if !picked {
-            if let Some(body) = &self.body_selected {
-                let label = Self::part_title(cx, &PartId::Body(body.clone()));
-                return Some((
-                    label,
-                    vec![
-                        Candidate::Tool(StepKind::Move, "Move"),
-                        Candidate::Tool(StepKind::Pattern, "Pattern"),
-                        Candidate::Hide(body.clone()),
-                    ],
-                ));
-            }
-            if let Some(id) = self.tree_selected {
-                return self.step_row_candidates(cx, state, id);
-            }
-            if Self::steps(cx).is_empty() {
-                return Some((
-                    "Empty part".into(),
-                    [Plane::XY, Plane::XZ, Plane::YZ]
-                        .into_iter()
-                        .map(Candidate::SketchOn)
-                        .collect(),
-                ));
-            }
-            return None;
+            return self.unpicked_candidates(cx, state);
         }
         let label = describe(state, false)?;
         if !state.picked_regions.is_empty() {
@@ -366,19 +414,81 @@ impl PartWorkspace {
         id: Uuid,
     ) -> Option<(String, Vec<Candidate>)> {
         let step = Self::step(cx, id)?;
-        let error = state.step_errors.iter().find(|e| e.step == id)?;
-        let repair = self.failed_input(cx, &error.error, &step).is_some();
-        let icon = step_icon(step_kind(&step.operation));
+        let repair = state
+            .step_errors
+            .iter()
+            .find(|e| e.step == id)
+            .is_some_and(|error| self.failed_input(cx, &error.error, &step).is_some());
+        let kind = step_kind(&step.operation);
+        let steps = Self::steps(cx);
+        let rollback = Self::session(cx).rollback;
+        let cursor_below = rollback == Rollback::After(id)
+            || (rollback == Rollback::End && steps.last().is_some_and(|s| s.id == id));
+        let hidden = Self::session(cx).step_hidden(Self::persistent(cx).steps(), id);
+        let action =
+            |label: &str, icon, message| Some(Candidate::Action(label.into(), icon, message));
         Some((
             step.name,
             [
                 repair.then_some(Candidate::Repair(id)),
-                Some(Candidate::Edit(id, "Edit step", icon)),
+                Some(Candidate::Edit(id, "Edit", step_icon(kind))),
+                (has_eye(kind) && !step.suppressed)
+                    .then(|| {
+                        action(
+                            if hidden { "Show" } else { "Hide" },
+                            if hidden { Icon::Eye } else { Icon::EyeHidden },
+                            Message::Panel(PanelMessage::ToggleStepVisibility(id)),
+                        )
+                    })
+                    .flatten(),
+                action(
+                    if step.suppressed {
+                        "Unsuppress"
+                    } else {
+                        "Suppress"
+                    },
+                    if step.suppressed {
+                        Icon::Check
+                    } else {
+                        Icon::Close
+                    },
+                    Message::Step(StepMessage::Suppress(id, !step.suppressed)),
+                ),
+                (!cursor_below)
+                    .then(|| {
+                        action(
+                            "Roll back to here",
+                            Icon::Back,
+                            Message::Step(StepMessage::SetRollback(Rollback::After(id))),
+                        )
+                    })
+                    .flatten(),
+                action(
+                    "Delete",
+                    Icon::Delete,
+                    Message::Step(StepMessage::DeleteStep),
+                ),
             ]
             .into_iter()
             .flatten()
             .collect(),
         ))
+    }
+
+    /// The origin plane picked in the view of an empty part.
+    pub(crate) fn selected_plane(
+        &self,
+        cx: &ViewCx<'_>,
+        state: &ModelingViewportState,
+    ) -> Option<Plane> {
+        match &state.held_plane {
+            Some(PlaneCandidate::World(plane))
+                if self.origin_planes && self.plane_pick.is_none() && Self::draft(cx).is_none() =>
+            {
+                Some(*plane)
+            }
+            _ => None,
+        }
     }
 
     /// Whether the only selected pick is a circular edge.
@@ -399,25 +509,49 @@ impl PartWorkspace {
             .is_some_and(|edge| edge.circle_radius().is_some())
     }
 
+    /// `Some` when `kind` on the sketch selection, with `extra` picked after it, takes freedom.
+    fn takes_freedom(
+        cx: &ViewCx<'_>,
+        kind: ConstraintKind,
+        extra: Option<SketchPick>,
+    ) -> Option<()> {
+        let (_, sketch) = Self::active_sketch(cx)?;
+        let (mut selection, _) = Self::sketch_picks(cx);
+        selection.extend(extra);
+        takes_freedom(kind, &sketch, &selection).then_some(())
+    }
+
     fn suggestion(
         cx: &ViewCx<'_>,
         candidate: Candidate,
         preselection: &Preselection,
         fits: &[(StepKind, ToolFit)],
     ) -> Option<Suggestion<Message>> {
-        let complete = |kind| {
-            fits.iter()
-                .any(|(k, fit)| *k == kind && matches!(fit, ToolFit::Complete { .. }))
-        };
+        let fit = |kind| fits.iter().find(|(k, _)| *k == kind).map(|(_, fit)| fit);
+        let needs_complete = matches!(candidate, Candidate::Tool(..));
         let (label, icon, message) = match candidate {
-            Candidate::Tool(kind, label) => {
-                if !complete(kind) {
+            Candidate::Tool(kind, label) | Candidate::Start(kind, label) => {
+                let fits = if needs_complete {
+                    matches!(fit(kind), Some(ToolFit::Complete { .. }))
+                } else {
+                    !matches!(fit(kind), Some(ToolFit::Invalid(_)))
+                };
+                if !fits {
                     return None;
                 }
                 (
                     label.to_string(),
                     step_icon(kind),
                     Message::Draft(DraftMessage::AddStep(kind)),
+                )
+            }
+            Candidate::Action(label, icon, message) => (label, icon, message),
+            Candidate::ConstraintWith(kind, label, extra) => {
+                Self::takes_freedom(cx, kind, Some(extra))?;
+                (
+                    label.to_string(),
+                    constraint_icon(kind),
+                    Message::Suggest(Suggest::Constrain(kind, extra)),
                 )
             }
             Candidate::Preset(kind, preset, label, icon) => {
@@ -459,11 +593,6 @@ impl PartWorkspace {
                 Icon::Error,
                 Message::Suggest(Suggest::Repair(id)),
             ),
-            Candidate::SketchOn(plane) => (
-                format!("Sketch on {}", plane_name(plane)),
-                Icon::Sketch,
-                Message::Suggest(Suggest::SketchOn(plane)),
-            ),
             Candidate::Finish => (
                 "Finish".into(),
                 Icon::Check,
@@ -475,15 +604,7 @@ impl PartWorkspace {
                 Message::Suggest(Suggest::FinishAndExtrude),
             ),
             Candidate::Constraint(kind, label) => {
-                let (_, sketch) = Self::active_sketch(cx)?;
-                let (selection, _) = Self::sketch_picks(cx);
-                let Fit::Complete(constraints) = constrain::evaluate(kind, &sketch, &selection)
-                else {
-                    return None;
-                };
-                if !constrains(&sketch, constraints) {
-                    return None;
-                }
+                Self::takes_freedom(cx, kind, None)?;
                 (
                     label.to_string(),
                     constraint_icon(kind),
@@ -509,6 +630,18 @@ impl PartWorkspace {
             }
             Suggest::Step(kind, preset) => self.add_step(cx, kind, Some(&preset)),
             Suggest::Done => self.escape_key(cx),
+            Suggest::DatumOn(plane) => {
+                self.update_params(cx, &DraftMessage::AddStep(StepKind::Datum));
+                self.set_plane_field(cx, SketchPlane::World(plane));
+            }
+            Suggest::Constrain(kind, extra) => {
+                cx.viewport
+                    .state
+                    .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                        s.sketch_selection.push(extra);
+                    });
+                self.press_constraint(cx, kind);
+            }
             Suggest::Measure => {
                 self.update_analysis(&cx.read(), crate::analysis::AnalysisMessage::ToggleMeasure);
             }
@@ -545,6 +678,15 @@ impl PartWorkspace {
             }
         }
         iced::Task::none()
+    }
+}
+
+/// Whether `kind` on `selection` takes freedom, or for a dimension can still take more picks.
+fn takes_freedom(kind: ConstraintKind, sketch: &Sketch, selection: &[SketchPick]) -> bool {
+    match constrain::evaluate(kind, sketch, selection) {
+        Fit::Complete(constraints) => constrains(sketch, constraints),
+        Fit::Prefix => kind == ConstraintKind::Dimension,
+        Fit::Invalid(_) => false,
     }
 }
 
@@ -736,12 +878,15 @@ fn sketch_candidates(
         return (label, candidates.into_iter().flatten().collect());
     }
     let mut lines = Vec::new();
-    let (mut circles, mut arcs, mut points) = (0, 0, 0);
+    let (mut circles, mut arcs, mut points, mut axes) = (0, 0, 0, 0);
     for pick in selection {
-        match pick {
+        match *pick {
             SketchPick::Point(_) => points += 1,
-            SketchPick::Entity(id) => match sketch.entity(*id) {
-                Some(SketchEntity::Line { start, end }) => lines.push((start, end)),
+            SketchPick::Entity(id) => match sketch.entity(id) {
+                Some(SketchEntity::Line { start, end }) => {
+                    axes += usize::from(axis_line(id).is_some());
+                    lines.push((start, end));
+                }
                 Some(SketchEntity::Circle { .. }) => circles += 1,
                 Some(SketchEntity::Arc { .. }) => arcs += 1,
                 _ => {}
@@ -753,7 +898,8 @@ fn sketch_candidates(
     };
     let parts: Vec<String> = [
         count(points, "point", "points"),
-        count(lines.len(), "line", "lines"),
+        count(lines.len() - axes, "line", "lines"),
+        count(axes, "axis", "axes"),
         count(circles, "circle", "circles"),
         count(arcs, "arc", "arcs"),
     ]
@@ -765,10 +911,75 @@ fn sketch_candidates(
         [one] => one.clone(),
         [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
     };
-    let candidates = match (points, lines.as_slice(), circles + arcs) {
-        (0, [a, b], 0) => {
-            let direction = |(start, end): &(Uuid, Uuid)| {
-                let (p, q) = (sketch.point_position(*start)?, sketch.point_position(*end)?);
+    let curves = selection.iter().any(
+        |pick| matches!(pick, SketchPick::Entity(id) if axis_line(*id).is_none() && sketch.entity(*id).is_some()),
+    );
+    let construction = curves.then(|| {
+        Candidate::Action(
+            "Construction".into(),
+            Icon::Construction,
+            Message::Sketch(SketchMessage::ToggleConstruction),
+        )
+    });
+    let deletable = selection.iter().any(|pick| match *pick {
+        SketchPick::Point(id) => id != ORIGIN,
+        SketchPick::Entity(id) => axis_line(id).is_none(),
+    });
+    let delete = deletable.then(|| {
+        Candidate::Action(
+            "Delete".into(),
+            Icon::Delete,
+            Message::Sketch(SketchMessage::DeleteSelection),
+        )
+    });
+    let constraint = |kind, label| Some(Candidate::Constraint(kind, label));
+    let rounds = circles + arcs;
+    let candidates: Vec<Option<Candidate>> = match (points, lines.len(), rounds) {
+        (0, 1, 0) => {
+            // A line already held horizontal or vertical would only collapse under the other.
+            let free = [K::Horizontal, K::Vertical]
+                .into_iter()
+                .all(|kind| takes_freedom(kind, sketch, selection));
+            vec![
+                constraint(K::Dimension, "Dimension"),
+                free.then_some(Candidate::Constraint(K::Horizontal, "Horizontal")),
+                free.then_some(Candidate::Constraint(K::Vertical, "Vertical")),
+                construction,
+                delete,
+            ]
+        }
+        (0, 0, 1) => vec![constraint(K::Dimension, "Dimension"), construction, delete],
+        (1, 0, 0) => vec![
+            Some(Candidate::ConstraintWith(
+                K::Coincident,
+                "Coincident with origin",
+                SketchPick::Point(ORIGIN),
+            )),
+            constraint(K::Dimension, "Dimension"),
+            delete,
+        ],
+        (2, 0, 0) => vec![
+            constraint(K::Coincident, "Coincident"),
+            constraint(K::Horizontal, "Horizontal"),
+            constraint(K::Vertical, "Vertical"),
+            constraint(K::Dimension, "Distance"),
+            Some(Candidate::ConstraintWith(
+                K::Symmetric,
+                "Symmetric about Y",
+                SketchPick::Entity(Y_AXIS),
+            )),
+            Some(Candidate::ConstraintWith(
+                K::Symmetric,
+                "Symmetric about X",
+                SketchPick::Entity(X_AXIS),
+            )),
+            delete,
+        ],
+        (2, 1, 0) => vec![constraint(K::Symmetric, "Symmetric"), construction, delete],
+        (0, 2, 0) => {
+            let [a, b] = [lines[0], lines[1]];
+            let direction = |(start, end): (Uuid, Uuid)| {
+                let (p, q) = (sketch.point_position(start)?, sketch.point_position(end)?);
                 Some((q.x - p.x, q.y - p.y))
             };
             let angle = direction(a).zip(direction(b)).map_or(45.0, |(u, v)| {
@@ -798,22 +1009,41 @@ fn sketch_candidates(
                 (Candidate::Constraint(K::Dimension, "Angle"), K::Parallel)
             };
             vec![
-                first,
-                Candidate::Constraint(K::Equal, "Equal"),
-                Candidate::Constraint(last, constrain::name(last)),
+                Some(first),
+                constraint(K::Equal, "Equal"),
+                constraint(last, constrain::name(last)),
+                construction,
+                delete,
             ]
         }
-        (0, [], 2) => vec![
-            Candidate::Constraint(K::Concentric, "Concentric"),
-            Candidate::Constraint(K::Equal, "Equal"),
-            Candidate::Constraint(K::Dimension, "Distance"),
+        (0, n, 0) if n >= 3 => vec![
+            (n == 3).then_some(Candidate::Constraint(K::Symmetric, "Symmetric")),
+            constraint(K::Equal, "Equal"),
+            construction,
+            constraint(K::Dimension, "Dimension"),
+            delete,
         ],
-        (1, [_], 0) => vec![
-            Candidate::Constraint(K::Coincident, "Coincident"),
-            Candidate::Constraint(K::Midpoint, "Midpoint"),
-            Candidate::Constraint(K::Dimension, "Distance"),
+        (0, 1, 1) => vec![
+            constraint(K::Tangent, "Tangent"),
+            constraint(K::Dimension, "Distance"),
+            construction,
+            delete,
         ],
-        _ => Vec::new(),
+        (0, 0, 2) => vec![
+            constraint(K::Concentric, "Concentric"),
+            constraint(K::Equal, "Equal"),
+            constraint(K::Dimension, "Distance"),
+            construction,
+            delete,
+        ],
+        (1, 1, 0) => vec![
+            constraint(K::Coincident, "Coincident"),
+            constraint(K::Midpoint, "Midpoint"),
+            constraint(K::Dimension, "Distance"),
+            construction,
+            delete,
+        ],
+        _ => vec![construction, delete],
     };
-    (label, candidates)
+    (label, candidates.into_iter().flatten().collect())
 }

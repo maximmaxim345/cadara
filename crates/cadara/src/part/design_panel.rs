@@ -53,7 +53,7 @@ pub enum TreeKey {
 }
 
 /// Steps shown with an eye: reference geometry rather than bodies.
-const fn has_eye(kind: StepKind) -> bool {
+pub(super) const fn has_eye(kind: StepKind) -> bool {
     matches!(kind, StepKind::Sketch | StepKind::Datum | StepKind::Image)
 }
 
