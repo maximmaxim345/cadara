@@ -11,8 +11,6 @@ categories.workspace = true
 keywords.workspace = true
 publish = false
 
-[dependencies]
-log.workspace = true
-
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 js-sys.workspace = true
+log.workspace = true
