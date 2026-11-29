@@ -2,6 +2,7 @@
 
 use crate::assembly::{self, AssemblyWorkspace};
 use crate::part::{self, PartSession, PartWorkspace};
+use crate::project_io::ErrorOn;
 use crate::{home, App, Message};
 use assembly_module::AssemblyModule;
 use modeling_module::ModelingModule;
@@ -523,7 +524,12 @@ impl App {
                     self.open_data(&path, document, data);
                 }
             }
-            Request::FileError(error) => self.report_file_error(error),
+            Request::FileError(error) => {
+                let on = self
+                    .tab()
+                    .map_or(ErrorOn::Shell, |tab| ErrorOn::Tab(tab.data));
+                self.report_error_on(error, on);
+            }
             Request::Thumbnails => {
                 if let Some(path) = self.project_path().map(Path::to_path_buf) {
                     self.refresh_missing_thumbnails_in(&path);
@@ -531,7 +537,10 @@ impl App {
             }
             Request::ForceTouchDensity(forced) => self.force_touch_density(forced),
             Request::Notice(text) => {
-                self.file_error = None;
+                let tab = self.tab().map(|tab| tab.data);
+                if matches!(self.file_error, Some((_, _, ErrorOn::Tab(on))) if Some(on) == tab) {
+                    self.file_error = None;
+                }
                 self.show_notice(text);
             }
             Request::ShowDialogInputs if self.sheet.collapsed => {

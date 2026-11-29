@@ -1,6 +1,7 @@
 //! Document tabs: several documents open at once, each keeping its own
 //! viewport and workspace while another tab shows.
 
+use crate::project_io::ErrorOn;
 use crate::workspaces::{Kind, WorkspaceState};
 use crate::{home, App, Message};
 use std::path::{Path, PathBuf};
@@ -267,7 +268,8 @@ impl App {
             .retain(|open| open.autosave.path() != path);
         for index in (0..self.tabs.len()).rev() {
             if self.tabs[index].path == path {
-                self.tabs.remove(index);
+                let closing = self.tabs.remove(index);
+                self.drop_messages_of(closing.data);
                 if let Some(active) = &mut self.active_doc {
                     if *active > index {
                         *active -= 1;
@@ -352,6 +354,7 @@ impl App {
             }
         }
         self.tabs.remove(index);
+        self.drop_messages_of(closing_data);
         if let Some(active) = &mut self.active_doc {
             if *active > index {
                 *active -= 1;
@@ -359,6 +362,20 @@ impl App {
         }
         self.tab_strip.reveal(self.active_doc, self.tabs.len());
         self.release_unused_projects();
+    }
+
+    /// Drops the error and the notice of the tab of `data`, so they don't show when it opens again.
+    fn drop_messages_of(&mut self, data: project::DataId) {
+        if matches!(self.file_error, Some((_, _, ErrorOn::Tab(on))) if on == data) {
+            self.file_error = None;
+        }
+        if self
+            .shell_notice
+            .as_ref()
+            .is_some_and(|(_, _, on)| *on == Some(data))
+        {
+            self.shell_notice = None;
+        }
     }
 
     /// Follows tabs whose data moved into another document, and closes those whose document or data is gone.

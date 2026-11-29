@@ -49,14 +49,18 @@ impl App {
     }
 
     pub(crate) fn show_notice(&mut self, text: String) {
-        self.shell_notice = Some((text, Instant::now() + NOTICE_TIME));
+        self.shell_notice = Some((
+            text,
+            Instant::now() + NOTICE_TIME,
+            self.tab().map(|tab| tab.data),
+        ));
     }
 
     pub(crate) fn drop_expired_notice(&mut self) {
         if self
             .shell_notice
             .as_ref()
-            .is_some_and(|(_, until)| Instant::now() >= *until)
+            .is_some_and(|(_, until, _)| Instant::now() >= *until)
         {
             self.shell_notice = None;
         }
@@ -67,7 +71,8 @@ impl App {
         let text = self
             .shell_notice
             .as_ref()
-            .map(|(text, _)| text.clone())
+            .filter(|(_, _, tab)| *tab == self.tab().map(|tab| tab.data))
+            .map(|(text, _, _)| text.clone())
             .or(notice)?;
         let notice = iced::widget::container(
             iced::widget::text(text)

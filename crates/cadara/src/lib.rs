@@ -59,8 +59,8 @@ struct App {
     touchpad_seen: bool,
     /// Physical pixels per logical pixel of the window, once known.
     scale_factor: Option<f32>,
-    /// The shell's own notice at the bottom of the document page, shown until the time it goes.
-    shell_notice: Option<(String, iced::time::Instant)>,
+    /// The shell's own notice at the bottom of the document page, shown on the tab of this data until the time it goes.
+    shell_notice: Option<(String, iced::time::Instant, Option<project::DataId>)>,
     /// Measured height of the title box, to open its menu below it.
     title_height: f32,
     /// Measured height of the toolbar header without tabs, on Compact.
@@ -89,8 +89,8 @@ struct App {
     tab_strip: tabs::TabStrip,
     /// Document previews for tabs and the Projects tab.
     thumbnails: thumbnails::Thumbnails,
-    /// Last failed file operation and whether its banner was dismissed.
-    file_error: Option<(String, bool)>,
+    /// Last failed file operation, whether its banner was dismissed and where it shows.
+    file_error: Option<(String, bool, project_io::ErrorOn)>,
     density: layout::Density,
     /// The edges of the window the notch and the home indicator cover, which the pages keep clear.
     safe_area: iced::Padding,

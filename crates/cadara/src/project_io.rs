@@ -5,6 +5,17 @@ use crate::workspaces::WorkspaceState;
 use crate::{App, Message};
 use std::sync::Arc;
 
+/// Where a file error shows and what ends it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ErrorOn {
+    /// Every page, until a write succeeds.
+    Saving,
+    /// Every page, until dismissed or replaced.
+    Shell,
+    /// The tab of this data, until its next notice or its closing.
+    Tab(project::DataId),
+}
+
 /// Error editing an open project.
 #[derive(Debug, thiserror::Error)]
 pub enum EditProjectError<E> {
@@ -103,9 +114,9 @@ impl App {
     /// it open with the error showing, and closing again closes anyway.
     pub(crate) fn close_window(&mut self, window: iced::window::Id) -> iced::Task<Message> {
         self.with_workspace(WorkspaceState::leave);
-        let error_showing = matches!(self.file_error, Some((_, false)));
+        let error_showing = matches!(self.file_error, Some((_, false, ErrorOn::Saving)));
         if self.flush_autosave().is_err() && !error_showing {
-            if let Some((_, dismissed)) = &mut self.file_error {
+            if let Some((_, dismissed, _)) = &mut self.file_error {
                 *dismissed = false;
             }
             self.with_workspace(WorkspaceState::enter);
@@ -130,16 +141,19 @@ impl App {
         self.receive_attachments();
         for result in results {
             match result {
-                Ok(()) => self.file_error = None,
+                Ok(()) => self.end_save_error(),
                 Err(e) => {
                     log::error!("autosave failed: {e}");
-                    self.report_file_error(format!("Autosave failed, retrying. {e}"));
+                    self.report_error_on(
+                        format!("Autosave failed, retrying. {e}"),
+                        ErrorOn::Saving,
+                    );
                 }
             }
         }
         match ui::storage::poll_writes() {
-            Some(Ok(())) => self.file_error = None,
-            Some(Err(message)) => self.report_file_error(message),
+            Some(Ok(())) => self.end_save_error(),
+            Some(Err(message)) => self.report_error_on(message, ErrorOn::Saving),
             None => {}
         }
     }
@@ -157,11 +171,17 @@ impl App {
         }
         if let Err(e) = result {
             log::error!("autosave failed: {e}");
-            self.report_file_error(format!("Autosave failed. {e}"));
+            self.report_error_on(format!("Autosave failed. {e}"), ErrorOn::Saving);
             return Err(e);
         }
-        self.file_error = None;
+        self.end_save_error();
         Ok(())
+    }
+
+    fn end_save_error(&mut self) {
+        if matches!(self.file_error, Some((_, _, ErrorOn::Saving))) {
+            self.file_error = None;
+        }
     }
 
     /// View of the open project at `path`.
@@ -423,7 +443,7 @@ impl App {
             }
             let open = &mut self.open_projects[index];
             if let Err(e) = open.autosave.flush(&open.project, &open.view, &self.reg) {
-                self.report_file_error(format!("Autosave failed. {e}"));
+                self.report_error_on(format!("Autosave failed. {e}"), ErrorOn::Saving);
                 index += 1;
                 continue;
             }
@@ -434,14 +454,19 @@ impl App {
     /// Shows `message` in the file error banner, unless that same error is
     /// already showing or was dismissed.
     pub(crate) fn report_file_error(&mut self, message: String) {
+        self.report_error_on(message, ErrorOn::Shell);
+    }
+
+    /// Shows `message` where `on` says.
+    pub(crate) fn report_error_on(&mut self, message: String, on: ErrorOn) {
         if self
             .file_error
             .as_ref()
-            .is_some_and(|(shown, _)| *shown == message)
+            .is_some_and(|(shown, _, shown_on)| *shown == message && *shown_on == on)
         {
             return;
         }
-        self.file_error = Some((message, false));
+        self.file_error = Some((message, false, on));
     }
 
     /// Shows the project page of a project folder.
@@ -654,18 +679,25 @@ impl App {
                 let _ = self.flush_autosave();
             }
             FileMessage::DismissFileError => {
-                if let Some((_, dismissed)) = &mut self.file_error {
+                if let Some((_, dismissed, _)) = &mut self.file_error {
                     *dismissed = true;
                 }
             }
         }
     }
 
-    /// Bottom-centered notice of the last failed file operation.
+    /// Bottom-centered notice of the last failed file operation, on the page it belongs to.
     pub(crate) fn file_error_banner(&self) -> Option<iced::Element<'_, Message>> {
-        let Some((error, false)) = &self.file_error else {
+        let Some((error, false, tab)) = &self.file_error else {
             return None;
         };
+        let shown = self
+            .tab()
+            .filter(|_| self.active_tab == crate::home::ActiveTab::Document)
+            .map(|shown| shown.data);
+        if matches!(tab, ErrorOn::Tab(on) if Some(*on) != shown) {
+            return None;
+        }
         let banner = iced::widget::row![
             icara::error_banner(error.as_str()),
             icara::icon_pill_button(
