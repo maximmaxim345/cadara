@@ -104,13 +104,17 @@ impl Job {
     }
 }
 
-/// Runs the jobs sent to the queue it starts with, each on its own thread,
-/// or one at a time in the browser.
+/// Renders running at once, leaving cores free for a document opened meanwhile.
+#[cfg(not(target_arch = "wasm32"))]
+const RENDERS_AT_ONCE: usize = 4;
+
+/// Runs the jobs sent to the queue it starts with, a few at once on their own
+/// threads, or one at a time in the browser.
 fn worker() -> impl Stream<Item = Event> {
     let (queue, jobs) = mpsc::unbounded::<Job>();
     #[cfg(not(target_arch = "wasm32"))]
     let rendered = jobs
-        .flat_map_unordered(None, |job| {
+        .flat_map_unordered(RENDERS_AT_ONCE, |job| {
             let (done, result) = oneshot::channel();
             std::thread::spawn(move || {
                 let _ = done.send(job.run());
