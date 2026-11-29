@@ -21,6 +21,7 @@ use modeling_module::session_data::Rollback;
 use modeling_module::ModelingModule;
 use project::{CacheValidator, DataId, ProjectView, TrackedProjectView};
 use reads::Read;
+use std::any::{Any, TypeId};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
@@ -90,6 +91,7 @@ struct Found {
 #[derive(Debug, Default)]
 pub struct ModelCache {
     entries: Mutex<HashMap<(DataId, Build), Entry>>,
+    attached: Mutex<HashMap<TypeId, Arc<dyn Any + Send + Sync>>>,
 }
 
 impl ModelCache {
@@ -132,6 +134,24 @@ impl ModelCache {
             read.repeat(view);
         }
         found.value.ok()
+    }
+
+    /// The `T` kept with this cache, one per type, made by `T::default` on first use.
+    ///
+    /// # Panics
+    /// Panics when another thread panicked while holding the lock of the attached values.
+    #[must_use]
+    pub fn attached<T: Any + Default + Send + Sync>(&self) -> Arc<T> {
+        let value = Arc::clone(
+            self.attached
+                .lock()
+                .expect("no code panics while holding the attached lock")
+                .entry(TypeId::of::<T>())
+                .or_insert_with(|| Arc::new(T::default())),
+        );
+        value
+            .downcast()
+            .expect("attached values are keyed by their type")
     }
 
     /// Drops the entries of data `view` no longer holds, and those of the

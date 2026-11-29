@@ -98,14 +98,16 @@ fn run(&self, project: &ProjectState) -> SharedModel {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct MeshingNode {}
+pub struct MeshingNode {
+    pub cache: super::SharedCache,
+}
 
 #[node(MeshingNode)]
 fn run(&self, model: &SharedModel) -> std::sync::Arc<RichMesh> {
-    std::sync::Arc::new(RichMesh {
-        model: Some(model.clone()),
-        ..rich_mesh(&model.0)
-    })
+    self.cache
+        .0
+        .attached::<super::mesh_cache::MeshCache>()
+        .mesh(model)
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

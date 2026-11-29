@@ -10,6 +10,7 @@ pub mod dimension_layout;
 pub mod gesture;
 pub mod inference;
 pub mod manipulator;
+pub mod mesh_cache;
 mod model_picks;
 pub mod navigation;
 pub mod part_drag;
@@ -73,7 +74,12 @@ fn run(&self, _project: &ProjectState) -> (viewport::SceneGraph, ModelingViewpor
         )
         .unwrap();
     let meshing_node = graph
-        .add_node(scene_nodes::MeshingNode {}, "meshing".to_string())
+        .add_node(
+            scene_nodes::MeshingNode {
+                cache: self.cache.clone(),
+            },
+            "meshing".to_string(),
+        )
         .unwrap();
     let render_node = graph
         .add_node(scene_nodes::RenderNode {}, "render".to_string())
