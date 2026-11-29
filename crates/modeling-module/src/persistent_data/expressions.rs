@@ -36,7 +36,7 @@ impl PersistentData {
 
     /// Every expression of the document: parameters first, then step inputs.
     pub(super) fn expressions_mut(&mut self) -> impl Iterator<Item = &mut Expression> {
-        self.parameters.iter_mut().map(|p| &mut p.expression).chain(
+        self.parameters.expressions_mut().chain(
             self.steps
                 .iter_mut()
                 .flat_map(|s| s.expressions.iter_mut().map(|(_, e)| e)),
@@ -46,24 +46,7 @@ impl PersistentData {
     /// Steps using parameter `name` directly or through other parameters, with `draft` in place of its step.
     #[must_use]
     pub fn parameter_uses(&self, name: &str, draft: Option<&Step>) -> Vec<Uuid> {
-        let mut using = vec![name.to_string()];
-        loop {
-            let more: Vec<String> = self
-                .parameters
-                .iter()
-                .filter(|p| !using.contains(&p.name))
-                .filter(|p| {
-                    crate::expression::names(&p.expression.text)
-                        .iter()
-                        .any(|n| using.contains(n))
-                })
-                .map(|p| p.name.clone())
-                .collect();
-            if more.is_empty() {
-                break;
-            }
-            using.extend(more);
-        }
+        let using = self.parameters.readers(name);
         let new_draft = draft.filter(|d| self.steps.iter().all(|s| s.id != d.id));
         self.steps
             .iter()

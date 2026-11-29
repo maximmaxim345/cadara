@@ -11,6 +11,7 @@ pub mod inputs;
 pub mod number;
 pub mod occurrence;
 pub mod operation;
+pub mod parameters;
 pub mod persistent_data;
 pub mod persistent_user_data;
 pub mod placement;
