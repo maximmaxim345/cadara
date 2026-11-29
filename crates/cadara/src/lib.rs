@@ -23,6 +23,7 @@ mod keys;
 mod layout;
 #[cfg(target_os = "macos")]
 mod native_pinch;
+mod parameters;
 mod part;
 mod project_io;
 mod recent;
