@@ -264,23 +264,69 @@ pub fn ruler_spot(
 }
 
 /// Where the values of `rulers` sit, each like [`ruler_spot`] with the values before it covered too.
+/// A radius or diameter sits outside its rim, toward `side` (radians) where no box covers it.
 #[must_use]
 pub fn ruler_spots(
     rulers: &[&Ruler],
     world_per_px: f64,
     covered: &[(Point2D, Point2D)],
+    side: Option<f64>,
 ) -> Vec<Point2D> {
     let mut covered = covered.to_vec();
     rulers
         .iter()
         .map(|ruler| {
-            let at = ruler_spot(ruler, world_per_px, &covered)
+            let at = side
+                .and_then(|side| outside_rim(ruler, world_per_px, &covered, side))
+                .or_else(|| ruler_spot(ruler, world_per_px, &covered))
                 .unwrap_or_else(|| ruler.layout(None, ruler::OFFSET_PX * world_per_px).1);
             let pill = Rect::pill(at, world_per_px, DEFAULT_PILL_PX);
             covered.push((pill.min, pill.max));
             at
         })
         .collect()
+}
+
+/// The spot of a radius or diameter value whose pill clears its circle, the
+/// fewest `covered` boxes and then nearest `side` (radians).
+fn outside_rim(
+    ruler: &Ruler,
+    world_per_px: f64,
+    covered: &[(Point2D, Point2D)],
+    side: f64,
+) -> Option<Point2D> {
+    let center = match ruler.measure {
+        Measure::Diameter => Point2D::new(
+            f64::midpoint(ruler.from.x, ruler.to.x),
+            f64::midpoint(ruler.from.y, ruler.to.y),
+        ),
+        Measure::Radius => ruler.from,
+        Measure::Length | Measure::Angle => return None,
+    };
+    let radius = center.distance(ruler.to);
+    let half_width = DEFAULT_PILL_PX.mul_add(0.5, PILL_MARGIN_PX);
+    let spot = |angle: f64| {
+        let (sin, cos) = angle.sin_cos();
+        let clear = half_width.mul_add(cos.abs(), PILL_HALF_HEIGHT_PX * sin.abs()) + RIM_PX[0];
+        let r = clear.mul_add(world_per_px, radius);
+        Point2D::new(r.mul_add(cos, center.x), r.mul_add(sin, center.y))
+    };
+    let clashes = |angle: f64| {
+        let pill = Rect::pill(spot(angle), world_per_px, DEFAULT_PILL_PX);
+        covered
+            .iter()
+            .filter(|&&(min, max)| Rect { min, max }.overlaps(&pill))
+            .count()
+    };
+    let off_side = |angle: f64| (angle - side).sin().hypot((angle - side).cos() - 1.0);
+    std::iter::once(side)
+        .chain(RIM_DEGREES.iter().map(|degrees| degrees.to_radians()))
+        .min_by(|&a, &b| {
+            clashes(a)
+                .cmp(&clashes(b))
+                .then_with(|| off_side(a).total_cmp(&off_side(b)))
+        })
+        .map(spot)
 }
 
 /// The value points tried for `ruler`, best first. A single one is fixed.

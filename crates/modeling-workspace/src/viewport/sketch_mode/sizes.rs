@@ -65,6 +65,22 @@ pub(super) fn sized(tool: SketchTool, state: &ToolState, cursor: Cursor) -> Curs
     }
 }
 
+/// Screen radius from which a drawn circle's value keeps its side.
+const SIDE_HOLD_PX: f64 = 10.0;
+
+/// Puts a circle's value on the side away from the cursor at `at` until its radius reaches [`SIDE_HOLD_PX`], then holds it there.
+pub(super) fn hold_side(tool: SketchTool, state: &mut ToolState, at: Point2D, px_per_world: f64) {
+    let ([first], SketchTool::Circle, false) = (state.pending.as_slice(), tool, state.side_held)
+    else {
+        return;
+    };
+    let (dx, dy) = (first.pos.x - at.x, first.pos.y - at.y);
+    if dx.hypot(dy) > 0.0 {
+        state.size_side = Some(dy.atan2(dx));
+        state.side_held = dx.hypot(dy) * px_per_world >= SIDE_HOLD_PX;
+    }
+}
+
 /// The width and height of the rectangle with opposite corners `c0` and `c2`, on the sides `width` and `height`.
 pub(super) fn rectangle_sizes(
     width: (Uuid, Uuid),

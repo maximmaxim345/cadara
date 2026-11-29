@@ -377,6 +377,9 @@ pub struct ToolState {
     pub sizes: Vec<LiveSize>,
     /// Where the last hover or click found the cursor.
     pub cursor: Option<Cursor>,
+    /// Radians from a drawn circle's center toward its value, away from where the cursor started.
+    pub size_side: Option<f64>,
+    side_held: bool,
 }
 
 impl ToolState {
@@ -423,6 +426,8 @@ impl ToolState {
         self.carried = ModelSnaps::default();
         self.typed = [None; 2];
         self.sizes.clear();
+        self.size_side = None;
+        self.side_held = false;
     }
 }
 
@@ -1074,6 +1079,8 @@ pub fn tool_click(
     if out.committed || state.pending.len() != 1 {
         state.typed = [None; 2];
     }
+    state.size_side = None;
+    state.side_held = false;
     let at = state.pending.first().map_or(cursor.pos, |p| p.pos);
     state.sizes = sizes::live(tool, state, at, &[], None);
     out.finished |= out.committed && drag_draws(tool) && tool != SketchTool::Line;
@@ -1183,6 +1190,7 @@ pub fn tool_hover(
         drawn
     });
     state.sizes = sizes::live(tool, state, proposal.pos, &proposal.sizes, drawn.as_ref());
+    sizes::hold_side(tool, state, proposal.pos, cursor.px_per_world);
     state.preview = if let Some(drawn) = &drawn {
         proposal
             .output

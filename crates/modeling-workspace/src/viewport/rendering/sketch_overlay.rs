@@ -344,7 +344,12 @@ fn dimension_strokes(
         .iter()
         .filter_map(|s| s.ruler.as_ref())
         .collect();
-    let spots = dimension_layout::ruler_spots(&rulers, f64::from(world_per_px), covered);
+    let spots = dimension_layout::ruler_spots(
+        &rulers,
+        f64::from(world_per_px),
+        covered,
+        state.tool_state.size_side,
+    );
     for (ruler, placed) in rulers.into_iter().zip(spots) {
         out.push(dimension_segments(
             active,

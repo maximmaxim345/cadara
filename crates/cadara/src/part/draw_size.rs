@@ -311,7 +311,7 @@ impl PartWorkspace {
         let world_per_px = f64::from(state.camera.world_per_pixel(bounds.height.max(1.0)));
         let covered =
             dimension_layout::covered_on_plane(&state.camera, frame, &state.panel_covers, bounds);
-        dimension_layout::ruler_spots(rulers, world_per_px, &covered)
+        dimension_layout::ruler_spots(rulers, world_per_px, &covered, state.tool_state.size_side)
     }
 
     /// The value pills of the shape following the cursor, the one typed into as a field.

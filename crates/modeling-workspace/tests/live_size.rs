@@ -127,6 +127,23 @@ fn a_typed_diameter_becomes_a_radius_of_half_of_it() {
 }
 
 #[test]
+fn a_circle_value_keeps_its_side_while_the_cursor_crosses_the_center() {
+    let mut sketch = Sketch::default();
+    let mut state = ToolState::default();
+    for change in tool_click(SketchTool::Circle, &mut state, at(0.0, 0.0), &sketch).changes {
+        sketch.apply_change(change);
+    }
+    for x in [0.2, 1.0, 0.4, -0.02, -0.6, -1.2] {
+        tool_hover(SketchTool::Circle, &mut state, at(x, 0.0), &sketch);
+        let side = state.size_side.expect("the circle follows the cursor");
+        assert!(
+            (side.abs() - std::f64::consts::PI).abs() < 1e-9,
+            "at {x}: {side}"
+        );
+    }
+}
+
+#[test]
 fn a_size_typed_back_to_live_adds_no_dimension() {
     let mut sketch = Sketch::default();
     let mut state = ToolState::default();
