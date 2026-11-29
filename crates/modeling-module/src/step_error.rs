@@ -248,6 +248,10 @@ pub enum ShellError {
     MissingFace,
     #[error("The walls are too thick for this body. Try a smaller thickness.")]
     TooThick,
+    #[error(
+        "The shell can't wall around a blind hole or boss in the opened face. Cut the hole through the body, or open other faces."
+    )]
+    FaceWithHoles,
     #[error("The shell failed for this body. Try a smaller thickness or other faces.")]
     Kernel,
 }

@@ -33,6 +33,9 @@ impl WalkState<'_> {
             // Thin walls that do build mean the thickness is the input to change.
             let error = if hollow(shell.thickness / 10.0).is_some() {
                 ShellError::TooThick
+            } else if picked.iter().any(|face| face.has_holes()) {
+                // The kernel builds no wall around a blind hole or boss in an opened face.
+                ShellError::FaceWithHoles
             } else {
                 ShellError::Kernel
             };

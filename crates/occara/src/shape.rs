@@ -1173,6 +1173,22 @@ impl Face {
         (!wire.is_null()).then(|| Wire(wire))
     }
 
+    /// Whether the face has loops inside its outer one, like a face a hole was cut into.
+    #[must_use]
+    pub fn has_holes(&self) -> bool {
+        let Some(outer) = self.outer_wire() else {
+            return false;
+        };
+        let outer: Vec<Shape> = Shape::from_wire(&outer)
+            .edges()
+            .map(|e| Shape::from_edge(&e))
+            .collect();
+        self.edges().any(|edge| {
+            let edge = Shape::from_edge(&edge);
+            outer.iter().all(|o| !o.is_same(&edge))
+        })
+    }
+
     /// The outward normal at the point of the face closest to `point`, `None` where it is undefined.
     #[must_use]
     pub fn normal_at(&self, point: &geom::Point) -> Option<geom::Direction> {

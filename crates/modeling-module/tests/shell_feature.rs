@@ -5,7 +5,7 @@ use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchChange, SketchEntity, SketchPlane, SketchPoint,
 };
 use modeling_module::operation::{ModelingChange, ModelingOperation};
-use modeling_module::persistent_data::{BuiltModel, ModelingTransaction, PersistentData};
+use modeling_module::persistent_data::{BuiltModel, Create, ModelingTransaction, PersistentData};
 use modeling_module::step_error::{ShellError, WalkError};
 use modeling_module::topo::name::{
     CapSide, Fingerprint, GeometryKey, NameTag, RefSelector, SubshapeKind, TopoName, TopoRef,
@@ -15,7 +15,7 @@ use occara::shape::Shape;
 use uuid::Uuid;
 
 mod common;
-use common::add;
+use common::{add, rect_sketch};
 
 const SKETCH: u128 = 100;
 const EXTRUDE: u128 = 200;
@@ -288,6 +288,46 @@ fn shell_too_thick_asks_for_a_smaller_thickness() {
     assert!(
         built.errors.iter().any(|e| e.step == Uuid::from_u128(SHELL)
             && e.error == WalkError::Shell(ShellError::TooThick)),
+        "{:?}",
+        built.errors
+    );
+}
+
+#[test]
+fn shell_opening_a_face_with_a_hole_says_so() {
+    let mut pd = shelled_box();
+    let plane = SketchPlane::Offset {
+        base: Box::new(SketchPlane::World(Plane::XY)),
+        distance: 1.0,
+    };
+    for (id, operation) in [
+        (
+            600,
+            ModelingOperation::Sketch(rect_sketch(plane, 700, (0.4, 0.4), (0.6, 0.6))),
+        ),
+        (
+            601,
+            ModelingOperation::Extrude(Extrude {
+                sketch_id: Uuid::from_u128(600),
+                extent: ExtrudeExtent::Blind { depth: -0.5 },
+                picked_mode: Some(ExtrudeMode::Subtract),
+                regions: RegionSelection::All,
+                faces: Vec::new(),
+            }),
+        ),
+    ] {
+        pd.apply(ModelingTransaction::Create(Create {
+            id: Uuid::from_u128(id),
+            before: Some(Uuid::from_u128(SHELL)),
+            name: format!("Step {id}"),
+            operation,
+            part_number: None,
+        }));
+    }
+    let built = pd.build();
+    assert!(
+        built.errors.iter().any(|e| e.step == Uuid::from_u128(SHELL)
+            && e.error == WalkError::Shell(ShellError::FaceWithHoles)),
         "{:?}",
         built.errors
     );
