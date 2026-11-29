@@ -405,7 +405,8 @@ impl App {
         self.load_data_thumbnails(data.iter().copied());
         for data in data {
             let known = self.thumbnails.handles.contains_key(&data)
-                || self.thumbnails.blank.contains(&data);
+                || self.thumbnails.blank.contains(&data)
+                || self.thumbnails.running.contains(&data);
             if !known {
                 self.refresh_thumbnail(path, data);
             }
