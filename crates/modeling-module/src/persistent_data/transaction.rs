@@ -61,6 +61,8 @@ pub struct Create {
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Delete {
     pub id: Uuid,
+    /// The step's name when deleted, for naming the change in undo history.
+    pub name: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]

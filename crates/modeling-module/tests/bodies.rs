@@ -373,7 +373,10 @@ fn parts_keep_their_number_when_an_earlier_part_goes() {
     let first = add_box(&mut pd, 0.0, 1);
     add_box(&mut pd, 2.0, 2);
     add_box(&mut pd, 4.0, 3);
-    pd.apply(ModelingTransaction::Delete(Delete { id: first }));
+    pd.apply(ModelingTransaction::Delete(Delete {
+        id: first,
+        name: String::new(),
+    }));
 
     let numbers: Vec<u32> = pd.build().bodies.iter().map(|b| b.number).collect();
     assert_eq!(numbers, vec![2, 3]);

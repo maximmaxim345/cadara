@@ -259,6 +259,7 @@ fn up_to_face_reports_error_when_target_dies() {
     let mut pd = up_to_face_model();
     pd.apply(ModelingTransaction::Delete(Delete {
         id: Uuid::from_u128(EXTRUDE1),
+        name: "Extrude 1".into(),
     }));
     let built = pd.build();
     assert!(

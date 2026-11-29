@@ -173,7 +173,10 @@ fn assert_names_kept(pd: &PersistentData, pick: &TopoRef, names: &[TopoName]) {
     let built = pd.build();
     assert!(built.errors.is_empty(), "{:?}", built.errors);
     let mut unfilleted = pd.clone();
-    unfilleted.apply(ModelingTransaction::Delete(Delete { id: id(FILLET) }));
+    unfilleted.apply(ModelingTransaction::Delete(Delete {
+        id: id(FILLET),
+        name: String::new(),
+    }));
     let unfilleted = unfilleted.build();
     for name in names.iter().chain([&pick.name]) {
         assert_eq!(unfilleted.names.resolve(name).len(), 1, "{name:?}");

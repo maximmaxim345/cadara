@@ -141,7 +141,7 @@ impl DataSection for PersistentData {
                     },
                 );
             }
-            ModelingTransaction::Delete(Delete { id }) => {
+            ModelingTransaction::Delete(Delete { id, .. }) => {
                 self.steps.retain(|s| s.id != id);
             }
             ModelingTransaction::Rename(Rename { id, new_name }) => {

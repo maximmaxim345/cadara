@@ -102,7 +102,7 @@ pub fn change_notice<T: PartialEq>(
         return Some(format!("{verb} {name}"));
     }
     if let Some((_, name, _)) = without.iter().find(|(id, ..)| find(with, *id).is_none()) {
-        return Some(format!("{verb} deleting {name}"));
+        return Some(format!("{verb} {}", deleting(name)));
     }
     after
         .iter()
@@ -128,6 +128,11 @@ pub fn rename_notice(
         let (from, to) = if undo { (new, old) } else { (old, new) };
         format!("{} renaming {from} to {to}", verb(undo))
     })
+}
+
+/// What deleting the step `name` reads as in an Undo or Redo tip.
+pub fn deleting(name: &str) -> String {
+    format!("deleting {name}")
 }
 
 /// What a rename to `name` reads as in an Undo or Redo tip.

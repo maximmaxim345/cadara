@@ -678,7 +678,15 @@ fn a_kept_edit_draft_of_a_deleted_step_becomes_a_new_step() {
     let mut f = Fixture::new();
     let id = Uuid::from_u128(2);
     let kept = kept_radius_draft(&mut f, id);
-    f.commit(|data, cb| data.apply_persistent(ModelingTransaction::Delete(Delete { id }), cb));
+    f.commit(|data, cb| {
+        data.apply_persistent(
+            ModelingTransaction::Delete(Delete {
+                id,
+                name: String::new(),
+            }),
+            cb,
+        )
+    });
 
     let (rebased, fits) = kept.rebased(&f.steps());
 

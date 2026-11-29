@@ -977,7 +977,7 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   draft one undo step. Outside a draft the tips of Undo and Redo name the
   step or change they reach ("Undo Extrude 1 (Cmd+Z)", a rename of a
   step, part, parameter, joint or the document "Undo renaming to Bracket",
-  `Project::history_changes_in`). An undo in the middle of a line chain moves the
+  a deleted step "Undo deleting Extrude 1", `Project::history_changes_in`). An undo in the middle of a line chain moves the
   chain's end back to the last of its points left, else restarts the chain
   (`ToolState::forget_missing`). A sketch with nothing of its own to undo greys out
   Undo and Ctrl+Z only shows a notice.

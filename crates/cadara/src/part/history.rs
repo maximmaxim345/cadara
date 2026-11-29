@@ -116,8 +116,8 @@ impl PartWorkspace {
                     | T::RenameParameter { to: new_name, .. } => {
                         return crate::history::renaming(new_name)
                     }
-                    T::Delete(Delete { id })
-                    | T::Reorder(Reorder { id, .. })
+                    T::Delete(Delete { name, .. }) => return crate::history::deleting(name),
+                    T::Reorder(Reorder { id, .. })
                     | T::Suppress { step_id: id, .. }
                     | T::Edit { step_id: id, .. }
                     | T::SetExpression { step_id: id, .. }

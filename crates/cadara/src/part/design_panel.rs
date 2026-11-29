@@ -267,10 +267,12 @@ impl PartWorkspace {
                         });
                     }
                     let before = Self::steps(&cx.read());
+                    let name = Self::step(&cx.read(), id).map_or_else(String::new, |s| s.name);
                     Self::commit(cx, |data, cb| {
                         data.apply_persistent(
                             ModelingTransaction::Delete(modeling_module::persistent_data::Delete {
                                 id,
+                                name,
                             }),
                             cb,
                         );
@@ -289,10 +291,12 @@ impl PartWorkspace {
             StepMessage::CancelStep => {
                 if self.pending_step.take() == self.selected_step {
                     if let Some(id) = self.selected_step.take() {
+                        let name = Self::step(&cx.read(), id).map_or_else(String::new, |s| s.name);
                         Self::commit_tx(
                             cx,
                             ModelingTransaction::Delete(modeling_module::persistent_data::Delete {
                                 id,
+                                name,
                             }),
                         );
                     }

@@ -66,14 +66,20 @@ fn delete_by_known_id_removes() {
     let mut pd = PersistentData::default();
     let id = Uuid::new_v4();
     pd.apply(create(id, "a", None));
-    pd.apply(ModelingTransaction::Delete(Delete { id }));
+    pd.apply(ModelingTransaction::Delete(Delete {
+        id,
+        name: "a".into(),
+    }));
     assert!(pd.steps().is_empty());
 }
 
 #[test]
 fn delete_by_unknown_id_is_noop() {
     let mut pd = PersistentData::default();
-    pd.apply(ModelingTransaction::Delete(Delete { id: Uuid::new_v4() }));
+    pd.apply(ModelingTransaction::Delete(Delete {
+        id: Uuid::new_v4(),
+        name: String::new(),
+    }));
     assert!(pd.steps().is_empty());
 }
 

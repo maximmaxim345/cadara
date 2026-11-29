@@ -313,6 +313,7 @@ fn dead_face_reference_reports_error() {
     // Removing the base extrude kills the referenced face entirely.
     pd.apply(ModelingTransaction::Delete(Delete {
         id: Uuid::from_u128(EXTRUDE1),
+        name: "Extrude 1".into(),
     }));
     let built = pd.build();
     assert!(
