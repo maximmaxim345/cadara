@@ -299,20 +299,6 @@ impl Shape {
         (self.shape_type() == ShapeType::Vertex).then(|| Vertex(ffi::Shape_as_vertex(&self.0)))
     }
 
-    /// Exports this shape as a STEP file.
-    ///
-    /// # Errors
-    /// Returns [`StepExportError`] when the path is not UTF-8 or OCCT cannot write the shape.
-    #[cfg(not(target_arch = "wasm32"))]
-    pub fn write_step(&self, path: impl AsRef<Path>) -> Result<(), StepExportError> {
-        let path = path.as_ref().to_str().ok_or(StepExportError::Path)?;
-        if ffi::Shape_write_step(&self.0, path) {
-            Ok(())
-        } else {
-            Err(StepExportError::Kernel)
-        }
-    }
-
     /// This shape with neighboring faces and edges on one surface or curve merged.
     #[must_use]
     pub fn unify_same_domain(&self) -> SameDomainUnion {
@@ -622,16 +608,6 @@ fn to_shapes(list: &ffi::ShapeList) -> Vec<Shape> {
         .iter()
         .map(|shape| Shape(ffi::Shape_clone(shape)))
         .collect()
-}
-
-/// Error returned when a shape cannot be written as STEP.
-#[cfg(not(target_arch = "wasm32"))]
-#[derive(Debug, thiserror::Error)]
-pub enum StepExportError {
-    #[error("The file path is not valid UTF-8.")]
-    Path,
-    #[error("The shape could not be exported as a STEP file.")]
-    Kernel,
 }
 
 /// Error returned when a modeling operation fails to produce a result.

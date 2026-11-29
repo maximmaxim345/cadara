@@ -120,11 +120,11 @@ fn split_box_step() -> Vec<u8> {
     };
     let split = unit_box(0.0).fuse(&unit_box(1.0));
     assert_eq!(split.faces().count(), 10);
-    let path = std::env::temp_dir().join(format!("cadara-split-box-{}.step", std::process::id()));
-    split.write_step(&path).unwrap();
-    let bytes = std::fs::read(&path).unwrap();
-    std::fs::remove_file(&path).unwrap();
-    bytes
+    occara::step::write(&occara::step::Product {
+        name: "Split box".into(),
+        content: occara::step::Content::Part(split),
+    })
+    .unwrap()
 }
 
 #[test]

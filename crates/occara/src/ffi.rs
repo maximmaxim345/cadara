@@ -459,9 +459,6 @@ pub mod ffi {
         #[namespace = "occara::shape"]
         fn Shape_differences(shape: &Shape, other: &Shape) -> UniquePtr<ShapeList>;
         #[namespace = "occara::shape"]
-        #[cfg(not(target_arch = "wasm32"))]
-        fn Shape_write_step(shape: &Shape, path: &str) -> bool;
-        #[namespace = "occara::shape"]
         fn Shape_is_same(shape: &Shape, other: &Shape) -> bool;
         #[namespace = "occara::shape"]
         fn Shape_is_equal(shape: &Shape, other: &Shape) -> bool;

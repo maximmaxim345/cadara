@@ -8,9 +8,6 @@
 #include <Standard_Failure.hxx>
 #include <gp_Circ.hxx>
 #include <rust/cxx.h>
-#if !defined(__wasm__)
-#include <STEPControl_Writer.hxx>
-#endif
 #include <memory>
 
 // This file provides wrappers that adapt the existing C++ API to work with cxx
@@ -392,21 +389,6 @@ inline bool Shape_distance(const Shape& s, const Shape& other, rust::Slice<doubl
 inline std::unique_ptr<ShapeList> Shape_solids(const Shape& s) {
     return std::make_unique<ShapeList>(s.solids());
 }
-
-#if !defined(__wasm__)
-// STEP export is native-only: the WASM OCCT build omits the STEP toolkits.
-inline bool Shape_write_step(const Shape& s, rust::Str path) {
-    try {
-        STEPControl_Writer writer;
-        if (writer.Transfer(s.shape, STEPControl_AsIs) != IFSelect_RetDone) {
-            return false;
-        }
-        return writer.Write(std::string(path).c_str()) == IFSelect_RetDone;
-    } catch (const Standard_Failure&) {
-        return false;
-    }
-}
-#endif
 
 inline bool Shape_is_same(const Shape& s, const Shape& other) {
     return s.is_same(other);
