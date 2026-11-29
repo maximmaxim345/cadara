@@ -27,6 +27,7 @@ use super::{
     value_handle::{value_handle, HandleShape, HandleTarget, SelectionTool, ValueHandle},
 };
 use modeling_module::operation::sketch::ResolvedFrame;
+use modeling_module::operation::ModelingOperation;
 use modeling_module::session_data::{ConstraintKind, SessionData, SketchTool};
 
 pub use super::rich_mesh::{rich_mesh, RichMesh};
@@ -122,13 +123,72 @@ fn run(&self, model: &SharedModel) -> Background<std::sync::Arc<RichMesh>> {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BeforeDraftNode {
+    pub data_uuid: project::DataId,
+    pub cache: super::SharedCache,
+}
+
+#[node(BeforeDraftNode)]
+/// The model before a previewed Fillet or Chamfer draft, whose edges its field picks, once it is built.
+fn run(&self, project: &ProjectState) -> Option<SharedModel> {
+    let part = project.open_data_by_id::<ModelingModule>(self.data_uuid)?;
+    let draft = part.session_data().draft.as_ref()?;
+    let picks_edges = matches!(
+        draft.step.operation,
+        ModelingOperation::Fillet(_) | ModelingOperation::Chamfer(_)
+    );
+    if !draft.preview || !picks_edges {
+        return None;
+    }
+    let model = self.cache.0.before_draft_tracked(project, self.data_uuid)?;
+    Some(SharedModel(model, true))
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BeforeDraftMeshingNode {
+    pub cache: super::SharedCache,
+}
+
+#[node(BeforeDraftMeshingNode)]
+#[expect(clippy::ref_option, reason = "node inputs arrive by reference")]
+fn run(&self, model: &Option<SharedModel>) -> Background<Option<std::sync::Arc<RichMesh>>> {
+    let (cache, model) = (self.cache.clone(), model.clone());
+    Background::new(move || {
+        model.map(|model| {
+            cache
+                .0
+                .attached::<super::mesh_cache::MeshCache>()
+                .mesh(&model)
+        })
+    })
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BeforeDraftMeshNode {}
+
+#[node(BeforeDraftMeshNode)]
+/// The mesh of the model before the draft, `None` while the mesh standing in was made from another model.
+#[expect(clippy::ref_option, reason = "node inputs arrive by reference")]
+fn run(
+    &self,
+    model: &Option<SharedModel>,
+    mesh: &Option<std::sync::Arc<RichMesh>>,
+) -> Option<std::sync::Arc<RichMesh>> {
+    mesh.as_ref()
+        .filter(|mesh| mesh.model.is_some() && mesh.model == *model)
+        .cloned()
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RenderNode {}
 
 #[node(RenderNode -> !)]
+#[expect(clippy::ref_option, reason = "node inputs arrive by reference")]
 fn run(
     &self,
     state: &ModelingViewportState,
     mesh: &std::sync::Arc<RichMesh>,
+    before_draft: &Option<std::sync::Arc<RichMesh>>,
     sketch: &SketchDrawData,
     images: &ImageDrawData,
 ) -> Box<dyn ErasedPrimitive> {
@@ -136,6 +196,7 @@ fn run(
     Box::new(RenderPrimitive {
         state: (*state).clone(),
         mesh: std::sync::Arc::clone(mesh),
+        before_draft: before_draft.clone(),
         sketch: (*sketch).clone(),
         images: (*images).clone(),
     })
@@ -165,10 +226,13 @@ pub fn run(
     project: &ProjectState,
     model: &SharedModel,
     mesh: &std::sync::Arc<RichMesh>,
+    before_draft: &Option<std::sync::Arc<RichMesh>>,
     scene: &DrawnPoints,
     sketch: &SketchDrawData,
 ) -> ModelingViewportState {
     let mut state = (*state).clone();
+    // A previewed draft's edge field picks on the model before the draft.
+    let picks: &RichMesh = before_draft.as_deref().unwrap_or(mesh);
     // Keep the pick camera on the aspect the renderer draws with.
     state
         .camera
@@ -265,7 +329,7 @@ pub fn run(
     }
     let gestures = state.recognizer.feed(&event.event, event.cursor, now);
     if let Some(at) = state.pick_list_at.take() {
-        pick_list::open(&mut state, &sketches, mesh, at, event.bounds);
+        pick_list::open(&mut state, &sketches, picks, at, event.bounds);
     }
     if state.pick_list.is_none() {
         navigate(&mut state, &event.event);
@@ -362,7 +426,7 @@ pub fn run(
             &mut state,
             &gesture,
             box_mode,
-            mesh,
+            picks,
             &sketches,
             active,
             event.bounds,
@@ -401,7 +465,7 @@ pub fn run(
                 tool,
                 active_sketch.as_ref(),
                 &sketches,
-                mesh,
+                picks,
                 event.bounds,
             ),
             GestureKind::DragStart { from } => {
@@ -462,7 +526,7 @@ pub fn run(
                         session,
                         active_sketch.as_ref(),
                         &sketches,
-                        mesh,
+                        picks,
                         event.bounds,
                         now,
                     );
@@ -479,7 +543,7 @@ pub fn run(
                     session,
                     active_sketch.as_ref(),
                     &sketches,
-                    mesh,
+                    picks,
                     event.bounds,
                     now,
                 );
@@ -490,7 +554,7 @@ pub fn run(
                     h.grabs(&state.camera, event.bounds, at, state.grab_px(touch))
                 });
                 if pick_list::offered(&state) && !on_handle {
-                    pick_list::open(&mut state, &sketches, mesh, at, event.bounds);
+                    pick_list::open(&mut state, &sketches, picks, at, event.bounds);
                 }
             }
             // Two fingers pan while a drawing tool draws with one, orbiting needs the view cube.
@@ -561,7 +625,7 @@ pub fn run(
         &mut state,
         boxes,
         &sketches,
-        mesh,
+        picks,
         active_sketch.as_ref(),
         event.bounds,
     );
@@ -589,7 +653,7 @@ pub fn run(
                 tool,
                 active_sketch.as_ref(),
                 &sketches,
-                mesh,
+                picks,
                 event.bounds,
             );
         }

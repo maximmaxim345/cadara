@@ -299,6 +299,7 @@ fn a_press_on_a_handle_neither_pans_nor_picks() {
             &project_state,
             &shown(&mesh),
             &mesh,
+            &None,
             &modeling_workspace::viewport::state::DrawnPoints::default(),
             &modeling_workspace::viewport::sketch_overlay::SketchDrawData::default(),
         );

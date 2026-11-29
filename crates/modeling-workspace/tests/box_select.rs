@@ -122,6 +122,7 @@ impl View {
                 &self.project,
                 &common::shown(&self.mesh),
                 &self.mesh,
+                &None,
                 &DrawnPoints::default(),
                 &SketchDrawData::default(),
             );

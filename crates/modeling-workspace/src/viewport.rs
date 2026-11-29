@@ -84,6 +84,47 @@ fn run(&self, _project: &ProjectState) -> (viewport::SceneGraph, ModelingViewpor
             "meshing".to_string(),
         )
         .unwrap();
+    let before_draft_node = graph
+        .add_node(
+            scene_nodes::BeforeDraftNode {
+                data_uuid: self.data_uuid,
+                cache: self.cache.clone(),
+            },
+            "before_draft".to_string(),
+        )
+        .unwrap();
+    let before_draft_meshing_node = graph
+        .add_node(
+            scene_nodes::BeforeDraftMeshingNode {
+                cache: self.cache.clone(),
+            },
+            "before_draft_meshing".to_string(),
+        )
+        .unwrap();
+    let before_draft_mesh_node = graph
+        .add_node(
+            scene_nodes::BeforeDraftMeshNode {},
+            "before_draft_mesh".to_string(),
+        )
+        .unwrap();
+    graph
+        .connect(
+            before_draft_node.output(),
+            before_draft_meshing_node.input_model(),
+        )
+        .expect("just created the nodes");
+    graph
+        .connect(
+            before_draft_node.output(),
+            before_draft_mesh_node.input_model(),
+        )
+        .expect("just created the nodes");
+    graph
+        .connect(
+            before_draft_meshing_node.output(),
+            before_draft_mesh_node.input_mesh(),
+        )
+        .expect("just created the nodes");
     let render_node = graph
         .add_node(scene_nodes::RenderNode {}, "render".to_string())
         .unwrap();
@@ -132,6 +173,12 @@ fn run(&self, _project: &ProjectState) -> (viewport::SceneGraph, ModelingViewpor
         .connect(meshing_node.output(), render_node.input_mesh())
         .expect("just created the nodes");
     graph
+        .connect(
+            before_draft_mesh_node.output(),
+            render_node.input_before_draft(),
+        )
+        .expect("just created the nodes");
+    graph
         .connect(sketch_overlay_node.output(), render_node.input_sketch())
         .expect("just created the nodes");
     graph
@@ -166,6 +213,12 @@ fn run(&self, _project: &ProjectState) -> (viewport::SceneGraph, ModelingViewpor
         .unwrap();
     graph
         .connect(meshing_node.output(), update_node.input_mesh())
+        .expect("just created the nodes");
+    graph
+        .connect(
+            before_draft_mesh_node.output(),
+            update_node.input_before_draft(),
+        )
         .expect("just created the nodes");
     graph
         .connect(model_node.output(), update_node.input_model())

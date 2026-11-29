@@ -147,9 +147,9 @@ impl PickField {
         !matches!(self, Self::Profiles | Self::Path | Self::Sections)
     }
 
-    /// Whether picking into the field turns the preview off, which features and bodies picked whole don't.
+    /// Whether picking into the field turns the preview off, which features and bodies picked whole and edges don't.
     pub const fn hides_preview(self) -> bool {
-        self.picks_model() && !matches!(self, Self::Features | Self::Bodies)
+        self.picks_model() && !matches!(self, Self::Features | Self::Bodies | Self::Edges)
     }
 
     /// Whether one pick fills the field and ends picking into it.
@@ -288,12 +288,12 @@ impl PickField {
     }
 
     /// The field a dialog opens picking into: the first empty one, else the
-    /// first when picking it keeps the preview.
+    /// first when it picks regions, sketch curves or edges, which keep the preview.
     pub fn opening(operation: &ModelingOperation) -> Option<Self> {
         Self::fields(operation)
             .into_iter()
             .find(|f| f.summary(operation).is_none())
-            .or_else(|| Self::first(operation).filter(|f| !f.picks_model()))
+            .or_else(|| Self::first(operation).filter(|f| !f.picks_model() || *f == Self::Edges))
     }
 
     /// What the field holds, `None` when nothing is picked.
@@ -1557,13 +1557,21 @@ impl PartWorkspace {
         self.sync_field(cx);
     }
 
-    /// Drops the picks of faces, edges, sketch curves, regions and bodies the shown model no longer holds.
+    /// Drops the picks of faces, edges, sketch curves, regions and bodies the model they were picked on no longer holds.
     pub(crate) fn drop_vanished_picks(&mut self, cx: &ViewCx<'_>) {
         let Some(shown) = self.cache.shown_ready(cx.view, cx.data) else {
             return;
         };
-        self.recheck_picks = self.cache.building(cx.data);
         let model = shown.model();
+        // A previewed Fillet or Chamfer picks on the body before it, `None` until that lands.
+        let picked_on = if self.active_field == Some(PickField::Edges)
+            && Self::draft(cx).is_some_and(|d| d.preview)
+        {
+            self.cache.before_draft_ready(cx.view, cx.data)
+        } else {
+            Some(std::sync::Arc::clone(model))
+        };
+        self.recheck_picks = self.cache.building(cx.data) || picked_on.is_none();
         let sketch = |id: Uuid| {
             model
                 .sketches
@@ -1575,8 +1583,10 @@ impl PartWorkspace {
         cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                s.selected
-                    .retain(|p| !model.names.resolve_or_twins(&p.name).is_empty());
+                if let Some(picked_on) = &picked_on {
+                    s.selected
+                        .retain(|p| !picked_on.names.resolve_or_twins(&p.name).is_empty());
+                }
                 s.picked_regions.retain(|(id, region)| {
                     sketch(*id).is_some_and(|sketch| {
                         !modeling_module::profile::build_profile(*id, sketch)
@@ -1818,10 +1828,21 @@ impl PartWorkspace {
             return;
         }
         let mut read = (*state).clone();
-        // A previewed draft shows its own faces and edges, which cannot be its inputs.
-        read.selected.retain(|p| p.name.step != draft.step.id);
-        let mut operation = draft.step.operation.clone();
         let steps = Self::steps(&cx.read());
+        // The preview and the steps after the draft show faces and edges that cannot be its inputs.
+        let later = draft.steps_from(&steps);
+        let names_steps = !matches!(field, PickField::Bodies | PickField::MoveBody);
+        let picked = read.selected.len();
+        read.selected.retain(|p| {
+            p.name.step != draft.step.id && !(names_steps && later.contains(&p.name.step))
+        });
+        if read.selected.len() < picked {
+            cx.request(workspace::Request::Notice(format!(
+                "{} can only use what the steps before it made.",
+                draft.step.name
+            )));
+        }
+        let mut operation = draft.step.operation.clone();
         let built = Self::model_in_view(&cx.read());
         let face_frame = |reference: &TopoRef, hint: &PlaneFrame| built.face_frame(reference, hint);
         let body_of = |face: &TopoName| built.body_of_face(face).cloned();

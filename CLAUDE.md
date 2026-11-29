@@ -1191,7 +1191,7 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   construction line as its mirror line. The selection, the Parts row included,
   ends once the tool opens. The dialog then picks into its first empty
   field, else into its first field when picking there keeps the preview
-  (regions and sketch curves). Editing a step opens it the same way, the
+  (regions, sketch curves and edges). Editing a step opens it the same way, the
   field showing what it holds. Finish and extrude picks the sketch's filled
   regions (`Profile::filled_regions`), and an Extrude, Revolve or Sweep
   opened without regions on a sketch nothing builds from yet picks its
@@ -1441,6 +1441,18 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
 - New fillets/chamfers start with an empty edge list and stay inert until
   edges are picked (a whole-body default would make every pickable edge
   self-referential).
+- Fillet and Chamfer keep their preview on while the Edges field picks
+  (`PickField::hides_preview`), like Fusion: each pick or unpick shows the
+  result with its green and red volumes. Their edges pick on the model
+  before the draft (`ModelCache::before_draft_tracked`, `BeforeDraftNode`),
+  so the preview's own edges never pick and an edge the preview rounded
+  away or covers still hovers and picks where it was. That model is the
+  part's built entry for a new last step, else a build of its own that
+  starts once the preview build landed and resumes its walk, and both it
+  and its mesh come in the background like the shown model. Until they
+  land, picks use the model on screen. Hovered and picked edges draw from
+  that model too, faded where the preview hides them. Undo and Redo in the
+  dialog keep the preview on.
 
 ## Architecture
 

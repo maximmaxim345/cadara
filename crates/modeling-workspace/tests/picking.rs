@@ -771,6 +771,7 @@ fn click_toggles_selection() {
             &project_state,
             &shown(&mesh),
             &mesh,
+            &None,
             &modeling_workspace::viewport::state::DrawnPoints::default(),
             &modeling_workspace::viewport::sketch_overlay::SketchDrawData::default(),
         )
@@ -840,6 +841,7 @@ fn face_clicks_in_an_edge_field(
             &project_state,
             &shown(&mesh),
             &mesh,
+            &None,
             &modeling_workspace::viewport::state::DrawnPoints::default(),
             &modeling_workspace::viewport::sketch_overlay::SketchDrawData::default(),
         )
@@ -906,6 +908,66 @@ fn face_click_in_an_edge_field_leaves_out_its_smooth_edges() {
     assert_eq!(first.selected.len(), 3, "the top cap's sharp edges");
 }
 
+#[test]
+fn an_edge_field_clicks_on_the_model_before_the_draft() {
+    use modeling_workspace::viewport::scene_nodes::UpdateStateNode;
+    use modeling_workspace::viewport::state::{ModelingViewportState, PickMode};
+    use viewport::{ProjectState, ViewportEvent};
+
+    let mut reg = project::ModuleRegistry::new();
+    reg.register::<modeling_module::ModelingModule>();
+    let mut proj = project::Project::new();
+    let view = proj.create_view(&reg).unwrap();
+    let mut cb = project::ChangeBuilder::from(&view);
+    let data_uuid = view
+        .create_document::<modeling_module::ModelingModule>(&mut cb, "/doc".try_into().unwrap())
+        .primary;
+    proj.apply_changes(cb, &reg).unwrap();
+    let view = std::sync::Arc::new(proj.create_view(&reg).unwrap());
+    let (tracked, _recorder) = project::TrackedProjectView::new(view);
+    let project_state = ProjectState::Valid(tracked, 1);
+
+    // The shown model lacks the edge, as a preview that rounded it away does.
+    let shown_mesh = std::sync::Arc::new(rich_mesh(&PersistentData::default().build()));
+    let before_draft = Some(std::sync::Arc::new(rich_mesh(&demo_box())));
+    let camera = test_camera();
+    let bounds = test_bounds();
+    let ndc = camera
+        .view_projection_matrix()
+        .project_point3(Vec3::new(1.0, 0.5, 0.3));
+    let at = iced::Point::new(
+        (ndc.x + 1.0) / 2.0 * bounds.width,
+        (1.0 - ndc.y) / 2.0 * bounds.height,
+    );
+    let mut state = ModelingViewportState {
+        camera,
+        cursor_position: at,
+        pick_mode: PickMode::Edges,
+        ..ModelingViewportState::default()
+    };
+    for button in [
+        iced::mouse::Event::ButtonPressed(iced::mouse::Button::Left),
+        iced::mouse::Event::ButtonReleased(iced::mouse::Button::Left),
+    ] {
+        state = UpdateStateNode { data_uuid }.run(
+            &ViewportEvent {
+                event: iced::Event::Mouse(button),
+                bounds,
+                cursor: iced::advanced::mouse::Cursor::Available(at),
+            },
+            &state,
+            &project_state,
+            &shown(&shown_mesh),
+            &shown_mesh,
+            &before_draft,
+            &modeling_workspace::viewport::state::DrawnPoints::default(),
+            &modeling_workspace::viewport::sketch_overlay::SketchDrawData::default(),
+        );
+    }
+    assert_eq!(state.selected.len(), 1);
+    assert_eq!(state.selected.first().unwrap().kind, SubshapeKind::Edge);
+}
+
 /// Clicks each of `points` on the demo box seen from above with the Measure tool.
 fn measure_clicks(points: &[Vec3]) -> modeling_workspace::viewport::state::ModelingViewportState {
     use modeling_workspace::viewport::scene_nodes::UpdateStateNode;
@@ -954,6 +1016,7 @@ fn measure_clicks(points: &[Vec3]) -> modeling_workspace::viewport::state::Model
                 &project_state,
                 &shown(&mesh),
                 &mesh,
+                &None,
                 &modeling_workspace::viewport::state::DrawnPoints::default(),
                 &modeling_workspace::viewport::sketch_overlay::SketchDrawData::default(),
             );
@@ -1020,6 +1083,7 @@ fn hover_follows_the_camera_under_a_resting_pointer() {
             &project_state,
             &shown(&mesh),
             &mesh,
+            &None,
             &modeling_workspace::viewport::state::DrawnPoints::default(),
             &modeling_workspace::viewport::sketch_overlay::SketchDrawData::default(),
         )
@@ -1115,6 +1179,7 @@ fn a_held_press_on_an_edge_lists_it_with_its_face_and_picks_nothing() {
             &project_state,
             &shown(&mesh),
             &mesh,
+            &None,
             &modeling_workspace::viewport::state::DrawnPoints::default(),
             &modeling_workspace::viewport::sketch_overlay::SketchDrawData::default(),
         );
@@ -1214,6 +1279,7 @@ fn first_line_lands_in_a_fresh_empty_sketch() {
             &project_state,
             &shown(&mesh),
             &mesh,
+            &None,
             &modeling_workspace::viewport::state::DrawnPoints::default(),
             &modeling_workspace::viewport::sketch_overlay::SketchDrawData::default(),
         )
@@ -1297,6 +1363,7 @@ fn camera_realigns_when_active_sketch_plane_changes() {
             &ProjectState::Valid(tracked, 1),
             &shown(&mesh),
             &mesh,
+            &None,
             &modeling_workspace::viewport::state::DrawnPoints::default(),
             &modeling_workspace::viewport::sketch_overlay::SketchDrawData::default(),
         )
@@ -1385,6 +1452,7 @@ fn jittery_touchpad_click_still_draws() {
             &project_state,
             &shown(&mesh),
             &mesh,
+            &None,
             &modeling_workspace::viewport::state::DrawnPoints::default(),
             &modeling_workspace::viewport::sketch_overlay::SketchDrawData::default(),
         )
@@ -1582,6 +1650,7 @@ impl RectangleSketch {
             &self.project,
             &shown(&self.mesh),
             &self.mesh,
+            &None,
             &modeling_workspace::viewport::state::DrawnPoints::default(),
             &modeling_workspace::viewport::sketch_overlay::SketchDrawData::default(),
         )
@@ -1807,6 +1876,7 @@ fn click_center_in(
             &project_state,
             &shown(&mesh),
             &mesh,
+            &None,
             &modeling_workspace::viewport::state::DrawnPoints::default(),
             &modeling_workspace::viewport::sketch_overlay::SketchDrawData::default(),
         );
@@ -2384,6 +2454,7 @@ fn a_drag_orbit_after_a_face_click_returns_to_the_chosen_projection() {
             &project_state,
             &shown(&mesh),
             &mesh,
+            &None,
             &DrawnPoints::default(),
             &modeling_workspace::viewport::sketch_overlay::SketchDrawData::default(),
         )
@@ -2501,6 +2572,7 @@ fn a_dialog_frames_only_once_the_drawn_mesh_is_the_settled_model() {
             &project_state,
             model,
             &mesh,
+            &None,
             &points,
             &modeling_workspace::viewport::sketch_overlay::SketchDrawData::default(),
         )

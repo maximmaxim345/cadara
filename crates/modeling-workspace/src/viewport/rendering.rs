@@ -60,6 +60,8 @@ use view_cube::view_cube_triangles;
 pub struct RenderPrimitive {
     pub state: ModelingViewportState,
     pub mesh: std::sync::Arc<RichMesh>,
+    /// The model before a previewed draft whose edges its field picks, for their highlights.
+    pub before_draft: Option<std::sync::Arc<RichMesh>>,
     pub sketch: SketchDrawData,
     pub images: ImageDrawData,
 }
@@ -248,6 +250,8 @@ struct RenderPipeline {
     /// Faces of the previewed step, with the subtractive flag.
     preview_face_spans: (Vec<std::ops::Range<u32>>, bool),
     edge_highlights: Option<StrokeBuffer>,
+    /// The highlights lie on the model before the previewed draft, so they also show faded where the preview hides them.
+    highlights_through: bool,
     /// Where the section planes cut the model, with the mesh and planes it was traced for.
     cut_outline: Option<StrokeBuffer>,
     cut_traced: Option<(uuid::Uuid, Clip)>,
@@ -501,6 +505,7 @@ impl RenderPipeline {
             datum_outline: None,
             plane_pick: PlanePickBuffers::default(),
             edge_highlights: None,
+            highlights_through: false,
             cut_outline: None,
             cut_traced: None,
             cutting: false,
@@ -797,7 +802,9 @@ impl RenderPipeline {
                 sub,
             )
         });
-        let edge_curves = primitive.mesh.edges.iter().filter_map(|edge| {
+        let highlighted = primitive.before_draft.as_ref().unwrap_or(&primitive.mesh);
+        self.highlights_through = primitive.before_draft.is_some();
+        let edge_curves = highlighted.edges.iter().filter_map(|edge| {
             // A whole part shows as its outline so its shading stays readable.
             let stroke = if state.named.as_ref() == Some(&edge.name) {
                 Stroke::Hovered
@@ -923,14 +930,21 @@ impl RenderPipeline {
                 .as_ref()
                 .filter(|_| self.overlay.is_none())
             {
-                self.strokes.draw(
-                    &mut render_pass,
-                    highlights,
-                    StrokeDepth::Tested,
-                    true,
-                    |s| self.colors.stroke(s),
-                    &self.sectioned_camera_bind_group,
-                );
+                let depths: &[StrokeDepth] = if self.highlights_through {
+                    &[StrokeDepth::Hidden, StrokeDepth::Tested]
+                } else {
+                    &[StrokeDepth::Tested]
+                };
+                for depth in depths {
+                    self.strokes.draw(
+                        &mut render_pass,
+                        highlights,
+                        *depth,
+                        true,
+                        |s| self.colors.stroke(s),
+                        &self.sectioned_camera_bind_group,
+                    );
+                }
             }
             if let Some(outline) = &self.cut_outline {
                 self.strokes.draw(
