@@ -62,7 +62,7 @@ const fn needs(kind: ConstraintKind) -> &'static str {
         }
         ConstraintKind::Equal => "Equal needs lines only, or circles and arcs only",
         ConstraintKind::Midpoint => "Midpoint needs a point and a line",
-        ConstraintKind::Symmetric => "Symmetric needs two points and a line",
+        ConstraintKind::Symmetric => "Symmetric needs two points or two lines, and a mirror line",
     }
 }
 
@@ -293,7 +293,7 @@ pub fn evaluate(kind: ConstraintKind, sketch: &Sketch, picks: &[SketchPick]) -> 
         | (K::Tangent | K::Equal, (0, 1, 0) | (0, 0, 1))
         | (K::Concentric, (0, 0, 1))
         | (K::Midpoint, (1, 0, 0) | (0, 1, 0))
-        | (K::Symmetric, (1 | 2, 0, 0) | (0 | 1, 1, 0))
+        | (K::Symmetric, (1 | 2, 0, 0) | (0 | 1, 1, 0) | (0, 2, 0))
         | (K::Horizontal | K::Vertical | K::Dimension, (1, 0, 0)) => Fit::Prefix,
         (K::Tangent, (0, 1, 1)) => Fit::Complete(vec![C::Tangent {
             a: lines[0],
@@ -329,6 +329,7 @@ pub fn evaluate(kind: ConstraintKind, sketch: &Sketch, picks: &[SketchPick]) -> 
             b: points[1],
             axis: lines[0],
         }]),
+        (K::Symmetric, (0, 3, 0)) => symmetric_lines(sketch, lines).map_or(invalid, Fit::Complete),
         (K::Dimension, (1, 1, 0))
             if line_ends(sketch, lines[0])
                 .is_some_and(|(a, b)| points[0] == a || points[0] == b) =>
@@ -338,6 +339,84 @@ pub fn evaluate(kind: ConstraintKind, sketch: &Sketch, picks: &[SketchPick]) -> 
         (K::Dimension, _) => dimension(sketch, &roles).map_or(invalid, |c| Fit::Complete(vec![c])),
         _ => invalid,
     }
+}
+
+/// Two lines mirrored about a third: the one axis or construction line among them, else the last pick.
+fn symmetric_lines(sketch: &Sketch, lines: &[Uuid]) -> Option<Vec<SketchConstraint>> {
+    let guides: Vec<usize> = (0..lines.len())
+        .filter(|i| axis_line(lines[*i]).is_some() || sketch.construction.contains(&lines[*i]))
+        .collect();
+    let mirror = match guides[..] {
+        [i] => i,
+        _ => lines.len() - 1,
+    };
+    let axis = lines[mirror];
+    let mut mirrored = lines.iter().filter(|id| **id != axis);
+    let (a, b) = (*mirrored.next()?, *mirrored.next()?);
+    if axis_line(a).is_some() || axis_line(b).is_some() {
+        return None;
+    }
+    let ((a0, a1), (b0, b1)) = (line_ends(sketch, a)?, line_ends(sketch, b)?);
+    let shared = [(a0, a1), (a1, a0)].into_iter().find_map(|(s, p)| {
+        [(b0, b1), (b1, b0)]
+            .into_iter()
+            .find(|(t, _)| *t == s)
+            .map(|(_, q)| (s, p, q))
+    });
+    if let Some((point, a, b)) = shared {
+        return Some(vec![
+            SketchConstraint::Symmetric { a, b, axis },
+            SketchConstraint::PointOnEntity {
+                point,
+                entity: axis,
+            },
+        ]);
+    }
+    let (m0, m1) = line_ends(sketch, axis)?;
+    let (m0, m1) = (sketch.point_position(m0)?, sketch.point_position(m1)?);
+    let (dx, dy) = (m1.x - m0.x, m1.y - m0.y);
+    let length = dx.mul_add(dx, dy * dy);
+    let reflect = |p: Point2D| {
+        let t = (p.x - m0.x).mul_add(dx, (p.y - m0.y) * dy) / length;
+        let foot = Point2D::new(t.mul_add(dx, m0.x), t.mul_add(dy, m0.y));
+        Point2D::new(2.0f64.mul_add(foot.x, -p.x), 2.0f64.mul_add(foot.y, -p.y))
+    };
+    let gap = |p: Uuid, q: Uuid| -> Option<f64> {
+        Some(reflect(sketch.point_position(p)?).distance(sketch.point_position(q)?))
+    };
+    let (b0, b1) = if gap(a0, b1)? + gap(a1, b0)? < gap(a0, b0)? + gap(a1, b1)? {
+        (b1, b0)
+    } else {
+        (b0, b1)
+    };
+    Some(vec![
+        SketchConstraint::Symmetric { a: a0, b: b0, axis },
+        SketchConstraint::Symmetric { a: a1, b: b1, axis },
+    ])
+}
+
+/// The picked point of a Symmetric that its mirror line runs through, which could only mirror onto itself.
+#[must_use]
+pub fn on_mirror_line(sketch: &Sketch, constraint: &SketchConstraint) -> Option<Uuid> {
+    let SketchConstraint::Symmetric { a, b, axis } = *constraint else {
+        return None;
+    };
+    let (start, end) = line_ends(sketch, axis)?;
+    let coincident = |p: Uuid, q: Uuid| {
+        p == q
+            || sketch.constraints.iter().any(|(_, c)| {
+                matches!(*c, SketchConstraint::Coincident { a, b } if (a, b) == (p, q) || (b, a) == (p, q))
+            })
+    };
+    [a, b].into_iter().find(|p| {
+        coincident(*p, start)
+            || coincident(*p, end)
+            || sketch.constraints.iter().any(|(_, c)| match *c {
+                SketchConstraint::PointOnEntity { point, entity } => point == *p && entity == axis,
+                SketchConstraint::Midpoint { point, line } => point == *p && line == axis,
+                _ => false,
+            })
+    })
 }
 
 /// The dimension the picks measure, holding the current measured value.
@@ -445,9 +524,10 @@ pub fn prompt(kind: ConstraintKind, sketch: &Sketch, picks: &[SketchPick]) -> St
         }
         (K::Tangent, _) | (K::Concentric, (0, 0, 0)) => "pick a circle or arc",
         (K::Equal | K::Concentric, _) => "pick a second circle or arc",
-        (K::Symmetric, (0, 0, 0)) => "pick two points and a line",
+        (K::Symmetric, (0, 0, 0)) => "pick two points or two lines, and a mirror line",
         (K::Symmetric, (1, 0, 0)) => "pick a point and a line",
-        (K::Symmetric, (0, 1, 0)) => "pick two points",
+        (K::Symmetric, (0, 1, 0)) => "pick two points or a second line",
+        (K::Symmetric, (0, 2, 0)) => "pick the mirror line",
         (K::Dimension, (1, 0, 0)) => "pick a second point or a line",
         (K::Horizontal | K::Vertical, (0, 0, 0)) => "pick a line or two points",
         (K::Horizontal | K::Vertical, (1, 0, 0)) | (K::Symmetric, (1, 1, 0)) => {

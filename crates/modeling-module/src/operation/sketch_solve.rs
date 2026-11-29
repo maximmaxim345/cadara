@@ -814,6 +814,74 @@ pub fn implied(sketch: &Sketch, changes: &[SketchChange]) -> bool {
     trial(sketch, changes, plain) == Trial::Implied
 }
 
+/// `changes` without those that follow from the sketch and the changes kept before them, and whether a kept one contradicts the sketch, which [`classify_addition`] then reports. Every kept change takes freedom when none contradicts.
+#[must_use]
+pub fn taking_freedom(sketch: &Sketch, changes: Vec<SketchChange>) -> (Vec<SketchChange>, bool) {
+    let Some(mut left) = freedom(sketch, plain) else {
+        return (changes, true);
+    };
+    let mut trial = sketch.clone();
+    let mut kept = vec![];
+    let mut contradicts = false;
+    for change in changes {
+        let mut next = trial.clone();
+        next.apply_change(change.clone());
+        match freedom(&next, plain) {
+            Some(after) if after >= left => continue,
+            Some(after) => left = after,
+            None => contradicts = true,
+        }
+        trial = next;
+        kept.push(change);
+    }
+    (kept, contradicts)
+}
+
+/// A minimal set of automatic constraints that, with the user constraints, make `changes` take no freedom from `sketch`. Empty when the user constraints alone do.
+#[must_use]
+pub fn implying_automatic(sketch: &Sketch, changes: &[SketchChange]) -> Vec<Uuid> {
+    let seeds: Vec<Uuid> = changes
+        .iter()
+        .filter_map(|change| match change {
+            SketchChange::AddConstraint { constraint, .. } => Some(constraint.refs()),
+            _ => None,
+        })
+        .flatten()
+        .collect();
+    // Only the geometry the changes touch can hold them.
+    let sketch = &connected(sketch, &seeds);
+    let takes_none = |kept: &[Uuid]| {
+        let mut base = sketch.clone();
+        base.constraints
+            .retain(|(id, _)| !sketch.is_automatic(*id) || kept.contains(id));
+        let mut added = base.clone();
+        for change in changes {
+            added.apply_change(change.clone());
+        }
+        matches!(
+            (freedom(&base, plain), freedom(&added, plain)),
+            (Some(before), Some(after)) if after >= before
+        )
+    };
+    let automatic: Vec<Uuid> = sketch
+        .constraints
+        .iter()
+        .map(|(id, _)| *id)
+        .filter(|id| sketch.is_automatic(*id))
+        .collect();
+    if takes_none(&[]) || !takes_none(&automatic) {
+        return vec![];
+    }
+    let mut kept = automatic.clone();
+    for id in &automatic {
+        let without: Vec<Uuid> = kept.iter().copied().filter(|k| k != id).collect();
+        if takes_none(&without) {
+            kept = without;
+        }
+    }
+    kept
+}
+
 /// Classifies adding `changes`, naming the constraints a contradiction comes from.
 #[must_use]
 pub fn classify_addition(sketch: &Sketch, changes: &[SketchChange]) -> Addition {

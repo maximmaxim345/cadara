@@ -1,13 +1,15 @@
 //! The Constrain toolbar group and adding constraints from either direction.
 
-use crate::part::glyphs::glyph_icon;
+use crate::part::glyphs::{element_name, glyph_icon};
 use crate::part::{Cx, Message, PartWorkspace, ViewCx};
 use icara::Icon;
 use workspace::Read;
 
 use iced::time::{Duration, Instant};
 use modeling_module::operation::sketch::{Point2D, Sketch, SketchChange, SketchConstraint};
-use modeling_module::operation::sketch_solve::{classify_addition, classify_typed, Addition};
+use modeling_module::operation::sketch_solve::{
+    classify_addition, classify_typed, implying_automatic, taking_freedom, Addition,
+};
 use modeling_module::session_data::{ConstraintKind, SessionChange, SketchTool};
 use modeling_workspace::viewport::constrain::{self, Fit};
 use modeling_workspace::viewport::dimension_layout;
@@ -264,8 +266,11 @@ impl PartWorkspace {
             Self::active_sketch(&cx.read()).filter(|(id, _)| Self::drafting(&cx.read(), *id))?;
         let model = Self::model_picks(&cx.read());
         let sketch = model.onto(&sketch);
+        if self.refuse_own_mirror(&sketch, &constraints) {
+            return None;
+        }
         let kept = constrain::keep_changes(&sketch, &constraints);
-        let changes: Vec<SketchChange> = constraints
+        let added: Vec<SketchChange> = constraints
             .into_iter()
             .filter(|c| !sketch.has_equivalent(c))
             .map(|constraint| SketchChange::AddConstraint {
@@ -273,13 +278,25 @@ impl PartWorkspace {
                 constraint,
             })
             .collect();
+        let (changes, settled) = if kind == ConstraintKind::Dimension || added.len() < 2 {
+            (added.clone(), None)
+        } else {
+            let (kept, contradicts) = taking_freedom(&sketch, added.clone());
+            (kept, (!contradicts).then_some(Addition::Constrains))
+        };
+        // A repeat of what automatic constraints hold keeps them as user ones, which drags never break.
+        let implying = || -> Vec<SketchChange> {
+            kept.iter()
+                .cloned()
+                .chain(
+                    implying_automatic(&sketch, &added)
+                        .into_iter()
+                        .map(|id| SketchChange::SetAutomatic { id, snapped: None }),
+                )
+                .collect()
+        };
         if changes.is_empty() {
-            if kept.is_empty() {
-                self.notify(already(kind));
-            } else {
-                self.notify(format!("{} kept", constrain::name(kind)));
-                Self::edit_sketch(cx, step_id, kept);
-            }
+            self.keep_implied(cx, step_id, kind, &sketch, implying());
             return None;
         }
         let classify = if kind == ConstraintKind::Dimension {
@@ -287,7 +304,7 @@ impl PartWorkspace {
         } else {
             classify_addition
         };
-        match classify(&sketch, &changes) {
+        match settled.unwrap_or_else(|| classify(&sketch, &changes)) {
             Addition::Constrains => {
                 let label = match (&changes[..], placed) {
                     ([SketchChange::AddConstraint { id, constraint }], Some(at)) => {
@@ -309,11 +326,7 @@ impl PartWorkspace {
                 );
                 return added;
             }
-            Addition::Implied if kept.is_empty() => self.notify(already(kind)),
-            Addition::Implied => {
-                self.notify(format!("{} kept", constrain::name(kind)));
-                Self::edit_sketch(cx, step_id, kept);
-            }
+            Addition::Implied => self.keep_implied(cx, step_id, kind, &sketch, implying()),
             Addition::Inconsistent => self.notify(
                 "The sketch is over defined. Remove a conflicting constraint first.".into(),
             ),
@@ -334,6 +347,53 @@ impl PartWorkspace {
             }
         }
         None
+    }
+
+    /// Refuses a Symmetric whose mirror line runs through one of its points, naming it.
+    fn refuse_own_mirror(&mut self, sketch: &Sketch, constraints: &[SketchConstraint]) -> bool {
+        let Some(point) = constraints
+            .iter()
+            .find_map(|c| constrain::on_mirror_line(sketch, c))
+        else {
+            return false;
+        };
+        let name = element_name(sketch, SketchPick::Point(point));
+        self.notify(format!(
+            "{name} is on the mirror line and can only mirror onto itself"
+        ));
+        true
+    }
+
+    /// Answers a constraint the sketch already holds, keeping the automatic constraints `kept` that hold it and naming them.
+    fn keep_implied(
+        &mut self,
+        cx: &mut Cx<'_>,
+        step_id: Uuid,
+        kind: ConstraintKind,
+        sketch: &Sketch,
+        kept: Vec<SketchChange>,
+    ) {
+        let mut names: Vec<&str> = vec![];
+        for change in &kept {
+            let label = sketch.constraints.iter().find_map(|(id, constraint)| {
+                matches!(change, SketchChange::SetAutomatic { id: kept, .. } if kept == id)
+                    .then(|| constraint_label(constraint))
+            });
+            if let Some(label) = label.filter(|label| !names.contains(label)) {
+                names.push(label);
+            }
+        }
+        let Some(last) = names.pop() else {
+            self.notify(already(kind));
+            return;
+        };
+        let names = if names.is_empty() {
+            last.to_string()
+        } else {
+            format!("{} and {last}", names.join(", "))
+        };
+        self.notify(format!("{names} kept"));
+        Self::edit_sketch(cx, step_id, kept);
     }
 
     /// Makes the automatic constraint `id` a user one, as Keep beside its selected glyph does.

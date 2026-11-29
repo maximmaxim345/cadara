@@ -132,7 +132,7 @@ point and origin axes), an armed constraint A (at most one), and its pick list P
 | Tangent | line + circle/arc, or 2 circles/arcs | 1 line, 1 circle/arc |
 | Equal | 2..n lines, or 2..n circles/arcs (one type per use) | 1 line, 1 circle/arc |
 | Midpoint | point + line | 1 point, 1 line |
-| Symmetric | 2 points + 1 line (axis) | 1 point, 2 points, 1 line, point + line |
+| Symmetric | 2 points + 1 line (mirror), or 3 lines (2 mirrored about the third) | 1 point, 2 points, 1 line, point + line, 2 lines |
 | Dimension | 1 line, 1 circle/arc, 2 points, point + line, 2 lines, 2 circles/arcs (section 4) | 1 point |
 
 Tangent between two circles or arcs of different size touches from inside
@@ -141,6 +141,13 @@ centers lie on the same side of it. Otherwise, and always for equal circles,
 it touches from outside. The side is stored with the constraint and kept
 while the geometry moves. A line tangent to a circle or arc at a point they
 share keeps the side of the radius there that it runs to.
+
+Of three lines for Symmetric the mirror is the one axis or construction
+line among them, else the last pick, as in Fusion. The ends of the other two
+mirror onto the nearer ends of each other, and two lines sharing an end keep
+that end on the mirror line. A mirror line through a picked point (its end,
+or a point held on it) is refused, naming the point: "Point 2 is on the
+mirror line and can only mirror onto itself".
 
 Horizontal and Vertical need 1 line or 2 points, Symmetric 3, all others 2. Equal and
 Horizontal/Vertical accept more than the minimum when geometry comes first
@@ -193,7 +200,12 @@ Both directions:
     the conflicting constraints flash in `DANGER` for 1.5 s and the prompt says
     "This would over define the sketch (conflicts with Perpendicular 2)".
 17. Redundant constraints (already implied, like Horizontal on a line that is
-    already Horizontal) are not added. The prompt says "Already horizontal".
+    already Horizontal) are not added. The prompt says "Already horizontal",
+    unless automatic constraints imply it: they become user constraints and
+    the prompt names what it kept, "Horizontal kept" (also after Parallel on
+    two lines held by automatic Horizontals). Of several constraints added at once
+    (Horizontal on several lines, Symmetric of two lines), those already
+    implied are left out.
 
 ### Over defined sketches
 

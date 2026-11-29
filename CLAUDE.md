@@ -451,7 +451,11 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   automatic (`Sketch::automatic`, with the reference that snapped), the
   shape's own (a Rectangle's sides), the Constrain tools and dimensions are
   user constraints. Applying an automatic constraint again with its
-  Constrain tool keeps it ("Horizontal kept"), and clicking its glyph
+  Constrain tool keeps it ("Horizontal kept"), as does applying one that
+  automatic constraints only imply (a Symmetric of the other corner pair
+  keeps the snapped one, `sketch_solve::implying_automatic`), the notice
+  naming what it kept ("Horizontal kept" after Parallel on two lines held
+  by automatic Horizontals), and clicking its glyph
   selects it with Keep and Remove beside it. Its glyph draws grey until
   kept, an automatic Coincident shows one too, and hovering or selecting a
   curve shows the automatic glyphs on its ends. Holding Cmd (Ctrl off
@@ -591,6 +595,14 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   selects it like its glyph or opens a dimension's value like its pill.
   A refused constraint names the ones it conflicts with the same way, and
   while that notice shows (4 s) each of their glyphs carries its name.
+- Symmetric takes two points or two lines and a mirror line, in any order
+  and from a selection like Fusion: of three lines the mirror is the one
+  axis or construction line among them, else the last pick, and the two
+  lines' ends mirror onto the nearer ends of each other (a shared end goes
+  on the mirror line). A mirror line through a picked point (its end, or a
+  point held on it) is refused, naming the point. Of several constraints
+  added at once, those the sketch already implies are left out
+  (`sketch_solve::taking_freedom`).
 - Coincident on two circles or arcs adds Concentric. Tangent between two
   circles of different size touches from inside when one lies inside the
   other (or both centers sit on the same side of a point they share), and

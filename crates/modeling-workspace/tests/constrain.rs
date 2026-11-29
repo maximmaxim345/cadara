@@ -4,7 +4,9 @@ use modeling_module::operation::sketch::{
 use modeling_module::operation::sketch_solve::{apply_solution, solve_sketch};
 use modeling_module::operation::Operation;
 use modeling_module::session_data::ConstraintKind;
-use modeling_workspace::viewport::constrain::{click, evaluate, placing_pick, Click, Fit};
+use modeling_workspace::viewport::constrain::{
+    click, evaluate, on_mirror_line, placing_pick, Click, Fit,
+};
 use modeling_workspace::viewport::sketch_mode::SketchPick;
 use uuid::Uuid;
 
@@ -77,6 +79,80 @@ fn symmetric_fills_roles_by_type_in_any_order() {
         fit(&[FREE_1, FREE_2, LINE_A])
     );
     assert!(matches!(fit(&[FREE_1, LINE_A]), Fit::Prefix));
+}
+
+/// Sides 21 (left, drawn up) and 22 (right, drawn down) of a box across the Y axis, and its top corners 5 and 6.
+fn two_sides() -> Sketch {
+    let point = |id, x, y| {
+        (
+            Uuid::from_u128(id),
+            SketchPoint {
+                pos: Point2D::new(x, y),
+                fixed: false,
+            },
+        )
+    };
+    let line = |id, start, end| {
+        (
+            Uuid::from_u128(id),
+            SketchEntity::Line {
+                start: Uuid::from_u128(start),
+                end: Uuid::from_u128(end),
+            },
+        )
+    };
+    Sketch {
+        points: vec![
+            point(3, -2.0, 0.0),
+            point(5, -2.0, 1.0),
+            point(6, 2.0, 1.0),
+            point(4, 2.0, 0.0),
+        ],
+        entities: vec![line(21, 3, 5), line(22, 6, 4)],
+        ..Sketch::default()
+    }
+}
+
+#[test]
+fn symmetric_mirrors_two_lines_about_the_axis_in_any_order() {
+    let sketch = two_sides();
+    let (left, right) = (
+        SketchPick::Entity(Uuid::from_u128(21)),
+        SketchPick::Entity(Uuid::from_u128(22)),
+    );
+    let axis = SketchPick::Entity(Y_AXIS);
+    let fit = |picks: &[SketchPick]| evaluate(ConstraintKind::Symmetric, &sketch, picks);
+    assert_eq!(fit(&[left, right]), Fit::Prefix);
+    let mirrored = |a, b| SketchConstraint::Symmetric {
+        a: Uuid::from_u128(a),
+        b: Uuid::from_u128(b),
+        axis: Y_AXIS,
+    };
+    let expected = Fit::Complete(vec![mirrored(3, 4), mirrored(5, 6)]);
+    assert_eq!(fit(&[left, right, axis]), expected);
+    assert_eq!(fit(&[axis, left, right]), expected);
+}
+
+#[test]
+fn symmetric_finds_a_picked_point_its_mirror_line_runs_through() {
+    let sketch = two_sides();
+    let fit = |axis| {
+        evaluate(
+            ConstraintKind::Symmetric,
+            &sketch,
+            &[
+                SketchPick::Point(Uuid::from_u128(5)),
+                SketchPick::Point(Uuid::from_u128(6)),
+                SketchPick::Entity(axis),
+            ],
+        )
+    };
+    let through = |fit: Fit| match fit {
+        Fit::Complete(constraints) => on_mirror_line(&sketch, &constraints[0]),
+        _ => None,
+    };
+    assert_eq!(through(fit(Uuid::from_u128(21))), Some(Uuid::from_u128(5)));
+    assert_eq!(through(fit(Y_AXIS)), None);
 }
 
 #[test]
