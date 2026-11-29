@@ -557,6 +557,14 @@ impl PartWorkspace {
                 }))),
             },
             "tool" => Message::Sketch(SketchMessage::SetTool(tool_named(arg)?)),
+            "toolbutton" => Message::Sketch(SketchMessage::ToolButton(tool_named(arg).or_else(
+                || {
+                    crate::part::constraint_tool::KINDS
+                        .into_iter()
+                        .find(|kind| constrain::name(*kind).eq_ignore_ascii_case(arg))
+                        .map(SketchTool::Constrain)
+                },
+            )?)),
             "selecttool" => Message::Select,
             "done" => Message::Sketch(SketchMessage::Done),
             "select" | "edit" => Message::Step(StepMessage::EditStep(nth_step(arg)?)),

@@ -35,6 +35,15 @@ impl PartWorkspace {
         }
     }
 
+    /// Drops a lock whose tool ended, then hands a tool that is `done` back to Select unless it is locked.
+    fn hand_back_tool(&mut self, cx: &mut Cx<'_>, done: bool) {
+        let armed = Self::session(&cx.read()).active_tool;
+        self.locked_tool = self.locked_tool.filter(|tool| *tool == armed);
+        if done && self.locked_tool.is_none() {
+            Self::commit_session(cx, SessionChange::SetTool(SketchTool::Select));
+        }
+    }
+
     /// Drains pending viewport gestures into one committed batch, then hands the part's state to the viewport.
     pub(crate) fn catch_up(&mut self, cx: &mut Cx<'_>) -> iced::Task<Message> {
         // Drain sketch transactions produced by viewport gestures and commit
@@ -96,9 +105,7 @@ impl PartWorkspace {
         }
         placement = iced::Task::batch([placement, self.open_double_tapped(cx)]);
         self.select_picked_body(cx);
-        if tool_done {
-            Self::commit_session(cx, SessionChange::SetTool(SketchTool::Select));
-        }
+        self.hand_back_tool(cx, tool_done);
         let (slice, snap_off) = (cx.shared.sketch_slice, cx.shared.snap_off);
         cx.viewport
             .state

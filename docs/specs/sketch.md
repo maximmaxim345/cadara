@@ -692,3 +692,12 @@ The owner accepted every recommendation below on 2026-09-28.
 5. Glyphs default hidden conflicts with Fusion, where they show by default.
    Recommendation: follow the owner (hover-driven), the toggle serves Fusion
    users.
+
+### Locking a tool (2026-11-29)
+
+Builds the "later" of decision 3, rule 9 stays.
+
+- Tools act once as today: a drawing tool draws one shape, a Constrain tool applies once, Line chains, and Dimension armed without a selection stays armed.
+- A double click or double tap on a tool's button locks the tool. Its button draws armed with a lock mark, and it stays armed until Done, Esc, Select or another tool.
+
+Not chosen: every tool stays armed until Done, Esc or Select.

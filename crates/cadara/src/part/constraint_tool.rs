@@ -214,7 +214,11 @@ impl PartWorkspace {
             .map_or_default(|s| s.model_picks.clone())
     }
 
-    fn set_sketch_picks(cx: &ViewCx<'_>, selection: Vec<SketchPick>, picks: Vec<SketchPick>) {
+    pub(crate) fn set_sketch_picks(
+        cx: &ViewCx<'_>,
+        selection: Vec<SketchPick>,
+        picks: Vec<SketchPick>,
+    ) {
         cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
@@ -527,7 +531,11 @@ impl PartWorkspace {
     }
 
     /// The Constrain toolbar group, greying only buttons the selection cannot start.
-    pub(crate) fn constrain_group(cx: &ViewCx<'_>, sketch: &Sketch) -> icara::ToolGroup<Message> {
+    pub(crate) fn constrain_group(
+        cx: &ViewCx<'_>,
+        sketch: &Sketch,
+        locked: Option<SketchTool>,
+    ) -> icara::ToolGroup<Message> {
         let armed = Self::armed_constraint(cx);
         let (selection, _) = Self::sketch_picks(cx);
         let tools = KINDS
@@ -538,8 +546,8 @@ impl PartWorkspace {
                 } else {
                     constrain::evaluate(kind, sketch, &selection)
                 };
-                let on_press = (!matches!(fit, Fit::Invalid(_))).then_some(Message::Constraint(
-                    ConstraintMessage::ConstraintButton(kind),
+                let on_press = (!matches!(fit, Fit::Invalid(_))).then_some(Message::Sketch(
+                    crate::part::sketch::SketchMessage::ToolButton(SketchTool::Constrain(kind)),
                 ));
                 let tip = match fit {
                     Fit::Invalid(needs) => Some(needs),
@@ -551,6 +559,7 @@ impl PartWorkspace {
                     armed == Some(kind),
                     on_press,
                 )
+                .locked(locked == Some(SketchTool::Constrain(kind)))
                 .tip(tip)
                 .fit(if matches!(fit, Fit::Complete(_)) {
                     icara::Fit::Complete

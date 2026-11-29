@@ -31,6 +31,8 @@ pub enum SketchMessage {
     ToolKey(SketchTool),
     /// Ends a running line chain, else the armed tool.
     Done,
+    /// A press on a tool's toolbar button: arms or disarms it, a double press locks it.
+    ToolButton(SketchTool),
     /// Opens the value field of the selection's ruler.
     ConvertRuler,
     HoverGlyph(Option<Uuid>),
@@ -364,37 +366,29 @@ impl PartWorkspace {
     ) -> Vec<icara::ToolGroup<Message>> {
         use icara::{Icon, Tool, ToolGroup};
 
+        let locked = self.locked_tool.filter(|t| *t == active_tool);
         let tool = |glyph, label, key, tool: SketchTool| {
-            let next = if active_tool == tool {
-                SketchTool::Select
-            } else {
-                tool
-            };
             Tool::new(
                 glyph,
                 label,
                 active_tool == tool,
-                Some(Message::Sketch(SketchMessage::SetTool(next))),
+                Some(Message::Sketch(SketchMessage::ToolButton(tool))),
             )
+            .locked(locked == Some(tool))
             .key(key)
         };
         let mut draw = vec![
             crate::toolbar::select_tool(active_tool == SketchTool::Select, Some(Message::Select)),
             tool(Icon::Line, "Line", "L", SketchTool::Line),
         ];
-        draw.extend(cx.shared.draw_variants.buttons(active_tool));
+        draw.extend(cx.shared.draw_variants.buttons(active_tool, locked));
         let slot = Tool::new(
             Icon::Slot,
             "Slot",
             active_tool == SketchTool::Slot,
-            Some(Message::Sketch(SketchMessage::SetTool(
-                if active_tool == SketchTool::Slot {
-                    SketchTool::Select
-                } else {
-                    SketchTool::Slot
-                },
-            ))),
+            Some(Message::Sketch(SketchMessage::ToolButton(SketchTool::Slot))),
         )
+        .locked(locked == Some(SketchTool::Slot))
         .tip(Some("Center-to-center slot"));
         draw.push(slot);
         let draw = ToolGroup::new("Draw", draw).pinned();
@@ -416,9 +410,44 @@ impl PartWorkspace {
             ],
         );
         let mut groups = vec![draw, modify, Self::pattern_group(cx)];
+        groups.extend(
+            Self::active_sketch(cx).map(|(_, sketch)| Self::constrain_group(cx, &sketch, locked)),
+        );
         groups
-            .extend(Self::active_sketch(cx).map(|(_, sketch)| Self::constrain_group(cx, &sketch)));
-        groups
+    }
+
+    /// A press on `tool`'s button: a second press within a double tap locks it armed, a first
+    /// one arms it or, armed already, disarms it.
+    fn press_tool(&mut self, cx: &mut Cx<'_>, tool: SketchTool) {
+        let now = iced::time::Instant::now();
+        let double = self.tool_press.is_some_and(|(pressed, at)| {
+            pressed == tool
+                && now.duration_since(at) < modeling_workspace::viewport::gesture::DOUBLE_TAP
+        });
+        self.tool_press = (!double).then_some((tool, now));
+        let armed = Self::session(&cx.read()).active_tool;
+        if double {
+            if armed != tool {
+                if matches!(tool, SketchTool::Constrain(_)) {
+                    Self::set_sketch_picks(&cx.read(), vec![], vec![]);
+                }
+                Self::remember_variant(cx, tool);
+                Self::commit_session(cx, SessionChange::SetTool(tool));
+            }
+            self.locked_tool = Some(tool);
+            return;
+        }
+        self.locked_tool = None;
+        match tool {
+            SketchTool::Constrain(kind) => self.press_constraint(cx, kind),
+            _ if armed == tool => {
+                Self::commit_session(cx, SessionChange::SetTool(SketchTool::Select));
+            }
+            _ => {
+                Self::remember_variant(cx, tool);
+                Self::commit_session(cx, SessionChange::SetTool(tool));
+            }
+        }
     }
 
     /// Ends a running line chain with Line staying armed, `false` when none runs.
@@ -546,11 +575,14 @@ impl PartWorkspace {
                 }
             }
             SketchMessage::SetTool(tool) => {
+                self.locked_tool = None;
                 Self::remember_variant(cx, *tool);
                 Self::commit_session(cx, SessionChange::SetTool(*tool));
             }
+            SketchMessage::ToolButton(tool) => self.press_tool(cx, *tool),
             SketchMessage::ToolKey(tool) => {
                 if Self::session(&cx.read()).active_sketch.is_some() {
+                    self.locked_tool = None;
                     let tool = cx.shared.draw_variants.resolve(*tool);
                     Self::commit_session(cx, SessionChange::SetTool(tool));
                 }

@@ -406,6 +406,11 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   tool's button (and gallery tile) draws filled in `ACCENT` with a white
   glyph and label, a pressed one (Select, the Construction and Ground
   toggles) grey, and Constrain buttons carry no mark for the selection.
+  A second press on a sketch tool's button within 300 ms
+  (`gesture::DOUBLE_TAP`), a double click or double tap, locks the tool
+  (`PartWorkspace::press_tool`): its button draws armed with a lock mark,
+  and a tool that acts once (a drawing tool, a Constrain tool) stays armed
+  after each shape or constraint until Done, Esc, Select or another tool.
 - Rect, Circle and Arc are split buttons (`part/draw_tools.rs`): the `▾`
   lists their variants (`docs/specs/sketch.md` section 8, drawn in
   `sketch_mode/variants.rs`), a pick arms one and makes it the button's

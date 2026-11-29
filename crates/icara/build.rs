@@ -22,6 +22,7 @@ const SMALL: &[&str] = &[
     "fully-defined",
     "ground",
     "linked",
+    "lock",
 ];
 /// Icons drawn above 32 px, baked again with [`LARGE_WEIGHT`].
 const LARGE: &[&str] = &["assembly", "book", "bulb", "graduate", "part", "person"];

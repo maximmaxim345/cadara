@@ -238,7 +238,9 @@ picks a tool (a Rect, Circle or Arc variant also becomes its button's
 remembered variant), `msg selecttool` presses the `Select` button of the
 toolbar on screen (in a Part or an Assembly outside a sketch it closes
 Measure, Section and the Insert picker), `msg done` sends Done (it ends a
-running Line chain, else the armed tool), `msg toolmenu:<rect|circle|arc>` opens that button's
+running Line chain, else the armed tool), `msg toolbutton:<tool>` presses
+that tool's toolbar button (the `tool:` names or a constraint name, two in
+one command file lock it), `msg toolmenu:<rect|circle|arc>` opens that button's
 variant menu at the top left of the panels (a real one opens from its
 chevron with `uipress`),
 `msg constraint:<name>` presses a Constrain button (e.g.

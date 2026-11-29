@@ -104,6 +104,13 @@ pub struct PartWorkspace {
     offset_input: String,
     /// The next drawn shape becomes construction geometry.
     construction_armed: bool,
+    /// The sketch tool a double press locked, armed until it ends.
+    locked_tool: Option<modeling_module::session_data::SketchTool>,
+    /// The last press on a sketch tool's button, for telling a double press.
+    tool_press: Option<(
+        modeling_module::session_data::SketchTool,
+        iced::time::Instant,
+    )>,
     /// Constraint message the sketch dialog shows for a while.
     sketch_notice: Option<crate::part::constraint_tool::SketchNotice>,
     /// When the prompt highlight after a rejected pick ends.
@@ -189,6 +196,8 @@ impl PartWorkspace {
             plane_pick: None,
             offset_input: String::new(),
             construction_armed: false,
+            locked_tool: None,
+            tool_press: None,
             sketch_notice: None,
             prompt_blink: None,
             dimension_edit: None,

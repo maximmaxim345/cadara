@@ -92,7 +92,11 @@ impl DrawVariants {
     }
 
     /// The Rect, Circle and Arc buttons, each running its variant and listing the others under its chevron.
-    pub(crate) fn buttons(self, active: SketchTool) -> Vec<Tool<Message>> {
+    pub(crate) fn buttons(
+        self,
+        active: SketchTool,
+        locked: Option<SketchTool>,
+    ) -> Vec<Tool<Message>> {
         FAMILIES
             .iter()
             .zip(BUTTONS)
@@ -103,17 +107,14 @@ impl DrawVariants {
                     .find(|variant| variant.tool == chosen)
                     .unwrap_or(&family[0]);
                 let is_active = family.iter().any(|variant| variant.tool == active);
-                let next = if is_active {
-                    SketchTool::Select
-                } else {
-                    current.tool
-                };
+                let pressed = if is_active { active } else { current.tool };
                 Tool::new(
                     current.icon,
                     label,
                     is_active,
-                    Some(Message::Sketch(SketchMessage::SetTool(next))),
+                    Some(Message::Sketch(SketchMessage::ToolButton(pressed))),
                 )
+                .locked(is_active && locked == Some(active))
                 .tip(Some(current.name))
                 .key(key)
                 .variants(

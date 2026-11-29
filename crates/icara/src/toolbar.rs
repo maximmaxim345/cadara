@@ -6,7 +6,9 @@ use crate::menu::{menu_item, MenuItem};
 use crate::overflow::{anchored, overflow};
 use crate::share_row::{share_row, Cell};
 use crate::side_scroll::side_scroll;
-use crate::theme::{button_style, toolbar_group_style, RADIUS_MD, TEXT_CAPTION, TOOL_ICON};
+use crate::theme::{
+    button_style, toolbar_group_style, INVERSE_INK, RADIUS_MD, TEXT_CAPTION, TOOL_ICON,
+};
 use iced::widget::{container, row, scrollable, text};
 use iced::{Element, Point};
 
@@ -52,6 +54,8 @@ pub struct Tool<Message> {
     pub active: bool,
     /// Drawn pressed in, like `Select` while no tool is armed or a toggle that is on.
     pub pressed: bool,
+    /// Armed until ended, drawn with a lock mark.
+    pub locked: bool,
     /// Disabled when `None`.
     pub on_press: Option<Message>,
     /// Shown on hover, e.g. why the tool is disabled, which a press also shows.
@@ -76,6 +80,7 @@ impl<Message> Tool<Message> {
             label: label.into(),
             active,
             pressed: false,
+            locked: false,
             fit: if on_press.is_some() {
                 Fit::Partial
             } else {
@@ -113,6 +118,12 @@ impl<Message> Tool<Message> {
     }
 
     #[must_use]
+    pub const fn locked(mut self, locked: bool) -> Self {
+        self.locked = locked;
+        self
+    }
+
+    #[must_use]
     pub fn variants(mut self, variants: Vec<MenuItem<Message>>) -> Self {
         self.variants = variants;
         self
@@ -125,6 +136,7 @@ impl<Message> Tool<Message> {
             label: self.label,
             active: self.active,
             pressed: self.pressed,
+            locked: self.locked,
             on_press: self.on_press.map(&f),
             tip: self.tip,
             key: self.key,
@@ -205,6 +217,14 @@ impl<Message: Clone> ToolGroup<Message> {
                     tool.on_press.clone(),
                 )
                 .into();
+                let button = if tool.locked {
+                    let mark = container(crate::icon(Icon::Lock, 8.0, INVERSE_INK))
+                        .align_right(iced::Length::Fill)
+                        .padding([2, 2]);
+                    iced::widget::stack![button, mark].into()
+                } else {
+                    button
+                };
                 let button = match &tool.tip {
                     Some(tip) if tool.on_press.is_none() => crate::press_tip::press_tip(
                         crate::tooltip(button, tip.clone()),
