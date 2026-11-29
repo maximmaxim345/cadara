@@ -85,17 +85,21 @@ impl AssemblyWorkspace {
         cancelled
     }
 
+    /// Whether presses in the view reach the parts: no dialog, field, menu, Measure or Section takes them.
+    pub(crate) fn parts_take_presses(&self, cx: &ViewCx<'_>) -> bool {
+        Self::draft(cx).is_none()
+            && self.field.is_none()
+            && self.picker.is_none()
+            && self.menu.is_none()
+            && self.export.is_none()
+            && !self.analysis.measuring()
+            && !self.analysis.section_shown()
+    }
+
     /// How each part that can move drags, none while a dialog, field, menu or analysis takes presses.
     fn part_motions(&self, cx: &ViewCx<'_>) -> Vec<(Uuid, PartMotion)> {
-        let busy = Self::draft(cx).is_some()
-            || self.field.is_some()
-            || self.picker.is_some()
-            || self.menu.is_some()
-            || self.export.is_some()
-            || self.analysis.measuring()
-            || self.analysis.section_shown();
         match self.built(cx) {
-            Some(built) if !busy => {
+            Some(built) if self.parts_take_presses(cx) => {
                 let assembly = Self::assembly(cx);
                 assembly
                     .instances()
