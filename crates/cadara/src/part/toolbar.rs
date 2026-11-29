@@ -8,10 +8,13 @@ use crate::part::params::DraftMessage;
 use crate::part::step_kind::{step_icon, StepKind};
 use crate::part::tool_fit::ToolFit;
 use icara::{Tool, ToolGroup};
+use modeling_module::operation::ModelingOperation;
 use workspace::History;
 
 /// Why the toolbar greys out while a step dialog is open.
-const OPEN_STEP_TIP: &str = "Finish or cancel the open step first";
+const OPEN_STEP_TIP: &str = "Press Accept or Cancel in the open dialog first";
+/// Why the toolbar greys out while a sketch dialog is open outside sketch mode.
+const OPEN_SKETCH_TIP: &str = "Finish or cancel the open sketch first";
 
 /// The tools of the Create group, in order.
 pub const CREATE_TOOLS: [(&str, StepKind); 12] = [
@@ -34,6 +37,7 @@ impl PartWorkspace {
     pub(crate) fn history_group(cx: &ViewCx<'_>) -> History<Message> {
         let session = Self::session(cx);
         let sketching = session.active_sketch.is_some();
+        let open_tip = Self::open_step_tip(cx);
         History {
             label: if sketching { "Sketch" } else { "Document" },
             can_undo: session.draft.as_ref().map_or_else(
@@ -47,9 +51,9 @@ impl PartWorkspace {
             undo_tip: if sketching {
                 Some(SKETCH_UNDO_TIP)
             } else {
-                session.draft.is_some().then_some(OPEN_STEP_TIP)
+                open_tip
             },
-            redo_tip: (session.draft.is_some() && !sketching).then_some(OPEN_STEP_TIP),
+            redo_tip: open_tip.filter(|_| !sketching),
             undo_name: session
                 .draft
                 .is_none()
@@ -62,6 +66,17 @@ impl PartWorkspace {
                 .flatten(),
             export: (!sketching).then_some(Message::Export(export::ExportMessage::Open(None))),
         }
+    }
+
+    /// Why the toolbar greys out while a draft is open, naming the open dialog's accept button.
+    fn open_step_tip(cx: &ViewCx<'_>) -> Option<&'static str> {
+        Self::draft(cx).map(|draft| {
+            if matches!(draft.step.operation, ModelingOperation::Sketch(_)) {
+                OPEN_SKETCH_TIP
+            } else {
+                OPEN_STEP_TIP
+            }
+        })
     }
 
     /// The toolbar groups of the current mode: sketch tools while a sketch is active.
@@ -77,6 +92,7 @@ impl PartWorkspace {
     /// something for render disabled, with why as their tip.
     fn create_toolbar(&self, cx: &ViewCx<'_>) -> [ToolGroup<Message>; 2] {
         let no_draft = Self::draft(cx).is_none();
+        let open_tip = Self::open_step_tip(cx);
         let fits = if no_draft {
             self.tool_fits(cx)
         } else {
@@ -85,7 +101,7 @@ impl PartWorkspace {
         let add = |label, kind| {
             let Some(fit) = fits.iter().find(|(k, _)| *k == kind).map(|(_, fit)| fit) else {
                 return Tool::new(step_icon(kind), label, false, None)
-                    .tip(Some(OPEN_STEP_TIP))
+                    .tip(open_tip)
                     .fit(icara::Fit::Partial);
             };
             Tool::new(

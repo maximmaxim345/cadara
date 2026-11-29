@@ -254,8 +254,8 @@ step would revert it.
   capped to the newest 50 checkpoints.
 - It exists only while some document of the project has an open draft. It
   is written on the autosave timing when a draft changes, kept on quit and
-  when a tab closes, and loses an entry on that draft's Finish or Cancel
-  (the file goes with the last one).
+  when a tab closes, and loses an entry on that draft's Accept (Finish for
+  a sketch) or Cancel (the file goes with the last one).
 - On open the draft comes back as session data, never as a log entry, and
   its dialog reopens silently (no notice, owner). Its Cancel discards it. A
   kept draft shows a small marker on its document in the Projects page and
@@ -266,7 +266,7 @@ step would revert it.
   it, so building or meshing that crashes the app leaves it named. Opening
   the project never builds drafts: it reopens the named ones with the
   preview off and a note in the dialog status. A changed value, a pick,
-  undo, redo or Finish turns the preview back on and removes the note, and
+  undo, redo or Accept turns the preview back on and removes the note, and
   the id stays named until a build after that is drawn. Cancel and deleting
   the document drop it, renaming the project keeps it.
 - Never in the history, never synced, never exported.

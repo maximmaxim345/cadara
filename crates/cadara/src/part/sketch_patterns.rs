@@ -628,7 +628,7 @@ impl PartWorkspace {
             Some(PatternField::MirrorLine) => "Pick the line to mirror across.",
             None => self
                 .pattern_blocker(cx)
-                .unwrap_or("Set the values, then Accept."),
+                .unwrap_or("Set the values, then press Accept."),
         };
         let segment = |label, kind_of| {
             icara::segment_button(

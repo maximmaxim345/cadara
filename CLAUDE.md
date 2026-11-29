@@ -231,10 +231,11 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
 - An open step dialog survives closing its tab and quitting: its draft is
   kept in the project's `draft.recovery` and reopens silently with its
   dialog, and the document shows a pencil mark in the tab bar and on the
-  Projects page, its project card too. Only Finish or Cancel end a draft. While a shown draft
-  waits for its first drawn build, `draft.opening` names it. When that
-  build crashed the app, the next open shows that draft with the preview
-  off and a note until a value changes, an undo or redo, or Finish.
+  Projects page, its project card too. Only Accept (Finish for a sketch) or
+  Cancel end a draft. While a shown draft waits for its first drawn build,
+  `draft.opening` names it. When that build crashed the app, the next open
+  shows that draft with the preview off and a note until a value changes, an
+  undo or redo, or Accept.
 - Leaving a document tab (switching, closing it, quitting) saves its camera
   and chosen projection for the user, outside undo, in sketch mode the view
   from before the sketch. Opening the document again shows that view
@@ -379,7 +380,7 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   A new step never reuses a suppressed body's part number. A new Extrude's
   mode leaves suppressed bodies out (`Draft::body_before`), an edited one
   counts them. The Delete prompt leaves suppressed users out. Editing a
-  suppressed step builds its draft as if it were not suppressed, and Finish
+  suppressed step builds its draft as if it were not suppressed, and Accept
   keeps it suppressed. Like Delete it is refused while a draft is open.
 - Reference images never take viewport clicks, picks pass through to the
   faces and regions behind them. While a drafted image calibrates
@@ -829,7 +830,7 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   together, the view keeps what every plane keeps. At most six cut at once,
   the open draft first, and the rows of the others say so. Section (`V`)
   opens the panel on a new section, a double-click or the row menu (Edit,
-  Show or Hide, Delete) on a saved one. The panel edits a draft: OK saves
+  Show or Hide, Delete) on a saved one. The panel edits a draft: Accept saves
   it and shows it, Cancel drops the changes, Esc stops picking a plane or
   closes an unchanged panel. Its Plane field has the origin planes as XY,
   XZ and YZ buttons under it like Datum's, so a plane inside the body picks
@@ -888,7 +889,7 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   away from zero and sets its first number: the face arrow adds outward
   and subtracts inward, the knob fillets along its arrow and chamfers
   against it until the dialog's Fillet or Chamfer switch fixes the kind.
-  The dialog stays open after the release and Finish accepts, and the
+  The dialog stays open after the release until Accept or Cancel, and the
   drag's values are the draft's opening state, so Undo never shows the
   defaults. A drag released at zero drops the draft and keeps the
   selection, a press and release in place is a plain click. A draft's own
@@ -977,14 +978,15 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
 - A Line chain ends, with Line still armed, on a click that closes a loop:
   on its first point or on a free end of curves joined to the line
   (`sketch_mode::closes_loop`), like Fusion.
-- Undo inside a draft steps the draft's own history, Finish makes the whole
-  draft one undo step. Outside a draft the tips of Undo and Redo name the
-  step or change they reach ("Undo Extrude 1 (Cmd+Z)", a rename of a
-  step, part, parameter, joint or the document "Undo renaming to Bracket",
-  a deleted step "Undo deleting Extrude 1", `Project::history_changes_in`). An undo in the middle of a line chain moves the
-  chain's end back to the last of its points left, else restarts the chain
-  (`ToolState::forget_missing`). A sketch with nothing of its own to undo greys out
-  Undo and Ctrl+Z only shows a notice.
+- Undo inside a draft steps the draft's own history, Accept (Finish for
+  a sketch) makes the whole draft one undo step. Outside a draft the tips of
+  Undo and Redo name the step or change they reach ("Undo Extrude 1
+  (Cmd+Z)", a rename of a step, part, parameter, joint or the document "Undo
+  renaming to Bracket", a deleted step "Undo deleting Extrude 1",
+  `Project::history_changes_in`). An undo in the middle of a line chain
+  moves the chain's end back to the last of its points left, else restarts
+  the chain (`ToolState::forget_missing`). A sketch with nothing of its own
+  to undo greys out Undo and Ctrl+Z only shows a notice.
 - An extrude's depth is signed along the profile normal: outward for faces,
   the sketch plane's normal for sketches. Until the user picks Add, Subtract
   or New body, a negative depth subtracts and a positive one adds

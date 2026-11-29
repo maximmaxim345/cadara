@@ -213,7 +213,7 @@ Onshape convention).
 - The rollback marker may sit after a suppressed step, the walk stops there
   as usual.
 - Double-click edits a suppressed step: its draft builds and previews as if
-  it were not suppressed, and Finish keeps it suppressed. The suggestion
+  it were not suppressed, and Accept keeps it suppressed. The suggestion
   bar offers no Finish and extrude for a suppressed sketch. Suppress is not
   offered while a draft or sketch is open.
 

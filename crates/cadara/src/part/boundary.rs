@@ -18,10 +18,6 @@ use project::{ChangeBuilder, DataId, ProjectView};
 use std::sync::Arc;
 use workspace::{Embedding, History, Panels, Read, RestoreError, Workspace};
 
-/// Notice in the dialog of a kept draft whose edited step was deleted.
-const STEP_GONE: &str =
-    "The step this dialog edited was deleted since. Finish adds it again as a new step.";
-
 /// A draft kept in the recovery file.
 #[derive(serde::Serialize, serde::Deserialize)]
 struct KeptDraft {
@@ -396,11 +392,15 @@ impl Workspace for PartWorkspace {
         let sketch =
             matches!(draft.step.operation, ModelingOperation::Sketch(_)).then_some(draft.step.id);
         data.apply_session(SessionChange::OpenDraft(draft), cb);
+        let accept = if sketch.is_some() { "Finish" } else { "Accept" };
+        let gone = format!(
+            "The step this dialog edited was deleted since. {accept} adds it again as a new step."
+        );
         let notice = match (fits, held) {
             (true, false) => None,
-            (false, false) => Some(STEP_GONE.to_string()),
+            (false, false) => Some(gone),
             (true, true) => Some(PREVIEW_HELD.to_string()),
-            (false, true) => Some(format!("{STEP_GONE} {PREVIEW_HELD}")),
+            (false, true) => Some(format!("{gone} {PREVIEW_HELD}")),
         };
         if notice.is_some() {
             data.apply_session(SessionChange::NoteDraft(notice), cb);

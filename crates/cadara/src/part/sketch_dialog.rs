@@ -1,4 +1,4 @@
-//! The Sketch dialog: plane, offset, how defined the sketch is, and Cancel or Accept.
+//! The Sketch dialog: plane, offset, how defined the sketch is, and Cancel or Finish.
 
 use crate::part::{Cx, Message, PartWorkspace, ViewCx};
 use workspace::Read;
@@ -81,7 +81,7 @@ impl PartWorkspace {
         ];
         icara::Dialog::new(&self.rename_draft, body).footer(icara::dialog_footer(
             ("Cancel", Some(Message::Step(StepMessage::CancelStep))),
-            ("Accept", accept),
+            ("Finish", accept),
         ))
     }
 

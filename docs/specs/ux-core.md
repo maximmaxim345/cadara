@@ -258,7 +258,7 @@ suggestion bar can never disagree with the toolbar.
   does.
 - The Extrude dialog (or sheet) opens as the drag starts, so the depth also
   shows in its field. Release keeps the draft open with the dialog, and
-  Finish accepts it. A drag released at 0 cancels the
+  Accept takes it. A drag released at 0 cancels the
   draft, so a drag that changed its mind leaves nothing behind.
 - After release the draft's own handle takes over (the arrow from
   `ToolPreview::handle`), so the user can keep dragging the same arrow.
@@ -314,7 +314,7 @@ suggestion bar can never disagree with the toolbar.
   stay shortcuts. A click on the box or the field still opens it with its
   text selected, for an expression.
 - Enter keeps what was typed and ends the typing. Enter with nothing
-  typed finishes the dialog like Finish, so Enter twice types and
+  typed finishes the dialog like Accept, so Enter twice types and
   finishes. The sketch is the exception: Enter with nothing typed stays in it.
 - Tab keeps what was typed and moves typing to the step's next number,
   from the last back to the first. The ready outline moves along.
@@ -532,11 +532,11 @@ switcher next to the panel button, on the Projects page too (5.6).
   (`All inputs ⌃`, `Fewer ⌄`) switches, and so does a tap on the title.
   A grab bar above the title drags between the two heights and snaps to
   the nearer one, a tap on it switches. A drag down stops at the short
-  height, since a draft closes only with Cancel or Finish.
+  height, since a draft closes only with Cancel or Accept.
 - A side sheet runs from under the header (the window's top on Phone) to
   the bottom and is at most 320 px or 42 % of the width wide. It shows
   every input and scrolls, so it needs no heights.
-- The footer (Cancel, Finish) stays at the bottom of the sheet. The status
+- The footer (Cancel, Accept) stays at the bottom of the sheet. The status
   block sits above the inputs as in the dialog.
 - The camera frames the free area beside or above the sheet
   (`feat/camera-free-area` reports the sheet as covering that side).

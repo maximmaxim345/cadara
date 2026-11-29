@@ -61,13 +61,13 @@ choose plane                            sketching
 │ Plane   [ nothing picked  ] │        │ Not fully defined: 7 free   │
 │                             │        │ ☐ Show all constraints      │
 ├──────────────┬──────────────┤        ├──────────────┬──────────────┤
-│   Cancel     │   Accept     │        │   Cancel     │   Accept     │
+│   Cancel     │   Finish     │        │   Cancel     │   Finish     │
 └──────────────┴──────────────┘        └──────────────┴──────────────┘
-(Accept disabled until a plane is picked)
+(Finish disabled until a plane is picked)
 ```
 
 The dialog uses the `extrude.png` layout: serif title, content, full-width
-split `Cancel` | `Accept` footer. It sits right of the Design column, top
+split `Cancel` | `Finish` footer. It sits right of the Design column, top
 aligned (see design-panel.md).
 
 ## 2. Toolbar and naming
@@ -95,7 +95,7 @@ In sketch mode the header replaces the Document and Create groups with:
 - `Dim` is `Dimension` (D), the first and largest button in Constrain, as in
   every industry tool (SolidWorks Smart Dimension, Fusion Sketch Dimension).
 - No `Finish sketch` button and no loose sketch name in the header. The name
-  lives in the dialog title ("Sketch 2"), finishing is the dialog's `Accept`
+  lives in the dialog title ("Sketch 2"), finishing is the dialog's `Finish`
   (Enter with nothing typed stays in the sketch), abandoning is `Cancel`.
   Onshape uses the same dialog with check and cross. This follows the
   owner's extrude.png pattern instead of Fusion's "Finish Sketch" toolbar
@@ -600,7 +600,7 @@ new `msg`. `dump` must additionally log the armed constraint, pick list,
 selection and DOF count.
 
 1. `msg add:sketch`, `shot`: three translucent origin planes visible, the
-   dialog shows "Pick a plane or a flat face", no XY/YZ/XZ buttons, Accept
+   dialog shows "Pick a plane or a flat face", no XY/YZ/XZ buttons, Finish
    greyed.
 2. Hover the XZ plane center, `shot`: only that plane is highlighted. `press`,
    `release`: camera faces XZ, dialog shows `Plane [ XZ plane ]` and the
@@ -639,7 +639,9 @@ The owner accepted every recommendation below on 2026-09-28.
 
 1. Sketch dialog footer: `Accept` or `Finish`? Recommendation: `Accept`, the
    same words as every feature dialog, since the sketch is a draft like any
-   other feature.
+   other feature. Changed on 2026-11-29 for the sketch only: a sketch reads
+   `Finish` (the suggestion bar's tile, the phone's bottom row and the sketch
+   dialog's footer), every other dialog keeps `Cancel` and `Accept`.
 2. Undo inside an open sketch draft: step back one sketch edit, or cancel the
    whole draft? Recommendation: Ctrl/Cmd+Z undoes the last edit inside the
    draft (Fusion, Onshape), the draft still becomes one entry on Accept.

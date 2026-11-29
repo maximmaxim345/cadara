@@ -1,5 +1,5 @@
 //! Section Analysis: planes cutting the view of the model, leaving the model unchanged.
-//! The sections are saved per user, the panel edits one of them as a draft until OK.
+//! The sections are saved per user, the panel edits one of them as a draft until Accept.
 
 use crate::analysis::{Analysis, AnalysisMessage};
 
@@ -475,7 +475,7 @@ impl Analysis {
         let footer = icara::dialog_footer(
             ("Cancel", Some(message(SectionMessage::Cancel))),
             (
-                "OK",
+                "Accept",
                 panel
                     .plane
                     .is_some()

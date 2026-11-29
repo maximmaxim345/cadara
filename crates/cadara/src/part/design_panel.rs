@@ -770,7 +770,13 @@ impl PartWorkspace {
             icara::tap_area(timeline).on_press(Message::Step(StepMessage::ClearRowSelection));
         let body = match draft {
             Some(draft) if finish_first && !self.finish_tip_held => {
-                icara::tooltip(body, format!("Finish or cancel {} first", draft.step.name))
+                let name = &draft.step.name;
+                let tip = if matches!(draft.step.operation, ModelingOperation::Sketch(_)) {
+                    format!("Finish or cancel {name} first")
+                } else {
+                    format!("Press Accept or Cancel in {name} first")
+                };
+                icara::tooltip(body, tip)
             }
             _ => body.into(),
         };

@@ -1,5 +1,6 @@
 //! The recovery file of a project: the drafts still open in its documents,
-//! kept across quitting and closing tabs until Finish or Cancel ends them.
+//! kept across quitting and closing tabs until Accept (Finish for a sketch)
+//! or Cancel ends them.
 
 use crate::workspaces::WorkspaceState;
 use serde::{Deserialize, Serialize};

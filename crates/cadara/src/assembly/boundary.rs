@@ -21,7 +21,7 @@ use uuid::Uuid;
 use workspace::{Embedding, History, Panels, Read, RestoreError, Workspace};
 
 /// Why the toolbar greys out while a dialog is open.
-const OPEN_DIALOG_TIP: &str = "Accept or cancel the open dialog first";
+const OPEN_DIALOG_TIP: &str = "Press Accept or Cancel in the open dialog first";
 /// Notice in the dialog of a kept draft whose edited item was deleted.
 const ITEM_GONE: &str =
     "What this dialog edited was deleted since. Accept adds it again as a new one.";
