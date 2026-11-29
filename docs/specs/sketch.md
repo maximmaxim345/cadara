@@ -174,6 +174,7 @@ Constraint first (S empty):
 9. When P becomes complete, the constraint is created (one undo entry), P is
    cleared and A disarms. It does not stay armed. The owner calls sticky tools
    janky, and this matches the drawing tools deactivating after one shape.
+   Dimension armed with S empty is the exception and stays armed (section 4).
 10. Horizontal/Vertical/Equal with constraint first complete at the minimum
     (1 line or 2 points, 2 entities). Multi-entity use is a geometry-first feature.
 
@@ -270,7 +271,14 @@ section 3 rules, except that completion happens at placement: after the first
 complete input the ruler attaches to the cursor (SolidWorks and Fusion
 placement). Clicking another valid entity instead upgrades it (line length
 becomes line to point distance), clicking empty canvas places it and opens the
-field (step 2).
+field (step 2). The tool stays armed with P empty after each placement, like
+Fusion's Sketch Dimension and SolidWorks' Smart Dimension, so the next pick
+starts the next dimension and a click on it commits the open field. Esc while
+a dimension waits for its placement or its value cancels that dimension and
+keeps Dimension armed, the next Esc disarms it. Another tool, D again or
+Finish end it too. A Dimension started from a complete S (rule 2: D, the
+Dimension button or the suggestion bar's dimension tiles) returns to Select
+once placed, like the other geometry first constraints.
 
 Existing dimensions: always visible while in sketch mode. Drag the value to
 move its placement (no undo entry needed, but saved). Double-click the value
