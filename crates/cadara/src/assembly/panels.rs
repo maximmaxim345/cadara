@@ -600,6 +600,12 @@ impl AssemblyWorkspace {
         if built.freedom(id) == (Freedom::Free { root: id }) {
             return None;
         }
+        if let Some((_, error)) = built.instance_errors.iter().find(|(i, _)| *i == id) {
+            return Some(match error {
+                SourceError::Empty => "The part has no design yet".into(),
+                error => error.to_string(),
+            });
+        }
         let assembly = Self::assembly(cx);
         if assembly.instance(id).is_some_and(|i| i.grounded) {
             return Some("Grounded, unground it first".into());
@@ -616,9 +622,13 @@ impl AssemblyWorkspace {
         ))
     }
 
-    /// Opens the Move dialog of `id`'s placement, unless joints or grounding hold it.
+    /// Opens the Move dialog of `id`'s placement, else says what holds it.
     pub(crate) fn move_instance(&mut self, cx: &mut Cx<'_>, id: Uuid) {
-        if Self::draft(&cx.read()).is_some() || self.move_blocker(&cx.read(), id).is_some() {
+        if Self::draft(&cx.read()).is_some() {
+            return;
+        }
+        if let Some(reason) = self.move_blocker(&cx.read(), id) {
+            cx.request(workspace::Request::Notice(reason));
             return;
         }
         let Some(instance) = Self::assembly(&cx.read()).instance(id).cloned() else {
