@@ -43,6 +43,46 @@ fn a_second_build_of_the_same_view_reuses_the_first() {
 }
 
 #[test]
+fn builds_running_at_once_share_one_build() {
+    let (f, [_, _, table]) = table();
+    let (cache, view) = (ModelCache::new(), f.view());
+    let start = std::sync::Barrier::new(4);
+    let built: Vec<_> = std::thread::scope(|s| {
+        let threads: Vec<_> = (0..4)
+            .map(|_| {
+                s.spawn(|| {
+                    start.wait();
+                    cache.built(&view, table).unwrap()
+                })
+            })
+            .collect();
+        threads.into_iter().map(|t| t.join().unwrap()).collect()
+    });
+    assert!(built.iter().all(|b| Arc::ptr_eq(b, &built[0])));
+}
+
+#[test]
+fn a_build_of_another_view_never_waits() {
+    let mut f = Fixture::new();
+    let part = f.part(0.0).1;
+    let small = f.view();
+    for i in 1..40u32 {
+        f.cube(part, f64::from(i) * 0.5, u128::from(i) * 2 + 1);
+    }
+    let (cache, large) = (ModelCache::new(), f.view());
+    let large_done = std::sync::atomic::AtomicBool::new(false);
+    std::thread::scope(|s| {
+        s.spawn(|| {
+            let _ = cache.built(&large, part);
+            large_done.store(true, std::sync::atomic::Ordering::SeqCst);
+        });
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        let _ = cache.built(&small, part);
+        assert!(!large_done.load(std::sync::atomic::Ordering::SeqCst));
+    });
+}
+
+#[test]
 fn editing_a_placed_part_rebuilds_its_assemblies_only() {
     let (mut f, [leg, other, table]) = table();
     let cache = ModelCache::new();

@@ -11,11 +11,13 @@
 //! shown build used, and the entries of the sources it placed still hold
 //! what it used.
 
+mod building;
 mod inputs;
 mod reads;
 
 use assembly_module::build::{BuiltAssembly, SourceError};
 use assembly_module::AssemblyModule;
+use building::Building;
 use inputs::{Chain, Inputs};
 use modeling_module::persistent_data::BuiltModel;
 use modeling_module::session_data::Rollback;
@@ -101,6 +103,7 @@ pub struct ModelCache {
     entries: Mutex<HashMap<(DataId, Build), Vec<Entry>>>,
     clock: AtomicU64,
     attached: Mutex<HashMap<TypeId, Arc<dyn Any + Send + Sync>>>,
+    building: Building,
 }
 
 impl ModelCache {
@@ -198,6 +201,10 @@ impl ModelCache {
                 reads,
             };
         }
+        let Some(_claim) = self.building.claim(key, view) else {
+            chain.leave();
+            return self.entry(view, data, build, chain);
+        };
         let (tracked, recorder) = TrackedProjectView::new(Arc::clone(view));
         let inputs = Inputs::new(self, data, view, &tracked, chain);
         let value = build_data(&tracked, data, build, &inputs);
