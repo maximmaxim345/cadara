@@ -883,7 +883,11 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   step (0.01 to 100 mm in 1, 2, 5 steps) at most a fifth of the distance
   dragged and a tenth of the value, never finer than a step that spans
   4 px on screen (8 px for a finger), so a drag gets coarser the farther
-  it goes and finer toward zero.
+  it goes and finer toward zero. A finger drags a length along the
+  handle's direction on screen, at least at the view's scale and slow
+  enough that a step of a tenth of the value, at least 1 mm, spans 8 px
+  (`value_handle::Travel`), so a handle seen nearly end on or a small value
+  stays in reach while the handle lags the finger.
   Angles snap to 15, 5 or 1 degree as the knob's circle has a radius
   under 150, under 600 or more px. Shift drags freely.
 - A step dialog's first number takes typing as soon as it opens, also

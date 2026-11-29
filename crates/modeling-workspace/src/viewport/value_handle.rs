@@ -32,6 +32,8 @@ const LENGTH_STEPS_MM: [f64; 13] = [
 const MOUSE_STEP_PX: f64 = 4.0;
 /// The shortest a length step spans along a handle dragged with a finger, in logical pixels.
 const TOUCH_STEP_PX: f64 = 8.0;
+/// The finest step a finger drags a length by slower than the view's scale, in millimeters.
+const FINGER_STEP_MM: f64 = 1.0;
 /// A length step is at most this share of the distance dragged from the start value.
 const STEP_PER_TRAVEL: f64 = 0.2;
 /// A length step is at most this share of the value it snaps.
@@ -224,19 +226,14 @@ impl ValueHandle {
         let at = self.at(self.value);
         let px = camera.world_per_pixel_at(at, bounds.height);
         match (self.shape, self.number.unit()) {
-            (
-                HandleShape::Arrow { direction, .. } | HandleShape::Knob { direction, .. },
-                Unit::Millimeter,
-            ) => {
-                let delta = f64::from(ARROW_PX * px / direction.length().max(f32::EPSILON));
-                let ends = (
-                    to_screen(camera, bounds, at),
-                    to_screen(camera, bounds, self.at(self.value + delta)),
-                );
-                match ends {
-                    (Some(a), Some(b)) => length_floor(f64::from(a.distance(b)) / delta, touch),
-                    _ => 1.0,
-                }
+            (HandleShape::Arrow { .. } | HandleShape::Knob { .. }, Unit::Millimeter) => {
+                self.travel(camera, bounds).map_or(1.0, |travel| {
+                    if touch {
+                        length_floor(travel.finger_rate(self.value), true)
+                    } else {
+                        length_floor(travel.along, false)
+                    }
+                })
             }
             (HandleShape::Arc { center, axis, .. }, _) => {
                 let axis = axis.normalize_or_zero();
@@ -245,6 +242,25 @@ impl ValueHandle {
             }
             _ => 1.0,
         }
+    }
+
+    /// How an arrow or knob runs on screen at its value, `None` for an arc or where the view gives it no length.
+    fn travel(&self, camera: &Camera, bounds: iced::Rectangle) -> Option<Travel> {
+        let (HandleShape::Arrow { direction, .. } | HandleShape::Knob { direction, .. }) =
+            self.shape
+        else {
+            return None;
+        };
+        let at = self.at(self.value);
+        let px = camera.world_per_pixel_at(at, bounds.height);
+        let delta = f64::from(ARROW_PX * px / direction.length().max(f32::EPSILON));
+        let a = to_screen(camera, bounds, at)?;
+        let b = to_screen(camera, bounds, self.at(self.value + delta))?;
+        Some(Travel {
+            along: f64::from(a.distance(b)) / delta,
+            across: f64::from(direction.length() / px),
+            way: (b - a).try_normalize()?,
+        })
     }
 
     /// The step `value` snaps to when dragged from the handle's value with `floor`, see [`ValueHandle::floor`].
@@ -326,6 +342,42 @@ impl ValueHandle {
     }
 }
 
+/// Screen pixels per unit of an arrow's or knob's value and the way it runs on screen.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Travel {
+    /// Along the handle as the view shows it.
+    along: f64,
+    /// Along the handle were it across the view.
+    across: f64,
+    way: glam::Vec2,
+}
+
+impl Travel {
+    /// Screen pixels per millimeter a finger drags at `value`: at least the view's scale, and a
+    /// step of a tenth of the value, at least [`FINGER_STEP_MM`], spans [`TOUCH_STEP_PX`].
+    fn finger_rate(self, value: f64) -> f64 {
+        let step = LENGTH_STEPS_MM
+            .into_iter()
+            .rev()
+            .find(|step| *step <= value.abs() * STEP_PER_VALUE)
+            .unwrap_or_default()
+            .max(FINGER_STEP_MM);
+        self.along.max(self.across).max(TOUCH_STEP_PX / step)
+    }
+
+    /// The value a finger reaches dragging `px` along the handle from `start`.
+    fn finger_value(self, start: f64, px: f64) -> f64 {
+        let pixels = px.abs().ceil().max(1.0);
+        let each = px / pixels;
+        #[allow(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "a positive count of pixels"
+        )]
+        (0..pixels as u32).fold(start, |value, _| value + each / self.finger_rate(value))
+    }
+}
+
 /// A handle drag in progress.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ValueDrag {
@@ -342,6 +394,8 @@ pub struct ValueDrag {
     pub step: Option<f64>,
     /// A finger drags the handle.
     pub touch: bool,
+    /// Where a finger pressed a length's arrow or knob and how the handle runs on screen.
+    finger: Option<(iced::Point, Travel)>,
 }
 
 impl ValueDrag {
@@ -354,6 +408,10 @@ impl ValueDrag {
         touch: bool,
     ) -> Self {
         let floor = handle.floor(camera, bounds, touch);
+        let finger = handle
+            .travel(camera, bounds)
+            .filter(|_| touch && handle.number.unit() == Unit::Millimeter)
+            .map(|travel| (cursor, travel));
         Self {
             handle,
             press: screen_ray(camera, cursor, bounds),
@@ -363,6 +421,7 @@ impl ValueDrag {
             floor,
             step: Some(handle.step_at(handle.value, floor)),
             touch,
+            finger,
         }
     }
 
@@ -379,6 +438,11 @@ impl ValueDrag {
         let ray = screen_ray(camera, cursor, bounds);
         let start = self.handle.value;
         let raw = match self.handle.shape {
+            HandleShape::Arrow { .. } | HandleShape::Knob { .. } if self.finger.is_some() => {
+                let (press, travel) = self.finger?;
+                let moved = glam::Vec2::new(cursor.x - press.x, cursor.y - press.y);
+                travel.finger_value(start, f64::from(moved.dot(travel.way)))
+            }
             HandleShape::Arrow { direction, .. } | HandleShape::Knob { direction, .. } => {
                 let at = self.handle.at(start);
                 let unit = direction.try_normalize()?;
@@ -395,7 +459,10 @@ impl ValueDrag {
                 start + self.turned
             }
         };
-        let step = (!fine).then(|| self.handle.step_at(raw, self.floor));
+        let floor = self.finger.map_or(self.floor, |(_, travel)| {
+            length_floor(travel.finger_rate(raw), true)
+        });
+        let step = (!fine).then(|| self.handle.step_at(raw, floor));
         let value = step.map_or(raw, |step| (raw / step).round() * step);
         if !self.handle.signed() && !self.handle.number.accepts(value) {
             return None;

@@ -319,6 +319,17 @@ fn zoomed_out_an_arrow_drag_snaps_coarser_than_its_length() {
 }
 
 #[test]
+fn zoomed_out_a_finger_drags_a_small_length_by_1_mm_steps() {
+    let camera = front(4000.0);
+    let handle = arrow(Number::Radius, 2.0, Vec3::Z);
+    let press = screen(&camera, handle.at(2.0));
+    let mut drag = ValueDrag::new(handle, &camera, bounds(), press, true);
+    let below = iced::Point::new(press.x, press.y + 8.0);
+    let dragged = drag.update(&camera, bounds(), below, false, None);
+    assert_eq!(dragged.map(|d| d.value), Some(1.0));
+}
+
+#[test]
 fn an_arc_drag_on_a_large_knob_circle_turns_in_5_degree_steps() {
     let mut camera = iso();
     camera.set_view(StandardView::Top);
