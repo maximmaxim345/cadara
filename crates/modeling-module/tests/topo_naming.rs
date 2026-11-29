@@ -1,5 +1,6 @@
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::fillet::{Fillet, FilletTarget};
+use modeling_module::operation::pattern::{Axis, Pattern, PatternSource, WorldAxis};
 use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchChange, SketchEntity, SketchPlane, SketchPoint,
 };
@@ -432,4 +433,86 @@ fn fingerprint_repair_needs_the_same_kind_of_surface() {
         ..square
     };
     assert!(registry.resolve_all(&dead_reference(cylinder)).is_empty());
+}
+
+#[test]
+fn stored_fingerprints_match_fresh_ones_after_a_fillet_and_a_pattern() {
+    let mut pd = PersistentData::default();
+    // Bosses standing on the plate's bottom plane merge their caps into its bottom face, which then holds every cap's name.
+    for (i, (x0, side, depth)) in [(0.0, 6.0, 1.0), (1.0, 1.0, 2.0), (4.0, 1.0, 2.0)]
+        .into_iter()
+        .enumerate()
+    {
+        let base = 1000 * (i as u128 + 1);
+        add_step(
+            &mut pd,
+            base,
+            ModelingOperation::Sketch(square_sketch(x0, 1.0, side, base + 50, base + 10)),
+        );
+        add_step(
+            &mut pd,
+            base + 1,
+            ModelingOperation::Extrude(Extrude {
+                sketch_id: Uuid::from_u128(base),
+                extent: ExtrudeExtent::Blind { depth },
+                picked_mode: Some(ExtrudeMode::Add),
+                regions: RegionSelection::All,
+                faces: Vec::new(),
+            }),
+        );
+    }
+    let built = pd.build();
+    let top_edge = built
+        .shape
+        .edges()
+        .find(|e| {
+            Shape::from_edge(e)
+                .vertices()
+                .all(|v| (v.point().z() - 2.0).abs() < 1e-9)
+        })
+        .expect("a boss has a top edge");
+    let reference = built
+        .names
+        .reference(&Shape::from_edge(&top_edge), &built.shape)
+        .unwrap();
+    add_step(
+        &mut pd,
+        FILLET_ID,
+        ModelingOperation::Fillet(Fillet {
+            radius: 0.2,
+            target: FilletTarget::Edges(vec![reference]),
+        }),
+    );
+    let body = pd.build().bodies[0].id.clone();
+    add_step(
+        &mut pd,
+        FILLET_ID + 1,
+        ModelingOperation::Pattern(Pattern::Linear {
+            source: PatternSource::Bodies {
+                bodies: vec![body],
+                new_body: false,
+            },
+            direction: Axis::world(WorldAxis::X),
+            count: 2,
+            spacing: 10.0,
+        }),
+    );
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    let subshapes: Vec<Shape> = built
+        .shape
+        .faces()
+        .map(|f| Shape::from_face(&f))
+        .chain(built.shape.edges().map(|e| Shape::from_edge(&e)))
+        .chain(built.shape.vertices().map(|v| Shape::from_vertex(&v)))
+        .collect();
+    for sub in subshapes {
+        let stored = built.names.reference(&sub, &built.shape).unwrap();
+        assert_eq!(
+            stored.fingerprint,
+            NameRegistry::fingerprint(&sub),
+            "{:?}",
+            stored.name
+        );
+    }
 }
