@@ -563,6 +563,8 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
 - A dimension the sketch already defines (a diagonal of a dimensioned
   rectangle) is added as driven when its ruler converts: it shows the
   measured value in parentheses, "(7.07 mm)", in grey and never constrains.
+  A dimension an expression sets (a parameter, `d/2`) reads "fx: 20 mm",
+  like Fusion.
   Typing a value into it makes it driving only once it takes freedom and the
   value is reachable, otherwise "Still defined by other constraints".
 - An over defined sketch (a typed value, a parameter or a projection

@@ -102,7 +102,7 @@ impl PartWorkspace {
             .collect()
     }
 
-    /// The text of a dimension's pill: its value, in parentheses when driven, after its parameter name when bound.
+    /// The text of a dimension's pill: its value, in parentheses when driven, after `fx:` when an expression sets it, like Fusion.
     pub(crate) fn dimension_pill_text(
         cx: &ViewCx<'_>,
         step: Option<&modeling_module::persistent_data::Step>,
@@ -111,12 +111,13 @@ impl PartWorkspace {
         ruler: &modeling_workspace::viewport::ruler::Ruler,
     ) -> String {
         let label = Self::measure_label(cx, ruler.measure, ruler.value);
-        match step.and_then(|step| {
-            Self::input_parameter(step, crate::part::numbers::Input::Dimension(id))
-        }) {
-            _ if sketch.is_driven(id) => format!("({label})"),
-            Some(name) => format!("{name} = {label}"),
-            None => label,
+        let input = crate::part::numbers::Input::Dimension(id);
+        if sketch.is_driven(id) {
+            format!("({label})")
+        } else if step.is_some_and(|step| step.expressions.iter().any(|(i, _)| *i == input)) {
+            format!("fx: {label}")
+        } else {
+            label
         }
     }
 

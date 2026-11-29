@@ -4,7 +4,7 @@ use crate::part::{Cx, Message, PartWorkspace, ViewCx};
 use workspace::Read;
 
 use crate::part::design_panel::MenuTarget;
-use crate::part::numbers::{format_value, Field, Input, Unit};
+use crate::part::numbers::{format_value, Field, Unit};
 use crate::part::parts_panel::PanelMessage;
 
 use icara::menu_item;
@@ -576,18 +576,5 @@ impl PartWorkspace {
             )
             .center(iced::Length::Fill),
         ))
-    }
-
-    /// The parameter a step input uses when its whole expression is one name.
-    pub(crate) fn input_parameter(
-        step: &modeling_module::persistent_data::Step,
-        input: Input,
-    ) -> Option<String> {
-        let (_, expression) = step.expressions.iter().find(|(i, _)| *i == input)?;
-        let names = expression::names(&expression.text);
-        match names.as_slice() {
-            [one] if expression.text.trim() == one => Some(one.clone()),
-            _ => None,
-        }
     }
 }
