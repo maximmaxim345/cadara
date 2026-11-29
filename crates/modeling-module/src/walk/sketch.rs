@@ -48,6 +48,7 @@ impl WalkState<'_> {
                 step: step_id,
                 message: "The profile crosses itself, check its dimensions.".into(),
                 accept: None,
+                pick_again: None,
             });
         }
         let lines = sketch

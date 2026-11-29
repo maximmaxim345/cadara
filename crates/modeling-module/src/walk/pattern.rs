@@ -250,6 +250,7 @@ impl WalkState<'_> {
             step,
             message: format!("{noun} {} {what}.", instances.join(", ")),
             accept: None,
+            pick_again: None,
         });
     }
 

@@ -368,6 +368,7 @@ impl<'a> WalkState<'a> {
                         replacements,
                     }
                 }),
+                pick_again: None,
             });
         }
         true

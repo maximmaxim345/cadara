@@ -92,10 +92,18 @@ impl PartWorkspace {
             lines.push(line);
         }
         for warning in warnings.into_iter().filter(|w| w.step == step.id) {
-            lines.push(
-                icara::StatusLine::warning(warning.message)
+            let line = match warning
+                .pick_again
+                .and_then(|error| self.failed_input(cx, &error, step))
+            {
+                Some((label, repair)) => {
+                    icara::StatusLine::warning(format!("{label}: {}", warning.message))
+                        .action("Pick again", repair)
+                }
+                None => icara::StatusLine::warning(warning.message)
                     .action("Looks right", warning.accept.map(|_| Message::AcceptRepair)),
-            );
+            };
+            lines.push(line);
         }
         if let Some(notice) = Self::draft_notice(cx) {
             lines.push(icara::StatusLine::warning(notice));

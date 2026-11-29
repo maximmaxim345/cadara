@@ -28,6 +28,8 @@ pub struct StepWarning {
     pub message: String,
     /// Keeps what the walk did so it no longer warns, when that is possible.
     pub accept: Option<ModelingTransaction>,
+    /// A failure naming the input that picking again repairs.
+    pub pick_again: Option<WalkError>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]

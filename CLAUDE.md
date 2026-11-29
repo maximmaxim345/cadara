@@ -888,8 +888,11 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
 - Every dialog, the sketch and sketch pattern dialogs included, shows the
   step's errors, warnings and draft notice in one status block above its
   inputs. An error that names a pick input offers Pick again, which
-  activates that field. Looks right accepts a pick repaired from its
-  neighbors, and that warning stays while a pick field turns the preview off.
+  activates that field, and so does the warning of a Fillet or Chamfer
+  counting the picked smooth edges (`Shape::is_smooth_edge`), which stay
+  as they are while the sharp ones build. Looks right accepts a pick
+  repaired from its neighbors, and that warning stays while a pick field
+  turns the preview off.
   The draft still builds aside then, so a step that fails says so too.
   A sketch whose closed profile (curves joined end to end without a
   branch) crosses or touches itself warns "The profile crosses itself,

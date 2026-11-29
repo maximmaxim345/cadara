@@ -2,7 +2,7 @@ use super::naming::edge_touches_vertex;
 use super::WalkState;
 use crate::operation::chamfer::{Chamfer, ChamferTarget};
 use crate::operation::fillet::{Fillet, FilletTarget};
-use crate::step_error::{ChamferError, FilletError, WalkError};
+use crate::step_error::{ChamferError, FilletError, StepWarning, WalkError};
 use crate::topo::name::{NameTag, SubshapeKind, TopoName};
 use occara::shape::{Edge, Face, Shape};
 use uuid::Uuid;
@@ -124,6 +124,22 @@ impl WalkState<'_> {
             self.fail(step, error);
             return;
         };
+        let smooth = chosen
+            .iter()
+            .filter(|e| self.body.is_smooth_edge(e))
+            .count();
+        if smooth > 0 {
+            self.warnings.push(StepWarning {
+                step,
+                message: if smooth == 1 {
+                    "1 picked edge joins its faces smoothly and stays as it is.".into()
+                } else {
+                    format!("{smooth} picked edges join their faces smoothly and stay as they are.")
+                },
+                accept: None,
+                pick_again: Some(feature.smooth_edge_error()),
+            });
+        }
         // Capture target names and body vertices before the remap.
         let targets: Vec<(Edge, Option<TopoName>)> = chosen
             .iter()

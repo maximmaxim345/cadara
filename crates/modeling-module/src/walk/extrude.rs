@@ -219,6 +219,7 @@ impl WalkState<'_> {
                     nothing.into()
                 },
                 accept: None,
+                pick_again: None,
             });
         };
         let combined = match mode {

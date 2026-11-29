@@ -30,6 +30,7 @@ impl WalkState<'_> {
                     model.skipped
                 ),
                 accept: None,
+                pick_again: None,
             });
         }
         let mut compound = Compound::builder();

@@ -313,6 +313,9 @@ impl BuiltModel {
                 continue;
             }
             for edge in sub.edges() {
+                if face.is_seam(&edge) {
+                    continue;
+                }
                 let Some(reference) = around.reference(&Shape::from_edge(&edge)) else {
                     continue;
                 };

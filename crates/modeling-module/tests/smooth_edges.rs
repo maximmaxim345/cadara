@@ -1,10 +1,12 @@
 use modeling_module::operation::chamfer::{Chamfer, ChamferTarget};
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent};
 use modeling_module::operation::fillet::{Fillet, FilletTarget};
-use modeling_module::operation::sketch::{Plane, SketchPlane};
+use modeling_module::operation::sketch::{
+    Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
+};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::PersistentData;
-use modeling_module::step_error::{ChamferError, FilletError, StepError, WalkError};
+use modeling_module::step_error::{ChamferError, FilletError, StepError, StepWarning, WalkError};
 use modeling_module::topo::name::{RefSelector, TopoRef};
 use modeling_module::topo::registry::NameRegistry;
 use occara::shape::Shape;
@@ -118,4 +120,85 @@ fn a_fillet_too_large_for_its_sharp_edge_blames_the_kernel_beside_a_smooth_edge(
         })
     });
     assert_eq!(errors, failure(FilletError::Kernel));
+}
+
+#[test]
+fn a_fillet_on_a_smooth_and_a_sharp_edge_rounds_the_sharp_one_and_counts_the_smooth_one() {
+    let mut pd = rounded_cube();
+    let picked = vec![edge_at(&pd, SMOOTH), edge_at(&pd, SHARP)];
+    add(
+        &mut pd,
+        4,
+        ModelingOperation::Fillet(Fillet {
+            radius: 0.2,
+            target: FilletTarget::Edges(picked),
+        }),
+    );
+    let built = pd.build();
+    assert_eq!(built.errors, vec![]);
+    assert_eq!(
+        built.warnings,
+        vec![StepWarning {
+            step: Uuid::from_u128(4),
+            message: "1 picked edge joins its faces smoothly and stays as it is.".into(),
+            accept: None,
+            pick_again: Some(FilletError::SmoothEdge.into()),
+        }]
+    );
+}
+
+#[test]
+fn a_fillet_seeded_from_a_cylinder_face_takes_its_rims_without_the_seam() {
+    let mut pd = PersistentData::default();
+    let center = Uuid::from_u128(100);
+    add(
+        &mut pd,
+        1,
+        ModelingOperation::Sketch(Sketch {
+            plane: SketchPlane::World(Plane::XY),
+            points: vec![(
+                center,
+                SketchPoint {
+                    pos: Point2D::new(0.0, 0.0),
+                    fixed: false,
+                },
+            )],
+            entities: vec![(
+                Uuid::from_u128(110),
+                SketchEntity::Circle {
+                    center,
+                    radius: 1.0,
+                },
+            )],
+            ..Sketch::default()
+        }),
+    );
+    add(
+        &mut pd,
+        2,
+        ModelingOperation::Extrude(Extrude {
+            sketch_id: Uuid::from_u128(1),
+            extent: ExtrudeExtent::Blind { depth: 2.0 },
+            ..Extrude::default()
+        }),
+    );
+    let built = pd.build();
+    let side = built
+        .shape
+        .faces()
+        .map(|f| NameRegistry::fingerprint(&Shape::from_face(&f)))
+        .find(|f| (f.centroid[2] - 1.0).abs() < 1e-6)
+        .expect("the cylinder has a side face");
+    let rims = built.face_boundary_edges(&[side]);
+    assert_eq!(rims.len(), 2);
+    add(
+        &mut pd,
+        3,
+        ModelingOperation::Fillet(Fillet {
+            radius: 0.1,
+            target: FilletTarget::Edges(rims),
+        }),
+    );
+    let built = pd.build();
+    assert_eq!((built.errors, built.warnings), (vec![], vec![]));
 }
