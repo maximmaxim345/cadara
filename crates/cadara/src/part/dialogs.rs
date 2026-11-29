@@ -404,10 +404,10 @@ impl PartWorkspace {
         let touch = icara::pointer::last_kind() == icara::pointer::Kind::Touch;
         let more =
             (field == PickField::Edges && summary.is_some()).then_some(match (active, touch) {
-                (true, false) => "Click more edges to add them",
-                (true, true) => "Tap more edges to add them",
-                (false, false) => "Click the field, then more edges to add them",
-                (false, true) => "Tap the field, then more edges to add them",
+                (true, false) => "Click more edges or faces to add them",
+                (true, true) => "Tap more edges or faces to add them",
+                (false, false) => "Click the field, then more edges or faces to add them",
+                (false, true) => "Tap the field, then more edges or faces to add them",
             });
         icara::selection_field(
             field.label(operation),
@@ -532,12 +532,12 @@ impl PartWorkspace {
                 }
             }
             ModelingOperation::Fillet(f) if matches!(&f.target, FilletTarget::Edges(e) if e.is_empty()) => {
-                "Pick the edges to round."
+                "Pick the edges to round, or faces for all their edges."
             }
             ModelingOperation::Chamfer(c) => {
                 let ChamferTarget::Edges(edges) = &c.target;
                 if edges.is_empty() {
-                    "Pick the edges to chamfer."
+                    "Pick the edges to chamfer, or faces for all their edges."
                 } else {
                     return None;
                 }

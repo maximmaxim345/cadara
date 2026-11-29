@@ -1,4 +1,4 @@
-use modeling_module::topo::name::NameTag;
+use modeling_module::topo::name::{NameTag, TopoName};
 use uuid::Uuid;
 
 use super::{
@@ -19,6 +19,8 @@ const SNAP_MARKER_PX: f32 = 16.0;
 /// winning over faces they are not behind.
 enum ModelHit {
     Pick(super::picking::PickHit),
+    /// A face clicked in an edge field, standing for the edges bounding it.
+    FaceEdges(TopoName, Vec<SelectedPick>),
     Region(Uuid, modeling_module::profile::RegionRef),
     Curve(Uuid, Uuid),
     Point(PointPick),
@@ -48,9 +50,22 @@ fn model_hit(
     };
     let hit = match state.pick_mode {
         PickMode::Off | PickMode::Plane | PickMode::Axis | PickMode::Calibrate => None,
-        PickMode::Edges => topo()
-            .filter(|h| h.kind == SubshapeKind::Edge)
-            .map(ModelHit::Pick),
+        PickMode::Edges => topo().and_then(|hit| {
+            if hit.kind == SubshapeKind::Edge {
+                return Some(ModelHit::Pick(hit));
+            }
+            let face = mesh
+                .faces
+                .iter()
+                .find(|f| f.name == hit.name && f.fingerprint == hit.fingerprint)?;
+            let edges: Vec<SelectedPick> = mesh
+                .edges
+                .iter()
+                .filter(|e| face.edges.contains(&e.name))
+                .map(edge_pick)
+                .collect();
+            (!edges.is_empty()).then_some(ModelHit::FaceEdges(hit.name, edges))
+        }),
         // Near a circular edge its curved face wins unless a flat face is under
         // the cursor, so small holes and bosses stay pickable through their opening.
         PickMode::Faces => match topo() {
@@ -180,6 +195,7 @@ fn model_hit(
     }
     hit.filter(|hit| match hit {
         ModelHit::Pick(pick) => pick.name.tag != NameTag::Inserted,
+        ModelHit::FaceEdges(face, _) => face.tag != NameTag::Inserted,
         ModelHit::Point(PointPick::Face { face, .. }) => face.name.tag != NameTag::Inserted,
         _ => true,
     })
@@ -318,18 +334,21 @@ fn face_snaps(mesh: &RichMesh, face: &PickableFace) -> Vec<SnapPick> {
         .collect()
 }
 
+fn edge_pick(edge: &PickableEdge) -> SelectedPick {
+    SelectedPick {
+        name: edge.name.clone(),
+        kind: modeling_module::topo::name::SubshapeKind::Edge,
+        fingerprint: edge.fingerprint,
+        planar: true,
+        adjacency: edge.adjacency.clone(),
+    }
+}
+
 fn edge_snaps_of(edge: &PickableEdge, on: Option<&SelectedPick>) -> Vec<SnapPick> {
-    use modeling_module::topo::name::SubshapeKind;
     edge.snaps
         .iter()
         .map(|&point| SnapPick {
-            pick: SelectedPick {
-                name: edge.name.clone(),
-                kind: SubshapeKind::Edge,
-                fingerprint: edge.fingerprint,
-                planar: true,
-                adjacency: edge.adjacency.clone(),
-            },
+            pick: edge_pick(edge),
             point,
             on: on.cloned(),
         })
@@ -385,6 +404,7 @@ pub(super) fn model_hover(
     };
     match model_hit(state, sketches, mesh, position, bounds) {
         Some(ModelHit::Pick(hit)) => state.hovered = Some(hit.name),
+        Some(ModelHit::FaceEdges(face, _)) => state.hovered = Some(face),
         Some(ModelHit::Region(sketch, region)) => {
             state.hovered_region = Some((sketch, region.boundary));
         }
@@ -438,6 +458,25 @@ pub(super) fn apply_candidate(
     apply_model_hit(state, Some(hit), bounds);
 }
 
+/// Adds the edges of a clicked face, or drops them when all are picked.
+fn toggle_face_edges(state: &mut ModelingViewportState, edges: &[SelectedPick]) {
+    state.selected_part = None;
+    state.selected_sketch = None;
+    let missing: Vec<SelectedPick> = edges
+        .iter()
+        .filter(|e| state.selected.iter().all(|p| p.name != e.name))
+        .cloned()
+        .collect();
+    if missing.is_empty() {
+        state
+            .selected
+            .retain(|p| edges.iter().all(|e| e.name != p.name));
+    } else {
+        state.last_pick = missing.last().map(|e| e.name.clone());
+        state.selected.extend(missing);
+    }
+}
+
 /// Toggles `hit` in the picks, a miss clears the selection outside a pick mode.
 fn apply_model_hit(
     state: &mut ModelingViewportState,
@@ -476,6 +515,7 @@ fn apply_model_hit(
                 state.selected.insert(entry);
             }
         }
+        Some(ModelHit::FaceEdges(_, edges)) => toggle_face_edges(state, &edges),
         Some(ModelHit::Region(sketch, region)) => {
             if let Some(index) = state
                 .picked_regions

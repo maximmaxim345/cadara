@@ -522,6 +522,64 @@ fn click_toggles_selection() {
     assert!(state.selected.is_empty(), "second click deselects");
 }
 
+#[test]
+fn face_click_in_an_edge_field_toggles_its_edges() {
+    use modeling_module::topo::name::SubshapeKind;
+    use modeling_workspace::viewport::scene_nodes::UpdateStateNode;
+    use modeling_workspace::viewport::state::{ModelingViewportState, PickMode};
+    use viewport::{ProjectState, ViewportEvent};
+
+    let mut reg = project::ModuleRegistry::new();
+    reg.register::<modeling_module::ModelingModule>();
+    let mut proj = project::Project::new();
+    let view = proj.create_view(&reg).unwrap();
+    let mut cb = project::ChangeBuilder::from(&view);
+    let data_uuid = view
+        .create_document::<modeling_module::ModelingModule>(&mut cb, "/doc".try_into().unwrap())
+        .primary;
+    proj.apply_changes(cb, &reg).unwrap();
+    let view = std::sync::Arc::new(proj.create_view(&reg).unwrap());
+    let (tracked, _recorder) = project::TrackedProjectView::new(view);
+    let project_state = ProjectState::Valid(tracked, 1);
+
+    let mesh = std::sync::Arc::new(rich_mesh(&demo_box()));
+    let node = UpdateStateNode { data_uuid };
+    let bounds = test_bounds();
+    let center = iced::Point::new(400.0, 400.0);
+    let mut state = ModelingViewportState {
+        camera: test_camera(),
+        cursor_position: center,
+        pick_mode: PickMode::Edges,
+        ..ModelingViewportState::default()
+    };
+    let click = |state: &ModelingViewportState, button: iced::mouse::Event| {
+        node.run(
+            &ViewportEvent {
+                event: iced::Event::Mouse(button),
+                bounds,
+                cursor: iced::advanced::mouse::Cursor::Available(center),
+            },
+            state,
+            &project_state,
+            &mesh,
+            &modeling_workspace::viewport::state::DrawnPoints::default(),
+            &modeling_workspace::viewport::sketch_overlay::SketchDrawData::default(),
+        )
+    };
+    let press = iced::mouse::Event::ButtonPressed(iced::mouse::Button::Left);
+    let release = iced::mouse::Event::ButtonReleased(iced::mouse::Button::Left);
+
+    state = click(&state, press);
+    state = click(&state, release);
+    assert_eq!(state.selected.len(), 4, "the top cap's four edges");
+    assert!(state.selected.iter().all(|p| p.kind == SubshapeKind::Edge));
+
+    std::thread::sleep(DOUBLE_TAP);
+    state = click(&state, press);
+    state = click(&state, release);
+    assert!(state.selected.is_empty(), "a second click drops them");
+}
+
 /// Clicks each of `points` on the demo box seen from above with the Measure tool.
 fn measure_clicks(points: &[Vec3]) -> modeling_workspace::viewport::state::ModelingViewportState {
     use modeling_workspace::viewport::scene_nodes::UpdateStateNode;
