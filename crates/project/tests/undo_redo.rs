@@ -309,3 +309,26 @@ fn can_undo_in_follows_the_live_changes_of_its_data() {
     project.undo_in(a);
     assert!(!project.can_undo_in(a));
 }
+
+#[test]
+fn history_changes_in_data_are_those_its_undo_and_redo_reach() {
+    let mut reg = ModuleRegistry::new();
+    reg.register::<MinimalTestModule>();
+    let (mut project, _, [a, b]) = two_data(&reg);
+    set_in(&mut project, &reg, a, 1);
+    set_in(&mut project, &reg, a, 2);
+    set_in(&mut project, &reg, a, 3);
+    set_in(&mut project, &reg, b, 4);
+    project.undo_in(a);
+
+    let args = |redo| -> Vec<i32> {
+        project
+            .history_changes_in(a, redo)
+            .iter()
+            .filter_map(|c| c.transaction::<MinimalTestModule>())
+            .map(|(_, n)| *n)
+            .collect()
+    };
+    assert_eq!(args(false), [2]);
+    assert_eq!(args(true), [3]);
+}

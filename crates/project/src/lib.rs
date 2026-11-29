@@ -901,14 +901,27 @@ impl Project {
     #[must_use]
     pub fn can_undo_in(&self, scope: DataId) -> bool {
         self.session_history()
-            .is_some_and(|history| history.undo.contains(&Some(scope)))
+            .is_some_and(|history| history.undo.contains_key(&Some(scope)))
     }
 
     /// Whether [`Project::redo_in`] on `scope` would restore an entry of this session.
     #[must_use]
     pub fn can_redo_in(&self, scope: DataId) -> bool {
         self.session_history()
-            .is_some_and(|history| history.redo.contains(&Some(scope)))
+            .is_some_and(|history| history.redo.contains_key(&Some(scope)))
+    }
+
+    /// The changes [`Project::undo_in`] on `scope` would cancel, or [`Project::redo_in`] restore for `redo`.
+    #[must_use]
+    pub fn history_changes_in(&self, scope: DataId, redo: bool) -> &[Change] {
+        let Some(history) = self.session_history() else {
+            return &[];
+        };
+        let next = if redo { &history.redo } else { &history.undo };
+        match next.get(&Some(scope)).map(|&i| &self.log[i].payload) {
+            Some(LogPayload::Changes(changes)) => changes,
+            _ => &[],
+        }
     }
 
     /// The undo and redo state of this session, walked again only after the log grew.
@@ -925,10 +938,16 @@ impl Project {
         if cached.is_some() {
             return cached;
         }
-        let mut entries: Vec<&LogEntry> =
-            self.log.iter().filter(|e| e.session == session).collect();
-        entries.sort_by_key(|e| e.lamport);
-        let history = Arc::new(resolve::per_session_history(&entries));
+        let mut order: Vec<usize> = (0..len)
+            .filter(|&i| self.log[i].session == session)
+            .collect();
+        order.sort_by_key(|&i| self.log[i].lamport);
+        let entries: Vec<&LogEntry> = order.iter().map(|&i| &self.log[i]).collect();
+        let mut history = resolve::per_session_history(&entries);
+        for i in history.undo.values_mut().chain(history.redo.values_mut()) {
+            *i = order[*i];
+        }
+        let history = Arc::new(history);
         *self
             .history
             .lock()

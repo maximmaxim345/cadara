@@ -13,6 +13,7 @@ use crate::module_data::{
 };
 use crate::user::{SessionId, UserId};
 use crate::{DataId, DocumentId, FolderPath, Path};
+use module::{DataSection, Module};
 use serde::{Deserialize, Serialize};
 
 /// Single entry in the project's log.
@@ -101,6 +102,19 @@ pub enum Change {
     },
     /// Records that the project holds this attachment. Replay ignores it.
     AddAttachment(AttachmentId),
+}
+
+impl Change {
+    /// The data and arguments of a transaction on the persistent data of module `M`.
+    #[must_use]
+    pub fn transaction<M: Module>(
+        &self,
+    ) -> Option<(DataId, &<M::PersistentData as DataSection>::Args)> {
+        match self {
+            Self::Transaction { id, args } => args.downcast_ref::<M>().map(|args| (*id, &args.0)),
+            _ => None,
+        }
+    }
 }
 
 /// Non-persistent pending change recorded in a [`ChangeBuilder`](crate::ChangeBuilder).
