@@ -724,8 +724,9 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   it to its title row and footer, and a tap on the title, `Inputs` or the
   grab bar opens it short again, as does typing into a dialog number. A side sheet collapses from `Hide` in its
   title row to a box at the top left and opens from `Inputs`. Collapsing
-  or opening a sheet frames the scene like a dialog moving place. Medium and Compact hide `Invalid` tools (tools
-  greyed by the selection or an open step stay `Partial`), groups
+  or opening a sheet frames the scene like a dialog moving place. Medium and Compact show every tool and grey
+  the ones that can't run with their reason, like Wide, so a tool's place
+  never depends on the document's state, groups
   that don't fit scroll sideways inside their border by wheel, touchpad or
   finger (`icara::side_scroll`) and give up width in proportion down to
   three tools (`icara::share_row`), and `All tools` at the right opens the

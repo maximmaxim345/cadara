@@ -501,7 +501,7 @@ impl App {
     /// Opens the variants menu of the toolbar button labeled `label`.
     fn debug_tool_menu(&self, label: &str) -> Option<Message> {
         let (group, tool) =
-            self.shown_groups()
+            self.toolbar_groups(false)
                 .iter()
                 .enumerate()
                 .find_map(|(group, g)| {

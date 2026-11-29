@@ -420,7 +420,7 @@ One `tool_fits` answer drives four things, so they never disagree:
 
 | Fit | Toolbar (wide) | Toolbar (small screens) | Handle | Suggestion bar |
 |---|---|---|---|---|
-| `Invalid` | Greyed, tip says why | Hidden, still in the gallery greyed | none | never |
+| `Invalid` | Greyed, tip says why | Greyed, tip says why | none | never |
 | `Partial` | Enabled, tip names dropped picks | Shown, its group scrolls (5.3) | none | in the gallery behind `More` |
 | `Complete` | Enabled, tip names dropped picks | Shown | when listed in 2.1 | candidate |
 
@@ -477,7 +477,7 @@ What changes per class:
 | Design, Parts, Parameters | Left column as today, the panel button hides it | Drawer, open by default, floats over the viewport | Drawer, closed by default | Drawer, 85 % wide, closed by default | Drawer, at most 340 px, closed by default |
 | Panel button | In the title box, at the view's top left while the panels are hidden | same | Floating at the bottom left of the view | same | same |
 | Step dialogs | Float next to the panels, else right of the panel button | Float next to the open drawer, else right of the panel button | Bottom sheet, side sheet in landscape | Bottom sheet | Side sheet on the left |
-| Toolbar | Every tool, `Invalid` greyed | `Invalid` hidden, groups that don't fit scroll sideways, then `All tools` | same | None, `All tools` in the suggestion bar | same |
+| Toolbar | Every tool, `Invalid` greyed | Every tool, `Invalid` greyed, groups that don't fit scroll sideways, then `All tools` | same | None, `All tools` in the suggestion bar | same |
 | Document tabs | Tabs | Tabs, scroll sideways | Document switcher floating next to the panel button | same | same |
 | History group | Undo, Redo, Export | same | Undo, Redo | Undo and Redo floating at the bottom right | same |
 | Header | Tab strip and toolbar | same | Toolbar only | None | None |
@@ -548,8 +548,9 @@ switcher next to the panel button, on the Projects page too (5.6).
 
 ### 5.3 Hidden tools
 
-- Medium and Compact hide `Invalid` tools and show the rest in toolbar
-  order. The History group stays put at the left and `All tools`, a button
+- Medium and Compact show every tool in toolbar order and grey the ones
+  that can't run with their reason, as on Wide. Only width hides tools.
+  The History group stays put at the left and `All tools`, a button
   of its own, at the right, since it opens every group, not more of one.
   It shows on Medium and Compact even when every tool fits. Phone shows no
   toolbar.
@@ -729,7 +730,7 @@ Each step in its own command file with a short sleep, as the other specs.
     `pixelscroll 0 40` pans, `pixelscroll 0 40 shift` orbits,
     `pixelscroll 0 40 ctrl` zooms.
 12. `resize 1024 768`: the drawer is open over the viewport with the panel
-    button in its title box, Invalid tools are hidden. `resize 768 1024`: the
+    button in its title box, Invalid tools are greyed. `resize 768 1024`: the
     drawer is closed, no tab strip, the panel button and the switcher at the bottom
     left, Create fades out at its right edge inside its border, Inspect
     shows whole, then `All tools`. The wheel over Create scrolls it
