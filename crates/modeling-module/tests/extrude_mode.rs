@@ -324,3 +324,97 @@ fn an_add_apart_from_the_body_warns() {
         assert_eq!(messages, warning.into_iter().collect::<Vec<_>>(), "{min}");
     }
 }
+
+const SIDE_BODY: u128 = 6;
+
+/// The [`cube`] with a new body extruded from its +X face.
+fn cube_and_side_body() -> PersistentData {
+    let mut pd = cube();
+    let side = face_at(&pd, [2.0, 1.0, 1.0]);
+    add(
+        &mut pd,
+        SIDE_BODY,
+        ModelingOperation::Extrude(Extrude {
+            faces: vec![side],
+            regions: RegionSelection::Regions(vec![]),
+            ..blind(1.0, Some(ExtrudeMode::NewBody))
+        }),
+    );
+    pd
+}
+
+#[test]
+fn an_add_apart_from_touching_bodies_keeps_them_apart() {
+    let mut pd = cube_and_side_body();
+    let before = pd.build().bodies;
+    add(
+        &mut pd,
+        PROFILE,
+        ModelingOperation::Sketch(rect_sketch(
+            SketchPlane::World(Plane::XY),
+            300,
+            (5.0, 0.0),
+            (6.0, 1.0),
+        )),
+    );
+    add(
+        &mut pd,
+        EXTRUDE,
+        ModelingOperation::Extrude(Extrude {
+            sketch_id: Uuid::from_u128(PROFILE),
+            ..blind(1.0, Some(ExtrudeMode::Add))
+        }),
+    );
+    let built = pd.build();
+    assert_eq!(built.bodies.len(), 3);
+    for (kept, body) in before.iter().zip(&built.bodies) {
+        assert_eq!((&kept.id, kept.number), (&body.id, body.number));
+    }
+    let messages: Vec<&str> = built.warnings.iter().map(|w| w.message.as_str()).collect();
+    assert_eq!(
+        messages,
+        ["This doesn't touch the body, so it makes a separate part."]
+    );
+}
+
+#[test]
+fn an_add_of_several_regions_takes_in_a_body_it_encloses() {
+    let mut pd = cube();
+    let raised = SketchPlane::Offset {
+        base: Box::new(SketchPlane::World(Plane::XY)),
+        distance: 1.0,
+    };
+    add(
+        &mut pd,
+        5,
+        ModelingOperation::Sketch(rect_sketch(raised, 500, (5.0, 5.0), (6.0, 6.0))),
+    );
+    add(
+        &mut pd,
+        6,
+        ModelingOperation::Extrude(Extrude {
+            sketch_id: Uuid::from_u128(5),
+            ..blind(1.0, Some(ExtrudeMode::NewBody))
+        }),
+    );
+    let mut regions = rect_sketch(SketchPlane::World(Plane::XY), 300, (4.0, 4.0), (7.0, 7.0));
+    let apart = rect_sketch(SketchPlane::World(Plane::XY), 400, (10.0, 0.0), (11.0, 1.0));
+    regions.points.extend(apart.points);
+    regions.entities.extend(apart.entities);
+    add(&mut pd, PROFILE, ModelingOperation::Sketch(regions));
+    add(
+        &mut pd,
+        EXTRUDE,
+        ModelingOperation::Extrude(Extrude {
+            sketch_id: Uuid::from_u128(PROFILE),
+            ..blind(3.0, Some(ExtrudeMode::Add))
+        }),
+    );
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    let volume: f64 = built.shape.solids().iter().map(Shape::mass).sum();
+    assert!(
+        (volume - (8.0 + 27.0 + 3.0)).abs() < 1e-6,
+        "the enclosed body leaves no solid of its own, got {volume}"
+    );
+}

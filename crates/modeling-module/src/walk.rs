@@ -283,8 +283,45 @@ impl<'a> WalkState<'a> {
             }
             return Ok(tool);
         }
-        let op = self.body.fuse_op(&tool);
-        let result = op.shape()?;
+        let solids = self.body.solids();
+        let (reached, untouched): (Vec<Shape>, Vec<Shape>) = if let [_] = solids.as_slice() {
+            (solids, Vec::new())
+        } else {
+            // Fusing the whole model would also merge the bodies that only touch each other.
+            let pieces = tool.solids();
+            solids
+                .into_iter()
+                .partition(|solid| pieces.iter().any(|piece| touches(solid, piece)))
+        };
+        if reached.is_empty() {
+            let result = Compound::builder().add(&self.body).add(&tool).build();
+            if !self.preview_adds(step, &tool) {
+                self.body = result.clone();
+                self.names.merge(names);
+            }
+            return Ok(result);
+        }
+        let target = if untouched.is_empty() {
+            self.body.clone()
+        } else {
+            let mut target = Compound::builder();
+            for solid in &reached {
+                target.add(solid);
+            }
+            target.build()
+        };
+        let op = target.fuse_op(&tool);
+        let fused = op.shape()?;
+        let result = if untouched.is_empty() {
+            fused
+        } else {
+            let mut result = Compound::builder();
+            result.add(&fused);
+            for solid in &untouched {
+                result.add(solid);
+            }
+            result.build()
+        };
         if self.preview_adds(step, &tool) {
             return Ok(result);
         }
@@ -477,6 +514,13 @@ fn overlaps(solid: &Shape, tool: &Shape) -> bool {
         .intersect_op(tool)
         .shape()
         .map_or(true, |common| common.mass() > 1e-9)
+}
+
+/// Whether two solids touch or one lies inside the other, which the kernel finds only between solids, not compounds.
+fn touches(solid: &Shape, other: &Shape) -> bool {
+    solid
+        .distance(other)
+        .is_none_or(|distance| distance.value <= 1e-6)
 }
 
 fn body_is_empty(shape: &Shape) -> bool {

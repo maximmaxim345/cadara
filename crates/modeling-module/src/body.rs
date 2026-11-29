@@ -114,14 +114,20 @@ impl BodyTracker {
                 shape,
                 faces,
             };
-            // Each solid claims the oldest earlier body it shares a face with,
-            // which only the claimant with the oldest names keeps.
-            let claim = self.bodies.iter().position(|b| {
-                candidate
-                    .faces
-                    .iter()
-                    .any(|f| b.faces.binary_search(f).is_ok())
-            });
+            // Each solid claims the body it still is, else the oldest earlier body it
+            // shares a face with, which only the claimant with the oldest names keeps.
+            let claim = self
+                .bodies
+                .iter()
+                .position(|b| b.body.shape.is_same(&candidate.shape))
+                .or_else(|| {
+                    self.bodies.iter().position(|b| {
+                        candidate
+                            .faces
+                            .iter()
+                            .any(|f| b.faces.binary_search(f).is_ok())
+                    })
+                });
             let Some(owner) = claim else {
                 fresh.push(candidate);
                 continue;
