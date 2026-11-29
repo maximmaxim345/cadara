@@ -506,10 +506,22 @@ impl PartWorkspace {
                 .padding([3, 8])
                 .width(FIELD_WIDTH)
                 .style(icara::theme::panel_style)]
+                .push(icara::density::touch().then(|| {
+                    icara::tooltip(
+                        icara::icon_pill_button(
+                            icara::Icon::Check,
+                            Some(Message::Sketch(SketchMessage::CommitRuler)),
+                        ),
+                        "Done",
+                    )
+                }))
                 .push(edit.existing.map(|_| {
-                    icara::icon_pill_button(
-                        icara::Icon::Close,
-                        Some(Message::Constraint(ConstraintMessage::DeleteDimension)),
+                    icara::tooltip(
+                        icara::icon_pill_button(
+                            icara::Icon::Delete,
+                            Some(Message::Constraint(ConstraintMessage::DeleteDimension)),
+                        ),
+                        "Delete dimension",
                     )
                 }))
                 .spacing(2)

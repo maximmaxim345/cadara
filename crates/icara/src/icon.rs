@@ -47,6 +47,8 @@ pub enum Icon {
     Draft,
     /// A cross, for closing and clearing.
     Close,
+    /// A bin, for deleting.
+    Delete,
     Sketch,
     Extrude,
     Revolve,
@@ -154,6 +156,7 @@ impl Icon {
             Self::Assembly => outlines::ASSEMBLY,
             Self::Draft => outlines::DRAFT,
             Self::Close => outlines::CLOSE,
+            Self::Delete => outlines::DELETE,
             Self::Sketch => outlines::SKETCH,
             Self::Extrude => outlines::EXTRUDE,
             Self::Revolve => outlines::REVOLVE,
