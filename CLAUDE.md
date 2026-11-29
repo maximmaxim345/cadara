@@ -402,7 +402,10 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   sketch: no Measure, Section panel or Insert picker open), and a press
   disarms the armed tool: the sketch tool, else Measure, the Section
   panel (one holding changes stays open and says so like Esc) and the
-  Insert picker. An open dialog greys it like the other tools.
+  Insert picker. An open dialog greys it like the other tools. An armed
+  tool's button (and gallery tile) draws filled in `ACCENT` with a white
+  glyph and label, a pressed one (Select, the Construction and Ground
+  toggles) grey, and Constrain buttons carry no mark for the selection.
 - Rect, Circle and Arc are split buttons (`part/draw_tools.rs`): the `▾`
   lists their variants (`docs/specs/sketch.md` section 8, drawn in
   `sketch_mode/variants.rs`), a pick arms one and makes it the button's

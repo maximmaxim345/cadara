@@ -1,12 +1,12 @@
 //! Toolbar strips holding groups of buttons.
 
-use crate::button::{tool_button, tool_label};
+use crate::button::{tool_button, tool_label, Look};
 use crate::icon::{inline_icon, Icon};
 use crate::menu::{menu_item, MenuItem};
 use crate::overflow::{anchored, overflow};
 use crate::share_row::{share_row, Cell};
 use crate::side_scroll::side_scroll;
-use crate::theme::{button_style, toolbar_group_style, ACCENT, RADIUS_MD, TEXT_CAPTION, TOOL_ICON};
+use crate::theme::{button_style, toolbar_group_style, RADIUS_MD, TEXT_CAPTION, TOOL_ICON};
 use iced::widget::{container, row, scrollable, text};
 use iced::{Element, Point};
 
@@ -48,11 +48,10 @@ pub enum Fit {
 pub struct Tool<Message> {
     pub icon: Icon,
     pub label: String,
+    /// Armed, drawn filled in the accent color.
     pub active: bool,
-    /// Draws the icon in [`ACCENT`], e.g. for a constraint the selection completes.
-    ///
-    /// [`ACCENT`]: crate::theme::ACCENT
-    pub accent: bool,
+    /// Drawn pressed in, like `Select` while no tool is armed or a toggle that is on.
+    pub pressed: bool,
     /// Disabled when `None`.
     pub on_press: Option<Message>,
     /// Shown on hover, e.g. why the tool is disabled, which a press also shows.
@@ -76,7 +75,7 @@ impl<Message> Tool<Message> {
             icon,
             label: label.into(),
             active,
-            accent: false,
+            pressed: false,
             fit: if on_press.is_some() {
                 Fit::Partial
             } else {
@@ -108,8 +107,8 @@ impl<Message> Tool<Message> {
     }
 
     #[must_use]
-    pub const fn accent(mut self, accent: bool) -> Self {
-        self.accent = accent;
+    pub const fn pressed(mut self, pressed: bool) -> Self {
+        self.pressed = pressed;
         self
     }
 
@@ -125,7 +124,7 @@ impl<Message> Tool<Message> {
             icon: self.icon,
             label: self.label,
             active: self.active,
-            accent: self.accent,
+            pressed: self.pressed,
             on_press: self.on_press.map(&f),
             tip: self.tip,
             key: self.key,
@@ -199,15 +198,10 @@ impl<Message: Clone> ToolGroup<Message> {
             .iter()
             .enumerate()
             .map(|(index, tool)| {
-                let icon = if tool.accent {
-                    crate::icon(tool.icon, TOOL_ICON, ACCENT)
-                } else {
-                    inline_icon(tool.icon, TOOL_ICON)
-                };
                 let button: Element<'a, Message> = tool_button(
-                    icon,
+                    inline_icon(tool.icon, TOOL_ICON),
                     tool_label(tool.label.clone()).into(),
-                    tool.active,
+                    Look::from_flags(tool.active, tool.pressed),
                     tool.on_press.clone(),
                 )
                 .into();
@@ -230,11 +224,10 @@ impl<Message: Clone> ToolGroup<Message> {
                     return crate::hit_area(button);
                 }
                 let on_open = on_open.clone();
-                let active = tool.active;
                 let chevron = iced::widget::button(
                     container(inline_icon(Icon::ChevronDown, 10.0)).center_y(iced::Length::Fill),
                 )
-                .style(move |_theme, status| button_style(status, active, 1.2, RADIUS_MD))
+                .style(|_theme, status| button_style(status, false, 1.2, RADIUS_MD))
                 .padding([3, 1])
                 .height(iced::Length::Fill)
                 .on_press(on_open(index, Point::ORIGIN));
@@ -284,7 +277,7 @@ impl<Message: Clone> ToolGroup<Message> {
         let button = tool_button(
             inline_icon(icon, TOOL_ICON),
             label.into(),
-            active,
+            Look::from_flags(active, false),
             Some(on_open(Point::ORIGIN)),
         );
         captioned_group(self.caption.clone(), anchored(button, on_open))

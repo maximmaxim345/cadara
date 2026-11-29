@@ -2,7 +2,8 @@
 
 use crate::icon::{icon, inline_icon, Icon};
 use crate::theme::{
-    button_style, ACCENT, DIMMED_INK, DISABLED_INK, RADIUS_MD, TEXT_CAPTION, TEXT_TINY, TOOL_ICON,
+    armed_style, button_style, ACCENT, DIMMED_INK, DISABLED_INK, RADIUS_MD, TEXT_CAPTION,
+    TEXT_TINY, TOOL_ICON,
 };
 use crate::toolbar::{Fit, ToolGroup};
 use iced::widget::{button, column, container, row, stack, text};
@@ -48,7 +49,13 @@ pub fn tile<'a, Message: Clone + 'a>(
             .center_y(Length::Fill)
             .clip(true),
     )
-    .style(move |_theme, status| button_style(status, active, 1.2, RADIUS_MD))
+    .style(move |_theme, status| {
+        if active {
+            armed_style(RADIUS_MD)
+        } else {
+            button_style(status, false, 1.2, RADIUS_MD)
+        }
+    })
     .padding([6, 6])
     .width(TILE_WIDTH)
     .height(TILE_HEIGHT)
@@ -137,7 +144,7 @@ pub fn all_tools_button<'a, Message: Clone + 'a>(
     crate::toolbar::toolbar_group(crate::hit_area(crate::button::tool_button(
         inline_icon(Icon::Tools, TOOL_ICON),
         crate::button::tool_label("All tools").into(),
-        open,
+        crate::button::Look::from_flags(false, open),
         Some(on_press),
     )))
     .into()

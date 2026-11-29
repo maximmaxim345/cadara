@@ -3,8 +3,8 @@
 use crate::density;
 use crate::icon::{inline_icon, Icon};
 use crate::theme::{
-    button_style, ACCENT, ACTIVE_FILL, DANGER, DISABLED_INK, HOVER_FILL, INK, OUTLINE, RADIUS_MD,
-    RADIUS_SM, TEXT_BODY, TEXT_TINY, TOOL_ICON,
+    armed_style, button_style, ACCENT, ACTIVE_FILL, DANGER, DISABLED_INK, HOVER_FILL, INK, OUTLINE,
+    RADIUS_MD, RADIUS_SM, TEXT_BODY, TEXT_TINY, TOOL_ICON,
 };
 use iced::widget::{button, container, text};
 use iced::{Background, Border, Element, Shadow};
@@ -258,15 +258,37 @@ pub fn labeled_button<'a, Message: Clone + 'a>(
     tool_button(
         inline_icon(glyph, TOOL_ICON),
         tool_label(label).into(),
-        active,
+        Look::from_flags(false, active),
         on_press,
     )
+}
+
+/// How a toolbar button shows its tool's state.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Look {
+    Normal,
+    /// Pressed in, like a toggle that is on.
+    Pressed,
+    /// The armed tool, filled in the accent color.
+    Armed,
+}
+
+impl Look {
+    pub(crate) const fn from_flags(armed: bool, pressed: bool) -> Self {
+        if armed {
+            Self::Armed
+        } else if pressed {
+            Self::Pressed
+        } else {
+            Self::Normal
+        }
+    }
 }
 
 pub(crate) fn tool_button<'a, Message: Clone + 'a>(
     icon: Element<'a, Message>,
     label: Element<'a, Message>,
-    active: bool,
+    look: Look,
     on_press: Option<Message>,
 ) -> button::Button<'a, Message> {
     let content = iced::widget::column![icon, label]
@@ -287,20 +309,10 @@ pub(crate) fn tool_button<'a, Message: Clone + 'a>(
         content.into()
     };
     let button = button(content)
-        .style(move |_theme, status| {
-            let style = button_style(status, active, 1.2, RADIUS_MD);
-            // The accent outline tells an armed tool from a hovered one, whose fills look alike.
-            if active {
-                button::Style {
-                    border: Border {
-                        color: ACCENT,
-                        width: 2.0,
-                        ..style.border
-                    },
-                    ..style
-                }
-            } else {
-                style
+        .style(move |_theme, status| match look {
+            Look::Armed => armed_style(RADIUS_MD),
+            Look::Pressed | Look::Normal => {
+                button_style(status, look == Look::Pressed, 1.2, RADIUS_MD)
             }
         })
         .padding([3, 5])

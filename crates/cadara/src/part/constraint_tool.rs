@@ -551,7 +551,6 @@ impl PartWorkspace {
                     armed == Some(kind),
                     on_press,
                 )
-                .accent(matches!(fit, Fit::Complete(_)))
                 .tip(tip)
                 .fit(if matches!(fit, Fit::Complete(_)) {
                     icara::Fit::Complete

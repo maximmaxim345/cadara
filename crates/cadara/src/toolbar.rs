@@ -7,7 +7,8 @@ use icara::{Tool, ToolGroup};
 
 /// The `Select` button leading a workspace's first group, pressed while no tool is armed.
 pub fn select_tool<M: Clone>(idle: bool, on_press: Option<M>) -> Tool<M> {
-    Tool::new(icara::Icon::Select, "Select", idle, on_press.clone())
+    Tool::new(icara::Icon::Select, "Select", false, on_press.clone())
+        .pressed(idle)
         .key("Esc")
         .variants(vec![icara::menu_item("Select", on_press)
             .icon(icara::Icon::Select)

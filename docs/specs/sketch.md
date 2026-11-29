@@ -85,6 +85,7 @@ In sketch mode the header replaces the Document and Create groups with:
 ```
 
 - `Select` is the first button of the Draw group, and of the Create group in a Part and the Assemble group in an Assembly. It draws pressed while no tool is armed. A press on it disarms the armed tool. Its menu holds `Select`.
+- An armed tool's button draws with an `ACCENT` fill and a white glyph and label. Constrain buttons carry no mark for the selection.
 - `Line` draws a chain, each click starting the next line where the last
   ended. A click on the chain's first point, or on a free end of curves
   joined to the line (drawn with other tools too), closes the loop: the
@@ -157,8 +158,8 @@ Horizontal/Vertical accept more than the minimum when geometry comes first
 ### Rules
 
 Geometry first (S non-empty, no tool armed):
-1. Each Constrain button is evaluated against S: complete means enabled
-   with a filled dot in the corner, prefix means enabled, anything else means
+1. Each Constrain button is evaluated against S: complete or prefix means
+   enabled, anything else means
    disabled with a tooltip naming what it needs ("Perpendicular needs two
    lines"). A selection with more or other entities than the table allows is
    invalid, never silently trimmed.

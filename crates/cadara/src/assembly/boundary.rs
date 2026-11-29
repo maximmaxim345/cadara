@@ -617,9 +617,10 @@ impl AssemblyWorkspace {
                 Tool::new(
                     icara::Icon::Ground,
                     "Ground",
-                    free && grounded,
+                    false,
                     (free && selected.is_some()).then_some(Message::Ground),
                 )
+                .pressed(free && grounded)
                 .key("G")
                 .tip(if free {
                     selected.is_none().then_some("Select a part to ground it")

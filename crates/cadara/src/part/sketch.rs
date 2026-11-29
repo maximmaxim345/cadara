@@ -404,9 +404,10 @@ impl PartWorkspace {
                 Tool::new(
                     Icon::Construction,
                     "Construction",
-                    self.construction_armed,
+                    false,
                     Some(Message::Sketch(SketchMessage::ToggleConstruction)),
                 )
+                .pressed(self.construction_armed)
                 .key("X"),
                 tool(Icon::Project, "Project", "P", SketchTool::Project)
                     .tip(Some("Project model edges into this sketch")),

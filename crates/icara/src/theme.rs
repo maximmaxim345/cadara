@@ -219,6 +219,22 @@ pub(crate) fn ghost_button_style(_theme: &Theme, status: button::Status) -> butt
     }
 }
 
+/// The button of an armed tool, filled in [`ACCENT`] with white ink.
+#[must_use]
+pub fn armed_style(radius: f32) -> button::Style {
+    button::Style {
+        background: Some(Background::Color(ACCENT)),
+        text_color: INVERSE_INK,
+        border: Border {
+            color: ACCENT,
+            width: 1.2,
+            radius: radius.into(),
+        },
+        shadow: Shadow::default(),
+        snap: false,
+    }
+}
+
 const fn button_fill(status: button::Status, active: bool) -> Color {
     if active {
         return ACTIVE_FILL;
