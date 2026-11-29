@@ -270,9 +270,19 @@ pub const fn suggestion_bar_space(layout: &workspace::Layout, dialog: bool) -> f
 /// The viewport margin at the bottom with room for the suggestion bar over a margin of `bottom`.
 pub fn bottom_with_suggestion_bar(layout: &workspace::Layout, bottom: f32, dialog: bool) -> f32 {
     if layout.bottom > 0.0 {
-        bottom + suggestion_bar_space(layout, dialog)
+        bottom + bar_above_buttons(layout, dialog)
     } else {
         bottom.max(suggestion_bar_space(layout, dialog))
+    }
+}
+
+/// Height the suggestion bar adds above the floating buttons, less where it sits between them.
+pub fn bar_above_buttons(layout: &workspace::Layout, dialog: bool) -> f32 {
+    let space = suggestion_bar_space(layout, dialog);
+    if layout.bar_between(dialog) {
+        (space - layout.bottom).max(0.0)
+    } else {
+        space
     }
 }
 
@@ -320,7 +330,7 @@ pub fn suggestion_bar_cover(
             DialogPlace::Side { width, .. } => (width, 0.0),
             DialogPlace::Float { .. } | DialogPlace::Chip { .. } => (0.0, 0.0),
         };
-        let height = layout.bottom + suggestion_bar_space(layout, dialog_height.is_some());
+        let height = layout.bottom + bar_above_buttons(layout, dialog_height.is_some());
         return fraction(
             left,
             bounds.height - sheet - height,

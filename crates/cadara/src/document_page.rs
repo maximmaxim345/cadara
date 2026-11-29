@@ -1,7 +1,8 @@
 //! The document tab: the viewport with the shell's header and title box and
 //! the workspace's panels and dialogs floating above it.
 
-use crate::layout::{Gallery, Page, SheetMessage, SizeClass, FLOAT_MARGIN};
+use crate::layout::{Gallery, Page, SheetMessage, SizeClass, FLOAT_MARGIN, STRIP_GAP};
+use crate::tabs::ShellMenu;
 use crate::workspaces::WorkspaceMessage;
 use crate::{App, Message, PANEL_TOP};
 use icara::floating::FLOATING_HEIGHT;
@@ -70,14 +71,26 @@ impl App {
             Some(workspace::DialogPlace::Side { width, .. }) => width,
             _ => 0.0,
         };
+        let strip: Vec<icara::Tool<Message>> = panels
+            .strip
+            .into_iter()
+            .filter(|_| page.class == SizeClass::Phone && panels.bar.is_some())
+            .map(|tool| tool.map(Message::Workspace))
+            .collect();
+        let layout = if strip.is_empty() {
+            page.layout()
+        } else {
+            page.layout().with_strip()
+        };
         let notice_bottom = if panels.bar.is_some() {
-            crate::view_frame::suggestion_bar_space(&page.layout(), sheet > 0.0)
+            crate::view_frame::bar_above_buttons(&layout, sheet > 0.0)
         } else {
             SUGGESTION_BAR_GAP
-        } + page.layout().bottom;
+        } + layout.bottom;
         let candidates = self.gallery_candidates(panels.bar.as_ref());
+        let menu = self.menu_layer(title_entries, &strip);
         let (suggestions, bar) =
-            self.suggestion_bar(page, sheet, panels.bar, panels.dialog.is_some());
+            self.suggestion_bar(page, sheet, panels.bar, strip, panels.dialog.is_some());
         let (column_layer, drawer) = self.side_layers(
             page,
             tab.data,
@@ -113,8 +126,8 @@ impl App {
         let mut middle = Some(self.bar_or_all_tools(page, sheet, bar));
         let floating = (page.small() && !page.panels && !sheet_shown)
             .then(|| self.floating_buttons(page, &history, middle.take()));
-        let dialog = panels.dialog.zip(place).map(|(dialog, place)| {
-            self.dialog_layer(page, place, dialog, &history, middle.take(), sheet_notice)
+        let dialog = panels.dialog.map(|dialog| {
+            self.dialog_layer(page, layout, dialog, &history, middle.take(), sheet_notice)
         });
         let switcher_left = if page.dims() {
             page.drawer_width() + FLOAT_MARGIN
@@ -123,7 +136,7 @@ impl App {
         };
         let above: [Option<iced::Element<'_, Message>>; 4] = [
             self.gallery_layer(page, notice_bottom, candidates),
-            self.menu_layer(title_entries),
+            menu,
             self.switcher_list(switcher_left, FLOAT_MARGIN + FLOATING_HEIGHT + 8.0),
             self.close_tab_dialog(),
         ];
@@ -150,6 +163,7 @@ impl App {
         page: Page,
         sheet: f32,
         bar: Option<workspace::SuggestionBar<WorkspaceMessage>>,
+        strip: Vec<icara::Tool<Message>>,
         dialog: bool,
     ) -> (
         Option<iced::Element<'_, Message>>,
@@ -161,6 +175,7 @@ impl App {
         let more = Message::Gallery(
             (self.gallery != Some(Gallery::Suggestions)).then_some(Gallery::Suggestions),
         );
+        let shape = page.bar_place(sheet).0;
         let bar = shield(icara::suggestion_bar(
             icara::SuggestionBar {
                 label: bar.label,
@@ -181,10 +196,18 @@ impl App {
                 more,
                 busy: bar.busy,
             },
-            page.bar_place(sheet).0,
+            shape,
         ));
         if page.small() {
-            return (None, Some(bar));
+            let strip = (!strip.is_empty()).then(|| {
+                shield(icara::tool_strip(strip, shape.width(), |tool, at| {
+                    Message::OpenMenu(ShellMenu::Strip(tool), at)
+                }))
+            });
+            return (
+                None,
+                Some(column![].push(strip).push(bar).spacing(STRIP_GAP).into()),
+            );
         }
         let place = crate::view_frame::suggestion_bar_place(page.window, &page.layout(), dialog);
         let layer = container(bar).align_bottom(Fill).padding(iced::Padding {
@@ -435,12 +458,13 @@ impl App {
     fn dialog_layer<'a>(
         &'a self,
         page: Page,
-        place: workspace::DialogPlace,
+        layout: workspace::Layout,
         dialog: workspace::Dialog<'a, WorkspaceMessage>,
         history: &workspace::History<WorkspaceMessage>,
         middle: Option<Middle<'a>>,
         notice: Option<iced::Element<'a, Message>>,
     ) -> iced::Element<'a, Message> {
+        let place = dialog_place(page, &dialog);
         let mut content = dialog.content.map(Message::Workspace);
         let placed = match place {
             workspace::DialogPlace::Float { width, .. } => content.floating(width),
@@ -470,7 +494,15 @@ impl App {
                     .chip
                     .take()
                     .expect("dialog_place shows only dialogs with a chip as one");
-                return self.chip_layer(page, at, content, chip, dialog.key, dialog.resized);
+                return self.chip_layer(
+                    page,
+                    layout,
+                    at,
+                    content,
+                    chip,
+                    dialog.key,
+                    dialog.resized,
+                );
             }
         };
         let placed = measured_dialog(shield(placed), dialog.key, dialog.resized);
@@ -511,23 +543,26 @@ impl App {
         }
     }
 
-    /// A dialog shown as a chip at `at`, its popover under it closing on a press outside it.
+    /// A dialog shown as a chip at `at`, its popover under it closing on a press outside it and
+    /// above the suggestion bar of `layout`.
+    #[allow(clippy::too_many_arguments)]
     fn chip_layer<'a>(
         &self,
         page: Page,
+        layout: workspace::Layout,
         at: iced::Point,
         content: icara::Dialog<'a, Message>,
         chip: icara::DialogChip<'a, Message>,
         key: u64,
         resized: Option<Box<dyn Fn(iced::Size) -> WorkspaceMessage + 'a>>,
     ) -> iced::Element<'a, Message> {
-        let (shape, above) = page.bar_place(0.0);
+        let above = page.bar_place(0.0).1;
         let floating_row = if above {
             FLOATING_HEIGHT + FLOATING_GAP
         } else {
             0.0
         };
-        let bar = shape.height();
+        let bar = layout.bar.height;
         let bar_top = page.window.height - FLOAT_MARGIN - floating_row - bar;
         let (chip, below) = content.chipped(
             chip,

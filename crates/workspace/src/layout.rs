@@ -22,6 +22,12 @@ pub struct Layout {
     pub bar: iced::Size,
     /// Size of the suggestion bar beside the dialog's side sheet.
     pub bar_beside_sheet: iced::Size,
+    /// Height of the tool strip on the suggestion bar with its gap, 0 where the window shows none.
+    pub strip: f32,
+    /// The suggestion bar sits between the floating buttons, not above them.
+    pub bar_between: bool,
+    /// The suggestion bar sits between the floating buttons beside the dialog's side sheet.
+    pub bar_between_beside_sheet: bool,
 }
 
 impl Layout {
@@ -34,15 +40,39 @@ impl Layout {
             self.bar
         }
     }
+
+    /// Whether the suggestion bar sits between the floating buttons, beside the side sheet while
+    /// a `dialog` shows.
+    #[must_use]
+    pub const fn bar_between(&self, dialog: bool) -> bool {
+        if dialog {
+            self.bar_between_beside_sheet
+        } else {
+            self.bar_between
+        }
+    }
 }
 
 impl Layout {
+    /// The layout counting the tool strip a workspace shows as part of the suggestion bar.
+    #[must_use]
+    pub fn with_strip(self) -> Self {
+        let taller = |size: iced::Size| iced::Size::new(size.width, size.height + self.strip);
+        Self {
+            bar: taller(self.bar),
+            bar_beside_sheet: taller(self.bar_beside_sheet),
+            strip: 0.0,
+            ..self
+        }
+    }
+
     /// The layout showing its dialog as a chip where the window shows chips.
     #[must_use]
     pub fn chipped(self) -> Self {
         self.chip.map_or(self, |at| Self {
             dialog: DialogPlace::Chip { at },
             bar_beside_sheet: self.bar,
+            bar_between_beside_sheet: self.bar_between,
             ..self
         })
     }

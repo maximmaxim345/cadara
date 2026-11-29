@@ -746,6 +746,7 @@ impl AssemblyWorkspace {
                 .collect(),
             title_menu: Vec::new(),
             bar: self.suggestion_bar(cx),
+            strip: Vec::new(),
             notice: None,
         }
     }

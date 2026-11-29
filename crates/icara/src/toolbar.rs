@@ -349,6 +349,30 @@ pub fn scrolling_toolbar<'a, Message: Clone + 'a>(
     )
 }
 
+/// Height of a [`tool_strip`] at touch density.
+pub const TOOL_STRIP_HEIGHT: f32 = 62.0;
+
+/// `tools` as one floating row `width` wide that scrolls sideways, like the suggestion bar it sits on.
+///
+/// `on_open` receives the index of the tool whose variants open and the point on the strip's
+/// top edge above the tool's `▾`, for a menu opening upward.
+pub fn tool_strip<'a, Message: Clone + 'a>(
+    tools: Vec<Tool<Message>>,
+    width: f32,
+    on_open: impl Fn(usize, Point) -> Message + Clone + 'a,
+) -> Element<'a, Message> {
+    let group = ToolGroup::new("", tools);
+    let above =
+        move |tool, at: Point| on_open(tool, Point::new(at.x, at.y + 5.0 - TOOL_STRIP_HEIGHT));
+    let buttons = row(group.buttons(above).into_iter().map(crate::finger_tap)).spacing(3);
+    container(side_scroll(buttons))
+        .style(crate::theme::panel_style)
+        .padding(5)
+        .width(width)
+        .height(TOOL_STRIP_HEIGHT)
+        .into()
+}
+
 /// Lays out `groups` in a row that collapses them into dropdowns until it fits.
 ///
 /// Groups with the most tools collapse first, pinned ones never, and a row

@@ -24,6 +24,8 @@ pub struct Panels<'a, M> {
     pub title_menu: Vec<icara::MenuItem<M>>,
     /// The suggestion bar at the bottom of the viewport, none while `None`.
     pub bar: Option<SuggestionBar<M>>,
+    /// The tools the shell shows in a strip on the suggestion bar where the window has no toolbar.
+    pub strip: Vec<icara::Tool<M>>,
     /// A short notice the shell floats above the suggestion bar.
     pub notice: Option<String>,
 }

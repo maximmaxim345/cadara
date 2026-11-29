@@ -54,13 +54,14 @@ impl PartWorkspace {
         })
     }
 
-    /// The layout with the open dialog where the shell shows it, a sketch as a chip on Phone.
+    /// The layout with the open dialog where the shell shows it, a sketch as a chip on Phone
+    /// with the tool strip on the suggestion bar.
     pub(crate) fn dialog_layout(cx: &ViewCx<'_>) -> workspace::Layout {
         let sketch = Self::draft(cx)
             .is_some_and(|d| matches!(d.step.operation, ModelingOperation::Sketch(_)))
             && Self::pattern_draft(cx).is_none();
         if sketch {
-            cx.layout.chipped()
+            cx.layout.chipped().with_strip()
         } else {
             cx.layout
         }

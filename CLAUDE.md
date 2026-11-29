@@ -811,7 +811,13 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   warning, shows the pick prompt under it and opens a popover with Plane,
   Offset, the three checkboxes, the status block and `Cancel sketch`
   (`icara::Dialog::chipped`). A press outside the popover, Esc or the
-  Plane field picking closes it, and framing counts only the chip. A bottom sheet
+  Plane field picking closes it, and framing counts only the chip. In
+  sketch mode Phone shows a tool strip on the suggestion bar
+  (`Panels::strip`, `icara::tool_strip`): one row scrolling sideways with
+  Select, Line, Rect, Circle, Arc and Dimension first, then Slot, Trim,
+  Extend, Construction, Project, Mirror, Linear and Circular, each pressed,
+  armed, locked by a double tap and with its `▾` like its toolbar button,
+  and framing counts it with the bar (`Layout::with_strip`). A bottom sheet
   opens short, down to its first number field (else its first pick field
   or checkbox, `icara::first_input`), and grows to every input (both at
   most 60 % of the window) from `All inputs`, a tap on its title or a drag of its grab bar, which snaps

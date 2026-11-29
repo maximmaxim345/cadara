@@ -1,6 +1,6 @@
 //! The header: tab bar, the history group and the workspace's toolbar groups.
 
-use crate::layout::{Gallery, SizeClass};
+use crate::layout::{Gallery, SizeClass, FLOAT_MARGIN, STRIP_GAP};
 use crate::tabs::ShellMenu;
 use crate::{App, Message};
 use icara::{Tool, ToolGroup};
@@ -104,10 +104,12 @@ impl App {
             .collect()
     }
 
-    /// The open title or toolbar menu as a full-window layer, the title menu with the workspace's `title_entries`.
+    /// The open title, toolbar or tool `strip` menu as a full-window layer, the title menu with
+    /// the workspace's `title_entries`, the strip's opening upward.
     pub(crate) fn menu_layer(
         &self,
         title_entries: Vec<icara::MenuItem<Message>>,
+        strip: &[Tool<Message>],
     ) -> Option<iced::Element<'_, Message>> {
         let tab = self.tab()?;
         let (target, position) = tab.menu?;
@@ -126,14 +128,30 @@ impl App {
                 .iter()
                 .map(|item| item.clone().map(&|m| Message::MenuPick(Box::new(m))))
                 .collect(),
+            ShellMenu::Strip(tool) => strip
+                .get(tool)?
+                .variants
+                .iter()
+                .map(|item| item.clone().map(&|m| Message::MenuPick(Box::new(m))))
+                .collect(),
         };
         let window = tab.viewport.bounds();
         let height = icara::menu::menu_height(&items);
+        let (position, margin) = match target {
+            ShellMenu::Strip(_) => (
+                iced::Point::new(position.x, position.y - STRIP_GAP - height),
+                FLOAT_MARGIN,
+            ),
+            _ => (position, 0.0),
+        };
         let position = iced::Point::new(
+            position.x.clamp(
+                margin,
+                (window.width - icara::menu::MENU_WIDTH - margin).max(margin),
+            ),
             position
-                .x
-                .clamp(0.0, (window.width - icara::menu::MENU_WIDTH).max(0.0)),
-            position.y.clamp(0.0, (window.height - height).max(0.0)),
+                .y
+                .clamp(margin, (window.height - height - margin).max(margin)),
         );
         Some(icara::context_menu(
             position,

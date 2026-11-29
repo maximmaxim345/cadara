@@ -435,6 +435,11 @@ fn map_panels<'a, M: 'a>(
             .map(|item| item.map(&wrap))
             .collect(),
         bar: panels.bar.map(|bar| bar.map(wrap)),
+        strip: panels
+            .strip
+            .into_iter()
+            .map(|tool| tool.map(wrap))
+            .collect(),
         notice: panels.notice,
     }
 }

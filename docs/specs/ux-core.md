@@ -655,6 +655,11 @@ switcher next to the panel button, on the Projects page too (5.6).
   Compact keeps its toolbar header.
 - Phone has no bar at all, held upright or sideways. Undo and Redo float at
   the bottom right, the view cube stays at the top right.
+- In sketch mode a tool strip sits above the suggestion bar: one row that
+  scrolls sideways, with Select, Line, Rect, Circle, Arc and Dimension
+  first, then Slot, Trim, Extend, Construction, Project, Mirror, Linear and
+  Circular. Select draws pressed while no tool is armed, the armed tool
+  draws armed, and a press on it or on Select disarms it.
 - The suggestion bar sits between the floating buttons when it fits there
   (sideways always, upright while it shows only `All tools`), else right above
   them across the width.

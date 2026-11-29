@@ -71,8 +71,10 @@ sheet, also opening a collapsed one, `msg sheet:collapse` collapses a bottom or 
 row and footer, a `uipress` on its grab bar followed by `uimove` lines and
 `uirelease` drags it. On Phone the sketch shows as a chip at the top left:
 `msg chip:open` and `msg chip:close` open and close its popover, and the
-layout dump names whether it is open. `msg gallery` opens the tool gallery as `All tools`
-does or closes it, `msg gallery:more` opens it as the suggestion bar's
+layout dump names whether it is open. Its tool strip on the suggestion bar
+sends `msg toolbutton:<tool>` and takes `uitouch` taps (two taps in one
+command file lock a tool) and finger drags. `msg gallery` opens the tool gallery as `All tools`
+in the toolbar does or closes it, `msg gallery:more` opens it as the suggestion bar's
 `More` does and `msg gallery:close` closes it. `msg searchbutton` presses
 the search button of the Projects page on Phone. The document switcher at
 the bottom left takes `uitouch` taps and swipes like any widget.

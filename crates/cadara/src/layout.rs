@@ -56,6 +56,8 @@ impl SizeClass {
 
 /// Gap between floating buttons and the window edges.
 pub const FLOAT_MARGIN: f32 = 12.0;
+/// Gap between the tool strip and the suggestion bar under it.
+pub const STRIP_GAP: f32 = 8.0;
 /// Width of the panel button with its gap, which a dialog moves right of while the panels hide.
 pub const PANEL_BUTTON_SPACE: f32 = 44.0;
 /// Most width of the drawer on a phone held sideways.
@@ -280,6 +282,11 @@ impl Page {
             let shape = self.bar_place(sheet).0;
             iced::Size::new(shape.width(), shape.height())
         };
+        let between = |sheet| self.small() && !self.bar_place(sheet).1;
+        let sheet = match dialog {
+            workspace::DialogPlace::Side { width, .. } => width,
+            _ => 0.0,
+        };
         workspace::Layout {
             safe_area: self.safe_area,
             top: self.top(),
@@ -301,10 +308,14 @@ impl Page {
                 VIEW_CUBE_SIZE
             },
             bar: bar_size(0.0),
-            bar_beside_sheet: bar_size(match dialog {
-                workspace::DialogPlace::Side { width, .. } => width,
-                _ => 0.0,
-            }),
+            bar_beside_sheet: bar_size(sheet),
+            strip: if self.class == SizeClass::Phone {
+                icara::TOOL_STRIP_HEIGHT + STRIP_GAP
+            } else {
+                0.0
+            },
+            bar_between: between(0.0),
+            bar_between_beside_sheet: between(sheet),
         }
     }
 
