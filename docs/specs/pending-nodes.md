@@ -200,8 +200,9 @@ What the user sees on the web, like natively since the background builds:
 - Each open project has its own worker, holding its own copy of the
   kernel and the project, started with the first build it sends. A
   worker ends when its project closes.
-- A worker that fails to start or stops leaves the builds of its project
-  to the page from then on.
+- A worker that fails to start or reports an error, also after it built
+  for a while, leaves the builds of its project to the page from then on.
+  A build that fails in a running worker only replaces that worker.
 - A page that doesn't name the script the worker loads (the single-file
   bundle, until it does) builds on the page as before.
 
