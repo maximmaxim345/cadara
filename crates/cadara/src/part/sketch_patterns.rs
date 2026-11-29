@@ -346,11 +346,11 @@ impl PartWorkspace {
 
     /// Writes the dialog's pattern into the draft in place of its previous preview, so values typed on the way delete nothing.
     fn write_pattern(cx: &mut Cx<'_>, mut edit: PatternDraft) {
-        if edit
+        if let Some(at) = edit
             .preview_from
-            .is_some_and(|at| Self::draft(&cx.read()).is_some_and(|d| d.history.len() == at + 1))
+            .filter(|at| Self::draft(&cx.read()).is_some_and(|d| d.history.len() == at + 1))
         {
-            Self::commit_session(cx, SessionChange::UndoDraft);
+            Self::commit_session(cx, SessionChange::RevertDraft(at));
         }
         let Some((step, sketch)) = Self::active_sketch(&cx.read()) else {
             return;
