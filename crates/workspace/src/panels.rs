@@ -84,6 +84,8 @@ pub struct SuggestionBar<M> {
     pub label: String,
     /// Every action that fits, in order. The bar shows the first ones it has room for.
     pub suggestions: Vec<Suggestion<M>>,
+    /// A drag runs, so the bar greys and takes no presses.
+    pub busy: bool,
 }
 
 impl<M> SuggestionBar<M> {
@@ -96,6 +98,7 @@ impl<M> SuggestionBar<M> {
                 .into_iter()
                 .map(|suggestion| suggestion.map(&f))
                 .collect(),
+            busy: self.busy,
         }
     }
 }

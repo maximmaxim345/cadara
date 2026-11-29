@@ -359,21 +359,18 @@ suggestion bar can never disagree with the toolbar.
 
 ### 3.1 Place
 
-- A floating panel centered at the bottom of the viewport, 16 px above its
-  bottom edge (on Compact and Phone between the floating buttons of 5.5, or
-  right above them when it doesn't fit). It never
-  follows the cursor, so nothing appears under the next click.
-- Left of the actions it names the selection (`1 face`, `2 edges`,
-  `Body 1`). Up to three actions follow as tiles like the tool gallery's
-  (glyph above the label), then a `More` tile, which opens the tool gallery
-  (5.3), where a dot marks the tools the selection fills.
-- It hides while a dialog or a drag is open (the dialog is the context
-  then) and while nothing is selected, except in an empty document and in
-  sketch mode (3.2). On phones it never hides: with nothing selected it
-  shows an `All tools` button alone, which opens the tool gallery (5.3).
-- The panel keeps its place when the selection changes, only its content
-  changes, so a user who reaches for the second action finds it in the
-  same spot.
+- The bar is a floating panel at the bottom of the view, 16 px above its
+  bottom edge, centred in the free area the left column and the open dialog
+  leave. It never follows the cursor.
+- Its size is fixed per size class: a label, five tile slots and `More` on
+  Wide and Medium, three tile slots and `More` on Compact and Phone. Slots
+  without a tile stay empty. On Phone the label is a line above four equal
+  tiles.
+- It is drawn in every document while no dialog (a step's, the sketch
+  pattern's, Section, Insert, Move, Joint) and no Measure is open. It never
+  hides for a selection, a drag, a menu or the pick list. During a drag it
+  is greyed and takes no presses.
+- Framing counts the bar as covered in every mode.
 
 ### 3.2 What it shows
 
@@ -429,8 +426,8 @@ One `tool_fits` answer drives four things, so they never disagree:
   it (today the press does nothing and only hover shows the tip). On touch
   a long press shows the same callout for an enabled tool.
 - `ToolFit` stays as it is. The suggestion bar adds a `Suggestion` list to
-  the workspace boundary: `Panels::suggestions: Vec<Suggestion<M>>` with a
-  label, a glyph and the message to send. The
+  the workspace boundary: `Panels::bar: Option<SuggestionBar<M>>`, whose
+  suggestions have a label, a glyph and the message to send. The
   shell draws the bar, the workspace decides its content.
 - `icara::Tool` gets `fit: Fit { Invalid, Partial, Complete }`, so the
   shell's toolbar band can hide tools by size without knowing the

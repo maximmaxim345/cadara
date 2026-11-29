@@ -119,10 +119,10 @@ type SuggestionKey = (
 );
 
 impl PartWorkspace {
-    /// The selection's name and the actions the suggestion bar offers, nothing while a dialog or a drag is open.
+    /// The selection's name and the actions the suggestion bar offers, no bar while a dialog or Measure is open.
     pub(crate) fn suggestion_bar(&self, cx: &ViewCx<'_>) -> Option<SuggestionBar<Message>> {
         let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
-        if self.bar_hidden(cx, &state) {
+        if !self.bar_shown(cx) {
             return None;
         }
         let model = Self::shown_model(cx).map(|m| Arc::downgrade(&m));
@@ -146,49 +146,49 @@ impl PartWorkspace {
                 view: Arc::downgrade(cx.view),
                 model,
                 key: Some(key),
-                bar: self.bar(cx, &state),
+                bar: Some(self.bar(cx, &state)),
             };
         }
-        cache.bar.clone()
-    }
-
-    fn bar_hidden(&self, cx: &ViewCx<'_>, state: &ModelingViewportState) -> bool {
-        let dragging = state.dragging
+        let mut bar = cache.bar.clone()?;
+        bar.busy = state.dragging
+            || state.tool_drag
             || state.value_drag.is_some()
             || state.manipulator_drag.is_some()
             || state.point_drag.is_some()
             || state.curve_drag.is_some()
             || state.dimension_drag.is_some();
-        let dialog = if Self::session(cx).active_sketch.is_some() {
-            Self::pattern_draft(cx).is_some()
-                || self.dimension_edit.is_some()
-                || Self::armed_constraint(cx).is_some()
-        } else {
-            Self::draft(cx).is_some() || self.selected_step.is_some() || self.plane_pick.is_some()
-        };
-        dragging
-            || dialog
-            || self.analysis.measuring()
-            || self.analysis.section_shown()
-            || state.pick_list.is_some()
-            || self.menu.is_some()
-            || self.confirm_delete_step.is_some()
+        Some(bar)
     }
 
-    fn bar(
-        &self,
-        cx: &ViewCx<'_>,
-        state: &ModelingViewportState,
-    ) -> Option<SuggestionBar<Message>> {
-        let (label, candidates) = self.candidates(cx, state)?;
+    /// Whether the bar shows: no step dialog, sketch pattern dialog, Section or Measure is open.
+    pub(crate) fn bar_shown(&self, cx: &ViewCx<'_>) -> bool {
+        let dialog = if Self::session(cx).active_sketch.is_some() {
+            Self::pattern_draft(cx).is_some()
+        } else {
+            Self::draft(cx)
+                .is_some_and(|d| !matches!(d.step.operation, ModelingOperation::Sketch(_)))
+        };
+        !dialog && !self.analysis.measuring() && !self.analysis.section_shown()
+    }
+
+    fn bar(&self, cx: &ViewCx<'_>, state: &ModelingViewportState) -> SuggestionBar<Message> {
+        let (label, candidates) = self.candidates(cx, state).unwrap_or_else(|| {
+            (
+                describe(state, false).unwrap_or_else(|| "Nothing selected".into()),
+                Vec::new(),
+            )
+        });
         let preselection = Preselection::of(state, self.body_selected.clone());
         let fits = self.tool_fits(cx);
         let suggestions: Vec<_> = candidates
             .into_iter()
             .filter_map(|candidate| Self::suggestion(cx, candidate, &preselection, &fits))
-            .take(icara::suggestion_bar::SLOTS)
             .collect();
-        (!suggestions.is_empty()).then_some(SuggestionBar { label, suggestions })
+        SuggestionBar {
+            label,
+            suggestions,
+            busy: false,
+        }
     }
 
     /// The selection's name and its list of candidates in order.

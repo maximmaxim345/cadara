@@ -276,6 +276,10 @@ impl Page {
                 collapsed: self.sheet_collapsed,
             }
         };
+        let bar_size = |sheet| {
+            let shape = self.bar_place(sheet).0;
+            iced::Size::new(shape.width(), shape.height())
+        };
         workspace::Layout {
             safe_area: self.safe_area,
             top: self.top(),
@@ -296,7 +300,42 @@ impl Page {
             } else {
                 VIEW_CUBE_SIZE
             },
+            bar: bar_size(0.0),
+            bar_beside_sheet: bar_size(match dialog {
+                workspace::DialogPlace::Side { width, .. } => width,
+                _ => 0.0,
+            }),
         }
+    }
+
+    /// The suggestion bar's shape, and whether on Compact and Phone it sits
+    /// above the floating buttons, where it doesn't fit between them beside a
+    /// side sheet `sheet` px wide.
+    pub fn bar_place(self, sheet: f32) -> (icara::suggestion_bar::Shape, bool) {
+        use icara::suggestion_bar::Shape;
+        match self.class {
+            SizeClass::Wide => return (Shape::WIDE, false),
+            SizeClass::Medium => return (Shape::MEDIUM, false),
+            SizeClass::Compact | SizeClass::Phone => {}
+        }
+        let phone = self.class == SizeClass::Phone;
+        let history = if phone {
+            2.0f32.mul_add(icara::floating::FLOATING_HEIGHT, 16.0)
+        } else {
+            0.0
+        };
+        let room = 2.0f32.mul_add(-FLOAT_MARGIN, self.window.width)
+            - sheet
+            - crate::document_page::FLOATING_LEFT
+            - 8.0
+            - history;
+        let shape = if phone || room < Shape::COMPACT.width() {
+            Shape::PHONE
+        } else {
+            Shape::COMPACT
+        };
+        let above = (phone && !self.landscape) || room < Shape::PHONE.width();
+        (shape, above)
     }
 }
 

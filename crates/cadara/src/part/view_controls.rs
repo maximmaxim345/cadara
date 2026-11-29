@@ -23,18 +23,30 @@ pub struct DialogKey {
 
 impl PartWorkspace {
     /// Viewport margins under the floating header, the left column, the
-    /// parameter dialog or the Section panel, the view cube, and while
-    /// sketching the suggestion bar.
+    /// parameter dialog or the Section panel, the view cube, and the suggestion bar.
     pub(crate) fn viewport_insets(&self, cx: &ViewCx<'_>) -> Option<iced::Padding> {
+        let bar = self.bar_shown(cx);
         if self.selected_step.is_none() && !self.analysis.section_shown() {
-            return Some(crate::view_frame::column_insets(cx.viewport, &cx.layout));
+            let insets = crate::view_frame::column_insets(cx.viewport, &cx.layout);
+            return Some(if bar {
+                iced::Padding {
+                    bottom: crate::view_frame::bottom_with_suggestion_bar(
+                        &cx.layout,
+                        insets.bottom,
+                        false,
+                    ),
+                    ..insets
+                }
+            } else {
+                insets
+            });
         }
         let layout = Self::dialog_layout(cx);
         let insets =
             crate::view_frame::dialog_insets(cx.viewport, &layout, cx.shared.dialog_height)?;
-        Some(if Self::session(cx).active_sketch.is_some() {
+        Some(if bar {
             iced::Padding {
-                bottom: crate::view_frame::bottom_with_suggestion_bar(&cx.layout, insets.bottom),
+                bottom: crate::view_frame::bottom_with_suggestion_bar(&layout, insets.bottom, true),
                 ..insets
             }
         } else {
@@ -61,7 +73,7 @@ impl PartWorkspace {
         covers.push(crate::view_frame::suggestion_bar_cover(
             cx.viewport,
             &layout,
-            cx.shared.dialog_height,
+            Some(cx.shared.dialog_height),
         ));
         covers
     }

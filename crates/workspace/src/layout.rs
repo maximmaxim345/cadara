@@ -18,6 +18,22 @@ pub struct Layout {
     pub bottom: f32,
     /// Side of the square the view cube draws in at the top right corner.
     pub cube: f32,
+    /// Size of the suggestion bar.
+    pub bar: iced::Size,
+    /// Size of the suggestion bar beside the dialog's side sheet.
+    pub bar_beside_sheet: iced::Size,
+}
+
+impl Layout {
+    /// The suggestion bar's size, beside the side sheet while a `dialog` shows.
+    #[must_use]
+    pub const fn bar_size(&self, dialog: bool) -> iced::Size {
+        if dialog {
+            self.bar_beside_sheet
+        } else {
+            self.bar
+        }
+    }
 }
 
 impl Layout {
@@ -26,6 +42,7 @@ impl Layout {
     pub fn chipped(self) -> Self {
         self.chip.map_or(self, |at| Self {
             dialog: DialogPlace::Chip { at },
+            bar_beside_sheet: self.bar,
             ..self
         })
     }

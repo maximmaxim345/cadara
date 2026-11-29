@@ -84,7 +84,7 @@ pub use selection_field::{selection_field, SelectionField};
 pub use share_column::share_column;
 pub use shield::shield;
 pub use status::{status_block, StatusLine};
-pub use suggestion_bar::suggestion_bar;
+pub use suggestion_bar::{suggestion_bar, SuggestionBar};
 pub use swipe::{swipe, swipe_left};
 pub use system_keyboard::system_keyboard;
 pub use tab::{document_tab, tab, tab_strip, DocumentTab};

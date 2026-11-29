@@ -1004,8 +1004,10 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   fields read Name and Value. A plain number shows the unit the inputs
   reading it take, directly or through other parameters (mm when nothing
   reads it, none when they disagree or take a count).
-- The suggestion bar (`part/suggestions.rs`, `Panels::suggestions`) floats
-  at the bottom center: the selection's name and up to three tiles, the
+- The suggestion bar (`part/suggestions.rs`, `assembly/suggestions.rs`,
+  `Panels::bar`) floats 16 px above the bottom, centred in the width the
+  left column and a floating dialog leave where they reach down beside it
+  (`view_frame::suggestion_bar_place`): the selection's name and the
   first entries of a fixed list per kind of selection that the selection
   fills. A tool needs its fit `Complete`. A tool with a preset, such as a
   circular pattern about a circular edge, is judged with it and also shows
@@ -1014,9 +1016,13 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   tool gives once it has placed a point, `sketch_mode::next_click`), Finish
   and extrude and Finish, and
   constraints and dimensions for two lines, two circles or a point and a
-  line only when they take freedom. The bar keeps room for three tiles, so
-  it never moves, and a two-finger undo notice shows above it. It hides
-  while a dialog, a drag, a menu, a pick list, Measure or Section is open.
+  line only when they take freedom. Its size is fixed per size class
+  (`icara::suggestion_bar::Shape`): five tile slots and `More` on Wide and
+  Medium, three on Compact and Phone, where the label is a line above the
+  tiles. It shows in every document while no step dialog, sketch pattern
+  dialog, Section, Insert, Move, Joint or Measure is open, greys and takes
+  no presses during a drag, framing counts it as covered in every mode, and
+  a two-finger undo notice shows above it.
 - Esc backs out one level per press: it closes an open pick list, then
   puts back the number being typed into (its value box or dialog field), then cancels a handle drag
   (a drafted value returns to where the drag found it, a draft the drag

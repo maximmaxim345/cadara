@@ -488,7 +488,19 @@ impl AssemblyWorkspace {
         let insets = if Self::draft(cx).is_some() || self.analysis.section_shown() {
             crate::view_frame::dialog_insets(cx.viewport, &cx.layout, self.dialog_height)
         } else {
-            Some(crate::view_frame::column_insets(cx.viewport, &cx.layout))
+            let insets = crate::view_frame::column_insets(cx.viewport, &cx.layout);
+            Some(if self.bar_shown(cx) {
+                iced::Padding {
+                    bottom: crate::view_frame::bottom_with_suggestion_bar(
+                        &cx.layout,
+                        insets.bottom,
+                        false,
+                    ),
+                    ..insets
+                }
+            } else {
+                insets
+            })
         };
         crate::view_frame::sync_free_frame(cx.viewport, &cx.layout, insets);
     }
@@ -703,7 +715,7 @@ impl AssemblyWorkspace {
                 .map(|layer| container(layer).into())
                 .collect(),
             title_menu: Vec::new(),
-            bar: None,
+            bar: self.suggestion_bar(cx),
             notice: None,
         }
     }

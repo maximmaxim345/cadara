@@ -12,6 +12,7 @@ mod joints;
 mod overlay;
 mod panels;
 mod picker;
+mod suggestions;
 
 pub use boundary::Message;
 pub use document::{and_list, delete_part_question, instance_name, source_name};

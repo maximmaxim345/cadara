@@ -1,92 +1,150 @@
 //! The floating bar naming the selection and the actions it suggests.
 
-use crate::icon::{inline_icon, Icon};
+use crate::icon::{icon, inline_icon, Icon};
 use crate::theme::{
-    button_style, panel_style, DIMMED_INK, RADIUS_MD, TEXT_CAPTION, TEXT_SMALL, TOOL_ICON,
+    button_style, panel_style, DIMMED_INK, DISABLED_INK, DISABLED_OUTLINE, INK, RADIUS_MD,
+    TEXT_CAPTION, TEXT_SMALL, TOOL_ICON,
 };
-use iced::widget::{button, column, container, row, space, text};
-use iced::{Alignment, Element};
+use iced::widget::canvas::{self, Frame, Geometry, LineDash, Path, Stroke};
+use iced::widget::{button, column, container, row, text};
+use iced::{mouse, Alignment, Element, Length, Point, Rectangle, Renderer, Size, Theme};
 
-/// Width of one suggestion tile.
-const TILE_WIDTH: f32 = 88.0;
 /// Height of one suggestion tile, room for a label on two lines.
 const TILE_HEIGHT: f32 = 60.0;
-/// Width of one tile of a narrow bar.
-const NARROW_TILE_WIDTH: f32 = 72.0;
 /// Width of the selection's name before the tiles.
 const LABEL_WIDTH: f32 = 96.0;
 /// Space between the name and the tiles and between two tiles.
 const SPACING: f32 = 6.0;
 /// Space around the name and the tiles inside the bar.
 const PADDING: f32 = 5.0;
-/// Height of the bar.
-pub const HEIGHT: f32 = 2.0f32.mul_add(PADDING, TILE_HEIGHT);
-/// Space between a narrow bar's name and its tiles.
-const NARROW_GAP: f32 = 4.0;
-/// Width of a narrow bar.
-pub const NARROW_WIDTH: f32 = 2.0f32.mul_add(
-    PADDING,
-    TILES.mul_add(NARROW_TILE_WIDTH + SPACING, -SPACING),
-);
-/// Width of the bar.
-pub const WIDTH: f32 = 2.0f32.mul_add(PADDING, TILES.mul_add(TILE_WIDTH + SPACING, LABEL_WIDTH));
-/// How many tiles the bar has room for, so it keeps its place and size whatever it shows.
-pub const SLOTS: usize = 3;
-/// The tiles with `More`, as a width factor.
-const TILES: f32 = 4.0;
+/// Height of the label line above the tiles of a bar with its label on top.
+const LABEL_LINE: f32 = 18.0;
 
-/// Height of a narrow bar, which names the selection above its tiles.
-#[must_use]
-pub fn narrow_height() -> f32 {
-    HEIGHT + crate::density::line(TEXT_SMALL) + NARROW_GAP
+/// The bar's slots and tile size, fixed per size class so it keeps its place and size whatever it shows.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Shape {
+    /// Tiles before `More`.
+    pub slots: usize,
+    pub tile: f32,
+    /// The label is a line above the tiles instead of left of them.
+    pub label_above: bool,
 }
 
-/// The bar reading `selection`, a tile per `(icon, label, message)` and a `More` tile sending `more`.
-pub fn suggestion_bar<'a, Message: Clone + 'a>(
-    selection: Option<String>,
-    suggestions: impl IntoIterator<Item = (Icon, String, Message)>,
-    more: Message,
-    narrow: bool,
-) -> Element<'a, Message> {
-    let width = if narrow {
-        NARROW_TILE_WIDTH
-    } else {
-        TILE_WIDTH
+impl Shape {
+    pub const WIDE: Self = Self {
+        slots: 5,
+        tile: 88.0,
+        label_above: false,
     };
-    let tile = move |icon, label: String, message| -> Element<'a, Message> {
+    /// Five slots narrow enough to fit beside the left column of a Medium window.
+    pub const MEDIUM: Self = Self {
+        slots: 5,
+        tile: 70.0,
+        label_above: false,
+    };
+    pub const COMPACT: Self = Self {
+        slots: 3,
+        tile: 88.0,
+        label_above: false,
+    };
+    pub const PHONE: Self = Self {
+        slots: 3,
+        tile: 72.0,
+        label_above: true,
+    };
+
+    /// Width of the tiles with `More`.
+    #[allow(clippy::cast_precision_loss)]
+    fn tiles_width(self) -> f32 {
+        let tiles = (self.slots + 1) as f32;
+        tiles.mul_add(self.tile + SPACING, -SPACING)
+    }
+
+    #[must_use]
+    pub fn width(self) -> f32 {
+        let label = if self.label_above {
+            0.0
+        } else {
+            LABEL_WIDTH + SPACING
+        };
+        2.0f32.mul_add(PADDING, label + self.tiles_width())
+    }
+
+    #[must_use]
+    pub fn height(self) -> f32 {
+        let label = if self.label_above {
+            LABEL_LINE + 4.0
+        } else {
+            0.0
+        };
+        2.0f32.mul_add(PADDING, TILE_HEIGHT + label)
+    }
+}
+
+/// What the bar shows.
+pub struct SuggestionBar<Message> {
+    /// The name of the selection.
+    pub label: String,
+    /// A tile per `(icon, label, message)`, as many as the shape has slots for.
+    pub tiles: Vec<(Icon, String, Message)>,
+    pub more: Message,
+    /// A drag runs: everything greyed and taking no presses.
+    pub busy: bool,
+}
+
+/// `bar` laid out as `shape`.
+pub fn suggestion_bar<'a, Message: Clone + 'a>(
+    bar: SuggestionBar<Message>,
+    shape: Shape,
+) -> Element<'a, Message> {
+    let busy = bar.busy;
+    let width = shape.tile;
+    let tile = move |glyph, label: String, message: Message| -> Element<'a, Message> {
+        let glyph = if busy {
+            icon(glyph, TOOL_ICON, DISABLED_INK)
+        } else {
+            inline_icon(glyph, TOOL_ICON)
+        };
         let content = column![
-            inline_icon(icon, TOOL_ICON),
+            glyph,
             text(label)
                 .size(TEXT_CAPTION)
                 .align_x(iced::alignment::Horizontal::Center)
         ]
         .align_x(Alignment::Center)
         .spacing(2);
-        button(container(content).center(iced::Length::Fill))
+        button(container(content).center(Length::Fill))
             .style(|_theme, status| button_style(status, false, 1.2, RADIUS_MD))
-            .padding([4, 6])
+            .padding([4, 2])
             .width(width)
             .height(TILE_HEIGHT)
-            .on_press(message)
+            .on_press_maybe((!busy).then_some(message))
             .into()
     };
-    let tiles = suggestions
+    let empty = std::iter::repeat_with(|| empty_slot(width));
+    let tiles = bar
+        .tiles
         .into_iter()
-        .map(|(icon, label, message)| tile(icon, label, message));
-    let empty = std::iter::repeat_with(|| space().width(width).into());
-    let tiles =
-        row(tiles
-            .chain(empty)
-            .take(SLOTS)
-            .chain([tile(Icon::Tools, "More".to_owned(), more)]))
-        .spacing(SPACING);
-    let label = text(selection.unwrap_or_default())
+        .map(|(glyph, label, message)| tile(glyph, label, message));
+    let tiles = row(tiles.chain(empty).take(shape.slots).chain([tile(
+        Icon::Tools,
+        "More".to_owned(),
+        bar.more,
+    )]))
+    .spacing(SPACING);
+    let label = text(bar.label)
         .size(TEXT_SMALL)
-        .color(DIMMED_INK);
-    let content: Element<'a, Message> = if narrow {
-        column![container(label).padding([0, 4]), tiles]
-            .spacing(NARROW_GAP)
-            .into()
+        .color(if busy { DISABLED_INK } else { INK })
+        .wrapping(text::Wrapping::WordOrGlyph);
+    let content: Element<'a, Message> = if shape.label_above {
+        column![
+            container(label.color(if busy { DISABLED_INK } else { DIMMED_INK }))
+                .padding([0, 4])
+                .height(LABEL_LINE),
+            tiles
+        ]
+        .spacing(4)
+        .into()
     } else {
         row![container(label).padding([0, 6]).width(LABEL_WIDTH), tiles]
             .spacing(SPACING)
@@ -96,5 +154,50 @@ pub fn suggestion_bar<'a, Message: Clone + 'a>(
     container(content)
         .style(panel_style)
         .padding(PADDING)
+        .width(shape.width())
+        .height(shape.height())
+        .into()
+}
+
+/// Where a tile can land, drawn as a dashed outline.
+struct EmptySlot;
+
+impl<Message> canvas::Program<Message> for EmptySlot {
+    type State = ();
+
+    fn draw(
+        &self,
+        _state: &(),
+        renderer: &Renderer,
+        _theme: &Theme,
+        bounds: Rectangle,
+        _cursor: mouse::Cursor,
+    ) -> Vec<Geometry> {
+        let mut frame = Frame::new(renderer, bounds.size());
+        let path = Path::rounded_rectangle(
+            Point::new(0.5, 0.5),
+            Size::new(bounds.width - 1.0, bounds.height - 1.0),
+            RADIUS_MD.into(),
+        );
+        frame.stroke(
+            &path,
+            Stroke {
+                line_dash: LineDash {
+                    segments: &[4.0, 3.0],
+                    offset: 0,
+                },
+                ..Stroke::default()
+                    .with_color(DISABLED_OUTLINE)
+                    .with_width(1.0)
+            },
+        );
+        vec![frame.into_geometry()]
+    }
+}
+
+fn empty_slot<'a, Message: 'a>(width: f32) -> Element<'a, Message> {
+    canvas::Canvas::new(EmptySlot)
+        .width(width)
+        .height(TILE_HEIGHT)
         .into()
 }

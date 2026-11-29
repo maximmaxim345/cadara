@@ -257,29 +257,53 @@ fn safe_strips(view: iced::Rectangle, safe: iced::Padding) -> Vec<iced::Rectangl
     .collect()
 }
 
-/// Viewport margin the suggestion bar keeps free at the bottom.
-pub const SUGGESTION_BAR_SPACE: f32 = 2.0f32.mul_add(
-    crate::document_page::SUGGESTION_BAR_GAP,
-    icara::suggestion_bar::HEIGHT,
-);
+/// The viewport margin the suggestion bar keeps free at the bottom, beside the dialog while `dialog` shows.
+pub const fn suggestion_bar_space(layout: &workspace::Layout, dialog: bool) -> f32 {
+    2.0f32.mul_add(
+        crate::document_page::SUGGESTION_BAR_GAP,
+        layout.bar_size(dialog).height,
+    )
+}
 
 /// The viewport margin at the bottom with room for the suggestion bar over a margin of `bottom`.
-pub fn bottom_with_suggestion_bar(layout: &workspace::Layout, bottom: f32) -> f32 {
+pub fn bottom_with_suggestion_bar(layout: &workspace::Layout, bottom: f32, dialog: bool) -> f32 {
     if layout.bottom > 0.0 {
-        bottom + SUGGESTION_BAR_SPACE
+        bottom + suggestion_bar_space(layout, dialog)
     } else {
-        bottom.max(SUGGESTION_BAR_SPACE)
+        bottom.max(suggestion_bar_space(layout, dialog))
     }
 }
 
-/// The suggestion bar in fractions of the view's size: at the bottom center,
-/// or among the floating buttons over a dialog of `dialog_height`.
+/// The suggestion bar on Wide and Medium in the safe area of `size`: at the
+/// bottom, centred in the width right of the left column and, while `dialog`
+/// shows, the floating dialog, whatever their heights.
+pub fn suggestion_bar_place(
+    size: iced::Size,
+    layout: &workspace::Layout,
+    dialog: bool,
+) -> iced::Rectangle {
+    let gap = crate::document_page::SUGGESTION_BAR_GAP;
+    let iced::Size { width, height } = layout.bar;
+    let top = size.height - gap - height;
+    let mut left = gap;
+    if let Some(column) = layout.column {
+        left = left.max(column.left + column.width + gap);
+    }
+    if let (DialogPlace::Float { at, width }, true) = (layout.dialog, dialog) {
+        left = left.max(at.x + width + gap);
+    }
+    let right = size.width - gap;
+    let x = ((left + right - width) / 2.0).min(right - width).max(gap);
+    iced::Rectangle::new(iced::Point::new(x, top), layout.bar)
+}
+
+/// The suggestion bar in fractions of the view's size: at the bottom, or
+/// among the floating buttons over a dialog of `dialog_height`.
 pub fn suggestion_bar_cover(
     viewport: &viewport::Viewport,
     layout: &workspace::Layout,
-    dialog_height: f32,
+    dialog_height: Option<f32>,
 ) -> iced::Rectangle {
-    use icara::suggestion_bar::{HEIGHT, WIDTH};
     let (view, safe) = (viewport.bounds(), layout.safe_area);
     let bounds = safe_size(viewport, layout);
     let fraction = |x: f32, y: f32, width: f32, height: f32| iced::Rectangle {
@@ -290,11 +314,11 @@ pub fn suggestion_bar_cover(
     };
     if layout.bottom > 0.0 {
         let (left, sheet) = match layout.dialog {
-            DialogPlace::Bottom { .. } => (0.0, dialog_height),
+            DialogPlace::Bottom { .. } => (0.0, dialog_height.unwrap_or_default()),
             DialogPlace::Side { width, .. } => (width, 0.0),
             DialogPlace::Float { .. } | DialogPlace::Chip { .. } => (0.0, 0.0),
         };
-        let height = layout.bottom + SUGGESTION_BAR_SPACE;
+        let height = layout.bottom + suggestion_bar_space(layout, dialog_height.is_some());
         return fraction(
             left,
             bounds.height - sheet - height,
@@ -302,12 +326,8 @@ pub fn suggestion_bar_cover(
             height,
         );
     }
-    fraction(
-        (bounds.width - WIDTH) / 2.0,
-        bounds.height - crate::document_page::SUGGESTION_BAR_GAP - HEIGHT,
-        WIDTH,
-        HEIGHT,
-    )
+    let bar = suggestion_bar_place(bounds, layout, dialog_height.is_some());
+    fraction(bar.x, bar.y, bar.width, bar.height)
 }
 
 /// Asks the viewport to frame the scene once `draft` builds, if it reaches under the panels.
