@@ -1,6 +1,6 @@
 //! Toolbar strips holding groups of buttons.
 
-use crate::button::{tool_button, tool_label, Look};
+use crate::button::{sized_tool_button, tool_button, tool_label, Look, STRIP_TOOL, TOUCH_TOOL};
 use crate::icon::{inline_icon, Icon};
 use crate::menu::{menu_item, MenuItem};
 use crate::overflow::{anchored, overflow};
@@ -195,13 +195,18 @@ impl<Message: Clone> ToolGroup<Message> {
     where
         Message: 'a,
     {
-        captioned_group(self.caption.clone(), row(self.buttons(on_open)).spacing(3))
+        captioned_group(
+            self.caption.clone(),
+            row(self.buttons(on_open, TOUCH_TOOL)).spacing(3),
+        )
     }
 
-    /// A button per tool, in toolbar order, with a chevron sending `on_open` of its index where the tool has variants.
+    /// A button per tool, in toolbar order, at least `touch_size` under touch density, with a
+    /// chevron sending `on_open` of its index where the tool has variants.
     fn buttons<'a>(
         &self,
         on_open: impl Fn(usize, Point) -> Message + Clone + 'a,
+        touch_size: iced::Size,
     ) -> Vec<Element<'a, Message>>
     where
         Message: 'a,
@@ -210,11 +215,12 @@ impl<Message: Clone> ToolGroup<Message> {
             .iter()
             .enumerate()
             .map(|(index, tool)| {
-                let button: Element<'a, Message> = tool_button(
+                let button: Element<'a, Message> = sized_tool_button(
                     inline_icon(tool.icon, TOOL_ICON),
                     tool_label(tool.label.clone()).into(),
                     Look::from_flags(tool.active, tool.pressed),
                     tool.on_press.clone(),
+                    touch_size,
                 )
                 .into();
                 let button = if tool.locked {
@@ -269,14 +275,18 @@ impl<Message: Clone> ToolGroup<Message> {
         Message: 'a,
     {
         let tools = row(self
-            .buttons(on_open.clone())
+            .buttons(on_open.clone(), TOUCH_TOOL)
             .into_iter()
             .map(crate::finger_tap))
         .spacing(3);
         let minimum = (!self.pinned && self.tools.len() > MIN_TOOLS).then(|| {
             captioned_group(
                 self.caption.clone(),
-                row(self.buttons(on_open).into_iter().take(MIN_TOOLS)).spacing(3),
+                row(self
+                    .buttons(on_open, TOUCH_TOOL)
+                    .into_iter()
+                    .take(MIN_TOOLS))
+                .spacing(3),
             )
         });
         Cell {
@@ -349,8 +359,10 @@ pub fn scrolling_toolbar<'a, Message: Clone + 'a>(
     )
 }
 
+/// Space around the buttons inside a [`tool_strip`].
+const STRIP_PADDING: f32 = 5.0;
 /// Height of a [`tool_strip`] at touch density.
-pub const TOOL_STRIP_HEIGHT: f32 = 62.0;
+pub const TOOL_STRIP_HEIGHT: f32 = 2.0f32.mul_add(STRIP_PADDING, STRIP_TOOL.height);
 
 /// `tools` as one floating row `width` wide that scrolls sideways, like the suggestion bar it sits on.
 ///
@@ -362,12 +374,20 @@ pub fn tool_strip<'a, Message: Clone + 'a>(
     on_open: impl Fn(usize, Point) -> Message + Clone + 'a,
 ) -> Element<'a, Message> {
     let group = ToolGroup::new("", tools);
-    let above =
-        move |tool, at: Point| on_open(tool, Point::new(at.x, at.y + 5.0 - TOOL_STRIP_HEIGHT));
-    let buttons = row(group.buttons(above).into_iter().map(crate::finger_tap)).spacing(3);
+    let above = move |tool, at: Point| {
+        on_open(
+            tool,
+            Point::new(at.x, at.y + STRIP_PADDING - TOOL_STRIP_HEIGHT),
+        )
+    };
+    let buttons = row(group
+        .buttons(above, STRIP_TOOL)
+        .into_iter()
+        .map(crate::finger_tap))
+    .spacing(3);
     container(side_scroll(buttons))
         .style(crate::theme::panel_style)
-        .padding(5)
+        .padding(STRIP_PADDING)
         .width(width)
         .height(TOOL_STRIP_HEIGHT)
         .into()

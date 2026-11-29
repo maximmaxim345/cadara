@@ -234,7 +234,9 @@ impl<'a, Message: Clone + 'a> From<GlyphButton<Message>> for Element<'a, Message
 }
 
 /// Size of a toolbar button under touch density, wider where its label needs it.
-const TOUCH_TOOL: iced::Size = iced::Size::new(48.0, 52.0);
+pub(crate) const TOUCH_TOOL: iced::Size = iced::Size::new(48.0, 52.0);
+/// Size of a tool strip's button under touch density, wider where its label needs it.
+pub(crate) const STRIP_TOOL: iced::Size = iced::Size::new(54.0, 54.0);
 /// Label size of a toolbar button under touch density.
 const TOUCH_TOOL_LABEL: f32 = 11.0;
 
@@ -291,6 +293,17 @@ pub(crate) fn tool_button<'a, Message: Clone + 'a>(
     look: Look,
     on_press: Option<Message>,
 ) -> button::Button<'a, Message> {
+    sized_tool_button(icon, label, look, on_press, TOUCH_TOOL)
+}
+
+/// A [`tool_button`] drawn at least `touch_size` under touch density.
+pub(crate) fn sized_tool_button<'a, Message: Clone + 'a>(
+    icon: Element<'a, Message>,
+    label: Element<'a, Message>,
+    look: Look,
+    on_press: Option<Message>,
+    touch_size: iced::Size,
+) -> button::Button<'a, Message> {
     let content = iced::widget::column![icon, label]
         .align_x(iced::Alignment::Center)
         .spacing(1);
@@ -299,7 +312,7 @@ pub(crate) fn tool_button<'a, Message: Clone + 'a>(
         iced::widget::container(
             iced::widget::column![
                 content,
-                iced::widget::space().width(TOUCH_TOOL.width - 10.0)
+                iced::widget::space().width(touch_size.width - 10.0)
             ]
             .align_x(iced::Alignment::Center),
         )
@@ -318,7 +331,7 @@ pub(crate) fn tool_button<'a, Message: Clone + 'a>(
         .padding([3, 5])
         .on_press_maybe(on_press);
     if touch {
-        button.height(TOUCH_TOOL.height)
+        button.height(touch_size.height)
     } else {
         button
     }

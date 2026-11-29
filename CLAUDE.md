@@ -764,7 +764,8 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   on a toolbar button with a tip shows the tip until the finger lifts,
   without running the tool. Touch density (`icara::density`) raises rows,
   buttons, menu rows and pick chips to 44 px, draws toolbar buttons at
-  48 x 52 px with 11 px labels, and eye toggles, glyph buttons, tabs and
+  48 x 52 px with 11 px labels and the tool strip's at 54 x 54 px, and
+  eye toggles, glyph buttons, tabs and
   text fields take fingers within 44 px (`icara::hit_area`) while they
   draw smaller. The `View` menu then opens
   below its taller button and scrolls when the window is short. Touch
