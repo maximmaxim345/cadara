@@ -340,7 +340,10 @@ impl PartWorkspace {
             .on_input(move |text| Message::Number(NumberMessage::NumberText(field, text)))
             .on_focus(Message::Number(NumberMessage::NumberFocused(field)))
             .on_blur(Message::Number(NumberMessage::NumberBlurred(field)))
-            .on_escape(Message::Number(NumberMessage::CancelTyping))
+            .on_escape(match field {
+                Field::Dimension => Message::Escape,
+                _ => Message::Number(NumberMessage::CancelTyping),
+            })
             .ready(ready)
             .error(evaluated.err().filter(|_| checked))
             .note(note);
