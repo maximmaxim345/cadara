@@ -1,6 +1,6 @@
 use std::sync::{Arc, Mutex};
 
-use super::rich_mesh::{rich_mesh, RichMesh};
+use super::rich_mesh::{mesh_of, RichMesh};
 use super::state::SharedModel;
 
 /// How many meshes the cache keeps, the ones used last.
@@ -12,7 +12,7 @@ const KEPT: usize = 8;
 pub struct MeshCache(Mutex<Vec<Arc<RichMesh>>>);
 
 impl MeshCache {
-    /// The mesh of `model`, meshed unless it is among the meshes used last.
+    /// The mesh of `model`, meshed unless it is among the meshes used last or was sent with it.
     ///
     /// # Panics
     /// Panics when another thread panicked while holding the cache's lock.
@@ -35,7 +35,7 @@ impl MeshCache {
         let mesh = kept.unwrap_or_else(|| {
             Arc::new(RichMesh {
                 model: Some(model.clone()),
-                ..rich_mesh(&model.0)
+                ..mesh_of(&model.0)
             })
         });
         meshes.push(Arc::clone(&mesh));

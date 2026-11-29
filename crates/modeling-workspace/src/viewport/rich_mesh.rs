@@ -1,9 +1,10 @@
 use modeling_module::body::PartId;
 use modeling_module::operation::sketch::ResolvedFrame;
-use modeling_module::persistent_data::{BuiltModel, HandleAnchor, StepError, StepWarning};
+use modeling_module::persistent_data::{BuiltModel, Derive, HandleAnchor, StepError, StepWarning};
 use modeling_module::topo::name::{Fingerprint, TopoName};
 use modeling_module::topo::registry::NameRegistry;
 use occara::shape::{MappedMesh, Shape};
+use serde::{Deserialize, Serialize};
 
 use super::{
     rendering::{MeshData, Vertex},
@@ -82,7 +83,7 @@ impl GhostMesh {
     }
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PickableFace {
     pub name: TopoName,
     pub fingerprint: Fingerprint,
@@ -100,7 +101,7 @@ pub struct PickableFace {
     pub count: usize,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PickableEdge {
     pub name: TopoName,
     pub fingerprint: Fingerprint,
@@ -183,6 +184,131 @@ pub fn triangulate(built: &BuiltModel) {
         for shape in preview.added.iter().chain(&preview.removed) {
             let _ = shape.mesh_mapped(DEFLECTION);
         }
+    }
+}
+
+/// Meshes `built` and keeps the mesh with it, so a page it is sent to reads the mesh back.
+pub fn mesh_with(built: &BuiltModel) {
+    built.derived.set(rich_mesh(built));
+}
+
+/// The mesh kept with `built`, else a new one.
+#[must_use]
+pub fn mesh_of(built: &BuiltModel) -> RichMesh {
+    built
+        .derived
+        .get(RichMesh::from_bytes)
+        .unwrap_or_else(|| rich_mesh(built))
+}
+
+/// A [`RichMesh`] as bytes: this as JSON, then the vertices and indices of each buffer it counts.
+#[derive(Serialize, Deserialize)]
+struct Sent {
+    faces: Vec<PickableFace>,
+    edges: Vec<PickableEdge>,
+    unnamed_edges: Vec<Vec<glam::Vec3>>,
+    unnamed: usize,
+    errors: Vec<StepError>,
+    warnings: Vec<StepWarning>,
+    datum_frames: Vec<(uuid::Uuid, ResolvedFrame)>,
+    parts: Vec<(PartId, u32)>,
+    preview: Option<SentPreview>,
+    /// The vertex and index count of the model's buffer, then of the preview's added and removed.
+    buffers: Vec<(usize, usize)>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct SentPreview {
+    added: Vec<Vec<glam::Vec3>>,
+    removed: Vec<Vec<glam::Vec3>>,
+    handle: Option<HandleAnchor>,
+}
+
+impl Derive for RichMesh {
+    fn to_bytes(&self) -> Vec<u8> {
+        let mut meshes = vec![&self.mesh];
+        if let Some(preview) = &self.preview {
+            meshes.extend([&preview.added.mesh, &preview.removed.mesh]);
+        }
+        let sent = Sent {
+            faces: self.faces.clone(),
+            edges: self.edges.clone(),
+            unnamed_edges: self.unnamed_edges.clone(),
+            unnamed: self.unnamed,
+            errors: self.errors.clone(),
+            warnings: self.warnings.clone(),
+            datum_frames: self.datum_frames.clone(),
+            parts: self.parts.clone(),
+            preview: self.preview.as_ref().map(|preview| SentPreview {
+                added: preview.added.edges.clone(),
+                removed: preview.removed.edges.clone(),
+                handle: preview.handle,
+            }),
+            buffers: meshes
+                .iter()
+                .map(|mesh| (mesh.vertices.len(), mesh.indices.len()))
+                .collect(),
+        };
+        let json = serde_json::to_vec(&sent).expect("meshes serialize to JSON");
+        let mut bytes = (json.len() as u64).to_le_bytes().to_vec();
+        bytes.extend_from_slice(&json);
+        for mesh in meshes {
+            bytes.extend_from_slice(bytemuck::cast_slice(&mesh.vertices));
+            bytes.extend_from_slice(bytemuck::cast_slice(&mesh.indices));
+        }
+        bytes
+    }
+}
+
+impl RichMesh {
+    /// Reads what [`Derive::to_bytes`] wrote, `None` when the bytes are not such a mesh.
+    #[must_use]
+    pub fn from_bytes(bytes: &[u8]) -> Option<Self> {
+        let (length, rest) = bytes.split_first_chunk::<8>()?;
+        let (json, mut rest) =
+            rest.split_at_checked(usize::try_from(u64::from_le_bytes(*length)).ok()?)?;
+        let sent: Sent = serde_json::from_slice(json).ok()?;
+        let mut meshes = Vec::with_capacity(sent.buffers.len());
+        for (vertices, indices) in &sent.buffers {
+            let (vertex_bytes, after) =
+                rest.split_at_checked(vertices.checked_mul(size_of::<Vertex>())?)?;
+            let (index_bytes, after) = after.split_at_checked(indices.checked_mul(4)?)?;
+            rest = after;
+            meshes.push(MeshData {
+                vertices: bytemuck::pod_collect_to_vec(vertex_bytes),
+                indices: bytemuck::pod_collect_to_vec(index_bytes),
+                id: uuid::Uuid::new_v4(),
+            });
+        }
+        let mut meshes = meshes.into_iter();
+        let mesh = meshes.next()?;
+        let preview = match sent.preview {
+            Some(preview) => Some(PreviewMesh {
+                added: GhostMesh {
+                    mesh: meshes.next()?,
+                    edges: preview.added,
+                },
+                removed: GhostMesh {
+                    mesh: meshes.next()?,
+                    edges: preview.removed,
+                },
+                handle: preview.handle,
+            }),
+            None => None,
+        };
+        Some(Self {
+            mesh,
+            faces: sent.faces,
+            edges: sent.edges,
+            unnamed_edges: sent.unnamed_edges,
+            unnamed: sent.unnamed,
+            errors: sent.errors,
+            warnings: sent.warnings,
+            datum_frames: sent.datum_frames,
+            parts: sent.parts,
+            model: None,
+            preview,
+        })
     }
 }
 

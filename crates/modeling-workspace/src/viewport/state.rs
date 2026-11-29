@@ -1030,7 +1030,7 @@ pub enum PickMode {
 }
 
 /// Where a face or edge offers its snap point.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum SnapKind {
     FaceCenter,
     CircleCenter,
@@ -1041,7 +1041,7 @@ pub enum SnapKind {
 }
 
 /// The world point a face or edge snaps to.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct SnapPoint {
     pub kind: SnapKind,
     pub at: glam::Vec3,
