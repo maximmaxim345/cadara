@@ -159,7 +159,7 @@ impl PartWorkspace {
                 .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                     s.fit_if_covered.take_if(|r| r.zoom_out);
                 });
-            if std::mem::take(&mut self.pattern_fit_pending) {
+            if std::mem::take(&mut self.sketch_fit_pending) {
                 Self::request_sketch_fit(cx);
             }
             return;

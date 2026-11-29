@@ -493,7 +493,7 @@ impl PartWorkspace {
         }
         let after = Self::pattern_draft(&cx.read()).map(|edit| &edit.pattern);
         if after.is_some_and(|pattern| complete(pattern) && Some(pattern) != before.as_ref()) {
-            self.pattern_fit_pending = true;
+            self.sketch_fit_pending = true;
         }
     }
 
