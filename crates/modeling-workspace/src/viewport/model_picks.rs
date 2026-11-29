@@ -465,7 +465,7 @@ pub(super) fn apply_candidate(
 
 /// Adds the edges of a clicked face, or drops them when all are picked.
 fn toggle_face_edges(state: &mut ModelingViewportState, edges: &[SelectedPick]) {
-    state.selected_part = None;
+    state.selected_parts.clear();
     state.selected_sketch = None;
     let missing: Vec<SelectedPick> = edges
         .iter()
@@ -499,11 +499,11 @@ fn apply_model_hit(
     match hit {
         Some(ModelHit::Pick(hit)) if state.part_click_target(&hit.name).is_some() => {
             state.selected.clear();
-            state.selected_part = Some(hit.name.step);
+            state.selected_parts = vec![hit.name.step];
             state.selected_sketch = None;
         }
         Some(ModelHit::Pick(hit)) => {
-            state.selected_part = None;
+            state.selected_parts.clear();
             state.selected_sketch = None;
             // Picks seeded from stored references differ in details, the
             // name identifies them.
@@ -572,7 +572,7 @@ fn apply_model_hit(
         None => {
             if state.pick_mode == PickMode::Normal {
                 state.selected.clear();
-                state.selected_part = None;
+                state.selected_parts.clear();
                 state.selected_sketch = None;
                 state.picked_regions.clear();
                 state.picked_curves.clear();

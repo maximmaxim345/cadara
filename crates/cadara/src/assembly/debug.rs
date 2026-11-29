@@ -263,7 +263,7 @@ impl AssemblyWorkspace {
                 "debug dump manipulator: {:?} drag={:?} selected={:?} scene={:?} frame={:?}",
                 state.manipulator,
                 state.manipulator_drag.as_ref().map(|d| (d.handle, d.value)),
-                state.selected_part,
+                state.selected_parts,
                 state.scene_bounds,
                 state.free_frame,
             ));

@@ -155,8 +155,8 @@ pub struct ModelingViewportState {
     pub hover_camera: Option<Camera>,
     pub hovered: Option<TopoName>,
     pub selected: BTreeSet<SelectedPick>,
-    /// The instance selected as a whole part.
-    pub selected_part: Option<Uuid>,
+    /// The instances selected as whole parts, in the order they were selected.
+    pub selected_parts: Vec<Uuid>,
     /// Instances drawn with their outline in the hover color, set by the application.
     pub outlined_parts: Vec<Uuid>,
     /// The sketch selected as a whole from its Design tree row, set by the application.
@@ -752,7 +752,7 @@ impl ModelingViewportState {
         (self.pick_mode == PickMode::Normal
             && self.last_active_sketch.is_none()
             && name.tag == NameTag::Inserted
-            && self.selected_part != Some(step)
+            && !self.selected_parts.contains(&step)
             && !self
                 .selected
                 .iter()

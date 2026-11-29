@@ -247,27 +247,28 @@ fn only_selection_and_snaps_reach_placed_faces() {
     use modeling_workspace::viewport::state::{SnapKind, SnapPick};
 
     let (f, part, assembly) = table();
-    let click_in = |data: DataId, x: f32, pick_mode: PickMode, selected_part| {
+    let click_in = |data: DataId, x: f32, pick_mode: PickMode, selected_parts| {
         let state = ModelingViewportState {
             camera: camera(
                 glam::Vec3::new(x, 0.5, 5.0),
                 (-std::f32::consts::FRAC_PI_2, -std::f32::consts::FRAC_PI_2),
             ),
             pick_mode,
-            selected_part,
+            selected_parts,
             ..ModelingViewportState::default()
         };
         f.run(data, state, &CLICK)
     };
-    let click = |data: DataId, x: f32, pick_mode: PickMode| click_in(data, x, pick_mode, None);
+    let click =
+        |data: DataId, x: f32, pick_mode: PickMode| click_in(data, x, pick_mode, Vec::new());
     assert_eq!(click(part, 0.5, PickMode::Normal).selected.len(), 1);
     let placed = Uuid::from_u128(PLACED);
     let first = click(assembly, 2.5, PickMode::Normal);
     assert!(first.selected.is_empty());
-    assert_eq!(first.selected_part, Some(placed));
-    let second = click_in(assembly, 2.5, PickMode::Normal, Some(placed));
+    assert_eq!(first.selected_parts, [placed]);
+    let second = click_in(assembly, 2.5, PickMode::Normal, vec![placed]);
     assert_eq!(second.selected.len(), 1);
-    assert_eq!(second.selected_part, None);
+    assert!(second.selected_parts.is_empty());
     assert!(click(assembly, 2.5, PickMode::Faces).selected.is_empty());
 
     let snaps = click(assembly, 2.5, PickMode::Snaps).picked_snaps;

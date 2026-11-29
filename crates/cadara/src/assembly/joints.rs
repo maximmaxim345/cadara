@@ -165,7 +165,7 @@ impl AssemblyWorkspace {
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                 s.pick_mode = PickMode::Snaps;
                 s.selected.clear();
-                s.selected_part = None;
+                s.selected_parts.clear();
                 s.picked_snaps = picks;
             });
     }

@@ -741,8 +741,8 @@ impl RenderPipeline {
             );
             return;
         }
-        let in_part = |name: &TopoName, part: Option<uuid::Uuid>| {
-            name.tag == NameTag::Inserted && Some(name.step) == part
+        let in_part = |name: &TopoName, parts: &[uuid::Uuid]| {
+            name.tag == NameTag::Inserted && parts.contains(&name.step)
         };
         let hovered_part = state
             .hovered
@@ -788,13 +788,13 @@ impl RenderPipeline {
         });
         let edge_curves = primitive.mesh.edges.iter().filter_map(|edge| {
             // A whole part shows as its outline so its shading stays readable.
-            let stroke = if is_selected(&edge.name) || in_part(&edge.name, state.selected_part) {
+            let stroke = if is_selected(&edge.name) || in_part(&edge.name, &state.selected_parts) {
                 Stroke::Selected
             } else if edge.name.tag == NameTag::Inserted
                 && state.outlined_parts.contains(&edge.name.step)
             {
                 Stroke::Outline
-            } else if is_hovered(&edge.name) || in_part(&edge.name, hovered_part) {
+            } else if is_hovered(&edge.name) || in_part(&edge.name, hovered_part.as_slice()) {
                 Stroke::Hovered
             } else {
                 return None;
