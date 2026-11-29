@@ -193,7 +193,9 @@ impl PartWorkspace {
         let body = calibration.distance.as_ref().map_or_else(
             || {
                 icara::prompt_line(
-                    "Click two points on the image a known distance apart.",
+                    icara::pointer::tap_word(
+                        "Click two points on the image a known distance apart.",
+                    ),
                     false,
                 )
                 .into()

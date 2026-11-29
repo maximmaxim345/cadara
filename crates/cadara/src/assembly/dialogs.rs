@@ -367,7 +367,10 @@ impl AssemblyWorkspace {
             );
         }
         if let Some(field) = self.field {
-            fields = fields.push(icara::prompt_line(field.prompt(), false));
+            fields = fields.push(icara::prompt_line(
+                icara::pointer::tap_word(field.prompt()),
+                false,
+            ));
         }
         for field in [SnapField::First, SnapField::Second] {
             fields = fields.push(

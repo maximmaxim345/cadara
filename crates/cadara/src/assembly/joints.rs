@@ -393,11 +393,14 @@ impl AssemblyWorkspace {
     /// Which pick or fix the joint draft still needs, `None` when it can be accepted.
     pub(crate) fn joint_blocker(&self, cx: &ViewCx<'_>, joint: &Joint) -> Option<String> {
         let (Some(first), Some(second)) = (&joint.first, &joint.second) else {
-            return Some(if joint.first.is_none() {
-                "Click a snap on the first part.".into()
-            } else {
-                "Click a snap on the part to join it to.".into()
-            });
+            return Some(
+                icara::pointer::tap_word(if joint.first.is_none() {
+                    "Click a snap on the first part."
+                } else {
+                    "Click a snap on the part to join it to."
+                })
+                .into(),
+            );
         };
         if first.instance == second.instance {
             return Some("Pick a snap on another part.".into());

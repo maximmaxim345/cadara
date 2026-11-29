@@ -195,6 +195,16 @@ pub fn last_kind() -> Kind {
     LAST_KIND.with(Cell::get)
 }
 
+/// `text` saying tap for click when the last pointer event came from a finger.
+#[must_use]
+pub fn tap_word(text: &str) -> std::borrow::Cow<'_, str> {
+    if last_kind() == Kind::Touch {
+        text.replace("Click", "Tap").replace("click", "tap").into()
+    } else {
+        text.into()
+    }
+}
+
 pub(crate) fn note_kind(kind: Kind) {
     LAST_KIND.with(|last| last.set(kind));
 }

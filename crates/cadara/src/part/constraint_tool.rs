@@ -413,8 +413,9 @@ impl PartWorkspace {
     ) -> Option<(String, bool)> {
         let kind = Self::armed_constraint(cx)?;
         let (_, picks) = Self::sketch_picks(cx);
+        let prompt = constrain::prompt(kind, &Self::model_picks(cx).onto(sketch), &picks);
         Some((
-            constrain::prompt(kind, &Self::model_picks(cx).onto(sketch), &picks),
+            icara::pointer::tap_word(&prompt).into_owned(),
             self.prompt_blink.is_some(),
         ))
     }

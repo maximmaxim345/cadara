@@ -231,7 +231,9 @@ impl PartWorkspace {
             let names: Vec<String> = picks.iter().map(|p| element_name(&sketch, *p)).collect();
             let mut tip = format!("{}: {}", constraint_label(constraint), names.join(", "));
             if automatic {
-                tip.push_str("\nAutomatic: a drag can pull it off. Click to keep or remove it.");
+                tip.push_str(&icara::pointer::tap_word(
+                    "\nAutomatic: a drag can pull it off. Click to keep or remove it.",
+                ));
             }
             out.extend(plates.into_iter().map(|at| Glyph {
                 id: *id,

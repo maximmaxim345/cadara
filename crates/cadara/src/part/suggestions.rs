@@ -115,7 +115,7 @@ type SuggestionKey = (
     Vec<SketchPick>,
     Option<BodyId>,
     Option<Uuid>,
-    Option<&'static str>,
+    Option<std::borrow::Cow<'static, str>>,
 );
 
 impl PartWorkspace {
@@ -600,11 +600,12 @@ fn closed_regions(id: Uuid, sketch: &Sketch) -> Vec<RegionRef> {
         .collect()
 }
 
-const fn next_click(state: &ModelingViewportState) -> Option<&'static str> {
+fn next_click(state: &ModelingViewportState) -> Option<std::borrow::Cow<'static, str>> {
     modeling_workspace::viewport::sketch_mode::next_click(
         state.last_tool,
         state.tool_state.pending.len(),
     )
+    .map(icara::pointer::tap_word)
 }
 
 const fn plane_name(plane: Plane) -> &'static str {
