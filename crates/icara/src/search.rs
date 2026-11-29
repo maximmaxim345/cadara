@@ -9,9 +9,11 @@ use iced::widget::{button, column, container, row, text, text_input};
 use iced::{Background, Border, Element, Length, Shadow};
 
 /// Clickable path segments after a `root` crumb, the last one is plain text.
+/// The segment `menu` counts after the root sends its message on a right press.
 pub fn breadcrumb<'a, Message: Clone + 'a>(
     root: (Element<'a, Message>, Message),
     segments: Vec<(String, Message)>,
+    mut menu: Option<(usize, Message)>,
 ) -> Element<'a, Message> {
     let count = segments.len() + 1;
     let labels = std::iter::once(root).chain(
@@ -24,15 +26,18 @@ pub fn breadcrumb<'a, Message: Clone + 'a>(
         if index > 0 {
             crumbs = crumbs.push(text("/").size(18).color(INK));
         }
-        crumbs = crumbs.push(if index + 1 == count {
+        let crumb: Element<'a, Message> = if index + 1 == count {
             container(label).padding([2, 4]).into()
         } else {
-            Element::from(
-                button(label)
-                    .style(ghost_button_style)
-                    .padding([2, 4])
-                    .on_press(message),
-            )
+            button(label)
+                .style(ghost_button_style)
+                .padding([2, 4])
+                .on_press(message)
+                .into()
+        };
+        crumbs = crumbs.push(match menu.take_if(|(at, _)| *at + 1 == index) {
+            Some((_, open)) => crate::tap_area(crumb).on_right_press(open).into(),
+            None => crumb,
         });
     }
     crumbs.into()

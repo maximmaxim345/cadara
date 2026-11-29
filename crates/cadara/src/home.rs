@@ -1046,6 +1046,13 @@ impl App {
         let forward = self.home.position + 1 < self.home.history.len();
         let mut segments = self.breadcrumb();
         let (_, home) = segments.remove(0);
+        let menu = match &self.home_view {
+            HomeView::Project { path, .. } => Some((
+                usize::from(self.home_listing.project(path).is_some()),
+                Message::Home(HomeMessage::OpenMenu(MenuTarget::Project(path.clone()))),
+            )),
+            _ => None,
+        };
         row![
             icara::icon_button(
                 icara::Icon::Back,
@@ -1055,7 +1062,7 @@ impl App {
                 icara::Icon::Forward,
                 forward.then_some(Message::Home(HomeMessage::Forward))
             ),
-            icara::breadcrumb((wordmark(), home), segments),
+            icara::breadcrumb((wordmark(), home), segments, menu),
             iced::widget::space().width(iced::Length::Fill),
             icara::pill_button("Import", Some(Message::ImportProject)),
             self.recent_button(),

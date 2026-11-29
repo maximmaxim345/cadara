@@ -685,6 +685,40 @@ impl App {
         ))
     }
 
+    /// The project page's title: the folder shown, the project name being renamed, or the project name that renames on a click.
+    fn project_heading<'a>(
+        &'a self,
+        path: &Path,
+        folder: Option<&DocPath>,
+        name: String,
+    ) -> iced::Element<'a, Message> {
+        match (folder, &self.home.draft) {
+            (Some(f), _) => icara::display_heading(f.get_name().into_owned()).into(),
+            (None, Some(Draft::RenameProject { path: p, name })) if p == path => {
+                icara::system_keyboard(
+                    icara::inline_text(
+                        DRAFT_ID,
+                        name,
+                        |text| Message::Home(HomeMessage::DraftInput(text)),
+                        Message::Home(HomeMessage::SubmitDraft),
+                    )
+                    .size(icara::theme::TEXT_DISPLAY),
+                    name,
+                )
+            }
+            (None, _) => {
+                let menu = MenuTarget::Project(path.to_path_buf());
+                icara::tap_area(icara::display_heading(name))
+                    .on_click(Message::Home(HomeMessage::StartRenameProject(
+                        path.to_path_buf(),
+                    )))
+                    .on_right_press(Message::Home(HomeMessage::OpenMenu(menu.clone())))
+                    .on_long_press(Message::Home(HomeMessage::LongPress(menu)))
+                    .into()
+            }
+        }
+    }
+
     /// The project page: project panel and the explorer tree.
     pub(crate) fn project_page(
         &self,
@@ -737,7 +771,7 @@ impl App {
         } else {
             (side.into(), Some(filter))
         };
-        let heading = folder.map_or_else(|| name.clone(), |f| f.get_name().into_owned());
+        let heading = self.project_heading(path, folder, name);
         let actions = self.project_actions(heading, &root, filter);
         let mut rows: Vec<iced::Element<'_, Message>> = Vec::new();
         let tree = Tree {
@@ -797,7 +831,7 @@ impl App {
     /// The page's heading with New document, New folder and `filter`, the buttons under it on Phone.
     fn project_actions<'a>(
         &self,
-        heading: String,
+        heading: iced::Element<'a, Message>,
         root: &FolderPath,
         filter: Option<iced::Element<'a, Message>>,
     ) -> iced::Element<'a, Message> {
@@ -814,12 +848,10 @@ impl App {
         .spacing(10)
         .align_y(iced::Alignment::Center);
         if self.page().class == crate::layout::SizeClass::Phone {
-            column![icara::display_heading(heading), buttons]
-                .spacing(10)
-                .into()
+            column![heading, buttons].spacing(10).into()
         } else {
             row![
-                icara::display_heading(heading),
+                heading,
                 iced::widget::space().width(iced::Length::Fill),
                 buttons,
             ]
