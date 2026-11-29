@@ -826,6 +826,7 @@ Decided on 2026-10-14 as recommended below.
    use the document's parameters. Recommendation: plain values with units in
    0.1, assembly parameters later (they need the parameter table outside the
    part module).
+   After 0.1: `assembly-parameters.md`.
 3. Undo per data: an inline part's tab gets its own undo history, separate
    from its assembly's, and the history follows the part when it moves to
    its own document. Recommendation: yes, as specified. The alternative,
