@@ -475,7 +475,10 @@ fn glyph_actions<'a>(id: Uuid, pattern: bool, automatic: bool) -> Vec<iced::Elem
         );
         actions.push(icara::pill_button("Remove", delete).into());
     } else {
-        actions.push(icara::icon_pill_button(Icon::Close, delete).into());
+        actions.push(icara::tooltip(
+            icara::icon_pill_button(Icon::Delete, delete),
+            "Delete constraint",
+        ));
     }
     actions
 }
