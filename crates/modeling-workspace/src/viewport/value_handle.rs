@@ -18,8 +18,8 @@ use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::HandleAnchor;
 use uuid::Uuid;
 
-/// Half the side of the knob on an arc handle, in logical pixels.
-pub const KNOB_PX: f32 = 6.0;
+/// Half the side of the knob on an arc handle and the radius of an edge knob, in logical pixels.
+pub const KNOB_PX: f32 = 8.0;
 /// Length of the arrow beside an edge knob, in logical pixels.
 pub const KNOB_ARROW_PX: f32 = 30.0;
 /// A selection handle hides once its arrow shows shorter than this share of its length.

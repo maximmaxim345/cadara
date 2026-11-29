@@ -7,7 +7,7 @@ const HOVER_COLOR: [f32; 4] = [0.35, 0.55, 0.85, 1.0];
 const SELECTED_COLOR: [f32; 4] = [0.95, 0.60, 0.15, 1.0];
 const EDGE_COLOR: [f32; 4] = [0.15, 0.15, 0.15, 1.0];
 const SNAP_COLOR: [f32; 4] = [0.08, 0.08, 0.1, 1.0];
-const HALO_COLOR: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
+pub(super) const HALO_COLOR: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
 /// Sketch overlay colors.
 const REGION_FILL_COLOR: [f32; 4] = [0.4, 0.6, 0.9, 0.25];
 /// Regions of the selected sketch that are neither hovered nor picked.
