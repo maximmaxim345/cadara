@@ -41,6 +41,7 @@ pub fn instance(id: u128, source: project::DataId, x: f64, grounded: bool) -> In
         name: String::new(),
         placement: at(x),
         grounded,
+        expressions: Default::default(),
     }
 }
 

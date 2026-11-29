@@ -1,7 +1,8 @@
 //! Per-session state of an assembly: the open draft and hidden instances.
 
-use crate::assembly::{Assembly, AssemblyTransaction, Instance};
-use crate::joint::Joint;
+use crate::assembly::{Assembly, AssemblyTransaction, Instance, InstanceChange};
+use crate::joint::{Joint, JointChange};
+use crate::number::Numbered;
 use module::DataSection;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -97,6 +98,19 @@ impl DraftItem {
         }
     }
 
+    fn replace_parameter(&mut self, from: &str, to: &str) {
+        match self {
+            Self::Instance(instance) => {
+                instance.expressions.replace_name(from, to);
+                instance.settle();
+            }
+            Self::Joint(joint) => {
+                joint.expressions.replace_name(from, to);
+                joint.settle();
+            }
+        }
+    }
+
     fn replayed(mut self, edits: &[AssemblyTransaction]) -> Self {
         for edit in edits {
             self.apply_edit(edit.clone());
@@ -167,6 +181,36 @@ impl AssemblyDraft {
         }
     }
 
+    /// Puts `to` in place of parameter `from` in the item, its undo steps and its recorded edits.
+    fn replace_parameter(&mut self, from: &str, to: &str) {
+        self.item.replace_parameter(from, to);
+        let edits = match &mut self.origin {
+            DraftOrigin::New => None,
+            DraftOrigin::Edit { edits } => Some(edits),
+        };
+        let checkpoints = self.history.iter_mut().chain(&mut self.redo);
+        for edit in checkpoints
+            .flat_map(|c| {
+                c.item.replace_parameter(from, to);
+                c.edits.iter_mut()
+            })
+            .chain(edits.into_iter().flatten())
+        {
+            let (AssemblyTransaction::EditInstance {
+                change: InstanceChange::SetExpression(_, Some(expression)),
+                ..
+            }
+            | AssemblyTransaction::EditJoint {
+                change: JointChange::SetExpression(_, Some(expression)),
+                ..
+            }) = edit
+            else {
+                continue;
+            };
+            expression.text = modeling_module::expression::replace_name(&expression.text, from, to);
+        }
+    }
+
     fn checkpoint(&self) -> DraftCheckpoint {
         DraftCheckpoint {
             item: self.item.clone(),
@@ -225,6 +269,11 @@ pub enum SessionChange {
     ToggleHidden(Uuid),
     /// Shows the item a part drag changes as dragged, `None` when the drag ends.
     Drag(Option<DraftItem>),
+    /// Puts `to` in place of parameter `from` in the open draft.
+    ReplaceParameter {
+        from: String,
+        to: String,
+    },
 }
 
 impl DataSection for AssemblySession {
@@ -273,6 +322,11 @@ impl DataSection for AssemblySession {
                 }
             }
             SessionChange::Drag(item) => self.drag = item,
+            SessionChange::ReplaceParameter { from, to } => {
+                if let Some(draft) = &mut self.draft {
+                    draft.replace_parameter(&from, &to);
+                }
+            }
         }
     }
 
@@ -288,6 +342,7 @@ impl DataSection for AssemblySession {
             SessionChange::CloseDraft => "Close dialog",
             SessionChange::ToggleHidden(_) => "Toggle part visibility",
             SessionChange::Drag(_) => "Drag part",
+            SessionChange::ReplaceParameter { .. } => "Replace parameter",
         }
         .into()
     }

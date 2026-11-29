@@ -3,11 +3,13 @@
 use crate::assembly::{Assembly, Instance, InstanceTarget};
 use crate::joint::{Joint, JointKind, Snap};
 use crate::joint_solver::{self, JointConstraint};
+use crate::number::Numbered;
 use crate::session::AssemblySession;
 use modeling_module::occurrence::{isometry, Occurrence};
 use modeling_module::persistent_data::BuiltModel;
 use modeling_module::placement::Placement;
 use modeling_module::snap::SnapError;
+use modeling_module::step_error::InputError;
 use modeling_module::topo::registry::NameRegistry;
 use nalgebra::{Isometry3, Translation3, UnitQuaternion, Vector3};
 use occara::shape::{Compound, Shape};
@@ -63,6 +65,8 @@ pub struct BuiltAssembly {
     pub model: Arc<BuiltModel>,
     pub instance_errors: Vec<(Uuid, SourceError)>,
     pub joint_errors: Vec<(Uuid, JointError)>,
+    /// Instances and joints with an expression that does not evaluate, which keep their stored value.
+    pub input_errors: Vec<(Uuid, InputError)>,
     /// Per applied joint, the instance whose group it moved, `None` when it closed a loop.
     pub joint_moves: Vec<(Uuid, Option<Uuid>)>,
     /// Instances joined into a group, each pointing towards its group's root.
@@ -97,10 +101,14 @@ impl Assembly {
         }
         let mut state = BuildState::default();
         for instance in &instances {
-            state.place(instance, sources);
+            let (resolved, error) = instance.resolved(self.parameters());
+            state.input_errors.extend(error.map(|e| (instance.id, e)));
+            state.place(&resolved, sources);
         }
         for joint in &joints {
-            state.join(joint);
+            let (resolved, error) = joint.resolved(self.parameters());
+            state.input_errors.extend(error.map(|e| (joint.id, e)));
+            state.join(&resolved);
         }
         state.into_built(session.map(|s| &s.hidden))
     }
@@ -166,6 +174,7 @@ struct BuildState {
     joint_moves: Vec<(Uuid, Option<Uuid>)>,
     instance_errors: Vec<(Uuid, SourceError)>,
     joint_errors: Vec<(Uuid, JointError)>,
+    input_errors: Vec<(Uuid, InputError)>,
 }
 
 impl BuildState {
@@ -401,6 +410,7 @@ impl BuildState {
             }),
             instance_errors: self.instance_errors,
             joint_errors: self.joint_errors,
+            input_errors: self.input_errors,
             joint_moves: self.joint_moves,
             joined: self.joined,
             applied,

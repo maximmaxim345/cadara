@@ -100,6 +100,8 @@ pub struct Joint {
     pub angle_deg: f64,
     /// Points both Z axes the same way instead of against each other.
     pub flip: bool,
+    /// Offset and Angle typed as expressions, which the build evaluates over the values.
+    pub expressions: crate::number::Expressions,
 }
 
 impl Eq for Joint {}
@@ -116,6 +118,7 @@ impl Hash for Joint {
             c.to_bits().hash(state);
         }
         self.flip.hash(state);
+        self.expressions.hash(state);
     }
 }
 
@@ -169,6 +172,9 @@ impl Joint {
             JointChange::SetAngle(angle) => self.angle_deg = angle,
             JointChange::SetFlip(flip) => self.flip = flip,
             JointChange::Rename(name) => self.name = name,
+            JointChange::SetExpression(number, expression) => {
+                crate::number::Numbered::set_expression(self, number, expression);
+            }
         }
     }
 }
@@ -183,6 +189,22 @@ pub enum JointChange {
     SetAngle(f64),
     SetFlip(bool),
     Rename(String),
+    /// Types a number as an expression, `None` leaving it its stored value.
+    SetExpression(
+        crate::number::Number,
+        Option<modeling_module::expression::Expression>,
+    ),
+}
+
+impl JointChange {
+    /// Whether this change and `earlier` set the same field.
+    #[must_use]
+    pub fn same_field(&self, earlier: &Self) -> bool {
+        match (self, earlier) {
+            (Self::SetExpression(a, _), Self::SetExpression(b, _)) => a == b,
+            _ => std::mem::discriminant(self) == std::mem::discriminant(earlier),
+        }
+    }
 }
 
 impl Eq for JointChange {}
@@ -198,6 +220,7 @@ impl Hash for JointChange {
             Self::SetAngle(angle) => angle.to_bits().hash(state),
             Self::SetFlip(flip) => flip.hash(state),
             Self::Rename(name) => name.hash(state),
+            Self::SetExpression(number, expression) => (number, expression).hash(state),
         }
     }
 }

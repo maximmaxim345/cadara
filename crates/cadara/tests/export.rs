@@ -109,6 +109,7 @@ impl Fixture {
                 name: String::new(),
                 placement,
                 grounded: false,
+                expressions: Default::default(),
             }),
             &mut cb,
         );

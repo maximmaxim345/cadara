@@ -1,6 +1,8 @@
 use assembly_module::assembly::{AssemblyTransaction, InlinePart};
 use assembly_module::references::insertable;
 use assembly_module::{move_to_own_document, AssemblyModule};
+use modeling_module::expression::Parameter;
+use modeling_module::persistent_data::ModelingTransaction;
 use modeling_module::ModelingModule;
 use project::{ChangeBuilder, DataId, DocumentId, ModuleId, ModuleRegistry, Project, ProjectView};
 
@@ -128,4 +130,36 @@ fn undo_in_the_parts_own_history_puts_it_back() {
     let view = f.view();
     assert_eq!(view.owner_of(leg), host);
     assert!(view.open_document(document).is_none());
+}
+
+#[test]
+fn a_moved_part_keeps_the_assembly_parameters_it_reads() {
+    let mut f = Fixture::new();
+    let (table, leg) = f.table();
+    let view = f.view();
+    let mut cb = ChangeBuilder::from(&view);
+    let assembly = view.open_data_by_id::<AssemblyModule>(table).unwrap();
+    for (name, text) in [("gap", "10 mm"), ("wide", "gap * 3"), ("unused", "1 mm")] {
+        assembly.apply_persistent(
+            AssemblyTransaction::SetParameter(Parameter::new(name, text)),
+            &mut cb,
+        );
+    }
+    view.open_data_by_id::<ModelingModule>(leg)
+        .unwrap()
+        .apply_persistent(
+            ModelingTransaction::SetParameter(Parameter::new("depth", "wide + 1 mm")),
+            &mut cb,
+        );
+    f.project.apply_changes(cb, &f.reg).unwrap();
+    f.own_document(table, leg);
+    let view = f.view();
+    let part = view.open_data_by_id::<ModelingModule>(leg).unwrap();
+    let names: Vec<&str> = part
+        .persistent
+        .parameters()
+        .iter()
+        .map(|p| p.name.as_str())
+        .collect();
+    assert_eq!(names, ["depth", "gap", "wide"]);
 }

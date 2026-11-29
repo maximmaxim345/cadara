@@ -152,6 +152,7 @@ impl Fixture {
                     rotation_deg: [0.0; 3],
                 },
                 grounded: true,
+                expressions: Default::default(),
             }),
             &mut cb,
         );

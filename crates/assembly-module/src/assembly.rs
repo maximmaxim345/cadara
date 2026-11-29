@@ -1,7 +1,10 @@
 //! The persistent data of an assembly: its instances, joints and inline parts.
 
 use crate::joint::{Joint, JointChange};
+use crate::number::{Expressions, Number, Numbered};
 use modeling_module::body::BodyId;
+use modeling_module::expression::{Expression, Parameter};
+use modeling_module::parameters::Parameters;
 use modeling_module::placement::Placement;
 use module::DataSection;
 use project::DataId;
@@ -13,6 +16,7 @@ pub struct Assembly {
     instances: Vec<Instance>,
     joints: Vec<Joint>,
     parts: Vec<InlinePart>,
+    parameters: Parameters,
 }
 
 /// One placement of a part or assembly.
@@ -27,6 +31,8 @@ pub struct Instance {
     pub placement: Placement,
     /// Joints never move a grounded instance.
     pub grounded: bool,
+    /// Placement numbers typed as expressions, which the build evaluates over `placement`.
+    pub expressions: Expressions,
 }
 
 /// What of its source an instance places.
@@ -51,6 +57,19 @@ pub enum InstanceChange {
     SetGrounded(bool),
     SetTarget(InstanceTarget),
     Rename(String),
+    /// Types a number as an expression, `None` leaving it its stored value.
+    SetExpression(Number, Option<Expression>),
+}
+
+impl InstanceChange {
+    /// Whether this change and `earlier` set the same field.
+    #[must_use]
+    pub fn same_field(&self, earlier: &Self) -> bool {
+        match (self, earlier) {
+            (Self::SetExpression(a, _), Self::SetExpression(b, _)) => a == b,
+            _ => std::mem::discriminant(self) == std::mem::discriminant(earlier),
+        }
+    }
 }
 
 impl Instance {
@@ -60,6 +79,9 @@ impl Instance {
             InstanceChange::SetGrounded(grounded) => self.grounded = grounded,
             InstanceChange::SetTarget(target) => self.target = target,
             InstanceChange::Rename(name) => self.name = name,
+            InstanceChange::SetExpression(number, expression) => {
+                self.set_expression(number, expression);
+            }
         }
     }
 }
@@ -85,13 +107,24 @@ pub enum AssemblyTransaction {
         name: String,
     },
     RemoveInlinePart(DataId),
+    /// Adds a parameter, or sets the expression of the one with its name.
+    SetParameter(Parameter),
+    /// Renames a parameter and every use of it in the assembly.
+    RenameParameter {
+        from: String,
+        to: String,
+    },
+    /// Removes a parameter, putting `value` where it was used.
+    DeleteParameter {
+        name: String,
+        value: Option<String>,
+    },
 }
 
 impl AssemblyTransaction {
     /// Whether this transaction makes `earlier` redundant: both set the same field of the same item.
     #[must_use]
     pub fn supersedes(&self, earlier: &Self) -> bool {
-        use std::mem::discriminant as kind;
         match (self, earlier) {
             (
                 Self::EditInstance { id, change },
@@ -99,14 +132,14 @@ impl AssemblyTransaction {
                     id: earlier_id,
                     change: earlier_change,
                 },
-            ) => id == earlier_id && kind(change) == kind(earlier_change),
+            ) => id == earlier_id && change.same_field(earlier_change),
             (
                 Self::EditJoint { id, change },
                 Self::EditJoint {
                     id: earlier_id,
                     change: earlier_change,
                 },
-            ) => id == earlier_id && kind(change) == kind(earlier_change),
+            ) => id == earlier_id && change.same_field(earlier_change),
             (
                 Self::RenameInlinePart { data, .. },
                 Self::RenameInlinePart {
@@ -136,6 +169,35 @@ impl Assembly {
     }
 
     #[must_use]
+    pub const fn parameters(&self) -> &Parameters {
+        &self.parameters
+    }
+
+    /// Instances, then joints, that read parameter `name`, directly or through other parameters.
+    #[must_use]
+    pub fn parameter_uses(&self, name: &str) -> Vec<Uuid> {
+        let using = self.parameters.readers(name);
+        self.instances
+            .iter()
+            .filter(|i| i.expressions.reads_any(&using))
+            .map(|i| i.id)
+            .chain(
+                self.joints
+                    .iter()
+                    .filter(|j| j.expressions.reads_any(&using))
+                    .map(|j| j.id),
+            )
+            .collect()
+    }
+
+    fn expressions_mut(&mut self) -> impl Iterator<Item = &mut Expressions> {
+        self.instances
+            .iter_mut()
+            .map(|i| &mut i.expressions)
+            .chain(self.joints.iter_mut().map(|j| &mut j.expressions))
+    }
+
+    #[must_use]
     pub fn instance(&self, id: Uuid) -> Option<&Instance> {
         self.instances.iter().find(|i| i.id == id)
     }
@@ -153,10 +215,8 @@ impl Assembly {
     }
 }
 
-impl DataSection for Assembly {
-    type Args = AssemblyTransaction;
-
-    fn apply(&mut self, args: Self::Args) {
+impl Assembly {
+    fn apply_change(&mut self, args: AssemblyTransaction) {
         match args {
             AssemblyTransaction::AddInstance(instance) => {
                 if self.instance(instance.id).is_none() {
@@ -194,9 +254,42 @@ impl DataSection for Assembly {
                 }
             }
             AssemblyTransaction::RemoveInlinePart(data) => self.parts.retain(|p| p.data != data),
+            AssemblyTransaction::SetParameter(parameter) => self.parameters.set(parameter),
+            AssemblyTransaction::RenameParameter { from, to } => {
+                if self.parameters.rename(&from, &to) {
+                    for expressions in self.expressions_mut() {
+                        expressions.replace_name(&from, &to);
+                    }
+                }
+            }
+            AssemblyTransaction::DeleteParameter { name, value } => {
+                self.parameters.delete(&name);
+                if let Some(value) = value {
+                    for expressions in self.expressions_mut() {
+                        expressions.replace_name(&name, &value);
+                    }
+                    self.instances.iter_mut().for_each(Numbered::settle);
+                    self.joints.iter_mut().for_each(Numbered::settle);
+                }
+            }
         }
     }
+}
 
+impl DataSection for Assembly {
+    type Args = AssemblyTransaction;
+
+    /// Applies `args`, then stores the values the expressions have now.
+    fn apply(&mut self, args: Self::Args) {
+        self.apply_change(args);
+        let parameters = &self.parameters;
+        for instance in &mut self.instances {
+            instance.sync(parameters);
+        }
+        for joint in &mut self.joints {
+            joint.sync(parameters);
+        }
+    }
     fn undo_history_name(args: &Self::Args) -> String {
         match args {
             AssemblyTransaction::AddInstance(instance) if !instance.name.is_empty() => {
@@ -204,7 +297,7 @@ impl DataSection for Assembly {
             }
             AssemblyTransaction::AddInstance(_) => "Insert",
             AssemblyTransaction::EditInstance { change, .. } => match change {
-                InstanceChange::SetPlacement(_) => "Move part",
+                InstanceChange::SetPlacement(_) | InstanceChange::SetExpression(..) => "Move part",
                 InstanceChange::SetGrounded(true) => "Ground part",
                 InstanceChange::SetGrounded(false) => "Unground part",
                 InstanceChange::SetTarget(_) => "Set placed body",
@@ -221,6 +314,9 @@ impl DataSection for Assembly {
             AssemblyTransaction::AddInlinePart(_) => "New part",
             AssemblyTransaction::RenameInlinePart { .. } => "Rename part",
             AssemblyTransaction::RemoveInlinePart(_) => "Delete part",
+            AssemblyTransaction::SetParameter(_) => "Set parameter",
+            AssemblyTransaction::RenameParameter { .. } => "Rename parameter",
+            AssemblyTransaction::DeleteParameter { .. } => "Delete parameter",
         }
         .into()
     }
