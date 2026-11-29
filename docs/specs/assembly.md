@@ -327,8 +327,9 @@ turns, the group's other parts drag the group.
   dragged and a tenth of the value, never finer than 4 px on screen, 8 px
   for a finger). Shift held during the drag drags
   freely. A free drag never snaps (Move gives exact numbers).
-- Joints have no limits in 0.1: a Slider slides without end, a Revolute
-  turns past full turns (the angle keeps its value, 400 degrees stays 400).
+- Without limits a Slider slides without end and a Revolute turns past
+  full turns (the angle keeps its value, 400 degrees stays 400). A joint
+  with limits stops the drag at them, see section 9.
 - While dragging, the session previews the part and what follows it, and
   nothing reaches the log. Release commits one undo step, named like the
   joint or instance edit. A drag that ends on the values it started from
@@ -349,7 +350,7 @@ turns, the group's other parts drag the group.
   shift).
 
 After 0.1: dragging through chains and loops with a solver pull (like
-sketch point drags), joint limits, Planar and Ball, turning a free part by
+sketch point drags), Planar and Ball, turning a free part by
 drag, snapping a free drag onto faces, a reason shown when a held part
 won't move.
 
@@ -430,6 +431,100 @@ Choices made where the request left one open, after Fusion:
   parts, since the tab has no point in the scene.
 - The hold switches tabs because CADara has no Data Panel beside the
   view, the tab strip is the way from the Projects page to the document.
+
+## 9. Joint limits
+
+Like Fusion's Joint Limits and Onshape's mate limits: a hinged lid stops
+at its base instead of swinging through it.
+
+Which limits a joint has:
+
+| Motion | Limits |
+|---|---|
+| Rigid | none |
+| Revolute | Minimum angle, Maximum angle |
+| Slider | Minimum offset, Maximum offset |
+| Cylindrical | all four |
+
+Each limit is off by default and works on its own, so a joint can have only
+a Maximum.
+
+The Joint dialog, under Offset and Angle, shows a `Limits` caption and one
+row per limit of the motion: a checkbox named after the limit
+(`Minimum angle`), which once checked shows the limit's number with its
+unit (degrees or mm) on the right, like the other numbers.
+
+```
+│ Offset            [ 0 mm   ] │
+│ Angle             [ 35 °   ] │
+│ Limits                       │
+│ [x] Minimum angle [ 0 °    ] │
+│ [x] Maximum angle [ 110 °  ] │
+│ [ Flip ]                     │
+```
+
+- Checking a limit sets it to the joint's current value, so nothing moves,
+  and puts typing into it (a digit typed outside fields replaces it, like
+  Tab). Unchecking it drops the limit.
+- Tab runs through the shown limits after Offset and Angle, and the
+  dialog's first number takes typing as before.
+- The Minimum stays at most the Maximum (Fusion keeps them in that order).
+  A typed Minimum above the Maximum shows "Enter at most the maximum,
+  110°." under the field, a typed Maximum below the Minimum "Enter at
+  least the minimum, 0°.", the joint keeps its limit and Accept greys out,
+  like an invalid number.
+- The joint's Angle and its offset along the axis always lie within the
+  limits of its motion: Fusion holds a joint inside its limits, so a value
+  past a limit clamps to it. A typed Angle of 180 with a Maximum of 110
+  sets 110, and the field keeps the typed text with "Held at the maximum,
+  110°." below it. A limit typed past the current value moves the part to
+  the limit, and so does switching to a motion whose stored limits exclude
+  the current value. A limit applies once typed, not keystroke by
+  keystroke: typing a Maximum of 110 over an Angle of 35 passes 1 and 11
+  on the way and leaves the Angle at 35.
+- A limit stays stored when the motion changes to one without it (Rigid,
+  or Slider for an angle limit) and applies again when the motion comes
+  back.
+
+Limits read in the joint's own direction, like Fusion's: a positive Angle
+turns the way the turn arrow on the joint axis points, a positive Offset
+slides the way the Offset arrow points. A hinge whose lid opens against
+that arrow opens at negative angles, so its limits read -110 and 0.
+
+Dragging (section 7): the part stops at a limit, whether the part itself,
+its turn knob or slide arrow (section 2) or the Joint dialog's Offset
+arrow drags. The cursor runs on, the part waits at the limit and moves
+again once the cursor comes back inside. Snapping applies inside the
+limits, and the limit itself is always reached, also when it is off the
+snap step. The label beside the cursor shows the held value and names the
+limit it reached ("Angle 110° (maximum)").
+
+Drawing: while the Joint dialog is open, while a Joints row is hovered and
+while a part drag or a joint handle drag turns or slides the part, the
+joint axis shows its limits where the part the joint holds still sets
+them, so they stay still while the part moves:
+- Turning: an arc around the axis from the Minimum to the Maximum, outside
+  the turn arrow (and outside the turn knob's arc during a drag), with a
+  tick across it at each limit, and a line from the axis at the current
+  angle, which during a drag stops at the tick it is held at. With one limit, its tick and a short arc
+  toward the side the joint is free to turn.
+- Sliding: a bar across the axis line at each limit.
+
+The arc, the ticks and the bars draw in ink, the tick or bar the joint
+sits at and the line at the current angle in `ACCENT`.
+
+What is stored: `Joint::limits` (`JointLimits`, a Minimum and a Maximum
+for the angle and for the offset, `None` while off, all off for a joint
+saved without them), changed by
+`JointChange::SetLimits` as a draft edit like the other joint fields.
+`Joint::apply_change` clamps the angle and offset after every change.
+Accept makes the whole joint edit one undo step.
+
+Left out: Fusion's Rest position, limits on Rigid, Planar and Ball joints,
+animating a joint (a separate feature), contact and collision, a choice of
+the direction a positive Angle turns, and limits on a joint that closes a
+loop (the loop solve places its parts without them, so its dialog shows no
+Limits and typing and Tab skip them).
 
 ## icara mapping
 
@@ -515,6 +610,6 @@ The owner accepted every recommendation below on 2026-09-28.
    has no own parts, with the toast offering `Unground`.
 3. Should joint motion drags (spinning a revolute part) persist? Recommendation:
    no, session-only preview in phase 2, a saved "rest position" comes with
-   joint limits later. (Replaced by section 7.)
+   joint limits later (left out of section 9). (Replaced by section 7.)
 4. Which part moves in a joint: first pick (Fusion) or second pick?
    Recommendation: first pick, as Fusion, with the grounded exception above.
