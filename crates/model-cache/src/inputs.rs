@@ -80,6 +80,8 @@ pub struct Inputs<'a> {
     host: DataId,
     /// The claim the build runs in, whose step only a build still holding it notes.
     claim: Option<u64>,
+    /// Whether the build notice may name the step this build walks.
+    named: bool,
     view: &'a Arc<ProjectView>,
     tracked: &'a TrackedProjectView,
     chain: &'a Chain,
@@ -92,6 +94,7 @@ impl<'a> Inputs<'a> {
         cache: &'a ModelCache,
         host: DataId,
         claim: Option<u64>,
+        named: bool,
         view: &'a Arc<ProjectView>,
         tracked: &'a TrackedProjectView,
         chain: &'a Chain,
@@ -100,6 +103,7 @@ impl<'a> Inputs<'a> {
             cache,
             host,
             claim,
+            named,
             view,
             tracked,
             chain,
@@ -111,7 +115,7 @@ impl<'a> Inputs<'a> {
     /// Notes that the walk of the data being built ended.
     pub fn walked(&self) {
         self.chain.report(None);
-        if self.current() {
+        if self.named && self.current() {
             self.cache.walking_now().remove(&self.host);
         }
     }
@@ -174,7 +178,7 @@ impl ProjectInputs for Inputs<'_> {
             part: self.host,
             step,
         };
-        if self.current() {
+        if self.named && self.current() {
             self.cache.walking_now().insert(self.host, step);
         }
         self.chain.report(Some(step));

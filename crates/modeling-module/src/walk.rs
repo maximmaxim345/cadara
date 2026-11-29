@@ -203,6 +203,40 @@ impl PersistentData {
         state.into_built(hidden)
     }
 
+    /// Replays the steps before the open draft, leaving the hidden parts out
+    /// of the shape and taking the leading steps `cache` holds from there.
+    #[must_use]
+    pub fn build_before_draft(
+        &self,
+        before: crate::session_data::BeforeDraft<'_>,
+        sources: &dyn ProjectInputs,
+        cache: Option<&Walking<'_>>,
+    ) -> BuiltModel {
+        use crate::session_data::Splice;
+        let stop = match before.splice {
+            Splice::Insert { before } => before,
+            Splice::Replace => Some(before.step),
+        };
+        let plan = Plan {
+            steps: self
+                .steps
+                .iter()
+                .take_while(|step| Some(step.id) != stop)
+                .filter(|step| !step.suppressed)
+                .map(|step| (step, Role::Apply))
+                .collect(),
+            preview: None,
+            handle_drag: false,
+        };
+        self.walk(
+            &self.steps,
+            &plan,
+            sources,
+            before.hidden_parts,
+            cache.map(|walking| walking.cache),
+        )
+    }
+
     #[must_use]
     pub fn shape(&self) -> Shape {
         self.build().shape

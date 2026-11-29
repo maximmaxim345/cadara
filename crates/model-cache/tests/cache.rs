@@ -219,6 +219,60 @@ fn undo_inside_a_draft_to_a_state_never_built_builds_it() {
     assert!((max_z(&added[0]) - 1.0).abs() < 1e-6);
 }
 
+fn before_draft(
+    cache: &Arc<ModelCache>,
+    view: &Arc<project::ProjectView>,
+    part: project::DataId,
+) -> Arc<BuiltModel> {
+    let (tracked, _) = project::TrackedProjectView::new(Arc::clone(view));
+    cache.before_draft_tracked(&tracked, part).unwrap()
+}
+
+#[test]
+fn the_build_before_a_draft_leaves_out_the_draft_and_the_steps_after_it() {
+    let (mut f, [leg, _, _]) = table();
+    f.cube(leg, 4.0, 3);
+    let _ = draft_extrude(&mut f, leg);
+    let before = before_draft(&Arc::new(ModelCache::new()), &f.view(), leg);
+    assert_eq!(before.shape.faces().count(), 0);
+}
+
+#[test]
+fn the_build_before_a_new_last_step_is_the_built_entry() {
+    let (mut f, [leg, _, _]) = table();
+    let mut step = f
+        .view()
+        .open_data_by_id::<ModelingModule>(leg)
+        .unwrap()
+        .persistent
+        .steps()[1]
+        .clone();
+    step.id = Uuid::from_u128(99);
+    f.session::<ModelingModule>(
+        leg,
+        session_data::SessionChange::OpenDraft(session_data::Draft {
+            step,
+            origin: session_data::DraftOrigin::New { before: None },
+            preview: true,
+            history: vec![],
+            redo: vec![],
+        }),
+    );
+    let (cache, view) = (Arc::new(ModelCache::new()), f.view());
+    let built = cache.built(&view, leg).unwrap();
+    assert!(Arc::ptr_eq(&built, &before_draft(&cache, &view, leg)));
+}
+
+#[test]
+fn editing_a_draft_keeps_the_build_before_it() {
+    let (mut f, [leg, _, _]) = table();
+    let depth = draft_extrude(&mut f, leg);
+    let cache = Arc::new(ModelCache::new());
+    let opened = before_draft(&cache, &f.view(), leg);
+    f.session::<ModelingModule>(leg, depth(3.0));
+    assert!(Arc::ptr_eq(&opened, &before_draft(&cache, &f.view(), leg)));
+}
+
 #[test]
 fn shown_without_a_draft_is_the_built_entry() {
     let (f, [_, _, table]) = table();

@@ -9,6 +9,7 @@ use assembly_module::build::{SourceError, Sources};
 use assembly_module::AssemblyModule;
 use modeling_module::inputs::Halt;
 use modeling_module::persistent_data::{BuiltModel, PersistentData};
+use modeling_module::session_data::Splice;
 use modeling_module::ModelingModule;
 use project::{CacheValidator, DataId, ProjectView, TrackedProjectView};
 use std::panic::AssertUnwindSafe;
@@ -201,7 +202,9 @@ impl ModelCache {
         let run = running.get(&key)?;
         let since = run.since;
         let step = match run.request() {
-            Some(_) => crate::remote::served(&running).and_then(Running::walking),
+            Some(_) => crate::remote::served_entry(&running)
+                .filter(|(served, _)| served.1 != Build::BeforeDraft)
+                .and_then(|(_, served)| served.walking()),
             None => run.walking(),
         };
         drop(running);
@@ -213,7 +216,8 @@ impl ModelCache {
     /// Stops the background builds of `data`, or for a replica the build it
     /// serves while `data` waits. A fresh build replaces each one that walked
     /// a step, leaving that step out for as long as its values stay the same,
-    /// the others fail until their data changes. A build on a thread keeps
+    /// the others fail until their data changes. The build before a draft is
+    /// dropped instead, leaving out no step. A build on a thread keeps
     /// running unseen until its kernel call returns.
     pub fn stop(self: &Arc<Self>, data: DataId) {
         if let Some(link) = self.remote.as_ref().filter(|link| !link.abandoned()) {
@@ -234,6 +238,9 @@ impl ModelCache {
         self.walks().retain(|_, walk| walk.try_walk().is_some());
         for (key, run) in stopped {
             self.building.abandon(key, &run.view);
+            if key.1 == Build::BeforeDraft {
+                continue;
+            }
             let step = run
                 .walking()
                 .or_else(|| self.walking_now().get(&key.0).copied());
@@ -279,8 +286,8 @@ impl ModelCache {
     ) -> Option<(Shown, Option<Arc<[crate::reads::Read]>>)> {
         let key = (data, crate::shown_build(view, data)?);
         let other = match key.1 {
-            Build::Built => Build::Shown,
             Build::Shown => Build::Built,
+            Build::Built | Build::BeforeDraft => Build::Shown,
         };
         let stand_in = || {
             let value = self
@@ -291,6 +298,43 @@ impl ModelCache {
         let (found, settled) = self.ready(view, key, stand_in);
         let shown = found.value.ok()?;
         Some((shown, settled.then_some(found.reads)))
+    }
+
+    /// The part built up to its open draft, tracking its reads through
+    /// `view` like [`Self::shown_tracked`]. `None` without a draft, and while
+    /// the shown build or this one runs in the background.
+    #[must_use]
+    pub fn before_draft_tracked(
+        self: &Arc<Self>,
+        view: &TrackedProjectView,
+        data: DataId,
+    ) -> Option<Arc<BuiltModel>> {
+        Read::Data(data).repeat(view);
+        Read::Session(data).repeat(view);
+        let key = before_draft_key(view.untracked(), data)?;
+        // Starting after the shown build lets this one resume the walk that build keeps.
+        let found = if self.running().contains_key(&(data, Build::Shown)) {
+            self.cached(view.untracked(), key)
+        } else {
+            let (found, settled) =
+                self.ready(view.untracked(), key, || Some(Err(SourceError::Missing)));
+            settled.then_some(found)
+        };
+        let Some(found) = found else {
+            view.mark_unsettled();
+            return None;
+        };
+        for read in found.reads.iter() {
+            read.repeat(view);
+        }
+        found.value.ok().map(|shown| Arc::clone(shown.model()))
+    }
+
+    /// The part built up to its open draft once that build landed, starting none.
+    #[must_use]
+    pub fn before_draft_ready(&self, view: &ProjectView, data: DataId) -> Option<Arc<BuiltModel>> {
+        let found = self.cached(view, before_draft_key(view, data)?)?;
+        found.value.ok().map(|shown| Arc::clone(shown.model()))
     }
 
     /// `shown` without the preview of a draft `view` no longer has.
@@ -536,4 +580,17 @@ fn empty(view: &ProjectView, data: DataId) -> Built {
         return Ok(Shown::Assembly(Arc::new(assembly)));
     }
     Err(SourceError::Missing)
+}
+
+/// The entry the part built up to its open draft is kept at.
+fn before_draft_key(view: &ProjectView, data: DataId) -> Option<(DataId, Build)> {
+    let before = crate::before_draft(view, data)?;
+    // A new step at the end of a part with nothing hidden comes after its built entry.
+    let build =
+        if before.splice == (Splice::Insert { before: None }) && before.hidden_parts.is_empty() {
+            Build::Built
+        } else {
+            Build::BeforeDraft
+        };
+    Some((data, build))
 }

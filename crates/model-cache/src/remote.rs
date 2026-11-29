@@ -218,7 +218,9 @@ impl ModelCache {
         let Some((&key, served)) = served_entry(&running) else {
             return;
         };
-        if let Some(step) = served.walking() {
+        if key.1 == Build::BeforeDraft {
+            running.remove(&key);
+        } else if let Some(step) = served.walking() {
             self.halts().insert(step, Halt::Stopped);
         } else if let Some(run) = running.remove(&key) {
             self.failed().insert(key, Failed::on(&run.view, key));
@@ -373,7 +375,7 @@ impl ModelCache {
 }
 
 /// The request a replica serves: it serves them in order, so the one sent first of those waiting.
-fn served_entry(
+pub fn served_entry(
     running: &HashMap<(DataId, Build), Running>,
 ) -> Option<(&(DataId, Build), &Running)> {
     running

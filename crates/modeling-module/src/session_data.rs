@@ -71,7 +71,7 @@ pub enum Rollback {
 pub struct Draft {
     pub step: Step,
     pub origin: DraftOrigin,
-    /// Whether the walk includes the draft, off while picking upstream edges.
+    /// Whether the walk includes the draft, off while a pick field needs the model without it.
     pub preview: bool,
     /// States before each undoable edit batch, newest last.
     pub history: Vec<DraftCheckpoint>,
@@ -104,6 +104,26 @@ pub struct ShownSession<'a> {
     pub rollback: Rollback,
     pub hidden_parts: &'a BTreeSet<crate::body::PartId>,
     pub handle_drag: bool,
+}
+
+impl<'a> ShownSession<'a> {
+    /// What a build of the steps before the open draft reads, `None` without a draft.
+    #[must_use]
+    pub fn before_draft(self) -> Option<BeforeDraft<'a>> {
+        self.draft.map(|draft| BeforeDraft {
+            step: draft.step.id,
+            splice: draft.splice,
+            hidden_parts: self.hidden_parts,
+        })
+    }
+}
+
+/// What a build of the steps before an open draft reads of a session: where the draft goes, not what it holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BeforeDraft<'a> {
+    pub step: Uuid,
+    pub splice: Splice,
+    pub hidden_parts: &'a BTreeSet<crate::body::PartId>,
 }
 
 /// What the shown build reads of an open draft: its step as it stands, without its undo history.
@@ -158,6 +178,18 @@ impl Draft {
     /// Puts the draft into `steps`: inserted when new, replacing its step when edited.
     pub fn splice_into(&self, steps: &mut Vec<Step>) {
         self.shown().splice_into(steps);
+    }
+
+    /// The draft's step and the steps after it once it goes into `steps`, which none of its inputs can name.
+    #[must_use]
+    pub fn steps_from(&self, steps: &[Step]) -> BTreeSet<Uuid> {
+        let mut steps = steps.to_vec();
+        self.splice_into(&mut steps);
+        steps
+            .iter()
+            .skip_while(|s| s.id != self.step.id)
+            .map(|s| s.id)
+            .collect()
     }
 
     /// Whether a step before the draft in `steps` puts material into the own

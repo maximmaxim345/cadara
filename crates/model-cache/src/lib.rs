@@ -26,7 +26,7 @@ use assembly_module::AssemblyModule;
 use building::Building;
 use inputs::{Chain, Inputs};
 use modeling_module::persistent_data::{BuiltModel, WalkCache};
-use modeling_module::session_data::Rollback;
+use modeling_module::session_data::{BeforeDraft, Rollback};
 use modeling_module::ModelingModule;
 use project::{CacheValidator, DataId, ProjectView, TrackedProjectView};
 use reads::Read;
@@ -105,6 +105,8 @@ enum Build {
     Built,
     /// As its session shows it.
     Shown,
+    /// The steps of a part before the open draft of its session.
+    BeforeDraft,
 }
 
 #[derive(Debug)]
@@ -234,11 +236,13 @@ impl ModelCache {
             .expect("attached values are keyed by their type")
     }
 
-    /// Drops the entries of data `view` no longer holds, and those of the
-    /// session views `view` shows as built.
+    /// Drops the entries of data `view` no longer holds, those of the
+    /// session views `view` shows as built and those of drafts it closed.
     pub fn retain(&self, view: &ProjectView) {
-        self.lock().retain(|(data, build), _| {
-            plain_session(view, *data).is_some_and(|plain| *build == Build::Built || !plain)
+        self.lock().retain(|(data, build), _| match build {
+            Build::Built => plain_session(view, *data).is_some(),
+            Build::Shown => plain_session(view, *data) == Some(false),
+            Build::BeforeDraft => before_draft(view, *data).is_some(),
         });
         self.walks()
             .retain(|data, _| view.open_data_by_id::<ModelingModule>(*data).is_some());
@@ -271,13 +275,14 @@ impl ModelCache {
             return self.entry(view, data, build, chain);
         };
         let (tracked, recorder) = TrackedProjectView::new(Arc::clone(view));
-        let inputs = Inputs::new(self, data, claim.number(), view, &tracked, chain);
+        let named = build != Build::BeforeDraft;
+        let inputs = Inputs::new(self, data, claim.number(), named, view, &tracked, chain);
         let value = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             self.build_data(&tracked, data, build, &inputs)
         })) {
             Ok(value) => value,
             Err(panic) => {
-                if claim.number().is_none_or(|n| self.building.holds(n)) {
+                if named && claim.number().is_none_or(|n| self.building.holds(n)) {
                     self.walking_now().remove(&data);
                 }
                 self.failed()
@@ -359,15 +364,21 @@ impl ModelCache {
             let walk = self.walk_of(data);
             // A walk of another view running on the cache keeps this one from it instead of waiting.
             let walking = walk.try_walk();
-            let model = match (session, &walking) {
-                (Some(Session::Part(session)), Some(walking)) => part
-                    .persistent()
-                    .build_shown_cached(session, inputs, walking),
-                (Some(Session::Part(session)), None) => {
-                    part.persistent().build_shown(session, inputs)
+            let model = if build == Build::BeforeDraft {
+                let before = before_draft(tracked.untracked(), data).ok_or(SourceError::Missing)?;
+                part.persistent()
+                    .build_before_draft(before, inputs, walking.as_ref())
+            } else {
+                match (session, &walking) {
+                    (Some(Session::Part(session)), Some(walking)) => part
+                        .persistent()
+                        .build_shown_cached(session, inputs, walking),
+                    (Some(Session::Part(session)), None) => {
+                        part.persistent().build_shown(session, inputs)
+                    }
+                    (_, Some(walking)) => part.persistent().build_cached(inputs, walking),
+                    (_, None) => part.persistent().build_with(inputs),
                 }
-                (_, Some(walking)) => part.persistent().build_cached(inputs, walking),
-                (_, None) => part.persistent().build_with(inputs),
             };
             inputs.walked();
             prepare(&model);
@@ -486,7 +497,11 @@ fn holds_alone(
     view: &ProjectView,
 ) -> bool {
     validator.is_cache_valid(built, view)
-        && (key.1 == Build::Built || shown_session(built, key.0) == shown_session(view, key.0))
+        && match key.1 {
+            Build::Built => true,
+            Build::Shown => shown_session(built, key.0) == shown_session(view, key.0),
+            Build::BeforeDraft => before_draft(built, key.0) == before_draft(view, key.0),
+        }
 }
 
 /// What a shown build reads of a session, which leaves out a draft's undo history.
@@ -502,6 +517,13 @@ fn shown_session(view: &ProjectView, data: DataId) -> Option<Session<'_>> {
     }
     let assembly = view.open_data_by_id::<AssemblyModule>(data)?;
     Some(Session::Assembly(assembly.session_data.shown()))
+}
+
+fn before_draft(view: &ProjectView, data: DataId) -> Option<BeforeDraft<'_>> {
+    view.open_data_by_id::<ModelingModule>(data)?
+        .session_data
+        .shown()
+        .before_draft()
 }
 
 fn shown_build(view: &ProjectView, data: DataId) -> Option<Build> {

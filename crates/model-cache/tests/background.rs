@@ -321,3 +321,90 @@ fn a_thread_that_must_stay_responsive_reads_the_stand_in_and_never_waits() {
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| cache.built(&view, part)));
     assert_eq!(waited.is_err(), cfg!(debug_assertions));
 }
+
+#[test]
+fn the_build_before_a_draft_starts_once_the_shown_build_landed() {
+    let mut f = Fixture::new();
+    let part = f.part(0.0).1;
+    f.cube(part, 3.0, 3);
+    let (queue, cache) = queued();
+    let _ = cache.shown_ready(&f.view(), part);
+    let extrude = f
+        .view()
+        .open_data_by_id::<ModelingModule>(part)
+        .unwrap()
+        .persistent
+        .steps()[3]
+        .clone();
+    f.session::<ModelingModule>(
+        part,
+        SessionChange::OpenDraft(Draft {
+            step: extrude,
+            origin: DraftOrigin::Edit { edits: vec![] },
+            preview: true,
+            history: vec![],
+            redo: vec![],
+        }),
+    );
+    let (tracked, _) = project::TrackedProjectView::new(f.view());
+    let responsive = model_cache::NoBuildsHere::enter();
+    let _ = cache.shown_ready(tracked.untracked(), part);
+    assert!(cache.before_draft_tracked(&tracked, part).is_none());
+    drop(responsive);
+    queue.run();
+    assert!(cache.before_draft_tracked(&tracked, part).is_none());
+    queue.run();
+    let before = cache.before_draft_tracked(&tracked, part).unwrap();
+    assert_eq!(before.bodies.len(), 1);
+}
+
+#[test]
+fn a_stop_drops_the_build_before_a_draft_and_builds_it_again() {
+    let mut f = Fixture::new();
+    let part = f.part(0.0).1;
+    f.cube(part, 3.0, 3);
+    let extrude = f
+        .view()
+        .open_data_by_id::<ModelingModule>(part)
+        .unwrap()
+        .persistent
+        .steps()[3]
+        .clone();
+    f.session::<ModelingModule>(
+        part,
+        SessionChange::OpenDraft(Draft {
+            step: extrude,
+            origin: DraftOrigin::Edit { edits: vec![] },
+            preview: true,
+            history: vec![],
+            redo: vec![],
+        }),
+    );
+    let stuck = Arc::new(Stuck::default());
+    let cache = Arc::new(ModelCache::in_background(stuck.clone()));
+    let (tracked, _) = project::TrackedProjectView::new(f.view());
+    let landed = |cache: &ModelCache| {
+        while cache.building(part) {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    };
+    let _ = cache.shown_ready(tracked.untracked(), part);
+    landed(&cache);
+    stuck.hold(true);
+    assert!(cache.before_draft_tracked(&tracked, part).is_none());
+    stuck.wait_for_a_held_build();
+
+    cache.stop(part);
+    stuck.hold(false);
+    for thread in std::mem::take(&mut *stuck.threads.lock().unwrap()) {
+        thread.join().unwrap();
+    }
+
+    let before = (0..100)
+        .find_map(|_| {
+            landed(&cache);
+            cache.before_draft_tracked(&tracked, part)
+        })
+        .expect("the build before the draft builds again");
+    assert_eq!(before.bodies.len(), 1);
+}

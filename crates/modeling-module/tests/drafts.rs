@@ -868,3 +868,27 @@ fn an_edited_fillet_converted_to_a_chamfer_commits_its_edges_size_and_expression
         [Input::Number(Number::Distance)]
     );
 }
+
+#[test]
+fn a_draft_reads_only_the_steps_before_where_it_goes() {
+    let step = |n: u128| Step {
+        id: Uuid::from_u128(n),
+        name: format!("Step {n}"),
+        operation: ModelingOperation::Sketch(Sketch::default()),
+        part_number: None,
+        expressions: vec![],
+        suppressed: false,
+    };
+    let steps = [step(1), step(2), step(3)];
+    let ids = |ns: &[u128]| ns.iter().map(|n| Uuid::from_u128(*n)).collect();
+
+    let mut inserted = new_fillet_draft(Uuid::from_u128(9));
+    inserted.origin = DraftOrigin::New {
+        before: Some(Uuid::from_u128(2)),
+    };
+    assert_eq!(inserted.steps_from(&steps), ids(&[9, 2, 3]));
+
+    let mut edited = new_fillet_draft(Uuid::from_u128(2));
+    edited.origin = DraftOrigin::Edit { edits: vec![] };
+    assert_eq!(edited.steps_from(&steps), ids(&[2, 3]));
+}
