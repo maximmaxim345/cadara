@@ -247,6 +247,48 @@ fn sweep_along_a_path_in_the_profile_plane_says_where_the_profile_belongs() {
     );
 }
 
+#[test]
+fn sweep_along_a_path_that_stops_at_a_corner_says_so() {
+    // A line up from the origin, then at a corner a line along the profile's plane.
+    let mut path = path_sketch(
+        vec![(40, (0.0, 0.0)), (41, (0.0, 2.0)), (42, (2.0, 2.0))],
+        SketchEntity::Line {
+            start: Uuid::from_u128(40),
+            end: Uuid::from_u128(41),
+        },
+    );
+    path.entities.push((
+        Uuid::from_u128(51),
+        SketchEntity::Line {
+            start: Uuid::from_u128(41),
+            end: Uuid::from_u128(42),
+        },
+    ));
+    let mut pd = PersistentData::default();
+    add(
+        &mut pd,
+        PROFILE,
+        ModelingOperation::Sketch(disc_profile(0.5)),
+    );
+    add(&mut pd, PATH, ModelingOperation::Sketch(path));
+    add(
+        &mut pd,
+        SWEEP,
+        ModelingOperation::Sweep(Sweep {
+            path: vec![Uuid::from_u128(51)],
+            ..match sweep_step() {
+                ModelingOperation::Sweep(sweep) => sweep,
+                _ => unreachable!("sweep_step makes a sweep"),
+            }
+        }),
+    );
+    let errors: Vec<WalkError> = pd.build().errors.into_iter().map(|e| e.error).collect();
+    assert_eq!(
+        errors,
+        vec![WalkError::Profile(ProfileError::SweepPathCorner)]
+    );
+}
+
 /// A line up from the origin, a quarter arc of radius 15 turning right and
 /// a line on, all tangent, then a line up from its end at a corner.
 fn bent_path() -> Sketch {

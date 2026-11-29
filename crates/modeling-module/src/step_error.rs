@@ -197,6 +197,10 @@ pub enum ProfileError {
     #[error("The sweep has no volume. The profile must sit on the start of the path, across it.")]
     SweepFlat,
     #[error(
+        "The sweep has no volume. Its path stops at a corner, so round the corner with an arc or pick the curves that start at the profile."
+    )]
+    SweepPathCorner,
+    #[error(
         "The sweep intersects itself. Bend the path less tightly than the profile's size, or keep its turns apart."
     )]
     SweepSelfIntersects,

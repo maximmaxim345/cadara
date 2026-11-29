@@ -55,6 +55,31 @@ impl Sketch {
         chain.into()
     }
 
+    /// Whether another drawn line or arc meets a free end of `chain` at a corner.
+    #[must_use]
+    pub fn stops_at_corner(&self, chain: &[Uuid]) -> bool {
+        let own: Vec<End> = chain
+            .iter()
+            .filter_map(|id| self.curve_ends(*id))
+            .flatten()
+            .collect();
+        let others: Vec<End> = self
+            .entities
+            .iter()
+            .filter(|(id, _)| !chain.contains(id) && !self.construction.contains(id))
+            .filter_map(|(id, _)| self.curve_ends(*id))
+            .flatten()
+            .collect();
+        let joins = |a: &End, b: &End| a.0.distance(b.0) <= JOIN_DISTANCE;
+        own.iter()
+            .filter(|end| own.iter().filter(|e| joins(end, e)).count() == 1)
+            .any(|end| {
+                others
+                    .iter()
+                    .any(|next| joins(end, next) && !continues(*end, *next))
+            })
+    }
+
     /// The start and end of a line or arc, `None` for other entities.
     fn curve_ends(&self, id: Uuid) -> Option<[End; 2]> {
         let pos = |id: Uuid| self.point_position(id);

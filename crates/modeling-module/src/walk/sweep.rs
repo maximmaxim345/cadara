@@ -55,7 +55,7 @@ impl WalkState<'_> {
             s.profile_sketch,
             &s.regions,
             (s.mode, false),
-            |_, profile_frame, selected| {
+            |this, profile_frame, selected| {
                 selected
                     .iter()
                     .map(|region| {
@@ -73,7 +73,15 @@ impl WalkState<'_> {
                         let swept = sweep_region(region, step, &spine, &edges, &path_keys)
                             .map_err(|_| ProfileError::Kernel(ProfileFeature::Sweep))?;
                         if swept.0.solids().iter().any(|solid| solid.mass() <= 1e-9) {
-                            return Err(ProfileError::SweepFlat);
+                            let corner = this
+                                .sketch_outputs
+                                .get(&s.path_sketch)
+                                .is_some_and(|path| path.sketch.stops_at_corner(&s.path));
+                            return Err(if corner {
+                                ProfileError::SweepPathCorner
+                            } else {
+                                ProfileError::SweepFlat
+                            });
                         }
                         if swept.0.self_intersects() {
                             return Err(ProfileError::SweepSelfIntersects);
