@@ -74,7 +74,8 @@ those lines drawn):
 
 - `move X Y` / `press` / `release` / `rpress` / `rrelease` - synthetic mouse
   events in window-logical coordinates, injected through the same pipeline as
-  real input. These reach ONLY the viewport, never iced widgets
+  real input. These reach ONLY the viewport, never iced widgets, and count
+  as the last pointer input like `touch` does
 - `uimove X Y` / `uipress` / `uirelease` / `uirpress` / `uirrelease` /
   `uiscroll DY` - synthetic mouse events replayed into the whole widget
   tree, so real buttons, pills, text inputs, and context menus are clickable
@@ -690,6 +691,9 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   lands where it pressed, on Compact and Phone windows
   (`layout::SizeClass`) and with the `Touch-sized controls` setting of the
   `View` menu, saved in the library state.
+  Prompts and hints say click after a mouse and tap after a finger, by
+  the last pointer event (`icara::pointer::tap_word`), and change word as
+  soon as the other device moves.
 - Size classes (`layout::SizeClass`, `layout::Page`, `docs/specs/ux-core.md`
   section 5): Wide from 1280 px, Medium from 900, Compact from 600, Phone
   below, and a window under 560 px tall counts one class smaller. Wide and

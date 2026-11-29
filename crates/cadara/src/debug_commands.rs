@@ -51,6 +51,7 @@ impl App {
         use iced::mouse::{Button, Event as Mouse};
         let mut parts = line.split_whitespace();
         let inject = |app: &Self, event: Mouse, cursor: iced::Point| {
+            icara::pointer::note_kind(icara::pointer::Kind::Mouse);
             if let Some(tab) = app.tab() {
                 tab.viewport.inject_event(iced::Event::Mouse(event), cursor);
             }
@@ -145,6 +146,7 @@ impl App {
                         _ => iced::keyboard::Modifiers::empty(),
                     }
                 });
+                icara::pointer::note_kind(icara::pointer::Kind::Mouse);
                 if let Some(tab) = self.tab() {
                     let changed =
                         |m| iced::Event::Keyboard(iced::keyboard::Event::ModifiersChanged(m));
@@ -223,6 +225,7 @@ impl App {
                     *driver.ui.cursor.lock().unwrap() = Some(at);
                     driver.ui.push(iced::Event::Touch(event));
                 } else if let Some(tab) = self.tab() {
+                    icara::pointer::note_kind(icara::pointer::Kind::Touch);
                     tab.viewport.inject_event(iced::Event::Touch(event), at);
                 }
             }
@@ -377,6 +380,7 @@ impl App {
             return;
         };
         driver.cursor = point;
+        icara::pointer::note_kind(icara::pointer::Kind::Mouse);
         for event in [
             Mouse::CursorMoved { position: point },
             Mouse::ButtonPressed(Button::Left),

@@ -120,11 +120,20 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for TouchHover<'_, Me
         shell: &mut Shell<'_, Message>,
         viewport: &Rectangle,
     ) {
+        let kind = match event {
+            Event::Touch(_) => Some(crate::pointer::Kind::Touch),
+            Event::Mouse(_) => Some(crate::pointer::Kind::Mouse),
+            _ => None,
+        };
+        // Hints read the device when the view is built, so a new one rebuilds it.
+        if let Some(kind) = kind.filter(|kind| *kind != crate::pointer::last_kind()) {
+            crate::pointer::note_kind(kind);
+            shell.invalidate_widgets();
+        }
         let state = tree.state.downcast_mut::<State>();
         let cursor = match event {
             Event::Touch(touch) => {
                 state.touched = true;
-                crate::pointer::note_kind(crate::pointer::Kind::Touch);
                 match *touch {
                     touch::Event::FingerPressed { id, .. } => {
                         state.fingers.insert(id.0);
@@ -138,7 +147,6 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for TouchHover<'_, Me
             }
             Event::Mouse(_) => {
                 state.touched = false;
-                crate::pointer::note_kind(crate::pointer::Kind::Mouse);
                 cursor
             }
             _ => state.cursor(cursor),

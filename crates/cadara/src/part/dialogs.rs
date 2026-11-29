@@ -401,14 +401,13 @@ impl PartWorkspace {
             _ => field.summary(operation),
         };
         let active = self.active_field == Some(field);
-        let touch = icara::pointer::last_kind() == icara::pointer::Kind::Touch;
-        let more =
-            (field == PickField::Edges && summary.is_some()).then_some(match (active, touch) {
-                (true, false) => "Click more edges or faces to add them",
-                (true, true) => "Tap more edges or faces to add them",
-                (false, false) => "Click the field, then more edges or faces to add them",
-                (false, true) => "Tap the field, then more edges or faces to add them",
-            });
+        let more = (field == PickField::Edges && summary.is_some()).then(|| {
+            icara::pointer::tap_word(if active {
+                "Click more edges or faces to add them"
+            } else {
+                "Click the field, then more edges or faces to add them"
+            })
+        });
         icara::selection_field(
             field.label(operation),
             summary,

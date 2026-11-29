@@ -205,7 +205,8 @@ pub fn tap_word(text: &str) -> std::borrow::Cow<'_, str> {
     }
 }
 
-pub(crate) fn note_kind(kind: Kind) {
+/// Records the device of a pointer event that reaches the app outside the widget tree.
+pub fn note_kind(kind: Kind) {
     LAST_KIND.with(|last| last.set(kind));
 }
 

@@ -19,7 +19,7 @@ pub struct SelectionField<'a, Message> {
     on_activate: Option<Message>,
     on_clear: Option<Message>,
     error: Option<&'a str>,
-    hint: Option<&'a str>,
+    hint: Option<std::borrow::Cow<'a, str>>,
 }
 
 /// A field showing `summary`, or `placeholder` while nothing is picked.
@@ -72,7 +72,7 @@ impl<'a, Message> SelectionField<'a, Message> {
 
     /// Shows `hint` below the chip while no error does.
     #[must_use]
-    pub const fn hint(mut self, hint: Option<&'a str>) -> Self {
+    pub fn hint(mut self, hint: Option<std::borrow::Cow<'a, str>>) -> Self {
         self.hint = hint;
         self
     }
