@@ -1,7 +1,9 @@
 //! The Assembly's suggestion bar.
 
 use crate::assembly::boundary::{PickerMessage, RowMessage};
+use crate::assembly::panels::joint_icon;
 use crate::assembly::{AssemblyWorkspace, Message, ViewCx};
+use assembly_module::joint::Joint;
 use icara::Icon;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use workspace::{Suggestion, SuggestionBar};
@@ -13,10 +15,13 @@ impl AssemblyWorkspace {
             return None;
         }
         let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
-        let (label, suggestions) = Self::selected_instance(cx).map_or_else(
-            || ("Nothing selected".to_owned(), Self::empty_suggestions(cx)),
-            |id| (Self::instance_name(cx, id), self.part_suggestions(cx, id)),
-        );
+        let assembly = Self::assembly(cx);
+        let joint = self.selected_joint(cx).and_then(|id| assembly.joint(id));
+        let (label, suggestions) = match (joint, Self::selected_instance(cx)) {
+            (Some(joint), _) => (joint.name.clone(), joint_suggestions(joint)),
+            (None, Some(id)) => (Self::instance_name(cx, id), self.part_suggestions(cx, id)),
+            (None, None) => ("Nothing selected".to_owned(), Self::empty_suggestions(cx)),
+        };
         Some(SuggestionBar {
             label,
             detail: None,
@@ -100,6 +105,22 @@ impl AssemblyWorkspace {
         });
         joint.into_iter().chain([open, hide]).collect()
     }
+}
+
+/// What the joint row's menu offers: Edit and Delete.
+fn joint_suggestions(joint: &Joint) -> Vec<Suggestion<Message>> {
+    vec![
+        tile(
+            "Edit",
+            joint_icon(joint.kind),
+            Message::Row(RowMessage::EditJoint(joint.id)),
+        ),
+        tile(
+            "Delete",
+            Icon::Delete,
+            Message::Row(RowMessage::DeleteJoint(joint.id)),
+        ),
+    ]
 }
 
 fn tile(label: &str, icon: Icon, message: Message) -> Suggestion<Message> {

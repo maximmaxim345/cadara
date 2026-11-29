@@ -1060,8 +1060,9 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   Three points offer Midpoint, its tile naming the point selected last,
   which goes between the other two ("Midpoint at origin").
   Dimension measures a line and a circle or arc from the line to the
-  center. The Assembly rows for two parts and a joint row are not built
-  yet. Its size is fixed per size class (`icara::suggestion_bar::Shape`,
+  center. A selected Joints row offers Edit and Delete, like its menu.
+  The Assembly row for two parts is not built yet. Its size is fixed per
+  size class (`icara::suggestion_bar::Shape`,
   `Layout::bar_size`, beside a side sheet too): five tile slots and `More`
   on Wide and Medium, three on Compact and Phone, where the label is a line
   above the tiles, and empty slots draw dashed. It shows in every document
