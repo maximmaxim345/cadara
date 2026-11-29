@@ -1263,6 +1263,7 @@ fn four_dry_boxes(drybox: Loaded) -> Loaded {
                 rotation_deg: [0.0; 3],
             },
             grounded: k == 0,
+            expressions: Default::default(),
         }));
     }
     let origin = |instance: u128| {
@@ -1284,6 +1285,7 @@ fn four_dry_boxes(drybox: Loaded) -> Loaded {
             angle_deg: 0.0,
             flip: false,
             limits: JointLimits::default(),
+            expressions: Default::default(),
         }));
     }
     project
@@ -1411,6 +1413,7 @@ fn with_assembly(loaded: Loaded, name: &str, sources: &[DataId], spacing: f64) -
                 rotation_deg: [0.0; 3],
             },
             grounded: k == 0,
+            expressions: Default::default(),
         }));
     }
     let origin = |instance: u128| {
@@ -1435,6 +1438,7 @@ fn with_assembly(loaded: Loaded, name: &str, sources: &[DataId], spacing: f64) -
             angle_deg: 0.0,
             flip: false,
             limits: JointLimits::default(),
+            expressions: Default::default(),
         }));
     }
     project

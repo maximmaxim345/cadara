@@ -17,6 +17,11 @@ impl std::ops::Deref for Parameters {
 }
 
 impl Parameters {
+    #[must_use]
+    pub const fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
     /// Replaces the parameter with the same name, else adds it.
     pub fn set(&mut self, parameter: Parameter) {
         if let Some(slot) = self.0.iter_mut().find(|p| p.name == parameter.name) {

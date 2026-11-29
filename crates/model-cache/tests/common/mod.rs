@@ -146,6 +146,14 @@ impl Fixture {
         self.project.apply_changes(cb, &self.reg).unwrap();
     }
 
+    pub fn part_change(&mut self, part: DataId, change: ModelingTransaction) {
+        let view = self.view();
+        let data = view.open_data_by_id::<ModelingModule>(part).unwrap();
+        let mut cb = ChangeBuilder::from(&data);
+        data.apply_persistent(change, &mut cb);
+        self.project.apply_changes(cb, &self.reg).unwrap();
+    }
+
     pub fn session<M: module::Module>(
         &mut self,
         data: DataId,
@@ -179,6 +187,7 @@ pub fn instance(id: u128, source: DataId, x: f64) -> Instance {
             rotation_deg: [0.0; 3],
         },
         grounded: false,
+        expressions: Default::default(),
     }
 }
 

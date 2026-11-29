@@ -45,6 +45,7 @@ pub fn instance(id: u128, source: project::DataId, x: f64, grounded: bool) -> In
         number: 1,
         placement: at(x),
         grounded,
+        expressions: Default::default(),
     }
 }
 

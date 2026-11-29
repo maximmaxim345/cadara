@@ -150,6 +150,7 @@ fn assembly(sources: &Table, moved: f64) -> Arc<BuiltModel> {
                 rotation_deg,
             },
             grounded: id == 1,
+            expressions: Default::default(),
         }));
     }
     let session = AssemblySession {

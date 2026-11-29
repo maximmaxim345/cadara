@@ -3,12 +3,14 @@
 use crate::assembly::{Assembly, Instance, InstanceTarget};
 use crate::joint::{Joint, JointKind, Snap};
 use crate::joint_solver::{self, JointConstraint};
+use crate::number::{Expressions, Numbered};
 use crate::session::{splice, AssemblySession, ShownSession};
 use modeling_module::body::BodyId;
 use modeling_module::occurrence::{isometry, joined_names, Occurrence};
 use modeling_module::persistent_data::{BuiltModel, Derived};
 use modeling_module::placement::Placement;
 use modeling_module::snap::SnapError;
+use modeling_module::step_error::InputError;
 use modeling_module::topo::registry::NameRegistry;
 use modeling_module::transfer::{ModelIndex, Reader, Writer};
 use nalgebra::{Isometry3, Translation3, UnitQuaternion, Vector3};
@@ -68,6 +70,8 @@ pub struct BuiltAssembly {
     pub joint_errors: Vec<(Uuid, JointError)>,
     /// Joints with a snap found by its position instead of its name, which may be the wrong one, each with that snap's index.
     pub joint_warnings: Vec<(Uuid, usize)>,
+    /// Instances and joints with an expression that does not evaluate, which keep their stored value.
+    pub input_errors: Vec<(Uuid, InputError)>,
     /// Per applied joint, the instance whose group it moved, `None` when it closed a loop.
     pub joint_moves: Vec<(Uuid, Option<Uuid>)>,
     /// Joints whose cylinder end seats a boss in a hole, see [`Joint::seats_inside`].
@@ -96,6 +100,7 @@ pub struct WrittenAssembly {
     instance_errors: Vec<(Uuid, SourceError)>,
     joint_errors: Vec<(Uuid, JointError)>,
     joint_warnings: Vec<(Uuid, usize)>,
+    input_errors: Vec<(Uuid, InputError)>,
     joint_moves: Vec<(Uuid, Option<Uuid>)>,
     seated: Vec<Uuid>,
     joined: Vec<(Uuid, Uuid)>,
@@ -111,6 +116,7 @@ impl BuiltAssembly {
             instance_errors: self.instance_errors.clone(),
             joint_errors: self.joint_errors.clone(),
             joint_warnings: self.joint_warnings.clone(),
+            input_errors: self.input_errors.clone(),
             joint_moves: self.joint_moves.clone(),
             seated: self.seated.clone(),
             joined: self.joined.iter().map(|(a, b)| (*a, *b)).collect(),
@@ -128,6 +134,7 @@ impl WrittenAssembly {
             instance_errors: self.instance_errors,
             joint_errors: self.joint_errors,
             joint_warnings: self.joint_warnings,
+            input_errors: self.input_errors,
             joint_moves: self.joint_moves,
             seated: self.seated,
             joined: self.joined.into_iter().collect(),
@@ -161,14 +168,23 @@ impl Assembly {
             dragged.splice_into(&mut instances, &mut joints);
         }
         for played in session.iter().flat_map(|s| s.animated) {
-            splice(&mut joints, played, |j| j.id);
+            // An animation shows the values it plays, not those its expressions give.
+            let played = Joint {
+                expressions: Expressions::default(),
+                ..played.clone()
+            };
+            splice(&mut joints, &played, |j| j.id);
         }
         let mut state = BuildState::default();
         for instance in &instances {
-            state.place(instance, sources);
+            let (resolved, error) = instance.resolved(self.parameters());
+            state.input_errors.extend(error.map(|e| (instance.id, e)));
+            state.place(&resolved, sources);
         }
         for joint in &joints {
-            state.join(joint);
+            let (resolved, error) = joint.resolved(self.parameters());
+            state.input_errors.extend(error.map(|e| (joint.id, e)));
+            state.join(&resolved);
         }
         state.into_built(session.map(|s| s.hidden))
     }
@@ -262,6 +278,7 @@ struct BuildState {
     instance_errors: Vec<(Uuid, SourceError)>,
     joint_errors: Vec<(Uuid, JointError)>,
     joint_warnings: Vec<(Uuid, usize)>,
+    input_errors: Vec<(Uuid, InputError)>,
 }
 
 impl BuildState {
@@ -519,6 +536,7 @@ impl BuildState {
             instance_errors: self.instance_errors,
             joint_errors: self.joint_errors,
             joint_warnings: self.joint_warnings,
+            input_errors: self.input_errors,
             joint_moves: self.joint_moves,
             seated: self.seated,
             joined: self.joined,

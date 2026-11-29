@@ -118,6 +118,7 @@ impl Fixture {
                 number: data.persistent.next_number(source),
                 placement,
                 grounded: false,
+                expressions: Default::default(),
             }),
             &mut cb,
         );
