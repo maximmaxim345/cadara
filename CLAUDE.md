@@ -730,8 +730,10 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   finger (`icara::side_scroll`) and give up width in proportion down to
   three tools (`icara::share_row`), and `All tools` at the right opens the
   tool gallery. The suggestion bar's `More` and on Phone a floating
-  `All tools` open it too: every group with every tool, `Invalid` ones
-  greyed with their reason, `Complete` ones dotted. On Compact and Phone the
+  `All tools` open it too: every group with every tool as tiles of one
+  size, `Invalid` ones greyed with the start of their reason and all of it
+  on a press (`icara::press_tip`), the armed tool's tile armed, a tap on it
+  disarming like its toolbar button, `Complete` ones dotted. On Compact and Phone the
   suggestion bar sits beside or above the floating buttons. The Projects
   page drops the tab strip on Compact and Phone, lays its cards in 3, 2 or
   1 columns, puts the Collection or Project panel with its filter in the

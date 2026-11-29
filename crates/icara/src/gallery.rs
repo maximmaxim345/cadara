@@ -9,48 +9,60 @@ use iced::widget::{button, column, container, row, stack, text};
 use iced::{Alignment, Element, Length};
 
 /// Width of one tile.
-pub const TILE_WIDTH: f32 = 88.0;
+pub const TILE_WIDTH: f32 = 104.0;
+/// Height of every tile, room for the glyph, one line of label and one line of note.
+const TILE_HEIGHT: f32 = 64.0;
 /// Size of the dot on a tool the selection fills.
 const DOT: f32 = 7.0;
 
-/// A tile with `glyph` above `label`, and `note` under them.
+/// One line of `line`, centered when it fits and else cut off at the tile's right edge.
+fn clipped<'a, Message: 'a>(line: text::Text<'a>) -> Element<'a, Message> {
+    container(line.wrapping(text::Wrapping::None))
+        .center_x(Length::Fill)
+        .clip(true)
+        .into()
+}
+
+/// A tile with `glyph` above `label` and a line kept for `note` under them, drawn armed when `active`.
 pub fn tile<'a, Message: Clone + 'a>(
     glyph: Element<'a, Message>,
     label: impl text::IntoFragment<'a>,
     note: Option<String>,
+    active: bool,
     on_press: Option<Message>,
 ) -> button::Button<'a, Message> {
     let content = column![
         glyph,
-        text(label)
-            .size(TEXT_CAPTION)
-            .align_x(iced::alignment::Horizontal::Center)
+        clipped(text(label).size(TEXT_CAPTION)),
+        clipped(
+            text(note.unwrap_or_default())
+                .size(TEXT_TINY)
+                .color(DIMMED_INK)
+        ),
     ]
-    .push(note.map(|note| {
-        text(note)
-            .size(TEXT_TINY)
-            .color(DIMMED_INK)
-            .align_x(iced::alignment::Horizontal::Center)
-    }))
     .align_x(Alignment::Center)
     .spacing(2);
     button(
         container(content)
             .center_x(Length::Fill)
-            .center_y(Length::Shrink),
+            .center_y(Length::Fill)
+            .clip(true),
     )
-    .style(|_theme, status| button_style(status, false, 1.2, RADIUS_MD))
+    .style(move |_theme, status| button_style(status, active, 1.2, RADIUS_MD))
     .padding([6, 6])
     .width(TILE_WIDTH)
-    .height(Length::Shrink)
+    .height(TILE_HEIGHT)
     .on_press_maybe(on_press)
 }
 
-/// Every group of `groups` captioned above a wrapping row of tiles. Tools
-/// that can't run are greyed with their reason under them, and a dot marks
-/// the tools the selection fills.
+/// Every group of `groups` captioned above a wrapping row of tiles of one size.
 ///
-/// A tool with variants shows a tile per variant instead.
+/// Tools that can't run are greyed with the start of their reason under
+/// them and the whole reason on a press, the armed tool's tile draws armed,
+/// and a dot marks the tools the selection fills.
+///
+/// A tool with variants shows a tile per variant instead, the armed one
+/// being its checked variant while the tool is active.
 #[must_use]
 pub fn tool_gallery<'a, Message: Clone + 'a>(
     groups: &[ToolGroup<Message>],
@@ -63,12 +75,13 @@ pub fn tool_gallery<'a, Message: Clone + 'a>(
                     .iter()
                     .map(|variant| {
                         let glyph = inline_icon(variant.icon.unwrap_or(tool.icon), TOOL_ICON);
-                        crate::finger_tap(tile(
-                            glyph,
-                            variant.label.clone(),
-                            None,
-                            variant.on_press.clone(),
-                        ))
+                        let armed = tool.active && variant.checked == Some(true);
+                        let on_press = if armed {
+                            tool.on_press.clone()
+                        } else {
+                            variant.on_press.clone()
+                        };
+                        crate::finger_tap(tile(glyph, variant.label.clone(), None, armed, on_press))
                     })
                     .collect();
             }
@@ -78,8 +91,18 @@ pub fn tool_gallery<'a, Message: Clone + 'a>(
                 icon(tool.icon, TOOL_ICON, DISABLED_INK)
             };
             let note = tool.tip.clone().filter(|_| tool.on_press.is_none());
-            let tile =
-                crate::finger_tap(tile(glyph, tool.label.clone(), note, tool.on_press.clone()));
+            let tile: Element<'a, Message> = tile(
+                glyph,
+                tool.label.clone(),
+                note.clone(),
+                tool.active,
+                tool.on_press.clone(),
+            )
+            .into();
+            let tile = crate::finger_tap(match note {
+                Some(note) => crate::press_tip::press_tip(crate::tooltip(tile, note.clone()), note),
+                None => tile,
+            });
             if tool.fit == Fit::Complete && tool.on_press.is_some() {
                 let dot = container(iced::widget::space())
                     .width(DOT)

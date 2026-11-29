@@ -29,7 +29,7 @@ pub struct MenuItem<Message> {
     submenu: Vec<Self>,
     separator: bool,
     highlighted: bool,
-    checked: Option<bool>,
+    pub(crate) checked: Option<bool>,
     pub(crate) icon: Option<Icon>,
     on_enter: Option<Message>,
 }
