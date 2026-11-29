@@ -45,8 +45,22 @@ impl App {
 
     /// Rescans the projects root for the Projects tab.
     pub(crate) fn rescan(&mut self) {
-        self.home_listing =
-            ui::library::scan(&ui::library::projects_root(), &self.reg, &self.home_listing);
+        let open: Vec<_> = self
+            .project_path()
+            .map(|path| (path, &self.project, &*self.project_view))
+            .into_iter()
+            .chain(
+                self.open_projects
+                    .iter()
+                    .map(|open| (open.autosave.path(), &open.project, &*open.view)),
+            )
+            .collect();
+        self.home_listing = ui::library::scan(
+            &ui::library::projects_root(),
+            &self.reg,
+            &self.home_listing,
+            &open,
+        );
         let latest: Vec<project::DocumentId> = self
             .home_listing
             .projects

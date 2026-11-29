@@ -566,14 +566,20 @@ fn read_contents(
     Ok(summarize(&project, &view))
 }
 
-/// Reads one project folder into a card, noting why when it can't be read.
+/// Reads one project folder into a card, noting why when it can't be read,
+/// its documents and folders taken from `open` when the project is loaded.
 fn read_card(
     path: PathBuf,
     collection: &str,
     modified: u64,
     reg: &project::ModuleRegistry,
+    open: Option<(&project::Project, &project::ProjectView)>,
 ) -> ProjectCard {
-    let (contents, error) = match read_contents(&path, reg) {
+    let contents = open.map_or_else(
+        || read_contents(&path, reg),
+        |(project, view)| Ok(summarize(project, view)),
+    );
+    let (contents, error) = match contents {
         Ok(contents) => (contents, None),
         Err(e) => (Default::default(), Some(e.to_string())),
     };
@@ -602,9 +608,14 @@ fn read_card(
 /// Folders holding a `project.log` in the root belong to the Personal
 /// collection, every other visible folder is a collection of the project
 /// folders inside it. Projects whose log is unchanged since `previous` are
-/// not read again.
+/// not read again, and the loaded projects in `open` are listed from memory.
 #[must_use]
-pub fn scan(root: &Path, reg: &project::ModuleRegistry, previous: &Listing) -> Listing {
+pub fn scan(
+    root: &Path,
+    reg: &project::ModuleRegistry,
+    previous: &Listing,
+    open: &[(&Path, &project::Project, &project::ProjectView)],
+) -> Listing {
     let state = load_state(root);
     let mut projects: Vec<ProjectCard> = Vec::new();
     let mut collections = vec![Collection {
@@ -617,7 +628,13 @@ pub fn scan(root: &Path, reg: &project::ModuleRegistry, previous: &Listing) -> L
             .project(&path)
             .filter(|p| p.modified == modified && p.collection == collection)
             .cloned()
-            .unwrap_or_else(|| read_card(path, collection, modified, reg))
+            .unwrap_or_else(|| {
+                let loaded = open
+                    .iter()
+                    .find(|(loaded, _, _)| *loaded == path)
+                    .map(|(_, project, view)| (*project, *view));
+                read_card(path, collection, modified, reg, loaded)
+            })
     };
     for (path, log) in visible_folders(root) {
         if let Some(modified) = log {

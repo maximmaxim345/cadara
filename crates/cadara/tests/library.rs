@@ -37,7 +37,7 @@ fn scan_lists_project_folders_and_collections_but_not_app_state() {
     write_part(&reg, &root.join(".library/Hidden"), "/Ghost");
     std::fs::write(root.join("Loose.cadara"), b"an archive").unwrap();
 
-    let listing = scan(&root, &reg, &Listing::default());
+    let listing = scan(&root, &reg, &Listing::default(), &[]);
 
     let collections: Vec<&str> = listing
         .collections
@@ -64,6 +64,37 @@ fn scan_lists_project_folders_and_collections_but_not_app_state() {
 }
 
 #[test]
+fn scan_lists_a_loaded_project_from_memory() {
+    let reg = registry();
+    let root = fresh_root();
+    write_part(&reg, &root.join("Engine"), "/On disk");
+    let mut project = project::Project::new();
+    let view = project.create_view(&reg).unwrap();
+    let mut cb = project::ChangeBuilder::from(&view);
+    let _ = view.create_document::<ModelingModule>(&mut cb, "/In memory".try_into().unwrap());
+    project.apply_changes(cb, &reg).unwrap();
+    let view = project.create_view(&reg).unwrap();
+
+    let path = root.join("Engine");
+    let listing = scan(
+        &root,
+        &reg,
+        &Listing::default(),
+        &[(&path, &project, &view)],
+    );
+
+    let names: Vec<&str> = listing
+        .project(&path)
+        .unwrap()
+        .documents
+        .iter()
+        .map(|d| d.name.as_str())
+        .collect();
+    assert_eq!(names, ["In memory"]);
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
 fn recently_opened_projects_come_first() {
     let reg = registry();
     let root = fresh_root();
@@ -73,7 +104,7 @@ fn recently_opened_projects_come_first() {
     record_opened(&root, &root.join("New"), 200).unwrap();
     record_opened(&root, &root.join("Old"), 300).unwrap();
 
-    let listing = scan(&root, &reg, &Listing::default());
+    let listing = scan(&root, &reg, &Listing::default(), &[]);
 
     let names: Vec<&str> = listing.projects.iter().map(|p| p.name.as_str()).collect();
     assert_eq!(names, ["Old", "New"]);
@@ -94,7 +125,7 @@ fn recent_documents_keep_the_latest_opening_of_each() {
     }
     record_document_opened(&root, &path, ids[5], None, 100).unwrap();
 
-    let listing = scan(&root, &reg, &Listing::default());
+    let listing = scan(&root, &reg, &Listing::default(), &[]);
 
     let recent: Vec<project::DocumentId> = listing
         .recent_documents
@@ -114,7 +145,7 @@ fn unreadable_projects_stay_listed_with_their_error() {
     std::fs::create_dir_all(root.join("Broken")).unwrap();
     std::fs::write(log_path(&root.join("Broken")), b"not a project").unwrap();
 
-    let listing = scan(&root, &reg, &Listing::default());
+    let listing = scan(&root, &reg, &Listing::default(), &[]);
 
     let broken = listing.project(&root.join("Broken")).unwrap();
     assert!(broken.error.is_some());
@@ -133,7 +164,7 @@ fn moved_projects_list_in_their_new_collection_and_stay_recent() {
     let moved = move_project(&root, &root.join("Drone"), "Work").unwrap();
 
     assert_eq!(moved, root.join("Work/Drone (2)"));
-    let listing = scan(&root, &reg, &Listing::default());
+    let listing = scan(&root, &reg, &Listing::default(), &[]);
     let recent = &listing.projects[0];
     assert_eq!(
         (recent.path.as_path(), recent.collection.as_str()),
