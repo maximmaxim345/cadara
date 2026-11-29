@@ -2,6 +2,7 @@
 
 use crate::part::constraint_tool::constraint_icon;
 use crate::part::design_panel::{has_eye, StepMessage};
+use crate::part::glyphs::element_name;
 use crate::part::params::DraftMessage;
 use crate::part::parts_panel::PanelMessage;
 use crate::part::selection::{describe, pick_snapshot, PickSnapshot, Preselection};
@@ -975,6 +976,18 @@ fn sketch_candidates(
             )),
             delete,
         ],
+        (3, 0, 0) => {
+            let between = selection
+                .last()
+                .map_or_else(String::new, |pick| match *pick {
+                    SketchPick::Point(id) if id == ORIGIN => "origin".into(),
+                    pick => element_name(sketch, pick),
+                });
+            vec![
+                constraint(K::Midpoint, &format!("Midpoint at {between}")),
+                delete,
+            ]
+        }
         (2, 1, 0) => vec![constraint(K::Symmetric, "Symmetric"), construction, delete],
         (0, 2, 0) => {
             let [a, b] = [lines[0], lines[1]];

@@ -153,7 +153,8 @@ or a point held on it) is refused, naming the point: "Point 2 is on the
 mirror line and can only mirror onto itself".
 
 With three points for Midpoint the point picked last is the point between.
-From a selection it is the point selected last.
+From a selection it is the point selected last, and the bar's tile names it
+(`Midpoint at origin`).
 
 Horizontal and Vertical need 1 line or 2 points, Midpoint 2 or 3, Symmetric 3, all others 2. Equal and
 Horizontal/Vertical accept more than the minimum when geometry comes first

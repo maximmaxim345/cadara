@@ -410,6 +410,7 @@ constraints) have their own checks.
 | One circle or arc | Dimension, Construction, Delete |
 | One sketch point | Coincident with the origin, Dimension, Delete |
 | Two sketch points | Coincident, Horizontal, Vertical, Distance, Symmetric about the X or the Y axis |
+| Three sketch points | Midpoint (the tile names the point between) |
 | Two points and a line | Symmetric, Distance |
 | Two lines and a third line or axis | Symmetric, Equal |
 | Two sketch lines | The constraint that fits best first (Perpendicular near 90°, Parallel near 0°, else Angle), then Equal, then the other of the two, then Construction, Delete |

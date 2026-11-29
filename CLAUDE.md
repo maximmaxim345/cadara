@@ -1057,6 +1057,8 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   neither Horizontal nor Vertical, and Dimension shows while more picks
   can still complete it, so one point offers it. Two points and a line get
   no Distance, and a line and a circle or arc no Coincident, as in Fusion.
+  Three points offer Midpoint, its tile naming the point selected last,
+  which goes between the other two ("Midpoint at origin").
   Dimension measures a line and a circle or arc from the line to the
   center. The Assembly rows for two parts and a joint row are not built
   yet. Its size is fixed per size class (`icara::suggestion_bar::Shape`,
