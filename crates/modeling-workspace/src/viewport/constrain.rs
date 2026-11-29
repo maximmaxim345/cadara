@@ -47,7 +47,7 @@ pub const fn name(kind: ConstraintKind) -> &'static str {
 const fn needs(kind: ConstraintKind) -> &'static str {
     match kind {
         ConstraintKind::Dimension => {
-            "Dimension needs a line, a circle or arc, two points, two lines, two circles or arcs, or a point and a line"
+            "Dimension needs a line, a circle or arc, two points, two lines, two circles or arcs, a point and a line, or a line and a circle or arc"
         }
         ConstraintKind::Coincident => {
             "Coincident needs two points, a point and a curve, or two circles or arcs"
@@ -437,14 +437,18 @@ fn dimension(sketch: &Sketch, roles: &Roles) -> Option<SketchConstraint> {
                 axis: DistanceAxis::Aligned,
             })
         }
-        (1, 1, 0) => {
-            let p = sketch.point_position(roles.points[0])?;
+        (1, 1, 0) | (0, 1, 1) => {
+            let point = match roles.points.first() {
+                Some(point) => *point,
+                None => center(sketch, roles.rounds[0])?,
+            };
+            let p = sketch.point_position(point)?;
             let (a, b) = line_ends(sketch, roles.lines[0])?;
             let (a, b) = (sketch.point_position(a)?, sketch.point_position(b)?);
             let (dx, dy) = (b.x - a.x, b.y - a.y);
             let length = dx.hypot(dy);
             (length > 1e-12).then(|| SketchConstraint::PointLineDistance {
-                point: roles.points[0],
+                point,
                 line: roles.lines[0],
                 value: dx.mul_add(p.y - a.y, -(dy * (p.x - a.x))).abs() / length,
             })
@@ -510,9 +514,13 @@ pub fn prompt(kind: ConstraintKind, sketch: &Sketch, picks: &[SketchPick]) -> St
     let counts = Roles::of(sketch, picks).map_or((0, 0, 0), |r| r.counts());
     let next = match (kind, counts) {
         (K::Dimension, (0, 0, 0)) => "pick a line, circle, arc, or point",
-        (K::Dimension, (0, 1, 0)) => "click to place it, or pick a point or a second line",
-        (K::Dimension, (0, 0, 1)) => "click to place it, or pick a second circle or arc",
-        (K::Dimension, (2, 0, 0) | (1, 1, 0) | (0, 0, 2) | (0, 2, 0)) => "click to place it",
+        (K::Dimension, (0, 1, 0)) => {
+            "click to place it, or pick a point, a second line or a circle"
+        }
+        (K::Dimension, (0, 0, 1)) => "click to place it, or pick a line or a second circle or arc",
+        (K::Dimension, (2, 0, 0) | (1, 1, 0) | (0, 0, 2) | (0, 2, 0) | (0, 1, 1)) => {
+            "click to place it"
+        }
         (K::Coincident, (1, 0, 0)) => "pick a second point or a curve",
         (K::Coincident, (0, 0, 0)) => "pick a point or a curve",
         (K::Coincident, (0, 0, 1)) => "pick a point, or a second circle or arc",

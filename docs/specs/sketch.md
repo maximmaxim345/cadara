@@ -133,7 +133,7 @@ point and origin axes), an armed constraint A (at most one), and its pick list P
 | Equal | 2..n lines, or 2..n circles/arcs (one type per use) | 1 line, 1 circle/arc |
 | Midpoint | point + line | 1 point, 1 line |
 | Symmetric | 2 points + 1 line (mirror), or 3 lines (2 mirrored about the third) | 1 point, 2 points, 1 line, point + line, 2 lines |
-| Dimension | 1 line, 1 circle/arc, 2 points, point + line, 2 lines, 2 circles/arcs (section 4) | 1 point |
+| Dimension | 1 line, 1 circle/arc, 2 points, point + line, 2 lines, 2 circles/arcs, line + circle/arc (to its center) (section 4) | 1 point |
 
 Tangent between two circles or arcs of different size touches from inside
 when one lies inside the other, or, when they share a point, when both
@@ -268,6 +268,7 @@ Ruler (measurement, not yet a constraint):
   distance. 2 parallel lines: distance. 2 non-parallel lines: the angle of
   the corner they show, between the rays from where they meet toward each
   line. Point + circle: center distance. 2 circles or arcs: center distance.
+  Line + circle or arc: distance from the line to the center.
 - Drawn as a dimension in `DISABLED_INK`, dashed extension lines, value with
   unit ("42.50 mm", "30°", "⌀ 20.00 mm"), and a `+` affordance right of the
   value. No ruler for other selections (3+ entities, a constraint glyph).
