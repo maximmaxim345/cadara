@@ -474,11 +474,17 @@ impl PartWorkspace {
             })
             .unwrap_or_default();
         for pick in picks {
-            let Some(pick) = Self::pattern_draft(&cx.read())
-                .and_then(|edit| taken_pick(&sketch, &edit.pattern, field, pick))
-            else {
-                self.blink_prompt();
-                continue;
+            let pick = match Self::pattern_draft(&cx.read())
+                .map(|edit| taken_pick(&sketch, &edit.pattern, field, pick))
+            {
+                Some(Ok(pick)) => pick,
+                refused => {
+                    if let Some(Err(Some(reason))) = refused {
+                        self.notify(reason);
+                    }
+                    self.blink_prompt();
+                    continue;
+                }
             };
             Self::change_pattern(cx, |edit| match (field, pick) {
                 (PatternField::Curves, SketchPick::Entity(id)) => {
@@ -989,24 +995,41 @@ const fn set_reference(kind: &mut PatternKind, field: PatternField, id: Uuid) {
 }
 
 /// What a click fills `field` with: curves to copy, or a line or point outside the pattern.
+/// A refused line of the right kind carries the reason to show.
 fn taken_pick(
     sketch: &Sketch,
     pattern: &SketchPattern,
     field: PatternField,
     pick: SketchPick,
-) -> Option<SketchPick> {
-    let own =
-        |target: Uuid| pattern.sources.contains(&target) || sketch.pattern_copy(target).is_some();
+) -> Result<SketchPick, Option<String>> {
     let taken = match (field, pick) {
         (PatternField::Curves, SketchPick::Entity(target)) => pattern.can_copy(sketch, target),
         (PatternField::Center, SketchPick::Point(target)) => {
-            return pattern.center_pick(sketch, target).map(SketchPick::Point);
+            return pattern
+                .center_pick(sketch, target)
+                .map(SketchPick::Point)
+                .ok_or(None);
         }
         (
             PatternField::Direction | PatternField::SecondDirection | PatternField::MirrorLine,
             SketchPick::Entity(target),
-        ) => matches!(sketch.entity(target), Some(SketchEntity::Line { .. })) && !own(target),
+        ) if matches!(sketch.entity(target), Some(SketchEntity::Line { .. })) => {
+            if pattern.sources.contains(&target) {
+                return Err(Some(format!(
+                    "{} can't also be in Curves. Remove it from Curves first.",
+                    field.label()
+                )));
+            }
+            if sketch.pattern_copy(target).is_some() {
+                return Err(Some(format!("{} can't be a pattern copy.", field.label())));
+            }
+            true
+        }
         _ => false,
     };
-    taken.then_some(pick)
+    if taken {
+        Ok(pick)
+    } else {
+        Err(None)
+    }
 }
