@@ -166,6 +166,8 @@ struct WalkState<'a> {
     /// Whether the preview shows the body difference of a step that records no material itself.
     diff_preview: bool,
     preview: ToolPreview,
+    /// The shape whose volume was measured last, with that volume.
+    measured_volume: Option<(Shape, f64)>,
 }
 
 impl<'a> WalkState<'a> {
@@ -191,7 +193,20 @@ impl<'a> WalkState<'a> {
             preview_step: None,
             diff_preview: true,
             preview: ToolPreview::default(),
+            measured_volume: None,
         }
+    }
+
+    /// The volume of `shape`, measured again only when it isn't the shape measured last.
+    fn volume_of(&mut self, shape: &Shape) -> f64 {
+        if let Some((measured, volume)) = &self.measured_volume {
+            if measured.is_equal(shape) {
+                return *volume;
+            }
+        }
+        let volume = shape.mass();
+        self.measured_volume = Some((shape.clone(), volume));
+        volume
     }
 
     fn into_built(mut self, hidden: &BTreeSet<PartId>) -> BuiltModel {

@@ -223,9 +223,14 @@ impl WalkState<'_> {
         };
         let combined = match mode {
             ExtrudeMode::Add => {
-                let before = (!body_is_empty(&self.body)).then(|| (self.body.mass(), tool.mass()));
+                let before = (!body_is_empty(&self.body)).then(|| {
+                    let body = self.body.clone();
+                    (self.volume_of(&body), tool.mass())
+                });
                 self.fuse_into_body(step, tool, new_names).map(|fused| {
-                    if before.is_some_and(|(body, added)| fused.mass() - body <= added * 1e-6) {
+                    if before
+                        .is_some_and(|(body, added)| self.volume_of(&fused) - body <= added * 1e-6)
+                    {
                         warn(&mut self.warnings, "This adds nothing.", "extrude");
                     }
                 })
