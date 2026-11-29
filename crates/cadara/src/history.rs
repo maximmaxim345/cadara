@@ -104,8 +104,9 @@ pub fn change_notice<T: PartialEq>(
     if let Some((_, name, _)) = without.iter().find(|(id, ..)| find(with, *id).is_none()) {
         return Some(format!("{verb} deleting {name}"));
     }
-    with.iter()
-        .find(|(id, _, item)| find(without, *id).is_some_and(|other| other != item))
+    after
+        .iter()
+        .find(|(id, _, item)| find(before, *id).is_some_and(|other| other != item))
         .map(|(_, name, _)| format!("{verb} the change to {name}"))
 }
 
