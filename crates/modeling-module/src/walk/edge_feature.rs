@@ -35,6 +35,13 @@ impl EdgeFeature {
             Self::Chamfer { .. } => WalkError::Chamfer(ChamferError::Kernel),
         }
     }
+
+    const fn smooth_edge_error(self) -> WalkError {
+        match self {
+            Self::Fillet { .. } => WalkError::Fillet(FilletError::SmoothEdge),
+            Self::Chamfer { .. } => WalkError::Chamfer(ChamferError::SmoothEdge),
+        }
+    }
 }
 
 impl WalkState<'_> {
@@ -109,7 +116,12 @@ impl WalkState<'_> {
             }
         };
         let Some((result, history)) = built else {
-            self.fail(step, feature.kernel_error());
+            let error = if chosen.iter().all(|e| self.body.is_smooth_edge(e)) {
+                feature.smooth_edge_error()
+            } else {
+                feature.kernel_error()
+            };
+            self.fail(step, error);
             return;
         };
         // Capture target names and body vertices before the remap.

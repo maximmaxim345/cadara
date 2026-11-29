@@ -214,7 +214,11 @@ pub enum ProfileError {
 pub enum FilletError {
     #[error("A fillet reference could not be resolved after rebuilding.")]
     MissingTarget,
-    #[error("The fillet failed in the kernel.")]
+    #[error(
+        "Every picked edge joins its faces smoothly, so there is no corner to round. Pick a sharp edge instead."
+    )]
+    SmoothEdge,
+    #[error("The fillet failed in the kernel. Try a smaller radius or other edges.")]
     Kernel,
 }
 
@@ -222,7 +226,11 @@ pub enum FilletError {
 pub enum ChamferError {
     #[error("A chamfer reference could not be resolved after rebuilding.")]
     MissingTarget,
-    #[error("The chamfer failed in the kernel.")]
+    #[error(
+        "Every picked edge joins its faces smoothly, so there is no corner to cut. Pick a sharp edge instead."
+    )]
+    SmoothEdge,
+    #[error("The chamfer failed in the kernel. Try a smaller distance or other edges.")]
     Kernel,
 }
 

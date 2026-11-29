@@ -69,8 +69,10 @@ impl PickField {
             ProfileError, ProfileFeature, ShellError,
         };
         Some(match error {
-            WalkError::Fillet(FilletError::MissingTarget)
-            | WalkError::Chamfer(ChamferError::MissingTarget) => Self::Edges,
+            WalkError::Fillet(FilletError::MissingTarget | FilletError::SmoothEdge)
+            | WalkError::Chamfer(ChamferError::MissingTarget | ChamferError::SmoothEdge) => {
+                Self::Edges
+            }
             WalkError::Shell(ShellError::MissingFace) => Self::OpenFaces,
             WalkError::Profile(ProfileError::Extent(
                 ExtentError::MissingEndFace | ExtentError::EndFaceOnSketchPlane,
