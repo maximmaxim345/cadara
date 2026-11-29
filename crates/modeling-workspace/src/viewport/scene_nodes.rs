@@ -308,10 +308,15 @@ pub fn run(
         &model.0,
         &mut state.sketch_profiles,
     );
+    let outer = session
+        .draft
+        .as_ref()
+        .map_or_default(|_| model_cache::outer_parameters(project.untracked(), self.data_uuid));
     sync_value_handle(
         &mut state,
         session,
         persistent,
+        &outer,
         mesh,
         &model.0,
         active_sketch.as_ref(),
@@ -888,6 +893,7 @@ fn sync_value_handle(
     state: &mut ModelingViewportState,
     session: &modeling_module::session_data::SessionData,
     persistent: &modeling_module::persistent_data::PersistentData,
+    outer: &[modeling_module::expression::Parameter],
     mesh: &RichMesh,
     model: &BuiltModel,
     active_sketch: Option<&(
@@ -922,7 +928,7 @@ fn sync_value_handle(
             .draft
             .as_ref()
             .filter(|_| state.pick_mode != PickMode::Points)
-            .and_then(|draft| persistent.resolve(&draft.step).ok())
+            .and_then(|draft| persistent.resolve(&draft.step, outer).ok())
             .and_then(|step| {
                 knob_handle(state.knob_draft, step.id, &step.operation)
                     .or_else(|| value_handle(step.id, &step.operation, mesh, state.handle_number))

@@ -24,7 +24,8 @@ pub use remote::{Remote, Replica, ServeError, Soon};
 use assembly_module::build::{BuiltAssembly, SourceError};
 use assembly_module::AssemblyModule;
 use building::Building;
-use inputs::{Chain, Inputs};
+pub use inputs::outer_parameters;
+use inputs::{Chain, Inputs, OuterRead};
 use modeling_module::persistent_data::{BuiltModel, WalkCache};
 use modeling_module::session_data::{BeforeDraft, Rollback};
 use modeling_module::ModelingModule;
@@ -119,6 +120,8 @@ struct Entry {
     reads: Arc<[Read]>,
     /// Built while placing one of the data being built, which never holds again.
     looped: bool,
+    /// The parameters of the assembly around it the build read, which must still read the same.
+    outer: Option<OuterRead>,
     value: Built,
     /// When the entry was built or found last, by the cache's clock.
     used: u64,
@@ -290,6 +293,7 @@ impl ModelCache {
                 std::panic::resume_unwind(panic);
             }
         };
+        let outer = inputs.take_outer();
         let (sources, reads) = inputs.into_parts();
         let reads: Arc<[Read]> = reads.into();
         let looped = chain.leave();
@@ -310,6 +314,7 @@ impl ModelCache {
                 sources,
                 reads: Arc::clone(&reads),
                 looped: looped.is_some(),
+                outer,
                 value: value.clone(),
                 used: self.clock.fetch_add(1, Ordering::Relaxed),
             },
@@ -473,6 +478,13 @@ fn holds(
     checked: &mut HashMap<DataId, Option<Built>>,
 ) -> bool {
     if entry.looped || !holds_alone(&entry.view, &entry.validator, key, view) {
+        return false;
+    }
+    if entry
+        .outer
+        .as_ref()
+        .is_some_and(|outer| !outer.holds(view, key.0))
+    {
         return false;
     }
     entry.sources.iter().all(|(source, used)| {

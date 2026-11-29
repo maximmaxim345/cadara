@@ -379,7 +379,7 @@ fn count_expression_adds_copies() {
         expression: Some(Expression::new("n", Units::default())),
     });
     let step = pd.steps().iter().find(|s| s.id == id(SKETCH)).unwrap();
-    let ModelingOperation::Sketch(sketch) = pd.resolve(step).unwrap().operation else {
+    let ModelingOperation::Sketch(sketch) = pd.resolve(step, &[]).unwrap().operation else {
         panic!("the step is a sketch");
     };
     assert!(sketch.entity(copy_id(id(PATTERN), id(31), 4)).is_some());

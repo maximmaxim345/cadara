@@ -160,7 +160,13 @@ impl PersistentData {
         let mut state = WalkState::new(&recorder, steps);
         state.preview_step = plan.preview;
         state.handle_drag = plan.handle_drag;
-        let resolved: Vec<_> = plan.steps.iter().map(|(s, _)| self.resolved(s)).collect();
+        let outer = sources.outer_parameters(&self.outer_names(steps));
+        let parameters = self.parameters().scoped(&outer);
+        let resolved: Vec<_> = plan
+            .steps
+            .iter()
+            .map(|(s, _)| s.resolved(&parameters))
+            .collect();
         let mut before = 0;
         let planned: Vec<cache::Planned<'_, '_>> = plan
             .steps

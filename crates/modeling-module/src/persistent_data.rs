@@ -1,5 +1,5 @@
 use crate::body::BodyId;
-use crate::expression::{Expression, Parameter, Units};
+use crate::expression::{Expression, Units};
 use crate::number::{Input, Number};
 use crate::operation::{
     chamfer::ChamferTarget, fillet::FilletTarget, hole::HoleChange, ModelingOperation, Operation,
@@ -178,7 +178,7 @@ impl PersistentData {
     }
 
     #[must_use]
-    pub fn parameters(&self) -> &[Parameter] {
+    pub const fn parameters(&self) -> &Parameters {
         &self.parameters
     }
 

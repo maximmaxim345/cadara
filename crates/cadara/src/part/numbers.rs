@@ -146,7 +146,7 @@ impl PartWorkspace {
     ) -> Option<modeling_module::operation::ModelingOperation> {
         Self::draft(cx).map(|draft| {
             Self::persistent(cx)
-                .resolved(&draft.step)
+                .resolved(&draft.step, &Self::outer_parameters(cx))
                 .0
                 .operation
                 .clone()

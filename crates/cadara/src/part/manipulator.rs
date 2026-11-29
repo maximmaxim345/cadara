@@ -13,7 +13,11 @@ use modeling_workspace::viewport::state::ModelingViewportState;
 impl PartWorkspace {
     /// Shows the manipulator on the drafted move's body or image.
     pub(crate) fn sync_manipulator(cx: &ViewCx<'_>) {
-        let resolved = Self::draft(cx).and_then(|d| Self::persistent(cx).resolve(&d.step).ok());
+        let resolved = Self::draft(cx).and_then(|d| {
+            Self::persistent(cx)
+                .resolve(&d.step, &Self::outer_parameters(cx))
+                .ok()
+        });
         let drafted = resolved.and_then(|step| match step.operation {
             ModelingOperation::Move(m) if m.body.is_some() => Some(Manipulator {
                 step: step.id,
@@ -74,7 +78,11 @@ impl PartWorkspace {
             self.load_numbers();
         }
         let before = Self::draft(&cx.read())
-            .and_then(|d| Self::persistent(&cx.read()).resolve(&d.step).ok())
+            .and_then(|d| {
+                Self::persistent(&cx.read())
+                    .resolve(&d.step, &Self::outer_parameters(&cx.read()))
+                    .ok()
+            })
             .map(|step| step.operation);
         self.edit_draft_in(cx, Some(DraftBatch::Placement), |op| match op {
             ModelingOperation::Move(m) => m.placement = moved.placement,

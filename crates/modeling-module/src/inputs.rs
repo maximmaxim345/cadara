@@ -61,6 +61,11 @@ pub trait ProjectInputs {
     fn halted(&self, _step: WalkedStep) -> Option<Halt> {
         None
     }
+
+    /// The parameters among `names` of the assembly the built part sits inline in.
+    fn outer_parameters(&self, _names: &[String]) -> Vec<crate::expression::Parameter> {
+        Vec::new()
+    }
 }
 
 /// [`ProjectInputs`] without a project, for building a model alone.

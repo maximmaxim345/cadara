@@ -7,7 +7,7 @@
 //! which the page then checks against its own views like a build of its own.
 
 use crate::background::{Failed, Running};
-use crate::inputs::Chain;
+use crate::inputs::{Chain, OuterRead};
 use crate::reads::Read;
 use crate::PartStep;
 use crate::{Build, Built, Entry, ModelCache, Shown};
@@ -66,6 +66,7 @@ struct Landed {
     key: (DataId, Build),
     validator: CacheValidator,
     reads: Vec<Read>,
+    outer: Option<OuterRead>,
     looped: bool,
     /// The parts and assemblies it placed, whose entries come before it in the reply.
     sources: Vec<DataId>,
@@ -358,6 +359,7 @@ impl ModelCache {
                     sources: sources.unwrap_or_default(),
                     reads: landed.reads.into(),
                     looped,
+                    outer: landed.outer,
                     value: value.clone(),
                     used: self.clock.fetch_add(1, Ordering::Relaxed),
                 },
@@ -461,6 +463,7 @@ impl Replica {
         let sources: Vec<DataId> = entry.sources.iter().map(|(data, _)| *data).collect();
         let validator = entry.validator.clone();
         let reads = entry.reads.to_vec();
+        let outer = entry.outer.clone();
         let looped = entry.looped;
         let value = entry.value.clone();
         drop(entries);
@@ -475,6 +478,7 @@ impl Replica {
             key,
             validator,
             reads,
+            outer,
             looped,
             sources,
             value,

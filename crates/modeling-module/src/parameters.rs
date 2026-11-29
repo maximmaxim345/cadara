@@ -1,7 +1,8 @@
 //! The parameter table of a part or assembly.
 
-use crate::expression::{self, Expression, Parameter};
+use crate::expression::{self, Expression, Parameter, Units};
 use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
 
 /// The named values a document's numbers read, in the order they were added.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -75,5 +76,49 @@ impl Parameters {
             }
             using.extend(more);
         }
+    }
+
+    /// These parameters, then those of `outer` that none of them hides.
+    #[must_use]
+    pub fn scoped<'a>(&'a self, outer: &[Parameter]) -> Cow<'a, [Parameter]> {
+        if outer.is_empty() {
+            return Cow::Borrowed(&self.0);
+        }
+        let hidden = |p: &&Parameter| self.0.iter().any(|own| own.name == p.name);
+        Cow::Owned(
+            self.0
+                .iter()
+                .chain(outer.iter().filter(|p| !hidden(p)))
+                .cloned()
+                .collect(),
+        )
+    }
+
+    /// The table as its values, so names inside it read this table wherever it is used.
+    #[must_use]
+    pub fn as_outer(&self) -> Vec<Parameter> {
+        self.outer_rows(|_| true)
+    }
+
+    /// The parameters among `names` as their values, like [`Self::as_outer`].
+    #[must_use]
+    pub fn as_outer_of(&self, names: &[String]) -> Vec<Parameter> {
+        self.outer_rows(|name| names.iter().any(|n| n == name))
+    }
+
+    fn outer_rows(&self, keep: impl Fn(&str) -> bool) -> Vec<Parameter> {
+        self.0
+            .iter()
+            .filter(|p| keep(&p.name))
+            .map(|p| {
+                expression::parameter_literal(&p.name, &self.0).map_or_else(
+                    || p.clone(),
+                    |value| Parameter {
+                        name: p.name.clone(),
+                        expression: Expression::new(value, Units::default()),
+                    },
+                )
+            })
+            .collect()
     }
 }

@@ -312,8 +312,11 @@ impl PartWorkspace {
     /// Adds parameter `name` holding the value `field` has now.
     pub(crate) fn create_parameter_for(&self, cx: &mut Cx<'_>, field: Field, name: &str) {
         let unit = self.field_unit(field);
-        let resolved = Self::draft(&cx.read())
-            .and_then(|d| Self::persistent(&cx.read()).resolve(&d.step).ok());
+        let resolved = Self::draft(&cx.read()).and_then(|d| {
+            Self::persistent(&cx.read())
+                .resolve(&d.step, &Self::outer_parameters(&cx.read()))
+                .ok()
+        });
         let value = match field {
             Field::Step(number) => resolved.and_then(|s| number.get(&s.operation)),
             Field::Dimension => self.dimension_edit.as_ref().map(|e| e.ruler.value),

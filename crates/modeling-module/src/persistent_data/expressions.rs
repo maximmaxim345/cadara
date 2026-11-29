@@ -7,47 +7,45 @@ use std::borrow::Cow;
 use uuid::Uuid;
 
 impl PersistentData {
-    /// The step with the values of its expressions, or why one does not evaluate.
+    /// The step with the values of its expressions, reading `outer` where no own parameter has the name, or why one does not evaluate.
     ///
     /// # Errors
     ///
     /// Names the first input whose expression does not evaluate or is out of range.
-    pub fn resolve(&self, step: &Step) -> Result<Step, InputError> {
-        let (resolved, error) = self.resolved(step);
+    pub fn resolve(&self, step: &Step, outer: &[Parameter]) -> Result<Step, InputError> {
+        let (resolved, error) = self.resolved(step, outer);
         error.map_or_else(|| Ok(resolved.into_owned()), Err)
     }
 
-    /// The step with the values of the expressions that evaluate, and the first that does not.
+    /// The step with the values of the expressions that evaluate, reading `outer` where no own
+    /// parameter has the name, and the first that does not.
     #[must_use]
-    pub fn resolved<'a>(&self, step: &'a Step) -> (Cow<'a, Step>, Option<InputError>) {
-        if step.expressions.is_empty() {
-            return (Cow::Borrowed(step), None);
-        }
-        let mut resolved = step.clone();
-        let mut error = None;
-        for (input, expression) in step.live_expressions() {
-            if let Err(e) =
-                resolve_input(input, expression, &mut resolved.operation, &self.parameters)
-            {
-                error.get_or_insert(e);
+    pub fn resolved<'a>(
+        &self,
+        step: &'a Step,
+        outer: &[Parameter],
+    ) -> (Cow<'a, Step>, Option<InputError>) {
+        step.resolved(&self.parameters.scoped(outer))
+    }
+
+    /// The names the parameters and `steps` read that no own parameter holds.
+    pub(crate) fn outer_names(&self, steps: &[Step]) -> Vec<String> {
+        let texts = self
+            .parameters
+            .iter()
+            .map(|p| p.expression.text.as_str())
+            .chain(
+                steps
+                    .iter()
+                    .flat_map(|s| s.live_expressions().map(|(_, e)| e.text.as_str())),
+            );
+        let mut names: Vec<String> = vec![];
+        for name in texts.flat_map(crate::expression::names) {
+            if !names.contains(&name) && self.parameters.iter().all(|p| p.name != name) {
+                names.push(name);
             }
         }
-        if let ModelingOperation::Revolve(revolve) = &resolved.operation {
-            if let Some(hint) = revolve.refusal() {
-                let label = step
-                    .live_expressions()
-                    .filter_map(|(input, _)| match input {
-                        Input::Number(number @ (Number::Angle | Number::SecondAngle)) => {
-                            Some(number.label())
-                        }
-                        _ => None,
-                    })
-                    .last()
-                    .unwrap_or_else(|| Number::SecondAngle.label());
-                error.get_or_insert(InputError::OutOfRange { label, hint });
-            }
-        }
-        (Cow::Owned(resolved), error)
+        names
     }
 
     /// Every expression of the document: parameters first, then step inputs.
@@ -165,6 +163,36 @@ fn resolve_input(
 }
 
 impl Step {
+    /// The step with the values of the expressions that evaluate, and the first that does not.
+    pub(crate) fn resolved(&self, parameters: &[Parameter]) -> (Cow<'_, Self>, Option<InputError>) {
+        if self.expressions.is_empty() {
+            return (Cow::Borrowed(self), None);
+        }
+        let mut resolved = self.clone();
+        let mut error = None;
+        for (input, expression) in self.live_expressions() {
+            if let Err(e) = resolve_input(input, expression, &mut resolved.operation, parameters) {
+                error.get_or_insert(e);
+            }
+        }
+        if let ModelingOperation::Revolve(revolve) = &resolved.operation {
+            if let Some(hint) = revolve.refusal() {
+                let label = self
+                    .live_expressions()
+                    .filter_map(|(input, _)| match input {
+                        Input::Number(number @ (Number::Angle | Number::SecondAngle)) => {
+                            Some(number.label())
+                        }
+                        _ => None,
+                    })
+                    .last()
+                    .unwrap_or_else(|| Number::SecondAngle.label());
+                error.get_or_insert(InputError::OutOfRange { label, hint });
+            }
+        }
+        (Cow::Owned(resolved), error)
+    }
+
     /// Expressions of the inputs the operation has now.
     pub fn live_expressions(&self) -> impl Iterator<Item = (&Input, &Expression)> {
         self.expressions
