@@ -13,6 +13,8 @@ use modeling_workspace::viewport::state::ModelingViewportState;
 const DRAW_SIZE_FIELD: &str = "draw-size";
 /// Space between the stacked values of a shape without area, which sit one row each below its first point.
 const ROW_GAP_PX: f32 = 2.0;
+/// Width of the field typing into a value of the joined pill.
+const JOINED_FIELD_WIDTH: f32 = 56.0;
 
 #[derive(Debug, Clone)]
 pub enum DrawSizeMessage {
@@ -283,20 +285,32 @@ impl PartWorkspace {
         target: bool,
     ) -> (iced::Element<'a, Message>, iced::Vector, f32) {
         let label = Self::measure_label(cx, size.measure, size.value);
-        let offset = pill_offset(&label);
+        let offset = iced::Vector::new(
+            pill_offset(&label).x,
+            -icara::density::height(icara::VALUE_BOX_HEIGHT) / 2.0,
+        );
         #[allow(clippy::cast_possible_truncation)]
         let width = dimension_layout::pill_width(&label) as f32;
         let ready = target && self.draw_size.text.is_none();
-        let pill = icara::pill_button(label, Some(Message::DrawSize(DrawSizeMessage::Edit(index))))
-            .style(move |_theme, status| {
-                let mut style =
-                    icara::theme::button_style(status, false, 1.2, icara::theme::RADIUS_MD);
-                if ready {
-                    style.border.color = icara::theme::ACCENT;
-                    style.border.width = 2.0;
-                }
-                style
-            });
+        let text_size = icara::theme::TEXT_BODY;
+        let pill = iced::widget::button(
+            iced::widget::text(label)
+                .size(text_size)
+                .wrapping(iced::widget::text::Wrapping::None),
+        )
+        .padding([
+            icara::density::padding(4.0, icara::density::line(text_size)),
+            10.0,
+        ])
+        .on_press(Message::DrawSize(DrawSizeMessage::Edit(index)))
+        .style(move |_theme, status| {
+            let mut style = icara::theme::button_style(status, false, 1.2, icara::theme::RADIUS_MD);
+            if ready {
+                style.border.color = icara::theme::ACCENT;
+                style.border.width = 2.0;
+            }
+            style
+        });
         (icara::tooltip(pill, size.name), offset, width)
     }
 
@@ -312,7 +326,13 @@ impl PartWorkspace {
         let world_per_px = f64::from(state.camera.world_per_pixel(bounds.height.max(1.0)));
         let covered =
             dimension_layout::covered_on_plane(&state.camera, frame, &state.panel_covers, bounds);
-        dimension_layout::ruler_spots(rulers, world_per_px, &covered, state.tool_state.size_side)
+        dimension_layout::ruler_spots(
+            rulers,
+            world_per_px,
+            dimension_layout::pill_height_px(state.touch_density),
+            &covered,
+            state.tool_state.size_side,
+        )
     }
 
     /// The value pills of the shape following the cursor, the one typed into as a field.
@@ -320,15 +340,39 @@ impl PartWorkspace {
         &'a self,
         cx: &ViewCx<'a>,
     ) -> Option<iced::Element<'a, Message>> {
-        use iced::widget::container;
-
         let sizes = Self::live_sizes(cx);
         if sizes.is_empty() {
             return None;
         }
+        let bounds = cx.viewport.bounds();
+        let world_per_px = cx
+            .viewport
+            .state
+            .plugin_state::<ModelingViewportState>()
+            .map(|s| f64::from(s.camera.world_per_pixel(bounds.height.max(1.0))))?;
+        let layers = if dimension_layout::joined(&sizes, world_per_px) {
+            self.joined_size_layer(cx, &sizes, world_per_px)
+                .into_iter()
+                .collect()
+        } else {
+            self.size_layers(cx, &sizes)
+        };
+        Some(
+            iced::widget::stack(layers)
+                .width(iced::Length::Fill)
+                .height(iced::Length::Fill)
+                .into(),
+        )
+    }
+
+    /// One pill per size, each beside its ruler.
+    fn size_layers<'a>(
+        &'a self,
+        cx: &ViewCx<'a>,
+        sizes: &[LiveSize],
+    ) -> Vec<iced::Element<'a, Message>> {
         let rulers: Vec<&Ruler> = sizes.iter().filter_map(|s| s.ruler.as_ref()).collect();
         let mut spots = Self::live_size_spots(cx, &rulers).into_iter();
-        let bounds = cx.viewport.bounds();
         let pill_height = icara::density::height(icara::VALUE_BOX_HEIGHT);
         let row = pill_height + ROW_GAP_PX;
         let mut layers = vec![];
@@ -354,34 +398,149 @@ impl PartWorkspace {
             } else {
                 0.0
             };
-            let left = (at.x + offset.x).min(bounds.width - width).max(0.0);
-            let top = (at.y + offset.y)
-                .min(bounds.height - pill_height - below)
-                .max(0.0);
-            layers.push(
-                container(icara::shield(content))
-                    .padding(iced::Padding {
-                        top,
-                        left,
-                        right: 0.0,
-                        bottom: 0.0,
-                    })
-                    .into(),
-            );
+            layers.push(Self::size_layer(
+                cx,
+                content,
+                at + offset,
+                width,
+                pill_height + below,
+            ));
         }
-        Some(
-            iced::widget::stack(layers)
-                .width(iced::Length::Fill)
-                .height(iced::Length::Fill)
+        layers
+    }
+
+    /// Both sizes of a rectangle too small for its own pills in one pill beside its first point.
+    fn joined_size_layer<'a>(
+        &'a self,
+        cx: &ViewCx<'a>,
+        sizes: &[LiveSize],
+        world_per_px: f64,
+    ) -> Option<iced::Element<'a, Message>> {
+        let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
+        let frame = state.last_sketch_frame.as_ref()?;
+        let first = sizes.first()?.origin;
+        let corner = state.tool_state.cursor.map_or(first, |c| c.pos);
+        let numbers: Vec<String> = sizes
+            .iter()
+            .map(|s| Self::value_text(cx, Unit::Millimeter, s.value))
+            .collect();
+        let unit = Self::units(cx).length.suffix();
+        let typing = self.draw_size.text.as_deref();
+        let label = format!("{} x {} {unit}", numbers[0], numbers[1]);
+        #[allow(clippy::cast_possible_truncation)]
+        let width = (dimension_layout::pill_width(&label)
+            + typing.map_or(0.0, |_| f64::from(JOINED_FIELD_WIDTH))) as f32;
+        let bounds = cx.viewport.bounds();
+        let covered =
+            dimension_layout::covered_on_plane(&state.camera, frame, &state.panel_covers, bounds);
+        let spot = dimension_layout::joined_spot(
+            first,
+            corner,
+            world_per_px,
+            (
+                f64::from(width),
+                dimension_layout::pill_height_px(state.touch_density),
+            ),
+            &covered,
+        );
+        let center = Self::sketch_to_screen(cx, spot)?;
+        let part = |i: usize| -> iced::Element<'a, Message> {
+            let target = i == self.draw_size.target;
+            typing.filter(|_| target).map_or_else(
+                || {
+                    icara::joined_value(
+                        numbers[i].clone(),
+                        target && typing.is_none(),
+                        Message::DrawSize(DrawSizeMessage::Edit(i)),
+                    )
+                },
+                |text| {
+                    icara::system_keyboard(
+                        icara::inline_text(
+                            DRAW_SIZE_FIELD,
+                            text,
+                            |text| Message::DrawSize(DrawSizeMessage::Text(text)),
+                            Message::DrawSize(DrawSizeMessage::Submit),
+                        )
+                        .width(JOINED_FIELD_WIDTH),
+                        text,
+                    )
+                },
+            )
+        };
+        let pill = icara::joined_pill([
+            part(0),
+            iced::widget::text("x")
+                .size(icara::theme::TEXT_SMALL)
                 .into(),
-        )
+            part(1),
+            iced::widget::text(unit)
+                .size(icara::theme::TEXT_SMALL)
+                .into(),
+        ]);
+        let pill = icara::tooltip(pill, "Width x Height");
+        let content = if typing.is_some() {
+            icara::commit_outside(
+                pill,
+                Message::DrawSize(DrawSizeMessage::Keep),
+                Message::DrawSize(DrawSizeMessage::Cancel),
+            )
+        } else {
+            pill
+        };
+        let pill_height = icara::density::height(icara::VALUE_BOX_HEIGHT);
+        let top_left = center - iced::Vector::new(width / 2.0, pill_height / 2.0);
+        Some(Self::size_layer(cx, content, top_left, width, pill_height))
+    }
+
+    /// `content` at `top_left`, moved inside the view by its `width` and the `height` it needs
+    /// below, against the right edge where its measured width decides, so it never wraps.
+    fn size_layer<'a>(
+        cx: &ViewCx<'a>,
+        content: iced::Element<'a, Message>,
+        top_left: iced::Point,
+        width: f32,
+        height: f32,
+    ) -> iced::Element<'a, Message> {
+        use iced::widget::container;
+        let bounds = cx.viewport.bounds();
+        let top = top_left.y.min(bounds.height - height).max(0.0);
+        let left = top_left.x.max(0.0);
+        let layer = container(icara::shield(content)).padding(iced::Padding {
+            top,
+            left: if left + width > bounds.width {
+                0.0
+            } else {
+                left
+            },
+            right: 0.0,
+            bottom: 0.0,
+        });
+        if left + width > bounds.width {
+            layer
+                .width(iced::Length::Fill)
+                .align_x(iced::alignment::Horizontal::Right)
+                .into()
+        } else {
+            layer.into()
+        }
     }
 
     /// The sizes of the shape following the cursor and what is typed, for the debug driver.
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn draw_size_dump(&self, cx: &ViewCx<'_>) -> String {
         let typed = Self::held_sizes(cx);
-        let sizes: Vec<String> = Self::live_sizes(cx)
+        let live = Self::live_sizes(cx);
+        let bounds = cx.viewport.bounds();
+        let joined = cx
+            .viewport
+            .state
+            .plugin_state::<ModelingViewportState>()
+            .is_some_and(|s| {
+                let world_per_px = s.camera.world_per_pixel(bounds.height.max(1.0));
+                dimension_layout::joined(&live, f64::from(world_per_px))
+            });
+        let sizes: Vec<String> = live
             .iter()
             .zip(typed)
             .map(|(s, typed)| {
@@ -394,7 +553,7 @@ impl PartWorkspace {
             })
             .collect();
         format!(
-            "target={} text={:?} sizes=[{}]",
+            "target={} text={:?} sizes=[{}] joined={joined}",
             self.draw_size.target,
             self.draw_size.text,
             sizes.join(", ")

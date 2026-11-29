@@ -287,6 +287,7 @@ fn dimension_strokes(
         &state.drag_radii,
         f64::from(world_per_px),
         &state.dimension_widths,
+        dimension_layout::pill_height_px(state.touch_density),
         state.dimension_drag.and_then(|d| Some((d.id, d.at?))),
         covered,
         &state.dimension_spots,
@@ -338,15 +339,17 @@ fn dimension_strokes(
             world_per_px,
         ));
     }
-    let rulers: Vec<_> = state
-        .tool_state
-        .sizes
+    let sizes = &state.tool_state.sizes;
+    let joined = dimension_layout::joined(sizes, f64::from(world_per_px));
+    let rulers: Vec<_> = sizes
         .iter()
+        .filter(|_| !joined)
         .filter_map(|s| s.ruler.as_ref())
         .collect();
     let spots = dimension_layout::ruler_spots(
         &rulers,
         f64::from(world_per_px),
+        dimension_layout::pill_height_px(state.touch_density),
         covered,
         state.tool_state.size_side,
     );

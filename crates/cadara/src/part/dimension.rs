@@ -41,7 +41,10 @@ const FIELD_OFFSET: iced::Vector = iced::Vector::new(-(FIELD_WIDTH - 63.0), -17.
 /// Where a pill showing `text` sits relative to its anchor, centered over it by its estimated width.
 #[allow(clippy::cast_possible_truncation)]
 pub fn pill_offset(text: &str) -> iced::Vector {
-    iced::Vector::new(-dimension_layout::pill_width(text) as f32 / 2.0, -12.0)
+    iced::Vector::new(
+        -dimension_layout::pill_width(text) as f32 / 2.0,
+        -icara::density::height(24.0) / 2.0,
+    )
 }
 
 const fn ruler_input_id() -> iced::widget::Id {
@@ -404,6 +407,7 @@ impl PartWorkspace {
             &state.drag_radii,
             f64::from(world_per_px),
             &state.dimension_widths,
+            dimension_layout::pill_height_px(state.touch_density),
             state.dimension_drag.and_then(|d| Some((d.id, d.at?))),
             &covered,
             &state.dimension_spots,

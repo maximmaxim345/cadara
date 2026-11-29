@@ -551,6 +551,7 @@ fn dimension_spots(
         &state.drag_radii,
         f64::from(state.camera.world_per_pixel(bounds.height.max(1.0))),
         &state.dimension_widths,
+        dimension_layout::pill_height_px(state.touch_density),
         state.dimension_drag.and_then(|d| Some((d.id, d.at?))),
         &covered,
         &state.dimension_spots,

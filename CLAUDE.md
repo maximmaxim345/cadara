@@ -406,9 +406,15 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
 - The 2-point and center rectangle and the center circle show their sizes
   while the shape follows the cursor (`ToolState::sizes`, `docs/specs/sketch.md`
   section 9): grey rulers with value pills (width and height, diameter)
-  on the rectangle's sides away from the cursor, kept apart
-  (`dimension_layout::ruler_spots`), at the first point reading 0 until
-  the cursor moves. The diameter sits outside the circle on the side away
+  on the rectangle's sides away from the cursor, each pill at the first
+  spot along and across its side, inside the shape last, clear of the other
+  pill, the panels, the suggestion bar and the view's edge
+  (`dimension_layout::ruler_spots`, sized for touch density). While both
+  sides of a rectangle are shorter on screen than a pill (`dimension_layout::joined`)
+  one joined pill "3 x 2 mm" sits diagonally beside the first point away
+  from the cursor (`dimension_layout::joined_spot`), each number its own
+  field, without rulers. Pills never wrap: one reaching past the right
+  edge sits against it. The diameter sits outside the circle on the side away
   from the cursor and holds that side once the radius reaches 10 px
   (`ToolState::size_side`), taking another only while a panel covers it. A digit nothing takes types into the first size
   (`part/draw_size.rs`), outlined in `ACCENT`, Tab moves typing to the

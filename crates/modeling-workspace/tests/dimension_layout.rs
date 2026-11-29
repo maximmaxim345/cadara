@@ -2,11 +2,41 @@ use modeling_module::operation::sketch::{
     DimensionPlacement, DistanceAxis, Point2D, Sketch, SketchConstraint, SketchEntity, SketchPoint,
 };
 use modeling_module::operation::Operation;
-use modeling_workspace::viewport::dimension_layout::{covered_on_plane, layout, place, ruler_spot};
-use modeling_workspace::viewport::ruler::{Ruler, OFFSET_PX};
+use modeling_workspace::viewport::dimension_layout::{
+    covered_on_plane, joined, joined_spot, layout as layout_sized, pill_height_px, place,
+    ruler_spot, ruler_spots, Placed,
+};
+use modeling_workspace::viewport::ruler::{Measure, Ruler, OFFSET_PX};
+use modeling_workspace::viewport::sketch_mode::LiveSize;
 use uuid::Uuid;
 
 const WORLD_PER_PX: f64 = 0.05;
+
+/// [`layout_sized`] with pills of the height they have without touch density.
+#[allow(clippy::too_many_arguments)]
+fn layout(
+    sketch: &Sketch,
+    preview: &[(Uuid, Point2D)],
+    radii: &[(Uuid, f64)],
+    world_per_px: f64,
+    widths: &[(Uuid, f64)],
+    dragged: Option<(Uuid, Point2D)>,
+    covered: &[(Point2D, Point2D)],
+    kept: &[(Uuid, usize)],
+) -> Vec<Placed> {
+    let height = pill_height_px(false);
+    layout_sized(
+        sketch,
+        preview,
+        radii,
+        world_per_px,
+        widths,
+        height,
+        dragged,
+        covered,
+        kept,
+    )
+}
 
 /// `count` rectangles of 10 by 6 in a row, each with its width and height dimensioned.
 fn rectangles(count: u128) -> Sketch {
@@ -255,4 +285,78 @@ fn a_ruler_value_under_a_cover_moves_to_the_other_side() {
     let spot = ruler_spot(&ruler, WORLD_PER_PX, &[(usual, usual)]).unwrap();
     let other = ruler.layout(None, -offset).1;
     assert!(spot.distance(other) < 1e-9, "{spot:?} is not {other:?}");
+}
+
+/// Where the live width and height of the first rectangle show with `covered` boxes.
+fn live_spots(covered: &[(Point2D, Point2D)]) -> Vec<Point2D> {
+    let sketch = rectangles(1);
+    let width = Ruler::of(&sketch, &sketch.constraints[0].1).unwrap();
+    let height = Ruler::of(&sketch, &sketch.constraints[1].1).unwrap();
+    ruler_spots(
+        &[&width, &height],
+        WORLD_PER_PX,
+        pill_height_px(false),
+        covered,
+        None,
+    )
+}
+
+#[test]
+fn live_lengths_show_on_the_side_of_their_span_away_from_the_shape() {
+    let spots = live_spots(&[]);
+    assert!(spots[0].y < 0.0, "{:?}", spots[0]);
+    assert!(spots[1].x > 10.0, "{:?}", spots[1]);
+}
+
+#[test]
+fn a_live_length_under_a_panel_moves_clear_of_it() {
+    let panel = (Point2D::new(-100.0, -2.5), Point2D::new(100.0, 0.5));
+    let spot = live_spots(&[panel])[0];
+    let half_height = pill_height_px(false) / 2.0 * WORLD_PER_PX;
+    assert!(
+        spot.y + half_height <= panel.0.y || spot.y - half_height >= panel.1.y,
+        "{spot:?} lies under the panel"
+    );
+}
+
+fn size(value: f64) -> LiveSize {
+    LiveSize {
+        name: "Width",
+        measure: Measure::Length,
+        value,
+        ruler: None,
+        origin: Point2D::new(0.0, 0.0),
+    }
+}
+
+#[test]
+fn a_rectangle_smaller_than_a_pill_both_ways_shows_its_sizes_joined() {
+    assert!(joined(&[size(3.0), size(2.0)], WORLD_PER_PX));
+    assert!(!joined(&[size(10.0), size(2.0)], WORLD_PER_PX));
+    assert!(!joined(&[size(2.0)], WORLD_PER_PX));
+}
+
+#[test]
+fn the_joined_value_sits_away_from_the_shape_and_clear_of_panels() {
+    let (first, corner) = (Point2D::new(0.0, 0.0), Point2D::new(2.0, 1.0));
+    let pill = (120.0, pill_height_px(false));
+    let spot = joined_spot(first, corner, WORLD_PER_PX, pill, &[]);
+    assert!(spot.x < 0.0 && spot.y < 0.0, "{spot:?}");
+    let panel = (Point2D::new(-100.0, -100.0), Point2D::new(100.0, 0.0));
+    let spot = joined_spot(first, corner, WORLD_PER_PX, pill, &[panel]);
+    assert!(spot.x < 0.0 && spot.y > 0.0, "{spot:?}");
+}
+
+#[test]
+fn placed_values_keep_apart_at_the_height_they_draw() {
+    let sketch = rectangles(1);
+    let world_per_px = 0.2;
+    let height = pill_height_px(true);
+    let placed = layout_sized(&sketch, &[], &[], world_per_px, &[], height, None, &[], &[]);
+    let (a, b) = (placed[0].at.unwrap(), placed[1].at.unwrap());
+    let half = |px: f64| px / 2.0 * world_per_px;
+    assert!(
+        (a.x - b.x).abs() >= 2.0 * half(84.0) || (a.y - b.y).abs() >= 2.0 * half(height),
+        "{a:?} and {b:?} overlap"
+    );
 }

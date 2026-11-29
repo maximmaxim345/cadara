@@ -547,11 +547,19 @@ Fusion 360. Other tools show no size yet.
   as grey rulers with value pills placed like a new dimension's (section
   4), clear of each other and of the panels where a side allows. A
   rectangle measures on the sides away from the cursor, so moving toward
-  a pill never pushes it away. A circle's diameter sits outside its rim
+  a pill never pushes it away. Each length's pill takes the first spot
+  along and across its side clear of the other pill, the panels, the
+  suggestion bar and the view's edge, inside the shape only when every
+  distance outside it is covered. While both sides of a
+  rectangle are shorter on screen than a pill, one joined pill
+  "3 x 2 mm" shows both sizes diagonally beside the first point, away
+  from the cursor and clear of the panels, each number typed into on its
+  own, and the rulers hide. A pill never wraps its text, one reaching
+  past the right edge sits against it. A circle's diameter sits outside its rim
   on the side away from the cursor and keeps that side once the radius
   reaches 10 px, for the same reason. It takes another side only while a
   panel covers it. Right after the first click, before the
-  cursor moves, they read 0 beside that point.
+  cursor moves, they read 0 x 0 beside that point.
 - Typing: a digit, `.` or `-` that no field takes types into the first
   value (width, diameter), which is outlined in `ACCENT` while it takes
   typing. Tab keeps what was typed and moves typing to the next value

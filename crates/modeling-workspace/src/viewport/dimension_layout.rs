@@ -4,7 +4,7 @@
 use super::camera::Camera;
 use super::picking::screen_ray;
 use super::ruler::{self, Measure, Ruler};
-use super::sketch_mode::cursor_on_plane;
+use super::sketch_mode::{cursor_on_plane, LiveSize};
 use modeling_module::operation::sketch::{
     DimensionPlacement, Point2D, ResolvedFrame, Sketch, SketchChange, SketchConstraint,
     SketchEntity,
@@ -73,10 +73,8 @@ pub fn pill_width(text: &str) -> f64 {
 /// Width of a pill whose text the application has not measured yet.
 const DEFAULT_PILL_PX: f64 = 84.0;
 
-/// Offsets from the span tried for a length nobody placed, nearest first.
-const ACROSS_PX: [f64; 10] = [
-    18.0, -18.0, 27.0, -27.0, 36.0, -36.0, 54.0, -54.0, 72.0, -72.0,
-];
+/// Pixels beyond a pill's half height tried across a length's span for its value, nearest first.
+const CLEAR_PX: [f64; 5] = [4.0, 13.0, 22.0, 40.0, 58.0];
 
 /// Positions along the span tried for a length, as fractions of the span from its middle.
 const ALONG: [f64; 3] = [0.0, 0.3, -0.3];
@@ -96,8 +94,12 @@ struct Rect {
 
 impl Rect {
     fn pill(at: Point2D, world_per_px: f64, width_px: f64) -> Self {
+        Self::pill_sized(at, world_per_px, width_px, PILL_HALF_HEIGHT_PX)
+    }
+
+    fn pill_sized(at: Point2D, world_per_px: f64, width_px: f64, half_height_px: f64) -> Self {
         let half_width = width_px.mul_add(0.5, PILL_MARGIN_PX) * world_per_px;
-        let half_height = PILL_HALF_HEIGHT_PX * world_per_px;
+        let half_height = half_height_px * world_per_px;
         Self {
             min: Point2D::new(at.x - half_width, at.y - half_height),
             max: Point2D::new(at.x + half_width, at.y + half_height),
@@ -263,28 +265,148 @@ pub fn ruler_spot(
     (clashes(other) < clashes(ruler.layout(None, offset).1)).then_some(other)
 }
 
-/// Where the values of `rulers` sit, each like [`ruler_spot`] with the values before it covered too.
-/// A radius or diameter sits outside its rim, toward `side` (radians) where no box covers it.
+/// How high value pills are in pixels, under touch density when `touch`.
+#[must_use]
+pub const fn pill_height_px(touch: bool) -> f64 {
+    if touch {
+        TOUCH_PILL_PX
+    } else {
+        2.0 * PILL_HALF_HEIGHT_PX
+    }
+}
+
+/// Height of a value pill under touch density.
+const TOUCH_PILL_PX: f64 = 44.0;
+
+/// Where the values of the live sizes `rulers` sit, clear of the `covered` boxes and each other where a spot allows.
+///
+/// A length keeps the side of its span away from the middle of the shape until every distance
+/// there is covered. A radius or diameter sits outside its rim, toward `side` (radians).
 #[must_use]
 pub fn ruler_spots(
     rulers: &[&Ruler],
     world_per_px: f64,
+    pill_height_px: f64,
     covered: &[(Point2D, Point2D)],
     side: Option<f64>,
 ) -> Vec<Point2D> {
+    let half_height = pill_height_px / 2.0;
+    let ends = || rulers.iter().flat_map(|r| [r.from, r.to]);
+    let low = ends().reduce(|a, b| Point2D::new(a.x.min(b.x), a.y.min(b.y)));
+    let high = ends().reduce(|a, b| Point2D::new(a.x.max(b.x), a.y.max(b.y)));
+    let middle = low.zip(high).map(|(low, high)| {
+        Point2D::new(f64::midpoint(low.x, high.x), f64::midpoint(low.y, high.y))
+    });
     let mut covered = covered.to_vec();
     rulers
         .iter()
         .map(|ruler| {
             let at = side
-                .and_then(|side| outside_rim(ruler, world_per_px, &covered, side))
-                .or_else(|| ruler_spot(ruler, world_per_px, &covered))
+                .and_then(|side| outside_rim(ruler, world_per_px, half_height, &covered, side))
+                .or_else(|| live_length_spot(ruler, world_per_px, half_height, &covered, middle))
                 .unwrap_or_else(|| ruler.layout(None, ruler::OFFSET_PX * world_per_px).1);
-            let pill = Rect::pill(at, world_per_px, DEFAULT_PILL_PX);
+            let pill = Rect::pill_sized(at, world_per_px, DEFAULT_PILL_PX, half_height);
             covered.push((pill.min, pill.max));
             at
         })
         .collect()
+}
+
+/// The first spot of a length's value under none of the `covered` boxes, else the one under the
+/// fewest, trying the side of its span away from `middle` first.
+fn live_length_spot(
+    ruler: &Ruler,
+    world_per_px: f64,
+    half_height_px: f64,
+    covered: &[(Point2D, Point2D)],
+    middle: Option<Point2D>,
+) -> Option<Point2D> {
+    if ruler.measure != Measure::Length {
+        return None;
+    }
+    let away = match middle.map(|at| ruler.offset_through(at)) {
+        Some(offset) if offset > 0.0 => -1.0,
+        _ => 1.0,
+    };
+    let spots = [away, -away].into_iter().flat_map(|side: f64| {
+        CLEAR_PX.iter().flat_map(move |clear| {
+            ALONG.iter().map(move |f| {
+                ruler.placed_at(DimensionPlacement {
+                    along: Some(f * ruler.span()),
+                    across: side * (half_height_px + clear) * world_per_px,
+                })
+            })
+        })
+    });
+    least_covered(
+        spots,
+        world_per_px,
+        DEFAULT_PILL_PX,
+        half_height_px,
+        covered,
+    )
+}
+
+/// The first of `spots` whose pill lies under none of the `covered` boxes, else the one under the fewest.
+fn least_covered(
+    spots: impl IntoIterator<Item = Point2D>,
+    world_per_px: f64,
+    width_px: f64,
+    half_height_px: f64,
+    covered: &[(Point2D, Point2D)],
+) -> Option<Point2D> {
+    let mut best: Option<(usize, Point2D)> = None;
+    for at in spots {
+        let pill = Rect::pill_sized(at, world_per_px, width_px, half_height_px);
+        let count = covered
+            .iter()
+            .filter(|&&(min, max)| Rect { min, max }.overlaps(&pill))
+            .count();
+        if best.is_none_or(|(least, _)| count < least) {
+            best = Some((count, at));
+        }
+        if count == 0 {
+            break;
+        }
+    }
+    best.map(|(_, at)| at)
+}
+
+/// Whether the two sizes of a rectangle show in one joined value, while both are shorter on screen than a pill.
+#[must_use]
+pub fn joined(sizes: &[LiveSize], world_per_px: f64) -> bool {
+    sizes.len() == 2
+        && sizes
+            .iter()
+            .all(|size| size.value < DEFAULT_PILL_PX * world_per_px)
+}
+
+/// Pixels between the joined value and the shape's first point.
+const JOINED_GAP_PX: f64 = 6.0;
+
+/// Where the joined value of `width_px` sits beside the shape's first point `first`: diagonally
+/// away from its other corner `corner` where no `covered` box or the shape lies, else under the fewest.
+#[must_use]
+pub fn joined_spot(
+    first: Point2D,
+    corner: Point2D,
+    world_per_px: f64,
+    (width_px, height_px): (f64, f64),
+    covered: &[(Point2D, Point2D)],
+) -> Point2D {
+    let half_height = height_px / 2.0;
+    let away = |d: f64| if d > 0.0 { -1.0_f64 } else { 1.0 };
+    let (sx, sy) = (away(corner.x - first.x), away(corner.y - first.y));
+    let dx = width_px.mul_add(0.5, JOINED_GAP_PX) * world_per_px;
+    let dy = (half_height + JOINED_GAP_PX) * world_per_px;
+    let shape = (
+        Point2D::new(first.x.min(corner.x), first.y.min(corner.y)),
+        Point2D::new(first.x.max(corner.x), first.y.max(corner.y)),
+    );
+    let covered: Vec<_> = covered.iter().copied().chain([shape]).collect();
+    let spots = [(sx, sy), (sx, -sy), (-sx, sy), (-sx, -sy)]
+        .map(|(x, y): (f64, f64)| Point2D::new(x.mul_add(dx, first.x), y.mul_add(dy, first.y)));
+    least_covered(spots, world_per_px, width_px, half_height, &covered).unwrap_or(spots[0])
 }
 
 /// The spot of a radius or diameter value whose pill clears its circle, the
@@ -292,6 +414,7 @@ pub fn ruler_spots(
 fn outside_rim(
     ruler: &Ruler,
     world_per_px: f64,
+    half_height_px: f64,
     covered: &[(Point2D, Point2D)],
     side: f64,
 ) -> Option<Point2D> {
@@ -307,12 +430,12 @@ fn outside_rim(
     let half_width = DEFAULT_PILL_PX.mul_add(0.5, PILL_MARGIN_PX);
     let spot = |angle: f64| {
         let (sin, cos) = angle.sin_cos();
-        let clear = half_width.mul_add(cos.abs(), PILL_HALF_HEIGHT_PX * sin.abs()) + RIM_PX[0];
+        let clear = half_width.mul_add(cos.abs(), half_height_px * sin.abs()) + RIM_PX[0];
         let r = clear.mul_add(world_per_px, radius);
         Point2D::new(r.mul_add(cos, center.x), r.mul_add(sin, center.y))
     };
     let clashes = |angle: f64| {
-        let pill = Rect::pill(spot(angle), world_per_px, DEFAULT_PILL_PX);
+        let pill = Rect::pill_sized(spot(angle), world_per_px, DEFAULT_PILL_PX, half_height_px);
         covered
             .iter()
             .filter(|&&(min, max)| Rect { min, max }.overlaps(&pill))
@@ -334,6 +457,7 @@ fn candidates(
     ruler: &Ruler,
     stored: Option<DimensionPlacement>,
     world_per_px: f64,
+    half_height_px: f64,
 ) -> Vec<Point2D> {
     match (ruler.measure, stored) {
         (Measure::Length, Some(placement)) if placement.along.is_none() => SLIDE
@@ -346,8 +470,9 @@ fn candidates(
             })
             .collect(),
         (_, Some(placement)) => vec![ruler.placed_at(placement)],
-        (Measure::Length, None) => ACROSS_PX
+        (Measure::Length, None) => CLEAR_PX
             .iter()
+            .flat_map(|clear| [1.0, -1.0].map(|side| side * (half_height_px + clear)))
             .flat_map(|across| {
                 ALONG.iter().map(move |f| {
                     ruler.placed_at(DimensionPlacement {
@@ -385,7 +510,7 @@ fn candidates(
 /// Where every dimension of `sketch` shows its value.
 ///
 /// The geometry is moved to `preview` points and `radii`, `widths` holds the
-/// pixel widths of the pills, `dragged` the value being dragged and `covered`
+/// pixel widths of the pills, `pill_height_px` their height, `dragged` the value being dragged and `covered`
 /// the boxes the floating panels hide. Values the user placed stay put. The
 /// others keep their `kept` spot while it overlaps no panel, no other value
 /// and no curve. Else they take, in constraint order, the first such spot,
@@ -398,10 +523,14 @@ pub fn layout(
     radii: &[(Uuid, f64)],
     world_per_px: f64,
     widths: &[(Uuid, f64)],
+    pill_height_px: f64,
     dragged: Option<(Uuid, Point2D)>,
     covered: &[(Point2D, Point2D)],
     kept: &[(Uuid, usize)],
 ) -> Vec<Placed> {
+    let pill = |at: Point2D, width_px: f64| {
+        Rect::pill_sized(at, world_per_px, width_px, pill_height_px / 2.0)
+    };
     let width = |id: Uuid| {
         widths
             .iter()
@@ -420,7 +549,12 @@ pub fn layout(
                 }
                 _ => {
                     let ruler = ruler::of_stored(&moved, *id, constraint)?;
-                    let spots = candidates(&ruler, sketch.dimension_label(*id), world_per_px);
+                    let spots = candidates(
+                        &ruler,
+                        sketch.dimension_label(*id),
+                        world_per_px,
+                        pill_height_px / 2.0,
+                    );
                     (*id, ruler, spots)
                 }
             })
@@ -439,7 +573,7 @@ pub fn layout(
                 .first()
                 .copied()
                 .unwrap_or_else(|| ruler.layout(None, ruler::OFFSET_PX * world_per_px).1);
-            Rect::pill(at, world_per_px, width(*id))
+            pill(at, width(*id))
         })
         .collect();
     dimensions
@@ -449,7 +583,7 @@ pub fn layout(
                 (spots.first().copied(), None)
             } else {
                 let clashes = |at: Point2D| {
-                    let pill = Rect::pill(at, world_per_px, width(id));
+                    let pill = pill(at, width(id));
                     (
                         covered.iter().filter(|c| c.overlaps(&pill)).count(),
                         taken.iter().filter(|t| t.overlaps(&pill)).count()
@@ -475,7 +609,7 @@ pub fn layout(
                     best.1
                 });
                 let at = spots[spot];
-                taken.push(Rect::pill(at, world_per_px, width(id)));
+                taken.push(pill(at, width(id)));
                 (Some(at), Some(spot))
             };
             Placed {

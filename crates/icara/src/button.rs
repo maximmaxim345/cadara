@@ -6,7 +6,7 @@ use crate::theme::{
     button_style, ACCENT, ACTIVE_FILL, DANGER, DISABLED_INK, HOVER_FILL, INK, OUTLINE, RADIUS_MD,
     RADIUS_SM, TEXT_BODY, TEXT_TINY, TOOL_ICON,
 };
-use iced::widget::{button, text};
+use iced::widget::{button, container, text};
 use iced::{Background, Border, Element, Shadow};
 
 /// Pill-shaped labelled button, the default control of panels.
@@ -18,6 +18,57 @@ pub fn pill_button<'a, Message: Clone + 'a>(
         .style(|_theme, status| button_style(status, false, 1.2, RADIUS_MD))
         .padding([density::padding(4.0, density::line(TEXT_BODY)), 10.0])
         .on_press_maybe(on_press)
+}
+
+/// A pill drawn like [`pill_button`] holding `parts` in a row, such as values typed into apart.
+pub fn joined_pill<'a, Message: 'a>(
+    parts: impl IntoIterator<Item = Element<'a, Message>>,
+) -> Element<'a, Message> {
+    container(
+        iced::widget::Row::with_children(parts)
+            .spacing(2)
+            .align_y(iced::Alignment::Center),
+    )
+    .padding([2.0, 6.0])
+    .style(|_theme| {
+        let style = button_style(button::Status::Active, false, 1.2, RADIUS_MD);
+        container::Style {
+            background: style.background,
+            border: style.border,
+            text_color: Some(style.text_color),
+            shadow: style.shadow,
+            snap: false,
+        }
+    })
+    .into()
+}
+
+/// A value inside a [`joined_pill`] on one line, outlined in [`ACCENT`] when `ready` for typing.
+pub fn joined_value<'a, Message: Clone + 'a>(
+    label: impl text::IntoFragment<'a>,
+    ready: bool,
+    on_press: Message,
+) -> Element<'a, Message> {
+    let value = button(text(label).size(TEXT_BODY).wrapping(text::Wrapping::None))
+        .padding([density::padding(2.0, density::line(TEXT_BODY) + 4.0), 4.0])
+        .on_press(on_press)
+        .style(move |_theme, status| button::Style {
+            background: matches!(status, button::Status::Hovered | button::Status::Pressed)
+                .then_some(Background::Color(HOVER_FILL)),
+            text_color: INK,
+            border: if ready {
+                Border {
+                    color: ACCENT,
+                    width: 2.0,
+                    radius: RADIUS_SM.into(),
+                }
+            } else {
+                Border::default()
+            },
+            shadow: Shadow::default(),
+            snap: false,
+        });
+    crate::hit_area(value)
 }
 
 /// A [`pill_button`] whose label reads as a secondary value, in [`DISABLED_INK`].
