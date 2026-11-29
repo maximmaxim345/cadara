@@ -5,7 +5,7 @@ use crate::joint::{Joint, JointKind, Snap};
 use crate::joint_solver::{self, JointConstraint};
 use crate::session::{AssemblySession, ShownSession};
 use modeling_module::occurrence::{isometry, Occurrence};
-use modeling_module::persistent_data::BuiltModel;
+use modeling_module::persistent_data::{BuiltModel, Derived};
 use modeling_module::placement::Placement;
 use modeling_module::snap::SnapError;
 use modeling_module::topo::registry::NameRegistry;
@@ -453,6 +453,7 @@ impl BuildState {
                 images: Vec::new(),
                 bodies: Vec::new(),
                 preview: None,
+                derived: Derived::default(),
             }),
             instance_errors: self.instance_errors,
             joint_errors: self.joint_errors,

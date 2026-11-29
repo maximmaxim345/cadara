@@ -7,6 +7,8 @@ use crate::topo::registry::NameRegistry;
 use crate::walk::{axis_line, face_frame, project_edge, project_vertex};
 use nalgebra::Point3;
 use occara::shape::Shape;
+use std::any::Any;
+use std::sync::{Arc, OnceLock};
 use uuid::Uuid;
 
 /// Result of replaying all steps.
@@ -31,6 +33,68 @@ pub struct BuiltModel {
     pub bodies: Vec<crate::body::Body>,
     /// What the draft step the session previews would change.
     pub preview: Option<ToolPreview>,
+    /// What a viewer derived from this model, such as its mesh.
+    pub derived: Derived,
+}
+
+/// Data a viewer derives from a model, which a [`crate::transfer::Writer`] sends along as bytes.
+pub trait Derive: Any + Send + Sync {
+    fn to_bytes(&self) -> Vec<u8>;
+}
+
+/// What a viewer derived from a model once, kept with it, or the bytes it arrived as.
+///
+/// A clone starts empty, since a model copied to change it no longer looks like what was derived.
+#[derive(Default)]
+pub struct Derived(OnceLock<Kept>);
+
+impl Clone for Derived {
+    fn clone(&self) -> Self {
+        Self::default()
+    }
+}
+
+enum Kept {
+    Made(Arc<dyn Derive>),
+    Read(Arc<[u8]>),
+}
+
+impl Derived {
+    pub(crate) fn read(bytes: Vec<u8>) -> Self {
+        Self(OnceLock::from(Kept::Read(bytes.into())))
+    }
+
+    /// Keeps `value`, unless the model holds a derived value already.
+    pub fn set(&self, value: impl Derive) {
+        let _ = self.0.set(Kept::Made(Arc::new(value)));
+    }
+
+    /// The value kept, or the one `read` makes of the bytes it arrived as, `None` without one of type `T`.
+    pub fn get<T: Derive + Clone>(&self, read: impl FnOnce(&[u8]) -> Option<T>) -> Option<T> {
+        match self.0.get()? {
+            Kept::Made(value) => (Arc::clone(value) as Arc<dyn Any + Send + Sync>)
+                .downcast_ref::<T>()
+                .cloned(),
+            Kept::Read(bytes) => read(bytes),
+        }
+    }
+
+    pub(crate) fn to_bytes(&self) -> Option<Vec<u8>> {
+        match self.0.get()? {
+            Kept::Made(value) => Some(value.to_bytes()),
+            Kept::Read(bytes) => Some(bytes.to_vec()),
+        }
+    }
+}
+
+impl std::fmt::Debug for Derived {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self.0.get() {
+            None => "Derived(none)",
+            Some(Kept::Made(_)) => "Derived(made)",
+            Some(Kept::Read(_)) => "Derived(read)",
+        })
+    }
 }
 
 /// A named model vertex or edge projected into a sketch, as the walk resolves it once the sketch stores it.

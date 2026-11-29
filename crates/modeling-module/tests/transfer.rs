@@ -1,5 +1,5 @@
 use modeling_module::occurrence::Occurrence;
-use modeling_module::persistent_data::{BuiltModel, PersistentData};
+use modeling_module::persistent_data::{BuiltModel, Derive, PersistentData};
 use modeling_module::transfer::{ModelIndex, Reader, Writer};
 use nalgebra::Isometry3;
 use occara::shape::Shape;
@@ -75,4 +75,39 @@ fn a_source_placed_twice_reads_back_as_one_model() {
     };
     assert!(Arc::ptr_eq(&a.source, &b.source));
     assert_eq!(b.placement, Isometry3::translation(10.0, 0.0, 0.0));
+}
+
+#[derive(Clone, Debug, PartialEq)]
+struct Faces(Vec<u8>);
+
+impl Derive for Faces {
+    fn to_bytes(&self) -> Vec<u8> {
+        self.0.clone()
+    }
+}
+
+#[test]
+fn what_a_viewer_derived_reads_back_with_each_model_of_a_message() {
+    let source = two_cubes();
+    source.derived.set(Faces(vec![12, 0, 7]));
+    let place = |x: f64| Occurrence {
+        id: Uuid::new_v4(),
+        source: Arc::clone(&source),
+        placement: Isometry3::translation(x, 0.0, 0.0),
+        grounded: false,
+    };
+    let assembly = Arc::new(BuiltModel {
+        occurrences: vec![place(0.0), place(10.0)],
+        ..(*source).clone()
+    });
+    assembly.derived.set(Faces(vec![3]));
+
+    let read = round_trip(&assembly);
+
+    let faces = |model: &BuiltModel| model.derived.get(|bytes| Some(Faces(bytes.to_vec())));
+    assert_eq!(faces(&read), Some(Faces(vec![3])));
+    assert_eq!(
+        faces(&read.occurrences[0].source),
+        Some(Faces(vec![12, 0, 7]))
+    );
 }

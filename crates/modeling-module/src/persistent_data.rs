@@ -12,7 +12,9 @@ use uuid::Uuid;
 mod expressions;
 mod transaction;
 
-pub use crate::built_model::{BuiltModel, HandleAnchor, ModelProjection, PlacedImage, ToolPreview};
+pub use crate::built_model::{
+    BuiltModel, Derive, Derived, HandleAnchor, ModelProjection, PlacedImage, ToolPreview,
+};
 pub use crate::step_error::{StepError, StepWarning};
 pub use crate::walk::{WalkCache, Walking};
 pub use transaction::{Create, Delete, ModelingTransaction, Rename, RenameBody, Reorder};

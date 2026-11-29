@@ -2,10 +2,11 @@
 //!
 //! A message holds every shape of its models as the children of one kernel
 //! compound, so subshapes shared between them stay shared when read back, and
-//! the rest as JSON naming each shape by its index among those children.
+//! the rest as JSON naming each shape by its index among those children,
+//! and what a viewer derived from each model as bytes of their own.
 
 use crate::body::{Body, BodyId};
-use crate::built_model::{BuiltModel, HandleAnchor, PlacedImage, ToolPreview};
+use crate::built_model::{BuiltModel, Derived, HandleAnchor, PlacedImage, ToolPreview};
 use crate::occurrence::Occurrence;
 use crate::operation::sketch::{ResolvedFrame, Sketch};
 use crate::step_error::{StepError, StepWarning};
@@ -28,6 +29,8 @@ pub struct ModelIndex(usize);
 pub struct Writer {
     shapes: Vec<Shape>,
     models: Vec<Model>,
+    /// What a viewer derived from the written models, in model order.
+    derived: Vec<u8>,
     /// The models written, kept alive so their addresses stay theirs.
     kept: Vec<Arc<BuiltModel>>,
     /// Index in `models` of each written model, by its address.
@@ -56,7 +59,12 @@ impl Writer {
                 grounded: occurrence.grounded,
             })
             .collect();
+        let derived = model.derived.to_bytes().map(|bytes| {
+            self.derived.extend_from_slice(&bytes);
+            bytes.len()
+        });
         let written = Model {
+            derived,
             shape: self.shape(&model.shape),
             occurrences,
             names: model
@@ -123,9 +131,10 @@ impl Writer {
             all.add(shape);
         }
         let shapes = all.build().write_binary()?;
-        let mut bytes = Vec::with_capacity(8 + json.len() + shapes.len());
+        let mut bytes = Vec::with_capacity(8 + json.len() + self.derived.len() + shapes.len());
         bytes.extend_from_slice(&(json.len() as u64).to_le_bytes());
         bytes.extend_from_slice(&json);
+        bytes.extend_from_slice(&self.derived);
         bytes.extend_from_slice(&shapes);
         Ok(bytes)
     }
@@ -162,12 +171,23 @@ impl Reader {
         if rest.len() < length {
             return Err(ReadError::Short);
         }
-        let (json, shapes) = rest.split_at(length);
+        let (json, mut rest) = rest.split_at(length);
         let message: Message<T> = serde_json::from_slice(json)?;
-        let shapes = Shape::read_binary(shapes)?.children();
+        let mut derived = Vec::with_capacity(message.models.len());
+        for model in &message.models {
+            let (bytes, after) = rest
+                .split_at_checked(model.derived.unwrap_or(0))
+                .ok_or(ReadError::Short)?;
+            derived.push(model.derived.map(|_| bytes));
+            rest = after;
+        }
+        let shapes = Shape::read_binary(rest)?.children();
         let mut reader = Self { models: Vec::new() };
-        for model in message.models {
-            let model = reader.build(model, &shapes).ok_or(ReadError::Index)?;
+        for (model, derived) in message.models.into_iter().zip(derived) {
+            let mut model = reader.build(model, &shapes).ok_or(ReadError::Index)?;
+            if let Some(bytes) = derived {
+                model.derived = Derived::read(bytes.to_vec());
+            }
             reader.models.push(Arc::new(model));
         }
         Ok((reader, message.content))
@@ -248,6 +268,7 @@ impl Reader {
             images: model.images,
             bodies,
             preview,
+            derived: Derived::default(),
         })
     }
 }
@@ -261,6 +282,8 @@ struct Message<T> {
 /// A [`BuiltModel`] with shapes as indices among the message's shapes.
 #[derive(Debug, Serialize, Deserialize)]
 struct Model {
+    /// The length of the bytes a viewer derived from it.
+    derived: Option<usize>,
     shape: usize,
     occurrences: Vec<PlacedSource>,
     names: Vec<(TopoName, Vec<(usize, Fingerprint)>)>,

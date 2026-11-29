@@ -372,6 +372,7 @@ impl<'a> WalkState<'a> {
             self.body = visible.build();
         }
         BuiltModel {
+            derived: crate::built_model::Derived::default(),
             shape: self.body,
             occurrences: Vec::new(),
             names: self.names,
