@@ -109,7 +109,6 @@ impl Analysis {
             AnalysisMessage::Section(SectionMessage::Toggle | SectionMessage::Edit(_)) => {
                 !self.section_shown()
             }
-            #[cfg(not(target_arch = "wasm32"))]
             AnalysisMessage::Section(SectionMessage::OnPlane(_)) => !self.section_shown(),
             AnalysisMessage::ToggleMeasure => !self.measuring(),
             _ => false,

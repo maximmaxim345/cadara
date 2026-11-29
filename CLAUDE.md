@@ -824,7 +824,9 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   opens the panel on a new section, a double-click or the row menu (Edit,
   Show or Hide, Delete) on a saved one. The panel edits a draft: OK saves
   it and shows it, Cancel drops the changes, Esc stops picking a plane or
-  closes an unchanged panel. Picking a plane sets the offset through the
+  closes an unchanged panel. Its Plane field has the origin planes as XY,
+  XZ and YZ buttons under it like Datum's, so a plane inside the body picks
+  too. Picking a plane sets the offset through the
   middle of the box around the model built to its end, along the plane's
   normal (into the body for a face), and hides the side toward the camera,
   so the cut shows its cap like Fusion's. The row being edited greys its eye. A row

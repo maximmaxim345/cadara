@@ -6,7 +6,6 @@ use crate::analysis::{Analysis, AnalysisMessage};
 use glam::Vec3;
 use modeling_module::expression::Units;
 use modeling_module::number::Unit;
-#[cfg(not(target_arch = "wasm32"))]
 use modeling_module::operation::sketch::Plane;
 use modeling_module::persistent_data::BuiltModel;
 use modeling_module::section_view::{next_section_name, SectionChange, SectionPlane, SectionView};
@@ -129,8 +128,7 @@ pub enum SectionEscape {
 pub enum SectionMessage {
     /// The toolbar button: opens the panel on a new section, or closes the open panel.
     Toggle,
-    /// Opens the panel on a new section cutting along an origin plane.
-    #[cfg(not(target_arch = "wasm32"))]
+    /// Cuts the open panel's section along an origin plane, opening the panel on a new one while closed.
     OnPlane(Plane),
     PickPlane,
     ToggleFlip,
@@ -178,9 +176,10 @@ impl Analysis {
         match message {
             SectionMessage::Toggle if self.section_shown() => self.hide_section_panel(viewport),
             SectionMessage::Toggle => self.open_section(viewport, sections, units, None),
-            #[cfg(not(target_arch = "wasm32"))]
             SectionMessage::OnPlane(plane) => {
-                self.open_section(viewport, sections, units, None);
+                if !self.section_shown() {
+                    self.open_section(viewport, sections, units, None);
+                }
                 self.set_section_plane(viewport, SectionPlane::World(plane));
             }
             SectionMessage::Edit(id) => {
@@ -452,6 +451,21 @@ impl Analysis {
                     .then_some("This plane is no longer in the model."),
             ),
         );
+        let origin = |label, plane| {
+            icara::segment_button(
+                label,
+                panel.plane == Some(SectionPlane::World(plane)),
+                Some(message(SectionMessage::OnPlane(plane))),
+            )
+        };
+        body = body.push(icara::caption(
+            "Origin plane",
+            row![
+                origin("XY", Plane::XY),
+                origin("XZ", Plane::XZ),
+                origin("YZ", Plane::YZ),
+            ],
+        ));
         body = body.push(offset);
         body = body.push(row![icara::segment_button(
             "Flip",

@@ -371,7 +371,8 @@ points and measured distance.
 
 `msg section` (or key `v`) opens the Section Analysis panel on a new
 section, or closes the open panel keeping its section. `msg section:<xy|yz|xz>`
-opens it on a new section cut along that origin plane and `msg section:pick`
+cuts the open panel's section along that origin plane like its XY, XZ and YZ
+buttons, or opens the panel on a new section cut along it, and `msg section:pick`
 picks the plane in the view again. While it is open, `msg value:offset=<mm>`
 sets the offset, `msg flip` hides the other side, `msg section:ok` saves the
 section and `msg section:cancel` drops the panel's changes. Saved sections
