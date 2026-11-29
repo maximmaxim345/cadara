@@ -175,8 +175,9 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   scroll (not a pinch) that would zoom past a wheel line zooms by whole
   lines instead, one per 100 px, since a browser sends a wheel notch, or
   several merged, as one large pixel scroll. Touch: one
-  finger pans, two fingers orbit with their midpoint (`TOUCH_ORBIT_RATE`,
-  half a phone screen turns about half a turn), zoom with their distance
+  finger pans, two fingers orbit with their midpoint
+  (`navigation::touch_orbit_rate`, half the view's shorter side turns half
+  a turn, so a phone and a tablet feel the same), zoom with their distance
   and roll the view about their midpoint with their twist (8 px, 4 % and
   7 degree dead zones), a third finger cancels and restores the camera. An
   orbit turns as the view looked before its roll, and a view cube click,

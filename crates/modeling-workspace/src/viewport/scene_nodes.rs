@@ -8,8 +8,8 @@ use super::{
     dimension_layout,
     gesture::{Gesture, GestureKind, PointerKind},
     navigation::{
-        end_orbit, fit_if_covered, fit_new_body, navigate, orbit, pan, roll, update_pivot_dot,
-        view_cube_gesture, zoom, ORBIT_RATE, TOUCH_ORBIT_RATE,
+        end_orbit, fit_if_covered, fit_new_body, navigate, orbit, pan, roll, touch_orbit_rate,
+        update_pivot_dot, view_cube_gesture, zoom, ORBIT_RATE,
     },
     pick_list,
     reference_images::ImageDrawData,
@@ -438,7 +438,11 @@ pub fn run(
                 orbit(
                     &mut state,
                     delta,
-                    if touch { TOUCH_ORBIT_RATE } else { ORBIT_RATE },
+                    if touch {
+                        touch_orbit_rate(event.bounds)
+                    } else {
+                        ORBIT_RATE
+                    },
                     begins.then_some(at),
                     mesh,
                     event.bounds,

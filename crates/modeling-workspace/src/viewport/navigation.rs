@@ -17,8 +17,10 @@ const VIEW_ANIMATION: Duration = Duration::from_millis(350);
 pub const PIVOT_DOT_AFTER: Duration = Duration::from_millis(300);
 /// Orbit radians per pixel of pointer travel.
 pub(super) const ORBIT_RATE: f32 = 0.003;
-/// Orbit radians per pixel of two fingers' travel, so half a phone screen turns about half a turn.
-pub(super) const TOUCH_ORBIT_RATE: f32 = 0.016;
+/// Orbit radians per pixel of two fingers' travel, so half the shorter side of `bounds` turns half a turn.
+pub(super) fn touch_orbit_rate(bounds: iced::Rectangle) -> f32 {
+    std::f32::consts::TAU / bounds.width.min(bounds.height).max(1.0)
+}
 /// Orbit radians per pixel of a drag on the view cube, faster than a drag
 /// in the view since the cube is small.
 const CUBE_ORBIT_RATE: f32 = 0.01;
