@@ -1,3 +1,4 @@
+use assembly_module::assembly::{AssemblyTransaction, InstanceChange};
 use assembly_module::build::SourceError;
 use assembly_module::session::{AssemblyDraft, DraftItem, DraftOrigin, SessionChange};
 use assembly_module::AssemblyModule;
@@ -206,6 +207,38 @@ fn shown_includes_the_open_draft_and_built_leaves_it_out() {
         2
     );
     assert_eq!(cache.built(&view, table).unwrap().occurrences.len(), 1);
+}
+
+#[test]
+fn undo_inside_an_assembly_draft_reuses_the_build_it_returns_to() {
+    let (mut f, [leg, _, table]) = table();
+    let place = |x| {
+        SessionChange::EditDraft(AssemblyTransaction::EditInstance {
+            id: Uuid::from_u128(TABLE),
+            change: InstanceChange::SetPlacement(instance(TABLE, leg, x).placement),
+        })
+    };
+    f.session::<AssemblyModule>(
+        table,
+        SessionChange::OpenDraft(AssemblyDraft {
+            item: DraftItem::Instance(instance(TABLE, leg, 5.0)),
+            origin: DraftOrigin::New,
+            preview: true,
+            history: vec![],
+            redo: vec![],
+        }),
+    );
+    f.session::<AssemblyModule>(table, SessionChange::CheckpointDraft);
+    f.session::<AssemblyModule>(table, place(7.0));
+    let cache = ModelCache::new();
+    let typed = assembly(cache.shown(&f.view(), table));
+    f.session::<AssemblyModule>(table, SessionChange::CheckpointDraft);
+    f.session::<AssemblyModule>(table, place(9.0));
+    f.session::<AssemblyModule>(table, SessionChange::UndoDraft);
+    assert!(Arc::ptr_eq(
+        &typed,
+        &assembly(cache.shown(&f.view(), table))
+    ));
 }
 
 #[test]

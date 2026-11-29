@@ -7,9 +7,9 @@
 //! instance, thumbnail and export that shows them.
 //!
 //! An entry stays valid while the data its build read through a
-//! [`project::TrackedProjectView`] is unchanged, a part's session holds
-//! what its shown build used, and the entries of the sources it placed
-//! still hold what it used.
+//! [`project::TrackedProjectView`] is unchanged, its session holds what a
+//! shown build used, and the entries of the sources it placed still hold
+//! what it used.
 
 mod inputs;
 mod reads;
@@ -18,7 +18,7 @@ use assembly_module::build::{BuiltAssembly, SourceError};
 use assembly_module::AssemblyModule;
 use inputs::{Chain, Inputs};
 use modeling_module::persistent_data::BuiltModel;
-use modeling_module::session_data::{Rollback, ShownSession};
+use modeling_module::session_data::Rollback;
 use modeling_module::ModelingModule;
 use project::{CacheValidator, DataId, ProjectView, TrackedProjectView};
 use reads::Read;
@@ -254,25 +254,29 @@ fn drop_oldest(entries: &mut HashMap<(DataId, Build), Vec<Entry>>) {
 
 fn build_data(tracked: &TrackedProjectView, data: DataId, build: Build, inputs: &Inputs) -> Built {
     inputs.note(Read::Data(data));
-    if build == Build::Shown {
+    let session = if build == Build::Shown {
         inputs.note(Read::Session(data));
-    }
+        shown_session(tracked.untracked(), data)
+    } else {
+        None
+    };
     if let Some(part) = tracked.open_data_by_id::<ModelingModule>(data) {
-        let session = (build == Build::Shown)
-            .then(|| part_session(tracked.untracked(), data))
-            .flatten();
-        let model = session.map_or_else(
-            || part.persistent().build_with(inputs),
-            |session| part.persistent().build_shown(session, inputs),
-        );
+        let model = if let Some(Session::Part(session)) = session {
+            part.persistent().build_shown(session, inputs)
+        } else {
+            part.persistent().build_with(inputs)
+        };
         return Ok(Shown::Part(Arc::new(model)));
     }
     let assembly = tracked
         .open_data_by_id::<AssemblyModule>(data)
         .ok_or(SourceError::Missing)?;
-    let session = (build == Build::Shown).then(|| *assembly.session_data());
+    let session = match session {
+        Some(Session::Assembly(session)) => Some(session),
+        _ => None,
+    };
     Ok(Shown::Assembly(Arc::new(
-        assembly.persistent().build(session, inputs),
+        assembly.persistent().build_shown(session, inputs),
     )))
 }
 
@@ -300,7 +304,8 @@ fn holds(
 ) -> bool {
     if entry.looped
         || !entry.validator.is_cache_valid(&entry.view, view)
-        || (key.1 == Build::Shown && part_session(&entry.view, key.0) != part_session(view, key.0))
+        || (key.1 == Build::Shown
+            && shown_session(&entry.view, key.0) != shown_session(view, key.0))
     {
         return false;
     }
@@ -318,13 +323,19 @@ fn holds(
     })
 }
 
-/// What a shown build of part `data` reads of its session, which leaves out the draft's undo history.
-fn part_session(view: &ProjectView, data: DataId) -> Option<ShownSession<'_>> {
-    Some(
-        view.open_data_by_id::<ModelingModule>(data)?
-            .session_data
-            .shown(),
-    )
+/// What a shown build reads of a session, which leaves out a draft's undo history.
+#[derive(PartialEq, Eq)]
+enum Session<'a> {
+    Part(modeling_module::session_data::ShownSession<'a>),
+    Assembly(assembly_module::session::ShownSession<'a>),
+}
+
+fn shown_session(view: &ProjectView, data: DataId) -> Option<Session<'_>> {
+    if let Some(part) = view.open_data_by_id::<ModelingModule>(data) {
+        return Some(Session::Part(part.session_data.shown()));
+    }
+    let assembly = view.open_data_by_id::<AssemblyModule>(data)?;
+    Some(Session::Assembly(assembly.session_data.shown()))
 }
 
 fn shown_build(view: &ProjectView, data: DataId) -> Option<Build> {
