@@ -383,13 +383,19 @@ impl PartWorkspace {
             self.dump_value_handle(cx, lines, &s);
             let bar = self.suggestion_bar(cx);
             let selection = bar.as_ref().map(|bar| bar.label.as_str());
+            let detail = bar.as_ref().and_then(|bar| bar.detail.as_deref());
+            let picks: Vec<String> = bar
+                .iter()
+                .flat_map(|bar| &bar.picks)
+                .map(|pick| format!("{}:{:?}", pick.label, pick.state))
+                .collect();
             let labels: Vec<&str> = bar
                 .iter()
                 .flat_map(|bar| &bar.suggestions)
                 .map(|s| s.label.as_str())
                 .collect();
             lines.push(format!(
-                "debug dump suggestions: selection={selection:?} {labels:?}"
+                "debug dump suggestions: selection={selection:?} detail={detail:?} {labels:?} picks={picks:?}"
             ));
             if let Some(list) = &s.pick_list {
                 let entries = Self::candidate_labels(cx, &list.candidates);
@@ -530,6 +536,7 @@ impl PartWorkspace {
             }
             "looksright" => Message::AcceptRepair,
             "valuebox" => Message::ValueBox(crate::part::value_box::ValueBoxMessage::Edit),
+            "suggest" if arg == "done" => self.suggestion_bar(cx)?.done?,
             "suggest" => {
                 let n: usize = arg.parse().ok()?;
                 self.suggestion_bar(cx)?

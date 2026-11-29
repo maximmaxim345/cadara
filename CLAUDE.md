@@ -1012,8 +1012,7 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   fills. A tool needs its fit `Complete`. A tool with a preset, such as a
   circular pattern about a circular edge, is judged with it and also shows
   as `Partial` when it drops nothing. An empty part offers Sketch on XY, XZ
-  and YZ, sketch mode its free count (or what the next click of a drawing
-  tool gives once it has placed a point, `sketch_mode::next_click`), Finish
+  and YZ, sketch mode the sketch's name over its free count, Finish
   and extrude and Finish, and
   constraints and dimensions for two lines, two circles or a point and a
   line only when they take freedom. Its size is fixed per size class
@@ -1022,6 +1021,10 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   tiles. It shows in every document while no step dialog, sketch pattern
   dialog, Section, Insert, Move, Joint or Measure is open, greys and takes
   no presses during a drag, framing counts it as covered in every mode, and
+  an armed tool (a sketch tool, or Sketch while it picks a plane) takes
+  over its label with the tool's name and prompt (`sketch_mode::next_click`,
+  `constrain::prompt`) and its first tile with `Done`, a Constrain tool's
+  picks showing as numbered chips (`constrain::next_picks`), and
   a two-finger undo notice shows above it.
 - Esc backs out one level per press: it closes an open pick list, then
   puts back the number being typed into (its value box or dialog field), then cancels a handle drag

@@ -8,8 +8,8 @@
 use super::inference::ModelSnaps;
 use super::sketch_mode::SketchPick;
 use modeling_module::operation::sketch::{
-    axis_line, DistanceAxis, Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity, X_AXIS,
-    Y_AXIS,
+    axis_line, DistanceAxis, Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity, ORIGIN,
+    X_AXIS, Y_AXIS,
 };
 use modeling_module::operation::sketch_solve::{self, touch_point};
 use modeling_module::session_data::ConstraintKind;
@@ -536,6 +536,60 @@ pub fn prompt(kind: ConstraintKind, sketch: &Sketch, picks: &[SketchPick]) -> St
         _ => "pick a line",
     };
     format!("{}: {next}", name(kind))
+}
+
+/// What an armed constraint takes after `picks`, a noun per pick in the order it takes them.
+#[must_use]
+pub fn next_picks(
+    kind: ConstraintKind,
+    sketch: &Sketch,
+    picks: &[SketchPick],
+) -> &'static [&'static str] {
+    use ConstraintKind as K;
+    let counts = Roles::of(sketch, picks).map_or((0, 0, 0), |r| r.counts());
+    match (kind, counts) {
+        (K::Dimension, (0, 0, 0)) => &["Curve or point"],
+        (K::Dimension, (1, 0, 0)) => &["Point or line"],
+        (K::Coincident, (0, 0, 0)) => &["Point or curve", "Point or curve"],
+        (K::Coincident, (1, 0, 0)) => &["Point or curve"],
+        (K::Coincident, (0, 0, 1)) => &["Point or circle"],
+        (K::Midpoint, (0, 0, 0)) => &["Point or line", "Point or line"],
+        (K::Parallel | K::Perpendicular, (0, 0, 0)) => &["Line", "Line"],
+        (K::Equal, (0, 0, 0)) => &["Line or circle", "Line or circle"],
+        (K::Tangent, (0, 0, 0)) => &["Curve", "Circle or arc"],
+        (K::Concentric, (0, 0, 0)) => &["Circle or arc", "Circle or arc"],
+        (K::Symmetric, (0, 0, 0)) => &["Point", "Point", "Mirror line"],
+        (K::Symmetric, (1, 0, 0)) => &["Point", "Mirror line"],
+        (K::Symmetric, (0, 1, 0)) => &["Point", "Point"],
+        (K::Symmetric, (2, 0, 0)) => &["Mirror line"],
+        (K::Horizontal | K::Vertical, (0, 0, 0)) => &["Line or point"],
+        (K::Tangent, (0, 0, 1)) => &["Curve"],
+        (K::Midpoint, (1, 0, 0)) | (K::Parallel | K::Perpendicular | K::Equal, (0, 1, 0)) => {
+            &["Line"]
+        }
+        (K::Equal | K::Concentric, (0, 0, 1)) | (K::Tangent, (0, 1, 0)) => &["Circle or arc"],
+        (K::Coincident | K::Midpoint, (0, 1, 0))
+        | (K::Symmetric, (1, 1, 0))
+        | (K::Horizontal | K::Vertical, (1, 0, 0)) => &["Point"],
+        _ => &[],
+    }
+}
+
+/// What `pick` is, as a pick chip names it.
+#[must_use]
+pub fn pick_noun(sketch: &Sketch, pick: SketchPick) -> &'static str {
+    match pick {
+        SketchPick::Point(id) if id == ORIGIN => "Origin",
+        SketchPick::Point(_) => "Point",
+        SketchPick::Entity(id) if id == X_AXIS => "X axis",
+        SketchPick::Entity(id) if id == Y_AXIS => "Y axis",
+        SketchPick::Entity(id) => match sketch.entity(id) {
+            Some(SketchEntity::Line { .. }) => "Line",
+            Some(SketchEntity::Circle { .. }) => "Circle",
+            Some(SketchEntity::Arc { .. }) => "Arc",
+            _ => "Curve",
+        },
+    }
 }
 
 /// What one click does to an armed constraint's picks.

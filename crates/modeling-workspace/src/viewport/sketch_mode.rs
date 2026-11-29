@@ -303,13 +303,24 @@ pub(super) const fn drag_draws(tool: SketchTool) -> bool {
     )
 }
 
-/// What the next click of a drawing tool gives once `clicks` points of its shape are placed.
+/// What the next click of a drawing, Trim, Extend or Project tool gives once `clicks` points of its shape are placed.
 #[must_use]
 pub const fn next_click(tool: SketchTool, clicks: usize) -> Option<&'static str> {
     Some(match (tool, clicks) {
+        (SketchTool::Line, 0) => "Click the line's start",
+        (SketchTool::CenterRectangle | SketchTool::Circle, 0) => "Click the center",
+        (SketchTool::ThreePointRectangle, 0) => "Click the side's start",
+        (SketchTool::TwoPointCircle, 0) => "Click the diameter's start",
+        (SketchTool::ThreePointCircle, 0) => "Click a first point",
+        (SketchTool::CenterArc, 0) => "Click the arc's center",
+        (SketchTool::TangentArc, 0) => "Click the end of a line or arc",
+        (SketchTool::Slot, 0) => "Click the first center",
+        (SketchTool::Trim, _) => "Click the piece to trim",
+        (SketchTool::Extend, _) => "Click near the end to extend",
+        (SketchTool::Project, _) => "Click model edges or faces",
         (SketchTool::Line, 1) => "Click the line's end",
         (SketchTool::Rectangle, 1) => "Click the other corner",
-        (SketchTool::CenterRectangle, 1) => "Click a corner",
+        (SketchTool::Rectangle, 0) | (SketchTool::CenterRectangle, 1) => "Click a corner",
         (SketchTool::ThreePointRectangle, 1) => "Click the side's end",
         (SketchTool::ThreePointRectangle, 2) => "Click the depth",
         (SketchTool::Circle, 1) => "Click the rim",
@@ -320,7 +331,7 @@ pub const fn next_click(tool: SketchTool, clicks: usize) -> Option<&'static str>
             "Click the arc's end"
         }
         (SketchTool::Arc, 2) => "Click a point on the arc",
-        (SketchTool::CenterArc, 1) => "Click the arc's start",
+        (SketchTool::Arc, 0) | (SketchTool::CenterArc, 1) => "Click the arc's start",
         (SketchTool::Slot, 1) => "Click the second center",
         (SketchTool::Slot, 2) => "Click the slot's width",
         _ => return None,

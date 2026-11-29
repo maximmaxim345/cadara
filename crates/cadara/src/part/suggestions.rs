@@ -8,6 +8,7 @@ use crate::part::selection::{describe, pick_snapshot, PickSnapshot, Preselection
 use crate::part::step_kind::{step_icon, step_kind, StepKind};
 use crate::part::tool_fit::ToolFit;
 use crate::part::{Cx, Message, PartWorkspace, ViewCx};
+use icara::suggestion_bar::{PickChip, PickState};
 use icara::Icon;
 use modeling_module::body::{BodyId, PartId};
 use modeling_module::operation::extrude::RegionSelection;
@@ -20,6 +21,7 @@ use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::BuiltModel;
 use modeling_module::profile::RegionRef;
 use modeling_module::session_data::ConstraintKind;
+use modeling_module::session_data::SketchTool;
 use modeling_module::topo::name::SubshapeKind;
 use modeling_workspace::viewport::constrain::{self, Fit};
 use modeling_workspace::viewport::sketch_mode::SketchPick;
@@ -85,6 +87,8 @@ pub enum Suggest {
     Repair(Uuid),
     /// Measures the selected faces and edges.
     Measure,
+    /// Ends the armed tool the way Esc does.
+    Done,
 }
 
 /// One entry of a selection's list, shown when the selection fills it.
@@ -110,13 +114,7 @@ pub struct SuggestionCache {
     bar: Option<SuggestionBar<Message>>,
 }
 
-type SuggestionKey = (
-    PickSnapshot,
-    Vec<SketchPick>,
-    Option<BodyId>,
-    Option<Uuid>,
-    Option<std::borrow::Cow<'static, str>>,
-);
+type SuggestionKey = (PickSnapshot, Vec<SketchPick>, Option<BodyId>, Option<Uuid>);
 
 impl PartWorkspace {
     /// The selection's name and the actions the suggestion bar offers, no bar while a dialog or Measure is open.
@@ -131,7 +129,6 @@ impl PartWorkspace {
             state.sketch_selection.clone(),
             self.body_selected.clone(),
             self.tree_selected,
-            next_click(&state),
         );
         let mut cache = self.suggestion_cache.borrow_mut();
         let current = cache.view.ptr_eq(&Arc::downgrade(cx.view))
@@ -150,6 +147,13 @@ impl PartWorkspace {
             };
         }
         let mut bar = cache.bar.clone()?;
+        if let Some((label, detail, done, picks)) = self.armed(cx, &state) {
+            bar.label = label;
+            bar.detail = detail;
+            bar.done = Some(done);
+            bar.picks = picks;
+            bar.suggestions.clear();
+        }
         bar.busy = state.dragging
             || state.tool_drag
             || state.value_drag.is_some()
@@ -171,6 +175,64 @@ impl PartWorkspace {
         !dialog && !self.analysis.measuring() && !self.analysis.section_shown()
     }
 
+    /// The armed tool's name, its prompt, the message that ends it and its picks.
+    fn armed(
+        &self,
+        cx: &ViewCx<'_>,
+        state: &ModelingViewportState,
+    ) -> Option<(String, Option<String>, Message, Vec<PickChip>)> {
+        if self.plane_pick.is_some() {
+            return Some((
+                "Sketch".into(),
+                Some(tap("Click a plane or a flat face")),
+                Message::Suggest(Suggest::Done),
+                Vec::new(),
+            ));
+        }
+        let (_, sketch) = Self::active_sketch(cx)?;
+        let done = Message::Suggest(Suggest::Done);
+        match Self::session(cx).active_tool {
+            SketchTool::Select => None,
+            SketchTool::Constrain(kind) => {
+                let sketch = Self::model_picks(cx).onto(&sketch);
+                let picks = &state.constraint_picks;
+                let prompt = constrain::prompt(kind, &sketch, picks);
+                let prompt = prompt.split_once(": ").map_or(prompt.as_str(), |(_, p)| p);
+                let picked = picks.iter().map(|pick| PickChip {
+                    label: constrain::pick_noun(&sketch, *pick).into(),
+                    state: PickState::Picked,
+                });
+                let next = constrain::next_picks(kind, &sketch, picks)
+                    .iter()
+                    .enumerate()
+                    .map(|(i, noun)| PickChip {
+                        label: (*noun).into(),
+                        state: if i == 0 {
+                            PickState::Next
+                        } else {
+                            PickState::Later
+                        },
+                    });
+                Some((
+                    constrain::name(kind).into(),
+                    Some(tap(&capitalized(prompt))),
+                    done,
+                    picked.chain(next).collect(),
+                ))
+            }
+            tool => Some((
+                tool_name(tool).into(),
+                modeling_workspace::viewport::sketch_mode::next_click(
+                    tool,
+                    state.tool_state.pending.len(),
+                )
+                .map(tap),
+                done,
+                Vec::new(),
+            )),
+        }
+    }
+
     fn bar(&self, cx: &ViewCx<'_>, state: &ModelingViewportState) -> SuggestionBar<Message> {
         let (label, candidates) = self.candidates(cx, state).unwrap_or_else(|| {
             (
@@ -178,6 +240,13 @@ impl PartWorkspace {
                 Vec::new(),
             )
         });
+        let sketch = Self::draft(cx)
+            .filter(|d| Some(d.step.id) == Self::session(cx).active_sketch)
+            .filter(|_| state.sketch_selection.is_empty());
+        let (label, detail) = match sketch {
+            Some(draft) => (draft.step.name.clone(), Some(label)),
+            None => (label, None),
+        };
         let preselection = Preselection::of(state, self.body_selected.clone());
         let fits = self.tool_fits(cx);
         let suggestions: Vec<_> = candidates
@@ -186,7 +255,10 @@ impl PartWorkspace {
             .collect();
         SuggestionBar {
             label,
+            detail,
             suggestions,
+            done: None,
+            picks: Vec::new(),
             busy: false,
         }
     }
@@ -203,7 +275,7 @@ impl PartWorkspace {
                     || (!s.suppressed && s.operation.referenced_steps().contains(&id))
             });
             let (label, candidates) = sketch_candidates(&sketch, &state.sketch_selection, used);
-            return Some((next_click(state).map_or(label, Into::into), candidates));
+            return Some((label, candidates));
         }
         let picked = !state.selected.is_empty() || !state.picked_regions.is_empty();
         if !picked {
@@ -436,6 +508,7 @@ impl PartWorkspace {
                 self.update_params(cx, &DraftMessage::SetPlane(SketchPlane::World(plane)));
             }
             Suggest::Step(kind, preset) => self.add_step(cx, kind, Some(&preset)),
+            Suggest::Done => self.escape_key(cx),
             Suggest::Measure => {
                 self.update_analysis(&cx.read(), crate::analysis::AnalysisMessage::ToggleMeasure);
             }
@@ -593,12 +666,35 @@ fn closed_regions(id: Uuid, sketch: &Sketch) -> Vec<RegionRef> {
         .collect()
 }
 
-fn next_click(state: &ModelingViewportState) -> Option<std::borrow::Cow<'static, str>> {
-    modeling_workspace::viewport::sketch_mode::next_click(
-        state.last_tool,
-        state.tool_state.pending.len(),
-    )
-    .map(icara::pointer::tap_word)
+/// `prompt` naming the touch word for a finger.
+fn tap(prompt: &str) -> String {
+    icara::pointer::tap_word(prompt).into_owned()
+}
+
+fn capitalized(text: &str) -> String {
+    let mut chars = text.chars();
+    chars.next().map_or_else(String::new, |first| {
+        first.to_uppercase().chain(chars).collect()
+    })
+}
+
+/// The name of an armed sketch tool, as its button or variant reads.
+fn tool_name(tool: SketchTool) -> &'static str {
+    crate::part::draw_tools::FAMILIES
+        .iter()
+        .flatten()
+        .find(|variant| variant.tool == tool)
+        .map_or(
+            match tool {
+                SketchTool::Line => "Line",
+                SketchTool::Slot => "Slot",
+                SketchTool::Trim => "Trim",
+                SketchTool::Extend => "Extend",
+                SketchTool::Project => "Project",
+                _ => "Select",
+            },
+            |variant| variant.name,
+        )
 }
 
 const fn plane_name(plane: Plane) -> &'static str {

@@ -168,8 +168,9 @@ or, with nothing typed, accepts the pattern.
 open edge dialog.
 
 `dump` logs the suggestion bar (`debug dump suggestions:`): the selection's
-name and the tiles in order. `msg suggest:<n>` presses the n-th tile,
-counted from 1.
+name or the armed tool's, the line under it, the tiles in order and the
+armed tool's pick chips. `msg suggest:<n>` presses the n-th tile, counted
+from 1, and `msg suggest:done` presses `Done`.
 
 ## Design panel
 

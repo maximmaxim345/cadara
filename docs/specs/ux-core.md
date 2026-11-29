@@ -370,6 +370,13 @@ suggestion bar can never disagree with the toolbar.
   pattern's, Section, Insert, Move, Joint) and no Measure is open. It never
   hides for a selection, a drag, a menu or the pick list. During a drag it
   is greyed and takes no presses.
+- The label names the selection (`1 face`, `2 points`, `Extrude 1`), or the
+  state while nothing is selected (`Empty part`, `Nothing selected`, in
+  sketch mode the sketch's name with its free count).
+- While a tool is armed the label is the tool's name with its prompt under
+  it, and the first tile is `Done`. A tool that takes several picks shows
+  them as numbered chips in pick order in place of the other tiles: picked
+  ones ticked, the next one outlined in `ACCENT`.
 - Framing counts the bar as covered in every mode.
 
 ### 3.2 What it shows

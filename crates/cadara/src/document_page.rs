@@ -163,6 +163,9 @@ impl App {
         let bar = shield(icara::suggestion_bar(
             icara::SuggestionBar {
                 label: bar.label,
+                detail: bar.detail,
+                done: bar.done.map(Message::Workspace),
+                picks: bar.picks,
                 tiles: bar
                     .suggestions
                     .into_iter()

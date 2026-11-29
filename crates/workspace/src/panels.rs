@@ -80,10 +80,16 @@ impl<'a, M: 'a> Dialog<'a, M> {
 /// What the suggestion bar shows.
 #[derive(Debug, Clone)]
 pub struct SuggestionBar<M> {
-    /// The name of the selection, left of the tiles.
+    /// The name of the selection, or of the armed tool.
     pub label: String,
+    /// Under the label: the armed tool's prompt or the state of what is shown.
+    pub detail: Option<String>,
     /// Every action that fits, in order. The bar shows the first ones it has room for.
     pub suggestions: Vec<Suggestion<M>>,
+    /// Ends the armed tool, shown as the first tile.
+    pub done: Option<M>,
+    /// The armed tool's picks in pick order.
+    pub picks: Vec<icara::suggestion_bar::PickChip>,
     /// A drag runs, so the bar greys and takes no presses.
     pub busy: bool,
 }
@@ -93,6 +99,9 @@ impl<M> SuggestionBar<M> {
     pub fn map<B>(self, f: impl Fn(M) -> B) -> SuggestionBar<B> {
         SuggestionBar {
             label: self.label,
+            detail: self.detail,
+            done: self.done.map(&f),
+            picks: self.picks,
             suggestions: self
                 .suggestions
                 .into_iter()

@@ -17,7 +17,10 @@ impl AssemblyWorkspace {
         );
         Some(SuggestionBar {
             label,
+            detail: None,
             suggestions: Vec::new(),
+            done: None,
+            picks: Vec::new(),
             busy: state.dragging || state.part_drag.is_some() || state.manipulator_drag.is_some(),
         })
     }
