@@ -410,7 +410,9 @@ Extrude flow B, tool first:
    updates live.
 3. Clicking another field (for example `Up to face` for that extent) makes it
    the active field. Picks go to the active field only, and a field that
-   holds several picks adds to them when it becomes active again.
+   holds several picks adds to them when it becomes active again. A field
+   that holds one pick (`End face`) ends picking once a click fills it, so
+   the preview shows.
 
 ```
 ┌ Extrude ─────────────────────────┐
