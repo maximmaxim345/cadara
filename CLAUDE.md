@@ -421,7 +421,7 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   Unsuppress. Its row stays in place grey and struck through, without eye.
   A suppressed sketch draws nothing, a new step never binds to it and Finish
   and extrude leaves it out. A sketch only suppressed steps build from shows
-  and a new Extrude or Revolve picks its only region (`seed_only_region`).
+  and a new Extrude, Revolve or Sweep picks its only region (`seed_only_region`).
   A new step never reuses a suppressed body's part number. A new Extrude's
   mode leaves suppressed bodies out (`Draft::body_before`), an edited one
   counts them. The Delete prompt leaves suppressed users out. Editing a
@@ -1016,9 +1016,9 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   field, else into its first field when picking there keeps the preview
   (regions and sketch curves). Editing a step opens it the same way, the
   field showing what it holds. Finish and extrude picks the sketch's filled
-  regions (`Profile::filled_regions`), and an Extrude or Revolve opened
-  without regions on a sketch nothing builds from yet picks its filled
-  region when it has exactly one. A region inside an odd number of hole
+  regions (`Profile::filled_regions`), and an Extrude, Revolve or Sweep
+  opened without regions on a sketch nothing builds from yet picks its
+  filled region when it has exactly one. A region inside an odd number of hole
   loops stays out and one inside an even number (an island in a hole) is
   picked, so holes stay holes until clicked.
 - Model tools judge their fit the same way (`tool_fit::ToolFit`):

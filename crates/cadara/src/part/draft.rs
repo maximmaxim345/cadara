@@ -302,11 +302,12 @@ impl PartWorkspace {
         }
     }
 
-    /// Gives an Extrude or Revolve without profiles the single filled region of its sketch, while no step builds on that sketch.
+    /// Gives an Extrude, Revolve or Sweep without profiles the single filled region of its sketch, while no step builds on that sketch.
     fn seed_only_region(cx: &ViewCx<'_>, operation: &mut ModelingOperation) {
         let (sketch_id, regions) = match operation {
             ModelingOperation::Extrude(e) if e.faces.is_empty() => (e.sketch_id, &mut e.regions),
             ModelingOperation::Revolve(r) => (r.sketch_id, &mut r.regions),
+            ModelingOperation::Sweep(s) => (s.profile_sketch, &mut s.regions),
             _ => return,
         };
         if !matches!(regions, RegionSelection::Regions(list) if list.is_empty()) {
