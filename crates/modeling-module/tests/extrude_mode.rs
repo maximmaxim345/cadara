@@ -199,14 +199,15 @@ fn a_picked_mode_stays_through_a_flip() {
 }
 
 #[test]
-fn picking_add_or_subtract_turns_the_depth_with_the_mode() {
+fn picking_add_or_subtract_keeps_the_direction() {
+    let mut extrude = blind(-2.0, None);
+    extrude.pick_mode(ExtrudeMode::Add);
+    assert_eq!(extrude.extent, ExtrudeExtent::Blind { depth: -2.0 });
+    assert_eq!(extrude.mode(), ExtrudeMode::Add);
     let mut extrude = blind(2.0, None);
     extrude.pick_mode(ExtrudeMode::Subtract);
-    assert_eq!(extrude.extent, ExtrudeExtent::Blind { depth: -2.0 });
-    extrude.pick_mode(ExtrudeMode::Add);
     assert_eq!(extrude.extent, ExtrudeExtent::Blind { depth: 2.0 });
-    extrude.pick_mode(ExtrudeMode::NewBody);
-    assert_eq!(extrude.extent, ExtrudeExtent::Blind { depth: 2.0 });
+    assert_eq!(extrude.mode(), ExtrudeMode::Subtract);
 }
 
 #[test]
@@ -284,6 +285,40 @@ fn an_add_that_stays_inside_the_body_warns() {
             ModelingOperation::Extrude(Extrude {
                 sketch_id: Uuid::from_u128(PROFILE),
                 ..blind(depth, Some(ExtrudeMode::Add))
+            }),
+        );
+        let built = pd.build();
+        let messages: Vec<&str> = built.warnings.iter().map(|w| w.message.as_str()).collect();
+        assert_eq!(messages, warning.into_iter().collect::<Vec<_>>(), "{depth}");
+    }
+}
+
+#[test]
+fn a_cut_away_from_the_body_warns() {
+    for (depth, warning) in [
+        (
+            -0.5,
+            Some("This cut removes nothing. Press Flip to cut the other way."),
+        ),
+        (0.5, None),
+    ] {
+        let mut pd = cube();
+        add(
+            &mut pd,
+            PROFILE,
+            ModelingOperation::Sketch(rect_sketch(
+                SketchPlane::World(Plane::XY),
+                300,
+                (0.5, 0.5),
+                (1.5, 1.5),
+            )),
+        );
+        add(
+            &mut pd,
+            EXTRUDE,
+            ModelingOperation::Extrude(Extrude {
+                sketch_id: Uuid::from_u128(PROFILE),
+                ..blind(depth, Some(ExtrudeMode::Subtract))
             }),
         );
         let built = pd.build();

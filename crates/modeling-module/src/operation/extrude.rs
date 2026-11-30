@@ -116,19 +116,9 @@ impl Extrude {
         }
     }
 
-    /// Picks `mode`, turning a positive Distance depth into the body for Subtract and a negative one out of it for Add.
-    pub fn pick_mode(&mut self, mode: ExtrudeMode) {
+    /// Picks `mode`, keeping the direction the depth runs.
+    pub const fn pick_mode(&mut self, mode: ExtrudeMode) {
         self.picked_mode = Some(mode);
-        if let ExtrudeExtent::Blind { depth } = &mut self.extent {
-            let against = match mode {
-                ExtrudeMode::Add => *depth < 0.0,
-                ExtrudeMode::Subtract => *depth > 0.0,
-                ExtrudeMode::NewBody => false,
-            };
-            if against {
-                *depth = -*depth;
-            }
-        }
     }
 
     /// Changes the extent, keeping a cut the depth's sign made when the new extent has no sign.

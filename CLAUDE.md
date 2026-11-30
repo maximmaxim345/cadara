@@ -1174,10 +1174,9 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   reads a parameter keeps the mode it has then. Flip in the Extrude dialog
   (Distance only, pressed while the depth is negative) negates the depth,
   or the expression it reads, and the mode follows the new sign like Fusion
-  until one is picked, so a Flip into the body cuts. Picking Subtract turns a positive Distance depth
-  negative, into the body like Fusion's Cut, and picking Add turns a
-  negative one positive. A cut that removes nothing and an add that adds
-  nothing (all inside the body) warn in their dialog, naming Flip for a
+  until one is picked, so a Flip into the body cuts. Picking Add or
+  Subtract keeps the depth's direction. A cut that removes nothing and an
+  add that adds nothing (all inside the body) warn in their dialog, naming Flip for a
   Distance extrude. An added Extrude, Revolve, Sweep or Loft fuses only
   with the bodies it touches, and one that touches no body warns that it
   makes a separate part, in its dialog and on its Design row.

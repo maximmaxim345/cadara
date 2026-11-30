@@ -116,14 +116,9 @@ impl PartWorkspace {
                 self.clear_field(cx, *field);
             }
             DraftMessage::SetExtrudeExtent(kind) => self.set_extrude_extent(cx, *kind),
-            DraftMessage::SetExtrudeMode(mode)
-                if Self::draft(&cx.read())
-                    .is_some_and(|d| matches!(d.step.operation, ModelingOperation::Extrude(_))) =>
-            {
-                self.edit_extrude_depth(cx, |e| e.pick_mode(*mode));
-            }
             DraftMessage::SetExtrudeMode(mode) => {
                 self.edit_draft(cx, |op| match op {
+                    ModelingOperation::Extrude(e) => e.pick_mode(*mode),
                     ModelingOperation::Revolve(r) => r.mode = *mode,
                     ModelingOperation::Sweep(s) => s.mode = *mode,
                     ModelingOperation::Loft(l) => l.mode = *mode,
