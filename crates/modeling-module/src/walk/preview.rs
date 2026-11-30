@@ -81,7 +81,7 @@ impl WalkState<'_> {
     /// add up, so the view tints the step's faces instead.
     pub(super) fn preview_diff(&mut self, step: Uuid, before: &Shape) {
         if self.preview_step != Some(step)
-            || !self.diff_preview
+            || self.handle_drag
             || !self.preview.added.is_empty()
             || !self.preview.removed.is_empty()
             || body_is_empty(before)

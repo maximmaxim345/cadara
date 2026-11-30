@@ -115,7 +115,7 @@ impl PersistentData {
         draft.splice_into(&mut steps);
         let mut state = WalkState::new(sources, &steps);
         state.preview_step = draft.preview.then_some(draft.step.id);
-        state.diff_preview = !session.handle_drag;
+        state.handle_drag = session.handle_drag;
         for step in &steps {
             if step.suppressed && step.id != draft.step.id {
                 continue;
@@ -175,8 +175,8 @@ struct WalkState<'a> {
     bodies: crate::body::BodyTracker,
     /// The draft step shown as a preview, whose additions stay out of the body.
     preview_step: Option<Uuid>,
-    /// Whether the preview shows the body difference of a step that records no material itself.
-    diff_preview: bool,
+    /// Whether a drag handle of the draft is being dragged, which skips the preview's body difference.
+    handle_drag: bool,
     preview: ToolPreview,
     preview_model: PreviewModel,
     /// The bodies of [`PreviewModel::Made`], which the Parts panel lists while the draft is open.
@@ -207,7 +207,7 @@ impl<'a> WalkState<'a> {
                 steps.iter().filter_map(|s| s.part_number).collect(),
             ),
             preview_step: None,
-            diff_preview: true,
+            handle_drag: false,
             preview: ToolPreview::default(),
             preview_model: PreviewModel::None,
             preview_bodies: None,
