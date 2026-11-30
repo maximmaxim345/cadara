@@ -406,7 +406,7 @@ impl WalkState<'_> {
         ) -> Result<Vec<(Shape, NameRegistry)>, ProfileError>,
     ) {
         let Some(sketch) = self.sketch_outputs.get(&sketch_id) else {
-            self.fail(step, ProfileError::MissingSketch(feature));
+            self.fail_without(step, sketch_id, ProfileError::MissingSketch(feature));
             return;
         };
         let ChosenRegions {

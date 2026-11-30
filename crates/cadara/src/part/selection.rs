@@ -80,17 +80,26 @@ impl PickField {
             WalkError::Profile(
                 ProfileError::MissingSketch(ProfileFeature::Loft)
                 | ProfileError::MissingRegion(ProfileFeature::Loft),
-            ) => Self::Sections,
-            WalkError::Profile(
-                ProfileError::MissingSketch(_)
-                | ProfileError::MissingRegion(_)
-                | ProfileError::MissingFace,
-            ) => Self::Profiles,
+            )
+            | WalkError::InputFailed {
+                missing: ProfileError::MissingSketch(ProfileFeature::Loft),
+                ..
+            } => Self::Sections,
             WalkError::Profile(
                 ProfileError::MissingPathSketch
                 | ProfileError::MissingPath
                 | ProfileError::SweepPathCorner,
-            ) => Self::Path,
+            )
+            | WalkError::InputFailed {
+                missing: ProfileError::MissingPathSketch,
+                ..
+            } => Self::Path,
+            WalkError::Profile(
+                ProfileError::MissingSketch(_)
+                | ProfileError::MissingRegion(_)
+                | ProfileError::MissingFace,
+            )
+            | WalkError::InputFailed { .. } => Self::Profiles,
             WalkError::Hole(HoleError::Plane(_)) => Self::Centers,
             WalkError::Plane(_)
                 if matches!(

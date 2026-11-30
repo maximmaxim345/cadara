@@ -57,6 +57,14 @@ pub enum WalkError {
     Move(#[from] MoveError),
     #[error(transparent)]
     Import(#[from] ImportError),
+    /// A sketch the step builds from failed, so it gave nothing to build from.
+    #[error("{input} failed, so {step} can't build.")]
+    InputFailed {
+        input: String,
+        step: String,
+        /// The error the step would show if the sketch were missing, naming the field it fills.
+        missing: ProfileError,
+    },
 }
 
 /// Why a typed input does not evaluate.

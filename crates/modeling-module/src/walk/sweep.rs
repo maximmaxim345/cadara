@@ -21,7 +21,7 @@ impl WalkState<'_> {
             return;
         }
         let Some(path) = self.sketch_outputs.get(&s.path_sketch) else {
-            self.fail(step, ProfileError::MissingPathSketch);
+            self.fail_without(step, s.path_sketch, ProfileError::MissingPathSketch);
             return;
         };
         let Some(path_edges) = s

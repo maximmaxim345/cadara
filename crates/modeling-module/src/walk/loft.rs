@@ -17,7 +17,11 @@ impl WalkState<'_> {
         let mut sections: Vec<SketchRegion> = Vec::new();
         for sketch_id in &l.sections {
             let Some(output) = self.sketch_outputs.get(sketch_id) else {
-                self.fail(step, ProfileError::MissingSketch(ProfileFeature::Loft));
+                self.fail_without(
+                    step,
+                    *sketch_id,
+                    ProfileError::MissingSketch(ProfileFeature::Loft),
+                );
                 return;
             };
             let [region] = output.regions.as_slice() else {

@@ -4,7 +4,7 @@ use crate::inputs::{NoProject, ProjectInputs};
 use crate::operation::sketch::{Point2D, ResolvedFrame, Sketch, SketchRegion};
 use crate::operation::ModelingOperation;
 use crate::persistent_data::{ModelingTransaction, PersistentData, Step};
-use crate::step_error::{InputError, StepError, StepWarning, WalkError};
+use crate::step_error::{InputError, ProfileError, StepError, StepWarning, WalkError};
 use crate::topo::name::TopoRef;
 use crate::topo::registry::NameRegistry;
 use nalgebra::{Point3, Vector3};
@@ -435,6 +435,21 @@ impl<'a> WalkState<'a> {
             });
         }
         true
+    }
+
+    /// Fails `step`, which found no output of `input`, naming `input` when it failed and else with `missing`.
+    fn fail_without(&mut self, step: Uuid, input: Uuid, missing: ProfileError) {
+        if !self.errors.iter().any(|e| e.step == input) {
+            self.fail(step, missing);
+            return;
+        }
+        let name = |id: Uuid| self.step_names.get(&id).cloned().unwrap_or_default();
+        let error = WalkError::InputFailed {
+            input: name(input),
+            step: name(step),
+            missing,
+        };
+        self.fail(step, error);
     }
 
     /// Warns that `step` may be wrong when a sketch it builds from has errors but still gave its curves.

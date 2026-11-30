@@ -325,6 +325,23 @@ fn dead_face_reference_reports_error() {
 }
 
 #[test]
+fn an_extrude_on_a_failed_sketch_names_it() {
+    let mut pd = face_sketch_model();
+    pd.apply(ModelingTransaction::Delete(Delete {
+        id: Uuid::from_u128(EXTRUDE1),
+        name: "Extrude 1".into(),
+    }));
+    let built = pd.build();
+    let errors: Vec<String> = built
+        .errors
+        .iter()
+        .filter(|e| e.step == Uuid::from_u128(400))
+        .map(ToString::to_string)
+        .collect();
+    assert_eq!(errors, ["Step 300 failed, so Step 400 can't build."]);
+}
+
+#[test]
 fn empty_sketch_still_resolves_its_frame() {
     // The viewport needs the frame before the first entity exists,
     // otherwise nothing can ever be drawn into a fresh sketch.
