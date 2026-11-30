@@ -38,7 +38,7 @@ pub enum SourceError {
     Empty,
     #[error("The placed body no longer exists in its part.")]
     MissingBody,
-    #[error("Placing the part failed in the kernel.")]
+    #[error("The part could not be placed there. Try another placement.")]
     Placement,
 }
 

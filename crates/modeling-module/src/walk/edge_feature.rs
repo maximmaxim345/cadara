@@ -41,10 +41,12 @@ impl EdgeFeature {
         }
     }
 
-    const fn kernel_error(self) -> WalkError {
-        match self {
-            Self::Fillet { .. } => WalkError::Fillet(FilletError::Kernel),
-            Self::Chamfer { .. } => WalkError::Chamfer(ChamferError::Kernel),
+    const fn kernel_error(self, edges: usize) -> WalkError {
+        match (self, edges) {
+            (Self::Fillet { .. }, 1) => WalkError::Fillet(FilletError::KernelOnEdge),
+            (Self::Fillet { .. }, _) => WalkError::Fillet(FilletError::Kernel),
+            (Self::Chamfer { .. }, 1) => WalkError::Chamfer(ChamferError::KernelOnEdge),
+            (Self::Chamfer { .. }, _) => WalkError::Chamfer(ChamferError::Kernel),
         }
     }
 
@@ -250,7 +252,7 @@ impl WalkState<'_> {
             }
             // A handle drag rebuilds every frame, so it gets the plain text and the release the retry and the diagnosis.
             if self.handle_drag {
-                self.fail(step, feature.kernel_error());
+                self.fail(step, feature.kernel_error(edges.len()));
                 return;
             }
             let started = self.sources.now();
@@ -400,7 +402,7 @@ fn edge_feature_error(
     feature: EdgeFeature,
     time_left: &dyn Fn() -> bool,
 ) -> WalkError {
-    let kernel_error = feature.kernel_error();
+    let kernel_error = feature.kernel_error(edges.len());
     if contours.len() > DIAGNOSED_CHAINS {
         return kernel_error;
     }

@@ -155,7 +155,7 @@ fn a_fillet_failing_during_a_handle_drag_says_why_only_after_the_release() {
         .into_iter()
         .map(|e| e.error)
         .collect();
-    assert_eq!(errors, [WalkError::Fillet(FilletError::Kernel)]);
+    assert_eq!(errors, [WalkError::Fillet(FilletError::KernelOnEdge)]);
 }
 
 #[test]

@@ -216,11 +216,17 @@ pub enum ProfileError {
     SweepSelfIntersects,
     #[error("Each loft section sketch must contain exactly one region.")]
     LoftSection,
-    #[error("The loft sections are incompatible or failed in the kernel.")]
+    #[error(
+        "The loft could not be built through these sections. Try sections that are more alike."
+    )]
     LoftSections,
-    #[error("The {0} failed in the kernel.")]
+    #[error(
+        "The {0} could not be built from these profiles. Try other profiles, or fewer at once."
+    )]
     Kernel(ProfileFeature),
-    #[error("The {0} boolean failed in the kernel.")]
+    #[error(
+        "The {0} could not be combined with the body. Try a slightly different size or position."
+    )]
     Boolean(ProfileFeature),
     #[error("A subtract {0} has no body to cut from.")]
     NoBody(ProfileFeature),
@@ -314,8 +320,10 @@ pub enum FilletError {
     Corner(Corner),
     #[error("The fillet could not be built with this radius. Try a radius of {builds} or less.")]
     Smaller { builds: Length },
-    #[error("The fillet failed in the kernel. Try a smaller radius or other edges.")]
+    #[error("The fillet could not be built on these edges. Try a smaller radius, or fewer edges at once.")]
     Kernel,
+    #[error("The fillet could not be built on this edge. Try a smaller radius.")]
+    KernelOnEdge,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -340,8 +348,12 @@ pub enum ChamferError {
         "The chamfer could not be built with this distance. Try a distance of {builds} or less."
     )]
     Smaller { builds: Length },
-    #[error("The chamfer failed in the kernel. Try a smaller distance or other edges.")]
+    #[error(
+        "The chamfer could not be built on these edges. Try a smaller distance, or fewer edges at once."
+    )]
     Kernel,
+    #[error("The chamfer could not be built on this edge. Try a smaller distance.")]
+    KernelOnEdge,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -372,7 +384,7 @@ pub enum HoleError {
     Plane(#[from] PlaneError),
     #[error(transparent)]
     Extent(#[from] ExtentError),
-    #[error("The hole cut failed in the kernel.")]
+    #[error("The hole could not be cut into the body. Try another size or position.")]
     Kernel,
 }
 
@@ -390,9 +402,11 @@ pub enum PatternError {
     Plane(#[from] PlaneError),
     #[error(transparent)]
     Axis(#[from] AxisError),
-    #[error("The pattern transform failed in the kernel.")]
+    #[error("The pattern copies could not be placed. Try another axis or spacing.")]
     Transform,
-    #[error("The pattern boolean failed in the kernel.")]
+    #[error(
+        "The pattern copies could not be combined with the body. Try another spacing or count."
+    )]
     Boolean,
 }
 
@@ -400,7 +414,7 @@ pub enum PatternError {
 pub enum MoveError {
     #[error("The body to move is no longer in the model.")]
     MissingBody,
-    #[error("Moving the body failed in the kernel.")]
+    #[error("The body could not be moved there. Try another placement.")]
     Kernel,
 }
 
