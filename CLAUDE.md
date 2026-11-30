@@ -1196,6 +1196,22 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   A sketch whose closed profile (curves joined end to end without a
   branch) crosses or touches itself warns "The profile crosses itself,
   check its dimensions." (`profile::chain_crosses_itself`).
+- A fillet or chamfer on at most four chains of edges that does not build
+  names why (`walk/edge_feature.rs`): a corner it can't end at, when
+  picking the sharp edges meeting there builds, else a size that built in
+  up to three tries below the one asked for, rounded down to two digits.
+  It blames the face beside an edge only when the room that face leaves
+  lies within 1.5 times of that size and, with several chains, that edge
+  alone fails too, and names a face under 0.1 mm wide by its width. Else
+  the text says what to try. A chain of tangent edges the kernel refuses
+  from the picked edge builds once more from another of its edges. A
+  handle drag skips that retry and the diagnosis until its release, and
+  the diagnosis starts no trial build 1 s after the failure
+  (`DIAGNOSIS_TIME`). A
+  revolve whose profile crosses its axis is refused, and a shell hollows
+  only the solid holding the opened faces and fails when the result has
+  no volume, inward is not smaller, or the kernel's checks find it
+  invalid, which run last since they can crash on a solid without volume.
 - A Line chain ends, with Line still armed, on a click that closes a loop:
   on its first point or on a free end of curves joined to the line
   (`sketch_mode::closes_loop`), like Fusion. Once it drew a line its last
