@@ -49,7 +49,7 @@ impl Body {
 #[derive(Debug, Clone)]
 struct Tracked {
     body: Body,
-    /// Sorted names of the body's faces.
+    /// Sorted untwined names of the body's faces, so body ids match those saved before twins.
     faces: Vec<TopoName>,
 }
 
@@ -104,7 +104,11 @@ impl BodyTracker {
         for (index, shape) in model.solids().into_iter().enumerate() {
             let mut faces: Vec<TopoName> = shape
                 .faces()
-                .filter_map(|face| names.name_of(&Shape::from_face(&face)).cloned())
+                .filter_map(|face| {
+                    names
+                        .name_of(&Shape::from_face(&face))
+                        .map(TopoName::untwined)
+                })
                 .collect();
             faces.sort();
             faces.dedup();

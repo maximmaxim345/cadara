@@ -124,6 +124,83 @@ pub enum NameTag {
     /// Vertex. The parents are the edges meeting at it, `index` orders
     /// vertices with the same parents.
     VertexOf { index: u32 },
+    /// Subshape its step's naming rule names alike with others. The first
+    /// parent is that shared name, `index` tells the subshapes apart.
+    Twin { index: u32 },
+}
+
+impl TopoName {
+    /// This name told apart from the other subshapes it names by `index`.
+    #[must_use]
+    pub fn twin(self, index: u32) -> Self {
+        Self {
+            step: self.step,
+            kind: self.kind,
+            tag: NameTag::Twin { index },
+            parents: vec![self],
+        }
+    }
+
+    /// Whether `shared` is this name with every [`NameTag::Twin`] replaced by
+    /// its first parent, the name builds gave before twins had names of their own.
+    #[must_use]
+    pub fn untwins_to(&self, shared: &Self) -> bool {
+        if let NameTag::Twin { .. } = self.tag {
+            return self.parents.first().is_some_and(|p| p.untwins_to(shared));
+        }
+        if self.step != shared.step
+            || self.kind != shared.kind
+            || self.tag != shared.tag
+            || self.parents.len() != shared.parents.len()
+        {
+            return false;
+        }
+        // Parents sort by name, so a twin may sit elsewhere than its shared name did.
+        let mut taken = vec![false; shared.parents.len()];
+        self.parents.iter().all(|parent| {
+            let found = shared
+                .parents
+                .iter()
+                .zip(&mut taken)
+                .find(|(other, taken)| !**taken && parent.untwins_to(other));
+            found.is_some_and(|(_, taken)| {
+                *taken = true;
+                true
+            })
+        })
+    }
+
+    /// Whether this name or one of its parents is a [`NameTag::Twin`].
+    #[must_use]
+    pub fn holds_twin(&self) -> bool {
+        matches!(self.tag, NameTag::Twin { .. }) || self.parents.iter().any(Self::holds_twin)
+    }
+
+    /// This name with every [`NameTag::Twin`] replaced by its first parent and
+    /// the parents sorted, equal for every name that untwins to one shared name.
+    #[must_use]
+    pub fn untwined(&self) -> Self {
+        if let (NameTag::Twin { .. }, Some(shared)) = (&self.tag, self.parents.first()) {
+            return shared.untwined();
+        }
+        let mut parents: Vec<Self> = self.parents.iter().map(Self::untwined).collect();
+        parents.sort_unstable();
+        Self {
+            step: self.step,
+            kind: self.kind,
+            tag: self.tag.clone(),
+            parents,
+        }
+    }
+}
+
+/// `parents` untwined and sorted, so subshapes numbered among equal parents
+/// count across twins as they did when the twins shared a name.
+#[must_use]
+pub fn untwined_parents(parents: &[TopoName]) -> Vec<TopoName> {
+    let mut untwined: Vec<TopoName> = parents.iter().map(TopoName::untwined).collect();
+    untwined.sort_unstable();
+    untwined
 }
 
 /// Geometric snapshot used to repair references when a name no longer resolves.
@@ -238,6 +315,19 @@ impl GeometryKey {
 }
 
 impl Fingerprint {
+    /// The distance between the centroids plus the change of size.
+    #[must_use]
+    pub fn distance(&self, other: &Self) -> f64 {
+        let apart = self
+            .centroid
+            .iter()
+            .zip(&other.centroid)
+            .map(|(a, b)| (a - b).powi(2))
+            .sum::<f64>()
+            .sqrt();
+        apart + (self.size - other.size).abs()
+    }
+
     /// This fingerprint seen through `placement`.
     #[must_use]
     pub fn transformed(&self, placement: &nalgebra::Isometry3<f64>) -> Self {

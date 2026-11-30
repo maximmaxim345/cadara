@@ -5,9 +5,11 @@ use super::naming::{
 use super::references::choose_regions;
 use super::{body_is_empty, overlaps, point3, scaled_vector, WalkState};
 use crate::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
-use crate::operation::sketch::{merge_regions, PlaneFrame, ResolvedFrame, SketchRegion};
+use crate::operation::sketch::{
+    merge_regions, BoundaryEdge, PlaneFrame, ResolvedFrame, SketchRegion,
+};
 use crate::step_error::{ExtentError, ProfileError, ProfileFeature, StepWarning};
-use crate::topo::name::{CapSide, NameTag, SubshapeKind, TopoName, TopoRef};
+use crate::topo::name::{untwined_parents, CapSide, NameTag, SubshapeKind, TopoName, TopoRef};
 use crate::topo::registry::NameRegistry;
 use nalgebra::{Point3, Vector3};
 use occara::geom::{Direction, Transformable, Transformation, Vector};
@@ -479,16 +481,19 @@ impl FaceProfile {
     }
 }
 
-/// Pairs each item with its parents and its index among items with the same parents, keeping order.
+/// Pairs each item with its parents and its index among items whose parents untwine alike, keeping order.
 fn with_indices<T>(
     items: Vec<T>,
     parents: impl Fn(&T) -> Vec<TopoName>,
 ) -> Vec<(Vec<TopoName>, u32, T)> {
     let mut out: Vec<(Vec<TopoName>, u32, T)> = Vec::new();
+    let mut untwined: Vec<Vec<TopoName>> = Vec::new();
     for item in items {
         let key = parents(&item);
-        let index = u32::try_from(out.iter().filter(|(k, _, _)| *k == key).count())
+        let counted = untwined_parents(&key);
+        let index = u32::try_from(untwined.iter().filter(|k| **k == counted).count())
             .expect("a face has fewer than u32::MAX subshapes");
+        untwined.push(counted);
         out.push((key, index, item));
     }
     out
@@ -621,12 +626,15 @@ fn extrude_region_two_sided(
     let boundary_edges = region
         .boundary_edges
         .iter()
-        .map(|(key, edge)| {
-            let moved = op.modified(&Shape::from_edge(edge));
+        .map(|boundary| {
+            let moved = op.modified(&Shape::from_edge(&boundary.edge));
             moved
                 .first()
                 .and_then(Shape::as_edge)
-                .map(|edge| (*key, edge))
+                .map(|edge| BoundaryEdge {
+                    edge,
+                    ..boundary.clone()
+                })
                 .ok_or(OperationError)
         })
         .collect::<Result<_, _>>()?;

@@ -1,4 +1,4 @@
-use super::naming::cap_name;
+use super::naming::{boundary_name, cap_name};
 use super::sketch::ArcSpan;
 use super::WalkState;
 use crate::operation::extrude::RegionSelection;
@@ -188,23 +188,18 @@ fn sweep_region(
             continue;
         };
         let spine_sub = Shape::from_edge(&spine_edge);
-        for (boundary, edge) in &region.boundary_edges {
-            for face in op.generated_pipe(&spine_sub, &Shape::from_edge(edge)) {
+        for boundary in &region.boundary_edges {
+            for face in op.generated_pipe(&spine_sub, &Shape::from_edge(&boundary.edge)) {
                 if face.as_face().is_none() {
                     continue;
                 }
-                names.insert(
-                    TopoName {
-                        step,
-                        kind: SubshapeKind::Face,
-                        tag: NameTag::SweepSide {
-                            profile: *boundary,
-                            path,
-                        },
-                        parents: vec![],
-                    },
-                    face,
-                );
+                let name = boundary_name(boundary, |profile| TopoName {
+                    step,
+                    kind: SubshapeKind::Face,
+                    tag: NameTag::SweepSide { profile, path },
+                    parents: vec![],
+                });
+                names.insert(name, face);
             }
         }
     }

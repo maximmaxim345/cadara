@@ -1482,7 +1482,7 @@ impl PartWorkspace {
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                 s.selected
-                    .retain(|p| !model.names.resolve(&p.name).is_empty());
+                    .retain(|p| !model.names.resolve_or_twins(&p.name).is_empty());
                 s.picked_regions.retain(|(id, region)| {
                     sketch(*id).is_some_and(|sketch| {
                         !modeling_module::profile::build_profile(*id, sketch)

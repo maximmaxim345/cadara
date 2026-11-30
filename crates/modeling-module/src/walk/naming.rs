@@ -1,4 +1,4 @@
-use crate::operation::sketch::SketchRegion;
+use crate::operation::sketch::{BoundaryEdge, SketchRegion};
 use crate::topo::name::{CapSide, CurveFragmentKey, NameTag, SubshapeKind, TopoName};
 use crate::topo::registry::NameRegistry;
 use occara::shape::{Edge, Face, Shape, ShapeHistory, ShapeOperation};
@@ -33,6 +33,59 @@ pub(super) fn name_prism_caps(
     }
 }
 
+/// The name `make` gives the fragment `boundary` lies on, told apart from
+/// the edges whose fragment older builds took for the same.
+pub(super) fn boundary_name(
+    boundary: &BoundaryEdge,
+    make: impl Fn(CurveFragmentKey) -> TopoName,
+) -> TopoName {
+    boundary.twin.map_or_else(
+        || make(boundary.key),
+        |index| make(boundary.shared).twin(index),
+    )
+}
+
+/// Inserts each subshape under its name, or where several share one, under
+/// that name told apart by their place in the order of `order`, then of their centroids.
+pub(super) fn insert_told_apart<K: Ord>(
+    names: &mut NameRegistry,
+    subshapes: &[(TopoName, K, Shape)],
+) {
+    let centroids: Vec<[f64; 3]> = subshapes
+        .iter()
+        .map(|(_, _, sub)| NameRegistry::fingerprint(sub).centroid)
+        .collect();
+    for (i, (name, order, sub)) in subshapes.iter().enumerate() {
+        let twins: Vec<usize> = (0..subshapes.len())
+            .filter(|&j| subshapes[j].0 == *name)
+            .collect();
+        let name = if twins.len() > 1 {
+            let index = twins
+                .iter()
+                .filter(|&&j| {
+                    subshapes[j]
+                        .1
+                        .cmp(order)
+                        .then_with(|| apart(centroids[j], centroids[i]))
+                        .is_lt()
+                })
+                .count();
+            name.clone()
+                .twin(u32::try_from(index).expect("a step names fewer than u32::MAX subshapes"))
+        } else {
+            name.clone()
+        };
+        names.insert(name, sub.clone());
+    }
+}
+
+/// Orders points by their first coordinate that differs by more than rounding noise.
+fn apart(a: [f64; 3], b: [f64; 3]) -> std::cmp::Ordering {
+    (0..3)
+        .find(|&i| (a[i] - b[i]).abs() > 1e-6)
+        .map_or(std::cmp::Ordering::Equal, |i| a[i].total_cmp(&b[i]))
+}
+
 /// Side faces from boundary fragments and spine edges from profile vertices.
 pub(super) fn name_prism_sides_and_spines(
     names: &mut NameRegistry,
@@ -40,52 +93,91 @@ pub(super) fn name_prism_sides_and_spines(
     step: Uuid,
     region: &SketchRegion,
 ) {
-    for (boundary, edge) in &region.boundary_edges {
-        for face in op.generated(&Shape::from_edge(edge)) {
+    for boundary in &region.boundary_edges {
+        for face in op.generated(&Shape::from_edge(&boundary.edge)) {
             if face.as_face().is_none() {
                 continue;
             }
-            names.insert(
-                TopoName {
-                    step,
-                    kind: SubshapeKind::Face,
-                    tag: NameTag::ExtrudeSide {
-                        boundary: *boundary,
-                    },
-                    parents: vec![],
-                },
-                face,
-            );
+            let name = boundary_name(boundary, |boundary| TopoName {
+                step,
+                kind: SubshapeKind::Face,
+                tag: NameTag::ExtrudeSide { boundary },
+                parents: vec![],
+            });
+            names.insert(name, face);
         }
     }
-    for vertex in Shape::from_face(&region.face).vertices() {
-        let vertex = Shape::from_vertex(&vertex);
-        let mut incident: Vec<CurveFragmentKey> = region
+    let corners: Vec<Corner> = Shape::from_face(&region.face)
+        .vertices()
+        .filter_map(|vertex| Corner::of(region, Shape::from_vertex(&vertex)))
+        .collect();
+    for corner in &corners {
+        let shared = TopoName {
+            step,
+            kind: SubshapeKind::Edge,
+            tag: NameTag::ExtrudeSpineEdge {
+                incident: corner.shared,
+            },
+            parents: vec![],
+        };
+        let mut twins: Vec<&Corner> = corners
+            .iter()
+            .filter(|c| c.shared == corner.shared)
+            .collect();
+        let name = if twins.len() > 1 {
+            twins.sort_by_key(|c| c.order);
+            let index = twins
+                .iter()
+                .position(|c| c.vertex.is_same(&corner.vertex))
+                .expect("the corner is among its twins");
+            shared.twin(u32::try_from(index).expect("a face has fewer than u32::MAX vertices"))
+        } else {
+            shared
+        };
+        for spine in op.generated(&corner.vertex) {
+            if spine.as_edge().is_some() {
+                names.insert(name.clone(), spine);
+            }
+        }
+    }
+}
+
+/// A vertex of a region's face with the boundary fragments meeting there.
+struct Corner {
+    vertex: Shape,
+    /// The sorted pair of `shared` keys meeting there, which names its spine.
+    shared: [CurveFragmentKey; 2],
+    /// Orders corners with the same `shared` pair: the pair of true keys, then
+    /// whether the corner ends the first fragment's edge.
+    order: ([CurveFragmentKey; 2], bool),
+}
+
+impl Corner {
+    fn of(region: &SketchRegion, vertex: Shape) -> Option<Self> {
+        let mut incident: Vec<&BoundaryEdge> = region
             .boundary_edges
             .iter()
-            .filter(|(_, e)| edge_touches_vertex(e, &vertex))
-            .map(|(k, _)| *k)
+            .filter(|b| edge_touches_vertex(&b.edge, &vertex))
             .collect();
-        incident.sort_unstable();
-        let pair = match incident.as_slice() {
-            [] => continue,
-            [only] => [*only, *only],
-            [a, b, ..] => [*a, *b],
-        };
-        for spine in op.generated(&vertex) {
-            if spine.as_edge().is_none() {
-                continue;
+        let pair = |key: fn(&BoundaryEdge) -> CurveFragmentKey, incident: &[&BoundaryEdge]| {
+            let mut keys: Vec<CurveFragmentKey> = incident.iter().map(|b| key(b)).collect();
+            keys.sort_unstable();
+            match keys.as_slice() {
+                [] => None,
+                [only] => Some([*only, *only]),
+                [a, b, ..] => Some([*a, *b]),
             }
-            names.insert(
-                TopoName {
-                    step,
-                    kind: SubshapeKind::Edge,
-                    tag: NameTag::ExtrudeSpineEdge { incident: pair },
-                    parents: vec![],
-                },
-                spine,
-            );
-        }
+        };
+        let shared = pair(|b| b.shared, &incident)?;
+        let keys = pair(|b| b.key, &incident)?;
+        incident.sort_by_key(|b| b.key);
+        let (first, _) = incident[0].edge.endpoints();
+        let ends_first = !Shape::from_vertex(&first).is_same(&vertex);
+        Some(Self {
+            vertex,
+            shared,
+            order: (keys, ends_first),
+        })
     }
 }
 
@@ -99,20 +191,15 @@ fn name_cap_edges(
     cap: &Shape,
     side: CapSide,
 ) {
-    for (boundary, edge) in &region.boundary_edges {
-        for cap_edge in cap_edges_along(op, cap, edge) {
-            names.insert(
-                TopoName {
-                    step,
-                    kind: SubshapeKind::Edge,
-                    tag: NameTag::ExtrudeCapEdge {
-                        boundary: *boundary,
-                        side,
-                    },
-                    parents: vec![],
-                },
-                cap_edge,
-            );
+    for boundary in &region.boundary_edges {
+        for cap_edge in cap_edges_along(op, cap, &boundary.edge) {
+            let name = boundary_name(boundary, |boundary| TopoName {
+                step,
+                kind: SubshapeKind::Edge,
+                tag: NameTag::ExtrudeCapEdge { boundary, side },
+                parents: vec![],
+            });
+            names.insert(name, cap_edge);
         }
     }
 }

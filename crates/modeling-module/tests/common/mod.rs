@@ -6,9 +6,14 @@ use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
 };
 use modeling_module::operation::ModelingOperation;
-use modeling_module::persistent_data::{Create, ModelingTransaction, PersistentData};
+use modeling_module::persistent_data::{BuiltModel, Create, ModelingTransaction, PersistentData};
+use modeling_module::topo::name::{NameTag, TopoName};
 use module::DataSection;
+use occara::shape::Shape;
+use std::collections::HashMap;
 use uuid::Uuid;
+
+pub mod twin_cases;
 
 pub fn add(pd: &mut PersistentData, id: u128, operation: ModelingOperation) {
     pd.apply(ModelingTransaction::Create(Create {
@@ -86,4 +91,41 @@ pub fn cube(pd: &mut PersistentData, x0: f64, base: u128) {
             faces: Vec::new(),
         }),
     );
+}
+
+/// Asserts that no two names numbered among equal parents, also as a parent
+/// of another name, untwin alike, so a name a build gave before twins had
+/// names of their own still names one subshape.
+pub fn assert_numbered_apart(built: &BuiltModel) {
+    fn visit<'a>(name: &'a TopoName, seen: &mut HashMap<TopoName, &'a TopoName>) {
+        if matches!(
+            name.tag,
+            NameTag::EdgeBetween { .. }
+                | NameTag::VertexOf { .. }
+                | NameTag::FaceAmong { .. }
+                | NameTag::FaceExtrudeSide { .. }
+                | NameTag::FaceExtrudeCapEdge { .. }
+                | NameTag::FaceExtrudeSpineEdge { .. }
+        ) {
+            if let Some(other) = seen.insert(name.untwined(), name) {
+                assert_eq!(other, name, "two names untwin alike");
+            }
+        }
+        for parent in &name.parents {
+            visit(parent, seen);
+        }
+    }
+    let mut seen = HashMap::new();
+    let subshapes: Vec<Shape> = built
+        .shape
+        .faces()
+        .map(|f| Shape::from_face(&f))
+        .chain(built.shape.edges().map(|e| Shape::from_edge(&e)))
+        .chain(built.shape.vertices().map(|v| Shape::from_vertex(&v)))
+        .collect();
+    for sub in &subshapes {
+        if let Some(name) = built.names.name_of(sub) {
+            visit(name, &mut seen);
+        }
+    }
 }

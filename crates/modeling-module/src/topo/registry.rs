@@ -1,7 +1,8 @@
 //! Bookkeeping that maps semantic names to live subshapes during a walk.
 
 use super::name::{
-    Fingerprint, GeometryKey, NameTag, RefSelector, SubshapeKind, TopoName, TopoRef,
+    untwined_parents, Fingerprint, GeometryKey, NameTag, RefSelector, SubshapeKind, TopoName,
+    TopoRef,
 };
 use occara::shape::{CurveType, Shape, ShapeHistory, SurfaceType};
 use std::collections::HashMap;
@@ -98,6 +99,27 @@ impl NameRegistry {
         }
     }
 
+    /// Registration position of each entry, the twins of one shared name at
+    /// the first one's, so positions count as before twins had names of their own.
+    fn positions(&self) -> Vec<usize> {
+        let mut positions = Vec::with_capacity(self.entries.len());
+        let mut shared: HashMap<TopoName, (usize, &TopoName)> = HashMap::new();
+        let mut next = 0;
+        for (name, _) in &self.entries {
+            if name.holds_twin() {
+                let untwined = name.untwined();
+                if let Some((position, _)) = shared.get(&untwined).filter(|(_, n)| *n != name) {
+                    positions.push(*position);
+                    continue;
+                }
+                shared.insert(untwined, (next, name));
+            }
+            positions.push(next);
+            next += 1;
+        }
+        positions
+    }
+
     /// Geometric snapshot of a subshape: centroid, area/length/0.0 and the
     /// geometry it lies on. The bounding box center, 0.0 and
     /// [`GeometryKey::Unknown`] when the kernel can't measure it.
@@ -183,6 +205,7 @@ impl NameRegistry {
     /// Names register in timeline order, so comparing these orders solids by
     /// their oldest names, which later features on one solid leave alone.
     pub(crate) fn rank(&self, solid: &Shape) -> Vec<usize> {
+        let positions = self.positions();
         let mut rank: Vec<usize> = solid
             .faces()
             .flat_map(|f| {
@@ -195,6 +218,7 @@ impl NameRegistry {
                     .filter(move |&index| {
                         self.entries[index].1.iter().any(|s| s.shape.is_same(&face))
                     })
+                    .map(|index| positions[index])
                     .collect::<Vec<_>>()
             })
             .collect();
@@ -217,16 +241,29 @@ impl NameRegistry {
         solids.sort_by(|(a, _), (b, _)| a.cmp(b));
         let contents = ShapeMap::of(solids.iter().map(|(_, solid)| solid.clone()).enumerate());
         let solid_of = |sub: &LiveSubshape| contents.get(&sub.shape);
-        let mut pieces = Vec::new();
-        for (name, live) in &mut self.entries {
-            let mut on: Vec<(Option<usize>, LiveSubshape)> =
+        let positions = self.positions();
+        let mut on_solids: HashMap<usize, Vec<usize>> = HashMap::new();
+        let mut placed: Vec<Vec<(Option<usize>, LiveSubshape)>> = Vec::new();
+        for ((_, live), position) in self.entries.iter_mut().zip(&positions) {
+            let on: Vec<(Option<usize>, LiveSubshape)> =
                 live.drain(..).map(|l| (solid_of(&l), l)).collect();
-            let mut on_solids: Vec<usize> = on.iter().filter_map(|(s, _)| *s).collect();
-            on_solids.sort_unstable();
-            on_solids.dedup();
-            for (index, solid) in (1..).zip(on_solids.iter().skip(1)) {
+            let solids = on_solids.entry(*position).or_default();
+            solids.extend(on.iter().filter_map(|(s, _)| *s));
+            solids.sort_unstable();
+            solids.dedup();
+            placed.push(on);
+        }
+        let mut pieces = Vec::new();
+        for (((name, live), position), mut on) in
+            self.entries.iter_mut().zip(&positions).zip(placed)
+        {
+            // Twins of one shared name number their pieces by the solids of all of them.
+            for (index, solid) in (1..).zip(on_solids[position].iter().skip(1)) {
                 let (split, rest) = on.into_iter().partition(|(s, _)| *s == Some(*solid));
                 on = rest;
+                if split.is_empty() {
+                    continue;
+                }
                 pieces.push((
                     TopoName {
                         step,
@@ -374,7 +411,7 @@ impl NameRegistry {
         });
     }
 
-    /// Names each subshape after its parents, numbering those with equal parents in fingerprint order.
+    /// Names each subshape after its parents, numbering those whose parents untwine alike in fingerprint order.
     fn insert_fallbacks(
         &mut self,
         step: Uuid,
@@ -395,7 +432,7 @@ impl NameRegistry {
         unnamed.sort_by_key(|(live, _)| live.fingerprint);
         let mut seen: HashMap<Vec<TopoName>, u32> = HashMap::new();
         for (live, parents) in unnamed {
-            let index = seen.entry(parents.clone()).or_default();
+            let index = seen.entry(untwined_parents(&parents)).or_default();
             self.insert_live(
                 TopoName {
                     step,
@@ -416,21 +453,21 @@ impl NameRegistry {
     /// turn that into a step error rather than picking arbitrarily.
     #[must_use]
     pub fn resolve_all(&self, r: &TopoRef) -> Vec<&Shape> {
-        let live = self.resolve(&r.name);
+        let live = self.resolve_or_twins(&r.name);
         if live.is_empty() {
             return self.repair(r).into_iter().collect();
         }
         match r.selector {
             RefSelector::All => live.iter().map(|l| &l.shape).collect(),
             RefSelector::Fragment { index } => {
-                let mut sorted: Vec<&LiveSubshape> = live.iter().collect();
+                let mut sorted = live;
                 sorted.sort_by_key(|a| a.fingerprint);
                 sorted
                     .get(index as usize)
                     .map_or_default(|l| vec![&l.shape])
             }
             RefSelector::Single => {
-                if let [only] = live {
+                if let [only] = live.as_slice() {
                     return vec![&only.shape];
                 }
                 let scores: Vec<usize> = live
@@ -442,7 +479,7 @@ impl NameRegistry {
                     .iter()
                     .zip(&scores)
                     .filter(|(_, s)| **s == max)
-                    .map(|(l, _)| l)
+                    .map(|(l, _)| *l)
                     .collect();
                 if let [only] = best.as_slice() {
                     return vec![&only.shape];
@@ -484,17 +521,50 @@ impl NameRegistry {
         (live, unresolved)
     }
 
+    /// The live subshapes of `name`, else of the twins it once named alike, see [`TopoName::untwins_to`].
+    #[must_use]
+    pub fn resolve_or_twins(&self, name: &TopoName) -> Vec<&LiveSubshape> {
+        let live = self.resolve(name);
+        if live.is_empty() {
+            self.twins_of(name)
+        } else {
+            live.iter().collect()
+        }
+    }
+
+    /// The live subshapes of the twins `shared` named alike before they had names of their own.
+    #[must_use]
+    pub fn twins_of(&self, shared: &TopoName) -> Vec<&LiveSubshape> {
+        let mut twins: Vec<&LiveSubshape> = Vec::new();
+        for (_, live) in self
+            .entries
+            .iter()
+            .filter(|(name, _)| name != shared && name.untwins_to(shared))
+        {
+            for l in live {
+                if twins.iter().all(|t| !t.shape.is_same(&l.shape)) {
+                    twins.push(l);
+                }
+            }
+        }
+        twins
+    }
+
     fn adjacency_score(&self, candidate: &Shape, adjacency: &[TopoName]) -> usize {
         adjacency
             .iter()
-            .filter(|n| self.resolve(n).iter().any(|l| touches(candidate, &l.shape)))
+            .filter(|n| {
+                self.resolve_or_twins(n)
+                    .iter()
+                    .any(|l| touches(candidate, &l.shape))
+            })
             .count()
     }
 
     /// Whether `r`'s name is gone and its neighbors alone pick the subshape it resolves to.
     #[must_use]
     pub fn repaired_by_neighbors(&self, r: &TopoRef) -> bool {
-        self.resolve(&r.name).is_empty()
+        self.resolve_or_twins(&r.name).is_empty()
             && matches!(
                 self.by_neighbors(&self.repair_candidates(r), r).as_slice(),
                 [_]
@@ -544,7 +614,7 @@ impl NameRegistry {
             .iter()
             .map(|n| {
                 let mut vertices = Indexed::default();
-                for live in self.resolve(n) {
+                for live in self.resolve_or_twins(n) {
                     vertices.extend(subshapes_of_kind(&live.shape, SubshapeKind::Vertex));
                 }
                 vertices

@@ -1,4 +1,4 @@
-use super::naming::{face_has_edge, name_prism_caps, name_prism_sides_and_spines};
+use super::naming::{boundary_name, face_has_edge, name_prism_caps, name_prism_sides_and_spines};
 use super::WalkState;
 use crate::operation::revolve::Revolve;
 use crate::operation::sketch::SketchRegion;
@@ -81,7 +81,8 @@ fn name_full_turn_rings(
     region: &SketchRegion,
     solid: &Shape,
 ) {
-    for (boundary, edge) in &region.boundary_edges {
+    for boundary in &region.boundary_edges {
+        let edge = &boundary.edge;
         if !op.generated(&Shape::from_edge(edge)).is_empty() {
             continue;
         }
@@ -103,17 +104,13 @@ fn name_full_turn_rings(
             let bounded = circles.iter().all(|circle| face_has_edge(&face, circle));
             let face = Shape::from_face(&face);
             if bounded && names.name_of(&face).is_none() {
-                names.insert(
-                    TopoName {
-                        step,
-                        kind: SubshapeKind::Face,
-                        tag: NameTag::ExtrudeSide {
-                            boundary: *boundary,
-                        },
-                        parents: vec![],
-                    },
-                    face,
-                );
+                let name = boundary_name(boundary, |boundary| TopoName {
+                    step,
+                    kind: SubshapeKind::Face,
+                    tag: NameTag::ExtrudeSide { boundary },
+                    parents: vec![],
+                });
+                names.insert(name, face);
             }
         }
     }

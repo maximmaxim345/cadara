@@ -2666,6 +2666,7 @@ dependencies = [
  "occara",
  "project",
  "serde",
+ "serde_json",
  "sketch-solver",
  "thiserror 2.0.18",
  "uuid",

@@ -1378,7 +1378,19 @@ pub struct SketchRegion {
     pub outer: Wire,
     /// Boundary edges of `face` attributed to their profile fragments, the
     /// source of extrude side-face naming, in the sketch's entity creation order.
-    pub boundary_edges: Vec<(CurveFragmentKey, Edge)>,
+    pub boundary_edges: Vec<BoundaryEdge>,
+}
+
+/// One edge of a region's face and the profile fragment it lies on.
+#[derive(Debug, Clone)]
+pub struct BoundaryEdge {
+    pub key: CurveFragmentKey,
+    /// The key of the first fragment with the edge's centroid, which concentric
+    /// circles share. Names built from it stay those older builds gave.
+    pub shared: CurveFragmentKey,
+    /// The edge's place among the edges with its `shared` key, `None` when it is the only one.
+    pub twin: Option<u32>,
+    pub edge: Edge,
 }
 
 /// Error computing the enclosed regions of a sketch.
@@ -1721,42 +1733,64 @@ fn build_sketch_region(
     let hole_refs: Vec<&Wire> = holes.iter().collect();
     let face = Face::from_wires(&outer, &hole_refs).map_err(|_| ComputeRegionsError::Face)?;
     // Attribute the built face's own edges (the subshapes extrude history
-    // will report on) to their source fragments by centroid.
-    let built: Vec<(CurveFragmentKey, Edge)> = outer_edges
-        .into_iter()
-        .chain(hole_edges.into_iter().flatten())
+    // will report on) to their source fragments by centroid and length.
+    let built: Vec<(CurveFragmentKey, [f64; 3], f64)> = outer_edges
+        .iter()
+        .chain(hole_edges.iter().flatten())
+        .filter_map(|(key, edge)| {
+            let (centroid, length) = edge.centroid_and_length()?;
+            Some((*key, centroid, length))
+        })
         .collect();
-    let mut boundary_edges: Vec<(CurveFragmentKey, Edge)> = face
+    let same = |a: f64, b: f64| (a - b).abs() < 1e-9;
+    let mut boundary_edges: Vec<BoundaryEdge> = face
         .edges()
         .enumerate()
         .map(|(index, edge)| {
-            let c = edge.centroid();
-            let key = built
+            let measured = edge.centroid_and_length();
+            let at: Vec<&(CurveFragmentKey, [f64; 3], f64)> = built
                 .iter()
-                .find(|(_, b)| match (&c, b.centroid()) {
-                    (Some(c), Some(bc)) => {
-                        (bc.x() - c.x()).abs() < 1e-9
-                            && (bc.y() - c.y()).abs() < 1e-9
-                            && (bc.z() - c.z()).abs() < 1e-9
-                    }
-                    _ => false,
-                })
-                .map_or_else(
-                    || CurveFragmentKey {
-                        entity: Uuid::nil(),
-                        start: FragmentStart::Cut {
-                            by: Uuid::nil(),
-                            nth: u32::try_from(index)
-                                .expect("a face has fewer than u32::MAX edges"),
-                        },
+                .filter(|(_, c, _)| measured.is_some_and(|(m, _)| (0..3).all(|i| same(m[i], c[i]))))
+                .collect();
+            let shared = at.first().map_or_else(
+                || CurveFragmentKey {
+                    entity: Uuid::nil(),
+                    start: FragmentStart::Cut {
+                        by: Uuid::nil(),
+                        nth: u32::try_from(index).expect("a face has fewer than u32::MAX edges"),
                     },
-                    |(k, _)| *k,
-                );
-            (key, edge)
+                },
+                |(k, _, _)| *k,
+            );
+            let key = at
+                .iter()
+                .find(|(_, _, l)| measured.is_some_and(|(_, m)| same(m, *l)))
+                .map_or(shared, |(k, _, _)| *k);
+            BoundaryEdge {
+                key,
+                shared,
+                twin: None,
+                edge,
+            }
         })
         .collect();
+    let mut twins: Vec<usize> = Vec::new();
+    for i in 0..boundary_edges.len() {
+        let shared = boundary_edges[i].shared;
+        twins.clear();
+        twins.extend((0..boundary_edges.len()).filter(|&j| boundary_edges[j].shared == shared));
+        if twins.len() > 1 {
+            twins.sort_by_key(|&j| (boundary_edges[j].key, j));
+            let rank = twins
+                .iter()
+                .position(|&j| j == i)
+                .expect("the edge is among its twins");
+            boundary_edges[i].twin =
+                Some(u32::try_from(rank).expect("a face has fewer than u32::MAX edges"));
+        }
+    }
     let created = |entity: Uuid| sketch.entities.iter().position(|(id, _)| *id == entity);
-    boundary_edges.sort_by_key(|(key, _)| (created(key.entity).unwrap_or(usize::MAX), *key));
+    boundary_edges.sort_by_key(|b| (created(b.key.entity).unwrap_or(usize::MAX), b.key));
     Ok(SketchRegion {
         key: region.key.clone(),
         face,
