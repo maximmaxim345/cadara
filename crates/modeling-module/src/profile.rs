@@ -938,6 +938,25 @@ impl Profile {
         }
     }
 
+    /// The other entities whose curves run along fragment `key`, the ones its coincident spans collapsed into it.
+    #[must_use]
+    pub fn tracing(&self, sketch: &Sketch, key: &CurveFragmentKey) -> Vec<Uuid> {
+        let Some(fragment) = self.fragments.iter().find(|f| f.key == *key) else {
+            return Vec::new();
+        };
+        let samples: [Point2D; 3] = curve_samples(&fragment.curve).into();
+        sketch
+            .entities
+            .iter()
+            .filter(|(id, _)| *id != key.entity && !sketch.construction.contains(id))
+            .filter(|(_, entity)| {
+                entity_geom(sketch, entity)
+                    .is_some_and(|geom| samples.iter().all(|p| geom.touch_param(*p).is_some()))
+            })
+            .map(|(id, _)| *id)
+            .collect()
+    }
+
     /// The regions inside an even number of hole loops, the profiles a tool picks by default so holes stay open and islands in them fill.
     #[must_use]
     pub fn filled_regions(&self) -> Vec<&ProfileRegion> {

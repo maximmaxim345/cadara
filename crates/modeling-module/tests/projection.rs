@@ -491,6 +491,54 @@ fn a_region_pick_on_a_shown_face_sketch_takes_no_projected_edges() {
     assert_eq!(pattern.sources, [id(61)]);
 }
 
+#[test]
+fn a_region_pick_takes_a_drawn_line_lying_on_a_projected_edge() {
+    let mut pd = prism(unit_square());
+    let mut rib = sketch(
+        vec![(60, 0.2, 0.0), (61, 0.6, 0.0), (62, 0.4, -0.3)],
+        [(70, 60, 61), (71, 61, 62), (72, 62, 60)]
+            .into_iter()
+            .map(|(n, a, b)| {
+                (
+                    n,
+                    SketchEntity::Line {
+                        start: id(a),
+                        end: id(b),
+                    },
+                )
+            })
+            .collect(),
+    );
+    rib.entities.push(projected(&pd, 50, 10));
+    add_step(&mut pd, SKETCH, ModelingOperation::Sketch(rib.clone()));
+    let built = pd.build();
+    let walked = &built
+        .sketches
+        .iter()
+        .find(|(s, _)| *s == id(SKETCH))
+        .unwrap()
+        .1;
+    let shown = rib.with_projections(walked);
+    let profile = build_profile(id(SKETCH), &shown);
+    let around = profile
+        .region_containing(Point2D::new(0.4, -0.1))
+        .unwrap()
+        .key
+        .boundary
+        .clone();
+    assert!(
+        around.iter().any(|key| key.entity == id(50)),
+        "the projected edge bounds the rib's region"
+    );
+    let mut pattern = SketchPattern {
+        sources: Vec::new(),
+        kind: PatternKind::Mirror { axis: Y_AXIS },
+    };
+    assert!(pattern.toggle_region(&shown, &profile, &around));
+    pattern.sources.sort();
+    assert_eq!(pattern.sources, [id(70), id(71), id(72)]);
+}
+
 /// A unit cube with a circle centered on the projection of its bottom corner at (1, 0).
 fn cube_with_vertex_circle() -> PersistentData {
     let mut pd = prism(unit_square());

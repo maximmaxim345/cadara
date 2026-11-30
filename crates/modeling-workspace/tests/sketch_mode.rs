@@ -123,6 +123,39 @@ fn snapping_prefers_points_within_radius() {
     ));
 }
 
+#[test]
+fn a_drawn_line_wins_over_the_projected_edge_under_it() {
+    let fixed = |x: f64, y: f64| SketchPoint {
+        pos: Point2D::new(x, y),
+        fixed: true,
+    };
+    let line = |a: u128, b: u128| SketchEntity::Line {
+        start: Uuid::from_u128(a),
+        end: Uuid::from_u128(b),
+    };
+    let sketch = Sketch {
+        points: vec![
+            (Uuid::from_u128(1), fixed(0.0, 0.0)),
+            (Uuid::from_u128(2), fixed(1.0, 0.0)),
+            (Uuid::from_u128(3), pt(0.2, 0.0)),
+            (Uuid::from_u128(4), pt(0.6, 0.0)),
+        ],
+        entities: vec![
+            (Uuid::from_u128(11), line(1, 2)),
+            (Uuid::from_u128(12), line(3, 4)),
+        ],
+        ..Sketch::default()
+    };
+    assert!(matches!(
+        snap(&sketch, Point2D::new(0.4, 0.03), 100.0),
+        Snap::OnEntity(id, _) if id == Uuid::from_u128(12)
+    ));
+    assert!(matches!(
+        snap(&sketch, Point2D::new(0.8, 0.03), 100.0),
+        Snap::OnEntity(id, _) if id == Uuid::from_u128(11)
+    ));
+}
+
 use modeling_module::operation::sketch::{SketchChange, SketchConstraint};
 use modeling_module::operation::Operation;
 use modeling_module::session_data::SketchTool;

@@ -372,7 +372,9 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   like projected geometry. The constraint stores what it uses as a
   projection in its undo step (`ModelingViewportState::model_picks`), and
   a hover, Esc or a cancelled dimension store nothing. Select picks no
-  model geometry.
+  model geometry. A drawn curve wins over a projected one under it (within
+  0.5 px of as near, `sketch_mode::snap`) for Select, the Constrain tools
+  and the pattern dialog.
   A pick stands for one face or edge: the pieces a later step splits one
   into share its name, and a click selects and highlights only the piece
   it hit (`ModelingViewportState::pick_is`, name and fingerprint), so a
@@ -715,7 +717,8 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   picks, also near the origin or an axis, adds the curves bounding it, or removes them when each is picked
   already, keeping those of other regions picked whole
   (`SketchPattern::toggle_region`). Copies and projected edges never become
-  sources. A Center click on a point of the pattern's own curves takes
+  sources, and a curve drawn on a projected edge takes its place in a click
+  or a region click (`Profile::tracing`). A Center click on a point of the pattern's own curves takes
   another point on its spot, a projected one or the origin
   (`SketchPattern::center_pick`). Editing a stored pattern
   keeps its type: the dialog names it without the Type segment and the

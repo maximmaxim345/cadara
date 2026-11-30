@@ -840,6 +840,19 @@ impl Sketch {
         })
     }
 
+    /// Whether `id` is a projected edge or vertex, which the walk resolves onto fixed points.
+    #[must_use]
+    pub fn is_projected(&self, id: Uuid) -> bool {
+        let fixed = |p: &Uuid| self.points.iter().any(|(i, sp)| i == p && sp.fixed);
+        self.entities
+            .iter()
+            .find(|(i, _)| *i == id)
+            .is_some_and(|(_, entity)| match entity {
+                SketchEntity::Projected { .. } => true,
+                drawn => drawn.points().iter().all(fixed),
+            })
+    }
+
     #[must_use]
     pub fn is_driven(&self, id: Uuid) -> bool {
         self.driven.contains(&id)

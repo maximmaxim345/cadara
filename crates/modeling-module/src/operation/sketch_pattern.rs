@@ -342,13 +342,26 @@ impl SketchPattern {
             && !self.kind.references().contains(&id)
     }
 
-    /// The curves bounding a region with `boundary` that the pattern may copy, each once.
+    /// The curves bounding a region with `boundary` that the pattern may copy, each once, a drawn curve on a projected one standing for it.
     #[must_use]
-    pub fn region_curves(&self, sketch: &Sketch, boundary: &[CurveFragmentKey]) -> Vec<Uuid> {
+    pub fn region_curves(
+        &self,
+        sketch: &Sketch,
+        profile: &Profile,
+        boundary: &[CurveFragmentKey],
+    ) -> Vec<Uuid> {
         let mut curves: Vec<Uuid> = Vec::new();
         for key in boundary {
-            if !curves.contains(&key.entity) && self.can_copy(sketch, key.entity) {
-                curves.push(key.entity);
+            let curve = if self.can_copy(sketch, key.entity) {
+                Some(key.entity)
+            } else {
+                profile
+                    .tracing(sketch, key)
+                    .into_iter()
+                    .find(|c| self.can_copy(sketch, *c))
+            };
+            if let Some(curve) = curve.filter(|c| !curves.contains(c)) {
+                curves.push(curve);
             }
         }
         curves
@@ -361,14 +374,14 @@ impl SketchPattern {
         profile: &Profile,
         boundary: &[CurveFragmentKey],
     ) -> bool {
-        let mut curves = self.region_curves(sketch, boundary);
+        let mut curves = self.region_curves(sketch, profile, boundary);
         let before = self.sources.clone();
         if curves.iter().all(|c| self.sources.contains(c)) {
             let kept: HashSet<Uuid> = profile
                 .regions
                 .iter()
                 .filter(|region| region.key.boundary != boundary)
-                .map(|region| self.region_curves(sketch, &region.key.boundary))
+                .map(|region| self.region_curves(sketch, profile, &region.key.boundary))
                 .filter(|other| !other.is_empty() && other.iter().all(|c| self.sources.contains(c)))
                 .flatten()
                 .collect();

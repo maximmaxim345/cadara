@@ -339,14 +339,23 @@ fn sketch_hover(
         state.sketch_region_hover = match (pick, active_tool, cursor) {
             (None, SketchTool::Select, Some(cursor)) => region_at(state, step_id, sketch, cursor)
                 .map_or_default(|boundary| {
-                    let mut curves: Vec<Uuid> = boundary.iter().map(|key| key.entity).collect();
-                    curves.retain(|c| {
-                        state
-                            .sketch_region_curves
-                            .as_ref()
-                            .is_some_and(|pickable| pickable.contains(c))
-                    });
-                    curves
+                    let (Some(pickable), Some((_, profile))) =
+                        (&state.sketch_region_curves, &state.sketch_region_profile)
+                    else {
+                        return Vec::new();
+                    };
+                    boundary
+                        .iter()
+                        .filter_map(|key| {
+                            if pickable.contains(&key.entity) {
+                                return Some(key.entity);
+                            }
+                            profile
+                                .tracing(sketch, key)
+                                .into_iter()
+                                .find(|c| pickable.contains(c))
+                        })
+                        .collect()
                 }),
             _ => Vec::new(),
         };
