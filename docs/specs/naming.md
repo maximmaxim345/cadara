@@ -333,6 +333,59 @@ both centers) instead of where angle 0 lies, and tangent touches within the
 point tolerance close regions, curves splitting at endpoints of other curves
 lying on them.
 
+## 13. Twins: no two subshapes a step makes share a name
+
+A rule can give several subshapes one name: the two walls and rims of a
+ring (edges were matched to their fragment by centroid only, which
+concentric circles share), the two spine edges of a lens (two arcs meet at
+both its corners), the two lateral faces of a lofted lens (each touches
+both ends of either arc). Such names resolve to two subshapes, the
+reference falls to its fingerprint, and a thin wall (0.8 mm at r 25.5) is too
+alike to tell apart, so a Chamfer or a Project on it fails and a click
+selects both.
+
+- Each region edge carries the key of its fragment, matched by centroid and
+  length (`BoundaryEdge::key`), and the key the centroid alone gives
+  (`shared`). Where several edges have one `shared` key, every name built
+  from it becomes `NameTag::Twin { index }` with that shared name as its
+  parent, `index` ordered by the true keys. Spines sharing a pair of
+  fragments order by the true pair, then by which end of the first
+  fragment's edge they sit at. Lofted faces order by the fragment they run
+  along, then by their centroids, since a loft into a circle splits a lens
+  arc in two. A name no other subshape held stays as it was.
+- A stored name that no longer resolves finds the subshapes whose names hold
+  it as a twin parent (`NameRegistry::twins_of`, `TopoName::untwins_to`),
+  and chooses among them as it did when they shared it: neighbors, then the
+  fingerprint. So it resolves to the subshape it meant or fails as it did,
+  never to another one. No migration: the stored names stay valid as the
+  twins' parents.
+- Names numbered among subshapes with equal parents (`EdgeBetween`,
+  `VertexOf`, `FaceAmong`, the extrude side and edge indices) count the
+  twins of one shared name as that name (`TopoName::untwined`), and twins
+  number their split pieces by the solids of all of them. So the indices
+  stay as before and every name a step gave before twins untwins to exactly
+  the subshape it named. Body ids and part numbers take the untwined face
+  names and stay too.
+- Names that held several subshapes without a number before twins (a
+  fillet face along twin edges, pieces of twins split on one solid) still
+  untwin to all of them and choose by neighbors, then the fingerprint, as
+  before.
+- Pieces a later boolean splits a face or edge into still share its name.
+  A pick stands for the piece nearest its fingerprint
+  (`ModelingViewportState::pick_is`), so a click selects and highlights one
+  piece and a click on the other adds it.
+
+- Saved format: one new `NameTag` variant, written only for twins.
+- User sees: Chamfer, Fillet and Project on either wall of a thin ring, and
+  one click selecting one of two edges that once shared a name.
+- Tests: `tests/unique_names.rs`, `tests/user_test_projects.rs` (the user
+  test projects of 2026-11-30 build every step as that build did),
+  `tests/old_names.rs` (every face, edge and vertex reference and body id
+  the build before twins took resolves as it did, to the same subshape and
+  body or to none, and its name still holds that subshape), and
+  in `modeling-workspace` `tests/twin_selection.rs` (each such reference
+  highlights only its subshape).
+
 ## Branches and order
 
 `feat/naming-edges` (1 to 5), then `feat/naming-format` (6 to 9, needs
