@@ -455,15 +455,21 @@ impl PartWorkspace {
                     },
                     Message::Step(StepMessage::Suppress(id, !step.suppressed)),
                 ),
-                (!cursor_below)
-                    .then(|| {
-                        action(
-                            "Roll back to here",
-                            Icon::Back,
-                            Message::Step(StepMessage::SetRollback(Rollback::After(id))),
-                        )
-                    })
-                    .flatten(),
+                if !cursor_below {
+                    action(
+                        "Roll back to here",
+                        Icon::Back,
+                        Message::Step(StepMessage::SetRollback(Rollback::After(id))),
+                    )
+                } else if rollback == Rollback::End {
+                    None
+                } else {
+                    action(
+                        "Roll to end",
+                        Icon::Forward,
+                        Message::Step(StepMessage::SetRollback(Rollback::End)),
+                    )
+                },
                 action(
                     "Delete",
                     Icon::Delete,
