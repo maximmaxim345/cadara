@@ -792,7 +792,9 @@ impl RenderPipeline {
         });
         let edge_curves = primitive.mesh.edges.iter().filter_map(|edge| {
             // A whole part shows as its outline so its shading stays readable.
-            let stroke = if is_selected(&edge.name, &edge.fingerprint)
+            let stroke = if state.named.as_ref() == Some(&edge.name) {
+                Stroke::Hovered
+            } else if is_selected(&edge.name, &edge.fingerprint)
                 || in_part(&edge.name, &state.selected_parts)
             {
                 Stroke::Selected

@@ -228,6 +228,9 @@ pub fn run(
     ) = &event.event
     {
         state.pointer_free = event.cursor.position_over(event.bounds).is_some();
+        if state.pointer_free {
+            state.named = None;
+        }
     }
     let now = match &event.event {
         iced::Event::Window(iced::window::Event::RedrawRequested(now)) => *now,

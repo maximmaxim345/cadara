@@ -1177,7 +1177,10 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   counting the picked smooth edges (`Shape::is_smooth_edge`), which stay
   as they are while the sharp ones build. Looks right accepts a pick
   repaired from its neighbors, and that warning stays while a pick field
-  turns the preview off.
+  turns the preview off. Hovering an error that names a picked edge
+  ("Edge 2") draws that edge hovered, also over the field's picks
+  (`ModelingViewportState::named`), until the pointer leaves the line,
+  the dialog closes, an undo or redo or the tab is left.
   The draft still builds aside then, so a step that fails says so too.
   A step never builds from a pick that may have changed, or from a failed
   input, without saying so: a wrong shape with no warning is the worst

@@ -21,6 +21,7 @@ use modeling_module::operation::{
 use modeling_module::persistent_data::Step;
 use modeling_module::session_data::SessionChange;
 use modeling_module::step_error::{SketchError, WalkError};
+use modeling_module::topo::name::TopoName;
 use modeling_workspace::viewport::state::ModelingViewportState;
 
 impl PartWorkspace {
@@ -68,6 +69,13 @@ impl PartWorkspace {
         icara::status_block(self.status_lines(cx, step, |_| false))
     }
 
+    /// Highlights the edge `name` in the view, the one an error line under the pointer names.
+    pub(crate) fn hover_named(cx: &ViewCx<'_>, name: Option<TopoName>) {
+        cx.viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.named = name);
+    }
+
     /// The lines of [`Self::step_status`], without the errors `hidden` takes.
     pub(crate) fn status_lines(
         &self,
@@ -90,7 +98,26 @@ impl PartWorkspace {
                     .action("Pick again", repair),
                 None => icara::StatusLine::error(error.to_string()),
             };
-            lines.push(line);
+            let named = error.error.named_edge().and_then(|index| {
+                let edges = match &step.operation {
+                    ModelingOperation::Fillet(f) => match &f.target {
+                        FilletTarget::Edges(edges) => edges,
+                        FilletTarget::WholeBody | FilletTarget::Face(_) => return None,
+                    },
+                    ModelingOperation::Chamfer(c) => {
+                        let ChamferTarget::Edges(edges) = &c.target;
+                        edges
+                    }
+                    _ => return None,
+                };
+                Some(edges.get(index)?.name.clone())
+            });
+            lines.push(match named {
+                Some(name) => {
+                    line.on_hover(Message::HoverNamed(Some(name)), Message::HoverNamed(None))
+                }
+                None => line,
+            });
         }
         let mut accepts = 0..;
         for warning in warnings.into_iter().filter(|w| w.step == step.id) {

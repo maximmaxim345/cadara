@@ -1,7 +1,7 @@
 //! The status block of a dialog: its errors and warnings, each with its actions.
 
 use crate::theme::{INK, TEXT_CAPTION, WARNING_INK};
-use iced::widget::{column, container, row, text};
+use iced::widget::{column, container, mouse_area, row, text};
 use iced::{Element, Length};
 
 /// One error or warning of a [`status_block`].
@@ -10,6 +10,7 @@ pub struct StatusLine<'a, Message> {
     message: String,
     actions: Vec<(&'a str, Message)>,
     below: Option<Element<'a, Message>>,
+    hover: Option<(Message, Message)>,
 }
 
 impl<'a, Message> StatusLine<'a, Message> {
@@ -20,6 +21,7 @@ impl<'a, Message> StatusLine<'a, Message> {
             message: message.into(),
             actions: Vec::new(),
             below: None,
+            hover: None,
         }
     }
 
@@ -30,6 +32,7 @@ impl<'a, Message> StatusLine<'a, Message> {
             message: message.into(),
             actions: Vec::new(),
             below: None,
+            hover: None,
         }
     }
 
@@ -44,6 +47,13 @@ impl<'a, Message> StatusLine<'a, Message> {
     #[must_use]
     pub fn below(mut self, content: impl Into<Element<'a, Message>>) -> Self {
         self.below = Some(content.into());
+        self
+    }
+
+    /// Sends `enter` when the pointer enters the line and `exit` when it leaves.
+    #[must_use]
+    pub fn on_hover(mut self, enter: Message, exit: Message) -> Self {
+        self.hover = Some((enter, exit));
         self
     }
 }
@@ -74,7 +84,11 @@ pub fn status_block<'a, Message: Clone + 'a>(
             )
             .spacing(6)
             .align_y(iced::Alignment::Center);
-            column![head].push(line.below).spacing(4).into()
+            let line_view: Element<'a, Message> = column![head].push(line.below).spacing(4).into();
+            match line.hover {
+                Some((enter, exit)) => mouse_area(line_view).on_enter(enter).on_exit(exit).into(),
+                None => line_view,
+            }
         })
         .collect();
     let gap = if lines.is_empty() { 0.0 } else { 8.0 };

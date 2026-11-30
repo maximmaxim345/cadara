@@ -154,6 +154,8 @@ pub struct ModelingViewportState {
     /// The camera the hover was last computed with, `None` once the hover was cleared.
     pub hover_camera: Option<Camera>,
     pub hovered: Option<TopoName>,
+    /// Edge a hovered status line names, drawn hovered over the selection, set by the application.
+    pub named: Option<TopoName>,
     pub selected: BTreeSet<SelectedPick>,
     /// The instances selected as whole parts, in the order they were selected.
     pub selected_parts: Vec<Uuid>,

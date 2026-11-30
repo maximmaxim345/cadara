@@ -59,6 +59,8 @@ pub enum Message {
     Params(parameters::ParamMessage),
     /// Keeps the repaired picks of the selected step's n-th warning with Looks right.
     AcceptRepair(usize),
+    /// The pointer entered or left a status line naming a picked edge.
+    HoverNamed(Option<modeling_module::topo::name::TopoName>),
     DialogResized(iced::Size),
     Export(export::ExportMessage),
     ValueBox(crate::part::value_box::ValueBoxMessage),
@@ -141,6 +143,7 @@ impl PartWorkspace {
             Message::ReferenceImage(message) => self.update_reference_image(cx, &message),
             Message::Draft(message) => self.update_params(cx, &message),
             Message::AcceptRepair(n) => self.accept_repair(cx, n),
+            Message::HoverNamed(name) => Self::hover_named(&cx.read(), name),
             Message::Export(message) => self.update_export(cx, message),
             Message::DialogResized(size) => cx.shared.dialog_height = size.height,
             Message::ValueBox(message) => return self.update_value_box(cx, &message),
@@ -349,6 +352,7 @@ impl Workspace for PartWorkspace {
 
     fn leave(&mut self, cx: &mut Cx<'_>) {
         Self::disarm_preview_guard(cx);
+        Self::hover_named(&cx.read(), None);
         Self::save_view(cx);
         cx.viewport
             .state

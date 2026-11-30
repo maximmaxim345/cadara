@@ -397,6 +397,7 @@ impl PartWorkspace {
         self.construction_armed = false;
         self.finish_dimension_edit(cx);
         self.hover_glyph(&cx.read(), None);
+        Self::hover_named(&cx.read(), None);
         self.drop_plane_pick(&cx.read());
         let Some(draft) = Self::draft(&cx.read()).cloned() else {
             return;
@@ -447,6 +448,7 @@ impl PartWorkspace {
         self.construction_armed = false;
         self.drop_ruler_edit(&cx.read());
         self.hover_glyph(&cx.read(), None);
+        Self::hover_named(&cx.read(), None);
         let sketching = Self::draft(&cx.read())
             .is_some_and(|d| Self::session(&cx.read()).active_sketch == Some(d.step.id));
         Self::commit_session(cx, SessionChange::CloseDraft);

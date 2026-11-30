@@ -15,6 +15,7 @@ pub const SKETCH_UNDO_TIP: &str =
 impl PartWorkspace {
     /// Steps the change log one entry back or forward, naming what changed.
     pub(crate) fn undo_redo(&mut self, cx: &mut Cx<'_>, undo: bool) -> Option<String> {
+        Self::hover_named(&cx.read(), None);
         if Self::draft(&cx.read()).is_some() {
             if undo && Self::sketch_undo_empty(&cx.read()) {
                 self.notify(SKETCH_UNDO_TIP.into());

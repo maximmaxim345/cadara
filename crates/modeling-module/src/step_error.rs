@@ -67,6 +67,26 @@ pub enum WalkError {
     },
 }
 
+impl WalkError {
+    /// The place among the step's picked edges of the edge the error names.
+    #[must_use]
+    pub const fn named_edge(&self) -> Option<usize> {
+        match self {
+            Self::Fillet(
+                FilletError::TooLarge { edge, .. }
+                | FilletError::NarrowFace { edge, .. }
+                | FilletError::Corner(Corner { edge, .. }),
+            )
+            | Self::Chamfer(
+                ChamferError::TooLarge { edge, .. }
+                | ChamferError::NarrowFace { edge, .. }
+                | ChamferError::Corner(Corner { edge, .. }),
+            ) => edge.0,
+            _ => None,
+        }
+    }
+}
+
 /// Why a typed input does not evaluate.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum InputError {
