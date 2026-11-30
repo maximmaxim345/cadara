@@ -4,7 +4,7 @@ use crate::operation::chamfer::{Chamfer, ChamferTarget};
 use crate::operation::fillet::{Fillet, FilletTarget};
 use crate::step_error::{ChamferError, FilletError, StepWarning, WalkError};
 use crate::topo::name::{NameTag, SubshapeKind, TopoName, TopoRef};
-use occara::shape::{Edge, Face, Shape};
+use occara::shape::{ChamferBuilder, Edge, Face, FilletBuilder, Shape, ShapeHistory};
 use uuid::Uuid;
 
 /// A fillet or chamfer with its size.
@@ -40,6 +40,46 @@ impl EdgeFeature {
         match self {
             Self::Fillet { .. } => WalkError::Fillet(FilletError::SmoothEdge),
             Self::Chamfer { .. } => WalkError::Chamfer(ChamferError::SmoothEdge),
+        }
+    }
+
+    fn builder(self, body: &Shape, edges: &[&Edge]) -> EdgeBuilder {
+        match self {
+            Self::Fillet { radius } => {
+                let mut builder = body.fillet();
+                for edge in edges {
+                    builder.add(radius, edge);
+                }
+                EdgeBuilder::Fillet(builder)
+            }
+            Self::Chamfer { distance } => {
+                let mut builder = body.chamfer();
+                for edge in edges {
+                    builder.add(distance, edge);
+                }
+                EdgeBuilder::Chamfer(builder)
+            }
+        }
+    }
+}
+
+enum EdgeBuilder {
+    Fillet(FilletBuilder),
+    Chamfer(ChamferBuilder),
+}
+
+impl EdgeBuilder {
+    fn build(&mut self) -> Option<Shape> {
+        match self {
+            Self::Fillet(builder) => builder.build().ok(),
+            Self::Chamfer(builder) => builder.build().ok(),
+        }
+    }
+
+    fn into_history(self) -> Box<dyn ShapeHistory> {
+        match self {
+            Self::Fillet(builder) => Box::new(builder),
+            Self::Chamfer(builder) => Box::new(builder),
         }
     }
 }
@@ -126,33 +166,9 @@ impl WalkState<'_> {
 
     /// Builds the feature on `chosen` and names the faces and boundary edges it creates.
     fn apply_edge_feature(&mut self, step: Uuid, chosen: &[Edge], feature: EdgeFeature) {
-        let built: Option<(Shape, Box<dyn occara::shape::ShapeHistory>)> = match feature {
-            EdgeFeature::Fillet { radius } => {
-                let mut builder = self.body.fillet();
-                for edge in chosen {
-                    builder.add(radius, edge);
-                }
-                builder.build().ok().map(|shape| {
-                    (
-                        shape,
-                        Box::new(builder) as Box<dyn occara::shape::ShapeHistory>,
-                    )
-                })
-            }
-            EdgeFeature::Chamfer { distance } => {
-                let mut builder = self.body.chamfer();
-                for edge in chosen {
-                    builder.add(distance, edge);
-                }
-                builder.build().ok().map(|shape| {
-                    (
-                        shape,
-                        Box::new(builder) as Box<dyn occara::shape::ShapeHistory>,
-                    )
-                })
-            }
-        };
-        let Some((result, history)) = built else {
+        let edges: Vec<&Edge> = chosen.iter().collect();
+        let mut builder = feature.builder(&self.body, &edges);
+        let Some(result) = builder.build() else {
             let error = if chosen.iter().all(|e| self.body.is_smooth_edge(e)) {
                 feature.smooth_edge_error()
             } else {
@@ -161,6 +177,7 @@ impl WalkState<'_> {
             self.fail(step, error);
             return;
         };
+        let history = builder.into_history();
         let smooth = chosen
             .iter()
             .filter(|e| self.body.is_smooth_edge(e))
