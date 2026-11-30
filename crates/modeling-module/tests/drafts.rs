@@ -391,6 +391,7 @@ fn changes_to_reproduce_every_changed_field() {
                 path_sketch: Uuid::from_u128(8),
                 path: vec![Uuid::from_u128(9)],
                 mode: ExtrudeMode::Subtract,
+                start_on_profile: true,
             }),
         ),
         (

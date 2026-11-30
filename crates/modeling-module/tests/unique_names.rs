@@ -322,6 +322,7 @@ fn sweeps_and_lofts_name_rings_and_lenses_apart() {
                 path_sketch: id(3),
                 path: vec![id(120)],
                 mode: ExtrudeMode::Add,
+                start_on_profile: true,
             }),
         );
         assert_unique(&pd.build());

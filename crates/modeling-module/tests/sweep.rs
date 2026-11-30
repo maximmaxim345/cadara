@@ -6,7 +6,7 @@ use modeling_module::operation::sweep::Sweep;
 use modeling_module::operation::{ModelingChange, ModelingOperation};
 use modeling_module::persistent_data::{ModelingTransaction, PersistentData};
 use modeling_module::step_error::{ProfileError, WalkError};
-use modeling_module::topo::name::{NameTag, RefSelector, TopoRef};
+use modeling_module::topo::name::{CapSide, NameTag, RefSelector, TopoRef};
 use modeling_module::topo::registry::NameRegistry;
 use module::DataSection;
 use occara::shape::Shape;
@@ -103,6 +103,7 @@ fn sweep_step() -> ModelingOperation {
         path_sketch: Uuid::from_u128(PATH),
         path: vec![Uuid::from_u128(PATH_ENTITY)],
         mode: ExtrudeMode::Add,
+        start_on_profile: true,
     })
 }
 
@@ -445,6 +446,7 @@ fn sweep_with_missing_path_entity_reports_error() {
             path_sketch: Uuid::from_u128(PATH),
             path: vec![Uuid::from_u128(999)],
             mode: ExtrudeMode::Add,
+            start_on_profile: true,
         }),
     );
     let built = pd.build();
@@ -535,4 +537,79 @@ fn sweep_starts_at_the_profile_when_the_path_misses_its_plane() {
             "the handle through x {through_x} leaves the arc: {min:?} {max:?}"
         );
     }
+}
+
+/// A path drawn from (0, 30) down to the profile at the origin, so the spine ends on the profile's plane.
+fn path_toward_the_profile() -> Sketch {
+    path_sketch(
+        vec![(40, (0.0, 30.0)), (41, (0.0, 0.0))],
+        SketchEntity::Line {
+            start: Uuid::from_u128(40),
+            end: Uuid::from_u128(41),
+        },
+    )
+}
+
+#[test]
+fn a_new_sweep_starts_at_the_cap_on_its_profile() {
+    let mut pd = PersistentData::default();
+    add(
+        &mut pd,
+        PROFILE,
+        ModelingOperation::Sketch(profile_sketch()),
+    );
+    add(
+        &mut pd,
+        PATH,
+        ModelingOperation::Sketch(path_toward_the_profile()),
+    );
+    add(&mut pd, SWEEP, sweep_step());
+    let built = pd.build();
+    let start = built
+        .shape
+        .faces()
+        .map(|f| Shape::from_face(&f))
+        .find(|f| {
+            built.names.name_of(f).is_some_and(|n| {
+                matches!(
+                    n.tag,
+                    NameTag::ExtrudeCap {
+                        side: CapSide::Start,
+                        ..
+                    }
+                )
+            })
+        })
+        .expect("the sweep has a start cap");
+    assert!(NameRegistry::fingerprint(&start).centroid[2].abs() < 1e-9);
+}
+
+/// Builds every step of the sweep in `tests/data/sweep-caps.log`, saved by a
+/// build that named the cap where the path starts the start, with a sketch on each cap.
+#[test]
+fn a_saved_sweep_keeps_its_cap_names() {
+    let path = format!("{}/tests/data/sweep-caps.log", env!("CARGO_MANIFEST_DIR"));
+    let bytes = std::fs::read(path).expect("the fixture is readable");
+    let mut registry = project::ModuleRegistry::new();
+    registry.register::<modeling_module::ModelingModule>();
+    let project = project::Project::from_bytes(&bytes, &registry).expect("the project opens");
+    let view = project.create_view(&registry).expect("the log replays");
+    let pd = view
+        .open_data_by_type::<modeling_module::ModelingModule>()
+        .next()
+        .expect("the project holds a part")
+        .persistent
+        .clone();
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    let (min, max) = built.shape.bounding_box().expect("the part has a body");
+    assert!(
+        (min[2] + 4.0).abs() < 1e-6 && (max[2] - 35.0).abs() < 1e-6,
+        "{min:?} {max:?}"
+    );
+    assert!(
+        (built.shape.mass() - 3191.6372).abs() < 1e-3,
+        "{}",
+        built.shape.mass()
+    );
 }

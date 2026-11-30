@@ -70,8 +70,10 @@ impl WalkState<'_> {
                                 .collect::<Vec<_>>(),
                         )
                         .map_err(|_| ProfileError::PathWire)?;
-                        let swept = sweep_region(region, step, &spine, &edges, &path_keys)
-                            .map_err(|_| ProfileError::Kernel(ProfileFeature::Sweep))?;
+                        let profile_plane = s.start_on_profile.then_some(profile_frame);
+                        let swept =
+                            sweep_region(region, step, (&spine, &edges, &path_keys), profile_plane)
+                                .map_err(|_| ProfileError::Kernel(ProfileFeature::Sweep))?;
                         if swept.0.solids().iter().any(|solid| solid.mass() <= 1e-9) {
                             let corner = this
                                 .sketch_outputs
@@ -154,21 +156,38 @@ fn onto_profile_plane(
 
 /// Sweeps one region along the spine, naming caps like extrudes and side
 /// faces from (profile fragment, path fragment) pairs. `edges` are the path
-/// edges the spine was built from, each keyed by `keys`.
+/// edges the spine was built from, each keyed by `keys`. The start cap is the
+/// one on `profile_plane` when given, else the one where the spine starts.
 fn sweep_region(
     region: &SketchRegion,
     step: Uuid,
-    spine: &Wire,
-    edges: &[Edge],
-    keys: &[CurveFragmentKey],
+    (spine, edges, keys): (&Wire, &[Edge], &[CurveFragmentKey]),
+    profile_plane: Option<&ResolvedFrame>,
 ) -> Result<(Shape, NameRegistry), OperationError> {
     let op = region.face.pipe_op(spine);
     let solid = op.shape()?;
     let mut names = NameRegistry::default();
-    if let Some(cap) = op.first_shape() {
+    let mut caps = [op.first_shape(), op.last_shape()];
+    if let Some(plane) = profile_plane {
+        let off_plane = |cap: &Option<Shape>| {
+            cap.as_ref().map(|cap| {
+                let [x, y, z] = NameRegistry::fingerprint(cap).centroid;
+                (Point3::new(x, y, z) - plane.origin)
+                    .dot(&plane.normal)
+                    .abs()
+            })
+        };
+        if let (Some(first), Some(last)) = (off_plane(&caps[0]), off_plane(&caps[1])) {
+            if last < first {
+                caps.swap(0, 1);
+            }
+        }
+    }
+    let [start, end] = caps;
+    if let Some(cap) = start {
         names.insert(cap_name(step, region, CapSide::Start), cap);
     }
-    if let Some(cap) = op.last_shape() {
+    if let Some(cap) = end {
         names.insert(cap_name(step, region, CapSide::End), cap);
     }
     // The wire holds its own copies of the edges, matched back by their centroids.

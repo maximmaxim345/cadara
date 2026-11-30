@@ -12,6 +12,9 @@ pub struct Sweep {
     /// Sketch entities swept along, in the path sketch, end to end. Empty until picked.
     pub path: Vec<Uuid>,
     pub mode: ExtrudeMode,
+    /// Names the cap on the profile's plane the start, else the cap where the path starts, as a sweep saved without this field does.
+    #[serde(default)]
+    pub start_on_profile: bool,
 }
 
 impl Default for Sweep {
@@ -22,6 +25,7 @@ impl Default for Sweep {
             path_sketch: Uuid::nil(),
             path: Vec::new(),
             mode: ExtrudeMode::Add,
+            start_on_profile: true,
         }
     }
 }

@@ -320,6 +320,7 @@ pub fn twin_cases() -> Vec<(&'static str, PersistentData)> {
             path_sketch: id(2),
             path: vec![id(152)],
             mode: ExtrudeMode::Add,
+            start_on_profile: false,
         }),
     );
     add_sketch(
