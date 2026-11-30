@@ -329,3 +329,89 @@ fn shell_opening_a_face_with_a_hole_says_so() {
         built.errors
     );
 }
+
+#[test]
+fn shell_hollows_the_body_of_the_opened_face_beside_another_body() {
+    let mut pd = box_model();
+    common::cube(&mut pd, 3.0, 1);
+    let cap = top_cap_ref(&pd.build());
+    add(
+        &mut pd,
+        SHELL,
+        ModelingOperation::Shell(Shell {
+            thickness: -0.1,
+            faces: vec![cap],
+        }),
+    );
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    let masses: Vec<f64> = built.shape.solids().iter().map(Shape::mass).collect();
+    assert_eq!(masses.len(), 2);
+    assert!(masses.iter().any(|m| (m - 1.0).abs() < 1e-6), "{masses:?}");
+    assert!(masses.iter().any(|m| *m < 0.5), "{masses:?}");
+}
+
+/// The centroid of the outer side of a peg, a solid of its own beside the dry box's main body.
+const PEG_SIDE: [f64; 3] = [19.86, -11.47, 39.0];
+
+fn masses(shape: &Shape) -> Vec<f64> {
+    shape.solids().iter().map(Shape::mass).collect()
+}
+
+/// The masses of the solids of `log` before and after a shell of `thickness` opening the face whose centroid is at `at`.
+fn shelled(log: &[u8], at: [f64; 3], thickness: f64) -> (Vec<f64>, Vec<f64>, Vec<WalkError>) {
+    let mut pd = common::saved_part(log);
+    let built = pd.build();
+    let before = masses(&built.shape);
+    let face = built
+        .shape
+        .faces()
+        .find(|f| {
+            f.centroid().is_some_and(|c| {
+                (c.x() - at[0]).abs() + (c.y() - at[1]).abs() + (c.z() - at[2]).abs() < 1.0
+            })
+        })
+        .expect("a face sits there");
+    let face = built
+        .names
+        .reference(&Shape::from_face(&face), &built.shape)
+        .expect("the face is named");
+    add(
+        &mut pd,
+        SHELL,
+        ModelingOperation::Shell(Shell {
+            thickness,
+            faces: vec![face],
+        }),
+    );
+    let built = pd.build();
+    let after = masses(&built.shape);
+    (
+        before,
+        after,
+        built.errors.into_iter().map(|e| e.error).collect(),
+    )
+}
+
+#[test]
+fn shell_hollows_a_dry_box_peg_and_refuses_the_main_body_it_would_break() {
+    let dry_box = include_bytes!("data/drybox.log");
+    let (before, peg, errors) = shelled(dry_box, PEG_SIDE, -1.0);
+    assert_eq!(errors, []);
+    assert_eq!(peg[0], before[0]);
+    assert!(peg[1] > 0.0 && peg[1] < before[1], "{peg:?}");
+    let (before, main, errors) = shelled(dry_box, [0.0, 0.0, 82.0], -1.0);
+    assert_eq!(errors, [WalkError::Shell(ShellError::Kernel)]);
+    assert_eq!(main, before);
+}
+
+#[test]
+fn shell_refuses_walls_outside_a_curved_wall_the_kernel_builds_inside_out() {
+    let (before, after, errors) = shelled(
+        include_bytes!("data/drybox-1.log"),
+        [0.0, -109.0, 35.0],
+        0.5,
+    );
+    assert_eq!(errors, [WalkError::Shell(ShellError::SmoothOpening)]);
+    assert_eq!(after, before);
+}

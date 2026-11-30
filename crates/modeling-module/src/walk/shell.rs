@@ -2,7 +2,7 @@ use super::{body_is_empty, WalkState};
 use crate::operation::shell::Shell;
 use crate::step_error::ShellError;
 use crate::topo::name::{NameTag, SubshapeKind, TopoName};
-use occara::shape::{Face, Shape, ShapeHistory};
+use occara::shape::{Compound, Face, Shape, ShapeHistory, ShellBuilder};
 use uuid::Uuid;
 
 impl WalkState<'_> {
@@ -21,67 +21,117 @@ impl WalkState<'_> {
         if chosen.is_empty() {
             return;
         }
-        let picked: Vec<&Face> = chosen.iter().collect();
-        let hollow = |thickness: f64| {
-            let mut builder = self.body.shell();
-            builder.faces_to_remove(&picked).offset(thickness);
-            let result = builder.build().ok()?;
-            // OCCT falls back to a zero offset without an error when it cannot offset, keeping the face count.
-            (result.faces().count() != self.body.faces().count()).then_some((builder, result))
-        };
-        let Some((builder, result)) = hollow(shell.thickness) else {
-            // Thin walls that do build mean the thickness is the input to change.
-            let error = if hollow(shell.thickness / 10.0).is_some() {
-                ShellError::TooThick
-            } else if picked.iter().any(|face| face.has_holes()) {
-                // The kernel builds no wall around a blind hole or boss in an opened face.
-                ShellError::FaceWithHoles
-            } else if picked.iter().any(|face| {
-                Shape::from_face(face)
-                    .edges()
-                    .any(|edge| self.body.is_smooth_edge(&edge))
-            }) {
-                // The kernel offsets no face tangent to an opened one.
-                ShellError::SmoothOpening
-            } else {
-                ShellError::Kernel
+        // The kernel hollows no compound of several solids, so each solid holding opened faces is hollowed on its own.
+        let solids = self.body.solids();
+        let mut groups: Vec<(Shape, Vec<&Face>)> = Vec::new();
+        for face in &chosen {
+            let sub = Shape::from_face(face);
+            let Some(solid) = solids
+                .iter()
+                .find(|solid| solid.faces().any(|f| Shape::from_face(&f).is_same(&sub)))
+            else {
+                continue;
             };
-            self.fail(step, error);
-            return;
-        };
-        // Capture source face names before the remap.
-        let sources: Vec<(Shape, Option<TopoName>)> = self
-            .body
-            .faces()
-            .map(|f| {
-                let sub = Shape::from_face(&f);
-                let name = self.names.name_of(&sub).cloned();
-                (sub, name)
-            })
-            .collect();
-        // Removed faces are reported as modified into the opening rim, so
-        // the history remap carries their names onto the rim faces.
-        self.names.apply_history(&builder, &result);
-        // Kept faces generate their inner offset counterpart.
-        let mut offsets: Vec<(Face, Face)> = Vec::new();
-        for (face, name) in &sources {
-            let parents: Vec<TopoName> = name.clone().into_iter().collect();
-            for generated in builder.generated(face) {
-                if let (Some(inner), Some(kept)) = (generated.as_face(), face.as_face()) {
-                    offsets.push((inner, kept));
-                    self.names.insert(
-                        TopoName {
-                            step,
-                            kind: SubshapeKind::Face,
-                            tag: NameTag::ShellInnerFace,
-                            parents: parents.clone(),
-                        },
-                        generated,
-                    );
-                }
+            match groups.iter_mut().find(|(s, _)| s.is_same(solid)) {
+                Some((_, faces)) => faces.push(face),
+                None => groups.push((solid.clone(), vec![face])),
             }
         }
+        if let [(solid, _)] = groups.as_mut_slice() {
+            if solids.len() == 1 {
+                *solid = self.body.clone();
+            }
+        }
+        let mut hollowed = Vec::new();
+        for (solid, faces) in &groups {
+            let Some((builder, result)) = hollow(solid, faces, shell.thickness) else {
+                self.fail(step, shell_error(solid, faces, shell.thickness));
+                return;
+            };
+            hollowed.push((solid, builder, result));
+        }
+        let mut offsets: Vec<(Face, Face)> = Vec::new();
+        for (solid, builder, hollow) in hollowed {
+            let result = if solid.is_same(&self.body) {
+                hollow
+            } else {
+                let mut body = Compound::builder();
+                for other in self.body.solids() {
+                    body.add(if other.is_same(solid) {
+                        &hollow
+                    } else {
+                        &other
+                    });
+                }
+                body.build()
+            };
+            // Capture source face names before the remap.
+            let sources: Vec<(Shape, Option<TopoName>)> = solid
+                .faces()
+                .map(|f| {
+                    let sub = Shape::from_face(&f);
+                    let name = self.names.name_of(&sub).cloned();
+                    (sub, name)
+                })
+                .collect();
+            // Removed faces are reported as modified into the opening rim, so
+            // the history remap carries their names onto the rim faces.
+            self.names.apply_history(&builder, &result);
+            // Kept faces generate their inner offset counterpart.
+            for (face, name) in &sources {
+                let parents: Vec<TopoName> = name.clone().into_iter().collect();
+                for generated in builder.generated(face) {
+                    if let (Some(inner), Some(kept)) = (generated.as_face(), face.as_face()) {
+                        offsets.push((inner, kept));
+                        self.names.insert(
+                            TopoName {
+                                step,
+                                kind: SubshapeKind::Face,
+                                tag: NameTag::ShellInnerFace,
+                                parents: parents.clone(),
+                            },
+                            generated,
+                        );
+                    }
+                }
+            }
+            self.body = result;
+        }
         self.preview_offset(step, &offsets, shell.thickness.abs());
-        self.body = result;
+    }
+}
+
+/// `solid` hollowed with `faces` opened, `None` when the kernel builds no walls or broken ones.
+fn hollow(solid: &Shape, faces: &[&Face], thickness: f64) -> Option<(ShellBuilder, Shape)> {
+    let mut builder = solid.shell();
+    builder.faces_to_remove(faces).offset(thickness);
+    let result = builder.build().ok()?;
+    // OCCT falls back to a zero offset without an error when it cannot offset, keeping the face count.
+    let offset = result.faces().count() != solid.faces().count();
+    let volume = result.mass();
+    let sized = result.solids().iter().all(|s| s.mass() > 0.0)
+        && volume > 0.0
+        && (thickness > 0.0 || volume < solid.mass());
+    // The kernel's checks can crash on a solid without volume, so they run only on one that passed the others.
+    (offset && sized && result.is_valid()).then_some((builder, result))
+}
+
+/// Why `solid` does not hollow with `faces` opened.
+fn shell_error(solid: &Shape, faces: &[&Face], thickness: f64) -> ShellError {
+    // Thin walls that do build mean the thickness is the input to change.
+    if hollow(solid, faces, thickness / 10.0).is_some() {
+        ShellError::TooThick
+    } else if faces.iter().any(|face| face.has_holes()) {
+        // The kernel builds no wall around a blind hole or boss in an opened face.
+        ShellError::FaceWithHoles
+    } else if faces.iter().any(|face| {
+        Shape::from_face(face)
+            .edges()
+            .any(|edge| solid.is_smooth_edge(&edge))
+    }) {
+        // The kernel offsets no face tangent to an opened one.
+        ShellError::SmoothOpening
+    } else {
+        ShellError::Kernel
     }
 }

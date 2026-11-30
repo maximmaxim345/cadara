@@ -15,6 +15,19 @@ use uuid::Uuid;
 
 pub mod twin_cases;
 
+/// The part data of a saved project log.
+pub fn saved_part(log: &[u8]) -> PersistentData {
+    let mut reg = project::ModuleRegistry::new();
+    reg.register::<modeling_module::ModelingModule>();
+    let project = project::Project::from_bytes(log, &reg).expect("the test file loads");
+    let view = project.create_view(&reg).expect("the test file replays");
+    let data = view
+        .open_data_by_type::<modeling_module::ModelingModule>()
+        .next()
+        .expect("the test file holds a part");
+    data.persistent.clone()
+}
+
 pub fn add(pd: &mut PersistentData, id: u128, operation: ModelingOperation) {
     pd.apply(ModelingTransaction::Create(Create {
         id: Uuid::from_u128(id),
