@@ -1352,8 +1352,12 @@ Provides Rust access to OpenCASCADE B-Rep kernel:
 
 ### Saved formats
 
-- No backward compatibility before 0.1: change saved project formats freely,
-  without `#[serde(default)]` fields, migrations or compat tests for old files
+- Saved projects stay compatible from the user test build of 2026-11-30 on:
+  a project saved by that build or a later one opens and builds in every
+  later version. A change to a serialized type (the project log, a
+  transaction's `Args`, `PersistentData`, `PersistentUserData`, the
+  `.cadara` export) is additive with a default, or comes with a migration
+  and a `FORMAT_VERSION` bump (`crates/project/src/format.rs`)
 
 ### Working with OpenCASCADE
 
