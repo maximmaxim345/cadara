@@ -173,67 +173,12 @@ pub fn near_edges(
     clip: Clip,
     radius: f32,
 ) -> Vec<NearEdge> {
-    let ray = screen_ray(camera, cursor, bounds);
-    let view_proj = camera.view_projection_matrix();
-    let to_pixels = |p: Vec3| -> Option<glam::Vec2> {
-        let ndc = view_proj.project_point3(p);
-        // Points behind the camera or outside the depth range are unusable.
-        if !(0.0..=1.0).contains(&ndc.z) {
-            return None;
-        }
-        let x = f32::midpoint(ndc.x, 1.0).mul_add(bounds.width, bounds.x);
-        let y = ((1.0 - ndc.y) / 2.0).mul_add(bounds.height, bounds.y);
-        Some(glam::Vec2::new(x, y))
-    };
-    let cursor_px = glam::Vec2::new(cursor.x, cursor.y);
-    let cutting = !clip.planes().is_empty();
-    let mut near: Vec<NearEdge> = Vec::new();
-    let mut candidates = Vec::new();
-    for edge in &mesh.edges {
-        candidates.clear();
-        let mut projected = edge.polyline.iter().map(|&p| (p, to_pixels(p)));
-        let Some(mut previous) = projected.next() else {
-            continue;
-        };
-        for next in projected {
-            let ((a, a_px), (b, b_px)) = (previous, next);
-            previous = next;
-            let (Some(a_px), Some(b_px)) = (a_px, b_px) else {
-                continue;
-            };
-            let (distance, along) = point_segment_distance(cursor_px, a_px, b_px);
-            if distance <= radius {
-                candidates.push((distance, along, a, b, a_px, b_px));
-            }
-        }
-        // Nearest first, so the visibility checks stop at the first visible segment.
-        candidates.sort_by(|x, y| x.0.total_cmp(&y.0));
-        let best = candidates
-            .iter()
-            .find_map(|&(distance, along, a, b, a_px, b_px)| {
-                let point = a + (b - a) * along;
-                // A hidden edge behind the one under the cursor must not take its place.
-                let visible = clip.keeps(point)
-                    && !edge_point_occluded(mesh, ray.origin, point, clip)
-                    && !(cutting && behind_cap(mesh, edge, point, point - ray.origin));
-                visible.then(|| {
-                    let (a_t, b_t) = ((a - ray.origin).length(), (b - ray.origin).length());
-                    NearEdge {
-                        hit: PickHit {
-                            name: edge.name.clone(),
-                            kind: SubshapeKind::Edge,
-                            fingerprint: edge.fingerprint,
-                            planar: true,
-                            adjacency: edge.adjacency.clone(),
-                            t: (b_t - a_t).mul_add(along, a_t),
-                        },
-                        distance,
-                        toward: a_px.lerp(b_px, along) - cursor_px,
-                    }
-                })
-            });
-        near.extend(best);
-    }
+    let probe = Probe::new(mesh, camera, cursor, bounds, clip);
+    let mut near: Vec<NearEdge> = mesh
+        .edges
+        .iter()
+        .filter_map(|edge| probe.nearest(edge, radius))
+        .collect();
     near.sort_by(|a, b| a.distance.total_cmp(&b.distance));
     // Of edges drawn over each other, the one nearest the camera comes first.
     if let Some(front) = near
@@ -246,6 +191,98 @@ pub fn near_edges(
         near[..=front].rotate_right(1);
     }
     near
+}
+
+/// The cursor and view that edge searches measure against.
+struct Probe<'a> {
+    mesh: &'a RichMesh,
+    ray: Ray,
+    view_proj: glam::Mat4,
+    bounds: iced::Rectangle,
+    cursor: glam::Vec2,
+    clip: Clip,
+}
+
+impl<'a> Probe<'a> {
+    fn new(
+        mesh: &'a RichMesh,
+        camera: &Camera,
+        cursor: iced::Point,
+        bounds: iced::Rectangle,
+        clip: Clip,
+    ) -> Self {
+        Self {
+            mesh,
+            ray: screen_ray(camera, cursor, bounds),
+            view_proj: camera.view_projection_matrix(),
+            bounds,
+            cursor: glam::Vec2::new(cursor.x, cursor.y),
+            clip,
+        }
+    }
+
+    fn to_pixels(&self, p: Vec3) -> Option<glam::Vec2> {
+        let ndc = self.view_proj.project_point3(p);
+        // Points behind the camera or outside the depth range are unusable.
+        if !(0.0..=1.0).contains(&ndc.z) {
+            return None;
+        }
+        let x = f32::midpoint(ndc.x, 1.0).mul_add(self.bounds.width, self.bounds.x);
+        let y = ((1.0 - ndc.y) / 2.0).mul_add(self.bounds.height, self.bounds.y);
+        Some(glam::Vec2::new(x, y))
+    }
+
+    /// The point of `edge` nearest the cursor within `radius` logical pixels
+    /// that the model does not hide.
+    fn nearest(&self, edge: &PickableEdge, radius: f32) -> Option<NearEdge> {
+        let mut candidates = Vec::new();
+        let mut projected = edge.polyline.iter().map(|&p| (p, self.to_pixels(p)));
+        let mut previous = projected.next()?;
+        for next in projected {
+            let ((a, a_px), (b, b_px)) = (previous, next);
+            previous = next;
+            let (Some(a_px), Some(b_px)) = (a_px, b_px) else {
+                continue;
+            };
+            let (distance, along) = point_segment_distance(self.cursor, a_px, b_px);
+            if distance <= radius {
+                candidates.push((distance, along, a, b, a_px, b_px));
+            }
+        }
+        // Nearest first, so the visibility checks stop at the first visible segment.
+        candidates.sort_by(|x, y| x.0.total_cmp(&y.0));
+        let ray = &self.ray;
+        candidates
+            .iter()
+            .find_map(|&(distance, along, a, b, a_px, b_px)| {
+                let point = a + (b - a) * along;
+                // A hidden edge behind the one under the cursor must not take its place.
+                self.visible(edge, point).then(|| {
+                    let (a_t, b_t) = ((a - ray.origin).length(), (b - ray.origin).length());
+                    NearEdge {
+                        hit: PickHit {
+                            name: edge.name.clone(),
+                            kind: SubshapeKind::Edge,
+                            fingerprint: edge.fingerprint,
+                            planar: true,
+                            adjacency: edge.adjacency.clone(),
+                            t: (b_t - a_t).mul_add(along, a_t),
+                        },
+                        distance,
+                        toward: a_px.lerp(b_px, along) - self.cursor,
+                    }
+                })
+            })
+    }
+
+    /// Whether the model hides no part of `edge` at `point`.
+    fn visible(&self, edge: &PickableEdge, point: Vec3) -> bool {
+        let origin = self.ray.origin;
+        let cutting = !self.clip.planes().is_empty();
+        self.clip.keeps(point)
+            && !edge_point_occluded(self.mesh, origin, point, self.clip)
+            && !(cutting && behind_cap(self.mesh, edge, point, point - origin))
+    }
 }
 
 /// Screen distance under which two edges count as drawn over each other.
