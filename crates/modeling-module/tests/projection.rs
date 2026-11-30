@@ -721,3 +721,286 @@ fn a_center_pick_on_a_source_center_takes_the_projected_corner_under_it() {
     assert_eq!(pattern.center_pick(&walked, id(60)), Some(corner));
     assert_eq!(pattern.center_pick(&walked, corner), Some(corner));
 }
+
+/// A reference to `edge` of `built`, as a click on it stores.
+fn edge_ref(
+    built: &modeling_module::persistent_data::BuiltModel,
+    edge: &occara::shape::Edge,
+) -> TopoRef {
+    let sub = occara::shape::Shape::from_edge(edge);
+    TopoRef {
+        name: built.names.name_of(&sub).expect("edges are named").clone(),
+        selector: RefSelector::Single,
+        fingerprint: modeling_module::topo::registry::NameRegistry::fingerprint(&sub),
+        adjacency: vec![],
+    }
+}
+
+fn empty_sketch_on(plane: Plane) -> ModelingOperation {
+    let mut empty = sketch(vec![], vec![]);
+    empty.plane = SketchPlane::World(plane);
+    ModelingOperation::Sketch(empty)
+}
+
+/// The radii of the arcs a fillet of radius `0.2 * scale` between two upright cylinders projects
+/// to on XY, the whole model scaled by `scale`.
+fn fillet_rim_arcs(scale: f64) -> Vec<f64> {
+    use modeling_module::operation::fillet::{Fillet, FilletTarget};
+    use occara::shape::CurveType;
+    let base = sketch(
+        vec![(1, 0.0, 0.0), (2, 1.2 * scale, 0.0)],
+        vec![
+            (
+                10,
+                SketchEntity::Circle {
+                    center: id(1),
+                    radius: scale,
+                },
+            ),
+            (
+                11,
+                SketchEntity::Circle {
+                    center: id(2),
+                    radius: 0.8 * scale,
+                },
+            ),
+        ],
+    );
+    let mut pd = PersistentData::default();
+    add_step(&mut pd, BASE_SKETCH, ModelingOperation::Sketch(base));
+    add_step(&mut pd, BASE_EXTRUDE, extrude(BASE_SKETCH, scale));
+    let built = pd.build();
+    let spine = built
+        .shape
+        .edges()
+        .find(|e| e.is_line() && e.centroid().is_some_and(|c| c.y() > 0.5 * scale))
+        .expect("the cylinders meet in a vertical edge");
+    add_step(
+        &mut pd,
+        EXTRUDE,
+        ModelingOperation::Fillet(Fillet {
+            radius: 0.2 * scale,
+            target: FilletTarget::Edges(vec![edge_ref(&built, &spine)]),
+        }),
+    );
+    add_step(&mut pd, SKETCH, empty_sketch_on(Plane::XY));
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    assert!(
+        built
+            .shape
+            .edges()
+            .any(|e| matches!(e.curve_type(), Some(CurveType::Other))),
+        "OCCT builds this fillet from splines"
+    );
+    built
+        .projectable(id(SKETCH))
+        .iter()
+        .filter_map(|p| match p.curve {
+            Some(SketchEntity::Arc { center, start, .. }) => {
+                let at = |id: Uuid| p.points.iter().find(|(p, _)| *p == id).map(|(_, at)| *at);
+                Some(at(center)?.distance(at(start)?))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn spline_arcs_of_a_fillet_between_cylinders_project_as_arcs() {
+    for scale in [1.0, 0.1] {
+        let arcs = fillet_rim_arcs(scale);
+        assert!(
+            arcs.iter().any(|r| (r - 0.2 * scale).abs() < 1e-6 * scale),
+            "at scale {scale} the fillet's rims project as arcs of its radius: {arcs:?}"
+        );
+    }
+}
+
+#[test]
+fn a_circle_seen_side_on_projects_as_its_diameter() {
+    let base = sketch(
+        vec![(1, 0.0, 0.0)],
+        vec![(
+            10,
+            SketchEntity::Circle {
+                center: id(1),
+                radius: 1.0,
+            },
+        )],
+    );
+    let mut pd = prism(base);
+    add_step(&mut pd, SKETCH, empty_sketch_on(Plane::XZ));
+    let lines: Vec<(Point2D, Point2D)> = pd
+        .build()
+        .projectable(id(SKETCH))
+        .iter()
+        .filter_map(|p| match p.curve {
+            Some(SketchEntity::Line { .. }) => Some((p.points[0].1, p.points[1].1)),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        lines.iter().any(|(a, b)| {
+            let (low, high) = if a.x < b.x { (a, b) } else { (b, a) };
+            low.distance(Point2D::new(-1.0, 1.0)) < 1e-6
+                && high.distance(Point2D::new(1.0, 1.0)) < 1e-6
+        }),
+        "the top rim spans the cylinder's width: {lines:?}"
+    );
+}
+
+#[test]
+fn an_edge_projecting_to_an_ellipse_is_refused() {
+    use modeling_module::operation::pattern::{Axis, AxisRef};
+    use modeling_module::operation::revolve::Revolve;
+    use modeling_module::step_error::ProjectionError;
+    let mut profile = sketch(
+        vec![
+            (1, 1.0, 1.0),
+            (2, 2.0, 1.0),
+            (3, 2.0, 2.0),
+            (4, 1.0, 2.0),
+            (5, 0.0, 0.0),
+            (6, 1.0, -1.0),
+        ],
+        vec![
+            (
+                10,
+                SketchEntity::Line {
+                    start: id(1),
+                    end: id(2),
+                },
+            ),
+            (
+                11,
+                SketchEntity::Line {
+                    start: id(2),
+                    end: id(3),
+                },
+            ),
+            (
+                12,
+                SketchEntity::Line {
+                    start: id(3),
+                    end: id(4),
+                },
+            ),
+            (
+                13,
+                SketchEntity::Line {
+                    start: id(4),
+                    end: id(1),
+                },
+            ),
+            (
+                14,
+                SketchEntity::Line {
+                    start: id(5),
+                    end: id(6),
+                },
+            ),
+        ],
+    );
+    profile.construction.push(id(14));
+    let mut pd = PersistentData::default();
+    add_step(&mut pd, BASE_SKETCH, ModelingOperation::Sketch(profile));
+    add_step(
+        &mut pd,
+        BASE_EXTRUDE,
+        ModelingOperation::Revolve(Revolve {
+            sketch_id: id(BASE_SKETCH),
+            axis: Some(Axis {
+                reference: AxisRef::SketchLine {
+                    sketch: id(BASE_SKETCH),
+                    entity: id(14),
+                },
+                flip: false,
+            }),
+            angle: PI / 2.0,
+            mode: ExtrudeMode::Add,
+            regions: RegionSelection::All,
+        }),
+    );
+    add_step(&mut pd, SKETCH, empty_sketch_on(Plane::XZ));
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    let tilted = built
+        .shape
+        .edges()
+        .find(|e| {
+            e.circle_axis()
+                .is_some_and(|a| a.direction().get_components().1.abs() > 0.5)
+        })
+        .expect("the revolve sweeps arcs about its tilted axis");
+    assert_eq!(
+        built.projection_error(&edge_ref(&built, &tilted), id(SKETCH)),
+        Some(ProjectionError::Unsupported)
+    );
+}
+
+#[test]
+fn a_hole_through_a_cylinder_wall_projects_where_its_rim_is_a_circle() {
+    let wall = sketch(
+        vec![(1, 0.0, 0.0)],
+        vec![(
+            10,
+            SketchEntity::Circle {
+                center: id(1),
+                radius: 50.0,
+            },
+        )],
+    );
+    let mut pd = PersistentData::default();
+    add_step(&mut pd, BASE_SKETCH, ModelingOperation::Sketch(wall));
+    add_step(&mut pd, BASE_EXTRUDE, extrude(BASE_SKETCH, 10.0));
+    let mut hole = sketch(
+        vec![(2, 0.0, 5.0)],
+        vec![(
+            11,
+            SketchEntity::Circle {
+                center: id(2),
+                radius: 0.5,
+            },
+        )],
+    );
+    hole.plane = SketchPlane::World(Plane::XZ);
+    add_step(&mut pd, 500, ModelingOperation::Sketch(hole));
+    add_step(
+        &mut pd,
+        600,
+        ModelingOperation::Extrude(Extrude {
+            sketch_id: id(500),
+            extent: ExtrudeExtent::ThroughAll,
+            picked_mode: Some(ExtrudeMode::Subtract),
+            regions: RegionSelection::All,
+            faces: Vec::new(),
+        }),
+    );
+    add_step(&mut pd, SKETCH, empty_sketch_on(Plane::YZ));
+    add_step(&mut pd, 700, empty_sketch_on(Plane::XZ));
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    let rims: Vec<_> = built
+        .shape
+        .edges()
+        .filter(|e| !e.is_line() && e.circle_axis().is_none())
+        .collect();
+    assert!(!rims.is_empty(), "the hole meets the wall in curves");
+    for rim in &rims {
+        let rim = edge_ref(&built, rim);
+        assert_eq!(
+            built.projection_error(&rim, id(SKETCH)),
+            Some(modeling_module::step_error::ProjectionError::Unsupported),
+            "seen from the side the rim runs there and back along a curve"
+        );
+        assert_eq!(built.projection_error(&rim, id(700)), None);
+    }
+    assert!(
+        built.projectable(id(700)).iter().any(|p| matches!(
+            p.curve,
+            Some(SketchEntity::Circle { radius, .. }) if (radius - 0.5).abs() < 1e-6
+        )),
+        "seen along the hole the rim is its circle"
+    );
+}

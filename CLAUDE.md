@@ -506,7 +506,11 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   vertex share one point: an edge end takes the point a projected vertex or
   edge already puts there, unless a constraint or pattern holds its own
   (`resolve_projected_edges`). Deleting the shared point deletes only the
-  projection it came with (`delete_changes`). Hover and a snap a drag lets go of store
+  projection it came with (`delete_changes`). An edge projects as the line,
+  circle or arc its projection is, whatever curve OCCT stores (a fillet's
+  spline rim, a circle seen side on), recognized from points sampled along
+  it (`walk::sketch::recognize`). One projecting to another curve neither
+  snaps nor projects, and the Project tool names why in a notice. Hover and a snap a drag lets go of store
   nothing. Hover computes the click's changes
   (`ToolOutput::inferred` names the inferred ones), its glyphs follow the
   cursor and the click commits exactly those. Inferred constraints are

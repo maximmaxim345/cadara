@@ -213,19 +213,215 @@ pub fn project_edge(
             },
         )));
     }
-    let axis = edge.circle_axis().ok_or(ProjectionError::Unsupported)?;
-    let (nx, ny, nz) = axis.direction().get_components();
-    if Vector3::new(nx, ny, nz).dot(&frame.normal).abs() < 1.0 - 1e-9 {
+    if let Some(axis) = edge.circle_axis().filter(|axis| {
+        let (nx, ny, nz) = axis.direction().get_components();
+        Vector3::new(nx, ny, nz).dot(&frame.normal).abs() >= 1.0 - 1e-9
+    }) {
+        let center = frame.project(world(&axis.location()));
+        if a.distance(b) < 1e-9 {
+            return Ok(Some(circle(ids, center, a.distance(center))));
+        }
+        // An arc's centroid lies on the bisector of its sweep, so it tells the
+        // counterclockwise order of the endpoints.
+        let mid = frame.project(world(&edge.centroid().ok_or(ProjectionError::Unsupported)?));
+        return Ok(Some(arc(ids, center, a, b, mid)));
+    }
+    let Some(samples) = edge.sample(SAMPLES) else {
+        return Ok(None);
+    };
+    let samples: Vec<Point2D> = samples.iter().map(|p| frame.project(world(p))).collect();
+    recognize(&samples, a, b, ids)
+}
+
+/// Points taken along an edge that is neither a line nor a circle facing the sketch plane.
+const SAMPLES: usize = 129;
+
+/// How far, in model units, a sampled point may lie off the line it is recognized as.
+const LINE_TOLERANCE: f64 = 1e-6;
+
+/// How far a sampled point may lie off the circle it is recognized as, as a fraction of how far
+/// the curve bows away from a line.
+const CIRCLE_TOLERANCE: f64 = 1e-5;
+
+/// How far, in model units, a sampled point may always lie off the circle it is recognized as,
+/// well above the kernel's spline approximation of a true arc.
+const CIRCLE_NOISE: f64 = 1e-6;
+
+/// The line, circle or arc through the projected `samples` of an edge from `a` to `b`.
+fn recognize(
+    samples: &[Point2D],
+    a: Point2D,
+    b: Point2D,
+    ids: [Uuid; 3],
+) -> Result<Option<Projection>, ProjectionError> {
+    let origin = samples[0];
+    let far = samples
+        .iter()
+        .copied()
+        .max_by(|p, q| origin.distance(*p).total_cmp(&origin.distance(*q)))
+        .expect("an edge has samples");
+    let reach = origin.distance(far);
+    if reach < LINE_TOLERANCE {
+        return Ok(None);
+    }
+    let direction = ((far.x - origin.x) / reach, (far.y - origin.y) / reach);
+    let bulge = samples
+        .iter()
+        .map(|p| {
+            (p.x - origin.x)
+                .mul_add(-direction.1, (p.y - origin.y) * direction.0)
+                .abs()
+        })
+        .fold(0.0, f64::max);
+    if bulge <= LINE_TOLERANCE {
+        return Ok(line(samples, a, b, origin, direction, ids));
+    }
+    let (center, radius) = fit_circle(samples);
+    if samples
+        .iter()
+        .any(|p| (p.distance(center) - radius).abs() > CIRCLE_NOISE.max(CIRCLE_TOLERANCE * bulge))
+    {
         return Err(ProjectionError::Unsupported);
     }
-    let center = frame.project(world(&axis.location()));
+    let sweep = turn(samples, center).ok_or(ProjectionError::Unsupported)?;
     if a.distance(b) < 1e-9 {
-        return Ok(Some(circle(ids, center, a.distance(center))));
+        return if (sweep.abs() - TAU).abs() < 1e-6 {
+            Ok(Some(circle(ids, center, a.distance(center))))
+        } else {
+            Err(ProjectionError::Unsupported)
+        };
     }
-    // An arc's centroid lies on the bisector of its sweep, so it tells the
-    // counterclockwise order of the endpoints.
-    let mid = frame.project(world(&edge.centroid().ok_or(ProjectionError::Unsupported)?));
+    if sweep.abs() >= TAU {
+        return Err(ProjectionError::Unsupported);
+    }
+    // Keep the center equally far from both ends, as an arc entity measures its radius at either.
+    let (mx, my) = (a.x.midpoint(b.x), a.y.midpoint(b.y));
+    let chord = a.distance(b);
+    let normal = ((a.y - b.y) / chord, (b.x - a.x) / chord);
+    let offset = (center.x - mx).mul_add(normal.0, (center.y - my) * normal.1);
+    let center = Point2D::new(offset.mul_add(normal.0, mx), offset.mul_add(normal.1, my));
+    let middle = sweep.mul_add(0.5, (a.y - center.y).atan2(a.x - center.x));
+    let radius = a.distance(center);
+    let mid = Point2D::new(
+        radius.mul_add(middle.cos(), center.x),
+        radius.mul_add(middle.sin(), center.y),
+    );
     Ok(Some(arc(ids, center, a, b, mid)))
+}
+
+/// The signed angle `samples` turn about `center`, `None` unless they turn one way only.
+fn turn(samples: &[Point2D], center: Point2D) -> Option<f64> {
+    let angle = |p: &Point2D| (p.y - center.y).atan2(p.x - center.x);
+    let steps: Vec<f64> = samples
+        .windows(2)
+        .map(|w| {
+            let step = (angle(&w[1]) - angle(&w[0])).rem_euclid(TAU);
+            if step > std::f64::consts::PI {
+                step - TAU
+            } else {
+                step
+            }
+        })
+        .collect();
+    (steps.iter().all(|s| *s > 0.0) || steps.iter().all(|s| *s < 0.0)).then(|| steps.iter().sum())
+}
+
+/// The segment covered by `samples` lying along `direction` through `origin`, kept running from
+/// `a` to `b` unless the edge turns back beyond them.
+fn line(
+    samples: &[Point2D],
+    a: Point2D,
+    b: Point2D,
+    origin: Point2D,
+    direction: (f64, f64),
+    ids: [Uuid; 3],
+) -> Option<Projection> {
+    let [start_id, end_id, _] = ids;
+    let along = |p: Point2D| (p.x - origin.x).mul_add(direction.0, (p.y - origin.y) * direction.1);
+    let at = |t: f64| {
+        Point2D::new(
+            t.mul_add(direction.0, origin.x),
+            t.mul_add(direction.1, origin.y),
+        )
+    };
+    let (lowest, highest) = extremes(&samples.iter().map(|p| along(*p)).collect::<Vec<_>>());
+    let (ta, tb) = (along(a), along(b));
+    let (low, high) = if ta <= tb { (a, b) } else { (b, a) };
+    let low = if lowest < ta.min(tb) - LINE_TOLERANCE {
+        at(lowest)
+    } else {
+        low
+    };
+    let high = if highest > ta.max(tb) + LINE_TOLERANCE {
+        at(highest)
+    } else {
+        high
+    };
+    if low.distance(high) < LINE_TOLERANCE {
+        return None;
+    }
+    let (start, end) = if ta <= tb { (low, high) } else { (high, low) };
+    Some((
+        vec![(start_id, start), (end_id, end)],
+        SketchEntity::Line {
+            start: start_id,
+            end: end_id,
+        },
+    ))
+}
+
+/// The lowest and highest of `values` sampled evenly along a smooth curve, an extreme between
+/// samples taken from the parabola through its three nearest.
+fn extremes(values: &[f64]) -> (f64, f64) {
+    let refine = |i: usize| {
+        if i == 0 || i + 1 == values.len() {
+            return values[i];
+        }
+        let (y0, y1, y2) = (values[i - 1], values[i], values[i + 1]);
+        let curvature = 2.0f64.mul_add(-y1, y0 + y2);
+        if curvature.abs() < 1e-15 {
+            return y1;
+        }
+        y1 - (y0 - y2).powi(2) / (8.0 * curvature)
+    };
+    let index = |better: fn(f64, f64) -> bool| {
+        (0..values.len())
+            .reduce(|best, i| {
+                if better(values[i], values[best]) {
+                    i
+                } else {
+                    best
+                }
+            })
+            .expect("an edge has samples")
+    };
+    (
+        refine(index(|v, best| v < best)),
+        refine(index(|v, best| v > best)),
+    )
+}
+
+/// The least squares circle through `points`, as its center and radius.
+fn fit_circle(points: &[Point2D]) -> (Point2D, f64) {
+    #[allow(clippy::cast_precision_loss)]
+    let n = points.len() as f64;
+    let mx = points.iter().map(|p| p.x).sum::<f64>() / n;
+    let my = points.iter().map(|p| p.y).sum::<f64>() / n;
+    let (mut suu, mut svv, mut suv, mut ru, mut rv) = (0.0, 0.0, 0.0, 0.0, 0.0);
+    for p in points {
+        let (u, v) = (p.x - mx, p.y - my);
+        let r = u.mul_add(u, v * v);
+        suu = u.mul_add(u, suu);
+        svv = v.mul_add(v, svv);
+        suv = u.mul_add(v, suv);
+        ru = u.mul_add(r, ru);
+        rv = v.mul_add(r, rv);
+    }
+    let det = suu.mul_add(svv, -suv * suv);
+    let uc = 0.5 * ru.mul_add(svv, -rv * suv) / det;
+    let vc = 0.5 * suu.mul_add(rv, -suv * ru) / det;
+    let radius = (suu + svv).mul_add(1.0 / n, uc.mul_add(uc, vc * vc)).sqrt();
+    (Point2D::new(uc + mx, vc + my), radius)
 }
 
 fn circle(ids: [Uuid; 3], center: Point2D, radius: f64) -> Projection {

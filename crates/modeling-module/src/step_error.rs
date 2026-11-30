@@ -141,7 +141,7 @@ pub enum SketchError {
 /// Why a model edge can't be projected into a sketch.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum ProjectionError {
-    #[error("Only straight edges and circles parallel to the sketch plane can be projected.")]
+    #[error("This edge projects to a curve that is not a line, circle or arc, which a sketch can't hold.")]
     Unsupported,
 }
 
