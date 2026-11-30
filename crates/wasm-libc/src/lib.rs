@@ -511,11 +511,6 @@ mod api {
     }
 
     #[no_mangle]
-    pub unsafe extern "C" fn asinh(x: f64) -> f64 {
-        x.asinh()
-    }
-
-    #[no_mangle]
     pub unsafe extern "C" fn getenv(_name: i32) -> i32 {
         0 // NULL
     }

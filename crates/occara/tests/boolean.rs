@@ -85,3 +85,30 @@ fn test_face_edges_returns_face_boundary() {
         "expected at least 4 face edges, got {edge_count}"
     );
 }
+
+#[wasm_bindgen_test(unsupported = test)]
+fn test_plane_parallel_to_cone_axis_cuts_cone() {
+    wasm_libc::init();
+    let cone = Shape::cone(
+        &Point::new(0.0, 0.0, 0.0).plane_axis_with(&Direction::z()),
+        2.0,
+        1.0,
+        2.0,
+    );
+    let [a, b, c, d] =
+        [(0.5, -3.0), (3.0, -3.0), (3.0, 3.0), (0.5, 3.0)].map(|(x, y)| Point::new(x, y, -1.0));
+    let block = Wire::new(&[
+        &Edge::line(&a, &b),
+        &Edge::line(&b, &c),
+        &Edge::line(&c, &d),
+        &Edge::line(&d, &a),
+    ])
+    .unwrap()
+    .face()
+    .unwrap()
+    .extrude(&occara::geom::Vector::new(0.0, 0.0, 4.0));
+
+    let cut = cone.subtract(&block);
+
+    assert!(cut.mass() > 0.0 && cut.mass() < cone.mass() - 1.0);
+}
