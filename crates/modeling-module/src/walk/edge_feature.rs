@@ -76,6 +76,13 @@ impl EdgeBuilder {
         }
     }
 
+    fn contours(&self) -> Vec<Vec<Shape>> {
+        match self {
+            Self::Fillet(builder) => builder.contours(),
+            Self::Chamfer(builder) => builder.contours(),
+        }
+    }
+
     fn into_history(self) -> Box<dyn ShapeHistory> {
         match self {
             Self::Fillet(builder) => Box::new(builder),
@@ -168,13 +175,20 @@ impl WalkState<'_> {
     fn apply_edge_feature(&mut self, step: Uuid, chosen: &[Edge], feature: EdgeFeature) {
         let edges: Vec<&Edge> = chosen.iter().collect();
         let mut builder = feature.builder(&self.body, &edges);
-        let Some(result) = builder.build() else {
-            let error = if chosen.iter().all(|e| self.body.is_smooth_edge(e)) {
-                feature.smooth_edge_error()
-            } else {
-                feature.kernel_error()
-            };
-            self.fail(step, error);
+        let mut built = builder.build();
+        if built.is_none() {
+            if chosen.iter().all(|e| self.body.is_smooth_edge(e)) {
+                self.fail(step, feature.smooth_edge_error());
+                return;
+            }
+            if let Some(starts) = other_starts(&edges, &builder.contours()) {
+                let starts: Vec<&Edge> = starts.iter().collect();
+                builder = feature.builder(&self.body, &starts);
+                built = builder.build();
+            }
+        }
+        let Some(result) = built else {
+            self.fail(step, feature.kernel_error());
             return;
         };
         let history = builder.into_history();
@@ -246,4 +260,38 @@ impl WalkState<'_> {
         }
         self.body = result;
     }
+}
+
+/// The picked edges with each chain of tangent edges started from another of its edges, `None` when no chain has one.
+/// The kernel can fail on a chain from one start edge and build it from another.
+fn other_starts(picked: &[&Edge], contours: &[Vec<Shape>]) -> Option<Vec<Edge>> {
+    let mut starts: Vec<Edge> = Vec::new();
+    let mut seen: Vec<usize> = Vec::new();
+    let mut changed = false;
+    for edge in picked {
+        let sub = Shape::from_edge(edge);
+        let Some(index) = contours
+            .iter()
+            .position(|contour| contour.iter().any(|e| e.is_same(&sub)))
+        else {
+            starts.push((*edge).clone());
+            continue;
+        };
+        if seen.contains(&index) {
+            continue;
+        }
+        seen.push(index);
+        match contours[index]
+            .iter()
+            .find(|e| !e.is_same(&sub))
+            .and_then(Shape::as_edge)
+        {
+            Some(other) => {
+                starts.push(other);
+                changed = true;
+            }
+            None => starts.push((*edge).clone()),
+        }
+    }
+    changed.then_some(starts)
 }
