@@ -222,7 +222,8 @@ Toolbar: a `Pattern` group between Modify and Constrain with `Mirror`,
 - Picking follows the selection field rules: clicks go to the active field.
   Curves toggle, the line and center fields hold one pick. Invalid picks are
   ignored and the prompt blinks: copies and projected edges as curves, the
-  pattern's own curves or any copy as line or center. A center click on a
+  pattern's own curves or any copy as line or center. A curve drawn on a
+  projected edge takes a click on them, the projection a click beside it. A center click on a
   point of the pattern's own curves takes another point on the same spot
   instead, so a circle centered on a projected corner turns about the corner
   (`SketchPattern::center_pick`).
@@ -231,7 +232,8 @@ Toolbar: a `Pattern` group between Modify and Constrain with `Mirror`,
 - A click inside a closed region of the sketch, away from its curves, picks
   the region while `Curves` is active, like picking a profile in Fusion: it
   adds every curve bounding the region (its holes included) that the
-  pattern may copy. Once the pattern copies each of them, the click removes
+  pattern may copy, a curve drawn on a projected edge in its place. Once
+  the pattern copies each of them, the click removes
   them, except the curves of every other region the pattern copies whole,
   so in a rectangle split into A and B, picking A, B and A again keeps all
   of B, the shared middle line included. Hovering a region highlights the
