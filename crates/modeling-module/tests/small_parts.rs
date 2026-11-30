@@ -586,6 +586,7 @@ fn region_ref_at(sketch_step: u128, sketch: &Sketch, probe: Point2D) -> RegionRe
         probe,
         boundary: hit.key.boundary.clone(),
         pattern: None,
+        accepted: Vec::new(),
     }
 }
 

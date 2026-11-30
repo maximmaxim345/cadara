@@ -103,6 +103,7 @@ fn filleted(
                 key: region.key,
                 probe: region.probe,
                 pattern: None,
+                accepted: Vec::new(),
             }]),
             faces: Vec::new(),
         }),

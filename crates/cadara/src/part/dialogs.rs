@@ -24,8 +24,8 @@ use modeling_module::step_error::{SketchError, WalkError};
 use modeling_workspace::viewport::state::ModelingViewportState;
 
 impl PartWorkspace {
-    /// Rewrites the selected step's repaired picks to what they resolve to now, as one undo step.
-    pub(crate) fn accept_repair(&self, cx: &mut Cx<'_>) {
+    /// Keeps the picks of the selected step's `n`-th warning with Looks right, as one undo step.
+    pub(crate) fn accept_repair(&self, cx: &mut Cx<'_>, n: usize) {
         let Some(step_id) = self.selected_step else {
             return;
         };
@@ -36,8 +36,9 @@ impl PartWorkspace {
             .and_then(|s| {
                 s.step_warnings
                     .iter()
-                    .find(|w| w.step == step_id && w.accept.is_some())
-                    .and_then(|w| w.accept.clone())
+                    .filter_map(|w| w.accept.as_ref().filter(|_| w.step == step_id))
+                    .nth(n)
+                    .cloned()
             })
         else {
             return;
@@ -91,7 +92,13 @@ impl PartWorkspace {
             };
             lines.push(line);
         }
+        let mut accepts = 0..;
         for warning in warnings.into_iter().filter(|w| w.step == step.id) {
+            let accept = warning
+                .accept
+                .as_ref()
+                .and_then(|_| accepts.next())
+                .map(Message::AcceptRepair);
             let line = match warning
                 .pick_again
                 .and_then(|error| self.failed_input(cx, &error, step))
@@ -99,9 +106,9 @@ impl PartWorkspace {
                 Some((label, repair)) => {
                     icara::StatusLine::warning(format!("{label}: {}", warning.message))
                         .action("Pick again", repair)
+                        .action("Looks right", accept)
                 }
-                None => icara::StatusLine::warning(warning.message)
-                    .action("Looks right", warning.accept.map(|_| Message::AcceptRepair)),
+                None => icara::StatusLine::warning(warning.message).action("Looks right", accept),
             };
             lines.push(line);
         }

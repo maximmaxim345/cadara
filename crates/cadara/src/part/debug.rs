@@ -535,7 +535,7 @@ impl PartWorkspace {
             {
                 Message::Draft(DraftMessage::FlipExtrude)
             }
-            "looksright" => Message::AcceptRepair,
+            "looksright" => Message::AcceptRepair(arg.parse().unwrap_or(0)),
             "valuebox" => Message::ValueBox(crate::part::value_box::ValueBoxMessage::Edit),
             "suggest" if arg == "done" => self.suggestion_bar(cx)?.done?,
             "suggest" => {

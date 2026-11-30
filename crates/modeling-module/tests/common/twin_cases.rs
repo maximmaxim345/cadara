@@ -143,6 +143,7 @@ fn region_at(sketch_id: u128, sketch: &Sketch, (x, y): (f64, f64)) -> RegionSele
         key: region.key,
         probe: region.probe,
         pattern: None,
+        accepted: Vec::new(),
     }])
 }
 

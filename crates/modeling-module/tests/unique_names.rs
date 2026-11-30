@@ -120,6 +120,7 @@ fn region_at(sketch: &Sketch, x: f64, y: f64) -> RegionSelection {
         key: region.key,
         probe: region.probe,
         pattern: None,
+        accepted: Vec::new(),
     }])
 }
 

@@ -1,4 +1,4 @@
-//! The status block of a dialog: its errors and warnings, each with an optional action.
+//! The status block of a dialog: its errors and warnings, each with its actions.
 
 use crate::theme::{INK, TEXT_CAPTION, WARNING_INK};
 use iced::widget::{column, container, row, text};
@@ -8,7 +8,7 @@ use iced::{Element, Length};
 pub struct StatusLine<'a, Message> {
     error: bool,
     message: String,
-    action: Option<(&'a str, Message)>,
+    actions: Vec<(&'a str, Message)>,
     below: Option<Element<'a, Message>>,
 }
 
@@ -18,7 +18,7 @@ impl<'a, Message> StatusLine<'a, Message> {
         Self {
             error: true,
             message: message.into(),
-            action: None,
+            actions: Vec::new(),
             below: None,
         }
     }
@@ -28,15 +28,15 @@ impl<'a, Message> StatusLine<'a, Message> {
         Self {
             error: false,
             message: message.into(),
-            action: None,
+            actions: Vec::new(),
             below: None,
         }
     }
 
-    /// Adds a pill beside the message that sends `message` when pressed.
+    /// Adds a pill beside the message that sends `message` when pressed, none for `None`.
     #[must_use]
     pub fn action(mut self, label: &'a str, message: Option<Message>) -> Self {
-        self.action = message.map(|message| (label, message));
+        self.actions.extend(message.map(|message| (label, message)));
         self
     }
 
@@ -67,9 +67,10 @@ pub fn status_block<'a, Message: Clone + 'a>(
                     .color(ink)
                     .width(Length::Fill),
             ]
-            .push(
-                line.action
-                    .map(|(label, message)| crate::pill_button(label, Some(message))),
+            .extend(
+                line.actions
+                    .into_iter()
+                    .map(|(label, message)| crate::pill_button(label, Some(message)).into()),
             )
             .spacing(6)
             .align_y(iced::Alignment::Center);

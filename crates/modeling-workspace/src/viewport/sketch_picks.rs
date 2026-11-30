@@ -134,6 +134,7 @@ pub fn regions_under<'a>(
                     probe: point,
                     boundary: region.key.boundary.clone(),
                     pattern: None,
+                    accepted: Vec::new(),
                 },
             ))
         })

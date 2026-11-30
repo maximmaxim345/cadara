@@ -811,6 +811,7 @@ fn closed_regions(id: Uuid, sketch: &Sketch) -> Vec<RegionRef> {
             probe: region.probe,
             boundary: region.key.boundary.clone(),
             pattern: None,
+            accepted: Vec::new(),
         })
         .collect()
 }

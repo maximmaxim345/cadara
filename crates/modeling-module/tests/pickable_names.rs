@@ -786,6 +786,7 @@ fn a_crossing_added_before_another_keeps_the_later_side_names() {
                 key: right.key,
                 probe: right.probe,
                 pattern: None,
+                accepted: Vec::new(),
             }]),
             faces: Vec::new(),
         }),
@@ -829,6 +830,7 @@ fn picked_extrude(built: &BuiltModel, sketch: u128, depth: f64) -> ModelingOpera
             key: region.key,
             probe: region.probe,
             pattern: None,
+            accepted: Vec::new(),
         }]),
         faces: Vec::new(),
     })

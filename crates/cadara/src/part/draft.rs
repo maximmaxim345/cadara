@@ -587,5 +587,6 @@ fn only_region(sketch_id: Uuid, sketch: &Sketch) -> Option<RegionRef> {
         probe: region.probe,
         boundary: region.key.boundary.clone(),
         pattern: None,
+        accepted: Vec::new(),
     })
 }

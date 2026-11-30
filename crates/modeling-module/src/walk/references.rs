@@ -3,7 +3,7 @@ use crate::operation::extrude::RegionSelection;
 use crate::operation::pattern::{Axis, AxisRef};
 use crate::operation::sketch::{PlaneFrame, ResolvedFrame, Sketch, SketchPlane, SketchRegion};
 use crate::operation::sketch_pattern::PatternRegion;
-use crate::profile::{build_profile, Profile};
+use crate::profile::{build_profile, Profile, RegionRef};
 use crate::step_error::{AxisError, PlaneError};
 use crate::topo::name::{RegionKey, TopoRef};
 use crate::topo::registry::NameRegistry;
@@ -124,21 +124,36 @@ fn upward(direction: &geom::Direction) -> Vector3<f64> {
     crate::snap::upward(Vector3::new(x, y, z))
 }
 
-/// The regions `selection` picks, deduplicated, each with the key its caps are
-/// named by, and whether some picked region is gone.
+/// The regions a [`RegionSelection`] picks in the sketch as built.
+pub(super) struct ChosenRegions {
+    /// Each region with the key its caps are named by, deduplicated.
+    pub chosen: Vec<(SketchRegion, RegionKey)>,
+    /// Whether some picked region is gone.
+    pub missing: bool,
+    /// The picks with the regions they cover now accepted, when some was found again by its curves or position.
+    pub found_again: Option<Vec<RegionRef>>,
+}
+
+/// The regions `selection` picks.
 pub(super) fn choose_regions(
     sketch_id: Uuid,
     regions: &[SketchRegion],
     selection: &RegionSelection,
     sketch: &Sketch,
-) -> (Vec<(SketchRegion, RegionKey)>, bool) {
+) -> ChosenRegions {
     let RegionSelection::Regions(refs) = selection else {
-        let all = regions.iter().map(|r| (r.clone(), r.key.clone())).collect();
-        return (all, false);
+        let chosen = regions.iter().map(|r| (r.clone(), r.key.clone())).collect();
+        return ChosenRegions {
+            chosen,
+            missing: false,
+            found_again: None,
+        };
     };
     let mut chosen: Vec<(SketchRegion, RegionKey)> = Vec::new();
     let mut profile: Option<Profile> = None;
     let mut missing = false;
+    let mut now: Vec<RegionRef> = Vec::new();
+    let mut found_again = false;
     for r in refs {
         if let Some(PatternRegion { pattern, follows }) = r.pattern {
             // A following reference picks its region in every current instance.
@@ -146,6 +161,7 @@ pub(super) fn choose_regions(
                 .then(|| sketch.pattern_family(pattern, &r.key.boundary))
                 .flatten()
             {
+                now.push(r.clone());
                 for boundary in family {
                     match regions.iter().find(|reg| reg.key.boundary == boundary) {
                         Some(hit) if chosen.iter().all(|(c, _)| c.key != hit.key) => {
@@ -171,18 +187,28 @@ pub(super) fn choose_regions(
                         .iter()
                         .any(|k| sketch.removed_copy_of(k.entity) == Some(pattern));
                 missing |= !dropped;
+                now.push(r.clone());
                 continue;
             }
         }
         let covered: Vec<RegionKey> = if regions.iter().any(|reg| reg.key == r.key) {
+            now.push(r.clone());
             vec![r.key.clone()]
         } else {
-            profile
+            let covered: Vec<RegionKey> = profile
                 .get_or_insert_with(|| build_profile(sketch_id, sketch))
                 .covered_by(r)
                 .into_iter()
                 .map(|c| c.key.clone())
-                .collect()
+                .collect();
+            let accepted =
+                covered.len() == r.accepted.len() && covered.iter().all(|k| r.accepted.contains(k));
+            found_again |= !covered.is_empty() && !accepted;
+            now.push(RegionRef {
+                accepted: covered.clone(),
+                ..r.clone()
+            });
+            covered
         };
         if covered.is_empty() {
             missing = true;
@@ -197,7 +223,11 @@ pub(super) fn choose_regions(
             }
         }
     }
-    (chosen, missing)
+    ChosenRegions {
+        chosen,
+        missing,
+        found_again: found_again.then_some(now),
+    }
 }
 
 pub fn face_frame(

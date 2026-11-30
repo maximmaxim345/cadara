@@ -57,8 +57,8 @@ pub enum Message {
     /// Esc in one of the workspace's text fields.
     Escape,
     Params(parameters::ParamMessage),
-    /// Keeps the repaired picks of the selected step as they resolve now.
-    AcceptRepair,
+    /// Keeps the repaired picks of the selected step's n-th warning with Looks right.
+    AcceptRepair(usize),
     DialogResized(iced::Size),
     Export(export::ExportMessage),
     ValueBox(crate::part::value_box::ValueBoxMessage),
@@ -140,7 +140,7 @@ impl PartWorkspace {
             }
             Message::ReferenceImage(message) => self.update_reference_image(cx, &message),
             Message::Draft(message) => self.update_params(cx, &message),
-            Message::AcceptRepair => self.accept_repair(cx),
+            Message::AcceptRepair(n) => self.accept_repair(cx, n),
             Message::Export(message) => self.update_export(cx, message),
             Message::DialogResized(size) => cx.shared.dialog_height = size.height,
             Message::ValueBox(message) => return self.update_value_box(cx, &message),

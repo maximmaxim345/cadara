@@ -146,6 +146,9 @@ pub struct RegionRef {
     pub boundary: Vec<CurveFragmentKey>,
     /// The sketch pattern instance the region belongs to, when it is a copy or follows the count.
     pub pattern: Option<crate::operation::sketch_pattern::PatternRegion>,
+    /// The regions the pick covered when the user accepted it as found again.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub accepted: Vec<RegionKey>,
 }
 
 impl Eq for RegionRef {}
@@ -156,6 +159,7 @@ impl std::hash::Hash for RegionRef {
         self.probe.hash(state);
         self.boundary.hash(state);
         self.pattern.hash(state);
+        self.accepted.hash(state);
     }
 }
 

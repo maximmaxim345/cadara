@@ -613,6 +613,7 @@ fn an_extrude_of_a_region_bounded_by_a_trimmed_circle_survives() {
                 probe: region.probe,
                 boundary: region.key.boundary.clone(),
                 pattern: None,
+                accepted: Vec::new(),
             }]),
             faces: Vec::new(),
         }),

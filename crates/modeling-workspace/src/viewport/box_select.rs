@@ -776,6 +776,7 @@ fn region_items(items: &mut Vec<Item>, view: &Projector, shown: &VisibleSketch) 
                 probe: region.probe,
                 boundary: region.key.boundary.clone(),
                 pattern: None,
+                accepted: Vec::new(),
             },
         ));
         item.span = span_of(view, world.iter().copied());

@@ -1,16 +1,25 @@
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
+use modeling_module::operation::fillet::{Fillet, FilletTarget};
 use modeling_module::operation::sketch::SketchChange;
 use modeling_module::operation::sketch::{
     compute_regions, Plane, Point2D, ResolvedFrame, Sketch, SketchEntity, SketchPoint,
 };
+use modeling_module::operation::sketch::{PlaneFrame, SketchPlane};
 use modeling_module::operation::{sketch_edit, ModelingChange, ModelingOperation};
+use modeling_module::persistent_data::BuiltModel;
 use modeling_module::persistent_data::{Create, ModelingTransaction, PersistentData};
 use modeling_module::profile::build_profile;
 use modeling_module::profile::RegionRef;
 use modeling_module::step_error::{ProfileError, ProfileFeature, WalkError};
+use modeling_module::topo::name::{RefSelector, TopoRef};
+use modeling_module::topo::registry::NameRegistry;
 use module::DataSection;
+use occara::shape::Shape;
 use std::f64::consts::PI;
 use uuid::Uuid;
+
+mod common;
+use common::rect_sketch;
 
 fn pt(x: f64, y: f64) -> SketchPoint {
     SketchPoint {
@@ -168,6 +177,7 @@ fn region_ref_at(sketch: &Sketch, probe: Point2D) -> RegionRef {
         probe,
         boundary: hit.key.boundary.clone(),
         pattern: None,
+        accepted: Vec::new(),
     }
 }
 
@@ -330,6 +340,174 @@ fn region_reference_survives_added_intersection() {
     let ring = (1.0 - std::f64::consts::PI * 0.25 * 0.25) * DEPTH;
     let mass = built.shape.mass();
     assert!((mass - ring).abs() < 1e-6, "ring mass: {mass} vs {ring}");
+}
+
+/// An outer 10 x 10 rectangle around an inner 4 x 4 one, with the inner one extruded.
+fn inner_block() -> PersistentData {
+    let mut sketch = rect_sketch(SketchPlane::World(Plane::XY), 1, (0.0, 0.0), (10.0, 10.0));
+    let inner = rect_sketch(SketchPlane::World(Plane::XY), 101, (3.0, 3.0), (7.0, 7.0));
+    sketch.points.extend(inner.points);
+    sketch.entities.extend(inner.entities);
+    model_with_selected_region(sketch, Point2D::new(4.5, 4.0))
+}
+
+fn draw_line(pd: &mut PersistentData, id: u128, from: (f64, f64), to: (f64, f64)) {
+    for (point, at) in [(id, from), (id + 1, to)] {
+        edit_sketch(
+            pd,
+            SketchChange::AddPoint {
+                id: Uuid::from_u128(point),
+                point: pt(at.0, at.1),
+            },
+        );
+    }
+    edit_sketch(
+        pd,
+        SketchChange::AddEntity {
+            id: Uuid::from_u128(id + 2),
+            entity: SketchEntity::Line {
+                start: Uuid::from_u128(id),
+                end: Uuid::from_u128(id + 1),
+            },
+        },
+    );
+}
+
+fn found_again(built: &BuiltModel) -> bool {
+    built
+        .warnings
+        .iter()
+        .any(|w| w.step == Uuid::from_u128(EXTRUDE_STEP) && w.message.contains("found again"))
+}
+
+#[test]
+fn a_picked_inner_rectangle_stays_the_block_when_a_line_crosses_it() {
+    let lines = [
+        ((5.5, -1.0), (5.5, 11.0)),
+        ((5.5, 2.0), (5.5, 8.0)),
+        ((3.0, 7.0), (7.0, 3.0)),
+        ((5.5, 0.0), (5.5, 3.0)),
+    ];
+    for (from, to) in lines {
+        let mut pd = inner_block();
+        draw_line(&mut pd, 500, from, to);
+        let built = pd.build();
+        let mass = built.shape.mass();
+        assert!(
+            (mass - 16.0 * DEPTH).abs() < 1e-6,
+            "the inner block, not the frame, after a line from {from:?} to {to:?}: {mass}"
+        );
+        assert!(found_again(&built), "{:?}", built.warnings);
+    }
+}
+
+/// A reference to the built face or edge whose centroid lies at `at`.
+fn reference_at(built: &BuiltModel, at: [f64; 3], edge: bool) -> TopoRef {
+    let subs: Vec<Shape> = if edge {
+        built.shape.edges().map(|e| Shape::from_edge(&e)).collect()
+    } else {
+        built.shape.faces().map(|f| Shape::from_face(&f)).collect()
+    };
+    let sub = subs
+        .into_iter()
+        .find(|s| {
+            let c = NameRegistry::fingerprint(s).centroid;
+            (0..3).all(|i| (c[i] - at[i]).abs() < 1e-6)
+        })
+        .expect("the model has a subshape there");
+    TopoRef {
+        name: built
+            .names
+            .name_of(&sub)
+            .expect("every subshape is named")
+            .clone(),
+        selector: RefSelector::Single,
+        fingerprint: NameRegistry::fingerprint(&sub),
+        adjacency: vec![],
+    }
+}
+
+/// The names of every face and edge of the built model, sorted.
+fn names(built: &BuiltModel) -> Vec<String> {
+    let mut names: Vec<String> = built
+        .shape
+        .faces()
+        .map(|f| Shape::from_face(&f))
+        .chain(built.shape.edges().map(|e| Shape::from_edge(&e)))
+        .map(|s| format!("{:?}", built.names.name_of(&s)))
+        .collect();
+    names.sort();
+    names
+}
+
+#[test]
+fn a_region_kept_as_found_again_names_what_later_steps_pick_as_before() {
+    let mut pd = inner_block();
+    let block = pd.build();
+    let cap = reference_at(&block, [5.0, 5.0, DEPTH], false);
+    let side = reference_at(&block, [7.0, 5.0, DEPTH / 2.0], false);
+    let edge = reference_at(&block, [3.0, 3.0, DEPTH / 2.0], true);
+    let on_cap = rect_sketch(
+        SketchPlane::Face {
+            reference: Box::new(cap),
+            frame_hint: PlaneFrame {
+                origin_hint: [0.0, 0.0, DEPTH],
+                x_hint: [1.0, 0.0, 0.0],
+            },
+        },
+        201,
+        (4.0, 4.0),
+        (6.0, 6.0),
+    );
+    add_step(&mut pd, 300, ModelingOperation::Sketch(on_cap));
+    let extrude = |sketch: u128, faces: Vec<TopoRef>| {
+        ModelingOperation::Extrude(Extrude {
+            sketch_id: Uuid::from_u128(sketch),
+            extent: ExtrudeExtent::Blind { depth: 1.0 },
+            picked_mode: Some(ExtrudeMode::Add),
+            regions: if faces.is_empty() {
+                RegionSelection::All
+            } else {
+                RegionSelection::Regions(vec![])
+            },
+            faces,
+        })
+    };
+    add_step(&mut pd, 400, extrude(300, vec![]));
+    add_step(&mut pd, 500, extrude(0, vec![side]));
+    add_step(
+        &mut pd,
+        600,
+        ModelingOperation::Fillet(Fillet {
+            radius: 0.5,
+            target: FilletTarget::Edges(vec![edge]),
+        }),
+    );
+    draw_line(&mut pd, 700, (5.5, 2.0), (5.5, 8.0));
+
+    let split = pd.build();
+    assert!(found_again(&split), "{:?}", split.warnings);
+    assert!(split.errors.is_empty(), "{:?}", split.errors);
+    let accept = split
+        .warnings
+        .iter()
+        .find_map(|w| w.accept.clone())
+        .expect("the pick can be kept");
+    pd.apply(accept);
+    let kept = pd.build();
+    assert!(kept.errors.is_empty(), "{:?}", kept.errors);
+    assert!(kept.warnings.is_empty(), "{:?}", kept.warnings);
+    assert_eq!(names(&kept), names(&split));
+    assert!((kept.shape.mass() - split.shape.mass()).abs() < 1e-9);
+
+    let reopened: PersistentData =
+        serde_json::from_str(&serde_json::to_string(&pd).unwrap()).unwrap();
+    let rebuilt = reopened.build();
+    assert!(rebuilt.warnings.is_empty(), "{:?}", rebuilt.warnings);
+    assert_eq!(names(&rebuilt), names(&split));
+
+    draw_line(&mut pd, 800, (4.0, 2.0), (4.0, 8.0));
+    assert!(found_again(&pd.build()));
 }
 
 /// The unit square of `square_with_hole` without the circle.

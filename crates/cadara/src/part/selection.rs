@@ -1046,6 +1046,7 @@ fn first_region(steps: &[Step], sketch_id: Uuid) -> Option<RegionRef> {
         probe: modeling_module::operation::sketch::Point2D::new(0.0, 0.0),
         boundary: region.key.boundary.clone(),
         pattern: None,
+        accepted: Vec::new(),
     })
 }
 
@@ -1141,6 +1142,7 @@ fn seed_regions(
                         probe: region.probe,
                         boundary: region.key.boundary.clone(),
                         pattern: r.pattern,
+                        accepted: Vec::new(),
                     },
                 ));
             }

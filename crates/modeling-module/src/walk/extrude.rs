@@ -2,12 +2,18 @@ use super::naming::{
     cap_edges_along, edge_touches_vertex, face_has_edge, name_prism_caps,
     name_prism_sides_and_spines,
 };
-use super::references::choose_regions;
+use super::references::{choose_regions, ChosenRegions};
 use super::{body_is_empty, overlaps, point3, scaled_vector, WalkState};
-use crate::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
+use crate::operation::extrude::{
+    Extrude, ExtrudeChange, ExtrudeExtent, ExtrudeMode, RegionSelection,
+};
+use crate::operation::revolve::RevolveChange;
 use crate::operation::sketch::{
     merge_regions, BoundaryEdge, PlaneFrame, ResolvedFrame, SketchRegion,
 };
+use crate::operation::sweep::SweepChange;
+use crate::operation::ModelingChange;
+use crate::persistent_data::ModelingTransaction;
 use crate::step_error::{ExtentError, ProfileError, ProfileFeature, StepWarning};
 use crate::topo::name::{untwined_parents, CapSide, NameTag, SubshapeKind, TopoName, TopoRef};
 use crate::topo::registry::NameRegistry;
@@ -403,11 +409,38 @@ impl WalkState<'_> {
             self.fail(step, ProfileError::MissingSketch(feature));
             return;
         };
-        let (chosen, missing) =
-            choose_regions(sketch_id, &sketch.regions, selection, &sketch.sketch);
+        let ChosenRegions {
+            chosen,
+            missing,
+            found_again,
+        } = choose_regions(sketch_id, &sketch.regions, selection, &sketch.sketch);
         // Adjacent picks union into one profile: no interior seams to
         // split faces and hinder later fillets/chamfers.
         let selected = merge_regions(sketch_id, &sketch.sketch, &sketch.frame, chosen);
+        if let Some(now) = found_again {
+            let regions = RegionSelection::Regions(now);
+            let change = match feature {
+                ProfileFeature::Extrude => {
+                    Some(ModelingChange::Extrude(ExtrudeChange::SetRegions(regions)))
+                }
+                ProfileFeature::Revolve => {
+                    Some(ModelingChange::Revolve(RevolveChange::SetRegions(regions)))
+                }
+                ProfileFeature::Sweep => {
+                    Some(ModelingChange::Sweep(SweepChange::SetRegions(regions)))
+                }
+                ProfileFeature::Loft => None,
+            };
+            self.warnings.push(StepWarning {
+                step,
+                message: "A picked region changed and was found again, check it.".into(),
+                accept: change.map(|change| ModelingTransaction::Edit {
+                    step_id: step,
+                    change,
+                }),
+                pick_again: Some(ProfileError::MissingRegion(feature).into()),
+            });
+        }
         let frame = sketch.frame.clone();
         let built = (!selected.is_empty()).then(|| tools(self, &frame, &selected));
         if missing {

@@ -262,6 +262,7 @@ fn region_refs(sketch: &Sketch, probes: &[Point2D]) -> Vec<RegionRef> {
                 probe,
                 boundary: hit.key.boundary.clone(),
                 pattern: None,
+                accepted: Vec::new(),
             }
         })
         .collect();
