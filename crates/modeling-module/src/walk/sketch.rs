@@ -195,7 +195,8 @@ pub fn project_edge(
     frame: &ResolvedFrame,
     id: Uuid,
 ) -> Result<Option<Projection>, ProjectionError> {
-    let [start_id, end_id, center_id] = projected_point_ids(id);
+    let ids = projected_point_ids(id);
+    let [start_id, end_id, _] = ids;
     let world = |p: &Point| Point3::new(p.x(), p.y(), p.z());
     let (first, last) = edge.endpoints();
     let (first, last) = (first.point(), last.point());
@@ -218,19 +219,29 @@ pub fn project_edge(
         return Err(ProjectionError::Unsupported);
     }
     let center = frame.project(world(&axis.location()));
-    let radius = a.distance(center);
     if a.distance(b) < 1e-9 {
-        return Ok(Some((
-            vec![(center_id, center)],
-            SketchEntity::Circle {
-                center: center_id,
-                radius,
-            },
-        )));
+        return Ok(Some(circle(ids, center, a.distance(center))));
     }
     // An arc's centroid lies on the bisector of its sweep, so it tells the
     // counterclockwise order of the endpoints.
     let mid = frame.project(world(&edge.centroid().ok_or(ProjectionError::Unsupported)?));
+    Ok(Some(arc(ids, center, a, b, mid)))
+}
+
+fn circle(ids: [Uuid; 3], center: Point2D, radius: f64) -> Projection {
+    let [_, _, center_id] = ids;
+    (
+        vec![(center_id, center)],
+        SketchEntity::Circle {
+            center: center_id,
+            radius,
+        },
+    )
+}
+
+/// The arc about `center` between `a` and `b` that passes `mid`.
+fn arc(ids: [Uuid; 3], center: Point2D, a: Point2D, b: Point2D, mid: Point2D) -> Projection {
+    let [start_id, end_id, center_id] = ids;
     let a0 = (a.y - center.y).atan2(a.x - center.x);
     let a1 = (b.y - center.y).atan2(b.x - center.x);
     let bisector = (a1 - a0).rem_euclid(std::f64::consts::TAU).mul_add(0.5, a0);
@@ -239,14 +250,14 @@ pub fn project_edge(
         .mul_add(mid.x - center.x, bisector.sin() * (mid.y - center.y))
         > 0.0;
     let (s, e) = if ccw { (a, b) } else { (b, a) };
-    Ok(Some((
+    (
         vec![(center_id, center), (start_id, s), (end_id, e)],
         SketchEntity::Arc {
             center: center_id,
             start: start_id,
             end: end_id,
         },
-    )))
+    )
 }
 
 /// World-space B-Rep edge of one raw sketch entity, `None` when degenerate.
