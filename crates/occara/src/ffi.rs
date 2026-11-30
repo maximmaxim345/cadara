@@ -510,6 +510,8 @@ pub mod ffi {
         #[namespace = "occara::shape"]
         fn Edge_curve_type(edge: &Edge, out: &mut [f64]) -> i32;
         #[namespace = "occara::shape"]
+        fn Edge_sample(edge: &Edge, out: &mut [f64]) -> bool;
+        #[namespace = "occara::shape"]
         fn Edge_first_vertex(edge: &Edge) -> UniquePtr<Vertex>;
         #[namespace = "occara::shape"]
         fn Edge_last_vertex(edge: &Edge) -> UniquePtr<Vertex>;

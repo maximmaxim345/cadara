@@ -166,6 +166,8 @@ struct Edge {
   bool circle_radius(Standard_Real &radius) const;
   // Curve kind (0 other, 1 line, 2 circle) with its direction or axis and radius in `out`.
   int32_t curve_type(double *out) const;
+  // `count` points evenly spaced in the curve's parameter, as x, y, z in `out`.
+  bool sample(double *out, size_t count) const;
 };
 
 // Iterators deduplicate with a seen-set: TopExp_Explorer visits shared

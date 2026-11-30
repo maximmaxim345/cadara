@@ -761,6 +761,17 @@ inline int32_t Edge_curve_type(const Edge& e, rust::Slice<double> out) {
     }
 }
 
+inline bool Edge_sample(const Edge& e, rust::Slice<double> out) {
+    if (out.size() % 3 != 0) {
+        return false;
+    }
+    try {
+        return e.sample(out.data(), out.size() / 3);
+    } catch (const Standard_Failure&) {
+        return false;
+    }
+}
+
 inline bool Edge_circle_radius(const Edge& e, Standard_Real& radius) {
     return e.circle_radius(radius);
 }

@@ -1034,6 +1034,20 @@ impl Edge {
         }
     }
 
+    /// `count` points evenly spaced in the curve's parameter from its first to its last, `None`
+    /// when the kernel can't sample it.
+    #[must_use]
+    pub fn sample(&self, count: usize) -> Option<Vec<geom::Point>> {
+        let mut out = vec![0.0; 3 * count];
+        ffi::Edge_sample(&self.0, &mut out).then(|| {
+            out.as_chunks::<3>()
+                .0
+                .iter()
+                .map(|&[x, y, z]| geom::Point::new(x, y, z))
+                .collect()
+        })
+    }
+
     #[must_use]
     pub fn endpoints(&self) -> (Vertex, Vertex) {
         (

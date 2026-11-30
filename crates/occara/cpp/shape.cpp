@@ -610,6 +610,22 @@ bool Edge::circle_radius(Standard_Real &radius) const {
   return true;
 }
 
+bool Edge::sample(double *out, size_t count) const {
+  if (count < 2 || BRep_Tool::Degenerated(edge)) {
+    return false;
+  }
+  const BRepAdaptor_Curve curve(edge);
+  const Standard_Real start = curve.FirstParameter();
+  const Standard_Real step = (curve.LastParameter() - start) / (count - 1);
+  for (size_t i = 0; i < count; ++i) {
+    const gp_Pnt point = curve.Value(start + step * i);
+    out[3 * i] = point.X();
+    out[3 * i + 1] = point.Y();
+    out[3 * i + 2] = point.Z();
+  }
+  return true;
+}
+
 void Edge::endpoints(Vertex &first, Vertex &last) const {
   TopoDS_Vertex v1, v2;
   TopExp::Vertices(edge, v1, v2);
