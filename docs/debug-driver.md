@@ -157,7 +157,9 @@ at the cursor without waiting, `msg pickhover:<n>` shows its n-th entry in
 the view, `msg pickchoose:<n>` picks that entry like a click and Esc closes
 it. `dump` logs its entries (`debug dump pick list:`).
 `msg looksright` presses Looks right beside the selected step's
-"A pick was repaired from its neighbors" warning, keeping the repaired picks.
+"A pick was repaired from its neighbors" or "A picked region changed and was
+found again" warning, keeping the repaired picks, and `msg looksright:<n>`
+presses the n-th Looks right of the step, counted from 0.
 
 Value handles: a previewed Extrude (Distance or Symmetric), Revolve, Fillet,
 Chamfer or Shell shows a drag handle on its number (an arrow, or a knob on

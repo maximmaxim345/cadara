@@ -175,6 +175,10 @@ order). Loft sections (a loft section sketch has exactly one region) use
 keeps the current region key, since by position deleting a sibling region
 renamed the caps and the body ids. The UI never stores `All`.
 Applies to extrude, partial revolve, sweep and loft caps.
+A sweep names the cap on the profile's plane the start, since the direction
+of the path wire follows the order its curves were drawn in. A sweep saved
+without `Sweep::start_on_profile` keeps naming the cap where the path wire
+starts the start.
 
 - Saved format: same type, different meaning (no compatibility needed).
 - User sees: a notch or any outline edit in the base sketch no longer renames
@@ -315,7 +319,12 @@ did not bound the picked region, never across one that did. When a stored
 wall bounds none of them, the start region absorbed a neighbor and is chosen
 alone. All of them are chosen, `merge_regions` unions them, and the cap keeps the stored key
 (section 6), so the body does not change. The stored reference stays as it
-is until the user re-picks. The dialog seeds each stored reference as the
+is until the user re-picks. The step warns that the pick was found again,
+and Looks right on that warning stores the regions it covers now beside the
+reference (`RegionRef::accepted`, empty in older saves), which ends the
+warning until they change and renames nothing. A probe that moved geometry
+left in a neighboring region repairs onto that region, so the step builds
+wrong but warns. The dialog seeds each stored reference as the
 regions it covers, so both halves show selected and clicking one keeps the
 other as its own reference.
 

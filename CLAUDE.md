@@ -1152,6 +1152,20 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   repaired from its neighbors, and that warning stays while a pick field
   turns the preview off.
   The draft still builds aside then, so a step that fails says so too.
+  A step never builds from a pick that may have changed, or from a failed
+  input, without saying so: a wrong shape with no warning is the worst
+  outcome, a warning with Pick again or an error is fine. A picked region
+  found again by its point or its curves (`Profile::covered_by`) warns with
+  Pick again and Looks right, which keeps the pick and its names and stores
+  the regions it covers now, so the warning returns only when they change.
+  Each Looks right keeps the picks of its own warning. A step reading a
+  sketch with errors (its profile, path, sections or a line it turns about
+  or moves along, `ModelingOperation::read_sketches`) warns, naming
+  the sketch ("Sketch 3 has errors, so Extrude 4 may be wrong."), and one
+  whose sketch failed names it in its error ("Sketch 3 failed, so Extrude 4
+  can't build."). A Fillet or Chamfer that lost some of its edges rounds
+  the rest and warns how many it lost, with Pick again, and fails only
+  with none left.
   A sketch whose closed profile (curves joined end to end without a
   branch) crosses or touches itself warns "The profile crosses itself,
   check its dimensions." (`profile::chain_crosses_itself`).
