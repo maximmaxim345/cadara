@@ -46,6 +46,15 @@ fn hidden(layout: Layout<'_>) -> f32 {
     content(layout).bounds().width - layout.bounds().width
 }
 
+/// The cursor in the content's coordinates, unavailable outside the row so content scrolled out of it never takes it.
+fn shifted(cursor: mouse::Cursor, bounds: Rectangle, offset: f32) -> mouse::Cursor {
+    if cursor.land().is_over(bounds) {
+        cursor + Vector::new(offset, 0.0)
+    } else {
+        mouse::Cursor::Unavailable
+    }
+}
+
 fn content(layout: Layout<'_>) -> Layout<'_> {
     layout
         .children()
@@ -121,7 +130,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for SideScroll<'_, Me
                     theme,
                     style,
                     content(layout),
-                    cursor + shift,
+                    shifted(cursor, clip, offset),
                     &Rectangle {
                         x: clip.x + offset,
                         ..clip
@@ -230,7 +239,11 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for SideScroll<'_, Me
             &mut tree.children[0],
             event,
             content(layout),
-            cursor + shift,
+            shifted(
+                cursor,
+                bounds.intersection(viewport).unwrap_or_default(),
+                shift.x,
+            ),
             renderer,
             clipboard,
             shell,
