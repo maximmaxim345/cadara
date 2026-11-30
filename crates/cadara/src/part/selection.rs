@@ -83,7 +83,9 @@ impl PickField {
                 | ChamferError::NarrowFace { .. }
                 | ChamferError::Corner(_),
             ) => Self::Edges,
-            WalkError::Shell(ShellError::MissingFace) => Self::OpenFaces,
+            WalkError::Shell(
+                ShellError::MissingFace | ShellError::FaceWithHoles | ShellError::SmoothOpening,
+            ) => Self::OpenFaces,
             WalkError::Profile(ProfileError::Extent(
                 ExtentError::MissingEndFace | ExtentError::EndFaceOnSketchPlane,
             )) => Self::EndFace,
