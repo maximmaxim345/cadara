@@ -194,6 +194,8 @@ pub enum ProfileError {
     Axis(#[from] AxisError),
     #[error("The axis must run along the profile's plane.")]
     AxisAcrossPlane,
+    #[error("The profile crosses the axis. Pick an axis beside the profile, or a profile on one side of it.")]
+    CrossesAxis,
     #[error("The {0} has no volume.")]
     NoVolume(ProfileFeature),
     #[error("The sweep path sketch does not exist.")]

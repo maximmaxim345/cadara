@@ -1,5 +1,5 @@
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
-use modeling_module::operation::pattern::{Axis, AxisRef};
+use modeling_module::operation::pattern::{Axis, AxisRef, WorldAxis};
 use modeling_module::operation::revolve::Revolve;
 use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchChange, SketchEntity, SketchPlane, SketchPoint,
@@ -454,4 +454,42 @@ fn extrude_after_a_refused_revolve_keeps_the_box() {
         "{}",
         built.shape.mass()
     );
+}
+
+/// A revolve about the world X axis of `sketch` on XY.
+fn revolved_about_x(sketch: Sketch) -> PersistentData {
+    let mut pd = PersistentData::default();
+    add(&mut pd, SKETCH, ModelingOperation::Sketch(sketch));
+    add(
+        &mut pd,
+        REVOLVE,
+        ModelingOperation::Revolve(Revolve {
+            sketch_id: Uuid::from_u128(SKETCH),
+            axis: Some(Axis::world(WorldAxis::X)),
+            angle: TAU,
+            mode: ExtrudeMode::Add,
+            regions: RegionSelection::All,
+        }),
+    );
+    pd
+}
+
+#[test]
+fn a_profile_crossing_the_axis_is_refused() {
+    let square = common::rect_sketch(SketchPlane::World(Plane::XY), 100, (-1.0, -1.0), (1.0, 1.0));
+    let errors: Vec<_> = revolved_about_x(square)
+        .build()
+        .errors
+        .into_iter()
+        .map(|e| e.error)
+        .collect();
+    assert_eq!(errors, [WalkError::Profile(ProfileError::CrossesAxis)]);
+}
+
+#[test]
+fn a_profile_with_an_edge_on_the_axis_builds() {
+    let square = common::rect_sketch(SketchPlane::World(Plane::XY), 100, (-1.0, 0.0), (1.0, 1.0));
+    let built = revolved_about_x(square).build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    assert!((built.shape.mass() - 2.0 * PI).abs() < 1e-6);
 }

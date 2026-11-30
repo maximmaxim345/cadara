@@ -1,5 +1,5 @@
 use super::naming::{boundary_name, face_has_edge, name_prism_caps, name_prism_sides_and_spines};
-use super::WalkState;
+use super::{kernel_point, point3, WalkState};
 use crate::operation::revolve::Revolve;
 use crate::operation::sketch::SketchRegion;
 use crate::step_error::{ProfileError, ProfileFeature};
@@ -38,6 +38,12 @@ impl WalkState<'_> {
                 if Vector3::new(x, y, z).dot(&frame.normal).abs() > 1e-6 {
                     return Err(ProfileError::AxisAcrossPlane);
                 }
+                if selected
+                    .iter()
+                    .any(|region| crosses_axis(region, &axis, &frame.normal))
+                {
+                    return Err(ProfileError::CrossesAxis);
+                }
                 if let Some(center) = selected[0].face.centroid() {
                     state.preview_angle(step, &axis, &center);
                 }
@@ -50,6 +56,41 @@ impl WalkState<'_> {
         );
     }
 }
+
+/// Whether points on the boundary of `region` lie on both sides of `axis` in the sketch plane with `normal`.
+fn crosses_axis(region: &SketchRegion, axis: &geom::Axis, normal: &Vector3<f64>) -> bool {
+    let origin = point3(&axis.location());
+    let (x, y, z) = axis.direction().get_components();
+    let across = normal.cross(&Vector3::new(x, y, z)).normalize();
+    let (mut below, mut above) = (false, false);
+    for boundary in &region.boundary_edges {
+        let edge = &boundary.edge;
+        let (start, end) = edge.endpoints();
+        let mut points = vec![point3(&start.point()), point3(&end.point())];
+        if let (Some(circle), Some(radius)) = (edge.circle_axis(), edge.circle_radius()) {
+            let center = point3(&circle.location());
+            let shape = Shape::from_edge(edge);
+            for sign in [-1.0, 1.0] {
+                let extreme = center + across * (sign * radius);
+                let vertex = Shape::from_vertex(&Vertex::from_point(&kernel_point(&extreme)));
+                if shape
+                    .distance(&vertex)
+                    .is_some_and(|d| d.value <= SIDE_TOLERANCE)
+                {
+                    points.push(extreme);
+                }
+            }
+        }
+        for point in points {
+            let side = (point - origin).dot(&across);
+            below |= side < -SIDE_TOLERANCE;
+            above |= side > SIDE_TOLERANCE;
+        }
+    }
+    below && above
+}
+
+const SIDE_TOLERANCE: f64 = 1e-6;
 
 /// A full revolution has no caps, so cap naming only happens on partial sweeps.
 fn revolve_region(
