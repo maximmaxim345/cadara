@@ -12,17 +12,7 @@ fn pt(x: f64, y: f64) -> SketchPoint {
 }
 
 fn circle_sketch() -> Sketch {
-    Sketch {
-        points: vec![(Uuid::from_u128(1), pt(1.0, 2.0))],
-        entities: vec![(
-            Uuid::from_u128(11),
-            SketchEntity::Circle {
-                center: Uuid::from_u128(1),
-                radius: 0.5,
-            },
-        )],
-        ..Sketch::default()
-    }
+    circle_at(Point2D::new(1.0, 2.0), 0.5)
 }
 
 #[test]
@@ -103,24 +93,95 @@ fn snapping_prefers_points_within_radius() {
 
     // Exactly on the endpoint.
     assert_eq!(
-        snap(&sketch, Point2D::new(1.0, 0.0), px),
+        snap(&sketch, Point2D::new(1.0, 0.0), px, false),
         Snap::Point(Uuid::from_u128(3), Point2D::new(1.0, 0.0))
     );
     // Near the endpoint AND on the line: the point wins.
     assert!(matches!(
-        snap(&sketch, Point2D::new(0.95, 0.0), px),
+        snap(&sketch, Point2D::new(0.95, 0.0), px, false),
         Snap::Point(id, _) if id == Uuid::from_u128(3)
     ));
     // On the line, far from both endpoints.
     assert!(matches!(
-        snap(&sketch, Point2D::new(0.5, 0.03), px),
+        snap(&sketch, Point2D::new(0.5, 0.03), px, false),
         Snap::OnEntity(id, p) if id == Uuid::from_u128(12) && p.y.abs() < 1e-9
     ));
     // 11 px away from everything: free.
     assert!(matches!(
-        snap(&sketch, Point2D::new(0.5, 0.11), px),
+        snap(&sketch, Point2D::new(0.5, 0.11), px, false),
         Snap::Free(_)
     ));
+}
+
+/// A circle of `radius` around `center` with its center point 1 and the circle 11.
+fn circle_at(center: Point2D, radius: f64) -> Sketch {
+    Sketch {
+        points: vec![(Uuid::from_u128(1), pt(center.x, center.y))],
+        entities: vec![(
+            Uuid::from_u128(11),
+            SketchEntity::Circle {
+                center: Uuid::from_u128(1),
+                radius,
+            },
+        )],
+        ..Sketch::default()
+    }
+}
+
+fn snaps_to(snap: &Snap, id: u128) -> bool {
+    matches!(snap, Snap::Point(i, _) | Snap::OnEntity(i, _) if *i == Uuid::from_u128(id))
+}
+
+#[test]
+fn a_small_circle_takes_a_click_on_its_rim_outside_its_center_dot() {
+    // 10 px per world unit: a 6 px circle lies inside its center's 10 px point radius.
+    let sketch = circle_at(Point2D::new(1.0, 2.0), 0.6);
+    assert!(snaps_to(
+        &snap(&sketch, Point2D::new(1.6, 2.0), 10.0, false),
+        11
+    ));
+    assert!(
+        snaps_to(&snap(&sketch, Point2D::new(1.4, 2.0), 10.0, false), 1),
+        "4 px off the center lies on its dot, though nearer the rim"
+    );
+}
+
+#[test]
+fn a_finger_takes_the_center_of_a_small_circle_from_its_rim() {
+    let sketch = circle_at(Point2D::new(1.0, 2.0), 0.6);
+    assert!(snaps_to(
+        &snap(&sketch, Point2D::new(1.6, 2.0), 10.0, true),
+        1
+    ));
+}
+
+#[test]
+fn the_smaller_of_concentric_circles_takes_a_click_on_its_rim() {
+    let mut sketch = circle_at(Point2D::new(0.0, 0.0), 0.6);
+    sketch.points.push((Uuid::from_u128(2), pt(0.0, 0.0)));
+    sketch.entities.push((
+        Uuid::from_u128(12),
+        SketchEntity::Circle {
+            center: Uuid::from_u128(2),
+            radius: 0.9,
+        },
+    ));
+    for (x, rim) in [(0.6, 11), (0.9, 12)] {
+        let hit = snap(&sketch, Point2D::new(x, 0.0), 10.0, false);
+        assert!(snaps_to(&hit, rim), "{x}: {hit:?}");
+    }
+}
+
+#[test]
+fn a_rim_around_the_origin_wins_over_the_origin() {
+    use modeling_workspace::viewport::sketch_mode::{pick_at, SketchPick};
+    let sketch = circle_at(Point2D::new(0.0, 0.0), 0.6);
+    let cursor = Point2D::new(0.6, 0.0);
+    let hit = snap(&sketch, cursor, 10.0, false);
+    assert_eq!(
+        pick_at(&sketch, &hit, cursor, 10.0),
+        Some(SketchPick::Entity(Uuid::from_u128(11)))
+    );
 }
 
 #[test]
@@ -147,11 +208,11 @@ fn a_drawn_line_wins_over_the_projected_edge_under_it() {
         ..Sketch::default()
     };
     assert!(matches!(
-        snap(&sketch, Point2D::new(0.4, 0.03), 100.0),
+        snap(&sketch, Point2D::new(0.4, 0.03), 100.0, false),
         Snap::OnEntity(id, _) if id == Uuid::from_u128(12)
     ));
     assert!(matches!(
-        snap(&sketch, Point2D::new(0.8, 0.03), 100.0),
+        snap(&sketch, Point2D::new(0.8, 0.03), 100.0, false),
         Snap::OnEntity(id, _) if id == Uuid::from_u128(11)
     ));
 }
@@ -625,11 +686,11 @@ fn the_origin_beats_a_farther_point_in_snap_range() {
     let near_origin = Point2D::new(0.02, 0.0);
     let snapped = Snap::Point(corner, Point2D::new(0.05, 0.0));
     assert_eq!(
-        pick_at(&snapped, near_origin, 100.0),
+        pick_at(&Sketch::default(), &snapped, near_origin, 100.0),
         Some(SketchPick::Point(ORIGIN))
     );
     assert_eq!(
-        pick_at(&snapped, Point2D::new(0.05, 0.0), 100.0),
+        pick_at(&Sketch::default(), &snapped, Point2D::new(0.05, 0.0), 100.0),
         Some(SketchPick::Point(corner))
     );
 }
@@ -641,11 +702,16 @@ fn a_curve_crossing_an_axis_wins_over_it() {
     let edge = Uuid::from_u128(11);
     let cursor = Point2D::new(1.02, 0.0);
     assert_eq!(
-        pick_at(&Snap::OnEntity(edge, Point2D::new(1.0, 0.0)), cursor, 100.0),
+        pick_at(
+            &Sketch::default(),
+            &Snap::OnEntity(edge, Point2D::new(1.0, 0.0)),
+            cursor,
+            100.0
+        ),
         Some(SketchPick::Entity(edge))
     );
     assert_eq!(
-        pick_at(&Snap::Free(cursor), cursor, 100.0),
+        pick_at(&Sketch::default(), &Snap::Free(cursor), cursor, 100.0),
         Some(SketchPick::Entity(X_AXIS))
     );
 }

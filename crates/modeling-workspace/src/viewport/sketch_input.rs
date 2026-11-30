@@ -318,7 +318,7 @@ fn sketch_hover(
         let ray = screen_ray(&state.camera, position, bounds);
         let cursor = cursor_on_plane(&ray, frame);
         let px_per_world = px_per_world(state, bounds);
-        let pick = cursor.and_then(|cursor| pick_at(&hit, cursor, px_per_world));
+        let pick = cursor.and_then(|cursor| pick_at(sketch, &hit, cursor, px_per_world));
         let pick = if active_tool == SketchTool::Select {
             select_pick(state, pick)
         } else {
@@ -427,7 +427,7 @@ pub(super) fn sketch_snap_at(
     let hit = if matches!(state.last_tool, SketchTool::Trim | SketchTool::Extend) {
         edit_snap(sketch, cursor, px_per_world)
     } else {
-        snap(sketch, cursor, px_per_world)
+        snap(sketch, cursor, px_per_world, state.pointer_touch)
     };
     Some((*step_id, hit))
 }
@@ -439,13 +439,14 @@ pub(super) fn sketch_empty_at(
     position: iced::Point,
     bounds: iced::Rectangle,
 ) -> bool {
-    let (Some((_, hit)), Some((_, cursor))) = (
+    let (Some((_, hit)), Some((_, cursor)), Some((_, sketch, _))) = (
         sketch_snap_at(state, active_sketch, position, bounds),
         plane_cursor(state, active_sketch, position, bounds),
+        active_sketch,
     ) else {
         return true;
     };
-    pick_at(&hit, cursor.pos, cursor.px_per_world).is_none()
+    pick_at(sketch, &hit, cursor.pos, cursor.px_per_world).is_none()
 }
 
 /// What a selecting or constraining click on `hit` picks.
@@ -460,7 +461,7 @@ fn sketch_pick_at(
     let ray = screen_ray(&state.camera, state.cursor_position, bounds);
     let pos = cursor_on_plane(&ray, frame)?;
     let px_per_world = px_per_world(state, bounds);
-    let pick = pick_at(hit, pos, px_per_world);
+    let pick = pick_at(sketch, hit, pos, px_per_world);
     match armed {
         Some(kind) => constraint_pick(state, kind, sketch, pick, Cursor { pos, px_per_world }),
         None => select_pick(state, pick),

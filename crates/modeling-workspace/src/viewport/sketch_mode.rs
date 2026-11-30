@@ -186,13 +186,27 @@ pub(super) fn closest_on_entity(
 
 /// What a selecting or constraining click picks: the origin or the snapped geometry, else an axis under the cursor.
 #[must_use]
-pub fn pick_at(snap: &Snap, cursor: Point2D, px_per_world: f64) -> Option<SketchPick> {
+pub fn pick_at(
+    sketch: &Sketch,
+    snap: &Snap,
+    cursor: Point2D,
+    px_per_world: f64,
+) -> Option<SketchPick> {
     // Only picks reach the origin, entities can only reference stored points.
     let to_origin = dist2d(cursor, Point2D::default());
     let origin_wins = to_origin <= POINT_SNAP_PX / px_per_world.max(1e-9)
         && match snap {
             Snap::Point(_, pos) => to_origin < dist2d(cursor, *pos),
-            Snap::OnEntity(..) | Snap::Midpoint(..) | Snap::Free(_) => true,
+            // A rim around the origin already won over its center there in `snap`.
+            Snap::OnEntity(id, _) => !sketch.entity(*id).is_some_and(|e| {
+                centered_at(
+                    sketch,
+                    &e,
+                    Point2D::default(),
+                    SAME_CURVE_PX / px_per_world.max(1e-9),
+                )
+            }),
+            Snap::Midpoint(..) | Snap::Free(_) => true,
         };
     if origin_wins {
         return Some(SketchPick::Point(ORIGIN));
@@ -215,23 +229,45 @@ pub fn pick_at(snap: &Snap, cursor: Point2D, px_per_world: f64) -> Option<Sketch
     }
 }
 
-/// Snaps a cursor position to nearby sketch geometry. Points win over
-/// entities, the nearest candidate within its pixel radius wins, and a drawn
-/// curve wins over a projected one as near.
+/// Whether `entity` is a circle or arc whose center lies within `tolerance` of `at`.
+fn centered_at(sketch: &Sketch, entity: &SketchEntity, at: Point2D, tolerance: f64) -> bool {
+    matches!(entity, SketchEntity::Circle { center, .. } | SketchEntity::Arc { center, .. }
+        if sketch.point_position(*center).is_some_and(|c| dist2d(c, at) <= tolerance))
+}
+
+/// Snaps a cursor position to the nearest sketch point, else curve, within their pixel radii.
+///
+/// A rim nearer than its center wins over it outside the center's dot zone, wider for a `touch`, and a drawn curve over a projected one as near.
 #[must_use]
-pub fn snap(sketch: &Sketch, cursor: Point2D, px_per_world: f64) -> Snap {
-    let point_radius = POINT_SNAP_PX / px_per_world.max(1e-9);
+pub fn snap(sketch: &Sketch, cursor: Point2D, px_per_world: f64, touch: bool) -> Snap {
+    let px_per_world = px_per_world.max(1e-9);
+    let point_radius = POINT_SNAP_PX / px_per_world;
     let best_point = sketch
         .points
         .iter()
         .map(|(id, p)| (*id, p.pos, dist2d(cursor, p.pos)))
         .filter(|(_, _, d)| *d <= point_radius)
         .min_by(|a, b| a.2.total_cmp(&b.2));
-    if let Some((id, pos, _)) = best_point {
-        return Snap::Point(id, pos);
+    if let Some((id, pos, to_point)) = best_point {
+        let dot = if touch { TOUCH_CENTER_PX } else { CENTER_PX } / px_per_world;
+        let rim = sketch
+            .entities
+            .iter()
+            .filter(|_| to_point > dot)
+            .filter(|(_, e)| centered_at(sketch, e, pos, SAME_CURVE_PX / px_per_world))
+            .filter_map(|(rim, e)| {
+                let p = closest_on_entity(sketch, e, cursor)?;
+                Some((*rim, p, dist2d(cursor, p)))
+            })
+            .filter(|(_, _, d)| *d < to_point)
+            .min_by(|a, b| a.2.total_cmp(&b.2));
+        return match rim {
+            Some((rim, p, _)) => Snap::OnEntity(rim, p),
+            None => Snap::Point(id, pos),
+        };
     }
 
-    let entity_radius = ENTITY_SNAP_PX / px_per_world.max(1e-9);
+    let entity_radius = ENTITY_SNAP_PX / px_per_world;
     let near: Vec<(Uuid, Point2D, f64)> = sketch
         .entities
         .iter()
@@ -245,7 +281,7 @@ pub fn snap(sketch: &Sketch, cursor: Point2D, px_per_world: f64) -> Snap {
         .iter()
         .map(|(_, _, d)| *d)
         .fold(f64::INFINITY, f64::min);
-    let as_near = nearest + SAME_CURVE_PX / px_per_world.max(1e-9);
+    let as_near = nearest + SAME_CURVE_PX / px_per_world;
     let best_entity = near
         .into_iter()
         .filter(|(_, _, d)| *d <= as_near)
@@ -263,6 +299,10 @@ pub fn snap(sketch: &Sketch, cursor: Point2D, px_per_world: f64) -> Snap {
 
 /// Curves nearer to the cursor than each other by less than this count as one under it.
 const SAME_CURVE_PX: f64 = 0.5;
+/// How far from a center its rim never takes a click, the drawn dot's radius plus 2 px.
+const CENTER_PX: f64 = 5.0;
+/// How far from a center its rim never takes a finger, as far as a tap lands off the dot aimed at.
+const TOUCH_CENTER_PX: f64 = 8.0;
 
 /// Snaps onto the nearest editable line, arc or circle within the entity
 /// snap radius, the only targets Trim and Extend act on.

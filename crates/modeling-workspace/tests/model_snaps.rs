@@ -320,7 +320,8 @@ fn constraint_pick(
     cursor: Cursor,
 ) -> Option<SketchPick> {
     let pick = pick_at(
-        &snap(sketch, cursor.pos, cursor.px_per_world),
+        sketch,
+        &snap(sketch, cursor.pos, cursor.px_per_world, false),
         cursor.pos,
         cursor.px_per_world,
     );

@@ -374,7 +374,11 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   a hover, Esc or a cancelled dimension store nothing. Select picks no
   model geometry. A drawn curve wins over a projected one under it (within
   0.5 px of as near, `sketch_mode::snap`) for Select, the Constrain tools
-  and the pattern dialog.
+  and the pattern dialog, and the rim of a circle or arc wins over its
+  center (any center point on that spot, also the origin) where the cursor
+  is nearer the rim and more than 5 px from the center (8 px for a finger),
+  so the end arc of a small slot still takes a click and the center dot
+  always takes its own.
   A pick stands for one face or edge: the pieces a later step splits one
   into share its name, and a click selects and highlights only the piece
   it hit (`ModelingViewportState::pick_is`, name and fingerprint), so a
