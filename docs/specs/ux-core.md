@@ -458,7 +458,13 @@ constraints) have their own checks.
   already rates every constraint for the picks, plus the angle between the
   lines for the order.
 - "Finish and extrude" finishes the sketch and opens Extrude with its
-  closed regions picked.
+  closed regions picked, those inside an odd number of hole loops left out.
+  When the drawn curves alone close a region (pattern copies count as
+  drawn), it picks only the regions inside the filled regions of the drawn
+  curves alone: ribs drawn on a projected edge or a circle drawn in a
+  projected face extrude alone, and a rectangle drawn around a projected
+  face extrudes whole. A sketch whose drawn curves close nothing picks
+  every filled region.
 - A constraint or dimension shows only when it takes freedom, as today.
 - No candidate is specific to one drawn shape. A rectangle gets what its
   four lines get.
