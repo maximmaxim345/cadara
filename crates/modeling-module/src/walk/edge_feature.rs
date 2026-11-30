@@ -3,7 +3,7 @@ use super::WalkState;
 use crate::operation::chamfer::{Chamfer, ChamferTarget};
 use crate::operation::fillet::{Fillet, FilletTarget};
 use crate::step_error::{ChamferError, FilletError, StepWarning, WalkError};
-use crate::topo::name::{NameTag, SubshapeKind, TopoName};
+use crate::topo::name::{NameTag, SubshapeKind, TopoName, TopoRef};
 use occara::shape::{Edge, Face, Shape};
 use uuid::Uuid;
 
@@ -59,7 +59,11 @@ impl WalkState<'_> {
             FilletTarget::Edges(refs) => self.names.resolve_each(refs, Shape::as_edge),
         };
         if unresolved {
-            self.fail(step, FilletError::MissingTarget);
+            let picked = match &f.target {
+                FilletTarget::Edges(refs) => refs.as_slice(),
+                FilletTarget::WholeBody | FilletTarget::Face(_) => &[],
+            };
+            self.report_lost_edges(step, picked, !chosen.is_empty(), FilletError::MissingTarget);
         }
         // An empty pick list is a fillet still being set up, not an error.
         if chosen.is_empty() {
@@ -72,7 +76,7 @@ impl WalkState<'_> {
         let ChamferTarget::Edges(refs) = &c.target;
         let (chosen, unresolved) = self.names.resolve_each(refs, Shape::as_edge);
         if unresolved {
-            self.fail(step, ChamferError::MissingTarget);
+            self.report_lost_edges(step, refs, !chosen.is_empty(), ChamferError::MissingTarget);
         }
         // An empty pick list is a chamfer still being set up, not an error.
         if chosen.is_empty() {
@@ -85,6 +89,39 @@ impl WalkState<'_> {
                 distance: c.distance,
             },
         );
+    }
+
+    /// Fails `step` with `error` when no picked edge is left, else warns how many of `picked` were lost.
+    fn report_lost_edges(
+        &mut self,
+        step: Uuid,
+        picked: &[TopoRef],
+        some_left: bool,
+        error: impl Into<WalkError>,
+    ) {
+        let error = error.into();
+        if !some_left {
+            self.fail(step, error);
+            return;
+        }
+        let lost = picked
+            .iter()
+            .filter(|r| {
+                self.names
+                    .resolve_each(std::slice::from_ref(r), Shape::as_edge)
+                    .1
+            })
+            .count();
+        let was = if lost == 1 { "was" } else { "were" };
+        self.warnings.push(StepWarning {
+            step,
+            message: format!(
+                "{lost} of {} picked edges {was} lost after an earlier step changed.",
+                picked.len()
+            ),
+            accept: None,
+            pick_again: Some(error),
+        });
     }
 
     /// Builds the feature on `chosen` and names the faces and boundary edges it creates.

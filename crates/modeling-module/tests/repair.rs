@@ -167,3 +167,43 @@ fn broken_fillet_reference_is_repairable_by_reselecting() {
         repaired.shape.mass()
     );
 }
+
+#[test]
+fn a_fillet_that_keeps_some_edges_warns_of_the_lost_ones() {
+    let mut pd = filleted_box();
+    let kept = spine_ref(&pd, [22, 23]);
+    let lost = pd
+        .steps()
+        .iter()
+        .find_map(|s| match &s.operation {
+            ModelingOperation::Fillet(Fillet {
+                target: FilletTarget::Edges(edges),
+                ..
+            }) => edges.first().cloned(),
+            _ => None,
+        })
+        .expect("the fillet holds its edge");
+    pd.apply(ModelingTransaction::Edit {
+        step_id: Uuid::from_u128(FILLET),
+        change: ModelingChange::Fillet(FilletChange::SetTarget(FilletTarget::Edges(vec![
+            lost, kept,
+        ]))),
+    });
+    break_referenced_corner(&mut pd);
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    let warning = built
+        .warnings
+        .iter()
+        .find(|w| w.step == Uuid::from_u128(FILLET))
+        .expect("the fillet warns");
+    assert_eq!(
+        warning.message,
+        "1 of 2 picked edges was lost after an earlier step changed."
+    );
+    assert_eq!(
+        warning.pick_again,
+        Some(WalkError::Fillet(FilletError::MissingTarget))
+    );
+    assert!(built.shape.mass() < 0.5, "the kept edge is rounded");
+}
