@@ -60,7 +60,11 @@ fn last_pick(state: &ModelingViewportState) -> Option<&SelectedPick> {
 
 /// The face's center, else the middle of its triangle nearest to it, and its outward normal.
 fn face_anchor(mesh: &RichMesh, pick: &SelectedPick) -> Option<(Vec3, Vec3)> {
-    let face = mesh.faces.iter().find(|f| f.name == pick.name)?;
+    let face = mesh
+        .faces
+        .iter()
+        .find(|f| f.name == pick.name && f.fingerprint == pick.fingerprint)
+        .or_else(|| mesh.faces.iter().find(|f| f.name == pick.name))?;
     let triangles: Vec<[Vec3; 3]> = face_triangles(mesh, face).collect();
     let (mut area, mut center, mut normal) = (0.0, Vec3::ZERO, Vec3::ZERO);
     for [a, b, c] in &triangles {
@@ -112,7 +116,11 @@ fn region_anchor(state: &ModelingViewportState, mesh: &RichMesh) -> Option<(Vec3
 
 /// The edge's middle and the bisector of its faces' inward normals, pointing into the empty corner at a concave edge.
 fn edge_anchor(mesh: &RichMesh, pick: &SelectedPick) -> Option<(Vec3, Vec3)> {
-    let edge = mesh.edges.iter().find(|e| e.name == pick.name)?;
+    let edge = mesh
+        .edges
+        .iter()
+        .find(|e| e.name == pick.name && e.fingerprint == pick.fingerprint)
+        .or_else(|| mesh.edges.iter().find(|e| e.name == pick.name))?;
     let (middle, tangent) = polyline_middle(&edge.polyline)?;
     let sides: Vec<(Vec3, Vec3)> = mesh
         .faces

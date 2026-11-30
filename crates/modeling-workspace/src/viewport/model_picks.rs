@@ -467,15 +467,22 @@ pub(super) fn apply_candidate(
 fn toggle_face_edges(state: &mut ModelingViewportState, edges: &[SelectedPick]) {
     state.selected_parts.clear();
     state.selected_sketch = None;
+    let picked = |p: &SelectedPick, e: &SelectedPick| state.pick_is(p, &e.name, &e.fingerprint);
     let missing: Vec<SelectedPick> = edges
         .iter()
-        .filter(|e| state.selected.iter().all(|p| p.name != e.name))
+        .filter(|e| state.selected.iter().all(|p| !picked(p, e)))
         .cloned()
         .collect();
     if missing.is_empty() {
-        state
+        let dropped: Vec<SelectedPick> = state
             .selected
-            .retain(|p| edges.iter().all(|e| e.name != p.name));
+            .iter()
+            .filter(|p| edges.iter().any(|e| picked(p, e)))
+            .cloned()
+            .collect();
+        for p in &dropped {
+            state.selected.remove(p);
+        }
     } else {
         state.last_pick = missing.last().map(|e| e.name.clone());
         state.selected.extend(missing);
@@ -508,13 +515,11 @@ fn apply_model_hit(
                 state.selected_parts.clear();
             }
             state.selected_sketch = None;
-            // Picks seeded from stored references differ in details, the
-            // name identifies them.
             let entry = selected_pick(hit);
             if let Some(existing) = state
                 .selected
                 .iter()
-                .find(|p| p.name == entry.name)
+                .find(|p| state.pick_is(p, &entry.name, &entry.fingerprint))
                 .cloned()
             {
                 state.selected.remove(&existing);

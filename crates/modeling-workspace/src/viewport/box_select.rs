@@ -11,7 +11,7 @@ use iced::time::{Duration, Instant};
 use modeling_module::operation::sketch::{ResolvedFrame, Sketch, ORIGIN, X_AXIS, Y_AXIS};
 use modeling_module::profile::{FragmentCurve, Profile, RegionRef};
 use modeling_module::session_data::SketchTool;
-use modeling_module::topo::name::{NameTag, TopoName};
+use modeling_module::topo::name::{Fingerprint, NameTag, TopoName};
 use uuid::Uuid;
 
 use super::camera::Camera;
@@ -138,10 +138,12 @@ pub struct BoxPicks {
 }
 
 impl BoxPicks {
-    /// Whether the box takes the face or edge `name`.
+    /// Whether the box takes the face or edge `name` and `fingerprint` describe.
     #[must_use]
-    pub fn takes(&self, name: &TopoName) -> bool {
-        self.picks.iter().any(|p| &p.name == name)
+    pub fn takes(&self, name: &TopoName, fingerprint: &Fingerprint) -> bool {
+        self.picks
+            .iter()
+            .any(|p| &p.name == name && &p.fingerprint == fingerprint)
             || (name.tag == NameTag::Inserted && self.parts.contains(&name.step))
     }
 }
@@ -308,7 +310,11 @@ impl BoxDrag {
             state.selected_parts.clear();
         }
         for pick in picks.picks {
-            if state.selected.iter().all(|p| p.name != pick.name) {
+            if !state
+                .selected
+                .iter()
+                .any(|p| state.pick_is(p, &pick.name, &pick.fingerprint))
+            {
                 state.last_pick = Some(pick.name.clone());
                 state.selected.insert(pick);
             }

@@ -12,7 +12,7 @@ use super::{
     state::{ModelingViewportState, PickMode},
     strokes::{Segment, Stroke, StrokeBuffer, StrokeDepth, StrokeRenderer},
 };
-use modeling_module::topo::name::{NameTag, TopoName};
+use modeling_module::topo::name::{Fingerprint, NameTag, TopoName};
 
 mod axes;
 mod colors;
@@ -748,30 +748,31 @@ impl RenderPipeline {
             .hovered
             .as_ref()
             .and_then(|name| state.part_click_target(name));
-        let is_selected = |name: &TopoName| {
-            state.selected.iter().any(|pick| &pick.name == name)
-                || state
-                    .picked_snaps
-                    .iter()
-                    .any(|snap| &snap.pick.name == name)
-        };
+        let is_selected =
+            |name: &TopoName, fingerprint: &Fingerprint| state.is_selected(name, fingerprint);
         let boxed = state.box_drag.as_ref().map(|b| &b.picks);
-        let is_hovered = |name: &TopoName| {
+        let is_hovered = |name: &TopoName, fingerprint: &Fingerprint| {
             (state.hovered.as_ref() == Some(name) && hovered_part.is_none())
-                || boxed.is_some_and(|b| b.picks.iter().any(|p| &p.name == name))
+                || boxed.is_some_and(|b| {
+                    b.picks
+                        .iter()
+                        .any(|p| &p.name == name && &p.fingerprint == fingerprint)
+                })
         };
         self.selected_face_spans = primitive
             .mesh
             .faces
             .iter()
-            .filter(|f| is_selected(&f.name))
+            .filter(|f| is_selected(&f.name, &f.fingerprint))
             .map(|f| f.start as u32..(f.start + f.count) as u32)
             .collect();
         self.hover_face_spans = primitive
             .mesh
             .faces
             .iter()
-            .filter(|f| is_hovered(&f.name) && !is_selected(&f.name))
+            .filter(|f| {
+                is_hovered(&f.name, &f.fingerprint) && !is_selected(&f.name, &f.fingerprint)
+            })
             .map(|f| f.start as u32..(f.start + f.count) as u32)
             .collect();
         // Preview volumes show a tool step's material, so its faces stay untinted.
@@ -783,7 +784,7 @@ impl RenderPipeline {
                     .mesh
                     .faces
                     .iter()
-                    .filter(|f| f.name.step == step && !is_selected(&f.name))
+                    .filter(|f| f.name.step == step && !is_selected(&f.name, &f.fingerprint))
                     .map(|f| f.start as u32..(f.start + f.count) as u32)
                     .collect(),
                 sub,
@@ -791,15 +792,17 @@ impl RenderPipeline {
         });
         let edge_curves = primitive.mesh.edges.iter().filter_map(|edge| {
             // A whole part shows as its outline so its shading stays readable.
-            let stroke = if is_selected(&edge.name) || in_part(&edge.name, &state.selected_parts) {
+            let stroke = if is_selected(&edge.name, &edge.fingerprint)
+                || in_part(&edge.name, &state.selected_parts)
+            {
                 Stroke::Selected
             } else if edge.name.tag == NameTag::Inserted
                 && state.outlined_parts.contains(&edge.name.step)
             {
                 Stroke::Outline
-            } else if is_hovered(&edge.name)
+            } else if is_hovered(&edge.name, &edge.fingerprint)
                 || in_part(&edge.name, hovered_part.as_slice())
-                || boxed.is_some_and(|b| b.takes(&edge.name))
+                || boxed.is_some_and(|b| b.takes(&edge.name, &edge.fingerprint))
             {
                 Stroke::Hovered
             } else {

@@ -442,6 +442,46 @@ pub struct ShownAxis {
 }
 
 impl ModelingViewportState {
+    /// Whether `pick` stands for the subshape `name` and `fingerprint`
+    /// describe: of the subshapes sharing its name, the one nearest its
+    /// fingerprint. A name stored before twins had names of their own stands
+    /// for the nearest of them.
+    #[must_use]
+    pub fn pick_is(&self, pick: &SelectedPick, name: &TopoName, fingerprint: &Fingerprint) -> bool {
+        let same = pick.name == *name;
+        if same && pick.fingerprint == *fingerprint {
+            return true;
+        }
+        if !same && !name.untwins_to(&pick.name) {
+            return false;
+        }
+        let Some(model) = &self.model else {
+            return same;
+        };
+        let names = &model.0.names;
+        let sharing: Vec<_> = if same {
+            names.resolve(name).iter().collect()
+        } else {
+            names.twins_of(&pick.name)
+        };
+        sharing
+            .iter()
+            .min_by(|a, b| {
+                let to_pick = |f: &Fingerprint| f.distance(&pick.fingerprint);
+                to_pick(&a.fingerprint).total_cmp(&to_pick(&b.fingerprint))
+            })
+            .is_none_or(|nearest| nearest.fingerprint == *fingerprint)
+    }
+
+    /// Whether some pick of the selection or the picked snaps stands for `name` and `fingerprint`.
+    #[must_use]
+    pub fn is_selected(&self, name: &TopoName, fingerprint: &Fingerprint) -> bool {
+        self.selected
+            .iter()
+            .chain(self.picked_snaps.iter().map(|snap| &snap.pick))
+            .any(|pick| self.pick_is(pick, name, fingerprint))
+    }
+
     /// The `model_picks` that the hover, the armed constraint's picks, a
     /// constraint they completed or the dimension being typed use.
     #[must_use]

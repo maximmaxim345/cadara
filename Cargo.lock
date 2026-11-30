@@ -2691,6 +2691,7 @@ dependencies = [
  "occara",
  "project",
  "serde",
+ "serde_json",
  "sketch-solver",
  "uuid",
  "viewport",
