@@ -4,6 +4,7 @@ use crate::part::{Cx, PartWorkspace, ViewCx};
 use workspace::Read;
 
 use crate::part::selection::PickField;
+use modeling_module::persistent_data::Step;
 use modeling_module::session_data::{SessionChange, SketchTool};
 use modeling_workspace::viewport::state::ModelingViewportState;
 
@@ -53,8 +54,27 @@ impl PartWorkspace {
             }
             self.load_numbers();
             self.sync_offset_input(&cx.read());
-            if let Some(field) = self.active_field {
-                self.activate_field(cx, field);
+            let after = Self::draft(&cx.read()).map(|d| d.step.clone());
+            let held = |field: PickField, step: Option<&Step>| {
+                step.and_then(|s| field.summary(&s.operation))
+            };
+            let one_pick = after.as_ref().and_then(|s| {
+                PickField::fields(&s.operation)
+                    .into_iter()
+                    .chain(self.end_face_pending.then_some(PickField::EndFace))
+                    .find(|f| f.takes_one())
+            });
+            // An undo or redo that empties a one-pick field picks into it again, one that fills it ends picking.
+            match one_pick.filter(|&f| held(f, before.as_ref()) != held(f, after.as_ref())) {
+                Some(field) if held(field, after.as_ref()).is_none() => {
+                    self.activate_field(cx, field);
+                }
+                Some(field) if self.active_field == Some(field) => self.deactivate_field(cx),
+                _ => {
+                    if let Some(field) = self.active_field {
+                        self.activate_field(cx, field);
+                    }
+                }
             }
             return name
                 .filter(|_| changed)

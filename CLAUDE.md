@@ -329,6 +329,11 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   names itself, one pick fills the field and ends picking, and Flip runs the
   axis the other way until another axis is picked. While the dialog is open
   its axis draws as a dashed line with an arrow where it points.
+- The End face field of a To face Extrude and the Body field of Move
+  (`PickField::takes_one`) end picking once a pick fills them, also a pick
+  of what they hold, like Plane and Axis, so the preview their picking
+  hides shows again. A draft undo or redo that empties such a field picks
+  into it again, one that fills it ends picking.
 - The Path field of Sweep takes the tangent chain of the curve clicked
   (`Sketch::tangent_chain`): the drawn lines and arcs joined end to end
   without a corner, up to a corner, a branch or where the chain closes, like

@@ -120,6 +120,11 @@ impl PickField {
         self.picks_model() && !matches!(self, Self::Features | Self::Bodies)
     }
 
+    /// Whether one pick fills the field and ends picking into it.
+    pub(crate) const fn takes_one(self) -> bool {
+        matches!(self, Self::EndFace | Self::MoveBody)
+    }
+
     pub const fn label(self, operation: &ModelingOperation) -> &'static str {
         match self {
             Self::Plane => match operation {
@@ -1740,7 +1745,12 @@ impl PartWorkspace {
                 .state
                 .with_plugin_state_mut(|s: &mut ModelingViewportState| *s = read);
         }
+        // A pick of what the field holds ends picking too, like Plane and Axis.
+        let ends = field.takes_one() && field.summary(&operation).is_some();
         if operation == draft.step.operation {
+            if ends {
+                self.deactivate_field(cx);
+            }
             return;
         }
         // Fillet and chamfer keep the size their dialog shows, like Fusion.
@@ -1757,6 +1767,9 @@ impl PartWorkspace {
         self.edit_draft(cx, |op| *op = operation);
         if first_pick {
             self.load_numbers();
+        }
+        if ends {
+            self.deactivate_field(cx);
         }
     }
 
