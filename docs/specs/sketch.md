@@ -441,6 +441,12 @@ Extrude flow B, tool first:
   `Faces to remove` field, all with the same rules.
 - In sketch mode, model faces and edges are pickable for Project and as
   dimension references, shown with the same hover tint.
+- A model edge projects as the line, circle or arc its projection onto the
+  sketch plane is, whatever curve the kernel stores: a fillet's spline rim
+  as an arc, a circle seen side on as its diameter, like Fusion. An edge
+  that projects to another curve (a circle seen at a slant, a free-form
+  spline) neither projects nor snaps, and the Project tool says why in a
+  notice. Sketches hold no splines.
 - Drawing and point drags snap onto model vertices and edges as projected
   onto the sketch plane (Fusion's auto project on reference). A click or
   release that commits Coincident onto a model vertex or Point on curve
