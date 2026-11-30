@@ -427,8 +427,8 @@ Extrude flow B, tool first:
 
 - Flip (Distance only) runs the depth the other way. Until Add, Subtract or
   New body is picked, the mode follows the depth's sign like in Fusion, so a
-  Flip into the body cuts and a Flip out of it adds. Picking Subtract turns a
-  positive depth into the body, picking Add turns a negative one out of it.
+  Flip into the body cuts and a Flip out of it adds. Picking Add or Subtract
+  keeps the depth's direction.
 - An extrude that changes nothing says so in its dialog: "This cut removes
   nothing." and "This adds nothing.", for Distance followed by a pointer to
   Flip.
