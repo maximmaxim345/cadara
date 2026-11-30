@@ -2,7 +2,7 @@ use iced::advanced::renderer::Headless;
 use iced::advanced::widget::Tree;
 use iced::advanced::{clipboard, layout, mouse, Layout, Shell};
 use iced::widget::{button, row, text};
-use iced::{Element, Event, Font, Pixels, Point, Rectangle, Size};
+use iced::{Element, Event, Font, Pixels, Point, Rectangle, Size, Vector};
 
 fn renderer() -> iced::Renderer {
     iced::futures::executor::block_on(iced::Renderer::new(
@@ -70,4 +70,29 @@ fn a_button_scrolled_out_of_a_side_scroll_takes_no_click_beside_it() {
         send(&mut tools(), room, &click(Point::new(110.0, 10.0))),
         vec!["Project"]
     );
+}
+
+#[test]
+fn a_press_outside_a_scrolled_timeline_reports_its_window_position() {
+    let mut timeline: Element<'_, Point> =
+        icara::timeline(vec![(text("Extrude 1").into(), icara::RailMark::Active)])
+            .on_press_outside(|at| at)
+            .into();
+    let window = Point::new(300.0, 84.0);
+    let scrolled = mouse::Cursor::Available(window + Vector::new(0.0, 147.0));
+    let messages = send(
+        &mut timeline,
+        Size::new(200.0, 40.0),
+        &[
+            (
+                Event::Mouse(mouse::Event::CursorMoved { position: window }),
+                scrolled,
+            ),
+            (
+                Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
+                scrolled,
+            ),
+        ],
+    );
+    assert_eq!(messages, vec![window]);
 }

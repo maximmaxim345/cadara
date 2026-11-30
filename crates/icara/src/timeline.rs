@@ -1,6 +1,6 @@
 //! The design timeline: a vertical history rail beside a list of rows.
 
-use crate::pointer::{Phase, Pointer, Press};
+use crate::pointer::{Kind, Phase, Pointer, Press};
 use crate::theme::{ACCENT, DANGER, OUTLINE};
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{tree, Operation, Tree};
@@ -88,7 +88,7 @@ impl<'a, Message> Timeline<'a, Message> {
         self
     }
 
-    /// Sends `on_press(at)` on a press anywhere outside the timeline.
+    /// Sends `on_press(at)` on a press anywhere outside the timeline, `at` in window coordinates.
     #[must_use]
     pub fn on_press_outside(mut self, on_press: impl Fn(Point) -> Message + 'a) -> Self {
         self.on_press_outside = Some(Box::new(on_press));
@@ -402,6 +402,8 @@ struct State {
     rows: usize,
     /// A finger press that a long press turns into a cursor or row drag.
     touch: Option<TouchDrag>,
+    /// Where the mouse last moved in the window, which a scrolled list's cursor doesn't tell.
+    window_cursor: Option<Point>,
 }
 
 /// A finger press on the cursor or a row, moving it once held.
@@ -584,11 +586,19 @@ impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for Timeline<'
         viewport: &Rectangle,
     ) {
         let pointer = Pointer::from_event(event, cursor);
+        if let Event::Mouse(mouse::Event::CursorMoved { position }) = event {
+            tree.state.downcast_mut::<State>().window_cursor = Some(*position);
+        }
         if let Some(on_press) = &self.on_press_outside {
             if let Some(p) =
                 pointer.filter(|p| p.phase == Phase::Press && !cursor.is_over(layout.bounds()))
             {
-                shell.publish(on_press(p.position));
+                let window_cursor = tree.state.downcast_ref::<State>().window_cursor;
+                let at = match p.kind {
+                    Kind::Mouse => window_cursor.unwrap_or(p.position),
+                    Kind::Touch => p.position,
+                };
+                shell.publish(on_press(at));
             }
         }
         let dragging = tree.state.downcast_ref::<State>().dragging;
