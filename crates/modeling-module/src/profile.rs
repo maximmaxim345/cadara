@@ -979,6 +979,26 @@ impl Profile {
             .collect()
     }
 
+    /// The regions of `sketch` lying in a filled region of its drawn curves alone, or every filled region when those close none.
+    #[must_use]
+    pub fn drawn_filled_regions(&self, sketch: &Sketch) -> Vec<&ProfileRegion> {
+        let mut drawn = sketch.clone();
+        drawn.entities.retain(|(id, _)| !sketch.is_projected(*id));
+        let drawn_profile = build_profile(Uuid::nil(), &drawn);
+        let drawn_filled = drawn_profile.filled_regions();
+        if drawn_filled.is_empty() {
+            return self.filled_regions();
+        }
+        self.regions
+            .iter()
+            .filter(|region| {
+                drawn_filled
+                    .iter()
+                    .any(|filled| region_contains(&drawn_profile, filled, region.probe))
+            })
+            .collect()
+    }
+
     /// Smallest region containing the point, `None` when the point lies in
     /// no enclosed area.
     #[must_use]

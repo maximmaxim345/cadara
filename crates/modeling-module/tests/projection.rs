@@ -539,6 +539,99 @@ fn a_region_pick_takes_a_drawn_line_lying_on_a_projected_edge() {
     assert_eq!(pattern.sources, [id(70), id(71), id(72)]);
 }
 
+/// A face sketch on the unit cube's bottom with its four edges projected and `drawn` added.
+fn shown_face_sketch(points: Vec<(u128, f64, f64)>, drawn: Vec<(u128, SketchEntity)>) -> Sketch {
+    let mut pd = prism(unit_square());
+    let mut face = sketch(points, drawn);
+    face.entities
+        .extend((0..4).map(|i| projected(&pd, 50 + i, 10 + i)));
+    add_step(&mut pd, SKETCH, ModelingOperation::Sketch(face.clone()));
+    let built = pd.build();
+    let walked = &built
+        .sketches
+        .iter()
+        .find(|(s, _)| *s == id(SKETCH))
+        .unwrap()
+        .1;
+    face.with_projections(walked)
+}
+
+/// The projected face sketch with closed polygons of lines through the corners drawn, points numbered from 60 and lines from 80.
+fn face_with_polygons(corners: &[&[(f64, f64)]]) -> Sketch {
+    let mut points = Vec::new();
+    let mut lines = Vec::new();
+    for polygon in corners {
+        let start = 60 + points.len() as u128;
+        for (i, (x, y)) in polygon.iter().enumerate() {
+            let n = start + i as u128;
+            points.push((n, *x, *y));
+            let next = start + ((i + 1) % polygon.len()) as u128;
+            lines.push((
+                n + 20,
+                SketchEntity::Line {
+                    start: id(n),
+                    end: id(next),
+                },
+            ));
+        }
+    }
+    shown_face_sketch(points, lines)
+}
+
+#[test]
+fn ribs_drawn_on_a_projected_edge_fill_alone() {
+    let shown = face_with_polygons(&[
+        &[(0.1, 0.0), (0.3, 0.0), (0.2, 0.3)],
+        &[(0.7, 0.0), (0.9, 0.0), (0.8, 0.3)],
+    ]);
+    let profile = build_profile(id(SKETCH), &shown);
+    let mut probes: Vec<f64> = profile
+        .drawn_filled_regions(&shown)
+        .iter()
+        .map(|region| region.probe.x)
+        .collect();
+    probes.sort_by(f64::total_cmp);
+    assert_eq!(probes.len(), 2, "the two ribs, not the face around them");
+    assert!(probes[0] > 0.1 && probes[0] < 0.3 && probes[1] > 0.7 && probes[1] < 0.9);
+}
+
+#[test]
+fn a_drawn_rectangle_around_a_projected_face_fills_whole() {
+    let shown = face_with_polygons(&[&[(-0.5, -0.5), (1.5, -0.5), (1.5, 1.5), (-0.5, 1.5)]]);
+    let profile = build_profile(id(SKETCH), &shown);
+    assert_eq!(profile.regions.len(), 2);
+    assert_eq!(
+        profile.drawn_filled_regions(&shown).len(),
+        2,
+        "the frame and the face inside it"
+    );
+}
+
+#[test]
+fn a_drawn_circle_inside_a_projected_face_fills_alone() {
+    let shown = shown_face_sketch(
+        vec![(60, 0.5, 0.5)],
+        vec![(
+            61,
+            SketchEntity::Circle {
+                center: id(60),
+                radius: 0.2,
+            },
+        )],
+    );
+    let profile = build_profile(id(SKETCH), &shown);
+    let filled = profile.drawn_filled_regions(&shown);
+    assert_eq!(filled.len(), 1);
+    assert_eq!(filled[0].outer.fragments[0].0.entity, id(61));
+}
+
+#[test]
+fn a_projected_face_alone_fills() {
+    let shown = shown_face_sketch(vec![], vec![]);
+    let profile = build_profile(id(SKETCH), &shown);
+    assert_eq!(profile.drawn_filled_regions(&shown).len(), 1);
+}
+
 /// A unit cube with a circle centered on the projection of its bottom corner at (1, 0).
 fn cube_with_vertex_circle() -> PersistentData {
     let mut pd = prism(unit_square());

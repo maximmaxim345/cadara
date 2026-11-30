@@ -1023,7 +1023,14 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   opened without regions on a sketch nothing builds from yet picks its
   filled region when it has exactly one. A region inside an odd number of hole
   loops stays out and one inside an even number (an island in a hole) is
-  picked, so holes stay holes until clicked.
+  picked, so holes stay holes until clicked. When the drawn curves alone
+  close a region, pattern copies counted as drawn, Finish and extrude picks
+  only the regions lying in a filled region of the drawn curves alone
+  (`Profile::drawn_filled_regions`), so ribs drawn on a projected edge or a
+  circle drawn in a projected face extrude alone and a rectangle drawn
+  around a projected face extrudes whole. A sketch whose drawn curves close
+  nothing picks every filled region. A tool opened by hand reads the stored
+  sketch, where projections have no curves, so it never picks theirs.
 - Model tools judge their fit the same way (`tool_fit::ToolFit`):
   `Complete` when the selection fills every field the tool needs, `Partial`
   when the tool opens with some or none filled, `Invalid` only when the
