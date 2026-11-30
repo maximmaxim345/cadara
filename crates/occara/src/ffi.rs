@@ -293,6 +293,22 @@ pub mod ffi {
         ) -> UniquePtr<ShapeList>;
         #[namespace = "occara::shape"]
         fn FilletBuilder_is_deleted(fillet_builder: &FilletBuilder, sub: &Shape) -> bool;
+        #[namespace = "occara::shape"]
+        fn FilletBuilder_faulty_vertices(fillet_builder: &FilletBuilder) -> UniquePtr<ShapeList>;
+        #[namespace = "occara::shape"]
+        fn FilletBuilder_contour_count(fillet_builder: &FilletBuilder) -> i32;
+        #[namespace = "occara::shape"]
+        fn FilletBuilder_contour(
+            fillet_builder: &FilletBuilder,
+            contour: i32,
+        ) -> UniquePtr<ShapeList>;
+        #[namespace = "occara::shape"]
+        fn ChamferBuilder_contour_count(chamfer_builder: &ChamferBuilder) -> i32;
+        #[namespace = "occara::shape"]
+        fn ChamferBuilder_contour(
+            chamfer_builder: &ChamferBuilder,
+            contour: i32,
+        ) -> UniquePtr<ShapeList>;
 
         // ShapeList functions
         #[namespace = "occara::shape"]

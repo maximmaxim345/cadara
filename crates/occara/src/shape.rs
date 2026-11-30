@@ -804,6 +804,20 @@ impl FilletBuilder {
         let shape = ffi::FilletBuilder_build(self.0.pin_mut());
         (!shape.is_null()).then(|| Shape(shape)).ok_or(FilletError)
     }
+
+    /// The vertices where the last build could not end a fillet.
+    #[must_use]
+    pub fn faulty_vertices(&self) -> Vec<Shape> {
+        to_shapes(&ffi::FilletBuilder_faulty_vertices(&self.0))
+    }
+
+    /// The edges of each contour: every picked edge with the edges tangent to it the kernel adds.
+    #[must_use]
+    pub fn contours(&self) -> Vec<Vec<Shape>> {
+        (1..=ffi::FilletBuilder_contour_count(&self.0))
+            .map(|ic| to_shapes(&ffi::FilletBuilder_contour(&self.0, ic)))
+            .collect()
+    }
 }
 
 impl Clone for FilletBuilder {
@@ -842,6 +856,14 @@ impl ChamferBuilder {
     pub fn build(&mut self) -> Result<Shape, ChamferError> {
         let shape = ffi::ChamferBuilder_build(self.0.pin_mut());
         (!shape.is_null()).then(|| Shape(shape)).ok_or(ChamferError)
+    }
+
+    /// The edges of each contour: every picked edge with the edges tangent to it the kernel adds.
+    #[must_use]
+    pub fn contours(&self) -> Vec<Vec<Shape>> {
+        (1..=ffi::ChamferBuilder_contour_count(&self.0))
+            .map(|ic| to_shapes(&ffi::ChamferBuilder_contour(&self.0, ic)))
+            .collect()
     }
 }
 

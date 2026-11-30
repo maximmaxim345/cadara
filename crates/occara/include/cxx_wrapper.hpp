@@ -475,6 +475,38 @@ inline bool FilletBuilder_is_deleted(const FilletBuilder& f, const Shape& sub) {
     return is_deleted(&f.make_fillet, sub);
 }
 
+inline std::unique_ptr<ShapeList> FilletBuilder_faulty_vertices(const FilletBuilder& f) {
+    auto list = std::make_unique<ShapeList>();
+    for (int i = 1; i <= f.make_fillet.NbFaultyVertices(); ++i) {
+        list->shapes.push_back(Shape{f.make_fillet.FaultyVertex(i)});
+    }
+    return list;
+}
+
+inline int32_t FilletBuilder_contour_count(const FilletBuilder& f) {
+    return f.make_fillet.NbContours();
+}
+
+inline std::unique_ptr<ShapeList> FilletBuilder_contour(const FilletBuilder& f, int32_t ic) {
+    auto list = std::make_unique<ShapeList>();
+    for (int j = 1; j <= f.make_fillet.NbEdges(ic); ++j) {
+        list->shapes.push_back(Shape{f.make_fillet.Edge(ic, j)});
+    }
+    return list;
+}
+
+inline int32_t ChamferBuilder_contour_count(const ChamferBuilder& c) {
+    return c.make_chamfer.NbContours();
+}
+
+inline std::unique_ptr<ShapeList> ChamferBuilder_contour(const ChamferBuilder& c, int32_t ic) {
+    auto list = std::make_unique<ShapeList>();
+    for (int j = 1; j <= c.make_chamfer.NbEdges(ic); ++j) {
+        list->shapes.push_back(Shape{c.make_chamfer.Edge(ic, j)});
+    }
+    return list;
+}
+
 // ShapeList wrappers
 inline std::unique_ptr<ShapeList> ShapeList_new() {
     return std::make_unique<ShapeList>();
