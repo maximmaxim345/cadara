@@ -1,4 +1,6 @@
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
+use modeling_module::operation::pattern::{Axis, AxisRef};
+use modeling_module::operation::revolve::Revolve;
 use modeling_module::operation::sketch::{
     projected_point_ids, DistanceAxis, Plane, Point2D, Sketch, SketchChange, SketchConstraint,
     SketchEntity, SketchPlane, SketchPoint, ORIGIN, Y_AXIS,
@@ -6,7 +8,7 @@ use modeling_module::operation::sketch::{
 use modeling_module::operation::sketch_pattern::{AngleSpread, PatternKind, SketchPattern};
 use modeling_module::operation::{ModelingChange, ModelingOperation, Operation};
 use modeling_module::persistent_data::{
-    Create, ModelProjection, ModelingTransaction, PersistentData, StepError,
+    Create, ModelProjection, ModelingTransaction, PersistentData, Rename, StepError,
 };
 use modeling_module::profile::build_profile;
 use modeling_module::step_error::{SketchError, WalkError};
@@ -338,6 +340,98 @@ fn vanished_projected_edge_is_repairable() {
             && e.error == WalkError::Sketch(SketchError::MissingProjection)),
         "{:?}",
         built.errors
+    );
+}
+
+#[test]
+fn a_step_built_from_a_sketch_with_errors_says_so() {
+    let mut pd = cube_with_corner_circle();
+    for change in [
+        SketchChange::AddPoint {
+            id: id(70),
+            point: SketchPoint {
+                pos: Point2D::new(3.0, 0.0),
+                fixed: false,
+            },
+        },
+        SketchChange::AddPoint {
+            id: id(71),
+            point: SketchPoint {
+                pos: Point2D::new(3.0, 1.0),
+                fixed: false,
+            },
+        },
+        SketchChange::AddEntity {
+            id: id(72),
+            entity: SketchEntity::Line {
+                start: id(70),
+                end: id(71),
+            },
+        },
+    ] {
+        pd.apply(ModelingTransaction::Edit {
+            step_id: id(SKETCH),
+            change: ModelingChange::Sketch(change),
+        });
+    }
+    let ring = sketch(
+        vec![(80, 4.0, 0.5)],
+        vec![(
+            81,
+            SketchEntity::Circle {
+                center: id(80),
+                radius: 0.25,
+            },
+        )],
+    );
+    add_step(&mut pd, 500, ModelingOperation::Sketch(ring));
+    add_step(
+        &mut pd,
+        600,
+        ModelingOperation::Revolve(Revolve {
+            sketch_id: id(500),
+            axis: Some(Axis {
+                reference: AxisRef::SketchLine {
+                    sketch: id(SKETCH),
+                    entity: id(72),
+                },
+                flip: false,
+            }),
+            angle: PI,
+            mode: ExtrudeMode::NewBody,
+            regions: RegionSelection::All,
+        }),
+    );
+    for (step, name) in [
+        (SKETCH, "Sketch 2"),
+        (EXTRUDE, "Extrude 2"),
+        (600, "Revolve 1"),
+    ] {
+        pd.apply(ModelingTransaction::Rename(Rename {
+            id: id(step),
+            new_name: name.into(),
+        }));
+    }
+    pd.apply(ModelingTransaction::Edit {
+        step_id: id(BASE_SKETCH),
+        change: ModelingChange::Sketch(SketchChange::DeleteEntity { id: id(11) }),
+    });
+    let built = pd.build();
+    let warnings = |step: u128| -> Vec<&str> {
+        built
+            .warnings
+            .iter()
+            .filter(|w| w.step == id(step))
+            .map(|w| w.message.as_str())
+            .collect()
+    };
+    assert_eq!(
+        warnings(EXTRUDE),
+        ["Sketch 2 has errors, so Extrude 2 may be wrong."]
+    );
+    assert_eq!(
+        warnings(600),
+        ["Sketch 2 has errors, so Revolve 1 may be wrong."]
     );
 }
 

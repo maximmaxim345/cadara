@@ -170,6 +170,8 @@ struct WalkState<'a> {
     snapshots: Vec<(Uuid, Shape)>,
     /// Names of the suppressed steps, for the errors of steps reading them.
     suppressed: HashMap<Uuid, String>,
+    /// Names of all steps, for the errors and warnings of steps reading them.
+    step_names: HashMap<Uuid, String>,
     bodies: crate::body::BodyTracker,
     /// The draft step shown as a preview, whose additions stay out of the body.
     preview_step: Option<Uuid>,
@@ -200,6 +202,7 @@ impl<'a> WalkState<'a> {
                 .filter(|s| s.suppressed)
                 .map(|s| (s.id, s.name.clone()))
                 .collect(),
+            step_names: steps.iter().map(|s| (s.id, s.name.clone())).collect(),
             bodies: crate::body::BodyTracker::new(
                 steps.iter().filter_map(|s| s.part_number).collect(),
             ),
@@ -434,6 +437,28 @@ impl<'a> WalkState<'a> {
         true
     }
 
+    /// Warns that `step` may be wrong when a sketch it builds from has errors but still gave its curves.
+    fn warn_of_failed_sketches(&mut self, step: &Step) {
+        let mut read: Vec<Uuid> = Vec::new();
+        for sketch in step.operation.read_sketches() {
+            if !read.contains(&sketch)
+                && self.sketch_outputs.contains_key(&sketch)
+                && self.errors.iter().any(|e| e.step == sketch)
+            {
+                read.push(sketch);
+            }
+        }
+        for sketch in read {
+            let name = self.step_names.get(&sketch).cloned().unwrap_or_default();
+            self.warnings.push(StepWarning {
+                step: step.id,
+                message: format!("{name} has errors, so {} may be wrong.", step.name),
+                accept: None,
+                pick_again: None,
+            });
+        }
+    }
+
     /// Applies `step`, failing it with `error` but still walking a failed sketch so it stays visible.
     fn apply(&mut self, resolved: &(Cow<'_, Step>, Option<InputError>)) {
         let step = &resolved.0;
@@ -469,6 +494,7 @@ impl<'a> WalkState<'a> {
                 error.suppressed = Some(name.clone());
             }
         }
+        self.warn_of_failed_sketches(step);
         self.preview_diff(step.id, &before);
         if self
             .snapshots

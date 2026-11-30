@@ -33,6 +33,26 @@ impl ModelingOperation {
         }
     }
 
+    /// Sketches this operation reads: the ones it builds from and the sketch of a line it turns about or moves along.
+    #[must_use]
+    pub fn read_sketches(&self) -> Vec<Uuid> {
+        let axis = match self {
+            Self::Revolve(revolve) => revolve.axis.as_ref(),
+            Self::Pattern(
+                Pattern::Linear {
+                    direction: axis, ..
+                }
+                | Pattern::Circular { axis, .. },
+            ) => Some(axis),
+            _ => None,
+        };
+        let mut sketches = self.consumed_sketches();
+        if let Some(AxisRef::SketchLine { sketch, .. }) = axis.map(|axis| &axis.reference) {
+            sketches.push(*sketch);
+        }
+        sketches
+    }
+
     /// The references to this document's topology.
     pub(crate) fn topo_references(&self) -> Vec<&TopoRef> {
         self.references().topo
