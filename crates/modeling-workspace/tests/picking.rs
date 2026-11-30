@@ -244,7 +244,9 @@ use glam::Vec3;
 use modeling_module::section_view::{SectionPlane, SectionView};
 use modeling_module::topo::name::SubshapeKind;
 use modeling_workspace::viewport::camera::Camera;
-use modeling_workspace::viewport::picking::{pick, ray_triangle, screen_ray, Ray};
+use modeling_workspace::viewport::picking::{
+    pick, ray_triangle, screen_ray, Ray, EDGE_PICK_RADIUS,
+};
 use modeling_workspace::viewport::plane_pick::PlaneCandidate;
 use modeling_workspace::viewport::section::{cut_outline, section_clip, Clip};
 use std::f32::consts::FRAC_PI_2;
@@ -440,6 +442,243 @@ fn a_narrow_face_picks_in_its_middle_and_its_edges_beside_it() {
         SubshapeKind::Edge,
         "beside an edge it still wins"
     );
+}
+
+/// Orthographic camera looking down -Z at the origin, `px` pixels per unit.
+fn top_camera(px: f32) -> Camera {
+    Camera {
+        pos: Vec3::new(0.0, 0.0, 5.0),
+        yaw: -FRAC_PI_2,
+        pitch: -FRAC_PI_2,
+        aspect: 1.0,
+        projection: modeling_workspace::viewport::camera::Projection::Orthographic {
+            height: test_bounds().height / px,
+        },
+        ..Camera::default()
+    }
+}
+
+/// How far inside the rim of the cylinder's top, a disk `px` pixels across
+/// from above, the rim edge still wins, or `None` when it wins up to the center.
+fn rim_zone(px: f32) -> Option<f32> {
+    let mesh = rich_mesh(&cylinder());
+    let camera = top_camera(px);
+    let rim = 400.0 + px / 2.0;
+    (0u16..)
+        .map(|step| f32::from(step) * 0.25)
+        .take_while(|inside| *inside < px / 2.0)
+        .find(|inside| {
+            let cursor = iced::Point::new(rim - inside, 400.0);
+            pick(&mesh, &camera, cursor, test_bounds(), Clip::default())
+                .is_some_and(|hit| hit.kind == SubshapeKind::Face)
+        })
+}
+
+#[test]
+fn the_edge_zone_of_a_round_face_is_a_quarter_of_its_width_up_to_the_pick_radius() {
+    for px in [20.0, 30.0, 46.0, 50.0, 200.0] {
+        let zone = rim_zone(px);
+        let expected = (px / 4.0).min(EDGE_PICK_RADIUS);
+        assert!(
+            zone.is_some_and(|zone| (zone - expected).abs() < 0.75),
+            "a disk {px} px across: the edge wins {zone:?} px inside its rim, expected {expected}"
+        );
+    }
+}
+
+#[test]
+fn a_hidden_part_of_the_far_boundary_leaves_the_face_its_middle() {
+    // The cylinder seen from 10 degrees above its side, 18 px per unit: the
+    // side band runs from y 392.7 to 410.4, and the line down from the top rim
+    // meets the hidden back of the bottom rim at y 407.3 first.
+    let pitch = -10f32.to_radians();
+    let camera = Camera {
+        pos: Vec3::new(0.0, -5.0 * pitch.cos(), 0.5 - 5.0 * pitch.sin()),
+        yaw: FRAC_PI_2,
+        pitch,
+        aspect: 1.0,
+        projection: modeling_workspace::viewport::camera::Projection::Orthographic {
+            height: test_bounds().height / 18.0,
+        },
+        ..Camera::default()
+    };
+    let hit = pick(
+        &rich_mesh(&cylinder()),
+        &camera,
+        iced::Point::new(400.0, 399.0),
+        test_bounds(),
+        Clip::default(),
+    )
+    .expect("the cylinder is under the cursor");
+    assert_eq!(hit.kind, SubshapeKind::Face, "{:?}", hit.name);
+}
+
+#[test]
+fn an_edge_keeps_its_full_zone_on_the_side_of_a_wide_face() {
+    // A boss 20 px across stands on the box's top, which reaches 90 px past it.
+    let mut pd = demo_box_data();
+    let boss = Sketch {
+        plane: SketchPlane::World(Plane::XY),
+        points: vec![(
+            Uuid::from_u128(301),
+            SketchPoint {
+                pos: Point2D::new(0.5, 0.5),
+                fixed: false,
+            },
+        )],
+        entities: vec![(
+            Uuid::from_u128(311),
+            SketchEntity::Circle {
+                center: Uuid::from_u128(301),
+                radius: 0.05,
+            },
+        )],
+        constraints: vec![],
+        construction: vec![],
+        dimension_labels: vec![],
+        driven: vec![],
+        patterns: vec![],
+        automatic: vec![],
+    };
+    for (id, operation) in [
+        (300, ModelingOperation::Sketch(boss)),
+        (
+            400,
+            ModelingOperation::Extrude(Extrude {
+                sketch_id: Uuid::from_u128(300),
+                extent: ExtrudeExtent::Blind { depth: 1.0 },
+                picked_mode: Some(ExtrudeMode::Add),
+                regions: RegionSelection::All,
+                faces: Vec::new(),
+            }),
+        ),
+    ] {
+        pd.apply(ModelingTransaction::Create(Create {
+            id: Uuid::from_u128(id),
+            before: None,
+            name: "step".into(),
+            operation,
+            part_number: None,
+        }));
+    }
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    let camera = Camera {
+        pos: Vec3::new(0.5, 0.5, 5.0),
+        ..top_camera(200.0)
+    };
+    let hit = pick(
+        &rich_mesh(&built),
+        &camera,
+        iced::Point::new(420.0, 400.0),
+        test_bounds(),
+        Clip::default(),
+    )
+    .expect("the part is under the cursor");
+    assert_eq!(
+        hit.kind,
+        SubshapeKind::Edge,
+        "10 px outside the boss its rim still wins"
+    );
+}
+
+#[test]
+fn a_face_picks_between_two_edges_of_an_acute_corner() {
+    // From above at 100 px per unit, a triangle's 55 degree corner at the
+    // origin: the cursor is 5.5 px from its bottom side and 11.5 px from the
+    // slanted one, which the line straight up from the bottom meets 20 px on.
+    let corners = [(0.0, 0.0), (2.0, 0.0), (1.147, 1.638)];
+    let sketch = Sketch {
+        plane: SketchPlane::World(Plane::XY),
+        points: corners
+            .iter()
+            .enumerate()
+            .map(|(i, (x, y))| {
+                (
+                    Uuid::from_u128(1 + i as u128),
+                    SketchPoint {
+                        pos: Point2D::new(*x, *y),
+                        fixed: false,
+                    },
+                )
+            })
+            .collect(),
+        entities: (0..3u128)
+            .map(|i| {
+                (
+                    Uuid::from_u128(11 + i),
+                    SketchEntity::Line {
+                        start: Uuid::from_u128(1 + i),
+                        end: Uuid::from_u128(1 + (i + 1) % 3),
+                    },
+                )
+            })
+            .collect(),
+        constraints: vec![],
+        construction: vec![],
+        dimension_labels: vec![],
+        automatic: vec![],
+        driven: vec![],
+        patterns: vec![],
+    };
+    let mut pd = PersistentData::default();
+    for (id, operation) in [
+        (SKETCH_STEP, ModelingOperation::Sketch(sketch)),
+        (
+            200,
+            ModelingOperation::Extrude(Extrude {
+                sketch_id: Uuid::from_u128(SKETCH_STEP),
+                extent: ExtrudeExtent::Blind { depth: 0.3 },
+                picked_mode: Some(ExtrudeMode::Add),
+                regions: RegionSelection::All,
+                faces: Vec::new(),
+            }),
+        ),
+    ] {
+        pd.apply(ModelingTransaction::Create(Create {
+            id: Uuid::from_u128(id),
+            before: None,
+            name: "step".into(),
+            operation,
+            part_number: None,
+        }));
+    }
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    let hit = pick(
+        &rich_mesh(&built),
+        &top_camera(100.0),
+        iced::Point::new(382.1, 405.5),
+        test_bounds(),
+        Clip::default(),
+    )
+    .expect("the triangle is under the cursor");
+    assert_eq!(hit.kind, SubshapeKind::Face, "{:?}", hit.name);
+}
+
+#[test]
+fn a_strip_with_one_edge_outside_the_pick_radius_picks_in_its_middle() {
+    // From the front the box's side is a strip 22 px high, so 2 px below its
+    // middle only its bottom edge lies within the pick radius.
+    let camera = Camera {
+        pos: Vec3::new(0.5, -5.0, 0.15),
+        yaw: FRAC_PI_2,
+        pitch: 0.0,
+        aspect: 1.0,
+        projection: modeling_workspace::viewport::camera::Projection::Orthographic {
+            height: test_bounds().height / (22.0 / 0.3),
+        },
+        ..Camera::default()
+    };
+    let hit = pick(
+        &rich_mesh(&demo_box()),
+        &camera,
+        iced::Point::new(400.0, 402.0),
+        test_bounds(),
+        Clip::default(),
+    )
+    .expect("the box is under the cursor");
+    assert_eq!(hit.kind, SubshapeKind::Face, "{:?}", hit.name);
 }
 
 #[test]

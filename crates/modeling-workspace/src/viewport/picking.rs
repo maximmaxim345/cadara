@@ -93,7 +93,8 @@ pub struct NearEdge {
 /// An edge wins when its screen-space distance to the cursor is within the
 /// pick radius and no face occludes its own hit point, so every visible
 /// edge is pickable along its whole length. On a face narrower on screen
-/// than two pick radii, the face wins in the middle of its width.
+/// than four pick radii across the cursor, the edge wins only within a
+/// quarter of that width.
 /// Geometry `clip` hides is skipped.
 #[must_use]
 pub fn pick(
@@ -116,11 +117,12 @@ pub fn pick_within(
     clip: Clip,
     radius: f32,
 ) -> Option<PickHit> {
-    let face_hit = face_hit(mesh, &screen_ray(camera, cursor, bounds), clip);
+    let probe = Probe::new(mesh, camera, cursor, bounds, clip);
+    let face_hit = face_hit(mesh, &probe.ray, clip);
     let near = near_edges(mesh, camera, cursor, bounds, clip, radius);
     let width = face_hit
         .as_ref()
-        .and_then(|face| strip_width(mesh, face, &near));
+        .and_then(|face| strip_width(&probe, face, &near, radius));
     // The edge wins whenever it is itself visible: no face may lie strictly
     // in front of the edge's own hit point. Comparing against the face hit
     // under the cursor instead would let an adjacent face steal the pick
@@ -135,21 +137,20 @@ pub fn pick_within(
 /// Share of a narrow face's screen width next to each of its edges where the edge wins.
 const STRIP_EDGE_SHARE: f32 = 0.25;
 
-/// Screen width of the face under the cursor where two of its own edges lie
-/// on opposite sides of the cursor within the pick radius.
-fn strip_width(mesh: &RichMesh, face: &PickHit, near: &[NearEdge]) -> Option<f32> {
-    let bounding = &mesh
+/// Screen width of the face under the cursor, when under four pick radii: from
+/// its own edge nearest the cursor to the nearer of its own edges on the other
+/// side within `radius` and its nearest visible boundary straight across the
+/// cursor, which is the same edge on a round face.
+fn strip_width(probe: &Probe, face: &PickHit, near: &[NearEdge], radius: f32) -> Option<f32> {
+    let bounding = &probe
+        .mesh
         .faces
         .iter()
         .find(|f| f.name == face.name && f.fingerprint == face.fingerprint)?
         .edges;
-    let own: Vec<&NearEdge> = near
-        .iter()
-        .filter(|e| bounding.contains(&e.hit.name))
-        .collect();
-    let first = own.first()?;
-    own.iter()
-        .skip(1)
+    let mut own = near.iter().filter(|e| bounding.contains(&e.hit.name));
+    let first = own.next()?;
+    let opposite = own
         .filter(|other| {
             first
                 .toward
@@ -157,8 +158,32 @@ fn strip_width(mesh: &RichMesh, face: &PickHit, near: &[NearEdge]) -> Option<f32
                 .dot(other.toward.normalize_or_zero())
                 < -0.5
         })
-        .map(|other| first.distance + other.distance)
+        .map(|other| other.distance)
+        .reduce(f32::min);
+    let across = -first.toward.normalize_or_zero();
+    let reach = radius / STRIP_EDGE_SHARE - first.distance;
+    let mut crossings: Vec<_> = probe
+        .mesh
+        .edges
+        .iter()
+        .filter(|edge| bounding.contains(&edge.name))
+        .flat_map(|edge| {
+            probe
+                .crossings(edge, across)
+                .map(move |(distance, point)| (distance, edge, point))
+        })
+        .filter(|(distance, ..)| *distance <= reach)
+        .collect();
+    crossings.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let straight = crossings
+        .into_iter()
+        .find(|(_, edge, point)| probe.visible(edge, *point))
+        .map(|(distance, ..)| distance);
+    opposite
+        .into_iter()
+        .chain(straight)
         .reduce(f32::min)
+        .map(|distance| first.distance + distance)
 }
 
 /// Every edge within `radius` logical pixels whose nearest point the model
@@ -282,6 +307,33 @@ impl<'a> Probe<'a> {
         self.clip.keeps(point)
             && !edge_point_occluded(self.mesh, origin, point, self.clip)
             && !(cutting && behind_cap(self.mesh, edge, point, point - origin))
+    }
+
+    /// Where the screen line from the cursor along `dir` crosses `edge`: the
+    /// distance in logical pixels and the edge's point at each crossing.
+    fn crossings<'s>(
+        &'s self,
+        edge: &PickableEdge,
+        dir: glam::Vec2,
+    ) -> impl Iterator<Item = (f32, Vec3)> + 's {
+        let projected: Vec<_> = edge
+            .polyline
+            .iter()
+            .map(|&p| (p, self.to_pixels(p)))
+            .collect();
+        (1..projected.len()).filter_map(move |i| {
+            let ((a, a_px), (b, b_px)) = (projected[i - 1], projected[i]);
+            let ab = b_px? - a_px?;
+            let denominator = dir.perp_dot(ab);
+            if denominator.abs() < 1e-9 {
+                return None;
+            }
+            let to_a = a_px? - self.cursor;
+            let distance = to_a.perp_dot(ab) / denominator;
+            let along = to_a.perp_dot(dir) / denominator;
+            (distance >= 0.0 && (0.0..=1.0).contains(&along))
+                .then(|| (distance, a + (b - a) * along))
+        })
     }
 }
 

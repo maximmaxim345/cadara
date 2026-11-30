@@ -349,8 +349,14 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   drag handle.
 - Picking: faces by ray-triangle, edges win within 12 px of their polyline
   (20 px under touch density, which also grabs handles from 22 px).
-  On a face narrower on screen than that, with its own edges on both sides
-  of the cursor, the face wins in the middle half of its width. Of edges
+  On the face under the cursor the zone shrinks to a quarter of the face's
+  width when that is less, the width taken from its edge nearest the cursor
+  to the nearer of its own edges on the other side within the zone and the
+  nearest visible point of its boundary straight across the cursor (the
+  same edge on a round face, the other rim on a ring). So
+  the face wins in the middle half of a face up to four times the edge zone
+  wide, and an edge keeps its whole zone on the side of a wider face or
+  empty space. Of edges
   drawn over each other (a hole's rims seen straight on) the one nearest
   the camera picks. While a
   plane cuts, edges whose faces all turn away from the camera lie behind
