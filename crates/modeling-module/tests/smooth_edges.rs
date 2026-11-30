@@ -6,7 +6,9 @@ use modeling_module::operation::sketch::{
 };
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::PersistentData;
-use modeling_module::step_error::{ChamferError, FilletError, StepError, StepWarning, WalkError};
+use modeling_module::step_error::{
+    ChamferError, FilletError, PickedEdge, StepError, StepWarning, WalkError,
+};
 use modeling_module::topo::name::{RefSelector, TopoRef};
 use modeling_module::topo::registry::NameRegistry;
 use occara::shape::Shape;
@@ -112,14 +114,26 @@ fn a_chamfer_on_the_side_of_a_fillet_names_the_smooth_edge() {
 }
 
 #[test]
-fn a_fillet_too_large_for_its_sharp_edge_blames_the_kernel_beside_a_smooth_edge() {
+fn a_fillet_too_large_for_its_sharp_edge_names_the_sharp_edge_beside_a_smooth_one() {
     let errors = errors_with(&[SMOOTH, SHARP], |edges| {
         ModelingOperation::Fillet(Fillet {
             radius: 5.0,
             target: FilletTarget::Edges(edges),
         })
     });
-    assert_eq!(errors, failure(FilletError::Kernel));
+    let [StepError { error, .. }] = errors.as_slice() else {
+        panic!("{errors:?}");
+    };
+    assert!(
+        matches!(
+            error,
+            WalkError::Fillet(FilletError::TooLarge {
+                edge: PickedEdge(Some(1)),
+                ..
+            })
+        ),
+        "{error:?}"
+    );
 }
 
 #[test]

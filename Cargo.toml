@@ -68,6 +68,7 @@ js-sys = "0.3"
 web-sys = "0.3"
 wasm-bindgen-futures = "0.4"
 nalgebra = "0.34"
+web-time = "1.1"
 flate2 = "1.1"
 blake3 = "1.8"
 zip = { version = "9.0", default-features = false, features = ["deflate-flate2"] }

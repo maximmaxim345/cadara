@@ -6,7 +6,7 @@ use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{BuiltModel, PersistentData, Step};
 use modeling_module::placement::Placement;
 use modeling_module::session_data::{Draft, DraftOrigin, SessionData};
-use modeling_module::step_error::{FilletError, StepError};
+use modeling_module::step_error::{FilletError, PickedEdge, StepError, WalkError};
 use modeling_module::topo::name::{RefSelector, TopoRef};
 use modeling_module::topo::registry::NameRegistry;
 use occara::shape::Shape;
@@ -121,15 +121,41 @@ fn a_fillet_draft_outside_the_preview_still_reports_its_failure() {
     }));
     session.draft.as_mut().expect("drafting").preview = false;
     let built = pd.build_session(&session);
-    assert_eq!(
-        built.errors,
-        vec![StepError {
-            step: Uuid::from_u128(9),
-            error: FilletError::Kernel.into(),
-            suppressed: None,
-        }]
+    let [StepError { step, error, .. }] = built.errors.as_slice() else {
+        panic!("{:?}", built.errors);
+    };
+    assert_eq!(*step, Uuid::from_u128(9));
+    assert!(
+        matches!(
+            error,
+            WalkError::Fillet(FilletError::TooLarge {
+                edge: PickedEdge(Some(0)),
+                ..
+            })
+        ),
+        "{error:?}"
     );
     assert!((built.shape.mass() - 8.0).abs() < 1e-6);
+}
+
+#[test]
+fn a_fillet_failing_during_a_handle_drag_says_why_only_after_the_release() {
+    let pd = cube();
+    let edge = reference_at(&pd, [2.0, 2.0, 1.0]);
+    let session = SessionData {
+        handle_drag: true,
+        ..drafting(ModelingOperation::Fillet(Fillet {
+            radius: 5.0,
+            target: FilletTarget::Edges(vec![edge]),
+        }))
+    };
+    let errors: Vec<WalkError> = pd
+        .build_session(&session)
+        .errors
+        .into_iter()
+        .map(|e| e.error)
+        .collect();
+    assert_eq!(errors, [WalkError::Fillet(FilletError::Kernel)]);
 }
 
 #[test]

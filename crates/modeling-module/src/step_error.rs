@@ -224,6 +224,74 @@ pub enum ProfileError {
     NoBody(ProfileFeature),
 }
 
+/// A length the user can type, held in whole nanometres and shown rounded to two significant digits.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Length(u64);
+
+impl Length {
+    #[must_use]
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    pub fn mm(value: f64) -> Self {
+        Self((value.max(0.0) * 1e6).round() as u64)
+    }
+
+    #[must_use]
+    #[allow(clippy::cast_precision_loss)]
+    pub fn to_mm(self) -> f64 {
+        self.0 as f64 / 1e6
+    }
+}
+
+impl std::fmt::Display for Length {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let mm = self.to_mm();
+        let digits = (1.0 - mm.log10().floor()).clamp(0.0, 6.0);
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let digits = digits as usize;
+        let value = format!("{mm:.digits$}");
+        let value = if value.contains('.') {
+            value.trim_end_matches('0').trim_end_matches('.')
+        } else {
+            &value
+        };
+        write!(f, "{value} mm")
+    }
+}
+
+/// The picked edge a failure names, `None` when the edges were not picked one by one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PickedEdge(pub Option<usize>);
+
+impl std::fmt::Display for PickedEdge {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self.0 {
+            Some(index) => write!(f, "Edge {}", index + 1),
+            None => f.write_str("a picked edge"),
+        }
+    }
+}
+
+/// Where a fillet or chamfer that reaches a corner it can't end at runs into it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Corner {
+    pub edge: PickedEdge,
+    /// The corner lies on the edges running smoothly on from the picked edge, which the feature follows.
+    pub on_chain: bool,
+}
+
+impl Corner {
+    fn describe(&self, feature: &str) -> String {
+        let place = if self.on_chain {
+            format!("the chain of edges running smoothly on from {}", self.edge)
+        } else {
+            self.edge.to_string()
+        };
+        format!(
+            "The {feature} can't end at the corner where {place} meets other edges. Pick the edges that meet it there too."
+        )
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum FilletError {
     #[error("A fillet reference could not be resolved after rebuilding.")]
@@ -232,6 +300,18 @@ pub enum FilletError {
         "Every picked edge joins its faces smoothly, so there is no corner to round. Pick a sharp edge instead."
     )]
     SmoothEdge,
+    #[error(
+        "The fillet is larger than the face beside {edge} allows. Try a radius of {builds} or less."
+    )]
+    TooLarge { edge: PickedEdge, builds: Length },
+    #[error(
+        "The face beside {edge} is only {width} wide, too narrow to round. Change the steps that made that face so it goes away, or pick other edges."
+    )]
+    NarrowFace { edge: PickedEdge, width: Length },
+    #[error("{}", .0.describe("fillet"))]
+    Corner(Corner),
+    #[error("The fillet could not be built with this radius. Try a radius of {builds} or less.")]
+    Smaller { builds: Length },
     #[error("The fillet failed in the kernel. Try a smaller radius or other edges.")]
     Kernel,
 }
@@ -244,6 +324,20 @@ pub enum ChamferError {
         "Every picked edge joins its faces smoothly, so there is no corner to cut. Pick a sharp edge instead."
     )]
     SmoothEdge,
+    #[error(
+        "The chamfer is larger than the face beside {edge} allows. Try a distance of {builds} or less."
+    )]
+    TooLarge { edge: PickedEdge, builds: Length },
+    #[error(
+        "The face beside {edge} is only {width} wide, too narrow to cut. Change the steps that made that face so it goes away, or pick other edges."
+    )]
+    NarrowFace { edge: PickedEdge, width: Length },
+    #[error("{}", .0.describe("chamfer"))]
+    Corner(Corner),
+    #[error(
+        "The chamfer could not be built with this distance. Try a distance of {builds} or less."
+    )]
+    Smaller { builds: Length },
     #[error("The chamfer failed in the kernel. Try a smaller distance or other edges.")]
     Kernel,
 }
