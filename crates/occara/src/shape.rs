@@ -192,6 +192,12 @@ impl Shape {
         ffi::Shape_mass(&self.0)
     }
 
+    /// Whether the kernel's topology and geometry checks pass, `false` when they cannot run.
+    #[must_use]
+    pub fn is_valid(&self) -> bool {
+        ffi::Shape_is_valid(&self.0)
+    }
+
     /// Whether faces or edges of the shape cross each other, `false` when the kernel cannot tell.
     #[must_use]
     pub fn self_intersects(&self) -> bool {

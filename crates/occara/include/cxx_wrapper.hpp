@@ -3,6 +3,7 @@
 #include "shape.hpp"
 #include "step.hpp"
 #include <BOPAlgo_ArgumentAnalyzer.hxx>
+#include <BRepCheck_Analyzer.hxx>
 #include <BRepTopAdaptor_FClass2d.hxx>
 #include <Precision.hxx>
 #include <Standard_Failure.hxx>
@@ -354,6 +355,14 @@ inline Standard_Boolean Shape_is_closed(const Shape& s) {
 
 inline Standard_Real Shape_mass(const Shape& s) {
     return s.mass();
+}
+
+inline bool Shape_is_valid(const Shape& s) {
+    try {
+        return BRepCheck_Analyzer(s.shape).IsValid();
+    } catch (const Standard_Failure&) {
+        return false;
+    }
 }
 
 inline bool Shape_self_intersects(const Shape& s) {

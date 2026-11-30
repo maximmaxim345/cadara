@@ -463,6 +463,8 @@ pub mod ffi {
         #[namespace = "occara::shape"]
         fn Shape_mass(shape: &Shape) -> f64;
         #[namespace = "occara::shape"]
+        fn Shape_is_valid(shape: &Shape) -> bool;
+        #[namespace = "occara::shape"]
         fn Shape_self_intersects(shape: &Shape) -> bool;
         #[namespace = "occara::shape"]
         fn Shape_bounding_box(shape: &Shape, out: &mut [f64]) -> bool;
