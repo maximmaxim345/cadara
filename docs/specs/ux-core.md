@@ -596,9 +596,9 @@ switcher next to the panel button, on the Projects page too (5.6).
 - On Compact and Phone a step dialog becomes a sheet. In a portrait window
   it lies across the bottom, in a landscape window down the left side, so
   the view keeps a square working area.
-- A bottom sheet has two heights: short (title, the status block and the
-  inputs down to the first number field, else the first pick field or
-  checkbox, and the footer) and full (every input). Both take at most 60 %
+- A bottom sheet has two heights: short (title, the inputs down to the
+  first number field, else the first pick field or checkbox, the status
+  block and the footer) and full (every input). Both take at most 60 %
   of the window. It opens short, so the preview stays visible. A labelled
   button in its header
   (`All inputs ⌃`, `Fewer ⌄`) switches, and so does a tap on the title.
@@ -609,10 +609,9 @@ switcher next to the panel button, on the Projects page too (5.6).
   the bottom and is at most 320 px or 42 % of the width wide. It shows
   every input and scrolls, so it needs no heights.
 - The footer (Cancel, Accept) stays at the bottom of the sheet. The status
-  block sits above the inputs as in the dialog. What the step still needs
-  before Accept sits right above the footer, in the dialog and the sheet,
-  so a press on an option never moves the rows above it in a dialog or a
-  side sheet (a bottom sheet grows upward by that line). Options that drop
+  block, then what the step still needs before Accept, sit right above the
+  footer, in the dialog and the sheet, so a press on an option never moves
+  the rows above it in a dialog or a side sheet (a bottom sheet grows upward by that line). Options that drop
   an input keep its row in place (Extrude's All shows a greyed Depth
   reading "Through all", and a short sheet ends at To face's End face as
   at Depth).
