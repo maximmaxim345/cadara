@@ -11,7 +11,7 @@ use modeling_module::expression::{Expression, Parameter, Units};
 use modeling_module::number::{Input, Number};
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::fillet::{Fillet, FilletTarget};
-use modeling_module::operation::hole::{Hole, HoleKind};
+use modeling_module::operation::hole::Hole;
 use modeling_module::operation::pattern::{Axis, Pattern, PatternSource, WorldAxis};
 use modeling_module::operation::sketch::{
     DimensionPlacement, DistanceAxis, Plane, PlaneFrame, Point2D, Sketch, SketchConstraint,
@@ -214,11 +214,8 @@ fn mounting_plate() -> Vec<ModelingTransaction> {
                 frame_hint,
             },
             centers: vec![center],
-            kind: HoleKind::Simple { diameter: 6.6 },
             extent: ExtrudeExtent::ThroughAll,
-            points: None,
-            references: Vec::new(),
-            drill: None,
+            ..Hole::new(6.6)
         }),
     );
     let row = model.create(
