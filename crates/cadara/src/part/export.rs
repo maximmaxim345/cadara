@@ -126,7 +126,11 @@ impl PartWorkspace {
         let built = self.cache.built_ready(cx.view, cx.data);
         let bodies = built.as_ref().map_or(&[][..], |built| &built.bodies);
         if bodies.is_empty() {
-            return Some("Make a body first");
+            return Some(if self.cache.first_building(cx.data) {
+                "The model is building"
+            } else {
+                "Make a body first"
+            });
         }
         let hidden = &Self::session(cx).hidden_parts;
         bodies

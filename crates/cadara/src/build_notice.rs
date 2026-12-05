@@ -1,0 +1,82 @@
+//! The notice naming the build of the tab on screen while it runs long, with a way to stop it.
+
+use crate::{App, Message};
+use model_cache::PartStep;
+use modeling_module::ModelingModule;
+use project::ProjectView;
+use std::time::Duration;
+
+/// How long a build runs before its notice shows.
+const SHOW_AFTER: Duration = Duration::from_millis(300);
+/// How long a build runs before its notice counts its seconds and offers to stop it.
+const STOP_AFTER: Duration = Duration::from_secs(2);
+
+impl App {
+    /// The notice of the build of the tab on screen once it ran [`SHOW_AFTER`].
+    pub(crate) fn build_notice(&self) -> Option<iced::Element<'_, Message>> {
+        let progress = self
+            .model_cache
+            .progress(&self.project_view, self.tab()?.data)?;
+        let running = progress.since.elapsed();
+        if running < SHOW_AFTER {
+            return None;
+        }
+        let step = progress
+            .step
+            .and_then(|step| step_name(&self.project_view, step));
+        let stops = if step.is_some() {
+            "Stop leaves this step out until it or a step before it changes."
+        } else {
+            "Stop shows the model from before this change."
+        };
+        let building = step.map_or_else(
+            || "Building the model".to_owned(),
+            |name| format!("Building {name}"),
+        );
+        let body = |text: String| {
+            iced::widget::text(text)
+                .size(icara::theme::TEXT_BODY)
+                .wrapping(iced::widget::text::Wrapping::WordOrGlyph)
+        };
+        let content: iced::Element<'_, Message> = if running < STOP_AFTER {
+            body(building).into()
+        } else {
+            iced::widget::column![
+                iced::widget::row![
+                    body(format!("{building}, {} s", running.as_secs())),
+                    icara::pill_button("Stop", Some(Message::StopBuild)),
+                ]
+                .spacing(12)
+                .align_y(iced::Alignment::Center),
+                iced::widget::text(stops)
+                    .size(icara::theme::TEXT_SMALL)
+                    .color(icara::theme::DIMMED_INK)
+                    .wrapping(iced::widget::text::Wrapping::WordOrGlyph),
+            ]
+            .spacing(2)
+            .into()
+        };
+        let notice = iced::widget::container(content)
+            .style(icara::theme::panel_style)
+            .padding([6, 12]);
+        Some(icara::shield(notice))
+    }
+
+    /// Stops the build of the tab on screen, which builds again without the step it walked.
+    pub(crate) fn stop_build(&self) {
+        if let Some(tab) = self.tab() {
+            self.model_cache.stop(tab.data);
+        }
+    }
+}
+
+/// The name of the step `step` names, also of a step only a draft holds.
+fn step_name(view: &ProjectView, step: PartStep) -> Option<String> {
+    let part = view.open_data_by_id::<ModelingModule>(step.part)?;
+    let draft = part.session_data.draft.as_ref().map(|draft| &draft.step);
+    draft
+        .into_iter()
+        .chain(part.persistent.steps())
+        .find(|s| s.id == step.step.step)
+        .map(|s| s.name.clone())
+}

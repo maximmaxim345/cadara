@@ -41,6 +41,9 @@ glam.workspace = true
 nalgebra.workspace = true
 zip.workspace = true
 
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 tracing-subscriber.workspace = true
 rfd.workspace = true
@@ -50,7 +53,6 @@ trash.workspace = true
 objc2-foundation.workspace = true
 objc2-app-kit.workspace = true
 block2.workspace = true
-libc.workspace = true
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm-libc.workspace = true
@@ -64,6 +66,7 @@ web-sys = { workspace = true, features = [
   "Blob",
   "BlobPropertyBag",
   "CssStyleDeclaration",
+  "DedicatedWorkerGlobalScope",
   "Document",
   "DomException",
   "DomRect",

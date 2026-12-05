@@ -123,9 +123,13 @@ impl PartWorkspace {
         if parts.is_empty() {
             rows = rows.push(
                 container(
-                    text("No parts yet")
-                        .size(icara::theme::TEXT_ROW)
-                        .color(icara::theme::DISABLED_INK),
+                    text(if self.cache.first_building(cx.data) {
+                        "The model is building"
+                    } else {
+                        "No parts yet"
+                    })
+                    .size(icara::theme::TEXT_ROW)
+                    .color(icara::theme::DISABLED_INK),
                 )
                 .padding([6, 6]),
             );

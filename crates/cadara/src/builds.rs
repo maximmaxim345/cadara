@@ -67,16 +67,44 @@ fn landings() -> impl Stream<Item = Message> {
     woken.map(|()| Message::ModelLanded)
 }
 
+/// Ends the process, without the teardown of the kernel's statics while a
+/// build thread, such as a stopped one, still runs in the kernel.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn exit() {
+    #[cfg(unix)]
+    if native::LIVE.load(std::sync::atomic::Ordering::SeqCst) > 0 {
+        use std::io::Write;
+        let _ = std::io::stdout().flush();
+        let _ = std::io::stderr().flush();
+        // SAFETY: the app wrote everything it keeps before its event loop returned.
+        unsafe { libc::_exit(0) }
+    }
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 mod native {
     use super::wake;
     use modeling_module::persistent_data::BuiltModel;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    /// The build threads running.
+    pub static LIVE: AtomicUsize = AtomicUsize::new(0);
 
     #[derive(Debug)]
     pub struct Threads;
 
+    struct Live;
+
+    impl Drop for Live {
+        fn drop(&mut self) {
+            LIVE.fetch_sub(1, Ordering::SeqCst);
+        }
+    }
+
     fn spawn(work: Box<dyn FnOnce() + Send>) {
+        LIVE.fetch_add(1, Ordering::SeqCst);
         std::thread::spawn(move || {
+            let _live = Live;
             // Gives the work the priority of work the user waits for, which new threads lack on macOS.
             #[cfg(target_os = "macos")]
             // SAFETY: the call only changes the class of the calling thread.
@@ -98,6 +126,10 @@ mod native {
 
         fn landed(&self) {
             wake();
+        }
+
+        fn first_away(&self) -> bool {
+            true
         }
     }
 

@@ -877,7 +877,7 @@ impl App {
         if let Some(dialog) = self.delete_project_dialog() {
             layers = layers.push(dialog);
         }
-        if let Some(banner) = self.file_error_banner() {
+        if let Some(banner) = self.file_error_banner(None) {
             layers = layers.push(self.in_safe_area(banner));
         }
         if let Some(list) = self.switcher_list(

@@ -66,22 +66,35 @@ impl App {
         }
     }
 
-    /// The shell's notice until its time runs out, else the workspace's `notice`.
+    /// The shell's notice until its time runs out, else the workspace's
+    /// `notice`, above the notice of a long build.
     pub(crate) fn notice(&self, notice: Option<String>) -> Option<iced::Element<'_, Message>> {
         let text = self
             .shell_notice
             .as_ref()
             .filter(|(_, _, tab)| *tab == self.tab().map(|tab| tab.data))
             .map(|(text, _, _)| text.clone())
-            .or(notice)?;
-        let notice = iced::widget::container(
-            iced::widget::text(text)
-                .size(icara::theme::TEXT_BODY)
-                .wrapping(iced::widget::text::Wrapping::WordOrGlyph),
-        )
-        .style(icara::theme::panel_style)
-        .padding([6, 12]);
-        Some(icara::shield(notice))
+            .or(notice)
+            .map(|text| {
+                icara::shield(
+                    iced::widget::container(
+                        iced::widget::text(text)
+                            .size(icara::theme::TEXT_BODY)
+                            .wrapping(iced::widget::text::Wrapping::WordOrGlyph),
+                    )
+                    .style(icara::theme::panel_style)
+                    .padding([6, 12]),
+                )
+            });
+        match (text, self.build_notice()) {
+            (Some(text), Some(building)) => Some(
+                iced::widget::column![text, building]
+                    .spacing(8)
+                    .align_x(iced::Alignment::Center)
+                    .into(),
+            ),
+            (text, building) => text.or(building),
+        }
     }
 }
 

@@ -445,6 +445,7 @@ impl PartWorkspace {
         let sketching = Self::draft(&cx.read())
             .is_some_and(|d| Self::session(&cx.read()).active_sketch == Some(d.step.id));
         Self::commit_session(cx, SessionChange::CloseDraft);
+        self.cache.drop_shown(cx.data);
         if sketching {
             Self::commit_session(cx, SessionChange::LeaveSketch);
         }

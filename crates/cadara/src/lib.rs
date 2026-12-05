@@ -10,6 +10,7 @@ use std::sync::Arc;
 mod analysis;
 mod assembly;
 mod box_select;
+mod build_notice;
 mod builds;
 #[cfg(debug_driver)]
 mod debug_commands;
@@ -130,6 +131,8 @@ enum Message {
     ViewportChanged,
     /// A model built in the background landed, so what stood in for it can go.
     ModelLanded,
+    /// Stops the build of the tab on screen.
+    StopBuild,
     /// The header of the document tab on screen got this size.
     HeaderResized(iced::Size),
     /// The left column of the document tab on screen got this size.
@@ -291,11 +294,13 @@ impl App {
         iced::Task::batch([task, self.refresh()])
     }
 
+    #[allow(clippy::too_many_lines)]
     fn handle(&mut self, message: Message) -> iced::Task<Message> {
         match message {
             #[cfg(debug_driver)]
             Message::DebugTick => return self.run_debug_commands(),
             Message::Poll | Message::ViewportChanged | Message::ModelLanded => {}
+            Message::StopBuild => self.stop_build(),
             Message::Touched => self.set_density(|d| d.touched = true),
             Message::TogglePanels => self.panels_shown = !self.panels_shown,
             Message::CloseDrawer => self.panels_shown = false,
@@ -430,6 +435,10 @@ impl App {
         subscriptions.push(builds::subscription());
         if self.waits_on_time() || self.shell_notice.is_some() {
             subscriptions.push(time::every(time::Duration::from_millis(20)).map(|_| Message::Poll));
+        } else if !self.model_cache.idle() {
+            // Counts the seconds of the build notice.
+            subscriptions
+                .push(time::every(time::Duration::from_millis(250)).map(|_| Message::Poll));
         }
         if let Some((workspace, show)) = self.shown_workspace() {
             subscriptions.push(workspace.subscription(show).map(Message::Workspace));
@@ -501,6 +510,7 @@ pub fn run_cadara() {
     {
         tracing_subscriber::fmt::init();
         run_app();
+        builds::exit();
     }
 }
 

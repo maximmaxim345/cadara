@@ -586,6 +586,7 @@ impl App {
                 arg.parse::<usize>().ok()?.checked_sub(1)?,
             )),
             "save" => Message::File(FileMessage::FlushProject),
+            "build" if arg == "stop" => Message::StopBuild,
             "docname" => Message::Title(TitleMessage::DocRenameDraft(arg.into())),
             "doccommit" => Message::Title(TitleMessage::CommitDocRename),
             "home" => Message::Home(HomeMessage::Show),

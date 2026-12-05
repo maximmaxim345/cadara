@@ -699,8 +699,11 @@ impl App {
         }
     }
 
-    /// Bottom-centered notice of the last failed file operation, on the page it belongs to.
-    pub(crate) fn file_error_banner(&self) -> Option<iced::Element<'_, Message>> {
+    /// Bottom-centered notice of the last failed file operation, on the page it belongs to, below `above`.
+    pub(crate) fn file_error_banner<'a>(
+        &'a self,
+        above: Option<iced::Element<'a, Message>>,
+    ) -> Option<iced::Element<'a, Message>> {
         let Some((error, false, tab)) = &self.file_error else {
             return None;
         };
@@ -720,8 +723,11 @@ impl App {
         ]
         .spacing(6)
         .align_y(iced::Alignment::Center);
+        let banner = iced::widget::column![above, icara::shield(banner)]
+            .spacing(8)
+            .align_x(iced::Alignment::Center);
         Some(
-            iced::widget::container(icara::shield(banner))
+            iced::widget::container(banner)
                 .width(iced::Length::Fill)
                 .height(iced::Length::Fill)
                 .align_x(iced::alignment::Horizontal::Center)

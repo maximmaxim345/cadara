@@ -110,7 +110,12 @@ impl App {
                 .then(|| measured(shield(self.header()), Message::HeaderResized).into()),
             column_layer,
             suggestions,
-            self.file_error_banner().or_else(|| {
+            self.file_error_banner(if sheet_shown {
+                None
+            } else {
+                self.build_notice()
+            })
+            .or_else(|| {
                 notice.map(|notice| {
                     container(notice)
                         .center_x(Fill)

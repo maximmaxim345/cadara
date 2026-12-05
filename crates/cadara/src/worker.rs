@@ -3,9 +3,11 @@
 //!
 //! The page posts its compiled module to the worker, which instantiates it,
 //! then sends it build requests of the model cache and lands their replies.
+//! While it builds, the worker names each step it walks, so the page can
+//! stop a build that never ends by ending the worker.
 
-use model_cache::{ModelCache, Remote, Replica};
-use std::cell::RefCell;
+use model_cache::{ModelCache, PartStep, Remote, Replica};
+use std::cell::{Cell, RefCell};
 use std::collections::hash_map::Entry;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -19,13 +21,16 @@ let ready;
 self.onmessage = (event) => {
   const { module, id, request } = event.data;
   if (module) {
-    ready = init({ module_or_path: module }).catch((error) => {
-      self.postMessage({ startFailed: String(error) });
-      return new Promise(() => {});
-    });
+    ready = init({ module_or_path: module }).then(
+      () => self.postMessage({ ready: true }),
+      (error) => {
+        self.postMessage({ startFailed: String(error) });
+        return new Promise(() => {});
+      },
+    );
     return;
   }
-  ready.then(() => serve_build(request)).then(
+  ready.then(() => serve_build(id, request)).then(
     (reply) => self.postMessage({ id, reply }, [reply.buffer]),
     (error) => self.postMessage({ id, failed: String(error) }),
   );
@@ -36,6 +41,8 @@ self.onmessage = (event) => {
 struct Slot {
     worker: web_sys::Worker,
     cache: Weak<ModelCache>,
+    /// Whether the worker started this program, after which its failures are those of a build.
+    ready: Cell<bool>,
     _on_message: Closure<dyn FnMut(web_sys::MessageEvent)>,
     _on_error: Closure<dyn FnMut(web_sys::Event)>,
 }
@@ -45,6 +52,8 @@ thread_local! {
     static WORKERS: RefCell<HashMap<u64, Slot>> = RefCell::new(HashMap::new());
     static SCRIPT_URL: Option<String> = script_url();
     static REPLICA: RefCell<Option<(Replica, project::ModuleRegistry)>> = const { RefCell::new(None) };
+    /// The request the worker serves, which the steps it walks are posted under.
+    static SERVING: Cell<f64> = const { Cell::new(0.0) };
 }
 
 static NEXT_WORKER: AtomicU64 = AtomicU64::new(0);
@@ -90,10 +99,7 @@ fn start(worker: u64, cache: Weak<ModelCache>) -> Option<Slot> {
         reply(worker, &event);
     });
     handle.set_onmessage(Some(on_message.as_ref().unchecked_ref()));
-    let on_error = Closure::<dyn FnMut(web_sys::Event)>::new(move |_| {
-        log::error!("the build worker stopped, models build on the page from now on");
-        abandon(worker);
-    });
+    let on_error = Closure::<dyn FnMut(web_sys::Event)>::new(move |_| died(worker));
     handle.set_onerror(Some(on_error.as_ref().unchecked_ref()));
     let start = js_sys::Object::new();
     js_sys::Reflect::set(&start, &"module".into(), &wasm_bindgen::module()).ok()?;
@@ -101,6 +107,7 @@ fn start(worker: u64, cache: Weak<ModelCache>) -> Option<Slot> {
     Some(Slot {
         worker: handle,
         cache,
+        ready: Cell::new(false),
         _on_message: on_message,
         _on_error: on_error,
     })
@@ -115,9 +122,34 @@ fn reply(worker: u64, event: &web_sys::MessageEvent) {
         abandon(worker);
         return;
     }
+    if field("ready").is_some_and(|ready| ready.is_truthy()) {
+        WORKERS.with(|w| {
+            if let Some(slot) = w.borrow().get(&worker) {
+                slot.ready.set(true);
+            }
+        });
+        return;
+    }
     let Some(id) = field("id").and_then(|id| id.as_f64()) else {
         return;
     };
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "ids are counted up from 0 and never reach 2^53"
+    )]
+    let id = id as u64;
+    if js_sys::Reflect::has(&data, &"walking".into()).unwrap_or(false) {
+        let step = field("walking")
+            .and_then(|step| step.as_string())
+            .and_then(|step| serde_json::from_str::<PartStep>(&step).ok());
+        if let Some(cache) =
+            WORKERS.with(|w| w.borrow().get(&worker).and_then(|s| s.cache.upgrade()))
+        {
+            cache.walking(id, step);
+        }
+        return;
+    }
     let reply = field("reply")
         .and_then(|reply| reply.dyn_into::<js_sys::Uint8Array>().ok())
         .map(|reply| reply.to_vec());
@@ -133,12 +165,28 @@ fn reply(worker: u64, event: &web_sys::MessageEvent) {
         );
         restart(worker, &cache);
     }
-    #[expect(
-        clippy::cast_possible_truncation,
-        clippy::cast_sign_loss,
-        reason = "ids are counted up from 0 and never reach 2^53"
-    )]
-    cache.land(id as u64, reply.as_deref());
+    cache.land(id, reply.as_deref());
+    crate::builds::wake();
+}
+
+/// Replaces a worker that died while building, such as out of memory,
+/// failing the build it served, else builds on the page when it never started.
+fn died(worker: u64) {
+    let slot = WORKERS.with(|w| {
+        w.borrow()
+            .get(&worker)
+            .map(|slot| (slot.ready.get(), slot.cache.upgrade()))
+    });
+    let Some((true, Some(cache))) = slot else {
+        log::error!("the build worker stopped, models build on the page from now on");
+        abandon(worker);
+        return;
+    };
+    log::error!("the build worker died while building, starting a new one");
+    restart(worker, &cache);
+    if let Some(id) = cache.served_request() {
+        cache.land(id, None);
+    }
     crate::builds::wake();
 }
 
@@ -222,6 +270,10 @@ impl Remote for WorkerRemote {
             restart(self.worker, &cache);
         }
     }
+
+    fn first_away(&self) -> bool {
+        true
+    }
 }
 
 impl Drop for WorkerRemote {
@@ -232,17 +284,18 @@ impl Drop for WorkerRemote {
     }
 }
 
-/// Builds what the page asks for, in the worker, and returns the reply the page lands.
+/// Builds what the page asks for as request `id`, in the worker, and returns the reply the page lands.
 ///
 /// # Errors
 /// Returns the reason when the request is not one the page's model cache sends.
 #[wasm_bindgen]
-pub fn serve_build(request: &[u8]) -> Result<Vec<u8>, JsError> {
+pub fn serve_build(id: f64, request: &[u8]) -> Result<Vec<u8>, JsError> {
+    SERVING.set(id);
     REPLICA.with(|replica| {
         let mut replica = replica.borrow_mut();
         let (replica, reg) = replica.get_or_insert_with(|| {
             (
-                Replica::new(modeling_workspace::viewport::rich_mesh::mesh_with),
+                Replica::new(modeling_workspace::viewport::rich_mesh::mesh_with).reporting(report),
                 crate::registry(),
             )
         });
@@ -250,4 +303,24 @@ pub fn serve_build(request: &[u8]) -> Result<Vec<u8>, JsError> {
             .serve(request, reg)
             .map_err(|e| JsError::new(&e.to_string()))
     })
+}
+
+/// Posts the step the worker walks to the page, `None` once the walk ended.
+fn report(step: Option<PartStep>) {
+    let message = js_sys::Object::new();
+    let step = step.map_or(JsValue::NULL, |step| {
+        serde_json::to_string(&step)
+            .expect("a step and its hash serialize to JSON")
+            .into()
+    });
+    let posted = js_sys::Reflect::set(&message, &"id".into(), &SERVING.get().into())
+        .and_then(|_| js_sys::Reflect::set(&message, &"walking".into(), &step))
+        .and_then(|_| {
+            js_sys::global()
+                .unchecked_into::<web_sys::DedicatedWorkerGlobalScope>()
+                .post_message(&message)
+        });
+    if let Err(e) = posted {
+        log::error!("naming the step walked failed: {e:?}");
+    }
 }
