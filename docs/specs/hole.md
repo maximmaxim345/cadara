@@ -79,8 +79,9 @@ frames (sketch.md).
    along its axis for the depths, and across the face from the edge for
    "From edge" distances. The value box names the number short where the
    dialog label is too long for it: "Bore", "Bore depth" and "Sink", and
-   the distances "From edge 1" and "From edge 2" like the dialog. The
-   angles have no handle. They are typed, from 30 to 170
+   the distances "From edge 1" and "From edge 2" like the dialog. They
+   stay while the hole fails on its sizes (a countersink narrower than the
+   hole), so a drag can go back. The angles have no handle. They are typed, from 30 to 170
    degrees, and another value shows "Enter an angle from 30 to 170, like 90
    or 118 deg."
 9. The preview draws what the hole removes in red, like a cut extrude.

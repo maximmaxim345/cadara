@@ -9,7 +9,8 @@ use modeling_module::operation::sketch::{
     Plane, PlaneFrame, Point2D, SketchChange, SketchPlane, SketchPoint,
 };
 use modeling_module::operation::{ModelingChange, ModelingOperation, Operation};
-use modeling_module::persistent_data::{BuiltModel, ModelingTransaction, PersistentData};
+use modeling_module::persistent_data::{BuiltModel, ModelingTransaction, PersistentData, Step};
+use modeling_module::session_data::{Draft, DraftOrigin, SessionData};
 use modeling_module::step_error::{HoleError, WalkError};
 use modeling_module::topo::name::{hole_section, NameTag, TopoRef};
 use modeling_module::topo::registry::NameRegistry;
@@ -753,4 +754,49 @@ fn drilling_an_old_hole_keeps_its_cut_and_walls() {
             );
         }
     }
+}
+
+#[test]
+fn a_previewed_hole_failing_its_sizes_keeps_its_drag_handles() {
+    let pd = plate();
+    let hole = Hole {
+        kind: HoleKind::Countersink {
+            diameter: 4.0,
+            sink_diameter: 3.0,
+            angle: Hole::SINK_ANGLE,
+        },
+        ..top_hole(&pd, 4.0)
+    };
+    let session = SessionData {
+        draft: Some(Draft {
+            step: Step {
+                id: Uuid::from_u128(9),
+                name: String::new(),
+                operation: ModelingOperation::Hole(hole),
+                part_number: None,
+                expressions: vec![],
+                suppressed: false,
+            },
+            origin: DraftOrigin::New { before: None },
+            preview: true,
+            history: vec![],
+            redo: vec![],
+        }),
+        ..SessionData::default()
+    };
+    let built = pd.build_session(&session);
+    assert!(
+        built
+            .errors
+            .iter()
+            .any(|e| e.error == WalkError::Hole(HoleError::SinkTooNarrow)),
+        "{:?}",
+        built.errors
+    );
+    let preview = built.preview.expect("the session previews its draft");
+    assert!(
+        preview.handle.is_some(),
+        "the diameter handle stays to drag back"
+    );
+    assert!(!preview.number_handles.is_empty());
 }

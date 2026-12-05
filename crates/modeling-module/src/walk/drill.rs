@@ -59,6 +59,9 @@ impl WalkState<'_> {
                 return;
             }
         };
+        if let Some(first) = centers.first() {
+            self.preview_hole(step, hole, &frame, *first, direction, &feet);
+        }
         if let Err(e) = check_sizes(hole, &lengths) {
             self.fail(step, e);
             return;
@@ -72,9 +75,6 @@ impl WalkState<'_> {
         let Some((tool, names)) = tool_and_names else {
             return;
         };
-        if let Some(first) = centers.first() {
-            self.preview_hole(step, hole, &frame, *first, direction, &feet);
-        }
         let body = self.body.clone();
         let before = self.volume_of(&body);
         match self.subtract_from_body(step, std::slice::from_ref(&tool), names) {
@@ -260,7 +260,7 @@ impl WalkState<'_> {
                 diameter,
                 sink_diameter,
                 angle,
-            } => sink_depth(diameter, sink_diameter, angle),
+            } => sink_depth(diameter, sink_diameter, angle).max(0.0),
         };
         self.preview.handle = Some(across(top + direction * shoulder));
         let mut handles = vec![(Number::HoleDepth, down)];

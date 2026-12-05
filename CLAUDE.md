@@ -403,8 +403,8 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   named by its hole and section (`NameTag::HoleWall`, `NameTag::HoleFloor`,
   `hole_section`). Its handle and value box sit on the number that takes
   typing (`ToolPreview::number_handles`,
-  `ModelingViewportState::handle_number`), but not while Centers picks,
-  the angles have none.
+  `ModelingViewportState::handle_number`), also while the hole fails on
+  its sizes, but not while Centers picks, the angles have none.
 - A sketch on a model face has its origin at the world origin projected onto
   the face. Datums and images on a face center on the face, a hole on the
   click that places it.
