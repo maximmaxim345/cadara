@@ -162,9 +162,6 @@ impl OpenCascadeSource {
                     .define("CMAKE_CXX_COMPILER_WORKS", "TRUE")
                     .define("CMAKE_SIZEOF_VOID_P", "4");
 
-                // Enable the WASM build path: -fwasm-exceptions and no OCC_CONVERT_SIGNALS
-                // (setjmp/longjmp signal handling is unsupported in WASM and conflicts with EH).
-                config.define("CADARA_WASM", "ON");
                 // OCCT takes this target for an X11 platform, which has no Xlib headers.
                 config.define("USE_XLIB", "OFF");
             }
