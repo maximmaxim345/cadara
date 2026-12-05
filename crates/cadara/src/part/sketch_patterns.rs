@@ -1026,7 +1026,14 @@ fn taken_pick(
     pick: SketchPick,
 ) -> Result<SketchPick, Option<String>> {
     let taken = match (field, pick) {
-        (PatternField::Curves, SketchPick::Entity(target)) => pattern.can_copy(sketch, target),
+        (PatternField::Curves, SketchPick::Entity(target)) => {
+            if sketch.pattern_copy(target).is_some() {
+                return Err(Some(
+                    "A pattern's copies can't be copied again. Pick the curves they copy.".into(),
+                ));
+            }
+            pattern.can_copy(sketch, target)
+        }
         (PatternField::Center, SketchPick::Point(target)) => {
             return pattern
                 .center_pick(sketch, target)
