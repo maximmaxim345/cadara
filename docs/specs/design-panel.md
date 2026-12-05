@@ -83,7 +83,7 @@ side by side, which is what makes "inserting at the cursor" readable.
   hidden (`extrude.png`, `Extrude 4`). The draft row sits at the cursor
   position, so new drafts insert where the cursor was.
 - Empty document: dot, then the cursor directly under it, then the placeholder
-  text "Create a sketch to start" in `DISABLED_INK`.
+  text "Click a plane, then Sketch" ("Tap" after a finger) in `DISABLED_INK`.
 
 Convention: rollback marker (Fusion 360 timeline marker, SolidWorks rollback
 bar), drawn vertically as the owner's mockup does.
@@ -336,7 +336,7 @@ New debug messages needed: `msg rename:<n>` (start inline rename of step n),
 `msg menu:<n>` (open the row context menu), `msg title_menu`.
 
 1. Fresh document, `shot`: the Design panel shows the dot, directly followed by
-   the bent arrow and grip, and "Create a sketch to start". No text box
+   the bent arrow and grip, and "Click a plane, then Sketch". No text box
    anywhere above the tree.
 2. After adding Sketch 1 and Extrude 1, `shot`: the rail is one unbroken
    vertical line from the dot to the arrow corner, with a tick per row, and

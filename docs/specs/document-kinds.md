@@ -647,7 +647,8 @@ Assembly tab:
   only), `Delete`. Double-click opens.
 
 Part tab:
-- No Assemble group, the empty state offers only `Sketch`.
+- No Assemble group and no centered empty state: the origin planes and
+  the suggestion bar's `Sketch` start the first sketch.
 - An inline part's tab is named "Leg (in Table)", its title box shows "Leg"
   with "in Table" below, its title menu adds `Move to own document` and
   `Show assembly`. Rename renames the inline part.

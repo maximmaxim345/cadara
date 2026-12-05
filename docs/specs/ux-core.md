@@ -543,6 +543,9 @@ What changes per class:
 
 Export is in the document menu (5.4) on every size and in the tool
 gallery's Document group (5.3) on Compact and Phone. There is no `⋯` menu.
+While the document has nothing shown to export (no body, no placed part or
+none with a body, or every one hidden) Export is greyed with what to do as
+its tip.
 
 Navigation follows two patterns. Wide and Medium keep the tab strip and
 the header. Compact and Phone have no tab strip and float the document
@@ -622,6 +625,11 @@ switcher next to the panel button, on the Projects page too (5.6).
   border: a swipe on touch, a sideways swipe on a touchpad, the wheel with
   a mouse. Groups give up width in proportion to their size, and none
   narrows below three tools, so a short group like Inspect stays whole.
+  When even three tools of each don't fit, the groups after the history
+  group scroll sideways as a whole the same ways, a group's own tools
+  first, while Undo and Redo stay at the left and `All tools` stays whole
+  at the right. A tool armed while less than half of it shows, by its
+  key, the gallery or the suggestion bar, scrolls into view.
   The tool cut at an edge with more fades out, the border stays solid, so
   it shows there is more without a label. The order never changes, with
   the selection or the width.

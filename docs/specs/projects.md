@@ -40,7 +40,7 @@ Layout as `projects.png`, three sections with serif headings, cards in a
 responsive grid (3 columns at 1200 px and above, 2 below, 1 under 700 px).
 
 ```
- Recent Projects                                         
+ Recent projects                                         
  ┌─────────────────┐ ┌─────────────────┐ ┌─────────────────┐
  │▣ 6 Cylinder ... │ │▣ Smartphone ... │ │▣ Drone Frame .. │   ▣ = thumbnail of the
  │ description     │ │ description     │ │ description     │       last edited doc
@@ -50,7 +50,9 @@ responsive grid (3 columns at 1200 px and above, 2 below, 1 under 700 px).
  ┌ Personal  (icon) ┐ ┌ Experiments (icon)┐ ┌ Education (icon) ┐
 ```
 
-- Recent Projects: up to 6 most recently opened projects. Card: small
+- Recent projects: while there are none, a line says what a project holds
+  above a `New project` button, which starts the New project flow below
+  for Personal in its place. Up to 6 most recently opened projects. Card: small
   thumbnail (the most recently edited document, 72x48 px, top right), name,
   description (2 lines, ellipsis), `in <Collection>` bottom right. Click opens
   the project page. Right-click: `Open`, `Rename`, `Move to collection ▸`,
@@ -126,8 +128,8 @@ Layout as `project.png`: left `Project` panel (name, description, tags,
   document type choice.
 - `+ New folder`: inserts a folder row with an inline name field. Enter
   creates it, Esc or a click elsewhere cancels.
-- Empty project: centered empty state "This project has no documents yet"
-  with a primary `+ New document` pill.
+- Empty project: centered empty state "This project has no documents yet.
+  Start with a part." with `New part` and `New assembly` pills.
 
 ## Thumbnails
 
@@ -259,7 +261,7 @@ New debug messages needed: `msg newdoc` (replaces `newpart` and
 `newassembly`), `msg newfolder:<name>`, `msg closetab:<n>`, `msg tab:<n>`,
 `msg nav:<breadcrumb index>`.
 
-1. App start, `shot`: the Projects tab is active and shows Recent Projects
+1. App start, `shot`: the Projects tab is active and shows Recent projects
    and Collections, without a Learning Center.
 2. Open a project page, `shot`: a breadcrumb `CADara / <collection> /
    <project>` is visible, and no `New part` or `New assembly` button exists.
