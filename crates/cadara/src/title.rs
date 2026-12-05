@@ -189,9 +189,7 @@ impl App {
         let inline = self.tab().and_then(|tab| self.inline_of(tab)).is_some();
         let export = self.shown_workspace().and_then(|(workspace, show)| {
             let history = workspace.history(show);
-            history
-                .export
-                .map(|export| (export, history.export_tip.is_none()))
+            history.export.map(|export| (export, history.export_tip))
         });
         let inline_entries = inline
             .then(|| {
@@ -214,10 +212,15 @@ impl App {
         ))
         .chain(inline_entries)
         .chain(entries)
-        .chain(export.map(|(export, enabled)| {
-            menu_item(
-                "Export",
-                enabled.then(|| Message::MenuPick(Box::new(Message::Workspace(export)))),
+        .chain(export.map(|(export, blocker)| {
+            blocker.map_or_else(
+                || {
+                    menu_item(
+                        "Export",
+                        Some(Message::MenuPick(Box::new(Message::Workspace(export)))),
+                    )
+                },
+                |reason| menu_item("Export", None).detail(reason),
             )
         }))
         .chain([
