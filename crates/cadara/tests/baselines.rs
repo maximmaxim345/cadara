@@ -1,6 +1,8 @@
 //! Projects saved since the user test build of 2026-11-30 (8a68e48ac) open
 //! and build as recorded: every step of every part, and the placements and
-//! joints of every assembly.
+//! joints of every assembly. For tester A's Jar the names numbered by
+//! fingerprint order are recorded too (`tester-a-jar-names.json`), since
+//! rounding noise can swap them between mirrored edges without changing a shape.
 //!
 //! Each `data/baselines/<name>.cadara` has its record `<name>.json`, written
 //! by this test from the current build when run with `CADARA_RECORD=1`
@@ -16,7 +18,9 @@ use assembly_module::AssemblyModule;
 use cadara_lib::ui::files::{deserialize_project, unarchive_project};
 use model_cache::{ModelCache, Shown};
 use modeling_module::session_data::Rollback;
+use modeling_module::topo::name::{Fingerprint, TopoName};
 use modeling_module::ModelingModule;
+use occara::shape::Shape;
 use serde::Serialize;
 use serde_json::Value;
 use std::path::PathBuf;
@@ -71,6 +75,20 @@ struct InstanceRecord {
     error: Option<String>,
     translation: Option<[f64; 3]>,
     rotation: Option<[f64; 9]>,
+}
+
+/// The subshapes a step numbered by fingerprint order among others of the same parents, which rounding noise must not renumber.
+#[derive(Debug, Serialize)]
+struct StepNames {
+    step: String,
+    numbered: Vec<NumberedName>,
+}
+
+/// A name, see [`label`], and where its subshape lies: its centroid and its area, length or 0.0.
+#[derive(Debug, Serialize)]
+struct NumberedName {
+    name: String,
+    at: [f64; 4],
 }
 
 #[derive(Debug, Serialize)]
@@ -185,15 +203,20 @@ fn assembly_record(
     }
 }
 
-/// Opens `file` as the app imports it and builds every data of every document.
-fn record_of(file: &str) -> Record {
+/// Opens `file` as the app imports it.
+fn open(file: &str) -> Arc<project::ProjectView> {
     let bytes = std::fs::read(path(file)).expect("the baseline is readable");
     let archive = unarchive_project(&bytes).expect("the baseline unarchives");
     let mut reg = project::ModuleRegistry::new();
     reg.register::<ModelingModule>();
     reg.register_references::<AssemblyModule>();
     let project = deserialize_project(&archive.project_file, &reg).expect("the baseline loads");
-    let view = Arc::new(project.create_view(&reg).expect("the baseline replays"));
+    Arc::new(project.create_view(&reg).expect("the baseline replays"))
+}
+
+/// Opens `file` and builds every data of every document.
+fn record_of(file: &str) -> Record {
+    let view = open(file);
     let mut documents: Vec<_> = view.documents().collect();
     documents.sort_by_key(|d| (d.path().cloned(), d.id));
     let mut record = Record {
@@ -215,23 +238,97 @@ fn record_of(file: &str) -> Record {
     record
 }
 
+/// Opens `file` and builds the part of `document` step by step, recording the names each step numbered.
+fn names_of(file: &str, document: &str) -> Vec<StepNames> {
+    let view = open(file);
+    let data = view
+        .documents()
+        .find(|d| d.name() == document)
+        .and_then(|d| d.data().first().copied())
+        .expect("the document is in the baseline");
+    let part = view
+        .open_data_by_id::<ModelingModule>(data)
+        .expect("the data is a part");
+    let pd = part.persistent;
+    pd.steps()
+        .iter()
+        .map(|step| {
+            let built = pd.build_until_with(Rollback::After(step.id), &*view);
+            let shape = &built.shape;
+            let subshapes = shape
+                .faces()
+                .map(|f| Shape::from_face(&f))
+                .chain(shape.edges().map(|e| Shape::from_edge(&e)))
+                .chain(shape.vertices().map(|v| Shape::from_vertex(&v)));
+            let named: Vec<(&TopoName, Fingerprint)> = subshapes
+                .filter_map(|sub| built.names.live_of(&sub))
+                .collect();
+            let mut numbered: Vec<NumberedName> = named
+                .iter()
+                .filter(|(name, _)| {
+                    name.step == step.id
+                        && name.holds_order_index()
+                        && named
+                            .iter()
+                            .any(|(other, _)| other != name && other.alike_but_order(name))
+                })
+                .map(|(name, print)| NumberedName {
+                    name: label(name),
+                    at: [
+                        print.centroid[0],
+                        print.centroid[1],
+                        print.centroid[2],
+                        print.size,
+                    ],
+                })
+                .collect();
+            numbered.sort_by(|a, b| {
+                a.name
+                    .cmp(&b.name)
+                    .then(a.at.partial_cmp(&b.at).expect("measured numbers"))
+            });
+            StepNames {
+                step: step.name.clone(),
+                numbered,
+            }
+        })
+        .collect()
+}
+
+/// The tag of `name` and an FNV-1a hash of all of it, short and the same on every build.
+fn label(name: &TopoName) -> String {
+    let hash = serde_json::to_string(name)
+        .expect("a name serializes")
+        .bytes()
+        .fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
+            (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+        });
+    format!("{:?} {hash}", name.tag)
+}
+
 fn check(name: &str) {
-    let (send, receive) = mpsc::channel();
     let file = format!("{name}.cadara");
-    std::thread::spawn(move || send.send(record_of(&file)));
-    let record = match receive.recv_timeout(LIMIT) {
-        Ok(record) => record,
+    compare(name, name, move || {
+        serde_json::to_value(record_of(&file)).expect("a record serializes")
+    });
+}
+
+/// Builds `now` within [`LIMIT`] and checks it against the record `<record>.json`.
+fn compare(name: &str, record: &str, build: impl FnOnce() -> Value + Send + 'static) {
+    let (send, receive) = mpsc::channel();
+    std::thread::spawn(move || send.send(build()));
+    let now = match receive.recv_timeout(LIMIT) {
+        Ok(now) => now,
         Err(RecvTimeoutError::Timeout) => panic!("{name} did not build within {LIMIT:?}."),
         Err(RecvTimeoutError::Disconnected) => {
             panic!("{name} failed to open or build, see the panic above.")
         }
     };
-    let now = serde_json::to_value(&record).expect("a record serializes");
-    let record_path = path(&format!("{name}.json"));
+    let record_path = path(&format!("{record}.json"));
     if common::recording() {
         let text = serde_json::to_string_pretty(&now).expect("a record serializes");
         std::fs::write(&record_path, text + "\n").expect("the record is writable");
-        common::written(&format!("{name}.json"));
+        common::written(&format!("{record}.json"));
     }
     let recorded: Value = serde_json::from_slice(
         &std::fs::read(&record_path).expect("the record exists, CADARA_RECORD=1 writes it"),
@@ -265,4 +362,11 @@ fn tester_b_parts_and_hinge_build_as_recorded() {
 #[test]
 fn tester_a_parts_build_as_recorded() {
     check("tester-a");
+}
+
+#[test]
+fn tester_a_jar_keeps_its_numbered_names() {
+    compare("tester-a Jar", "tester-a-jar-names", || {
+        serde_json::to_value(names_of("tester-a.cadara", "Jar")).expect("a record serializes")
+    });
 }
