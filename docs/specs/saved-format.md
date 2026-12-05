@@ -392,7 +392,7 @@ message:
   all in `tests/data/baselines/`, read
   as Import reads them and build every step of every part (error, warnings,
   bodies, solids, faces, edges, vertices, volume, bounds) and every
-  assembly's placements and joint errors as recorded, and tester A's Jar
+  assembly's placements and joint errors and warnings as recorded, and tester A's Jar
   gives the names it numbers by fingerprint order to the subshapes recorded.
 - `crates/cadara/tests/every_change.rs`: a log using every variant of every
   enum the stored changes reach decodes and replays to its recorded state.
