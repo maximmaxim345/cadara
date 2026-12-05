@@ -10,6 +10,9 @@ pub const DEFAULT_VIEW_SIZE: f32 = 100.0;
 /// Vertical field of view of the perspective projection.
 pub const FOV: f32 = std::f32::consts::FRAC_PI_3;
 
+/// Vertical field of view that a saved view's distance and the grid's spacing are measured at.
+pub const SAVED_FOV: f32 = std::f32::consts::FRAC_PI_3;
+
 /// Share of the free frame a framed scene fills along its tighter axis.
 pub const FIT_FILL: f32 = 0.85;
 
@@ -95,9 +98,16 @@ impl Default for Camera {
             far: 1000.0,
             lens_shift: Vec2::ZERO,
         };
-        camera.set_distance(1.5 * DEFAULT_VIEW_SIZE);
+        camera.set_distance(from_saved_distance(1.5 * DEFAULT_VIEW_SIZE));
         camera
     }
+}
+
+/// Distance from the target at which the perspective projection shows as much as a camera at
+/// [`SAVED_FOV`] standing `distance` away.
+#[must_use]
+pub fn from_saved_distance(distance: f32) -> f32 {
+    distance * (SAVED_FOV / 2.0).tan() / (FOV / 2.0).tan()
 }
 
 impl Camera {
@@ -160,6 +170,12 @@ impl Camera {
     #[must_use]
     pub fn distance(&self) -> f32 {
         (self.pos - self.target).length()
+    }
+
+    /// Distance from the target at which a perspective camera at [`SAVED_FOV`] shows as much.
+    #[must_use]
+    pub fn saved_distance(&self) -> f32 {
+        self.view_height() / (2.0 * (SAVED_FOV / 2.0).tan())
     }
 
     /// Places the camera on its current view direction at `distance`

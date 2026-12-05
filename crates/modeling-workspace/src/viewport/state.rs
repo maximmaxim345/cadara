@@ -936,7 +936,8 @@ impl ModelingViewportState {
         self.camera.set_orthographic(false);
         self.camera.target = glam::Vec3::from_array(view.target);
         (self.camera.yaw, self.camera.pitch, self.camera.roll) = (view.yaw, view.pitch, view.roll);
-        self.camera.set_distance(view.distance);
+        self.camera
+            .set_distance(crate::viewport::camera::from_saved_distance(view.distance));
         self.camera.set_orthographic(view.orthographic);
         self.camera.center_in(self.fit_frame());
         self.camera.clip_to(self.scene_bounds);
@@ -1016,14 +1017,12 @@ const EMPTY_SKETCH_SPAN: (f32, f32) = (100.0, 200.0);
 const EMPTY_SKETCH_MM_PER_PX: f32 = 0.25;
 
 fn view_of(camera: &Camera, orthographic: bool) -> SavedView {
-    let mut camera = camera.clone();
-    camera.set_orthographic(false);
     SavedView {
         target: camera.target.to_array(),
         yaw: camera.yaw,
         pitch: camera.pitch,
         roll: camera.roll,
-        distance: camera.distance(),
+        distance: camera.saved_distance(),
         orthographic,
     }
 }

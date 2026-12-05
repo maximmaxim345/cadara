@@ -1,13 +1,12 @@
 use super::colors::{GRID_MAJOR_COLOR, GRID_MINOR_COLOR, X_AXIS_COLOR, Y_AXIS_COLOR};
 use super::ColorVertex;
-use crate::viewport::camera::{Camera, FOV};
+use crate::viewport::camera::Camera;
 
 /// Line list of the ground grid on the XY plane around the camera target.
-/// Spacing follows powers of ten of the perspective camera distance showing
-/// the same view height, with a major line every tenth minor line and the X
-/// and Y axes in color.
+/// Spacing follows powers of ten of [`Camera::saved_distance`], with a major
+/// line every tenth minor line and the X and Y axes in color.
 pub(super) fn grid_lines(camera: &Camera) -> Vec<ColorVertex> {
-    let distance = camera.view_height() / (2.0 * (FOV / 2.0).tan());
+    let distance = camera.saved_distance();
     let major = 10.0_f32.powf(distance.log10().floor());
     let center = glam::Vec2::new(camera.target.x, camera.target.y);
     let mut lines = Vec::new();

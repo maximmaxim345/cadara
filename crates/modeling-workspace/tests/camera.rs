@@ -1,4 +1,5 @@
 use glam::Vec3;
+use modeling_module::persistent_user_data::SavedView;
 use modeling_workspace::viewport::camera::{Camera, Projection, StandardView};
 use modeling_workspace::viewport::navigation::{fit_if_covered, unrolled};
 use modeling_workspace::viewport::picking::screen_ray;
@@ -265,6 +266,29 @@ fn restored_view_shows_the_scene_where_it_was_saved() {
     assert_near(
         world_to_screen(&reopened.camera, corner),
         world_to_screen(&saved.camera, corner),
+    );
+}
+
+#[test]
+fn a_saved_view_shows_as_much_at_its_target_as_a_sixty_degree_lens_did_and_saves_back_alike() {
+    let view = SavedView {
+        target: [12.0, -1.0, 1.5],
+        yaw: 0.4,
+        pitch: -0.5,
+        roll: 0.0,
+        distance: 80.0,
+        orthographic: false,
+    };
+    let mut state = ModelingViewportState::default();
+    state.camera.set_aspect(bounds().width, bounds().height);
+    state.free_frame = Some(free_frame());
+    state.restore_view(&view);
+    let sixty_degree_height = 2.0 * 80.0 * (std::f32::consts::FRAC_PI_6).tan();
+    assert!((state.camera.view_height() - sixty_degree_height).abs() < 1e-3);
+    assert!(
+        state.saved_view().same_as(&view),
+        "{:?}",
+        state.saved_view()
     );
 }
 
