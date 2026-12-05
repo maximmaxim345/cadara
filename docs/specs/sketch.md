@@ -431,7 +431,11 @@ Extrude flow B, tool first:
   keeps the depth's direction.
 - An extrude that changes nothing says so in its dialog: "This cut removes
   nothing." and "This adds nothing.", for Distance followed by a pointer to
-  Flip.
+  Flip once a mode is picked. While the depth's sign sets the mode, an add
+  points to Subtract and a Distance cut to Flip and Subtract.
+- A cut that would remove the whole body fails with "This cut would remove
+  the whole body. Make it smaller, or delete the body instead." and the
+  body stays.
 
 - Picking a planar face of a body extrudes that face (press-pull).
 - Sketch dropdown buttons (`Sketch 1` pills) go away: the sketch is implied by

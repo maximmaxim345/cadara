@@ -1317,7 +1317,9 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   until one is picked, so a Flip into the body cuts. Picking Add or
   Subtract keeps the depth's direction. A cut that removes nothing and an
   add that adds nothing (all inside the body) warn in their dialog, naming Flip for a
-  Distance extrude. An added Extrude, Revolve, Sweep or Loft fuses only
+  Distance extrude with a picked mode. While the depth's sign sets the
+  mode, an add names Subtract and a Distance cut Flip and Subtract. A cut
+  that would remove the whole body fails, saying so, and keeps the body. An added Extrude, Revolve, Sweep or Loft fuses only
   with the bodies it touches, and one that touches no body warns that it
   makes a separate part, in its dialog and on its Design row.
 - A previewed draft draws what it adds green and what it removes red, both
