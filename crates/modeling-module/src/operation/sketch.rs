@@ -1412,9 +1412,11 @@ pub struct BoundaryEdge {
 /// Error computing the enclosed regions of a sketch.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum ComputeRegionsError {
-    #[error("A region loop could not be assembled into a wire.")]
+    #[error(
+        "A closed loop of curves could not make a region. Check it for gaps or overlapping curves."
+    )]
     Wire,
-    #[error("A region's loops do not bound a planar face.")]
+    #[error("A region's curves could not make a flat face. Check them for curves that cross.")]
     Face,
 }
 

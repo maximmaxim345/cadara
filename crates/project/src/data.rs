@@ -295,7 +295,7 @@ impl<M: Module> DataView<'_, M> {
 /// Error of [`DataView::move_to_new_document`].
 #[derive(Debug, thiserror::Error)]
 pub enum MoveDataError {
-    #[error("The primary data of a document can not move to another document.")]
+    #[error("The primary data of a document can't move to another document.")]
     Primary,
     #[error("A document or folder with this name already exists here.")]
     NameTaken,

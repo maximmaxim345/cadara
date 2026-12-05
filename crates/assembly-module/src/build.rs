@@ -28,15 +28,15 @@ pub trait Sources {
 /// Why an instance places nothing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum SourceError {
-    #[error("The placed part no longer exists.")]
+    #[error("What this row places can't be found. Delete the row from the Parts panel.")]
     Missing,
     #[error("Only parts, assemblies and this assembly's own parts can be placed here.")]
     NotInsertable,
     #[error("The placed assembly contains this assembly, so it can't be placed here.")]
     Loop,
-    #[error("The placed part has no design.")]
+    #[error("The placed part has no design yet. Open it and model it.")]
     Empty,
-    #[error("The placed body no longer exists in its part.")]
+    #[error("The placed body is no longer in its part. Delete the row from the Parts panel.")]
     MissingBody,
     #[error("The part could not be placed there. Try another placement.")]
     Placement,
@@ -53,7 +53,7 @@ pub enum JointError {
     Snap(#[from] SnapError),
     #[error("Both parts are grounded, so the joint can't move either.")]
     BothGrounded,
-    #[error("This joint conflicts with {0}.")]
+    #[error("This joint conflicts with {0}. Edit or delete one of them.")]
     Conflict(String),
 }
 

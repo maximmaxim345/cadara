@@ -28,25 +28,25 @@ pub enum SnapGeometry {
 /// Why a snap has no frame.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum SnapError {
-    #[error("The face this joint used is gone.")]
+    #[error("The face this joint used is no longer in the part. Pick the snap again.")]
     FaceGone,
-    #[error("The edge this joint used is gone.")]
+    #[error("The edge this joint used is no longer in the part. Pick the snap again.")]
     EdgeGone,
-    #[error("The vertex this joint used is gone.")]
+    #[error("The vertex this joint used is no longer in the part. Pick the snap again.")]
     VertexGone,
-    #[error("A face snap needs a planar face.")]
+    #[error("A face snap needs a flat face. Pick another snap.")]
     NotPlanar,
-    #[error("A circle snap needs a circular edge.")]
+    #[error("A circle snap needs a circular edge. Pick another snap.")]
     NotCircular,
-    #[error("An axis snap needs a cylindrical face.")]
+    #[error("An axis snap needs a cylindrical face. Pick another snap.")]
     NotCylindrical,
-    #[error("An edge snap needs a straight edge.")]
+    #[error("An edge snap needs a straight edge. Pick another snap.")]
     NotStraight,
-    #[error("An edge snap needs the face it was picked on.")]
+    #[error("An edge snap needs the face it was picked on. Pick the snap again.")]
     NoFace,
-    #[error("The edge this joint used no longer touches its face.")]
+    #[error("The edge this joint used no longer touches its face. Pick the snap again.")]
     NotTouching,
-    #[error("The face this joint used has no direction at the snap.")]
+    #[error("The face this joint used has no direction at the snap. Pick another snap.")]
     NoNormal,
 }
 

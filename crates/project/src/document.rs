@@ -320,7 +320,7 @@ impl PlannedDocument<'_, '_> {
 
 #[derive(thiserror::Error, Debug)]
 pub enum PathCreationError {
-    #[error("'{0} is not a valid Path")]
+    #[error("{0} is not a valid document path.")]
     InvalidPath(String),
 }
 

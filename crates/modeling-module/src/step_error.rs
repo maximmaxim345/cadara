@@ -105,49 +105,49 @@ pub enum InputError {
 /// Why a sketch plane does not resolve.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum PlaneError {
-    #[error("The datum plane this plane is based on does not exist.")]
+    #[error("The datum plane this step uses is no longer in the model. Pick another plane.")]
     MissingDatum,
-    #[error("A sketch plane face reference could not be resolved after rebuilding.")]
+    #[error("The face this step uses is no longer in the model. Pick another plane or face.")]
     MissingFace,
 }
 
 /// Why a rotation or direction axis does not resolve.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum AxisError {
-    #[error("The axis references a datum plane that does not exist.")]
+    #[error("The datum plane of the axis is no longer in the model. Pick another axis.")]
     MissingDatum,
     #[error("The sketch holding the axis line is gone, pick another axis.")]
     MissingSketch,
-    #[error("The axis line is not in the sketch.")]
+    #[error("The axis line is no longer in its sketch. Pick another axis.")]
     MissingLine,
-    #[error("The axis line is degenerate.")]
+    #[error("The axis line has no length. Pick another axis.")]
     DegenerateLine,
-    #[error("The axis edge could not be resolved.")]
+    #[error("The axis edge is no longer in the model. Pick another axis.")]
     MissingEdge,
-    #[error("The axis edge is neither straight nor circular.")]
+    #[error("The axis edge is not straight or circular. Pick another axis.")]
     CurvedEdge,
-    #[error("The axis face could not be resolved.")]
+    #[error("The axis face is no longer in the model. Pick another axis.")]
     MissingFace,
-    #[error("The axis face is neither flat, cylindrical nor conical.")]
+    #[error("The axis face is not flat, cylindrical or conical. Pick another axis.")]
     NoFaceAxis,
 }
 
 /// Why an extent does not resolve to distances.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum ExtentError {
-    #[error("The depth is zero.")]
+    #[error("The depth is 0. Enter another depth.")]
     Zero,
-    #[error("A through-all extent has no body to pass through.")]
+    #[error("All needs a body to cut through. Make a body first, or pick Distance.")]
     NoBodyToPass,
-    #[error("The kernel could not measure the body for a through-all extent.")]
+    #[error("The body could not be measured for All. Pick Distance instead.")]
     Unmeasured,
-    #[error("The extrude end face could not be resolved after rebuilding.")]
+    #[error("The end face is no longer in the model. Pick another face.")]
     MissingEndFace,
-    #[error("The extrude end face lies on the sketch plane.")]
+    #[error("The end face lies on the sketch plane. Pick a face away from it.")]
     EndFaceOnSketchPlane,
-    #[error("An up-to-next extent has no body to reach.")]
+    #[error("There is no body to extrude up to. Make a body first, or pick Distance.")]
     NoBodyToReach,
-    #[error("An up-to-next extent does not hit the body along the normal.")]
+    #[error("The extrude doesn't reach the body. Pick Distance instead.")]
     NoHit,
 }
 
@@ -158,13 +158,13 @@ pub enum SketchError {
     Plane(#[from] PlaneError),
     #[error(transparent)]
     Regions(#[from] ComputeRegionsError),
-    #[error("A projected edge or vertex reference could not be resolved after rebuilding.")]
+    #[error("A projected edge or point is no longer in the model. Delete it from the sketch, or project another one.")]
     MissingProjection,
     #[error(transparent)]
     Projection(#[from] ProjectionError),
-    #[error("The sketch constraints no longer solve with its projected geometry.")]
+    #[error("The constraints no longer solve since the projected edges moved. Edit the sketch and change a constraint.")]
     ProjectionsUnsolved,
-    #[error("The sketch constraints do not solve with these dimension values.")]
+    #[error("The constraints don't solve with these dimension values. Change a value or remove a constraint.")]
     Unsolved,
 }
 
@@ -198,33 +198,33 @@ impl std::fmt::Display for ProfileFeature {
 /// Why an extrude, revolve, sweep or loft could not be applied.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum ProfileError {
-    #[error("The {0} references a sketch step that does not exist.")]
+    #[error("The sketch of this {0} was deleted. Pick other regions.")]
     MissingSketch(ProfileFeature),
-    #[error("A region of the {0} could not be found after rebuilding.")]
+    #[error("A picked region is no longer in its sketch. Pick the regions again.")]
     MissingRegion(ProfileFeature),
-    #[error("The {0} has no sketch regions.")]
+    #[error("The sketch has no closed regions to {0}. Draw a closed shape in it.")]
     NoRegions(ProfileFeature),
-    #[error("An extrude face could not be found after rebuilding.")]
+    #[error("A picked face is no longer in the model. Pick the faces again.")]
     MissingFace,
-    #[error("An up-to-next extrude needs sketch regions.")]
+    #[error("Extruding up to the next body needs sketch regions. Pick regions instead of faces.")]
     UpToNextOnFaces,
     #[error(transparent)]
     Extent(#[from] ExtentError),
-    #[error("The revolve angle is zero.")]
+    #[error("The angle is 0. Enter another angle.")]
     ZeroAngle,
     #[error(transparent)]
     Axis(#[from] AxisError),
-    #[error("The axis must run along the profile's plane.")]
+    #[error("The axis must run parallel to the plane of the regions. Pick another axis.")]
     AxisAcrossPlane,
     #[error("The profile crosses the axis. Pick an axis beside the profile, or a profile on one side of it.")]
     CrossesAxis,
-    #[error("The {0} has no volume.")]
+    #[error("The {0} has no volume. Check its picks and values.")]
     NoVolume(ProfileFeature),
-    #[error("The sweep path sketch does not exist.")]
+    #[error("The sketch of the path was deleted. Pick another path.")]
     MissingPathSketch,
-    #[error("The sweep path entity is not in the path sketch.")]
+    #[error("The path curve is no longer in its sketch. Pick the path again.")]
     MissingPath,
-    #[error("The sweep path could not form a spine wire.")]
+    #[error("The path curves don't join end to end. Pick curves that form one chain.")]
     PathWire,
     #[error("The sweep has no volume. The profile must sit on the start of the path, across it.")]
     SweepFlat,
@@ -236,7 +236,7 @@ pub enum ProfileError {
         "The sweep intersects itself. Bend the path less tightly than the profile's size, or keep its turns apart."
     )]
     SweepSelfIntersects,
-    #[error("Each loft section sketch must contain exactly one region.")]
+    #[error("Each section must be one region of its own sketch. Pick one region per sketch.")]
     LoftSection,
     #[error(
         "The loft could not be built through these sections. Try sections that are more alike."
@@ -250,7 +250,7 @@ pub enum ProfileError {
         "The {0} could not be combined with the body. Try a slightly different size or position."
     )]
     Boolean(ProfileFeature),
-    #[error("A subtract {0} has no body to cut from.")]
+    #[error("Subtract needs a body to cut from. Pick Add or New body.")]
     NoBody(ProfileFeature),
 }
 
@@ -324,7 +324,7 @@ impl Corner {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum FilletError {
-    #[error("A fillet reference could not be resolved after rebuilding.")]
+    #[error("The picked edges are no longer in the model. Pick the edges again.")]
     MissingTarget,
     #[error(
         "Every picked edge joins its faces smoothly, so there is no corner to round. Pick a sharp edge instead."
@@ -350,7 +350,7 @@ pub enum FilletError {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum ChamferError {
-    #[error("A chamfer reference could not be resolved after rebuilding.")]
+    #[error("The picked edges are no longer in the model. Pick the edges again.")]
     MissingTarget,
     #[error(
         "Every picked edge joins its faces smoothly, so there is no corner to cut. Pick a sharp edge instead."
@@ -380,9 +380,9 @@ pub enum ChamferError {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum ShellError {
-    #[error("A shell has no body to hollow.")]
+    #[error("Shell needs a body to hollow. Make a body first.")]
     NoBody,
-    #[error("A shell reference could not be resolved after rebuilding.")]
+    #[error("A picked face is no longer in the model. Pick the faces again.")]
     MissingFace,
     #[error("The walls are too thick for this body. Try a smaller thickness.")]
     TooThick,
@@ -400,7 +400,7 @@ pub enum ShellError {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum HoleError {
-    #[error("A hole has no body to cut from.")]
+    #[error("Hole needs a body to cut into. Make a body first.")]
     NoBody,
     #[error(transparent)]
     Plane(#[from] PlaneError),
@@ -412,13 +412,13 @@ pub enum HoleError {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum PatternError {
-    #[error("A pattern source step does not exist before the pattern.")]
+    #[error("A picked feature is no longer before the pattern. Pick the features again.")]
     MissingSource,
-    #[error("A patterned body does not exist before the pattern.")]
+    #[error("A picked body is no longer in the model. Pick the bodies again.")]
     MissingBody,
-    #[error("The pattern source steps changed no material.")]
+    #[error("The picked features add or remove nothing to copy. Pick other features.")]
     NoMaterial,
-    #[error("Pattern count must be at least two.")]
+    #[error("Enter a count of 2 or more.")]
     Count,
     #[error(transparent)]
     Plane(#[from] PlaneError),
@@ -447,8 +447,8 @@ pub enum ImportError {
     MissingFile,
     #[error("The imported file is not a readable STEP file.")]
     Unreadable,
-    #[error("The imported file contains no solids.")]
+    #[error("The imported file holds no solids. Import another STEP file.")]
     NoSolids,
-    #[error("The imported solids failed to copy in the kernel.")]
+    #[error("The imported solids could not be copied. Import the file again.")]
     Kernel,
 }

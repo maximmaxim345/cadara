@@ -17,7 +17,7 @@ pub enum MoveFolderError {
     NotFound,
     #[error("A document or folder with this name already exists here.")]
     NameTaken,
-    #[error("A folder can not be moved into itself.")]
+    #[error("A folder can't be moved into itself.")]
     IntoItself,
 }
 
