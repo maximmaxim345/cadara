@@ -24,8 +24,9 @@ Flow A, pick after invoking (Fusion 360, Onshape):
 2. A sketch draft is created at the timeline cursor. The Sketch dialog opens
    in "choose plane" state. Nothing is drawn yet, no camera change.
 3. The viewport shows the origin frame: three translucent square planes
-   (XY, XZ, YZ, 60% of the fit-view size, `ACCENT` at 15% alpha, 1 px outline)
-   and the axis triad, even if origin planes are hidden. Existing datum planes
+   (XY, XZ, YZ, 60% of the fit-view size, `ACCENT` at 15% alpha, 1 px outline,
+   reaching a quarter past the model where it covers a plane's middle, so
+   the plane's rim shows and picks beside the model) and the axis triad, even if origin planes are hidden. Existing datum planes
    and every planar face of visible parts are pickable.
 4. Hover over a plane or planar face: it fills with `ACCENT` at 30% and its
    name shows as a cursor tooltip ("XY plane", "Face of Extrude 1", "Plane 1").

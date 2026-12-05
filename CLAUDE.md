@@ -345,7 +345,8 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   datum planes and flat faces pick too, the
   plane under the cursor names itself and the held plane is tinted. A face
   under the cursor wins over the origin planes, which pick only where no face
-  is hit, while datums compete with faces by depth and hidden datums never
+  is hit and reach a quarter past a model around their middle
+  (`plane_pick::origin_quads`) so their rims pick beside it, while datums compete with faces by depth and hidden datums never
   pick. One pick fills the field and ends picking. A new Datum or Image opens
   picking its plane unless the selection filled it.
 - The Axis field of Revolve and Pattern (Direction for a linear one) takes a
