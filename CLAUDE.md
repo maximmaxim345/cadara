@@ -1437,7 +1437,10 @@ Provides Rust access to OpenCASCADE B-Rep kernel:
 ### Working with OpenCASCADE
 
 - occara is incomplete - add functionality incrementally as needed
-- Exceptions must never be thrown since WASM doesn't support them
+- Every bridge function that can throw is declared `Result` in `ffi.rs`, and
+  `include/cxx_wrapper.hpp` turns any C++ exception into an error naming its
+  type, on native and wasm. OCCT's Release build drops its `Raise_if` checks
+  (range, null, not done), so guard in the wrapper what only those would catch
 - See `crates/occara/src/make_bottle.rs` for complete usage example
 
 ### Module Development
