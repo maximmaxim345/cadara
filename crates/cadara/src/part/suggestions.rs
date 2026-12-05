@@ -109,6 +109,8 @@ enum Candidate {
     Start(StepKind, &'static str),
     /// A plain action, always shown.
     Action(String, Icon, Message),
+    /// An action the selection can't take now, greyed in its place.
+    Greyed(String, Icon),
     /// A constraint on the selection and one more pick.
     ConstraintWith(ConstraintKind, &'static str, SketchPick),
     Preset(StepKind, Preset, &'static str, Icon),
@@ -407,7 +409,7 @@ impl PartWorkspace {
         Some((label, candidates.into_iter().flatten().collect()))
     }
 
-    /// A step row with an error offers its repair and editing the step.
+    /// A step row offers its actions in fixed places, then the repair of its error.
     fn step_row_candidates(
         &self,
         cx: &ViewCx<'_>,
@@ -428,20 +430,25 @@ impl PartWorkspace {
         let hidden = Self::session(cx).step_hidden(Self::persistent(cx).steps(), id);
         let action =
             |label: &str, icon, message| Some(Candidate::Action(label.into(), icon, message));
+        let eye = (
+            if hidden { "Show" } else { "Hide" },
+            if hidden { Icon::Eye } else { Icon::EyeHidden },
+        );
         Some((
             step.name,
             [
-                repair.then_some(Candidate::Repair(id)),
                 Some(Candidate::Edit(id, "Edit", step_icon(kind))),
-                (has_eye(kind) && !step.suppressed)
-                    .then(|| {
-                        action(
-                            if hidden { "Show" } else { "Hide" },
-                            if hidden { Icon::Eye } else { Icon::EyeHidden },
-                            Message::Panel(PanelMessage::ToggleStepVisibility(id)),
-                        )
-                    })
-                    .flatten(),
+                if !has_eye(kind) {
+                    None
+                } else if step.suppressed {
+                    Some(Candidate::Greyed(eye.0.into(), eye.1))
+                } else {
+                    action(
+                        eye.0,
+                        eye.1,
+                        Message::Panel(PanelMessage::ToggleStepVisibility(id)),
+                    )
+                },
                 action(
                     if step.suppressed {
                         "Unsuppress"
@@ -462,7 +469,7 @@ impl PartWorkspace {
                         Message::Step(StepMessage::SetRollback(Rollback::After(id))),
                     )
                 } else if rollback == Rollback::End {
-                    None
+                    Some(Candidate::Greyed("Roll back to here".into(), Icon::Back))
                 } else {
                     action(
                         "Roll to end",
@@ -475,6 +482,7 @@ impl PartWorkspace {
                     Icon::Delete,
                     Message::Step(StepMessage::DeleteStep),
                 ),
+                repair.then_some(Candidate::Repair(id)),
             ]
             .into_iter()
             .flatten()
@@ -553,6 +561,13 @@ impl PartWorkspace {
                 )
             }
             Candidate::Action(label, icon, message) => (label, icon, message),
+            Candidate::Greyed(label, icon) => {
+                return Some(Suggestion {
+                    label,
+                    icon,
+                    message: None,
+                })
+            }
             Candidate::ConstraintWith(kind, label, extra) => {
                 Self::takes_freedom(cx, kind, Some(extra))?;
                 (
@@ -624,7 +639,7 @@ impl PartWorkspace {
         Some(Suggestion {
             label,
             icon,
-            message,
+            message: Some(message),
         })
     }
 

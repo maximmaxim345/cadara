@@ -104,8 +104,8 @@ pub struct SuggestionBar<Message> {
     pub label: String,
     /// Under the label: the armed tool's prompt or the state of what is shown.
     pub detail: Option<String>,
-    /// A tile per `(icon, label, message)`, as many as the shape has slots for.
-    pub tiles: Vec<(Icon, String, Message)>,
+    /// A tile per `(icon, label, message)`, as many as the shape has slots for, greyed without a message.
+    pub tiles: Vec<(Icon, String, Option<Message>)>,
     /// Ends the armed tool, the first tile.
     pub done: Option<Message>,
     /// The armed tool's picks in pick order, in place of the tiles after `Done`.
@@ -122,8 +122,9 @@ pub fn suggestion_bar<'a, Message: Clone + 'a>(
 ) -> Element<'a, Message> {
     let busy = bar.busy;
     let width = shape.tile;
-    let tile = move |glyph, label: String, message: Message| -> Element<'a, Message> {
-        let glyph = if busy {
+    let tile = move |glyph, label: String, message: Option<Message>| -> Element<'a, Message> {
+        let greyed = busy || message.is_none();
+        let glyph = if greyed {
             icon(glyph, TOOL_ICON, DISABLED_INK)
         } else {
             inline_icon(glyph, TOOL_ICON)
@@ -132,6 +133,7 @@ pub fn suggestion_bar<'a, Message: Clone + 'a>(
             glyph,
             text(label)
                 .size(TEXT_CAPTION)
+                .color_maybe(greyed.then_some(DISABLED_INK))
                 .align_x(iced::alignment::Horizontal::Center)
         ]
         .align_x(Alignment::Center)
@@ -141,12 +143,12 @@ pub fn suggestion_bar<'a, Message: Clone + 'a>(
             .padding([4, 2])
             .width(width)
             .height(TILE_HEIGHT)
-            .on_press_maybe((!busy).then_some(message))
+            .on_press_maybe(message.filter(|_| !busy))
             .into()
     };
     let done = bar
         .done
-        .map(|message| tile(Icon::Check, "Done".to_owned(), message));
+        .map(|message| tile(Icon::Check, "Done".to_owned(), Some(message)));
     let used = usize::from(done.is_some());
     let rest = shape.slots.saturating_sub(used);
     let middle: Vec<Element<'a, Message>> = if bar.picks.is_empty() {
@@ -174,12 +176,8 @@ pub fn suggestion_bar<'a, Message: Clone + 'a>(
             .align_y(Alignment::Center)
             .into()]
     };
-    let tiles =
-        row(done
-            .into_iter()
-            .chain(middle)
-            .chain([tile(Icon::Tools, "More".to_owned(), bar.more)]))
-        .spacing(SPACING);
+    let more = tile(Icon::Tools, "More".to_owned(), Some(bar.more));
+    let tiles = row(done.into_iter().chain(middle).chain([more])).spacing(SPACING);
     let ink = if busy { DISABLED_INK } else { INK };
     let dim = if busy { DISABLED_INK } else { DIMMED_INK };
     let content: Element<'a, Message> = if shape.label_above {

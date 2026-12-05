@@ -426,8 +426,7 @@ constraints) have their own checks.
 | Several edges | Fillet, Chamfer |
 | A body (Parts row) | Move, Pattern, Hide |
 | Sketch regions (outside sketch mode) | Extrude, Revolve (when the sketch has a line), Edit sketch |
-| A step row with an error | its repair (`Pick again` for the named input), Edit step |
-| A step row | Edit, Hide or Show (rows with an eye), Suppress or Unsuppress, Roll back to here (Roll to end on the row rolled back to), Delete |
+| A step row | Edit, Hide or Show (rows with an eye, greyed while suppressed), Suppress or Unsuppress, Roll back to here (Roll to end on the row rolled back to, greyed on the last row at the end), Delete, then for a step with an error its repair (`Pick again` for the named input) |
 | Sketch mode, nothing selected | Finish and extrude (a closed profile no step uses), Finish |
 | One sketch line | Dimension, Horizontal, Vertical, Construction, Delete |
 | One circle or arc | Dimension, Construction, Delete |

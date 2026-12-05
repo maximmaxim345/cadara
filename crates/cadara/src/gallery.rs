@@ -43,7 +43,9 @@ impl App {
                             candidate.icon,
                             candidate.label,
                             false,
-                            Some(pick(Message::Workspace(candidate.message))),
+                            candidate
+                                .message
+                                .map(|message| pick(Message::Workspace(message))),
                         )
                     })
                     .collect(),

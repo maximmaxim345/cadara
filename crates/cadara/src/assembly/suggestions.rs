@@ -145,6 +145,6 @@ fn tile(label: &str, icon: Icon, message: Message) -> Suggestion<Message> {
     Suggestion {
         label: label.to_owned(),
         icon,
-        message,
+        message: Some(message),
     }
 }

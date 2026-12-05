@@ -119,7 +119,8 @@ impl<M> SuggestionBar<M> {
 pub struct Suggestion<M> {
     pub label: String,
     pub icon: icara::Icon,
-    pub message: M,
+    /// `None` greys the tile, keeping the place of an action the selection can't take now.
+    pub message: Option<M>,
 }
 
 impl<M> Suggestion<M> {
@@ -128,7 +129,7 @@ impl<M> Suggestion<M> {
         Suggestion {
             label: self.label,
             icon: self.icon,
-            message: f(self.message),
+            message: self.message.map(f),
         }
     }
 }

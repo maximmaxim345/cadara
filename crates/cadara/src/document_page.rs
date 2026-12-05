@@ -194,7 +194,7 @@ impl App {
                         (
                             suggestion.icon,
                             suggestion.label,
-                            Message::Workspace(suggestion.message),
+                            suggestion.message.map(Message::Workspace),
                         )
                     })
                     .collect(),

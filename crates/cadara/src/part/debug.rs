@@ -544,7 +544,7 @@ impl PartWorkspace {
                     .suggestions
                     .into_iter()
                     .nth(n.checked_sub(1)?)?
-                    .message
+                    .message?
             }
             "pickchoose" => Message::PickList(PickListMessage::Choose(arg.parse().ok()?)),
             "pickhover" => Message::PickList(PickListMessage::Hover(arg.parse().ok())),
