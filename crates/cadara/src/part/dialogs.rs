@@ -489,6 +489,7 @@ impl PartWorkspace {
                 .map(|plane| Self::sketch_plane_label(cx, plane)),
             PickField::Axis => crate::part::selection::axis_of(operation)
                 .map(|axis| Self::axis_label(cx, &axis.reference)),
+            PickField::Centers => field.summary(&Self::without_lost_points(cx, operation)),
             _ => field.summary(operation),
         };
         let deleted = field == PickField::Axis

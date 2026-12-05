@@ -2030,6 +2030,28 @@ impl PartWorkspace {
         Self::step(cx, step).is_none()
     }
 
+    /// `operation` without the sketch points of a hole its sketch no longer has.
+    pub(crate) fn without_lost_points(
+        cx: &ViewCx<'_>,
+        operation: &ModelingOperation,
+    ) -> ModelingOperation {
+        let mut operation = operation.clone();
+        if let ModelingOperation::Hole(hole) = &mut operation {
+            if let Some(points) = &mut hole.points {
+                let sketch = Self::step(cx, points.sketch).and_then(|s| match s.operation {
+                    ModelingOperation::Sketch(sketch) => Some(sketch),
+                    _ => None,
+                });
+                points.points.retain(|id| {
+                    sketch
+                        .as_ref()
+                        .is_some_and(|s| s.points.iter().any(|(point, _)| point == id))
+                });
+            }
+        }
+        operation
+    }
+
     /// Shows the axis of the open draft in the view, where the model resolves it.
     pub(crate) fn sync_shown_axis(cx: &ViewCx<'_>) {
         let vector = |v: [f64; 3]| {
