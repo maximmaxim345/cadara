@@ -428,7 +428,12 @@ impl PartWorkspace {
                     .spacing(8),
                 ));
                 if current == Some(ExtentKind::UpToFace) {
-                    panel = panel.push(self.pick_field(cx, PickField::EndFace, &step.operation));
+                    // A short sheet ends at the End face field as at the Depth row it replaces.
+                    panel = panel.push(icara::short_end(self.pick_field(
+                        cx,
+                        PickField::EndFace,
+                        &step.operation,
+                    )));
                 } else if current == Some(ExtentKind::ThroughAll) {
                     // Holds the Depth row's place, so Operation stays under the pointer.
                     panel = panel.push(icara::value_field::<Message>("Depth", "Through all", ""));
