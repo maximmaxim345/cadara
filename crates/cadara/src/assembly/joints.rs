@@ -304,6 +304,7 @@ impl AssemblyWorkspace {
             self.activate_field(&cx.read(), field.other());
         } else {
             self.deactivate_field(&cx.read());
+            self.joined_fit = true;
         }
     }
 
@@ -410,6 +411,33 @@ impl AssemblyWorkspace {
             .iter()
             .find(|(joint, _)| *joint == id)
             .and_then(|(_, moved)| *moved)
+    }
+
+    /// The corners of the box around the part the build moved for joint `id`, where the view shows them.
+    pub(crate) fn moved_corners(&self, cx: &ViewCx<'_>, id: Uuid) -> Vec<glam::Vec3> {
+        let Some(built) = self.built(cx) else {
+            return Vec::new();
+        };
+        let moved = self.moved_by(cx, id);
+        let Some(occurrence) = built.model.occurrences.iter().find(|o| Some(o.id) == moved) else {
+            return Vec::new();
+        };
+        let Some((min, max)) = occurrence.source.shape.bounding_box() else {
+            return Vec::new();
+        };
+        (0..8)
+            .map(|corner| {
+                let pick = |axis: usize| {
+                    if corner >> axis & 1 == 0 {
+                        min[axis]
+                    } else {
+                        max[axis]
+                    }
+                };
+                let world = occurrence.placement * nalgebra::Point3::new(pick(0), pick(1), pick(2));
+                glam::DVec3::new(world.x, world.y, world.z).as_vec3()
+            })
+            .collect()
     }
 
     /// What a snap chip shows: the part, where on it, and "moves" for the part the joint moves.

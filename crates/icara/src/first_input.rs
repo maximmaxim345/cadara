@@ -1,4 +1,5 @@
-//! Marks the inputs of a dialog, so a bottom sheet opens down to its first number.
+//! Marks the inputs of a dialog, so a bottom sheet opens down to its first number, or to the
+//! end of the inputs a dialog marks to show first.
 
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{tree, Id, Operation, Tree};
@@ -8,6 +9,12 @@ use iced::{window, Element, Event, Length, Rectangle, Size, Vector};
 
 const NUMBER: Id = Id::new("icara-number-input");
 const INPUT: Id = Id::new("icara-input");
+const SHORT_END: Id = Id::new("icara-short-end");
+
+/// `inputs` a short bottom sheet shows down to their end, before its first number.
+pub fn short_end<'a, Message: 'a>(inputs: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
+    container(inputs).id(SHORT_END).into()
+}
 
 /// `field` marked as a number input.
 pub fn number<'a, Message: 'a>(field: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
@@ -20,7 +27,7 @@ pub fn input<'a, Message: 'a>(field: impl Into<Element<'a, Message>>) -> Element
 }
 
 /// Wraps a dialog body, sending `on_measure` of its height and of its height down to the
-/// end of its first number, else of its first input, plus `bottom`.
+/// end of what [`short_end`] marks, else of its first number, else of its first input, plus `bottom`.
 pub fn measure<'a, Message: 'a>(
     content: impl Into<Element<'a, Message>>,
     bottom: f32,
@@ -43,11 +50,12 @@ struct SheetBody<'a, Message> {
 #[derive(Default)]
 struct Sent(Option<(f32, f32)>);
 
-/// Bounds of the first marked number and of the first marked input.
+/// Bounds of the first marked number, input and short end.
 #[derive(Default)]
 struct FirstMarks {
     number: Option<Rectangle>,
     input: Option<Rectangle>,
+    short_end: Option<Rectangle>,
 }
 
 impl Operation for FirstMarks {
@@ -60,6 +68,8 @@ impl Operation for FirstMarks {
             self.number.get_or_insert(bounds);
         } else if id == Some(&INPUT) {
             self.input.get_or_insert(bounds);
+        } else if id == Some(&SHORT_END) {
+            self.short_end.get_or_insert(bounds);
         }
     }
 }
@@ -153,9 +163,13 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for SheetBody<'_, Mes
                 &mut marks,
             );
             let bounds = layout.bounds();
-            let short = marks.number.or(marks.input).map_or(bounds.height, |mark| {
-                (mark.y + mark.height - bounds.y + self.bottom).min(bounds.height)
-            });
+            let short = marks
+                .short_end
+                .or(marks.number)
+                .or(marks.input)
+                .map_or(bounds.height, |mark| {
+                    (mark.y + mark.height - bounds.y + self.bottom).min(bounds.height)
+                });
             let heights = (bounds.height, short);
             let sent = tree.state.downcast_mut::<Sent>();
             if sent.0 != Some(heights) {

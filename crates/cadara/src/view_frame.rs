@@ -272,9 +272,9 @@ pub fn covers(
         DialogPlace::Float { at, width } => fraction(at.x, at.y, width, dialog_height),
         DialogPlace::Bottom { .. } => fraction(
             0.0,
-            bounds.height - dialog_height,
+            bounds.height - dialog_height - layout.bottom,
             bounds.width,
-            dialog_height,
+            dialog_height + layout.bottom,
         ),
         DialogPlace::Side { width, .. } => fraction(0.0, 0.0, width, bounds.height),
         DialogPlace::Chip { at } => fraction(0.0, 0.0, bounds.width, at.y + dialog_height),
@@ -465,6 +465,27 @@ pub fn request_fit(
     let fit = FitIfCovered {
         draft,
         covers: covers(viewport, layout, dialog_height),
+        ..FitIfCovered::default()
+    };
+    viewport
+        .state
+        .with_plugin_state_mut(|s: &mut ModelingViewportState| s.fit_if_covered = Some(fit));
+}
+
+/// Asks the viewport to bring the moved part back beside the dialog once `draft` builds, if it
+/// reaches under the panels or out of the view: panning when the scene fits, else framing.
+pub fn request_moved_fit(
+    viewport: &viewport::Viewport,
+    layout: &workspace::Layout,
+    draft: Option<uuid::Uuid>,
+    dialog_height: f32,
+    moved: Vec<glam::Vec3>,
+) {
+    let fit = FitIfCovered {
+        draft,
+        covers: covers(viewport, layout, dialog_height),
+        pan_first: true,
+        focus: moved,
         ..FitIfCovered::default()
     };
     viewport

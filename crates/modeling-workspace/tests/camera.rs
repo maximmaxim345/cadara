@@ -443,9 +443,7 @@ fn dialog_over_box() -> (ModelingViewportState, Vec<Vec3>) {
                 height: 1.0,
             },
         ],
-        zoom_out: false,
-        pan_first: false,
-        changed: false,
+        ..FitIfCovered::default()
     });
     (state, points)
 }
@@ -497,9 +495,7 @@ fn a_dialog_beside_the_scene_keeps_the_view() {
             width: 0.02,
             height: 0.02,
         }],
-        zoom_out: false,
-        pan_first: false,
-        changed: false,
+        ..FitIfCovered::default()
     });
     let before = state.camera.clone();
 
@@ -594,8 +590,7 @@ fn a_zoom_out_request_frames_a_scene_running_out_of_the_view() {
         draft: None,
         covers: vec![],
         zoom_out: true,
-        pan_first: false,
-        changed: false,
+        ..FitIfCovered::default()
     });
 
     frame_for_dialog(&mut state, &points);
@@ -668,6 +663,25 @@ fn a_typed_value_whose_change_stays_in_view_keeps_a_close_up() {
     state.animate_view(start + iced::time::Duration::from_secs(1));
 
     assert_eq!(state.camera, before);
+}
+
+#[test]
+fn a_focus_too_large_for_the_free_area_keeps_a_close_up() {
+    for orthographic in [false, true] {
+        let (mut state, points) = dialog_over_box();
+        state.camera.set_orthographic(orthographic);
+        let target = state.camera.target;
+        state.camera.zoom_at(0.2, target);
+        if let Some(request) = &mut state.fit_if_covered {
+            request.pan_first = true;
+            request.focus = points.clone();
+        }
+        let before = state.camera.clone();
+
+        frame_for_dialog(&mut state, &points);
+
+        assert_eq!(state.camera, before, "orthographic: {orthographic}");
+    }
 }
 
 #[test]

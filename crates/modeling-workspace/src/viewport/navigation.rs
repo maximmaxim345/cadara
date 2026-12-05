@@ -79,10 +79,17 @@ pub fn fit_if_covered(
     else {
         return;
     };
-    let checked = if request.changed { changed } else { points };
+    let focused = !request.focus.is_empty();
+    let checked = if focused {
+        request.focus.as_slice()
+    } else if request.changed {
+        changed
+    } else {
+        points
+    };
     let Some(screen) = state.camera.screen_box(checked, bounds) else {
         // Points past the camera's depth range lie out of the view.
-        if !checked.is_empty() {
+        if !checked.is_empty() && !focused {
             state.fit_animated();
         }
         return;
@@ -95,7 +102,7 @@ pub fn fit_if_covered(
             height: cover.height * bounds.height,
         })
     });
-    let hidden = covered || (request.zoom_out && !screen.is_within(&bounds));
+    let hidden = covered || ((request.zoom_out || focused) && !screen.is_within(&bounds));
     if !hidden {
         return;
     }
@@ -109,7 +116,7 @@ pub fn fit_if_covered(
         state.pan_into_free_frame(scene, bounds);
     } else if state.zoom_is_framed() || (request.zoom_out && too_large) {
         state.fit_animated();
-    } else {
+    } else if !(focused && too_large) {
         state.pan_into_free_frame(screen, bounds);
     }
 }

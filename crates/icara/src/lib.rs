@@ -69,6 +69,7 @@ pub use dimension_line::dimension_line;
 pub use explorer::{empty_state, empty_state_with, file_row, thumbnail, FileRow, Landing, RowLead};
 pub use field::{checkbox, prompt_line, value_field};
 pub use finger_tap::finger_tap;
+pub use first_input::short_end;
 pub use floating::{
     floating_button, floating_ink_button, floating_menu_button, panel_button, PanelButton,
 };

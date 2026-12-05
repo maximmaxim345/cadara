@@ -87,6 +87,8 @@ pub struct AssemblyWorkspace {
     dialog_height: f32,
     /// The instance whose Move draft the drag of its handle opened, until the drag ends.
     handle_draft: Option<Uuid>,
+    /// The joint draft just got both snaps, so the view keeps the parts it joins in view once it shows them.
+    joined_fit: bool,
 }
 
 impl AssemblyWorkspace {
@@ -115,6 +117,7 @@ impl AssemblyWorkspace {
             restore_pending: true,
             dialog_frame: crate::view_frame::DialogFrame::default(),
             dialog_height: 0.0,
+            joined_fit: false,
             handle_draft: None,
         }
     }

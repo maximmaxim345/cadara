@@ -441,8 +441,9 @@ impl AssemblyWorkspace {
                 false,
             ));
         }
+        let mut snaps = column![].spacing(6);
         for field in [SnapField::First, SnapField::Second] {
-            fields = fields.push(
+            snaps = snaps.push(
                 icara::selection_field(
                     field.label(),
                     self.snap_summary(cx, joint, field),
@@ -453,7 +454,7 @@ impl AssemblyWorkspace {
                 .on_clear(Message::Draft(DraftMessage::Clear(field))),
             );
             if let Some(face) = Self::snap_face_name(cx, joint, field) {
-                fields = fields.push(
+                snaps = snaps.push(
                     row![
                         text(format!("On {face}"))
                             .size(icara::theme::TEXT_SMALL)
@@ -468,6 +469,7 @@ impl AssemblyWorkspace {
                 );
             }
         }
+        fields = fields.push(icara::short_end(snaps));
         let kind = |label, kind| {
             icara::segment_button(
                 label,

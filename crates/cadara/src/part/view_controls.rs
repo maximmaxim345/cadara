@@ -209,6 +209,7 @@ impl PartWorkspace {
                 zoom_out: true,
                 pan_first: true,
                 changed: true,
+                ..FitIfCovered::default()
             };
             cx.viewport
                 .state

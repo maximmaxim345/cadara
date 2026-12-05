@@ -799,6 +799,20 @@ impl AssemblyWorkspace {
         Self::apply_part_drag(cx);
         cx.viewport.update(cx.view.clone());
         self.cache.retain(cx.view);
+        if std::mem::take(&mut self.joined_fit) {
+            let read = cx.read();
+            let draft = Self::draft(&read).map(|d| d.item.id());
+            let moved = draft.map_or_else(Vec::new, |id| self.moved_corners(&read, id));
+            if !moved.is_empty() {
+                crate::view_frame::request_moved_fit(
+                    cx.viewport,
+                    &cx.layout,
+                    draft,
+                    self.dialog_height,
+                    moved,
+                );
+            }
+        }
         self.sync_field(cx);
         self.sync_joint_draft(cx);
         self.sync_manipulator(&cx.read());

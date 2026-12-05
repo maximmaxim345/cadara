@@ -436,6 +436,8 @@ pub struct FitIfCovered {
     pub pan_first: bool,
     /// Checks only what the drafted step adds or removes, and nothing while it changes nothing.
     pub changed: bool,
+    /// Checks only these points when there are any, also for running out of the view, and keeps a zoom the user chose that they don't fit.
+    pub focus: Vec<glam::Vec3>,
 }
 
 /// Minimum and maximum corner of a world-space box.
