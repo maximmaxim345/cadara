@@ -34,6 +34,10 @@ const ARROW: f32 = 10.0;
 const RAIL_WIDTH: f32 = 1.5;
 /// Vertical travel that turns a press on a row into a reorder drag.
 const DRAG_START: f32 = 4.0;
+/// Pixels inside the visible edge where a drag scrolls the list.
+const EDGE_ZONE: f32 = 28.0;
+/// Pixels a drag scrolls per frame at the edge or past it.
+const EDGE_SPEED: f32 = 12.0;
 
 /// A history rail drawn as one piece beside `rows`: origin dot, a
 /// continuous line, a tick per active row, and a bend into the cursor.
@@ -55,6 +59,7 @@ pub fn timeline<'a, Message: Clone + 'a>(
         on_press_outside: None,
         on_reorder: None,
         on_pick_up: None,
+        on_edge_scroll: None,
     }
 }
 
@@ -71,6 +76,7 @@ pub struct Timeline<'a, Message> {
     on_press_outside: Option<Box<dyn Fn(Point) -> Message + 'a>>,
     on_reorder: Option<Reorder<'a, Message>>,
     on_pick_up: Option<Message>,
+    on_edge_scroll: Option<Box<dyn Fn(f32) -> Message + 'a>>,
 }
 
 impl<'a, Message> Timeline<'a, Message> {
@@ -113,6 +119,58 @@ impl<'a, Message> Timeline<'a, Message> {
     pub fn on_pick_up(mut self, message: Message) -> Self {
         self.on_pick_up = Some(message);
         self
+    }
+
+    /// Sends `on_scroll(dy)` each frame a mouse drag of the cursor or a row
+    /// holds near the top or bottom of the visible part, `dy` in pixels down.
+    #[must_use]
+    pub fn on_edge_scroll(mut self, on_scroll: impl Fn(f32) -> Message + 'a) -> Self {
+        self.on_edge_scroll = Some(Box::new(on_scroll));
+        self
+    }
+
+    /// Scrolls while a mouse drag holds near an edge of `viewport`, and
+    /// follows the cursor's gap as the rows move under it.
+    fn edge_scroll(
+        &self,
+        tree: &mut Tree,
+        event: &Event,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        shell: &mut Shell<'_, Message>,
+        viewport: &Rectangle,
+    ) {
+        let (Some(on_scroll), Some(position)) = (&self.on_edge_scroll, cursor.land().position())
+        else {
+            return;
+        };
+        let state = tree.state.downcast_mut::<State>();
+        if state.dragging.is_none() && state.moving.is_none() {
+            return;
+        }
+        let top = viewport.y + EDGE_ZONE - position.y;
+        let bottom = position.y - (viewport.y + viewport.height - EDGE_ZONE);
+        let dy = if top > 0.0 {
+            -EDGE_SPEED * (top / EDGE_ZONE).min(1.0)
+        } else if bottom > 0.0 {
+            EDGE_SPEED * (bottom / EDGE_ZONE).min(1.0)
+        } else {
+            return;
+        };
+        if let Event::Window(iced::window::Event::RedrawRequested(_)) = event {
+            let gap = self.gap_at(layout, position.y);
+            if let Some((_, moving)) = &mut state.moving {
+                *moving = gap;
+            }
+            if state.dragging.is_some_and(|dragging| dragging != gap) {
+                state.dragging = Some(gap);
+                if let Some(on_drag) = &self.on_cursor_drag {
+                    shell.publish(on_drag(gap));
+                }
+            }
+            shell.publish(on_scroll(dy));
+        }
+        shell.request_redraw();
     }
 
     /// The row under `y` other than the cursor, counted like gaps.
@@ -597,6 +655,7 @@ impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for Timeline<'
                 shell.publish(on_press(at));
             }
         }
+        self.edge_scroll(tree, event, layout, cursor, shell, viewport);
         let dragging = tree.state.downcast_ref::<State>().dragging;
         let on_control = pointer.is_some_and(|p| p.is_primary_press())
             && self.over_control(tree, layout, cursor, renderer, viewport);

@@ -57,6 +57,8 @@ pub(super) const fn has_eye(kind: StepKind) -> bool {
     matches!(kind, StepKind::Sketch | StepKind::Datum | StepKind::Image)
 }
 
+const DESIGN_SCROLL: iced::widget::Id = iced::widget::Id::new("design-scroll");
+
 /// Step messages, see `PartWorkspace::update_tree`.
 #[derive(Debug, Clone)]
 pub enum StepMessage {
@@ -83,6 +85,8 @@ pub enum StepMessage {
     TreeKey(TreeKey),
     /// The pointer entered or left the timeline.
     HoverTimeline(bool),
+    /// A drag near the edge of the visible steps scrolls them by this many pixels.
+    EdgeScroll(f32),
     AcceptStep,
     CancelStep,
 }
@@ -121,6 +125,12 @@ impl PartWorkspace {
         cx: &mut Cx<'_>,
         message: &StepMessage,
     ) -> iced::Task<Message> {
+        if let StepMessage::EdgeScroll(dy) = message {
+            return iced::widget::operation::scroll_by(
+                DESIGN_SCROLL,
+                iced::widget::scrollable::AbsoluteOffset { x: 0.0, y: *dy },
+            );
+        }
         let confirmed = match message {
             StepMessage::ConfirmDeleteStep => self.confirm_delete_step.take(),
             StepMessage::CancelDeleteStep => {
@@ -631,7 +641,9 @@ impl PartWorkspace {
             });
         let body = column![
             column![].push(notice),
-            scrollable(self.timeline(cx)).width(iced::Length::Fill)
+            scrollable(self.timeline(cx))
+                .id(DESIGN_SCROLL)
+                .width(iced::Length::Fill)
         ];
         icara::collapsible_panel(
             "Design",
@@ -764,7 +776,8 @@ impl PartWorkspace {
                     move |from, to| design.order_blocker(from, to).is_none(),
                     |from, to| Message::Step(StepMessage::ReorderStep(from, to)),
                 )
-                .on_pick_up(Message::CloseMenu);
+                .on_pick_up(Message::CloseMenu)
+                .on_edge_scroll(|dy| Message::Step(StepMessage::EdgeScroll(dy)));
         }
         let body =
             icara::tap_area(timeline).on_press(Message::Step(StepMessage::ClearRowSelection));

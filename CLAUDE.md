@@ -817,7 +817,9 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   a tap (a press and release within 10 px and 0.5 s), never on a finger
   press, so a finger drag on a list scrolls it. A long press does what a
   right press does (the row menu), and on the Design tree a long press on
-  a row or the marker followed by a move reorders or rolls back. The mouse
+  a row or the marker followed by a move reorders or rolls back. A mouse
+  drag of a row or the marker held near the top or bottom of the visible
+  rows scrolls them (`Timeline::on_edge_scroll`). The mouse
   keeps acting on press. Once every finger lifts the widgets show no hover
   (`icara::touch_hover`). Document tabs and value pills act on a tap too
   and a finger drag past the slop moves them until it lifts. A long press
