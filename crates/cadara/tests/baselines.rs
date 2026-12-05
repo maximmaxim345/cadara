@@ -408,3 +408,8 @@ fn pin_seated_by_cylinder_ends_builds_as_recorded() {
 fn polygon_project_builds_as_recorded() {
     check("polygons");
 }
+
+#[test]
+fn sketch_settled_by_deleting_its_parameter_builds_as_recorded() {
+    check("settled-sketch");
+}
