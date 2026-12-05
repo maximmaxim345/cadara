@@ -716,7 +716,10 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   Without a clear spot it crosses a curve before it covers another value,
   and values left on another value take their spots first in a second try.
   The value of a length's ruler or of a new length being typed takes the
-  other side of its span when its usual spot lies there
+  other side of its span when its usual spot lies there, and moves out
+  until its pill, at the size it draws, clears the span by a curve's pick
+  distance, so the second click of a double click on a steep line never
+  lands on it
   (`dimension_layout::ruler_spot`). A value keeps its spot
   while the view moves, until a panel, another value or a curve covers it
   or it reaches the view's edge (`ModelingViewportState::dimension_spots`). The creation click of a length

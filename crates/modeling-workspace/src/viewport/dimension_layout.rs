@@ -97,10 +97,6 @@ struct Rect {
 }
 
 impl Rect {
-    fn pill(at: Point2D, world_per_px: f64, width_px: f64) -> Self {
-        Self::pill_sized(at, world_per_px, width_px, PILL_HALF_HEIGHT_PX)
-    }
-
     fn pill_sized(at: Point2D, world_per_px: f64, width_px: f64, half_height_px: f64) -> Self {
         let half_width = width_px.mul_add(0.5, PILL_MARGIN_PX) * world_per_px;
         let half_height = half_height_px * world_per_px;
@@ -245,28 +241,48 @@ pub fn covered_on_plane(
     covers.iter().filter_map(on_plane).chain(outside).collect()
 }
 
-/// Where the value of a length nobody placed shows: on the other side of
-/// its span when its usual spot lies under more of the `covered` boxes,
-/// else `None` for the usual spot.
+/// Size in pixels of the value pill of a ruler before the application measured it.
+pub const DEFAULT_RULER_PILL: (f64, f64) = (DEFAULT_PILL_PX, 24.0);
+
+/// Where the value of a length nobody placed shows, its pill a click's reach off its span.
+///
+/// `pill` is the pill's width and height in pixels. The value takes the other
+/// side of the span when its usual spot lies under more of the `covered`
+/// boxes, and `None` keeps the usual spot.
 #[must_use]
 pub fn ruler_spot(
     ruler: &Ruler,
     world_per_px: f64,
+    pill: (f64, f64),
     covered: &[(Point2D, Point2D)],
 ) -> Option<Point2D> {
     if ruler.measure != Measure::Length {
         return None;
     }
-    let offset = ruler::OFFSET_PX * world_per_px;
+    let (width, height) = pill;
+    let (dx, dy) = (ruler.to.x - ruler.from.x, ruler.to.y - ruler.from.y);
+    let length = dx.hypot(dy).max(1e-12);
+    let (across_x, across_y) = (dy.abs() / length, dx.abs() / length);
+    let reach_px = (width / 2.0).mul_add(
+        across_x,
+        (height / 2.0).mul_add(across_y, super::inference::ENTITY_SNAP_PX),
+    );
+    let offset_px = ruler::OFFSET_PX.max(reach_px);
+    let offset = offset_px * world_per_px;
     let clashes = |at: Point2D| {
-        let pill = Rect::pill(at, world_per_px, DEFAULT_PILL_PX);
+        let pill = Rect::pill_sized(at, world_per_px, width, height / 2.0);
         covered
             .iter()
             .filter(|&&(min, max)| Rect { min, max }.overlaps(&pill))
             .count()
     };
+    let usual = ruler.layout(None, offset).1;
     let other = ruler.layout(None, -offset).1;
-    (clashes(other) < clashes(ruler.layout(None, offset).1)).then_some(other)
+    if clashes(other) < clashes(usual) {
+        Some(other)
+    } else {
+        (offset_px > ruler::OFFSET_PX).then_some(usual)
+    }
 }
 
 /// How high value pills are in pixels, under touch density when `touch`.

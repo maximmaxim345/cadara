@@ -3,8 +3,8 @@ use modeling_module::operation::sketch::{
 };
 use modeling_module::operation::Operation;
 use modeling_workspace::viewport::dimension_layout::{
-    covered_on_plane, joined, joined_spot, layout as layout_sized, pill_height_px, place,
-    ruler_spot, ruler_spots, Placed,
+    covered_on_plane, joined, joined_spot, layout as layout_sized, pill_height_px, pill_width,
+    place, ruler_spot, ruler_spots, Placed, DEFAULT_RULER_PILL,
 };
 use modeling_workspace::viewport::ruler::{Measure, Ruler, OFFSET_PX};
 use modeling_workspace::viewport::sketch_mode::LiveSize;
@@ -281,10 +281,33 @@ fn a_ruler_value_under_a_cover_moves_to_the_other_side() {
     let ruler = Ruler::of(&sketch, &sketch.constraints[0].1).unwrap();
     let offset = OFFSET_PX * WORLD_PER_PX;
     let usual = ruler.layout(None, offset).1;
-    assert_eq!(ruler_spot(&ruler, WORLD_PER_PX, &[]), None);
-    let spot = ruler_spot(&ruler, WORLD_PER_PX, &[(usual, usual)]).unwrap();
+    let pill = DEFAULT_RULER_PILL;
+    assert_eq!(ruler_spot(&ruler, WORLD_PER_PX, pill, &[]), None);
+    let spot = ruler_spot(&ruler, WORLD_PER_PX, pill, &[(usual, usual)]).unwrap();
     let other = ruler.layout(None, -offset).1;
     assert!(spot.distance(other) < 1e-9, "{spot:?} is not {other:?}");
+}
+
+#[test]
+fn a_ruler_value_pill_stays_a_click_away_from_its_span() {
+    let sketch = rectangles(1);
+    let click_px = 6.0;
+    for (constraint, text, height) in [
+        (1, "11.48 mm  +", 24.0),
+        (1, "123.45 mm  +", 24.0),
+        (0, "10 mm  +", 44.0),
+    ] {
+        let ruler = Ruler::of(&sketch, &sketch.constraints[constraint].1).unwrap();
+        let width = pill_width(text);
+        let spot = ruler_spot(&ruler, WORLD_PER_PX, (width, height), &[])
+            .unwrap_or_else(|| ruler.layout(None, OFFSET_PX * WORLD_PER_PX).1);
+        let gap_px = if constraint == 1 {
+            (spot.x - ruler.from.x).abs() / WORLD_PER_PX - width / 2.0
+        } else {
+            (spot.y - ruler.from.y).abs() / WORLD_PER_PX - height / 2.0
+        };
+        assert!(gap_px >= click_px - 1e-9, "{text}: {gap_px} px");
+    }
 }
 
 /// Where the live width and height of the first rectangle show with `covered` boxes.

@@ -138,6 +138,26 @@ impl PartWorkspace {
         ruler::measure(&sketch, &state.sketch_selection)
     }
 
+    fn ruler_text(cx: &ViewCx<'_>, ruler: &Ruler) -> String {
+        format!("{}  +", Self::measure_label(cx, ruler.measure, ruler.value))
+    }
+
+    /// Tells the viewport the size of the selection ruler's value pill, kept while its value is typed.
+    pub(crate) fn sync_ruler_pill(&self, cx: &ViewCx<'_>) {
+        if self.dimension_edit.is_some() {
+            return;
+        }
+        let pill = Self::ruler(cx).map(|ruler| {
+            (
+                dimension_layout::pill_width(&Self::ruler_text(cx, &ruler)),
+                f64::from(icara::density::height(24.0)),
+            )
+        });
+        cx.viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.ruler_pill = pill);
+    }
+
     /// Opens the value field over the selection's ruler, prefilled and selected.
     pub(crate) fn convert_ruler(&mut self, cx: &mut Cx<'_>) -> iced::Task<Message> {
         let Some(ruler) = Self::ruler(&cx.read()) else {
@@ -520,7 +540,14 @@ impl PartWorkspace {
                 &state.panel_covers,
                 bounds,
             );
-            dimension_layout::ruler_spot(ruler, world_per_px, &covered)
+            dimension_layout::ruler_spot(
+                ruler,
+                world_per_px,
+                state
+                    .ruler_pill
+                    .unwrap_or(dimension_layout::DEFAULT_RULER_PILL),
+                &covered,
+            )
         });
         let (_, label) = ruler.layout(placed, ruler::OFFSET_PX * world_per_px);
         let world = frame.lift(label);
@@ -574,7 +601,7 @@ impl PartWorkspace {
             )
         } else {
             let ruler = Self::ruler(cx)?;
-            let text = format!("{}  +", Self::measure_label(cx, ruler.measure, ruler.value));
+            let text = Self::ruler_text(cx, &ruler);
             let offset = pill_offset(&text);
             (
                 icara::pill_button(text, Some(Message::Sketch(SketchMessage::ConvertRuler))).into(),

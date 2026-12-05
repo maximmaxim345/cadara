@@ -222,6 +222,8 @@ pub struct ModelingViewportState {
     pub sketch_cursor: Option<Point2D>,
     /// Pixel widths of the dimension pills of the active sketch, set by the application.
     pub dimension_widths: Vec<(Uuid, f64)>,
+    /// Width and height in pixels of the selection ruler's value pill, set by the application.
+    pub ruler_pill: Option<(f64, f64)>,
     /// A dimension value grabbed by its pill.
     pub dimension_drag: Option<super::dimension_layout::DimensionDrag>,
     /// A dimension pill pressed and released in place, drained by the application.
