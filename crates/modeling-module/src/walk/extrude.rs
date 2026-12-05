@@ -22,6 +22,25 @@ use occara::geom::{Direction, Transformable, Transformation, Vector};
 use occara::shape::{Edge, Face, OperationError, Shape, ShapeHistory, ShapeOperation};
 use uuid::Uuid;
 
+/// What the dialog offers to turn around an extrude that changes nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Turn {
+    /// Flip runs the depth the other way and keeps the picked mode.
+    Flip,
+    /// The depth's sign picks the mode, `flips` telling whether Flip runs the depth the other way.
+    SignedMode { flips: bool },
+}
+
+impl Turn {
+    fn of(e: &Extrude) -> Option<Self> {
+        let flips = matches!(e.extent, ExtrudeExtent::Blind { .. });
+        match e.picked_mode {
+            None => Some(Self::SignedMode { flips }),
+            Some(_) => flips.then_some(Self::Flip),
+        }
+    }
+}
+
 /// Concrete distances an extent resolved to.
 #[derive(Debug, Clone, Copy)]
 pub(super) enum ExtentSpan {
@@ -61,7 +80,7 @@ impl WalkState<'_> {
             ProfileFeature::Extrude,
             e.sketch_id,
             &e.regions,
-            (e.mode(), matches!(e.extent, ExtrudeExtent::Blind { .. })),
+            (e.mode(), Turn::of(e)),
             extrude,
         );
     }
@@ -105,8 +124,7 @@ impl WalkState<'_> {
             };
             parts.push(part);
         }
-        let flips = matches!(e.extent, ExtrudeExtent::Blind { .. });
-        self.merge_feature_tool(step, parts, e.mode(), ProfileFeature::Extrude, flips);
+        self.merge_feature_tool(step, parts, e.mode(), ProfileFeature::Extrude, Turn::of(e));
     }
 
     /// Resolves a planar body face and names its edges and vertices by their neighbor faces.
@@ -185,15 +203,15 @@ impl WalkState<'_> {
     }
 
     /// Fuses per-region solids and applies the add/subtract mode to the
-    /// body, remapping names through every boolean. `flips` tells whether
-    /// the dialog's Flip can turn an extrude that changes nothing around.
+    /// body, remapping names through every boolean. `turn` names what the
+    /// dialog offers to turn around an extrude that changes nothing.
     pub(super) fn merge_feature_tool(
         &mut self,
         step: Uuid,
         parts: Vec<(Shape, NameRegistry)>,
         mode: ExtrudeMode,
         feature: ProfileFeature,
-        flips: bool,
+        turn: Option<Turn>,
     ) {
         let mut combined: Option<(Shape, NameRegistry)> = None;
         for (solid, names) in parts {
@@ -218,14 +236,10 @@ impl WalkState<'_> {
             self.fail(step, ProfileError::NoVolume(feature));
             return;
         }
-        let warn = |warnings: &mut Vec<StepWarning>, nothing: &str, other_way: &str| {
+        let warn = |warnings: &mut Vec<StepWarning>, message: String| {
             warnings.push(StepWarning {
                 step,
-                message: if flips {
-                    format!("{nothing} Press Flip to {other_way} the other way.")
-                } else {
-                    nothing.into()
-                },
+                message,
                 accept: None,
                 pick_again: None,
             });
@@ -241,7 +255,12 @@ impl WalkState<'_> {
                         return;
                     };
                     if self.volume_of(&fused) - body <= added * 1e-6 {
-                        warn(&mut self.warnings, "This adds nothing.", "extrude");
+                        let hint = match turn {
+                            Some(Turn::Flip) => " Press Flip to extrude the other way.",
+                            Some(Turn::SignedMode { .. }) => " Pick Subtract to cut it.",
+                            None => "",
+                        };
+                        warn(&mut self.warnings, format!("This adds nothing.{hint}"));
                     } else if fused.solids().len() > solids {
                         self.warnings.push(StepWarning {
                             step,
@@ -264,7 +283,17 @@ impl WalkState<'_> {
                     .iter()
                     .any(|solid| overlaps(solid, &tool))
                 {
-                    warn(&mut self.warnings, "This cut removes nothing.", "cut");
+                    let hint = match turn {
+                        Some(Turn::Flip) => " Press Flip to cut the other way.",
+                        Some(Turn::SignedMode { flips: true }) => {
+                            " Press Flip and pick Subtract to cut the other way."
+                        }
+                        Some(Turn::SignedMode { flips: false }) | None => "",
+                    };
+                    warn(
+                        &mut self.warnings,
+                        format!("This cut removes nothing.{hint}"),
+                    );
                 }
                 match self.subtract_from_body(step, std::slice::from_ref(&tool), new_names) {
                     Err(CutError::RemovesAll) => {
@@ -405,7 +434,7 @@ impl WalkState<'_> {
         feature: ProfileFeature,
         sketch_id: Uuid,
         selection: &RegionSelection,
-        (mode, flips): (ExtrudeMode, bool),
+        (mode, turn): (ExtrudeMode, Option<Turn>),
         tools: impl FnOnce(
             &mut Self,
             &ResolvedFrame,
@@ -454,7 +483,7 @@ impl WalkState<'_> {
             self.fail(step, ProfileError::MissingRegion(feature));
         }
         match built {
-            Some(Ok(parts)) => self.merge_feature_tool(step, parts, mode, feature, flips),
+            Some(Ok(parts)) => self.merge_feature_tool(step, parts, mode, feature, turn),
             Some(Err(e)) => self.fail(step, e),
             None if matches!(selection, RegionSelection::All) => {
                 self.fail(step, ProfileError::NoRegions(feature));

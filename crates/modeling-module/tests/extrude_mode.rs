@@ -295,6 +295,40 @@ fn an_add_that_stays_inside_the_body_warns() {
 }
 
 #[test]
+fn an_extrude_its_depth_sign_sets_names_the_mode_to_pick() {
+    for (depth, warning) in [
+        (0.5, "This adds nothing. Pick Subtract to cut it."),
+        (
+            -0.5,
+            "This cut removes nothing. Press Flip and pick Subtract to cut the other way.",
+        ),
+    ] {
+        let mut pd = cube();
+        add(
+            &mut pd,
+            PROFILE,
+            ModelingOperation::Sketch(rect_sketch(
+                SketchPlane::World(Plane::XY),
+                300,
+                (0.5, 0.5),
+                (1.5, 1.5),
+            )),
+        );
+        add(
+            &mut pd,
+            EXTRUDE,
+            ModelingOperation::Extrude(Extrude {
+                sketch_id: Uuid::from_u128(PROFILE),
+                ..blind(depth, None)
+            }),
+        );
+        let built = pd.build();
+        let messages: Vec<&str> = built.warnings.iter().map(|w| w.message.as_str()).collect();
+        assert_eq!(messages, [warning], "{depth}");
+    }
+}
+
+#[test]
 fn a_cut_away_from_the_body_warns() {
     for (depth, warning) in [
         (

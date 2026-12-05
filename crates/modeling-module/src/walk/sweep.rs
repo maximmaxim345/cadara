@@ -54,7 +54,7 @@ impl WalkState<'_> {
             ProfileFeature::Sweep,
             s.profile_sketch,
             &s.regions,
-            (s.mode, false),
+            (s.mode, None),
             |this, profile_frame, selected| {
                 selected
                     .iter()

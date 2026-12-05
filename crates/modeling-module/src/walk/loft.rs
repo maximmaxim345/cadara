@@ -94,7 +94,7 @@ impl WalkState<'_> {
             vec![(solid, names)],
             l.mode,
             ProfileFeature::Loft,
-            false,
+            None,
         );
     }
 }

@@ -32,7 +32,7 @@ impl WalkState<'_> {
             ProfileFeature::Revolve,
             r.sketch_id,
             &r.regions,
-            (r.mode, false),
+            (r.mode, None),
             |state, frame, selected| {
                 let (x, y, z) = axis.direction().get_components();
                 if Vector3::new(x, y, z).dot(&frame.normal).abs() > 1e-6 {
