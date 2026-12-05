@@ -1,0 +1,266 @@
+# Hole
+
+Status: in 0.1.
+
+Scope: the Hole step, Fusion's Hole for a first release. A hole drills
+round holes into the bodies of a part without a sketch and a cut extrude:
+one hole placed by a click on a flat face and held by distances to edges,
+or several holes on the points of a sketch. Simple, counterbore and
+countersink holes, to a depth, to a face or through everything, with a flat
+or angled drill tip.
+
+Builds on: drafts, value boxes and drag handles (ux-core.md section 2.4),
+pick fields and the preview (design-panel.md), sketch planes and face
+frames (sketch.md).
+
+## What the user does
+
+1. Hole sits in the Create group after Loft, in the toolbar and the tool
+   gallery. It is greyed with "Make a body first" while the part has no
+   body. It has no key: H already shows and hides the selected Design tree
+   row.
+2. The dialog opens with its Centers field picking. Clicking a flat face
+   places the hole where the click lands and ends picking, so the preview
+   and the handle show. Picking again from the field, a click on a face
+   moves the hole there, also onto another face. Clicking a point of a shown
+   sketch (a line end, a circle center, a point) adds a hole there, and
+   each further point of the same sketch adds one more, a second click on a
+   point takes its hole away. A point of another sketch, or a face click
+   after sketch points, starts over with that pick. The picked points show
+   as dots. Editing a placed hole opens with no field picking, so the
+   preview shows. References is optional and never picks on its own.
+   A circular edge selected before Hole opens places the hole at its center
+   on the flat face it bounds, and selected sketch circles or arcs place a
+   hole at each of their centers (`Preselection`). The suggestion bar
+   offers "Hole at center" for one circular edge.
+3. A hole on a face shows a References field under Centers. It takes up to
+   two straight edges, picked in the view, and each adds a number, "From
+   edge 1" and "From edge 2": the distance from the edge to the hole
+   center, across the face, starting at the distance the center has. With
+   one edge the center keeps its place along the edge, with two it sits
+   where both distances meet. A click on a picked edge removes it, a third
+   edge replaces the second. A new click on the same face keeps the
+   references at the distances the new point has, a click on another face
+   drops them. A distance typed as an expression stays with its edge: when
+   edge 1 is removed, edge 2's expression moves to "From edge 1", and the
+   expression of a removed or replaced edge is dropped. Distances are above
+   0, so the center keeps its side of each edge.
+4. Type: Simple, Counterbore or Countersink, as segment buttons.
+   Counterbore adds "Counterbore diameter" and "Counterbore depth",
+   Countersink adds "Countersink diameter" and "Countersink angle". A type
+   picked first starts its numbers from the hole diameter (1.8 times wider,
+   counterbore as deep as the hole is wide but at most half its depth,
+   countersink 90 degrees). A To face or All hole's depth is known only
+   once it builds, so its counterbore starts as deep as the hole is wide,
+   and a short To face hole may show "The counterbore must be shallower
+   than the hole." until a shallower counterbore depth is typed.
+5. Extent: Distance, To face or All (through all), like Fusion's Distance,
+   To and All. Distance shows "Depth", measured from the face to where the
+   drill's tip starts, like Fusion, with a drag handle along the hole's axis
+   and a value box like Extrude's depth. To face shows an End face field
+   that picks one flat face and ends picking. Each hole then runs from its
+   center along the drilling direction to where its axis meets that face's
+   plane and ends flat there, so a hole drills to the floor of a pocket or
+   through to a face behind a gap. Pressing To face before a face is picked
+   keeps the old extent until the pick, and Finish waits for it ("Pick the
+   face to drill to."), like Extrude's To face. All goes through every body
+   in the drilling direction.
+6. Tip: Flat or Angle, shown for Distance only. A new hole starts with an
+   Angle tip of 118 degrees, like Fusion's default drill point. Angle adds
+   "Tip angle", typed, and Flat ends the hole on a flat floor.
+7. The hole drills into the face, or against the sketch plane's normal.
+   Flip drills the other way.
+8. Every number has its label and unit in the dialog. Diameter takes
+   typing first, and Tab moves typing on to the next number like other
+   steps. The drag handle and its value box sit on the number that takes
+   typing (or is typed into): an arrow across the hole for the diameters,
+   along its axis for the depths, and across the face from the edge for
+   "From edge" distances. The value box names the number short where the
+   dialog label is too long for it: "Bore", "Bore depth" and "Sink", and
+   the distances "From edge 1" and "From edge 2" like the dialog. The
+   angles have no handle. They are typed, from 30 to 170
+   degrees, and another value shows "Enter an angle from 30 to 170, like 90
+   or 118 deg."
+9. The preview draws what the hole removes in red, like a cut extrude.
+10. Errors show in the dialog's status block. A missing face, sketch point
+   or edge offers Pick again on its field.
+
+## What the user sees, in errors and warnings
+
+- "Pick a face or sketch points for the hole." while nothing is placed.
+- "The counterbore must be wider than the hole. Enter a larger counterbore
+  diameter." and the same for the countersink.
+- "The counterbore must be shallower than the hole. Enter a smaller
+  counterbore depth." for a Distance or To face hole.
+- "The countersink must be shallower than the hole. Enter a smaller
+  countersink diameter or a larger angle." for a Distance or To face hole.
+- "The hole depth must be above 0."
+- "The end face is no longer in the model. Pick it again." and "The end
+  face is not flat. Pick a flat face." (Pick again on End face).
+- "The end face is not ahead of the hole. Pick a face it drills toward, or
+  press Flip." when the axis meets the face's plane behind the center, on
+  it, or never (Pick again on End face).
+- "A reference edge is no longer in the model. Pick it again." (Pick again
+  on References), "A reference edge is not straight. Pick a straight
+  edge.", "A reference edge points into the face. Pick an edge along it."
+  and "The reference edges are parallel. Pick edges that cross."
+- "The hole's sketch is gone. Pick a face or other sketch points." and "The
+  hole's sketch points are gone. Pick the points again." (Pick again on
+  Centers) when none of its points is left.
+- "1 hole lost its sketch point." (or "2 holes lost their sketch points.")
+  with Pick again on Centers, when some of its points are gone: the step
+  drills at the points that are left, like a Fillet that lost some of its
+  edges.
+- "The hole would remove the whole body. Enter a smaller diameter or move
+  the hole."
+- "The hole could not be cut into the body. Try another size or position."
+  when the kernel fails.
+- "This hole removes nothing. Press Flip to drill the other way." as a
+  warning, when the hole misses every body and drilling the other way
+  reaches one, else "This hole removes nothing, since there is no material
+  where it drills."
+- The face and sketch plane errors of other steps when the face or sketch
+  is gone.
+
+## What is stored
+
+Holes saved from 2026-11-30 on stay as they are, so `Hole` only gains
+fields with defaults and `HoleChange` only gains variants at its end
+(`saved-format.md`):
+
+```rust
+pub struct Hole {
+    pub plane: SketchPlane,             // the face or plane a placed hole sits on
+    pub centers: Vec<Point2D>,          // in the plane's frame, one for a face hole
+    pub kind: HoleKind,                 // as before
+    pub extent: ExtrudeExtent,          // as before, read as below
+    #[serde(default)]
+    pub points: Option<SketchPoints>,   // set: the hole drills at these sketch points
+    #[serde(default)]
+    pub references: Vec<EdgeDistance>,  // at most two, holding the first center
+    #[serde(default)]
+    pub drill: Option<Drill>,           // None: a hole saved before drilling
+}
+
+pub struct SketchPoints { pub sketch: Uuid, pub points: Vec<Uuid> }
+pub struct EdgeDistance { pub edge: TopoRef, pub distance: f64 }
+pub struct Drill { pub tip: HoleTip, pub flipped: bool }
+pub enum HoleTip { Flat, Angle { angle: f64 } }
+
+pub enum HoleKind {              // unchanged
+    Simple { diameter: f64 },
+    Counterbore { diameter: f64, bore_diameter: f64, bore_depth: f64 },
+    Countersink { diameter: f64, sink_diameter: f64, angle: f64 },
+}
+
+HoleChange::SetPoints(Option<SketchPoints>)  // appended after SetExtent
+HoleChange::SetReferences(Vec<EdgeDistance>)
+HoleChange::SetDrill(Option<Drill>)
+```
+
+Lengths are in mm, angles in radians as full cone angles, and the
+counterbore depth runs from the plane. `centers` keeps the side of each
+edge and, with one edge, the place along it, and the references move the
+first center to where their distances meet. While `points` is set,
+`plane`, `centers` and `references` are left unused.
+
+A hole with a `drill` drills against its plane's normal, into the face, or
+along it when `flipped`. Its `extent` reads `Blind { depth }` as the depth
+to where the tip starts, above 0, `ThroughAll` as through every body that
+way, and `UpToFace` as to the plane of that flat face. Other extents fail
+with "A hole drills to a depth, to a face or through all. Pick one of
+them."
+
+A hole without a `drill` builds as it did when it was saved: its `extent`
+reads like an Extrude's (a signed depth along the plane's normal, Through
+all both ways), with a flat end and the old face names. Editing it opens
+the dialog on `Hole::drilled`, which carries the depth's direction, or the
+side its To face lies on, over to Flip and turns the extents a hole no
+longer takes into All. The change needs no undo step of its own and is
+stored only when the edit is accepted. Its walls keep their names, and a blind hole's floor gains the
+`HoleFloor` name: a later step that picked the old floor finds it while it
+stays in place, and fails naming the pick once the edit moves it.
+
+The numbers of a drilled hole are `Number::HoleDepth`,
+`CounterboreDiameter`, `CounterboreDepth`, `CountersinkDiameter`,
+`CountersinkAngle`, `TipAngle`, `FromEdge1` and `FromEdge2`, appended to
+`Number`, beside `Diameter`. A hole without a `drill` keeps `Depth`, and
+its expression moves to `HoleDepth` when the edit drills it, negated when
+the depth ran into the face. A hole on sketch points reads
+their solved positions at its place in the timeline, so it moves with the
+sketch, and the sketch hides once the hole is built like a sketch an
+Extrude builds from. Each new number is a `Number` and takes parameters and
+expressions like the others. `Hole::new` starts drilled, 10 mm deep for its
+5 mm diameter, with `HoleTip::Angle` at 118 degrees.
+
+### Face names
+
+Every face a hole leaves in the body is named by the step, the hole (its
+position in the centers) and the section it bounds, so a joint, a fillet or
+a later step that picked it keeps it when the hole's sizes, its type or its
+tip change:
+
+```rust
+NameTag::HoleWall { center: u32, section: u8 }  // a round wall, as before
+NameTag::HoleFloor { center: u32, section: u8 } // a flat floor, appended
+```
+
+`section` is `hole_section::BORE` (0), `COUNTER` (1, the counterbore or
+the countersink, as holes saved before already number it) or `TIP` (2).
+The bore's wall and, for a blind hole with a Flat tip or a To face hole,
+its floor, the drill tip's cone (a `HoleWall` of `TIP`), the counterbore's
+wall and its flat shoulder (a `HoleFloor` of `COUNTER`) and the
+countersink's cone. The names last through the fuse of a hole's sections,
+so the bore keeps its name below a counterbore. Through the body, a hole
+has no floor.
+
+## Decisions (Fusion where the request left a choice)
+
+1. One hole per face placement and several from a sketch, like Fusion's
+   Single hole and From sketch. Rejected: several free clicks on a face,
+   which leaves no clear point for the edge distances.
+2. Holes on sketch points store the point ids, so they follow sketch edits
+   like Fusion. Rejected: positions copied from the sketch.
+3. Depth runs to the shoulder of the tip, like Fusion. Through all goes one
+   way only, from the face through the bodies behind it.
+4. References take straight edges, measured across the face plane. Fusion
+   also snaps a hole onto circle centers and vertices, left out here.
+5. To face takes flat faces only, like Extrude's To face, and the hole ends
+   flat there without a tip. Fusion's To also takes curved faces and bodies
+   and keeps the drill point (unchecked against Fusion), left out here.
+6. The type, extent and tip switches are segment buttons like Extrude's
+   extent, not Fusion's image dropdowns.
+7. One drag handle at a time, on the number that takes typing. Fusion shows
+   several at once, which the view's single handle doesn't do yet.
+8. Default depth twice the diameter, Distance first, with a 118 degree tip,
+   like Fusion's 5 mm hole 10 mm deep with its angled drill point. The
+   diameter starts at the body-sized default or the last hole's diameter,
+   as today.
+9. Hole faces are named by the section they bound, not by their position
+   among the sections, so switching the tip or the type keeps the names of
+   the other faces. Rejected: a section index, which shifts when a tip is
+   added.
+10. Tip and countersink angles from 30 to 170 degrees, which holds center
+    drills (60), countersinks (82 to 120) and drill points (118 to 140).
+    Fusion's own bounds are unchecked. Rejected: anything between 0 and 180,
+    where a typo makes a needle through every body or a cone too flat to fuse.
+
+## Left out
+
+- Tapped and clearance holes, thread standards and sizes (Fusion's Hole tap
+  type and the standard size lists).
+- To a curved face or a body, an offset from the To face, holes on curved
+  faces, placement on vertices or circle centers by a click, or by a drag
+  of the center.
+- Angle handles for the countersink and the tip.
+- Hole from the suggestion bar for a selected face, which holds no point to
+  drill at.
+
+## Adding to it later
+
+Thread standards and sizes fit as new optional fields with defaults, such
+as `thread: Option<Thread>` or a `size: Option<HoleSize>` naming a
+standard and a designation, while the numbers stay stored as they are, so
+a table change never moves a saved hole. A hole on a curved face or across
+several faces would need a placement other than `plane` and its frame,
+added the same way.
