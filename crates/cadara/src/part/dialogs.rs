@@ -250,16 +250,19 @@ impl PartWorkspace {
         } else {
             icara::pill_button("Close", Some(Message::Step(StepMessage::AcceptStep))).into()
         };
-        // Above the footer, so the inputs stay in place when the hint comes or goes.
+        // Above the footer, so the inputs stay in place when a status line or the hint comes or goes.
+        let lines = self.status_lines(cx, &step, |_| false);
         let hint = drafting.then(|| self.pick_hint(&step.operation)).flatten();
-        let reason = hint.map(|reason| {
-            iced::widget::text(reason)
-                .size(icara::theme::TEXT_SMALL)
-                .color(icara::theme::DISABLED_INK)
+        let below = (!lines.is_empty() || hint.is_some()).then(|| {
+            iced::widget::column![icara::status_block(lines)].push(hint.map(|reason| {
+                iced::widget::text(reason)
+                    .size(icara::theme::TEXT_SMALL)
+                    .color(icara::theme::DISABLED_INK)
+            }))
         });
         Some(
             icara::Dialog::new(title, self.param_panel(cx))
-                .hint(reason)
+                .hint(below)
                 .footer(actions),
         )
     }
@@ -480,8 +483,7 @@ impl PartWorkspace {
                 panel = panel.push(caption("Operation", mode_row(extrude.mode())));
             }
         }
-        // An always present status slot keeps the fields' widget state when a line comes or goes.
-        column![self.step_status(cx, &step), panel].into()
+        panel.into()
     }
 
     /// The selection field of one pick input of the drafted operation.

@@ -1477,10 +1477,11 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   Parameters selection, so Esc reaches them: an Esc drops Measure's picks,
   the next closes it.
 - Every dialog, the sketch and sketch pattern dialogs included, shows the
-  step's errors, warnings and draft notice in one status block above its
-  inputs. What a step dialog still needs before Accept ("Pick the face to
-  extrude up to.") shows above the footer (`icara::Dialog::hint`), in a
-  sheet too, and an Extrude with All keeps a greyed Depth row reading
+  step's errors, warnings and draft notice in one status block, above its
+  inputs except in a step dialog. A step dialog shows it above the footer
+  (`icara::Dialog::hint`), in a sheet too, followed by what the step still
+  needs before Accept ("Pick the face to extrude up to."), so a line that
+  appears after a press in the dialog moves none of its rows, and an Extrude with All keeps a greyed Depth row reading
   "Through all", so pressing an Extent button moves neither it nor
   Operation. An error that names a pick input offers Pick again, which
   activates that field, and so does the warning of a Fillet or Chamfer
