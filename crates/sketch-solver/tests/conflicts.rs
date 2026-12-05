@@ -1,4 +1,7 @@
-use sketch_solver::{Constraint, PointHandle, System};
+mod common;
+
+use common::Random;
+use sketch_solver::{Constraint, ConstraintState, PointHandle, ScalarHandle, SolveStatus, System};
 
 /// Rectangle with one fixed corner and its width and height dimensioned, its corners counterclockwise.
 fn rectangle(sys: &mut System) -> [PointHandle; 4] {
@@ -64,4 +67,174 @@ fn separate_conflicts_are_each_named() {
     sys.constrain(Constraint::Distance(a, b, 1.0));
     sys.constrain(Constraint::Distance(a, b, 2.0));
     assert_eq!(sys.conflicts(&every(&sys), &[]), [2, 3, 4, 6, 7, 8]);
+}
+
+/// A sketch to build again without some of its constraints, its points and radii added in the same order each time.
+struct Generated {
+    points: Vec<(f64, f64, bool)>,
+    radii: Vec<f64>,
+    constraints: Vec<Constraint>,
+}
+
+impl Generated {
+    fn build(&self, without: &[usize]) -> System {
+        let mut sys = System::new();
+        for &(x, y, fixed) in &self.points {
+            if fixed {
+                sys.add_fixed_point(x, y);
+            } else {
+                sys.add_point(x, y);
+            }
+        }
+        for &r in &self.radii {
+            sys.add_scalar(r);
+        }
+        for (i, c) in self.constraints.iter().enumerate() {
+            if !without.contains(&i) {
+                sys.constrain(c.clone());
+            }
+        }
+        sys
+    }
+}
+
+/// Points added so far, where each lies once solved and the jittered start the solve gets.
+struct Points {
+    handles: System,
+    exact: Vec<(f64, f64)>,
+    start: Vec<(f64, f64, bool)>,
+    added: Vec<PointHandle>,
+}
+
+impl Points {
+    fn add(&mut self, random: &mut Random, x: f64, y: f64) -> PointHandle {
+        self.exact.push((x, y));
+        self.start.push((
+            random.range(-0.3, 0.3) + x,
+            random.range(-0.3, 0.3) + y,
+            false,
+        ));
+        let handle = self.handles.add_point(x, y);
+        self.added.push(handle);
+        handle
+    }
+}
+
+/// Rectangles, triangles and circles chained at their corners from a fixed origin, fully dimensioned, then one or two random extra constraints.
+fn over_defined(random: &mut Random) -> Generated {
+    let mut handles = System::new();
+    let origin = handles.add_fixed_point(0.0, 0.0);
+    let mut points = Points {
+        handles,
+        exact: vec![(0.0, 0.0)],
+        start: vec![(0.0, 0.0, true)],
+        added: vec![origin],
+    };
+    let mut radius_handles: Vec<ScalarHandle> = Vec::new();
+    let mut radii = Vec::new();
+    let mut constraints = Vec::new();
+    let mut anchor = (origin, (0.0, 0.0));
+    for _ in 0..1 + random.below(3) {
+        let (a, (ax, ay)) = anchor;
+        let (w, h) = (random.range(2.0, 6.0), random.range(2.0, 6.0));
+        match random.below(3) {
+            0 => {
+                let p1 = points.add(random, ax + w, ay);
+                let p2 = points.add(random, ax + w, ay + h);
+                let p3 = points.add(random, ax, ay + h);
+                constraints.extend([
+                    Constraint::Horizontal(a, p1),
+                    Constraint::Horizontal(p3, p2),
+                    Constraint::Vertical(a, p3),
+                    Constraint::Vertical(p1, p2),
+                    Constraint::Distance(a, p1, w),
+                    Constraint::Distance(a, p3, h),
+                ]);
+                anchor = (p2, (ax + w, ay + h));
+            }
+            1 => {
+                let shift = random.range(-1.0, 1.0);
+                let p1 = points.add(random, ax + w, ay);
+                let p2 = points.add(random, ax + w / 2.0 + shift, ay + h);
+                constraints.extend([
+                    Constraint::Horizontal(a, p1),
+                    Constraint::Distance(a, p1, w),
+                    Constraint::Distance(p1, p2, (w / 2.0 - shift).hypot(h)),
+                    Constraint::Distance(p2, a, (w / 2.0 + shift).hypot(h)),
+                ]);
+                anchor = (p2, (ax + w / 2.0 + shift, ay + h));
+            }
+            _ => {
+                let r = w / 2.0;
+                let rim = points.add(random, ax + r, ay);
+                let radius = points.handles.add_scalar(r);
+                radius_handles.push(radius);
+                radii.push(random.range(-0.3, 0.3) + r);
+                constraints.extend([
+                    Constraint::PointAtRadius {
+                        center: a,
+                        point: rim,
+                        radius,
+                    },
+                    Constraint::ScalarValue(radius, r),
+                    Constraint::Horizontal(a, rim),
+                ]);
+                anchor = (rim, (ax + r, ay));
+            }
+        }
+    }
+    for _ in 0..1 + random.below(2) {
+        let count = points.added.len();
+        let (i, j) = (random.below(count), random.below(count));
+        if i == j {
+            continue;
+        }
+        let (p, q) = (points.added[i], points.added[j]);
+        let (a, b) = (points.exact[i], points.exact[j]);
+        let distance = (b.0 - a.0).hypot(b.1 - a.1);
+        constraints.push(match random.below(4) {
+            0 => Constraint::Distance(p, q, distance),
+            1 => Constraint::Distance(p, q, distance * random.range(0.8, 1.2)),
+            2 => Constraint::Horizontal(p, q),
+            _ => match radius_handles.first() {
+                Some(&radius) => Constraint::ScalarValue(radius, random.range(1.0, 3.0)),
+                None => Constraint::Vertical(p, q),
+            },
+        });
+    }
+    Generated {
+        points: points.start,
+        radii,
+        constraints,
+    }
+}
+
+#[test]
+fn removing_the_named_constraints_leaves_a_sketch_that_solves_without_repeats() {
+    let mut random = Random::new(0x5eed_c0f1);
+    let mut named_cases = 0;
+    for case in 0..300 {
+        let generated = over_defined(&mut random);
+        let sys = generated.build(&[]);
+        let named = sys.conflicts(&every(&sys), &[]);
+        if named.is_empty() {
+            continue;
+        }
+        named_cases += 1;
+        let mut rest = generated.build(&named);
+        assert_eq!(
+            rest.solve().status,
+            SolveStatus::Converged,
+            "case {case} named {named:?}"
+        );
+        assert_ne!(
+            rest.analyze(),
+            ConstraintState::Redundant,
+            "case {case} named {named:?}"
+        );
+    }
+    assert!(
+        named_cases > 100,
+        "only {named_cases} cases named conflicts"
+    );
 }

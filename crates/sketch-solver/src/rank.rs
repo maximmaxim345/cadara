@@ -1,0 +1,301 @@
+//! Numerical rank and null space of sparse matrices.
+
+use crate::sparse::Symbolic;
+
+/// A sparse row as `(column, value)` by ascending column.
+type Row = Vec<(usize, f64)>;
+
+/// Inverse iteration steps that estimate the smallest singular value at most.
+const ITERATIONS: usize = 30;
+/// Relative change of the estimate at which inverse iteration stops.
+const SETTLED: f64 = 1e-3;
+
+/// The sparse triangular factor `R` of a QR decomposition, the columns that add no rank left without a row.
+#[derive(Debug, Clone)]
+pub struct Triangular {
+    /// Position of each column.
+    position: Vec<usize>,
+    /// The row of `R` pivoting on each position, its entries by ascending position starting at the pivot.
+    pivots: Vec<Option<Row>>,
+    /// Number of columns, positions from here on hold retired columns, which never pivot.
+    columns: usize,
+}
+
+impl Triangular {
+    /// Reduces `rows`, each a list of `(column, value)` over `columns` columns, revealing its rank at `tolerance`.
+    ///
+    /// The columns that add no rank are left without a row, so the columns kept have no singular value within `tolerance` of zero.
+    #[must_use]
+    pub fn new(columns: usize, rows: &[Row], tolerance: f64) -> Self {
+        let cliques: Vec<Vec<usize>> = rows
+            .iter()
+            .map(|row| row.iter().map(|&(c, _)| c).collect())
+            .collect();
+        let symbolic = Symbolic::new(columns, cliques.iter().map(Vec::as_slice));
+        let mut reduced = Self::reduce(symbolic.position().to_vec(), rows, tolerance);
+        while let Some(column) = reduced.weakest(tolerance) {
+            reduced.retire(column, tolerance);
+        }
+        reduced
+    }
+
+    /// Rotates `rows` into triangular form with each column at its `position`, leaving a column without a row only where every lead it gets is within `tolerance` of zero.
+    fn reduce(position: Vec<usize>, rows: &[Row], tolerance: f64) -> Self {
+        let columns = position.len();
+        let mut reduced = Self {
+            position,
+            pivots: vec![None; columns],
+            columns,
+        };
+        let mut ordered: Vec<Row> = rows
+            .iter()
+            .map(|row| {
+                let mut row: Row = row
+                    .iter()
+                    .filter(|(_, v)| *v != 0.0)
+                    .map(|&(c, v)| (reduced.position[c], v))
+                    .collect();
+                row.sort_unstable_by_key(|&(at, _)| at);
+                row
+            })
+            .collect();
+        ordered.sort_by_key(|row| row.first().map_or(usize::MAX, |&(at, _)| at));
+        for row in ordered {
+            reduced.merge(row, tolerance);
+        }
+        reduced
+    }
+
+    /// Rotates `row` into the pivots until it pivots itself or vanishes, dropping leads within `tolerance` of zero that nothing pivots on.
+    fn merge(&mut self, mut row: Row, tolerance: f64) {
+        while let Some(&(at, lead)) = row.first() {
+            match self.pivots.get_mut(at).and_then(Option::as_mut) {
+                Some(pivot) => {
+                    let (rotated, rest) = rotate(pivot, &row, lead);
+                    *pivot = rotated;
+                    row = rest;
+                }
+                None if at < self.columns && lead.abs() > tolerance => {
+                    self.pivots[at] = Some(row);
+                    return;
+                }
+                None => {
+                    row.remove(0);
+                }
+            }
+        }
+    }
+
+    /// Moves `column` after all others without a row, merging its pivot row again.
+    fn retire(&mut self, column: usize, tolerance: f64) {
+        let from = self.position[column];
+        let to = self.pivots.len();
+        self.pivots.push(None);
+        self.position[column] = to;
+        for row in self.pivots.iter_mut().flatten() {
+            if let Ok(at) = row.binary_search_by_key(&from, |&(p, _)| p) {
+                let (_, value) = row.remove(at);
+                row.push((to, value));
+            }
+        }
+        if let Some(row) = self.pivots[from].take() {
+            self.merge(row, tolerance);
+        }
+    }
+
+    /// The column a singular value of the kept columns within `tolerance` of zero leans on most, found by inverse iteration.
+    fn weakest(&self, tolerance: f64) -> Option<usize> {
+        let mut count = 0_u32;
+        let mut x: Vec<f64> = (0..self.pivots.len())
+            .map(|at| {
+                if self.pivots[at].is_none() {
+                    return 0.0;
+                }
+                count += 1;
+                (f64::from(count - 1) * 0.618_033_988_749_895).fract() - 0.5
+            })
+            .collect();
+        if count == 0 {
+            return None;
+        }
+        let mut estimate = f64::INFINITY;
+        for _ in 0..ITERATIONS {
+            let norm = x.iter().map(|v| v * v).sum::<f64>().sqrt();
+            for v in &mut x {
+                *v /= norm;
+            }
+            // R^T y = x, then R z = y, so z is (R^T R)^-1 x.
+            let mut y = x.clone();
+            self.solve_transposed(&mut y);
+            self.solve(&mut y);
+            let growth = y.iter().map(|v| v * v).sum::<f64>().sqrt();
+            let next = growth.sqrt().recip();
+            x = y;
+            let settled = (estimate - next).abs() <= SETTLED * next;
+            estimate = next;
+            if estimate <= tolerance || settled {
+                break;
+            }
+        }
+        (estimate <= tolerance).then(|| {
+            let (at, _) = x
+                .iter()
+                .enumerate()
+                .max_by(|a, b| a.1.abs().total_cmp(&b.1.abs()))
+                .expect("a kept column exists");
+            self.position
+                .iter()
+                .position(|&p| p == at)
+                .expect("every kept position belongs to a column")
+        })
+    }
+
+    /// Number of columns that add rank.
+    #[must_use]
+    pub fn rank(&self) -> usize {
+        self.pivots.iter().filter(|p| p.is_some()).count()
+    }
+
+    /// Solves `R^T y = x` in place over the positions with a row, by position.
+    fn solve_transposed(&self, y: &mut [f64]) {
+        for (i, row) in self.pivots.iter().enumerate() {
+            let Some(row) = row else { continue };
+            y[i] /= row[0].1;
+            let yi = y[i];
+            if yi == 0.0 {
+                continue;
+            }
+            for &(j, v) in &row[1..] {
+                if self.pivots[j].is_some() {
+                    y[j] = crate::mul_add(-v, yi, y[j]);
+                }
+            }
+        }
+    }
+
+    /// Solves `R z = y` in place over the positions with a row, by position.
+    fn solve(&self, y: &mut [f64]) {
+        for (i, row) in self.pivots.iter().enumerate().rev() {
+            let Some(row) = row else { continue };
+            let sum = row[1..]
+                .iter()
+                .filter(|&&(j, _)| self.pivots[j].is_some())
+                .fold(y[i], |sum, &(j, v)| crate::mul_add(-v, y[j], sum));
+            y[i] = sum / row[0].1;
+        }
+    }
+
+    /// An orthonormal basis of the null space, one vector per column that adds no rank, indexed by column.
+    #[must_use]
+    pub fn null_space(&self) -> Vec<Vec<f64>> {
+        let n = self.pivots.len();
+        let spanning: Vec<Vec<f64>> = self
+            .position
+            .iter()
+            .filter(|&&d| self.pivots[d].is_none())
+            .map(|&d| {
+                let mut by_position = vec![0.0; n];
+                by_position[d] = 1.0;
+                for at in (0..n).rev() {
+                    let Some(row) = &self.pivots[at] else {
+                        continue;
+                    };
+                    let sum = row[1..].iter().fold(0.0_f64, |sum, &(k, v)| {
+                        crate::mul_add(v, by_position[k], sum)
+                    });
+                    by_position[at] = -sum / row[0].1;
+                }
+                let norm = by_position.iter().map(|v| v * v).sum::<f64>().sqrt();
+                self.position
+                    .iter()
+                    .map(|&p| by_position[p] / norm)
+                    .collect()
+            })
+            .collect();
+        orthonormal(&spanning)
+    }
+}
+
+/// An orthonormal basis of the span of the independent `vectors`, as `B R^-1` for the triangular factor `R` of `B`.
+fn orthonormal(vectors: &[Vec<f64>]) -> Vec<Vec<f64>> {
+    let Some(n) = vectors.first().map(Vec::len) else {
+        return Vec::new();
+    };
+    let rows: Vec<Row> = (0..n)
+        .map(|c| {
+            vectors
+                .iter()
+                .enumerate()
+                .filter(|(_, v)| v[c] != 0.0)
+                .map(|(k, v)| (k, v[c]))
+                .collect()
+        })
+        .collect();
+    let mut count = vec![0_usize; vectors.len()];
+    for &(k, _) in rows.iter().flatten() {
+        count[k] += 1;
+    }
+    // Sparsest vectors first keeps the fill low, where a minimum degree order of their nearly dense overlaps costs more than the rotations.
+    let mut order: Vec<usize> = (0..vectors.len()).collect();
+    order.sort_by_key(|&k| (count[k], k));
+    let mut position = vec![0; order.len()];
+    for (at, &k) in order.iter().enumerate() {
+        position[k] = at;
+    }
+    let factor = Triangular::reduce(position, &rows, 0.0);
+    let mut basis = vec![vec![0.0; n]; vectors.len()];
+    let mut y = vec![0.0; vectors.len()];
+    for (c, row) in rows.iter().enumerate() {
+        y.fill(0.0);
+        for &(k, v) in row {
+            y[factor.position[k]] = v;
+        }
+        factor.solve_transposed(&mut y);
+        for (at, &v) in y.iter().enumerate() {
+            basis[at][c] = v;
+        }
+    }
+    basis
+        .into_iter()
+        .zip(&factor.pivots)
+        .filter(|(_, pivot)| pivot.is_some())
+        .map(|(vector, _)| vector)
+        .collect()
+}
+
+/// The pivot row and `row` after the rotation that zeroes the lead of `row`, the row without its lead.
+fn rotate(pivot: &[(usize, f64)], row: &[(usize, f64)], lead: f64) -> (Row, Row) {
+    let radius = pivot[0].1.hypot(lead);
+    let (cos, sin) = (pivot[0].1 / radius, lead / radius);
+    let mut top = Vec::with_capacity(pivot.len() + row.len());
+    let mut bottom = Vec::with_capacity(pivot.len() + row.len());
+    let (mut on_pivot, mut on_row) = (pivot.iter().peekable(), row.iter().peekable());
+    loop {
+        let (at, upper, lower) = match (on_pivot.peek(), on_row.peek()) {
+            (Some(&&(a, upper)), Some(&&(b, lower))) if a == b => {
+                on_pivot.next();
+                on_row.next();
+                (a, upper, lower)
+            }
+            (Some(&&(a, upper)), Some(&&(b, _))) if a < b => {
+                on_pivot.next();
+                (a, upper, 0.0)
+            }
+            (Some(&&(a, upper)), None) => {
+                on_pivot.next();
+                (a, upper, 0.0)
+            }
+            (_, Some(&&(b, lower))) => {
+                on_row.next();
+                (b, 0.0, lower)
+            }
+            (None, None) => break,
+        };
+        top.push((at, crate::mul_add(cos, upper, sin * lower)));
+        if at != pivot[0].0 {
+            bottom.push((at, crate::mul_add(-sin, upper, cos * lower)));
+        }
+    }
+    top[0].1 = radius;
+    (top, bottom)
+}

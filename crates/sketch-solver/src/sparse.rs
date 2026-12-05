@@ -84,6 +84,12 @@ impl Symbolic {
         }
     }
 
+    /// Elimination position of each variable.
+    #[must_use]
+    pub fn position(&self) -> &[usize] {
+        &self.position
+    }
+
     /// Number of stored entries, the length of the values [`Symbolic::factor`] takes.
     #[must_use]
     pub const fn entries(&self) -> usize {

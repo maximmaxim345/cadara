@@ -2,8 +2,9 @@
 
 use std::cell::Cell;
 
-use nalgebra::{DMatrix, DVector};
+use nalgebra::DVector;
 
+use crate::rank::Triangular;
 use crate::solve::{identity, SolveStatus, TOLERANCE};
 use crate::system::{PointDef, PointHandle, System};
 use crate::Constraint;
@@ -302,8 +303,8 @@ impl Part<'_> {
         if free.is_empty() || sys.constraints.is_empty() {
             return Some(false);
         }
-        let rows = sys.residual_vector().len();
-        Some(sys.numeric_jacobian(&free, rows).rank(RANK_TOLERANCE) < rows)
+        let rows = sys.jacobian_rows(&free);
+        Some(Triangular::new(free.len(), &rows, RANK_TOLERANCE).rank() < rows.len())
     }
 
     /// The constraints the over definition shows in and where the solve ended, `None` while the system without the `dropped` ones isn't over defined.
@@ -321,20 +322,19 @@ impl Part<'_> {
                 return None;
             }
             let m = owners.len();
-            let mut square = DMatrix::zeros(m, free.len().max(m));
-            square
-                .columns_mut(0, free.len())
-                .copy_from(&sys.numeric_jacobian(&free, m));
-            let svd = square.svd(true, false);
-            let u = svd.u.expect("the decomposition was asked for U");
-            let null: Vec<usize> = (0..svd.singular_values.len())
-                .filter(|&k| svd.singular_values[k] <= RANK_TOLERANCE)
-                .collect();
+            let mut columns = vec![Vec::new(); free.len()];
+            for (row, entries) in sys.jacobian_rows(&free).into_iter().enumerate() {
+                for (col, value) in entries {
+                    columns[col].push((row, value));
+                }
+            }
+            // Rows the others repeat combine to zero along the null space of the transpose.
+            let null = Triangular::new(m, &columns, RANK_TOLERANCE).null_space();
             if null.is_empty() {
                 return None;
             }
             (0..m)
-                .filter(|&row| null.iter().any(|&k| u[(row, k)].abs() > 1e-6))
+                .filter(|&row| null.iter().any(|n| n[row].abs() > 1e-6))
                 .collect()
         } else {
             let gap = residuals.iter().fold(0.0_f64, |most, r| most.max(r.abs()));

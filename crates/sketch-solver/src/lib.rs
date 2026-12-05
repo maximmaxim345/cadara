@@ -31,6 +31,8 @@
 mod conflicts;
 mod constraint;
 mod jacobian;
+#[doc(hidden)]
+pub mod rank;
 mod solve;
 #[doc(hidden)]
 pub mod sparse;

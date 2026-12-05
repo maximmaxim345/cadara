@@ -1,8 +1,9 @@
 //! Damped least-squares (Levenberg-Marquardt) solving.
 
 use crate::jacobian::{Metric, Normal, Structure};
+use crate::rank::Triangular;
 use crate::system::{PointDef, PointHandle, ScalarHandle, System};
-use nalgebra::{DMatrix, DVector};
+use nalgebra::DVector;
 
 /// Outcome of a [`System::solve`] run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -69,6 +70,8 @@ pub enum Kept {
 pub const TOLERANCE: f64 = 1e-10;
 const MAX_ITERATIONS: usize = 200;
 const STAGES: u32 = 8;
+/// Singular values up to this count as zero for rank and freedom, and the QR reads ones up to about twice it as zero too.
+const SINGULAR: f64 = 1e-8;
 /// Weight of moving a variable against changing a kept quantity.
 const MOVE_WEIGHT: f64 = 1e-2;
 
@@ -205,9 +208,9 @@ impl System {
         if sys.constraints.is_empty() {
             return ConstraintState::UnderConstrained { dof: free.len() };
         }
-        let residual_count = sys.residual_vector().len();
-        let jacobian = sys.numeric_jacobian(&free, residual_count);
-        let rank = jacobian.rank(1e-8);
+        let rows = sys.jacobian_rows(&free);
+        let residual_count = rows.len();
+        let rank = Triangular::new(free.len(), &rows, SINGULAR).rank();
         let dof = free.len() - rank;
         if dof > 0 {
             ConstraintState::UnderConstrained { dof }
@@ -225,28 +228,18 @@ impl System {
         let mut vars = sys.frozen.clone();
         let free = sys.free_slots();
         // Directions the free variables can still move in together.
-        let mut null: Vec<Vec<f64>> = (0..free.len())
-            .map(|col| {
-                (0..free.len())
-                    .map(|i| f64::from(u8::from(i == col)))
-                    .collect()
-            })
-            .collect();
-        if !free.is_empty() && !sys.constraints.is_empty() {
-            let residual_count = sys.residual_vector().len();
-            let jacobian = sys.numeric_jacobian(&free, residual_count);
-            // Zero rows keep the decomposition square so it spans the whole null space.
-            let rows = residual_count.max(free.len());
-            let mut square = DMatrix::zeros(rows, free.len());
-            square.rows_mut(0, residual_count).copy_from(&jacobian);
-            let svd = square.svd(false, true);
-            if let Some(v_t) = &svd.v_t {
-                null = (0..svd.singular_values.len())
-                    .filter(|&k| svd.singular_values[k] < 1e-8)
-                    .map(|k| v_t.row(k).iter().copied().collect())
-                    .collect();
-            }
-        }
+        let null: Vec<Vec<f64>> = if free.is_empty() || sys.constraints.is_empty() {
+            (0..free.len())
+                .map(|col| {
+                    (0..free.len())
+                        .map(|i| f64::from(u8::from(i == col)))
+                        .collect()
+                })
+                .collect()
+        } else {
+            let rows = sys.jacobian_rows(&free);
+            Triangular::new(free.len(), &rows, SINGULAR).null_space()
+        };
         for (col, &slot) in free.iter().enumerate() {
             vars[slot] = null.iter().all(|n| n[col].abs() < 1e-6);
         }
@@ -387,22 +380,6 @@ impl System {
             }
         }
         metric
-    }
-
-    /// Central-difference Jacobian over the free variables, evaluating only the constraints that read each one.
-    pub(crate) fn numeric_jacobian(&mut self, free: &[usize], m: usize) -> DMatrix<f64> {
-        let structure = Structure::new(self, free);
-        let values = self.sparse_jacobian(free, &structure);
-        let mut jacobian = DMatrix::zeros(m, free.len());
-        for (block, values) in structure.blocks.iter().zip(&values) {
-            let width = block.columns.len();
-            for r in 0..block.rows {
-                for (x, &col) in block.columns.iter().enumerate() {
-                    jacobian[(block.first_row + r, col)] = values[r * width + x];
-                }
-            }
-        }
-        jacobian
     }
 }
 

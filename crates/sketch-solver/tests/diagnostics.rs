@@ -52,3 +52,39 @@ fn only_dimensioned_corners_are_determined() {
     assert!(determined.point(p0) && determined.point(p1));
     assert!(!determined.point(p2) && !determined.point(p3));
 }
+
+#[test]
+fn circles_tangent_at_a_shared_rim_point_keep_both_radii_free() {
+    let mut sys = System::new();
+    let origin = sys.add_fixed_point(0.0, 0.0);
+    let p1 = sys.add_point(-53.173_509_026_021_97, -61.647_627_056_332_944);
+    let p2 = sys.add_point(-16.421_164_566_963_583, -61.647_413_326_621_816);
+    let p3 = sys.add_point(-26.513_584_535_325_97, -61.647_439_572_287_93);
+    let r1 = sys.add_scalar(26.659_924_491_341_666);
+    let r2 = sys.add_scalar(10.092_419_968_339_387);
+    sys.constrain(Constraint::PointAtRadius {
+        center: p1,
+        point: p3,
+        radius: r1,
+    });
+    sys.constrain(Constraint::PointAtRadius {
+        center: p2,
+        point: p3,
+        radius: r2,
+    });
+    sys.constrain(Constraint::TangentCircles {
+        c1: p1,
+        r1,
+        c2: p2,
+        r2,
+        internal: false,
+    });
+    sys.constrain(Constraint::HorizontalDistance(
+        origin,
+        p2,
+        -16.421_164_566_963_583,
+    ));
+    let determined = sys.determined();
+    assert!(!determined.scalar(r1));
+    assert!(!determined.scalar(r2));
+}

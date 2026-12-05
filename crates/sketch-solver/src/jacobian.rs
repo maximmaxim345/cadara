@@ -176,4 +176,25 @@ impl System {
         }
         values
     }
+
+    /// The rows of the Jacobian over `free` as `(column, derivative)` lists.
+    pub(crate) fn jacobian_rows(&mut self, free: &[usize]) -> Vec<Vec<(usize, f64)>> {
+        let structure = Structure::new(self, free);
+        let values = self.sparse_jacobian(free, &structure);
+        let mut rows = Vec::new();
+        for (block, values) in structure.blocks.iter().zip(&values) {
+            let width = block.columns.len();
+            for r in 0..block.rows {
+                rows.push(
+                    block
+                        .columns
+                        .iter()
+                        .enumerate()
+                        .map(|(x, &col)| (col, values[r * width + x]))
+                        .collect(),
+                );
+            }
+        }
+        rows
+    }
 }

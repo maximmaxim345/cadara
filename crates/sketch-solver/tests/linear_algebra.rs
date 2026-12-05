@@ -2,6 +2,7 @@ mod common;
 
 use common::Random;
 use nalgebra::{DMatrix, DVector};
+use sketch_solver::rank::Triangular;
 use sketch_solver::sparse::Symbolic;
 
 type Row = Vec<(usize, f64)>;
@@ -114,4 +115,55 @@ fn sparse_cholesky_solves_like_a_dense_one_and_refuses_indefinite_matrices() {
         solved += 1;
     }
     assert!(solved > 150, "only {solved} cases compared");
+}
+
+#[test]
+fn rank_and_null_space_match_a_dense_svd_away_from_the_tolerance() {
+    let mut random = Random::new(0x5eed_9a4c);
+    let mut compared = 0;
+    for case in 0..400 {
+        let n = 1 + random.below(30);
+        let rows = sparse_rows(&mut random, n);
+        let jacobian = dense(&rows, n);
+        let tolerance = if case % 2 == 0 { 1e-8 } else { 1e-4 };
+        let mut square = DMatrix::zeros(rows.len().max(n), n);
+        square.rows_mut(0, rows.len()).copy_from(&jacobian);
+        let svd = square.svd(false, true);
+        let singular = &svd.singular_values;
+        if singular
+            .iter()
+            .any(|&s| s > tolerance / 30.0 && s < tolerance * 30.0)
+        {
+            continue;
+        }
+        let v_t = svd.v_t.expect("the decomposition was asked for V");
+        let mut reference = DMatrix::identity(n, n);
+        let mut rank = 0;
+        for k in 0..singular.len() {
+            if singular[k] > tolerance {
+                let v = v_t.row(k).transpose();
+                reference -= &v * v.transpose();
+                rank += 1;
+            }
+        }
+        let reduced = Triangular::new(n, &rows, tolerance);
+        assert_eq!(reduced.rank(), rank, "case {case}");
+        let null = reduced.null_space();
+        assert_eq!(null.len(), n - rank, "case {case}");
+        let basis = DMatrix::from_fn(n, null.len(), |r, c| null[c][r]);
+        let gram = basis.transpose() * &basis;
+        let orthogonality = (gram - DMatrix::identity(null.len(), null.len())).amax();
+        assert!(
+            orthogonality < 1e-8,
+            "case {case}: basis off by {orthogonality}"
+        );
+        let projector = &basis * basis.transpose();
+        let difference = (projector - reference).amax();
+        assert!(
+            difference < 1e-6,
+            "case {case}: projector off by {difference}"
+        );
+        compared += 1;
+    }
+    assert!(compared > 200, "only {compared} cases compared");
 }
