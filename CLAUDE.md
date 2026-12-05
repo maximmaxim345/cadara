@@ -1332,7 +1332,9 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   value, Enter with nothing typed finishes the dialog (the sketch stays
   open), Tab moves typing to the step's next number (after the last to the
   first). Enter, Tab and leaving the field frame like the value box. Esc
-  reverts the draft to where typing started, leaving no undo step. A menu,
+  reverts the draft to where typing started, leaving no undo step, or,
+  when the draft changed otherwise since (a pick), puts back only the
+  number as its own undo step. A menu,
   the pick list or the Delete parameter confirm keeps digits and Enter
   from the draft. In sketch mode a digit nothing takes shows what to do
   ("Pick what to dimension first", `PartWorkspace::drop_sketch_typing`).

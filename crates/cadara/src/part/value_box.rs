@@ -264,6 +264,7 @@ impl PartWorkspace {
             history: draft.history.len(),
             in_box,
         });
+        self.draft_batch = None;
     }
 
     /// A digit, `.` or `-` typed outside text fields: replaces the number that takes typing with `text`,
@@ -343,7 +344,8 @@ impl PartWorkspace {
         true
     }
 
-    /// Esc while typing: reverts the draft to where typing started, leaving no undo step.
+    /// Esc while typing: puts the number back, reverting the draft to where typing started
+    /// without an undo step when nothing else changed since.
     pub(crate) fn cancel_typing(&mut self, cx: &mut Cx<'_>) {
         if self.cancel_polygon_typing(cx) {
             self.params.typing = None;
@@ -356,8 +358,12 @@ impl PartWorkspace {
         let Some(edit) = self.number_edit.take() else {
             return;
         };
-        let grown = Self::draft(&cx.read()).is_some_and(|d| d.history.len() > edit.history);
-        if grown {
+        let typed_steps =
+            Self::draft(&cx.read()).map_or(0, |d| d.history.len().saturating_sub(edit.history));
+        let only_typed = typed_steps == 0
+            || (typed_steps == 1
+                && self.draft_batch == Some(crate::part::draft::DraftBatch::Number(edit.number)));
+        if only_typed {
             Self::commit_session(
                 cx,
                 modeling_module::session_data::SessionChange::RevertDraft(edit.history),
