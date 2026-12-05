@@ -34,7 +34,7 @@ impl MeshBuffers {
             .flat_map(|polyline| Segment::polyline(polyline, Stroke::Edge.width()))
             .collect();
         let edges = StrokeBuffer::build(device, [(Stroke::Edge, segments.clone())]);
-        let normals = triangle_side_normals(mesh);
+        let normals = side_normals(mesh, &segments);
         let edge_segments = segments
             .into_iter()
             .map(|segment| {
@@ -71,17 +71,24 @@ fn side_key(a: glam::Vec3, b: glam::Vec3) -> SideKey {
     }
 }
 
-/// The outward normals of the triangles on each side of every triangle
-/// side. Edge polylines run through the triangulation's own points, so
-/// their segments share these sides.
-fn triangle_side_normals(mesh: &RichMesh) -> std::collections::HashMap<SideKey, Vec<glam::Vec3>> {
-    let mut normals: std::collections::HashMap<SideKey, Vec<glam::Vec3>> =
-        std::collections::HashMap::new();
+/// The outward normals of the triangles on each side of every segment.
+/// Edge polylines run through the triangulation's own points, so their
+/// segments share the triangles' sides.
+fn side_normals(
+    mesh: &RichMesh,
+    segments: &[Segment],
+) -> std::collections::HashMap<SideKey, Vec<glam::Vec3>> {
+    let mut normals: std::collections::HashMap<SideKey, Vec<glam::Vec3>> = segments
+        .iter()
+        .map(|segment| (side_key(segment.a, segment.b), Vec::new()))
+        .collect();
     for triangle in mesh.mesh.indices.as_chunks::<3>().0 {
         let [a, b, c] = triangle.map(|i| mesh.mesh.vertices[i as usize].pos);
         let normal = (b - a).cross(c - a);
         for (from, to) in [(a, b), (b, c), (c, a)] {
-            normals.entry(side_key(from, to)).or_default().push(normal);
+            if let Some(beside) = normals.get_mut(&side_key(from, to)) {
+                beside.push(normal);
+            }
         }
     }
     normals
