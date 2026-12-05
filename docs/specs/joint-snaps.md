@@ -4,8 +4,8 @@ Scope: three snaps the Joint dialog adds to those of `joint-alignment.md`
 (snap frames, section 1) and the picking rule of `model_picks::snap_at`,
 and how a pin seats in its hole.
 
-Owner input: "joint edge endpoint and cylindrical face snaps" and q18 of
-2026-10-21: "A Revolute joint from a hole's top center to a pin's end
+Input: "joint edge endpoint and cylindrical face snaps" and a test
+report: "A Revolute joint from a hole's top center to a pin's end
 center seats the pin on the plate, not in the hole, only an Offset found
 by trial puts it in. A hint or a snap along the hole axis would help
 newcomers."

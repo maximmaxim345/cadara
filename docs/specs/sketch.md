@@ -123,7 +123,7 @@ In sketch mode the header replaces the Document and Create groups with:
   lives in the dialog title ("Sketch 2"), finishing is the dialog's `Finish`
   (Enter with nothing typed stays in the sketch), abandoning is `Cancel`.
   Onshape uses the same dialog with check and cross. This follows the
-  owner's extrude.png pattern instead of Fusion's "Finish Sketch" toolbar
+  extrude.png mockup's pattern instead of Fusion's "Finish Sketch" toolbar
   button.
 - Constrain buttons are never greyed just because nothing is selected. They
   are greyed only when the current selection cannot start that constraint
@@ -211,7 +211,7 @@ Constraint first (S empty):
 8. Click empty canvas: no change (P is kept), so a sloppy click never loses
    picks. The one exception is placing a Dimension (section 4).
 9. When P becomes complete, the constraint is created (one undo entry), P is
-   cleared and A disarms. It does not stay armed. The owner calls sticky tools
+   cleared and A disarms. It does not stay armed. Sticky tools feel
    janky, and this matches the drawing tools deactivating after one shape.
    Dimension armed with S empty is the exception and stays armed (section 4).
 10. Horizontal/Vertical/Equal with constraint first complete at the minimum
@@ -297,7 +297,7 @@ the constraints that cause it, so nobody searches the whole sketch.
 
 ## 4. The ruler and dimensions
 
-Goal from the owner: selecting anything dimensionable shows a measurement you
+Goal: selecting anything dimensionable shows a measurement you
 can turn into a dimension in one step. Closest conventions: Shapr3D shows the
 measurement on selection, Fusion and SolidWorks infer the dimension type from
 the picked entities.
@@ -394,7 +394,7 @@ and then the distance values of the sketch's offsets:
 
 ## 5. Constraint glyphs
 
-Owner complaint: glyphs are always visible and not connected to what they
+Complaint: glyphs are always visible and not connected to what they
 constrain. Convention chosen: Onshape (glyphs appear with the geometry they
 belong to) plus Fusion's "Show constraints" toggle.
 
@@ -794,11 +794,11 @@ selection and DOF count.
 
 ## Decisions
 
-The owner accepted every recommendation below on 2026-09-28.
+Every recommendation below was accepted.
 
 1. Sketch dialog footer: `Accept` or `Finish`? Recommendation: `Accept`, the
    same words as every feature dialog, since the sketch is a draft like any
-   other feature. Changed on 2026-11-29 for the sketch only: a sketch reads
+   other feature. Changed later for the sketch only: a sketch reads
    `Finish` (the suggestion bar's tile, the phone's bottom row and the sketch
    dialog's footer), every other dialog keeps `Cancel` and `Accept`.
 2. Undo inside an open sketch draft: step back one sketch edit, or cancel the
@@ -811,10 +811,10 @@ The owner accepted every recommendation below on 2026-09-28.
    does)? Recommendation: phase 2, as `Accept and extrude` in the dialog, to
    keep "Create tools disabled while a draft is open" intact.
 5. Glyphs default hidden conflicts with Fusion, where they show by default.
-   Recommendation: follow the owner (hover-driven), the toggle serves Fusion
+   Recommendation: hover-driven, the toggle serves Fusion
    users.
 
-### Locking a tool (2026-11-29)
+### Locking a tool
 
 Builds the "later" of decision 3, rule 9 stays.
 

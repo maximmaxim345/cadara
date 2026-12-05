@@ -86,7 +86,7 @@ side by side, which is what makes "inserting at the cursor" readable.
   text "Click a plane, then Sketch" ("Tap" after a finger) in `DISABLED_INK`.
 
 Convention: rollback marker (Fusion 360 timeline marker, SolidWorks rollback
-bar), drawn vertically as the owner's mockup does.
+bar), drawn vertically as the mockup does.
 
 ## Row anatomy and states
 
@@ -398,7 +398,7 @@ New debug messages needed: `msg rename:<n>` (start inline rename of step n),
 
 ## Decisions
 
-The owner accepted every recommendation below on 2026-09-28.
+Every recommendation below was accepted.
 
 1. Should the eye on sketches be shown always or only when hidden and on hover?
    Recommendation: always, as drawn in `modeling.png`.

@@ -346,7 +346,7 @@ releasefillet:<n>` and `msg delfillet:<n>` act on the sketch's n-th fillet.
 2. Several corners in one dialog are one fillet sharing one value, deleted
    and taken control of together: one Radius dimension and Equal on the
    other arcs, like Fusion's sketch fillet.
-3. A fillet is a unit of the sketch (the owner's request, Fusion's sketch
+3. A fillet is a unit of the sketch (as requested, Fusion's sketch
    fillet is plain geometry). Take control gives Fusion's plain result.
 4. Values live in dimensions, so the pill and the dialog stay one value and
    parameters work unchanged. A pattern-like value in the record was

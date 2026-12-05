@@ -1,7 +1,6 @@
 # Drag to constrain: automatic constraints and driven dimensions
 
-Status: accepted by the manager on 2026-10-15 on the owner's behalf (the
-owner may still adjust it), with the open questions decided as recommended.
+Status: accepted, with the open questions decided as recommended.
 
 Scope: constraints a point drag adds when it snaps, automatic constraints
 that break when a drag pulls clearly away, how they differ from user
@@ -13,26 +12,25 @@ rulers and dimensions), `sketch-patterns.md` (copies are dependent solver
 points), the draft checkpoints of `saved-format.md` (one change per drag),
 and `refactor/sketch-tools` (phase 4, see section 9).
 
-Owner input (2026-10-10): "dragging into a snap should add the inferred
-constraint, and dragging away again should remove it without feeling
-clunky". Accepted the same day: automatic constraints that break past about
-15 px, user constraints never break. Decided for the dimension repro (5 x 5
-square, two side dimensions, a 10 mm diagonal): an over defining dimension
-is stored as a driven dimension in one change, showing the measured value.
-Merged conflicts keep the red marking.
+Input: "dragging into a snap should add the inferred constraint, and
+dragging away again should remove it without feeling clunky". Accepted:
+automatic constraints that break past about 15 px, user constraints never
+break. Decided for the dimension repro (5 x 5 square, two side dimensions,
+a 10 mm diagonal): an over defining dimension is stored as a driven
+dimension in one change, showing the measured value. Merged conflicts keep
+the red marking.
 
-Revised 2026-10-19 by the manager on the owner's behalf, after the owner
-found drags that latch and never let go and others that never latch: a snap
-catches in the zone drawing uses, holds only a small margin past it instead
-of up to 15 px, directions are judged by angle at every length and zoom
-and capped at the point zones in a drag, a point snap wins over the curve
-or axis snap P rides, and release stores only the snaps the cursor is in
-the catch zone of.
+Revised after drags were found that latch and never let go and others that
+never latch: a snap catches in the zone drawing uses, holds only a small
+margin past it instead of up to 15 px, directions are judged by angle at
+every length and zoom and capped at the point zones in a drag, a point snap
+wins over the curve or axis snap P rides, and release stores only the snaps
+the cursor is in the catch zone of.
 
-Revised 2026-10-20 on the owner's decisions: automatic attachments carry
-one way (what snapped follows what it snapped onto, never back), a held
-key or a dialog switch turns snapping off, a click on an automatic glyph
-offers Keep and Remove, and release stores only snaps held for 120 ms.
+Decided later: automatic attachments carry one way (what snapped follows
+what it snapped onto, never back), a held key or a dialog switch turns
+snapping off, a click on an automatic glyph offers Keep and Remove, and
+release stores only snaps held for 120 ms.
 
 ## Today
 
@@ -60,7 +58,7 @@ offers Keep and Remove, and release stores only snaps held for 120 ms.
   copies left out) through `edit_sketch`, one `CheckpointDraft`, so one drag
   is already one undo step inside the draft.
 - `add_constraints_placed` refuses an addition that `classify_addition`
-  calls `Conflicts`, `Implied` or `Inconsistent`, so the owner's diagonal
+  calls `Conflicts`, `Implied` or `Inconsistent`, so the repro's diagonal
   dimension shows "conflict" and is gone.
 
 ## 1. What a drag can add
@@ -219,7 +217,7 @@ P. It is measured in logical pixels, so it means the same at every zoom.
 - Breaking: when an automatic constraint holds P back from the cursor, the
   drag finds it among the tentative constraints, then the stored automatic
   ones on P or on an entity using P, then those on the other ends of the
-  lines through P (decided 2026-10-16), at most eight. Each gets a trial
+  lines through P, at most eight. Each gets a trial
   solve without it, and the one whose removal shrinks the gap most is the
   holder, if its removal at least halves the gap. A stored holder breaks
   once the gap passes its hold zone: the zone of its kind on P or its
@@ -250,8 +248,7 @@ P. It is measured in logical pixels, so it means the same at every zoom.
   they leave free (section 5) and the gap just grows.
 - Snaps and breaks are judged with the far end held still of every line
   through P whose direction an automatic constraint sets (stored or
-  tentative), in the trial solves and in the hold and break test (decided
-  2026-10-16). The line or curve an automatic Parallel, Perpendicular or
+  tentative), in the trial solves and in the hold and break test. The line or curve an automatic Parallel, Perpendicular or
   Tangent sets such a line against holds still too, unless it snapped onto
   P's geometry by that Tangent, and an arc through P keeps its other end. So an automatic Horizontal on a free line breaks when its
   end is pulled up past its hold zone. Lines held by user constraints are
@@ -323,8 +320,7 @@ with the notice "Horizontal kept". So does applying one that automatic
 constraints only imply: a Symmetric of the other corner pair keeps the
 snapped one (`sketch_solve::implying_automatic`), the notice naming what
 it kept. Geometry first and constraint first both work. Clicking an automatic constraint's glyph selects it and shows Keep
-and Remove beside it (decided 2026-10-20, replacing the keep on click of
-2026-10-16), so coincident points and a point on the origin, which no
+and Remove beside it (replacing an earlier keep on click), so coincident points and a point on the origin, which no
 second pick can reach, can be kept or removed. An automatic Coincident
 shows a glyph for this. Selecting a glyph and pressing Delete removes an
 automatic constraint like any other.
@@ -390,7 +386,7 @@ call it driven, Onshape shows it as a reference).
 Created:
 - When the ruler converts (`sketch.md` section 4) the dimension is tried
   with its measured value. If `classify_addition` calls it `Implied` (it
-  takes no freedom, the owner's diagonal), it is added as driven right away:
+  takes no freedom, the repro's diagonal), it is added as driven right away:
   `AddConstraint` plus `SetDriven { driven: true }` plus its placement in one
   `edit_sketch` batch, one undo step. No value field opens, the notice says
   "Driven dimension: the sketch already defines this".
@@ -540,7 +536,7 @@ Each step in its own command file with a short sleep, coordinates from a
    unchanged.
 10. Rectangle from two clicks: its four `Horizontal` and `Vertical` are
     `user`.
-11. The owner's repro: 5 x 5 rectangle, two side dimensions, then the
+11. The repro: 5 x 5 rectangle, two side dimensions, then the
     diagonal between two opposite corners: `dump` shows a `driven`
     `Distance`, the DOF count is unchanged, `shot` shows "(7.07 mm)". Change
     a side dimension to 6: it shows "(7.81 mm)".
@@ -576,14 +572,14 @@ Each step in its own command file with a short sleep, coordinates from a
 
 ## Decided questions
 
-Decided on 2026-10-15 as recommended below.
+Decided as recommended below.
 
 
 1. Should automatic constraints stay breakable after reload and Finish, or
    become user constraints when the draft is accepted? Recommendation:
    stay breakable (section 2), so a sketch reopened later reacts to drags
    the same way. Fusion and Onshape have no such class, so either is new to
-   users, and keeping it is the one that matches the owner's "automatic
+   users, and keeping it is the one that matches the rule "automatic
    constraints break, user constraints never do".
 2. Should the Rectangle's sides be automatic, so a corner can be pulled into
    a trapezoid? Recommendation: no, they are the tool's shape (section 2).
@@ -591,9 +587,9 @@ Decided on 2026-10-15 as recommended below.
 3. Keeping an automatic constraint only by applying it again, or also a
    `Keep` action on its glyph? Recommendation: only applying it again in
    0.1. Glyphs have no menu yet, and the tooltip names the way. Changed
-   on 2026-10-16: a click on the glyph keeps it too, since coincident
+   later: a click on the glyph keeps it too, since coincident
    points can't be picked twice.
 4. A dimension whose typed value can't be reached: refuse (as specified) or
-   store it as driven? Recommendation: refuse. The owner's case (a dimension
+   store it as driven? Recommendation: refuse. The repro's case (a dimension
    the sketch already defines) becomes driven before any value is typed,
    and storing a value the geometry can't show would be confusing.

@@ -1,11 +1,10 @@
 # Fillet and Chamfer preview while picking edges
 
-Status: built, ships in 0.1 (owner, 2026-12-05).
+Status: built, ships in 0.1.
 
-Owner input: a newcomer on a tablet picked four edges for a Fillet and saw
+Input: a newcomer on a tablet picked four edges for a Fillet and saw
 the model stay sharp, with no green or red preview and no knob, until the
-dialog finished (newcomer test of 2026-11-29, tablet and touch, problem 4).
-Fusion shows the rounded result as soon as an edge is picked and keeps
+dialog finished. Fusion shows the rounded result as soon as an edge is picked and keeps
 picking on the original edges.
 
 ## What the user does and sees

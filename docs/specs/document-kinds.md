@@ -1,7 +1,6 @@
 # Document kinds, data and workspaces
 
-Status: accepted by the manager on 2026-10-14 on the owner's behalf (the
-owner may still adjust it), with the open questions decided as recommended.
+Status: accepted, with the open questions decided as recommended.
 Supersedes
 the earlier unified documents spec, changes `assembly.md`, `projects.md`
 and `saved-format.md` (see "Changes to older specs").
@@ -11,10 +10,9 @@ primary data, a separate assembly module (instances, joints, grounding,
 inline parts), inserts by `DataId`, inline parts and "Move to own document",
 the loop check, workspaces per module with tabs on data, the shared model
 cache, the interfaces editing in place needs, and the cut into branches for
-tracks A, B and C.
+groups A, B and C.
 
-Builds on: the owner's assembly decisions of 2026-10-11
-(`.claude/campaign/owner-notes-2026-10-11-user.md`), the `project` log and
+Builds on: the assembly decisions, the `project` log and
 views, `modeling-module` inserts and joints as they are today, drafts
 (`sketch.md`, `saved-format.md` section 7), `assembly.md` for the joint and
 manipulator UX that stays.
@@ -228,7 +226,7 @@ pub struct AssemblyUserData {
   placement fields). Move (M) is an edit draft of one instance's placement.
   Joint is a new or edit joint draft. Ground is a direct change, no draft.
 - Drafts never reach the log before Accept, Cancel leaves nothing, undo is
-  one step per draft, as the owner decided for drafts in collaboration.
+  one step per draft, as decided for drafts in collaboration.
 - Hidden instances are saved per user in `AssemblyUserData` and copied
   into the session when the assembly opens, like hidden parts.
 
@@ -668,13 +666,13 @@ Part tab:
   with "in Table" below, its title menu adds `Move to own document` and
   `Show assembly`. Rename renames the inline part.
 
-Debug driver messages (track A adds them with the UI): `newdoc[:folder]`
+Debug driver messages (group A adds them with the UI): `newdoc[:folder]`
 stays Part, `newassembly[:folder]`, `newpart` (inline, in the open
 assembly), `owndoc` (Move to own document for the active inline tab),
 `opendata:<n>` (the n-th data of the open document). `dump` lists the
 active data, its kind, instances with grounding and errors, and joints.
 
-## 6. Branches
+## 6. How it was built (branches)
 
 ### Shared types and who defines them first
 
@@ -692,7 +690,7 @@ active data, its kind, instances with grounding and errors, and joints.
 B and C never import anything A defines. A codes against B's and C's types
 once they are merged.
 
-### Track B (`project`, format)
+### Group B (`project`, format)
 
 - B1 `refactor/document-kinds` (M): kinds and primary data, per data undo
   scope, references and their queries, the `CLAUDE.md` principle. Call sites
@@ -702,7 +700,7 @@ once they are merged.
 - B2 `feat/inline-parts` core (S): `move_to_new_document`, the replay rules
   for missing data and documents.
 
-### Track C (`modeling-module`, `assembly-module`, `model-cache`, `modeling-workspace`)
+### Group C (`modeling-module`, `assembly-module`, `model-cache`, `modeling-workspace`)
 
 - C1 `feat/assembly-module` (L): the crate and its data, transactions,
   session and drafts, the build with joints and sub-assemblies, the solver,
@@ -727,7 +725,7 @@ once they are merged.
   `pick-fields` and `axis-plane-fields` as planned. `feat/joint-alignment`
   (phase 5) builds on the assembly module.
 
-### Track A (`cadara`)
+### Group A (`cadara`)
 
 - A1 `refactor/viewport-messages` and A2 `refactor/doc-state` (no spec,
   running).
@@ -787,7 +785,7 @@ the parts that don't need them.
 
 The unified documents spec (superseded, removed):
 - Options: B (one module with insert and joint steps) is replaced by a
-  separate assembly module, decided by the owner on 2026-10-11.
+  separate assembly module, as decided.
 - Types: `Insert` and `Joint` leave `ModelingOperation`, `Insert.source:
   DocumentId` becomes `Instance.source: DataId`, `PartRef` goes.
 - Walk: the part walk no longer places inserts or solves joints, the
@@ -836,7 +834,7 @@ The unified documents spec (superseded, removed):
 
 ## Decided questions
 
-Decided on 2026-10-14 as recommended below.
+Decided as recommended below.
 
 
 1. Where does the workspace UI code live in 0.1? Recommendation: the trait

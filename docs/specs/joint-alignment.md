@@ -1,7 +1,6 @@
 # Joint alignment: snap frames, edge and axis alignment, moving parts
 
-Status: accepted by the manager on 2026-10-15 on the owner's behalf (the
-owner may still adjust it), with the open questions decided as recommended.
+Status: accepted, with the open questions decided as recommended.
 
 Scope: what a joint snap is (origin and full orientation from stable
 names), edge and axis alignment, the joint axis and angle, which part
@@ -9,8 +8,8 @@ moves, face centers that don't drift, the freedom a jointed part has left
 for manipulator drags, the joint types of 0.1, and the solver changes in
 `assembly-module`. The core (`assembly-module`, snap geometry in
 `modeling-module`, candidates in `modeling-workspace`) is separate from the
-UI, which lives in the Assembly workspace (track A5, `feat/assembly-ui`,
-not built yet) and `feat/selection-handles`.
+UI, which lives in the Assembly workspace (`assembly.md`) and the
+selection handles (`ux-core.md` section 2).
 
 Builds on: `document-kinds.md` section 2 (the assembly module: instances,
 joints by instance and stable name, the build with groups and the
@@ -18,15 +17,15 @@ Levenberg-Marquardt solve), `assembly.md` section 3 (joint flow, snap
 markers, Rigid, Revolute, Slider), `naming.md` (every face, edge and vertex
 has a name, vertices as `VertexOf`).
 
-Owner input: joints feel weak (2026-10-10, `test.cadara` "Untitled 2"): two
-edges on one line failed, the joint angle did not work, there is no edges
-collinear mate. 2026-10-11: inserted parts show the manipulator on
-selection, drags edit the placement in place (no move steps), jointed parts
-move only along their remaining freedom. Branch plan phase 5: edge and axis
-alignment, snap frames and the angle axis drawn, moving and fixed from the
-grounded state, face center snaps that don't drift when holes change.
+Input: joints feel weak: two edges on one line failed, the joint angle did
+not work, there is no edges collinear mate. Then: inserted parts show the
+manipulator on selection, drags edit the placement in place (no move
+steps), jointed parts move only along their remaining freedom. Branch plan
+phase 5: edge and axis alignment, snap frames and the angle axis drawn,
+moving and fixed from the grounded state, face center snaps that don't
+drift when holes change.
 
-## The owner's case, read from the code
+## The case, read from the code
 
 A rigid joint between two straight edges of two blocks, picked on the
 edges (an edge wins within 12 px, so the pick has no face):
@@ -87,7 +86,7 @@ faces (`saved-format.md` section 11).
 - With X across the edge into the face, two edge snaps under a rigid joint
   (Z opposed, X kept) put the faces against each other with the edges on
   one line and both faces on the same side of it: block B sits on block A
-  with their front edges flush, the owner's goal. Flip and Angle reach the
+  with their front edges flush, the goal. Flip and Angle reach the
   other three arrangements.
 - `EdgeEnd { edge, end: u8 }` becomes `Vertex { vertex, edge }`, the vertex
   reference `naming.md` left open, so the end no longer depends on the
@@ -239,7 +238,7 @@ impl Joint {
   (`joint_moves`) and no other joint on it. Chains through several joints
   and parts in loops are `Held` in 0.1 ("Moves through several joints, edit
   a joint to move it").
-- A drag edits in place, as the owner decided: a free part commits one
+- A drag edits in place, as decided: a free part commits one
   `EditInstance { SetPlacement }` on release, a jointed part the `EditJoint`
   changes `dragged` returns (`SetAngle`, `SetOffset`). One undo entry per drag,
   no draft, no new row. While dragging, the session previews the value and
@@ -397,7 +396,7 @@ Then A5 builds the dialog, triads and axis drawing, and
 
 ## Decided questions
 
-Decided on 2026-10-15 as recommended below.
+Decided as recommended below.
 
 
 1. Default arrangement of two edge snaps under a rigid joint: faces on the
@@ -407,7 +406,7 @@ Decided on 2026-10-15 as recommended below.
    aligning blocks, and Angle 180 or Flip reaches the other.
 2. Drags of a jointed part: store the dragged angle and offset in the
    joint (as specified) or keep them session only (`assembly.md` decision
-   3)? Recommendation: store them, the owner asked for drags that edit in
+   3)? Recommendation: store them, drags were asked to edit in
    place, and a hinge left open where the user put it is what Fusion's
    captured positions give without a timeline row.
 3. Chains (a part placed through several joints): `Held` in 0.1, or drag

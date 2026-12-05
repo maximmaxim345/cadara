@@ -234,7 +234,7 @@ joint on an imported body.
 - The page's thread writes the file from the model the build worker sent,
   like STL and 3MF, so the page waits until it is written (about 0.1 s for
   a 900 KB file on the first export, 0.06 s after, in headless Chromium on
-  the owner's Mac). Like STL and 3MF it refuses a model still building.
+  a Mac). Like STL and 3MF it refuses a model still building.
 - Nothing new is stored.
 - The file ends in `.step`, as on the desktop.
 - Left out: writing in a web worker and a progress indicator. Colors and

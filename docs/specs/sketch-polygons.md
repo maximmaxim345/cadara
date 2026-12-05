@@ -72,7 +72,7 @@ Afterwards:
   drop some, a warning names them ("4 sides removes Horizontal 1 with the
   sides it drops."). Switching Fit keeps the corners and moves the circle
   in or out.
-- `Take control` (Fusion has no name for it, the owner's words) turns the
+- `Take control` (Fusion has no name for it) turns the
   polygon into plain lines, points and construction circles with Fusion's
   constraints (below), as one undo step with whatever the dialog changed,
   and closes the dialog. From then on it edits like any drawn geometry and

@@ -1,9 +1,7 @@
 # UX core: gestures, handles, suggestions and small screens
 
-Status: reviewed by the owner on 2026-10-18 and 2026-10-19. Their answers
-are recorded under Decisions, the changes they asked for are worked in,
-and no questions remain open. The interactive prototype is at
-`.claude/campaign/ux-prototype/index.html`.
+Status: reviewed. The answers are recorded under Decisions, the changes
+asked for are worked in, and no questions remain open.
 
 Scope: one gesture scheme for mouse, touchpad and touch, handles on
 the selection with their value box and snap steps, the suggestion bar, the
@@ -20,19 +18,20 @@ Builds on: the tool fits of `refactor/pick-fields`
 camera work (view cube clicks go orthographic, the first orbit returns to
 the chosen projection).
 
-Owner input: "first impressions decide, clunky is worse than missing
-features" (`NEXT.md` item 6). From the notes of 2026-10-11: orbit around
+Input: "first impressions decide, clunky is worse than missing
+features". From the notes: orbit around
 the model point under the cursor at drag start with a pivot dot, view cube
-faces go orthographic, snap steps that get smaller for small values. From
-2026-10-19: steps follow the value, 1 mm up to 10 mm, then 10 mm. From `vision.md`: handles on the
+faces go orthographic, snap steps that get smaller for small values. Then:
+steps follow the value, 1 mm up to 10 mm, then 10 mm. From the vision for
+the app: handles on the
 selection, a suggestion bar in a fixed place, unfit tools grey out and
 hide on small screens, one gesture scheme everywhere, drawers and sheets.
-From the review of 2026-10-18: the drawer's close button feels wrong, a
+From the review: the drawer's close button feels wrong, a
 phone held sideways wastes its top bars and needs a square view with the
 dialog at the side, the `⋯` menu should go, the reason under greyed tools
 belongs on the desktop too, the pivot must not confuse when nothing or
 something far away lies under the cursor, and the sheet's grab bar
-misleads. From the second look on 2026-10-19: a grab bar may stay when it
+misleads. From a second look: a grab bar may stay when it
 really drags and keeps its label, a phone held upright needs no top bar
 either, the drawer button belongs to the view, a group that doesn't fit
 scrolls sideways inside its border and fades out the tool cut at its edge, the tool gallery's look carries over to the suggestions, and
@@ -75,7 +74,7 @@ on every size.
 - iced draws text fields into the canvas, so a browser on a phone never
   opens its keyboard.
 - The web build doesn't relayout when the browser window changes size: the
-  phone test showed the collection side panel until a reload.
+  collection side panel stayed on a phone until a reload.
 
 ## 1. Gestures
 
@@ -884,7 +883,7 @@ switcher next to the panel button, on the Projects page too (5.6).
 - Every class decision reads the window size from the latest `Resized`
   event. The web build listens to the browser's resize (and
   `visualViewport` resize, for the on-screen keyboard) and resizes the
-  canvas and the iced window, fixing the stale layout of the phone test.
+  canvas and the iced window, fixing the stale layout on phones.
 - A class change keeps state: an open dialog becomes a sheet with the same
   draft, an open drawer stays open if the new class allows it. Turning a
   phone moves an open sheet between the bottom and the side with the same
@@ -1085,7 +1084,7 @@ Each step in its own command file with a short sleep, as the other specs.
 
 ## Decisions from the review
 
-The owner answered the first round of questions on 2026-10-18. The
+The first round of questions was answered as follows. The
 numbers stay so older notes still match.
 
 1. A handle drag leaves the dialog open, Finish accepts.
@@ -1106,9 +1105,9 @@ numbers stay so older notes still match.
 13. No missing dimensions are added automatically. An under defined sketch
     shows its free count and highlights what is free.
 14. Tablet landscape opens the drawer by default, the recommendation, read
-    from the owner's "I think I answered it".
+    from the answer "I think I answered it".
 
-The second round, answered on 2026-10-19:
+The second round:
 
 15. An orbit turns around the grabbed point when it is not deeper than the
     middle, else around the middle (1.1). Only a grabbed pivot shows its
@@ -1122,7 +1121,7 @@ The second round, answered on 2026-10-19:
     when every tool fits.
 20. Angle steps stay 15, 5 or 1 degree by the knob's size on screen.
 
-The third round, decided on 2026-10-20:
+The third round:
 
 21. A number takes typing right after its tool opens (2.4.1): digits, `.`
     and `-` start typing it, letters stay shortcuts, Tab moves to the next
@@ -1133,11 +1132,6 @@ The third round, decided on 2026-10-20:
 
 None. The answers to the second round are under Decisions.
 
-## Changes to older specs and CLAUDE.md
+## Changes to older specs
 
-- `CLAUDE.md` "Viewport interaction semantics": the gesture tables replace
-  the pan, orbit and zoom lines once `feat/gestures` merges, and the view
-  cube paragraph names the `View ▾` menu.
-- `CLAUDE.md` UI principles: "Tools that don't fit grey out and hide on
-  small screens" with the table of 3.3.
 - `docs/debug-driver.md`: the new commands.

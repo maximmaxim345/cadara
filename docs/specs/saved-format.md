@@ -24,7 +24,7 @@ Builds on: the CRDT log of the `project` crate, attachments
   attachments.
 - No version anywhere. `user` and `session` are runtime state but are saved.
   `wall_clock` is a `SystemTime` struct (about 60 bytes per entry).
-- The owner's test project: 98 KB, 52 entries. UUID strings are 46% of it
+- A test project: 98 KB, 52 entries. UUID strings are 46% of it
   (1185 occurrences of 143 distinct ids). One reference image drag is one
   entry with 62 `SetPlacement` changes, 18 KB.
 
@@ -91,7 +91,7 @@ Builds on: the CRDT log of the `project` crate, attachments
   `Project::from_bytes` with the registry), since the migration and a future
   sync layer need the same code. `ui::files` keeps storage and the archive.
 - Projects from before the user test build of 2026-11-30 may stop opening:
-  no conversion script for them (owner). Projects from that build on keep
+  no conversion script for them. Projects from that build on keep
   opening (section 11).
 
 ## 3. Migration after 0.1 (the load pass is built, backups and the handshake are not)
@@ -252,13 +252,14 @@ step would revert it.
   each save stays in the history forever. A crash loses the last view.
 - `UserState` entries are not edits: `document_edit_times` and the future
   history list skip them.
-- Keying: `UserId::local` stays until accounts (owner), the same on every
+- Keying: `UserId::local` stays until accounts, the same on every
   install. A shared file shows the recipient the sender's last view, which
   is harmless. When accounts arrive, the app sets each user's id on open,
-  and `local` entries count as the owner's on the device that wrote them.
+  and `local` entries count as made by the user of the device that wrote
+  them.
 - A `UserState` entry rides on a session and so on its branch: a view saved
   on a branch is not seen from main. That is acceptable.
-- With the section rework (owner) it also holds the sections (several,
+- With the section rework it also holds the sections (several,
   each with its eye) and the steps and parts the user showed or hid, which
   left `.library/state.json` and now travel with the file and the history.
   An assembly keeps its sections and hidden instances the same way. Each
@@ -279,7 +280,7 @@ step would revert it.
   when a tab closes, and loses an entry on that draft's Accept (Finish for
   a sketch) or Cancel (the file goes with the last one).
 - On open the draft comes back as session data, never as a log entry, and
-  its dialog reopens silently (no notice, owner). Only Accept (Finish for a
+  its dialog reopens silently (no notice). Only Accept (Finish for a
   sketch) or Cancel end a draft. A kept draft shows a pencil mark on its
   document in the Projects page, on its project card and in the tab bar,
   which reads only the entry list of the file.
@@ -423,10 +424,10 @@ Making a change:
 Tests guarding it, each record changed only with a reason in the commit
 message:
 
-- `crates/cadara/tests/baselines.rs`: the two user test files, tester B's
-  hinge project with and without joint limits (`tester-b-limits`), tester
-  A's final project, the example project a fresh
-  library gets, a sweep along curves picked one by one out of order, a
+- `crates/cadara/tests/baselines.rs`: two projects saved by that build
+  (`Drybox`, `Drybox-1`), a hinge project with and without joint limits
+  (`tester-b`, `tester-b-limits`), another project with several parts
+  (`tester-a`), the example project a fresh library gets, a sweep along curves picked one by one out of order, a
   pin seated in its hole and a bushing on the pin by cylinder end snaps
   (`pin-in-hole`), drilled holes of every type and extent (`holes`),
   a sketch length bound to a parameter that was changed and then deleted
@@ -436,8 +437,9 @@ message:
   `tests/data/baselines/`, read
   as Import reads them and build every step of every part (error, warnings,
   bodies, solids, faces, edges, vertices, volume, bounds) and every
-  assembly's placements and joint errors and warnings as recorded, and tester A's Jar
-  gives the names it numbers by fingerprint order to the subshapes recorded.
+  assembly's placements and joint errors and warnings as recorded, and the
+  Jar of `tester-a` gives the names it numbers by fingerprint order to the
+  subshapes recorded.
 - `crates/replay-check/tests/replay.rs`: every baseline replays to the
   saved data recorded natively, each floating point number within 1e-6 of
   its size (within 1e-6 below a size of 1) and everything else exactly, on

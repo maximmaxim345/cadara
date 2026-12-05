@@ -10,7 +10,7 @@ Builds on: `topo::name` (`TopoName`, `NameTag`, `TopoRef`), `topo::registry`
 (`NameRegistry`, `apply_history`), `walk/naming.rs`, `profile.rs`
 (`CurveFragmentKey`, `RegionKey`, `RegionRef`), `rich_mesh.rs`.
 
-Not in this track: hole centers as ids instead of list positions (with Hole),
+Not in this spec: hole centers as ids instead of list positions (with Hole),
 joint `EdgeEnd { end }` as a vertex reference, hiding cylinder seams
 (`feat/pick-polish`).
 
@@ -32,8 +32,8 @@ name (the same check `meshdump` does in the app).
   `NameRegistry::apply_history` asks `is_deleted` first and drops the name.
 - Checked: asking "still in the result" before `is_deleted` names all 15
   edges for fillet and chamfer, and the `modeling-module` tests pass with it.
-  This is very likely most of the owner's 33 unnamed edges in `test.cadara`
-  "Untitled 1" (a model with fillets).
+  This is very likely most of the 33 unnamed edges of a test model with
+  fillets.
 
 Other gaps, same check:
 
@@ -53,7 +53,7 @@ No vertex is named in any model (only Import names vertices). Unnamed edges
 draw since `fix/draw-unnamed-edges` but are not pickable, so nothing on a
 loft or sweep can be filleted.
 
-## Names after this track
+## Names
 
 ```rust
 pub enum NameTag {
@@ -312,7 +312,7 @@ Decision, the start piece and not the longest: its fragments keep their
   left behind.
 - Branch: `feat/naming-repair`.
 
-## 12. Region split keeps both halves (owner decision)
+## 12. Region split keeps both halves (decided)
 
 When the exact key is gone, `Profile::covered_by` starts from the region
 holding the probe (else the region keeping at least half of the stored
@@ -390,7 +390,7 @@ selects both.
 - User sees: Chamfer, Fillet and Project on either wall of a thin ring, and
   one click selecting one of two edges that once shared a name.
 - Tests: `tests/unique_names.rs`, `tests/user_test_projects.rs` (no step
-  of the user test projects of 2026-11-30 names two subshapes alike, and
+  of the baseline projects of 2026-11-30 names two subshapes alike, and
   `crates/cadara/tests/baselines.rs` checks they build as that build did),
   `tests/old_names.rs` (every face, edge and vertex reference and body id
   the build before twins took resolves as it did, to the same subshape and
@@ -449,7 +449,7 @@ unnamed):
 
 - No version bump: format and module versions stay `1` until 0.1. Files saved
   before `feat/naming-format` stop opening, with a parse error rather than
-  the "newer CADara" message. Fine before 0.1 (owner rule), the owner's test
+  the "newer CADara" message. Fine before 0.1, test
   projects go with it, `draft.recovery` too.
 - After 0.1 the naming rules are part of what stored args mean: a stored
   `TopoRef` only resolves right under the rules that produced it. Any later
@@ -457,7 +457,7 @@ unnamed):
   `Module::version()` bump and a migration that rewrites stored names, which
   needs a rebuild per step. So all three naming branches land before 0.1.
 
-## Owner decisions
+## Decisions
 
 1. A closed curve drawn later fully inside a picked region (a circle in an
    extruded plate) keeps both pieces, like a split, so no hole appears until

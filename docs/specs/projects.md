@@ -346,7 +346,7 @@ New debug messages needed: `msg newdoc` (replaces `newpart` and
 
 ## Decisions
 
-The owner accepted every recommendation below on 2026-09-28.
+Every recommendation below was accepted.
 
 1. Keep both the page filter and the header search? Recommendation: yes for
    now, as drawn, since they answer different needs (narrow this list vs find

@@ -41,7 +41,7 @@ behavior, but:
   points add no variables and no equations, so DOF is exact by construction.
 
 Rejected: copies computed after the solve. They could not be constrained or
-dimensioned against, which the owner requires.
+dimensioned against, which is required.
 
 ## 1. Data model (`modeling-module`)
 

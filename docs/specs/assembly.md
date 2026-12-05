@@ -636,7 +636,7 @@ viewport, `dump` must log snap under cursor, joint fields, and grounded parts.
 
 ## Decisions
 
-The owner accepted every recommendation below on 2026-09-28.
+Every recommendation below was accepted.
 
 1. Moving a free part: edit the insert's placement (no new row) or add a
    `Move` row to the timeline (Fusion captures positions as timeline steps)?
