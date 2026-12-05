@@ -95,13 +95,9 @@ impl Hole {
             ExtrudeExtent::Blind { depth } => diameter.min(depth.abs() / 2.0),
             _ => diameter,
         };
-        let bore_diameter = match self.kind {
-            HoleKind::Countersink { sink_diameter, .. } => sink_diameter,
-            _ => diameter * Self::WIDER,
-        };
         HoleKind::Counterbore {
             diameter,
-            bore_diameter,
+            bore_diameter: diameter * Self::WIDER,
             bore_depth,
         }
     }
@@ -110,13 +106,9 @@ impl Hole {
     #[must_use]
     pub fn countersink(&self) -> HoleKind {
         let diameter = self.diameter();
-        let sink_diameter = match self.kind {
-            HoleKind::Counterbore { bore_diameter, .. } => bore_diameter,
-            _ => diameter * Self::WIDER,
-        };
         HoleKind::Countersink {
             diameter,
-            sink_diameter,
+            sink_diameter: diameter * Self::WIDER,
             angle: Self::SINK_ANGLE,
         }
     }

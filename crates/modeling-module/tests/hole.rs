@@ -252,3 +252,22 @@ fn hole_on_dead_face_plane_reports_error() {
         built.errors
     );
 }
+
+#[test]
+fn counterbore_and_countersink_start_from_the_hole_not_from_each_other() {
+    let plain = Hole::new(2.0);
+    let mut bored = plain.clone();
+    bored.kind = HoleKind::Counterbore {
+        diameter: 2.0,
+        bore_diameter: 7.0,
+        bore_depth: 1.0,
+    };
+    assert_eq!(bored.countersink(), plain.countersink());
+    let mut sunk = plain.clone();
+    sunk.kind = HoleKind::Countersink {
+        diameter: 2.0,
+        sink_diameter: 7.0,
+        angle: Hole::SINK_ANGLE,
+    };
+    assert_eq!(sunk.counterbore(), plain.counterbore());
+}
