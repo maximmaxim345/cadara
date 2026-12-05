@@ -7,10 +7,10 @@ use crate::theme::{
     TEXT_TINY, TOOL_ICON,
 };
 use crate::toolbar::{Fit, ToolGroup};
-use iced::widget::{button, column, container, row, stack, text};
+use iced::widget::{button, column, container, stack, text};
 use iced::{Alignment, Element, Length};
 
-/// Width of one tile.
+/// Narrowest width of a tile.
 pub const TILE_WIDTH: f32 = 104.0;
 /// Height of every tile, room for the glyph, one line of label and one line of note.
 const TILE_HEIGHT: f32 = 64.0;
@@ -127,7 +127,7 @@ pub fn tool_gallery<'a, Message: Clone + 'a>(
         });
         column![
             text(group.caption.clone()).size(TEXT_CAPTION),
-            row(tiles).spacing(6).wrap().vertical_spacing(6),
+            crate::tile_grid::tile_grid(tiles.collect(), TILE_WIDTH, 6.0),
         ]
         .spacing(4)
     };

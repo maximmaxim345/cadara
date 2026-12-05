@@ -48,6 +48,7 @@ pub mod tab;
 pub mod tab_to;
 pub mod tap_area;
 pub mod theme;
+pub mod tile_grid;
 pub mod timeline;
 pub mod toolbar;
 pub mod tooltip;
