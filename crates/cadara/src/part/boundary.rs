@@ -158,7 +158,6 @@ impl PartWorkspace {
         use iced::widget::{container, stack};
         use iced::Length::Fill;
 
-        let empty = Self::steps(cx).is_empty() && Self::draft(cx).is_none();
         let bar = self.suggestion_bar(cx);
         let section = || {
             self.analysis.section_dialog(
@@ -217,15 +216,7 @@ impl PartWorkspace {
                 .into(),
                 container(crate::box_select::overlay(cx.viewport)).into(),
             ],
-            empty_state: empty.then(|| {
-                icara::empty_state(
-                    "Start with a sketch",
-                    [(
-                        "Sketch",
-                        Message::Draft(DraftMessage::AddStep(StepKind::Sketch)),
-                    )],
-                )
-            }),
+            empty_state: None,
             side: [
                 Some(self.design_panel(cx)),
                 self.analysis.sections_panel(

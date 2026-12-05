@@ -270,7 +270,7 @@ impl PartWorkspace {
             .filter(|_| state.sketch_selection.is_empty());
         let (label, detail) = match sketch {
             Some(draft) => (draft.step.name.clone(), Some(label)),
-            None if label == EMPTY_PART => (label, Some(tap("Click a plane to sketch on"))),
+            None if label == EMPTY_PART => (label, Some(tap("Click a plane, then Sketch"))),
             None => (label, None),
         };
         let preselection = Preselection::of(state, self.body_selected.clone());
@@ -881,7 +881,9 @@ fn sketch_candidates(
     if selection.is_empty() {
         let solved = solve_sketch(sketch, None);
         let label = match (solved.status, solved.state) {
-            _ if sketch.points.is_empty() && sketch.entities.is_empty() => "Empty sketch".into(),
+            _ if sketch.points.is_empty() && sketch.entities.is_empty() => {
+                "Draw a shape with Line, Rect or Circle".into()
+            }
             (SolveStatus::Converged, Some(ConstraintState::UnderConstrained { dof })) => {
                 crate::part::sketch_dialog::not_fully_defined(dof)
             }

@@ -742,7 +742,7 @@ impl PartWorkspace {
             rows.push(cursor_row());
             rows.push((
                 iced::widget::container(
-                    text("Create a sketch to start")
+                    text(icara::pointer::tap_word("Click a plane, then Sketch").into_owned())
                         .size(icara::theme::TEXT_ROW)
                         .color(icara::theme::DISABLED_INK),
                 )
