@@ -206,7 +206,12 @@ fn a_body_instance_places_only_that_body() {
     let built = body_instance(InstanceTarget::Body(left), &source);
     let solids = built.model.shape.solids();
     assert_eq!(solids.len(), 1);
-    assert!(solids[0].mesh().vertices().iter().all(|v| v.x() < 1.1));
+    assert!(solids[0]
+        .mesh()
+        .unwrap()
+        .vertices()
+        .iter()
+        .all(|v| v.x() < 1.1));
 }
 
 #[test]

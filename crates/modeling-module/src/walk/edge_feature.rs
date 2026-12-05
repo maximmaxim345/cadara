@@ -93,27 +93,29 @@ impl EdgeFeature {
         }
     }
 
-    fn builder(self, body: &Shape, edges: &[&Edge]) -> EdgeBuilder {
-        match self {
+    /// The builder holding `edges`, `None` when the kernel refuses the body or an edge.
+    fn builder(self, body: &Shape, edges: &[&Edge]) -> Option<EdgeBuilder> {
+        Some(match self {
             Self::Fillet { radius } => {
-                let mut builder = body.fillet();
+                let mut builder = body.fillet().ok()?;
                 for edge in edges {
-                    builder.add(radius, edge);
+                    builder.add(radius, edge).ok()?;
                 }
                 EdgeBuilder::Fillet(builder)
             }
             Self::Chamfer { distance } => {
-                let mut builder = body.chamfer();
+                let mut builder = body.chamfer().ok()?;
                 for edge in edges {
-                    builder.add(distance, edge);
+                    builder.add(distance, edge).ok()?;
                 }
                 EdgeBuilder::Chamfer(builder)
             }
-        }
+        })
     }
 
     fn builds(self, body: &Shape, edges: &[&Edge]) -> bool {
-        self.builder(body, edges).build().is_some()
+        self.builder(body, edges)
+            .is_some_and(|mut builder| builder.build().is_some())
     }
 }
 
@@ -243,7 +245,10 @@ impl WalkState<'_> {
         feature: EdgeFeature,
     ) {
         let edges: Vec<&Edge> = chosen.iter().collect();
-        let mut builder = feature.builder(&self.body, &edges);
+        let Some(mut builder) = feature.builder(&self.body, &edges) else {
+            self.fail(step, feature.kernel_error(edges.len()));
+            return;
+        };
         let mut built = builder.build();
         if built.is_none() {
             if chosen.iter().all(|e| self.body.is_smooth_edge(e)) {
@@ -259,8 +264,10 @@ impl WalkState<'_> {
             let contours = builder.contours();
             if let Some(starts) = other_starts(&edges, &contours) {
                 let starts: Vec<&Edge> = starts.iter().collect();
-                builder = feature.builder(&self.body, &starts);
-                built = builder.build();
+                if let Some(retry) = feature.builder(&self.body, &starts) {
+                    builder = retry;
+                    built = builder.build();
+                }
             }
             if built.is_none() {
                 let sources = self.sources;
@@ -600,9 +607,9 @@ fn failed_corner(
         EdgeBuilder::Chamfer(_) if !time_left() => return None,
         EdgeBuilder::Chamfer(_) => {
             // The chamfer reports no corners, so a fillet of its size looks for them.
-            let mut probe = body.fillet();
+            let mut probe = body.fillet().ok()?;
             for edge in edges {
-                probe.add(feature.size(), edge);
+                probe.add(feature.size(), edge).ok()?;
             }
             if probe.build().is_ok() {
                 return None;

@@ -7,6 +7,10 @@ use std::f64::consts::PI;
 
 #[doc(hidden)]
 #[must_use]
+#[allow(
+    clippy::too_many_lines,
+    reason = "follows the OCCT bottle tutorial step by step"
+)]
 pub fn make_bottle_rust(width: f64, height: f64, thickness: f64) -> Shape {
     // Define first half of the profile
     let wire = {
@@ -16,9 +20,10 @@ pub fn make_bottle_rust(width: f64, height: f64, thickness: f64) -> Shape {
         let point4 = Point::new(width / 2.0, -thickness / 4.0, 0.0);
         let point5 = Point::new(width / 2.0, 0.0, 0.0);
 
-        let arc_of_circle = Edge::arc_of_circle(&point2, &point3, &point4);
-        let segment1 = Edge::line(&point1, &point2);
-        let segment2 = Edge::line(&point4, &point5);
+        let arc_of_circle = Edge::arc_of_circle(&point2, &point3, &point4)
+            .expect("the arc's points are distinct and not on one line");
+        let segment1 = Edge::line(&point1, &point2).expect("the segment's ends are distinct");
+        let segment2 = Edge::line(&point4, &point5).expect("the segment's ends are distinct");
 
         Wire::new(&[&segment1, &arc_of_circle, &segment2])
             .expect("profile edges connect end to end")
@@ -28,7 +33,9 @@ pub fn make_bottle_rust(width: f64, height: f64, thickness: f64) -> Shape {
     let mirrored_wire = {
         let axis = Point::origin().axis_with(&Direction::x());
         let transformation = Transformation::mirror(&axis);
-        transformation.apply(&wire)
+        transformation
+            .apply(&wire)
+            .expect("a mirror transforms any wire")
     };
 
     // Combine the two for the full profile of the bottle
@@ -42,15 +49,19 @@ pub fn make_bottle_rust(width: f64, height: f64, thickness: f64) -> Shape {
             .expect("bottle profile is a closed planar wire");
         let extrude_vec = Vector::new(0.0, 0.0, height);
 
-        face_profile.extrude(&extrude_vec)
+        face_profile
+            .extrude(&extrude_vec)
+            .expect("a planar face extrudes along its normal")
     };
 
     // Chamfer all edges of the bottle
     let body = {
         let fillet_radius = thickness / 12.0;
-        let mut fillet_builder = body.fillet();
+        let mut fillet_builder = body.fillet().expect("the body is a solid");
         for edge in body.edges() {
-            fillet_builder.add(fillet_radius, &edge);
+            fillet_builder
+                .add(fillet_radius, &edge)
+                .expect("the edge bounds the body");
         }
         fillet_builder
             .build()
@@ -62,10 +73,11 @@ pub fn make_bottle_rust(width: f64, height: f64, thickness: f64) -> Shape {
     let neck_radius = thickness / 4.0;
     let neck_height = height / 10.0;
 
-    let neck = Shape::cylinder(&neck_plane, neck_radius, neck_height);
+    let neck = Shape::cylinder(&neck_plane, neck_radius, neck_height)
+        .expect("the neck's sizes are positive");
 
     // Fuse the body and the neck
-    let body = body.fuse(&neck);
+    let body = body.fuse(&neck).expect("the neck stands on the body");
 
     // Hollow out the body, leaving a hole at the top of the neck
     let body = {
@@ -94,34 +106,40 @@ pub fn make_bottle_rust(width: f64, height: f64, thickness: f64) -> Shape {
 
     // Add threading to the neck
     let threading = {
-        let cylinder1 = CylindricalSurface::new(&neck_plane, neck_radius * 0.99);
-        let cylinder2 = CylindricalSurface::new(&neck_plane, neck_radius * 1.05);
+        let positive = "the thread's sizes are positive";
+        let cylinder1 = CylindricalSurface::new(&neck_plane, neck_radius * 0.99).expect(positive);
+        let cylinder2 = CylindricalSurface::new(&neck_plane, neck_radius * 1.05).expect(positive);
 
         let axis2d = Point2D::new(2.0 * PI, neck_height / 2.0)
-            .axis2d_with(&Direction2D::new(2.0 * PI, neck_height / 4.0));
+            .axis2d_with(&Direction2D::new(2.0 * PI, neck_height / 4.0).expect(positive));
 
         let major = 2.0 * PI;
         let minor = neck_height / 10.0;
 
-        let ellipse1 = Ellipse2D::new(&axis2d, major, minor);
-        let ellipse2 = Ellipse2D::new(&axis2d, major, minor / 4.0);
-        let arc1 = ellipse1.curve().trim(0.0, PI);
-        let arc2 = ellipse2.curve().trim(0.0, PI);
+        let ellipse1 = Ellipse2D::new(&axis2d, major, minor).expect(positive);
+        let ellipse2 = Ellipse2D::new(&axis2d, major, minor / 4.0).expect(positive);
+        let arc1 = ellipse1.curve().trim(0.0, PI).expect(positive);
+        let arc2 = ellipse2.curve().trim(0.0, PI).expect(positive);
 
-        let segment = TrimmedCurve2D::line(&ellipse1.value(0.0), &ellipse1.value(PI));
+        let segment =
+            TrimmedCurve2D::line(&ellipse1.value(0.0), &ellipse1.value(PI)).expect(positive);
 
+        let on_cylinder = |curve: &TrimmedCurve2D, cylinder: &CylindricalSurface| {
+            Edge::new_with_surface(&curve.into(), &cylinder.into())
+                .expect("a 2D curve lies on any surface")
+        };
         let threading_wire1 = Wire::new(&[
-            &Edge::new_with_surface(&(&arc1).into(), &(&cylinder1).into()),
-            &Edge::new_with_surface(&(&segment).into(), &(&cylinder1).into()),
+            &on_cylinder(&arc1, &cylinder1),
+            &on_cylinder(&segment, &cylinder1),
         ])
-        .expect("threading curves connect on the cylinder")
-        .build_curves_3d();
+        .and_then(Wire::build_curves_3d)
+        .expect("threading curves connect on the cylinder");
         let threading_wire2 = Wire::new(&[
-            &Edge::new_with_surface(&(&arc2).into(), &(&cylinder2).into()),
-            &Edge::new_with_surface(&(&segment).into(), &(&cylinder2).into()),
+            &on_cylinder(&arc2, &cylinder2),
+            &on_cylinder(&segment, &cylinder2),
         ])
-        .expect("threading curves connect on the cylinder")
-        .build_curves_3d();
+        .and_then(Wire::build_curves_3d)
+        .expect("threading curves connect on the cylinder");
 
         Loft::new_solid()
             .add_wires(&[&threading_wire1, &threading_wire2])

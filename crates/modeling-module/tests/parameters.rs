@@ -19,6 +19,7 @@ const EXTRUDE: u128 = 2;
 fn height(pd: &PersistentData) -> f64 {
     pd.shape()
         .mesh()
+        .unwrap()
         .vertices()
         .iter()
         .map(occara::geom::Point::z)

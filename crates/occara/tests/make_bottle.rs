@@ -13,7 +13,7 @@ fn test_simple_edge_iteration() {
 
     println!("Creating simple cylinder...");
     let axis = Point::new(0.0, 0.0, 0.0).plane_axis_with(&Direction::z());
-    let cylinder = Shape::cylinder(&axis, 10.0, 20.0);
+    let cylinder = Shape::cylinder(&axis, 10.0, 20.0).unwrap();
     println!("Cylinder created");
 
     println!("Iterating edges...");
@@ -73,9 +73,9 @@ fn test_make_bottle_rust_minimal() {
     println!("Points created");
 
     println!("Creating edges...");
-    let arc_of_circle = Edge::arc_of_circle(&point2, &point3, &point4);
-    let segment1 = Edge::line(&point1, &point2);
-    let segment2 = Edge::line(&point4, &point5);
+    let arc_of_circle = Edge::arc_of_circle(&point2, &point3, &point4).unwrap();
+    let segment1 = Edge::line(&point1, &point2).unwrap();
+    let segment2 = Edge::line(&point4, &point5).unwrap();
     println!("Edges created");
 
     println!("Creating wire...");
@@ -89,7 +89,7 @@ fn test_make_bottle_rust_minimal() {
     println!("Transformation created");
 
     println!("Applying transformation...");
-    let mirrored_wire = transformation.apply(&wire);
+    let mirrored_wire = transformation.apply(&wire).unwrap();
     println!("Mirrored wire created");
 
     println!("Combining wires...");
@@ -102,7 +102,7 @@ fn test_make_bottle_rust_minimal() {
 
     println!("Extruding...");
     let extrude_vec = Vector::new(0.0, 0.0, HEIGHT);
-    let body = face_profile.extrude(&extrude_vec);
+    let body = face_profile.extrude(&extrude_vec).unwrap();
     println!("Body extruded");
 
     println!("Getting edges iterator...");
@@ -148,8 +148,8 @@ fn test_make_bottle() {
     let bottle_cpp = Arc::new(bottle_cpp);
     let bottle_cpp2 = bottle_cpp.clone();
 
-    let error_rust_cpp = thread::spawn(move || bottle_rust.subtract(&bottle_cpp).mass());
-    let error_cpp_rust = thread::spawn(move || bottle_cpp2.subtract(&bottle_rust2).mass());
+    let error_rust_cpp = thread::spawn(move || bottle_rust.subtract(&bottle_cpp).unwrap().mass());
+    let error_cpp_rust = thread::spawn(move || bottle_cpp2.subtract(&bottle_rust2).unwrap().mass());
 
     assert!(error_rust_cpp.join().unwrap() < EPSILON);
     assert!(error_cpp_rust.join().unwrap() < EPSILON);
@@ -168,8 +168,8 @@ fn test_make_bottle_wasm() {
     let bottle_rust = make_bottle_rust(WIDTH, HEIGHT, THICKNESS);
     let bottle_cpp = make_bottle_cpp(WIDTH, HEIGHT, THICKNESS);
 
-    let error_rust_cpp = bottle_rust.subtract(&bottle_cpp).mass();
-    let error_cpp_rust = bottle_cpp.subtract(&bottle_rust).mass();
+    let error_rust_cpp = bottle_rust.subtract(&bottle_cpp).unwrap().mass();
+    let error_cpp_rust = bottle_cpp.subtract(&bottle_rust).unwrap().mass();
 
     assert!(error_rust_cpp < EPSILON);
     assert!(error_cpp_rust < EPSILON);
@@ -184,7 +184,7 @@ fn enclosing_box_holds_the_tight_box() {
     let (tight_min, tight_max) = bottle.bounding_box().unwrap();
     for meshed in [false, true] {
         if meshed {
-            let _ = bottle.mesh_mapped(0.01);
+            let _ = bottle.mesh_mapped(0.01).unwrap();
         }
         let (min, max) = bottle.enclosing_box().unwrap();
         for i in 0..3 {

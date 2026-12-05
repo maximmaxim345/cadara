@@ -285,9 +285,12 @@ impl ResolvedFrame {
         Point2D::new(rel.dot(&self.x_axis), rel.dot(&self.y_axis))
     }
 
+    /// # Panics
+    /// Panics when the frame's normal has no length, which no resolved frame has.
     #[must_use]
     pub fn normal_dir(&self) -> Direction {
         Direction::new(self.normal.x, self.normal.y, self.normal.z)
+            .expect("a resolved frame's normal is a unit vector")
     }
 }
 
@@ -1420,7 +1423,10 @@ pub enum ComputeRegionsError {
 pub(crate) fn fragment_edge(curve: &FragmentCurve, frame: &ResolvedFrame) -> Option<Edge> {
     match curve {
         FragmentCurve::Line { from, to } => {
-            (from.distance(*to) > 1e-12).then(|| Edge::line(&frame.lift(*from), &frame.lift(*to)))
+            if from.distance(*to) <= 1e-12 {
+                return None;
+            }
+            Edge::line(&frame.lift(*from), &frame.lift(*to)).ok()
         }
         FragmentCurve::Arc {
             center,
@@ -1442,21 +1448,13 @@ pub(crate) fn fragment_edge(curve: &FragmentCurve, frame: &ResolvedFrame) -> Opt
                 )
             };
             if sweep >= TAU - 1e-9 {
-                return Some(Edge::circle(
-                    &frame.lift(*center),
-                    &frame.normal_dir(),
-                    *radius,
-                ));
+                return Edge::circle(&frame.lift(*center), &frame.normal_dir(), *radius).ok();
             }
             let (a, m, b) = (at(*start), at(start + sweep / 2.0), at(*end));
             if a.distance(b) < 1e-12 {
                 return None;
             }
-            Some(Edge::arc_of_circle(
-                &frame.lift(a),
-                &frame.lift(m),
-                &frame.lift(b),
-            ))
+            Edge::arc_of_circle(&frame.lift(a), &frame.lift(m), &frame.lift(b)).ok()
         }
     }
 }
@@ -1565,7 +1563,8 @@ fn directed_edge(c: &DirectedCurve, frame: &ResolvedFrame) -> Option<Edge> {
             let normal = frame.normal * sweep.signum();
             return Edge::circle_from(
                 &frame.lift(center),
-                &Direction::new(normal.x, normal.y, normal.z),
+                &Direction::new(normal.x, normal.y, normal.z)
+                    .expect("a resolved frame's normal is a unit vector"),
                 &frame.lift(arc_point(center, radius, from)),
             );
         }

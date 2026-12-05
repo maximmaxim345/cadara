@@ -12,17 +12,21 @@ fn test_huge_fillet_returns_err_not_crash() {
     let p3 = Point::new(1.0, 1.0, 0.0);
     let p4 = Point::new(0.0, 1.0, 0.0);
     let wire = Wire::new(&[
-        &Edge::line(&p1, &p2),
-        &Edge::line(&p2, &p3),
-        &Edge::line(&p3, &p4),
-        &Edge::line(&p4, &p1),
+        &Edge::line(&p1, &p2).unwrap(),
+        &Edge::line(&p2, &p3).unwrap(),
+        &Edge::line(&p3, &p4).unwrap(),
+        &Edge::line(&p4, &p1).unwrap(),
     ])
     .unwrap();
-    let cube = wire.face().unwrap().extrude(&Vector::new(0.0, 0.0, 1.0));
+    let cube = wire
+        .face()
+        .unwrap()
+        .extrude(&Vector::new(0.0, 0.0, 1.0))
+        .unwrap();
     let edges: Vec<_> = cube.edges().collect();
-    let mut builder = cube.fillet();
+    let mut builder = cube.fillet().unwrap();
     for e in &edges {
-        builder.add(100.0, e);
+        builder.add(100.0, e).unwrap();
     }
     assert!(builder.build().is_err(), "expected Err, not a crash");
 }
@@ -44,21 +48,25 @@ fn rounded_block(chamfer_front: bool) -> Shape {
     let p3 = Point::new(29.0, 18.0, 0.0);
     let p4 = Point::new(0.0, 18.0, 0.0);
     let wire = Wire::new(&[
-        &Edge::line(&p1, &p2),
-        &Edge::line(&p2, &p3),
-        &Edge::line(&p3, &p4),
-        &Edge::line(&p4, &p1),
+        &Edge::line(&p1, &p2).unwrap(),
+        &Edge::line(&p2, &p3).unwrap(),
+        &Edge::line(&p3, &p4).unwrap(),
+        &Edge::line(&p4, &p1).unwrap(),
     ])
     .unwrap();
-    let mut block = wire.face().unwrap().extrude(&Vector::new(0.0, 0.0, 11.0));
+    let mut block = wire
+        .face()
+        .unwrap()
+        .extrude(&Vector::new(0.0, 0.0, 11.0))
+        .unwrap();
     if chamfer_front {
-        let mut chamfer = block.chamfer();
-        chamfer.add(3.0, &edge_at(&block, 0.0, 0.0, 5.5));
-        chamfer.add(3.0, &edge_at(&block, 29.0, 0.0, 5.5));
+        let mut chamfer = block.chamfer().unwrap();
+        chamfer.add(3.0, &edge_at(&block, 0.0, 0.0, 5.5)).unwrap();
+        chamfer.add(3.0, &edge_at(&block, 29.0, 0.0, 5.5)).unwrap();
         block = chamfer.build().unwrap();
     }
-    let mut fillet = block.fillet();
-    fillet.add(7.0, &edge_at(&block, 14.5, 18.0, 11.0));
+    let mut fillet = block.fillet().unwrap();
+    fillet.add(7.0, &edge_at(&block, 14.5, 18.0, 11.0)).unwrap();
     fillet.build().unwrap()
 }
 
@@ -67,8 +75,8 @@ fn fillet_side_arc(block: &Shape, radius: f64) -> bool {
         .edges()
         .find(|e| e.circle_radius().is_some() && (e.centroid().unwrap().x() - 29.0).abs() < 1e-6)
         .expect("the rounded block has an arc on its side");
-    let mut builder = block.fillet();
-    builder.add(radius, &arc);
+    let mut builder = block.fillet().unwrap();
+    builder.add(radius, &arc).unwrap();
     builder.build().is_err()
 }
 

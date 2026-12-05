@@ -10,13 +10,16 @@ fn unit_box() -> Shape {
     let p3 = Point::new(1.0, 1.0, 0.0);
     let p4 = Point::new(0.0, 1.0, 0.0);
     let wire = Wire::new(&[
-        &Edge::line(&p1, &p2),
-        &Edge::line(&p2, &p3),
-        &Edge::line(&p3, &p4),
-        &Edge::line(&p4, &p1),
+        &Edge::line(&p1, &p2).unwrap(),
+        &Edge::line(&p2, &p3).unwrap(),
+        &Edge::line(&p3, &p4).unwrap(),
+        &Edge::line(&p4, &p1).unwrap(),
     ])
     .unwrap();
-    wire.face().unwrap().extrude(&Vector::new(0.0, 0.0, 1.0))
+    wire.face()
+        .unwrap()
+        .extrude(&Vector::new(0.0, 0.0, 1.0))
+        .unwrap()
 }
 
 #[wasm_bindgen_test(unsupported = test)]
@@ -76,7 +79,7 @@ fn edge_length_and_endpoints_match_unit_box() {
 fn mapped_mesh_spans_align_with_iterators() {
     wasm_libc::init();
     let b = unit_box();
-    let mesh = b.mesh_mapped(0.01);
+    let mesh = b.mesh_mapped(0.01).unwrap();
 
     let spans = mesh.face_spans();
     let polylines = mesh.edge_polylines();
@@ -99,7 +102,7 @@ fn mapped_mesh_spans_align_with_iterators() {
 fn mapped_mesh_triangles_lie_on_their_faces() {
     wasm_libc::init();
     let b = unit_box();
-    let mesh = b.mesh_mapped(0.01);
+    let mesh = b.mesh_mapped(0.01).unwrap();
     let vertices = mesh.vertices();
     let indices = mesh.indices();
 
@@ -125,7 +128,7 @@ fn mapped_mesh_triangles_lie_on_their_faces() {
 fn mapped_mesh_edge_polylines_match_edge_endpoints() {
     wasm_libc::init();
     let b = unit_box();
-    let mesh = b.mesh_mapped(0.01);
+    let mesh = b.mesh_mapped(0.01).unwrap();
 
     for (polyline, edge) in mesh.edge_polylines().iter().zip(b.edges()) {
         assert!(polyline.len() >= 2);
@@ -147,16 +150,16 @@ fn mapped_mesh_edge_polylines_match_edge_endpoints() {
 #[wasm_bindgen_test(unsupported = test)]
 fn disconnected_edges_fail_wire_building() {
     wasm_libc::init();
-    let e1 = Edge::line(&Point::new(0.0, 0.0, 0.0), &Point::new(1.0, 0.0, 0.0));
-    let e2 = Edge::line(&Point::new(5.0, 5.0, 0.0), &Point::new(6.0, 5.0, 0.0));
+    let e1 = Edge::line(&Point::new(0.0, 0.0, 0.0), &Point::new(1.0, 0.0, 0.0)).unwrap();
+    let e2 = Edge::line(&Point::new(5.0, 5.0, 0.0), &Point::new(6.0, 5.0, 0.0)).unwrap();
     assert!(Wire::new(&[&e1, &e2]).is_err());
 }
 
 #[wasm_bindgen_test(unsupported = test)]
 fn open_wire_fails_face_building() {
     wasm_libc::init();
-    let e1 = Edge::line(&Point::new(0.0, 0.0, 0.0), &Point::new(1.0, 0.0, 0.0));
-    let e2 = Edge::line(&Point::new(1.0, 0.0, 0.0), &Point::new(1.0, 1.0, 0.0));
+    let e1 = Edge::line(&Point::new(0.0, 0.0, 0.0), &Point::new(1.0, 0.0, 0.0)).unwrap();
+    let e2 = Edge::line(&Point::new(1.0, 0.0, 0.0), &Point::new(1.0, 1.0, 0.0)).unwrap();
     let wire = Wire::new(&[&e1, &e2]).unwrap();
     assert!(wire.face().is_err());
 }
@@ -207,9 +210,9 @@ fn degenerate_faces_report_no_centroid() {
     let p = |x, y| Point::new(x, y, 0.0);
     let (a, b, c) = (p(0.0, 0.0), p(1.0, 0.0), p(1.0, 1.0));
     let flat = Wire::new(&[
-        &Edge::line(&a, &b),
-        &Edge::line(&b, &c),
-        &Edge::line(&c, &a),
+        &Edge::line(&a, &b).unwrap(),
+        &Edge::line(&b, &c).unwrap(),
+        &Edge::line(&c, &a).unwrap(),
     ])
     .unwrap()
     .face()
@@ -251,10 +254,10 @@ fn revolution_axis_runs_through_the_middle_of_cones_and_cylinders() {
     use occara::geom::Direction;
     use occara::shape::SurfaceType;
     wasm_libc::init();
-    let base = Point::new(2.0, 1.0, 0.0).plane_axis_with(&Direction::new(0.0, 0.0, 1.0));
+    let base = Point::new(2.0, 1.0, 0.0).plane_axis_with(&Direction::new(0.0, 0.0, 1.0).unwrap());
     for solid in [
-        Shape::cone(&base, 2.0, 1.0, 4.0),
-        Shape::cylinder(&base, 1.0, 4.0),
+        Shape::cone(&base, 2.0, 1.0, 4.0).unwrap(),
+        Shape::cylinder(&base, 1.0, 4.0).unwrap(),
     ] {
         let side = solid
             .faces()
@@ -279,14 +282,17 @@ fn revolution_axis_runs_through_the_middle_of_cones_and_cylinders() {
 #[wasm_bindgen_test(unsupported = test)]
 fn moved_shape_reuses_the_source_triangulation() {
     wasm_libc::init();
-    let axis = PlaneAxis::new(&Point::new(0.0, 0.0, 0.0), &Direction::new(0.0, 0.0, 1.0));
-    let cylinder = Shape::cylinder(&axis, 1.0, 1.0);
-    let fine = cylinder.mesh_mapped(0.01).indices().len();
+    let axis = PlaneAxis::new(
+        &Point::new(0.0, 0.0, 0.0),
+        &Direction::new(0.0, 0.0, 1.0).unwrap(),
+    );
+    let cylinder = Shape::cylinder(&axis, 1.0, 1.0).unwrap();
+    let fine = cylinder.mesh_mapped(0.01).unwrap().indices().len();
     let moved = cylinder
         .moved_op(&Transformation::translation(&Vector::new(10.0, 0.0, 0.0)))
         .shape()
         .unwrap();
-    let mesh = moved.mesh_mapped(0.5);
+    let mesh = moved.mesh_mapped(0.5).unwrap();
     assert_eq!(mesh.indices().len(), fine);
     assert!(mesh.vertices().iter().all(|p| (8.9..=11.1).contains(&p[0])));
 }

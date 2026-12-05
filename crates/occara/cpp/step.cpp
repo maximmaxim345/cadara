@@ -4,7 +4,7 @@
 #include <IFSelect_ReturnStatus.hxx>
 #include <STEPCAFControl_Reader.hxx>
 #include <STEPCAFControl_Writer.hxx>
-#include <Standard_Failure.hxx>
+#include <StdFail_NotDone.hxx>
 #include <TDF_LabelSequence.hxx>
 #include <TDataStd_Name.hxx>
 #include <TDocStd_Document.hxx>
@@ -88,12 +88,11 @@ std::unique_ptr<StepModel> read(const std::uint8_t *data, std::size_t len) {
     std::istringstream stream(
         std::string(reinterpret_cast<const char *>(data), len));
     if (reader.ReadStream("import.step", stream) != IFSelect_RetDone) {
-      return nullptr;
+      throw StdFail_NotDone("STEPCAFControl_Reader read no STEP model from the bytes");
     }
     app->NewDocument("BinXCAF", document);
     if (!reader.Transfer(document)) {
-      app->Close(document);
-      return nullptr;
+      throw StdFail_NotDone("STEPCAFControl_Reader transferred no shapes");
     }
     TDF_LabelSequence shapes;
     XCAFDoc_DocumentTool::ShapeTool(document->Main())->GetFreeShapes(shapes);
@@ -103,11 +102,11 @@ std::unique_ptr<StepModel> read(const std::uint8_t *data, std::size_t len) {
     }
     app->Close(document);
     return model;
-  } catch (const Standard_Failure &) {
+  } catch (...) {
     if (!document.IsNull()) {
       app->Close(document);
     }
-    return nullptr;
+    throw;
   }
 }
 
@@ -161,17 +160,17 @@ std::vector<std::uint8_t> write(const StepWriter &writer) {
     std::ostringstream stream;
     const bool written = step.Transfer(document, STEPControl_AsIs) &&
                          step.WriteStream(stream) == IFSelect_RetDone;
-    app->Close(document);
     if (!written) {
-      return {};
+      throw StdFail_NotDone("STEPCAFControl_Writer wrote no STEP file");
     }
+    app->Close(document);
     const std::string bytes = stream.str();
     return {bytes.begin(), bytes.end()};
-  } catch (const Standard_Failure &) {
+  } catch (...) {
     if (!document.IsNull()) {
       app->Close(document);
     }
-    return {};
+    throw;
   }
 }
 

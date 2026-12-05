@@ -30,6 +30,7 @@ flate2.workspace = true
 image.workspace = true
 log.workspace = true
 serde.workspace = true
+thiserror.workspace = true
 
 [dev-dependencies]
 module.workspace = true

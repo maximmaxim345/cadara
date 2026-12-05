@@ -128,6 +128,7 @@ fn two_sided_extent_spans_both_directions() {
     let (lo, hi) = pd
         .shape()
         .mesh()
+        .unwrap()
         .vertices()
         .iter()
         .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), v| {

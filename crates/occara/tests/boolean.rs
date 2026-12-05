@@ -8,11 +8,11 @@ use wasm_bindgen_test::*;
 fn test_subtract_smaller_cylinder_from_bigger() {
     wasm_libc::init();
     let plane = Point::new(0.0, 0.0, 0.0).plane_axis_with(&Direction::z());
-    let big = Shape::cylinder(&plane, 2.0, 1.0);
-    let small = Shape::cylinder(&plane, 1.0, 1.0);
+    let big = Shape::cylinder(&plane, 2.0, 1.0).unwrap();
+    let small = Shape::cylinder(&plane, 1.0, 1.0).unwrap();
 
-    let result = big.subtract(&small);
-    let mesh = result.mesh();
+    let result = big.subtract(&small).unwrap();
+    let mesh = result.mesh().unwrap();
     let verts = mesh.vertices();
 
     let max_r = verts
@@ -34,14 +34,16 @@ fn test_circle_edge_forms_closed_wire() {
     wasm_libc::init();
     let center = Point::new(0.0, 0.0, 0.0);
     let normal = Direction::z();
-    let edge = Edge::circle(&center, &normal, 1.5);
+    let edge = Edge::circle(&center, &normal, 1.5).unwrap();
 
     let wire = Wire::new(&[&edge]).unwrap();
     let face = wire.face().unwrap();
 
     let mesh = face
         .extrude(&occara::geom::Vector::new(0.0, 0.0, 0.5))
-        .mesh();
+        .unwrap()
+        .mesh()
+        .unwrap();
     let verts = mesh.vertices();
 
     let max_r = verts
@@ -72,10 +74,10 @@ fn test_face_edges_returns_face_boundary() {
     let p3 = Point::new(1.0, 1.0, 0.0);
     let p4 = Point::new(0.0, 1.0, 0.0);
     let wire = Wire::new(&[
-        &Edge::line(&p1, &p2),
-        &Edge::line(&p2, &p3),
-        &Edge::line(&p3, &p4),
-        &Edge::line(&p4, &p1),
+        &Edge::line(&p1, &p2).unwrap(),
+        &Edge::line(&p2, &p3).unwrap(),
+        &Edge::line(&p3, &p4).unwrap(),
+        &Edge::line(&p4, &p1).unwrap(),
     ])
     .unwrap();
     let face = wire.face().unwrap();
@@ -94,21 +96,23 @@ fn test_plane_parallel_to_cone_axis_cuts_cone() {
         2.0,
         1.0,
         2.0,
-    );
+    )
+    .unwrap();
     let [a, b, c, d] =
         [(0.5, -3.0), (3.0, -3.0), (3.0, 3.0), (0.5, 3.0)].map(|(x, y)| Point::new(x, y, -1.0));
     let block = Wire::new(&[
-        &Edge::line(&a, &b),
-        &Edge::line(&b, &c),
-        &Edge::line(&c, &d),
-        &Edge::line(&d, &a),
+        &Edge::line(&a, &b).unwrap(),
+        &Edge::line(&b, &c).unwrap(),
+        &Edge::line(&c, &d).unwrap(),
+        &Edge::line(&d, &a).unwrap(),
     ])
     .unwrap()
     .face()
     .unwrap()
-    .extrude(&occara::geom::Vector::new(0.0, 0.0, 4.0));
+    .extrude(&occara::geom::Vector::new(0.0, 0.0, 4.0))
+    .unwrap();
 
-    let cut = cone.subtract(&block);
+    let cut = cone.subtract(&block).unwrap();
 
     assert!(cut.mass() > 0.0 && cut.mass() < cone.mass() - 1.0);
 }

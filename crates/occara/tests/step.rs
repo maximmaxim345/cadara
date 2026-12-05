@@ -10,7 +10,7 @@ fn written_products_read_back_named_and_in_place() {
     let origin = Point::new(0.0, 0.0, 0.0).plane_axis_with(&Direction::z());
     let part = |name: &str, radius: f64| Product {
         name: name.into(),
-        content: Content::Part(Shape::cylinder(&origin, radius, 2.0)),
+        content: Content::Part(Shape::cylinder(&origin, radius, 2.0).unwrap()),
     };
     let turned_and_moved = [
         [0.0, -1.0, 0.0, 10.0],
@@ -22,6 +22,7 @@ fn written_products_read_back_named_and_in_place() {
         content: Content::Assembly(vec![(IDENTITY, part("Füße & <Rad>", 2.0))]),
     };
     let moved = Shape::cylinder(&origin, 1.5, 2.0)
+        .unwrap()
         .moved_op(&Transformation::translation(&Vector::new(30.0, 0.0, 0.0)))
         .shape()
         .unwrap();

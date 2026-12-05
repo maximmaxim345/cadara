@@ -1,9 +1,11 @@
 #include "shape.hpp"
+#include "failure.hpp"
 #include "BRepAlgoAPI_Common.hxx"
 #include "BRepBuilderAPI_Copy.hxx"
 #include "BRepAlgoAPI_Cut.hxx"
 #include "BRepAlgoAPI_Fuse.hxx"
 #include <BOPAlgo_PaveFiller.hxx>
+#include <BRepAlgoAPI_Algo.hxx>
 #include "BRepPrimAPI_MakeCone.hxx"
 #include "BRepPrimAPI_MakeCylinder.hxx"
 #include <BRepBndLib.hxx>
@@ -24,9 +26,13 @@
 #include <Geom_Curve.hxx>
 #include <Poly_PolygonOnTriangulation.hxx>
 #include <TopExp.hxx>
+#include <Standard_NullObject.hxx>
+#include <StdFail_NotDone.hxx>
 #include <TopTools_IndexedDataMapOfShapeListOfShape.hxx>
 #include <cmath>
 #include <memory>
+#include <sstream>
+#include <string>
 
 namespace occara::shape {
 
@@ -44,10 +50,47 @@ void push_point(std::vector<double> &points, const gp_Pnt &point) {
   points.push_back(point.Z());
 }
 
-// Null when the maker fails, where Shape() would raise StdFail_NotDone.
 Shape built_shape(BRepBuilderAPI_MakeShape &maker) {
   maker.Build();
-  return maker.IsDone() ? Shape{maker.Shape()} : Shape{};
+  if (!maker.IsDone()) {
+    throw_not_done(maker);
+  }
+  if (maker.Shape().IsNull()) {
+    throw StdFail_NotDone((type_name(typeid(maker)) + " built no shape").c_str());
+  }
+  return Shape{maker.Shape()};
+}
+
+const char *edge_error(BRepBuilderAPI_EdgeError error) {
+  switch (error) {
+  case BRepBuilderAPI_PointProjectionFailed:
+    return "an end point does not lie on the curve";
+  case BRepBuilderAPI_ParameterOutOfRange:
+    return "an end parameter lies outside the curve";
+  case BRepBuilderAPI_DifferentPointsOnClosedCurve:
+    return "a closed curve got two different end points";
+  case BRepBuilderAPI_PointWithInfiniteParameter:
+    return "an end point lies at an infinite parameter";
+  case BRepBuilderAPI_DifferentsPointAndParameter:
+    return "an end point does not match its parameter";
+  case BRepBuilderAPI_LineThroughIdenticPoints:
+    return "the curve is shorter than the tolerance";
+  default:
+    return "it reported no reason";
+  }
+}
+
+const char *wire_error(BRepBuilderAPI_WireError error) {
+  switch (error) {
+  case BRepBuilderAPI_EmptyWire:
+    return "it has no edges";
+  case BRepBuilderAPI_DisconnectedWire:
+    return "its edges do not connect";
+  case BRepBuilderAPI_NonManifoldWire:
+    return "more than two of its edges meet at a vertex";
+  default:
+    return "it reported no reason";
+  }
 }
 
 ShapeList list_of(const TopTools_ListOfShape &shapes) {
@@ -58,6 +101,31 @@ ShapeList list_of(const TopTools_ListOfShape &shapes) {
   return list;
 }
 } // namespace
+
+void throw_not_done(const BRepBuilderAPI_MakeShape &maker) {
+  std::string message = type_name(typeid(maker)) + " did not finish";
+  const auto *algorithm = dynamic_cast<const BRepAlgoAPI_Algo *>(&maker);
+  if (algorithm != nullptr && algorithm->HasErrors()) {
+    std::ostringstream errors;
+    algorithm->DumpErrors(errors);
+    std::string dumped = errors.str();
+    for (char &c : dumped) {
+      if (c == '\n') {
+        c = ' ';
+      }
+    }
+    message += ": " + dumped;
+  }
+  throw StdFail_NotDone(message.c_str());
+}
+
+Edge edge_of(BRepBuilderAPI_MakeEdge &maker) {
+  if (!maker.IsDone()) {
+    throw StdFail_NotDone(
+        (std::string("BRepBuilderAPI_MakeEdge failed: ") + edge_error(maker.Error())).c_str());
+  }
+  return Edge{maker.Edge()};
+}
 
 // Vertex
 
@@ -122,7 +190,8 @@ Shape ShellBuilder::build() {
 Shape Shape::clone() const { return *this; }
 
 Shape Shape::deep_copy() const {
-  return Shape{BRepBuilderAPI_Copy(shape, Standard_True, Standard_False).Shape()};
+  BRepBuilderAPI_Copy copy(shape, Standard_True, Standard_False);
+  return built_shape(copy);
 }
 
 FilletBuilder Shape::fillet() const {
@@ -148,13 +217,13 @@ Shape Shape::intersect(const Shape &other) const {
 Shape Shape::cylinder(const occara::geom::PlaneAxis &axis, Standard_Real radius,
                       Standard_Real height) {
   BRepPrimAPI_MakeCylinder cylinder(axis.axis, radius, height);
-  return Shape{cylinder.Shape()};
+  return built_shape(cylinder);
 }
 
 Shape Shape::cone(const occara::geom::PlaneAxis &axis, Standard_Real radius1,
                   Standard_Real radius2, Standard_Real height) {
   BRepPrimAPI_MakeCone cone(axis.axis, radius1, radius2, height);
-  return Shape{cone.Shape()};
+  return built_shape(cone);
 }
 
 Mesh Shape::mesh() const {
@@ -305,12 +374,12 @@ MappedMesh Shape::mesh_mapped(Standard_Real deflection) const {
 }
 
 ShapeType Shape::shape_type() const {
-  return static_cast<ShapeType>(shape.ShapeType());
+  return shape.IsNull() ? ShapeType::Shape : static_cast<ShapeType>(shape.ShapeType());
 }
 
 Standard_Boolean Shape::is_null() const { return shape.IsNull(); }
 
-Standard_Boolean Shape::is_closed() const { return shape.Closed(); }
+Standard_Boolean Shape::is_closed() const { return !shape.IsNull() && shape.Closed(); }
 
 Standard_Real Shape::mass() const {
   GProp_GProps props;
@@ -339,24 +408,20 @@ bool Shape::enclosing_box(double *out) const {
 }
 
 bool Shape::distance(const Shape &other, double *out) const {
-  try {
-    BRepExtrema_DistShapeShape extrema(shape, other.shape);
-    if (!extrema.IsDone() || extrema.NbSolution() < 1) {
-      return false;
-    }
-    const gp_Pnt a = extrema.PointOnShape1(1);
-    const gp_Pnt b = extrema.PointOnShape2(1);
-    out[0] = extrema.Value();
-    out[1] = a.X();
-    out[2] = a.Y();
-    out[3] = a.Z();
-    out[4] = b.X();
-    out[5] = b.Y();
-    out[6] = b.Z();
-    return true;
-  } catch (const Standard_Failure &) {
+  BRepExtrema_DistShapeShape extrema(shape, other.shape);
+  if (!extrema.IsDone() || extrema.NbSolution() < 1) {
     return false;
   }
+  const gp_Pnt a = extrema.PointOnShape1(1);
+  const gp_Pnt b = extrema.PointOnShape2(1);
+  out[0] = extrema.Value();
+  out[1] = a.X();
+  out[2] = a.Y();
+  out[3] = a.Z();
+  out[4] = b.X();
+  out[5] = b.Y();
+  out[6] = b.Z();
+  return true;
 }
 
 ShapeList Shape::differences(const Shape &other) const {
@@ -507,8 +572,11 @@ ShapeOperation::moved(const Shape &shape,
 }
 
 Shape ShapeOperation::shape() const {
-  if (!is_done()) {
-    return Shape{TopoDS_Shape()};
+  if (!maker) {
+    throw StdFail_NotDone("The operation has no algorithm");
+  }
+  if (!maker->IsDone()) {
+    throw_not_done(*maker);
   }
   return Shape{maker->Shape()};
 }
@@ -544,12 +612,14 @@ Shape ShapeOperation::last_shape() const {
 // Edge
 
 Edge Edge::from_curve(const occara::geom::TrimmedCurve &curve) {
-  return Edge{BRepBuilderAPI_MakeEdge(curve.curve)};
+  BRepBuilderAPI_MakeEdge maker(curve.curve);
+  return edge_of(maker);
 }
 
 Edge Edge::from_2d_curve(const occara::geom::Curve2D &curve,
                          const occara::geom::Surface &surface) {
-  return Edge{BRepBuilderAPI_MakeEdge(curve.curve, surface.surface)};
+  BRepBuilderAPI_MakeEdge maker(curve.curve, surface.surface);
+  return edge_of(maker);
 }
 
 Edge Edge::clone() const { return *this; }
@@ -629,6 +699,9 @@ bool Edge::sample(double *out, size_t count) const {
 void Edge::endpoints(Vertex &first, Vertex &last) const {
   TopoDS_Vertex v1, v2;
   TopExp::Vertices(edge, v1, v2);
+  if (v1.IsNull() || v2.IsNull()) {
+    throw Standard_NullObject("The edge has no vertex at an end");
+  }
   first.vertex = v1;
   last.vertex = v2;
 }
@@ -673,7 +746,8 @@ Edge EdgeIterator::next() {
 Face Face::clone() const { return *this; }
 
 Shape Face::extrude(const occara::geom::Vector &vector) const {
-  return Shape{BRepPrimAPI_MakePrism(face, vector.vector).Shape()};
+  BRepPrimAPI_MakePrism prism(face, vector.vector);
+  return built_shape(prism);
 }
 
 geom::Surface Face::surface() const {
@@ -928,6 +1002,11 @@ Vertex VertexIterator::next() {
 // Wire
 
 Wire Wire::create(WireBuilder &make_wire) {
+  if (!make_wire.make_wire.IsDone()) {
+    throw StdFail_NotDone((std::string("BRepBuilderAPI_MakeWire failed: ") +
+                           wire_error(make_wire.make_wire.Error()))
+                              .c_str());
+  }
   return Wire{make_wire.make_wire.Wire()};
 }
 
@@ -935,7 +1014,7 @@ Wire Wire::clone() const { return *this; }
 
 Wire Wire::transform(const occara::geom::Transformation &transformation) const {
   BRepBuilderAPI_Transform transform(wire, transformation.transformation);
-  return Wire{TopoDS::Wire(transform.Shape())};
+  return Wire{TopoDS::Wire(built_shape(transform).shape)};
 }
 
 void Wire::build_curves_3d() { BRepLib::BuildCurves3d(wire); }
@@ -982,6 +1061,9 @@ SameDomainUnion SameDomainUnion::create(const Shape &shape) {
   ShapeUpgrade_UnifySameDomain unify(shape.shape, Standard_True, Standard_True,
                                      Standard_False);
   unify.Build();
+  if (unify.Shape().IsNull()) {
+    throw StdFail_NotDone("ShapeUpgrade_UnifySameDomain gave no shape");
+  }
   return SameDomainUnion{unify.Shape(), unify.History()};
 }
 
@@ -1011,35 +1093,21 @@ ShapeList modified(const BRepBuilderAPI_MakeShape *maker, const Shape &sub) {
   if (!maker || !maker->IsDone()) {
     return {};
   }
-  try {
-    return list_of(
-        const_cast<BRepBuilderAPI_MakeShape *>(maker)->Modified(sub.shape));
-  } catch (const Standard_Failure &) {
-    return {};
-  }
+  return list_of(const_cast<BRepBuilderAPI_MakeShape *>(maker)->Modified(sub.shape));
 }
 
 ShapeList generated(const BRepBuilderAPI_MakeShape *maker, const Shape &sub) {
   if (!maker || !maker->IsDone()) {
     return {};
   }
-  try {
-    return list_of(
-        const_cast<BRepBuilderAPI_MakeShape *>(maker)->Generated(sub.shape));
-  } catch (const Standard_Failure &) {
-    return {};
-  }
+  return list_of(const_cast<BRepBuilderAPI_MakeShape *>(maker)->Generated(sub.shape));
 }
 
 bool is_deleted(const BRepBuilderAPI_MakeShape *maker, const Shape &sub) {
   if (!maker || !maker->IsDone()) {
     return false;
   }
-  try {
-    return const_cast<BRepBuilderAPI_MakeShape *>(maker)->IsDeleted(sub.shape);
-  } catch (const Standard_Failure &) {
-    return false;
-  }
+  return const_cast<BRepBuilderAPI_MakeShape *>(maker)->IsDeleted(sub.shape);
 }
 
 // Compound
@@ -1050,6 +1118,9 @@ bool is_deleted(const BRepBuilderAPI_MakeShape *maker, const Shape &sub) {
 void Compound::init() { builder.MakeCompound(compound); }
 
 void Compound::add_shape(const Shape &shape) {
+  if (shape.shape.IsNull()) {
+    throw Standard_NullObject("TopoDS_Builder::Add got a null shape");
+  }
   builder.Add(compound, shape.shape);
 }
 

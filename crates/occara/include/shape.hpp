@@ -290,8 +290,7 @@ struct ShapeList {
 };
 
 // Wraps a BRepBuilderAPI_MakeShape so callers can query, per input subshape,
-// what it became. A null maker represents a failed operation: is_done() is
-// false and shape() is null.
+// what it became. shape() throws when the algorithm did not finish.
 struct ShapeOperation {
   std::unique_ptr<BRepBuilderAPI_MakeShape> maker;
 
@@ -323,7 +322,7 @@ struct ShapeOperation {
 };
 
 // A shape with neighboring faces and edges on one surface or curve merged.
-// A null result represents a failed merge.
+// create() throws when the merge gives no shape.
 struct SameDomainUnion {
   TopoDS_Shape result;
   Handle(BRepTools_History) history;
@@ -334,6 +333,12 @@ struct SameDomainUnion {
   ShapeList generated(const Shape &sub) const;
   bool is_deleted(const Shape &sub) const;
 };
+
+// Throws StdFail_NotDone naming the algorithm and the errors it reported.
+[[noreturn]] void throw_not_done(const BRepBuilderAPI_MakeShape &maker);
+
+// The edge `maker` built, throwing why when it built none.
+Edge edge_of(BRepBuilderAPI_MakeEdge &maker);
 
 // History of a modeling algorithm, empty until the maker succeeded.
 ShapeList modified(const BRepBuilderAPI_MakeShape *maker, const Shape &sub);

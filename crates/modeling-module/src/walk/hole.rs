@@ -6,7 +6,7 @@ use crate::step_error::HoleError;
 use crate::topo::name::{NameTag, SubshapeKind, TopoName};
 use crate::topo::registry::NameRegistry;
 use occara::geom;
-use occara::shape::Shape;
+use occara::shape::{OperationError, Shape};
 use uuid::Uuid;
 
 impl WalkState<'_> {
@@ -35,7 +35,10 @@ impl WalkState<'_> {
         let mut names = NameRegistry::default();
         let mut tool: Option<Shape> = None;
         for (index, center) in (0..).zip(&hole.centers) {
-            let sections = hole_tool_sections(&frame, *center, hole.kind, span);
+            let Ok(sections) = hole_tool_sections(&frame, *center, hole.kind, span) else {
+                self.fail(step, HoleError::Kernel);
+                return;
+            };
             for (section, solid) in (0..).zip(&sections) {
                 for face in solid.faces() {
                     // Curved faces are the drilled walls.
@@ -55,7 +58,12 @@ impl WalkState<'_> {
                         Shape::from_face(&face),
                     );
                 }
-                tool = Some(tool.map_or_else(|| solid.clone(), |acc| acc.fuse(solid)));
+                let Ok(fused) = tool.map_or_else(|| Ok(solid.clone()), |acc| acc.fuse(solid))
+                else {
+                    self.fail(step, HoleError::Kernel);
+                    return;
+                };
+                tool = Some(fused);
             }
         }
         let Some(tool) = tool else {
@@ -79,7 +87,7 @@ fn hole_tool_sections(
     center: Point2D,
     kind: HoleKind,
     span: ExtentSpan,
-) -> Vec<Shape> {
+) -> Result<Vec<Shape>, OperationError> {
     let center = point3(&frame.lift(center));
     let (behind, ahead) = match span {
         ExtentSpan::OneSided(depth) => {
@@ -95,12 +103,13 @@ fn hole_tool_sections(
         let sign = if flip { -1.0 } else { 1.0 };
         geom::PlaneAxis::new(
             &kernel_point(&(center + frame.normal * along)),
-            &kernel_direction(&(frame.normal * sign)),
+            &kernel_direction(&(frame.normal * sign))
+                .expect("a resolved frame's normal is a unit vector"),
         )
     };
     let full = behind + ahead;
     if full <= 1e-12 {
-        return Vec::new();
+        return Ok(Vec::new());
     }
     // Main bore spanning the whole extent, drilled from `behind` upward.
     let main_radius = match kind {
@@ -108,7 +117,11 @@ fn hole_tool_sections(
         | HoleKind::Counterbore { diameter, .. }
         | HoleKind::Countersink { diameter, .. } => diameter / 2.0,
     };
-    let mut sections = vec![Shape::cylinder(&axis_at(-behind, false), main_radius, full)];
+    let mut sections = vec![Shape::cylinder(
+        &axis_at(-behind, false),
+        main_radius,
+        full,
+    )?];
     // The counterbore/countersink opens at the sketch plane, into the
     // direction the hole is drilled.
     let flip = ahead <= 1e-12;
@@ -123,7 +136,7 @@ fn hole_tool_sections(
                 &axis_at(0.0, flip),
                 bore_diameter / 2.0,
                 bore_depth.min(full),
-            ));
+            )?);
         }
         HoleKind::Countersink {
             diameter,
@@ -137,9 +150,9 @@ fn hole_tool_sections(
                     sink_diameter / 2.0,
                     diameter / 2.0,
                     depth.min(full),
-                ));
+                )?);
             }
         }
     }
-    sections
+    Ok(sections)
 }

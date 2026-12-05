@@ -1,6 +1,9 @@
 #include "geom.hpp"
+#include <gp.hxx>
 #include <gp_Pln.hxx>
 #include "GCE2d_MakeSegment.hxx"
+#include <StdFail_NotDone.hxx>
+#include <string>
 
 namespace occara::geom {
 
@@ -125,13 +128,28 @@ Direction SpaceAxis::direction() const { return Direction{axis.Direction()}; }
 
 // TrimmedCurve
 
+namespace {
+// OCCT's Release build drops the check in Value(), which then returns a null curve.
+template <typename Maker> const auto &value_of(const Maker &maker, const char *name) {
+  if (!maker.IsDone()) {
+    throw StdFail_NotDone((std::string(name) + " found no curve through these points").c_str());
+  }
+  return maker.Value();
+}
+} // namespace
+
 TrimmedCurve TrimmedCurve::arc_of_circle(const Point &p1, const Point &p2,
                                          const Point &p3) {
-  return TrimmedCurve{GC_MakeArcOfCircle(p1.point, p2.point, p3.point)};
+  return TrimmedCurve{value_of(GC_MakeArcOfCircle(p1.point, p2.point, p3.point),
+                               "GC_MakeArcOfCircle")};
 }
 
 TrimmedCurve TrimmedCurve::line(const Point &p1, const Point &p2) {
-  return TrimmedCurve{GC_MakeSegment(p1.point, p2.point)};
+  // GC_MakeSegment trims its line unchecked, which is null for points gce_MakeLin calls confused.
+  if (p1.point.Distance(p2.point) <= gp::Resolution()) {
+    throw StdFail_NotDone("GC_MakeSegment found no line through coincident points");
+  }
+  return TrimmedCurve{GC_MakeSegment(p1.point, p2.point).Value()};
 }
 
 TrimmedCurve TrimmedCurve::clone() const { return *this; }
@@ -139,7 +157,7 @@ TrimmedCurve TrimmedCurve::clone() const { return *this; }
 // TrimmedCurve2D
 
 TrimmedCurve2D TrimmedCurve2D::line(const Point2D &p1, const Point2D &p2) {
-  return TrimmedCurve2D{GCE2d_MakeSegment(p1.point, p2.point)};
+  return TrimmedCurve2D{value_of(GCE2d_MakeSegment(p1.point, p2.point), "GCE2d_MakeSegment")};
 }
 
 TrimmedCurve2D TrimmedCurve2D::clone() const { return *this; }
@@ -191,7 +209,7 @@ Surface Surface::from_cylindrical_surface(const CylindricalSurface &surface) {
 Surface Surface::clone() const { return *this; }
 
 bool Surface::is_plane() const {
-  return surface->DynamicType() == STANDARD_TYPE(Geom_Plane);
+  return !surface.IsNull() && surface->DynamicType() == STANDARD_TYPE(Geom_Plane);
 }
 
 Plane Surface::as_plane() const {

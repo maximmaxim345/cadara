@@ -72,7 +72,7 @@ fn square_sketch_xy() -> Sketch {
 }
 
 fn bbox(pd: &PersistentData) -> (f64, f64, f64, f64, f64, f64) {
-    let verts = pd.shape().mesh().vertices();
+    let verts = pd.shape().mesh().unwrap().vertices();
     if verts.is_empty() {
         return (0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
     }
@@ -93,7 +93,7 @@ fn bbox(pd: &PersistentData) -> (f64, f64, f64, f64, f64, f64) {
 #[test]
 fn empty_steps_produces_empty_mesh() {
     let pd = PersistentData::default();
-    assert!(pd.shape().mesh().vertices().is_empty());
+    assert!(pd.shape().mesh().unwrap().vertices().is_empty());
 }
 
 #[test]
@@ -104,7 +104,7 @@ fn sketch_alone_produces_empty_mesh() {
         Uuid::new_v4(),
         ModelingOperation::Sketch(square_sketch_xy()),
     );
-    assert!(pd.shape().mesh().vertices().is_empty());
+    assert!(pd.shape().mesh().unwrap().vertices().is_empty());
 }
 
 #[test]
@@ -165,7 +165,7 @@ fn subtract_on_empty_is_noop() {
             faces: Vec::new(),
         }),
     );
-    assert!(pd.shape().mesh().vertices().is_empty());
+    assert!(pd.shape().mesh().unwrap().vertices().is_empty());
 }
 
 #[test]
@@ -182,7 +182,7 @@ fn extrude_with_unknown_sketch_id_is_skipped() {
             faces: Vec::new(),
         }),
     );
-    assert!(pd.shape().mesh().vertices().is_empty());
+    assert!(pd.shape().mesh().unwrap().vertices().is_empty());
 }
 
 #[test]
@@ -205,7 +205,7 @@ fn extrude_referencing_non_sketch_step_is_skipped() {
             faces: Vec::new(),
         }),
     );
-    assert!(pd.shape().mesh().vertices().is_empty());
+    assert!(pd.shape().mesh().unwrap().vertices().is_empty());
 }
 
 #[test]
@@ -389,7 +389,7 @@ fn disconnected_sketch_walks_without_aborting() {
         }),
     );
     // The unbuildable sketch is skipped, so the walk yields an empty shape.
-    assert!(pd.shape().mesh().vertices().is_empty());
+    assert!(pd.shape().mesh().unwrap().vertices().is_empty());
 }
 
 fn cap_name(step: Uuid, sketch_id: Uuid, prims: &[Uuid], side: CapSide) -> TopoName {
@@ -610,13 +610,14 @@ fn rollback_bar_stops_the_walk_after_its_step() {
     );
     let rolled = pd.build_until(Rollback::After(sketch_id));
     assert!(
-        rolled.shape.mesh().vertices().is_empty(),
+        rolled.shape.mesh().unwrap().vertices().is_empty(),
         "walk rolled back to the sketch must not build the extrude"
     );
     assert!(
         pd.build_until(Rollback::Start)
             .shape
             .mesh()
+            .unwrap()
             .vertices()
             .is_empty(),
         "walk rolled back to the start must build nothing"
@@ -625,6 +626,7 @@ fn rollback_bar_stops_the_walk_after_its_step() {
         !pd.build_until(Rollback::End)
             .shape
             .mesh()
+            .unwrap()
             .vertices()
             .is_empty(),
         "walk with the bar at the end builds the solid"

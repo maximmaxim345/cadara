@@ -58,7 +58,7 @@ impl WalkState<'_> {
         let direction = if axis.flip { -direction } else { direction };
         Ok(geom::Axis::new(
             &kernel_point(&origin),
-            &kernel_direction(&direction),
+            &kernel_direction(&direction).map_err(|_| AxisError::DegenerateLine)?,
         ))
     }
 }

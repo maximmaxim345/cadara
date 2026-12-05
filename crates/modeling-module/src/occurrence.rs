@@ -49,7 +49,7 @@ pub(crate) fn kernel_steps(isometry: &Isometry3<f64>) -> Vec<geom::Transformatio
         steps.push(geom::Transformation::rotation(
             &geom::Axis::new(
                 &Point::new(0.0, 0.0, 0.0),
-                &Direction::new(axis.x, axis.y, axis.z),
+                &Direction::new(axis.x, axis.y, axis.z).expect("axis_angle gives a unit axis"),
             ),
             angle,
         ));

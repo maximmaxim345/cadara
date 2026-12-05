@@ -33,13 +33,21 @@ impl WalkState<'_> {
                 pick_again: None,
             });
         }
+        // Meshing writes into shapes, so every walk gets its own copy of the cached ones.
+        let Ok(copies) = model
+            .solids
+            .iter()
+            .map(|solid| solid.shape.deep_copy())
+            .collect::<Result<Vec<_>, _>>()
+        else {
+            self.fail(step, ImportError::Kernel);
+            return;
+        };
         let mut compound = Compound::builder();
         if !body_is_empty(&self.body) {
             compound.add(&self.body);
         }
-        for (body, solid) in (0..).zip(&model.solids) {
-            // Meshing writes into shapes, so every walk gets its own copy of the cached ones.
-            let shape = solid.shape.deep_copy();
+        for ((body, solid), shape) in (0..).zip(&model.solids).zip(copies) {
             name_solid(&mut self.names, step, body, &shape);
             if let Some(label) = &solid.name {
                 self.bodies

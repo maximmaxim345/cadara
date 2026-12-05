@@ -1,4 +1,5 @@
 #pragma once
+#include "failure.hpp"
 #include "geom.hpp"
 #include "shape.hpp"
 #include "step.hpp"
@@ -7,12 +8,34 @@
 #include <BRepTopAdaptor_FClass2d.hxx>
 #include <Precision.hxx>
 #include <Standard_Failure.hxx>
+#include <StdFail_NotDone.hxx>
 #include <gp_Circ.hxx>
 #include <rust/cxx.h>
+#include <exception>
 #include <memory>
+#include <stdexcept>
+#include <string>
+#include <typeinfo>
 
 // This file provides wrappers that adapt the existing C++ API to work with cxx
 // by returning std::unique_ptr instead of values
+
+// Every bridge function declared `Result` runs inside this, so a Standard_Failure (which is no
+// std::exception) or any other throw reaches Rust as an error naming the exception's type.
+namespace rust {
+namespace behavior {
+template <typename Try, typename Fail>
+static void trycatch(Try &&func, Fail &&fail) noexcept try {
+    func();
+} catch (const Standard_Failure &failure) {
+    fail(occara::describe(failure));
+} catch (const std::exception &exception) {
+    fail(occara::type_name(typeid(exception)) + ": " + exception.what());
+} catch (...) {
+    fail("An unknown C++ exception");
+}
+} // namespace behavior
+} // namespace rust
 
 namespace occara {
 namespace geom {
@@ -273,12 +296,6 @@ inline std::unique_ptr<CylindricalSurface> CylindricalSurface_clone(const Cylind
 
 namespace shape {
 
-// Fallible wrappers never throw. They return null, or an operation whose
-// is_done() is false, and catch the Standard_Failure OCCT raises internally.
-inline std::unique_ptr<Shape> shape_or_null(const Shape& shape) {
-    return shape.is_null() ? nullptr : std::make_unique<Shape>(shape);
-}
-
 // Vertex wrappers
 inline std::unique_ptr<Vertex> Vertex_create(const geom::Point& point) {
     return std::make_unique<Vertex>(Vertex::create(point));
@@ -306,27 +323,15 @@ inline std::unique_ptr<FilletBuilder> Shape_fillet(const Shape& s) {
 }
 
 inline std::unique_ptr<Shape> Shape_fuse(const Shape& s, const Shape& other) {
-    try {
-        return std::make_unique<Shape>(s.fuse(other));
-    } catch (const Standard_Failure&) {
-        return std::make_unique<Shape>();
-    }
+    return std::make_unique<Shape>(s.fuse(other));
 }
 
 inline std::unique_ptr<Shape> Shape_subtract(const Shape& s, const Shape& other) {
-    try {
-        return std::make_unique<Shape>(s.subtract(other));
-    } catch (const Standard_Failure&) {
-        return std::make_unique<Shape>();
-    }
+    return std::make_unique<Shape>(s.subtract(other));
 }
 
 inline std::unique_ptr<Shape> Shape_intersect(const Shape& s, const Shape& other) {
-    try {
-        return std::make_unique<Shape>(s.intersect(other));
-    } catch (const Standard_Failure&) {
-        return std::make_unique<Shape>();
-    }
+    return std::make_unique<Shape>(s.intersect(other));
 }
 
 inline std::unique_ptr<Shape> Shape_cylinder(const geom::PlaneAxis& axis, Standard_Real radius, Standard_Real height) {
@@ -358,29 +363,21 @@ inline Standard_Real Shape_mass(const Shape& s) {
 }
 
 inline bool Shape_is_valid(const Shape& s) {
-    try {
-        return BRepCheck_Analyzer(s.shape).IsValid();
-    } catch (const Standard_Failure&) {
-        return false;
-    }
+    return BRepCheck_Analyzer(s.shape).IsValid();
 }
 
 inline bool Shape_self_intersects(const Shape& s) {
-    try {
-        BOPAlgo_ArgumentAnalyzer analyzer;
-        analyzer.SetShape1(s.shape);
-        analyzer.ArgumentTypeMode() = Standard_False;
-        analyzer.SelfInterMode() = Standard_True;
-        analyzer.Perform();
-        for (const BOPAlgo_CheckResult& result : analyzer.GetCheckResult()) {
-            if (result.GetCheckStatus() == BOPAlgo_SelfIntersect) {
-                return true;
-            }
+    BOPAlgo_ArgumentAnalyzer analyzer;
+    analyzer.SetShape1(s.shape);
+    analyzer.ArgumentTypeMode() = Standard_False;
+    analyzer.SelfInterMode() = Standard_True;
+    analyzer.Perform();
+    for (const BOPAlgo_CheckResult& result : analyzer.GetCheckResult()) {
+        if (result.GetCheckStatus() == BOPAlgo_SelfIntersect) {
+            return true;
         }
-        return false;
-    } catch (const Standard_Failure&) {
-        return false;
     }
+    return false;
 }
 
 inline bool Shape_bounding_box(const Shape& s, rust::Slice<double> out) {
@@ -408,11 +405,7 @@ inline bool Shape_is_equal(const Shape& s, const Shape& other) {
 }
 
 inline std::unique_ptr<ShapeList> Shape_differences(const Shape& s, const Shape& other) {
-    try {
-        return std::make_unique<ShapeList>(s.differences(other));
-    } catch (const Standard_Failure&) {
-        return std::make_unique<ShapeList>();
-    }
+    return std::make_unique<ShapeList>(s.differences(other));
 }
 
 inline bool Shape_is_smooth_edge(const Shape& s, const Edge& edge) {
@@ -465,11 +458,7 @@ inline void FilletBuilder_add_edge(FilletBuilder& f, Standard_Real radius, const
 }
 
 inline std::unique_ptr<Shape> FilletBuilder_build(FilletBuilder& f) {
-    try {
-        return shape_or_null(f.build());
-    } catch (const Standard_Failure&) {
-        return nullptr;
-    }
+    return std::make_unique<Shape>(f.build());
 }
 
 inline std::unique_ptr<ShapeList> FilletBuilder_modified(const FilletBuilder& f, const Shape& sub) {
@@ -531,88 +520,48 @@ inline const std::vector<Shape>& ShapeList_shapes(const ShapeList& list) {
 
 // SameDomainUnion wrappers
 inline std::unique_ptr<SameDomainUnion> Shape_unify_same_domain(const Shape& s) {
-    try {
-        return std::make_unique<SameDomainUnion>(SameDomainUnion::create(s));
-    } catch (const Standard_Failure&) {
-        return std::make_unique<SameDomainUnion>();
-    }
+    return std::make_unique<SameDomainUnion>(SameDomainUnion::create(s));
 }
 
 inline std::unique_ptr<Shape> SameDomainUnion_shape(const SameDomainUnion& u) {
-    return shape_or_null(Shape{u.result});
+    return std::make_unique<Shape>(Shape{u.result});
 }
 
 inline std::unique_ptr<ShapeList> SameDomainUnion_modified(const SameDomainUnion& u, const Shape& sub) {
-    try {
-        return std::make_unique<ShapeList>(u.modified(sub));
-    } catch (const Standard_Failure&) {
-        return std::make_unique<ShapeList>();
-    }
+    return std::make_unique<ShapeList>(u.modified(sub));
 }
 
 inline std::unique_ptr<ShapeList> SameDomainUnion_generated(const SameDomainUnion& u, const Shape& sub) {
-    try {
-        return std::make_unique<ShapeList>(u.generated(sub));
-    } catch (const Standard_Failure&) {
-        return std::make_unique<ShapeList>();
-    }
+    return std::make_unique<ShapeList>(u.generated(sub));
 }
 
 inline bool SameDomainUnion_is_deleted(const SameDomainUnion& u, const Shape& sub) {
-    try {
-        return u.is_deleted(sub);
-    } catch (const Standard_Failure&) {
-        return false;
-    }
+    return u.is_deleted(sub);
 }
 
 // ShapeOperation wrappers
 inline std::unique_ptr<ShapeOperation> Shape_fuse_op(const Shape& a, const Shape& b) {
-    try {
-        return std::make_unique<ShapeOperation>(ShapeOperation::fuse(a, b));
-    } catch (const Standard_Failure&) {
-        return std::make_unique<ShapeOperation>();
-    }
+    return std::make_unique<ShapeOperation>(ShapeOperation::fuse(a, b));
 }
 
 inline std::unique_ptr<ShapeOperation> Shape_subtract_op(const Shape& a, const Shape& b) {
-    try {
-        return std::make_unique<ShapeOperation>(ShapeOperation::subtract(a, b));
-    } catch (const Standard_Failure&) {
-        return std::make_unique<ShapeOperation>();
-    }
+    return std::make_unique<ShapeOperation>(ShapeOperation::subtract(a, b));
 }
 
 inline std::unique_ptr<ShapeOperation> Shape_intersect_op(const Shape& a, const Shape& b) {
-    try {
-        return std::make_unique<ShapeOperation>(ShapeOperation::intersect(a, b));
-    } catch (const Standard_Failure&) {
-        return std::make_unique<ShapeOperation>();
-    }
+    return std::make_unique<ShapeOperation>(ShapeOperation::intersect(a, b));
 }
 
 inline std::unique_ptr<ShapeOperation> Shape_transform_op(const Shape& s, const geom::Transformation& t) {
-    try {
-        return std::make_unique<ShapeOperation>(ShapeOperation::transform(s, t));
-    } catch (const Standard_Failure&) {
-        return std::make_unique<ShapeOperation>();
-    }
+    return std::make_unique<ShapeOperation>(ShapeOperation::transform(s, t));
 }
 
 inline std::unique_ptr<ShapeOperation> Shape_moved_op(const Shape& s, const geom::Transformation& t) {
-    try {
-        return std::make_unique<ShapeOperation>(ShapeOperation::moved(s, t));
-    } catch (const Standard_Failure&) {
-        return std::make_unique<ShapeOperation>();
-    }
+    return std::make_unique<ShapeOperation>(ShapeOperation::moved(s, t));
 }
 
 inline std::unique_ptr<ShapeOperation> Face_pipe_op(const Face& f, const Wire& spine) {
-    try {
-        return std::make_unique<ShapeOperation>(ShapeOperation::pipe(f, spine));
-    } catch (const Standard_Failure&) {
-        return std::make_unique<ShapeOperation>();
-    }
+    return std::make_unique<ShapeOperation>(ShapeOperation::pipe(f, spine));
 }
 
 inline std::unique_ptr<ShapeList> ShapeOperation_generated_pipe(const ShapeOperation& op, const Shape& spine_sub, const Shape& profile_sub) {
@@ -620,19 +569,11 @@ inline std::unique_ptr<ShapeList> ShapeOperation_generated_pipe(const ShapeOpera
 }
 
 inline std::unique_ptr<ShapeOperation> Face_revolve_op(const Face& f, const geom::Axis& axis, double angle) {
-    try {
-        return std::make_unique<ShapeOperation>(ShapeOperation::revolve(f, axis, angle));
-    } catch (const Standard_Failure&) {
-        return std::make_unique<ShapeOperation>();
-    }
+    return std::make_unique<ShapeOperation>(ShapeOperation::revolve(f, axis, angle));
 }
 
 inline std::unique_ptr<ShapeOperation> Face_extrude_op(const Face& f, const geom::Vector& v) {
-    try {
-        return std::make_unique<ShapeOperation>(ShapeOperation::extrude(f, v));
-    } catch (const Standard_Failure&) {
-        return std::make_unique<ShapeOperation>();
-    }
+    return std::make_unique<ShapeOperation>(ShapeOperation::extrude(f, v));
 }
 
 inline std::unique_ptr<Shape> ShapeOperation_shape(const ShapeOperation& op) {
@@ -677,11 +618,7 @@ inline void ChamferBuilder_add_edge(ChamferBuilder& c, Standard_Real distance, c
 }
 
 inline std::unique_ptr<Shape> ChamferBuilder_build(ChamferBuilder& c) {
-    try {
-        return shape_or_null(c.build());
-    } catch (const Standard_Failure&) {
-        return nullptr;
-    }
+    return std::make_unique<Shape>(c.build());
 }
 
 inline std::unique_ptr<ShapeList> ChamferBuilder_modified(const ChamferBuilder& c, const Shape& sub) {
@@ -718,11 +655,7 @@ inline void ShellBuilder_set_tolerance(ShellBuilder& s, Standard_Real tolerance)
 }
 
 inline std::unique_ptr<Shape> ShellBuilder_build(ShellBuilder& s) {
-    try {
-        return shape_or_null(s.build());
-    } catch (const Standard_Failure&) {
-        return nullptr;
-    }
+    return std::make_unique<Shape>(s.build());
 }
 
 inline std::unique_ptr<ShapeList> ShellBuilder_modified(const ShellBuilder& s, const Shape& sub) {
@@ -751,32 +684,18 @@ inline std::unique_ptr<Edge> Edge_from_2d_curve(const geom::Curve2D& curve, cons
 }
 
 inline std::unique_ptr<geom::Point> Edge_centroid(const Edge& e) {
-    try {
-        return std::make_unique<geom::Point>(e.centroid());
-    } catch (const Standard_Failure&) {
-        return nullptr;
-    }
+    return std::make_unique<geom::Point>(e.centroid());
 }
 
-inline bool Edge_length(const Edge& e, Standard_Real& length) {
-    try {
-        length = e.length();
-        return true;
-    } catch (const Standard_Failure&) {
-        return false;
-    }
+inline void Edge_length(const Edge& e, Standard_Real& length) {
+    length = e.length();
 }
 
-inline bool Edge_centroid_and_length(const Edge& e, rust::Slice<double> out) {
+inline void Edge_centroid_and_length(const Edge& e, rust::Slice<double> out) {
     if (out.size() != 4) {
-        return false;
+        throw std::invalid_argument("Edge_centroid_and_length takes four numbers");
     }
-    try {
-        e.centroid_and_length(out.data());
-        return true;
-    } catch (const Standard_Failure&) {
-        return false;
-    }
+    e.centroid_and_length(out.data());
 }
 
 inline bool Edge_is_line(const Edge& e) {
@@ -793,24 +712,16 @@ inline std::unique_ptr<geom::Axis> Edge_circle_axis(const Edge& e) {
 
 inline int32_t Edge_curve_type(const Edge& e, rust::Slice<double> out) {
     if (out.size() != 4) {
-        return -1;
+        throw std::invalid_argument("Edge_curve_type takes four numbers");
     }
-    try {
-        return e.curve_type(out.data());
-    } catch (const Standard_Failure&) {
-        return -1;
-    }
+    return e.curve_type(out.data());
 }
 
 inline bool Edge_sample(const Edge& e, rust::Slice<double> out) {
     if (out.size() % 3 != 0) {
-        return false;
+        throw std::invalid_argument("Edge_sample takes whole points");
     }
-    try {
-        return e.sample(out.data(), out.size() / 3);
-    } catch (const Standard_Failure&) {
-        return false;
-    }
+    return e.sample(out.data(), out.size() / 3);
 }
 
 inline bool Edge_circle_radius(const Edge& e, Standard_Real& radius) {
@@ -836,7 +747,7 @@ inline std::unique_ptr<Edge> Edge_circle(
     gp_Ax2 ax(center.point, normal.direction);
     gp_Circ circ(ax, radius);
     BRepBuilderAPI_MakeEdge builder(circ);
-    return std::make_unique<Edge>(Edge{builder.Edge()});
+    return std::make_unique<Edge>(edge_of(builder));
 }
 
 inline std::unique_ptr<Edge> Edge_circle_from(
@@ -850,7 +761,7 @@ inline std::unique_ptr<Edge> Edge_circle_from(
     gp_Ax2 ax(center.point, normal.direction, gp_Dir(x));
     gp_Circ circ(ax, x.Magnitude());
     BRepBuilderAPI_MakeEdge builder(circ);
-    return std::make_unique<Edge>(Edge{builder.Edge()});
+    return std::make_unique<Edge>(edge_of(builder));
 }
 
 // EdgeIterator wrappers
@@ -891,32 +802,18 @@ inline std::unique_ptr<geom::Surface> Face_surface(const Face& f) {
 }
 
 inline std::unique_ptr<geom::Point> Face_centroid(const Face& f) {
-    try {
-        return std::make_unique<geom::Point>(f.centroid());
-    } catch (const Standard_Failure&) {
-        return nullptr;
-    }
+    return std::make_unique<geom::Point>(f.centroid());
 }
 
-inline bool Face_area(const Face& f, Standard_Real& area) {
-    try {
-        area = f.area();
-        return true;
-    } catch (const Standard_Failure&) {
-        return false;
-    }
+inline void Face_area(const Face& f, Standard_Real& area) {
+    area = f.area();
 }
 
-inline bool Face_centroid_and_area(const Face& f, rust::Slice<double> out) {
+inline void Face_centroid_and_area(const Face& f, rust::Slice<double> out) {
     if (out.size() != 4) {
-        return false;
+        throw std::invalid_argument("Face_centroid_and_area takes four numbers");
     }
-    try {
-        f.centroid_and_area(out.data());
-        return true;
-    } catch (const Standard_Failure&) {
-        return false;
-    }
+    f.centroid_and_area(out.data());
 }
 
 inline bool Face_is_reversed(const Face& f) {
@@ -925,13 +822,9 @@ inline bool Face_is_reversed(const Face& f) {
 
 inline int32_t Face_surface_type(const Face& f, rust::Slice<double> out) {
     if (out.size() != 5) {
-        return -1;
+        throw std::invalid_argument("Face_surface_type takes five numbers");
     }
-    try {
-        return f.surface_type(out.data());
-    } catch (const Standard_Failure&) {
-        return -1;
-    }
+    return f.surface_type(out.data());
 }
 
 inline bool Face_cylinder_radius(const Face& f, Standard_Real& radius) {
@@ -939,27 +832,19 @@ inline bool Face_cylinder_radius(const Face& f, Standard_Real& radius) {
 }
 
 inline std::unique_ptr<geom::Axis> Face_cylinder_axis(const Face& f) {
-    try {
-        geom::Axis axis;
-        if (!f.cylinder_axis(axis)) {
-            return nullptr;
-        }
-        return std::make_unique<geom::Axis>(axis);
-    } catch (const Standard_Failure&) {
+    geom::Axis axis;
+    if (!f.cylinder_axis(axis)) {
         return nullptr;
     }
+    return std::make_unique<geom::Axis>(axis);
 }
 
 inline std::unique_ptr<geom::Axis> Face_revolution_axis(const Face& f) {
-    try {
-        geom::Axis axis;
-        if (!f.revolution_axis(axis)) {
-            return nullptr;
-        }
-        return std::make_unique<geom::Axis>(axis);
-    } catch (const Standard_Failure&) {
+    geom::Axis axis;
+    if (!f.revolution_axis(axis)) {
         return nullptr;
     }
+    return std::make_unique<geom::Axis>(axis);
 }
 
 inline std::unique_ptr<Wire> Face_outer_wire(const Face& f) {
@@ -971,15 +856,11 @@ inline std::unique_ptr<Wire> Face_outer_wire(const Face& f) {
 }
 
 inline std::unique_ptr<geom::Direction> Face_normal_at(const Face& f, const geom::Point& point) {
-    try {
-        geom::Direction normal;
-        if (!f.normal_at(point, normal)) {
-            return nullptr;
-        }
-        return std::make_unique<geom::Direction>(normal);
-    } catch (const Standard_Failure&) {
+    geom::Direction normal;
+    if (!f.normal_at(point, normal)) {
         return nullptr;
     }
+    return std::make_unique<geom::Direction>(normal);
 }
 
 inline bool Face_is_seam(const Face& f, const Edge& edge) {
@@ -1001,34 +882,30 @@ inline bool Face_contains_point(const Face& f, const geom::Point& point) {
 inline std::unique_ptr<Face> Face_from_wires(const Wire& outer, const ShapeList& holes) {
     // MakeFace accepts an open wire, so closure is checked first.
     if (!BRep_Tool::IsClosed(outer.wire)) {
-        return nullptr;
+        throw StdFail_NotDone("The outer wire is open");
     }
-    try {
-        BRepBuilderAPI_MakeFace make_face(outer.wire);
-        if (!make_face.IsDone()) {
-            return nullptr;
-        }
-        const Handle(Geom_Surface) surface = BRep_Tool::Surface(make_face.Face());
-        for (const Shape& hole : holes.shapes) {
-            TopoDS_Wire wire = TopoDS::Wire(hole.shape);
-            // Holes run clockwise on the surface, so reverse a wire that alone bounds a finite area.
-            BRepBuilderAPI_MakeFace alone(surface, wire, Standard_False);
-            if (!alone.IsDone()) {
-                return nullptr;
-            }
-            BRepTopAdaptor_FClass2d classifier(alone.Face(), Precision::PConfusion());
-            if (classifier.PerformInfinitePoint() == TopAbs_OUT) {
-                wire.Reverse();
-            }
-            make_face.Add(wire);
-        }
-        if (!make_face.IsDone()) {
-            return nullptr;
-        }
-        return std::make_unique<Face>(Face{make_face.Face()});
-    } catch (const Standard_Failure&) {
-        return nullptr;
+    BRepBuilderAPI_MakeFace make_face(outer.wire);
+    if (!make_face.IsDone()) {
+        throw_not_done(make_face);
     }
+    const Handle(Geom_Surface) surface = BRep_Tool::Surface(make_face.Face());
+    for (const Shape& hole : holes.shapes) {
+        TopoDS_Wire wire = TopoDS::Wire(hole.shape);
+        // Holes run clockwise on the surface, so reverse a wire that alone bounds a finite area.
+        BRepBuilderAPI_MakeFace alone(surface, wire, Standard_False);
+        if (!alone.IsDone()) {
+            throw_not_done(alone);
+        }
+        BRepTopAdaptor_FClass2d classifier(alone.Face(), Precision::PConfusion());
+        if (classifier.PerformInfinitePoint() == TopAbs_OUT) {
+            wire.Reverse();
+        }
+        make_face.Add(wire);
+    }
+    if (!make_face.IsDone()) {
+        throw_not_done(make_face);
+    }
+    return std::make_unique<Face>(Face{make_face.Face()});
 }
 
 // FaceIterator wrappers
@@ -1067,9 +944,6 @@ inline std::unique_ptr<Vertex> VertexIterator_next(VertexIterator& it) {
 
 // Wire wrappers
 inline std::unique_ptr<Wire> Wire_create(WireBuilder& make_wire) {
-    if (!make_wire.make_wire.IsDone()) {
-        return nullptr;
-    }
     return std::make_unique<Wire>(Wire::create(make_wire));
 }
 
@@ -1120,11 +994,7 @@ inline void Loft_ensure_wire_compatibility(Loft& l, Standard_Boolean check) {
 }
 
 inline std::unique_ptr<Shape> Loft_build(Loft& l) {
-    try {
-        return shape_or_null(l.build());
-    } catch (const Standard_Failure&) {
-        return nullptr;
-    }
+    return std::make_unique<Shape>(l.build());
 }
 
 inline std::unique_ptr<ShapeList> Loft_modified(const Loft& l, const Shape& sub) {
@@ -1248,22 +1118,17 @@ inline std::size_t StepWriter_assembly(StepWriter& writer, rust::Str name) {
     return writer.products.size() - 1;
 }
 
-// Returns false when an index is out of range or the rows are no rigid placement.
-inline bool StepWriter_place(StepWriter& writer, std::size_t assembly, std::size_t product,
+// Throws when an index is out of range or the rows are no rigid placement.
+inline void StepWriter_place(StepWriter& writer, std::size_t assembly, std::size_t product,
                              rust::Slice<const double> rows) {
     if (assembly >= writer.products.size() || product >= writer.products.size() ||
         rows.size() != 12) {
-        return false;
+        throw std::out_of_range("StepWriter_place got an unknown product or no 3x4 placement");
     }
-    try {
-        gp_Trsf trsf;
-        trsf.SetValues(rows[0], rows[1], rows[2], rows[3], rows[4], rows[5], rows[6], rows[7],
-                       rows[8], rows[9], rows[10], rows[11]);
-        writer.products[assembly].components.emplace_back(product, trsf);
-        return true;
-    } catch (const Standard_Failure&) {
-        return false;
-    }
+    gp_Trsf trsf;
+    trsf.SetValues(rows[0], rows[1], rows[2], rows[3], rows[4], rows[5], rows[6], rows[7],
+                   rows[8], rows[9], rows[10], rows[11]);
+    writer.products[assembly].components.emplace_back(product, trsf);
 }
 
 inline rust::Vec<std::uint8_t> StepWriter_write(const StepWriter& writer) {

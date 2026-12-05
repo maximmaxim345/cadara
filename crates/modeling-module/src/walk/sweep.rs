@@ -147,11 +147,12 @@ fn onto_profile_plane(
         crossing - arc.sweep
     };
     let lift = |angle: f64| path.lift(arc.at(angle));
-    Some(Edge::arc_of_circle(
+    Edge::arc_of_circle(
         &lift(start),
         &lift(arc.sweep.mul_add(0.5, start)),
         &lift(start + arc.sweep),
-    ))
+    )
+    .ok()
 }
 
 /// Sweeps one region along the spine, naming caps like extrudes and side

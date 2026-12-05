@@ -4,7 +4,7 @@ use modeling_workspace::mesh_export::{stl, Refinement, Triangles};
 
 #[test]
 fn cube_stl_encloses_its_volume() {
-    let triangles = Triangles::of(&common::cube(10.0), Refinement::Medium);
+    let triangles = Triangles::of(&common::cube(10.0), Refinement::Medium).unwrap();
     assert_eq!(triangles.vertices.len(), 8, "faces share their corners");
     let bytes = stl(&[triangles]);
 

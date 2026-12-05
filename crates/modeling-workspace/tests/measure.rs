@@ -31,7 +31,9 @@ fn opposite_box_faces_are_their_gap_apart() {
 #[test]
 fn hole_wall_measures_its_radius() {
     let axis = Point::new(5.0, 5.0, -1.0).plane_axis_with(&Direction::z());
-    let drilled = common::cube(10.0).subtract(&Shape::cylinder(&axis, 2.0, 12.0));
+    let drilled = common::cube(10.0)
+        .subtract(&Shape::cylinder(&axis, 2.0, 12.0).unwrap())
+        .unwrap();
     let wall = drilled
         .faces()
         .find(|f| f.cylinder_radius().is_some())
@@ -48,7 +50,7 @@ fn two_parts_measure_their_gap() {
     let axis = Point::new(20.0, 5.0, 0.0).plane_axis_with(&Direction::z());
     let measured = measure(&[
         Target::Part(common::cube(10.0)),
-        Target::Part(Shape::cylinder(&axis, 2.0, 10.0)),
+        Target::Part(Shape::cylinder(&axis, 2.0, 10.0).unwrap()),
     ]);
     assert!(
         matches!(

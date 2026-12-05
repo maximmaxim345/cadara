@@ -3,7 +3,7 @@ use modeling_module::operation::sketch::{ResolvedFrame, Sketch};
 use modeling_module::persistent_data::{BuiltModel, HandleAnchor, StepError, StepWarning};
 use modeling_module::topo::name::{Fingerprint, TopoName};
 use modeling_module::topo::registry::NameRegistry;
-use occara::shape::Shape;
+use occara::shape::{MappedMesh, Shape};
 
 use super::{
     rendering::{MeshData, Vertex},
@@ -61,7 +61,9 @@ impl GhostMesh {
         let mut indices: Vec<u32> = Vec::new();
         let mut edges = Vec::new();
         for shape in shapes {
-            let mapped = shape.mesh_mapped(0.01);
+            let Ok(mapped) = shape.mesh_mapped(0.01) else {
+                continue;
+            };
             let offset = vertices.len() as u32;
             vertices.extend(mapped.vertices().iter().map(|p| Vertex { pos: point(p) }));
             indices.extend(mapped.indices().iter().map(|i| offset + *i as u32));
@@ -177,21 +179,29 @@ fn semantic_name(names: &NameRegistry, sub: &Shape) -> Option<TopoName> {
 /// Meshes a built model and attributes every triangle span and polyline to
 /// its topological name.
 #[must_use]
+#[allow(
+    clippy::too_many_lines,
+    reason = "names the faces and edges of one mesh in one pass"
+)]
 pub fn rich_mesh(built: &BuiltModel) -> RichMesh {
-    let mapped = built.shape.mesh_mapped(0.01);
+    // A shape the kernel can't mesh draws nothing, its failure logged.
+    let mapped = built.shape.mesh_mapped(0.01).ok();
+    let mapped = mapped.as_ref();
     let vertices: Vec<Vertex> = mapped
-        .vertices()
+        .map_or(&[][..], MappedMesh::vertices)
         .iter()
         .map(|p| Vertex {
             pos: glam::Vec3::new(p[0] as f32, p[1] as f32, p[2] as f32),
         })
         .collect();
-    let indices: Vec<u32> = mapped.indices().iter().map(|i| *i as u32).collect();
+    let indices = mapped.map_or(&[][..], MappedMesh::indices);
+    let indices: Vec<u32> = indices.iter().map(|i| *i as u32).collect();
 
     let around = built.names.neighbors(&built.shape);
     let mut unnamed = 0;
     let mut faces = Vec::new();
-    for (span, face) in mapped.face_spans().iter().zip(built.shape.faces()) {
+    let spans = mapped.map_or_else(Vec::new, MappedMesh::face_spans);
+    for (span, face) in spans.iter().zip(built.shape.faces()) {
         let sub = Shape::from_face(&face);
         if let Some((name, fingerprint)) = built.names.live_of(&sub) {
             let planar = face.surface().as_plane().is_some();
@@ -231,7 +241,8 @@ pub fn rich_mesh(built: &BuiltModel) -> RichMesh {
         .collect();
     let mut edges = Vec::new();
     let mut unnamed_edges = Vec::new();
-    for (polyline, edge) in mapped.edge_polylines().iter().zip(built.shape.edges()) {
+    let polylines = mapped.map_or_else(Vec::new, MappedMesh::edge_polylines);
+    for (polyline, edge) in polylines.iter().zip(built.shape.edges()) {
         let sub = Shape::from_edge(&edge);
         // Degenerate edges have no geometry, and seams only split a face where its surface closes.
         if polyline.len() < 2 || seams.contains(&sub.identity_hash()) {

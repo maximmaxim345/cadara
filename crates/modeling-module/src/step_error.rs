@@ -139,6 +139,8 @@ pub enum ExtentError {
     Zero,
     #[error("A through-all extent has no body to pass through.")]
     NoBodyToPass,
+    #[error("The kernel could not measure the body for a through-all extent.")]
+    Unmeasured,
     #[error("The extrude end face could not be resolved after rebuilding.")]
     MissingEndFace,
     #[error("The extrude end face lies on the sketch plane.")]
@@ -447,4 +449,6 @@ pub enum ImportError {
     Unreadable,
     #[error("The imported file contains no solids.")]
     NoSolids,
+    #[error("The imported solids failed to copy in the kernel.")]
+    Kernel,
 }

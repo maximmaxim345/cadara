@@ -52,10 +52,7 @@ fn main() -> miette::Result<()> {
         .include("include")
         .include(build.include_dir());
 
-    // For WASM, enable exceptions to allow OpenCASCADE headers to compile.
-    // OpenCASCADE headers contain exception class definitions (with throw statements)
-    // that require -fexceptions, even though our runtime patches prevent exceptions
-    // from actually being thrown during normal execution.
+    // For WASM, enable exceptions, since OpenCASCADE and the bridge throw and catch them.
     if std::env::var("TARGET").unwrap() == "wasm32-unknown-unknown" {
         bridge.flag_if_supported("-fexceptions");
     }

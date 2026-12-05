@@ -8,7 +8,7 @@ use wasm_bindgen_test::*;
 fn test_mesh_cylinder() {
     wasm_libc::init();
     let plane = Point::new(0.0, 0.0, 0.0).plane_axis_with(&Direction::z());
-    let mesh = Shape::cylinder(&plane, 1.0, 1.0).mesh();
+    let mesh = Shape::cylinder(&plane, 1.0, 1.0).unwrap().mesh().unwrap();
     let vertices = mesh.vertices();
     let indices = mesh.indices();
 

@@ -168,7 +168,7 @@ pub fn source_cylinder() -> Arc<BuiltModel> {
 }
 
 pub fn bounds(shape: &Shape) -> ([f64; 3], [f64; 3]) {
-    shape.mesh().vertices().iter().fold(
+    shape.mesh().unwrap().vertices().iter().fold(
         ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]),
         |(lo, hi), v| {
             let p = [v.x(), v.y(), v.z()];

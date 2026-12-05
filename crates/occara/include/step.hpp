@@ -17,7 +17,6 @@ struct StepModel {
   std::size_t skipped = 0;
 };
 
-// Returns null when the bytes are no readable STEP file.
 std::unique_ptr<StepModel> read(const std::uint8_t *data, std::size_t len);
 
 struct StepProduct {
@@ -33,7 +32,6 @@ struct StepWriter {
   std::vector<StepProduct> products;
 };
 
-// Returns no bytes when OCCT cannot write the products.
 std::vector<std::uint8_t> write(const StepWriter &writer);
 
 } // namespace occara::step

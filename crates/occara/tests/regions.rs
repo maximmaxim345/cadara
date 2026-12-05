@@ -9,16 +9,16 @@ fn square_wire(side: f64) -> Wire {
     let p3 = Point::new(side, side, 0.0);
     let p4 = Point::new(0.0, side, 0.0);
     Wire::new(&[
-        &Edge::line(&p1, &p2),
-        &Edge::line(&p2, &p3),
-        &Edge::line(&p3, &p4),
-        &Edge::line(&p4, &p1),
+        &Edge::line(&p1, &p2).unwrap(),
+        &Edge::line(&p2, &p3).unwrap(),
+        &Edge::line(&p3, &p4).unwrap(),
+        &Edge::line(&p4, &p1).unwrap(),
     ])
     .unwrap()
 }
 
 fn circle_wire(cx: f64, cy: f64, r: f64) -> Wire {
-    let edge = Edge::circle(&Point::new(cx, cy, 0.0), &Direction::z(), r);
+    let edge = Edge::circle(&Point::new(cx, cy, 0.0), &Direction::z(), r).unwrap();
     Wire::new(&[&edge]).unwrap()
 }
 
@@ -46,9 +46,9 @@ fn lens_face_matches_analytic_area() {
     let bottom = Point::new(0.3, -y, 0.0);
     let top = Point::new(0.3, y, 0.0);
     // Right boundary: arc of the circle centered at the origin through (1, 0).
-    let right = Edge::arc_of_circle(&bottom, &Point::new(1.0, 0.0, 0.0), &top);
+    let right = Edge::arc_of_circle(&bottom, &Point::new(1.0, 0.0, 0.0), &top).unwrap();
     // Left boundary: arc of the circle centered at (0.6, 0) through (-0.4, 0).
-    let left = Edge::arc_of_circle(&top, &Point::new(-0.4, 0.0, 0.0), &bottom);
+    let left = Edge::arc_of_circle(&top, &Point::new(-0.4, 0.0, 0.0), &bottom).unwrap();
     let wire = Wire::new(&[&right, &left]).unwrap();
     let face = Face::from_wires(&wire, &[]).unwrap();
 

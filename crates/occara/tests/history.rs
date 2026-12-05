@@ -11,10 +11,10 @@ fn square_face(x0: f64, y0: f64, z0: f64, side: f64) -> Face {
     let p3 = Point::new(x0 + side, y0 + side, z0);
     let p4 = Point::new(x0, y0 + side, z0);
     Wire::new(&[
-        &Edge::line(&p1, &p2),
-        &Edge::line(&p2, &p3),
-        &Edge::line(&p3, &p4),
-        &Edge::line(&p4, &p1),
+        &Edge::line(&p1, &p2).unwrap(),
+        &Edge::line(&p2, &p3).unwrap(),
+        &Edge::line(&p3, &p4).unwrap(),
+        &Edge::line(&p4, &p1).unwrap(),
     ])
     .unwrap()
     .face()
@@ -22,7 +22,9 @@ fn square_face(x0: f64, y0: f64, z0: f64, side: f64) -> Face {
 }
 
 fn unit_box_at(x0: f64, y0: f64, z0: f64) -> Shape {
-    square_face(x0, y0, z0, 1.0).extrude(&Vector::new(0.0, 0.0, 1.0))
+    square_face(x0, y0, z0, 1.0)
+        .extrude(&Vector::new(0.0, 0.0, 1.0))
+        .unwrap()
 }
 
 #[wasm_bindgen_test(unsupported = test)]
@@ -89,10 +91,10 @@ fn revolve_history_names_caps_and_sides() {
     let p3 = Point::new(2.0, 1.0, 0.0);
     let p4 = Point::new(1.0, 1.0, 0.0);
     let face = Wire::new(&[
-        &Edge::line(&p1, &p2),
-        &Edge::line(&p2, &p3),
-        &Edge::line(&p3, &p4),
-        &Edge::line(&p4, &p1),
+        &Edge::line(&p1, &p2).unwrap(),
+        &Edge::line(&p2, &p3).unwrap(),
+        &Edge::line(&p3, &p4).unwrap(),
+        &Edge::line(&p4, &p1).unwrap(),
     ])
     .unwrap()
     .face()
@@ -120,8 +122,10 @@ fn revolve_history_names_caps_and_sides() {
 fn fillet_history_is_empty_before_build() {
     wasm_libc::init();
     let body = unit_box_at(0.0, 0.0, 0.0);
-    let mut builder = body.fillet();
-    builder.add(0.1, &body.edges().next().expect("unit box has edges"));
+    let mut builder = body.fillet().unwrap();
+    builder
+        .add(0.1, &body.edges().next().expect("unit box has edges"))
+        .unwrap();
     assert!(body
         .faces()
         .all(|face| !builder.is_deleted(&Shape::from_face(&face))));
@@ -193,15 +197,16 @@ fn cut_reports_deleted_subshapes() {
     let p3 = Point::new(3.5, 2.0, -1.0);
     let p4 = Point::new(0.5, 2.0, -1.0);
     let cutter = Wire::new(&[
-        &Edge::line(&p1, &p2),
-        &Edge::line(&p2, &p3),
-        &Edge::line(&p3, &p4),
-        &Edge::line(&p4, &p1),
+        &Edge::line(&p1, &p2).unwrap(),
+        &Edge::line(&p2, &p3).unwrap(),
+        &Edge::line(&p3, &p4).unwrap(),
+        &Edge::line(&p4, &p1).unwrap(),
     ])
     .unwrap()
     .face()
     .unwrap()
-    .extrude(&Vector::new(0.0, 0.0, 3.0));
+    .extrude(&Vector::new(0.0, 0.0, 3.0))
+    .unwrap();
 
     let op = a.subtract_op(&cutter);
     assert!(op.shape().is_ok());

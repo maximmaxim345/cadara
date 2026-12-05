@@ -311,7 +311,7 @@ impl WalkState<'_> {
                 if body_is_empty(&self.body) {
                     return Err(ExtentError::NoBodyToPass);
                 }
-                let reach = self.body_reach(frame);
+                let reach = self.body_reach(frame).ok_or(ExtentError::Unmeasured)?;
                 Ok(ExtentSpan::TwoSided {
                     start: reach,
                     end: reach,
@@ -362,7 +362,7 @@ impl WalkState<'_> {
     /// the sketch normal (backward hits count negative).
     fn first_hit_along_normal(&self, frame: &ResolvedFrame, region: &SketchRegion) -> Option<f64> {
         let origin = point3(&region.face.centroid()?);
-        let mesh = self.body.mesh();
+        let mesh = self.body.mesh().ok()?;
         let vertices = mesh.vertices();
         let indices = mesh.indices();
         let mut best: Option<f64> = None;
@@ -381,14 +381,15 @@ impl WalkState<'_> {
         best
     }
 
-    /// A distance guaranteed to span the whole body from the sketch plane.
-    fn body_reach(&self, frame: &ResolvedFrame) -> f64 {
+    /// A distance guaranteed to span the whole body from the sketch plane, `None` when the
+    /// body can't be meshed.
+    fn body_reach(&self, frame: &ResolvedFrame) -> Option<f64> {
         let mut reach: f64 = 1.0;
-        for v in self.body.mesh().vertices() {
+        for v in self.body.mesh().ok()?.vertices() {
             let along = (point3(&v) - frame.origin).dot(&frame.normal);
             reach = reach.max(along.abs() * 2.0);
         }
-        reach
+        Some(reach)
     }
 
     /// Builds tool solids from the regions `selection` picks in a sketch and combines them with the body.
@@ -488,14 +489,19 @@ impl FaceProfile {
         let op = Shape::from_face(&self.face).transform_op(&Transformation::translation(
             &scaled_vector(normal, -distance),
         ));
-        let image = |sub: &Shape| op.modified(sub).into_iter().next().ok_or(OperationError);
+        let image = |sub: &Shape| {
+            op.modified(sub)
+                .into_iter()
+                .next()
+                .ok_or(OperationError::Invalid)
+        };
         let edges = self
             .edges
             .iter()
             .map(|(parents, index, edge)| {
                 let moved = image(&Shape::from_edge(edge))?
                     .as_edge()
-                    .ok_or(OperationError)?;
+                    .ok_or(OperationError::Invalid)?;
                 Ok((parents.clone(), *index, moved))
             })
             .collect::<Result<_, OperationError>>()?;
@@ -506,7 +512,7 @@ impl FaceProfile {
             .collect::<Result<_, OperationError>>()?;
         Ok(Self {
             source: self.source.clone(),
-            face: op.shape()?.as_face().ok_or(OperationError)?,
+            face: op.shape()?.as_face().ok_or(OperationError::Invalid)?,
             frame: self.frame.offset(-distance),
             edges,
             vertices,
@@ -668,13 +674,16 @@ fn extrude_region_two_sided(
                     edge,
                     ..boundary.clone()
                 })
-                .ok_or(OperationError)
+                .ok_or(OperationError::Invalid)
         })
         .collect::<Result<_, _>>()?;
     let moved = SketchRegion {
         key: region.key.clone(),
-        face: op.shape()?.as_face().ok_or(OperationError)?,
-        outer: region.outer.transform(&shift),
+        face: op.shape()?.as_face().ok_or(OperationError::Invalid)?,
+        outer: region
+            .outer
+            .transform(&shift)
+            .map_err(|_| OperationError::Invalid)?,
         boundary_edges,
     };
     extrude_region(&moved, step, &extent)

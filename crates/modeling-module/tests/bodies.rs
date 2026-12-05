@@ -80,6 +80,7 @@ fn bodies_by_x(pd: &PersistentData) -> Vec<(BodyId, f64)> {
             let x = b
                 .shape
                 .mesh()
+                .unwrap()
                 .vertices()
                 .iter()
                 .map(occara::geom::Point::x)
@@ -284,7 +285,12 @@ fn hiding_a_body_leaves_it_out_of_the_shape_only() {
 
     let solids = built.shape.solids();
     assert_eq!(solids.len(), 1);
-    assert!(solids[0].mesh().vertices().iter().all(|v| v.x() > 2.9));
+    assert!(solids[0]
+        .mesh()
+        .unwrap()
+        .vertices()
+        .iter()
+        .all(|v| v.x() > 2.9));
     assert_eq!(built.bodies.len(), 2);
 }
 
@@ -342,7 +348,13 @@ fn a_body_keeps_its_id_when_a_sibling_profile_is_deleted() {
     assert_eq!(source.body_name(&left), Some("Left"));
     let built = source.build();
     let body = built.bodies.iter().find(|b| b.id == left).unwrap();
-    assert!(body.shape.mesh().vertices().iter().all(|v| v.x() < 1.1));
+    assert!(body
+        .shape
+        .mesh()
+        .unwrap()
+        .vertices()
+        .iter()
+        .all(|v| v.x() < 1.1));
 }
 
 /// Adds a unit box at `x` as a new body numbered from `part_number`.

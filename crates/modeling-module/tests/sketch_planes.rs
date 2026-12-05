@@ -78,7 +78,7 @@ fn extrude(sketch_id: u128, depth: f64) -> ModelingOperation {
 }
 
 fn bbox_z(pd: &PersistentData) -> (f64, f64) {
-    let verts = pd.shape().mesh().vertices();
+    let verts = pd.shape().mesh().unwrap().vertices();
     verts
         .iter()
         .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), v| {

@@ -462,22 +462,24 @@ fn entity_edge(entity: &SketchEntity, sketch: &Sketch, frame: &ResolvedFrame) ->
     match entity {
         SketchEntity::Line { start, end } => {
             let (a, b) = (pos(start)?, pos(end)?);
-            (a.distance(b) > 1e-12).then(|| Edge::line(&frame.lift(a), &frame.lift(b)))
+            if a.distance(b) <= 1e-12 {
+                return None;
+            }
+            Edge::line(&frame.lift(a), &frame.lift(b)).ok()
         }
         SketchEntity::Circle { center, radius } => {
             let c = pos(center)?;
-            (*radius > 1e-12).then(|| Edge::circle(&frame.lift(c), &frame.normal_dir(), *radius))
+            if *radius <= 1e-12 {
+                return None;
+            }
+            Edge::circle(&frame.lift(c), &frame.normal_dir(), *radius).ok()
         }
         SketchEntity::Projected { .. } => None,
         SketchEntity::Arc { start, end, .. } => {
             let (s, e) = (pos(start)?, pos(end)?);
             let arc = ArcSpan::of(entity, sketch)?;
             let m = arc.at(arc.sweep.mul_add(0.5, arc.start_angle));
-            Some(Edge::arc_of_circle(
-                &frame.lift(s),
-                &frame.lift(m),
-                &frame.lift(e),
-            ))
+            Edge::arc_of_circle(&frame.lift(s), &frame.lift(m), &frame.lift(e)).ok()
         }
     }
 }

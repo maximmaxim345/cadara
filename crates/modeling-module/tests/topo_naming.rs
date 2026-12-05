@@ -23,10 +23,10 @@ fn square_face(x0: f64, y0: f64, z0: f64) -> Face {
     let p3 = Point::new(x0 + 1.0, y0 + 1.0, z0);
     let p4 = Point::new(x0, y0 + 1.0, z0);
     Wire::new(&[
-        &Edge::line(&p1, &p2),
-        &Edge::line(&p2, &p3),
-        &Edge::line(&p3, &p4),
-        &Edge::line(&p4, &p1),
+        &Edge::line(&p1, &p2).unwrap(),
+        &Edge::line(&p2, &p3).unwrap(),
+        &Edge::line(&p3, &p4).unwrap(),
+        &Edge::line(&p4, &p1).unwrap(),
     ])
     .unwrap()
     .face()
@@ -72,7 +72,9 @@ fn registry_survives_a_boolean() {
     let step = Uuid::from_u128(10);
     let (a, mut registry, names) = extruded_box_with_named_sides(step);
 
-    let b = square_face(0.5, 0.5, 0.5).extrude(&Vector::new(0.0, 0.0, 1.0));
+    let b = square_face(0.5, 0.5, 0.5)
+        .extrude(&Vector::new(0.0, 0.0, 1.0))
+        .unwrap();
     let bool_op = a.fuse_op(&b);
     let result = bool_op.shape().unwrap();
     registry.apply_history(&bool_op, &result);
@@ -95,8 +97,12 @@ fn registry_survives_a_boolean() {
 fn unclaimed_naming_is_deterministic() {
     let run = || {
         let step = Uuid::from_u128(42);
-        let a = square_face(0.0, 0.0, 0.0).extrude(&Vector::new(0.0, 0.0, 1.0));
-        let b = square_face(0.5, 0.5, 0.5).extrude(&Vector::new(0.0, 0.0, 1.0));
+        let a = square_face(0.0, 0.0, 0.0)
+            .extrude(&Vector::new(0.0, 0.0, 1.0))
+            .unwrap();
+        let b = square_face(0.5, 0.5, 0.5)
+            .extrude(&Vector::new(0.0, 0.0, 1.0))
+            .unwrap();
         let op = a.fuse_op(&b);
         let result = op.shape().unwrap();
         let mut registry = NameRegistry::default();

@@ -21,7 +21,7 @@ fn test_thread_safety() {
     // This test passes while using valgrind.
     // It may still be possible that (form a type system) independent objects cause a race condition.
     let plane = Point::new(0.0, 0.0, 0.0).plane_axis_with(&Direction::z());
-    let mesh = Shape::cylinder(&plane, 1.0, 1.0).mesh();
+    let mesh = Shape::cylinder(&plane, 1.0, 1.0).unwrap().mesh().unwrap();
 
     let mesh = Arc::new(mesh);
     let handles: Vec<_> = (0..200)

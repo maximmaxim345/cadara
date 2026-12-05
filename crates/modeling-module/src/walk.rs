@@ -8,7 +8,7 @@ use crate::step_error::{InputError, ProfileError, StepError, StepWarning, WalkEr
 use crate::topo::name::TopoRef;
 use crate::topo::registry::NameRegistry;
 use nalgebra::{Point3, Vector3};
-use occara::geom::{Direction, Point, Vector};
+use occara::geom::{Direction, DirectionError, Point, Vector};
 use occara::shape::{Compound, Edge, OperationError, Shape};
 use std::borrow::Cow;
 use std::collections::{BTreeSet, HashMap};
@@ -607,7 +607,7 @@ fn kernel_point(p: &Point3<f64>) -> Point {
     Point::new(p.x, p.y, p.z)
 }
 
-fn kernel_direction(v: &Vector3<f64>) -> Direction {
+fn kernel_direction(v: &Vector3<f64>) -> Result<Direction, DirectionError> {
     Direction::new(v.x, v.y, v.z)
 }
 

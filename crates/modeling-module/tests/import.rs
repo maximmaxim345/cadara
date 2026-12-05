@@ -108,17 +108,18 @@ fn split_box_step() -> Vec<u8> {
         let p = |x: f64, y: f64| Point::new(x, y, 0.0);
         let (a, b, c, d) = (p(x0, 0.0), p(x0 + 1.0, 0.0), p(x0 + 1.0, 1.0), p(x0, 1.0));
         Wire::new(&[
-            &Edge::line(&a, &b),
-            &Edge::line(&b, &c),
-            &Edge::line(&c, &d),
-            &Edge::line(&d, &a),
+            &Edge::line(&a, &b).unwrap(),
+            &Edge::line(&b, &c).unwrap(),
+            &Edge::line(&c, &d).unwrap(),
+            &Edge::line(&d, &a).unwrap(),
         ])
         .unwrap()
         .face()
         .unwrap()
         .extrude(&Vector::new(0.0, 0.0, 1.0))
+        .unwrap()
     };
-    let split = unit_box(0.0).fuse(&unit_box(1.0));
+    let split = unit_box(0.0).fuse(&unit_box(1.0)).unwrap();
     assert_eq!(split.faces().count(), 10);
     occara::step::write(&occara::step::Product {
         name: "Split box".into(),

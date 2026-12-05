@@ -268,7 +268,9 @@ fn region_meshes(step_id: Uuid, sketch: &Sketch, frame: &ResolvedFrame) -> Vec<R
     for region in &regions {
         compound.add(&occara::shape::Shape::from_face(&region.face));
     }
-    let mapped = compound.build().mesh_mapped(0.05);
+    let Ok(mapped) = compound.build().mesh_mapped(0.05) else {
+        return Vec::new();
+    };
     regions
         .into_iter()
         .zip(mapped.face_spans())

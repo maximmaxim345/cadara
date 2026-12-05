@@ -70,6 +70,8 @@ pub enum ExportError {
     Empty,
     #[error(transparent)]
     Step(#[from] occara::step::StepWriteError),
+    #[error(transparent)]
+    Mesh(#[from] modeling_workspace::mesh_export::TrianglesError),
     #[error("STEP export needs the desktop app.")]
     StepInBrowser,
     #[error("Writing the file failed: {0}")]
@@ -214,19 +216,19 @@ fn bytes(product: &Product, choices: Choices) -> Result<Vec<u8>, ExportError> {
             .parts()
             .into_iter()
             .map(|(location, name, shape)| {
-                (
+                Ok((
                     name.to_owned(),
-                    Triangles::of(shape, choices.refinement).placed(&location),
-                )
+                    Triangles::of(shape, choices.refinement)?.placed(&location),
+                ))
             })
-            .collect::<Vec<_>>()
+            .collect::<Result<Vec<_>, ExportError>>()
     };
     Ok(match choices.format {
         Format::Step => occara::step::write(product)?,
         Format::Stl => modeling_workspace::mesh_export::stl(
-            &meshes().into_iter().map(|(_, t)| t).collect::<Vec<_>>(),
+            &meshes()?.into_iter().map(|(_, t)| t).collect::<Vec<_>>(),
         ),
-        Format::ThreeMf => modeling_workspace::mesh_export::three_mf(&meshes()),
+        Format::ThreeMf => modeling_workspace::mesh_export::three_mf(&meshes()?),
     })
 }
 

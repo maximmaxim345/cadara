@@ -1,6 +1,6 @@
 //! Triangle mesh export of solids as binary STL and 3MF, in millimetres.
 
-use occara::shape::Shape;
+use occara::shape::{MeshError, OperationError, Shape};
 use std::collections::HashMap;
 use std::io::Write;
 
@@ -25,6 +25,15 @@ impl Refinement {
     }
 }
 
+/// Why a shape could not be turned into [`Triangles`].
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum TrianglesError {
+    #[error(transparent)]
+    Copy(OperationError),
+    #[error(transparent)]
+    Mesh(#[from] MeshError),
+}
+
 /// An indexed triangle mesh, triangles wound counterclockwise seen from outside.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Triangles {
@@ -34,10 +43,15 @@ pub struct Triangles {
 
 impl Triangles {
     /// Meshes `shape`, sharing the vertices that faces have in common.
-    #[must_use]
-    pub fn of(shape: &Shape, refinement: Refinement) -> Self {
+    ///
+    /// # Errors
+    /// Returns [`TrianglesError`] when the kernel can't copy or triangulate the shape.
+    pub fn of(shape: &Shape, refinement: Refinement) -> Result<Self, TrianglesError> {
         // A copy has no triangulation yet, so a finer one from the viewport cannot win.
-        let mesh = shape.deep_copy().mesh_mapped(refinement.deflection());
+        let mesh = shape
+            .deep_copy()
+            .map_err(TrianglesError::Copy)?
+            .mesh_mapped(refinement.deflection())?;
         let mut welded: HashMap<[u32; 3], u32> = HashMap::new();
         let mut result = Self::default();
         let remap: Vec<u32> = mesh
@@ -62,7 +76,7 @@ impl Triangles {
             .map(|t| t.map(|i| remap[i]))
             .filter(|[a, b, c]| a != b && b != c && a != c)
             .collect();
-        result
+        Ok(result)
     }
 
     /// These triangles moved by `location`.
