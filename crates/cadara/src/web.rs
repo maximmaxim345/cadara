@@ -14,6 +14,8 @@ use wasm_bindgen::JsCast;
 thread_local! {
     static WAKE: RefCell<Option<iced::futures::channel::mpsc::UnboundedSender<()>>> =
         const { RefCell::new(None) };
+    static HIDE: RefCell<Option<iced::futures::channel::mpsc::UnboundedSender<()>>> =
+        const { RefCell::new(None) };
 }
 
 const SAFE_AREA_PROBE: &str = "cadara-safe-area";
@@ -34,6 +36,15 @@ pub fn install() {
     if let Some(keyboard) = WebKeyboard::new() {
         icara::system_keyboard::install(keyboard);
     }
+    listen(&window, "pagehide", |_| send(&HIDE));
+    if let Some(document) = window.document() {
+        let hidden = document.clone();
+        listen(&document, "visibilitychange", move |_| {
+            if hidden.hidden() {
+                send(&HIDE);
+            }
+        });
+    }
 }
 
 /// Wakes the app after the system keyboard edited a field, so the field takes the edit.
@@ -45,6 +56,15 @@ pub fn keyboard_edits() -> iced::Subscription<Message> {
     })
 }
 
+/// Tells the app when the page hides or goes away, so it writes what waits to be saved.
+pub fn hides() -> iced::Subscription<Message> {
+    iced::Subscription::run(|| {
+        let (sender, receiver) = iced::futures::channel::mpsc::unbounded();
+        HIDE.with(|hide| *hide.borrow_mut() = Some(sender));
+        receiver.map(|()| Message::PageHidden)
+    })
+}
+
 /// Whether the browser runs on a Mac, where Cmd takes the place of Ctrl.
 pub fn on_mac() -> bool {
     web_sys::window()
@@ -53,8 +73,16 @@ pub fn on_mac() -> bool {
 }
 
 fn wake() {
-    WAKE.with(|wake| {
-        if let Some(sender) = &*wake.borrow() {
+    send(&WAKE);
+}
+
+fn send(
+    to: &'static std::thread::LocalKey<
+        RefCell<Option<iced::futures::channel::mpsc::UnboundedSender<()>>>,
+    >,
+) {
+    to.with(|sender| {
+        if let Some(sender) = &*sender.borrow() {
             let _ = sender.unbounded_send(());
         }
     });

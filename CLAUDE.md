@@ -890,7 +890,10 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   lifts on the field the app last placed it over, or when the tap asked
   the app to focus a field (`icara::system_keyboard::focus`, used for
   every programmatic focus of such a field, such as Rename or a dimension
-  value). Text typed while no field has the keyboard is dropped.
+  value). Text typed while no field has the keyboard is dropped. When the
+  page hides or goes away (`visibilitychange`, `pagehide`, `web::hides`)
+  the app writes what autosave holds and the shown camera at once
+  (`App::save_now`, `docs/specs/saved-format.md` section 10).
 - `New part` in an Assembly makes an inline part "Part N" (a part data of
   the assembly's document, listed in its `parts`) with one instance whose
   origin sits where Insert places a part, 10 mm past the parts already

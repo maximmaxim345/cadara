@@ -184,6 +184,9 @@ enum Message {
     /// The system keyboard edited a text field.
     #[cfg(target_arch = "wasm32")]
     KeyboardEdited,
+    /// The browser hid the page or is about to end it.
+    #[cfg(target_arch = "wasm32")]
+    PageHidden,
     Undo,
     Redo,
     #[cfg(not(target_arch = "wasm32"))]
@@ -309,6 +312,8 @@ impl App {
             Message::SafeArea(safe_area) => self.set_safe_area(safe_area),
             #[cfg(target_arch = "wasm32")]
             Message::KeyboardEdited => {}
+            #[cfg(target_arch = "wasm32")]
+            Message::PageHidden => self.save_now(),
             Message::HeaderResized(size) | Message::ColumnResized(size) => {
                 use modeling_workspace::viewport::state::ModelingViewportState;
                 let header = matches!(message, Message::HeaderResized(_));
@@ -422,7 +427,7 @@ impl App {
             thumbnails::subscription(),
         ];
         #[cfg(target_arch = "wasm32")]
-        subscriptions.push(web::keyboard_edits());
+        subscriptions.extend([web::keyboard_edits(), web::hides()]);
         if self.waits_on_time() || self.shell_notice.is_some() {
             subscriptions.push(time::every(time::Duration::from_millis(20)).map(|_| Message::Poll));
         }

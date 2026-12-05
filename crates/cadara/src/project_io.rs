@@ -125,6 +125,14 @@ impl App {
         iced::window::close(window)
     }
 
+    /// Writes pending changes and the camera of the shown document right away.
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn save_now(&mut self) {
+        self.with_workspace(WorkspaceState::leave);
+        let _ = self.flush_autosave();
+        self.with_workspace(WorkspaceState::enter);
+    }
+
     /// Autosaves every open project once its changes settle.
     pub(crate) fn poll_autosave(&mut self) {
         let now = iced::time::Instant::now();
