@@ -1180,10 +1180,12 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
 - Every drag handle of a draft has a value box beside its tip
   (`part/value_box.rs`) with the number's label, value and unit. A
   click types into it, Enter or a click outside keeps the value, Esc puts
-  the old one back. A kept value that changed the number frames the scene
-  like an opening dialog when the draft reaches under a panel or out of
-  the view, and after a zoom the user chose zooms out too when a pan cannot
-  fit it, unless a press in the view kept it. Lengths snap to the round
+  the old one back. A kept value that changed the number moves the view
+  only when what the draft adds or removes (`DrawnPoints::changed`)
+  reaches under a panel or out of the view: it pans the scene into the
+  free area at the zoom it has when the scene fits there, else frames like
+  an opening dialog, and after a zoom the user chose zooms out too when a
+  pan cannot fit the change, unless a press in the view kept it. Lengths snap to the round
   step (0.01 to 100 mm in 1, 2, 5 steps) at most a fifth of the distance
   dragged and a tenth of the value, never finer than a step that spans
   4 px on screen (8 px for a finger), so a drag gets coarser the farther

@@ -346,6 +346,10 @@ suggestion bar can never disagree with the toolbar.
   dialog still closes on the next Esc. A click inside the field being
   typed into keeps the typing.
 - The typing is one undo step of the draft, like a drag.
+- A kept value moves the view only when what the draft adds or removes
+  reaches under a panel or out of the view. It pans first, keeping the
+  zoom, and zooms out only when the change can't fit at that zoom, so a
+  close-up on a small edge stays while its fillet changes.
 - While a menu, the pick list or a confirm question is open, digits and
   Enter do nothing to the dialog behind it.
 
