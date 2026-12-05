@@ -3,7 +3,8 @@
 Scope: how projects are stored and shared, and how they stay readable after
 0.1. The file layout, the format version, the migration plan, compression,
 one stored change per drag, per-user saved state (`PersistentUserData`), the
-draft recovery file, and what merging does to sketches.
+draft recovery file, what merging does to sketches, the library state, and
+saving when a browser page goes away.
 
 Builds on: the CRDT log of the `project` crate, attachments
 (attachments-and-step-import.md), step drafts (sketch.md).
@@ -299,6 +300,38 @@ its constraints, shows a failed solve as a conflict in the step status, and
 the next local edit commits the solved positions as today. Every replica
 must solve the same input to the same result, so the solver has to be
 deterministic across native and wasm. No format change.
+
+## 9. Library state
+
+- `.library/state.json` in the projects folder holds what belongs to the
+  user and not to a project: recents, collection icons and descriptions,
+  and settings (Show constraints, Draw variants, Scroll input, Touch-sized
+  controls, the Joint intro). It is JSON written whole on each change.
+- Every field has a default, a missing field takes it, and a field this
+  build does not know is kept as it is and written back, so an older build
+  never drops what a newer one stored.
+- A field that does not decode (a value a newer build added to an enum, a
+  damaged file) takes its default alone: the other fields stay, and a
+  recents entry that does not decode drops only itself.
+- Whenever anything was dropped the file is renamed to
+  `state.unreadable.json` beside it (`state.unreadable-2.json` and on when
+  that name is taken, never overwritten) before what could be read is
+  written back, and the app says once, at start, that settings were reset
+  and where the file is kept, in the banner the file errors use.
+
+## 10. Leaving the page in the browser
+
+- When the page hides (`visibilitychange` to hidden: another tab, another
+  app, a locked phone) or goes away (`pagehide`: a closed tab, a reload, a
+  link), the app writes at once what autosave would write after its quiet
+  time, and the camera of the shown document like closing the window does.
+- Browser storage is `IndexedDB`, which has no synchronous write. The
+  writes are issued inside the event, from the app's update that the event
+  triggers before the browser goes on, and the browser commits them after
+  the page is gone. Verified in Chromium for a tab closed 50 ms after a
+  change. Not guaranteed: a browser or system that ends the process
+  outright, and browsers that drop transactions still open when a page
+  unloads.
 
 ## Branches and history: what the format needs now
 
