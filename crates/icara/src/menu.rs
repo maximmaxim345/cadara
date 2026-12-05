@@ -307,9 +307,11 @@ pub fn bounded_context_menu<'a, Message: Clone + 'a>(
     on_hover: impl Fn(Option<usize>) -> Message + 'a,
     on_dismiss: Message,
 ) -> Element<'a, Message> {
+    // Claiming the pointer outside the menu hides it from the layers below, so their tips and hovers end.
     let mut layers = iced::widget::stack![mouse_area(
         container(space()).width(Length::Fill).height(Length::Fill)
     )
+    .interaction(iced::mouse::Interaction::Idle)
     .on_press(on_dismiss.clone())
     .on_right_press(on_dismiss)];
     // Leaving the menu ends the hover of its entries, unless the pointer moves on into the open submenu.
