@@ -55,6 +55,37 @@ pub enum FragmentCurve {
 }
 
 impl FragmentCurve {
+    /// Points along the curve from its start to its end, `per_turn` of them for a whole circle.
+    #[must_use]
+    pub fn points(&self, per_turn: usize) -> Vec<Point2D> {
+        match *self {
+            Self::Line { from, to } => vec![from, to],
+            Self::Arc {
+                center,
+                radius,
+                start,
+                end,
+            } => {
+                #[allow(
+                    clippy::cast_possible_truncation,
+                    clippy::cast_sign_loss,
+                    clippy::cast_precision_loss
+                )]
+                let steps = (((end - start) / TAU * per_turn as f64).ceil() as usize).max(2);
+                (0..=steps)
+                    .map(|i| {
+                        #[allow(clippy::cast_precision_loss)]
+                        let angle = (end - start).mul_add(i as f64 / steps as f64, start);
+                        Point2D::new(
+                            radius.mul_add(angle.cos(), center.x),
+                            radius.mul_add(angle.sin(), center.y),
+                        )
+                    })
+                    .collect()
+            }
+        }
+    }
+
     pub(crate) fn ends(&self) -> (Point2D, Point2D) {
         let (start, end, _) = curve_samples(self);
         (start, end)

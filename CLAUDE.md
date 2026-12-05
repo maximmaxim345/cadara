@@ -732,7 +732,9 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   same undo step. A trimmed line whose removed end held its direction
   keeps it as Horizontal or Vertical, when that takes freedom
   (`sketch_solve::taking_freedom`). Extend moves the nearer end of a line or arc along its line or
-  circle to the first curve it meets.
+  circle to the first curve it meets. While Trim is armed the piece a
+  click removes draws in `DANGER`, and while Extend is armed the piece a
+  click adds draws like a drawing preview (`sketch_mode::edit_preview`).
 - Sketch patterns (`docs/specs/sketch-patterns.md`) own their copies: the
   copies are stored geometry with derived ids, kept in line by
   `Sketch::apply_change`, and solver points computed from their sources, so

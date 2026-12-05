@@ -412,6 +412,8 @@ pub struct Placed {
 pub enum PreviewLine {
     Curve,
     Construction,
+    /// What a Trim click removes.
+    Removed,
     /// A guide toward a shape the next click doesn't complete.
     Guide,
 }
@@ -1137,6 +1139,9 @@ pub fn tool_click(
         variants::track_sweep(state, cursor.pos);
     }
     state.cursor = Some(cursor);
+    if !drag_draws(tool) {
+        state.preview.clear();
+    }
     // Trim and Extend act on the sketch's own curves only.
     state.model = if drag_draws(tool) {
         state.model.with(&state.carried)
@@ -1215,6 +1220,55 @@ pub fn tool_click(
     out
 }
 
+/// What a Trim or Extend click at `snap` removes or adds, for the renderer.
+#[must_use]
+pub fn edit_preview(
+    tool: SketchTool,
+    snap: &Snap,
+    sketch: &Sketch,
+) -> Vec<(PreviewLine, Vec<Point2D>)> {
+    let Snap::OnEntity(entity, at) = *snap else {
+        return vec![];
+    };
+    match tool {
+        SketchTool::Trim => {
+            modeling_module::operation::sketch_edit::trimmed_piece(sketch, entity, at)
+                .map_or_else(Vec::new, |piece| {
+                    vec![(PreviewLine::Removed, piece.points(128))]
+                })
+        }
+        SketchTool::Extend => extension(snap, sketch)
+            .and_then(|(endpoint, changes)| {
+                let [SketchChange::MovePoint { pos: to, .. }] = changes.as_slice() else {
+                    return None;
+                };
+                let from = point_pos(sketch, endpoint, &[])?;
+                let added = match sketch.entity(entity)? {
+                    SketchEntity::Arc { center, end, .. } => {
+                        let c = point_pos(sketch, center, &[])?;
+                        let angle = |p: Point2D| (p.y - c.y).atan2(p.x - c.x);
+                        let (start, stop) = if end == endpoint {
+                            (angle(from), angle(*to))
+                        } else {
+                            (angle(*to), angle(from))
+                        };
+                        modeling_module::profile::FragmentCurve::Arc {
+                            center: c,
+                            radius: dist2d(c, from),
+                            start,
+                            end: start + (stop - start).rem_euclid(TAU),
+                        }
+                        .points(128)
+                    }
+                    _ => vec![from, *to],
+                };
+                Some(vec![(PreviewLine::Curve, added)])
+            })
+            .unwrap_or_default(),
+        _ => vec![],
+    }
+}
+
 /// Trims the fragment of the curve under the click.
 fn trim_click(snap: &Snap, sketch: &Sketch, out: &mut ToolOutput) {
     let Snap::OnEntity(entity, at) = *snap else {
@@ -1230,28 +1284,30 @@ fn trim_click(snap: &Snap, sketch: &Sketch, out: &mut ToolOutput) {
 
 /// Extends the end of the line or arc under the click nearest to it, up to the first curve it would hit.
 fn extend_click(snap: &Snap, sketch: &Sketch, out: &mut ToolOutput) {
-    let Snap::OnEntity(entity, at) = *snap else {
-        return;
-    };
-    let Some((_, SketchEntity::Line { start, end } | SketchEntity::Arc { start, end, .. })) =
-        sketch.entities.iter().find(|(id, _)| *id == entity)
-    else {
-        return;
-    };
-    let Some(endpoint) = [*start, *end]
-        .into_iter()
-        .filter_map(|p| Some((p, dist2d(point_pos(sketch, p, &[])?, at))))
-        .min_by(|a, b| a.1.total_cmp(&b.1))
-        .map(|(p, _)| p)
-    else {
-        return;
-    };
-    if let Some(changes) =
-        modeling_module::operation::sketch_edit::extend_changes(sketch, entity, endpoint)
-    {
+    if let Some((_, changes)) = extension(snap, sketch) {
         out.changes.extend(changes);
         out.committed = true;
     }
+}
+
+/// The end of the line or arc at `snap` an Extend click moves, and the changes moving it.
+fn extension(snap: &Snap, sketch: &Sketch) -> Option<(Uuid, Vec<SketchChange>)> {
+    let Snap::OnEntity(entity, at) = *snap else {
+        return None;
+    };
+    let (SketchEntity::Line { start, end } | SketchEntity::Arc { start, end, .. }) =
+        sketch.entity(entity)?
+    else {
+        return None;
+    };
+    let endpoint = [start, end]
+        .into_iter()
+        .filter_map(|p| Some((p, dist2d(point_pos(sketch, p, &[])?, at))))
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|(p, _)| p)?;
+    let changes =
+        modeling_module::operation::sketch_edit::extend_changes(sketch, entity, endpoint)?;
+    Some((endpoint, changes))
 }
 
 /// The glyph kind of an inferred constraint.

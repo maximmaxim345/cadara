@@ -212,14 +212,18 @@ fn tool_curves(
                 .iter()
                 .map(|p| lift_vec3(&active.frame, *p))
                 .collect();
-            let segments = match line {
-                PreviewLine::Curve => Segment::polyline(&points, width).collect(),
-                PreviewLine::Construction => {
-                    Segment::dashed(&points, width, CONSTRUCTION_DASH_PX * world_per_px)
-                }
+            Some(match line {
+                PreviewLine::Curve => (Stroke::Free, Segment::polyline(&points, width).collect()),
+                PreviewLine::Removed => (
+                    Stroke::Conflict,
+                    Segment::polyline(&points, Stroke::Conflict.width()).collect(),
+                ),
+                PreviewLine::Construction => (
+                    Stroke::Free,
+                    Segment::dashed(&points, width, CONSTRUCTION_DASH_PX * world_per_px),
+                ),
                 PreviewLine::Guide => return None,
-            };
-            Some((Stroke::Free, segments))
+            })
         })
         .collect()
 }

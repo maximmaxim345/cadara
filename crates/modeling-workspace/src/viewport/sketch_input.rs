@@ -323,6 +323,7 @@ fn sketch_hover(
         state.sketch_cursor = Some(hit.pos());
         let ray = screen_ray(&state.camera, position, bounds);
         let cursor = cursor_on_plane(&ray, frame);
+        state.tool_state.preview = super::sketch_mode::edit_preview(active_tool, &hit, sketch);
         let px_per_world = px_per_world(state, bounds);
         let pick = cursor.and_then(|cursor| pick_at(sketch, &hit, cursor, px_per_world));
         let pick = if active_tool == SketchTool::Select {
@@ -368,6 +369,7 @@ fn sketch_hover(
     } else {
         state.sketch_hover = None;
         state.sketch_region_hover.clear();
+        state.tool_state.preview.clear();
     }
 }
 
