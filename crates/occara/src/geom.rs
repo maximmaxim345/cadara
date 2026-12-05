@@ -7,6 +7,7 @@
 #![allow(clippy::missing_panics_doc)]
 #![allow(clippy::fallible_impl_from)]
 
+use crate::error::logged;
 use crate::{ffi, KernelError};
 use std::fmt;
 
@@ -713,7 +714,7 @@ impl Surface {
     #[must_use]
     pub fn as_plane(&self) -> Option<Plane> {
         if ffi::Surface_is_plane(&self.0) {
-            Some(Plane(ffi::Surface_as_plane(&self.0)))
+            logged(ffi::Surface_as_plane(&self.0)).map(Plane)
         } else {
             None
         }

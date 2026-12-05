@@ -655,7 +655,10 @@ ShapeOperation ShapeOperation::pipe(const Face &profile, const Wire &spine) {
 ShapeList ShapeOperation::generated_pipe(const Shape &spine_sub,
                                          const Shape &profile_sub) const {
   ShapeList list;
-  if (auto *pipe = dynamic_cast<BRepOffsetAPI_MakePipe *>(maker.get())) {
+  if (spine_sub.shape.IsNull() || profile_sub.shape.IsNull()) {
+    return list;
+  }
+  if (auto *pipe = dynamic_cast<BRepOffsetAPI_MakePipe *>(maker.get()); pipe && pipe->IsDone()) {
     list.shapes.push_back(
         Shape{pipe->Generated(spine_sub.shape, profile_sub.shape)});
   }
@@ -745,6 +748,9 @@ Edge Edge::from_curve(const occara::geom::TrimmedCurve &curve) {
 
 Edge Edge::from_2d_curve(const occara::geom::Curve2D &curve,
                          const occara::geom::Surface &surface) {
+  if (curve.curve.IsNull() || surface.surface.IsNull()) {
+    throw Standard_NullObject("BRepBuilderAPI_MakeEdge got no curve or no surface");
+  }
   BRepBuilderAPI_MakeEdge maker(curve.curve, surface.surface);
   return edge_of(maker);
 }
@@ -860,8 +866,10 @@ EdgeIterator EdgeIterator::clone() const {
 bool EdgeIterator::more() const { return explorer->More(); }
 
 Edge EdgeIterator::next() {
+  if (!explorer->More()) {
+    return Edge{};
+  }
   Edge edge{TopoDS::Edge(explorer->Current())};
-  // We ensure in rust that the next element exists before calling next
   seen->Add(explorer->Current());
   explorer->Next();
   skip_seen(*explorer, *seen);
@@ -878,6 +886,9 @@ Shape Face::extrude(const occara::geom::Vector &vector) const {
 }
 
 geom::Surface Face::surface() const {
+  if (face.IsNull()) {
+    return geom::Surface{};
+  }
   return geom::Surface{BRep_Tool::Surface(face)};
 }
 
@@ -1117,7 +1128,7 @@ bool Face::edge_tangent(const Edge &edge, const Vertex &vertex,
 }
 
 bool Face::is_seam(const Edge &edge) const {
-  return BRep_Tool::IsClosed(edge.edge, face);
+  return !face.IsNull() && !edge.edge.IsNull() && BRep_Tool::IsClosed(edge.edge, face);
 }
 
 bool Face::contains_point(const geom::Point &point) const {
@@ -1145,8 +1156,10 @@ FaceIterator FaceIterator::clone() const {
 bool FaceIterator::more() const { return explorer->More(); }
 
 Face FaceIterator::next() {
+  if (!explorer->More()) {
+    return Face{};
+  }
   Face face{TopoDS::Face(explorer->Current())};
-  // We ensure in rust that the next element exists before calling next
   seen->Add(explorer->Current());
   explorer->Next();
   skip_seen(*explorer, *seen);
@@ -1173,8 +1186,10 @@ VertexIterator VertexIterator::clone() const {
 bool VertexIterator::more() const { return explorer->More(); }
 
 Vertex VertexIterator::next() {
+  if (!explorer->More()) {
+    return Vertex{};
+  }
   Vertex vertex{TopoDS::Vertex(explorer->Current())};
-  // We ensure in rust that the next element exists before calling next
   seen->Add(explorer->Current());
   explorer->Next();
   skip_seen(*explorer, *seen);
@@ -1221,13 +1236,22 @@ Loft Loft::create_solid() {
 
 Loft Loft::clone() const { return *this; }
 
-void Loft::add_wire(const Wire &wire) { loft.AddWire(wire.wire); }
+void Loft::add_wire(const Wire &wire) {
+  loft.AddWire(wire.wire);
+  sections++;
+}
 
 void Loft::ensure_wire_compatibility(Standard_Boolean check) {
   loft.CheckCompatibility(check);
 }
 
-Shape Loft::build() { return built_shape(loft); }
+Shape Loft::build() {
+  // BRepOffsetAPI_ThruSections reads past its sections for fewer than two.
+  if (sections < 2) {
+    throw StdFail_NotDone("BRepOffsetAPI_ThruSections needs at least two sections");
+  }
+  return built_shape(loft);
+}
 
 Shape Loft::first_shape() const {
   return Shape{const_cast<BRepOffsetAPI_ThruSections &>(loft).FirstShape()};

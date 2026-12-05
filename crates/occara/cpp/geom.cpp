@@ -2,7 +2,10 @@
 #include <gp.hxx>
 #include <gp_Pln.hxx>
 #include "GCE2d_MakeSegment.hxx"
+#include <Standard_DomainError.hxx>
+#include <Standard_TypeMismatch.hxx>
 #include <StdFail_NotDone.hxx>
+#include <cmath>
 #include <string>
 
 namespace occara::geom {
@@ -146,8 +149,8 @@ TrimmedCurve TrimmedCurve::arc_of_circle(const Point &p1, const Point &p2,
 
 TrimmedCurve TrimmedCurve::line(const Point &p1, const Point &p2) {
   // GC_MakeSegment trims its line unchecked, which is null for points gce_MakeLin calls confused.
-  if (p1.point.Distance(p2.point) <= gp::Resolution()) {
-    throw StdFail_NotDone("GC_MakeSegment found no line through coincident points");
+  if (!(p1.point.Distance(p2.point) > gp::Resolution())) {
+    throw StdFail_NotDone("GC_MakeSegment found no line through these points");
   }
   return TrimmedCurve{GC_MakeSegment(p1.point, p2.point).Value()};
 }
@@ -170,6 +173,10 @@ Curve2D Curve2D::from_trimmed_curve2d(const TrimmedCurve2D &curve) {
 Curve2D Curve2D::clone() const { return *this; }
 
 TrimmedCurve2D Curve2D::trim(Standard_Real u1, Standard_Real u2) const {
+  // Geom2d_TrimmedCurve::SetTrim and Reverse call each other forever on a NaN bound.
+  if (std::isnan(u1) || std::isnan(u2)) {
+    throw Standard_DomainError("Geom2d_TrimmedCurve got a parameter that is not a number");
+  }
   return TrimmedCurve2D{new Geom2d_TrimmedCurve(curve, u1, u2)};
 }
 
@@ -213,7 +220,11 @@ bool Surface::is_plane() const {
 }
 
 Plane Surface::as_plane() const {
-  return Plane{Handle(Geom_Plane)::DownCast(surface)};
+  Handle(Geom_Plane) plane = Handle(Geom_Plane)::DownCast(surface);
+  if (plane.IsNull()) {
+    throw Standard_TypeMismatch("The surface is not a Geom_Plane");
+  }
+  return Plane{plane};
 }
 
 // Transformation

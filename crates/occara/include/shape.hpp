@@ -265,6 +265,7 @@ struct WireBuilder {
 
 struct Loft {
   BRepOffsetAPI_ThruSections loft;
+  int sections = 0;
 
   static Loft create_solid();
   Loft clone() const;

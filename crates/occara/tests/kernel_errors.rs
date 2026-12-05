@@ -1,6 +1,6 @@
 use occara::{
-    geom::{Axis, Direction, Point},
-    shape::{AddableToWire, Compound, Edge, OperationError, Shape, Wire},
+    geom::{Axis, Curve2D, Direction, Point, Point2D, TrimmedCurve2D},
+    shape::{AddableToWire, Compound, Edge, Loft, OperationError, Shape, Wire},
 };
 use std::f64::consts::TAU;
 use wasm_bindgen_test::*;
@@ -94,4 +94,20 @@ fn adding_to_a_compound_placed_in_another_keeps_the_placed_one() {
     assert_eq!(grown.edges().count(), 2);
     assert_eq!(outer.edges().count(), 1);
     assert_eq!(placed.edges().count(), 1);
+}
+
+#[wasm_bindgen_test(unsupported = test)]
+fn curve_through_a_point_not_finite_is_an_error() {
+    wasm_libc::init();
+    assert!(Edge::line(&Point::origin(), &Point::new(f64::NAN, 0.0, 0.0)).is_err());
+    let segment = TrimmedCurve2D::line(&Point2D::new(0.0, 0.0), &Point2D::new(1.0, 0.0)).unwrap();
+    let curve: Curve2D = (&segment).into();
+    assert!(curve.trim(f64::NAN, 1.0).is_err());
+}
+
+#[wasm_bindgen_test(unsupported = test)]
+fn loft_of_one_section_is_an_error() {
+    wasm_libc::init();
+    let section = rectangle(0.0, 1.0);
+    assert!(Loft::new_solid().add_wires(&[&section]).build().is_err());
 }

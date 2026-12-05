@@ -12,6 +12,8 @@
 #include <BinTools.hxx>
 #include <Precision.hxx>
 #include <Standard_Failure.hxx>
+#include <Standard_NullObject.hxx>
+#include <Standard_OutOfRange.hxx>
 #include <StdFail_NotDone.hxx>
 #include <gp_Circ.hxx>
 #include <rust/cxx.h>
@@ -533,6 +535,10 @@ inline int32_t FilletBuilder_contour_count(const FilletBuilder& f) {
 }
 
 inline std::unique_ptr<ShapeList> FilletBuilder_contour(const FilletBuilder& f, int32_t ic) {
+    // NbEdges and Edge walk the contour list unchecked past its end.
+    if (ic < 1 || ic > f.make_fillet.NbContours()) {
+        throw Standard_OutOfRange("FilletBuilder_contour got no contour at this index");
+    }
     auto list = std::make_unique<ShapeList>();
     for (int j = 1; j <= f.make_fillet.NbEdges(ic); ++j) {
         list->shapes.push_back(Shape{f.make_fillet.Edge(ic, j)});
@@ -545,6 +551,10 @@ inline int32_t ChamferBuilder_contour_count(const ChamferBuilder& c) {
 }
 
 inline std::unique_ptr<ShapeList> ChamferBuilder_contour(const ChamferBuilder& c, int32_t ic) {
+    // NbEdges and Edge walk the contour list unchecked past its end.
+    if (ic < 1 || ic > c.make_chamfer.NbContours()) {
+        throw Standard_OutOfRange("ChamferBuilder_contour got no contour at this index");
+    }
     auto list = std::make_unique<ShapeList>();
     for (int j = 1; j <= c.make_chamfer.NbEdges(ic); ++j) {
         list->shapes.push_back(Shape{c.make_chamfer.Edge(ic, j)});
@@ -957,6 +967,9 @@ inline std::unique_ptr<Face> Face_from_wires(const Wire& outer, const ShapeList&
     }
     const Handle(Geom_Surface) surface = BRep_Tool::Surface(make_face.Face());
     for (const Shape& hole : holes.shapes) {
+        if (hole.shape.IsNull()) {
+            throw Standard_NullObject("A hole wire is null");
+        }
         TopoDS_Wire wire = TopoDS::Wire(hole.shape);
         // Holes run clockwise on the surface, so reverse a wire that alone bounds a finite area.
         BRepBuilderAPI_MakeFace alone(surface, wire, Standard_False);

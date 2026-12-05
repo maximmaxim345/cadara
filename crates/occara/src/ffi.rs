@@ -191,7 +191,7 @@ pub mod ffi {
         #[namespace = "occara::geom"]
         fn Surface_is_plane(surface: &Surface) -> bool;
         #[namespace = "occara::geom"]
-        fn Surface_as_plane(surface: &Surface) -> UniquePtr<Plane>;
+        fn Surface_as_plane(surface: &Surface) -> Result<UniquePtr<Plane>>;
 
         // Transformation functions
         #[namespace = "occara::geom"]
