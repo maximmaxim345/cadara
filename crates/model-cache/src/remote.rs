@@ -254,7 +254,7 @@ impl ModelCache {
         if let Some(found) = self.cached(view, key) {
             return Soon::Built(found.value);
         }
-        if self.background.is_none() && self.remote.as_ref().is_none_or(Link::abandoned) {
+        if !self.builds_away() {
             return Soon::Built(self.entry(view, key.0, key.1, &Chain::default()).value);
         }
         if self

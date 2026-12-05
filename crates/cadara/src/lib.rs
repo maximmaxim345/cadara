@@ -290,6 +290,8 @@ impl App {
     }
 
     fn update(&mut self, message: Message) -> iced::Task<Message> {
+        #[cfg(target_arch = "wasm32")]
+        let _builds = model_cache::NoBuildsHere::enter();
         let task = self.handle(message);
         iced::Task::batch([task, self.refresh()])
     }
@@ -400,6 +402,7 @@ impl App {
     }
 
     fn view(&self) -> iced::Element<'_, Message> {
+        let _builds = model_cache::NoBuildsHere::enter();
         let content = icara::touch_hover(match self.active_tab {
             home::ActiveTab::Projects => self.home_page(),
             home::ActiveTab::Document => self.document_page(),

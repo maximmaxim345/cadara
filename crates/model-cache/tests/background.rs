@@ -306,3 +306,18 @@ fn a_build_stopped_while_it_runs_keeps_nothing_it_built() {
     let shown = cache.shown_ready(&view, part).unwrap();
     assert_eq!(shown.model().bodies.len(), 1);
 }
+
+#[test]
+fn a_thread_that_must_stay_responsive_reads_the_stand_in_and_never_waits() {
+    let mut f = Fixture::new();
+    let part = f.part(0.0).1;
+    let (_queue, cache) = queued();
+    let _ = cache.built_ready(&f.view(), part);
+    f.cube(part, 3.0, 3);
+    let view = f.view();
+    let _responsive = model_cache::NoBuildsHere::enter();
+    assert_eq!(cache.built_ready(&view, part).unwrap().bodies.len(), 1);
+    let waited =
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| cache.built(&view, part)));
+    assert_eq!(waited.is_err(), cfg!(debug_assertions));
+}

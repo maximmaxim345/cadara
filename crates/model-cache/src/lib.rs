@@ -35,6 +35,28 @@ use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 
+thread_local! {
+    static NO_BUILDS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// While it lives, debug builds assert that this thread neither builds nor
+/// waits for a build when builds run elsewhere.
+#[derive(Debug)]
+pub struct NoBuildsHere(bool);
+
+impl NoBuildsHere {
+    #[must_use]
+    pub fn enter() -> Self {
+        Self(NO_BUILDS.replace(true))
+    }
+}
+
+impl Drop for NoBuildsHere {
+    fn drop(&mut self) {
+        NO_BUILDS.set(self.0);
+    }
+}
+
 /// A step of a part as one of its walks resolved it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub struct PartStep {
@@ -240,6 +262,10 @@ impl ModelCache {
             chain.leave();
             return found;
         }
+        debug_assert!(
+            !(NO_BUILDS.get() && self.builds_away()),
+            "a thread that must stay responsive builds or waits for {key:?}"
+        );
         let Some(claim) = self.building.claim(key, view) else {
             chain.leave();
             return self.entry(view, data, build, chain);

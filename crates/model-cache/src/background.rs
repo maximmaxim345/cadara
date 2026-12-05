@@ -2,7 +2,6 @@
 
 use crate::inputs::Chain;
 use crate::reads::Read;
-use crate::remote::Link;
 use crate::PartStep;
 use crate::{Build, Built, Found, ModelCache, Shown};
 use assembly_module::assembly::Assembly;
@@ -331,7 +330,7 @@ impl ModelCache {
             return (found, true);
         }
         let build_here = || (self.entry(view, key.0, key.1, &Chain::default()), true);
-        if self.background.is_none() && self.remote.as_ref().is_none_or(Link::abandoned) {
+        if !self.builds_away() {
             return build_here();
         }
         let (stand_in, wait) = match stand_in() {
@@ -476,6 +475,11 @@ impl ModelCache {
                 .expect("no build panics while holding the lock")
                 .0;
         }
+    }
+
+    /// Whether builds run away from the threads asking for them.
+    pub(crate) fn builds_away(&self) -> bool {
+        self.background.is_some() || self.remote.as_ref().is_some_and(|link| !link.abandoned())
     }
 
     /// Whether the first build of a data runs away too.
