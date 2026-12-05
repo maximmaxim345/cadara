@@ -381,7 +381,8 @@ knob and arrow of a part placed by one joint set its Angle or Offset.
 `turns`, `slides`, `turns+slides`), placement, world bounds and errors, each
 joint with its kind, axis, offset, angle, both snaps (kind, instance, world
 origin, X and Z), the instance it moved and its error, the hovered snap
-candidate with its frame, the manipulator, the part drag (how many parts
+candidate with its pick's kind, the kind of what lights up, its distance from
+the cursor in px and its frame, the manipulator, the part drag (how many parts
 drag, the dragged instance, the angle and offset it sets, its shift and the
 joint handle it grabbed), the selected part's joint handles, the hovered one
 and the lock mark with what holds the part, and the open draft and pick

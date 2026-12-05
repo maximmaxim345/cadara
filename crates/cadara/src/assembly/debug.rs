@@ -254,9 +254,19 @@ impl AssemblyWorkspace {
                     .as_ref()
                     .and_then(|m| pick.frame(&m.0))
                     .map_or_else(|| "none".into(), |f| frame_text(&f));
+                let at = pick.point.at;
+                let distance = state
+                    .camera
+                    .world_to_screen(
+                        [f64::from(at.x), f64::from(at.y), f64::from(at.z)],
+                        cx.viewport.bounds(),
+                    )
+                    .map_or(f32::INFINITY, |p| p.distance(state.cursor_position));
                 lines.push(format!(
-                    "debug dump hovered snap: {:?} {frame}",
-                    pick.point.kind
+                    "debug dump hovered snap: {:?} pick={:?} lit={:?} dist={distance:.0} {frame}",
+                    pick.point.kind,
+                    pick.pick.kind,
+                    state.hovered.as_ref().map(|name| name.kind),
                 ));
             }
             lines.push(crate::box_select::dump(state));

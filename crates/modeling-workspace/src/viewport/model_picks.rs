@@ -3,7 +3,7 @@ use uuid::Uuid;
 
 use super::{
     pick_list::PickCandidate,
-    picking::{face_hit, pick, pick_within, screen_ray},
+    picking::{face_hit, near_edges, pick_within, point_segment_distance, screen_ray},
     rich_mesh::{PickableEdge, PickableFace, RichMesh},
     sketch_picks::{
         curve_hit, near_cursor, point_hit, region_hit, to_screen, VisibleSketch, CURVE_PICK_PX,
@@ -24,7 +24,8 @@ enum ModelHit {
     Region(Uuid, modeling_module::profile::RegionRef),
     Curve(Uuid, Uuid),
     Point(PointPick),
-    Snap(Box<SnapPick>),
+    /// A snap, with what the hover lights for it.
+    Snap(Box<SnapPick>, Option<TopoName>),
 }
 
 #[allow(clippy::too_many_lines)]
@@ -124,8 +125,10 @@ fn model_hit(
                     p.distance(glam::Vec2::new(position.x, position.y))
                 })
             };
-            return snap_at(mesh, camera, position, bounds, clip, near)
-                .map(|snap| ModelHit::Snap(Box::new(snap)));
+            let face = snap_face(state, mesh, position, bounds)?;
+            return snap_at(mesh, &face, camera, position, bounds, near).map(|snap| {
+                ModelHit::Snap(Box::new(snap), face.lit.then(|| face.face.name.clone()))
+            });
         }
         PickMode::Measure => {
             let hit = topo()?;
@@ -145,7 +148,10 @@ fn model_hit(
                             SnapKind::EdgeMidpoint | SnapKind::FaceCenter
                         ) && near(snap.point.at) <= SNAP_MARKER_PX
                     })
-                    .map_or(ModelHit::Pick(hit), |snap| ModelHit::Snap(Box::new(snap))),
+                    .map_or(ModelHit::Pick(hit), |snap| {
+                        let lit = snap.pick.name.clone();
+                        ModelHit::Snap(Box::new(snap), Some(lit))
+                    }),
             );
         }
         PickMode::Normal | PickMode::Profiles => {
@@ -206,31 +212,125 @@ fn model_hit(
     })
 }
 
-/// The snap of the face under the cursor, else of the nearest edge off the model.
+/// The face a joint pick takes its snaps from, and whether the hover lights it.
+struct SnapFace<'m> {
+    face: &'m PickableFace,
+    lit: bool,
+}
+
+/// Screen distance past the nearest edge at which a pick off the model looks for the face
+/// the view shows there.
+const ACROSS_PX: f32 = 3.0;
+
+/// The face under the cursor, else, off the model, the face the view shows just across the
+/// nearest edge, else, unlit, the edge's face facing the camera most.
+fn snap_face<'m>(
+    state: &ModelingViewportState,
+    mesh: &'m RichMesh,
+    position: iced::Point,
+    bounds: iced::Rectangle,
+) -> Option<SnapFace<'m>> {
+    let (camera, clip) = (&state.camera, state.clip(mesh));
+    let face_at = |at: iced::Point| {
+        let hit = face_hit(mesh, &screen_ray(camera, at, bounds), clip)?;
+        mesh.faces
+            .iter()
+            .find(|f| f.name == hit.name && f.fingerprint == hit.fingerprint)
+    };
+    Some(if let Some(face) = face_at(position) {
+        SnapFace { face, lit: true }
+    } else {
+        let near = near_edges(
+            mesh,
+            camera,
+            position,
+            bounds,
+            clip,
+            state.edge_pick_radius(),
+        )
+        .into_iter()
+        .next()?;
+        let edge = mesh
+            .edges
+            .iter()
+            .find(|e| e.name == near.hit.name && e.fingerprint == near.hit.fingerprint)?;
+        let past = near.toward * ((near.distance + ACROSS_PX) / near.distance.max(1e-3));
+        let shown = (near.distance > 0.0)
+            .then(|| face_at(iced::Point::new(position.x + past.x, position.y + past.y)))
+            .flatten()
+            .filter(|face| face.edges.contains(&edge.name));
+        match shown {
+            Some(face) => SnapFace { face, lit: true },
+            None => SnapFace {
+                face: edge_face(mesh, edge, None, screen_ray(camera, position, bounds).dir)?,
+                lit: false,
+            },
+        }
+    })
+}
+
+/// The snap a joint pick takes on `face`: on a flat face the nearest of its snaps within
+/// [`SNAP_MARKER_PX`], else its center, on a cylinder or cone the center of the rim
+/// [`rim_snap`] finds, else its axis, on another curved face the nearest of its snaps.
 fn snap_at(
     mesh: &RichMesh,
+    face: &SnapFace<'_>,
     camera: &super::camera::Camera,
     position: iced::Point,
     bounds: iced::Rectangle,
-    clip: super::section::Clip,
     near: impl Fn(glam::Vec3) -> f32,
 ) -> Option<SnapPick> {
-    use modeling_module::topo::name::SubshapeKind;
-    let ray = screen_ray(camera, position, bounds);
-    let Some(hit) = face_hit(mesh, &ray, clip) else {
-        let hit =
-            pick(mesh, camera, position, bounds, clip).filter(|h| h.kind == SubshapeKind::Edge)?;
-        return snap_of(mesh, &hit, None, ray.dir, near);
-    };
-    let face = mesh
-        .faces
+    let face = face.face;
+    let snaps = face_snaps(mesh, face);
+    let own = || snaps.iter().find(|s| s.pick.name == face.name).cloned();
+    if !face.planar && face.snap.is_some() {
+        return rim_snap(mesh, face, camera, position, bounds).or_else(own);
+    }
+    let nearest = snaps
         .iter()
-        .find(|f| f.name == hit.name && f.fingerprint == hit.fingerprint)?;
-    face_snaps(mesh, face)
-        .into_iter()
         .min_by(|a, b| near(a.point.at).total_cmp(&near(b.point.at)))
-        .filter(|s| near(s.point.at) <= SNAP_MARKER_PX)
-        .or_else(|| snap_of(mesh, &hit, Some(&hit), ray.dir, &near))
+        .cloned();
+    nearest
+        .clone()
+        .filter(|s| !face.planar || near(s.point.at) <= SNAP_MARKER_PX)
+        .or_else(own)
+        .or(nearest)
+}
+
+/// The center of the rim of a curved face whose edge lies nearest the cursor on screen,
+/// while the cursor is within [`SNAP_MARKER_PX`] of it or in the third of the face next to it.
+fn rim_snap(
+    mesh: &RichMesh,
+    face: &PickableFace,
+    camera: &super::camera::Camera,
+    position: iced::Point,
+    bounds: iced::Rectangle,
+) -> Option<SnapPick> {
+    let cursor = glam::Vec2::new(position.x, position.y);
+    let mut rims: Vec<(f32, SnapPick)> = mesh
+        .edges
+        .iter()
+        .filter(|e| face.edges.contains(&e.name))
+        .filter_map(|edge| {
+            let center = edge_snaps_of(edge, None)
+                .into_iter()
+                .find(|s| s.point.kind == SnapKind::CircleCenter)?;
+            let points: Vec<glam::Vec2> = edge
+                .polyline
+                .iter()
+                .filter_map(|&p| to_screen(camera, bounds, p))
+                .collect();
+            let distance = points
+                .windows(2)
+                .map(|w| point_segment_distance(cursor, w[0], w[1]).0)
+                .reduce(f32::min)?;
+            Some((distance, center))
+        })
+        .collect();
+    rims.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let (nearest, center) = rims.first()?;
+    let third = rims.get(1).map_or(0.0, |(next, _)| (nearest + next) / 3.0);
+    (*nearest <= SNAP_MARKER_PX.max(third)).then(|| center.clone())
 }
 
 /// The snap of the picked edge nearest the cursor, as `near` measures it,
@@ -254,7 +354,7 @@ fn snap_of(
             .edges
             .iter()
             .find(|e| e.name == hit.name && e.fingerprint == hit.fingerprint)?;
-        let on = edge_face(mesh, edge, under, view);
+        let on = edge_face(mesh, edge, under, view).map(face_pick);
         return nearest(edge_snaps_of(edge, on.as_ref()));
     }
     let face = mesh
@@ -281,17 +381,17 @@ pub(super) fn face_pick(face: &PickableFace) -> SelectedPick {
 
 /// The face an edge's snaps are picked from: the adjacent face under the
 /// cursor, else the adjacent face facing the camera most.
-fn edge_face(
-    mesh: &RichMesh,
+fn edge_face<'m>(
+    mesh: &'m RichMesh,
     edge: &PickableEdge,
     under: Option<&super::picking::PickHit>,
     view: glam::Vec3,
-) -> Option<SelectedPick> {
+) -> Option<&'m PickableFace> {
     let adjacent = || mesh.faces.iter().filter(|f| f.edges.contains(&edge.name));
     if let Some(face) = adjacent()
         .find(|f| under.is_some_and(|u| u.name == f.name && u.fingerprint == f.fingerprint))
     {
-        return Some(face_pick(face));
+        return Some(face);
     }
     let facing = |face: &PickableFace| {
         let on = face_pick(face);
@@ -307,15 +407,14 @@ fn edge_face(
             ))
         })
     };
-    adjacent()
-        .max_by(|a, b| facing(a).total_cmp(&facing(b)))
-        .map(face_pick)
+    adjacent().max_by(|a, b| facing(a).total_cmp(&facing(b)))
 }
 
-/// Snaps a face offers, only its circle centers and axis when it is curved.
+/// Snaps a face offers: its own center or axis and its edges' snaps, only the circle
+/// centers among those when the face is curved and has an axis.
 fn face_snaps(mesh: &RichMesh, face: &PickableFace) -> Vec<SnapPick> {
     let pick = face_pick(face);
-    let on = face.planar.then(|| pick.clone());
+    let on = (face.planar || face.snap.is_none()).then(|| pick.clone());
     face.snap
         .map(|point| SnapPick {
             pick,
@@ -331,6 +430,7 @@ fn face_snaps(mesh: &RichMesh, face: &PickableFace) -> Vec<SnapPick> {
         )
         .filter(|s| {
             face.planar
+                || face.snap.is_none()
                 || matches!(
                     s.point.kind,
                     SnapKind::CircleCenter | SnapKind::CylinderAxis
@@ -397,14 +497,12 @@ pub(super) fn model_hover(
     state.hovered_snap = None;
     state.hovered_snap_pick = None;
     state.snap_candidates = if state.pick_mode == PickMode::Snaps {
-        let clip = state.clip(mesh);
-        face_hit(mesh, &screen_ray(&state.camera, position, bounds), clip)
-            .and_then(|hit| {
-                mesh.faces
-                    .iter()
-                    .find(|f| f.name == hit.name && f.fingerprint == hit.fingerprint)
-            })
-            .map_or_default(|face| face_snaps(mesh, face).iter().map(|s| s.point.at).collect())
+        snap_face(state, mesh, position, bounds).map_or_default(|found| {
+            face_snaps(mesh, found.face)
+                .iter()
+                .map(|s| s.point.at)
+                .collect()
+        })
     } else {
         Vec::new()
     };
@@ -422,13 +520,13 @@ pub(super) fn model_hover(
             state.hovered_piece = Some((face.name.clone(), face.fingerprint));
             state.hovered = Some(face.name);
         }
-        Some(ModelHit::Snap(snap)) => {
+        Some(ModelHit::Snap(snap, face)) => {
             state.hovered_snap_pick = Some((*snap).clone());
-            let SnapPick { pick, point, .. } = *snap;
+            let SnapPick { point, .. } = *snap;
             let near = to_screen(&state.camera, bounds, point.at).is_some_and(|p| {
                 p.distance(glam::Vec2::new(position.x, position.y)) <= SNAP_MARKER_PX
             });
-            state.hovered = Some(pick.name);
+            state.hovered = face;
             state.hovered_snap = Some((point, near));
         }
         Some(ModelHit::Point(PointPick::Sketch { .. })) | None => {}
@@ -558,7 +656,7 @@ fn apply_model_hit(
                 state.picked_curves.push((sketch, entity));
             }
         }
-        Some(ModelHit::Snap(snap)) => {
+        Some(ModelHit::Snap(snap, _)) => {
             if let Some(index) = state
                 .picked_snaps
                 .iter()

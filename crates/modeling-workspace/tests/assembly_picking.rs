@@ -325,7 +325,7 @@ fn straight_edges_snap_to_their_nearest_end() {
     assert!(at.distance(glam::Vec3::new(3.0, 1.0, 1.0)) < 1e-4);
 
     let built = f.built(assembly);
-    let name = state.hovered.clone().unwrap();
+    let name = state.hovered_snap_pick.clone().unwrap().pick.name;
     let mesh = rich_mesh(&built);
     let fingerprint = mesh
         .edges
@@ -341,6 +341,7 @@ fn straight_edges_snap_to_their_nearest_end() {
             (x - 2.5).abs() + (y - 0.5).abs() + (z - 1.0).abs() < 1e-9
         })
         .unwrap();
+    assert_eq!(state.hovered.as_ref(), Some(&top.name));
     let pick = SnapPick {
         pick: SelectedPick {
             name,
@@ -384,6 +385,14 @@ fn curved_faces_snap_to_the_nearest_rim_center_or_their_axis() {
         };
         assert_eq!(point.kind, kind);
         assert!(point.at.distance(at) < 1e-4, "{point:?}");
+        let mesh = rich_mesh(&f.built(part));
+        assert!(
+            mesh.faces
+                .iter()
+                .any(|m| !m.planar && state.hovered.as_ref() == Some(&m.name)),
+            "the curved face is lit, got {:?}",
+            state.hovered
+        );
     }
 }
 
@@ -410,4 +419,30 @@ fn an_edge_picked_off_the_model_takes_the_face_facing_the_camera() {
     let [x, y, z] = over_top.on.as_ref().unwrap().fingerprint.centroid;
     assert!((x - 0.5).abs() + (y - 0.5).abs() + (z - 1.0).abs() < 1e-9);
     assert_eq!(pick_at(glam::Vec3::new(2.5, -0.03, 1.0)), over_top);
+}
+
+#[test]
+fn a_wall_below_its_top_rim_snaps_to_that_rim_center() {
+    use modeling_workspace::viewport::state::SnapKind;
+    let mut f = Fixture::new();
+    let part = f.document::<ModelingModule>();
+    let circle = SketchEntity::Circle {
+        center: Uuid::from_u128(100),
+        radius: 2.0,
+    };
+    f.extruded(part, 1, &[(0.0, 0.0)], vec![circle]);
+    let pitch = -0.5f32;
+    let look = glam::Vec3::new(0.0, pitch.cos(), pitch.sin());
+    let below_top = glam::Vec3::new(0.0, -2.0, 0.85);
+    let state = snap_hover(
+        &f,
+        part,
+        below_top - look * 8.0,
+        (std::f32::consts::FRAC_PI_2, pitch),
+    );
+    let Some((point, _)) = state.hovered_snap else {
+        panic!("a snap under the cursor, got {:?}", state.hovered_snap);
+    };
+    assert_eq!(point.kind, SnapKind::CircleCenter);
+    assert!(point.at.distance(glam::Vec3::Z) < 1e-4, "{point:?}");
 }

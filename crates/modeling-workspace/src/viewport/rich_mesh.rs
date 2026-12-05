@@ -155,7 +155,7 @@ fn edge_snaps(edge: &occara::shape::Edge) -> Vec<SnapPoint> {
     ]
 }
 
-/// A planar face's center, or a cylindrical face's axis.
+/// A planar face's center, or the middle of a cylindrical or conical face's axis.
 fn face_snap(face: &occara::shape::Face, planar: bool) -> Option<SnapPoint> {
     if planar {
         let center = modeling_module::snap::face_center(face)?;
@@ -166,7 +166,7 @@ fn face_snap(face: &occara::shape::Face, planar: bool) -> Option<SnapPoint> {
             at,
         });
     }
-    face.cylinder_axis().map(|axis| SnapPoint {
+    face.revolution_axis().map(|axis| SnapPoint {
         kind: SnapKind::CylinderAxis,
         at: vec3(&axis.location()),
     })

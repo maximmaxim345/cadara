@@ -144,12 +144,21 @@ Flow (tool first):
 1. Assemble > `Joint` (J). The Joint dialog opens with two selection fields
    `Moving part snap` (active) and `Fixed to snap`, and motion type `Rigid`
    preselected.
-2. Hover over any part: snap points appear for the geometry under the cursor
-   as small hollow circles (Fusion joint origins): on a planar face its
-   center, on a circular edge or cylindrical face the circle center, on a
-   straight edge its midpoint and endpoints, on a vertex the vertex. The
-   nearest snap point within 16 px is filled and a small triad preview shows
-   the joint's Z axis (face normal or circle axis).
+2. Hover over any part: the face under the cursor is tinted and its snap
+   points appear as small hollow circles (Fusion joint origins): on a planar
+   face its center, its straight edges' midpoints and endpoints and its
+   circular edges' centers, on a cylindrical or conical face its rims'
+   centers and the middle of its axis, on another curved face (a sphere, a
+   torus, a fillet) its edges' snaps. Off the model, an edge within 12 px
+   gives the hover to the face the view shows just across it, else, untinted,
+   to the face along it that faces the camera most, so a face seen at a
+   grazing angle still offers its snaps. On a planar face the nearest snap
+   point within 16 px is filled, else its center. On a cylinder or cone the
+   center of the rim whose edge lies nearest the cursor is filled while the
+   cursor is within 16 px of that edge or in the third of the face next to
+   it, else the axis middle, like Fusion. On another curved face the nearest
+   snap point is filled. A small triad preview shows the joint's Z axis (face
+   normal or circle axis).
 3. Click: the snap fills the first field, the second field becomes active.
 4. Hover and click on a different part: fills the second field. The first
    part animates (250 ms) so both snaps coincide with Z axes opposed. This is

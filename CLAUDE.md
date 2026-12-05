@@ -983,7 +983,16 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   the Assembly's manipulator (`Manipulator::touch_sized`) draw one and a
   half times as large and take fingers within 22 px of their lines.
 - The Joint dialog (J) picks Snap 1, then Snap 2, with the parts held still
-  while picking. The hovered candidate shows a triad (X red, Y green, Z
+  while picking. The face under the cursor (off the model, the face the
+  view shows just across an edge within 12 px, else, untinted, the face
+  along it that faces the camera most) is tinted and offers its snaps
+  (`model_picks::snap_at`): a flat face its center and, within 16 px, its
+  edges' midpoints, corners and circle centers, a cylinder or cone the
+  center of the rim whose edge lies nearest the cursor, while within 16 px
+  of it or in the third of the face next to it, else its axis middle, like
+  Fusion, and another curved face (a sphere, a torus, a fillet) the nearest
+  of its edges' snaps. The hovered
+  candidate shows a triad (X red, Y green, Z
   blue), picked snaps smaller ones, and the joint axis is an `ACCENT` line
   through Snap 2 moved by the joint's offset (in the dialog and on a Joints
   row hover) with a turn arc and slide arrows for the motion left. The

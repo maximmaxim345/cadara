@@ -15,7 +15,7 @@ pub enum SnapGeometry {
     FaceCenter(TopoRef),
     /// Center of a circular edge.
     CircleCenter(TopoRef),
-    /// Middle of a cylindrical face's axis, Z along the axis.
+    /// Middle of a cylindrical or conical face's axis, Z along the axis.
     CylinderAxis(TopoRef),
     /// Middle of a straight edge, X into `on` across the edge.
     EdgeMidpoint(TopoRef),
@@ -38,7 +38,7 @@ pub enum SnapError {
     NotPlanar,
     #[error("A circle snap needs a circular edge. Pick another snap.")]
     NotCircular,
-    #[error("An axis snap needs a cylindrical face. Pick another snap.")]
+    #[error("An axis snap needs a cylindrical or conical face. Pick another snap.")]
     NotCylindrical,
     #[error("An edge snap needs a straight edge. Pick another snap.")]
     NotStraight,
@@ -179,7 +179,7 @@ pub fn frame_at(
         }
         SnapGeometry::CylinderAxis(reference) => {
             let axis = face_of(names, shape, reference)?
-                .cylinder_axis()
+                .revolution_axis()
                 .ok_or(SnapError::NotCylindrical)?;
             Ok(frame(
                 point(&axis.location()),

@@ -66,7 +66,7 @@ turn open.
 |---|---|---|---|
 | `FaceCenter(face)` | centroid of the area inside the face's outer loop | outward normal | part X laid onto the face |
 | `CircleCenter(edge)` | circle center | outward normal of `on`, else of the planar face it bounds, else the circle axis | part X laid onto the circle plane |
-| `CylinderAxis(face)` | the axis point at the middle of the face's extent along it | the cylinder axis | part X laid across the axis |
+| `CylinderAxis(face)` | the axis point at the middle of the face's extent along it | the cylinder's or cone's axis | part X laid across the axis |
 | `EdgeMidpoint(edge)` | edge midpoint | outward normal of `on` at the origin | across the edge into `on` |
 | `Vertex { vertex, edge }` | the vertex | outward normal of `on` at the origin | across `edge` into `on` |
 | `Origin { axis }` | part origin | that axis | part X laid across it (as today) |
@@ -269,9 +269,15 @@ Candidates (`modeling-workspace`, `model_picks.rs`, after
 `feat/assembly-viewport`):
 - Over a planar face: its center, its straight edges' midpoints and
   vertices with `on` set to the face, its circular edges' centers. Over a
-  cylindrical face: its rims' centers and its axis. Over an edge (12 px):
-  its midpoint, its vertices or its circle center, with `on` as in section
-  1. The nearest within 16 px wins, as today.
+  cylindrical or conical face: its rims' centers and its axis. Over
+  another curved face: its edges' snaps. Off the model, over an edge
+  (12 px): the candidates of the face the view shows 3 px across it, else
+  of the face along it that faces the camera most. The face is the hovered
+  one and is tinted where the view shows it at the cursor. On a planar face
+  the nearest within 16 px wins, else its center. On a cylinder or cone the
+  rim whose edge lies nearest on screen wins while the cursor is within
+  16 px of it or in the third of the face next to it, else the axis. On
+  another curved face the nearest wins.
 - The frame of a candidate comes from `BuiltModel::snap_frame` on the
   candidate snap, the same code the build uses.
 

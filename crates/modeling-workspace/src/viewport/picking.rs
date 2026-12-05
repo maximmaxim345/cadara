@@ -85,7 +85,7 @@ pub struct NearEdge {
     /// Screen distance to the cursor in logical pixels.
     pub distance: f32,
     /// From the cursor to the edge's nearest point, in logical pixels.
-    toward: glam::Vec2,
+    pub toward: glam::Vec2,
 }
 
 /// Nearest face hit, then edge override.
