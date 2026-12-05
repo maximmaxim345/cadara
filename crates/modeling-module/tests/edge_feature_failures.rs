@@ -456,3 +456,42 @@ fn a_fillet_the_kernel_builds_broken_fails_and_later_adds_keep_the_model() {
         built.errors
     );
 }
+
+/// A ring 10 mm high with a 0.6 mm wall, and its two top rims.
+fn thin_ring() -> (PersistentData, Vec<TopoRef>) {
+    let mut pd = PersistentData::default();
+    add(
+        &mut pd,
+        1,
+        ModelingOperation::Sketch(circle_sketch((0.0, 0.0), 10.0, 100)),
+    );
+    extrude(&mut pd, 2, 1, 10.0);
+    add(
+        &mut pd,
+        3,
+        ModelingOperation::Sketch(circle_sketch((0.0, 0.0), 9.4, 110)),
+    );
+    add(
+        &mut pd,
+        4,
+        ModelingOperation::Extrude(Extrude {
+            sketch_id: Uuid::from_u128(3),
+            extent: ExtrudeExtent::Blind { depth: 10.0 },
+            picked_mode: Some(ExtrudeMode::Subtract),
+            regions: RegionSelection::All,
+            faces: Vec::new(),
+        }),
+    );
+    let rims = edges_where(&pd, |e| {
+        e.circle_radius().is_some() && e.centroid().is_some_and(|c| (c.z() - 10.0).abs() < 1e-6)
+    });
+    (pd, rims)
+}
+
+#[test]
+fn a_chamfer_as_large_as_the_room_of_a_thin_wall_names_a_distance_that_builds() {
+    let (pd, rims) = thin_ring();
+    let errors = probe_errors(pd.clone(), chamfer(rims.clone(), 0.3));
+    let distance = advised(&errors).expect("the error names a distance");
+    assert_eq!(probe_errors(pd, chamfer(rims, distance)), []);
+}

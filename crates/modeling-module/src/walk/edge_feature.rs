@@ -505,6 +505,10 @@ fn size_that_builds(
 ) -> Option<f64> {
     let requested = feature.size();
     let mut trial = round_down(fits.filter(|f| *f < requested).unwrap_or(requested / 2.0));
+    // Room a hair under the requested size rounds up to it, so the search starts one step below.
+    if trial >= requested {
+        trial = round_down(requested * 0.99);
+    }
     let mut built: Option<f64> = None;
     let mut failed = requested;
     for _ in 0..SIZE_TRIALS {
