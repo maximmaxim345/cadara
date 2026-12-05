@@ -436,7 +436,9 @@ impl AssemblyWorkspace {
                             .map(|j| j.name.clone())
                     })
                     .unwrap_or_else(|| {
-                        <Assembly as module::DataSection>::undo_history_name(transaction)
+                        crate::history::change_name(
+                            &<Assembly as module::DataSection>::undo_history_name(transaction),
+                        )
                     })
             })
             .or_else(|| crate::history::rename_name(changes, cx.data))

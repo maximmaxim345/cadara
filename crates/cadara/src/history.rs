@@ -135,6 +135,14 @@ pub fn rename_notice(
     })
 }
 
+/// The name a module gives `change`, as it reads after the verb of an Undo or Redo tip.
+pub fn change_name(change: &str) -> String {
+    let mut chars = change.chars();
+    chars.next().map_or_else(String::new, |first| {
+        first.to_lowercase().chain(chars).collect()
+    })
+}
+
 /// What deleting the step `name` reads as in an Undo or Redo tip.
 pub fn deleting(name: &str) -> String {
     format!("deleting {name}")

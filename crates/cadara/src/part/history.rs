@@ -147,7 +147,11 @@ impl PartWorkspace {
                 };
                 step.and_then(|id| steps.iter().find(|s| s.id == id))
                     .map_or_else(
-                        || PersistentData::undo_history_name(transaction),
+                        || {
+                            crate::history::change_name(&PersistentData::undo_history_name(
+                                transaction,
+                            ))
+                        },
                         |s| s.name.clone(),
                     )
             })
