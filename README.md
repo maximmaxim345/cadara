@@ -1,14 +1,14 @@
 # CADara (Work In Progress)
 
-🚧 **IMPORTANT: CADara is currently in early development and not yet ready for use. Development is active but will take considerable time to reach basic functionality.** 🚧
+🚧 **IMPORTANT: CADara is in early development. You can model parts and assemblies with it, but many features are missing and much will still change.** 🚧
 
-CADara is an upcoming next-generation open-source parametric CAD software, designed with a focus on simplicity and user experience. Built on the robust [OpenCASCADE](https://dev.opencascade.org/) B-Rep kernel and modern technologies like [Rust](https://www.rust-lang.org/), [iced](https://iced.rs/), and [wgpu](https://wgpu.rs/), CADara aims to be a user-friendly open-source CAD solution while maintaining power and flexibility.
+CADara is an open-source parametric CAD application, designed with a focus on simplicity and user experience. Built on the robust [OpenCASCADE](https://dev.opencascade.org/) B-Rep kernel and modern technologies like [Rust](https://www.rust-lang.org/), [iced](https://iced.rs/), and [wgpu](https://wgpu.rs/), CADara aims to be a user-friendly open-source CAD solution while maintaining power and flexibility.
 
 ## 🌟 Key Differentiators
 
 - **🦀 Modern Rust Architecture**: Leveraging Rust's type system for performance and reliability
 - **👥 Intuitive UI/UX**: Prioritizing ease of use as a core design principle
-- **🔄 Advanced Version Control**: Real-time collaboration and comprehensive history tracking
+- **🔄 Advanced Version Control**: Designed for real-time collaboration and comprehensive history tracking
 - **🔓 Fully Open-Source**: Licensed under AGPLv3 to prevent vendor lock-in
 
 ## 🎯 Project Goals
@@ -105,31 +105,52 @@ CADara's interface is designed with a focus on simplicity and efficiency while m
 
 [View detailed interface mockups](docs/interface-design.md)
 
-## 🛣️ Roadmap to Basic Usability
+## 🛣️ Status and Roadmap
 
-### Completed Components
+### What Works Today
 
-- `computegraph`: Framework for editable computation DAGs
-- Modular viewport widget with plugin system
-- Module system for core components
-- `occara`: High-level Rust bindings for OpenCASCADE
-- WebAssembly support with C++ dependencies
-- Basic project system foundation
-- Caching system for computation and viewport
+- Projects with folders, Part and Assembly documents, autosave and undo and redo of every change
+- Sketches with lines, rectangles, circles, arcs, slots and polygons, constraints and dimensions solved as you draw, trim and extend, fillets and chamfers, offsets and mirror, linear and circular patterns
+- Part steps: Extrude, Revolve, Sweep, Loft, Fillet, Chamfer, Hole, Shell, Pattern (mirror, linear, circular), Move, datum planes and reference images, all editable afterwards, with stable references to the faces and edges they use
+- Parameters and expressions in step values and sketch dimensions
+- Assemblies that place parts and other assemblies, join them with rigid, revolute, slider and cylindrical joints, ground them and model parts inline
+- Section views and Measure
+- STEP import, export as STEP, STL and 3MF, and project export and import as `.cadara` files
+- A desktop app (tested on macOS, Linux and Windows in CI) and a web app, with mouse, touchpad and touch input and layouts for phones and tablets
 
-### In Development
+### Not There Yet
 
-- CRDT-based project system for collaboration
-- Custom widget library using iced
-- 3D viewport selection system
-- Stable reference system in `occara`
-- Constraint-based sketching
-- Basic modeling module comparable to industry standards
+- Collaboration: the project log is built for it, but projects are single user and nothing syncs between devices
+- Branching and merging in the app, and a history list to browse earlier versions
+- Assembly features beyond joints, such as planar and ball joints or flexible sub-assemblies
+- Drawings, bills of materials and scripting
+
+## 🔨 Building and Running
+
+You need a Rust toolchain from [rustup](https://rustup.rs/), [cargo-make](https://github.com/sagiegurari/cargo-make), git, CMake and a C++ compiler. The first build compiles OpenCASCADE and takes a while.
+
+```bash
+cargo run -p cadara           # run the desktop app
+cargo make verify             # run the tests and checks
+```
+
+The web build also needs a nightly toolchain and a clang that targets wasm32 (for example LLVM from Homebrew). `cargo make` installs the nightly wasm target and `wasm-pack` when they are missing.
+
+```bash
+cargo make dev                # build the web app and serve it on http://localhost:8080
+```
+
+## 📚 Documentation
+
+- [docs/specs/](docs/specs/): what the app does, one file per area
+- [CLAUDE.md](CLAUDE.md): how the code is organized, build commands and conventions
+- [docs/debug-driver.md](docs/debug-driver.md): driving the app from scripts to test it
+- [docs/interface-design.md](docs/interface-design.md): the mockups the interface follows
 
 ## 🤝 Contributing
 
-I appreciate your interest in contributing to CADara! However, as the project is still in a very early stage, I am not yet ready to accept contributions. My current focus is on establishing the core architecture and reaching a basic level of functionality first.
+I appreciate your interest in contributing to CADara! However, I am not yet ready to accept contributions. My current focus is on establishing the core architecture.
 
 ## 📝 Additional Information
 
-For detailed technical documentation and architecture plans, see the [notes document](docs/Notes.md). These notes represent initially planned features and may not reflect current implementation status.
+The early design notes are in the [notes document](docs/Notes.md). They describe the application as first planned and may not reflect the current implementation.
