@@ -137,13 +137,16 @@ impl PartWorkspace {
                     | T::RenameParameter { to: new_name, .. } => {
                         return crate::history::renaming(new_name)
                     }
-                    T::Delete(Delete { name, .. }) => return crate::history::deleting(name),
+                    T::Delete(Delete { name, .. }) | T::DeleteParameter { name, .. } => {
+                        return crate::history::deleting(name)
+                    }
+                    T::SetParameter(parameter) => return parameter.name.clone(),
                     T::Reorder(Reorder { id, .. })
                     | T::Suppress { step_id: id, .. }
                     | T::Edit { step_id: id, .. }
                     | T::SetExpression { step_id: id, .. }
                     | T::ReplaceReferences { step_id: id, .. } => Some(*id),
-                    _ => None,
+                    T::SetUnits(_) => None,
                 };
                 step.and_then(|id| steps.iter().find(|s| s.id == id))
                     .map_or_else(
