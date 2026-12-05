@@ -127,22 +127,13 @@ impl Table {
     fn add(&mut self, name: impl Into<String>, mut samples: Vec<Duration>) {
         let name = name.into();
         samples.sort();
-        let ms = |d: Duration| d.as_secs_f64() * 1e3;
-        let pick = |q: f64| {
-            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-            let index = ((samples.len() - 1) as f64 * q).round() as usize;
-            ms(samples[index])
-        };
-        if samples.is_empty() {
+        let Some([median, p90, max]) = percentiles(&samples) else {
             eprintln!("{name}: no samples");
             return;
-        }
+        };
         eprintln!(
-            "{name:<48} n {:>4}  median {:>9.3} ms  p90 {:>9.3} ms  max {:>9.3} ms",
+            "{name:<48} n {:>4}  median {median:>9.3} ms  p90 {p90:>9.3} ms  max {max:>9.3} ms",
             samples.len(),
-            pick(0.5),
-            pick(0.9),
-            pick(1.0)
         );
         self.rows.push((name, samples));
     }
@@ -151,18 +142,24 @@ impl Table {
         println!("| Case | Samples | Median ms | p90 ms | Max ms |");
         println!("|---|---|---|---|---|");
         for (name, samples) in &self.rows {
-            let ms = |d: Duration| d.as_secs_f64() * 1e3;
-            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-            let at = |q: f64| ms(samples[((samples.len() - 1) as f64 * q).round() as usize]);
+            let [median, p90, max] =
+                percentiles(samples).expect("only cases with samples are kept");
             println!(
-                "| {name} | {} | {:.2} | {:.2} | {:.2} |",
-                samples.len(),
-                at(0.5),
-                at(0.9),
-                at(1.0)
+                "| {name} | {} | {median:.2} | {p90:.2} | {max:.2} |",
+                samples.len()
             );
         }
     }
+}
+
+/// The median, 90th percentile and largest of sorted `samples`, in milliseconds.
+fn percentiles(samples: &[Duration]) -> Option<[f64; 3]> {
+    let last = samples.len().checked_sub(1)?;
+    Some([0.5, 0.9, 1.0].map(|q| {
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let index = (last as f64 * q).round() as usize;
+        samples[index].as_secs_f64() * 1e3
+    }))
 }
 
 fn time<T>(f: impl FnOnce() -> T) -> (T, Duration) {
@@ -295,7 +292,13 @@ fn hole_plate() -> Loaded {
         let vertical = (max[2] - min[2] - 10.0).abs() < 1e-3;
         let top = (min[2] - 10.0).abs() < 1e-3 && (max[2] - 10.0).abs() < 1e-3;
         let span = (max[0] - min[0]).max(max[1] - min[1]);
-        if vertical && (max[0] - min[0]) < 1e-3 && (max[1] - min[1]) < 1e-3 {
+        let on_outline = |v: f64| v.abs() < 1e-3 || (v - 200.0).abs() < 1e-3;
+        if vertical
+            && (max[0] - min[0]) < 1e-3
+            && (max[1] - min[1]) < 1e-3
+            && on_outline(min[0])
+            && on_outline(min[1])
+        {
             corners.push(reference(&edge));
         } else if top && (span - 8.0).abs() < 1e-2 {
             rims.push(reference(&edge));
