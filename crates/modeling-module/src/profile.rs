@@ -980,6 +980,24 @@ impl Profile {
         }
     }
 
+    /// The region bounded by the stored pick's fragments, a stored first piece of a curve also counting as a fragment of another curve that runs along it.
+    #[must_use]
+    pub fn traced_region(&self, sketch: &Sketch, r: &RegionRef) -> Option<&ProfileRegion> {
+        let stored = &r.key.boundary;
+        self.regions.iter().find(|region| {
+            let boundary = &region.key.boundary;
+            boundary.len() == stored.len()
+                && stored.iter().all(|key| {
+                    boundary.contains(key)
+                        || key.start == FragmentStart::Own
+                            && boundary.iter().any(|other| {
+                                !stored.contains(other)
+                                    && self.tracing(sketch, other).contains(&key.entity)
+                            })
+                })
+        })
+    }
+
     /// The other entities whose curves run along fragment `key`, the ones its coincident spans collapsed into it.
     #[must_use]
     pub fn tracing(&self, sketch: &Sketch, key: &CurveFragmentKey) -> Vec<Uuid> {

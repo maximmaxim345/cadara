@@ -213,6 +213,12 @@ pub(super) fn choose_regions(
         let covered: Vec<RegionKey> = if regions.iter().any(|reg| reg.key == r.key) {
             now.push(r.clone());
             vec![r.key.clone()]
+        } else if let Some(traced) = profile
+            .get_or_insert_with(|| build_profile(sketch_id, sketch))
+            .traced_region(sketch, r)
+        {
+            now.push(r.clone());
+            vec![traced.key.clone()]
         } else {
             let covered: Vec<RegionKey> = profile
                 .get_or_insert_with(|| build_profile(sketch_id, sketch))

@@ -986,3 +986,15 @@ fn a_lip_region_whose_probe_a_longer_box_moved_stays_the_lip() {
         "the changed lip region still warns"
     );
 }
+
+#[test]
+fn a_new_rib_drawn_on_a_projected_wall_edge_builds_its_pick_without_warning() {
+    let (rib, built) = bench_enclosure(27, "Extrude 5");
+    assert_eq!(
+        built.warnings.iter().filter(|w| w.step == rib).count(),
+        0,
+        "{:?}",
+        built.warnings
+    );
+    assert_eq!(built.errors, []);
+}
