@@ -90,9 +90,10 @@ impl PartWorkspace {
             .plugin_state::<ModelingViewportState>()
             .map_or_default(|s| (s.step_errors.clone(), s.step_warnings.clone()));
         let mut lines = Vec::new();
+        let stale = self.awaits_end_face(cx, step);
         let (lost, errors): (Vec<_>, Vec<_>) = errors
             .into_iter()
-            .filter(|e| e.step == step.id && !hidden(&e.error))
+            .filter(|e| e.step == step.id && !stale && !hidden(&e.error))
             .partition(|e| {
                 matches!(
                     e.error,
@@ -143,7 +144,7 @@ impl PartWorkspace {
         let mut accepts = 0..;
         for warning in warnings
             .into_iter()
-            .filter(|w| w.step == step.id && !Self::hides_warning(cx, &w.message))
+            .filter(|w| w.step == step.id && !stale && !Self::hides_warning(cx, &w.message))
         {
             let accept = warning
                 .accept
@@ -681,6 +682,12 @@ impl PartWorkspace {
             }
             _ => None,
         }
+    }
+
+    /// Whether `step` is the draft waiting for its end face, whose build still has the extent from before.
+    pub(crate) fn awaits_end_face(&self, cx: &ViewCx<'_>, step: &Step) -> bool {
+        Self::drafting(cx, step.id)
+            && self.missing_field(&step.operation) == Some(PickField::EndFace)
     }
 
     /// What a click picks now while the draft can't be accepted: the active field's picks, else the missing ones.

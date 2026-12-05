@@ -729,13 +729,14 @@ impl PartWorkspace {
                 None if i < cursor => RailMark::Active,
                 _ => RailMark::RolledBack,
             };
+            let stale = self.awaits_end_face(cx, step);
             let error = step_errors
                 .iter()
-                .find(|e| e.step == step.id)
+                .find(|e| e.step == step.id && !stale)
                 .map(ToString::to_string);
             let warning = step_warnings
                 .iter()
-                .find(|w| w.step == step.id && !Self::hides_warning(cx, &w.message))
+                .find(|w| w.step == step.id && !stale && !Self::hides_warning(cx, &w.message))
                 .map(|w| w.message.clone());
             rows.push((
                 self.step_row(
