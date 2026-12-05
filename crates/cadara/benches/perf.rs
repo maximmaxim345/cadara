@@ -34,7 +34,7 @@ use modeling_module::operation::sketch_solve::{
 use modeling_module::operation::{ModelingChange, ModelingOperation, Operation};
 use modeling_module::persistent_data::{Create, ModelingTransaction, PersistentData};
 use modeling_module::placement::Placement;
-use modeling_module::session_data::{Rollback, SessionChange};
+use modeling_module::session_data::{Rollback, SessionChange, SketchTool};
 use modeling_module::snap::SnapGeometry;
 use modeling_module::ModelingModule;
 use modeling_workspace::viewport::mesh_cache::MeshCache;
@@ -88,6 +88,9 @@ fn main() {
         }
         if wanted(&filter, &format!("view {name}")) {
             picking(&mut table, name, loaded, data);
+        }
+        if name == "holes" && wanted(&filter, "sketch over holes") {
+            sketch_over_holes(&mut table, loaded, data);
         }
     }
     for kind in [
@@ -320,6 +323,53 @@ fn hole_plate() -> Loaded {
     let view = Arc::new(project.create_view(&reg).expect("the plate replays"));
     write("holes", &project);
     Loaded { project, view }
+}
+
+/// Hovers Line beside every hole rim in a sketch under the plate, where model snaps lie in reach.
+fn sketch_over_holes(table: &mut Table, loaded: &Loaded, data: DataId) {
+    let reg = registry();
+    let mut scene = Scene::new(clone_project(&loaded.project, &reg), data);
+    scene.commit(|view, cb| {
+        let part = view
+            .open_data_by_id::<ModelingModule>(data)
+            .expect("a part");
+        part.apply_persistent(
+            create(7, "Sketch 3", ModelingOperation::Sketch(Sketch::default())),
+            cb,
+        );
+    });
+    scene.commit(|view, cb| {
+        let part = view
+            .open_data_by_id::<ModelingModule>(data)
+            .expect("a part");
+        part.apply_session(SessionChange::EnterSketch(Uuid::from_u128(7)), cb);
+        part.apply_session(SessionChange::SetTool(SketchTool::Line), cb);
+    });
+    scene.redraw();
+    scene.with_state(ModelingViewportState::look_at_sketch);
+    scene.redraw();
+    let camera = scene.state().camera.clone();
+    let points: Vec<Point> = (0..10)
+        .flat_map(|i| (0..10).map(move |j| (i, j)))
+        .filter_map(|(i, j)| {
+            let x = f64::from(i).mul_add(18.0, 23.5);
+            let y = f64::from(j).mul_add(18.0, 19.0);
+            camera.world_to_screen([x, y, 0.0], VIEW)
+        })
+        .collect();
+    let hover: Vec<Duration> = points.iter().map(|p| scene.moved(*p)).collect();
+    let snapping = points
+        .iter()
+        .filter(|p| {
+            scene.moved(**p);
+            !scene.state().tool_state.model.0.is_empty()
+        })
+        .count();
+    eprintln!(
+        "sketch over holes: {snapping} of {} hover points near model snaps",
+        points.len()
+    );
+    table.add("sketch over holes: line hover", hover);
 }
 
 fn create(id: u128, name: &str, operation: ModelingOperation) -> ModelingTransaction {
