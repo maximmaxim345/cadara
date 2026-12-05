@@ -810,7 +810,9 @@ impl AssemblyWorkspace {
         if std::mem::take(&mut self.joined_fit) {
             let read = cx.read();
             let draft = Self::draft(&read).map(|d| d.item.id());
-            let moved = draft.map_or_else(Vec::new, |id| self.moved_corners(&read, id));
+            let moved = draft.map_or_else(Vec::new, |id| {
+                self.moved_corners(&read, id, occara::shape::Shape::bounding_box)
+            });
             if !moved.is_empty() {
                 crate::view_frame::request_moved_fit(
                     cx.viewport,

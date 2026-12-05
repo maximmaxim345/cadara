@@ -144,6 +144,9 @@ fn faces_along(model: &BuiltModel, instance: Uuid, edge: &TopoRef) -> Vec<TopoRe
         .collect()
 }
 
+/// The corners of a box around a shape, tight or loose.
+type BoxOf = fn(&occara::shape::Shape) -> Option<([f64; 3], [f64; 3])>;
+
 impl AssemblyWorkspace {
     /// Opens a new joint dialog picking its first snap, or joining the origins of two selected parts.
     pub(crate) fn add_joint(&mut self, cx: &mut Cx<'_>) {
@@ -454,8 +457,13 @@ impl AssemblyWorkspace {
             .and_then(|(_, moved)| *moved)
     }
 
-    /// The corners of the box around the part the build moved for joint `id`, where the view shows them.
-    pub(crate) fn moved_corners(&self, cx: &ViewCx<'_>, id: Uuid) -> Vec<glam::Vec3> {
+    /// The corners of the box `around` the part the build moved for joint `id`, where the view shows them.
+    pub(crate) fn moved_corners(
+        &self,
+        cx: &ViewCx<'_>,
+        id: Uuid,
+        around: BoxOf,
+    ) -> Vec<glam::Vec3> {
         let Some(built) = self.built(cx) else {
             return Vec::new();
         };
@@ -463,7 +471,7 @@ impl AssemblyWorkspace {
         let Some(occurrence) = built.model.occurrences.iter().find(|o| Some(o.id) == moved) else {
             return Vec::new();
         };
-        let Some((min, max)) = occurrence.source.shape.bounding_box() else {
+        let Some((min, max)) = around(&occurrence.source.shape) else {
             return Vec::new();
         };
         (0..8)

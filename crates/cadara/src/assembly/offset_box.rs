@@ -49,14 +49,20 @@ impl AssemblyWorkspace {
         let low = glam::Vec2::new(bounds.x, bounds.y + state.top_inset) + half;
         let high =
             (glam::Vec2::new(bounds.x + bounds.width, bounds.y + bounds.height) - half).max(low);
+        let spots = spots.map(|at| at.clamp(low, high));
         let covers = crate::view_frame::box_covers(cx.viewport, &cx.layout, self.dialog_height);
-        let center = crate::view_frame::clear_spot(
-            spots.map(|at| at.clamp(low, high)),
-            half,
-            &covers,
-            low,
-            high,
-        );
+        let moved = self
+            .moved_corners(cx, joint, occara::shape::Shape::enclosing_box)
+            .into_iter()
+            .filter_map(screen)
+            .fold(None, |around: Option<(glam::Vec2, glam::Vec2)>, at| {
+                Some(around.map_or((at, at), |(min, max)| (min.min(at), max.max(at))))
+            });
+        let avoided: Vec<_> = covers.iter().copied().chain(moved).collect();
+        let center = spots
+            .into_iter()
+            .find(|&at| crate::view_frame::is_clear(at, half, &avoided))
+            .unwrap_or_else(|| crate::view_frame::clear_spot(spots, half, &covers, low, high));
         Some((center, value))
     }
 

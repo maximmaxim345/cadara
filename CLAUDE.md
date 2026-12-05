@@ -1253,7 +1253,8 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   box: a click opens it, a digit typed while Offset takes typing types
   into it, Enter or a press outside keeps the value, Esc puts it back. It
   keeps clear of the panels framing counts and the floating buttons
-  (`view_frame::box_covers`), on the arrow's other side or the nearest clear spot. The
+  (`view_frame::box_covers`), on the arrow's other side or the nearest clear spot,
+  and takes the arrow's side clear of the moved part when one is. The
   chip of the part the build moves says "moves", and that part is outlined
   in `ACCENT`. Switching the axis carries the offset over to the new axis.
   Under Angle, `Limits` has a checkbox per limit of the motion (Minimum

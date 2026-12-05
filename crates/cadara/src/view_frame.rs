@@ -665,6 +665,16 @@ pub fn box_covers(
         .collect()
 }
 
+/// Whether a box of `half` its size centered `at` overlaps none of the `covers`.
+pub fn is_clear(at: glam::Vec2, half: glam::Vec2, covers: &[(glam::Vec2, glam::Vec2)]) -> bool {
+    covers.iter().all(|&(min, max)| {
+        at.x + half.x <= min.x
+            || at.x - half.x >= max.x
+            || at.y + half.y <= min.y
+            || at.y - half.y >= max.y
+    })
+}
+
 /// The first of `spots` clear of the `covers`, else the clear spot nearest the first past them, between `low` and `high`.
 pub fn clear_spot(
     spots: [glam::Vec2; 2],
@@ -673,14 +683,7 @@ pub fn clear_spot(
     low: glam::Vec2,
     high: glam::Vec2,
 ) -> glam::Vec2 {
-    let clear = |at: glam::Vec2| {
-        covers.iter().all(|&(min, max)| {
-            at.x + half.x <= min.x
-                || at.x - half.x >= max.x
-                || at.y + half.y <= min.y
-                || at.y - half.y >= max.y
-        })
-    };
+    let clear = |at: glam::Vec2| is_clear(at, half, covers);
     if let Some(at) = spots.into_iter().find(|&at| clear(at)) {
         return at;
     }
