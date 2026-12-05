@@ -278,10 +278,10 @@ fn an_arc_drag_turns_the_angle_in_15_degree_steps() {
         shape: HandleShape::Arc {
             center: Vec3::ZERO,
             axis: Vec3::Z,
-            from: Vec3::X,
+            from: Vec3::X * 20.0,
         },
     };
-    assert!(close(handle.at(90.0), Vec3::Y));
+    assert!(close(handle.at(90.0), Vec3::Y * 20.0));
     let (_, value) = drag_to(&camera, handle, 128.0, false);
     assert_eq!(value, Some(135.0));
 }

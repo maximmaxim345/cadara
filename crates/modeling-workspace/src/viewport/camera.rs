@@ -7,8 +7,8 @@ const MIN_DISTANCE: f32 = 0.05;
 /// Size in mm an empty view spans.
 pub const DEFAULT_VIEW_SIZE: f32 = 100.0;
 
-/// Vertical field of view of the perspective projection.
-pub const FOV: f32 = std::f32::consts::FRAC_PI_3;
+/// Vertical field of view of the perspective projection, which the view cube draws with too.
+pub const FOV: f32 = 35.0_f32.to_radians();
 
 /// Vertical field of view that a saved view's distance and the grid's spacing are measured at.
 pub const SAVED_FOV: f32 = std::f32::consts::FRAC_PI_3;

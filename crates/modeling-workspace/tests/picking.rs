@@ -253,7 +253,7 @@ fn rich_mesh_picks_carry_the_names_of_the_faces_around_them() {
 use glam::Vec3;
 use modeling_module::section_view::{SectionPlane, SectionView};
 use modeling_module::topo::name::SubshapeKind;
-use modeling_workspace::viewport::camera::Camera;
+use modeling_workspace::viewport::camera::{Camera, Projection, SAVED_FOV};
 use modeling_workspace::viewport::picking::{
     pick, ray_triangle, screen_ray, Ray, EDGE_PICK_RADIUS,
 };
@@ -268,6 +268,14 @@ fn test_camera() -> Camera {
         yaw: -FRAC_PI_2,
         pitch: -FRAC_PI_2,
         aspect: 1.0,
+        ..sixty_degree_camera()
+    }
+}
+
+/// The default camera with the lens the pixel distances of these scenes were laid out for.
+fn sixty_degree_camera() -> Camera {
+    Camera {
+        projection: Projection::Perspective { fov: SAVED_FOV },
         ..Camera::default()
     }
 }
@@ -401,7 +409,7 @@ fn a_face_reaching_behind_the_camera_still_hides_the_edge_behind_it() {
         yaw: look.y.atan2(look.x),
         pitch: look.z.asin(),
         aspect: 1.0,
-        ..Camera::default()
+        ..sixty_degree_camera()
     };
     let bounds = test_bounds();
     let ndc = camera.view_projection_matrix().project_point3(corner);

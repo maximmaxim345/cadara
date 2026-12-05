@@ -212,12 +212,16 @@ fn table() -> (Fixture, DataId, DataId) {
     (f, part, assembly)
 }
 
+/// A camera with the lens the pixel distances of these scenes were laid out for.
 fn camera(pos: glam::Vec3, (yaw, pitch): (f32, f32)) -> Camera {
     Camera {
         pos,
         yaw,
         pitch,
         aspect: 1.0,
+        projection: modeling_workspace::viewport::camera::Projection::Perspective {
+            fov: modeling_workspace::viewport::camera::SAVED_FOV,
+        },
         ..Camera::default()
     }
 }

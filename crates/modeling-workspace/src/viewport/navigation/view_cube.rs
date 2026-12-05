@@ -3,7 +3,7 @@
 
 use glam::Vec3;
 
-use crate::viewport::camera::{Camera, Projection};
+use crate::viewport::camera::{Camera, Projection, FOV};
 use crate::viewport::picking::screen_ray;
 
 /// Side length of the square the cube draws in, in logical pixels.
@@ -16,8 +16,6 @@ pub const VIEW_CUBE_MARGIN: f32 = 10.0;
 pub const EDGE_BAND: f32 = 0.3;
 /// World height the cube's own camera spans at the cube center, room for the cube and its axes.
 const VIEW_HEIGHT: f32 = 4.6;
-/// Field of view of the cube's camera while the view is in perspective.
-const PERSPECTIVE_FOV: f32 = std::f32::consts::FRAC_PI_6;
 
 /// A face, edge or corner of the view cube, as the direction toward it.
 ///
@@ -86,10 +84,8 @@ pub fn cube_rect(bounds: iced::Rectangle, top: f32, size: f32) -> iced::Rectangl
 pub fn cube_camera(camera: &Camera) -> Camera {
     let (projection, distance) = match camera.projection {
         Projection::Perspective { .. } => (
-            Projection::Perspective {
-                fov: PERSPECTIVE_FOV,
-            },
-            VIEW_HEIGHT / 2.0 / (PERSPECTIVE_FOV / 2.0).tan(),
+            Projection::Perspective { fov: FOV },
+            VIEW_HEIGHT / 2.0 / (FOV / 2.0).tan(),
         ),
         Projection::Orthographic { .. } => (
             Projection::Orthographic {
