@@ -2376,3 +2376,37 @@ fn a_drag_orbit_after_a_face_click_returns_to_the_chosen_projection() {
 
     assert!(!state.camera.is_orthographic());
 }
+
+#[test]
+fn the_pick_list_of_an_edge_field_offers_the_face_for_its_edges() {
+    use modeling_module::topo::name::SubshapeKind;
+    use modeling_workspace::viewport::pick_list::{candidates, PickCandidate};
+    use modeling_workspace::viewport::state::{ModelingViewportState, PickMode};
+
+    let mesh = rich_mesh(&demo_box());
+    let camera = test_camera();
+    let ndc = camera
+        .view_projection_matrix()
+        .project_point3(Vec3::new(0.98, 0.5, 0.3));
+    let at = iced::Point::new(
+        (ndc.x + 1.0) / 2.0 * test_bounds().width,
+        (1.0 - ndc.y) / 2.0 * test_bounds().height,
+    );
+    let state = ModelingViewportState {
+        camera,
+        pick_mode: PickMode::Edges,
+        ..ModelingViewportState::default()
+    };
+    let under = candidates(&state, &[], &mesh, at, test_bounds());
+    assert!(
+        matches!(under.first(), Some(PickCandidate::Pick(hit)) if hit.kind == SubshapeKind::Edge),
+        "{under:?}"
+    );
+    assert!(
+        under
+            .iter()
+            .any(|c| matches!(c, PickCandidate::FaceEdges(face, edges)
+            if face.kind == SubshapeKind::Face && edges.len() == 4)),
+        "the top cap stands for its four edges: {under:?}"
+    );
+}

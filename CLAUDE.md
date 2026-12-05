@@ -410,13 +410,18 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   sketch points. Such a sketch draws its curves, and every region when
   selected, faded where the model hides them. The active selection field of a dialog
   sets `PickMode` (`Edges`, `Faces`, `Regions`, ...) to restrict what clicks
-  toggle, and a dialog without one sets `Off`. In plain selection the
+  toggle, and a dialog without one sets `Off`. While `Edges` picks the
+  nearest edge within the edge zone wins, a face standing for its edges
+  only where no edge is near or from the pick list, and while `Faces` picks the face under the
+  cursor wins also inside its edges' zones, so both rims and the face of a
+  ring under 1 mm wide take clicks. In plain selection the
   Design tree shows the steps that made the picked faces, edges, regions
   and curves selected, and the Parts panel their bodies.
 - Overlapping picks: a long press, held in place for 0.5 s
   (`gesture::LONG_PRESS`) off a drag handle, or a right click opens the pick list when more
   than one thing the pick mode takes lies under it: the edges near the
-  cursor, the face in front and in plain selection its body, regions and
+  cursor, the face in front (in an Edges field standing for its edges)
+  and in plain selection its body, regions and
   curves of shown sketches and, while a Plane field picks, every plane.
   Hovering an entry shows it in the view, choosing it picks it like a
   click (the body entry selects its Parts row), and the release of the

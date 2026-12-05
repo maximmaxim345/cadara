@@ -6,12 +6,12 @@ use modeling_module::topo::name::{NameTag, SubshapeKind};
 use uuid::Uuid;
 
 use super::{
-    model_picks::{apply_candidate, selected_pick},
+    model_picks::{apply_candidate, face_edges, selected_pick},
     picking::{face_hit, near_edges, ray_triangle, screen_ray, PickHit},
     plane_pick::{plane_quads, PlaneCandidate},
     rich_mesh::RichMesh,
     sketch_picks::{curves_near, regions_under, VisibleSketch, CURVE_PICK_PX},
-    state::{ModelingViewportState, PickMode},
+    state::{ModelingViewportState, PickMode, SelectedPick},
 };
 
 /// One pickable under the cursor that the pick list offers.
@@ -19,6 +19,8 @@ use super::{
 pub enum PickCandidate {
     /// A face or edge of the model.
     Pick(PickHit),
+    /// A face in an edge field, standing for the edges it picks.
+    FaceEdges(PickHit, Vec<SelectedPick>),
     /// The body of a face, as the face it lies under.
     Body(PickHit),
     /// A region of a shown sketch, with the sketch step.
@@ -33,13 +35,13 @@ impl PickCandidate {
     #[must_use]
     pub fn step(&self) -> Option<Uuid> {
         match self {
-            Self::Pick(hit)
+            Self::Pick(hit) | Self::FaceEdges(hit, _)
                 if hit.kind == SubshapeKind::Face && hit.name.tag != NameTag::Inserted =>
             {
                 Some(hit.name.step)
             }
             Self::Region(sketch, _) | Self::Curve(sketch, _) => Some(*sketch),
-            Self::Pick(_) | Self::Body(_) | Self::Plane(_) => None,
+            Self::Pick(_) | Self::FaceEdges(..) | Self::Body(_) | Self::Plane(_) => None,
         }
     }
 }
@@ -146,6 +148,15 @@ pub fn candidates(
             })
             .collect(),
         PickMode::Faces => face.map(PickCandidate::Pick).into_iter().collect(),
+        PickMode::Edges => face
+            .and_then(|face| {
+                Some(PickCandidate::FaceEdges(
+                    face.clone(),
+                    face_edges(mesh, &face)?,
+                ))
+            })
+            .into_iter()
+            .collect(),
         PickMode::Profiles => face
             .filter(|f| f.planar)
             .map(PickCandidate::Pick)
@@ -189,7 +200,10 @@ pub fn candidates(
     }
     // Features only take the own body, like a click.
     if mode != PickMode::Normal {
-        out.retain(|c| !matches!(c, PickCandidate::Pick(hit) if hit.name.tag == NameTag::Inserted));
+        out.retain(|c| {
+            !matches!(c, PickCandidate::Pick(hit) | PickCandidate::FaceEdges(hit, _)
+                if hit.name.tag == NameTag::Inserted)
+        });
     }
     out
 }
@@ -203,7 +217,9 @@ pub fn hover(state: &mut ModelingViewportState, index: Option<usize>) {
     let candidate = index.and_then(|i| list.candidates.get(i)).cloned();
     clear_hover(state);
     match candidate {
-        Some(PickCandidate::Pick(hit) | PickCandidate::Body(hit)) => {
+        Some(
+            PickCandidate::Pick(hit) | PickCandidate::Body(hit) | PickCandidate::FaceEdges(hit, _),
+        ) => {
             state.hovered_piece = Some((hit.name.clone(), hit.fingerprint));
             state.hovered = Some(hit.name);
         }

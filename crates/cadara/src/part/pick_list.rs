@@ -112,6 +112,7 @@ impl PartWorkspace {
         };
         match candidate {
             PickCandidate::Pick(hit) if hit.kind == SubshapeKind::Face => of("Face", hit.name.step),
+            PickCandidate::FaceEdges(face, _) => of("Face", face.name.step),
             PickCandidate::Pick(hit) => of("Edge", hit.name.step),
             PickCandidate::Body(face) => Self::body_of(cx, &face.name).map_or_else(
                 || "Body".into(),

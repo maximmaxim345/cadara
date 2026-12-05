@@ -3,7 +3,7 @@ use uuid::Uuid;
 
 use super::{
     pick_list::PickCandidate,
-    picking::{face_hit, near_edges, pick_within, point_segment_distance, screen_ray},
+    picking::{face_hit, near_edges, pick_within, point_segment_distance, screen_ray, PickHit},
     rich_mesh::{PickableEdge, PickableFace, RichMesh},
     sketch_picks::{
         curve_hit, near_cursor, point_hit, region_hit, to_screen, VisibleSketch, CURVE_PICK_PX,
@@ -18,7 +18,7 @@ const SNAP_MARKER_PX: f32 = 16.0;
 /// The model pick under the cursor that the pick mode accepts, regions
 /// winning over faces they are not behind.
 enum ModelHit {
-    Pick(super::picking::PickHit),
+    Pick(PickHit),
     /// A face clicked in an edge field, standing for the edges bounding it.
     FaceEdges(TopoName, Vec<SelectedPick>),
     Region(Uuid, modeling_module::profile::RegionRef),
@@ -51,53 +51,43 @@ fn model_hit(
     };
     let hit = match state.pick_mode {
         PickMode::Off | PickMode::Plane | PickMode::Axis | PickMode::Calibrate => None,
-        PickMode::Edges => topo().and_then(|hit| {
-            if hit.kind == SubshapeKind::Edge {
-                return Some(ModelHit::Pick(hit));
-            }
-            let face = mesh
-                .faces
-                .iter()
-                .find(|f| f.name == hit.name && f.fingerprint == hit.fingerprint)?;
-            let around: Vec<&PickableEdge> = mesh
-                .edges
-                .iter()
-                .filter(|e| face.edges.contains(&e.name))
-                .collect();
-            let sharp = around.iter().any(|e| !e.smooth);
-            let edges: Vec<SelectedPick> = around
-                .into_iter()
-                .filter(|e| !(sharp && e.smooth))
-                .map(edge_pick)
-                .collect();
-            (!edges.is_empty()).then_some(ModelHit::FaceEdges(hit.name, edges))
+        // Only edges compete, a face stands for its edges where no edge is near.
+        PickMode::Edges => near_edges(
+            mesh,
+            camera,
+            position,
+            bounds,
+            clip,
+            state.edge_pick_radius(),
+        )
+        .into_iter()
+        .next()
+        .map(|edge| ModelHit::Pick(edge.hit))
+        .or_else(|| {
+            let hit = face_hit(mesh, &screen_ray(camera, position, bounds), clip)?;
+            let edges = face_edges(mesh, &hit)?;
+            Some(ModelHit::FaceEdges(hit.name, edges))
         }),
-        // Near a circular edge its curved face wins unless a flat face is under
-        // the cursor, so small holes and bosses stay pickable through their opening.
+        // Only faces compete, and off the model a circular edge stands for its curved face.
         PickMode::Faces => match topo() {
             Some(edge) if edge.kind == SubshapeKind::Edge => {
-                let under = face_hit(mesh, &screen_ray(camera, position, bounds), clip);
-                under
-                    .clone()
-                    .filter(|face| face.planar)
-                    .or_else(|| {
-                        mesh.edges
-                            .iter()
-                            .find(|e| e.name == edge.name && e.fingerprint == edge.fingerprint)
-                            .filter(|e| e.snaps.iter().any(|s| s.kind == SnapKind::CircleCenter))?;
-                        mesh.faces
-                            .iter()
-                            .find(|f| !f.planar && f.edges.contains(&edge.name))
-                            .map(|face| super::picking::PickHit {
-                                name: face.name.clone(),
-                                kind: SubshapeKind::Face,
-                                fingerprint: face.fingerprint,
-                                planar: false,
-                                adjacency: face.adjacency.clone(),
-                                t: edge.t,
-                            })
-                    })
-                    .or(under)
+                face_hit(mesh, &screen_ray(camera, position, bounds), clip).or_else(|| {
+                    mesh.edges
+                        .iter()
+                        .find(|e| e.name == edge.name && e.fingerprint == edge.fingerprint)
+                        .filter(|e| e.snaps.iter().any(|s| s.kind == SnapKind::CircleCenter))?;
+                    mesh.faces
+                        .iter()
+                        .find(|f| !f.planar && f.edges.contains(&edge.name))
+                        .map(|face| super::picking::PickHit {
+                            name: face.name.clone(),
+                            kind: SubshapeKind::Face,
+                            fingerprint: face.fingerprint,
+                            planar: false,
+                            adjacency: face.adjacency.clone(),
+                            t: edge.t,
+                        })
+                })
             }
             hit => hit,
         }
@@ -591,6 +581,26 @@ pub(super) fn toggle_model_pick(
     apply_model_hit(state, hit, bounds);
 }
 
+/// The edges face `hit` stands for in an edge field: its sharp ones, else all of them.
+pub(super) fn face_edges(mesh: &RichMesh, hit: &PickHit) -> Option<Vec<SelectedPick>> {
+    let face = mesh
+        .faces
+        .iter()
+        .find(|f| f.name == hit.name && f.fingerprint == hit.fingerprint)?;
+    let around: Vec<&PickableEdge> = mesh
+        .edges
+        .iter()
+        .filter(|e| face.edges.contains(&e.name))
+        .collect();
+    let sharp = around.iter().any(|e| !e.smooth);
+    let edges: Vec<SelectedPick> = around
+        .into_iter()
+        .filter(|e| !(sharp && e.smooth))
+        .map(edge_pick)
+        .collect();
+    (!edges.is_empty()).then_some(edges)
+}
+
 /// Picks a pick list entry like a click on it.
 pub(super) fn apply_candidate(
     state: &mut ModelingViewportState,
@@ -599,6 +609,7 @@ pub(super) fn apply_candidate(
 ) {
     let hit = match candidate {
         PickCandidate::Pick(hit) => ModelHit::Pick(hit),
+        PickCandidate::FaceEdges(face, edges) => ModelHit::FaceEdges(face.name, edges),
         PickCandidate::Region(sketch, region) => ModelHit::Region(sketch, region),
         PickCandidate::Curve(sketch, entity) => ModelHit::Curve(sketch, entity),
         PickCandidate::Plane(plane) => {
