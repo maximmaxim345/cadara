@@ -49,12 +49,23 @@ pub fn datum_half(mesh: &RichMesh) -> f64 {
     (0.6 * f64::from((max - min).max_element())).max(DATUM_HALF_MIN)
 }
 
+/// Each origin plane reaches a quarter past the scene box where the box spans its origin, so its rim shows beside the model.
 #[must_use]
 pub fn origin_quads(bounds: SceneBounds) -> Vec<(Plane, [glam::Vec3; 4])> {
     let half = origin_half(bounds);
-    [Plane::XY, Plane::XZ, Plane::YZ]
+    [(Plane::XY, 0, 1), (Plane::XZ, 0, 2), (Plane::YZ, 1, 2)]
         .into_iter()
-        .map(|plane| (plane, quad(&ResolvedFrame::world(plane), half)))
+        .map(|(plane, a, b)| {
+            let reach = bounds
+                .filter(|(min, max)| [a, b].iter().all(|&i| min[i] <= 0.0 && max[i] >= 0.0))
+                .map_or(0.0, |(min, max)| {
+                    [min[a], max[a], min[b], max[b]]
+                        .into_iter()
+                        .fold(0.0_f32, |reach, v| reach.max(v.abs()))
+                });
+            let half = half.max(1.25 * f64::from(reach));
+            (plane, quad(&ResolvedFrame::world(plane), half))
+        })
         .collect()
 }
 

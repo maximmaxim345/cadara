@@ -2254,6 +2254,20 @@ fn hidden_datums_never_pick() {
 }
 
 #[test]
+fn origin_planes_reach_past_a_box_around_the_origin() {
+    use modeling_workspace::viewport::plane_pick::origin_quads;
+    let bounds = Some((Vec3::new(-30.0, -30.0, 0.0), Vec3::new(30.0, 30.0, 60.0)));
+    for (plane, quad) in origin_quads(bounds) {
+        let reach = quad
+            .iter()
+            .map(|p| p.abs().max_element())
+            .fold(0.0, f32::max);
+        let model = if plane == Plane::XY { 30.0 } else { 60.0 };
+        assert!(reach > model, "{plane:?} reaches {reach}");
+    }
+}
+
+#[test]
 fn a_face_behind_an_origin_plane_takes_the_plane_pick() {
     use modeling_workspace::viewport::state::{ModelingViewportState, PickMode};
     let mut txs = demo_steps(true);
