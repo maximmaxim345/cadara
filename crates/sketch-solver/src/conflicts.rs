@@ -4,7 +4,7 @@ use std::cell::Cell;
 
 use nalgebra::{DMatrix, DVector};
 
-use crate::solve::{SolveStatus, TOLERANCE};
+use crate::solve::{identity, SolveStatus, TOLERANCE};
 use crate::system::{PointDef, PointHandle, System};
 use crate::Constraint;
 
@@ -157,7 +157,7 @@ impl System {
         slots
     }
 
-    fn point_slots(&self, p: PointHandle, out: &mut Vec<usize>) {
+    pub(crate) fn point_slots(&self, p: PointHandle, out: &mut Vec<usize>) {
         match self.point_defs()[p.0] {
             PointDef::Var(slot) => out.extend([slot, slot + 1]),
             PointDef::Translated { base, along, .. } => {
@@ -272,9 +272,12 @@ impl Part<'_> {
             sys.residual_vector().amax() < TOLERANCE
         } else if near {
             let rows = sys.residual_vector().len();
-            let identity = DMatrix::identity(free.len(), free.len());
-            let (gap, steps) =
-                sys.descend(&free, &DVector::zeros(rows), &identity, TRIAL_ITERATIONS);
+            let (gap, steps) = sys.descend(
+                &free,
+                &DVector::zeros(rows),
+                &identity(free.len()),
+                TRIAL_ITERATIONS,
+            );
             // The rank check after a converged trial costs about one more step.
             let work = (steps + 1) * free.len() * rows;
             self.work_left

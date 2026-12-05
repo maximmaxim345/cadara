@@ -1,5 +1,6 @@
 //! Damped least-squares (Levenberg-Marquardt) solving.
 
+use crate::jacobian::{Metric, Normal, Structure};
 use crate::system::{PointDef, PointHandle, ScalarHandle, System};
 use nalgebra::{DMatrix, DVector};
 
@@ -94,14 +95,10 @@ impl System {
             };
         }
         // Steps are damped in this metric, so with `kept` they change those quantities least.
-        let identity = DMatrix::identity(free.len(), free.len());
-        let metric = match kept {
-            Some(kept) => {
-                let shape = self.kept_jacobian(&free, kept);
-                shape.transpose() * shape + &identity * MOVE_WEIGHT
-            }
-            None => identity,
-        };
+        let metric = kept.map_or_else(
+            || identity(free.len()),
+            |kept| self.kept_metric(&free, kept),
+        );
         let start = self.vars.clone();
         let none = DVector::zeros(self.residual_vector().len());
         let mut residual = self.descend(&free, &none, &metric, MAX_ITERATIONS).0;
@@ -145,11 +142,17 @@ impl System {
         &mut self,
         free: &[usize],
         target: &DVector<f64>,
-        metric: &DMatrix<f64>,
+        metric: &Metric,
         iterations: usize,
     ) -> (f64, usize) {
+        let structure = Structure::new(self, free);
+        let equations = Normal::new(&structure, metric);
         let mut residuals = self.residual_vector() - target;
-        let (mut normal, mut gradient) = self.normal_equations(free, &residuals);
+        let assemble = |sys: &mut Self, residuals: &DVector<f64>| {
+            let jacobian = sys.sparse_jacobian(free, &structure);
+            equations.assemble(&structure, &jacobian, residuals.as_slice())
+        };
+        let (mut normal, mut gradient) = assemble(self, &residuals);
         let mut lambda = 1e-3;
 
         let mut taken = 0;
@@ -158,9 +161,10 @@ impl System {
                 break;
             }
             taken += 1;
-            let damped = &normal + metric * lambda;
-            let improved = damped.cholesky().is_some_and(|cholesky| {
-                let step = cholesky.solve(&(-&gradient));
+            let damped = equations.damped(&normal, lambda);
+            let improved = equations.symbolic.factor(&damped).is_some_and(|factor| {
+                let downhill: Vec<f64> = gradient.iter().map(|g| -g).collect();
+                let step = factor.solve(&downhill);
                 let saved: Vec<f64> = free.iter().map(|&slot| self.vars[slot]).collect();
                 for (col, &slot) in free.iter().enumerate() {
                     self.vars[slot] += step[col];
@@ -178,7 +182,7 @@ impl System {
             });
             if improved {
                 lambda = (lambda / 10.0).max(1e-12);
-                (normal, gradient) = self.normal_equations(free, &residuals);
+                (normal, gradient) = assemble(self, &residuals);
             } else {
                 lambda *= 10.0;
                 if lambda > 1e10 {
@@ -187,17 +191,6 @@ impl System {
             }
         }
         (residuals.amax(), taken)
-    }
-
-    /// The normal matrix `J^T J` and the gradient `J^T r` of the residuals at the current values.
-    fn normal_equations(
-        &mut self,
-        free: &[usize],
-        residuals: &DVector<f64>,
-    ) -> (DMatrix<f64>, DVector<f64>) {
-        let jacobian = self.numeric_jacobian(free, residuals.len());
-        let transposed = jacobian.transpose();
-        (&transposed * &jacobian, transposed * residuals)
     }
 
     /// Reports degrees of freedom at the current variable values. Call after
@@ -337,80 +330,83 @@ impl System {
         DVector::from_vec(out)
     }
 
-    /// How the kept quantities change with each free variable.
-    fn kept_jacobian(&mut self, free: &[usize], kept: &[Kept]) -> DMatrix<f64> {
-        let values = |sys: &Self| {
-            let mut out = Vec::new();
-            for k in kept {
-                match *k {
-                    Kept::Offset(a, b) => {
-                        let ((ax, ay), (bx, by)) = (sys.point(a), sys.point(b));
-                        out.extend([bx - ax, by - ay]);
+    /// The metric of steps that change the `kept` quantities least, moving the free variables a little.
+    fn kept_metric(&mut self, free: &[usize], kept: &[Kept]) -> Metric {
+        let mut column = vec![None; self.vars.len()];
+        for (at, &slot) in free.iter().enumerate() {
+            column[slot] = Some(at);
+        }
+        let values = |sys: &Self, k: Kept| match k {
+            Kept::Offset(a, b) => {
+                let ((ax, ay), (bx, by)) = (sys.point(a), sys.point(b));
+                vec![bx - ax, by - ay]
+            }
+            Kept::Scalar(s) => vec![sys.scalar(s)],
+        };
+        let mut metric = identity(free.len());
+        for entry in &mut metric {
+            entry.2 = MOVE_WEIGHT;
+        }
+        for &k in kept {
+            let mut slots = Vec::new();
+            match k {
+                Kept::Offset(a, b) => {
+                    self.point_slots(a, &mut slots);
+                    self.point_slots(b, &mut slots);
+                }
+                Kept::Scalar(s) => slots.push(self.scalar_slots()[s.0]),
+            }
+            let mut read: Vec<(usize, usize)> = slots
+                .into_iter()
+                .filter_map(|slot| column[slot].map(|at| (at, slot)))
+                .collect();
+            read.sort_unstable();
+            read.dedup();
+            let derivatives: Vec<Vec<f64>> = read
+                .iter()
+                .map(|&(_, slot)| {
+                    let original = self.vars[slot];
+                    let h = 1e-7 * original.abs().max(1.0);
+                    self.vars[slot] = original + h;
+                    let plus = values(self, k);
+                    self.vars[slot] = original - h;
+                    let minus = values(self, k);
+                    self.vars[slot] = original;
+                    plus.iter()
+                        .zip(&minus)
+                        .map(|(p, q)| (p - q) / (2.0 * h))
+                        .collect()
+                })
+                .collect();
+            for row in 0..derivatives.first().map_or(0, Vec::len) {
+                for (x, &(a, _)) in read.iter().enumerate() {
+                    for (y, &(b, _)) in read.iter().enumerate().skip(x) {
+                        metric.push((a, b, derivatives[x][row] * derivatives[y][row]));
                     }
-                    Kept::Scalar(s) => out.push(sys.scalar(s)),
                 }
             }
-            DVector::from_vec(out)
-        };
-        let rows = values(self).len();
-        self.central_differences(free, rows, values)
+        }
+        metric
     }
 
     /// Central-difference Jacobian over the free variables, evaluating only the constraints that read each one.
     pub(crate) fn numeric_jacobian(&mut self, free: &[usize], m: usize) -> DMatrix<f64> {
-        let mut first_rows = Vec::with_capacity(self.constraints.len());
-        let mut readers: Vec<Vec<usize>> = vec![Vec::new(); self.vars.len()];
-        let mut values = Vec::new();
-        for (i, c) in self.constraints.iter().enumerate() {
-            first_rows.push(values.len());
-            c.residuals(self, &mut values);
-            for slot in self.reads(c) {
-                if readers[slot].last() != Some(&i) {
-                    readers[slot].push(i);
-                }
-            }
-        }
+        let structure = Structure::new(self, free);
+        let values = self.sparse_jacobian(free, &structure);
         let mut jacobian = DMatrix::zeros(m, free.len());
-        let (mut plus, mut minus) = (Vec::new(), Vec::new());
-        for (col, &slot) in free.iter().enumerate() {
-            let original = self.vars[slot];
-            let h = 1e-7 * original.abs().max(1.0);
-            for &i in &readers[slot] {
-                plus.clear();
-                minus.clear();
-                self.vars[slot] = original + h;
-                self.constraints[i].residuals(self, &mut plus);
-                self.vars[slot] = original - h;
-                self.constraints[i].residuals(self, &mut minus);
-                for (k, (p, q)) in plus.iter().zip(&minus).enumerate() {
-                    jacobian[(first_rows[i] + k, col)] = (p - q) / (2.0 * h);
+        for (block, values) in structure.blocks.iter().zip(&values) {
+            let width = block.columns.len();
+            for r in 0..block.rows {
+                for (x, &col) in block.columns.iter().enumerate() {
+                    jacobian[(block.first_row + r, col)] = values[r * width + x];
                 }
             }
-            self.vars[slot] = original;
         }
         jacobian
     }
+}
 
-    /// Central-difference derivatives of the `m` long `values` over the free variables.
-    fn central_differences(
-        &mut self,
-        free: &[usize],
-        m: usize,
-        values: impl Fn(&Self) -> DVector<f64>,
-    ) -> DMatrix<f64> {
-        let mut jacobian = DMatrix::zeros(m, free.len());
-        for (col, &slot) in free.iter().enumerate() {
-            let original = self.vars[slot];
-            let h = 1e-7 * original.abs().max(1.0);
-            self.vars[slot] = original + h;
-            let plus = values(self);
-            self.vars[slot] = original - h;
-            let minus = values(self);
-            self.vars[slot] = original;
-            for row in 0..m {
-                jacobian[(row, col)] = (plus[row] - minus[row]) / (2.0 * h);
-            }
-        }
-        jacobian
-    }
+/// The identity metric over `n` free variables.
+pub fn identity(n: usize) -> Metric {
+    (0..n).map(|c| (c, c, 1.0)).collect()
 }

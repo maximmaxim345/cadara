@@ -30,9 +30,27 @@
 
 mod conflicts;
 mod constraint;
+mod jacobian;
 mod solve;
+#[doc(hidden)]
+pub mod sparse;
 mod system;
 pub mod transform;
+
+/// `a * b + c`, rounded once where the target has an instruction for it.
+#[cfg(not(target_arch = "wasm32"))]
+#[inline]
+const fn mul_add(a: f64, b: f64, c: f64) -> f64 {
+    a.mul_add(b, c)
+}
+
+/// `a * b + c`, since wasm has no fused instruction and its software fallback is slow.
+#[cfg(target_arch = "wasm32")]
+#[inline]
+#[allow(clippy::suboptimal_flops)]
+const fn mul_add(a: f64, b: f64, c: f64) -> f64 {
+    a * b + c
+}
 
 pub use conflicts::Swap;
 pub use constraint::Constraint;
