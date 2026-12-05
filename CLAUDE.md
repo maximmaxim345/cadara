@@ -882,9 +882,10 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   instance, since what its own tab hides stays in that tab. Exports carry
   the names the Parts panel shows (`export::assembly_product`): in STEP
   every body and instance is a product of its own named after it, the
-  assembly and a Part with several bodies a product named after the
-  document, an instance of a Part with several bodies one holding them, and
-  each 3MF object takes the name of its body or single-body instance.
+  assembly, a Part with several bodies and the body of a one-body Part a
+  product named after the document, an instance of a Part with several
+  bodies one holding them, and each 3MF object takes the name of its body
+  or single-body instance.
 - `+ New document` opens a menu of the document kinds, Part first and
   picked by Enter. The folder and empty space menus offer `New part here`
   and `New assembly here`. Document rows show a cube for a Part and two

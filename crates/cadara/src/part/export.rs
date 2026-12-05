@@ -73,7 +73,7 @@ impl PartWorkspace {
                     ..dialog.choices
                 };
                 let written = self
-                    .export_product(&cx.read(), dialog.exported_part())
+                    .export_product(&cx.read(), dialog.exported_part(), format)
                     .and_then(|product| crate::export::write(&product, choices, &path));
                 if let Some(request) = crate::export::outcome(written.map(Some)) {
                     cx.request(request);
@@ -90,7 +90,7 @@ impl PartWorkspace {
             |part| Self::part_title(&cx.read(), part),
         );
         let saved = self
-            .export_product(&cx.read(), dialog.exported_part())
+            .export_product(&cx.read(), dialog.exported_part(), dialog.choices.format)
             .and_then(|product| crate::export::save(&name, dialog.choices, &product));
         if let Some(request) = crate::export::outcome(saved) {
             cx.request(request);
@@ -102,6 +102,7 @@ impl PartWorkspace {
         &self,
         cx: &ViewCx<'_>,
         part: Option<&PartId>,
+        format: crate::export::Format,
     ) -> Result<occara::step::Product, crate::export::ExportError> {
         let built = crate::export::landed(Some(self.cache.built_soon(cx.view, cx.data)))?;
         let hidden = &Self::session(cx).hidden_parts;
@@ -109,11 +110,15 @@ impl PartWorkspace {
             Some(PartId::Body(id)) => body.id == *id,
             None => !hidden.contains(&PartId::Body(body.id.clone())),
         });
-        crate::export::bundle(
+        let mut product = crate::export::bundle(
             Self::document_name(cx),
             crate::export::named_bodies(cx.view, cx.data, bodies),
         )
-        .ok_or(crate::export::ExportError::Empty)
+        .ok_or(crate::export::ExportError::Empty)?;
+        if part.is_none() && built.bodies.len() == 1 && format == crate::export::Format::Step {
+            product.name = Self::document_name(cx);
+        }
+        Ok(product)
     }
 
     /// Why the part has nothing to export.
