@@ -803,9 +803,14 @@ pub fn scan(
             .find(|r| r.path == key)
             .map(|r| r.opened);
     }
+    let recency = |project: &ProjectCard| {
+        let key = relative(root, &project.path);
+        state.recent.iter().position(|r| r.path == key)
+    };
     projects.sort_by(|a, b| {
         b.opened
             .cmp(&a.opened)
+            .then_with(|| recency(a).cmp(&recency(b)))
             .then(b.modified.cmp(&a.modified))
             .then_with(|| name_order(&a.name, &b.name))
     });

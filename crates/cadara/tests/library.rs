@@ -112,6 +112,24 @@ fn recently_opened_projects_come_first() {
 }
 
 #[test]
+fn projects_opened_in_the_same_second_keep_the_order_they_were_opened() {
+    let reg = registry();
+    let root = fresh_root();
+    for name in ["A", "B", "C"] {
+        write_part(&reg, &root.join(name), "/D");
+    }
+    for name in ["B", "C", "A"] {
+        record_opened(&root, &root.join(name), 100).unwrap();
+    }
+
+    let listing = scan(&root, &reg, &Listing::default(), &[]);
+
+    let names: Vec<&str> = listing.projects.iter().map(|p| p.name.as_str()).collect();
+    assert_eq!(names, ["A", "C", "B"]);
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
 fn recent_documents_keep_the_latest_opening_of_each() {
     let reg = registry();
     let root = fresh_root();
