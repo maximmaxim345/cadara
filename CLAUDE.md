@@ -867,8 +867,12 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   never depends on the document's state, groups
   that don't fit scroll sideways inside their border by wheel, touchpad or
   finger (`icara::side_scroll`) and give up width in proportion down to
-  three tools (`icara::share_row`), and `All tools` at the right opens the
-  tool gallery. The suggestion bar's `More` (which heads it with a group
+  three tools (`icara::share_row`), past that the groups after the
+  history group scroll sideways as a whole (`side_scroll_fill`), a group's
+  own tools first, while Undo and Redo stay at the left, and `All tools` at
+  the right, never covered, opens the tool gallery. A tool armed while
+  less than half of it shows scrolls into view (`side_scroll::armed`), in
+  the Phone tool strip too. The suggestion bar's `More` (which heads it with a group
   `For this selection` holding every candidate of the bar) opens it too,
   on Phone the only way to it: every group with every tool as tiles of one
   size, `Invalid` ones greyed with the start of their reason and all of it

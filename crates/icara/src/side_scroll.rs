@@ -2,7 +2,7 @@
 
 use crate::theme::PANEL;
 use iced::advanced::layout::{self, Layout};
-use iced::advanced::widget::{tree, Operation, Tree};
+use iced::advanced::widget::{tree, Id, Operation, Tree};
 use iced::advanced::{mouse, overlay, renderer, Clipboard, Shell, Widget};
 use iced::gradient::Linear;
 use iced::{touch, Color, Element, Event, Length, Radians, Rectangle, Size, Vector};
@@ -12,6 +12,13 @@ const FADE: f32 = 28.0;
 /// Pixels a wheel line scrolls.
 const LINE: f32 = 40.0;
 
+const ARMED: Id = Id::new("icara-armed-tool");
+
+/// `tool` marked as the armed tool, which a side scroll around it brings into view when it arms.
+pub fn armed<'a, Message: 'a>(tool: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
+    iced::widget::container(tool).id(ARMED).into()
+}
+
 /// Shows `content` at its natural width, or as wide as there is room and
 /// scrolling sideways by the wheel, a touchpad or a finger drag.
 pub fn side_scroll<'a, Message: 'a>(
@@ -19,11 +26,24 @@ pub fn side_scroll<'a, Message: 'a>(
 ) -> Element<'a, Message> {
     Element::new(SideScroll {
         content: content.into(),
+        fill: false,
+    })
+}
+
+/// Fills the width it gets and lays `content` out within it, scrolling
+/// sideways when `content` still grows wider.
+pub fn side_scroll_fill<'a, Message: 'a>(
+    content: impl Into<Element<'a, Message>>,
+) -> Element<'a, Message> {
+    Element::new(SideScroll {
+        content: content.into(),
+        fill: true,
     })
 }
 
 struct SideScroll<'a, Message> {
     content: Element<'a, Message>,
+    fill: bool,
 }
 
 #[derive(Default)]
@@ -31,6 +51,8 @@ struct State {
     offset: f32,
     /// The finger dragging the content and the window x it last moved to, once it left the tap slop.
     finger: Option<(touch::Finger, f32, bool)>,
+    /// Where the armed tool last lay in the content.
+    armed_at: Option<f32>,
 }
 
 impl State {
@@ -39,6 +61,64 @@ impl State {
         let moved = (offset - self.offset).abs() > f32::EPSILON;
         self.offset = offset;
         moved
+    }
+
+    /// Scrolls `tool` into the `width` shown when less than half of it shows.
+    fn reveal(&mut self, tool: Rectangle, width: f32, hidden: f32) {
+        let shown = (tool.x + tool.width).min(self.offset + width) - tool.x.max(self.offset);
+        if shown < tool.width / 2.0 {
+            let offset = if tool.x < self.offset {
+                tool.x - FADE
+            } else {
+                tool.x + tool.width + FADE - width
+            };
+            self.offset = offset.clamp(0.0, hidden.max(0.0));
+        }
+    }
+}
+
+/// The offset and content width a side scroll reports to operations on its content.
+struct Scrolled {
+    offset: f32,
+    width: f32,
+}
+
+/// Finds where the armed tool shows in a content, through the side scrolls inside it.
+#[derive(Default)]
+struct FindArmed {
+    scrolls: Vec<(Rectangle, f32, f32)>,
+    armed: Option<Rectangle>,
+}
+
+impl Operation for FindArmed {
+    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
+        if self.armed.is_none() {
+            operate(self);
+        }
+    }
+
+    fn container(&mut self, id: Option<&Id>, bounds: Rectangle) {
+        if id != Some(&ARMED) || self.armed.is_some() {
+            return;
+        }
+        let inner = self
+            .scrolls
+            .iter()
+            .rev()
+            .find(|(view, _, width)| bounds.x >= view.x && bounds.x < view.x + width);
+        self.armed = Some(inner.map_or(bounds, |(view, offset, _)| {
+            let shown = Rectangle {
+                x: bounds.x - offset,
+                ..bounds
+            };
+            shown.intersection(view).unwrap_or(shown)
+        }));
+    }
+
+    fn custom(&mut self, _id: Option<&Id>, bounds: Rectangle, state: &mut dyn std::any::Any) {
+        if let Some(scrolled) = state.downcast_ref::<Scrolled>() {
+            self.scrolls.push((bounds, scrolled.offset, scrolled.width));
+        }
     }
 }
 
@@ -52,6 +132,37 @@ fn shifted(cursor: mouse::Cursor, bounds: Rectangle, offset: f32) -> mouse::Curs
         cursor + Vector::new(offset, 0.0)
     } else {
         mouse::Cursor::Unavailable
+    }
+}
+
+/// `event` with a finger's position in the content's coordinates.
+fn shifted_touch(event: &Event, shift: Vector) -> Event {
+    match *event {
+        Event::Touch(touch::Event::FingerPressed { id, position }) => {
+            Event::Touch(touch::Event::FingerPressed {
+                id,
+                position: position + shift,
+            })
+        }
+        Event::Touch(touch::Event::FingerMoved { id, position }) => {
+            Event::Touch(touch::Event::FingerMoved {
+                id,
+                position: position + shift,
+            })
+        }
+        Event::Touch(touch::Event::FingerLifted { id, position }) => {
+            Event::Touch(touch::Event::FingerLifted {
+                id,
+                position: position + shift,
+            })
+        }
+        Event::Touch(touch::Event::FingerLost { id, position }) => {
+            Event::Touch(touch::Event::FingerLost {
+                id,
+                position: position + shift,
+            })
+        }
+        _ => event.clone(),
     }
 }
 
@@ -80,7 +191,14 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for SideScroll<'_, Me
     }
 
     fn size(&self) -> Size<Length> {
-        Size::new(Length::Shrink, Length::Shrink)
+        Size::new(
+            if self.fill {
+                Length::Fill
+            } else {
+                Length::Shrink
+            },
+            Length::Shrink,
+        )
     }
 
     fn layout(
@@ -89,19 +207,38 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for SideScroll<'_, Me
         renderer: &iced::Renderer,
         limits: &layout::Limits,
     ) -> layout::Node {
-        let unbounded = layout::Limits::new(
+        let width = if self.fill {
+            limits.max().width
+        } else {
+            f32::INFINITY
+        };
+        let content_limits = layout::Limits::new(
             Size::new(0.0, limits.min().height),
-            Size::new(f32::INFINITY, limits.max().height),
+            Size::new(width, limits.max().height),
         );
-        let node = self
-            .content
-            .as_widget_mut()
-            .layout(&mut tree.children[0], renderer, &unbounded);
-        let size = limits.resolve(Length::Shrink, Length::Shrink, node.size());
+        let node =
+            self.content
+                .as_widget_mut()
+                .layout(&mut tree.children[0], renderer, &content_limits);
+        let size = limits.resolve(self.size().width, Length::Shrink, node.size());
+        let mut find = FindArmed::default();
+        self.content.as_widget_mut().operate(
+            &mut tree.children[0],
+            Layout::new(&node),
+            renderer,
+            &mut find,
+        );
+        let hidden = node.size().width - size.width;
         let state = tree.state.downcast_mut::<State>();
-        state.offset = state
-            .offset
-            .clamp(0.0, (node.size().width - size.width).max(0.0));
+        state.offset = state.offset.clamp(0.0, hidden.max(0.0));
+        match find.armed {
+            Some(tool) if state.armed_at.is_none_or(|x| (x - tool.x).abs() > 0.5) => {
+                state.armed_at = Some(tool.x);
+                state.reveal(tool, size.width, hidden);
+            }
+            Some(_) => {}
+            None => state.armed_at = None,
+        }
         layout::Node::with_children(size, vec![node])
     }
 
@@ -175,6 +312,11 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for SideScroll<'_, Me
         renderer: &iced::Renderer,
         operation: &mut dyn Operation,
     ) {
+        let mut scrolled = Scrolled {
+            offset: tree.state.downcast_ref::<State>().offset,
+            width: content(layout).bounds().width,
+        };
+        operation.custom(None, layout.bounds(), &mut scrolled);
         self.content.as_widget_mut().operate(
             &mut tree.children[0],
             content(layout),
@@ -196,48 +338,15 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for SideScroll<'_, Me
     ) {
         let bounds = layout.bounds();
         let hidden = hidden(layout);
-        let state = tree.state.downcast_mut::<State>();
-        match *event {
-            Event::Mouse(mouse::Event::WheelScrolled { delta }) if cursor.is_over(bounds) => {
-                let dx = match delta {
-                    mouse::ScrollDelta::Lines { x, y } => -(x + y) * LINE,
-                    mouse::ScrollDelta::Pixels { x, y } => -if x.abs() > y.abs() { x } else { y },
-                };
-                if state.scroll_by(dx, hidden) {
-                    shell.capture_event();
-                    shell.request_redraw();
-                    return;
-                }
+        if let Event::Touch(touch::Event::FingerPressed { id, position }) = *event {
+            if bounds.contains(position) && hidden > 0.0 {
+                tree.state.downcast_mut::<State>().finger = Some((id, position.x, false));
             }
-            Event::Touch(touch::Event::FingerPressed { id, position })
-                if bounds.contains(position) && hidden > 0.0 =>
-            {
-                state.finger = Some((id, position.x, false));
-            }
-            Event::Touch(touch::Event::FingerMoved { id, position }) => {
-                if let Some((finger, x, dragging)) = state.finger.as_mut() {
-                    if *finger == id
-                        && (*dragging || (position.x - *x).abs() > crate::pointer::TAP_SLOP)
-                    {
-                        *dragging = true;
-                        let dx = *x - position.x;
-                        *x = position.x;
-                        state.scroll_by(dx, hidden);
-                        shell.request_redraw();
-                    }
-                }
-            }
-            Event::Touch(
-                touch::Event::FingerLifted { id, .. } | touch::Event::FingerLost { id, .. },
-            ) => {
-                state.finger.take_if(|(finger, ..)| *finger == id);
-            }
-            _ => {}
         }
-        let shift = Vector::new(state.offset, 0.0);
+        let shift = Vector::new(tree.state.downcast_ref::<State>().offset, 0.0);
         self.content.as_widget_mut().update(
             &mut tree.children[0],
-            event,
+            &shifted_touch(event, shift),
             content(layout),
             shifted(
                 cursor,
@@ -252,6 +361,45 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for SideScroll<'_, Me
                 ..*viewport
             },
         );
+        let state = tree.state.downcast_mut::<State>();
+        if let Event::Touch(
+            touch::Event::FingerLifted { id, .. } | touch::Event::FingerLost { id, .. },
+        ) = *event
+        {
+            state.finger.take_if(|(finger, ..)| *finger == id);
+        }
+        // Content that scrolls takes the wheel and the finger first, so a nested row scrolls before this one.
+        let captured = shell.is_event_captured();
+        match *event {
+            Event::Mouse(mouse::Event::WheelScrolled { delta })
+                if !captured && cursor.is_over(bounds) =>
+            {
+                let dx = match delta {
+                    mouse::ScrollDelta::Lines { x, y } => -(x + y) * LINE,
+                    mouse::ScrollDelta::Pixels { x, y } => -if x.abs() > y.abs() { x } else { y },
+                };
+                if state.scroll_by(dx, hidden) {
+                    shell.capture_event();
+                    shell.request_redraw();
+                }
+            }
+            Event::Touch(touch::Event::FingerMoved { id, position }) => {
+                if let Some((finger, x, dragging)) = state.finger.as_mut() {
+                    if *finger == id
+                        && (*dragging || (position.x - *x).abs() > crate::pointer::TAP_SLOP)
+                    {
+                        *dragging = true;
+                        let dx = *x - position.x;
+                        *x = position.x;
+                        if !captured && state.scroll_by(dx, hidden) {
+                            shell.capture_event();
+                            shell.request_redraw();
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
     }
 
     fn mouse_interaction(

@@ -14,24 +14,20 @@ pub struct Cell<'a, Message> {
 
 /// Lays out `cells` at their natural widths when they fit, else narrows each by its share.
 ///
-/// A cell narrows below its minimum only once every cell is at its
-/// minimum. `end` sits at the right end of the full width, bottom aligned.
+/// No cell narrows below its minimum: when the minimums don't fit, the row
+/// grows wider than its room.
 #[must_use]
 pub fn share_row<'a, Message: 'a>(
     cells: Vec<Cell<'a, Message>>,
-    end: Option<Element<'a, Message>>,
     spacing: f32,
 ) -> Element<'a, Message> {
-    let has_end = end.is_some();
     let (children, minimums) = cells
         .into_iter()
         .map(|cell| (cell.content, cell.minimum))
-        .chain(end.map(|end| (end, None)))
         .unzip();
     Element::new(ShareRow {
         children,
         minimums,
-        has_end,
         spacing,
     })
 }
@@ -39,7 +35,6 @@ pub fn share_row<'a, Message: 'a>(
 struct ShareRow<'a, Message> {
     children: Vec<Element<'a, Message>>,
     minimums: Vec<Option<Element<'a, Message>>>,
-    has_end: bool,
     spacing: f32,
 }
 
@@ -142,14 +137,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for ShareRow<'_, Mess
     }
 
     fn size(&self) -> Size<Length> {
-        Size::new(
-            if self.has_end {
-                Length::Fill
-            } else {
-                Length::Shrink
-            },
-            Length::Shrink,
-        )
+        Size::new(Length::Shrink, Length::Shrink)
     }
 
     fn layout(
@@ -160,25 +148,19 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for ShareRow<'_, Mess
     ) -> layout::Node {
         let max = limits.max();
         let unbounded = layout::Limits::new(Size::ZERO, Size::new(f32::INFINITY, max.height));
-        let cells = self.children.len() - usize::from(self.has_end);
+        let cells = self.children.len();
         // Measures in scratch trees, since text shaped against unbounded width keeps its offsets.
         let scratch = tree.state.downcast_mut::<Scratch>();
         scratch.natural.resize_with(cells, || None);
         scratch.minimum.resize_with(cells, || None);
-        let mut end = self.has_end.then(|| {
-            let last = self.children.len() - 1;
-            self.children[last].as_widget_mut().layout(
-                &mut tree.children[last],
-                renderer,
-                &unbounded,
-            )
-        });
-        let natural: Vec<f32> = self.children[..cells]
+        let natural: Vec<f32> = self
+            .children
             .iter_mut()
             .zip(&mut scratch.natural)
             .map(|(child, scratch)| measure(scratch, child, renderer, &unbounded))
             .collect();
-        let minimum: Vec<f32> = self.minimums[..cells]
+        let minimum: Vec<f32> = self
+            .minimums
             .iter_mut()
             .zip(&mut scratch.minimum)
             .zip(&natural)
@@ -191,14 +173,17 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for ShareRow<'_, Mess
                     .min(*natural)
             })
             .collect();
-        let end_width = end
-            .as_ref()
-            .map_or(0.0, |end| end.size().width + self.spacing);
         let gaps =
             self.spacing * f32::from(u16::try_from(cells.saturating_sub(1)).unwrap_or(u16::MAX));
-        let widths = share(&natural, &minimum, max.width - end_width - gaps);
+        let room = max.width - gaps;
+        let widths = if minimum.iter().sum::<f32>() > room {
+            minimum
+        } else {
+            share(&natural, &minimum, room)
+        };
         let mut x = 0.0;
-        let mut nodes: Vec<layout::Node> = self.children[..cells]
+        let nodes: Vec<layout::Node> = self
+            .children
             .iter_mut()
             .zip(&mut tree.children)
             .zip(widths)
@@ -214,18 +199,9 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for ShareRow<'_, Mess
             .collect();
         let height = nodes
             .iter()
-            .chain(&end)
             .map(|node| node.size().height)
             .fold(0.0, f32::max);
-        let width = if self.has_end {
-            max.width
-        } else {
-            (x - self.spacing).max(0.0)
-        };
-        if let Some(end) = end.take() {
-            let size = end.size();
-            nodes.push(end.move_to(Point::new(width - size.width, height - size.height)));
-        }
+        let width = (x - self.spacing).max(0.0);
         layout::Node::with_children(Size::new(width, height), nodes)
     }
 

@@ -37,12 +37,11 @@ fn a_share_row_measures_a_cell_that_changed_its_widget_like_a_new_one() {
         content,
         minimum: Some(text("S").into()),
     };
-    let mut first = icara::share_row::share_row(vec![cell(text("Sketch").into())], None, 4.0);
+    let mut first = icara::share_row::share_row(vec![cell(text("Sketch").into())], 4.0);
     let mut tree = Tree::new(&first);
     first.as_widget_mut().layout(&mut tree, &renderer, &limits);
     let changed = icara::share_row::share_row(
         vec![cell(row![text("Sketch"), text("Extrude")].into())],
-        None,
         4.0,
     );
     let (kept, fresh) = kept_and_fresh(&mut tree, changed, &renderer, &limits);

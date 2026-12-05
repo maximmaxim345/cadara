@@ -5,7 +5,7 @@ use crate::icon::{inline_icon, Icon};
 use crate::menu::{menu_item, MenuItem};
 use crate::overflow::{anchored, overflow};
 use crate::share_row::{share_row, Cell};
-use crate::side_scroll::side_scroll;
+use crate::side_scroll::{side_scroll, side_scroll_fill};
 use crate::theme::{
     button_style, toolbar_group_style, INVERSE_INK, RADIUS_MD, TEXT_CAPTION, TOOL_ICON,
 };
@@ -246,8 +246,15 @@ impl<Message: Clone> ToolGroup<Message> {
                         None => button,
                     },
                 };
+                let mark = |button| {
+                    if tool.active {
+                        crate::side_scroll::armed(button)
+                    } else {
+                        button
+                    }
+                };
                 if tool.variants.is_empty() {
-                    return crate::hit_area(button);
+                    return mark(crate::hit_area(button));
                 }
                 let on_open = on_open.clone();
                 let chevron = iced::widget::button(
@@ -257,11 +264,11 @@ impl<Message: Clone> ToolGroup<Message> {
                 .padding([3, 1])
                 .height(iced::Length::Fill)
                 .on_press(on_open(index, Point::ORIGIN));
-                crate::hit_area(
+                mark(crate::hit_area(
                     row![button, anchored(chevron, move |at| on_open(index, at))]
                         .spacing(1)
                         .height(iced::Length::Shrink),
-                )
+                ))
             })
             .collect()
     }
@@ -337,27 +344,36 @@ impl<Message: Clone> ToolGroup<Message> {
 /// Lays out `groups` in a row whose groups scroll their tools sideways
 /// when it runs out of room, pinned ones never, followed by `end` at its right end.
 ///
+/// Once every group is down to its fewest tools the groups after the first
+/// scroll sideways as a whole, while the first group and `end` stay in view.
 /// `on_open` receives the variants dropdown and where it opens.
 pub fn scrolling_toolbar<'a, Message: Clone + 'a>(
     groups: &[ToolGroup<Message>],
     end: Element<'a, Message>,
     on_open: impl Fn(Dropdown, Point) -> Message + Clone + 'a,
 ) -> Element<'a, Message> {
-    share_row(
-        groups
-            .iter()
-            .enumerate()
-            .map(|(index, group)| {
-                let on_open = on_open.clone();
-                group.scrolling(move |tool, at| {
-                    on_open(Dropdown::Variants { group: index, tool }, at)
-                })
-            })
-            .collect(),
-        Some(end),
-        10.0,
-    )
+    let mut cells: Vec<Cell<'a, Message>> = groups
+        .iter()
+        .enumerate()
+        .map(|(index, group)| {
+            let on_open = on_open.clone();
+            group.scrolling(move |tool, at| on_open(Dropdown::Variants { group: index, tool }, at))
+        })
+        .collect();
+    let mut toolbar = iced::widget::Row::new();
+    if !cells.is_empty() {
+        toolbar = toolbar.push(cells.remove(0).content);
+    }
+    toolbar
+        .push(side_scroll_fill(share_row(cells, GROUP_SPACING)))
+        .push(end)
+        .spacing(GROUP_SPACING)
+        .align_y(iced::Alignment::End)
+        .into()
 }
+
+/// Gap between the groups of a [`scrolling_toolbar`].
+const GROUP_SPACING: f32 = 10.0;
 
 /// Space around the buttons inside a [`tool_strip`].
 const STRIP_PADDING: f32 = 5.0;
