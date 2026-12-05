@@ -98,20 +98,7 @@ impl PartWorkspace {
                     .action("Pick again", repair),
                 None => icara::StatusLine::error(error.to_string()),
             };
-            let named = error.error.named_edge().and_then(|index| {
-                let edges = match &step.operation {
-                    ModelingOperation::Fillet(f) => match &f.target {
-                        FilletTarget::Edges(edges) => edges,
-                        FilletTarget::WholeBody | FilletTarget::Face(_) => return None,
-                    },
-                    ModelingOperation::Chamfer(c) => {
-                        let ChamferTarget::Edges(edges) = &c.target;
-                        edges
-                    }
-                    _ => return None,
-                };
-                Some(edges.get(index)?.name.clone())
-            });
+            let named = step.named_edge(&error.error).cloned();
             lines.push(match named {
                 Some(name) => {
                     line.on_hover(Message::HoverNamed(Some(name)), Message::HoverNamed(None))

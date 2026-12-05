@@ -1,7 +1,10 @@
 use crate::body::BodyId;
 use crate::expression::{Expression, Parameter, Units};
 use crate::number::{Input, Number};
-use crate::operation::{ModelingOperation, Operation};
+use crate::operation::{
+    chamfer::ChamferTarget, fillet::FilletTarget, ModelingOperation, Operation,
+};
+use crate::topo::name::TopoName;
 use module::DataSection;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -36,6 +39,23 @@ pub struct PersistentData {
 }
 
 impl Step {
+    /// The picked edge `error` names, when the step picks edges.
+    #[must_use]
+    pub fn named_edge(&self, error: &crate::step_error::WalkError) -> Option<&TopoName> {
+        let edges = match &self.operation {
+            ModelingOperation::Fillet(f) => match &f.target {
+                FilletTarget::Edges(edges) => edges,
+                FilletTarget::WholeBody | FilletTarget::Face(_) => return None,
+            },
+            ModelingOperation::Chamfer(c) => {
+                let ChamferTarget::Edges(edges) = &c.target;
+                edges
+            }
+            _ => return None,
+        };
+        Some(&edges.get(error.named_edge()?)?.name)
+    }
+
     /// Applies an edit or expression transaction, ignoring every other transaction.
     pub(crate) fn apply_edit(&mut self, edit: ModelingTransaction) {
         match edit {

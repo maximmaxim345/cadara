@@ -177,6 +177,17 @@ pub fn run(
         state.sketch_conflicts = conflicts.to_vec();
     }
     apply_session_transitions(&mut state, session, mesh);
+    let named_shown = state.named.as_ref().is_some_and(|named| {
+        mesh.errors.iter().any(|e| {
+            session
+                .step(persistent.steps(), e.step)
+                .and_then(|step| step.named_edge(&e.error))
+                == Some(named)
+        })
+    });
+    if !named_shown {
+        state.named = None;
+    }
     let hidden = session.hidden_steps(persistent.steps());
     state.hidden_datums = mesh
         .datum_frames

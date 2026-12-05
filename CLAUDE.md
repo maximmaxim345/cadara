@@ -1214,7 +1214,7 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   turns the preview off. Hovering an error that names a picked edge
   ("Edge 2") draws that edge hovered, also over the field's picks
   (`ModelingViewportState::named`), until the pointer leaves the line,
-  the dialog closes, an undo or redo or the tab is left.
+  the line goes, the dialog closes, an undo or redo or the tab is left.
   The draft still builds aside then, so a step that fails says so too.
   A step never builds from a pick that may have changed, or from a failed
   input, without saying so: a wrong shape with no warning is the worst
