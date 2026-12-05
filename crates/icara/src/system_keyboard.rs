@@ -235,10 +235,13 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for SystemKeyboard<'_
     ) {
         use crate::pointer::Held;
         let state = tree.state.downcast_mut::<State>();
-        if matches!(event, Event::Window(window::Event::Unfocused)) && state.shown.is_some() {
-            // The keyboard's own focus takes the window's, which would hide the field's caret.
-            return;
-        }
+        // The keyboard's own focus takes the window's, which would hide the field's caret and
+        // selection, also when it opens for a field the app focused.
+        let keyboard_focus = matches!(event, Event::Window(window::Event::Unfocused))
+            && (state.shown.is_some()
+                || (crate::pointer::last_kind() == crate::pointer::Kind::Touch
+                    && with_keyboard(|_| ()).is_some()
+                    && input_state(&mut tree.children[0]).is_some_and(|i| i.is_focused())));
         let lifted = match state.press.update(event, cursor, layout.bounds(), shell) {
             Held::Pressed { offset } => {
                 state.offset = offset;
@@ -267,16 +270,18 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for SystemKeyboard<'_
             }
             Held::Pass => false,
         };
-        self.content.as_widget_mut().update(
-            &mut tree.children[0],
-            event,
-            layout,
-            cursor,
-            renderer,
-            clipboard,
-            shell,
-            viewport,
-        );
+        if !keyboard_focus {
+            self.content.as_widget_mut().update(
+                &mut tree.children[0],
+                event,
+                layout,
+                cursor,
+                renderer,
+                clipboard,
+                shell,
+                viewport,
+            );
+        }
         let edit = {
             let state = tree.state.downcast_mut::<State>();
             let Some(input) = input_state(&mut tree.children[0]) else {
