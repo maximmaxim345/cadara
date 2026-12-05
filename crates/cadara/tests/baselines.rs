@@ -95,6 +95,8 @@ struct NumberedName {
 struct JointRecord {
     name: String,
     error: Option<String>,
+    /// The snaps found by their position, by index.
+    warnings: Vec<usize>,
 }
 
 fn path(file: &str) -> PathBuf {
@@ -193,6 +195,12 @@ fn assembly_record(
                 .iter()
                 .find(|(id, _)| *id == joint.id)
                 .map(|(_, e)| e.to_string()),
+            warnings: built
+                .joint_warnings
+                .iter()
+                .filter(|(id, _)| *id == joint.id)
+                .map(|(_, snap)| *snap)
+                .collect(),
         })
         .collect();
     AssemblyRecord {

@@ -67,11 +67,13 @@
       "joints": [
         {
           "error": null,
-          "name": "Revolute 1"
+          "name": "Revolute 1",
+          "warnings": []
         },
         {
           "error": null,
-          "name": "Rigid 1"
+          "name": "Rigid 1",
+          "warnings": []
         }
       ],
       "name": "Pinned 0"
