@@ -1289,7 +1289,11 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   the next closes it.
 - Every dialog, the sketch and sketch pattern dialogs included, shows the
   step's errors, warnings and draft notice in one status block above its
-  inputs. An error that names a pick input offers Pick again, which
+  inputs. What a step dialog still needs before Accept ("Pick the face to
+  extrude up to.") shows above the footer (`icara::Dialog::hint`), in a
+  sheet too, and an Extrude with All keeps a greyed Depth row reading
+  "Through all", so pressing an Extent button moves neither it nor
+  Operation. An error that names a pick input offers Pick again, which
   activates that field, and so does the warning of a Fillet or Chamfer
   counting the picked smooth edges (`Shape::is_smooth_edge`), which stay
   as they are while the sharp ones build. Looks right accepts a pick

@@ -606,7 +606,12 @@ switcher next to the panel button, on the Projects page too (5.6).
   the bottom and is at most 320 px or 42 % of the width wide. It shows
   every input and scrolls, so it needs no heights.
 - The footer (Cancel, Accept) stays at the bottom of the sheet. The status
-  block sits above the inputs as in the dialog.
+  block sits above the inputs as in the dialog. What the step still needs
+  before Accept sits right above the footer, in the dialog and the sheet,
+  so a press on an option never moves the rows above it in a dialog or a
+  side sheet (a bottom sheet grows upward by that line). Options that drop
+  an input keep its row in place (Extrude's All shows a greyed Depth
+  reading "Through all").
 - The camera frames the free area beside or above the sheet
   (`feat/camera-free-area` reports the sheet as covering that side), and
   above the floating buttons riding on it. Of the area beside the view
