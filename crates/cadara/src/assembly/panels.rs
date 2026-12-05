@@ -3,6 +3,7 @@
 
 use crate::assembly::boundary::{Message, RowMessage};
 use crate::assembly::document::{and_list, delete_part_question};
+use crate::assembly::joints::SnapField;
 use crate::assembly::{AssemblyWorkspace, Cx, ViewCx};
 use crate::workspaces::Kind;
 use workspace::Read;
@@ -110,6 +111,18 @@ impl AssemblyWorkspace {
             .iter()
             .find(|(j, _)| *j == id)
             .map(|(_, e)| e.to_string())
+    }
+
+    /// Which snaps of the joint were found by their position, one line each.
+    fn joint_warning(&self, cx: &ViewCx<'_>, id: Uuid) -> Option<String> {
+        let lines: Vec<String> = self
+            .built(cx)?
+            .joint_warnings
+            .iter()
+            .filter(|(j, _)| *j == id)
+            .map(|(_, snap)| SnapField::at(*snap).found_by_position())
+            .collect();
+        (!lines.is_empty()).then(|| lines.join("\n"))
     }
 
     fn name_cell(
@@ -295,9 +308,11 @@ impl AssemblyWorkspace {
             let id = joint.id;
             let target = RowTarget::Joint(id);
             let error = self.joint_error(cx, id);
+            let warning = self.joint_warning(cx, id);
             let name = self.name_cell(target, joint.name.clone(), None);
             let row = icara::tree_row(icara::RowIcon::Icon(joint_icon(joint.kind)), name)
                 .error(error.is_some())
+                .warning(error.is_none() && warning.is_some())
                 .state(if drafted == Some(id) {
                     icara::RowState::Draft
                 } else {
@@ -308,7 +323,7 @@ impl AssemblyWorkspace {
                 .on_double_click(Message::Row(RowMessage::EditJoint(id)))
                 .on_right_press(move |at| Message::OpenMenu(target, at));
             rows = rows.push(
-                mouse_area(with_tip(row, error))
+                mouse_area(with_tip(row, error.or(warning)))
                     .on_enter(Message::Row(RowMessage::HoverJoint(Some(id))))
                     .on_exit(Message::Row(RowMessage::HoverJoint(None))),
             );

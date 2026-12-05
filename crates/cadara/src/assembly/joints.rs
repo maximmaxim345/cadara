@@ -24,6 +24,20 @@ pub enum SnapField {
 }
 
 impl SnapField {
+    /// The field of a joint's snap at `index`, 0 for the first.
+    pub const fn at(index: usize) -> Self {
+        if index == 0 {
+            Self::First
+        } else {
+            Self::Second
+        }
+    }
+
+    /// What the Joints row and the Joint dialog say when the build found this snap by its position.
+    pub fn found_by_position(self) -> String {
+        format!("{} was found by its position, check it.", self.label())
+    }
+
     pub const fn label(self) -> &'static str {
         match self {
             Self::First => "Snap 1",

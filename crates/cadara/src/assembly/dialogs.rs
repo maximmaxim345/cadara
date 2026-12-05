@@ -374,6 +374,15 @@ impl AssemblyWorkspace {
             for (_, error) in built.joint_errors.iter().filter(|(j, _)| *j == id) {
                 lines.push(icara::StatusLine::error(error.to_string()));
             }
+            for (_, snap) in built.joint_warnings.iter().filter(|(j, _)| *j == id) {
+                let field = SnapField::at(*snap);
+                let pick = (self.field != Some(field))
+                    .then_some(Message::Draft(DraftMessage::Activate(field)));
+                lines.push(
+                    icara::StatusLine::warning(field.found_by_position())
+                        .action("Pick again", pick),
+                );
+            }
         }
         if let Some(notice) = Self::session(cx)
             .draft_notice

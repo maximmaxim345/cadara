@@ -19,7 +19,9 @@ use std::sync::Arc;
 use uuid::Uuid;
 
 mod common;
-use common::{add, assembly_of, cube, data_id, instance, source_cube, source_cylinder, Fixed};
+use common::{
+    add, assembly_of, cube, data_id, instance, source_cube, source_cylinder, source_grooved, Fixed,
+};
 
 const A: u128 = 900;
 const B: u128 = 901;
@@ -873,4 +875,43 @@ fn grounding_a_jointed_part_keeps_it_where_the_joint_put_it() {
     for corner in [[0.0, 0.0, 0.0], [1.0, 1.0, 1.0]] {
         assert_near(placed(&built, B, corner), placed(&before, B, corner).into());
     }
+}
+
+#[test]
+fn a_snap_found_by_its_position_warns_and_keeps_its_place() {
+    let source = source_grooved();
+    let x = 0.75_f64.sqrt();
+    let groove = source
+        .shape
+        .faces()
+        .map(|f| Shape::from_face(&f))
+        .find(|f| f.as_face().unwrap().revolution_axis().is_some())
+        .expect("the source has a groove");
+    let groove = reference(&source, &groove);
+    let line = |x: f64| edge_at(&source, [x, 0.0, 1.0]);
+    let joint = |edge: TopoRef| Joint {
+        first: Some(Box::new(Snap {
+            instance: Uuid::from_u128(B),
+            at: SnapGeometry::EdgeMidpoint(edge),
+            on: Some(groove.clone()),
+        })),
+        second: snap(A, face_at(&source, [0.0, 0.0, 0.0])),
+        ..Joint::default()
+    };
+    let build = |edge: TopoRef| {
+        let mut f = Fixture::new(Arc::clone(&source), &[(A, 0.0, true), (B, 5.0, false)]);
+        f.join(JOINT, joint(edge));
+        f.build()
+    };
+    let own = build(line(x));
+    assert!(own.joint_errors.is_empty(), "{:?}", own.joint_errors);
+    assert!(own.joint_warnings.is_empty());
+    let sibling = build(line(-x));
+    let corner = [2.0, 1.0, 0.0];
+    assert!((placed(&sibling, B, corner) - placed(&own, B, corner)).norm() > 1.0);
+    let mut renumbered = line(x);
+    renumbered.name = line(-x).name;
+    let built = build(renumbered);
+    assert_eq!(built.joint_warnings, [(Uuid::from_u128(JOINT), 0)]);
+    assert_near(placed(&built, B, corner), placed(&own, B, corner).into());
 }

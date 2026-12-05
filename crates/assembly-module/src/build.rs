@@ -7,7 +7,7 @@ use crate::session::{AssemblySession, ShownSession};
 use modeling_module::occurrence::{isometry, Occurrence};
 use modeling_module::persistent_data::{BuiltModel, Derived};
 use modeling_module::placement::Placement;
-use modeling_module::snap::SnapError;
+use modeling_module::snap::{SnapError, SnapGeometry};
 use modeling_module::topo::registry::NameRegistry;
 use modeling_module::transfer::{ModelIndex, Reader, Writer};
 use nalgebra::{Isometry3, Translation3, UnitQuaternion, Vector3};
@@ -65,6 +65,8 @@ pub struct BuiltAssembly {
     pub model: Arc<BuiltModel>,
     pub instance_errors: Vec<(Uuid, SourceError)>,
     pub joint_errors: Vec<(Uuid, JointError)>,
+    /// Joints with a snap found by its position instead of its name, which may be the wrong one, each with that snap's index.
+    pub joint_warnings: Vec<(Uuid, usize)>,
     /// Per applied joint, the instance whose group it moved, `None` when it closed a loop.
     pub joint_moves: Vec<(Uuid, Option<Uuid>)>,
     /// Instances joined into a group, each pointing towards its group's root.
@@ -90,6 +92,7 @@ pub struct WrittenAssembly {
     model: ModelIndex,
     instance_errors: Vec<(Uuid, SourceError)>,
     joint_errors: Vec<(Uuid, JointError)>,
+    joint_warnings: Vec<(Uuid, usize)>,
     joint_moves: Vec<(Uuid, Option<Uuid>)>,
     joined: Vec<(Uuid, Uuid)>,
     applied: Vec<AppliedJoint>,
@@ -103,6 +106,7 @@ impl BuiltAssembly {
             model: writer.model(&self.model),
             instance_errors: self.instance_errors.clone(),
             joint_errors: self.joint_errors.clone(),
+            joint_warnings: self.joint_warnings.clone(),
             joint_moves: self.joint_moves.clone(),
             joined: self.joined.iter().map(|(a, b)| (*a, *b)).collect(),
             applied: self.applied.clone(),
@@ -118,6 +122,7 @@ impl WrittenAssembly {
             model: Arc::clone(reader.model(self.model)?),
             instance_errors: self.instance_errors,
             joint_errors: self.joint_errors,
+            joint_warnings: self.joint_warnings,
             joint_moves: self.joint_moves,
             joined: self.joined.into_iter().collect(),
             applied: self.applied,
@@ -221,6 +226,7 @@ struct BuildState {
     joint_moves: Vec<(Uuid, Option<Uuid>)>,
     instance_errors: Vec<(Uuid, SourceError)>,
     joint_errors: Vec<(Uuid, JointError)>,
+    joint_warnings: Vec<(Uuid, usize)>,
 }
 
 impl BuildState {
@@ -266,6 +272,23 @@ impl BuildState {
         Ok(occurrence.frame_at(&snap.at, snap.on.as_ref())?)
     }
 
+    /// Whether a reference of `snap` resolves by its fingerprint to another subshape than its name.
+    fn found_by_position(&self, snap: &Snap) -> bool {
+        self.occurrence(snap.instance).is_some_and(|o| {
+            let at = match &snap.at {
+                SnapGeometry::FaceCenter(r)
+                | SnapGeometry::CircleCenter(r)
+                | SnapGeometry::CylinderAxis(r)
+                | SnapGeometry::EdgeMidpoint(r) => vec![r],
+                SnapGeometry::Vertex { vertex, edge } => vec![&**vertex, edge],
+                SnapGeometry::Origin { .. } => vec![],
+            };
+            at.into_iter()
+                .chain(snap.on.as_ref())
+                .any(|r| o.source.names.found_by_fingerprint(r))
+        })
+    }
+
     fn join(&mut self, joint: &Joint) {
         let (Some(first), Some(second)) = (&joint.first, &joint.second) else {
             return;
@@ -284,6 +307,11 @@ impl BuildState {
                 return;
             }
         };
+        for (index, snap) in [first, second].into_iter().enumerate() {
+            if self.found_by_position(snap) {
+                self.joint_warnings.push((joint.id, index));
+            }
+        }
         let facing = if joint.flip {
             UnitQuaternion::identity()
         } else {
@@ -457,6 +485,7 @@ impl BuildState {
             }),
             instance_errors: self.instance_errors,
             joint_errors: self.joint_errors,
+            joint_warnings: self.joint_warnings,
             joint_moves: self.joint_moves,
             joined: self.joined,
             applied,

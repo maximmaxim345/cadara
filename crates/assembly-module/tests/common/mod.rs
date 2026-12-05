@@ -167,6 +167,56 @@ pub fn source_cylinder() -> Arc<BuiltModel> {
     Arc::new(source.build())
 }
 
+/// A 4 x 2 x 1 box centered on the z axis with a cylinder of radius 1 along y, 0.5 above its top, cut through it, so the cylinder meets the top in two lines at x = +-0.75.sqrt() numbered among each other.
+pub fn source_grooved() -> Arc<BuiltModel> {
+    let mut source = PersistentData::default();
+    let corners = [(-2.0, -1.0), (2.0, -1.0), (2.0, 1.0), (-2.0, 1.0)];
+    let points = (0..4u128)
+        .map(|i| (100 + i, corners[i as usize].0, corners[i as usize].1))
+        .collect();
+    let lines = (0..4u128)
+        .map(|i| {
+            (
+                110 + i,
+                SketchEntity::Line {
+                    start: Uuid::from_u128(100 + i),
+                    end: Uuid::from_u128(100 + (i + 1) % 4),
+                },
+            )
+        })
+        .collect();
+    add(
+        &mut source,
+        1,
+        ModelingOperation::Sketch(sketch(points, lines)),
+    );
+    add(&mut source, 2, extrude(1));
+    let circle = SketchEntity::Circle {
+        center: Uuid::from_u128(200),
+        radius: 1.0,
+    };
+    add(
+        &mut source,
+        3,
+        ModelingOperation::Sketch(Sketch {
+            plane: SketchPlane::World(Plane::XZ),
+            ..sketch(vec![(200, 0.0, 1.5)], vec![(210, circle)])
+        }),
+    );
+    add(
+        &mut source,
+        4,
+        ModelingOperation::Extrude(Extrude {
+            sketch_id: Uuid::from_u128(3),
+            extent: ExtrudeExtent::Symmetric { depth: 10.0 },
+            picked_mode: Some(ExtrudeMode::Subtract),
+            regions: RegionSelection::All,
+            faces: Vec::new(),
+        }),
+    );
+    Arc::new(source.build())
+}
+
 pub fn bounds(shape: &Shape) -> ([f64; 3], [f64; 3]) {
     shape.mesh().unwrap().vertices().iter().fold(
         ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]),
