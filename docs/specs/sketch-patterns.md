@@ -250,7 +250,8 @@ Toolbar: a `Pattern` group between Modify and Constrain with `Mirror`,
   way never deletes constraints or curves on the copies it would remove.
   A pick that changes a complete pattern frames the sketch like an opening
   dialog when the copies reach under a panel or out of the view, so a
-  Circular pattern about a far Center shows its copies at once.
+  Circular pattern about a far Center shows its copies at once. The end
+  of an Offset handle drag frames the same way, never the drag itself.
   Accept leaves one undo step. Cancel and Undo revert
   to the checkpoint, Esc stops the active field first and cancels next
   unless the dialog has changes.

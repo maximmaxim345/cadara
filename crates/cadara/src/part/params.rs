@@ -577,7 +577,7 @@ impl PartWorkspace {
         }
         if !dragging {
             self.value_drag_history = None;
-            self.offset_drag_start = None;
+            self.pattern_fit_pending |= self.offset_drag_start.take().is_some();
             self.end_selection_drag(cx);
             self.leave_zero(cx);
         }
