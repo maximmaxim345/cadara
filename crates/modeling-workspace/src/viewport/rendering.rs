@@ -893,6 +893,15 @@ impl RenderPipeline {
         );
         render_pass.set_bind_group(0, &self.sectioned_camera_bind_group, &[]);
         render_pass.set_bind_group(1, &self.front_depth.bind_group, &[]);
+        // The grid draws before the edges, so an edge lying on an axis covers it.
+        let draw_grid = |render_pass: &mut wgpu::RenderPass<'_>| {
+            if let Some((buffer, count)) = &self.grid {
+                render_pass.set_bind_group(0, &self.camera_bind_group, &[]);
+                render_pass.set_pipeline(&self.grid_pipeline);
+                render_pass.set_vertex_buffer(0, buffer.slice(..));
+                render_pass.draw(0..*count, 0..1);
+            }
+        };
         if let Some(mesh) = self.mesh.as_ref().filter(|_| mesh_drawable) {
             mesh.draw(&mut render_pass);
 
@@ -912,6 +921,7 @@ impl RenderPipeline {
                 render_pass.set_bind_group(1, &self.colors.hover.bind_group, &[]);
                 mesh.draw_spans(&mut render_pass, &self.hover_face_spans);
             }
+            draw_grid(&mut render_pass);
 
             // Edges: all in dark gray, then hovered/selected in accent color.
             let edges: Vec<&StrokeBuffer> = if self.cutting {
@@ -963,14 +973,11 @@ impl RenderPipeline {
                     &self.sectioned_camera_bind_group,
                 );
             }
+        } else {
+            draw_grid(&mut render_pass);
         }
         render_pass.set_bind_group(0, &self.camera_bind_group, &[]);
 
-        if let Some((buffer, count)) = &self.grid {
-            render_pass.set_pipeline(&self.grid_pipeline);
-            render_pass.set_vertex_buffer(0, buffer.slice(..));
-            render_pass.draw(0..*count, 0..1);
-        }
         if self.overlay.is_none() {
             self.draw_images(&mut render_pass);
             self.draw_ghosts(&mut render_pass);
