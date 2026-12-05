@@ -25,23 +25,26 @@ jobs:
         uses: actions/cache@v5
         with:
           path: |
-            ~/.cargo/bin/
             ~/.cargo/registry/index/
             ~/.cargo/registry/cache/
             ~/.cargo/git/db/
-            target/*
-            !target/opencascade-sys
+            target/debug/deps/
+            target/debug/build/
+            target/debug/.fingerprint/
           key: cargo-docs-${{ hashFiles('**/Cargo.lock') }}
           restore-keys: |
             cargo-docs-
+      - name: Name the OpenCASCADE build
+        id: occt
+        run: |
+          name=$(ci/occt-key.sh)
+          echo "name=$name" >> "$GITHUB_OUTPUT"
       - name: Load OpenCASCADE Cache
         uses: actions/cache/restore@v5
         with:
           path: |
             target/opencascade-sys/
-          key: occt-${{ runner.os }}-${{ hashFiles('crates/opencascade-sys/**') }}
-          restore-keys: |
-            occt-${{ runner.os }}-
+          key: occt-src-${{ runner.os }}-${{ steps.occt.outputs.name }}
       - name: Check documentation
         env:
           RUSTDOCFLAGS: -D warnings

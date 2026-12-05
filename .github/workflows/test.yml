@@ -33,33 +33,53 @@ jobs:
         uses: taiki-e/install-action@v2
         with:
           tool: cargo-nextest
+      - name: Name the OpenCASCADE build
+        id: occt
+        shell: bash
+        run: |
+          name=$(ci/occt-key.sh)
+          echo "name=$name" >> "$GITHUB_OUTPUT"
       - name: Cache Cargo
         uses: actions/cache@v5
         with:
           path: |
-            ~/.cargo/bin/
             ~/.cargo/registry/index/
             ~/.cargo/registry/cache/
             ~/.cargo/git/db/
-            target/*
-            !target/opencascade-sys
-          key: cargo-${{ runner.os }}-${{ matrix.toolchain }}-${{ hashFiles('**/Cargo.lock') }}
+            target/debug/deps/
+            target/debug/build/
+            target/debug/.fingerprint/
+          key: cargo-v3-${{ runner.os }}-${{ matrix.toolchain }}-${{ hashFiles('**/Cargo.lock') }}
           restore-keys: |
-            cargo-${{ runner.os }}-${{ matrix.toolchain }}-
-      - name: Cache OpenCASCADE
-        uses: actions/cache@v5
+            cargo-v3-${{ runner.os }}-${{ matrix.toolchain }}-
+      - name: Restore OpenCASCADE
+        id: occt-cache
+        uses: actions/cache/restore@v5
         with:
           path: |
             target/opencascade-sys/
-          key: occt-${{ runner.os }}-${{ hashFiles('crates/opencascade-sys/**') }}
-          restore-keys: |
-            occt-${{ runner.os }}-
+          key: occt-src-${{ runner.os }}-${{ steps.occt.outputs.name }}
       - name: Build
         run: cargo build --verbose --workspace --all-features
+      - name: Check for a finished OpenCASCADE build
+        id: occt-built
+        if: always()
+        shell: bash
+        run: if ls target/opencascade-sys/build-*/.built > /dev/null 2>&1; then echo built=true >> "$GITHUB_OUTPUT"; fi
+      - name: Save OpenCASCADE
+        if: always() && steps.occt-built.outputs.built == 'true' && steps.occt-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: |
+            target/opencascade-sys/
+          key: occt-src-${{ runner.os }}-${{ steps.occt.outputs.name }}
       - name: Run tests
         run: cargo nextest run --workspace --all-features --run-ignored all --profile ci
       - name: Run doc tests
         run: cargo test --workspace --doc --all-features
+      - name: Prune the cargo cache
+        shell: bash
+        run: ci/prune-target.sh
 
   test-wasm:
     runs-on: ubuntu-latest
@@ -76,26 +96,34 @@ jobs:
         uses: taiki-e/install-action@v2
         with:
           tool: cargo-make,wasm-pack
+      - name: Name the OpenCASCADE build
+        id: occt
+        run: |
+          name=$(ci/occt-key.sh wasm32-unknown-unknown)
+          echo "name=$name" >> "$GITHUB_OUTPUT"
       - name: Cache Cargo
         uses: actions/cache@v5
         with:
           path: |
-            ~/.cargo/bin/
             ~/.cargo/registry/index/
             ~/.cargo/registry/cache/
             ~/.cargo/git/db/
-            target/*
-            !target/opencascade-sys
-            !target/wasm-libcxx
-          key: cargo-wasm-v2-${{ runner.os }}-${{ hashFiles('**/Cargo.lock') }}
+            target/debug/deps/
+            target/debug/build/
+            target/debug/.fingerprint/
+            target/wasm32-unknown-unknown/debug/deps/
+            target/wasm32-unknown-unknown/debug/build/
+            target/wasm32-unknown-unknown/debug/.fingerprint/
+          key: cargo-wasm-v3-${{ runner.os }}-${{ hashFiles('**/Cargo.lock') }}
           restore-keys: |
-            cargo-wasm-v2-${{ runner.os }}-
-      - name: Cache OpenCASCADE
-        uses: actions/cache@v5
+            cargo-wasm-v3-${{ runner.os }}-
+      - name: Restore OpenCASCADE
+        id: occt-cache
+        uses: actions/cache/restore@v5
         with:
           path: |
             target/opencascade-sys/
-          key: occt-wasm-v2-${{ runner.os }}-${{ hashFiles('crates/opencascade-sys/**') }}
+          key: occt-src-${{ runner.os }}-clang22-${{ steps.occt.outputs.name }}
       - name: Install LLVM 22
         run: |
           wget https://apt.llvm.org/llvm.sh
@@ -103,5 +131,18 @@ jobs:
           sudo ./llvm.sh 22 all
       - name: Run WASM tests
         run: cargo make test-wasm
+      - name: Check for a finished OpenCASCADE build
+        id: occt-built
+        if: always()
+        run: if ls target/opencascade-sys/build-*/.built > /dev/null 2>&1; then echo built=true >> "$GITHUB_OUTPUT"; fi
+      - name: Save OpenCASCADE
+        if: always() && steps.occt-built.outputs.built == 'true' && steps.occt-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: |
+            target/opencascade-sys/
+          key: occt-src-${{ runner.os }}-clang22-${{ steps.occt.outputs.name }}
       - name: Build the web app
         run: cargo make build-wasm-dev
+      - name: Prune the cargo cache
+        run: ci/prune-target.sh
