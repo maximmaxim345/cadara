@@ -389,7 +389,7 @@ impl WorkspaceState {
         }
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(debug_driver)]
     pub fn debug_message(
         &mut self,
         mut lend: Lend<'_>,
@@ -406,7 +406,7 @@ impl WorkspaceState {
         }
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(debug_driver)]
     pub fn debug_dump(&self, show: Show<'_>, command: &str) -> Vec<String> {
         match self {
             Self::Part(part) => Workspace::debug_dump(part, &show.part(), command),
@@ -445,7 +445,7 @@ fn map_panels<'a, M: 'a>(
 }
 
 /// Pointer events of the workspaces, for events the debug driver replays.
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(debug_driver)]
 pub fn event(event: &iced::Event, status: iced::event::Status) -> Option<Message> {
     part::event(event, status).map(|m| Message::Workspace(WorkspaceMessage::Part(m)))
 }

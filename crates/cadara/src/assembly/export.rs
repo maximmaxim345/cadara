@@ -10,7 +10,7 @@ pub enum ExportMessage {
     Choose(Choices),
     Save,
     /// Writes to `path` without asking, with the open dialog's other choices.
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(debug_driver)]
     SaveTo(crate::export::Format, std::path::PathBuf),
     Close,
 }
@@ -39,7 +39,7 @@ impl AssemblyWorkspace {
                     crate::export::assembly_product(&self.cache, cx.view, self.data)
                 })
             }),
-            #[cfg(not(target_arch = "wasm32"))]
+            #[cfg(debug_driver)]
             ExportMessage::SaveTo(format, path) => {
                 let choices = Choices {
                     format,

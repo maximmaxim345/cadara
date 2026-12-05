@@ -1,7 +1,7 @@
 //! The Assembly workspace: places parts and joins them together.
 
 mod boundary;
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(debug_driver)]
 mod debug;
 mod dialogs;
 mod document;

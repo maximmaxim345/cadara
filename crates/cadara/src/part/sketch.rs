@@ -30,6 +30,7 @@ pub enum SketchMessage {
     /// A tool's keyboard shortcut, ignored unless the sketch tools show.
     ToolKey(SketchTool),
     /// Ends a running line chain, else the armed tool.
+    #[cfg_attr(not(debug_driver), allow(dead_code))]
     Done,
     /// A press on a tool's toolbar button: arms or disarms it, a double press locks it.
     ToolButton(SketchTool),
@@ -83,7 +84,7 @@ impl PartWorkspace {
             ConstraintMessage::SelectDimension(id) => return self.edit_dimension(cx, *id),
             ConstraintMessage::GrabDimension(id) => Self::grab_dimension(&cx.read(), *id),
             ConstraintMessage::ReleaseDimension => Self::release_dimension(&cx.read()),
-            #[cfg(not(target_arch = "wasm32"))]
+            #[cfg(debug_driver)]
             ConstraintMessage::MoveDimension(id, at) => Self::move_dimension(cx, *id, *at),
         }
         iced::Task::none()

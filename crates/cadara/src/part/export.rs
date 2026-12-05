@@ -31,7 +31,7 @@ pub enum ExportMessage {
     SetPartOnly(bool),
     Save,
     /// Writes to `path` without asking, with the open dialog's other choices.
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(debug_driver)]
     SaveTo(crate::export::Format, std::path::PathBuf),
     Close,
 }
@@ -62,7 +62,7 @@ impl PartWorkspace {
                     self.save_export(cx, &dialog);
                 }
             }
-            #[cfg(not(target_arch = "wasm32"))]
+            #[cfg(debug_driver)]
             ExportMessage::SaveTo(format, path) => {
                 let dialog = self.export.take().unwrap_or_else(|| ExportDialog {
                     choices: Choices::default(),

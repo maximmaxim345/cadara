@@ -2,7 +2,7 @@
 //! sketch tools, the Design tree and its panels.
 
 pub mod constraint_tool;
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(debug_driver)]
 pub mod debug;
 pub mod design_panel;
 pub mod dialogs;
@@ -38,7 +38,7 @@ pub mod view_controls;
 mod boundary;
 mod refresh;
 
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(debug_driver)]
 pub use boundary::event;
 pub use boundary::Message;
 

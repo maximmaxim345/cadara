@@ -280,7 +280,7 @@ pub fn shortcut(
 
 /// The analysis message a debug driver message names, shared by every workspace.
 /// Sections are counted from 0 in the order of `sections`.
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(debug_driver)]
 pub fn debug_message(name: &str, arg: &str, sections: &[SectionView]) -> Option<AnalysisMessage> {
     use modeling_module::operation::sketch::Plane;
     Some(match name {

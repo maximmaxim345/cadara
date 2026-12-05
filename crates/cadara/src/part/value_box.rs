@@ -4,7 +4,7 @@
 
 use crate::part::numbers::{Field, Number, NumberMessage, Unit};
 use crate::part::{Cx, Message, PartWorkspace, ViewCx};
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(debug_driver)]
 use modeling_module::operation::sketch_pattern::PatternValue;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use modeling_workspace::viewport::value_handle::ValueHandle;
@@ -98,7 +98,7 @@ impl PartWorkspace {
     }
 
     /// The box's center in the view and whether it is typed into, for the debug driver.
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(debug_driver)]
     pub(crate) fn value_box_at(&self, cx: &ViewCx<'_>) -> Option<(glam::Vec2, bool)> {
         let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
         let shown = Self::value_box_shown(cx, &state)?;
@@ -109,7 +109,7 @@ impl PartWorkspace {
     }
 
     /// The number that takes typing, where it shows ready and what is typed into, for the debug driver.
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(debug_driver)]
     pub(crate) fn typing_dump(&self, cx: &ViewCx<'_>) -> String {
         let ready = match self.ready_number(cx) {
             Some(number) if Self::box_number(cx) == Some(number) => "box",

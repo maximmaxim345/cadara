@@ -1,5 +1,6 @@
 //! File-driven UI automation for debugging, active only when the
-//! `CADARA_DEBUG_DRIVER` environment variable names a command file.
+//! `CADARA_DEBUG_DRIVER` environment variable names a command file. Native
+//! builds with debug assertions or the `debug-driver` feature compile it.
 //!
 //! Each tick the file is read, deleted, and its lines executed. Viewport
 //! lines inject synthetic mouse events through the real event path, `ui*`
@@ -26,6 +27,8 @@ impl DebugDriver {
     pub fn from_env() -> Option<Self> {
         let path = std::env::var("CADARA_DEBUG_DRIVER").ok()?;
         icara::system_keyboard::install(DebugKeyboard);
+        #[cfg(target_os = "macos")]
+        keep_awake();
         Some(Self {
             command_file: path.into(),
             pending: VecDeque::new(),
@@ -65,7 +68,7 @@ impl DebugDriver {
 /// Opts out of App Nap and timer coalescing, which delay the command file polls
 /// and screenshots of an idle app whose window is hidden.
 #[cfg(target_os = "macos")]
-pub fn keep_awake() {
+fn keep_awake() {
     use objc2_foundation::{NSActivityOptions, NSProcessInfo, NSString};
     let activity = NSProcessInfo::processInfo().beginActivityWithOptions_reason(
         NSActivityOptions::UserInitiatedAllowingIdleSystemSleep

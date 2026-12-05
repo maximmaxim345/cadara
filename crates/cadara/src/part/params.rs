@@ -1,6 +1,6 @@
 //! Parameter edits and pick sessions of the selected step.
 
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(debug_driver)]
 use crate::part::Message;
 use crate::part::{Cx, PartWorkspace, ViewCx};
 use workspace::Read;
@@ -55,7 +55,7 @@ pub enum PatternObjects {
 #[derive(Debug, Clone)]
 pub enum DraftMessage {
     AddStep(StepKind),
-    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    #[cfg_attr(not(debug_driver), allow(dead_code))]
     ValueInput(String),
     /// Makes the field the pick target, or stops picking when it already is.
     ActivateField(PickField),
@@ -473,7 +473,7 @@ impl PartWorkspace {
     }
 
     /// A `SetPlane(Face)` message when exactly one face is selected.
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(debug_driver)]
     pub(crate) fn picked_face_plane(cx: &ViewCx<'_>) -> Option<Message> {
         Some(Message::Draft(DraftMessage::SetPlane(
             crate::part::sketch_plane::face_plane(Self::picked_face_ref(cx)?),

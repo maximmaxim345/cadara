@@ -10,9 +10,9 @@ use std::sync::Arc;
 mod analysis;
 mod assembly;
 mod box_select;
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(debug_driver)]
 mod debug_commands;
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(debug_driver)]
 mod debug_driver;
 mod document_page;
 mod explorer;
@@ -101,7 +101,7 @@ struct App {
     sheet: layout::Sheet,
     gallery: Option<layout::Gallery>,
     /// File-driven UI automation, `None` outside debug sessions.
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(debug_driver)]
     debug: Option<debug_driver::DebugDriver>,
 }
 
@@ -119,7 +119,7 @@ enum Message {
     #[cfg(target_os = "macos")]
     Pinch(f32),
     /// Reads the debug driver's command file.
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(debug_driver)]
     DebugTick,
     /// Time passed or a frame was drawn for work waiting on it.
     Poll,
@@ -152,7 +152,7 @@ enum Message {
     /// Saves the archive of the project at this path, or downloads it in the browser.
     ExportProject(std::path::PathBuf),
     /// Writes the archive of the project at the first path to the second without asking.
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(debug_driver)]
     ExportProjectTo(std::path::PathBuf, std::path::PathBuf),
     /// Name and bytes of the `.cadara` archive picked in the browser.
     #[cfg(target_arch = "wasm32")]
@@ -179,7 +179,7 @@ enum Message {
     Sheet(layout::SheetMessage),
     WindowResized(iced::Size),
     /// Keeps the pages clear of these edges as if a notch covered them, from the debug driver.
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(debug_driver)]
     SafeArea(iced::Padding),
     /// The system keyboard edited a text field.
     #[cfg(target_arch = "wasm32")]
@@ -189,7 +189,7 @@ enum Message {
     PageHidden,
     Undo,
     Redo,
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(debug_driver)]
     DebugWriteShot(iced::window::Screenshot, String),
 }
 
@@ -252,16 +252,12 @@ impl App {
             panels_shown: true,
             sheet: layout::Sheet::default(),
             gallery: None,
-            #[cfg(not(target_arch = "wasm32"))]
+            #[cfg(debug_driver)]
             debug: debug_driver::DebugDriver::from_env(),
         };
         app.set_density(|d| d.forced = library_state.touch_density);
         if let Some(reset) = state_reset {
             app.report_file_error(reset.to_string());
-        }
-        #[cfg(target_os = "macos")]
-        if app.debug.is_some() {
-            debug_driver::keep_awake();
         }
         app.rescan();
         app
@@ -294,7 +290,7 @@ impl App {
 
     fn handle(&mut self, message: Message) -> iced::Task<Message> {
         match message {
-            #[cfg(not(target_arch = "wasm32"))]
+            #[cfg(debug_driver)]
             Message::DebugTick => return self.run_debug_commands(),
             Message::Poll | Message::ViewportChanged => {}
             Message::Touched => self.set_density(|d| d.touched = true),
@@ -308,7 +304,7 @@ impl App {
             Message::DialogShown => self.dialog_shown(),
             Message::Sheet(message) => self.sheet.update(self.page(), message),
             Message::WindowResized(size) => self.resize_window(size),
-            #[cfg(not(target_arch = "wasm32"))]
+            #[cfg(debug_driver)]
             Message::SafeArea(safe_area) => self.set_safe_area(safe_area),
             #[cfg(target_arch = "wasm32")]
             Message::KeyboardEdited => {}
@@ -368,7 +364,7 @@ impl App {
                     ui::download::offer(&file_name, &bytes);
                 }
             }
-            #[cfg(not(target_arch = "wasm32"))]
+            #[cfg(debug_driver)]
             Message::ExportProjectTo(path, target) => self.export_project_to(&path, &target),
             #[cfg(target_arch = "wasm32")]
             Message::StepPicked(path, folder, Some((name, bytes))) => {
@@ -387,7 +383,7 @@ impl App {
             Message::Undo | Message::Redo => {
                 self.route_undo_redo(matches!(message, Message::Undo));
             }
-            #[cfg(not(target_arch = "wasm32"))]
+            #[cfg(debug_driver)]
             Message::DebugWriteShot(shot, path) => {
                 debug_driver::write_raw_screenshot(&shot, &path);
             }
@@ -400,7 +396,7 @@ impl App {
             home::ActiveTab::Projects => self.home_page(),
             home::ActiveTab::Document => self.document_page(),
         });
-        #[cfg(not(target_arch = "wasm32"))]
+        #[cfg(debug_driver)]
         if let Some(debug) = &self.debug {
             return debug_driver::inject(
                 content,
@@ -443,7 +439,7 @@ impl App {
         }
         #[cfg(target_os = "macos")]
         subscriptions.push(native_pinch::subscription().map(Message::Pinch));
-        #[cfg(not(target_arch = "wasm32"))]
+        #[cfg(debug_driver)]
         subscriptions.extend(
             self.debug
                 .as_ref()
@@ -502,7 +498,8 @@ fn run_app() {
         .chain(icara::theme::SANS_FONTS)
         .chain([icara::theme::SYMBOL_FONT])
         .fold(app, iced::Application::font);
-    let background = std::env::var_os("CADARA_DEBUG_DRIVER").is_some()
+    let background = cfg!(debug_driver)
+        && std::env::var_os("CADARA_DEBUG_DRIVER").is_some()
         && std::env::var_os("CADARA_BACKGROUND").is_some();
     app.title("CADara")
         .window(iced::window::Settings {

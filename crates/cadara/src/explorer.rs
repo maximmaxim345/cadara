@@ -31,7 +31,7 @@ pub enum ExplorerMessage {
     NewDocument(FolderPath, Kind),
     ImportStep(FolderPath),
     StartNewFolder(FolderPath),
-    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    #[cfg_attr(not(debug_driver), allow(dead_code))]
     CreateFolder(FolderPath, String),
     OpenFolder(DocPath),
     StartRename(Item),

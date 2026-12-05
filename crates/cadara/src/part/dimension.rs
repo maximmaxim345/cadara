@@ -13,10 +13,10 @@ use modeling_module::operation::sketch_solve::{driving_changes, implied, solve_t
 use modeling_module::operation::Operation;
 use modeling_module::session_data::{ConstraintKind, SketchTool};
 use modeling_workspace::viewport::dimension_layout::{self, DimensionDrag, Placed};
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(debug_driver)]
 use modeling_workspace::viewport::picking::screen_ray;
 use modeling_workspace::viewport::ruler::{self, Measure, Ruler};
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(debug_driver)]
 use modeling_workspace::viewport::sketch_mode::cursor_on_plane;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use sketch_solver::SolveStatus;
@@ -463,7 +463,7 @@ impl PartWorkspace {
     }
 
     /// Leaves the value of dimension `id` under window point `at`, as one undo step.
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(debug_driver)]
     pub(crate) fn move_dimension(cx: &mut Cx<'_>, id: Uuid, at: iced::Point) {
         let Some((step_id, sketch)) =
             Self::active_sketch(&cx.read()).filter(|(i, _)| Self::drafting(&cx.read(), *i))

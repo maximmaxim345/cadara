@@ -43,7 +43,7 @@ impl SizeClass {
         }
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(debug_driver)]
     pub const fn label(self) -> &'static str {
         match self {
             Self::Wide => "wide",
@@ -424,7 +424,7 @@ impl App {
     }
 
     /// Keeps the pages clear of `safe_area`, which the debug driver sets in place of a notch.
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(debug_driver)]
     pub(crate) fn set_safe_area(&mut self, safe_area: iced::Padding) {
         let old = self.safe_area;
         let window = self.density.window;
@@ -482,13 +482,13 @@ impl App {
     }
 
     /// Forgets the touch of this session, as if no finger touched the window yet.
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(debug_driver)]
     pub(crate) fn forget_touch(&mut self) {
         TOUCHED.store(false, Ordering::Relaxed);
         self.set_density(|d| d.touched = false);
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(debug_driver)]
     pub(crate) fn debug_dump_layout(&self) {
         let window = self.density.window;
         let orientation = if window.width > window.height {

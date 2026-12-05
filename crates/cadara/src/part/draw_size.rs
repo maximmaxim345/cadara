@@ -527,7 +527,7 @@ impl PartWorkspace {
     }
 
     /// The sizes of the shape following the cursor and what is typed, for the debug driver.
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(debug_driver)]
     pub(crate) fn draw_size_dump(&self, cx: &ViewCx<'_>) -> String {
         let typed = Self::held_sizes(cx);
         let live = Self::live_sizes(cx);

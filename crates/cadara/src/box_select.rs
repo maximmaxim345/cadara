@@ -76,7 +76,7 @@ pub fn waiting(viewport: &viewport::Viewport) -> bool {
 }
 
 /// The box state of `state` for the debug driver's `dump`.
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(debug_driver)]
 pub fn dump(state: &ModelingViewportState) -> String {
     let now = iced::time::Instant::now();
     let drag = state.box_drag.as_ref().map(|drag| {

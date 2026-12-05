@@ -1007,7 +1007,7 @@ impl Workspace for AssemblyWorkspace {
         Ok(())
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(debug_driver)]
     fn debug_message(
         &mut self,
         cx: &mut Cx<'_>,
@@ -1018,7 +1018,7 @@ impl Workspace for AssemblyWorkspace {
         Some(self.handle(cx, message))
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(debug_driver)]
     fn debug_dump(&self, cx: &ViewCx<'_>, command: &str) -> Vec<String> {
         self.debug_lines(cx, command)
     }

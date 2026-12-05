@@ -11,6 +11,10 @@ categories.workspace = true
 keywords.workspace = true
 publish = false
 
+[features]
+# Keeps the debug driver in builds without debug assertions, such as `--release`.
+debug-driver = []
+
 [dependencies]
 iced = { workspace = true, features = ["fira-sans"] }
 tracing-subscriber.workspace = true

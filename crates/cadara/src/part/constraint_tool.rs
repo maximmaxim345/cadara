@@ -182,7 +182,7 @@ pub enum ConstraintMessage {
     /// A release over a dimension's pill, which opens it when the viewport saw the release before the press.
     ReleaseDimension,
     /// Leaves a dimension's value at a window point, like a drag of its pill.
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(debug_driver)]
     MoveDimension(Uuid, iced::Point),
     SelectConstraint(Uuid),
     /// Makes the selected automatic constraint a user one.

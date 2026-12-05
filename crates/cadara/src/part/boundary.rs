@@ -432,7 +432,7 @@ impl Workspace for PartWorkspace {
         Ok(())
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(debug_driver)]
     fn debug_message(
         &mut self,
         cx: &mut Cx<'_>,
@@ -442,7 +442,7 @@ impl Workspace for PartWorkspace {
         self.run_debug_message(cx, name, arg)
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(debug_driver)]
     fn debug_dump(&self, cx: &ViewCx<'_>, command: &str) -> Vec<String> {
         self.debug_lines(cx, command)
     }
