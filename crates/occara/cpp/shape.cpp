@@ -942,20 +942,6 @@ bool Face::cylinder_radius(Standard_Real &radius) const {
   return true;
 }
 
-bool Face::cylinder_axis(geom::Axis &axis) const {
-  const BRepAdaptor_Surface surface(face);
-  if (surface.GetType() != GeomAbs_Cylinder) {
-    return false;
-  }
-  const gp_Ax3 position = surface.Cylinder().Position();
-  const Standard_Real middle =
-      (surface.FirstVParameter() + surface.LastVParameter()) / 2.0;
-  const gp_Pnt center =
-      position.Location().Translated(gp_Vec(position.Direction()) * middle);
-  axis = geom::Axis{gp_Ax1(center, position.Direction())};
-  return true;
-}
-
 bool Face::revolution_axis(geom::Axis &axis) const {
   const BRepAdaptor_Surface surface(face);
   const Standard_Real middle =

@@ -1376,13 +1376,6 @@ impl Face {
         logged(ffi::Face_cylinder_radius(&self.0, &mut radius))?.then_some(radius)
     }
 
-    /// The axis of a cylindrical face through the middle of the face's extent along it, `None` for other surfaces.
-    #[must_use]
-    pub fn cylinder_axis(&self) -> Option<geom::Axis> {
-        let axis = logged(ffi::Face_cylinder_axis(&self.0))?;
-        (!axis.is_null()).then(|| geom::Axis(axis))
-    }
-
     /// The axis of a cylindrical or conical face through the middle of the face's extent along it, `None` for other surfaces.
     #[must_use]
     pub fn revolution_axis(&self) -> Option<geom::Axis> {

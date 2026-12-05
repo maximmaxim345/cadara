@@ -843,14 +843,6 @@ inline bool Face_cylinder_radius(const Face& f, Standard_Real& radius) {
     return f.cylinder_radius(radius);
 }
 
-inline std::unique_ptr<geom::Axis> Face_cylinder_axis(const Face& f) {
-    geom::Axis axis;
-    if (!f.cylinder_axis(axis)) {
-        return nullptr;
-    }
-    return std::make_unique<geom::Axis>(axis);
-}
-
 inline std::unique_ptr<geom::Axis> Face_revolution_axis(const Face& f) {
     geom::Axis axis;
     if (!f.revolution_axis(axis)) {

@@ -199,8 +199,6 @@ struct Face {
   bool contains_point(const geom::Point &point) const;
   bool is_reversed() const;
   bool cylinder_radius(Standard_Real &radius) const;
-  // The cylinder axis through the middle of the face's extent along it.
-  bool cylinder_axis(geom::Axis &axis) const;
   // The axis of a cylindrical or conical face through the middle of the face's extent along it.
   bool revolution_axis(geom::Axis &axis) const;
   bool outer_wire(Wire &wire) const;
