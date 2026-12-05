@@ -559,6 +559,7 @@ impl PartWorkspace {
     }
 
     /// Routes clicked sketch geometry to the active field. Runs after every message.
+    #[allow(clippy::too_many_lines)]
     pub(crate) fn apply_pattern_picks(&mut self, cx: &mut Cx<'_>) {
         if Self::pattern_draft(&cx.read()).is_some()
             && Self::session(&cx.read())
@@ -595,6 +596,14 @@ impl PartWorkspace {
                 }
             });
             if !toggled {
+                if let Some(edit) = Self::pattern_draft(&cx.read()).filter(|edit| {
+                    edit.pattern
+                        .region_curves(&sketch, &profile, &boundary)
+                        .is_empty()
+                        && boundary.iter().any(|key| sketch.is_projected(key.entity))
+                }) {
+                    self.notify(projected_refusal(&edit.pattern));
+                }
                 self.blink_prompt();
             }
         }
@@ -1329,6 +1338,16 @@ fn branches(sketch: &Sketch, pattern: &SketchPattern) -> bool {
         .any(|a| ends.iter().filter(|b| a.distance(**b) <= 1e-6).count() > 2)
 }
 
+/// Why a pattern takes no projected edge, and what to do instead.
+fn projected_refusal(pattern: &SketchPattern) -> String {
+    let verb = if matches!(pattern.kind, PatternKind::Offset { .. }) {
+        "offset"
+    } else {
+        "copied"
+    };
+    format!("Projected edges can't be {verb}. Draw curves over them and pick those.")
+}
+
 /// What a click fills `field` with: curves to copy, or a line or point outside the pattern.
 /// A refused line of the right kind carries the reason to show.
 fn taken_pick(
@@ -1352,6 +1371,9 @@ fn taken_pick(
                     "{} can't be copied. Take control of it in its dialog first.",
                     crate::part::sketch_polygons::polygon_name(sketch, polygon)
                 )));
+            }
+            if sketch.is_projected(target) && !pattern.can_copy(sketch, target) {
+                return Err(Some(projected_refusal(pattern)));
             }
             pattern.can_copy(sketch, target)
         }
