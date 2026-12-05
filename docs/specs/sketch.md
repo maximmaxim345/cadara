@@ -464,6 +464,11 @@ Extrude flow B, tool first:
   holds both edges' ends, unless a constraint or pattern already holds an
   edge's own end there. Deleting that point deletes only the projection it
   came with.
+- A projection whose model edge or vertex an earlier step no longer makes
+  draws nothing. The sketch dialog's status block names how many are lost,
+  and its Delete removes them with their constraints as one undo step.
+  Projections lost because their step is suppressed show one line naming
+  that step, without Delete, since unsuppressing brings them back.
 - Dimension and the Constrain tools pick model vertices and edges the same
   way, like Fusion: after the sketch's own points, curves and origin and
   before its axes, only what the armed constraint can take, and while a

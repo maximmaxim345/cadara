@@ -315,6 +315,9 @@ checkbox (`msg snap` / `msg snap:off`, kept for the session) turns snapping
 off for drawing and point drags, like holding Cmd (`hold cmd`, `hold ctrl`
 off macOS).
 
+`msg deletelost` presses Delete on the open sketch's line for its lost
+projections, removing them with their constraints as one draft step.
+
 `msg tool:project` (or key `p`) arms Project: clicking a model edge projects
 it into the active sketch, a planar face all its edge loops. It stays armed
 until Esc.

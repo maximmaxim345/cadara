@@ -1262,7 +1262,10 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   found again by its point or its curves (`Profile::covered_by`) warns with
   Pick again and Looks right, which keeps the pick and its names and stores
   the regions it covers now, so the warning returns only when they change.
-  Each Looks right keeps the picks of its own warning. A step reading a
+  Each Looks right keeps the picks of its own warning. The sketch dialog
+  folds its lost projections into one error whose Delete removes them and
+  their constraints as one draft step, and those of a suppressed step into
+  one line naming it, without Delete. A step reading a
   sketch with errors (its profile, path, sections or a line it turns about
   or moves along, `ModelingOperation::read_sketches`) warns, naming
   the sketch ("Sketch 3 has errors, so Extrude 4 may be wrong."), and one
