@@ -386,8 +386,10 @@ message:
 - `crates/cadara/tests/baselines.rs`: the two user test files, tester B's
   hinge project with and without joint limits (`tester-b-limits`), tester
   A's final project, the example project a fresh
-  library gets and a sweep along curves picked one by one out of order
-  (`tests/data/baselines/`) read
+  library gets, a sweep along curves picked one by one out of order and a
+  pin seated in its hole and a bushing on the pin by cylinder end snaps
+  (`pin-in-hole`), all in
+  `tests/data/baselines/`, read
   as Import reads them and build every step of every part (error, warnings,
   bodies, solids, faces, edges, vertices, volume, bounds) and every
   assembly's placements and joint errors as recorded, and tester A's Jar

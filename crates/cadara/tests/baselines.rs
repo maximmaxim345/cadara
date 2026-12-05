@@ -385,3 +385,8 @@ fn example_project_builds_as_recorded() {
 fn sweep_along_single_curves_builds_as_recorded() {
     check("sweep-chain");
 }
+
+#[test]
+fn pin_seated_by_cylinder_ends_builds_as_recorded() {
+    check("pin-in-hole");
+}
