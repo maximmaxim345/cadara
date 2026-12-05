@@ -378,7 +378,7 @@ fn found_again(built: &BuiltModel) -> bool {
     built
         .warnings
         .iter()
-        .any(|w| w.step == Uuid::from_u128(EXTRUDE_STEP) && w.message.contains("found again"))
+        .any(|w| w.step == Uuid::from_u128(EXTRUDE_STEP) && w.message.contains("region changed"))
 }
 
 #[test]

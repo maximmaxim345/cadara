@@ -472,7 +472,7 @@
           "vertices": 59,
           "volume": 144352.95357265192,
           "warnings": [
-            "A picked region changed and was found again, check it."
+            "A picked region changed, so the shape may be wrong. Check it."
           ]
         },
         {
