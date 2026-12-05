@@ -101,6 +101,25 @@ fn a_model_a_replica_built_names_like_one_built_here() {
 }
 
 #[test]
+fn an_undo_while_the_replica_builds_keeps_the_model_from_before_the_edit() {
+    let mut f = Fixture::new();
+    let part = f.part(0.0).1;
+    let (wire, cache) = remote();
+    let before = f.view();
+    let _ = cache.shown_ready(&before, part).unwrap();
+    f.cube(part, 3.0, 3);
+    let _ = cache.shown_ready(&f.view(), part).unwrap();
+    let undone = Arc::new((*before).clone());
+    let _ = cache.shown_ready(&undone, part).unwrap();
+
+    serve(&f, &wire, &mut Replica::new(|_| {}), &cache);
+
+    let shown = cache.shown_ready(&undone, part).unwrap();
+    assert_eq!(shown.model().bodies.len(), 1);
+    assert!(wire.sent.lock().unwrap().is_empty());
+}
+
+#[test]
 fn an_abandoned_replica_leaves_the_builds_to_the_page() {
     let mut f = Fixture::new();
     let part = f.part(0.0).1;

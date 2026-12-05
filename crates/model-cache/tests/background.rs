@@ -79,6 +79,25 @@ fn a_build_left_running_shows_the_last_model_until_it_lands() {
 }
 
 #[test]
+fn an_undo_while_a_build_runs_keeps_the_model_from_before_the_edit() {
+    let mut f = Fixture::new();
+    let part = f.part(0.0).1;
+    let (queue, cache) = queued();
+    let before = f.view();
+    let _ = cache.shown_ready(&before, part).unwrap();
+    f.cube(part, 3.0, 3);
+    let _ = cache.shown_ready(&f.view(), part).unwrap();
+    let undone = Arc::new((*before).clone());
+    let _ = cache.shown_ready(&undone, part).unwrap();
+
+    queue.run();
+
+    let shown = cache.shown_ready(&undone, part).unwrap();
+    assert_eq!(shown.model().bodies.len(), 1);
+    assert!(!cache.building(part));
+}
+
+#[test]
 fn a_stand_in_keeps_no_tracked_cache_valid() {
     let mut f = Fixture::new();
     let part = f.part(0.0).1;
