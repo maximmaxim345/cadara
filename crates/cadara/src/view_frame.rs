@@ -425,21 +425,33 @@ pub fn suggestion_bar_cover(
         height: height / view.height,
     };
     if layout.bottom > 0.0 {
-        let (left, sheet) = match layout.dialog {
-            DialogPlace::Bottom { .. } => (0.0, dialog_height.unwrap_or_default()),
-            DialogPlace::Side { width, .. } => (width, 0.0),
-            DialogPlace::Float { .. } | DialogPlace::Chip { .. } => (0.0, 0.0),
-        };
         let height = layout.bottom + bar_above_buttons(layout, dialog_height.is_some());
-        return fraction(
-            left,
-            bounds.height - sheet - height,
-            bounds.width - left,
-            height,
-        );
+        return bottom_band(viewport, layout, dialog_height, height);
     }
     let bar = suggestion_bar_place(bounds, layout, dialog_height.is_some());
     fraction(bar.x, bar.y, bar.width, bar.height)
+}
+
+/// A band `height` tall along the bottom of the view beside a dialog of `dialog_height`, in fractions of the view's size.
+fn bottom_band(
+    viewport: &viewport::Viewport,
+    layout: &workspace::Layout,
+    dialog_height: Option<f32>,
+    height: f32,
+) -> iced::Rectangle {
+    let (view, safe) = (viewport.bounds(), layout.safe_area);
+    let bounds = safe_size(viewport, layout);
+    let (left, sheet) = match layout.dialog {
+        DialogPlace::Bottom { .. } => (0.0, dialog_height.unwrap_or_default()),
+        DialogPlace::Side { width, .. } => (width, 0.0),
+        DialogPlace::Float { .. } | DialogPlace::Chip { .. } => (0.0, 0.0),
+    };
+    iced::Rectangle {
+        x: (safe.left + left) / view.width,
+        y: (safe.top + bounds.height - sheet - height) / view.height,
+        width: (bounds.width - left) / view.width,
+        height: height / view.height,
+    }
 }
 
 /// Asks the viewport to pan the scene out from under the panels and the suggestion bar of a
@@ -616,7 +628,7 @@ pub fn drag_label<'a, M: 'a>(
 /// Gap between a value box and a panel it moves out from under.
 const COVER_GAP_PX: f32 = 8.0;
 
-/// The panels and the suggestion bar a value box keeps clear of, in the window's pixels.
+/// The panels and floating buttons over the view a value box keeps clear of, in the window's pixels.
 pub fn box_covers(
     viewport: &viewport::Viewport,
     layout: &workspace::Layout,
@@ -624,7 +636,14 @@ pub fn box_covers(
 ) -> Vec<(glam::Vec2, glam::Vec2)> {
     let bounds = viewport.bounds();
     let mut covers = covers(viewport, layout, dialog_height);
-    covers.push(suggestion_bar_cover(viewport, layout, Some(dialog_height)));
+    if layout.bottom > 0.0 {
+        covers.push(bottom_band(
+            viewport,
+            layout,
+            Some(dialog_height),
+            layout.bottom,
+        ));
+    }
     covers
         .into_iter()
         .map(|f| {

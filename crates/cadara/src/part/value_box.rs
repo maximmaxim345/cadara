@@ -70,7 +70,7 @@ impl PartWorkspace {
         })
     }
 
-    /// Where the box's center sits in the view: beside the handle's tip, above a dragging finger, below the header.
+    /// Where the box's center sits in the view: beside the handle's tip clear of the panels, or above a dragging finger.
     fn value_box_center(
         cx: &ViewCx<'_>,
         state: &ModelingViewportState,
@@ -82,18 +82,22 @@ impl PartWorkspace {
                 .handle
                 .tip_on_screen(shown.value, &state.camera, local(bounds))?;
         let half = glam::Vec2::new(icara::VALUE_BOX_WIDTH, icara::VALUE_BOX_HEIGHT) / 2.0;
-        let center = shown.finger.map_or_else(
-            || {
-                let side = glam::Vec2::new(-direction.y, direction.x);
-                let reach = TIP_GAP_PX + side.abs().dot(half);
-                tip + direction * ALONG_PX + side * reach
-            },
-            |finger| glam::Vec2::new(finger.x, finger.y - ABOVE_FINGER_PX),
-        );
         let low = half + glam::Vec2::new(0.0, state.top_inset);
-        Some(center.clamp(
-            low,
-            (glam::Vec2::new(bounds.width, bounds.height) - half).max(low),
+        let high = (glam::Vec2::new(bounds.width, bounds.height) - half).max(low);
+        if let Some(finger) = shown.finger {
+            return Some(glam::Vec2::new(finger.x, finger.y - ABOVE_FINGER_PX).clamp(low, high));
+        }
+        let side = glam::Vec2::new(-direction.y, direction.x);
+        let beside = side * (TIP_GAP_PX + side.abs().dot(half));
+        let spots = [1.0, -1.0].map(|s| (tip + direction * ALONG_PX + beside * s).clamp(low, high));
+        let origin = glam::Vec2::new(bounds.x, bounds.y);
+        let covers: Vec<_> =
+            crate::view_frame::box_covers(cx.viewport, &cx.layout, cx.shared.dialog_height)
+                .into_iter()
+                .map(|(min, max)| (min - origin, max - origin))
+                .collect();
+        Some(crate::view_frame::clear_spot(
+            spots, half, &covers, low, high,
         ))
     }
 

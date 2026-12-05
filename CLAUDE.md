@@ -1113,8 +1113,8 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   sign, live while the arrow drags, and takes typing like a step's value
   box: a click opens it, a digit typed while Offset takes typing types
   into it, Enter or a press outside keeps the value, Esc puts it back. It
-  keeps clear of the panels framing counts (`view_frame::covers` and the
-  suggestion bar's), on the arrow's other side or the nearest clear spot. The
+  keeps clear of the panels framing counts and the floating buttons
+  (`view_frame::box_covers`), on the arrow's other side or the nearest clear spot. The
   chip of the part the build moves says "moves", and that part is outlined
   in `ACCENT`. Switching the axis carries the offset over to the new axis.
   Under Angle, `Limits` has a checkbox per limit of the motion (Minimum
@@ -1231,7 +1231,8 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   selection, a press and release in place is a plain click. A draft's own
   knob released at zero keeps the size it had last.
 - Every drag handle of a draft has a value box beside its tip
-  (`part/value_box.rs`) with the number's label, value and unit. A
+  (`part/value_box.rs`) with the number's label, value and unit, kept
+  clear of the panels and floating buttons like the Joint's Offset box. A
   click types into it, Enter or a click outside keeps the value, Esc puts
   the old one back. A kept value that changed the number moves the view
   only when what the draft adds or removes (`DrawnPoints::changed`)
