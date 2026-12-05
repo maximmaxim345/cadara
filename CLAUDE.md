@@ -1083,7 +1083,10 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   `+ Insert` that a second part joins them) and its joints in `Joints` (hover shows
   both snaps and outlines both parts, double-click edits, a press selects
   the row until a press outside the rows, a view selection or Esc, and
-  Delete then deletes the joint as one undo step). An instance not renamed shows its source's
+  Delete then deletes the joint as one undo step, and a snap repaired or
+  found by its position draws a warning mark, "Snap 1 was found by its
+  position, check it." as its tip and in the Joint dialog with Pick again,
+  until that snap is picked again). An instance not renamed shows its source's
   name, numbered from its second placement ("Leg 2", "Untitled 1 (2)"),
   and keeps its number when others go, like Fusion. Insert (I) opens
   the picker of the assembly's own parts ("In this assembly") and the
