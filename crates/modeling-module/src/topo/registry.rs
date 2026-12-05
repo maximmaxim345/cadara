@@ -473,41 +473,96 @@ impl NameRegistry {
     /// turn that into a step error rather than picking arbitrarily.
     #[must_use]
     pub fn resolve_all(&self, r: &TopoRef) -> Vec<&Shape> {
+        self.resolution(r).0
+    }
+
+    /// Whether `r` resolves by its fingerprint to another subshape than its index or neighbors pick.
+    #[must_use]
+    pub fn found_by_fingerprint(&self, r: &TopoRef) -> bool {
+        self.resolution(r).1
+    }
+
+    /// What `r` resolves to, and whether its fingerprint chose it over its index or neighbors.
+    fn resolution(&self, r: &TopoRef) -> (Vec<&Shape>, bool) {
         let live = self.resolve_or_twins(&r.name);
         if live.is_empty() {
-            return self.repair(r).into_iter().collect();
+            return (self.repair(r).into_iter().collect(), false);
         }
-        match r.selector {
-            RefSelector::All => live.iter().map(|l| &l.shape).collect(),
+        let chosen = match r.selector {
+            RefSelector::All => return (live.iter().map(|l| &l.shape).collect(), false),
             RefSelector::Fragment { index } => {
-                let mut sorted = live;
-                sorted.sort_by_key(|a| a.fingerprint);
-                sorted
-                    .get(index as usize)
-                    .map_or_default(|l| vec![&l.shape])
+                let mut sorted = live.clone();
+                sorted.sort_by_key(|l| l.fingerprint);
+                sorted.get(index as usize).map(|l| &l.shape)
             }
             RefSelector::Single => {
                 if let [only] = live.as_slice() {
-                    return vec![&only.shape];
+                    Some(&only.shape)
+                } else {
+                    let scores: Vec<usize> = live
+                        .iter()
+                        .map(|c| self.adjacency_score(&c.shape, &r.adjacency))
+                        .collect();
+                    let max = scores.iter().copied().max().unwrap_or(0);
+                    let best: Vec<&LiveSubshape> = live
+                        .iter()
+                        .zip(&scores)
+                        .filter(|(_, s)| **s == max)
+                        .map(|(l, _)| *l)
+                        .collect();
+                    if let [only] = best.as_slice() {
+                        Some(&only.shape)
+                    } else {
+                        pick_by_fingerprint(&best, &r.fingerprint)
+                    }
                 }
-                let scores: Vec<usize> = live
-                    .iter()
-                    .map(|c| self.adjacency_score(&c.shape, &r.adjacency))
-                    .collect();
-                let max = scores.iter().copied().max().unwrap_or(0);
-                let best: Vec<&LiveSubshape> = live
-                    .iter()
-                    .zip(&scores)
-                    .filter(|(_, s)| **s == max)
-                    .map(|(l, _)| *l)
-                    .collect();
-                if let [only] = best.as_slice() {
-                    return vec![&only.shape];
-                }
-                pick_by_fingerprint(&best, &r.fingerprint)
-                    .into_iter()
-                    .collect()
             }
+        };
+        let chosen_matches = live.iter().any(|l| {
+            l.fingerprint.matches(&r.fingerprint) && chosen.is_some_and(|c| c.is_same(&l.shape))
+        });
+        let renumbered = (r.name.holds_order_index()
+            || matches!(r.selector, RefSelector::Fragment { .. }))
+            && !chosen_matches;
+        renumbered
+            .then(|| self.matching_alike(&r.name, &r.fingerprint))
+            .flatten()
+            .map_or_else(
+                || (chosen.into_iter().collect(), false),
+                |found| {
+                    let moved = chosen.is_none_or(|c| !c.is_same(&found.shape));
+                    (vec![&found.shape], moved)
+                },
+            )
+    }
+
+    /// The one live subshape of `name`, its twins or the names numbered alike whose fingerprint matches `fingerprint`.
+    #[must_use]
+    pub fn matching_alike(
+        &self,
+        name: &TopoName,
+        fingerprint: &Fingerprint,
+    ) -> Option<&LiveSubshape> {
+        let ordered = name.holds_order_index();
+        let alike = self
+            .entries
+            .iter()
+            .filter(|(other, _)| ordered && other.alike_but_order(name))
+            .flat_map(|(_, live)| live);
+        let mut found: Vec<&LiveSubshape> = Vec::new();
+        for l in self
+            .resolve_or_twins(name)
+            .into_iter()
+            .chain(alike)
+            .filter(|l| l.fingerprint.matches(fingerprint))
+        {
+            if found.iter().all(|f| !f.shape.is_same(&l.shape)) {
+                found.push(l);
+            }
+        }
+        match found.as_slice() {
+            [only] => Some(only),
+            _ => None,
         }
     }
 

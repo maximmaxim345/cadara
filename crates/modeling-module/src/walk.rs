@@ -547,7 +547,7 @@ impl<'a> WalkState<'a> {
     }
 
     /// Fails `step` with its input error and warns about picks repaired from
-    /// their neighbors, `false` when the step can't be applied.
+    /// their neighbors or position, `false` when the step can't be applied.
     fn check(&mut self, (step, error): &(Cow<'_, Step>, Option<InputError>)) -> bool {
         if let Some(error) = error {
             self.fail(step.id, error.clone());
@@ -555,33 +555,51 @@ impl<'a> WalkState<'a> {
                 return false;
             }
         }
-        let repaired: Vec<&TopoRef> = step
-            .operation
-            .topo_references()
-            .into_iter()
+        let references = step.operation.topo_references();
+        let repaired: Vec<&TopoRef> = references
+            .iter()
+            .copied()
             .filter(|r| self.names.repaired_by_neighbors(r))
             .collect();
         if !repaired.is_empty() {
-            let replacements: Vec<(TopoRef, TopoRef)> = repaired
-                .into_iter()
-                .filter_map(|r| {
-                    let live = self.names.resolve_single(r)?;
-                    Some((r.clone(), self.names.reference(live, &self.body)?))
-                })
-                .collect();
-            self.warnings.push(StepWarning {
-                step: step.id,
-                message: "A pick was repaired from its neighbors, check it.".into(),
-                accept: (!replacements.is_empty()).then(|| {
-                    ModelingTransaction::ReplaceReferences {
-                        step_id: step.id,
-                        replacements,
-                    }
-                }),
-                pick_again: None,
-            });
+            self.warn_of_repair(step, &repaired, "neighbors", None);
+        }
+        let found: Vec<&TopoRef> = references
+            .iter()
+            .copied()
+            .filter(|r| self.names.found_by_fingerprint(r))
+            .collect();
+        if let Some(first) = found.first() {
+            let pick_again = step.operation.pick_again(first);
+            self.warn_of_repair(step, &found, "position", pick_again);
         }
         true
+    }
+
+    /// Warns that `step` resolved `repaired` from their `by`, with Looks right storing what they resolve to now.
+    fn warn_of_repair(
+        &mut self,
+        step: &Step,
+        repaired: &[&TopoRef],
+        by: &str,
+        pick_again: Option<WalkError>,
+    ) {
+        let replacements: Vec<(TopoRef, TopoRef)> = repaired
+            .iter()
+            .filter_map(|r| {
+                let live = self.names.resolve_single(r)?;
+                Some(((*r).clone(), self.names.reference(live, &self.body)?))
+            })
+            .collect();
+        self.warnings.push(StepWarning {
+            step: step.id,
+            message: format!("A pick was repaired from its {by}, check it."),
+            accept: (!replacements.is_empty()).then_some(ModelingTransaction::ReplaceReferences {
+                step_id: step.id,
+                replacements,
+            }),
+            pick_again,
+        });
     }
 
     /// Fails `step`, which found no output of `input`, naming `input` when it failed and else with `missing`.

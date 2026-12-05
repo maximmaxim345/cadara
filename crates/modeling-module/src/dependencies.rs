@@ -7,6 +7,10 @@ use crate::operation::pattern::{AxisRef, Pattern, PatternSource};
 use crate::operation::sketch::{SketchEntity, SketchPlane};
 use crate::operation::ModelingOperation;
 use crate::persistent_data::{PersistentData, Step};
+use crate::step_error::{
+    AxisError, ChamferError, ExtentError, FilletError, HoleError, PatternError, PlaneError,
+    ProfileError, ShellError, SketchError, WalkError,
+};
 use crate::topo::name::TopoRef;
 use uuid::Uuid;
 
@@ -133,6 +137,36 @@ impl ModelingOperation {
 }
 
 impl ModelingOperation {
+    /// The failure naming the input that holds `reference`, which picking again repairs.
+    #[must_use]
+    pub fn pick_again(&self, reference: &TopoRef) -> Option<WalkError> {
+        let on = |plane: &SketchPlane| {
+            let mut refs = Refs::default();
+            plane_refs(plane, &mut refs);
+            refs.topo.contains(&reference)
+        };
+        Some(match self {
+            Self::Fillet(_) => FilletError::MissingTarget.into(),
+            Self::Chamfer(_) => ChamferError::MissingTarget.into(),
+            Self::Shell(_) => ShellError::MissingFace.into(),
+            Self::Extrude(extrude) if extrude.faces.contains(reference) => {
+                ProfileError::MissingFace.into()
+            }
+            Self::Extrude(_) => ProfileError::Extent(ExtentError::MissingEndFace).into(),
+            Self::Sketch(sketch) if on(&sketch.plane) => {
+                SketchError::Plane(PlaneError::MissingFace).into()
+            }
+            Self::Datum(_) | Self::ReferenceImage(_) => PlaneError::MissingFace.into(),
+            Self::Hole(hole) if on(&hole.plane) => HoleError::Plane(PlaneError::MissingFace).into(),
+            Self::Revolve(_) => ProfileError::Axis(AxisError::MissingEdge).into(),
+            Self::Pattern(Pattern::Mirror { .. }) => {
+                PatternError::Plane(PlaneError::MissingFace).into()
+            }
+            Self::Pattern(_) => PatternError::Axis(AxisError::MissingEdge).into(),
+            _ => return None,
+        })
+    }
+
     /// Puts `to` in place of every reference equal to `from`.
     pub(crate) fn replace_reference(&mut self, from: &TopoRef, to: &TopoRef) {
         for reference in self.topo_references_mut() {

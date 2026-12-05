@@ -129,6 +129,21 @@ pub enum NameTag {
     Twin { index: u32 },
 }
 
+impl NameTag {
+    /// This tag with its index set to 0 when it numbers subshapes in fingerprint order, else `None`.
+    const fn unordered(&self) -> Option<Self> {
+        Some(match *self {
+            Self::FaceExtrudeSide { .. } => Self::FaceExtrudeSide { index: 0 },
+            Self::FaceExtrudeCapEdge { side, .. } => Self::FaceExtrudeCapEdge { side, index: 0 },
+            Self::FaceExtrudeSpineEdge { .. } => Self::FaceExtrudeSpineEdge { index: 0 },
+            Self::FaceAmong { .. } => Self::FaceAmong { index: 0 },
+            Self::EdgeBetween { .. } => Self::EdgeBetween { index: 0 },
+            Self::VertexOf { .. } => Self::VertexOf { index: 0 },
+            _ => return None,
+        })
+    }
+}
+
 impl TopoName {
     /// This name told apart from the other subshapes it names by `index`.
     #[must_use]
@@ -163,6 +178,53 @@ impl TopoName {
                 .iter()
                 .zip(&mut taken)
                 .find(|(other, taken)| !**taken && parent.untwins_to(other));
+            found.is_some_and(|(_, taken)| {
+                *taken = true;
+                true
+            })
+        })
+    }
+
+    /// Whether this name or one of its parents is numbered by fingerprint order.
+    #[must_use]
+    pub fn holds_order_index(&self) -> bool {
+        self.tag.unordered().is_some() || self.parents.iter().any(Self::holds_order_index)
+    }
+
+    /// Whether `other` is this name with other indices numbered by fingerprint order, twins counting as their shared name.
+    #[must_use]
+    pub fn alike_but_order(&self, other: &Self) -> bool {
+        if let NameTag::Twin { .. } = self.tag {
+            return self
+                .parents
+                .first()
+                .is_some_and(|shared| shared.alike_but_order(other));
+        }
+        if let NameTag::Twin { .. } = other.tag {
+            return other
+                .parents
+                .first()
+                .is_some_and(|shared| self.alike_but_order(shared));
+        }
+        let same_tag = match (self.tag.unordered(), other.tag.unordered()) {
+            (Some(a), Some(b)) => a == b,
+            _ => self.tag == other.tag,
+        };
+        if !same_tag
+            || self.step != other.step
+            || self.kind != other.kind
+            || self.parents.len() != other.parents.len()
+        {
+            return false;
+        }
+        // Parents sort by name, so a renumbered parent may sit elsewhere.
+        let mut taken = vec![false; other.parents.len()];
+        self.parents.iter().all(|parent| {
+            let found = other
+                .parents
+                .iter()
+                .zip(&mut taken)
+                .find(|(o, taken)| !**taken && parent.alike_but_order(o));
             found.is_some_and(|(_, taken)| {
                 *taken = true;
                 true
@@ -341,6 +403,31 @@ impl Fingerprint {
                     .into()
             }),
         }
+    }
+}
+
+/// Fingerprint numbers closer than this are equal up to rounding noise, which is far smaller, while modeled distances are far larger.
+pub const NOISE: f64 = 1e-6;
+
+impl Fingerprint {
+    /// Its numbers, in the order [`Self::cmp`] compares them.
+    fn numbers(&self) -> [f64; 10] {
+        let (variant, geometry) = self.geometry.parts();
+        let mut numbers = [0.0; 10];
+        numbers[..3].copy_from_slice(&self.centroid);
+        numbers[3] = self.size;
+        numbers[4] = f64::from(variant);
+        numbers[5..].copy_from_slice(&geometry);
+        numbers
+    }
+
+    /// Whether `other` measures the same subshape, its numbers apart by no more than rounding noise.
+    #[must_use]
+    pub fn matches(&self, other: &Self) -> bool {
+        self.numbers()
+            .iter()
+            .zip(other.numbers())
+            .all(|(a, b)| (a - b).abs() < NOISE)
     }
 }
 
