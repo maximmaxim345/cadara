@@ -487,3 +487,23 @@ fn a_corner_snap_named_by_its_twin_shows_again() {
     let shown = SnapPick::of(&snap, &built).expect("the stored corner snap shows");
     assert!(shown.point.at.distance(pick.point.at) < 1e-4);
 }
+#[test]
+fn the_part_of_the_other_snap_takes_no_snap_pick() {
+    let (f, _, assembly) = table();
+    let (pos, angles) = tilted(glam::Vec3::new(2.5, 0.5, 1.0));
+    let hover = |snaps_skip| {
+        let state = ModelingViewportState {
+            camera: camera(pos, angles),
+            pick_mode: PickMode::Snaps,
+            snaps_skip,
+            ..ModelingViewportState::default()
+        };
+        let moved = iced::mouse::Event::CursorMoved {
+            position: iced::Point::new(400.0, 400.0),
+        };
+        f.run(assembly, state, &[moved])
+    };
+    assert!(hover(None).hovered_snap.is_some());
+    let skipped = hover(Some(Uuid::from_u128(PLACED)));
+    assert!(skipped.hovered_snap.is_none() && skipped.hovered.is_none());
+}

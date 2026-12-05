@@ -194,6 +194,7 @@ impl AssemblyWorkspace {
             .filter_map(|snap| SnapPick::of(snap, model.as_deref()?))
             .collect();
         self.shown_picks.clone_from(&picks);
+        let skip = Self::snaps_skip(cx, joint, field);
         cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
@@ -201,7 +202,19 @@ impl AssemblyWorkspace {
                 s.selected.clear();
                 s.selected_parts.clear();
                 s.picked_snaps = picks;
+                s.snaps_skip = skip;
             });
+    }
+
+    /// The part of the other field's snap, which picks into `field` pass over while another part
+    /// shows.
+    fn snaps_skip(cx: &ViewCx<'_>, joint: &Joint, field: SnapField) -> Option<Uuid> {
+        let hidden = &Self::session(cx).hidden;
+        field.other().snap(joint).map(|s| s.instance).filter(|&id| {
+            Self::instances(cx)
+                .iter()
+                .any(|i| i.id != id && !hidden.contains(&i.id))
+        })
     }
 
     pub(crate) fn deactivate_field(&mut self, cx: &ViewCx<'_>) {
@@ -214,6 +227,7 @@ impl AssemblyWorkspace {
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                 s.pick_mode = PickMode::Normal;
                 s.picked_snaps.clear();
+                s.snaps_skip = None;
                 s.hovered_snap = None;
                 s.hovered_snap_pick = None;
                 s.snap_candidates.clear();
@@ -237,6 +251,12 @@ impl AssemblyWorkspace {
             self.shown_picks.clear();
             return;
         }
+        let skip = Self::snaps_skip(&cx.read(), &joint, field);
+        if state.snaps_skip != skip {
+            cx.viewport
+                .state
+                .with_plugin_state_mut(|s: &mut ModelingViewportState| s.snaps_skip = skip);
+        }
         if state.picked_snaps == self.shown_picks {
             return;
         }
@@ -251,6 +271,14 @@ impl AssemblyWorkspace {
             self.activate_field(&cx.read(), field);
             return;
         };
+        if field.other().snap(&joint).map(|s| s.instance) == Some(snap.instance) {
+            let name = Self::instance_name(&cx.read(), snap.instance);
+            cx.request(workspace::Request::Notice(format!(
+                "Both snaps would be on {name}. Pick this one on another part."
+            )));
+            self.activate_field(&cx.read(), field);
+            return;
+        }
         let mut changes = vec![field.change(Some(snap.clone()))];
         if field == SnapField::Second && !self.axis_chosen && joint.axis != default_axis(&snap) {
             changes.extend(switch_axis(&joint, default_axis(&snap)));

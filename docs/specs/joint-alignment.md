@@ -277,7 +277,9 @@ Candidates (`modeling-workspace`, `model_picks.rs`, after
   the nearest within 16 px wins, else its center. On a cylinder or cone the
   rim whose edge lies nearest on screen wins while the cursor is within
   16 px of it or in the third of the face next to it, else the axis. On
-  another curved face the nearest wins.
+  another curved face the nearest wins. While Snap 2 picks, the faces of
+  Snap 1's instance take no hover (`ModelingViewportState::snaps_skip`)
+  when the assembly shows another instance.
 - The frame of a candidate comes from `BuiltModel::snap_frame` on the
   candidate snap, the same code the build uses.
 

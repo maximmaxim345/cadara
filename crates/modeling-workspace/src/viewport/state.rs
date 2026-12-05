@@ -266,6 +266,8 @@ pub struct ModelingViewportState {
     pub hovered_snap: Option<(SnapPoint, bool)>,
     /// The snap of `hovered_snap` as a click picks it, with the face it is picked from.
     pub hovered_snap_pick: Option<SnapPick>,
+    /// The instance whose faces snap picks pass over, the part of a joint's other snap.
+    pub snaps_skip: Option<Uuid>,
     /// The calibration of a reference image in progress.
     pub calibration: Option<super::calibration::Calibration>,
     /// Every snap the face under the cursor offers, shown as hollow markers.

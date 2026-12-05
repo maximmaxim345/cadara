@@ -993,7 +993,10 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   center of the rim whose edge lies nearest the cursor, while within 16 px
   of it or in the third of the face next to it, else its axis middle, like
   Fusion, and another curved face (a sphere, a torus, a fillet) the nearest
-  of its edges' snaps. The hovered
+  of its edges' snaps. While Snap 2 picks, the part of Snap 1 neither
+  hovers nor takes the click when another part shows, and a click putting
+  both snaps on one instance is refused with a notice (two instances of
+  one document are fine). The hovered
   candidate shows a triad (X red, Y green, Z
   blue), picked snaps smaller ones, and the joint axis is an `ACCENT` line
   through Snap 2 moved by the joint's offset (in the dialog and on a Joints

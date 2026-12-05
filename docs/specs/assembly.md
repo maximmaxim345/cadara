@@ -160,7 +160,9 @@ Flow (tool first):
    snap point is filled. A small triad preview shows the joint's Z axis (face
    normal or circle axis).
 3. Click: the snap fills the first field, the second field becomes active.
-4. Hover and click on a different part: fills the second field. The first
+4. Hover and click on a different part: fills the second field. While it
+   picks, the part of the first snap neither hovers nor takes the click when
+   the assembly shows another part. The first
    part animates (250 ms) so both snaps coincide with Z axes opposed. This is
    the live preview (draft).
 5. Pick the motion type (segmented `Rigid | Revolute | Slider`). Adjust
@@ -178,8 +180,9 @@ Which part moves:
 - Both parts grounded: Accept disabled, message "Both parts are grounded".
 
 Rules:
-- Picks on the same part for both fields: rejected, prompt "Pick a snap on
-  another part".
+- Picks on the same part for both fields: the click is refused with the
+  notice "Both snaps would be on Leaf. Pick this one on another part." Two
+  instances of one document are different parts.
 - Clicking a filled field clears it and makes it active. Esc clears the active
   field, a second Esc cancels the draft unless it has changes.
 - A joint that conflicts with existing joints (cannot be satisfied): the

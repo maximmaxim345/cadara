@@ -223,7 +223,8 @@ struct SnapFace<'m> {
 const ACROSS_PX: f32 = 3.0;
 
 /// The face under the cursor, else, off the model, the face the view shows just across the
-/// nearest edge, else, unlit, the edge's face facing the camera most.
+/// nearest edge, else, unlit, the edge's face facing the camera most. Faces of
+/// [`ModelingViewportState::snaps_skip`] take no pick.
 fn snap_face<'m>(
     state: &ModelingViewportState,
     mesh: &'m RichMesh,
@@ -237,7 +238,10 @@ fn snap_face<'m>(
             .iter()
             .find(|f| f.name == hit.name && f.fingerprint == hit.fingerprint)
     };
-    Some(if let Some(face) = face_at(position) {
+    let skipped = |face: &PickableFace| {
+        face.name.tag == NameTag::Inserted && state.snaps_skip == Some(face.name.step)
+    };
+    let found = if let Some(face) = face_at(position) {
         SnapFace { face, lit: true }
     } else {
         let near = near_edges(
@@ -266,7 +270,8 @@ fn snap_face<'m>(
                 lit: false,
             },
         }
-    })
+    };
+    (!skipped(found.face)).then_some(found)
 }
 
 /// The snap a joint pick takes on `face`: on a flat face the nearest of its snaps within
