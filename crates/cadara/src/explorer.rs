@@ -617,13 +617,17 @@ impl App {
 
     /// Folders a document can move to, labelled by their path.
     pub(crate) fn move_targets(&self, document: project::DocumentId) -> Vec<(String, FolderPath)> {
-        let Some(view) = self.page_project().and_then(|p| self.project_view_of(p)) else {
+        let Some((path, view)) = self
+            .page_project()
+            .and_then(|p| Some((p, self.project_view_of(p)?)))
+        else {
             return Vec::new();
         };
         let current = view
             .open_document(document)
             .and_then(|d| d.path().map(DocPath::parent));
-        std::iter::once(("Project root".to_string(), FolderPath::Root))
+        let root = format!("{} (top level)", crate::home::project_name(path));
+        std::iter::once((root, FolderPath::Root))
             .chain(view.folders().into_iter().map(|f| {
                 let folder = FolderPath::Path(f);
                 (
