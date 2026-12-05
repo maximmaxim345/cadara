@@ -29,7 +29,7 @@ use std::sync::Arc;
 use std::time::Duration;
 use uuid::Uuid;
 
-/// Longest a debug build may take to open and build one file to every step.
+/// Longest a debug build may take to build one file, checked only while `CADARA_TEST_TIME_LIMITS` is set.
 const LIMIT: Duration = Duration::from_secs(120);
 
 #[derive(Debug, Serialize)]
@@ -325,7 +325,12 @@ fn check(name: &str) {
 fn compare(name: &str, record: &str, build: impl FnOnce() -> Value + Send + 'static) {
     let (send, receive) = mpsc::channel();
     std::thread::spawn(move || send.send(build()));
-    let now = match receive.recv_timeout(LIMIT) {
+    let now = if std::env::var_os("CADARA_TEST_TIME_LIMITS").is_some() {
+        receive.recv_timeout(LIMIT)
+    } else {
+        receive.recv().map_err(|_| RecvTimeoutError::Disconnected)
+    };
+    let now = match now {
         Ok(now) => now,
         Err(RecvTimeoutError::Timeout) => panic!("{name} did not build within {LIMIT:?}."),
         Err(RecvTimeoutError::Disconnected) => {

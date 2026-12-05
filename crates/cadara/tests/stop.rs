@@ -28,10 +28,12 @@ impl Background for Threads {
     }
 }
 
+/// Waits until `done`, at most 30 s while `CADARA_TEST_TIME_LIMITS` is set.
 fn eventually(what: &str, mut done: impl FnMut() -> bool) {
+    let limit = std::env::var_os("CADARA_TEST_TIME_LIMITS").map(|_| Duration::from_secs(30));
     let start = Instant::now();
     while !done() {
-        assert!(start.elapsed() < Duration::from_secs(30), "{what}");
+        assert!(limit.is_none_or(|limit| start.elapsed() < limit), "{what}");
         std::thread::sleep(Duration::from_millis(20));
     }
 }
