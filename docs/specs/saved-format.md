@@ -309,9 +309,9 @@ deterministic across native and wasm. No format change.
   user and not to a project: recents, collection icons and descriptions,
   and settings (Show constraints, Draw variants, Scroll input, Touch-sized
   controls, the Joint intro). It is JSON written whole on each change.
-- Every field has a default, a missing field takes it, and a field this
-  build does not know is kept as it is and written back, so an older build
-  never drops what a newer one stored.
+- Every field has a default, a missing field takes it, and a top-level
+  field this build does not know is kept as it is and written back, so an
+  older build never drops what a newer one stored there.
 - A field that does not decode (a value a newer build added to an enum, a
   damaged file) takes its default alone: the other fields stay, and a
   recents entry that does not decode drops only itself.
@@ -319,7 +319,8 @@ deterministic across native and wasm. No format change.
   `state.unreadable.json` beside it (`state.unreadable-2.json` and on when
   that name is taken, never overwritten) before what could be read is
   written back, and the app says once, at start, that settings were reset
-  and where the file is kept, in the banner the file errors use.
+  and, outside the browser, where the file is kept, in the banner the file
+  errors use.
 
 ## 10. Leaving the page in the browser
 
@@ -332,8 +333,9 @@ deterministic across native and wasm. No format change.
   triggers before the browser goes on, and the browser commits them after
   the page is gone. Verified in Chromium for a tab closed 50 ms after a
   change. Not guaranteed: a browser or system that ends the process
-  outright, and browsers that drop transactions still open when a page
-  unloads.
+  outright, browsers that drop transactions still open when a page
+  unloads, and a tab closed while an imported image or STEP file is still
+  being stored, whose writes wait for it.
 
 ## 11. What the compatibility promise covers
 
