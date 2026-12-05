@@ -98,7 +98,11 @@ pub fn section_clip(section: &SectionView, mesh: &RichMesh) -> Option<ClipPlane>
                 (origin, normal, normal)
             })?,
         SectionPlane::Face(name) => {
-            let face = mesh.faces.iter().find(|f| f.name == *name)?;
+            let face = mesh
+                .faces
+                .iter()
+                .find(|f| f.name == *name)
+                .or_else(|| mesh.faces.iter().find(|f| f.name.untwins_to(name)))?;
             let corners = mesh.mesh.indices[face.start..face.start + face.count]
                 .as_chunks::<3>()
                 .0

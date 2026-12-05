@@ -446,3 +446,44 @@ fn a_wall_below_its_top_rim_snaps_to_that_rim_center() {
     assert_eq!(point.kind, SnapKind::CircleCenter);
     assert!(point.at.distance(glam::Vec3::Z) < 1e-4, "{point:?}");
 }
+
+#[test]
+fn a_corner_snap_named_by_its_twin_shows_again() {
+    use modeling_module::snap::SnapGeometry;
+    use modeling_workspace::viewport::state::SnapPick;
+    let mut f = Fixture::new();
+    let part = f.document::<ModelingModule>();
+    let point = |i: u128| Uuid::from_u128(100 + i);
+    let line = SketchEntity::Line {
+        start: point(0),
+        end: point(1),
+    };
+    let arc = SketchEntity::Arc {
+        center: point(2),
+        start: point(0),
+        end: point(1),
+    };
+    f.extruded(
+        part,
+        1,
+        &[(0.0, -4.0), (0.0, 4.0), (-2.0, 0.0)],
+        vec![line, arc],
+    );
+    let assembly = f.assembly_of(part, 0.0);
+    let (pos, angles) = tilted(glam::Vec3::new(0.05, 3.95, 1.0));
+    let pick = snap_hover(&f, assembly, pos, angles)
+        .hovered_snap_pick
+        .expect("a snap at a corner of the D");
+    let built = f.built(assembly);
+    let snap = pick.snap(&built).unwrap();
+    let SnapGeometry::Vertex { vertex, .. } = &snap.at else {
+        panic!("a corner snap, got {:?}", snap.at);
+    };
+    assert_ne!(
+        vertex.name.untwined(),
+        vertex.name,
+        "the tip is named as a twin"
+    );
+    let shown = SnapPick::of(&snap, &built).expect("the stored corner snap shows");
+    assert!(shown.point.at.distance(pick.point.at) < 1e-4);
+}

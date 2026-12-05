@@ -1181,7 +1181,8 @@ impl SnapPick {
             SnapGeometry::Vertex { vertex, edge } => {
                 let model = part_model(Some(snap.instance), built)?;
                 let end = (0..2).find(|end| {
-                    edge_end(model, edge, *end).is_some_and(|v| v.name == vertex.name)
+                    edge_end(model, edge, *end)
+                        .is_some_and(|v| v.name == vertex.name || v.name.untwins_to(&vertex.name))
                 })?;
                 (SnapKind::EdgeEnd(end), edge)
             }

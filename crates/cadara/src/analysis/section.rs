@@ -403,7 +403,7 @@ impl Analysis {
                 .filter(|s| match &s.plane {
                     SectionPlane::World(_) => false,
                     SectionPlane::Datum(id) => !model.datum_frames.iter().any(|(d, _)| d == id),
-                    SectionPlane::Face(name) => model.names.resolve(name).is_empty(),
+                    SectionPlane::Face(name) => model.names.resolve_or_twins(name).is_empty(),
                 })
                 .map(|s| s.id)
                 .collect()

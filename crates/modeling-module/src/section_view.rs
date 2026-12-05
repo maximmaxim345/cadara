@@ -51,7 +51,12 @@ impl SectionPlane {
                 .find(|(datum, _)| datum == id)
                 .map(|(_, frame)| (frame.origin, frame.normal))?,
             Self::Face(name) => {
-                let face = model.names.resolve(name).first()?.shape.as_face()?;
+                let face = model
+                    .names
+                    .resolve_or_twins(name)
+                    .first()?
+                    .shape
+                    .as_face()?;
                 let location = face.surface().as_plane()?.location();
                 let origin = Point3::new(location.x(), location.y(), location.z());
                 (origin, -crate::snap::outward_normal(&face)?)
