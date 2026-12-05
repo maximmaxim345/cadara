@@ -63,6 +63,17 @@ pub(crate) fn kernel_steps(isometry: &Isometry3<f64>) -> Vec<geom::Transformatio
     steps
 }
 
+/// The names of placed occurrences in one registry, as merging them one after another gives.
+#[must_use]
+pub fn joined_names(placed: &[NameRegistry]) -> NameRegistry {
+    NameRegistry::from_entries(
+        placed
+            .iter()
+            .flat_map(|names| names.entries().iter().cloned())
+            .collect(),
+    )
+}
+
 impl Occurrence {
     /// The frame at `at` on the source model, placed. `on` is the face an
     /// edge, vertex or circle snap was picked from.

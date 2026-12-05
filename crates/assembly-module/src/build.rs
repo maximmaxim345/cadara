@@ -4,7 +4,7 @@ use crate::assembly::{Assembly, Instance, InstanceTarget};
 use crate::joint::{Joint, JointKind, Snap};
 use crate::joint_solver::{self, JointConstraint};
 use crate::session::{AssemblySession, ShownSession};
-use modeling_module::occurrence::{isometry, Occurrence};
+use modeling_module::occurrence::{isometry, joined_names, Occurrence};
 use modeling_module::persistent_data::{BuiltModel, Derived};
 use modeling_module::placement::Placement;
 use modeling_module::snap::{SnapError, SnapGeometry};
@@ -453,7 +453,7 @@ impl BuildState {
             })
             .collect();
         let mut shape = Compound::builder();
-        let mut names = NameRegistry::default();
+        let mut names = Vec::new();
         for occurrence in &self.occurrences {
             if hidden.is_some_and(|h| h.contains(&occurrence.id)) {
                 continue;
@@ -461,7 +461,7 @@ impl BuildState {
             match occurrence.placed() {
                 Some((placed, placed_names)) => {
                     shape.add(&placed);
-                    names.merge(placed_names);
+                    names.push(placed_names);
                 }
                 None => self
                     .instance_errors
@@ -472,7 +472,7 @@ impl BuildState {
             model: Arc::new(BuiltModel {
                 shape: shape.build(),
                 occurrences: self.occurrences,
-                names,
+                names: joined_names(&names),
                 errors: Vec::new(),
                 warnings: Vec::new(),
                 sketch_frames: Vec::new(),
