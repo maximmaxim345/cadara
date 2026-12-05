@@ -443,9 +443,7 @@ constraints) have their own checks.
 | Any other sketch selection | Construction, Delete |
 | Assembly, nothing selected, no parts | Insert, New part |
 | Assembly, nothing selected, parts placed | Insert, New part, Joint |
-| One free part | Joint, Move, Ground, Open, Hide |
-| One grounded part | Unground, Open, Hide |
-| One part held by a joint | Edit joint, Open, Hide |
+| One part | Joint (greyed with one part placed), Move (Edit joint, with its joint's glyph, for a part a joint places, greyed for a grounded or held one), Ground or Unground, Open, Hide or Show |
 | Two parts, or two faces on different parts | Joint (both snaps filled), Measure |
 | A joint row | Edit, Delete |
 

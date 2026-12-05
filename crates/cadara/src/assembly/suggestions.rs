@@ -57,56 +57,45 @@ impl AssemblyWorkspace {
         suggestions
     }
 
-    /// Joint, Move and Ground for a free part, Unground for a grounded one, Edit joint for a jointed one.
+    /// Joint, Move or Edit joint, Ground or Unground, Open, and Hide or Show, each in its own
+    /// slot whatever the part's state, so a second press never lands on another action.
     fn part_suggestions(&self, cx: &ViewCx<'_>, id: uuid::Uuid) -> Vec<Suggestion<Message>> {
         let assembly = Self::assembly(cx);
         let grounded = assembly.instance(id).is_some_and(|i| i.grounded);
         let hidden = Self::session(cx).hidden.contains(&id);
-        let open = tile("Open", Icon::Part, Message::Row(RowMessage::Open(id)));
-        let hide = if hidden {
-            tile(
-                "Show",
-                Icon::Eye,
-                Message::Row(RowMessage::ToggleHidden(id)),
-            )
+        let joint = if assembly.instances().len() >= 2 {
+            tile("Joint", Icon::Joint, Message::AddJoint)
         } else {
-            tile(
-                "Hide",
-                Icon::EyeHidden,
-                Message::Row(RowMessage::ToggleHidden(id)),
-            )
+            greyed("Joint", Icon::Joint)
         };
-        let ground = |label| {
-            tile(
-                label,
-                Icon::Ground,
-                Message::Row(RowMessage::ToggleGround(id)),
-            )
-        };
-        if grounded {
-            return vec![ground("Unground"), open, hide];
-        }
-        if self.built(cx).is_some() && self.move_blocker(cx, id).is_none() {
-            let mut suggestions = Vec::new();
-            if assembly.instances().len() >= 2 {
-                suggestions.push(tile("Joint", Icon::Joint, Message::AddJoint));
-            }
-            suggestions.extend([
-                tile("Move", Icon::Move, Message::Move),
-                ground("Ground"),
-                open,
-                hide,
-            ]);
-            return suggestions;
-        }
-        let joint = self.holding_joint(cx, id).map(|joint| {
-            tile(
+        let free = self.built(cx).is_some() && self.move_blocker(cx, id).is_none();
+        let placing = (!free && !grounded)
+            .then(|| self.holding_joint(cx, id))
+            .flatten();
+        let moves = match placing {
+            Some(joint) => tile(
                 "Edit joint",
-                Icon::Joint,
+                assembly
+                    .joint(joint)
+                    .map_or(Icon::Joint, |j| joint_icon(j.kind)),
                 Message::Row(RowMessage::EditJoint(joint)),
-            )
-        });
-        joint.into_iter().chain([open, hide]).collect()
+            ),
+            None if free => tile("Move", Icon::Move, Message::Move),
+            None => greyed("Move", Icon::Move),
+        };
+        let ground = tile(
+            if grounded { "Unground" } else { "Ground" },
+            Icon::Ground,
+            Message::Row(RowMessage::ToggleGround(id)),
+        );
+        let open = tile("Open", Icon::Part, Message::Row(RowMessage::Open(id)));
+        let (label, icon) = if hidden {
+            ("Show", Icon::Eye)
+        } else {
+            ("Hide", Icon::EyeHidden)
+        };
+        let hide = tile(label, icon, Message::Row(RowMessage::ToggleHidden(id)));
+        vec![joint, moves, ground, open, hide]
     }
 }
 
@@ -139,6 +128,15 @@ fn joint_suggestions(joint: &Joint) -> Vec<Suggestion<Message>> {
             Message::Row(RowMessage::DeleteJoint(joint.id)),
         ),
     ]
+}
+
+/// A tile keeping the place of an action the selection can't take now.
+fn greyed(label: &str, icon: Icon) -> Suggestion<Message> {
+    Suggestion {
+        label: label.to_owned(),
+        icon,
+        message: None,
+    }
 }
 
 fn tile(label: &str, icon: Icon, message: Message) -> Suggestion<Message> {
