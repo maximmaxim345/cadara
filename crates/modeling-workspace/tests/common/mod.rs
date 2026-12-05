@@ -1,5 +1,7 @@
 #![allow(dead_code)]
 
+pub mod hand;
+
 use modeling_module::persistent_data::{BuiltModel, PersistentData};
 use modeling_workspace::viewport::scene_nodes::{rich_mesh, RichMesh};
 use modeling_workspace::viewport::state::SharedModel;

@@ -1,3 +1,6 @@
+mod common;
+
+use common::hand::{dragged, draw, draw_on, holds, point_at, position, Hand};
 use iced::time::{Duration, Instant};
 use modeling_module::operation::sketch::{
     Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity, SketchPoint, ORIGIN, Y_AXIS,
@@ -5,6 +8,7 @@ use modeling_module::operation::sketch::{
 use modeling_module::operation::sketch_pattern::{copy_id, PatternKind, SketchPattern};
 use modeling_module::operation::sketch_solve::{solve_sketch, DragSolve};
 use modeling_module::operation::Operation;
+use modeling_module::session_data::SketchTool;
 use modeling_workspace::viewport::point_drag::PointDrag;
 use modeling_workspace::viewport::sketch_mode::Cursor;
 use uuid::Uuid;
@@ -1534,4 +1538,491 @@ fn a_corner_released_onto_a_free_point_pulls_off_it_again() {
     assert_eq!(off.broken.len(), 1, "{:?}", sketch.constraints);
     assert!(at(&solved, 2).distance(Point2D::new(2.0, 0.9)) < 1e-9);
     assert!(unmoved(&sketch, &solved, &[3]));
+}
+
+/// A free square from (20, 15) to (35, 30) mm and a circle of radius 3 mm around (8, 25), drawn with their tools.
+fn square_and_circle() -> Sketch {
+    draw(&[
+        (SketchTool::Rectangle, &[(20.0, 15.0), (35.0, 30.0)]),
+        (SketchTool::Circle, &[(8.0, 25.0), (11.0, 25.0)]),
+    ])
+}
+
+/// The corners of [`square_and_circle`].
+const SQUARE: [(f64, f64); 4] = [(20.0, 15.0), (35.0, 30.0), (35.0, 15.0), (20.0, 30.0)];
+
+fn points_at(sketch: &Sketch, at: &[(f64, f64)]) -> Vec<Uuid> {
+    at.iter().map(|p| point_at(sketch, *p)).collect()
+}
+
+fn line_from(sketch: &Sketch, a: (f64, f64), b: (f64, f64)) -> Uuid {
+    let ends = [point_at(sketch, a), point_at(sketch, b)];
+    sketch
+        .entities
+        .iter()
+        .find(|(_, e)| {
+            matches!(e, SketchEntity::Line { start, end } if ends.contains(start) && ends.contains(end))
+        })
+        .map(|(id, _)| *id)
+        .expect("a line joins the points")
+}
+
+fn circle_around(sketch: &Sketch, center: Uuid) -> (Uuid, f64) {
+    sketch
+        .entities
+        .iter()
+        .find_map(|(id, e)| match e {
+            SketchEntity::Circle { center: c, radius } if *c == center => Some((*id, *radius)),
+            _ => None,
+        })
+        .expect("a circle sits around the point")
+}
+
+fn near(at: Point2D, (x, y): (f64, f64), tolerance: f64) -> bool {
+    at.distance(Point2D::new(x, y)) <= tolerance
+}
+
+/// Whether `points` sit in `after` within 0.1 mm of where `before` has them.
+fn still(before: &Sketch, after: &Sketch, points: &[Uuid]) -> bool {
+    points
+        .iter()
+        .all(|p| position(after, *p).distance(position(before, *p)) <= 0.1)
+}
+
+/// The constraints of `sketch` naming `point`.
+fn naming(sketch: &Sketch, point: Uuid) -> Vec<SketchConstraint> {
+    sketch
+        .constraints
+        .iter()
+        .filter(|(_, c)| c.refs().contains(&point))
+        .map(|(_, c)| c.clone())
+        .collect()
+}
+
+fn stored_automatic(sketch: &Sketch, constraint: &SketchConstraint) -> bool {
+    sketch
+        .constraints
+        .iter()
+        .any(|(i, c)| c == constraint && sketch.is_automatic(*i))
+}
+
+/// [`square_and_circle`] with the center dragged onto the left edge at `at`, and that edge.
+fn circle_on_left_edge(at: (f64, f64)) -> (Sketch, Uuid) {
+    let sketch = square_and_circle();
+    let edge = line_from(&sketch, (20.0, 30.0), (20.0, 15.0));
+    (dragged(&sketch, (8.0, 25.0), at), edge)
+}
+
+#[test]
+fn a_center_dragged_onto_an_edge_midpoint_holds_it_within_its_zone_and_stores_it() {
+    let sketch = square_and_circle();
+    let center = point_at(&sketch, (8.0, 25.0));
+    let midpoint = SketchConstraint::Midpoint {
+        point: center,
+        line: line_from(&sketch, (20.0, 30.0), (20.0, 15.0)),
+    };
+    let hand = Hand::drag(&sketch, (8.0, 25.0), (20.0, 22.5));
+    let first = hand.first_held_px(&midpoint);
+    assert!(first.is_some_and(|px| px <= 12.0), "{first:?}");
+    let (after, _) = hand.release(&sketch);
+    assert!(
+        stored_automatic(&after, &midpoint),
+        "{:?}",
+        after.constraints
+    );
+    assert!(near(position(&after, center), (20.0, 22.5), 0.25));
+    assert!(still(&sketch, &after, &points_at(&sketch, &SQUARE)));
+}
+
+#[test]
+fn a_center_pulled_off_an_edge_midpoint_lets_go_of_it_and_leaves_the_square() {
+    let (attached, edge) = circle_on_left_edge((20.0, 22.5));
+    let center = point_at(&attached, (20.0, 22.5));
+    assert_eq!(
+        naming(&attached, center),
+        [SketchConstraint::Midpoint {
+            point: center,
+            line: edge
+        }]
+    );
+    let after = dragged(&attached, (20.0, 22.5), (4.0, 22.5));
+    assert!(near(position(&after, center), (4.0, 22.5), 0.3));
+    assert!(still(&attached, &after, &points_at(&attached, &SQUARE)));
+    assert_eq!(naming(&after, center), []);
+}
+
+#[test]
+fn a_square_corner_dragged_carries_the_circle_on_its_edge_midpoint() {
+    let (attached, edge) = circle_on_left_edge((20.0, 22.5));
+    let center = point_at(&attached, (20.0, 22.5));
+    let midpoint = SketchConstraint::Midpoint {
+        point: center,
+        line: edge,
+    };
+    assert!(naming(&attached, center).contains(&midpoint));
+    let [bottom, top] = [(20.0, 15.0), (20.0, 30.0)].map(|p| point_at(&attached, p));
+    let after = dragged(&attached, (20.0, 30.0), (24.0, 34.0));
+    assert!(near(position(&after, top), (24.0, 34.0), 0.3));
+    let (b, t) = (position(&after, bottom), position(&after, top));
+    let middle = ((b.x + t.x) / 2.0, (b.y + t.y) / 2.0);
+    assert!(near(position(&after, center), middle, 0.1), "{middle:?}");
+    assert!(naming(&after, center).contains(&midpoint));
+}
+
+#[test]
+fn a_center_dragged_across_an_edge_into_the_square_stores_nothing() {
+    let sketch = square_and_circle();
+    let center = point_at(&sketch, (8.0, 25.0));
+    let after = dragged(&sketch, (8.0, 25.0), (28.0, 22.0));
+    assert!(near(position(&after, center), (28.0, 22.0), 0.3));
+    assert_eq!(naming(&after, center), []);
+    assert!(still(&sketch, &after, &points_at(&sketch, &SQUARE)));
+}
+
+#[test]
+fn a_line_end_pulled_off_a_circle_on_an_edge_leaves_the_circle_and_the_square() {
+    let (attached, _) = circle_on_left_edge((20.0, 19.0));
+    let sketch = draw_on(
+        attached,
+        &[(SketchTool::Line, &[(8.0, 12.0), (17.0, 19.0)])],
+    );
+    let end = point_at(&sketch, (17.0, 19.0));
+    let center = point_at(&sketch, (20.0, 19.0));
+    let (circle, _) = circle_around(&sketch, center);
+    assert!(
+        naming(&sketch, end).contains(&SketchConstraint::PointOnEntity {
+            point: end,
+            entity: circle
+        }),
+        "{:?}",
+        sketch.constraints
+    );
+    let after = dragged(&sketch, (17.0, 19.0), (12.0, 16.0));
+    assert!(near(position(&after, end), (12.0, 16.0), 0.3));
+    let others = points_at(
+        &sketch,
+        &[SQUARE.as_slice(), &[(20.0, 19.0), (8.0, 12.0)]].concat(),
+    );
+    assert!(still(&sketch, &after, &others));
+    assert_eq!(naming(&after, end), []);
+}
+
+/// Two free lines, A from (5, 8) to (25, 14) mm and B from (10, 25) to (14, 32), drawn with the Line tool.
+fn two_lines() -> Sketch {
+    draw(&[
+        (SketchTool::Line, &[(5.0, 8.0), (25.0, 14.0)]),
+        (SketchTool::Line, &[(10.0, 25.0), (14.0, 32.0)]),
+    ])
+}
+
+#[test]
+fn a_line_end_dragged_onto_a_free_lines_body_stores_only_point_on_curve_and_leaves_the_line() {
+    let sketch = two_lines();
+    let end = point_at(&sketch, (14.0, 32.0));
+    let on_a = SketchConstraint::PointOnEntity {
+        point: end,
+        entity: line_from(&sketch, (5.0, 8.0), (25.0, 14.0)),
+    };
+    let after = dragged(&sketch, (14.0, 32.0), (13.0, 10.4));
+    assert_eq!(naming(&after, end), std::slice::from_ref(&on_a));
+    assert!(stored_automatic(&after, &on_a));
+    assert!(near(position(&after, end), (13.0, 10.4), 0.25));
+    let others = points_at(&sketch, &[(5.0, 8.0), (25.0, 14.0), (10.0, 25.0)]);
+    assert!(still(&sketch, &after, &others));
+    assert!(holds(&after));
+}
+
+#[test]
+fn a_line_end_dragged_carries_a_line_end_on_its_body_and_leaves_both_starts() {
+    let sketch = two_lines();
+    let [start_a, end_a, start_b, end_b] =
+        [(5.0, 8.0), (25.0, 14.0), (10.0, 25.0), (14.0, 32.0)].map(|p| point_at(&sketch, p));
+    let on_a = SketchConstraint::PointOnEntity {
+        point: end_b,
+        entity: line_from(&sketch, (5.0, 8.0), (25.0, 14.0)),
+    };
+    let attached = dragged(&sketch, (14.0, 32.0), (13.0, 10.4));
+    assert!(naming(&attached, end_b).contains(&on_a));
+    let after = dragged(&attached, (25.0, 14.0), (25.0, 20.0));
+    assert!(near(position(&after, end_a), (25.0, 20.0), 0.3));
+    assert!(naming(&after, end_b).contains(&on_a));
+    assert!(holds(&after));
+    assert!(!still(&attached, &after, &[end_b]));
+    assert!(still(&attached, &after, &[start_a, start_b]));
+}
+
+#[test]
+fn a_line_end_dragged_onto_a_free_circle_rim_stores_point_on_curve_and_leaves_the_circle() {
+    let sketch = draw(&[
+        (SketchTool::Circle, &[(30.0, 12.0), (34.0, 12.0)]),
+        (SketchTool::Line, &[(42.0, 28.0), (45.0, 22.0)]),
+    ]);
+    let [center, start, end] =
+        [(30.0, 12.0), (42.0, 28.0), (45.0, 22.0)].map(|p| point_at(&sketch, p));
+    let (circle, radius) = circle_around(&sketch, center);
+    let after = dragged(&sketch, (45.0, 22.0), (33.46, 14.0));
+    assert!(stored_automatic(
+        &after,
+        &SketchConstraint::PointOnEntity {
+            point: end,
+            entity: circle
+        }
+    ));
+    assert!((position(&after, end).distance(position(&after, center)) - 4.0).abs() < 0.05);
+    assert!(still(&sketch, &after, &[center, start]));
+    assert!((circle_around(&after, center).1 - radius).abs() < 0.01);
+}
+
+#[test]
+fn a_slot_circle_dragged_carries_the_line_on_its_rim_and_leaves_the_other_circle() {
+    let sketch = draw(&[
+        (SketchTool::Circle, &[(10.0, 10.0), (14.0, 10.0)]),
+        (SketchTool::Circle, &[(30.0, 10.0), (34.0, 10.0)]),
+        (SketchTool::Line, &[(10.0, 14.0), (30.0, 14.0)]),
+    ]);
+    let [a, b, on_a, on_b] =
+        [(10.0, 10.0), (30.0, 10.0), (10.0, 14.0), (30.0, 14.0)].map(|p| point_at(&sketch, p));
+    let after = dragged(&sketch, (30.0, 10.0), (32.0, 4.0));
+    assert!(near(position(&after, b), (32.0, 4.0), 0.3));
+    assert!(still(&sketch, &after, &[a]));
+    for (center, end) in [(a, on_a), (b, on_b)] {
+        let radius = circle_around(&after, center).1;
+        assert!((radius - 4.0).abs() < 0.01, "{radius}");
+        let off = position(&after, end).distance(position(&after, center)) - radius;
+        assert!(off.abs() < 0.05, "{off}");
+    }
+    assert!(holds(&after));
+}
+
+/// Line A from (5, 10) to (25, 14) mm and line B from its end to `end`, drawn with the Line tool.
+fn corner_to(end: (f64, f64)) -> Sketch {
+    draw(&[
+        (SketchTool::Line, &[(5.0, 10.0), (25.0, 14.0)]),
+        (SketchTool::Line, &[(25.0, 14.0), end]),
+    ])
+}
+
+fn any_automatic(sketch: &Sketch, kind: fn(&SketchConstraint) -> bool) -> bool {
+    sketch
+        .constraints
+        .iter()
+        .any(|(i, c)| kind(c) && sketch.is_automatic(*i))
+}
+
+fn is_perpendicular(c: &SketchConstraint) -> bool {
+    matches!(c, SketchConstraint::Perpendicular { .. })
+}
+
+fn is_parallel(c: &SketchConstraint) -> bool {
+    matches!(c, SketchConstraint::Parallel { .. })
+}
+
+#[test]
+fn a_line_end_dragged_square_to_the_line_it_starts_on_stores_perpendicular() {
+    let sketch = corner_to((30.0, 30.0));
+    let a = points_at(&sketch, &[(5.0, 10.0), (25.0, 14.0)]);
+    let end = point_at(&sketch, (30.0, 30.0));
+    let after = dragged(&sketch, (30.0, 30.0), (22.06, 28.71));
+    assert!(
+        any_automatic(&after, is_perpendicular),
+        "{:?}",
+        after.constraints
+    );
+    assert!(near(position(&after, end), (22.06, 28.71), 0.5));
+    assert!(still(&sketch, &after, &a));
+    assert!(holds(&after));
+}
+
+#[test]
+fn a_line_end_dragged_along_the_line_it_starts_on_stores_parallel() {
+    let sketch = corner_to((35.0, 24.0));
+    let a = points_at(&sketch, &[(5.0, 10.0), (25.0, 14.0)]);
+    let end = point_at(&sketch, (35.0, 24.0));
+    let after = dragged(&sketch, (35.0, 24.0), (40.0, 17.0));
+    assert!(
+        any_automatic(&after, is_parallel),
+        "{:?}",
+        after.constraints
+    );
+    assert!(near(position(&after, end), (40.0, 17.0), 0.5));
+    assert!(still(&sketch, &after, &a));
+    assert!(holds(&after));
+}
+
+#[test]
+fn an_automatic_parallel_pulled_sideways_breaks_and_leaves_the_other_line_still() {
+    let sketch = corner_to((40.0, 17.0));
+    assert!(
+        any_automatic(&sketch, is_parallel),
+        "{:?}",
+        sketch.constraints
+    );
+    let a = points_at(&sketch, &[(5.0, 10.0), (25.0, 14.0)]);
+    let end = point_at(&sketch, (40.0, 17.0));
+    let after = dragged(&sketch, (40.0, 17.0), (40.0, 26.0));
+    assert!(near(position(&after, end), (40.0, 26.0), 0.3));
+    assert!(still(&sketch, &after, &a));
+    assert!(!after.constraints.iter().any(|(_, c)| is_parallel(c)));
+}
+
+#[test]
+fn a_rectangle_corner_pulled_off_the_origin_lets_go_of_it_and_keeps_the_opposite_corner() {
+    let sketch = draw(&[(SketchTool::Rectangle, &[(0.0, 0.0), (30.0, 20.0)])]);
+    let [corner, opposite] = [(0.0, 0.0), (30.0, 20.0)].map(|p| point_at(&sketch, p));
+    assert!(sketch
+        .constraints
+        .iter()
+        .any(|(i, c)| c.refs().contains(&ORIGIN) && sketch.is_automatic(*i)));
+    let after = dragged(&sketch, (0.0, 0.0), (-5.0, -4.0));
+    assert!(near(position(&after, corner), (-5.0, -4.0), 0.3));
+    assert!(still(&sketch, &after, &[opposite]));
+    assert_eq!(naming(&after, ORIGIN), []);
+    assert!(holds(&after));
+}
+
+#[test]
+fn a_center_dragged_onto_an_edge_away_from_its_midpoint_stores_only_point_on_curve() {
+    let (attached, edge) = circle_on_left_edge((20.0, 19.0));
+    let center = point_at(&attached, (20.0, 19.0));
+    assert_eq!(
+        naming(&attached, center),
+        [SketchConstraint::PointOnEntity {
+            point: center,
+            entity: edge
+        }]
+    );
+    assert!(near(position(&attached, center), (20.0, 19.0), 0.25));
+    for corner in SQUARE {
+        assert!(near(
+            position(&attached, point_at(&attached, corner)),
+            corner,
+            0.1
+        ));
+    }
+}
+
+#[test]
+fn a_center_pulled_off_an_edge_lets_go_of_it_and_leaves_the_square() {
+    let (attached, edge) = circle_on_left_edge((20.0, 19.0));
+    let center = point_at(&attached, (20.0, 19.0));
+    let on_edge = SketchConstraint::PointOnEntity {
+        point: center,
+        entity: edge,
+    };
+    assert!(naming(&attached, center).contains(&on_edge));
+    let after = dragged(&attached, (20.0, 19.0), (4.0, 19.0));
+    assert!(near(position(&after, center), (4.0, 19.0), 0.3));
+    assert!(still(&attached, &after, &points_at(&attached, &SQUARE)));
+    assert_eq!(naming(&after, center), []);
+}
+
+#[test]
+fn a_center_slid_along_its_edge_keeps_the_attachment_through_the_release() {
+    let (attached, edge) = circle_on_left_edge((20.0, 19.0));
+    let center = point_at(&attached, (20.0, 19.0));
+    let on_edge = SketchConstraint::PointOnEntity {
+        point: center,
+        entity: edge,
+    };
+    assert!(naming(&attached, center).contains(&on_edge));
+    let after = dragged(&attached, (20.0, 19.0), (20.0, 26.0));
+    assert!(near(position(&after, center), (20.0, 26.0), 0.3));
+    assert!(naming(&after, center).contains(&on_edge));
+    assert!(still(&attached, &after, &points_at(&attached, &SQUARE)));
+}
+
+#[test]
+fn a_square_corner_dragged_carries_the_chain_on_its_edge_and_keeps_its_attachments() {
+    let (attached, edge) = circle_on_left_edge((20.0, 19.0));
+    let sketch = draw_on(
+        attached,
+        &[(SketchTool::Line, &[(8.0, 12.0), (17.0, 19.0)])],
+    );
+    let [bottom, top, center, end] =
+        [(20.0, 15.0), (20.0, 30.0), (20.0, 19.0), (17.0, 19.0)].map(|p| point_at(&sketch, p));
+    let (circle, radius) = circle_around(&sketch, center);
+    let attachments = [
+        SketchConstraint::PointOnEntity {
+            point: center,
+            entity: edge,
+        },
+        SketchConstraint::PointOnEntity {
+            point: end,
+            entity: circle,
+        },
+    ];
+    let after = dragged(&sketch, (20.0, 30.0), (24.0, 33.0));
+    assert!(near(position(&after, top), (24.0, 33.0), 0.3));
+    let (b, t, c) = (
+        position(&after, bottom),
+        position(&after, top),
+        position(&after, center),
+    );
+    let edge_x = (b.x + t.x) / 2.0;
+    assert!(
+        (c.x - edge_x).abs() < 0.1 && (edge_x - 24.0).abs() < 0.3,
+        "{c:?}"
+    );
+    assert!(b.y - 0.1 <= c.y && c.y <= t.y + 0.1, "{c:?}");
+    assert!((circle_around(&after, center).1 - radius).abs() < 0.01);
+    assert!((position(&after, end).distance(c) - radius).abs() < 0.05);
+    for attachment in &attachments {
+        assert!(
+            after.constraints.iter().any(|(_, c)| c == attachment),
+            "{:?}",
+            after.constraints
+        );
+    }
+    assert!(holds(&after));
+}
+
+#[test]
+fn a_line_end_pulled_off_a_free_lines_body_lets_go_of_it_and_leaves_the_line() {
+    let sketch = two_lines();
+    let others = points_at(&sketch, &[(5.0, 8.0), (25.0, 14.0), (10.0, 25.0)]);
+    let end = point_at(&sketch, (14.0, 32.0));
+    let attached = dragged(&sketch, (14.0, 32.0), (13.0, 10.4));
+    assert!(!naming(&attached, end).is_empty());
+    let after = dragged(&attached, (13.0, 10.4), (4.0, 22.0));
+    assert!(near(position(&after, end), (4.0, 22.0), 0.3));
+    assert!(still(&attached, &after, &others));
+    assert_eq!(naming(&after, end), []);
+}
+
+#[test]
+fn an_automatic_perpendicular_drawn_and_pulled_sideways_is_gone_after_the_release() {
+    let sketch = corner_to((22.06, 28.71));
+    assert!(
+        any_automatic(&sketch, is_perpendicular),
+        "{:?}",
+        sketch.constraints
+    );
+    let a = points_at(&sketch, &[(5.0, 10.0), (25.0, 14.0)]);
+    let end = point_at(&sketch, (22.06, 28.71));
+    let after = dragged(&sketch, (22.06, 28.71), (18.0, 26.0));
+    assert!(near(position(&after, end), (18.0, 26.0), 0.3));
+    assert!(still(&sketch, &after, &a));
+    assert!(!after.constraints.iter().any(|(_, c)| is_perpendicular(c)));
+}
+
+#[test]
+fn a_drawn_bracket_corner_dragged_moves_alone_and_its_stored_constraints_still_hold() {
+    let corners = [
+        (0.0, 0.0),
+        (40.0, 0.0),
+        (40.0, 8.0),
+        (8.0, 8.0),
+        (8.0, 30.0),
+        (0.0, 30.0),
+    ];
+    let sketch = draw(&[(
+        SketchTool::Line,
+        &[corners.as_slice(), &corners[..1]].concat(),
+    )]);
+    let points = points_at(&sketch, &corners);
+    let after = dragged(&sketch, (40.0, 8.0), (42.0, 6.0));
+    assert!(near(position(&after, points[2]), (42.0, 6.0), 0.25));
+    let others: Vec<Uuid> = [0, 1, 3, 4, 5].map(|i| points[i]).to_vec();
+    assert!(still(&sketch, &after, &others));
+    assert!(holds(&after), "{:?}", after.constraints);
 }
