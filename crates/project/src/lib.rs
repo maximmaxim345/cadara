@@ -607,6 +607,15 @@ impl Project {
         }
     }
 
+    /// A copy of this project with the same log under a new id, so it is never merged with this one.
+    #[must_use]
+    pub fn as_new_project(&self) -> Self {
+        Self {
+            uuid: uuid::Uuid::new_v4(),
+            ..self.fork_replica(self.user)
+        }
+    }
+
     /// Start a fresh session for subsequent changes.
     ///
     /// Call this before a new editing context (new device or new test scope) so

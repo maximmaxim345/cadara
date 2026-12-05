@@ -129,3 +129,17 @@ fn merge_different_project_rejected() {
     let err = a.merge_remote(&unrelated, &reg).unwrap_err();
     assert!(matches!(err, project::MergeError::DifferentProject));
 }
+
+#[test]
+fn a_new_project_from_a_log_reads_the_same_but_never_merges_back() {
+    let (mut a, data_id, reg) = setup();
+    edit(&mut a, &reg, data_id, 4);
+
+    let copy = a.as_new_project();
+
+    assert_eq!(read(&copy, &reg, data_id), 4);
+    assert!(matches!(
+        a.merge_remote(&copy, &reg),
+        Err(project::MergeError::DifferentProject)
+    ));
+}
