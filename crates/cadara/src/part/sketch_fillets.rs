@@ -325,9 +325,18 @@ impl PartWorkspace {
     fn open_fillet(&mut self, cx: &mut Cx<'_>, shape: CornerShape) {
         if let Some(open) = Self::fillet_draft(&cx.read()) {
             if !open.existing && is_fillet(open.dialog.shape) != is_fillet(shape) {
+                let (from, to) = if is_fillet(shape) {
+                    (FilletValue::Distance, FilletValue::Radius)
+                } else {
+                    (FilletValue::Radius, FilletValue::Distance)
+                };
                 Self::change_fillet(cx, |edit| {
                     edit.dialog.shape = shape;
+                    let size = edit.dialog.values.get(from);
+                    edit.dialog.values.set(to, size);
+                    let typed = edit.texts.remove(&from);
                     edit.texts.clear();
+                    edit.texts.extend(typed.map(|text| (to, text)));
                 });
             }
             return;

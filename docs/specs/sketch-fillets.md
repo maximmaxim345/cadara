@@ -28,6 +28,9 @@ selection rules (sketch.md), the pattern dialog and its live preview
      equally near the one running up, and the angle is measured from that
      side, so around a rectangle every corner takes `Distance` along its
      horizontal side. `Flip` swaps the sides at every corner.
+   - Pressing Chamfer while a new fillet's dialog is open turns it into a
+     chamfer, and Fillet the other way, keeping the corners, with
+     `Distance` taking the `Radius` (or `Radius` the `Distance`).
 4. Every change previews in the sketch at once: the corners turn into arcs
    (or lines) with their dimension pills. Accept leaves one undo step
    ("Fillet", "Chamfer"), Cancel leaves none. Esc stops picking first.
