@@ -74,6 +74,10 @@ pub enum ExportError {
     Mesh(#[from] modeling_workspace::mesh_export::TrianglesError),
     #[error("STEP export needs the desktop app.")]
     StepInBrowser,
+    #[error("The model is still building. Export again once it shows.")]
+    Building,
+    #[error("The model failed to build.")]
+    Failed,
     #[error("Writing the file failed: {0}")]
     Write(#[from] std::io::Error),
 }
@@ -110,23 +114,29 @@ pub(crate) fn named_bodies<'a>(
 }
 
 /// The assembly `data` named after its document, holding its shown instances as the view
-/// places them, `None` when they hold no solid.
-#[must_use]
+/// places them.
+///
+/// # Errors
+/// Returns [`ExportError`] while the assembly builds, when its build failed or when its
+/// shown instances hold no solid.
 pub fn assembly_product(
-    cache: &model_cache::ModelCache,
+    cache: &std::sync::Arc<model_cache::ModelCache>,
     view: &std::sync::Arc<project::ProjectView>,
     data: project::DataId,
-) -> Option<Product> {
-    let model_cache::Shown::Assembly(built) = cache.shown(view, data)? else {
-        return None;
+) -> Result<Product, ExportError> {
+    let model_cache::Shown::Assembly(built) = landed(cache.shown_soon(view, data))? else {
+        return Err(ExportError::Empty);
     };
-    let assembly = view.open_data_by_id::<assembly_module::AssemblyModule>(data)?;
+    let assembly = view
+        .open_data_by_id::<assembly_module::AssemblyModule>(data)
+        .ok_or(ExportError::Empty)?;
     let mut instances = assembly.persistent.instances().to_vec();
     if let Some(draft) = &assembly.session_data.draft {
         draft.splice_into(&mut instances, &mut Vec::new());
     }
     let name = view
-        .open_document(view.owner_of(data)?)
+        .owner_of(data)
+        .and_then(|document| view.open_document(document))
         .map_or_else(|| "Untitled".into(), |d| d.name().into_owned());
     let placed = placed(
         view,
@@ -134,7 +144,10 @@ pub fn assembly_product(
         &built.model.occurrences,
         &assembly.session_data.hidden,
     );
-    (!placed.is_empty()).then_some(Product {
+    if placed.is_empty() {
+        return Err(ExportError::Empty);
+    }
+    Ok(Product {
         name,
         content: Content::Assembly(placed),
     })
@@ -236,7 +249,7 @@ fn bytes(product: &Product, choices: Choices) -> Result<Vec<u8>, ExportError> {
 pub(crate) fn save(
     name: &str,
     choices: Choices,
-    product: impl FnOnce() -> Option<Product>,
+    product: &Product,
 ) -> Result<Option<String>, ExportError> {
     let file_name = format!("{name}.{}", choices.format.extension());
     #[cfg(not(target_arch = "wasm32"))]
@@ -253,13 +266,23 @@ pub(crate) fn save(
         else {
             return Ok(None);
         };
-        write(&product().ok_or(ExportError::Empty)?, choices, &path).map(Some)
+        write(product, choices, &path).map(Some)
     }
     #[cfg(target_arch = "wasm32")]
     {
-        let bytes = bytes(&product().ok_or(ExportError::Empty)?, choices)?;
+        let bytes = bytes(product, choices)?;
         crate::ui::download::offer(&file_name, &bytes);
         Ok(Some(file_name))
+    }
+}
+
+/// The model an export reads once a build away from the page made it, so exporting never waits for a build.
+pub(crate) fn landed<T>(soon: Option<model_cache::Soon<T>>) -> Result<T, ExportError> {
+    match soon {
+        Some(model_cache::Soon::Built(Ok(built))) => Ok(built),
+        Some(model_cache::Soon::Building) => Err(ExportError::Building),
+        Some(model_cache::Soon::Failed) => Err(ExportError::Failed),
+        Some(model_cache::Soon::Built(Err(_))) | None => Err(ExportError::Empty),
     }
 }
 

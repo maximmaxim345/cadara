@@ -35,9 +35,8 @@ impl AssemblyWorkspace {
                     .view
                     .open_document(cx.document)
                     .map_or_else(|| "Untitled".into(), |d| d.name().into_owned());
-                crate::export::save(&name, choices, || {
-                    crate::export::assembly_product(&self.cache, cx.view, self.data)
-                })
+                crate::export::assembly_product(&self.cache, cx.view, self.data)
+                    .and_then(|product| crate::export::save(&name, choices, &product))
             }),
             #[cfg(debug_driver)]
             ExportMessage::SaveTo(format, path) => {
@@ -46,7 +45,6 @@ impl AssemblyWorkspace {
                     ..self.export.take().unwrap_or_default()
                 };
                 crate::export::assembly_product(&self.cache, cx.view, self.data)
-                    .ok_or(crate::export::ExportError::Empty)
                     .and_then(|product| crate::export::write(&product, choices, &path))
                     .map(Some)
             }

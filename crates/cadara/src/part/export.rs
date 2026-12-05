@@ -5,7 +5,6 @@ use crate::part::{Cx, Message, PartWorkspace, ViewCx};
 use workspace::Read;
 
 use modeling_module::body::PartId;
-use modeling_module::ModelingModule;
 
 /// Choices of the open Export dialog.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -75,7 +74,6 @@ impl PartWorkspace {
                 };
                 let written = self
                     .export_product(&cx.read(), dialog.exported_part())
-                    .ok_or(crate::export::ExportError::Empty)
                     .and_then(|product| crate::export::write(&product, choices, &path));
                 if let Some(request) = crate::export::outcome(written.map(Some)) {
                     cx.request(request);
@@ -91,26 +89,22 @@ impl PartWorkspace {
             || Self::document_name(&cx.read()),
             |part| Self::part_title(&cx.read(), part),
         );
-        let saved = crate::export::save(&name, dialog.choices, || {
-            self.export_product(&cx.read(), dialog.exported_part())
-        });
+        let saved = self
+            .export_product(&cx.read(), dialog.exported_part())
+            .and_then(|product| crate::export::save(&name, dialog.choices, &product));
         if let Some(request) = crate::export::outcome(saved) {
             cx.request(request);
         }
     }
 
-    /// The visible parts or one part, named as the Parts panel names them, `None` when there are none.
+    /// The visible parts or one part, named as the Parts panel names them.
     fn export_product(
         &self,
         cx: &ViewCx<'_>,
         part: Option<&PartId>,
-    ) -> Option<occara::step::Product> {
-        let hidden = &cx
-            .view
-            .open_data_by_id::<ModelingModule>(cx.data)?
-            .session_data
-            .hidden_parts;
-        let built = self.cache.built(cx.view, cx.data).ok()?;
+    ) -> Result<occara::step::Product, crate::export::ExportError> {
+        let built = crate::export::landed(Some(self.cache.built_soon(cx.view, cx.data)))?;
+        let hidden = &Self::session(cx).hidden_parts;
         let bodies = built.bodies.iter().filter(|body| match part {
             Some(PartId::Body(id)) => body.id == *id,
             None => !hidden.contains(&PartId::Body(body.id.clone())),
@@ -119,6 +113,7 @@ impl PartWorkspace {
             Self::document_name(cx),
             crate::export::named_bodies(cx.view, cx.data, bodies),
         )
+        .ok_or(crate::export::ExportError::Empty)
     }
 
     /// Why the part has nothing to export.

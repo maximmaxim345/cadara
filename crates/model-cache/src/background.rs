@@ -20,7 +20,7 @@ use std::time::{Duration, Instant};
 const WAIT: Duration = Duration::from_millis(16);
 
 /// How long the first build of a data runs where asked before an empty model stands in, when it may run away.
-const FIRST_WAIT: Duration = Duration::from_secs(1);
+pub const FIRST_WAIT: Duration = Duration::from_secs(1);
 
 /// Runs builds away from the thread asking for them.
 pub trait Background: Send + Sync + std::fmt::Debug {
@@ -365,7 +365,7 @@ impl ModelCache {
 
     /// Starts building `key` on `view`, or notes `view` for after the
     /// running build. `true` when it started one.
-    fn request(
+    pub(crate) fn request(
         self: &Arc<Self>,
         view: &Arc<ProjectView>,
         key: (DataId, Build),
@@ -454,7 +454,12 @@ impl ModelCache {
     }
 
     /// The entry at `key` once it holds on `view`, waiting up to `wait` for the build making it.
-    fn wait(&self, view: &ProjectView, key: (DataId, Build), wait: Duration) -> Option<Found> {
+    pub(crate) fn wait(
+        &self,
+        view: &ProjectView,
+        key: (DataId, Build),
+        wait: Duration,
+    ) -> Option<Found> {
         let deadline = Instant::now() + wait;
         let mut running = self.running();
         loop {

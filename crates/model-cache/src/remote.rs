@@ -78,10 +78,10 @@ enum WrittenShown {
     Assembly(WrittenAssembly),
 }
 
-/// What [`ModelCache::built_soon`] has for a data.
+/// What [`ModelCache::built_soon`] and [`ModelCache::shown_soon`] have for a data.
 #[derive(Debug)]
-pub enum Soon {
-    Built(Result<Arc<BuiltModel>, SourceError>),
+pub enum Soon<T = Arc<BuiltModel>> {
+    Built(Result<T, SourceError>),
     /// The replica builds it, [`ModelCache::land`] takes the result.
     Building,
     /// The replica failed on it, until the data changes.
@@ -229,15 +229,33 @@ impl ModelCache {
         self.landed.notify_all();
     }
 
-    /// The model `data` builds to on `view`, asking the replica for it when
-    /// none holds. Without a replica it builds here.
-    pub fn built_soon(&self, view: &Arc<ProjectView>, data: DataId) -> Soon {
-        let key = (data, Build::Built);
-        if let Some(found) = self.cached(view, key) {
-            return Soon::Built(found.value.map(|shown| Arc::clone(shown.model())));
+    /// The model `data` builds to on `view`, asking the replica or a
+    /// background build for it when none holds, and waiting up to a second
+    /// for a background build. It builds here only while builds never run away.
+    pub fn built_soon(self: &Arc<Self>, view: &Arc<ProjectView>, data: DataId) -> Soon {
+        match self.soon(view, (data, Build::Built)) {
+            Soon::Built(built) => Soon::Built(built.map(|shown| Arc::clone(shown.model()))),
+            Soon::Building => Soon::Building,
+            Soon::Failed => Soon::Failed,
         }
-        if self.remote.as_ref().is_none_or(Link::abandoned) {
-            return Soon::Built(self.built(view, data));
+    }
+
+    /// Like [`Self::built_soon`], as the session of `view` shows `data`.
+    /// `None` when `data` is neither a part nor an assembly of `view`.
+    pub fn shown_soon(
+        self: &Arc<Self>,
+        view: &Arc<ProjectView>,
+        data: DataId,
+    ) -> Option<Soon<Shown>> {
+        Some(self.soon(view, (data, crate::shown_build(view, data)?)))
+    }
+
+    fn soon(self: &Arc<Self>, view: &Arc<ProjectView>, key: (DataId, Build)) -> Soon<Shown> {
+        if let Some(found) = self.cached(view, key) {
+            return Soon::Built(found.value);
+        }
+        if self.background.is_none() && self.remote.as_ref().is_none_or(Link::abandoned) {
+            return Soon::Built(self.entry(view, key.0, key.1, &Chain::default()).value);
         }
         if self
             .failed()
@@ -246,7 +264,15 @@ impl ModelCache {
         {
             return Soon::Failed;
         }
-        self.send(view, key);
+        match self.background.clone() {
+            Some(background) => {
+                self.request(view, key, background);
+                if let Some(found) = self.wait(view, key, crate::background::FIRST_WAIT) {
+                    return Soon::Built(found.value);
+                }
+            }
+            None => self.send(view, key),
+        }
         Soon::Building
     }
 
