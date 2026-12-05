@@ -514,7 +514,8 @@ fn candidates(
 /// the boxes the floating panels hide. Values the user placed stay put. The
 /// others keep their `kept` spot while it overlaps no panel, no other value
 /// and no curve. Else they take, in constraint order, the first such spot,
-/// else the one under the fewest panels that overlaps the fewest.
+/// else the one under the fewest panels over the fewest values, crossing the fewest curves.
+/// Values left over another value then take their spots first when that leaves fewer so.
 #[must_use]
 #[allow(clippy::too_many_arguments)]
 pub fn layout(
@@ -565,7 +566,7 @@ pub fn layout(
         .iter()
         .map(|&(min, max)| Rect { min, max })
         .collect();
-    let mut taken: Vec<Rect> = dimensions
+    let fixed: Vec<Rect> = dimensions
         .iter()
         .filter(|(_, _, spots)| spots.len() <= 1)
         .map(|(id, ruler, spots)| {
@@ -576,48 +577,88 @@ pub fn layout(
             pill(at, width(*id))
         })
         .collect();
+    let natural: Vec<usize> = (0..dimensions.len()).collect();
+    let pill = |at: Point2D, id: Uuid| pill(at, width(id));
+    let place =
+        |order: &[usize]| place_in_order(order, &dimensions, pill, &fixed, &covered, &curves, kept);
+    let (mut spots, on_values) = place(&natural);
+    if !on_values.is_empty() {
+        let first: Vec<usize> = on_values
+            .iter()
+            .chain(natural.iter().filter(|i| !on_values.contains(i)))
+            .copied()
+            .collect();
+        let (again, still) = place(&first);
+        if still.len() < on_values.len() {
+            spots = again;
+        }
+    }
     dimensions
         .into_iter()
-        .map(|(id, ruler, spots)| {
-            let (at, spot) = if spots.len() <= 1 {
-                (spots.first().copied(), None)
-            } else {
-                let clashes = |at: Point2D| {
-                    let pill = pill(at, width(id));
-                    (
-                        covered.iter().filter(|c| c.overlaps(&pill)).count(),
-                        taken.iter().filter(|t| t.overlaps(&pill)).count()
-                            + curves.iter().filter(|(a, b)| pill.crosses(*a, *b)).count(),
-                    )
-                };
-                let held = kept
-                    .iter()
-                    .find(|(k, _)| *k == id)
-                    .map(|(_, spot)| *spot)
-                    .filter(|spot| spots.get(*spot).is_some_and(|at| clashes(*at) == (0, 0)));
-                let spot = held.unwrap_or_else(|| {
-                    let mut best = ((usize::MAX, usize::MAX), 0);
-                    for (n, at) in spots.iter().enumerate() {
-                        let count = clashes(*at);
-                        if count < best.0 {
-                            best = (count, n);
-                        }
-                        if count == (0, 0) {
-                            break;
-                        }
-                    }
-                    best.1
-                });
-                let at = spots[spot];
-                taken.push(pill(at, width(id)));
-                (Some(at), Some(spot))
-            };
-            Placed {
-                id,
-                ruler,
-                at,
-                spot,
-            }
+        .zip(spots)
+        .map(|((id, ruler, _), (at, spot))| Placed {
+            id,
+            ruler,
+            at,
+            spot,
         })
         .collect()
+}
+
+/// Where a value shows and which of its automatic spots that is.
+type Spot = (Option<Point2D>, Option<usize>);
+
+/// Each value's spot when placed in `order`, and the values left on another value.
+fn place_in_order(
+    order: &[usize],
+    dimensions: &[(Uuid, Ruler, Vec<Point2D>)],
+    pill: impl Fn(Point2D, Uuid) -> Rect,
+    fixed: &[Rect],
+    covered: &[Rect],
+    curves: &[(Point2D, Point2D)],
+    kept: &[(Uuid, usize)],
+) -> (Vec<Spot>, Vec<usize>) {
+    let mut taken = fixed.to_vec();
+    let mut placed = vec![(None, None); dimensions.len()];
+    let mut on_values = Vec::new();
+    for &i in order {
+        let (id, _, spots) = &dimensions[i];
+        if spots.len() <= 1 {
+            placed[i] = (spots.first().copied(), None);
+            continue;
+        }
+        let clashes = |at: Point2D| {
+            let pill = pill(at, *id);
+            (
+                covered.iter().filter(|c| c.overlaps(&pill)).count(),
+                taken.iter().filter(|t| t.overlaps(&pill)).count(),
+                curves.iter().filter(|(a, b)| pill.crosses(*a, *b)).count(),
+            )
+        };
+        let held = kept
+            .iter()
+            .find(|(k, _)| k == id)
+            .map(|(_, spot)| *spot)
+            .filter(|spot| spots.get(*spot).is_some_and(|at| clashes(*at) == (0, 0, 0)));
+        let spot = held.unwrap_or_else(|| {
+            let mut best = ((usize::MAX, usize::MAX, usize::MAX), 0);
+            for (n, at) in spots.iter().enumerate() {
+                let count = clashes(*at);
+                if count < best.0 {
+                    best = (count, n);
+                }
+                if count == (0, 0, 0) {
+                    break;
+                }
+            }
+            best.1
+        });
+        let at = spots[spot];
+        if clashes(at).1 > 0 {
+            on_values.push(i);
+        }
+        taken.push(pill(at, *id));
+        placed[i] = (Some(at), Some(spot));
+    }
+    (placed, on_values)
 }

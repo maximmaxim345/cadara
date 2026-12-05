@@ -632,6 +632,8 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   takes the first of a few spots, in constraint order, whose pill overlaps no
   other value and no curve, and never one under a floating panel, the
   suggestion bar or outside the view when another spot is clear of them.
+  Without a clear spot it crosses a curve before it covers another value,
+  and values left on another value take their spots first in a second try.
   The value of a length's ruler or of a new length being typed takes the
   other side of its span when its usual spot lies there
   (`dimension_layout::ruler_spot`). A value keeps its spot

@@ -360,3 +360,82 @@ fn placed_values_keep_apart_at_the_height_they_draw() {
         "{a:?} and {b:?} overlap"
     );
 }
+
+#[test]
+fn a_value_out_of_clear_spots_crosses_a_curve_before_another_value() {
+    let mut sketch = rectangles(1);
+    for n in 0..4 {
+        sketch.constraints.push((
+            Uuid::from_u128(900 + n),
+            SketchConstraint::Distance {
+                a: Uuid::from_u128(3),
+                b: Uuid::from_u128(2),
+                value: 10.0,
+                axis: DistanceAxis::Aligned,
+            },
+        ));
+    }
+    let placed = layout(&sketch, &[], &[], WORLD_PER_PX, &[], None, &[], &[]);
+    let spots: Vec<Point2D> = placed.iter().filter_map(|p| p.at).collect();
+    for (i, a) in spots.iter().enumerate() {
+        for b in &spots[i + 1..] {
+            assert!(
+                (a.x - b.x).abs() > 88.0 * WORLD_PER_PX || (a.y - b.y).abs() > 28.0 * WORLD_PER_PX,
+                "{a:?} and {b:?} overlap"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_value_slides_out_of_the_way_of_one_with_nowhere_else_to_go() {
+    let mut sketch = Sketch::default();
+    let long = 0.95f64.recip() * 20.5;
+    for (n, (x, y)) in [(0.0, 0.0), (0.0, long), (0.3, 20.0), (0.3, 21.0)]
+        .into_iter()
+        .enumerate()
+    {
+        sketch.points.push((
+            Uuid::from_u128(n as u128),
+            SketchPoint {
+                pos: Point2D::new(x, y),
+                fixed: false,
+            },
+        ));
+    }
+    for (line, (start, end)) in [(10, (0, 1)), (11, (2, 3))] {
+        sketch.entities.push((
+            Uuid::from_u128(line),
+            SketchEntity::Line {
+                start: Uuid::from_u128(start),
+                end: Uuid::from_u128(end),
+            },
+        ));
+    }
+    for (id, (a, b, value)) in [(20, (0, 1, long)), (21, (2, 3, 1.0))] {
+        sketch.constraints.push((
+            Uuid::from_u128(id),
+            SketchConstraint::Distance {
+                a: Uuid::from_u128(a),
+                b: Uuid::from_u128(b),
+                value,
+                axis: DistanceAxis::Aligned,
+            },
+        ));
+        sketch.dimension_labels.push((
+            Uuid::from_u128(id),
+            DimensionPlacement {
+                along: None,
+                across: 3.0,
+            },
+        ));
+    }
+    // The long value kept the spot beside the short line from before the short line was there.
+    let kept = [(Uuid::from_u128(20), 3)];
+    let placed = layout(&sketch, &[], &[], WORLD_PER_PX, &[], None, &[], &kept);
+    let (a, b) = (placed[0].at.unwrap(), placed[1].at.unwrap());
+    assert!(
+        (a.x - b.x).abs() > 88.0 * WORLD_PER_PX || (a.y - b.y).abs() > 28.0 * WORLD_PER_PX,
+        "{a:?} and {b:?} overlap"
+    );
+}
