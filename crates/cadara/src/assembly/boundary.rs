@@ -644,6 +644,8 @@ impl AssemblyWorkspace {
                 .key("J")
                 .tip(if free {
                     (instances.len() < 2).then_some("Insert two parts to join them")
+                } else if Self::draft_joint(cx).is_some() {
+                    None
                 } else {
                     busy_tip
                 }),
@@ -655,6 +657,7 @@ impl AssemblyWorkspace {
                 )
                 .key("M")
                 .tip(match (free, selected) {
+                    (false, _) if moving => None,
                     (false, _) => busy_tip.map(String::from),
                     (true, None) if several => Some("Select one part to move it".into()),
                     (true, None) => Some("Select a part to move it".into()),
