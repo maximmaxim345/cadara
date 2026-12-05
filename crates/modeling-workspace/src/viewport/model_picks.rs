@@ -286,8 +286,26 @@ fn snap_at(
     near: impl Fn(glam::Vec3) -> f32,
 ) -> Option<SnapPick> {
     let face = face.face;
-    let snaps = face_snaps(mesh, face);
-    let own = || snaps.iter().find(|s| s.pick.name == face.name).cloned();
+    let snaps = joint_snaps(mesh, face);
+    // A face center that gives way to a circle center leaves that circle center as the face's own.
+    let own = || {
+        snaps
+            .iter()
+            .find(|s| s.pick.name == face.name)
+            .or_else(|| {
+                let center = face.snap?.at;
+                snaps
+                    .iter()
+                    .filter(|s| s.point.kind == SnapKind::CircleCenter)
+                    .min_by(|a, b| {
+                        a.point
+                            .at
+                            .distance(center)
+                            .total_cmp(&b.point.at.distance(center))
+                    })
+            })
+            .cloned()
+    };
     if !face.planar && face.snap.is_some() {
         return rim_snap(mesh, face, camera, position, bounds).or_else(own);
     }
@@ -415,6 +433,29 @@ fn edge_face<'m>(
     adjacent().max_by(|a, b| facing(a).total_cmp(&facing(b)))
 }
 
+/// The snaps a joint picks on `face`: those of [`face_snaps`], without the center of a flat face
+/// that lies off its material, so a hole wins over the face around it.
+fn joint_snaps(mesh: &RichMesh, face: &PickableFace) -> Vec<SnapPick> {
+    let mut snaps = face_snaps(mesh, face);
+    if face.planar {
+        snaps.retain(|s| {
+            s.point.kind != SnapKind::FaceCenter || on_material(mesh, face, s.point.at)
+        });
+    }
+    snaps
+}
+
+/// Whether `at`, on the plane of the flat `face`, lies on one of its triangles.
+fn on_material(mesh: &RichMesh, face: &PickableFace, at: glam::Vec3) -> bool {
+    super::picking::face_triangles(mesh, face).any(|[a, b, c]| {
+        let normal = (b - a).cross(c - a);
+        let slack = -1e-9 * normal.length_squared();
+        [(a, b), (b, c), (c, a)]
+            .into_iter()
+            .all(|(from, to)| (to - from).cross(at - from).dot(normal) >= slack)
+    })
+}
+
 /// Snaps a face offers: its own center or axis and its edges' snaps, only the circle
 /// centers among those when the face is curved and has an axis.
 fn face_snaps(mesh: &RichMesh, face: &PickableFace) -> Vec<SnapPick> {
@@ -503,7 +544,7 @@ pub(super) fn model_hover(
     state.hovered_snap_pick = None;
     state.snap_candidates = if state.pick_mode == PickMode::Snaps {
         snap_face(state, mesh, position, bounds).map_or_default(|found| {
-            face_snaps(mesh, found.face)
+            joint_snaps(mesh, found.face)
                 .iter()
                 .map(|s| s.point.at)
                 .collect()

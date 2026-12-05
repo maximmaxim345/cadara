@@ -994,7 +994,9 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   view shows just across an edge within 12 px, else, untinted, the face
   along it that faces the camera most) is tinted and offers its snaps
   (`model_picks::snap_at`): a flat face its center and, within 16 px, its
-  edges' midpoints, corners and circle centers, a cylinder or cone the
+  edges' midpoints, corners and circle centers (a face center off the
+  face's material, in a hole, gives way to the circle centers, so a hole
+  wins over the ring around it, like Fusion), a cylinder or cone the
   center of the rim whose edge lies nearest the cursor, while within 16 px
   of it or in the third of the face next to it, else its axis middle, like
   Fusion, and another curved face (a sphere, a torus, a fillet) the nearest
@@ -1003,8 +1005,9 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   both snaps on one instance is refused with a notice (two instances of
   one document are fine). The hovered
   candidate shows a triad (X red, Y green, Z
-  blue), picked snaps smaller ones, and the joint axis is an `ACCENT` line
-  through Snap 2 moved by the joint's offset (in the dialog and on a Joints
+  blue) with its name beside it ("Circle center", "Face center", "Edge
+  midpoint", "Corner"), picked snaps smaller ones, and the joint axis is
+  an `ACCENT` line through Snap 2 moved by the joint's offset (in the dialog and on a Joints
   row hover) with a turn arc and slide arrows for the motion left. While
   no field picks, an arrow on that axis (`AssemblyWorkspace::offset_handle`)
   points the way a positive Offset moves the moving part, also for a

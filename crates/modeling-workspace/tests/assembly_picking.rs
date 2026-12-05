@@ -507,3 +507,76 @@ fn the_part_of_the_other_snap_takes_no_snap_pick() {
     let skipped = hover(Some(Uuid::from_u128(PLACED)));
     assert!(skipped.hovered_snap.is_none() && skipped.hovered.is_none());
 }
+
+#[test]
+fn a_hole_near_its_face_center_wins_over_it() {
+    use modeling_workspace::viewport::state::SnapKind;
+    let corners = [(0.0, 0.0), (3.0, 0.0), (3.0, 2.0), (0.0, 2.0)];
+    // The first face center lies in its hole, the others on material between or beside holes,
+    // the last seen from so far that both holes sit within the snap zone of the face center.
+    for (holes, cursor_x, height, kind) in [
+        (&[1.47_f32][..], 2.17, 5.0, SnapKind::CircleCenter),
+        (&[0.6][..], 1.5, 5.0, SnapKind::FaceCenter),
+        (&[0.85, 2.15][..], 1.5, 80.0, SnapKind::FaceCenter),
+    ] {
+        let mut f = Fixture::new();
+        let part = f.document::<ModelingModule>();
+        let lines = (0..4u128)
+            .map(|i| SketchEntity::Line {
+                start: Uuid::from_u128(100 + i),
+                end: Uuid::from_u128(100 + (i + 1) % 4),
+            })
+            .collect();
+        f.extruded(part, 1, &corners, lines);
+        let hole = Sketch {
+            plane: SketchPlane::World(Plane::XY),
+            points: (0u128..)
+                .zip(holes)
+                .map(|(i, &x)| {
+                    (
+                        Uuid::from_u128(300 + i),
+                        SketchPoint {
+                            pos: Point2D::new(f64::from(x), 1.0),
+                            fixed: false,
+                        },
+                    )
+                })
+                .collect(),
+            entities: (0u128..)
+                .zip(holes)
+                .map(|(i, _)| {
+                    (
+                        Uuid::from_u128(310 + i),
+                        SketchEntity::Circle {
+                            center: Uuid::from_u128(300 + i),
+                            radius: 0.5,
+                        },
+                    )
+                })
+                .collect(),
+            ..Sketch::default()
+        };
+        f.add(part, 3, ModelingOperation::Sketch(hole));
+        f.add(
+            part,
+            4,
+            ModelingOperation::Extrude(Extrude {
+                sketch_id: Uuid::from_u128(3),
+                extent: ExtrudeExtent::Blind { depth: 1.0 },
+                picked_mode: Some(ExtrudeMode::Subtract),
+                regions: RegionSelection::All,
+                faces: Vec::new(),
+            }),
+        );
+        let state = snap_hover(
+            &f,
+            part,
+            glam::Vec3::new(cursor_x, 1.0, height),
+            (-std::f32::consts::FRAC_PI_2, -std::f32::consts::FRAC_PI_2),
+        );
+        let Some((point, _)) = state.hovered_snap else {
+            panic!("a snap under the cursor, got {:?}", state.hovered_snap);
+        };
+        assert_eq!(point.kind, kind, "holes at x {holes:?}");
+    }
+}

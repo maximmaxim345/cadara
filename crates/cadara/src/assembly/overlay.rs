@@ -1,7 +1,7 @@
 //! Snap triads and the joint axis drawn over the viewport.
 
 use crate::assembly::dialogs::axis_color;
-use crate::assembly::joints::SnapField;
+use crate::assembly::joints::{kind_label, SnapField};
 use crate::assembly::{AssemblyWorkspace, Message, ViewCx};
 use assembly_module::freedom::Freedom;
 
@@ -244,6 +244,32 @@ impl AssemblyWorkspace {
                 .height(iced::Length::Fill)
                 .into()
         })
+    }
+}
+
+/// How far right of and below the hovered snap its name sits on screen.
+const SNAP_LABEL_PX: (f32, f32) = (14.0, 18.0);
+
+impl AssemblyWorkspace {
+    /// The name of the snap a click picks, beside it, so snaps a few pixels apart never look alike.
+    pub(crate) fn snap_label<'a>(&self, cx: &ViewCx<'a>) -> Option<iced::Element<'a, Message>> {
+        self.field?;
+        let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
+        let (point, _) = state.hovered_snap?;
+        let at = state.camera.world_to_screen(
+            [point.at.x.into(), point.at.y.into(), point.at.z.into()],
+            cx.viewport.bounds(),
+        )?;
+        Some(
+            iced::widget::container(icara::tip(kind_label(point.kind)))
+                .padding(iced::Padding {
+                    top: at.y + SNAP_LABEL_PX.1,
+                    left: at.x + SNAP_LABEL_PX.0,
+                    right: 0.0,
+                    bottom: 0.0,
+                })
+                .into(),
+        )
     }
 }
 

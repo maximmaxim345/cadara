@@ -12,7 +12,7 @@ use modeling_module::operation::pattern::WorldAxis;
 use modeling_module::persistent_data::BuiltModel;
 use modeling_module::snap::SnapGeometry;
 use modeling_module::topo::name::TopoRef;
-use modeling_workspace::viewport::state::{ModelingViewportState, PickMode, SnapPick};
+use modeling_workspace::viewport::state::{ModelingViewportState, PickMode, SnapKind, SnapPick};
 use occara::shape::Shape;
 use uuid::Uuid;
 
@@ -83,8 +83,19 @@ pub const fn at_label(at: &SnapGeometry) -> &'static str {
         SnapGeometry::CircleCenter(_) => "circle center",
         SnapGeometry::EdgeMidpoint(_) => "edge midpoint",
         SnapGeometry::CylinderAxis(_) => "cylinder axis",
-        SnapGeometry::Vertex { .. } => "vertex",
+        SnapGeometry::Vertex { .. } => "corner",
         SnapGeometry::Origin { .. } => "origin",
+    }
+}
+
+/// What a snap candidate is, as its label in the view names it.
+pub const fn kind_label(kind: SnapKind) -> &'static str {
+    match kind {
+        SnapKind::FaceCenter => "Face center",
+        SnapKind::CircleCenter => "Circle center",
+        SnapKind::CylinderAxis => "Cylinder axis",
+        SnapKind::EdgeMidpoint => "Edge midpoint",
+        SnapKind::EdgeEnd(_) => "Corner",
     }
 }
 
