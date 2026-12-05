@@ -202,7 +202,8 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   drew or moved (`GestureKind::DragCancel`) and the two fingers take over.
   In sketch mode with a drawing tool one finger draws and two fingers pan,
   and while a finger drags the point being placed sits 40 px above it with
-  a line down to it. The points a shape placed so far show as dots until
+  a line down to it, while the press of a drag that starts a shape places
+  its first point where the finger lands, like a tap. The points a shape placed so far show as dots until
   it is drawn (`ToolState::pending`). A finger down shows the hover a
   mouse would, grabs a handle within 22 px, and a tap on a handle clicks
   what lies under it.

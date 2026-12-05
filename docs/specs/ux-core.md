@@ -197,7 +197,9 @@ along both axes at once, which a shifted or tilted wheel never sends.
   is down instead, and a tool's tip shows on a long press of its button.
 - While a finger draws or drags a handle, the point being placed shows
   40 px above the finger with a thin line down to it, so the finger never
-  hides the snap. The value box (2.4) also sits above the finger.
+  hides the snap. The press that starts a drawn shape places its first
+  point where the finger lands, like a tap, so a drag from the origin
+  starts on it. The value box (2.4) also sits above the finger.
 
 ### 1.5 Pen
 
