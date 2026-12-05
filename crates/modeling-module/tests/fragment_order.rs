@@ -1,6 +1,6 @@
-//! Picks of subshapes numbered by their position keep their subshape when
-//! rounding noise, as a solver or kernel change or another platform's
-//! arithmetic can make, numbers it differently.
+//! Subshapes numbered by their position keep their names and picks when
+//! their coordinates change by rounding noise, as a solver or kernel change
+//! or another platform's arithmetic can do.
 
 mod common;
 
@@ -73,6 +73,28 @@ fn top_edge(solid: &Shape, y: f64) -> Shape {
             (ey - y).abs() < 1e-9 && (ez - 5.0).abs() < 1e-9
         })
         .expect("the box has that edge")
+}
+
+#[test]
+fn mirrored_edges_keep_their_names_and_picks_through_rounding_noise() {
+    let (before, before_names) = mirrored_box(-4, 0.0);
+    let (after, after_names) = mirrored_box(4, 0.0);
+    let x = |solid, y| NameRegistry::fingerprint(&top_edge(solid, y)).centroid[0];
+    assert!(x(&before, 5.0) > x(&before, -5.0) && x(&after, 5.0) < x(&after, -5.0));
+    for y in [-5.0, 5.0] {
+        assert_eq!(
+            before_names.name_of(&top_edge(&before, y)),
+            after_names.name_of(&top_edge(&after, y)),
+            "the top edge at y = {y}"
+        );
+    }
+    let front = before_names
+        .reference(&top_edge(&before, -5.0), &before)
+        .expect("the edge has a name");
+    let resolved = after_names
+        .resolve_single(&front)
+        .expect("the pick resolves");
+    assert!(resolved.is_same(&top_edge(&after, -5.0)));
 }
 
 #[test]

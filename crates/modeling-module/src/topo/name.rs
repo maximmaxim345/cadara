@@ -431,6 +431,30 @@ impl Fingerprint {
     }
 }
 
+/// `items` in the order of [`Fingerprint::cmp`], except that numbers tie while each gap between them in sorted order is under [`NOISE`] and the next number decides.
+pub fn sort_by_fingerprint<T>(items: Vec<T>, fingerprint: impl Fn(&T) -> Fingerprint) -> Vec<T> {
+    fn sort_from<T>(items: &mut [([f64; 10], T)], level: usize) {
+        if level == 10 || items.len() < 2 {
+            return;
+        }
+        items.sort_by(|(a, _), (b, _)| a[level].total_cmp(&b[level]));
+        // Ties chain and end at gaps, unlike rounding to a grid, so only a gap about NOISE wide can turn the order.
+        let mut start = 0;
+        for end in 1..=items.len() {
+            if end == items.len() || items[end].0[level] - items[end - 1].0[level] >= NOISE {
+                sort_from(&mut items[start..end], level + 1);
+                start = end;
+            }
+        }
+    }
+    let mut keyed: Vec<([f64; 10], T)> = items
+        .into_iter()
+        .map(|item| (fingerprint(&item).numbers(), item))
+        .collect();
+    sort_from(&mut keyed, 0);
+    keyed.into_iter().map(|(_, item)| item).collect()
+}
+
 impl Eq for Fingerprint {}
 
 impl Hash for Fingerprint {

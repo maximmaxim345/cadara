@@ -1,8 +1,8 @@
 //! Bookkeeping that maps semantic names to live subshapes during a walk.
 
 use super::name::{
-    untwined_parents, Fingerprint, GeometryKey, NameTag, RefSelector, SubshapeKind, TopoName,
-    TopoRef,
+    sort_by_fingerprint, untwined_parents, Fingerprint, GeometryKey, NameTag, RefSelector,
+    SubshapeKind, TopoName, TopoRef,
 };
 use occara::shape::{CurveType, Shape, ShapeHistory, SurfaceType};
 use std::collections::HashMap;
@@ -439,7 +439,7 @@ impl NameRegistry {
         unnamed: Vec<(Shape, Vec<TopoName>)>,
         tag: impl Fn(u32) -> NameTag,
     ) {
-        let mut unnamed: Vec<(LiveSubshape, Vec<TopoName>)> = unnamed
+        let unnamed: Vec<(LiveSubshape, Vec<TopoName>)> = unnamed
             .into_iter()
             .map(|(shape, parents)| {
                 let live = LiveSubshape {
@@ -449,7 +449,7 @@ impl NameRegistry {
                 (live, parents)
             })
             .collect();
-        unnamed.sort_by_key(|(live, _)| live.fingerprint);
+        let unnamed = sort_by_fingerprint(unnamed, |(live, _)| live.fingerprint);
         let mut seen: HashMap<Vec<TopoName>, u32> = HashMap::new();
         for (live, parents) in unnamed {
             let index = seen.entry(untwined_parents(&parents)).or_default();
@@ -490,11 +490,9 @@ impl NameRegistry {
         }
         let chosen = match r.selector {
             RefSelector::All => return (live.iter().map(|l| &l.shape).collect(), false),
-            RefSelector::Fragment { index } => {
-                let mut sorted = live.clone();
-                sorted.sort_by_key(|l| l.fingerprint);
-                sorted.get(index as usize).map(|l| &l.shape)
-            }
+            RefSelector::Fragment { index } => sort_by_fingerprint(live.clone(), |l| l.fingerprint)
+                .get(index as usize)
+                .map(|l| &l.shape),
             RefSelector::Single => {
                 if let [only] = live.as_slice() {
                     Some(&only.shape)
@@ -1003,7 +1001,7 @@ struct Measured(HashMap<u64, Vec<LiveSubshape>>);
 impl Measured {
     /// Shapes with their fingerprints, ordered by centroid then size.
     fn sorted(&mut self, shapes: Vec<Shape>) -> Vec<LiveSubshape> {
-        let mut live: Vec<LiveSubshape> = shapes
+        let live: Vec<LiveSubshape> = shapes
             .into_iter()
             .map(|shape| {
                 let slot = self.0.entry(shape.identity_hash()).or_default();
@@ -1018,7 +1016,6 @@ impl Measured {
                 live
             })
             .collect();
-        live.sort_by_key(|l| l.fingerprint);
-        live
+        sort_by_fingerprint(live, |l| l.fingerprint)
     }
 }

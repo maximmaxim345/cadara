@@ -95,25 +95,53 @@ fn every_reference_taken_before_twins_resolves_as_it_did() {
     );
 }
 
+/// Names numbered by fingerprint order number another subshape of their kind
+/// only where `data/twin-renumbered.txt` lists them: mirrored subshapes whose
+/// order rounding noise decided, which that build numbered the other way.
 #[test]
 fn every_name_taken_before_twins_still_names_its_subshape() {
     let taken = taken();
     let mut lost = Vec::new();
+    let mut renumbered_by_noise = Vec::new();
     for (case, pd) in twin_cases() {
         for step in pd.steps() {
             let built = pd.build_until(Rollback::After(step.id));
+            let shape = &built.shape;
+            let subshapes: Vec<Shape> = shape
+                .faces()
+                .map(|f| Shape::from_face(&f))
+                .chain(shape.edges().map(|e| Shape::from_edge(&e)))
+                .chain(shape.vertices().map(|v| Shape::from_vertex(&v)))
+                .collect();
             for t in taken
                 .iter()
                 .filter(|t| t.case == case && t.step == step.name)
             {
                 let live = built.names.resolve_or_twins(&t.reference.name);
+                let renumbered = || {
+                    subshapes
+                        .iter()
+                        .filter(|sub| at(sub) == t.at)
+                        .filter_map(|sub| built.names.name_of(sub))
+                        .any(|name| name.alike_but_order(&t.reference.name))
+                };
                 if !live.iter().any(|l| at(&l.shape) == t.at) {
-                    lost.push(format!("{case} / {}: {}", t.step, t.at));
+                    let entry = format!("{case} / {}: {}", t.step, t.at);
+                    if renumbered() {
+                        renumbered_by_noise.push(entry);
+                    } else {
+                        lost.push(entry);
+                    }
                 }
             }
         }
     }
     assert!(lost.is_empty(), "names lost:\n{}", lost.join("\n"));
+    let pinned: Vec<&str> = include_str!("data/twin-renumbered.txt").lines().collect();
+    assert_eq!(
+        renumbered_by_noise, pinned,
+        "names renumbered among alike names"
+    );
 }
 
 #[test]

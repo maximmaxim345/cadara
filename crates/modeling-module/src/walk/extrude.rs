@@ -15,7 +15,9 @@ use crate::operation::sweep::SweepChange;
 use crate::operation::ModelingChange;
 use crate::persistent_data::ModelingTransaction;
 use crate::step_error::{ExtentError, ProfileError, ProfileFeature, StepWarning};
-use crate::topo::name::{untwined_parents, CapSide, NameTag, SubshapeKind, TopoName, TopoRef};
+use crate::topo::name::{
+    sort_by_fingerprint, untwined_parents, CapSide, NameTag, SubshapeKind, TopoName, TopoRef,
+};
 use crate::topo::registry::NameRegistry;
 use nalgebra::{Point3, Vector3};
 use occara::geom::{Direction, Transformable, Transformation, Vector};
@@ -153,7 +155,7 @@ impl WalkState<'_> {
             .name_of(&face_sub)
             .cloned()
             .unwrap_or_else(|| reference.name.clone());
-        let mut edges: Vec<(TopoName, Edge)> = face
+        let edges: Vec<(TopoName, Edge)> = face
             .edges()
             .map(|edge| {
                 let sub = Shape::from_edge(&edge);
@@ -166,11 +168,13 @@ impl WalkState<'_> {
                 (neighbor, edge)
             })
             .collect();
-        edges.sort_by_key(|(_, edge)| NameRegistry::fingerprint(&Shape::from_edge(edge)));
+        let edges = sort_by_fingerprint(edges, |(_, edge)| {
+            NameRegistry::fingerprint(&Shape::from_edge(edge))
+        });
         let edges = with_indices(edges, |(neighbor, _)| {
             vec![source.clone(), neighbor.clone()]
         });
-        let mut vertices: Vec<(Vec<TopoName>, Shape)> = face_sub
+        let vertices: Vec<(Vec<TopoName>, Shape)> = face_sub
             .vertices()
             .map(|vertex| {
                 let vertex = Shape::from_vertex(&vertex);
@@ -185,7 +189,8 @@ impl WalkState<'_> {
                 (neighbors, vertex)
             })
             .collect();
-        vertices.sort_by_key(|(_, vertex)| NameRegistry::fingerprint(vertex));
+        let vertices =
+            sort_by_fingerprint(vertices, |(_, vertex)| NameRegistry::fingerprint(vertex));
         let vertices = with_indices(vertices, |(parents, _)| parents.clone())
             .into_iter()
             .map(|(parents, index, (_, vertex))| (parents, index, vertex))
