@@ -68,6 +68,7 @@ impl PartWorkspace {
                 .then(|| Self::history_name(cx, true))
                 .flatten(),
             export: (!sketching).then_some(Message::Export(export::ExportMessage::Open(None))),
+            export_tip: self.export_blocker(cx),
             finish: (sketching && self.bar_shown(cx))
                 .then_some(Message::Step(StepMessage::AcceptStep)),
         }

@@ -121,6 +121,20 @@ impl PartWorkspace {
         )
     }
 
+    /// Why the part has nothing to export.
+    pub(crate) fn export_blocker(&self, cx: &ViewCx<'_>) -> Option<&'static str> {
+        let built = self.cache.built(cx.view, cx.data).ok();
+        let bodies = built.as_ref().map_or(&[][..], |built| &built.bodies);
+        if bodies.is_empty() {
+            return Some("Make a body first");
+        }
+        let hidden = &Self::session(cx).hidden_parts;
+        bodies
+            .iter()
+            .all(|body| hidden.contains(&PartId::Body(body.id.clone())))
+            .then_some("Show a part first")
+    }
+
     /// The Export dialog, centered over the document.
     pub(crate) fn export_dialog<'a>(
         &'a self,

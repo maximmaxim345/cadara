@@ -1,7 +1,7 @@
 //! The Export dialog of an assembly: its shown instances in place.
 
 use crate::assembly::boundary::Message;
-use crate::assembly::{AssemblyWorkspace, Cx};
+use crate::assembly::{AssemblyWorkspace, Cx, ViewCx};
 use crate::export::Choices;
 
 #[derive(Debug, Clone)]
@@ -60,6 +60,29 @@ impl AssemblyWorkspace {
         }
     }
 
+    /// Why the assembly has nothing to export.
+    pub(crate) fn export_blocker(&self, cx: &ViewCx<'_>) -> Option<&'static str> {
+        let instances = Self::assembly(cx).instances();
+        if instances.is_empty() {
+            return Some("Insert a part first");
+        }
+        let hidden = &Self::session(cx).hidden;
+        if instances
+            .iter()
+            .all(|instance| hidden.contains(&instance.id))
+        {
+            return Some("Show a part first");
+        }
+        let modeled = self.built(cx).is_none_or(|built| {
+            built
+                .model
+                .occurrences
+                .iter()
+                .any(|o| !hidden.contains(&o.id) && has_body(&o.source))
+        });
+        (!modeled).then_some("Model a placed part first")
+    }
+
     /// The Export dialog, centered over the assembly.
     pub(crate) fn export_dialog(&self) -> Option<iced::Element<'_, Message>> {
         Some(crate::export::dialog(
@@ -70,4 +93,8 @@ impl AssemblyWorkspace {
             Message::Export(ExportMessage::Close),
         ))
     }
+}
+
+fn has_body(built: &modeling_module::persistent_data::BuiltModel) -> bool {
+    !built.bodies.is_empty() || built.occurrences.iter().any(|o| has_body(&o.source))
 }

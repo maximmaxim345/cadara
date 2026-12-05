@@ -98,12 +98,18 @@ impl App {
             ),
         ];
         if let Some(export) = history.export.filter(|_| gallery || !self.page().small()) {
-            tools.push(Tool::new(
-                icara::Icon::Export,
-                "Export",
-                false,
-                Some(Message::Workspace(export)),
-            ));
+            tools.push(
+                Tool::new(
+                    icara::Icon::Export,
+                    "Export",
+                    false,
+                    history
+                        .export_tip
+                        .is_none()
+                        .then_some(Message::Workspace(export)),
+                )
+                .tip(history.export_tip),
+            );
         }
         std::iter::once(ToolGroup::new(history.label, tools).pinned())
             .chain(

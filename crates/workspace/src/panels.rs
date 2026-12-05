@@ -151,6 +151,8 @@ pub struct History<M> {
     pub redo_name: Option<String>,
     /// What the group's Export button sends, no button while `None`.
     pub export: Option<M>,
+    /// Why Export is greyed out, shown on hover.
+    pub export_tip: Option<&'static str>,
     /// Ends the open sketch, shown as `Finish` before Undo where Undo and Redo float, none while `None`.
     pub finish: Option<M>,
 }
@@ -167,6 +169,7 @@ impl<M> History<M> {
             undo_name: self.undo_name,
             redo_name: self.redo_name,
             export: self.export.map(&f),
+            export_tip: self.export_tip,
             finish: self.finish.map(f),
         }
     }
