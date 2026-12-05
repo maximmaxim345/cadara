@@ -354,7 +354,7 @@ impl AssemblyWorkspace {
         let mut fields = column![].spacing(4);
         if new && instance.grounded {
             fields = fields.push(small(format!(
-                "{} is grounded, it won't move.",
+                "{} is grounded, so it won't move.",
                 Self::instance_name(cx, instance.id)
             )));
         }

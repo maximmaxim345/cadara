@@ -616,9 +616,14 @@ impl App {
         match archived {
             Ok(bytes) => {
                 if missing > 0 {
-                    self.report_file_error(format!(
-                        "Exported without attached files missing from this project ({missing})."
-                    ));
+                    self.report_file_error(if missing == 1 {
+                        "Exported, but 1 attached file missing from this project is left out."
+                            .to_string()
+                    } else {
+                        format!(
+                            "Exported, but {missing} attached files missing from this project are left out."
+                        )
+                    });
                 }
                 Some(bytes)
             }

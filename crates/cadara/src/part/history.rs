@@ -10,7 +10,7 @@ use modeling_workspace::viewport::state::ModelingViewportState;
 
 /// Why Undo does nothing in a sketch without edits of its own.
 pub const SKETCH_UNDO_TIP: &str =
-    "Nothing to undo in this sketch. Finish it to undo earlier changes";
+    "Nothing to undo in this sketch. Finish it to undo earlier changes.";
 
 impl PartWorkspace {
     /// Steps the change log one entry back or forward, naming what changed.

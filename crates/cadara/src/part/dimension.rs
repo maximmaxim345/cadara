@@ -336,7 +336,7 @@ impl PartWorkspace {
             }
             true
         } else {
-            self.notify("The other constraints cannot reach this value".into());
+            self.notify("The other constraints can't reach this value".into());
             false
         }
     }

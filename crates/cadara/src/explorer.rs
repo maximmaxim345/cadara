@@ -73,7 +73,7 @@ const HOVER_EXPAND_DELAY: iced::time::Duration = iced::time::Duration::from_mill
 pub enum RenameDocumentError {
     #[error("The document no longer exists.")]
     Gone,
-    #[error("Document names can not be empty.")]
+    #[error("Document names can't be empty.")]
     Empty,
     #[error("A document or folder with this name already exists here.")]
     NameTaken,
@@ -790,7 +790,7 @@ impl App {
         let listing: iced::Element<'_, Message> =
             if count == 0 && view.folders().is_empty() && self.home.draft.is_none() {
                 iced::widget::container(icara::empty_state(
-                    "This project has no documents yet",
+                    "This project has no documents yet. Start with a part.",
                     [
                         (
                             "New part",

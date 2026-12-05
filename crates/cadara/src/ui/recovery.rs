@@ -11,7 +11,7 @@ pub const KEPT_CHECKPOINTS: usize = 50;
 
 /// Notice in the dialog of a kept draft whose preview was being built when the app last quit unexpectedly.
 pub const PREVIEW_HELD: &str =
-    "The preview stopped CADara last time, so it started off. Changing a value turns it back on.";
+    "The preview did not finish last time, so it starts off. Change a value to turn it back on.";
 
 /// A draft open in one data of a document.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -146,7 +146,9 @@ pub fn read(
 /// Error reopening the kept drafts.
 #[derive(Debug, thiserror::Error)]
 pub enum ReopenError {
-    #[error("A kept step dialog could not be reopened, its document was deleted.")]
+    #[error(
+        "A step dialog kept from last time could not reopen because its document was deleted."
+    )]
     DocumentGone,
     #[error("The kept drafts are damaged: {0}.")]
     Damaged(serde_json::Error),

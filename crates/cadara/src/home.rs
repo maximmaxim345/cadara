@@ -623,7 +623,9 @@ impl App {
     /// Creates an empty project in the collection and shows its page.
     fn new_project(&mut self, collection: &str, name: &str) {
         if !library::valid_name(name) {
-            self.report_file_error(format!("{name} can not name a project."));
+            self.report_file_error(
+                "Project names can't be empty, start with a dot or contain slashes.".to_string(),
+            );
             return;
         }
         let root = library::projects_root();
@@ -641,7 +643,9 @@ impl App {
     /// Renames a project folder, moving open tabs and recents along.
     fn rename_project(&mut self, from: &Path, name: &str) {
         if !library::valid_name(name) {
-            self.report_file_error(format!("{name} can not name a project."));
+            self.report_file_error(
+                "Project names can't be empty, start with a dot or contain slashes.".to_string(),
+            );
             return;
         }
         let Some(dir) = from.parent() else {
@@ -1099,7 +1103,7 @@ impl App {
             matches!(self.home.draft, Some(Draft::NewCollection(_))),
             HomeMessage::StartNewCollection,
         ));
-        let mut sections = column![icara::display_heading("Recent Projects")].spacing(16);
+        let mut sections = column![icara::display_heading("Recent projects")].spacing(16);
         sections = if recent.is_empty() {
             sections.push(
                 text("No projects yet. Create one in a collection below.")
@@ -1309,9 +1313,9 @@ impl App {
         let heading = row![
             icara::display_heading(name.to_string()),
             text(if count == 1 {
-                "\u{b7}  1 Project".to_string()
+                "\u{b7}  1 project".to_string()
             } else {
-                format!("\u{b7}  {count} Projects")
+                format!("\u{b7}  {count} projects")
             })
             .size(icara::theme::TEXT_LARGE),
             iced::widget::space().width(iced::Length::Fill),

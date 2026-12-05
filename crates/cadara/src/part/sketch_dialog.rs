@@ -231,7 +231,8 @@ impl PartWorkspace {
 
 /// The line of an under defined sketch with `dof` degrees of freedom.
 pub fn not_fully_defined(dof: usize) -> String {
-    format!("Not fully defined: {dof} free")
+    let degrees = if dof == 1 { "degree" } else { "degrees" };
+    format!("{dof} {degrees} of freedom left")
 }
 
 pub type SolvedState = Option<(Sketch, SolveStatus, Option<ConstraintState>)>;

@@ -171,9 +171,9 @@ pub enum StateReset {
 /// Error writing the library state.
 #[derive(Debug, thiserror::Error)]
 pub enum SaveStateError {
-    #[error("The library state could not be written to disk: {0}.")]
+    #[error("Your recent projects, collections and settings could not be saved: {0}.")]
     Io(#[from] std::io::Error),
-    #[error("The library state could not be serialized: {0}.")]
+    #[error("Your recent projects, collections and settings could not be saved: {0}.")]
     Format(#[from] serde_json::Error),
 }
 
@@ -191,7 +191,7 @@ pub enum MoveProjectError {
 pub enum CreateCollectionError {
     #[error("A collection with this name already exists.")]
     Exists,
-    #[error("Collection names can not be empty, start with a dot, or contain slashes.")]
+    #[error("Collection names can't be empty, start with a dot or contain slashes.")]
     InvalidName,
     #[error("The collection could not be created: {0}.")]
     Io(#[from] std::io::Error),

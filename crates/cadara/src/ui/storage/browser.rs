@@ -201,7 +201,7 @@ pub async fn load() {
         Err(e) => {
             log::error!("opening browser storage failed: {}", describe(&e));
             state.failure = Some(format!(
-                "Browser storage is unavailable, so projects can not be saved. {}",
+                "Browser storage is unavailable, so projects can't be saved. {}",
                 describe(&e)
             ));
         }

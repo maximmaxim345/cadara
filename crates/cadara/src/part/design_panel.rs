@@ -342,7 +342,7 @@ impl PartWorkspace {
             self.reorder_notice = blocker.map(|(later, earlier)| {
                 let (later, earlier) = (&steps[later], &steps[earlier]);
                 format!(
-                    "{} uses {}, it must stay after it.",
+                    "{} uses {}, so it must stay after it.",
                     later.name, earlier.name
                 )
             });
