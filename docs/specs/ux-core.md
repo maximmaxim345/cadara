@@ -613,7 +613,8 @@ switcher next to the panel button, on the Projects page too (5.6).
   so a press on an option never moves the rows above it in a dialog or a
   side sheet (a bottom sheet grows upward by that line). Options that drop
   an input keep its row in place (Extrude's All shows a greyed Depth
-  reading "Through all").
+  reading "Through all", and a short sheet ends at To face's End face as
+  at Depth).
 - The camera frames the free area beside or above the sheet
   (`feat/camera-free-area` reports the sheet as covering that side), and
   above the floating buttons riding on it. Of the area beside the view

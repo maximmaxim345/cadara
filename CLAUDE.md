@@ -925,8 +925,8 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   armed, locked by a double tap and with its `▾` like its toolbar button,
   and framing counts it with the bar (`Layout::with_strip`). A bottom sheet
   opens short, down to its first number field (else its first pick field
-  or checkbox, `icara::first_input`, the Joint sheet down to Snap 2,
-  `icara::short_end`), framing counting the floating buttons on its edge
+  or checkbox, `icara::first_input`, the Joint sheet down to Snap 2, an
+  Extrude To face down to End face, `icara::short_end`), framing counting the floating buttons on its edge
   as covered, and grows to every input (both at
   most 60 % of the window) from `All inputs`, a tap on its title or a drag of its grab bar, which snaps
   to the nearer height. A drag down past half the short height collapses
