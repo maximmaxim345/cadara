@@ -595,3 +595,19 @@ fn a_dragged_center_never_snaps_onto_a_point_on_its_own_rim() {
     );
     assert!(inference.constraints.is_empty(), "{inference:?}");
 }
+
+#[test]
+fn a_circle_on_the_origin_takes_a_rim_closer_than_the_point_snap() {
+    let sketch = Sketch::default();
+    let mut state = ToolState::default();
+    let _ = tool_click(SketchTool::Circle, &mut state, at(0.0, 0.0), &sketch);
+    let changes = tool_click(SketchTool::Circle, &mut state, at(0.06, 0.0), &sketch).changes;
+    assert!(
+        changes.iter().any(|change| matches!(
+            change,
+            SketchChange::AddEntity { entity: SketchEntity::Circle { radius, .. }, .. }
+                if (radius - 0.06).abs() < 1e-9
+        )),
+        "{changes:?}"
+    );
+}

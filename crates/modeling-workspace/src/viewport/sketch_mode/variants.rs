@@ -72,7 +72,7 @@ fn place(
     if let (Some(id), Some(from)) = (line_id, from) {
         shape.push(line(id, from.point, subject));
     }
-    let inference = infer_drawn(sketch, &shape, subject, cursor, classified, state);
+    let inference = infer_drawn(sketch, &shape, subject, cursor, classified, state, None);
     let mut placed = materialize(sketch, subject, &inference, ids);
     if let (Some(line_id), Some(from)) = (line_id, from) {
         placed.changes.push(line(line_id, from.point, placed.point));
@@ -116,6 +116,7 @@ fn rim_click(
         cursor,
         classified,
         state,
+        None,
     );
     let landing = inference.constraints.first().cloned();
     let on = match landing {

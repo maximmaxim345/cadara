@@ -557,6 +557,7 @@ fn infer_drawn(
     cursor: Cursor,
     classified: &mut Classified,
     state: &ToolState,
+    center: Option<Point2D>,
 ) -> Inference {
     if state.free || state.holds_size() {
         return Inference {
@@ -571,6 +572,18 @@ fn infer_drawn(
             excluded.push(*id);
         }
         trial.apply_change(change.clone());
+    }
+    // A rim never lands on its own center.
+    if let Some(center) = center {
+        excluded.extend(
+            trial
+                .points
+                .iter()
+                .map(|(id, p)| (*id, p.pos))
+                .chain([(ORIGIN, Point2D::default())])
+                .filter(|(_, pos)| dist2d(*pos, center) < 1e-9)
+                .map(|(id, _)| id),
+        );
     }
     infer(
         &trial,
@@ -812,7 +825,12 @@ fn draw(
             },
         });
     }
-    let inference = infer_drawn(sketch, &shape, subject, cursor, classified, state);
+    let center = state
+        .pending
+        .first()
+        .filter(|_| position_only && tool == SketchTool::Circle)
+        .map(|center| center.pos);
+    let inference = infer_drawn(sketch, &shape, subject, cursor, classified, state, center);
     proposal.pos = inference.pos;
     if position_only {
         complete_position_only(

@@ -503,8 +503,8 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   or axis wins over it. Lines ending on circles and arcs starting or ending
   on a line's end or body along it get Tangent, and a circle's rim click or
   an arc's third click on a point passes through it (Point on curve of that
-  point). The Circle rim click, the last click of a 2-point or 3-point
-  circle and a 3-point arc's third click on a line, circle or arc where
+  point, never its own center). The Circle rim click, the last click of a
+  2-point or 3-point circle and a 3-point arc's third click on a line, circle or arc where
   the two touch within the tangent zone (8 degrees at the click, judged at
   the smaller radius, at most 10 px) add Tangent with it (`rim_tangent`),
   and a 3-point arc's start or end click or a center arc's start click on

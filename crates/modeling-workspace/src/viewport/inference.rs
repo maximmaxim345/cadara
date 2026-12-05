@@ -330,9 +330,10 @@ fn point_targets(
     let points = sketch
         .points
         .iter()
-        .filter(|(id, _)| is_target(*id) && !model.is_point(*id))
+        .filter(|(id, _)| !model.is_point(*id))
         .map(|(id, p)| (*id, p.pos))
         .chain([(ORIGIN, Point2D::default())])
+        .filter(|(id, _)| is_target(*id))
         .map(coincident)
         .collect();
     let vertices = model
