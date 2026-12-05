@@ -529,10 +529,8 @@ pub fn prompt(kind: ConstraintKind, sketch: &Sketch, picks: &[SketchPick]) -> St
     let counts = Roles::of(sketch, picks).map_or((0, 0, 0), |r| r.counts());
     let next = match (kind, counts) {
         (K::Dimension, (0, 0, 0)) => "pick a line, circle, arc, or point",
-        (K::Dimension, (0, 1, 0)) => {
-            "click to place it, or pick a point, a second line or a circle"
-        }
-        (K::Dimension, (0, 0, 1)) => "click to place it, or pick a line or a second circle or arc",
+        (K::Dimension, (0, 1, 0)) => "click to place it, or pick a point or curve",
+        (K::Dimension, (0, 0, 1)) => "click to place it, or pick another curve",
         (K::Dimension, (2, 0, 0) | (1, 1, 0) | (0, 0, 2) | (0, 2, 0) | (0, 1, 1)) => {
             "click to place it"
         }
@@ -549,7 +547,7 @@ pub fn prompt(kind: ConstraintKind, sketch: &Sketch, picks: &[SketchPick]) -> St
         }
         (K::Tangent, _) | (K::Concentric, (0, 0, 0)) => "pick a circle or arc",
         (K::Equal | K::Concentric, _) => "pick a second circle or arc",
-        (K::Symmetric, (0, 0, 0)) => "pick two points or two lines, and a mirror line",
+        (K::Symmetric, (0, 0, 0)) => "pick two points or lines, and a mirror line",
         (K::Symmetric, (1, 0, 0)) => "pick a point and a line",
         (K::Symmetric, (0, 1, 0)) => "pick two points or a second line",
         (K::Symmetric, (0, 2, 0)) => "pick the mirror line",
