@@ -1115,7 +1115,12 @@ impl App {
             matches!(self.home.draft, Some(Draft::NewCollection(_))),
             HomeMessage::StartNewCollection,
         ));
-        let mut sections = column![icara::display_heading("Recent projects")].spacing(16);
+        let phone = self.page().class == SizeClass::Phone;
+        let heading = iced::widget::row![icara::display_heading("Recent projects")]
+            .push(phone.then(|| iced::widget::space().width(iced::Length::Fill)))
+            .push(phone.then(|| icara::pill_button("Import", Some(Message::ImportProject))))
+            .align_y(iced::Alignment::Center);
+        let mut sections = column![heading].spacing(16);
         let naming = matches!(
             &self.home.draft,
             Some(Draft::NewProject { collection, .. }) if collection == library::PERSONAL

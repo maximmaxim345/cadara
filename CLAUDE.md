@@ -1031,8 +1031,9 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   suggestion bar sits beside or above the floating buttons. The Projects
   page drops the tab strip on Compact and Phone, lays its cards in 3, 2 or
   1 columns, puts the Collection or Project panel with its filter in the
-  drawer, and on Phone heads the content with its parent page and searches
-  from a round button at the bottom right.
+  drawer, and on Phone heads the content with its parent page, imports
+  from `Import` beside Recent projects and searches from a round button at
+  the bottom right.
 - On the web the canvas covers the visual viewport, so the layout follows
   the window and the on-screen keyboard (`web.rs`). The page covers the
   whole screen (`viewport-fit=cover`) and the view runs under the notch
