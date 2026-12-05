@@ -467,3 +467,25 @@ fn a_big_circle_grazing_a_small_one_is_judged_at_the_small_radius() {
         sketch.constraints
     );
 }
+
+#[test]
+fn a_center_arc_ending_on_a_line_stays_on_it() {
+    let mut sketch = Sketch::default();
+    draw(SketchTool::Line, &mut sketch, &[(-1.0, 0.5), (3.0, 0.5)]);
+    let line = entities(&sketch, is_line)[0].0;
+    draw(
+        SketchTool::CenterArc,
+        &mut sketch,
+        &[(1.0, 1.0), (2.0, 1.0), (0.13, 0.52)],
+    );
+    let (_, arc) = entities(&sketch, is_arc)[0].clone();
+    let SketchEntity::Arc { start, end, .. } = arc else {
+        unreachable!("filtered to arcs");
+    };
+    let on_line = |p: Uuid| {
+        sketch.constraints.iter().any(|(_, c)| {
+            matches!(c, SketchConstraint::PointOnEntity { point, entity } if *point == p && *entity == line)
+        })
+    };
+    assert!(on_line(start) || on_line(end), "{:?}", sketch.constraints);
+}

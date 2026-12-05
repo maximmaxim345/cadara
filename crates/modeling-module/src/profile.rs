@@ -124,7 +124,8 @@ pub(crate) fn segment_crossings(
 }
 
 /// Where `entity` meets the full circle around `center`.
-pub(crate) fn circle_crossings(
+#[must_use]
+pub fn circle_crossings(
     sketch: &Sketch,
     center: Point2D,
     radius: f64,

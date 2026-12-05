@@ -517,7 +517,9 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   the smaller radius, at most 10 px) add Tangent with it (`rim_tangent`),
   and a 3-point arc's start or end click or a center arc's start click on
   another arc's end, leaving along that arc, adds Tangent with it
-  (`end_tangent`). Sketch axes and projected edges get no such Tangent. The glyph names what is stored: Point on curve for a curve or
+  (`end_tangent`). A center arc's end click within a curve's or an axis's
+  snap zone of where its circle crosses it ends there, on it (Point on
+  curve). Sketch axes and projected edges get no such Tangent. The glyph names what is stored: Point on curve for a curve or
   axis, Coincident only for point on point. Only constraints that take
   freedom from the geometry they touch are inferred, so a direction the
   sketch already defines or contradicts adds nothing, and a refused target

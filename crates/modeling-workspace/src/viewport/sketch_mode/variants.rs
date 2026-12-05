@@ -3,8 +3,9 @@
 use std::f64::consts::{PI, TAU};
 
 use modeling_module::operation::sketch::{
-    Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity, ORIGIN,
+    Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity, ORIGIN, X_AXIS, Y_AXIS,
 };
+use modeling_module::profile::circle_crossings;
 use modeling_module::session_data::SketchTool;
 use uuid::Uuid;
 
@@ -13,6 +14,7 @@ use super::{
     infer_drawn, is_fixed, materialize, placed_changes, point_pos, rectangle, rim_tangent,
     Classified, Cursor, Ids, Placed, Proposal, ToolOutput, ToolState,
 };
+use crate::viewport::inference::ENTITY_SNAP_PX;
 
 /// Unit vector from `a` to `b`, `None` for coincident points.
 fn unit(a: Point2D, b: Point2D) -> Option<(f64, f64)> {
@@ -426,7 +428,10 @@ fn center_arc(
     let Some(direction) = unit(c, cursor.pos) else {
         return;
     };
-    let end = along(c, direction, radius);
+    let landing = (!state.free)
+        .then(|| end_on_curve(sketch, c, radius, cursor))
+        .flatten();
+    let end = landing.map_or_else(|| along(c, direction, radius), |(_, at)| at);
     proposal.pos = end;
     if dist2d(end, s) < 1e-9 * radius.max(1.0) {
         proposal.guide = arc_polyline(c, radius, 0.0, TAU);
@@ -436,6 +441,10 @@ fn center_arc(
     let (end_id, arc) = (ids.take(), ids.take());
     let (mut changes, mut inferred) = placed_changes([center, start]);
     changes.push(add_point(end_id, end));
+    let on_curve = landing.map(|(entity, _)| SketchConstraint::PointOnEntity {
+        point: end_id,
+        entity,
+    });
     let (from, to) = if state.sweep < 0.0 {
         (end_id, start.point)
     } else {
@@ -461,7 +470,52 @@ fn center_arc(
         ids,
         classified,
     );
+    proposal.hints.extend(add_inferred(
+        sketch,
+        on_curve.into_iter().collect(),
+        end_id,
+        (&mut changes, &mut inferred),
+        ids,
+        classified,
+    ));
     proposal.output = committed(changes, inferred);
+}
+
+/// The curve or axis whose crossing with the circle around `c` lies nearest the cursor, within its snap zone, and that crossing.
+fn end_on_curve(
+    sketch: &Sketch,
+    c: Point2D,
+    radius: f64,
+    cursor: Cursor,
+) -> Option<(Uuid, Point2D)> {
+    let reach = ENTITY_SNAP_PX / cursor.px_per_world.max(1e-9);
+    let on_axis = |axis: Uuid, off: f64| {
+        let half = radius.mul_add(radius, -off * off);
+        (half >= 0.0)
+            .then(|| [-half.sqrt(), half.sqrt()])
+            .into_iter()
+            .flatten()
+            .map(move |along| {
+                let at = if axis == X_AXIS {
+                    Point2D::new(c.x + along, 0.0)
+                } else {
+                    Point2D::new(0.0, c.y + along)
+                };
+                (axis, at)
+            })
+    };
+    sketch
+        .entities
+        .iter()
+        .flat_map(|(id, entity)| {
+            circle_crossings(sketch, c, radius, entity)
+                .into_iter()
+                .map(move |at| (*id, at))
+        })
+        .chain(on_axis(X_AXIS, c.y))
+        .chain(on_axis(Y_AXIS, c.x))
+        .filter(|(_, at)| dist2d(*at, cursor.pos) <= reach)
+        .min_by(|a, b| dist2d(a.1, cursor.pos).total_cmp(&dist2d(b.1, cursor.pos)))
 }
 
 /// The last drawn line or arc ending at `point`, the direction it leaves it in and an arc's center.
