@@ -74,11 +74,13 @@ impl WalkError {
         match self {
             Self::Fillet(
                 FilletError::TooLarge { edge, .. }
+                | FilletError::Meets { edge, .. }
                 | FilletError::NarrowFace { edge, .. }
                 | FilletError::Corner(Corner { edge, .. }),
             )
             | Self::Chamfer(
                 ChamferError::TooLarge { edge, .. }
+                | ChamferError::Meets { edge, .. }
                 | ChamferError::NarrowFace { edge, .. }
                 | ChamferError::Corner(Corner { edge, .. }),
             ) => edge.0,
@@ -342,6 +344,14 @@ pub enum FilletError {
     NarrowFace { edge: PickedEdge, width: Length },
     #[error("{}", .0.describe("fillet"))]
     Corner(Corner),
+    #[error(
+        "The fillets on {edge} and {other} meet across the face between them. Try a radius of {builds} or less."
+    )]
+    Meets {
+        edge: PickedEdge,
+        other: PickedEdge,
+        builds: Length,
+    },
     #[error("The fillet could not be built with this radius. Try a radius of {builds} or less.")]
     Smaller { builds: Length },
     #[error("The fillet could not be built on these edges. Try a smaller radius, or fewer edges at once.")]
@@ -368,6 +378,14 @@ pub enum ChamferError {
     NarrowFace { edge: PickedEdge, width: Length },
     #[error("{}", .0.describe("chamfer"))]
     Corner(Corner),
+    #[error(
+        "The chamfers on {edge} and {other} meet across the face between them. Try a distance of {builds} or less."
+    )]
+    Meets {
+        edge: PickedEdge,
+        other: PickedEdge,
+        builds: Length,
+    },
     #[error(
         "The chamfer could not be built with this distance. Try a distance of {builds} or less."
     )]

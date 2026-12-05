@@ -327,7 +327,9 @@ fn advised(errors: &[WalkError]) -> Option<f64> {
             FilletError::TooLarge { builds, .. } | FilletError::Smaller { builds },
         )
         | WalkError::Chamfer(
-            ChamferError::TooLarge { builds, .. } | ChamferError::Smaller { builds },
+            ChamferError::TooLarge { builds, .. }
+            | ChamferError::Meets { builds, .. }
+            | ChamferError::Smaller { builds },
         )] => Some(builds.to_mm()),
         _ => None,
     }
@@ -494,4 +496,15 @@ fn a_chamfer_as_large_as_the_room_of_a_thin_wall_names_a_distance_that_builds() 
     let errors = probe_errors(pd.clone(), chamfer(rims.clone(), 0.3));
     let distance = advised(&errors).expect("the error names a distance");
     assert_eq!(probe_errors(pd, chamfer(rims, distance)), []);
+}
+
+#[test]
+fn chamfers_meeting_across_a_thin_face_name_both_edges() {
+    let (pd, rims) = thin_ring();
+    let errors = probe_errors(pd, chamfer(rims, 0.3));
+    let [WalkError::Chamfer(ChamferError::Meets { edge, other, .. })] = errors.as_slice() else {
+        panic!("{errors:?}");
+    };
+    assert_eq!([edge.0, other.0].map(|p| p.is_some()), [true, true]);
+    assert_ne!(edge, other);
 }

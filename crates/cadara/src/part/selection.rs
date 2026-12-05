@@ -75,6 +75,7 @@ impl PickField {
                 FilletError::MissingTarget
                 | FilletError::SmoothEdge
                 | FilletError::TooLarge { .. }
+                | FilletError::Meets { .. }
                 | FilletError::NarrowFace { .. }
                 | FilletError::Corner(_),
             )
@@ -82,6 +83,7 @@ impl PickField {
                 ChamferError::MissingTarget
                 | ChamferError::SmoothEdge
                 | ChamferError::TooLarge { .. }
+                | ChamferError::Meets { .. }
                 | ChamferError::NarrowFace { .. }
                 | ChamferError::Corner(_),
             ) => Self::Edges,

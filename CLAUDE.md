@@ -1277,7 +1277,9 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   up to three tries below the one asked for, rounded down to two digits.
   It blames the face beside an edge only when the room that face leaves
   lies within 1.5 times of that size and, with several chains, that edge
-  alone fails too, and names a face under 0.1 mm wide by its width. Else
+  alone fails too, and names a face under 0.1 mm wide by its width. When
+  that edge builds alone and the room is half the way to another picked
+  edge across the face, it names both edges as meeting there. Else
   the text says what to try. A chain of tangent edges the kernel refuses
   from the picked edge builds once more from another of its edges. A
   handle drag skips that retry and the diagnosis until its release, and

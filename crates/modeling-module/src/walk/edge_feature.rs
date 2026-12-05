@@ -69,6 +69,21 @@ impl EdgeFeature {
         }
     }
 
+    const fn meets_error(self, edge: PickedEdge, other: PickedEdge, builds: Length) -> WalkError {
+        match self {
+            Self::Fillet { .. } => WalkError::Fillet(FilletError::Meets {
+                edge,
+                other,
+                builds,
+            }),
+            Self::Chamfer { .. } => WalkError::Chamfer(ChamferError::Meets {
+                edge,
+                other,
+                builds,
+            }),
+        }
+    }
+
     const fn smaller_error(self, builds: Length) -> WalkError {
         match self {
             Self::Fillet { .. } => WalkError::Fillet(FilletError::Smaller { builds }),
@@ -465,20 +480,23 @@ fn edge_feature_error(
     ) else {
         return kernel_error;
     };
-    let blamed = narrowest.filter(|n| {
-        let explains = builds <= n.limit * EXPLAINS && builds >= n.limit / EXPLAINS;
-        let alone = contours.len() == 1
-            || n.edge
-                .as_edge()
-                .is_some_and(|edge| time_left() && !feature.builds(body, &[&edge]));
-        explains && alone
-    });
-    match blamed {
-        Some(n) if n.width < SLIVER => {
-            feature.narrow_face_error(pick_of(&n.edge), Length::mm(round_down(n.width)))
+    let Some(n) =
+        narrowest.filter(|n| builds <= n.limit * EXPLAINS && builds >= n.limit / EXPLAINS)
+    else {
+        return feature.smaller_error(Length::mm(builds));
+    };
+    let alone = contours.len() == 1
+        || n.edge
+            .as_edge()
+            .is_some_and(|edge| time_left() && !feature.builds(body, &[&edge]));
+    let edge = pick_of(&n.edge);
+    match n.across.as_ref().map(pick_of) {
+        _ if alone && n.width < SLIVER => {
+            feature.narrow_face_error(edge, Length::mm(round_down(n.width)))
         }
-        Some(n) => feature.too_large_error(pick_of(&n.edge), Length::mm(builds)),
-        None => feature.smaller_error(Length::mm(builds)),
+        _ if alone => feature.too_large_error(edge, Length::mm(builds)),
+        Some(other) if other != edge => feature.meets_error(edge, other, Length::mm(builds)),
+        _ => feature.smaller_error(Length::mm(builds)),
     }
 }
 
@@ -531,6 +549,8 @@ struct Narrowest {
     edge: Shape,
     width: f64,
     limit: f64,
+    /// The contour edge across the face whose feature meets this one's in the middle, when that sets the width.
+    across: Option<Shape>,
 }
 
 fn narrowest_reach(
@@ -553,13 +573,14 @@ fn narrowest_reach(
         };
         let reach = feature.reach(angle).max(1e-3);
         for face in [first, second] {
-            let width = room(edge, face, contours);
+            let (width, across) = room(edge, face, contours);
             let limit = width / reach;
             if narrowest.as_ref().is_none_or(|n| limit < n.limit) {
                 narrowest = Some(Narrowest {
                     edge: edge.clone(),
                     width,
                     limit,
+                    across,
                 });
             }
         }
@@ -578,14 +599,15 @@ fn normal_angle(edge: &Shape, first: &Face, second: &Face) -> Option<f64> {
 }
 
 /// How far `face` reaches across from `edge`: its mean width along the edge, or less where another of its edges comes closer,
-/// half as far when that edge is in `contours` too.
-fn room(edge: &Shape, face: &Face, contours: &[Vec<Shape>]) -> f64 {
+/// half as far when that edge is in `contours` too, which is then returned with it.
+fn room(edge: &Shape, face: &Face, contours: &[Vec<Shape>]) -> (f64, Option<Shape>) {
     let length = edge.as_edge().and_then(|e| e.length()).unwrap_or(0.0);
     let mut room = if length > 0.0 {
         face.area().unwrap_or(0.0) / length
     } else {
         f64::INFINITY
     };
+    let mut across = None;
     let ends: Vec<Shape> = edge.vertices().map(|v| Shape::from_vertex(&v)).collect();
     for other in face.edges() {
         let other = Shape::from_edge(&other);
@@ -598,14 +620,18 @@ fn room(edge: &Shape, face: &Face, contours: &[Vec<Shape>]) -> f64 {
         }
         if let Some(distance) = edge.distance(&other) {
             let shared = contours.iter().flatten().any(|e| e.is_same(&other));
-            room = room.min(if shared {
+            let reach = if shared {
                 distance.value / 2.0
             } else {
                 distance.value
-            });
+            };
+            if reach < room {
+                room = reach;
+                across = shared.then_some(other);
+            }
         }
     }
-    room
+    (room, across)
 }
 
 /// A face narrower than this beside the feature is a sliver left by geometry that almost lines up, not a size to fit.
