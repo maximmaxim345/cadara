@@ -174,7 +174,7 @@ at the cursor without waiting, `msg pickhover:<n>` shows its n-th entry in
 the view, `msg pickchoose:<n>` picks that entry like a click and Esc closes
 it. `dump` logs its entries (`debug dump pick list:`).
 `msg looksright` presses Looks right beside the selected step's
-"A pick was repaired from its neighbors" or "A picked region changed, so the
+"A pick was repaired from its neighbors" (or "its position") or "A picked region changed, so the
 shape may be wrong" warning, keeping the repaired picks, and `msg looksright:<n>`
 presses the n-th Looks right of the step, counted from 0.
 

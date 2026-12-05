@@ -351,7 +351,10 @@ promise covers more than the bytes:
 - Topological names: `TopoName`, `NameTag` and the rule numbering names
   among equal parents. A change to how a name is built is a format change
   even when the JSON still parses, since old names then resolve to another
-  subshape or to none.
+  subshape or to none. Names numbered by fingerprint order tie numbers
+  while each gap between them in sorted order is under 1e-6, and a pick of
+  one whose subshape no longer matches its stored fingerprint takes the one
+  subshape numbered alike that does, warning that it was repaired.
 - The camera of `SavedView`: yaw, pitch and roll turn as `Camera::front`
   does, and `distance` is the perspective distance at `camera::FOV` that
   shows as much as the orthographic view.
@@ -384,7 +387,8 @@ message:
   hinge project and tester A's final project (`tests/data/baselines/`) read
   as Import reads them and build every step of every part (error, warnings,
   bodies, solids, faces, edges, vertices, volume, bounds) and every
-  assembly's placements and joint errors as recorded.
+  assembly's placements and joint errors as recorded, and tester A's Jar
+  gives the names it numbers by fingerprint order to the subshapes recorded.
 - `crates/cadara/tests/every_change.rs`: a log using every variant of every
   enum the stored changes reach decodes and replays to its recorded state.
   Lines are only added, so a field without a default fails to read it, and
@@ -397,6 +401,10 @@ message:
 - `crates/modeling-module/tests/old_names.rs` and
   `crates/modeling-workspace/tests/twin_selection.rs`: names saved before
   twins had their own still resolve as they did.
+- `crates/modeling-module/tests/fragment_order.rs`: rounding noise that
+  turns the exact order of mirrored edges around keeps their names and
+  picks, and a pick numbered by such noise resolves by its fingerprint and
+  warns.
 
 ## Branches and history: what the format needs now
 

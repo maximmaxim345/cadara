@@ -1299,7 +1299,7 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   activates that field, and so does the warning of a Fillet or Chamfer
   counting the picked smooth edges (`Shape::is_smooth_edge`), which stay
   as they are while the sharp ones build. Looks right accepts a pick
-  repaired from its neighbors, and that warning stays while a pick field
+  repaired from its neighbors or its position, and that warning stays while a pick field
   turns the preview off. Hovering an error that names a picked edge
   ("Edge 2") draws that edge hovered, also over the field's picks
   (`ModelingViewportState::named`), until the pointer leaves the line,
