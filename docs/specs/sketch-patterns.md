@@ -221,7 +221,8 @@ Toolbar: a `Pattern` group between Modify and Constrain with `Mirror`,
   fields take expressions and parameters like every other field.
 - Picking follows the selection field rules: clicks go to the active field.
   Curves toggle, the line and center fields hold one pick. Invalid picks are
-  ignored and the prompt blinks: copies and projected edges as curves, the
+  ignored and the prompt blinks: copies and projected edges as curves (a
+  notice saying to draw curves over a projected edge), the
   pattern's own curves or any copy as line or center. A curve drawn on a
   projected edge takes a click on them, the projection a click beside it. A center click on a
   point of the pattern's own curves takes another point on the same spot
@@ -303,7 +304,8 @@ In the sketch:
 7. Two circles picked into one linear pattern of count 4: `dump` shows 6
    copies. A click inside a rectangle while Curves picks fills it with the
    rectangle's four lines, a second click empties it. A click inside a
-   projected face with nothing drawn in it blinks the prompt.
+   projected face with nothing drawn in it blinks the prompt and says to
+   draw curves over its edges.
 8. `msg editpat:<n>` on a circular pattern shows "Circular" without the Type
    segment, and `msg spattern:linear` leaves it circular.
 
