@@ -16,6 +16,7 @@ fn renderer() -> iced::Renderer {
 fn send<Message>(
     element: &mut Element<'_, Message>,
     size: Size,
+    translation: Vector,
     events: &[(Event, mouse::Cursor)],
 ) -> Vec<Message> {
     let renderer = renderer();
@@ -25,8 +26,16 @@ fn send<Message>(
         &renderer,
         &layout::Limits::new(Size::ZERO, size),
     );
+    let viewport = Rectangle::with_size(Size::new(1000.0, 1000.0));
     let mut messages = Vec::new();
     for (event, cursor) in events {
+        drop(element.as_widget_mut().overlay(
+            &mut tree,
+            Layout::new(&node),
+            &renderer,
+            &viewport,
+            translation,
+        ));
         let mut shell = Shell::new(&mut messages);
         element.as_widget_mut().update(
             &mut tree,
@@ -36,7 +45,7 @@ fn send<Message>(
             &renderer,
             &mut clipboard::Null,
             &mut shell,
-            &Rectangle::with_size(Size::new(1000.0, 1000.0)),
+            &viewport,
         );
     }
     messages
@@ -65,9 +74,20 @@ fn a_button_scrolled_out_of_a_side_scroll_takes_no_click_beside_it() {
         ])
     };
     let room = Size::new(120.0, 40.0);
-    assert!(send(&mut tools(), room, &click(Point::new(150.0, 10.0))).is_empty());
+    assert!(send(
+        &mut tools(),
+        room,
+        Vector::ZERO,
+        &click(Point::new(150.0, 10.0))
+    )
+    .is_empty());
     assert_eq!(
-        send(&mut tools(), room, &click(Point::new(110.0, 10.0))),
+        send(
+            &mut tools(),
+            room,
+            Vector::ZERO,
+            &click(Point::new(110.0, 10.0))
+        ),
         vec!["Project"]
     );
 }
@@ -79,20 +99,15 @@ fn a_press_outside_a_scrolled_timeline_reports_its_window_position() {
             .on_press_outside(|at| at)
             .into();
     let window = Point::new(300.0, 84.0);
-    let scrolled = mouse::Cursor::Available(window + Vector::new(0.0, 147.0));
+    let scroll = Vector::new(0.0, 147.0);
     let messages = send(
         &mut timeline,
         Size::new(200.0, 40.0),
-        &[
-            (
-                Event::Mouse(mouse::Event::CursorMoved { position: window }),
-                scrolled,
-            ),
-            (
-                Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
-                scrolled,
-            ),
-        ],
+        -scroll,
+        &[(
+            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
+            mouse::Cursor::Available(window + scroll),
+        )],
     );
     assert_eq!(messages, vec![window]);
 }

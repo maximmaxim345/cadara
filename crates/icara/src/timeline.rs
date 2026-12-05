@@ -402,8 +402,8 @@ struct State {
     rows: usize,
     /// A finger press that a long press turns into a cursor or row drag.
     touch: Option<TouchDrag>,
-    /// Where the mouse last moved in the window, which a scrolled list's cursor doesn't tell.
-    window_cursor: Option<Point>,
+    /// The scroll translation from layout to window coordinates, which only `overlay` receives.
+    translation: Vector,
 }
 
 /// A finger press on the cursor or a row, moving it once held.
@@ -586,16 +586,12 @@ impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for Timeline<'
         viewport: &Rectangle,
     ) {
         let pointer = Pointer::from_event(event, cursor);
-        if let Event::Mouse(mouse::Event::CursorMoved { position }) = event {
-            tree.state.downcast_mut::<State>().window_cursor = Some(*position);
-        }
         if let Some(on_press) = &self.on_press_outside {
             if let Some(p) =
                 pointer.filter(|p| p.phase == Phase::Press && !cursor.is_over(layout.bounds()))
             {
-                let window_cursor = tree.state.downcast_ref::<State>().window_cursor;
                 let at = match p.kind {
-                    Kind::Mouse => window_cursor.unwrap_or(p.position),
+                    Kind::Mouse => p.position + tree.state.downcast_ref::<State>().translation,
                     Kind::Touch => p.position,
                 };
                 shell.publish(on_press(at));
@@ -698,6 +694,7 @@ impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for Timeline<'
         viewport: &Rectangle,
         translation: Vector,
     ) -> Option<overlay::Element<'b, Message, iced::Theme, iced::Renderer>> {
+        tree.state.downcast_mut::<State>().translation = translation;
         overlay::from_children(
             &mut self.children,
             tree,
