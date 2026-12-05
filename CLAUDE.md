@@ -725,7 +725,13 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   becomes an arc), keeps the id on the piece at the start and holds each new
   end on the curve that cut it. Construction curves cut and get trimmed too.
   A line or arc crossing nothing, or a circle crossed at most once, is
-  deleted. Extend moves the nearer end of a line or arc along its line or
+  deleted. A removed end another curve still uses stays, held on the
+  trimmed curve, and a removed end hands its constraints and dimensions to
+  the point it was coincident with, else they go and a notice names the
+  user ones ("Trim removed Distance 12 mm", `sketch_edit::dropped`), in the
+  same undo step. A trimmed line whose removed end held its direction
+  keeps it as Horizontal or Vertical, when that takes freedom
+  (`sketch_solve::taking_freedom`). Extend moves the nearer end of a line or arc along its line or
   circle to the first curve it meets.
 - Sketch patterns (`docs/specs/sketch-patterns.md`) own their copies: the
   copies are stored geometry with derived ids, kept in line by

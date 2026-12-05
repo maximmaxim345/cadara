@@ -5,7 +5,9 @@
 //! line or arc endpoint forward to the first entity it would hit.
 
 use super::sketch::{Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity, SketchPoint};
-use crate::profile::{circle_crossings, pieces, segment_crossings};
+use super::sketch_solve::taking_freedom;
+use crate::operation::Operation;
+use crate::profile::{circle_crossings, pieces, segment_crossings, FragmentCurve, Piece};
 use std::f64::consts::TAU;
 use uuid::Uuid;
 
@@ -44,23 +46,49 @@ pub fn trim_changes(
     sketch: &Sketch,
     entity: Uuid,
     at: Point2D,
+    next_id: impl FnMut() -> Uuid,
+) -> Option<Vec<SketchChange>> {
+    let mut changes = trim_steps(sketch, entity, at, next_id)?;
+    let orphans = orphaned(sketch, &changes);
+    changes.extend(
+        orphans
+            .into_iter()
+            .map(|id| SketchChange::DeleteConstraint { id }),
+    );
+    Some(changes)
+}
+
+/// The constraints left after `changes` that refer to geometry they delete.
+fn orphaned(sketch: &Sketch, changes: &[SketchChange]) -> Vec<Uuid> {
+    let mut after = sketch.clone();
+    for change in changes {
+        after.apply_change(change.clone());
+    }
+    let exists = |s: &Sketch, id: Uuid| s.point_position(id).is_some() || s.entity(id).is_some();
+    after
+        .constraints
+        .iter()
+        .filter(|(_, c)| {
+            c.refs()
+                .into_iter()
+                .any(|r| exists(sketch, r) && !exists(&after, r))
+        })
+        .map(|(id, _)| *id)
+        .collect()
+}
+
+fn trim_steps(
+    sketch: &Sketch,
+    entity: Uuid,
+    at: Point2D,
     mut next_id: impl FnMut() -> Uuid,
 ) -> Option<Vec<SketchChange>> {
-    let (_, definition) = sketch.entities.iter().find(|(i, _)| *i == entity)?;
-    if sketch.pattern_copy(entity).is_some() || matches!(definition, SketchEntity::Projected { .. })
-    {
-        return None;
-    }
-    let pieces = pieces(sketch, entity);
+    let (definition, pieces, clicked) = trimmed(sketch, entity, at)?;
     // Nothing to split at: trimming deletes the whole entity.
     if pieces.len() < 2 {
-        return Some(whole_deletion(sketch, entity, definition));
+        return Some(whole_deletion(sketch, entity, &definition));
     }
-    let clicked = pieces
-        .iter()
-        .enumerate()
-        .min_by(|(_, a), (_, b)| a.curve.distance(at).total_cmp(&b.curve.distance(at)))
-        .map(|(index, _)| index)?;
+    let definition = &definition;
     let circle = matches!(definition, SketchEntity::Circle { .. });
     let (cut_pos, resume_pos) = pieces[clicked].curve.ends();
     let [cut_by, resume_by] = &pieces[clicked].cutters;
@@ -79,12 +107,15 @@ pub fn trim_changes(
         }
         SketchEntity::Projected { .. } => unreachable!("projected edges are refused above"),
     };
-    if let SketchEntity::Line { start, end } | SketchEntity::Arc { start, end, .. } = definition {
+    if matches!(
+        definition,
+        SketchEntity::Line { .. } | SketchEntity::Arc { .. }
+    ) {
         changes.extend(
-            length_constraints(sketch, entity, *start, *end)
-                .map(|id| SketchChange::DeleteConstraint { id }),
+            length_constraints(sketch, entity).map(|id| SketchChange::DeleteConstraint { id }),
         );
     }
+    let (mut left_behind, mut removed) = (None, None);
     let ends = match (definition, cut, resume) {
         (SketchEntity::Circle { .. }, Some(end), Some(start)) => {
             changes.push(SketchChange::SetEntity {
@@ -117,8 +148,11 @@ pub fn trim_changes(
                     // The new arc lies on the old circle, so it holds its start there too.
                     ends.push(resume);
                 }
-            } else if !used_elsewhere(sketch, entity, *end) {
-                changes.push(SketchChange::DeletePoint { id: *end });
+            } else if used_elsewhere(sketch, entity, *end) {
+                left_behind = Some(*end);
+            } else {
+                removed = Some(*end);
+                changes.extend(removed_point(sketch, &definition.points(), *end));
             }
             ends
         }
@@ -131,28 +165,122 @@ pub fn trim_changes(
                 id: entity,
                 entity: piece(resume, *end),
             });
-            if !used_elsewhere(sketch, entity, *start) {
-                changes.push(SketchChange::DeletePoint { id: *start });
+            if used_elsewhere(sketch, entity, *start) {
+                left_behind = Some(*start);
+            } else {
+                removed = Some(*start);
+                changes.extend(removed_point(sketch, &definition.points(), *start));
             }
             vec![resume]
         }
         _ => unreachable!("a curve split in two keeps a piece beside the clicked one"),
     };
     changes.extend(held_ends(sketch, entity, &ends));
+    let holds = trim_holds(sketch, entity, &changes, left_behind, removed, &mut next_id);
+    changes.extend(holds);
     Some(changes)
+}
+
+/// The constraints that keep the trimmed `entity` where it was and take freedom.
+fn trim_holds(
+    sketch: &Sketch,
+    entity: Uuid,
+    changes: &[SketchChange],
+    left_behind: Option<Uuid>,
+    removed: Option<Uuid>,
+    mut next_id: impl FnMut() -> Uuid,
+) -> Vec<SketchChange> {
+    let holds: Vec<SketchConstraint> = left_behind
+        .map(|point| SketchConstraint::PointOnEntity { point, entity })
+        .into_iter()
+        .chain(
+            removed
+                .filter(|point| constrained(sketch, entity, *point))
+                .and_then(|_| axis_direction(sketch, entity)),
+        )
+        .collect();
+    if holds.is_empty() {
+        return vec![];
+    }
+    let mut trimmed = sketch.clone();
+    for change in changes {
+        trimmed.apply_change(change.clone());
+    }
+    let holds = holds
+        .into_iter()
+        .map(|constraint| SketchChange::AddConstraint {
+            id: next_id(),
+            constraint,
+        })
+        .collect();
+    taking_freedom(&trimmed, holds).0
+}
+
+/// Whether a constraint ties `point` to geometry other than `entity`.
+fn constrained(sketch: &Sketch, entity: Uuid, point: Uuid) -> bool {
+    sketch.constraints.iter().any(|(_, c)| {
+        let refs = c.refs();
+        refs.contains(&point) && !refs.contains(&entity)
+    })
+}
+
+/// Horizontal or Vertical for line `entity` when it runs along that axis.
+fn axis_direction(sketch: &Sketch, entity: Uuid) -> Option<SketchConstraint> {
+    let SketchEntity::Line { start, end } = sketch.entity(entity)? else {
+        return None;
+    };
+    let (a, b) = (sketch.point_position(start)?, sketch.point_position(end)?);
+    let tolerance = 1e-9 * a.distance(b).max(1.0);
+    if (a.y - b.y).abs() <= tolerance {
+        Some(SketchConstraint::Horizontal { line: entity })
+    } else if (a.x - b.x).abs() <= tolerance {
+        Some(SketchConstraint::Vertical { line: entity })
+    } else {
+        None
+    }
+}
+
+/// The trimmable `entity`, its pieces and the index of the one nearest `at`.
+fn trimmed(
+    sketch: &Sketch,
+    entity: Uuid,
+    at: Point2D,
+) -> Option<(SketchEntity, Vec<Piece>, usize)> {
+    let definition = sketch.entity(entity)?;
+    if sketch.pattern_copy(entity).is_some() || matches!(definition, SketchEntity::Projected { .. })
+    {
+        return None;
+    }
+    let pieces = pieces(sketch, entity);
+    let clicked = pieces
+        .iter()
+        .enumerate()
+        .min_by(|(_, a), (_, b)| a.curve.distance(at).total_cmp(&b.curve.distance(at)))
+        .map_or(0, |(index, _)| index);
+    Some((definition, pieces, clicked))
+}
+
+/// The piece of `entity` a trim at `at` removes, the whole curve when nothing cuts it.
+#[must_use]
+pub fn trimmed_piece(sketch: &Sketch, entity: Uuid, at: Point2D) -> Option<FragmentCurve> {
+    let (_, pieces, clicked) = trimmed(sketch, entity, at)?;
+    Some(pieces.into_iter().nth(clicked)?.curve)
 }
 
 /// Changes deleting `entity` with its points no other entity uses.
 fn whole_deletion(sketch: &Sketch, entity: Uuid, definition: &SketchEntity) -> Vec<SketchChange> {
-    std::iter::once(SketchChange::DeleteEntity { id: entity })
-        .chain(
-            definition
-                .points()
-                .into_iter()
-                .filter(|point| !used_elsewhere(sketch, entity, *point))
-                .map(|id| SketchChange::DeletePoint { id }),
-        )
-        .collect()
+    let own = definition.points();
+    let mut changes = vec![SketchChange::DeleteEntity { id: entity }];
+    let mut after = sketch.clone();
+    after.apply_change(changes[0].clone());
+    for point in own.iter().filter(|p| !used_elsewhere(sketch, entity, **p)) {
+        let more = removed_point(&after, &own, *point);
+        for change in &more {
+            after.apply_change(change.clone());
+        }
+        changes.extend(more);
+    }
+    changes
 }
 
 fn used_elsewhere(sketch: &Sketch, entity: Uuid, point: Uuid) -> bool {
@@ -219,22 +347,53 @@ fn held_ends<'a>(
         .map(|(id, _)| SketchChange::DeleteConstraint { id: *id })
 }
 
-/// Constraints on the length or midpoint of line `entity`, which a trim changes.
-fn length_constraints(
-    sketch: &Sketch,
-    entity: Uuid,
-    start: Uuid,
-    end: Uuid,
-) -> impl Iterator<Item = Uuid> + '_ {
+/// Changes deleting `point`, one of `own`, its constraints moved onto a point coincident with it.
+fn removed_point(sketch: &Sketch, own: &[Uuid], point: Uuid) -> Vec<SketchChange> {
+    let partner = sketch.constraints.iter().find_map(|(_, c)| match *c {
+        SketchConstraint::Coincident { a, b } if a == point && !own.contains(&b) => Some(b),
+        SketchConstraint::Coincident { a, b } if b == point && !own.contains(&a) => Some(a),
+        _ => None,
+    });
+    let mut changes = vec![];
+    if let Some(partner) = partner {
+        for (id, constraint) in &sketch.constraints {
+            let refs = constraint.refs();
+            if !refs.contains(&point) || refs.contains(&partner) {
+                continue;
+            }
+            let id = *id;
+            changes.push(SketchChange::DeleteConstraint { id });
+            changes.push(SketchChange::AddConstraint {
+                id,
+                constraint: constraint.with_ref(point, partner),
+            });
+            if let Some(at) = sketch.dimension_label(id) {
+                changes.push(SketchChange::PlaceDimension { id, at });
+            }
+            if sketch.is_driven(id) {
+                changes.push(SketchChange::SetDriven { id, driven: true });
+            }
+            if let Some(snapped) = sketch.snapped(id) {
+                let snapped = if snapped == point { partner } else { snapped };
+                changes.push(SketchChange::SetAutomatic {
+                    id,
+                    snapped: Some(snapped),
+                });
+            }
+        }
+    }
+    changes.push(SketchChange::DeletePoint { id: point });
+    changes
+}
+
+/// Constraints on the length or midpoint of `entity`, which a trim changes.
+fn length_constraints(sketch: &Sketch, entity: Uuid) -> impl Iterator<Item = Uuid> + '_ {
     sketch
         .constraints
         .iter()
         .filter(move |(_, c)| match *c {
             SketchConstraint::Midpoint { line, .. } => line == entity,
             SketchConstraint::EqualLength { a, b } => a == entity || b == entity,
-            SketchConstraint::Distance { a, b, .. } => {
-                (a == start && b == end) || (a == end && b == start)
-            }
             _ => false,
         })
         .map(|(id, _)| *id)
@@ -325,4 +484,24 @@ fn reach(sketch: &Sketch, from: Point2D) -> f64 {
     });
     let points = sketch.points.iter().map(|(_, p)| p.pos.distance(from));
     1.0 + points.fold(0.0, f64::max) + radii.fold(0.0, f64::max)
+}
+
+/// The user constraints and dimensions of `sketch` that `changes` delete, in sketch order,
+/// leaving out a Coincident, which goes only with the end it joined.
+#[must_use]
+pub fn dropped(sketch: &Sketch, changes: &[SketchChange]) -> Vec<Uuid> {
+    let mut after = sketch.clone();
+    for change in changes {
+        after.apply_change(change.clone());
+    }
+    sketch
+        .constraints
+        .iter()
+        .filter(|(id, constraint)| {
+            !sketch.is_automatic(*id)
+                && !matches!(constraint, SketchConstraint::Coincident { .. })
+                && after.constraints.iter().all(|(i, _)| i != id)
+        })
+        .map(|(id, _)| *id)
+        .collect()
 }

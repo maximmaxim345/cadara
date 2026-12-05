@@ -1137,6 +1137,37 @@ impl SketchConstraint {
             }
         }
     }
+
+    /// This constraint with reference `from` replaced by `to`.
+    #[must_use]
+    pub fn with_ref(&self, from: Uuid, to: Uuid) -> Self {
+        let mut replaced = self.clone();
+        let refs = match &mut replaced {
+            Self::Coincident { a, b }
+            | Self::Distance { a, b, .. }
+            | Self::Parallel { a, b }
+            | Self::Perpendicular { a, b }
+            | Self::Angle { a, b, .. }
+            | Self::EqualLength { a, b }
+            | Self::Tangent { a, b, .. }
+            | Self::EqualRadius { a, b }
+            | Self::Concentric { a, b }
+            | Self::HorizontalPoints { a, b }
+            | Self::VerticalPoints { a, b } => vec![a, b],
+            Self::Horizontal { line } | Self::Vertical { line } => vec![line],
+            Self::Radius { entity, .. } => vec![entity],
+            Self::PointOnEntity { point, entity } => vec![point, entity],
+            Self::Symmetric { a, b, axis } => vec![a, b, axis],
+            Self::MidpointBetween { point, a, b } => vec![point, a, b],
+            Self::Midpoint { point, line } | Self::PointLineDistance { point, line, .. } => {
+                vec![point, line]
+            }
+        };
+        for id in refs.into_iter().filter(|id| **id == from) {
+            *id = to;
+        }
+        replaced
+    }
 }
 
 impl crate::operation::Operation for Sketch {

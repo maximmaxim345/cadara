@@ -297,8 +297,10 @@ and keeps its id and constraints. Trim gives the line's id to the piece that
 still starts at the line's start point (or, when that part is trimmed away,
 to the piece ending at its end point) through `SetEntity`. The other pieces
 are new lines as today. Direction and incidence constraints on the line stay
-with the kept piece, `Midpoint`, `EqualLength` and its length dimension are
-deleted. An endpoint no curve uses anymore is deleted with its constraints.
+with the kept piece, `Midpoint` and `EqualLength` are deleted. An endpoint
+no curve uses anymore hands its constraints to the point it was coincident
+with, else is deleted with them, and a notice names the user constraints
+and dimensions deleted.
 
 Decision, the start piece and not the longest: its fragments keep their
 `Own` and `Cut` keys, so the side faces built from them keep their names.

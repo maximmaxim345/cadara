@@ -1,9 +1,9 @@
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::sketch::{
-    compute_regions, Plane, Point2D, ResolvedFrame, Sketch, SketchChange, SketchConstraint,
-    SketchEntity, SketchPlane, SketchPoint,
+    compute_regions, DimensionPlacement, Plane, Point2D, ResolvedFrame, Sketch, SketchChange,
+    SketchConstraint, SketchEntity, SketchPlane, SketchPoint,
 };
-use modeling_module::operation::sketch_edit::{extend_changes, trim_changes};
+use modeling_module::operation::sketch_edit::{dropped, extend_changes};
 use modeling_module::operation::sketch_solve::solve_sketch;
 use modeling_module::operation::{ModelingChange, ModelingOperation, Operation};
 use modeling_module::persistent_data::{Create, ModelingTransaction, PersistentData};
@@ -957,4 +957,216 @@ fn extending_a_line_stops_at_a_circle() {
             pos: Point2D::new(-1.0, 0.0),
         }]
     );
+}
+
+/// Points by id and position, and lines by id and their ends.
+fn sketch_of(points: &[(u128, (f64, f64))], lines: &[(u128, (u128, u128))]) -> Sketch {
+    Sketch {
+        points: points
+            .iter()
+            .map(|&(i, (x, y))| (Uuid::from_u128(i), point(x, y)))
+            .collect(),
+        entities: lines
+            .iter()
+            .map(|&(i, (a, b))| (Uuid::from_u128(i), line(a, b)))
+            .collect(),
+        ..Sketch::default()
+    }
+}
+
+fn trimmed(sketch: &Sketch, entity: u128, at: (f64, f64)) -> Vec<SketchChange> {
+    let mut counter = 1000u128;
+    trim_changes(
+        sketch,
+        Uuid::from_u128(entity),
+        Point2D::new(at.0, at.1),
+        || {
+            counter += 1;
+            Uuid::from_u128(counter)
+        },
+    )
+    .expect("the piece is trimmable")
+}
+
+fn distance(a: u128, b: u128, value: f64) -> SketchConstraint {
+    SketchConstraint::Distance {
+        a: Uuid::from_u128(a),
+        b: Uuid::from_u128(b),
+        value,
+        axis: modeling_module::operation::sketch::DistanceAxis::Aligned,
+    }
+}
+
+#[test]
+fn trimming_a_line_inside_a_circle_on_its_end_keeps_the_line_s_dimension() {
+    let id = Uuid::from_u128;
+    let mut sketch = sketch_of(&[(1, (0.0, 10.0)), (2, (20.0, 10.0))], &[(10, (1, 2))]);
+    sketch.entities.push((
+        id(11),
+        SketchEntity::Circle {
+            center: id(2),
+            radius: 3.0,
+        },
+    ));
+    sketch.constraints.push((id(20), distance(1, 2, 20.0)));
+    let changes = trimmed(&sketch, 10, (18.5, 10.0));
+    assert!(dropped(&sketch, &changes).is_empty());
+    let sketch = applied(sketch, changes);
+    assert!(sketch.constraints.iter().any(|(c, _)| *c == id(20)));
+    assert!(
+        sketch.constraints.iter().any(|(_, c)| matches!(
+            c,
+            SketchConstraint::PointOnEntity { point, entity } if *point == id(2) && *entity == id(10)
+        )),
+        "the circle's center stays on the trimmed line: {:?}",
+        sketch.constraints
+    );
+}
+
+#[test]
+fn a_trimmed_end_hands_its_constraints_to_the_point_it_coincided_with() {
+    let id = Uuid::from_u128;
+    let mut sketch = sketch_of(
+        &[
+            (1, (0.0, 0.0)),
+            (2, (10.0, 0.0)),
+            (3, (10.0, 0.0)),
+            (4, (10.0, 10.0)),
+            (5, (5.0, -1.0)),
+            (6, (5.0, 1.0)),
+            (7, (20.0, 0.0)),
+        ],
+        &[(10, (1, 2)), (11, (3, 4)), (12, (5, 6))],
+    );
+    sketch.constraints = vec![
+        (id(20), SketchConstraint::Coincident { a: id(2), b: id(3) }),
+        (id(21), distance(2, 7, 10.0)),
+    ];
+    let changes = trimmed(&sketch, 10, (7.0, 0.0));
+    assert!(dropped(&sketch, &changes).is_empty());
+    let sketch = applied(sketch, changes);
+    let (_, kept) = sketch
+        .constraints
+        .iter()
+        .find(|(c, _)| *c == id(21))
+        .expect("the dimension stays under its id");
+    assert_eq!(*kept, distance(3, 7, 10.0));
+}
+
+#[test]
+fn a_dimension_on_a_removed_end_is_named_as_dropped() {
+    let id = Uuid::from_u128;
+    let mut sketch = sketch_of(
+        &[
+            (1, (0.0, 0.0)),
+            (2, (10.0, 0.0)),
+            (5, (5.0, -1.0)),
+            (6, (5.0, 1.0)),
+            (7, (20.0, 0.0)),
+        ],
+        &[(10, (1, 2)), (12, (5, 6))],
+    );
+    sketch.constraints = vec![(id(21), distance(2, 7, 10.0))];
+    let changes = trimmed(&sketch, 10, (7.0, 0.0));
+    assert_eq!(dropped(&sketch, &changes), [id(21)]);
+}
+
+#[test]
+fn trimming_the_end_that_held_a_line_upright_keeps_it_vertical() {
+    let id = Uuid::from_u128;
+    let mut sketch = sketch_of(
+        &[
+            (1, (0.0, -5.0)),
+            (2, (0.0, 5.0)),
+            (5, (-1.0, 3.0)),
+            (6, (1.0, 3.0)),
+            (7, (0.0, 8.0)),
+        ],
+        &[(10, (1, 2)), (12, (5, 6))],
+    );
+    sketch.points[4].1.fixed = true;
+    sketch.constraints = vec![(id(21), distance(2, 7, 3.0))];
+    let sketch = applied(sketch.clone(), trimmed(&sketch, 10, (0.0, 4.0)));
+    assert!(
+        sketch
+            .constraints
+            .iter()
+            .any(|(_, c)| matches!(c, SketchConstraint::Vertical { line } if *line == id(10))),
+        "{:?}",
+        sketch.constraints
+    );
+}
+
+/// A trim's changes, checked to leave no constraint on geometry they delete.
+fn trim_changes(
+    sketch: &Sketch,
+    entity: Uuid,
+    at: Point2D,
+    next_id: impl FnMut() -> Uuid,
+) -> Option<Vec<SketchChange>> {
+    let changes =
+        modeling_module::operation::sketch_edit::trim_changes(sketch, entity, at, next_id)?;
+    let after = applied(sketch.clone(), changes.clone());
+    let exists = |s: &Sketch, id: Uuid| s.point_position(id).is_some() || s.entity(id).is_some();
+    for (id, constraint) in &after.constraints {
+        assert!(
+            constraint
+                .refs()
+                .into_iter()
+                .all(|r| !exists(sketch, r) || exists(&after, r)),
+            "constraint {id} refers to deleted geometry: {constraint:?}"
+        );
+    }
+    Some(changes)
+}
+
+#[test]
+fn a_wholly_trimmed_line_hands_both_ends_on_with_their_marks() {
+    let id = Uuid::from_u128;
+    let mut sketch = sketch_of(
+        &[
+            (1, (0.0, 0.0)),
+            (2, (10.0, 0.0)),
+            (3, (0.0, 0.0)),
+            (4, (10.0, 0.0)),
+            (5, (-5.0, 5.0)),
+            (6, (15.0, -5.0)),
+            (7, (10.0, 2.0)),
+            (8, (10.0, 8.0)),
+        ],
+        &[(10, (1, 2)), (11, (3, 5)), (12, (4, 6)), (13, (7, 8))],
+    );
+    let on_line = |point| SketchConstraint::PointOnEntity {
+        point: id(point),
+        entity: id(13),
+    };
+    sketch.constraints = vec![
+        (id(20), SketchConstraint::Coincident { a: id(1), b: id(3) }),
+        (id(21), SketchConstraint::Coincident { a: id(2), b: id(4) }),
+        (id(22), distance(1, 2, 10.0)),
+        (id(23), on_line(2)),
+    ];
+    let label = DimensionPlacement {
+        along: Some(0.3),
+        across: 4.0,
+    };
+    sketch.dimension_labels = vec![(id(22), label)];
+    sketch.driven = vec![id(22)];
+    sketch.automatic = vec![(id(23), id(2))];
+    let changes = trimmed(&sketch, 10, (5.0, 0.0));
+    assert!(dropped(&sketch, &changes).is_empty());
+    let sketch = applied(sketch, changes);
+    assert!(sketch.entity(id(10)).is_none());
+    let constraint = |c: u128| {
+        sketch
+            .constraints
+            .iter()
+            .find(|(i, _)| *i == id(c))
+            .map(|(_, c)| c.clone())
+    };
+    assert_eq!(constraint(22), Some(distance(3, 4, 10.0)));
+    assert_eq!(sketch.dimension_label(id(22)), Some(label));
+    assert!(sketch.is_driven(id(22)));
+    assert_eq!(constraint(23), Some(on_line(4)));
+    assert_eq!(sketch.snapped(id(23)), Some(id(4)));
 }

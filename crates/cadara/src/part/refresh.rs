@@ -5,6 +5,7 @@ use crate::part::parts_panel::PanelMessage;
 use crate::part::{Cx, Message, PartWorkspace};
 use modeling_module::body::PartId;
 use modeling_module::operation::sketch::{SketchChange, SketchEntity};
+use modeling_module::operation::sketch_edit;
 use modeling_module::session_data::{SessionChange, SketchTool};
 use modeling_workspace::viewport::state::ModelingViewportState;
 use uuid::Uuid;
@@ -44,6 +45,30 @@ impl PartWorkspace {
         }
     }
 
+    /// Names in a notice the user constraints and dimensions `changes` drop while Trim is armed.
+    fn name_trimmed(&mut self, cx: &Cx<'_>, sketch_id: Uuid, changes: &[SketchChange]) {
+        if Self::session(&cx.read()).active_tool != SketchTool::Trim {
+            return;
+        }
+        let Some((_, sketch)) = Self::active_sketch(&cx.read()).filter(|(id, _)| *id == sketch_id)
+        else {
+            return;
+        };
+        let mut names: Vec<String> = sketch_edit::dropped(&sketch, changes)
+            .into_iter()
+            .map(|id| Self::conflict_name(&cx.read(), sketch_id, &sketch, id))
+            .collect();
+        let Some(last) = names.pop() else {
+            return;
+        };
+        let names = if names.is_empty() {
+            last
+        } else {
+            format!("{} and {last}", names.join(", "))
+        };
+        self.notify(format!("Trim removed {names}"));
+    }
+
     /// Drains pending viewport gestures into one committed batch, then hands the part's state to the viewport.
     pub(crate) fn catch_up(&mut self, cx: &mut Cx<'_>) -> iced::Task<Message> {
         // Drain sketch transactions produced by viewport gestures and commit
@@ -76,6 +101,7 @@ impl PartWorkspace {
                     construction: true,
                 }));
             }
+            self.name_trimmed(cx, sketch_id, &changes);
             Self::edit_sketch(cx, sketch_id, changes);
         }
         self.sync_draw_size(&cx.read());
