@@ -740,3 +740,43 @@ fn a_saved_sweep_keeps_its_cap_names() {
         built.shape.mass()
     );
 }
+
+#[test]
+fn sweep_warns_when_its_path_stays_off_the_profile_plane() {
+    let build = |from: (f64, f64), to: (f64, f64)| {
+        let mut pd = PersistentData::default();
+        add(
+            &mut pd,
+            PROFILE,
+            ModelingOperation::Sketch(profile_sketch()),
+        );
+        let path = path_sketch(
+            vec![(40, from), (41, to)],
+            SketchEntity::Line {
+                start: Uuid::from_u128(40),
+                end: Uuid::from_u128(41),
+            },
+        );
+        add(&mut pd, PATH, ModelingOperation::Sketch(path));
+        add(&mut pd, SWEEP, sweep_step());
+        pd.build()
+    };
+    let off = build((0.0, 1.0), (0.0, 3.0));
+    assert!(off.errors.is_empty(), "{:?}", off.errors);
+    assert!(
+        (off.shape.mass() - 0.08).abs() < 1e-6,
+        "{}",
+        off.shape.mass()
+    );
+    let [warning] = off.warnings.as_slice() else {
+        panic!("one warning, got {:?}", off.warnings);
+    };
+    assert_eq!(
+        warning.pick_again,
+        Some(WalkError::Profile(ProfileError::MissingPath))
+    );
+    for (from, to) in [((5.0, 0.0), (5.0, 2.0)), ((0.0, 0.02), (0.0, 2.0))] {
+        let on = build(from, to);
+        assert!(on.warnings.is_empty(), "{from:?}: {:?}", on.warnings);
+    }
+}

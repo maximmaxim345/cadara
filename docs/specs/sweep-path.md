@@ -56,6 +56,26 @@ rounded), which the walk refuses like any corner.
 So unchecking the box helps for a sweep along one curve of a tangent chain,
 along part of a chain, and along a chosen branch where a chain splits.
 
+## When the path misses the profile's plane
+
+The kernel sweep places the profile where the path crosses or touches the
+profile's plane, and sweeps it along the whole path from there, so a path
+starting anywhere in that plane (at the profile's center, a corner, or
+beside it) sweeps through the profile. A path that stays off the plane makes
+the kernel keep the profile where it sits and sweep it along a moved copy
+of the path, beside the picked curves, like Fusion. The sweep still builds
+that shape, so sweeps saved before keep building as before, and warns on
+the step, in the dialog's status block and on its Design row: "The path
+doesn't reach the profile's plane, so the sweep runs along a moved copy of
+it. Pick a path that starts at the profile." Pick again activates the Path
+field.
+
+The walk warns when every point of the spine lies on one side of the plane
+and farther off it than a tenth of the profile region's size (at least
+0.01 mm), so path ends a click left a few tenths off the plane of a large
+profile don't warn. Unchecking chain selection makes this common, since
+most parts of a chain don't reach the profile.
+
 ## What is stored
 
 `Sweep::chain: bool` beside `Sweep::path`, changed by

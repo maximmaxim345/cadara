@@ -376,7 +376,10 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   join end to end into one path without a corner, also where a chain's two
   ends meet (`Sketch::joined_path`, the kernel sweep keeps the profile flat
   past a corner), or the sweep fails naming the gap or the corner. A sweep
-  that intersects itself or has no volume fails, naming the cause.
+  that intersects itself or has no volume fails, naming the cause. A path
+  that stays off the profile's plane (`misses_plane` in `walk/sweep.rs`)
+  still builds along a moved copy of it, like Fusion, and warns with Pick
+  again on Path.
 - A sketch on a model face has its origin at the world origin projected onto
   the face. Datums and images on a face center on the face, holes on the
   first click.

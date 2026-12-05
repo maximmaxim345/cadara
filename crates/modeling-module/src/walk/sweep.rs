@@ -4,7 +4,7 @@ use super::WalkState;
 use crate::operation::extrude::RegionSelection;
 use crate::operation::sketch::{ResolvedFrame, SketchRegion};
 use crate::operation::sweep::Sweep;
-use crate::step_error::{ProfileError, ProfileFeature};
+use crate::step_error::{ProfileError, ProfileFeature, StepWarning};
 use crate::topo::name::{
     CapSide, CurveFragmentKey, FragmentStart, NameTag, SubshapeKind, TopoName,
 };
@@ -64,13 +64,15 @@ impl WalkState<'_> {
             &s.regions,
             (s.mode, None),
             |this, profile_frame, selected| {
-                selected
+                let mut beside = false;
+                let swept = selected
                     .iter()
                     .map(|region| {
                         let turned = path_arc.as_ref().and_then(|arc| {
                             onto_profile_plane(arc, &path_frame, profile_frame, region)
                         });
                         let edges = turned.map_or_else(|| path_edges.clone(), |edge| vec![edge]);
+                        beside |= misses_plane(&edges, profile_frame, region);
                         let spine = Wire::new(
                             &edges
                                 .iter()
@@ -98,10 +100,47 @@ impl WalkState<'_> {
                         }
                         Ok(swept)
                     })
-                    .collect()
+                    .collect::<Result<Vec<_>, _>>()?;
+                if beside {
+                    this.warnings.push(StepWarning {
+                        step,
+                        message:
+                            "The path doesn't reach the profile's plane, so the sweep runs \
+                                  along a moved copy of it. Pick a path that starts at the profile."
+                                .into(),
+                        accept: None,
+                        pick_again: Some(ProfileError::MissingPath.into()),
+                    });
+                }
+                Ok(swept)
             },
         );
     }
+}
+
+/// Whether every point of the spine lies on one side of the plane and farther off it than a
+/// tenth of the region's size, so the pipe carries the profile along a moved copy of the spine.
+fn misses_plane(edges: &[Edge], plane: &ResolvedFrame, region: &SketchRegion) -> bool {
+    let size = Shape::from_face(&region.face)
+        .bounding_box()
+        .map_or(0.0, |(min, max)| {
+            (Point3::from(max) - Point3::from(min)).norm()
+        });
+    let tolerance = (size * 0.1).max(0.01);
+    let mut sides = [false; 2];
+    for edge in edges {
+        let Some(points) = edge.sample(64) else {
+            return false;
+        };
+        for p in points {
+            let off = (Point3::new(p.x(), p.y(), p.z()) - plane.origin).dot(&plane.normal);
+            if off.abs() <= tolerance {
+                return false;
+            }
+            sides[usize::from(off > 0.0)] = true;
+        }
+    }
+    sides[0] != sides[1]
 }
 
 /// The arc turned about its axis to start or end on the profile plane nearest the region,
