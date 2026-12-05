@@ -906,7 +906,10 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   without WebAssembly exception handling (exnref), or with neither WebGL 2
   nor a WebGPU adapter, gets a plain page from `index.html` naming the
   versions that work (Chrome and Edge 137, Firefox 131, Safari 18.4, from
-  MDN's compat data) and the app never starts.
+  MDN's compat data) and the app never starts. Until the app draws, the
+  page shows a loading line, which says the app could not start when a
+  download or the start fails, and that it takes long after 2 minutes,
+  both with reload or another browser to try.
 - `New part` in an Assembly makes an inline part "Part N" (a part data of
   the assembly's document, listed in its `parts`) with one instance whose
   origin sits where Insert places a part, 10 mm past the parts already
