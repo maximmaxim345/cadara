@@ -1,25 +1,52 @@
 //! What a build reads from the rest of its project, built through the cache.
 
 use crate::reads::Read;
+use crate::PartStep;
 use crate::{Build, Built, ModelCache};
 use assembly_module::build::{SourceError, Sources};
 use assembly_module::references::insertable;
-use modeling_module::inputs::ProjectInputs;
+use modeling_module::inputs::{Halt, ProjectInputs, WalkedStep};
 use modeling_module::persistent_data::BuiltModel;
 use project::{Attachment, AttachmentId, DataId, ProjectView, TrackedProjectView};
 use std::cell::RefCell;
 use std::sync::Arc;
 
+/// Hears the step a build walks, `None` once its walk ended.
+pub type Report = Arc<dyn Fn(Option<PartStep>) + Send + Sync>;
+
 /// The data a build is building right now, outermost first, to refuse
 /// placing one inside itself where [`insertable`] can't see the loop.
-#[derive(Debug, Default)]
+#[derive(Default)]
 pub struct Chain {
     building: RefCell<Vec<DataId>>,
     /// Per build in `building`, the shallowest depth a loop inside it reached back to.
     loops: RefCell<Vec<Option<usize>>>,
+    report: Option<Report>,
+}
+
+impl std::fmt::Debug for Chain {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Chain")
+            .field("building", &self.building)
+            .field("loops", &self.loops)
+            .finish_non_exhaustive()
+    }
 }
 
 impl Chain {
+    pub fn reporting(report: Report) -> Self {
+        Self {
+            report: Some(report),
+            ..Self::default()
+        }
+    }
+
+    pub fn report(&self, step: Option<PartStep>) {
+        if let Some(report) = &self.report {
+            report(step);
+        }
+    }
+
     /// Starts building `data` and returns its depth, `None` when `data` is already being built.
     pub fn enter(&self, data: DataId) -> Option<usize> {
         let mut building = self.building.borrow_mut();
@@ -51,6 +78,8 @@ pub struct Inputs<'a> {
     cache: &'a ModelCache,
     /// The data being built.
     host: DataId,
+    /// The claim the build runs in, whose step only a build still holding it notes.
+    claim: Option<u64>,
     view: &'a Arc<ProjectView>,
     tracked: &'a TrackedProjectView,
     chain: &'a Chain,
@@ -62,6 +91,7 @@ impl<'a> Inputs<'a> {
     pub const fn new(
         cache: &'a ModelCache,
         host: DataId,
+        claim: Option<u64>,
         view: &'a Arc<ProjectView>,
         tracked: &'a TrackedProjectView,
         chain: &'a Chain,
@@ -69,12 +99,27 @@ impl<'a> Inputs<'a> {
         Self {
             cache,
             host,
+            claim,
             view,
             tracked,
             chain,
             sources: RefCell::new(Vec::new()),
             reads: RefCell::new(Vec::new()),
         }
+    }
+
+    /// Notes that the walk of the data being built ended.
+    pub fn walked(&self) {
+        self.chain.report(None);
+        if self.current() {
+            self.cache.walking_now().remove(&self.host);
+        }
+    }
+
+    /// Whether no stop abandoned the build, which a fresh build then replaces.
+    fn current(&self) -> bool {
+        self.claim
+            .is_none_or(|claim| self.cache.building.holds(claim))
     }
 
     /// The source entries, and the reads of this build and of its sources.
@@ -122,5 +167,24 @@ impl ProjectInputs for Inputs<'_> {
     fn attachment(&self, id: AttachmentId) -> Option<Arc<Attachment>> {
         self.note(Read::Attachment(id));
         self.tracked.attachment(id).cloned()
+    }
+
+    fn walking(&self, step: WalkedStep) {
+        let step = PartStep {
+            part: self.host,
+            step,
+        };
+        if self.current() {
+            self.cache.walking_now().insert(self.host, step);
+        }
+        self.chain.report(Some(step));
+    }
+
+    fn halted(&self, step: WalkedStep) -> Option<Halt> {
+        let step = PartStep {
+            part: self.host,
+            step,
+        };
+        self.cache.halts().get(&step).copied()
     }
 }

@@ -17,7 +17,8 @@ mod inputs;
 mod reads;
 mod remote;
 
-pub use background::Background;
+pub use background::{Background, Progress};
+pub use modeling_module::inputs::{Halt, WalkedStep};
 pub use remote::{Remote, Replica, ServeError, Soon};
 
 use assembly_module::build::{BuiltAssembly, SourceError};
@@ -30,9 +31,16 @@ use modeling_module::ModelingModule;
 use project::{CacheValidator, DataId, ProjectView, TrackedProjectView};
 use reads::Read;
 use std::any::{Any, TypeId};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
+
+/// A step of a part as one of its walks resolved it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub struct PartStep {
+    pub part: DataId,
+    pub step: WalkedStep,
+}
 
 /// A data as built, by its module.
 #[derive(Debug, Clone)]
@@ -124,6 +132,14 @@ pub struct ModelCache {
     failed: Mutex<HashMap<(DataId, Build), background::Failed>>,
     /// A drafted model without its preview, by the model it copies, which stands in once the draft closed.
     closed: Mutex<HashMap<DataId, (Shown, Shown)>>,
+    /// The steps walks leave out, since building them was stopped or crashed.
+    halts: Mutex<HashMap<PartStep, Halt>>,
+    /// The step each part's walk is on, whichever build walks it.
+    walking_now: Mutex<HashMap<DataId, PartStep>>,
+    /// The steps that crashed a replica once, halted when they crash it again.
+    crashed: Mutex<HashSet<PartStep>>,
+    /// Counts the background builds started, which tells a stopped one from the one replacing it.
+    runs: AtomicU64,
 }
 
 impl ModelCache {
@@ -224,17 +240,20 @@ impl ModelCache {
             chain.leave();
             return found;
         }
-        let Some(_claim) = self.building.claim(key, view) else {
+        let Some(claim) = self.building.claim(key, view) else {
             chain.leave();
             return self.entry(view, data, build, chain);
         };
         let (tracked, recorder) = TrackedProjectView::new(Arc::clone(view));
-        let inputs = Inputs::new(self, data, view, &tracked, chain);
+        let inputs = Inputs::new(self, data, claim.number(), view, &tracked, chain);
         let value = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             self.build_data(&tracked, data, build, &inputs)
         })) {
             Ok(value) => value,
             Err(panic) => {
+                if claim.number().is_none_or(|n| self.building.holds(n)) {
+                    self.walking_now().remove(&data);
+                }
                 self.failed()
                     .insert(key, background::Failed::new(view, recorder.freeze()));
                 std::panic::resume_unwind(panic);
@@ -243,6 +262,13 @@ impl ModelCache {
         let (sources, reads) = inputs.into_parts();
         let reads: Arc<[Read]> = reads.into();
         let looped = chain.leave();
+        if claim.abandoned() {
+            return Found {
+                value,
+                looped: false,
+                reads,
+            };
+        }
         let mut entries = self.lock();
         let kept = entries.entry(key).or_default();
         kept.insert(
@@ -317,6 +343,7 @@ impl ModelCache {
                 (_, Some(walking)) => part.persistent().build_cached(inputs, walking),
                 (_, None) => part.persistent().build_with(inputs),
             };
+            inputs.walked();
             prepare(&model);
             drop(walking);
             return Ok(Shown::Part(Arc::new(model)));
@@ -331,6 +358,24 @@ impl ModelCache {
         let assembly = assembly.persistent().build_shown(session, inputs);
         prepare(&assembly.model);
         Ok(Shown::Assembly(Arc::new(assembly)))
+    }
+
+    fn walking_now(&self) -> std::sync::MutexGuard<'_, HashMap<DataId, PartStep>> {
+        self.walking_now
+            .lock()
+            .expect("no build panics while holding the lock")
+    }
+
+    fn crashed(&self) -> std::sync::MutexGuard<'_, HashSet<PartStep>> {
+        self.crashed
+            .lock()
+            .expect("no build panics while holding the lock")
+    }
+
+    fn halts(&self) -> std::sync::MutexGuard<'_, HashMap<PartStep, Halt>> {
+        self.halts
+            .lock()
+            .expect("no build panics while holding the lock")
     }
 
     fn walk_of(&self, data: DataId) -> Arc<WalkCache> {

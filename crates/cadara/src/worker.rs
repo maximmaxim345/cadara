@@ -216,6 +216,12 @@ impl Remote for WorkerRemote {
             }
         });
     }
+
+    fn restart(&self) {
+        if let Some(cache) = self.cache.upgrade() {
+            restart(self.worker, &cache);
+        }
+    }
 }
 
 impl Drop for WorkerRemote {

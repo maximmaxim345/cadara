@@ -5,7 +5,7 @@ use modeling_module::persistent_data::{BuiltModel, Step};
 use modeling_module::session_data::{Draft, DraftOrigin, Rollback, SessionChange, SketchTool};
 use modeling_module::ModelingModule;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 
 mod common;
 use common::Fixture;
@@ -218,4 +218,91 @@ fn a_closed_draft_stands_in_without_its_preview() {
     let stand_in = cache.shown_ready(&f.view(), part).unwrap();
     assert!(cache.building(part));
     assert!(stand_in.model().preview.is_none());
+}
+
+#[test]
+fn a_dropped_shown_build_lets_the_next_session_build_at_once() {
+    let mut f = Fixture::new();
+    let part = f.part(0.0).1;
+    let last = Rollback::After(uuid::Uuid::from_u128(2));
+    f.session::<ModelingModule>(part, SessionChange::SetRollback(last));
+    let (queue, cache) = queued();
+    let _ = cache.shown_ready(&f.view(), part);
+    f.cube(part, 3.0, 3);
+    let _ = cache.shown_ready(&f.view(), part);
+    assert_eq!(queue.builds.lock().unwrap().len(), 1);
+
+    cache.drop_shown(part);
+    assert!(!cache.building(part));
+    f.cube(part, 6.0, 5);
+    let _ = cache.shown_ready(&f.view(), part);
+
+    assert_eq!(queue.builds.lock().unwrap().len(), 2);
+    queue.run();
+    assert!(!cache.building(part));
+}
+
+/// Runs each build on a thread of its own, holding it in `prepare` while stuck.
+#[derive(Debug, Default)]
+struct Stuck {
+    /// Whether builds are held, and whether one waits.
+    state: Mutex<(bool, bool)>,
+    changed: Condvar,
+    threads: Mutex<Vec<std::thread::JoinHandle<()>>>,
+}
+
+impl Background for Stuck {
+    fn spawn(&self, build: Box<dyn FnOnce() + Send>) {
+        self.threads.lock().unwrap().push(std::thread::spawn(build));
+    }
+
+    fn prepare(&self, _model: &BuiltModel) {
+        let mut state = self.state.lock().unwrap();
+        state.1 = state.0;
+        self.changed.notify_all();
+        while state.0 {
+            state = self.changed.wait(state).unwrap();
+        }
+    }
+
+    fn landed(&self) {}
+}
+
+impl Stuck {
+    fn hold(&self, held: bool) {
+        self.state.lock().unwrap().0 = held;
+        self.changed.notify_all();
+    }
+
+    fn wait_for_a_held_build(&self) {
+        let mut state = self.state.lock().unwrap();
+        while !state.1 {
+            state = self.changed.wait(state).unwrap();
+        }
+    }
+}
+
+#[test]
+fn a_build_stopped_while_it_runs_keeps_nothing_it_built() {
+    let mut f = Fixture::new();
+    let part = f.part(0.0).1;
+    let stuck = Arc::new(Stuck::default());
+    let cache = Arc::new(ModelCache::in_background(stuck.clone()));
+    let _ = cache.shown_ready(&f.view(), part).unwrap();
+    stuck.hold(true);
+    f.cube(part, 3.0, 3);
+    let view = f.view();
+    let _ = cache.shown_ready(&view, part).unwrap();
+    stuck.wait_for_a_held_build();
+
+    cache.stop(part);
+    assert!(!cache.building(part));
+    stuck.hold(false);
+    for thread in std::mem::take(&mut *stuck.threads.lock().unwrap()) {
+        thread.join().unwrap();
+    }
+
+    assert!(cache.take_failure(&view, part));
+    let shown = cache.shown_ready(&view, part).unwrap();
+    assert_eq!(shown.model().bodies.len(), 1);
 }

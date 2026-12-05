@@ -1,17 +1,26 @@
 //! Builds that run away from the thread asking for them, while the model built last stands in.
 
 use crate::inputs::Chain;
+use crate::reads::Read;
 use crate::remote::Link;
+use crate::PartStep;
 use crate::{Build, Built, Found, ModelCache, Shown};
-use modeling_module::persistent_data::BuiltModel;
+use assembly_module::assembly::Assembly;
+use assembly_module::build::{SourceError, Sources};
+use assembly_module::AssemblyModule;
+use modeling_module::inputs::Halt;
+use modeling_module::persistent_data::{BuiltModel, PersistentData};
 use modeling_module::ModelingModule;
-use project::{CacheValidator, DataId, ProjectView};
+use project::{CacheValidator, DataId, ProjectView, TrackedProjectView};
 use std::panic::AssertUnwindSafe;
-use std::sync::{Arc, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 /// How long the first caller asking for a new state waits for its build before taking the stand-in.
 const WAIT: Duration = Duration::from_millis(16);
+
+/// How long the first build of a data runs where asked before an empty model stands in, when it may run away.
+const FIRST_WAIT: Duration = Duration::from_secs(1);
 
 /// Runs builds away from the thread asking for them.
 pub trait Background: Send + Sync + std::fmt::Debug {
@@ -21,6 +30,12 @@ pub trait Background: Send + Sync + std::fmt::Debug {
     fn prepare(&self, model: &BuiltModel);
     /// Says a build landed, on the thread that built it.
     fn landed(&self);
+
+    /// Whether the first build of a data runs away too, with an empty model
+    /// standing in once it takes longer than a second.
+    fn first_away(&self) -> bool {
+        false
+    }
 }
 
 /// A build that panicked, which never runs again while what it read holds.
@@ -41,9 +56,28 @@ impl Failed {
         }
     }
 
+    /// A failure of `key` on `view` that holds until the data, or for a shown build its session, changes.
+    pub(crate) fn on(view: &Arc<ProjectView>, key: (DataId, Build)) -> Self {
+        let (tracked, recorder) = TrackedProjectView::new(Arc::clone(view));
+        Read::Data(key.0).repeat(&tracked);
+        if key.1 == Build::Shown {
+            Read::Session(key.0).repeat(&tracked);
+        }
+        Self::new(view, recorder.freeze())
+    }
+
     pub(crate) fn holds(&self, key: (DataId, Build), view: &ProjectView) -> bool {
         crate::holds_alone(&self.view, &self.validator, key, view)
     }
+}
+
+/// How far a build running in the background got.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Progress {
+    /// When the build started.
+    pub since: web_time::Instant,
+    /// The step it walks, `None` outside a walk.
+    pub step: Option<PartStep>,
 }
 
 /// A build running in the background.
@@ -54,23 +88,49 @@ pub struct Running {
     pub(crate) next: Option<Arc<ProjectView>>,
     /// The request a replica builds it under, `None` on a thread.
     request: Option<u64>,
+    /// When the build of `view` started.
+    since: web_time::Instant,
+    walking: Arc<Mutex<Option<PartStep>>>,
+    /// Its number among the builds [`ModelCache`] started on threads.
+    run: u64,
 }
 
 impl Running {
-    pub(crate) fn sent(view: &Arc<ProjectView>, request: u64) -> Self {
+    fn new(view: &Arc<ProjectView>, request: Option<u64>, run: u64) -> Self {
         Self {
             view: Arc::clone(view),
             next: None,
-            request: Some(request),
+            request,
+            since: web_time::Instant::now(),
+            walking: Arc::default(),
+            run,
         }
+    }
+
+    pub(crate) fn sent(view: &Arc<ProjectView>, request: u64) -> Self {
+        Self::new(view, Some(request), 0)
     }
 
     pub(crate) const fn request(&self) -> Option<u64> {
         self.request
     }
 
-    pub(crate) const fn resend(&mut self, request: u64) {
+    pub(crate) fn resend(&mut self, request: u64) {
         self.request = Some(request);
+        self.restart();
+    }
+
+    fn restart(&mut self) {
+        self.since = web_time::Instant::now();
+        self.note(None);
+    }
+
+    pub(crate) fn note(&self, step: Option<PartStep>) {
+        *self.walking.lock().unwrap_or_else(PoisonError::into_inner) = step;
+    }
+
+    pub(crate) fn walking(&self) -> Option<PartStep> {
+        *self.walking.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     pub(crate) fn into_views(self) -> (Arc<ProjectView>, Option<Arc<ProjectView>>) {
@@ -121,6 +181,94 @@ impl ModelCache {
     #[must_use]
     pub fn building(&self, data: DataId) -> bool {
         self.running().keys().any(|(running, _)| *running == data)
+    }
+
+    /// Whether the first model of `data` still builds in the background, an empty model standing in.
+    #[must_use]
+    pub fn first_building(&self, data: DataId) -> bool {
+        self.building(data)
+            && [Build::Built, Build::Shown]
+                .into_iter()
+                .all(|build| self.last_used((data, build)).is_none())
+    }
+
+    /// How far the background build of `data` as `view` shows it got,
+    /// `None` while none runs. A replica's build names the step the replica
+    /// walks, also for another request it serves first.
+    #[must_use]
+    pub fn progress(&self, view: &ProjectView, data: DataId) -> Option<Progress> {
+        let key = (data, crate::shown_build(view, data)?);
+        let running = self.running();
+        let run = running.get(&key)?;
+        let since = run.since;
+        let step = match run.request() {
+            Some(_) => crate::remote::served(&running).and_then(Running::walking),
+            None => run.walking(),
+        };
+        drop(running);
+        // A build waiting for another build of the part, such as a thumbnail's, names that one's step.
+        let step = step.or_else(|| self.walking_now().get(&data).copied());
+        Some(Progress { since, step })
+    }
+
+    /// Stops the background builds of `data`, or for a replica the build it
+    /// serves while `data` waits. A fresh build replaces each one that walked
+    /// a step, leaving that step out for as long as its values stay the same,
+    /// the others fail until their data changes. A build on a thread keeps
+    /// running unseen until its kernel call returns.
+    pub fn stop(self: &Arc<Self>, data: DataId) {
+        if let Some(link) = self.remote.as_ref().filter(|link| !link.abandoned()) {
+            self.stop_remote(link, data);
+            return;
+        }
+        let Some(background) = self.background.clone() else {
+            return;
+        };
+        let stopped: Vec<_> = self
+            .running()
+            .extract_if(|(running, _), _| *running == data)
+            .collect();
+        if stopped.is_empty() {
+            return;
+        }
+        // A walk a stopped build holds keeps every later walk from its cache.
+        self.walks().retain(|_, walk| walk.try_walk().is_some());
+        for (key, run) in stopped {
+            self.building.abandon(key, &run.view);
+            let step = run
+                .walking()
+                .or_else(|| self.walking_now().get(&key.0).copied());
+            let (view, next) = run.into_views();
+            if let Some(step) = step {
+                self.halts().insert(step, Halt::Stopped);
+                self.request(&next.unwrap_or(view), key, Arc::clone(&background));
+            } else {
+                self.failed().insert(key, Failed::on(&view, key));
+            }
+        }
+        self.landed.notify_all();
+        background.landed();
+    }
+
+    /// Drops the build of `data` as its session shows it, for a draft closed
+    /// unaccepted, without leaving out any step. A build on a thread keeps
+    /// running unseen until its kernel call returns, a replica is replaced.
+    pub fn drop_shown(self: &Arc<Self>, data: DataId) {
+        let key = (data, Build::Shown);
+        let Some(run) = self.running().remove(&key) else {
+            return;
+        };
+        if run.request().is_some() {
+            self.restart_remote();
+        } else {
+            self.building.abandon(key, &run.view);
+            self.walks().retain(|_, walk| walk.try_walk().is_some());
+            self.walking_now().remove(&data);
+        }
+        self.landed.notify_all();
+        if let Some(background) = &self.background {
+            background.landed();
+        }
     }
 
     /// The shown model of `data` with every read it depends on, `None` for
@@ -186,8 +334,10 @@ impl ModelCache {
         if self.background.is_none() && self.remote.as_ref().is_none_or(Link::abandoned) {
             return build_here();
         }
-        let Some(stand_in) = stand_in() else {
-            return build_here();
+        let (stand_in, wait) = match stand_in() {
+            Some(stand_in) => (stand_in, WAIT),
+            None if self.first_away() => (empty(view, key.0), FIRST_WAIT),
+            None => return build_here(),
         };
         let failed = self
             .failed()
@@ -197,7 +347,7 @@ impl ModelCache {
             match self.background.clone() {
                 Some(background) => {
                     if self.request(view, key, background) {
-                        if let Some(found) = self.wait(view, key) {
+                        if let Some(found) = self.wait(view, key, wait) {
                             return (found, true);
                         }
                     }
@@ -228,37 +378,52 @@ impl ModelCache {
             }
             return false;
         }
-        running.insert(
-            key,
-            Running {
-                view: Arc::clone(view),
-                next: None,
-                request: None,
-            },
+        let run = Running::new(
+            view,
+            None,
+            self.runs.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
         );
+        let (number, walking) = (run.run, Arc::clone(&run.walking));
+        running.insert(key, run);
         drop(running);
         let (cache, view) = (Arc::clone(self), Arc::clone(view));
         let spawner = Arc::clone(&background);
-        spawner.spawn(Box::new(move || cache.run(view, key, &*background)));
+        spawner.spawn(Box::new(move || {
+            cache.run(view, key, &*background, number, &walking);
+        }));
         true
     }
 
-    /// Builds `key` on `view`, then on the newest view asked for meanwhile, until no one waits for another.
-    fn run(&self, mut view: Arc<ProjectView>, key: (DataId, Build), background: &dyn Background) {
+    /// Builds `key` on `view`, then on the newest view asked for meanwhile,
+    /// until no one waits for another or [`Self::stop`] stopped build `number`.
+    fn run(
+        &self,
+        mut view: Arc<ProjectView>,
+        key: (DataId, Build),
+        background: &dyn Background,
+        number: u64,
+        walking: &Arc<Mutex<Option<PartStep>>>,
+    ) {
         loop {
+            let walking = Arc::clone(walking);
+            let chain = Chain::reporting(Arc::new(move |step| {
+                *walking.lock().unwrap_or_else(PoisonError::into_inner) = step;
+            }));
             // `entry` notes the failure, the thread only lives on to land it.
             let _ = std::panic::catch_unwind(AssertUnwindSafe(|| {
-                self.entry(&view, key.0, key.1, &Chain::default())
+                self.entry(&view, key.0, key.1, &chain)
             }));
             let mut running = self.running();
-            let next = running
-                .get_mut(&key)
-                .and_then(|run| run.next.take())
+            let Some(run) = running.get_mut(&key).filter(|run| run.run == number) else {
+                return;
+            };
+            let next = run
+                .next
+                .take()
                 .filter(|next| self.cached(next, key).is_none());
             if let Some(next) = &next {
-                if let Some(run) = running.get_mut(&key) {
-                    run.view = Arc::clone(next);
-                }
+                run.view = Arc::clone(next);
+                run.restart();
             } else {
                 running.remove(&key);
             }
@@ -288,9 +453,9 @@ impl ModelCache {
             })
     }
 
-    /// The entry at `key` once it holds on `view`, waiting up to [`WAIT`] for the build making it.
-    fn wait(&self, view: &ProjectView, key: (DataId, Build)) -> Option<Found> {
-        let deadline = Instant::now() + WAIT;
+    /// The entry at `key` once it holds on `view`, waiting up to `wait` for the build making it.
+    fn wait(&self, view: &ProjectView, key: (DataId, Build), wait: Duration) -> Option<Found> {
+        let deadline = Instant::now() + wait;
         let mut running = self.running();
         loop {
             if let Some(found) = self.cached(view, key) {
@@ -305,6 +470,14 @@ impl ModelCache {
                 .wait_timeout(running, left)
                 .expect("no build panics while holding the lock")
                 .0;
+        }
+    }
+
+    /// Whether the first build of a data runs away too.
+    fn first_away(&self) -> bool {
+        match &self.remote {
+            Some(link) if !link.abandoned() => link.first_away(),
+            _ => self.background.as_ref().is_some_and(|b| b.first_away()),
         }
     }
 
@@ -336,4 +509,22 @@ impl ModelCache {
             .lock()
             .expect("no build panics while holding the lock")
     }
+}
+
+/// A model of `data` with nothing built yet, which stands in for its first build.
+fn empty(view: &ProjectView, data: DataId) -> Built {
+    struct Nothing;
+    impl Sources for Nothing {
+        fn built(&self, _data: DataId) -> Result<Arc<BuiltModel>, SourceError> {
+            Err(SourceError::Missing)
+        }
+    }
+    if view.open_data_by_id::<ModelingModule>(data).is_some() {
+        return Ok(Shown::Part(Arc::new(PersistentData::default().build())));
+    }
+    if view.open_data_by_id::<AssemblyModule>(data).is_some() {
+        let assembly = Assembly::default().build_shown(None, &Nothing);
+        return Ok(Shown::Assembly(Arc::new(assembly)));
+    }
+    Err(SourceError::Missing)
 }
