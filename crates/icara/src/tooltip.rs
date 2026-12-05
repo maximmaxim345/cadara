@@ -13,12 +13,12 @@ pub fn tooltip<'a, Message: 'a>(
     placed_tooltip(content, tip, iced::widget::tooltip::Position::Bottom)
 }
 
-/// A [`tooltip`] left of `content`, for a row whose tip would cover the controls below it.
+/// A [`tooltip`] right of `content`, for a dialog row whose tip would cover the controls below it or the panels left of the dialog.
 pub fn side_tooltip<'a, Message: 'a>(
     content: impl Into<Element<'a, Message>>,
     tip: impl text::IntoFragment<'a>,
 ) -> Element<'a, Message> {
-    placed_tooltip(content, tip, iced::widget::tooltip::Position::Left)
+    placed_tooltip(content, tip, iced::widget::tooltip::Position::Right)
 }
 
 fn placed_tooltip<'a, Message: 'a>(
