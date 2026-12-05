@@ -1,0 +1,49 @@
+use occara::{
+    geom::{Axis, Direction, Point},
+    shape::{AddableToWire, Edge, Wire},
+};
+use std::f64::consts::TAU;
+use wasm_bindgen_test::*;
+
+/// The rectangle from `x0` to `x1` along X and up to 1 along Z, in the XZ plane.
+fn rectangle(x0: f64, x1: f64) -> Wire {
+    let corners = [
+        Point::new(x0, 0.0, 0.0),
+        Point::new(x1, 0.0, 0.0),
+        Point::new(x1, 0.0, 1.0),
+        Point::new(x0, 0.0, 1.0),
+    ];
+    let edges: Vec<Edge> = (0..4)
+        .map(|i| Edge::line(&corners[i], &corners[(i + 1) % 4]).unwrap())
+        .collect();
+    let edges: Vec<&dyn AddableToWire> = edges.iter().map(|e| e as _).collect();
+    Wire::new(&edges).unwrap()
+}
+
+#[wasm_bindgen_test(unsupported = test)]
+fn revolve_beside_axis_at_tolerance_is_an_error() {
+    wasm_libc::init();
+    let z = Axis::new(&Point::origin(), &Direction::z());
+    let revolve = |x0: f64| {
+        rectangle(x0, 1.0)
+            .face()
+            .unwrap()
+            .revolve_op(&z, TAU)
+            .shape()
+    };
+    for x0 in [1e-7, -1e-7] {
+        assert!(revolve(x0).is_err(), "{x0}");
+    }
+    for x0 in [
+        0.0,
+        1e-9,
+        6e-8,
+        1e-7 - 1e-16,
+        1e-7 + 1e-16,
+        1.5e-7,
+        2.5e-7,
+        1e-6,
+    ] {
+        assert!(revolve(x0).is_ok(), "{x0}");
+    }
+}

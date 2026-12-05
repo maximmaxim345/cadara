@@ -23,9 +23,17 @@
 #include <ChFi3d.hxx>
 #include <GCPnts_TangentialDeflection.hxx>
 #include <GProp_GProps.hxx>
+#include <Extrema_ExtCC.hxx>
+#include <Extrema_POnCurv.hxx>
+#include <GeomAdaptor_Curve.hxx>
 #include <Geom_Curve.hxx>
+#include <Geom_Line.hxx>
+#include <Geom_TrimmedCurve.hxx>
+#include <BRep_Tool.hxx>
+#include <gp_Lin.hxx>
 #include <Poly_PolygonOnTriangulation.hxx>
 #include <TopExp.hxx>
+#include <Standard_ConstructionError.hxx>
 #include <Standard_NullObject.hxx>
 #include <StdFail_NotDone.hxx>
 #include <TopTools_IndexedDataMapOfShapeListOfShape.hxx>
@@ -90,6 +98,68 @@ const char *wire_error(BRepBuilderAPI_WireError error) {
     return "more than two of its edges meet at a vertex";
   default:
     return "it reported no reason";
+  }
+}
+
+// Repeats BRepPrimAPI_MakeRevol::CheckValidity step by step. Its IsIntersect reads extremum points that
+// Extrema_ExtCC stores none of for a curve parallel to the axis, through a range check OCCT's Release
+// build drops, so this throws where it would read them and stops where it finds an edge crossing the axis.
+void check_revolvable(const TopoDS_Face &face, const gp_Ax1 &axis) {
+  BRepLib::BuildCurves3d(face);
+  const gp_Lin along(axis);
+  const GeomAdaptor_Curve line(new Geom_Line(along));
+  for (TopExp_Explorer it(face, TopAbs_EDGE); it.More(); it.Next()) {
+    const TopoDS_Edge &edge = TopoDS::Edge(it.Current());
+    if (BRep_Tool::Degenerated(edge)) {
+      continue;
+    }
+    TopLoc_Location location;
+    Standard_Real first = 0.0;
+    Standard_Real last = 0.0;
+    Handle(Geom_Curve) curve = BRep_Tool::Curve(edge, location, first, last);
+    if (curve.IsNull()) {
+      throw Standard_NullObject("BRepPrimAPI_MakeRevol: a profile edge has no 3D curve");
+    }
+    curve = new Geom_TrimmedCurve(Handle(Geom_Curve)::DownCast(curve->Copy()), first, last);
+    curve->Transform(location.Transformation());
+    const GeomAdaptor_Curve adaptor(curve, first, last);
+    int ratio = 1;
+    Standard_Real distance = 0.0;
+    do {
+      distance = along.Distance(adaptor.Value(first + (last - first) / ratio));
+      ratio++;
+    } while (distance < Precision::Confusion() && ratio < 100);
+    if (ratio >= 100) {
+      continue;
+    }
+    if (adaptor.GetType() == GeomAbs_Circle) {
+      const gp_Circ circle = adaptor.Circle();
+      const Standard_Real reach = circle.Radius() - Precision::Confusion();
+      if (along.SquareDistance(circle.Location()) > reach * reach) {
+        continue;
+      }
+    }
+    const Standard_Real tolerance = adaptor.Resolution(Precision::Confusion());
+    Extrema_ExtCC extrema(adaptor, line);
+    extrema.Perform();
+    if (!extrema.IsDone()) {
+      continue;
+    }
+    for (int i = 1; i <= extrema.NbExt(); i++) {
+      if (extrema.SquareDistance(i) > Precision::SquareConfusion()) {
+        continue;
+      }
+      if (extrema.IsParallel()) {
+        throw Standard_ConstructionError(
+            "BRepPrimAPI_MakeRevol: a profile edge runs along the axis at the tolerance distance");
+      }
+      Extrema_POnCurv on_edge;
+      Extrema_POnCurv on_axis;
+      extrema.Points(i, on_edge, on_axis);
+      if (first + tolerance < on_edge.Parameter() && on_edge.Parameter() < last - tolerance) {
+        return;
+      }
+    }
   }
 }
 
@@ -532,6 +602,7 @@ ShapeOperation ShapeOperation::extrude(const Face &face,
 ShapeOperation ShapeOperation::revolve(const Face &face,
                                        const occara::geom::Axis &axis,
                                        Standard_Real angle) {
+  check_revolvable(face.face, axis.axis);
   ShapeOperation op;
   op.maker = std::make_unique<BRepPrimAPI_MakeRevol>(face.face, axis.axis, angle);
   return op;
