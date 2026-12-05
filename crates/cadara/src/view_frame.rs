@@ -15,6 +15,12 @@ pub const MARGIN: f32 = 10.0;
 /// Height of the view buttons under the view cube, with their gap.
 const VIEW_CONTROLS: f32 = 40.0;
 
+/// [`VIEW_CONTROLS`] with the `View` button as tall as touch density draws it.
+fn view_controls() -> f32 {
+    VIEW_CONTROLS - crate::analysis::VIEW_BUTTON_HEIGHT
+        + icara::density::height(crate::analysis::VIEW_BUTTON_HEIGHT)
+}
+
 /// Viewport margins under the floating header, the side panels, the floating buttons and the view cube.
 pub fn column_insets(viewport: &viewport::Viewport, layout: &workspace::Layout) -> iced::Padding {
     around_safe_area(layout, safe_column_insets(viewport, layout))
@@ -56,7 +62,7 @@ fn safe_column_insets(viewport: &viewport::Viewport, layout: &workspace::Layout)
         ..open
     };
     let below = iced::Padding {
-        top: layout.top + layout.cube + icara::density::height(VIEW_CONTROLS) + MARGIN,
+        top: layout.top + layout.cube + view_controls() + MARGIN,
         ..open
     };
     let bounds = safe_size(viewport, layout);
@@ -233,7 +239,7 @@ pub fn covers(
                 bounds.width - VIEW_CUBE_MARGIN - layout.cube,
                 layout.top,
                 layout.cube,
-                layout.cube + VIEW_CONTROLS,
+                layout.cube + view_controls(),
             ),
         ])
         .chain(safe_strips(view, safe))

@@ -261,7 +261,7 @@ fn view_menu_top(layout: &workspace::Layout) -> f32 {
     layout.top + layout.cube + 4.0
 }
 /// Height of the `View` button inside its outlined group, which adds 8 px.
-const VIEW_BUTTON_HEIGHT: f32 = 26.0;
+pub const VIEW_BUTTON_HEIGHT: f32 = 26.0;
 
 /// The analysis message of a key press no widget captured: V, U and O.
 pub fn shortcut(
