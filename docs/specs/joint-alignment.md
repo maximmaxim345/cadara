@@ -69,6 +69,7 @@ turn open.
 | `CylinderAxis(face)` | the axis point at the middle of the face's extent along it | the cylinder's or cone's axis | part X laid across the axis |
 | `EdgeMidpoint(edge)` | edge midpoint | outward normal of `on` at the origin | across the edge into `on` |
 | `Vertex { vertex, edge }` | the vertex | outward normal of `on` at the origin | across `edge` into `on` |
+| `CylinderEnd { face, rim }` | the center of the cylinder's rim, `joint-snaps.md` | out of the material | part X laid across the axis |
 | `Origin { axis }` | part origin | that axis | part X laid across it (as today) |
 
 Y is always Z x X, so on edge and vertex snaps Y runs along the edge.
@@ -89,8 +90,9 @@ Y is always Z x X, so on edge and vertex snaps Y runs along the edge.
   reference `naming.md` left open, so the end no longer depends on the
   edge's vertex order.
 - `CylinderAxis` is new: a cylindrical face offers the centers of its
-  circular rims (as today) and its axis, which also works for holes whose
-  rims aren't circles (a hole through a curved wall).
+  circular rims (as today, its axis ends for joints in `joint-snaps.md`)
+  and its axis, which also works for holes whose rims aren't circles (a
+  hole through a curved wall).
 
 ```rust
 // modeling-module/src/operation/joint.rs
