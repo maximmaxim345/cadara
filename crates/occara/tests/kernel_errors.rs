@@ -1,6 +1,6 @@
 use occara::{
     geom::{Axis, Direction, Point},
-    shape::{AddableToWire, Edge, Wire},
+    shape::{AddableToWire, Edge, OperationError, Shape, Wire},
 };
 use std::f64::consts::TAU;
 use wasm_bindgen_test::*;
@@ -18,6 +18,38 @@ fn rectangle(x0: f64, x1: f64) -> Wire {
         .collect();
     let edges: Vec<&dyn AddableToWire> = edges.iter().map(|e| e as _).collect();
     Wire::new(&edges).unwrap()
+}
+
+#[wasm_bindgen_test(unsupported = test)]
+fn occt_exception_is_an_error_naming_it() {
+    wasm_libc::init();
+    let axis = Point::origin().plane_axis_with(&Direction::z());
+    let Err(OperationError::Kernel(error)) = Shape::cone(&axis, 1.0, 0.5, 0.0) else {
+        panic!("a cone without height is a kernel error");
+    };
+    assert!(error.message().starts_with("Standard_"), "{error}");
+}
+
+#[wasm_bindgen_test(unsupported = test)]
+fn unfinished_algorithm_is_an_error_naming_it() {
+    wasm_libc::init();
+    let a = Edge::line(&Point::origin(), &Point::new(1.0, 0.0, 0.0)).unwrap();
+    let b = Edge::line(&Point::new(5.0, 5.0, 0.0), &Point::new(6.0, 5.0, 0.0)).unwrap();
+    let error = Wire::new(&[&a, &b]).unwrap_err();
+    assert!(
+        error.to_string().contains("BRepBuilderAPI_MakeWire"),
+        "{error}"
+    );
+}
+
+#[wasm_bindgen_test(unsupported = test)]
+fn curve_through_degenerate_points_is_an_error() {
+    wasm_libc::init();
+    let p = Point::new(1.0, 2.0, 3.0);
+    assert!(Edge::line(&p, &p).is_err());
+    let q = Point::new(2.0, 2.0, 3.0);
+    let r = Point::new(3.0, 2.0, 3.0);
+    assert!(Edge::arc_of_circle(&p, &q, &r).is_err());
 }
 
 #[wasm_bindgen_test(unsupported = test)]
