@@ -116,7 +116,7 @@ pub enum PlaneError {
 pub enum AxisError {
     #[error("The axis references a datum plane that does not exist.")]
     MissingDatum,
-    #[error("The axis references a sketch that does not exist.")]
+    #[error("The sketch holding the axis line is gone, pick another axis.")]
     MissingSketch,
     #[error("The axis line is not in the sketch.")]
     MissingLine,

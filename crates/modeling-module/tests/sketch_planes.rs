@@ -2,6 +2,8 @@ use modeling_module::operation::datum::DatumPlane;
 use modeling_module::operation::extrude::{
     Extrude, ExtrudeChange, ExtrudeExtent, ExtrudeMode, RegionSelection,
 };
+use modeling_module::operation::pattern::{Axis, AxisRef};
+use modeling_module::operation::revolve::Revolve;
 use modeling_module::operation::sketch::{
     Plane, PlaneFrame, Point2D, Sketch, SketchChange, SketchEntity, SketchPlane, SketchPoint,
 };
@@ -339,6 +341,40 @@ fn an_extrude_on_a_failed_sketch_names_it() {
         .map(ToString::to_string)
         .collect();
     assert_eq!(errors, ["Step 300 failed, so Step 400 can't build."]);
+}
+
+#[test]
+fn a_revolve_about_a_line_of_a_failed_sketch_names_it() {
+    let mut pd = face_sketch_model();
+    add(
+        &mut pd,
+        500,
+        ModelingOperation::Revolve(Revolve {
+            sketch_id: Uuid::from_u128(300),
+            axis: Some(Axis {
+                reference: AxisRef::SketchLine {
+                    sketch: Uuid::from_u128(300),
+                    entity: Uuid::from_u128(40),
+                },
+                flip: false,
+            }),
+            angle: std::f64::consts::PI,
+            mode: ExtrudeMode::Add,
+            regions: RegionSelection::All,
+        }),
+    );
+    pd.apply(ModelingTransaction::Delete(Delete {
+        id: Uuid::from_u128(EXTRUDE1),
+        name: "Extrude 1".into(),
+    }));
+    let built = pd.build();
+    let errors: Vec<String> = built
+        .errors
+        .iter()
+        .filter(|e| e.step == Uuid::from_u128(500))
+        .map(ToString::to_string)
+        .collect();
+    assert_eq!(errors, ["Step 300 failed, so Step 500 can't build."]);
 }
 
 #[test]

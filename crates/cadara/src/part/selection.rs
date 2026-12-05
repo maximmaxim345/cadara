@@ -107,6 +107,14 @@ impl PickField {
                 ..
             } => Self::Path,
             WalkError::Profile(
+                ProfileError::Axis(_) | ProfileError::AxisAcrossPlane | ProfileError::CrossesAxis,
+            )
+            | WalkError::Pattern(PatternError::Axis(_))
+            | WalkError::InputFailed {
+                missing: ProfileError::Axis(_),
+                ..
+            } => Self::Axis,
+            WalkError::Profile(
                 ProfileError::MissingSketch(_)
                 | ProfileError::MissingRegion(_)
                 | ProfileError::MissingFace,
@@ -124,10 +132,6 @@ impl PickField {
             WalkError::Pattern(PatternError::MissingSource) => Self::Features,
             WalkError::Pattern(PatternError::MissingBody) => Self::Bodies,
             WalkError::Pattern(PatternError::Plane(_)) => Self::Plane,
-            WalkError::Profile(
-                ProfileError::Axis(_) | ProfileError::AxisAcrossPlane | ProfileError::CrossesAxis,
-            )
-            | WalkError::Pattern(PatternError::Axis(_)) => Self::Axis,
             WalkError::Move(MoveError::MissingBody) => Self::MoveBody,
             _ => return None,
         })

@@ -4,7 +4,7 @@ use crate::operation::pattern::{Axis, AxisRef};
 use crate::operation::sketch::{PlaneFrame, ResolvedFrame, Sketch, SketchPlane, SketchRegion};
 use crate::operation::sketch_pattern::PatternRegion;
 use crate::profile::{build_profile, Profile, RegionRef};
-use crate::step_error::{AxisError, PlaneError};
+use crate::step_error::{AxisError, PlaneError, ProfileError, WalkError};
 use crate::topo::name::{RegionKey, TopoRef};
 use crate::topo::registry::NameRegistry;
 use nalgebra::{Point3, Vector3};
@@ -32,6 +32,25 @@ impl WalkState<'_> {
                 reference,
                 frame_hint,
             } => face_frame(&self.names, reference, frame_hint).ok_or(PlaneError::MissingFace),
+        }
+    }
+
+    /// Fails `step` whose `axis` gave `error`, naming the sketch holding the axis line when that sketch failed.
+    pub(super) fn fail_axis(
+        &mut self,
+        step: Uuid,
+        axis: &Axis,
+        error: AxisError,
+        wrap: impl FnOnce(AxisError) -> WalkError,
+    ) {
+        match axis.reference {
+            AxisRef::SketchLine { sketch, .. }
+                if error == AxisError::MissingSketch
+                    && self.errors.iter().any(|e| e.step == sketch) =>
+            {
+                self.fail_without(step, sketch, ProfileError::Axis(error));
+            }
+            _ => self.fail(step, wrap(error)),
         }
     }
 

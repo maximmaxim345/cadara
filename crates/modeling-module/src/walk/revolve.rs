@@ -21,9 +21,9 @@ impl WalkState<'_> {
             return;
         };
         let axis = match self.resolve_axis(axis) {
-            Ok(axis) => axis,
+            Ok(resolved) => resolved,
             Err(e) => {
-                self.fail(step, ProfileError::Axis(e));
+                self.fail_axis(step, axis, e, |e| ProfileError::Axis(e).into());
                 return;
             }
         };

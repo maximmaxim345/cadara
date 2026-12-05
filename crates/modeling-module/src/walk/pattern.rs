@@ -358,7 +358,7 @@ impl WalkState<'_> {
                         Vector3::new(x, y, z)
                     }
                     Err(e) => {
-                        self.fail(step, PatternError::Axis(e));
+                        self.fail_axis(step, direction, e, |e| PatternError::Axis(e).into());
                         return None;
                     }
                 };
@@ -379,9 +379,9 @@ impl WalkState<'_> {
                     return None;
                 }
                 let axis = match self.resolve_axis(axis) {
-                    Ok(axis) => axis,
+                    Ok(resolved) => resolved,
                     Err(e) => {
-                        self.fail(step, PatternError::Axis(e));
+                        self.fail_axis(step, axis, e, |e| PatternError::Axis(e).into());
                         return None;
                     }
                 };
