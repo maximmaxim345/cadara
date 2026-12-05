@@ -418,3 +418,8 @@ fn sketch_settled_by_deleting_its_parameter_builds_as_recorded() {
 fn sketch_offsets_build_as_recorded() {
     check("sketch-offset");
 }
+
+#[test]
+fn sketch_fillet_project_builds_as_recorded() {
+    check("sketch-fillets");
+}
