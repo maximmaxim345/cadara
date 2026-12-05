@@ -422,6 +422,9 @@ impl PartWorkspace {
                 .map(|axis| Self::axis_label(cx, &axis.reference)),
             _ => field.summary(operation),
         };
+        let deleted = field == PickField::Axis
+            && crate::part::selection::axis_of(operation)
+                .is_some_and(|axis| Self::axis_deleted(cx, &axis.reference));
         let active = self.active_field == Some(field);
         let more = (field == PickField::Edges && summary.is_some()).then(|| {
             icara::pointer::tap_word(if active {
@@ -436,6 +439,7 @@ impl PartWorkspace {
             field.placeholder(operation),
         )
         .hint(more)
+        .error((deleted && !active).then_some("This axis is no longer in the model."))
         .active(active)
         .on_activate(Message::Draft(DraftMessage::ActivateField(field)))
         .on_clear(Message::Draft(DraftMessage::ClearField(field)))

@@ -1729,14 +1729,30 @@ impl PartWorkspace {
 
     /// What an axis is called in tips and the dialog.
     pub(crate) fn axis_label(cx: &ViewCx<'_>, axis: &AxisRef) -> String {
-        let step_name = |id| Self::step(cx, id).map_or_else(|| "a step".into(), |s| s.name);
+        let step_name = |id, deleted: &str| {
+            Self::step(cx, id).map_or_else(|| format!("a deleted {deleted}"), |s| s.name)
+        };
         match axis {
             AxisRef::World(axis) => format!("{axis:?} axis"),
-            AxisRef::Datum(id) => step_name(*id),
-            AxisRef::SketchLine { sketch, .. } => format!("Line of {}", step_name(*sketch)),
-            AxisRef::Edge(edge) => format!("Edge of {}", step_name(edge.name.step)),
-            AxisRef::Face(face) => format!("Face of {}", step_name(face.name.step)),
+            AxisRef::Datum(id) => {
+                Self::step(cx, *id).map_or_else(|| "Deleted datum".into(), |s| s.name)
+            }
+            AxisRef::SketchLine { sketch, .. } => {
+                format!("Line of {}", step_name(*sketch, "sketch"))
+            }
+            AxisRef::Edge(edge) => format!("Edge of {}", step_name(edge.name.step, "step")),
+            AxisRef::Face(face) => format!("Face of {}", step_name(face.name.step, "step")),
         }
+    }
+
+    /// Whether the step holding `axis` is gone.
+    pub(crate) fn axis_deleted(cx: &ViewCx<'_>, axis: &AxisRef) -> bool {
+        let step = match axis {
+            AxisRef::World(_) => return false,
+            AxisRef::Datum(id) | AxisRef::SketchLine { sketch: id, .. } => *id,
+            AxisRef::Edge(pick) | AxisRef::Face(pick) => pick.name.step,
+        };
+        Self::step(cx, step).is_none()
     }
 
     /// Shows the axis of the open draft in the view, where the model resolves it.
