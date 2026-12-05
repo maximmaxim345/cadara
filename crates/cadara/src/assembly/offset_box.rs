@@ -16,8 +16,6 @@ const OFFSET_BOX_FIELD: &str = "joint-offset-box";
 const TIP_GAP_PX: f32 = 16.0;
 /// How far the box sits along the arrow past its tip.
 const ALONG_PX: f32 = 14.0;
-/// Gap between the box and a panel it moves out from under.
-const COVER_GAP_PX: f32 = 8.0;
 
 impl AssemblyWorkspace {
     /// The box's center in the view and the offset it shows, while the offset arrow shows.
@@ -41,8 +39,8 @@ impl AssemblyWorkspace {
         let low = glam::Vec2::new(bounds.x, bounds.y + state.top_inset) + half;
         let high =
             (glam::Vec2::new(bounds.x + bounds.width, bounds.y + bounds.height) - half).max(low);
-        let covers = self.offset_box_covers(cx);
-        let center = clear_spot(
+        let covers = crate::view_frame::box_covers(cx.viewport, &cx.layout, self.dialog_height);
+        let center = crate::view_frame::clear_spot(
             spots.map(|at| at.clamp(low, high)),
             half,
             &covers,
@@ -59,31 +57,6 @@ impl AssemblyWorkspace {
             .filter(|d| matches!(d.motion, PartMotion::Joint { joint: j, .. } if j == joint))
             .map(|d| d.offset);
         Some((center, dragged.unwrap_or(offset)))
-    }
-
-    /// The panels over the view in its pixels: the header, the left column, the dialog, the view
-    /// cube, the floating buttons and the suggestion bar.
-    fn offset_box_covers(&self, cx: &ViewCx<'_>) -> Vec<(glam::Vec2, glam::Vec2)> {
-        let bounds = cx.viewport.bounds();
-        let mut covers = crate::view_frame::covers(cx.viewport, &cx.layout, self.dialog_height);
-        covers.push(crate::view_frame::suggestion_bar_cover(
-            cx.viewport,
-            &cx.layout,
-            Some(self.dialog_height),
-        ));
-        covers
-            .into_iter()
-            .map(|f| {
-                let min = glam::Vec2::new(
-                    f.x.mul_add(bounds.width, bounds.x),
-                    f.y.mul_add(bounds.height, bounds.y),
-                );
-                (
-                    min,
-                    min + glam::Vec2::new(f.width * bounds.width, f.height * bounds.height),
-                )
-            })
-            .collect()
     }
 
     /// The box beside the tip of the offset arrow, while the arrow shows.
@@ -171,46 +144,4 @@ impl AssemblyWorkspace {
         }
         self.typed_number = None;
     }
-}
-
-/// The first of `spots` clear of the `covers`, else the clear spot nearest the first past them, between `low` and `high`.
-fn clear_spot(
-    spots: [glam::Vec2; 2],
-    half: glam::Vec2,
-    covers: &[(glam::Vec2, glam::Vec2)],
-    low: glam::Vec2,
-    high: glam::Vec2,
-) -> glam::Vec2 {
-    let clear = |at: glam::Vec2| {
-        covers.iter().all(|&(min, max)| {
-            at.x + half.x <= min.x
-                || at.x - half.x >= max.x
-                || at.y + half.y <= min.y
-                || at.y - half.y >= max.y
-        })
-    };
-    if let Some(at) = spots.into_iter().find(|&at| clear(at)) {
-        return at;
-    }
-    let out_of = |at: glam::Vec2| {
-        covers.iter().flat_map(move |&(min, max)| {
-            [
-                glam::Vec2::new(min.x - half.x - COVER_GAP_PX, at.y),
-                glam::Vec2::new(max.x + half.x + COVER_GAP_PX, at.y),
-                glam::Vec2::new(at.x, min.y - half.y - COVER_GAP_PX),
-                glam::Vec2::new(at.x, max.y + half.y + COVER_GAP_PX),
-            ]
-        })
-    };
-    let moved: Vec<glam::Vec2> = spots.into_iter().flat_map(out_of).collect();
-    moved
-        .iter()
-        .copied()
-        .chain(moved.iter().copied().flat_map(out_of))
-        .filter(|&at| at.cmpge(low).all() && at.cmple(high).all() && clear(at))
-        .min_by(|a, b| {
-            a.distance_squared(spots[0])
-                .total_cmp(&b.distance_squared(spots[0]))
-        })
-        .unwrap_or(spots[0])
 }

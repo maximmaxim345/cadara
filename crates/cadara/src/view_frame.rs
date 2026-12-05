@@ -612,3 +612,72 @@ pub fn drag_label<'a, M: 'a>(
             .into(),
     )
 }
+
+/// Gap between a value box and a panel it moves out from under.
+const COVER_GAP_PX: f32 = 8.0;
+
+/// The panels and the suggestion bar a value box keeps clear of, in the window's pixels.
+pub fn box_covers(
+    viewport: &viewport::Viewport,
+    layout: &workspace::Layout,
+    dialog_height: f32,
+) -> Vec<(glam::Vec2, glam::Vec2)> {
+    let bounds = viewport.bounds();
+    let mut covers = covers(viewport, layout, dialog_height);
+    covers.push(suggestion_bar_cover(viewport, layout, Some(dialog_height)));
+    covers
+        .into_iter()
+        .map(|f| {
+            let min = glam::Vec2::new(
+                f.x.mul_add(bounds.width, bounds.x),
+                f.y.mul_add(bounds.height, bounds.y),
+            );
+            (
+                min,
+                min + glam::Vec2::new(f.width * bounds.width, f.height * bounds.height),
+            )
+        })
+        .collect()
+}
+
+/// The first of `spots` clear of the `covers`, else the clear spot nearest the first past them, between `low` and `high`.
+pub fn clear_spot(
+    spots: [glam::Vec2; 2],
+    half: glam::Vec2,
+    covers: &[(glam::Vec2, glam::Vec2)],
+    low: glam::Vec2,
+    high: glam::Vec2,
+) -> glam::Vec2 {
+    let clear = |at: glam::Vec2| {
+        covers.iter().all(|&(min, max)| {
+            at.x + half.x <= min.x
+                || at.x - half.x >= max.x
+                || at.y + half.y <= min.y
+                || at.y - half.y >= max.y
+        })
+    };
+    if let Some(at) = spots.into_iter().find(|&at| clear(at)) {
+        return at;
+    }
+    let out_of = |at: glam::Vec2| {
+        covers.iter().flat_map(move |&(min, max)| {
+            [
+                glam::Vec2::new(min.x - half.x - COVER_GAP_PX, at.y),
+                glam::Vec2::new(max.x + half.x + COVER_GAP_PX, at.y),
+                glam::Vec2::new(at.x, min.y - half.y - COVER_GAP_PX),
+                glam::Vec2::new(at.x, max.y + half.y + COVER_GAP_PX),
+            ]
+        })
+    };
+    let moved: Vec<glam::Vec2> = spots.into_iter().flat_map(out_of).collect();
+    moved
+        .iter()
+        .copied()
+        .chain(moved.iter().copied().flat_map(out_of))
+        .filter(|&at| at.cmpge(low).all() && at.cmple(high).all() && clear(at))
+        .min_by(|a, b| {
+            a.distance_squared(spots[0])
+                .total_cmp(&b.distance_squared(spots[0]))
+        })
+        .unwrap_or(spots[0])
+}
