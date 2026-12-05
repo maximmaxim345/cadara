@@ -1200,7 +1200,8 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   (`viewport/joint_handle.rs`): an `ACCENT` turn arc with a knob about the
   joint axis for a Revolute, an arrow along it for a Slider, both for a
   Cylindrical. A drag on one stores only its Angle or Offset, like a drag
-  on the part, as one undo step. A grounded part and a part held by its
+  on the part, as one undo step, and nothing under a hovered or dragged
+  handle hovers. A grounded part and a part held by its
   joints show no handles but a lock mark whose tip names what holds it
   (`AssemblyWorkspace::move_blocker`), and a part whose group a drag
   moves shows none. Under touch density these handles, the lock mark and

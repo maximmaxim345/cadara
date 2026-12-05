@@ -263,6 +263,13 @@ pub(super) fn hover_at(
         };
     } else {
         model_hover(state, sketches, mesh, position, bounds);
+        if state.joint_handle_hover.is_some() {
+            // A press here grabs the joint handle, so nothing under it hovers.
+            state.hovered = None;
+            state.hovered_piece = None;
+            state.hovered_region = None;
+            state.hovered_curve = None;
+        }
     }
     state.cursor_position = position;
 }
