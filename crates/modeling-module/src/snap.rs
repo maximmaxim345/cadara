@@ -25,6 +25,23 @@ pub enum SnapGeometry {
     Origin { axis: WorldAxis },
 }
 
+impl SnapGeometry {
+    /// The subshapes the snap names on its part.
+    #[must_use]
+    pub fn references(&self) -> Vec<&TopoRef> {
+        match self {
+            Self::FaceCenter(r)
+            | Self::CircleCenter(r)
+            | Self::CylinderAxis(r)
+            | Self::EdgeMidpoint(r) => {
+                vec![r]
+            }
+            Self::Vertex { vertex, edge } => vec![&**vertex, edge],
+            Self::Origin { .. } => vec![],
+        }
+    }
+}
+
 /// Why a snap has no frame.
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, thiserror::Error,

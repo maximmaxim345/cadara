@@ -8,7 +8,7 @@ use modeling_module::body::BodyId;
 use modeling_module::occurrence::{isometry, joined_names, Occurrence};
 use modeling_module::persistent_data::{BuiltModel, Derived};
 use modeling_module::placement::Placement;
-use modeling_module::snap::{SnapError, SnapGeometry};
+use modeling_module::snap::SnapError;
 use modeling_module::topo::registry::NameRegistry;
 use modeling_module::transfer::{ModelIndex, Reader, Writer};
 use nalgebra::{Isometry3, Translation3, UnitQuaternion, Vector3};
@@ -301,15 +301,9 @@ impl BuildState {
     /// Whether a reference of `snap` resolves by its fingerprint to another subshape than its name.
     fn found_by_position(&self, snap: &Snap) -> bool {
         self.occurrence(snap.instance).is_some_and(|o| {
-            let at = match &snap.at {
-                SnapGeometry::FaceCenter(r)
-                | SnapGeometry::CircleCenter(r)
-                | SnapGeometry::CylinderAxis(r)
-                | SnapGeometry::EdgeMidpoint(r) => vec![r],
-                SnapGeometry::Vertex { vertex, edge } => vec![&**vertex, edge],
-                SnapGeometry::Origin { .. } => vec![],
-            };
-            at.into_iter()
+            snap.at
+                .references()
+                .into_iter()
                 .chain(snap.on.as_ref())
                 .any(|r| o.source.names.found_by_fingerprint(r))
         })
