@@ -777,17 +777,15 @@ pub fn scan(
         description: "Your private project space.".to_string(),
     }];
     let card = |path: PathBuf, modified: u64, collection: &str| {
+        let loaded = open
+            .iter()
+            .find(|(loaded, _, _)| *loaded == path)
+            .map(|(_, project, view)| (*project, *view));
         previous
             .project(&path)
-            .filter(|p| p.modified == modified && p.collection == collection)
+            .filter(|p| loaded.is_none() && p.modified == modified && p.collection == collection)
             .cloned()
-            .unwrap_or_else(|| {
-                let loaded = open
-                    .iter()
-                    .find(|(loaded, _, _)| *loaded == path)
-                    .map(|(_, project, view)| (*project, *view));
-                read_card(path, collection, modified, reg, loaded)
-            })
+            .unwrap_or_else(|| read_card(path, collection, modified, reg, loaded))
     };
     for (path, log) in visible_folders(root) {
         if let Some(modified) = log {

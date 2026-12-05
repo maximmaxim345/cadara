@@ -96,6 +96,32 @@ fn scan_lists_a_loaded_project_from_memory() {
 }
 
 #[test]
+fn a_loaded_project_lists_its_new_documents_while_its_log_is_unchanged() {
+    let reg = registry();
+    let root = fresh_root();
+    let path = root.join("Engine");
+    let mut project = project::Project::new();
+    std::fs::create_dir_all(&path).unwrap();
+    write_project(&log_path(&path), &project, &reg).unwrap();
+    let view = project.create_view(&reg).unwrap();
+    let before = scan(
+        &root,
+        &reg,
+        &Listing::default(),
+        &[(&path, &project, &view)],
+    );
+    let mut cb = project::ChangeBuilder::from(&view);
+    let _ = view.create_document::<ModelingModule>(&mut cb, "/Bracket".try_into().unwrap());
+    project.apply_changes(cb, &reg).unwrap();
+    let view = project.create_view(&reg).unwrap();
+
+    let listing = scan(&root, &reg, &before, &[(&path, &project, &view)]);
+
+    assert_eq!(listing.project(&path).unwrap().documents.len(), 1);
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
 fn recently_opened_projects_come_first() {
     let reg = registry();
     let root = fresh_root();
