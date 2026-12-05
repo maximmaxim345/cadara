@@ -1,5 +1,7 @@
 //! Sparse Cholesky factorization of symmetric positive definite matrices.
 
+use std::collections::BTreeSet;
+
 /// The structure of a symmetric matrix and of its Cholesky factor in a minimum degree order.
 #[derive(Debug, Clone)]
 pub struct Symbolic {
@@ -35,18 +37,19 @@ impl Symbolic {
             list.sort_unstable();
             list.dedup();
         }
-        let mut eliminated = vec![false; size];
+        let mut waiting: BTreeSet<(usize, usize)> = neighbors
+            .iter()
+            .enumerate()
+            .map(|(v, list)| (list.len(), v))
+            .collect();
         let mut order = Vec::with_capacity(size);
         let mut structure = Vec::with_capacity(size);
-        for _ in 0..size {
-            let next = (0..size)
-                .filter(|&v| !eliminated[v])
-                .min_by_key(|&v| (neighbors[v].len(), v))
-                .expect("a variable is left while fewer than n were eliminated");
-            eliminated[next] = true;
+        while let Some((_, next)) = waiting.pop_first() {
             let clique = std::mem::take(&mut neighbors[next]);
             for &u in &clique {
+                waiting.remove(&(neighbors[u].len(), u));
                 neighbors[u] = merged(&neighbors[u], &clique, |v| v != u && v != next);
+                waiting.insert((neighbors[u].len(), u));
             }
             order.push(next);
             structure.push(clique);
