@@ -514,6 +514,10 @@ inline void ShapeList_push_wire(ShapeList& list, const Wire& wire) {
     list.shapes.push_back(Shape{wire.wire});
 }
 
+inline void ShapeList_push_shape(ShapeList& list, const Shape& shape) {
+    list.shapes.push_back(shape);
+}
+
 inline const std::vector<Shape>& ShapeList_shapes(const ShapeList& list) {
     return list.shapes;
 }
@@ -550,6 +554,14 @@ inline std::unique_ptr<ShapeOperation> Shape_subtract_op(const Shape& a, const S
 
 inline std::unique_ptr<ShapeOperation> Shape_intersect_op(const Shape& a, const Shape& b) {
     return std::make_unique<ShapeOperation>(ShapeOperation::intersect(a, b));
+}
+
+inline std::unique_ptr<ShapeOperation> Shape_subtract_all_op(const Shape& a, const ShapeList& tools) {
+    return std::make_unique<ShapeOperation>(ShapeOperation::subtract_all(a, tools));
+}
+
+inline std::unique_ptr<ShapeOperation> Shape_intersect_all_op(const Shape& a, const ShapeList& tools) {
+    return std::make_unique<ShapeOperation>(ShapeOperation::intersect_all(a, tools));
 }
 
 inline std::unique_ptr<ShapeOperation> Shape_transform_op(const Shape& s, const geom::Transformation& t) {

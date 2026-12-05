@@ -402,6 +402,18 @@ impl Shape {
         ShapeOperation::from(ffi::Shape_intersect_op(&self.0, &other.0))
     }
 
+    /// This shape without every one of `tools`, which may overlap each other, in one boolean.
+    #[must_use]
+    pub fn subtract_all_op(&self, tools: &[Self]) -> ShapeOperation {
+        ShapeOperation::from(ffi::Shape_subtract_all_op(&self.0, &shape_list(tools)))
+    }
+
+    /// What this shape shares with any of `tools`, which may overlap each other, in one boolean.
+    #[must_use]
+    pub fn intersect_all_op(&self, tools: &[Self]) -> ShapeOperation {
+        ShapeOperation::from(ffi::Shape_intersect_all_op(&self.0, &shape_list(tools)))
+    }
+
     /// This shape without `other` and `other` without this shape, cut from one
     /// intersection, `None` when either cut fails.
     #[must_use]
@@ -672,6 +684,14 @@ unsafe impl Send for MappedMesh {}
 // SAFETY: Safe because this type provides no shared mutable access, and the underlying
 // C++ type is designed for thread-safe read operations.
 unsafe impl Sync for MappedMesh {}
+
+fn shape_list(shapes: &[Shape]) -> cxx::UniquePtr<ffi::ShapeList> {
+    let mut list = ffi::ShapeList_new();
+    for shape in shapes {
+        ffi::ShapeList_push_shape(list.pin_mut(), &shape.0);
+    }
+    list
+}
 
 fn to_shapes(list: &ffi::ShapeList) -> Vec<Shape> {
     ffi::ShapeList_shapes(list)

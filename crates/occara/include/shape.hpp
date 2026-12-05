@@ -297,6 +297,8 @@ struct ShapeOperation {
   static ShapeOperation fuse(const Shape &a, const Shape &b);
   static ShapeOperation subtract(const Shape &a, const Shape &b);
   static ShapeOperation intersect(const Shape &a, const Shape &b);
+  static ShapeOperation subtract_all(const Shape &a, const ShapeList &tools);
+  static ShapeOperation intersect_all(const Shape &a, const ShapeList &tools);
   static ShapeOperation extrude(const Face &face,
                                 const occara::geom::Vector &vector);
   static ShapeOperation revolve(const Face &face, const occara::geom::Axis &axis,

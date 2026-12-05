@@ -319,6 +319,8 @@ pub mod ffi {
         #[namespace = "occara::shape"]
         fn ShapeList_push_wire(shape_list: Pin<&mut ShapeList>, wire: &Wire);
         #[namespace = "occara::shape"]
+        fn ShapeList_push_shape(shape_list: Pin<&mut ShapeList>, shape: &Shape);
+        #[namespace = "occara::shape"]
         fn ShapeList_shapes(shape_list: &ShapeList) -> &CxxVector<Shape>;
 
         // ShapeOperation functions
@@ -328,6 +330,14 @@ pub mod ffi {
         fn Shape_subtract_op(a: &Shape, b: &Shape) -> Result<UniquePtr<ShapeOperation>>;
         #[namespace = "occara::shape"]
         fn Shape_intersect_op(a: &Shape, b: &Shape) -> Result<UniquePtr<ShapeOperation>>;
+        #[namespace = "occara::shape"]
+        fn Shape_subtract_all_op(a: &Shape, tools: &ShapeList)
+            -> Result<UniquePtr<ShapeOperation>>;
+        #[namespace = "occara::shape"]
+        fn Shape_intersect_all_op(
+            a: &Shape,
+            tools: &ShapeList,
+        ) -> Result<UniquePtr<ShapeOperation>>;
         #[namespace = "occara::shape"]
         fn Face_extrude_op(face: &Face, vector: &Vector) -> Result<UniquePtr<ShapeOperation>>;
         #[namespace = "occara::shape"]

@@ -592,6 +592,33 @@ ShapeOperation ShapeOperation::intersect(const Shape &a, const Shape &b) {
   return op;
 }
 
+template <typename Algo>
+static ShapeOperation with_tools(const Shape &a, const ShapeList &tools) {
+  TopTools_ListOfShape arguments;
+  arguments.Append(a.shape);
+  TopTools_ListOfShape list;
+  for (const Shape &tool : tools.shapes) {
+    list.Append(tool.shape);
+  }
+  auto algo = std::make_unique<Algo>();
+  algo->SetArguments(arguments);
+  algo->SetTools(list);
+  algo->Build();
+  ShapeOperation op;
+  op.maker = std::move(algo);
+  return op;
+}
+
+ShapeOperation ShapeOperation::subtract_all(const Shape &a,
+                                            const ShapeList &tools) {
+  return with_tools<BRepAlgoAPI_Cut>(a, tools);
+}
+
+ShapeOperation ShapeOperation::intersect_all(const Shape &a,
+                                             const ShapeList &tools) {
+  return with_tools<BRepAlgoAPI_Common>(a, tools);
+}
+
 ShapeOperation ShapeOperation::extrude(const Face &face,
                                        const occara::geom::Vector &vector) {
   ShapeOperation op;
