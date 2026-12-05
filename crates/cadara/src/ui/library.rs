@@ -150,6 +150,22 @@ pub struct LibraryState {
     /// Controls show at touch size even without a touch.
     #[serde(default)]
     pub touch_density: bool,
+    /// Fields this build does not know, kept so a newer build finds them again.
+    #[serde(flatten)]
+    pub unknown: serde_json::Map<String, serde_json::Value>,
+}
+
+/// Settings and recents the library state file held that could not be read.
+#[derive(Debug, thiserror::Error)]
+pub enum StateReset {
+    #[error(
+        "Some settings and recents could not be read and were reset. The file is kept as {0}."
+    )]
+    Kept(String),
+    #[error(
+        "Some settings and recents could not be read and were reset. Keeping the file failed: {0}."
+    )]
+    NotKept(std::io::Error),
 }
 
 /// Error writing the library state.
@@ -252,13 +268,121 @@ pub fn thumbnail_path(root: &Path, data: project::DataId) -> PathBuf {
     thumbnails_dir(root).join(format!("{}.png", data.uuid()))
 }
 
-/// Reads the library state, defaulting when missing or unreadable.
+/// Reads the library state like [`open_state`], dropping what it says about a reset.
 #[must_use]
 pub fn load_state(root: &Path) -> LibraryState {
-    storage::read(&library_dir(root).join("state.json"))
-        .ok()
-        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-        .unwrap_or_default()
+    open_state(root).0
+}
+
+/// Reads the library state, defaulting each field that is missing or unreadable.
+///
+/// A file that does not decode whole is renamed to a free `state.unreadable*.json`
+/// beside it before what could be read is written back.
+#[must_use]
+pub fn open_state(root: &Path) -> (LibraryState, Option<StateReset>) {
+    let path = library_dir(root).join("state.json");
+    let (state, lossy) = match storage::read(&path) {
+        Ok(bytes) => decode_state(&bytes),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            return (LibraryState::default(), None)
+        }
+        Err(_) => (LibraryState::default(), true),
+    };
+    if !lossy {
+        return (state, None);
+    }
+    let mut n = 1;
+    let kept = loop {
+        let suffix = if n == 1 {
+            String::new()
+        } else {
+            format!("-{n}")
+        };
+        let candidate = library_dir(root).join(format!("state.unreadable{suffix}.json"));
+        if !storage::exists(&candidate) {
+            break candidate;
+        }
+        n += 1;
+    };
+    let reset = match storage::rename(&path, &kept) {
+        Ok(()) => {
+            if let Err(e) = save_state(root, &state) {
+                log::warn!("Writing the readable library state failed: {e}");
+            }
+            StateReset::Kept(relative(root, &kept))
+        }
+        Err(e) => StateReset::NotKept(e),
+    };
+    (state, Some(reset))
+}
+
+/// Decodes the library state field by field, returning whether anything was dropped.
+fn decode_state(bytes: &[u8]) -> (LibraryState, bool) {
+    if let Ok(state) = serde_json::from_slice(bytes) {
+        return (state, false);
+    }
+    let Ok(mut fields) = serde_json::from_slice::<serde_json::Map<_, _>>(bytes) else {
+        return (LibraryState::default(), true);
+    };
+    let mut lossy = false;
+    let collections: serde_json::Map<_, _> = field(&mut fields, "collections", &mut lossy);
+    let state = LibraryState {
+        recent: entries(&mut fields, "recent", &mut lossy),
+        recent_documents: entries(&mut fields, "recent_documents", &mut lossy),
+        collections: collections
+            .into_iter()
+            .filter_map(|(name, meta)| {
+                let serde_json::Value::Object(mut meta) = meta else {
+                    lossy = true;
+                    return None;
+                };
+                let meta = CollectionMeta {
+                    icon: field(&mut meta, "icon", &mut lossy),
+                    description: field(&mut meta, "description", &mut lossy),
+                };
+                Some((name, meta))
+            })
+            .collect(),
+        show_constraints: field(&mut fields, "show_constraints", &mut lossy),
+        draw_variants: field(&mut fields, "draw_variants", &mut lossy),
+        joint_intro_dismissed: field(&mut fields, "joint_intro_dismissed", &mut lossy),
+        scroll_input: field(&mut fields, "scroll_input", &mut lossy),
+        touch_density: field(&mut fields, "touch_density", &mut lossy),
+        unknown: fields,
+    };
+    (state, lossy)
+}
+
+/// Takes `key` out of `fields`, defaulting and noting the loss when it does not decode.
+fn field<T: serde::de::DeserializeOwned + Default>(
+    fields: &mut serde_json::Map<String, serde_json::Value>,
+    key: &str,
+    lossy: &mut bool,
+) -> T {
+    let Some(value) = fields.remove(key) else {
+        return T::default();
+    };
+    serde_json::from_value(value).unwrap_or_else(|_| {
+        *lossy = true;
+        T::default()
+    })
+}
+
+/// Takes the list at `key` out of `fields`, dropping the entries that do not decode.
+fn entries<T: serde::de::DeserializeOwned>(
+    fields: &mut serde_json::Map<String, serde_json::Value>,
+    key: &str,
+    lossy: &mut bool,
+) -> Vec<T> {
+    let values: Vec<serde_json::Value> = field(fields, key, lossy);
+    values
+        .into_iter()
+        .filter_map(|value| {
+            serde_json::from_value(value)
+                .map_err(|_| *lossy = true)
+                .ok()
+        })
+        .collect()
 }
 
 /// Writes the library state so a crash never leaves a torn file.

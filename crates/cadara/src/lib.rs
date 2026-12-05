@@ -199,7 +199,7 @@ impl App {
         reg.register_references::<assembly_module::AssemblyModule>();
         let (project, project_view) = Self::blank_project(&reg);
         let model_cache = Arc::new(model_cache::ModelCache::new());
-        let library_state = ui::library::load_state(&ui::library::projects_root());
+        let (library_state, state_reset) = ui::library::open_state(&ui::library::projects_root());
         let preview_guards = ui::recovery::PreviewGuards::default();
         let mut app = Self {
             project,
@@ -253,6 +253,9 @@ impl App {
             debug: debug_driver::DebugDriver::from_env(),
         };
         app.set_density(|d| d.forced = library_state.touch_density);
+        if let Some(reset) = state_reset {
+            app.report_file_error(reset.to_string());
+        }
         #[cfg(target_os = "macos")]
         if app.debug.is_some() {
             debug_driver::keep_awake();
