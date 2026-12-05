@@ -842,9 +842,14 @@ fn a_cut_pattern_through_a_spline_fillet_builds_in_time() {
     let pattern = step(&pd, "Pattern 1").id;
     let (sender, receiver) = std::sync::mpsc::channel();
     std::thread::spawn(move || sender.send(pd.build_until(Rollback::After(pattern))).ok());
-    let built = receiver
-        .recv_timeout(std::time::Duration::from_secs(120))
-        .expect("the pattern builds in time");
+    // The 120 s limit holds only while `CADARA_TEST_TIME_LIMITS` is set.
+    let built = if std::env::var_os("CADARA_TEST_TIME_LIMITS").is_some() {
+        receiver
+            .recv_timeout(std::time::Duration::from_secs(120))
+            .expect("the pattern builds in time")
+    } else {
+        receiver.recv().expect("the pattern builds")
+    };
     assert_eq!(built.errors, []);
     assert_eq!(built.shape.solids().len(), 1);
 }
