@@ -1,6 +1,9 @@
 //! Stopping a build that never ends while it walks a step. `knob-hang.cadara`
 //! holds a Knob whose Pattern 1 never finishes in the kernel.
 
+// Only unix ends the process without running the kernel's static destructors under Pattern 1.
+#![cfg(unix)]
+
 use assembly_module::AssemblyModule;
 use cadara_lib::ui::files::{deserialize_project, unarchive_project};
 use model_cache::{Background, Halt, ModelCache};
