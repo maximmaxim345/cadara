@@ -70,7 +70,7 @@ pub fn collapsible_panel<'a, Message: Clone + 'a>(
         .padding(4)
 }
 
-/// A panel folded to its title row, which shows `count` and opens on a press.
+/// A panel folded to its title row, which shows `count` unless zero and opens on a press.
 pub fn folded_panel<'a, Message: Clone + 'a>(
     title: impl text::IntoFragment<'a>,
     count: usize,
@@ -79,9 +79,13 @@ pub fn folded_panel<'a, Message: Clone + 'a>(
     let header = iced::widget::row![
         container::Container::new(heading(title)).padding([2, 8]),
         iced::widget::space().width(iced::Length::Fill),
-        text(count.to_string())
-            .size(crate::theme::TEXT_SMALL)
-            .color(crate::theme::DIMMED_INK),
+        text(if count == 0 {
+            String::new()
+        } else {
+            count.to_string()
+        })
+        .size(crate::theme::TEXT_SMALL)
+        .color(crate::theme::DIMMED_INK),
         crate::button::icon_button(crate::Icon::ChevronDown, Some(on_open.clone())),
     ]
     .spacing(4)
