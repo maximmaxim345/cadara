@@ -300,7 +300,16 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   rebuilds never frame. A pick that changes a complete sketch pattern
   frames the same way when its copies reach under a panel, the suggestion
   bar or out of the view, zooming out when they don't fit at the user's
-  zoom (`PartWorkspace::request_sketch_fit`). A dialog that closes
+  zoom (`PartWorkspace::request_sketch_fit`). The free area of an open
+  dialog is beside or below the view cube and its `View` button, whichever
+  shows the scene largest next to the dialog, judged by the shape of the
+  box around it seen from the camera's direction
+  (`view_frame::dialog_insets`). A Joint draft that gets both snaps moves
+  the view only when the moved part reaches under a panel or out of the
+  view: it pans the scene into the free area when it fits there, frames
+  it at a zoom framing chose, else pans the moved part in, and keeps a
+  close-up the moved part doesn't fit (`view_frame::request_moved_fit`).
+  A dialog that closes
   (`view_frame::DialogFrame`) pans the scene out from under the panels
   and the suggestion bar coming back (`view_frame::idle_covers`) at the
   zoom it has, zooming out only when the scene is too large for the free
@@ -915,7 +924,9 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   armed, locked by a double tap and with its `▾` like its toolbar button,
   and framing counts it with the bar (`Layout::with_strip`). A bottom sheet
   opens short, down to its first number field (else its first pick field
-  or checkbox, `icara::first_input`), and grows to every input (both at
+  or checkbox, `icara::first_input`, the Joint sheet down to Snap 2,
+  `icara::short_end`), framing counting the floating buttons on its edge
+  as covered, and grows to every input (both at
   most 60 % of the window) from `All inputs`, a tap on its title or a drag of its grab bar, which snaps
   to the nearer height. A drag down past half the short height collapses
   it to its title row and footer, and a tap on the title, `Inputs` or the

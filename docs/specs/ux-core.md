@@ -608,7 +608,17 @@ switcher next to the panel button, on the Projects page too (5.6).
 - The footer (Cancel, Accept) stays at the bottom of the sheet. The status
   block sits above the inputs as in the dialog.
 - The camera frames the free area beside or above the sheet
-  (`feat/camera-free-area` reports the sheet as covering that side).
+  (`feat/camera-free-area` reports the sheet as covering that side), and
+  above the floating buttons riding on it. Of the area beside the view
+  cube and the area below it and its `View` button, framing takes the one
+  where the scene, by the shape of its box seen from the camera's
+  direction, shows largest next to the open dialog, also
+  beside or below a floating dialog.
+- The Joint sheet opens short down to Snap 2, so both snap fields show.
+  Once both snaps are picked, the view moves only when the moved part
+  reaches under a panel or out of the view: it pans the scene into the
+  free area when it fits there, frames it at a zoom framing chose, else
+  pans the moved part in, and keeps a close-up the moved part doesn't fit.
 - The sketch dialog and the sketch pattern dialog become sheets too.
   Workspace dialogs that aren't steps (Export, Section, Insert) become full
   height bottom sheets in portrait and side sheets in landscape.
