@@ -491,6 +491,8 @@ pub mod ffi {
         #[namespace = "occara::shape"]
         fn Shape_is_valid(shape: &Shape) -> Result<bool>;
         #[namespace = "occara::shape"]
+        fn Shape_shells_are_closed(shape: &Shape) -> Result<bool>;
+        #[namespace = "occara::shape"]
         fn Shape_self_intersects(shape: &Shape) -> Result<bool>;
         #[namespace = "occara::shape"]
         fn Shape_bounding_box(shape: &Shape, out: &mut [f64]) -> Result<bool>;

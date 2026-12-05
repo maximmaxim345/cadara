@@ -243,6 +243,12 @@ impl Shape {
         logged(ffi::Shape_is_valid(&self.0)).unwrap_or(false)
     }
 
+    /// Whether every shell of the shape is closed, without free edges, `false` when the kernel cannot tell.
+    #[must_use]
+    pub fn shells_are_closed(&self) -> bool {
+        logged(ffi::Shape_shells_are_closed(&self.0)).unwrap_or(false)
+    }
+
     /// Whether faces or edges of the shape cross each other, `false` when the kernel cannot tell.
     #[must_use]
     pub fn self_intersects(&self) -> bool {

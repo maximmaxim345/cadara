@@ -5,6 +5,9 @@
 #include "step.hpp"
 #include <BOPAlgo_ArgumentAnalyzer.hxx>
 #include <BRepCheck_Analyzer.hxx>
+#include <BRepCheck_Shell.hxx>
+#include <TopExp_Explorer.hxx>
+#include <TopoDS.hxx>
 #include <BRepTopAdaptor_FClass2d.hxx>
 #include <Precision.hxx>
 #include <Standard_Failure.hxx>
@@ -364,6 +367,16 @@ inline Standard_Real Shape_mass(const Shape& s) {
 
 inline bool Shape_is_valid(const Shape& s) {
     return BRepCheck_Analyzer(s.shape).IsValid();
+}
+
+inline bool Shape_shells_are_closed(const Shape& s) {
+    for (TopExp_Explorer ex(s.shape, TopAbs_SHELL); ex.More(); ex.Next()) {
+        BRepCheck_Shell check(TopoDS::Shell(ex.Current()));
+        if (check.Closed() != BRepCheck_NoError) {
+            return false;
+        }
+    }
+    return true;
 }
 
 inline bool Shape_self_intersects(const Shape& s) {
