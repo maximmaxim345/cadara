@@ -353,6 +353,55 @@ fn linear_pattern_warns_about_an_instance_off_the_body() {
 }
 
 #[test]
+fn linear_pattern_cuts_copies_that_overlap_each_other() {
+    let mut pd = plate_with_hole([(0.0, 0.0), (3.0, 0.0), (3.0, 1.0), (0.0, 1.0)]);
+    add(
+        &mut pd,
+        PATTERN,
+        ModelingOperation::Pattern(Pattern::Linear {
+            source: PatternSource::Features(vec![Uuid::from_u128(HOLE)]),
+            direction: Axis::world(WorldAxis::X),
+            count: 3,
+            spacing: 0.1,
+        }),
+    );
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    let (r, d) = (0.1f64, 0.1f64);
+    let lens = (2.0 * r * r).mul_add(
+        (d / (2.0 * r)).acos(),
+        -(d / 2.0) * r.mul_add(4.0 * r, -d * d).sqrt(),
+    );
+    let expected = 3.0f64.mul_add(0.2, -(3.0 * hole_volume() - 2.0 * lens * 0.2));
+    assert!(
+        (built.shape.mass() - expected).abs() < 1e-6,
+        "mass: {} vs {expected}",
+        built.shape.mass()
+    );
+    let warnings: Vec<_> = built.warnings.iter().map(|w| w.message.as_str()).collect();
+    assert_eq!(warnings, ["Instance 2 cuts less than the original."]);
+}
+
+#[test]
+fn a_long_pattern_warns_about_one_copy_cut_slightly_short() {
+    let mut pd = plate_with_hole([(0.0, 0.0), (5.59, 0.0), (5.59, 1.0), (0.0, 1.0)]);
+    add(
+        &mut pd,
+        PATTERN,
+        ModelingOperation::Pattern(Pattern::Linear {
+            source: PatternSource::Features(vec![Uuid::from_u128(HOLE)]),
+            direction: Axis::world(WorldAxis::X),
+            count: 21,
+            spacing: 0.25,
+        }),
+    );
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    let warnings: Vec<_> = built.warnings.iter().map(|w| w.message.as_str()).collect();
+    assert_eq!(warnings, ["Instance 21 cuts less than the original."]);
+}
+
+#[test]
 fn mirror_through_the_feature_does_not_warn() {
     let mut pd = plate_with_hole([(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)]);
     add(

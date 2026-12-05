@@ -74,7 +74,7 @@ impl WalkState<'_> {
             self.fail(step, HoleError::Kernel);
             return;
         };
-        self.preview_cuts(step, &tool);
+        self.preview_cuts(step, std::slice::from_ref(&tool));
         self.names.merge(names);
         self.names.apply_history(&op, &result);
         self.body = super::unify_same_domain(&mut self.names, result, &self.body);

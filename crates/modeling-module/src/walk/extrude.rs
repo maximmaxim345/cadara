@@ -266,7 +266,7 @@ impl WalkState<'_> {
                 {
                     warn(&mut self.warnings, "This cut removes nothing.", "cut");
                 }
-                self.subtract_from_body(step, &tool, new_names)
+                self.subtract_from_body(step, std::slice::from_ref(&tool), new_names)
             }
             ExtrudeMode::NewBody => self.add_bodies(step, tool, new_names),
         };

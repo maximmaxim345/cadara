@@ -365,26 +365,28 @@ impl<'a> WalkState<'a> {
         Ok(())
     }
 
+    /// Cuts every one of `tools`, which may overlap each other, out of the body in one boolean.
     fn subtract_from_body(
         &mut self,
         step: Uuid,
-        tool: &Shape,
+        tools: &[Shape],
         names: NameRegistry,
     ) -> Result<(), OperationError> {
         let solids = self.body.solids();
         let (op, result) = if let [_] = solids.as_slice() {
-            let op = self.body.subtract_op(tool);
+            let op = self.body.subtract_all_op(tools);
             let result = op.shape()?;
             (op, result)
         } else {
             // Touching bodies make the whole model a self-interfering argument, so only reached solids go in.
-            let (reached, untouched): (Vec<Shape>, Vec<Shape>) =
-                solids.into_iter().partition(|solid| overlaps(solid, tool));
+            let (reached, untouched): (Vec<Shape>, Vec<Shape>) = solids
+                .into_iter()
+                .partition(|solid| tools.iter().any(|tool| overlaps(solid, tool)));
             let mut target = Compound::builder();
             for solid in &reached {
                 target.add(solid);
             }
-            let op = target.build().subtract_op(tool);
+            let op = target.build().subtract_all_op(tools);
             let mut result = Compound::builder();
             result.add(&op.shape()?);
             for solid in &untouched {
@@ -392,7 +394,7 @@ impl<'a> WalkState<'a> {
             }
             (op, result.build())
         };
-        self.preview_cuts(step, tool);
+        self.preview_cuts(step, tools);
         self.names.merge(names);
         self.names.apply_history(&op, &result);
         self.body = unify_same_domain(&mut self.names, result, &self.body);

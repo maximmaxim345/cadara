@@ -218,19 +218,26 @@ impl WalkState<'_> {
             add: delta_add,
             sub: delta_sub,
         };
-        let mut body = BodyMeasure::default();
         let (mut short_cuts, mut loose_joins) = (Vec::new(), Vec::new());
-        for (index, transformation) in (1..).zip(&transforms) {
-            let Some(fit) =
-                self.apply_pattern_instance(step, index, transformation, &deltas, &mut body)
-            else {
+        if body_is_empty(&deltas.add) {
+            let Some(short) = self.cut_pattern_copies(step, &transforms, &deltas) else {
                 return;
             };
-            if !fit.cuts_fully {
-                short_cuts.push((index + 1).to_string());
-            }
-            if !fit.touches {
-                loose_joins.push((index + 1).to_string());
+            short_cuts = short;
+        } else {
+            let mut body = BodyMeasure::default();
+            for (index, transformation) in (1..).zip(&transforms) {
+                let Some(fit) =
+                    self.apply_pattern_instance(step, index, transformation, &deltas, &mut body)
+                else {
+                    return;
+                };
+                if !fit.cuts_fully {
+                    short_cuts.push((index + 1).to_string());
+                }
+                if !fit.touches {
+                    loose_joins.push((index + 1).to_string());
+                }
             }
         }
         let plural = |list: &[String]| list.len() > 1;
@@ -260,6 +267,58 @@ impl WalkState<'_> {
             accept: None,
             pick_again: None,
         });
+    }
+
+    /// Cuts every copy of a pattern that only removes material in one boolean,
+    /// returning the instances that cut less than the original, `None` when a kernel call failed.
+    fn cut_pattern_copies(
+        &mut self,
+        step: Uuid,
+        transforms: &[geom::Transformation],
+        deltas: &PatternDeltas,
+    ) -> Option<Vec<String>> {
+        let (mut indices, mut copies, mut names) =
+            (Vec::new(), Vec::new(), NameRegistry::default());
+        for (index, transformation) in (1..).zip(transforms) {
+            let op = deltas.sub.transform_op(transformation);
+            let Ok(copy) = op.shape() else {
+                self.fail(step, PatternError::Transform);
+                return None;
+            };
+            if coincides(&copy, &deltas.sub) {
+                continue;
+            }
+            names.merge(self.instance_names(step, index, &deltas.sub, &op));
+            indices.push(index);
+            copies.push(copy);
+        }
+        if copies.is_empty() || body_is_empty(&self.body) {
+            return Some(Vec::new());
+        }
+        let before = self.body.clone();
+        let mass_before = before.mass();
+        if self.subtract_from_body(step, &copies, names).is_err() {
+            self.fail(step, PatternError::Boolean);
+            return None;
+        }
+        #[allow(clippy::cast_precision_loss)]
+        if mass_before - self.body.mass() >= deltas.sub_mass * (copies.len() as f64 - 1e-3) {
+            return Some(Vec::new());
+        }
+        let full = deltas.sub_mass * (1.0 - 1e-3);
+        Some(
+            indices
+                .iter()
+                .zip(&copies)
+                .filter(|(_, copy)| {
+                    before
+                        .intersect_op(copy)
+                        .shape()
+                        .is_ok_and(|cut| cut.mass() < full)
+                })
+                .map(|(index, _)| (index + 1).to_string())
+                .collect(),
+        )
     }
 
     /// Applies one transformed copy of the pattern deltas to the body,
@@ -294,7 +353,10 @@ impl WalkState<'_> {
                     continue;
                 }
                 let before = body.mass.unwrap_or_else(|| self.body.mass());
-                if self.subtract_from_body(step, &copy, names).is_err() {
+                if self
+                    .subtract_from_body(step, std::slice::from_ref(&copy), names)
+                    .is_err()
+                {
                     self.fail(step, PatternError::Boolean);
                     return None;
                 }
