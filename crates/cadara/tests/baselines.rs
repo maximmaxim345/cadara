@@ -360,6 +360,11 @@ fn tester_b_parts_and_hinge_build_as_recorded() {
 }
 
 #[test]
+fn tester_b_hinge_held_by_its_limits_builds_as_recorded() {
+    check("tester-b-limits");
+}
+
+#[test]
 fn tester_a_parts_build_as_recorded() {
     check("tester-a");
 }

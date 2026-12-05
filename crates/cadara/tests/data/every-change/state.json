@@ -3561,6 +3561,16 @@
                 "flip": false,
                 "id": "eb76a1ac-f142-778d-4cca-d462d688b022",
                 "kind": "Cylindrical",
+                "limits": {
+                  "angle": {
+                    "max": null,
+                    "min": null
+                  },
+                  "offset": {
+                    "max": null,
+                    "min": null
+                  }
+                },
                 "name": "214a7d469c996adaf40ca7cebd336650c97ef626a0d891d80fb5fa283adc740b",
                 "offset": [
                   2.75,
@@ -3816,6 +3826,16 @@
                 "flip": false,
                 "id": "b0578235-614f-ba2a-5810-520d709aefde",
                 "kind": "Rigid",
+                "limits": {
+                  "angle": {
+                    "max": null,
+                    "min": null
+                  },
+                  "offset": {
+                    "max": null,
+                    "min": null
+                  }
+                },
                 "name": "1a6cf39e1c6a4c2fde47b63514e39847229c6de6a21c3fa9de0750d563752fed",
                 "offset": [
                   7.75,
@@ -3901,6 +3921,16 @@
                 "flip": true,
                 "id": "8c556613-7a80-19f6-6e75-d9cab7c7a445",
                 "kind": "Revolute",
+                "limits": {
+                  "angle": {
+                    "max": null,
+                    "min": null
+                  },
+                  "offset": {
+                    "max": null,
+                    "min": null
+                  }
+                },
                 "name": "d95582d24a068c2b8d6846b323f4c04b6e91838b643f807952042d9fdcabe433",
                 "offset": [
                   1.75,

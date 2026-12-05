@@ -13,7 +13,7 @@
 
 use assembly_module::assembly::{AssemblyTransaction, Instance, InstanceTarget};
 use assembly_module::freedom::Freedom;
-use assembly_module::joint::{Joint, JointAxis, JointKind, Snap};
+use assembly_module::joint::{Joint, JointAxis, JointKind, JointLimits, Snap};
 use assembly_module::session::{DraftItem, SessionChange as AssemblySessionChange};
 use assembly_module::AssemblyModule;
 use cadara_lib::ui::files::{
@@ -1282,6 +1282,7 @@ fn four_dry_boxes(drybox: Loaded) -> Loaded {
             offset: [250.0, 0.0, 0.0],
             angle_deg: 0.0,
             flip: false,
+            limits: JointLimits::default(),
         }));
     }
     project
@@ -1432,6 +1433,7 @@ fn with_assembly(loaded: Loaded, name: &str, sources: &[DataId], spacing: f64) -
             offset: [offset, 0.0, 0.0],
             angle_deg: 0.0,
             flip: false,
+            limits: JointLimits::default(),
         }));
     }
     project

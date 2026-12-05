@@ -384,7 +384,8 @@ Tests guarding it, each record changed only with a reason in the commit
 message:
 
 - `crates/cadara/tests/baselines.rs`: the two user test files, tester B's
-  hinge project, tester A's final project, the example project a fresh
+  hinge project with and without joint limits (`tester-b-limits`), tester
+  A's final project, the example project a fresh
   library gets and a sweep along curves picked one by one out of order
   (`tests/data/baselines/`) read
   as Import reads them and build every step of every part (error, warnings,

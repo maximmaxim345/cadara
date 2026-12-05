@@ -1,7 +1,7 @@
 use assembly_module::assembly::{Assembly, AssemblyTransaction};
 use assembly_module::build::{BuiltAssembly, JointError};
 use assembly_module::freedom::Freedom;
-use assembly_module::joint::{Joint, JointAxis, JointChange, JointKind, Snap};
+use assembly_module::joint::{Joint, JointAxis, JointChange, JointKind, JointLimits, Limits, Snap};
 use modeling_module::occurrence::Occurrence;
 use modeling_module::operation::extrude::ExtrudeExtent;
 use modeling_module::operation::hole::{Hole, HoleKind};
@@ -914,4 +914,94 @@ fn a_snap_found_by_its_position_warns_and_keeps_its_place() {
     let built = build(renumbered);
     assert_eq!(built.joint_warnings, [(Uuid::from_u128(JOINT), 0)]);
     assert_near(placed(&built, B, corner), placed(&own, B, corner).into());
+}
+
+#[test]
+fn a_joint_holds_its_angle_and_offset_within_the_limits_of_its_motion() {
+    let mut joint = Joint {
+        angle_deg: 180.0,
+        offset: [0.0, 0.0, -5.0],
+        ..Joint::default()
+    };
+    let limits = JointLimits {
+        angle: Limits {
+            min: Some(0.0),
+            max: Some(110.0),
+        },
+        offset: Limits {
+            min: Some(-2.0),
+            max: None,
+        },
+    };
+    joint.apply_change(JointChange::SetLimits(limits));
+    assert_eq!((joint.angle_deg, joint.offset[2]), (180.0, -5.0));
+    joint.apply_change(JointChange::SetKind(JointKind::Cylindrical));
+    assert_eq!((joint.angle_deg, joint.offset[2]), (110.0, -2.0));
+    joint.apply_change(JointChange::SetAngle(-30.0));
+    assert_eq!(joint.angle_deg, 0.0);
+}
+
+#[test]
+fn a_limit_typed_digit_by_digit_holds_the_angle_from_before_the_typing() {
+    let mut joint = Joint {
+        kind: JointKind::Revolute,
+        angle_deg: 35.0,
+        limits: JointLimits {
+            angle: Limits {
+                min: None,
+                max: Some(35.0),
+            },
+            ..JointLimits::default()
+        },
+        ..Joint::default()
+    };
+    let start = (joint.angle_deg, joint.offset);
+    for max in [1.0, 11.0, 110.0] {
+        let mut limits = joint.limits;
+        limits.angle.max = Some(max);
+        joint.apply_change(JointChange::SetLimits(limits));
+        joint.apply_change(JointChange::SetAngle(start.0));
+        joint.apply_change(JointChange::SetOffset(start.1));
+    }
+    assert_eq!(joint.angle_deg, 35.0);
+}
+
+#[test]
+fn the_motion_frame_turns_and_slides_the_moved_part_from_its_zero_angle_and_offset() {
+    let (angle, along) = (35.0_f64, 0.4);
+    for (first, second, flip) in [(B, A, false), (B, A, true), (A, B, false), (A, B, true)] {
+        let mut f = Fixture::cubes(&[(A, 0.0, true), (B, 5.0, false)]);
+        let joint = Joint {
+            id: Uuid::from_u128(JOINT),
+            kind: JointKind::Cylindrical,
+            axis: JointAxis::Y,
+            offset: [0.3, 0.0, 0.2],
+            flip,
+            ..stack(&f.source, first, second)
+        };
+        f.join(JOINT, joint.clone());
+        let zero = f.build();
+        for change in [
+            JointChange::SetAngle(angle),
+            JointChange::SetOffset([0.3, along, 0.2]),
+        ] {
+            f.assembly.apply(AssemblyTransaction::EditJoint {
+                id: Uuid::from_u128(JOINT),
+                change,
+            });
+        }
+        let moved = f.build();
+        let frame = joint
+            .motion_frame(&moved.model, second == B)
+            .expect("both snaps resolve");
+        let motion = frame
+            * Isometry3::new(Vector3::z() * along, Vector3::z() * angle.to_radians())
+            * frame.inverse();
+        for corner in [[0.0, 0.0, 0.0], [1.0, 1.0, 1.0]] {
+            assert_near(
+                placed(&moved, B, corner),
+                (motion * placed(&zero, B, corner)).into(),
+            );
+        }
+    }
 }

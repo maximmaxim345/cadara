@@ -62,6 +62,42 @@ impl JointAxis {
     }
 }
 
+/// Bounds on one value of a joint, each `None` while off.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+pub struct Limits {
+    pub min: Option<f64>,
+    pub max: Option<f64>,
+}
+
+impl Limits {
+    /// `value` moved inside the bounds that are on.
+    #[must_use]
+    pub fn clamp(self, value: f64) -> f64 {
+        let value = self.max.map_or(value, |max| value.min(max));
+        self.min.map_or(value, |min| value.max(min))
+    }
+
+    fn hash<H: Hasher>(self, state: &mut H) {
+        for bound in [self.min, self.max] {
+            bound.map(f64::to_bits).hash(state);
+        }
+    }
+}
+
+/// The limits of a joint's turn, in degrees, and of its slide along the axis, in millimeters.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+pub struct JointLimits {
+    pub angle: Limits,
+    pub offset: Limits,
+}
+
+impl JointLimits {
+    fn hash<H: Hasher>(self, state: &mut H) {
+        self.angle.hash(state);
+        self.offset.hash(state);
+    }
+}
+
 /// A point with a full frame on one instance, named in the instance's source.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Snap {
@@ -100,6 +136,9 @@ pub struct Joint {
     pub angle_deg: f64,
     /// Points both Z axes the same way instead of against each other.
     pub flip: bool,
+    /// Hold the angle while the joint turns and the offset along the axis while it slides.
+    #[serde(default)]
+    pub limits: JointLimits,
 }
 
 impl Eq for Joint {}
@@ -116,6 +155,7 @@ impl Hash for Joint {
             c.to_bits().hash(state);
         }
         self.flip.hash(state);
+        self.limits.hash(state);
     }
 }
 
@@ -127,6 +167,27 @@ impl Joint {
             .into_iter()
             .flatten()
             .any(|snap| snap.instance == instance)
+    }
+
+    /// The frame on the part the joint holds still that the moved part turns about and slides
+    /// along at its angle and offset: Z the way both grow, X at angle 0, the origin at offset 0.
+    /// `second_moves` when the build moved the second snap's part.
+    #[must_use]
+    pub fn motion_frame(&self, model: &BuiltModel, second_moves: bool) -> Option<Isometry3<f64>> {
+        let half_turn = UnitQuaternion::from_axis_angle(&Vector3::x_axis(), std::f64::consts::PI);
+        if second_moves {
+            let facing = if self.flip {
+                UnitQuaternion::identity()
+            } else {
+                half_turn
+            };
+            let first = self.first.as_deref()?.frame(model)?;
+            return Some(first * facing * self.axis.from_z() * half_turn);
+        }
+        let mut across = Vector3::from(self.offset);
+        across -= self.axis.direction() * across.dot(&self.axis.direction());
+        let second = self.second.as_deref()?.frame(model)?;
+        Some(second * nalgebra::Translation3::from(across) * self.axis.from_z())
     }
 
     /// The changes a drag to `angle_deg` and to `offset` mm along the joint axis makes, none for values it keeps.
@@ -168,7 +229,19 @@ impl Joint {
             JointChange::SetOffset(offset) => self.offset = offset,
             JointChange::SetAngle(angle) => self.angle_deg = angle,
             JointChange::SetFlip(flip) => self.flip = flip,
+            JointChange::SetLimits(limits) => self.limits = limits,
             JointChange::Rename(name) => self.name = name,
+        }
+        if self.kind.turns() {
+            self.angle_deg = self.limits.angle.clamp(self.angle_deg);
+        }
+        if self.kind.slides() {
+            let along = &mut self.offset[match self.axis {
+                JointAxis::X => 0,
+                JointAxis::Y => 1,
+                JointAxis::Z => 2,
+            }];
+            *along = self.limits.offset.clamp(*along);
         }
     }
 }
@@ -182,6 +255,7 @@ pub enum JointChange {
     SetOffset([f64; 3]),
     SetAngle(f64),
     SetFlip(bool),
+    SetLimits(JointLimits),
     Rename(String),
 }
 
@@ -197,6 +271,7 @@ impl Hash for JointChange {
             Self::SetOffset(offset) => offset.iter().for_each(|c| c.to_bits().hash(state)),
             Self::SetAngle(angle) => angle.to_bits().hash(state),
             Self::SetFlip(flip) => flip.hash(state),
+            Self::SetLimits(limits) => limits.hash(state),
             Self::Rename(name) => name.hash(state),
         }
     }
