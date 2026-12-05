@@ -947,7 +947,8 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   project's Parts and Assemblies, greying the assembly
   itself and every document that already uses it (the loop rule), then an
   Insert draft beside the parts already placed, with the manipulator and
-  the placement fields. The first instance is grounded. Move (M), a tool in
+  the placement fields, framed like a dialog opening and zoomed out when
+  the new part lies out of the view. The first instance is grounded. Move (M), a tool in
   the Assemble group after Joint, is an edit draft of the selected
   instance's placement, offered only while it is free
   (`BuiltAssembly::freedom`), its tool and menu entry greyed and naming

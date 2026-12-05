@@ -817,6 +817,7 @@ impl AssemblyWorkspace {
         self.restore_view(&cx.read());
         self.dialog_frame
             .request(cx.viewport, &cx.layout, key.0, self.dialog_height);
+        Self::frame_inserted(&cx.read());
         Self::sync_preview_guard(cx);
         let covered = Self::draft(&cx.read()).is_some();
         let cache = &self.cache;
@@ -833,6 +834,28 @@ impl AssemblyWorkspace {
             self.renaming = None;
         }
         self.selected_joint = self.selected_joint(&cx.read());
+    }
+
+    /// Lets the framing of a new Insert draft also bring its part into the view, zooming out
+    /// when the parts don't fit at the user's zoom.
+    fn frame_inserted(cx: &ViewCx<'_>) {
+        let Some(draft) = Self::draft(cx) else {
+            return;
+        };
+        if !matches!(
+            (&draft.item, &draft.origin),
+            (DraftItem::Instance(_), DraftOrigin::New)
+        ) {
+            return;
+        }
+        let id = draft.item.id();
+        cx.viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                if let Some(fit) = s.fit_if_covered.as_mut().filter(|f| f.draft == Some(id)) {
+                    fit.zoom_out = true;
+                }
+            });
     }
 
     fn row_exists(cx: &ViewCx<'_>, target: RowTarget) -> bool {
