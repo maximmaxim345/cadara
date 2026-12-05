@@ -216,6 +216,9 @@ fn mounting_plate() -> Vec<ModelingTransaction> {
             centers: vec![center],
             kind: HoleKind::Simple { diameter: 6.6 },
             extent: ExtrudeExtent::ThroughAll,
+            points: None,
+            references: Vec::new(),
+            drill: None,
         }),
     );
     let row = model.create(

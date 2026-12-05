@@ -74,6 +74,9 @@ fn hole_step(kind: HoleKind, extent: ExtrudeExtent) -> ModelingOperation {
         centers: vec![Point2D::new(0.5, 0.5)],
         kind,
         extent,
+        points: None,
+        references: Vec::new(),
+        drill: None,
     })
 }
 
@@ -236,6 +239,9 @@ fn hole_on_dead_face_plane_reports_error() {
         centers: vec![Point2D::new(0.5, 0.5)],
         kind: HoleKind::Simple { diameter: 0.2 },
         extent: ExtrudeExtent::ThroughAll,
+        points: None,
+        references: Vec::new(),
+        drill: None,
     };
     add(&mut pd, HOLE, ModelingOperation::Hole(hole));
     let built = pd.build();

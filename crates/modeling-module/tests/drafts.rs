@@ -369,6 +369,9 @@ fn changes_to_reproduce_every_changed_field() {
                 centers: vec![Point2D::new(1.0, 2.0)],
                 kind: HoleKind::Simple { diameter: 3.0 },
                 extent: ExtrudeExtent::Blind { depth: 4.0 },
+                points: None,
+                references: Vec::new(),
+                drill: None,
             }),
         ),
         (

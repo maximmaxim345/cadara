@@ -382,6 +382,9 @@ fn a_flat_face_offers_the_end_of_a_small_hole_at_its_center() {
             centers: vec![Point2D::new(0.3, 0.3)],
             kind: HoleKind::Simple { diameter: 0.04 },
             extent: ExtrudeExtent::ThroughAll,
+            points: None,
+            references: Vec::new(),
+            drill: None,
         }),
     );
     let down = (-std::f32::consts::FRAC_PI_2, -std::f32::consts::FRAC_PI_2);
@@ -406,6 +409,9 @@ fn a_flat_face_offers_the_end_of_a_hole_beside_the_cursor() {
             centers: vec![Point2D::new(0.3, 0.3)],
             kind: HoleKind::Simple { diameter: 0.3 },
             extent: ExtrudeExtent::ThroughAll,
+            points: None,
+            references: Vec::new(),
+            drill: None,
         }),
     );
     let down = (-std::f32::consts::FRAC_PI_2, -std::f32::consts::FRAC_PI_2);

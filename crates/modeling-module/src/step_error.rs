@@ -448,6 +448,38 @@ pub enum HoleError {
     Extent(#[from] ExtentError),
     #[error("The hole could not be cut into the body. Try another size or position.")]
     Kernel,
+    #[error("The hole's sketch is gone. Pick a face or other sketch points.")]
+    MissingSketch,
+    #[error("The hole's sketch points are gone. Pick the points again.")]
+    MissingPoint,
+    #[error("A reference edge is no longer in the model. Pick it again.")]
+    MissingEdge,
+    #[error("A reference edge is not straight. Pick a straight edge.")]
+    CurvedEdge,
+    #[error("A reference edge points into the face. Pick an edge along it.")]
+    EdgeIntoFace,
+    #[error("The reference edges are parallel. Pick edges that cross.")]
+    ParallelEdges,
+    #[error("The hole depth must be above 0.")]
+    Depth,
+    #[error("A hole drills to a depth, to a face or through all. Pick one of them.")]
+    DrillExtent,
+    #[error("The end face is no longer in the model. Pick it again.")]
+    MissingEndFace,
+    #[error("The end face is not flat. Pick a flat face.")]
+    CurvedEndFace,
+    #[error("The end face is not ahead of the hole. Pick a face it drills toward, or press Flip.")]
+    EndFaceBehind,
+    #[error("The counterbore must be wider than the hole. Enter a larger counterbore diameter.")]
+    BoreTooNarrow,
+    #[error("The counterbore must be shallower than the hole. Enter a smaller counterbore depth.")]
+    BoreTooDeep,
+    #[error("The countersink must be wider than the hole. Enter a larger countersink diameter.")]
+    SinkTooNarrow,
+    #[error("The hole would remove the whole body. Enter a smaller diameter or move the hole.")]
+    RemovesBody,
+    #[error("The countersink must be shallower than the hole. Enter a smaller countersink diameter or a larger angle.")]
+    SinkTooDeep,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]

@@ -33,6 +33,7 @@ impl ModelingOperation {
             Self::Revolve(revolve) => vec![revolve.sketch_id],
             Self::Sweep(sweep) => vec![sweep.profile_sketch, sweep.path_sketch],
             Self::Loft(loft) => loft.sections.clone(),
+            Self::Hole(hole) => hole.points.iter().map(|p| p.sketch).collect(),
             _ => vec![],
         }
     }
@@ -98,7 +99,13 @@ impl ModelingOperation {
             Self::Datum(datum) => plane_refs(&datum.base, &mut refs),
             Self::ReferenceImage(image) => plane_refs(&image.plane, &mut refs),
             Self::Hole(hole) => {
-                plane_refs(&hole.plane, &mut refs);
+                match &hole.points {
+                    None => plane_refs(&hole.plane, &mut refs),
+                    Some(points) => refs.steps.push(points.sketch),
+                }
+                for reference in &hole.references {
+                    topo_refs(&reference.edge, &mut refs);
+                }
                 extent_refs(&hole.extent, &mut refs);
             }
             Self::Shell(shell) => {
@@ -158,6 +165,10 @@ impl ModelingOperation {
             }
             Self::Datum(_) | Self::ReferenceImage(_) => PlaneError::MissingFace.into(),
             Self::Hole(hole) if on(&hole.plane) => HoleError::Plane(PlaneError::MissingFace).into(),
+            Self::Hole(hole) if hole.references.iter().any(|r| r.edge == *reference) => {
+                HoleError::MissingEdge.into()
+            }
+            Self::Hole(hole) if hole.drill.is_some() => HoleError::MissingEndFace.into(),
             Self::Revolve(_) => ProfileError::Axis(AxisError::MissingEdge).into(),
             Self::Pattern(Pattern::Mirror { .. }) => {
                 PatternError::Plane(PlaneError::MissingFace).into()
@@ -206,7 +217,10 @@ impl ModelingOperation {
             Self::Datum(datum) => plane_refs_mut(&mut datum.base, &mut refs),
             Self::ReferenceImage(image) => plane_refs_mut(&mut image.plane, &mut refs),
             Self::Hole(hole) => {
-                plane_refs_mut(&mut hole.plane, &mut refs);
+                if hole.points.is_none() {
+                    plane_refs_mut(&mut hole.plane, &mut refs);
+                }
+                refs.extend(hole.references.iter_mut().map(|r| &mut r.edge));
                 if let ExtrudeExtent::UpToFace(face) = &mut hole.extent {
                     refs.push(face);
                 }

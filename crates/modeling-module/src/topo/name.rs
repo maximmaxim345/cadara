@@ -87,8 +87,8 @@ pub enum NameTag {
     FilletFace,
     /// Face created by chamfering the first parent edge.
     ChamferFace,
-    /// Cylindrical or conical wall of one drilled hole. `section` orders the
-    /// counterbore/countersink segments from the surface inward.
+    /// Cylindrical or conical wall of the hole at `center`, its position among the
+    /// hole's centers. `section` is the [`hole_section`] the wall bounds.
     HoleWall { center: u32, section: u8 },
     /// Inner face of a shell, offset from the first parent face.
     ShellInnerFace,
@@ -127,6 +127,18 @@ pub enum NameTag {
     /// Subshape its step's naming rule names alike with others. The first
     /// parent is that shared name, `index` tells the subshapes apart.
     Twin { index: u32 },
+    /// Flat floor of the hole at `center`: a blind bore's bottom or a counterbore's
+    /// shoulder, for the [`hole_section`] `section`.
+    HoleFloor { center: u32, section: u8 },
+}
+
+/// The sections of a drilled hole its face names tell apart.
+pub mod hole_section {
+    pub const BORE: u8 = 0;
+    /// The counterbore or the countersink.
+    pub const COUNTER: u8 = 1;
+    /// The cone of an angled drill tip.
+    pub const TIP: u8 = 2;
 }
 
 impl NameTag {

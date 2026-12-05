@@ -15,9 +15,11 @@ use std::collections::{BTreeSet, HashMap};
 use uuid::Uuid;
 
 mod cache;
+mod drill;
 mod edge_feature;
 mod extrude;
 mod hole;
+pub use drill::edge_line;
 mod import;
 mod loft;
 mod move_body;

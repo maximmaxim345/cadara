@@ -37,7 +37,7 @@ fn with_depth(pd: &mut PersistentData, text: &str) {
 #[test]
 fn negating_an_expression_twice_gives_back_its_text() {
     let parameters = [Parameter::new("depth", "5 mm")];
-    for text in ["depth", "-(depth) + (1)"] {
+    for text in ["depth", "-depth", "-(depth) + (1)"] {
         let expression = Expression::new(text, Units::default());
         let negated = expression.negated();
         assert_eq!(

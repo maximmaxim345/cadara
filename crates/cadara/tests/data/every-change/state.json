@@ -51,6 +51,42 @@
                   "step": "5188ea8b-0693-d9d6-3edb-a7e958984be5"
                 },
                 "5c0056b8bbcf46e84f49434f8cafb2ebd504ed0d80e4c6a92731f2b75a3f0e0e"
+              ],
+              [
+                {
+                  "index": 1,
+                  "seed": {
+                    "kind": "Face",
+                    "parents": [
+                      {
+                        "kind": "Face",
+                        "parents": [
+                          {
+                            "kind": "Vertex",
+                            "parents": [],
+                            "step": "ed84f22d-8dad-b4c8-f118-d79ab000dda1",
+                            "tag": "FilletFace"
+                          }
+                        ],
+                        "step": "8d8f9289-727c-fcdc-7c5f-c1c60476b225",
+                        "tag": {
+                          "Twin": {
+                            "index": 2
+                          }
+                        }
+                      }
+                    ],
+                    "step": "1eecb44f-a873-62c3-9ef3-0485ee2f54c6",
+                    "tag": {
+                      "HoleFloor": {
+                        "center": 3,
+                        "section": 1
+                      }
+                    }
+                  },
+                  "step": "c2953e1d-1a38-bba7-055d-42cd3f76c310"
+                },
+                "e9922a67423eda6f93ab750949d6eac9f98791cd21e20c617c1c0e12261ea2e5"
               ]
             ],
             "parameters": [
@@ -322,6 +358,66 @@
                       "units": {
                         "angle": "Radian",
                         "length": "Centimeter"
+                      }
+                    }
+                  ],
+                  [
+                    {
+                      "Number": "CounterboreDepth"
+                    },
+                    {
+                      "text": "5a126c111a008c076623ae64c60457f9e7affad2634a155512e941dfe20fee5e",
+                      "units": {
+                        "angle": "Radian",
+                        "length": "Inch"
+                      }
+                    }
+                  ],
+                  [
+                    {
+                      "Number": "HoleDepth"
+                    },
+                    {
+                      "text": "8d13256343c13e5569a697fc05ff87d669ebe8bc9424549211b880266c713ebd",
+                      "units": {
+                        "angle": "Degree",
+                        "length": "Millimeter"
+                      }
+                    }
+                  ],
+                  [
+                    {
+                      "Number": "CountersinkAngle"
+                    },
+                    {
+                      "text": "3e6843134b5d3e835998aadc207d25a953101182e4031db453ab73108bdc8601",
+                      "units": {
+                        "angle": "Degree",
+                        "length": "Meter"
+                      }
+                    }
+                  ],
+                  [
+                    {
+                      "Number": "FromEdge1"
+                    },
+                    {
+                      "text": "e943443796a3a5289f5bf80652c0ce636bddacdc075e3abed9945cd33ca3f4a2",
+                      "units": {
+                        "angle": "Degree",
+                        "length": "Centimeter"
+                      }
+                    }
+                  ],
+                  [
+                    {
+                      "Number": "CountersinkDiameter"
+                    },
+                    {
+                      "text": "899aaebbdf0398eab6ca0b2240eb4df7a4a9a9bfa92f77d952c1f8e7448fde25",
+                      "units": {
+                        "angle": "Radian",
+                        "length": "Meter"
                       }
                     }
                   ]
@@ -661,6 +757,10 @@
                         "y": 2.25
                       }
                     ],
+                    "drill": {
+                      "flipped": false,
+                      "tip": "Flat"
+                    },
                     "extent": {
                       "Blind": {
                         "depth": 6.25
@@ -675,7 +775,84 @@
                     },
                     "plane": {
                       "World": "XZ"
-                    }
+                    },
+                    "points": {
+                      "points": [
+                        "fa468545-61cc-fba3-c0e7-fba5d26dea94"
+                      ],
+                      "sketch": "0bd46d62-662b-e6f7-24bc-78658d34ecfa"
+                    },
+                    "references": [
+                      {
+                        "distance": 1.0,
+                        "edge": {
+                          "adjacency": [
+                            {
+                              "kind": "Face",
+                              "parents": [],
+                              "step": "f788e6f8-eb4a-d287-424c-70969fbc06e2",
+                              "tag": {
+                                "LoftSide": {
+                                  "boundary": {
+                                    "entity": "8531c249-2562-1a55-9253-4ee17aa6eb21",
+                                    "start": {
+                                      "Cut": {
+                                        "by": "0039ec03-1391-c5ea-c719-6f9870b8dce1",
+                                        "nth": 3
+                                      }
+                                    }
+                                  },
+                                  "section": 2
+                                }
+                              }
+                            }
+                          ],
+                          "fingerprint": {
+                            "centroid": [
+                              6.5,
+                              2.0,
+                              5.25
+                            ],
+                            "geometry": {
+                              "Torus": {
+                                "axis": [
+                                  1.0,
+                                  7.5,
+                                  5.75
+                                ],
+                                "major": 8.0,
+                                "minor": 6.75
+                              }
+                            },
+                            "size": 6.0
+                          },
+                          "name": {
+                            "kind": "Face",
+                            "parents": [],
+                            "step": "d91c0aed-2370-eed1-034d-5c710e4f9b4c",
+                            "tag": {
+                              "ExtrudeCapEdge": {
+                                "boundary": {
+                                  "entity": "9af60849-64b2-3166-ee65-e32105d3cc84",
+                                  "start": {
+                                    "Cut": {
+                                      "by": "e50d6efd-4d9f-eec9-8dc3-388cab8e4354",
+                                      "nth": 1
+                                    }
+                                  }
+                                },
+                                "side": "End"
+                              }
+                            }
+                          },
+                          "selector": {
+                            "Fragment": {
+                              "index": 2
+                            }
+                          }
+                        }
+                      }
+                    ]
                   }
                 },
                 "part_number": 2,
@@ -1038,6 +1215,7 @@
                         "y": 6.25
                       }
                     ],
+                    "drill": null,
                     "extent": "ThroughAll",
                     "kind": {
                       "Simple": {
@@ -1046,7 +1224,9 @@
                     },
                     "plane": {
                       "Datum": "16eac779-d240-7034-a30e-893744567dd4"
-                    }
+                    },
+                    "points": null,
+                    "references": []
                   }
                 },
                 "part_number": 2,
@@ -1100,6 +1280,7 @@
                         "y": 4.25
                       }
                     ],
+                    "drill": null,
                     "extent": {
                       "Blind": {
                         "depth": 9.25
@@ -1114,7 +1295,9 @@
                     },
                     "plane": {
                       "World": "XZ"
-                    }
+                    },
+                    "points": null,
+                    "references": []
                   }
                 },
                 "part_number": 2,
@@ -3296,6 +3479,182 @@
                   }
                 },
                 "part_number": 3,
+                "suppressed": false
+              },
+              {
+                "expressions": [],
+                "id": "4a3ae0b9-dc93-94c7-173a-72333d0b622e",
+                "name": "db43bb5717a77966523516e964e9a35bf6ee215354f39a8875edfa50a9e9f29f",
+                "operation": {
+                  "Hole": {
+                    "centers": [
+                      {
+                        "x": 3.0,
+                        "y": 7.5
+                      }
+                    ],
+                    "drill": {
+                      "flipped": false,
+                      "tip": {
+                        "Angle": {
+                          "angle": 7.25
+                        }
+                      }
+                    },
+                    "extent": {
+                      "Symmetric": {
+                        "depth": 1.5
+                      }
+                    },
+                    "kind": {
+                      "Simple": {
+                        "diameter": 8.0
+                      }
+                    },
+                    "plane": {
+                      "Datum": "790f653b-203b-22e4-36ff-28e0e7ad6da1"
+                    },
+                    "points": {
+                      "points": [
+                        "597df634-2332-5a73-ef19-9def48a2c207"
+                      ],
+                      "sketch": "4bbd14cc-26ad-eaf8-5a85-88b3b69f0f2d"
+                    },
+                    "references": [
+                      {
+                        "distance": 9.5,
+                        "edge": {
+                          "adjacency": [
+                            {
+                              "kind": "Face",
+                              "parents": [],
+                              "step": "92c05168-e49a-84da-b71c-11b3cdcfc753",
+                              "tag": "ChamferFace"
+                            }
+                          ],
+                          "fingerprint": {
+                            "centroid": [
+                              5.5,
+                              7.5,
+                              8.25
+                            ],
+                            "geometry": {
+                              "Sphere": {
+                                "radius": 7.0
+                              }
+                            },
+                            "size": 5.25
+                          },
+                          "name": {
+                            "kind": "Face",
+                            "parents": [],
+                            "step": "a538f195-2a45-e643-3a94-1b35173e9d4f",
+                            "tag": {
+                              "FaceExtrudeSpineEdge": {
+                                "index": 2
+                              }
+                            }
+                          },
+                          "selector": "Single"
+                        }
+                      }
+                    ]
+                  }
+                },
+                "part_number": null,
+                "suppressed": false
+              },
+              {
+                "expressions": [],
+                "id": "92c39975-eeae-4eea-1dfc-3092b6d3e8f7",
+                "name": "d86a89751bc31ebb5da0753edd011a3dd502a26defbf65bf566bc4be003bde31",
+                "operation": {
+                  "Hole": {
+                    "centers": [
+                      {
+                        "x": 6.25,
+                        "y": 5.25
+                      }
+                    ],
+                    "drill": {
+                      "flipped": false,
+                      "tip": "Flat"
+                    },
+                    "extent": "UpToNext",
+                    "kind": {
+                      "Simple": {
+                        "diameter": 1.0
+                      }
+                    },
+                    "plane": {
+                      "Offset": {
+                        "base": {
+                          "Datum": "52077d6a-d8a6-09e1-58b4-b960decd1db2"
+                        },
+                        "distance": 2.75
+                      }
+                    },
+                    "points": {
+                      "points": [
+                        "989ac3c3-85e4-9357-2d50-a55b36c36fb1"
+                      ],
+                      "sketch": "07d1effd-720a-41ab-0024-99a9fd9b5fe8"
+                    },
+                    "references": [
+                      {
+                        "distance": 6.75,
+                        "edge": {
+                          "adjacency": [
+                            {
+                              "kind": "Vertex",
+                              "parents": [],
+                              "step": "e2d992fa-91ae-9bb3-4bba-75f448d54a44",
+                              "tag": {
+                                "ExtrudeSide": {
+                                  "boundary": {
+                                    "entity": "a6340f1d-de48-5603-10e2-e1ff31ff266f",
+                                    "start": {
+                                      "Cut": {
+                                        "by": "cfde8461-e064-8664-2557-498f06995668",
+                                        "nth": 2
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          ],
+                          "fingerprint": {
+                            "centroid": [
+                              0.75,
+                              1.75,
+                              2.0
+                            ],
+                            "geometry": "OtherSurface",
+                            "size": 6.75
+                          },
+                          "name": {
+                            "kind": "Face",
+                            "parents": [],
+                            "step": "51808f02-17df-252e-5824-0d5a215410e4",
+                            "tag": {
+                              "ExtrudeCap": {
+                                "region": {
+                                  "boundary": [],
+                                  "ordinal": 1,
+                                  "sketch": "0bb9e2de-6a61-5eb7-e017-21a4c6a0d1ca"
+                                },
+                                "side": "Start"
+                              }
+                            }
+                          },
+                          "selector": "All"
+                        }
+                      }
+                    ]
+                  }
+                },
+                "part_number": null,
                 "suppressed": false
               }
             ],

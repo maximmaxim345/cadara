@@ -7,6 +7,7 @@
 
 use crate::body::{Body, BodyId};
 use crate::built_model::{BuiltModel, Derived, HandleAnchor, PlacedImage, ToolPreview};
+use crate::number::Number;
 use crate::occurrence::Occurrence;
 use crate::operation::sketch::{ResolvedFrame, Sketch};
 use crate::step_error::{StepError, StepWarning};
@@ -100,6 +101,7 @@ impl Writer {
                 added: preview.added.iter().map(|s| self.shape(s)).collect(),
                 removed: preview.removed.iter().map(|s| self.shape(s)).collect(),
                 handle: preview.handle,
+                number_handles: preview.number_handles.clone(),
             }),
         };
         self.models.push(written);
@@ -255,6 +257,7 @@ impl Reader {
                     .map(shape)
                     .collect::<Option<_>>()?,
                 handle: preview.handle,
+                number_handles: preview.number_handles,
             }),
             None => None,
         };
@@ -321,6 +324,7 @@ struct Preview {
     added: Vec<usize>,
     removed: Vec<usize>,
     handle: Option<HandleAnchor>,
+    number_handles: Vec<(Number, HandleAnchor)>,
 }
 
 /// Text the code names as a literal, an alias working around serde's derive, which borrows every field spelled `&str`.

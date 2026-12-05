@@ -11,6 +11,14 @@ use uuid::Uuid;
 
 impl WalkState<'_> {
     pub(super) fn apply_hole(&mut self, step: Uuid, hole: &Hole) {
+        match hole.drill {
+            Some(drill) => self.drill_hole(step, hole, drill),
+            None => self.apply_extent_hole(step, hole),
+        }
+    }
+
+    /// Builds a hole without a drill, which reads its extent like an extrude's.
+    fn apply_extent_hole(&mut self, step: Uuid, hole: &Hole) {
         if hole.centers.is_empty() {
             return;
         }

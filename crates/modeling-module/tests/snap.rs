@@ -72,6 +72,9 @@ fn drilled_top(centers: Vec<Point2D>) -> (BuiltModel, TopoRef) {
             centers,
             kind: HoleKind::Simple { diameter: 0.2 },
             extent: ExtrudeExtent::ThroughAll,
+            points: None,
+            references: Vec::new(),
+            drill: None,
         }),
     );
     (pd.build(), top)
@@ -194,6 +197,9 @@ fn a_vertex_snap_on_an_arc_points_across_the_arc_into_its_face() {
             centers: vec![Point2D::new(1.0, 0.5)],
             kind: HoleKind::Simple { diameter: 0.4 },
             extent: ExtrudeExtent::ThroughAll,
+            points: None,
+            references: Vec::new(),
+            drill: None,
         }),
     );
     let model = pd.build();
@@ -271,6 +277,9 @@ fn a_cylinder_end_points_out_of_the_material_or_along_the_axis() {
             centers: vec![Point2D::new(0.5, 0.5)],
             kind: HoleKind::Simple { diameter: 0.4 },
             extent: ExtrudeExtent::Blind { depth: 0.5 },
+            points: None,
+            references: Vec::new(),
+            drill: None,
         }),
     );
     let blind = blind.build();

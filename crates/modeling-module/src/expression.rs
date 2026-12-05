@@ -668,12 +668,32 @@ impl Expression {
     /// The expression of the opposite value, unwrapping the one an earlier negation made.
     #[must_use]
     pub fn negated(&self) -> Self {
-        let negated = self
+        let single = |text: &str| {
+            !text.is_empty()
+                && text
+                    .chars()
+                    .all(|c| c.is_alphanumeric() || c == '_' || c == '.')
+        };
+        let text = self
             .text
-            .strip_prefix("-(")
-            .and_then(|inner| inner.strip_suffix(')'))
-            .filter(|inner| balanced(inner));
-        let text = negated.map_or_else(|| format!("-({})", self.text), str::to_string);
+            .strip_prefix('-')
+            .filter(|inner| single(inner))
+            .or_else(|| {
+                self.text
+                    .strip_prefix("-(")
+                    .and_then(|inner| inner.strip_suffix(')'))
+                    .filter(|inner| balanced(inner))
+            })
+            .map_or_else(
+                || {
+                    if single(&self.text) {
+                        format!("-{}", self.text)
+                    } else {
+                        format!("-({})", self.text)
+                    }
+                },
+                str::to_string,
+            );
         Self::new(text, self.units)
     }
 

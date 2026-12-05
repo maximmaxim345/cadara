@@ -157,6 +157,9 @@ fn mounting_plate() -> PersistentData {
                 bore_depth: 0.05,
             },
             extent: ExtrudeExtent::ThroughAll,
+            points: None,
+            references: Vec::new(),
+            drill: None,
         }),
     );
     add(

@@ -159,6 +159,8 @@ pub struct ToolPreview {
     pub removed: Vec<Shape>,
     /// Where the handle on the step's first number sits.
     pub handle: Option<HandleAnchor>,
+    /// Where the handles on the step's other numbers sit, for the steps that place them.
+    pub number_handles: Vec<(crate::number::Number, HandleAnchor)>,
 }
 
 /// Where a previewed step's first number ends in the world, for its drag handle.
@@ -374,6 +376,36 @@ impl BuiltModel {
         let (_, frame) = self.sketch_frames.iter().find(|(id, _)| *id == sketch)?;
         let edge = self.names.resolve_all(edge).first()?.as_edge()?;
         project_edge(&edge, frame, Uuid::nil()).err()
+    }
+
+    /// The straight `edge` flattened onto the plane of `frame`, for a hole's reference.
+    ///
+    /// # Errors
+    ///
+    /// The edge is gone, curved or runs straight into the plane.
+    pub fn hole_edge(
+        &self,
+        edge: &TopoRef,
+        frame: &ResolvedFrame,
+    ) -> Result<crate::operation::hole::EdgeLine, crate::step_error::HoleError> {
+        crate::walk::edge_line(&self.names, edge, frame)
+    }
+
+    /// The flat face a circular edge bounds, with the circle's center.
+    #[must_use]
+    pub fn circle_seat(&self, edge: &TopoRef) -> Option<(TopoRef, [f64; 3])> {
+        let edge = self.names.resolve_single(edge)?;
+        let center = edge.as_edge()?.circle_axis()?.location();
+        let id = edge.identity_hash();
+        let around = self.names.neighbors(&self.shape);
+        let face = self.shape.faces().find(|face| {
+            face.surface().as_plane().is_some()
+                && face
+                    .edges()
+                    .any(|e| Shape::from_edge(&e).identity_hash() == id)
+        })?;
+        let face = around.reference(&Shape::from_face(&face))?;
+        Some((face, [center.x(), center.y(), center.z()]))
     }
 
     /// The sketch frame on a planar face, as a face sketch plane resolves it.

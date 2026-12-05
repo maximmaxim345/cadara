@@ -1092,6 +1092,9 @@ fn a_cylinder_end_whose_rim_is_cut_away_names_the_joint() {
             centers: vec![Point2D::new(0.5, 0.5)],
             kind: HoleKind::Simple { diameter: 1.2 },
             extent: ExtrudeExtent::Blind { depth: 1.0 },
+            points: None,
+            references: Vec::new(),
+            drill: None,
         })
     });
     let joint = Uuid::from_u128(JOINT);

@@ -2197,6 +2197,9 @@ fn faces_click_on_a_small_hole_picks_its_wall() {
             centers: vec![Point2D::new(0.5, 0.5)],
             kind: HoleKind::Simple { diameter: 0.1 },
             extent: ExtrudeExtent::ThroughAll,
+            points: None,
+            references: Vec::new(),
+            drill: None,
         }),
         part_number: None,
     }));
@@ -2228,6 +2231,9 @@ fn faces_click_beside_a_large_bore_picks_the_flat_face() {
             centers: vec![Point2D::new(0.75, 0.5)],
             kind: HoleKind::Simple { diameter: 0.46 },
             extent: ExtrudeExtent::ThroughAll,
+            points: None,
+            references: Vec::new(),
+            drill: None,
         }),
         part_number: None,
     }));
@@ -2256,6 +2262,9 @@ fn axis_click_beside_a_bore_takes_its_rim() {
             centers: vec![Point2D::new(0.75, 0.5)],
             kind: HoleKind::Simple { diameter: 0.46 },
             extent: ExtrudeExtent::ThroughAll,
+            points: None,
+            references: Vec::new(),
+            drill: None,
         }),
         part_number: None,
     }));

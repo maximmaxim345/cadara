@@ -153,6 +153,9 @@ fn small_part_round_trips_through_cadara_format() {
                 bore_depth: 0.05,
             },
             extent: ExtrudeExtent::ThroughAll,
+            points: None,
+            references: Vec::new(),
+            drill: None,
         }),
         part_number: None,
     }));

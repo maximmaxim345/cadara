@@ -2,7 +2,7 @@ use crate::body::BodyId;
 use crate::expression::{Expression, Parameter, Units};
 use crate::number::{Input, Number};
 use crate::operation::{
-    chamfer::ChamferTarget, fillet::FilletTarget, ModelingOperation, Operation,
+    chamfer::ChamferTarget, fillet::FilletTarget, hole::HoleChange, ModelingOperation, Operation,
 };
 use crate::topo::name::TopoName;
 use module::DataSection;
@@ -70,16 +70,32 @@ impl Step {
                     crate::operation::ModelingChange::ToFillet => {
                         Some((Number::Distance, Number::Radius))
                     }
+                    crate::operation::ModelingChange::Hole(HoleChange::SetDrill(Some(_))) => {
+                        Some((Number::Depth, Number::HoleDepth))
+                    }
                     _ => None,
                 };
+                // An old blind hole stored its depth signed along the normal, a drilled one along the drill.
+                let negated = matches!(
+                    (&change, &self.operation),
+                    (
+                        crate::operation::ModelingChange::Hole(HoleChange::SetDrill(Some(drill))),
+                        ModelingOperation::Hole(hole),
+                    ) if hole.drill.is_none() && !drill.flipped
+                );
+                let edges = self.hole_edges();
                 self.operation.apply_change(change);
+                self.follow_hole_edges(&edges);
                 // The converted size keeps the expression it was typed as.
                 if let Some((from, to)) =
                     renamed.filter(|(_, to)| to.get(&self.operation).is_some())
                 {
-                    for (input, _) in &mut self.expressions {
+                    for (input, expression) in &mut self.expressions {
                         if *input == Input::Number(from) {
                             *input = Input::Number(to);
+                            if negated {
+                                *expression = expression.negated();
+                            }
                         }
                     }
                 }
@@ -111,6 +127,38 @@ impl Step {
             }
             _ => {}
         }
+    }
+}
+
+impl Step {
+    fn hole_edges(&self) -> Vec<TopoName> {
+        match &self.operation {
+            ModelingOperation::Hole(hole) => hole
+                .references
+                .iter()
+                .map(|r| r.edge.name.clone())
+                .collect(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// Moves the From edge expressions with the edges they were typed for, dropping those of edges gone.
+    fn follow_hole_edges(&mut self, before: &[TopoName]) {
+        let after = self.hole_edges();
+        let slots = [Number::FromEdge1, Number::FromEdge2];
+        self.expressions.retain_mut(|(input, _)| {
+            let Some(old) = slots.iter().position(|n| *input == Input::Number(*n)) else {
+                return true;
+            };
+            let Some(new) = before
+                .get(old)
+                .and_then(|edge| after.iter().position(|a| a == edge))
+            else {
+                return false;
+            };
+            *input = Input::Number(slots[new]);
+            true
+        });
     }
 }
 

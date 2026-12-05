@@ -423,7 +423,7 @@ impl WalkState<'_> {
 
     /// A distance guaranteed to span the whole body from the sketch plane, `None` when the
     /// body can't be meshed.
-    fn body_reach(&self, frame: &ResolvedFrame) -> Option<f64> {
+    pub(super) fn body_reach(&self, frame: &ResolvedFrame) -> Option<f64> {
         let mut reach: f64 = 1.0;
         for v in self.body.mesh().ok()?.vertices() {
             let along = (point3(&v) - frame.origin).dot(&frame.normal);

@@ -190,6 +190,9 @@ pub fn drill(pd: &mut PersistentData, step: u128, kind: HoleKind, extent: Extrud
             centers: vec![Point2D::new(0.5, 0.5)],
             kind,
             extent,
+            points: None,
+            references: Vec::new(),
+            drill: None,
         }),
     );
 }
