@@ -234,8 +234,8 @@ has no floor.
    several at once, which the view's single handle doesn't do yet.
 8. Default depth twice the diameter, Distance first, with a 118 degree tip,
    like Fusion's 5 mm hole 10 mm deep with its angled drill point. The
-   diameter starts at the body-sized default or the last hole's diameter,
-   as today.
+   first hole of a session starts at those 5 mm, later ones at the last
+   hole's diameter.
 9. Hole faces are named by the section they bound, not by their position
    among the sections, so switching the tip or the type keeps the names of
    the other faces. Rejected: a section index, which shifts when a tip is

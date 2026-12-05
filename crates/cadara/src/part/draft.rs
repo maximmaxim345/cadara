@@ -292,7 +292,7 @@ impl PartWorkspace {
                     .unwrap_or_else(|| size(0.05).map_or(fallback, |thickness| -thickness));
             }
             ModelingOperation::Hole(hole) => {
-                if let Some(size) = cx.shared.last_sizes.hole.or_else(|| size(0.1)) {
+                if let Some(size) = cx.shared.last_sizes.hole {
                     *hole = Hole::new(size);
                 }
             }
