@@ -8,7 +8,9 @@ use crate::part::numbers::{Field, Input, Unit};
 use crate::part::sketch::SketchMessage;
 
 use modeling_module::expression::Expression;
-use modeling_module::operation::sketch::{Point2D, Sketch, SketchChange, SketchConstraint};
+use modeling_module::operation::sketch::{
+    Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity,
+};
 use modeling_module::operation::sketch_solve::{driving_changes, implied, solve_typed};
 use modeling_module::operation::Operation;
 use modeling_module::session_data::{ConstraintKind, SketchTool};
@@ -92,6 +94,23 @@ impl PartWorkspace {
             Measure::Radius => format!("R {number} {suffix}"),
             Measure::Angle if suffix == "\u{b0}" => format!("{number}{suffix}"),
             Measure::Length | Measure::Angle => format!("{number} {suffix}"),
+        }
+    }
+
+    /// What a ruler's value field is labeled: Distance for a length that is not one line's.
+    fn ruler_name(cx: &ViewCx<'_>, ruler: &Ruler) -> &'static str {
+        let line_length = |a: Uuid, b: Uuid| {
+            Self::active_sketch(cx).is_some_and(|(_, sketch)| {
+                sketch.entities.iter().any(|(_, entity)| {
+                    matches!(*entity, SketchEntity::Line { start, end }
+                        if (start, end) == (a, b) || (end, start) == (a, b))
+                })
+            })
+        };
+        match ruler.constraint {
+            SketchConstraint::PointLineDistance { .. } => "Distance",
+            SketchConstraint::Distance { a, b, .. } if !line_length(a, b) => "Distance",
+            _ => measure_name(ruler.measure),
         }
     }
 
@@ -522,7 +541,7 @@ impl PartWorkspace {
                 iced::widget::row![iced::widget::container(self.number_field(
                     cx,
                     Field::Dimension,
-                    measure_name(edit.ruler.measure),
+                    Self::ruler_name(cx, &edit.ruler),
                     &edit.input,
                     Some(Message::Sketch(SketchMessage::CommitRuler)),
                     Some(ruler_input_id()),
