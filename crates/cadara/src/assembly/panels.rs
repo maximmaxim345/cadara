@@ -85,20 +85,23 @@ impl AssemblyWorkspace {
             });
     }
 
-    /// Whether the instance or a joint on it failed to build. A part with nothing modeled yet has not failed.
-    fn instance_failed(&self, cx: &ViewCx<'_>, id: Uuid) -> bool {
-        let Some(built) = self.built(cx) else {
-            return false;
-        };
+    /// Why the instance or a joint on it failed to build, one line each. A part with nothing modeled yet has not failed.
+    fn instance_error(&self, cx: &ViewCx<'_>, id: Uuid) -> Option<String> {
+        let built = self.built(cx)?;
         let joints = Self::assembly(cx).joints();
-        built
+        let own = built
             .instance_errors
             .iter()
-            .any(|(i, e)| *i == id && !matches!(e, SourceError::Empty))
-            || built
-                .joint_errors
+            .filter(|(i, e)| *i == id && !matches!(e, SourceError::Empty))
+            .map(|(_, e)| e.to_string());
+        let of_joints = built.joint_errors.iter().filter_map(|(j, e)| {
+            let joint = joints
                 .iter()
-                .any(|(j, _)| joints.iter().any(|joint| joint.id == *j && joint.uses(id)))
+                .find(|joint| joint.id == *j && joint.uses(id))?;
+            Some(format!("{} failed: {e}", joint.name))
+        });
+        let lines: Vec<String> = own.chain(of_joints).collect();
+        (!lines.is_empty()).then(|| lines.join("\n"))
     }
 
     fn joint_error(&self, cx: &ViewCx<'_>, id: Uuid) -> Option<String> {
@@ -188,22 +191,22 @@ impl AssemblyWorkspace {
                     .into(),
                 None => eye,
             };
-            rows = rows.push(
-                icara::tree_row(
-                    if inline {
-                        icara::RowIcon::Icon(glyph)
-                    } else {
-                        icara::RowIcon::Linked(glyph)
-                    },
-                    name,
-                )
-                .trailing(trailing)
-                .error(self.instance_failed(cx, id))
-                .selected(selected.contains(&id))
-                .on_press(Message::Row(RowMessage::Select(id)))
-                .on_double_click(Message::Row(RowMessage::Open(id)))
-                .on_right_press(move |at| Message::OpenMenu(target, at)),
-            );
+            let error = self.instance_error(cx, id);
+            let row = icara::tree_row(
+                if inline {
+                    icara::RowIcon::Icon(glyph)
+                } else {
+                    icara::RowIcon::Linked(glyph)
+                },
+                name,
+            )
+            .trailing(trailing)
+            .error(error.is_some())
+            .selected(selected.contains(&id))
+            .on_press(Message::Row(RowMessage::Select(id)))
+            .on_double_click(Message::Row(RowMessage::Open(id)))
+            .on_right_press(move |at| Message::OpenMenu(target, at));
+            rows = rows.push(with_tip(row, error));
         }
         for row in self.unplaced_part_rows(cx) {
             rows = rows.push(row);
@@ -304,12 +307,8 @@ impl AssemblyWorkspace {
                 .on_press(Message::Row(RowMessage::SelectJoint(id)))
                 .on_double_click(Message::Row(RowMessage::EditJoint(id)))
                 .on_right_press(move |at| Message::OpenMenu(target, at));
-            let row: iced::Element<'_, Message> = match error {
-                Some(error) => icara::tooltip(row, error),
-                None => row.into(),
-            };
             rows = rows.push(
-                mouse_area(row)
+                mouse_area(with_tip(row, error))
                     .on_enter(Message::Row(RowMessage::HoverJoint(Some(id))))
                     .on_exit(Message::Row(RowMessage::HoverJoint(None))),
             );
@@ -654,5 +653,12 @@ impl AssemblyWorkspace {
         self.picker = None;
         self.close_analysis(&cx.read());
         self.open_draft(cx, DraftItem::Instance(instance), false);
+    }
+}
+
+fn with_tip(row: icara::TreeRow<'_, Message>, tip: Option<String>) -> iced::Element<'_, Message> {
+    match tip {
+        Some(tip) => icara::tooltip(row, tip),
+        None => row.into(),
     }
 }

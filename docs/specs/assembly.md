@@ -188,8 +188,11 @@ Rules:
 - Editing a joint (double-click its row) reopens the dialog with both snaps
   filled, rolled back to that row.
 - A snap whose geometry disappears after a source-part edit: the joint row goes
-  to the error state with the tooltip "The face this joint used is gone", and
-  editing it shows the empty field ready to repick.
+  to the error state with the reason as its tooltip, and editing it shows the
+  empty field ready to repick.
+- A failed joint holds nothing: its parts stay at their Insert placement, and
+  their Parts rows show the error badge with "Revolute 1 failed: " and the
+  reason as their tooltip.
 
 ```
 ┌ Joint ────────────────────────────┐
@@ -232,7 +235,8 @@ Design timeline rows (same rail, states and actions as design-panel.md):
 Parts panel rows for inserts (projects.md unified documents): cube with link
 badge, name `<Document> N` when inserted more than once ("Bolt 1", "Bolt 2"),
 secondary text "from Bolt", pin when grounded, eye. Right side shows `●` in
-`DANGER` when the part is involved in a failing joint.
+`DANGER` when the part is involved in a failing joint, its tooltip naming
+each failed joint on it and why ("Revolute 1 failed: ...").
 
 Parts panel actions for inserted parts: `Rename` (this instance), `Move` (M),
 `Ground`/`Unground`, `Open source document` (opens its tab), `Replace with...`

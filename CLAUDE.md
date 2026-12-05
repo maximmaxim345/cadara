@@ -925,8 +925,10 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   and the joints on them, behind a confirm naming them. A part with nothing
   modeled yet shows no error dot.
 - An Assembly tab lists its instances in `Parts` (pin when grounded, `free`
-  for a part no joint or grounding holds, error badge, eye, menu Rename,
-  Move, Ground or Unground, Open, Move to own document for inline parts,
+  for a part no joint or grounding holds, error badge with the reasons
+  as its tip, its own and "Revolute 1 failed: ..." per failed joint on
+  it, eye, menu Rename, Move, Ground or Unground, Open, Move to own
+  document for inline parts,
   Delete, double-click opens the source, inline parts noted "in this
   assembly", inline parts no instance places greyed
   with `Place`, and with one part placed a note under `+ Insert` that a
