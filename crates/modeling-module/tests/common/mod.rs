@@ -28,6 +28,25 @@ pub fn saved_part(log: &[u8]) -> PersistentData {
     data.persistent.clone()
 }
 
+/// The part data of document `name` in a saved project log, as it was after the change at Lamport time `as_of`.
+pub fn saved_part_at(log: &[u8], name: &str, as_of: u64) -> PersistentData {
+    let mut reg = project::ModuleRegistry::new();
+    reg.register::<modeling_module::ModelingModule>();
+    let project = project::Project::from_bytes(log, &reg).expect("the test file loads");
+    let view = project
+        .create_view_at(&reg, project::BranchId::default(), as_of)
+        .expect("the test file replays");
+    let document = view
+        .documents()
+        .find(|d| d.name() == name)
+        .expect("the test file holds the document");
+    let data = document
+        .open_data_by_type::<modeling_module::ModelingModule>()
+        .next()
+        .expect("the document holds a part");
+    data.persistent.clone()
+}
+
 pub fn add(pd: &mut PersistentData, id: u128, operation: ModelingOperation) {
     pd.apply(ModelingTransaction::Create(Create {
         id: Uuid::from_u128(id),

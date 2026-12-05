@@ -7,6 +7,7 @@ use modeling_module::operation::sketch::{
 };
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::PersistentData;
+use modeling_module::session_data::Rollback;
 use modeling_module::step_error::{
     ChamferError, Corner, FilletError, Length, PickedEdge, WalkError,
 };
@@ -17,7 +18,7 @@ use uuid::Uuid;
 use web_time::{Duration, Instant};
 
 mod common;
-use common::{add, rect_sketch, saved_part};
+use common::{add, rect_sketch, saved_part, saved_part_at};
 
 const PROBE: u128 = 900;
 
@@ -421,5 +422,37 @@ fn failing_fillets_share_one_diagnosis_time_per_walk() {
             WalkError::Fillet(FilletError::Kernel),
             WalkError::Fillet(FilletError::Kernel)
         ]
+    );
+}
+
+/// Tester D's enclosure of the bench of 2026-12-05 with Fillet 3 on the cutout and the rib Extrude 5 after it.
+#[test]
+fn a_fillet_the_kernel_builds_broken_fails_and_later_adds_keep_the_model() {
+    let pd = saved_part_at(include_bytes!("data/bench-tester-d.log"), "Enclosure", 28);
+    let step = |name: &str| {
+        pd.steps()
+            .iter()
+            .find(|s| s.name == name)
+            .unwrap_or_else(|| panic!("the enclosure has {name}"))
+            .id
+    };
+    let built = pd.build_until(Rollback::After(step("Fillet 3")));
+    let error = built
+        .errors
+        .iter()
+        .find(|e| e.step == step("Fillet 3"))
+        .expect("the broken fillet fails");
+    assert!(
+        error.error.to_string().contains("or less"),
+        "it names a size that builds: {}",
+        error.error
+    );
+    let built = pd.build();
+    assert!(built.shape.is_valid());
+    assert_eq!(built.shape.solids().len(), 1, "{:?}", built.errors);
+    assert!(
+        built.errors.iter().all(|e| e.step == step("Fillet 3")),
+        "{:?}",
+        built.errors
     );
 }

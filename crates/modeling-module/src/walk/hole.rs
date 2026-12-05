@@ -70,7 +70,7 @@ impl WalkState<'_> {
             return;
         };
         let op = self.body.subtract_op(&tool);
-        let Ok(result) = op.shape() else {
+        let Some(result) = op.shape().ok().filter(|r| !r.solids().is_empty()) else {
             self.fail(step, HoleError::Kernel);
             return;
         };

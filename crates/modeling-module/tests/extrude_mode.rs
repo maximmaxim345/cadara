@@ -6,6 +6,7 @@ use modeling_module::operation::sketch::{Plane, PlaneFrame, SketchPlane};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{ModelingTransaction, PersistentData, Step};
 use modeling_module::session_data::{Draft, DraftOrigin, SessionData};
+use modeling_module::step_error::{ProfileError, WalkError};
 use modeling_module::topo::name::{RefSelector, TopoRef};
 use modeling_module::topo::registry::NameRegistry;
 use module::DataSection;
@@ -325,6 +326,25 @@ fn a_cut_away_from_the_body_warns() {
         let messages: Vec<&str> = built.warnings.iter().map(|w| w.message.as_str()).collect();
         assert_eq!(messages, warning.into_iter().collect::<Vec<_>>(), "{depth}");
     }
+}
+
+#[test]
+fn a_cut_removing_the_whole_body_fails_and_keeps_it() {
+    let mut pd = cube();
+    let top = face_at(&pd, [1.0, 1.0, 2.0]);
+    add(
+        &mut pd,
+        EXTRUDE,
+        ModelingOperation::Extrude(Extrude {
+            faces: vec![top],
+            regions: RegionSelection::Regions(vec![]),
+            ..blind(-3.0, Some(ExtrudeMode::Subtract))
+        }),
+    );
+    let built = pd.build();
+    let errors: Vec<&WalkError> = built.errors.iter().map(|e| &e.error).collect();
+    assert_eq!(errors, [&WalkError::Profile(ProfileError::RemovesBody)]);
+    assert!((built.shape.mass() - 8.0).abs() < 1e-6);
 }
 
 #[test]

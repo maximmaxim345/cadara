@@ -252,6 +252,8 @@ pub enum ProfileError {
     Boolean(ProfileFeature),
     #[error("Subtract needs a body to cut from. Pick Add or New body.")]
     NoBody(ProfileFeature),
+    #[error("This cut would remove the whole body. Make it smaller, or delete the body instead.")]
+    RemovesBody,
 }
 
 /// A length the user can type, held in whole nanometres and shown rounded to two significant digits.

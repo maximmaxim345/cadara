@@ -130,11 +130,15 @@ enum EdgeBuilder {
 }
 
 impl EdgeBuilder {
+    /// The built shape, `None` also when its shells don't close, since every later boolean takes such a solid as empty.
     fn build(&mut self) -> Option<Shape> {
-        match self {
+        let shape = match self {
             Self::Fillet(builder) => builder.build().ok(),
             Self::Chamfer(builder) => builder.build().ok(),
-        }
+        }?;
+        // The kernel's checks can crash on a solid without volume, so they run only on one with volume.
+        let sized = shape.solids().iter().all(|s| s.mass() > 0.0);
+        (sized && shape.shells_are_closed()).then_some(shape)
     }
 
     fn contours(&self) -> Vec<Vec<Shape>> {

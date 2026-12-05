@@ -327,6 +327,9 @@ impl<'a> WalkState<'a> {
         };
         let op = target.fuse_op(&tool);
         let fused = op.shape()?;
+        if fused.solids().is_empty() {
+            return Err(OperationError::Invalid);
+        }
         let result = if untouched.is_empty() {
             fused
         } else {
@@ -374,7 +377,7 @@ impl<'a> WalkState<'a> {
         step: Uuid,
         tools: &[Shape],
         names: NameRegistry,
-    ) -> Result<(), OperationError> {
+    ) -> Result<(), CutError> {
         let solids = self.body.solids();
         let (op, result) = if let [_] = solids.as_slice() {
             let op = self.body.subtract_all_op(tools);
@@ -397,6 +400,9 @@ impl<'a> WalkState<'a> {
             }
             (op, result.build())
         };
+        if result.solids().is_empty() {
+            return Err(CutError::RemovesAll);
+        }
         self.preview_cuts(step, tools);
         self.names.merge(names);
         self.names.apply_history(&op, &result);
@@ -547,6 +553,17 @@ enum PreviewModel {
     Made(Shape, NameRegistry),
     /// The draft added more than once, like a pattern's copies, so no single model holds it.
     Several,
+}
+
+enum CutError {
+    Kernel,
+    RemovesAll,
+}
+
+impl From<OperationError> for CutError {
+    fn from(_: OperationError) -> Self {
+        Self::Kernel
+    }
 }
 
 /// `result` with neighboring faces and edges on one surface or curve merged in

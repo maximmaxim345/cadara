@@ -3,7 +3,7 @@ use super::naming::{
     name_prism_sides_and_spines,
 };
 use super::references::{choose_regions, ChosenRegions};
-use super::{body_is_empty, overlaps, point3, scaled_vector, WalkState};
+use super::{body_is_empty, overlaps, point3, scaled_vector, CutError, WalkState};
 use crate::operation::extrude::{
     Extrude, ExtrudeChange, ExtrudeExtent, ExtrudeMode, RegionSelection,
 };
@@ -266,7 +266,13 @@ impl WalkState<'_> {
                 {
                     warn(&mut self.warnings, "This cut removes nothing.", "cut");
                 }
-                self.subtract_from_body(step, std::slice::from_ref(&tool), new_names)
+                match self.subtract_from_body(step, std::slice::from_ref(&tool), new_names) {
+                    Err(CutError::RemovesAll) => {
+                        self.fail(step, ProfileError::RemovesBody);
+                        return;
+                    }
+                    cut => cut.map_err(|_| OperationError::Invalid),
+                }
             }
             ExtrudeMode::NewBody => self.add_bodies(step, tool, new_names),
         };
