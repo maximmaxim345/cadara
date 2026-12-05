@@ -26,6 +26,8 @@ mod keys;
 mod layout;
 #[cfg(target_os = "macos")]
 mod native_pinch;
+#[cfg(target_os = "macos")]
+mod native_quit;
 mod part;
 mod place_drop;
 mod project_io;
@@ -123,6 +125,9 @@ enum Message {
     /// A touchpad pinch on macOS changed the magnification by this much.
     #[cfg(target_os = "macos")]
     Pinch(f32),
+    /// Quit in the app menu, Cmd+Q or the Dock asked the app to quit.
+    #[cfg(target_os = "macos")]
+    Quit,
     /// Reads the debug driver's command file.
     #[cfg(debug_driver)]
     DebugTick,
@@ -206,6 +211,8 @@ impl App {
     fn new() -> Self {
         #[cfg(target_os = "macos")]
         native_pinch::install();
+        #[cfg(target_os = "macos")]
+        native_quit::install();
         let reg = registry();
         let (project, project_view) = Self::blank_project(&reg);
         let model_cache = builds::model_cache();
@@ -356,6 +363,11 @@ impl App {
             }
             #[cfg(target_os = "macos")]
             Message::Pinch(magnification) => self.pinch(magnification),
+            #[cfg(target_os = "macos")]
+            Message::Quit => {
+                return iced::window::latest()
+                    .and_then(|id| iced::Task::done(Message::CloseRequested(id)));
+            }
             Message::ScaleFactor(scale_factor) => self.scale_factor = Some(scale_factor),
             Message::CloseRequested(window) => return self.close_window(window),
             Message::HoverMenu(submenu) => self.menu_submenu = submenu,
@@ -473,6 +485,8 @@ impl App {
         }
         #[cfg(target_os = "macos")]
         subscriptions.push(native_pinch::subscription().map(Message::Pinch));
+        #[cfg(target_os = "macos")]
+        subscriptions.push(native_quit::subscription().map(|()| Message::Quit));
         #[cfg(debug_driver)]
         subscriptions.extend(
             self.debug

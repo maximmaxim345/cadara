@@ -53,6 +53,7 @@ trash.workspace = true
 objc2-foundation.workspace = true
 objc2-app-kit.workspace = true
 block2.workspace = true
+objc2.workspace = true
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm-libc.workspace = true

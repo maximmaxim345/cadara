@@ -1725,6 +1725,16 @@ Provides Rust access to OpenCASCADE B-Rep kernel:
   scroll, only on a shown document page while the pointer rests on the free
   part of the viewport. Drop it once iced forwards pinches
 
+**Native quit on macOS:**
+- Quit in the app menu, Cmd+Q and the Dock end the app through
+  `terminate:`, which exits before iced runs another update, so
+  `native_quit.rs` adds `applicationShouldTerminate:` to winit 0.30's
+  `WinitApplicationDelegate` class at runtime. It cancels the quit and the
+  shell closes its window like the close button (`close_window`), saving
+  the camera and pending changes. A quit carrying a quit reason (a logout,
+  restart or shutdown) still ends the app at once. Drop it once iced or
+  winit answer `applicationShouldTerminate:`
+
 **C++ Autocomplete in occara:**
 - Run `touch cpp && bear -- cargo build` in `crates/occara/`
 - Generates `compile_commands.json` for C++ language servers
