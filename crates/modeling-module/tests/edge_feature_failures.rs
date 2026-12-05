@@ -428,7 +428,7 @@ fn failing_fillets_share_one_diagnosis_time_per_walk() {
     );
 }
 
-/// Tester D's enclosure of the bench of 2026-12-05 with Fillet 3 on the cutout and the rib Extrude 5 after it.
+/// The Enclosure of `bench-tester-d.log` with Fillet 3 on the cutout and the rib Extrude 5 after it.
 #[test]
 fn a_fillet_the_kernel_builds_broken_fails_and_later_adds_keep_the_model() {
     let pd = saved_part_at(include_bytes!("data/bench-tester-d.log"), "Enclosure", 28);

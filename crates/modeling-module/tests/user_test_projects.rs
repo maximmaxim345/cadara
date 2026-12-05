@@ -1,4 +1,4 @@
-//! No step of the projects of the user test of 2026-11-30 gives two of its
+//! No step of the baseline projects of 2026-11-30 gives two of its
 //! subshapes one name. `crates/cadara/tests/baselines.rs` checks what they build.
 
 mod common;

@@ -1,6 +1,6 @@
 //! Projects saved since the user test build of 2026-11-30 (8a68e48ac) open
 //! and build as recorded: every step of every part, and the placements and
-//! joints of every assembly. For tester A's Jar the names numbered by
+//! joints of every assembly. For the Jar of `tester-a` the names numbered by
 //! fingerprint order are recorded too (`tester-a-jar-names.json`), since
 //! rounding noise can swap them between mirrored edges without changing a shape.
 //!

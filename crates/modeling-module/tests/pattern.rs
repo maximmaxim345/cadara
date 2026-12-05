@@ -814,7 +814,7 @@ fn circular_pattern_of_a_boss_leaves_a_touching_body_alone() {
     );
 }
 
-/// Tester D's knob of the bench of 2026-12-05 with its side 9 mm high, so its 24 flute cuts reach into the dome fillet.
+/// The Knob of `bench-tester-d.log` with its side 9 mm high, so its 24 flute cuts reach into the dome fillet.
 #[test]
 fn a_cut_pattern_through_a_spline_fillet_builds_in_time() {
     let mut pd = saved_part_at(include_bytes!("data/bench-tester-d.log"), "Knob", u64::MAX);

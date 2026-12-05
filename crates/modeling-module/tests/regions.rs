@@ -988,7 +988,7 @@ fn a_slot_joined_by_tangent_arcs_does_not_warn() {
     assert_eq!(sketch_warnings(slot), Vec::<String>::new());
 }
 
-/// Tester D's enclosure of the bench of 2026-12-05 as it was after the change at Lamport time `as_of`, built up to step `name`.
+/// The Enclosure of `bench-tester-d.log` as it was after the change at Lamport time `as_of`, built up to step `name`.
 fn bench_enclosure(as_of: u64, name: &str) -> (Uuid, BuiltModel) {
     let pd = saved_part_at(
         include_bytes!("data/bench-tester-d.log"),
