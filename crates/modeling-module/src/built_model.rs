@@ -34,7 +34,7 @@ pub struct BuiltModel {
 }
 
 /// A named model vertex or edge projected into a sketch, as the walk resolves it once the sketch stores it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct ModelProjection {
     /// The id the sketch would store it under.
     pub id: Uuid,
@@ -44,7 +44,14 @@ pub struct ModelProjection {
     pub points: Vec<(Uuid, Point2D)>,
     /// The curve of an edge, `None` for a vertex.
     pub curve: Option<SketchEntity>,
+    /// Points along the vertex or edge in order, where they project and where they lie in the model.
+    pub trace: Vec<(Point2D, Point3<f64>)>,
 }
+
+impl Eq for ModelProjection {}
+
+/// Points a curved edge's trace takes along it.
+const TRACE_SAMPLES: usize = 33;
 
 impl ModelProjection {
     /// Whether `other` resolves to the same geometry, up to rounding.
@@ -229,13 +236,16 @@ impl BuiltModel {
             };
             let id = Uuid::new_v4();
             let point = project_vertex(&vertex, frame, id);
+            let at = vertex.point();
+            let world = Point3::new(at.x(), at.y(), at.z());
             out.push((
-                depth(vertex.point()),
+                depth(at),
                 ModelProjection {
                     id,
                     entity,
                     points: vec![point],
                     curve: None,
+                    trace: vec![(point.1, world)],
                 },
             ));
         }
@@ -264,6 +274,15 @@ impl BuiltModel {
             let Some(middle) = edge.centroid() else {
                 continue;
             };
+            let trace = edge
+                .sample(if edge.is_line() { 2 } else { TRACE_SAMPLES })
+                .unwrap_or_default()
+                .into_iter()
+                .map(|p| {
+                    let at = Point3::new(p.x(), p.y(), p.z());
+                    (frame.project(at), at)
+                })
+                .collect();
             out.push((
                 depth(middle),
                 ModelProjection {
@@ -271,6 +290,7 @@ impl BuiltModel {
                     entity,
                     points,
                     curve: Some(curve),
+                    trace,
                 },
             ));
         }

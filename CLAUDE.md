@@ -523,7 +523,8 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   sketch already defines or contradicts adds nothing, and a refused target
   gives way to the next one in range. Model vertices and edges
   (`BuiltModel::projectable`, the one nearest the sketch plane where they
-  overlap, `ModelSnaps`) snap in the same zones in drawing and point drags,
+  overlap, `ModelSnaps`) that lie on the sketch plane or that the view
+  shows at the cursor, not hidden behind a face or the slice, snap in the same zones in drawing and point drags,
   and a committed constraint on one stores just that vertex or edge as a
   projection (`SketchEntity::Projected`) in its undo step, linked to the
   model and fixed like the Project tool's. Projections meeting at a model

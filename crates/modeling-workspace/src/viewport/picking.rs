@@ -14,7 +14,7 @@ pub const TOUCH_EDGE_PICK_RADIUS: f32 = 20.0;
 
 /// World distance within which mesh triangles and edge polylines, which
 /// approximate curved geometry to ~0.01, count as touching.
-const MESH_SLACK: f32 = 0.02;
+pub(super) const MESH_SLACK: f32 = 0.02;
 
 /// A world-space ray from the camera through a screen point.
 #[derive(Debug, Clone, Copy, PartialEq)]
