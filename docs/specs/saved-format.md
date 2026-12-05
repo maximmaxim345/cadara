@@ -348,6 +348,13 @@ promise covers more than the bytes:
   stored change, the sketch's `Sketch::apply_change` and its cascades
   included. Changing what a stored change does changes saved projects.
 - How the walk builds a step from its stored inputs.
+- Solver results: the walk solves a sketch with projections or dimension
+  expressions from its stored positions (`Step::solves_in_walk`), and
+  `apply` solves a sketch and stores the result when a dimension
+  expression turns plain (`SetExpression`, or deleting a parameter with a
+  value, `settle_plain_expressions`). Both give the same geometry for
+  saved input in every later version, so a solver change that moves the
+  geometry of a saved project comes with a migration or is refused.
 - Topological names: `TopoName`, `NameTag` and the rule numbering names
   among equal parents. A change to how a name is built is a format change
   even when the JSON still parses, since old names then resolve to another
@@ -388,8 +395,9 @@ message:
   A's final project, the example project a fresh
   library gets, a sweep along curves picked one by one out of order, a
   pin seated in its hole and a bushing on the pin by cylinder end snaps
-  (`pin-in-hole`) and drilled holes of every type and extent (`holes`),
-  all in `tests/data/baselines/`, read
+  (`pin-in-hole`), drilled holes of every type and extent (`holes`) and
+  a sketch length bound to a parameter that was changed and then deleted
+  with its value (`settled-sketch`), all in `tests/data/baselines/`, read
   as Import reads them and build every step of every part (error, warnings,
   bodies, solids, faces, edges, vertices, volume, bounds) and every
   assembly's placements and joint errors and warnings as recorded, and tester A's Jar
