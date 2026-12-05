@@ -43,6 +43,15 @@ pub fn step_field_id(number: Number) -> iced::widget::Id {
     iced::widget::Id::from(format!("step-number-{}", number.label()))
 }
 
+/// What the box reads and how wide it is.
+struct Reading {
+    number: Number,
+    text: String,
+    unit: &'static str,
+    editing: bool,
+    width: f32,
+}
+
 /// What the box shows: the handle, the value and whether a finger drags.
 struct Shown {
     handle: ValueHandle,
@@ -70,18 +79,60 @@ impl PartWorkspace {
         })
     }
 
+    /// What the box reads for `shown`: the number shown, its value or the text typed into it, the unit and the box's width.
+    fn value_box_reading(&self, cx: &ViewCx<'_>, shown: &Shown) -> Reading {
+        let (number, value) = shown.handle.shown(shown.value);
+        let units = Self::units(cx);
+        let unit = match number.unit() {
+            Unit::Millimeter => units.length.suffix(),
+            Unit::Degree => units.angle.suffix(),
+            other => units.suffix(other),
+        };
+        let editing = self
+            .number_edit
+            .as_ref()
+            .is_some_and(|e| e.in_box && e.number == number);
+        if editing {
+            let text = self.numbers.get(&number).cloned().unwrap_or_default();
+            let width = icara::value_box_editor_width(number.label(), &text, unit);
+            return Reading {
+                number,
+                text,
+                unit,
+                editing,
+                width,
+            };
+        }
+        let value = Self::value_text(cx, number.unit(), value);
+        // A degree sign joins its number, other units stand apart.
+        let (text, unit) = if unit == "\u{b0}" {
+            (format!("{value}{unit}"), "")
+        } else {
+            (value, unit)
+        };
+        let width = icara::value_box_width(number.label(), &text, unit);
+        Reading {
+            number,
+            text,
+            unit,
+            editing,
+            width,
+        }
+    }
+
     /// Where the box's center sits in the view: beside the handle's tip clear of the panels, or above a dragging finger.
     fn value_box_center(
         cx: &ViewCx<'_>,
         state: &ModelingViewportState,
         shown: &Shown,
+        width: f32,
     ) -> Option<glam::Vec2> {
         let bounds = cx.viewport.bounds();
         let (tip, direction) =
             shown
                 .handle
                 .tip_on_screen(shown.value, &state.camera, local(bounds))?;
-        let half = glam::Vec2::new(icara::VALUE_BOX_WIDTH, icara::VALUE_BOX_HEIGHT) / 2.0;
+        let half = glam::Vec2::new(width, icara::VALUE_BOX_HEIGHT) / 2.0;
         let low = half + glam::Vec2::new(0.0, state.top_inset);
         let high = (glam::Vec2::new(bounds.width, bounds.height) - half).max(low);
         if let Some(finger) = shown.finger {
@@ -106,8 +157,9 @@ impl PartWorkspace {
     pub(crate) fn value_box_at(&self, cx: &ViewCx<'_>) -> Option<(glam::Vec2, bool)> {
         let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
         let shown = Self::value_box_shown(cx, &state)?;
+        let width = self.value_box_reading(cx, &shown).width;
         Some((
-            Self::value_box_center(cx, &state, &shown)?,
+            Self::value_box_center(cx, &state, &shown, width)?,
             self.number_edit.as_ref().is_some_and(|e| e.in_box),
         ))
     }
@@ -141,7 +193,7 @@ impl PartWorkspace {
     fn box_number(cx: &ViewCx<'_>) -> Option<Number> {
         let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
         let shown = Self::value_box_shown(cx, &state)?;
-        Self::value_box_center(cx, &state, &shown)?;
+        Self::value_box_center(cx, &state, &shown, icara::VALUE_BOX_WIDTH)?;
         Some(shown.handle.shown(shown.value).0)
     }
 
@@ -336,21 +388,16 @@ impl PartWorkspace {
         let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
         let shown = Self::value_box_shown(cx, &state)?;
         let bounds = cx.viewport.bounds();
-        let half = glam::Vec2::new(icara::VALUE_BOX_WIDTH, icara::VALUE_BOX_HEIGHT) / 2.0;
-        let center = Self::value_box_center(cx, &state, &shown)?;
-        let (number, value) = shown.handle.shown(shown.value);
-        let units = Self::units(cx);
-        let unit = match number.unit() {
-            Unit::Millimeter => units.length.suffix(),
-            Unit::Degree => units.angle.suffix(),
-            other => units.suffix(other),
-        };
-        let editing = self
-            .number_edit
-            .as_ref()
-            .is_some_and(|e| e.in_box && e.number == number);
+        let Reading {
+            number,
+            text,
+            unit,
+            editing,
+            width,
+        } = self.value_box_reading(cx, &shown);
+        let half = glam::Vec2::new(width, icara::VALUE_BOX_HEIGHT) / 2.0;
+        let center = Self::value_box_center(cx, &state, &shown, width)?;
         let content = if editing {
-            let text = self.numbers.get(&number).cloned().unwrap_or_default();
             let field = icara::system_keyboard(
                 icara::inline_text(
                     VALUE_BOX_FIELD,
@@ -371,22 +418,15 @@ impl PartWorkspace {
                     ]
                     .spacing(4)
                     .align_y(iced::Alignment::Center),
+                    width,
                 ),
                 Message::ValueBox(ValueBoxMessage::Commit),
                 Message::Number(NumberMessage::CancelTyping),
             )
         } else {
-            // A degree sign joins its number, other units stand apart.
-            let gap = if unit == "\u{b0}" { "" } else { " " };
-            let value = Self::value_text(cx, number.unit(), value);
-            let (value, unit) = if gap.is_empty() {
-                (format!("{value}{unit}"), "")
-            } else {
-                (value, unit)
-            };
             icara::value_box(
                 number.label(),
-                value,
+                text,
                 unit,
                 self.ready_number(cx) == Some(number),
                 Message::ValueBox(ValueBoxMessage::Edit),

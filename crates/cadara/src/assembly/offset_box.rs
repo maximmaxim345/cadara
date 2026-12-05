@@ -32,8 +32,18 @@ impl AssemblyWorkspace {
         };
         let (base, tip) = (screen(base)?, screen(tip)?);
         let direction = (tip - base).try_normalize()?;
+        let PartMotion::Joint { joint, offset, .. } = handles.motion else {
+            return None;
+        };
+        let dragged = state
+            .part_drag
+            .as_ref()
+            .filter(|d| d.handle == Some(JointHandle::Slide))
+            .filter(|d| matches!(d.motion, PartMotion::Joint { joint: j, .. } if j == joint))
+            .map(|d| d.offset);
+        let value = dragged.unwrap_or(offset);
         let side = glam::Vec2::new(-direction.y, direction.x);
-        let half = glam::Vec2::new(icara::VALUE_BOX_WIDTH, icara::VALUE_BOX_HEIGHT) / 2.0;
+        let half = glam::Vec2::new(self.offset_box_width(value), icara::VALUE_BOX_HEIGHT) / 2.0;
         let beside = side * (TIP_GAP_PX + side.abs().dot(half));
         let spots = [1.0, -1.0].map(|s| tip + direction * ALONG_PX + beside * s);
         let low = glam::Vec2::new(bounds.x, bounds.y + state.top_inset) + half;
@@ -47,22 +57,26 @@ impl AssemblyWorkspace {
             low,
             high,
         );
-        let PartMotion::Joint { joint, offset, .. } = handles.motion else {
-            return None;
-        };
-        let dragged = state
-            .part_drag
-            .as_ref()
-            .filter(|d| d.handle == Some(JointHandle::Slide))
-            .filter(|d| matches!(d.motion, PartMotion::Joint { joint: j, .. } if j == joint))
-            .map(|d| d.offset);
-        Some((center, dragged.unwrap_or(offset)))
+        Some((center, value))
+    }
+
+    /// Width of the box reading `value`, or the text typed into it.
+    fn offset_box_width(&self, value: f64) -> f32 {
+        let unit = UNITS.suffix(Unit::Millimeter);
+        if self.offset_box.is_some() {
+            let text = self.numbers.get(&Number::Offset).map_or("", String::as_str);
+            icara::value_box_editor_width(Number::Offset.label(), text, unit)
+        } else {
+            let value = crate::ui::numbers::value_text(UNITS, Unit::Millimeter, value);
+            icara::value_box_width(Number::Offset.label(), &value, unit)
+        }
     }
 
     /// The box beside the tip of the offset arrow, while the arrow shows.
     pub(crate) fn offset_box<'a>(&'a self, cx: &ViewCx<'a>) -> Option<iced::Element<'a, Message>> {
         let (center, value) = self.offset_box_at(cx)?;
-        let half = glam::Vec2::new(icara::VALUE_BOX_WIDTH, icara::VALUE_BOX_HEIGHT) / 2.0;
+        let width = self.offset_box_width(value);
+        let half = glam::Vec2::new(width, icara::VALUE_BOX_HEIGHT) / 2.0;
         let unit = UNITS.suffix(Unit::Millimeter);
         let content = if self.offset_box.is_some() {
             let text = self
@@ -88,6 +102,7 @@ impl AssemblyWorkspace {
                     ]
                     .spacing(4)
                     .align_y(iced::Alignment::Center),
+                    width,
                 ),
                 Message::Draft(DraftMessage::CommitOffsetBox),
                 Message::Draft(DraftMessage::CancelOffsetBox),

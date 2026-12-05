@@ -108,4 +108,7 @@ pub use tooltip::{accent_icon_tip, icon_tip, side_tooltip, tip, tooltip};
 pub use touch_hover::touch_hover;
 pub(crate) use tree_row::{error_badge, warning_badge};
 pub use tree_row::{tree_row, NameCell, RowIcon, RowState, TreeRow};
-pub use value_box::{value_box, value_box_editor, VALUE_BOX_HEIGHT, VALUE_BOX_WIDTH};
+pub use value_box::{
+    value_box, value_box_editor, value_box_editor_width, value_box_width, VALUE_BOX_HEIGHT,
+    VALUE_BOX_WIDTH,
+};

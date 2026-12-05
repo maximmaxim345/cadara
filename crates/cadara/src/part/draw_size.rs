@@ -253,6 +253,7 @@ impl PartWorkspace {
         } else {
             size.name
         };
+        let width = icara::value_box_editor_width(name, text, unit);
         let editor = icara::value_box_editor(
             name,
             iced::widget::row![
@@ -261,6 +262,7 @@ impl PartWorkspace {
             ]
             .spacing(4)
             .align_y(iced::Alignment::Center),
+            width,
         );
         (
             icara::commit_outside(
@@ -268,11 +270,8 @@ impl PartWorkspace {
                 Message::DrawSize(DrawSizeMessage::Keep),
                 Message::DrawSize(DrawSizeMessage::Cancel),
             ),
-            iced::Vector::new(
-                -icara::VALUE_BOX_WIDTH / 2.0,
-                -icara::VALUE_BOX_HEIGHT / 2.0,
-            ),
-            icara::VALUE_BOX_WIDTH,
+            iced::Vector::new(-width / 2.0, -icara::VALUE_BOX_HEIGHT / 2.0),
+            width,
         )
     }
 
