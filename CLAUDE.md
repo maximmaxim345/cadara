@@ -772,6 +772,16 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   (`SketchPattern::center_pick`). Editing a stored pattern
   keeps its type: the dialog names it without the Type segment and the
   other Pattern buttons are greyed.
+- While the build of the tab on screen runs longer than 0.3 s a notice at
+  the bottom names the step it walks ("Building Shell 1",
+  `build_notice.rs`), from 2 s on with its seconds and Stop
+  (`msg build:stop`, `ModelCache::stop`). Stop ends the build (on the web
+  the worker, natively its thread runs on unseen) and builds again without
+  that step, which fails ("Building this step took too long, so it was
+  stopped.") while its resolved values stay the same (`Halt`,
+  `WalkedStep`). A step the web worker died in twice fails the same way
+  (`Halt::Crashed`). A first build runs away too, an empty model standing
+  in (natively after 1 s). Draft and document stay as they were.
 - A notice at the bottom names the file an export made ("Exported
   Untitled 1.stl", "Downloading Untitled 1.stl" on the web) and replaces
   the error banner, which says why an export made none. Both show only

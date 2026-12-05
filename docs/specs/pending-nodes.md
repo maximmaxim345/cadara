@@ -190,19 +190,20 @@ tool fits, project changes and undo, and export natively.
 ## Builds in a Web Worker (plan step 2)
 
 What the user sees on the web, like natively since the background builds:
-- The first model of a part or assembly builds on the page when it opens,
-  so it shows at once. Every later build runs in a Web Worker, the view
-  keeps the model on screen meanwhile and orbit, pan, zoom, hover and picks
-  keep working on it. The page never waits for the worker, unlike native
-  builds, which show a build done within 16 ms at once.
+- Every build runs in a Web Worker, also the first model of a part or
+  assembly, for which an empty model shows until it lands. The view keeps
+  the model on screen meanwhile and orbit, pan, zoom, hover and picks keep
+  working on it. The page never waits for the worker, unlike native
+  builds, which show a build done within 16 ms at once (a first build
+  within 1 s).
 - A build that fails in the worker shows the same notice as a native
   background build that fails, and the next change starts a new worker.
 - Each open project has its own worker, holding its own copy of the
   kernel and the project, started with the first build it sends. A
   worker ends when its project closes.
-- A worker that fails to start or reports an error, also after it built
-  for a while, leaves the builds of its project to the page from then on.
-  A build that fails in a running worker only replaces that worker.
+- A worker that fails to start leaves the builds of its project to the
+  page from then on. A worker that dies or fails on a build after it
+  started is replaced by a new one (see "Stopping a build").
 - Thumbnails build in the worker too, the page only rasterizes them.
 - A page that doesn't name the script the worker loads builds on the page
   as before. The single-file bundle names a Blob URL of the glue it
@@ -268,9 +269,62 @@ for the new build before standing in. Opening the document still meshes
 its first model where asked. Finishing a step spends its 19 ms in the app
 update, not in the model or the mesh.
 
+## Stopping a build
+
+What the user sees:
+- While the build of the tab on screen runs longer than 0.3 s, a notice at
+  the bottom names the step it walks ("Building Shell 1"), or says
+  "Building the model" outside a walk. From 2 s on it counts the seconds
+  ("Building Shell 1, 4 s") and offers Stop.
+- Stop ends the build and builds again without the step it walked, which
+  fails with "Building this step took too long, so it was stopped. Change
+  its values, or suppress it." The steps after it build on the model
+  before it. The document, an open draft and its undo history stay as they
+  were. On the web Stop ends the worker and starts a new one.
+- A change made while a build runs waits for it, so after an undo the
+  notice still names the step the running build walks until it ends or
+  is stopped.
+- The step stays left out while its values, with expressions evaluated,
+  stay the same, also after an undo back to them, until the project
+  closes. Changing a value of the step, or a parameter it reads, builds it
+  again. A build stopped outside a walk (while it meshes) fails until its
+  data changes, with the notice of a failed build.
+- On the web a build whose worker dies (a trap, out of memory) runs again
+  on a new worker. A step the worker died in twice fails with "This step
+  crashed the modeling kernel, so it was stopped. Change its values, or
+  suppress it."
+- A first build runs away from the page too, so a document whose saved
+  steps never finish building opens, shows the notice and can be stopped.
+
+How it works:
+- Each walk names the step it starts to its build
+  (`ProjectInputs::walking`), with a hash of the step as resolved
+  (`WalkedStep`), and asks whether to leave a step out
+  (`ProjectInputs::halted`). The model cache keeps the halted steps of its
+  project and sends them with every request to the worker.
+- Natively the build's thread notes the step in its running entry. Stop
+  lets go of the build's claim, drops the walk caches a walk holds, and
+  starts a fresh build on a new thread. The old thread runs on unseen until
+  its kernel call returns, then finds its build replaced and keeps nothing.
+- On the web the worker posts each step it walks to the page under the
+  request's id. Stop ends the worker, starts a new one and sends every
+  request still waiting again, with the whole project view.
+- The cost natively: a stopped thread keeps a core busy and holds its
+  memory until its kernel call returns, it runs kernel code next to the
+  new build, and a kernel crash (a segfault, an
+  abort) still ends the app, which the draft recovery file and
+  `draft.opening` recover from. Running the kernel in a child process
+  would avoid all three, at the price of sending every model between processes
+  as the web does.
+
 ## Left out
 
 - Interrupting work that already runs when a newer state arrives. Meshing
   is one short pass, and the model cache already skips intermediate states.
-- A progress or busy hint.
 - Background values outside the viewport's compute graph.
+- Saving which steps were stopped.
+- Stopping a build that runs where asked, such as export or Insert of a
+  model the view hasn't built yet.
+- Stopping a build while no document tab shows, such as a thumbnail on the
+  Projects page that never finishes. On the web it holds the worker until
+  a tab whose build waits behind it offers Stop.

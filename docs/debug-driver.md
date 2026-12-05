@@ -24,6 +24,9 @@ the last one to land had a tick to show, at most 5 s, so they see the
 model of the commands before them, also in the same command file. After
 5 s they run anyway and log `debug: builds still run`.
 
+`msg build:stop` stops the build of the tab on screen like the Stop of its
+notice, which shows once a build runs 0.3 s and offers Stop from 2 s on.
+
 `msg add:sketch`, `msg plane:yz`, `msg tool:circle`, `msg value:0.8`,
 `msg extent:blind`, `msg field:edges`, `msg clear:profiles`, `msg finish` (or
 `msg accept`), `msg cancel`, `msg escape`, `msg undo`, `msg redo`, `msg save`,
