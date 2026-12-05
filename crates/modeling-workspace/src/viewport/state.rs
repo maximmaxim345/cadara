@@ -474,12 +474,22 @@ impl ModelingViewportState {
     /// Whether `pick` stands for the subshape `name` and `fingerprint`
     /// describe: of the subshapes sharing its name, the one nearest its
     /// fingerprint. A name stored before twins had names of their own stands
-    /// for the nearest of them.
+    /// for the nearest of them, and a name numbered by rounding noise for the
+    /// one subshape numbered alike that matches its fingerprint.
     #[must_use]
     pub fn pick_is(&self, pick: &SelectedPick, name: &TopoName, fingerprint: &Fingerprint) -> bool {
         let same = pick.name == *name;
         if same && pick.fingerprint == *fingerprint {
             return true;
+        }
+        if pick.name.holds_order_index() && (same || name.alike_but_order(&pick.name)) {
+            if let Some(found) = self
+                .model
+                .as_ref()
+                .and_then(|m| m.0.names.matching_alike(&pick.name, &pick.fingerprint))
+            {
+                return found.fingerprint == *fingerprint;
+            }
         }
         if !same && !name.untwins_to(&pick.name) {
             return false;
