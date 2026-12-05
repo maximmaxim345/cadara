@@ -1054,7 +1054,7 @@ pub enum SnapKind {
     CircleCenter,
     CylinderAxis,
     EdgeMidpoint,
-    /// One end of a straight edge, 0 for its first vertex.
+    /// One end of an edge that isn't closed, 0 for its first vertex.
     EdgeEnd(u8),
 }
 

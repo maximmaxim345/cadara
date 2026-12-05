@@ -143,8 +143,48 @@ type Exact = [f64; 3];
 #[derive(Debug, Clone, Copy)]
 enum Anchor {
     Face(SnapKind, Exact),
-    Circle(Exact),
+    /// A circular edge's center, and its ends unless it is closed.
+    Circle(Exact, Option<(Exact, Exact)>),
     Line(Exact, Exact),
+    /// The ends of an edge that is neither straight, circular nor closed.
+    Curve(Exact, Exact),
+}
+
+impl Anchor {
+    /// The snap points of the anchor, placed by `moved`.
+    fn snaps(self, moved: &impl Fn(&Exact) -> glam::Vec3) -> Vec<SnapPoint> {
+        let edge_ends = |first: &Exact, last: &Exact| {
+            [
+                SnapPoint {
+                    kind: SnapKind::EdgeEnd(0),
+                    at: moved(first),
+                },
+                SnapPoint {
+                    kind: SnapKind::EdgeEnd(1),
+                    at: moved(last),
+                },
+            ]
+        };
+        match self {
+            Self::Face(kind, at) => vec![SnapPoint {
+                kind,
+                at: moved(&at),
+            }],
+            Self::Circle(center, ends) => std::iter::once(SnapPoint {
+                kind: SnapKind::CircleCenter,
+                at: moved(&center),
+            })
+            .chain(ends.into_iter().flat_map(|(a, b)| edge_ends(&a, &b)))
+            .collect(),
+            Self::Line(first, last) => std::iter::once(SnapPoint {
+                kind: SnapKind::EdgeMidpoint,
+                at: moved(&first).midpoint(moved(&last)),
+            })
+            .chain(edge_ends(&first, &last))
+            .collect(),
+            Self::Curve(first, last) => edge_ends(&first, &last).to_vec(),
+        }
+    }
 }
 
 fn exact(p: &occara::geom::Point) -> Exact {
@@ -152,14 +192,18 @@ fn exact(p: &occara::geom::Point) -> Exact {
 }
 
 fn edge_anchor(edge: &occara::shape::Edge) -> Option<Anchor> {
-    if let Some(axis) = edge.circle_axis() {
-        return Some(Anchor::Circle(exact(&axis.location())));
-    }
-    if !edge.is_line() {
-        return None;
-    }
     let (first, last) = edge.endpoints();
-    Some(Anchor::Line(exact(&first.point()), exact(&last.point())))
+    let ends = (!Shape::from_vertex(&first).is_same(&Shape::from_vertex(&last)))
+        .then(|| (exact(&first.point()), exact(&last.point())));
+    if let Some(axis) = edge.circle_axis() {
+        return Some(Anchor::Circle(exact(&axis.location()), ends));
+    }
+    let (first, last) = ends?;
+    Some(if edge.is_line() {
+        Anchor::Line(first, last)
+    } else {
+        Anchor::Curve(first, last)
+    })
 }
 
 /// A planar face's center, or the middle of a cylindrical or conical face's axis.
@@ -569,34 +613,7 @@ impl SourceMesh {
             None => n.clone(),
         };
         let fingerprint = |f: Fingerprint| at.map_or(f, |(_, placement)| f.transformed(placement));
-        let snaps = |anchor: Option<Anchor>| match anchor {
-            Some(Anchor::Face(kind, at)) => vec![SnapPoint {
-                kind,
-                at: moved(&at),
-            }],
-            Some(Anchor::Circle(center)) => vec![SnapPoint {
-                kind: SnapKind::CircleCenter,
-                at: moved(&center),
-            }],
-            Some(Anchor::Line(first, last)) => {
-                let (a, b) = (moved(&first), moved(&last));
-                vec![
-                    SnapPoint {
-                        kind: SnapKind::EdgeMidpoint,
-                        at: a.midpoint(b),
-                    },
-                    SnapPoint {
-                        kind: SnapKind::EdgeEnd(0),
-                        at: a,
-                    },
-                    SnapPoint {
-                        kind: SnapKind::EdgeEnd(1),
-                        at: b,
-                    },
-                ]
-            }
-            None => Vec::new(),
-        };
+        let snaps = |anchor: Option<Anchor>| anchor.map_or_else(Vec::new, |a| a.snaps(&moved));
         let (vertices, indices) = (into.mesh.vertices.len(), into.mesh.indices.len());
         let (edges, unnamed_edges) = (into.edges.len(), into.unnamed_edges.len());
         let offset = u32::try_from(vertices).expect("a mesh holds fewer than 2^32 vertices");

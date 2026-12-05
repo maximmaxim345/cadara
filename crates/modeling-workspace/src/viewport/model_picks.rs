@@ -348,7 +348,8 @@ fn rim_snap(
 
 /// The snap of the picked edge nearest the cursor, as `near` measures it,
 /// or the center of the picked face. `under` is the face under the cursor
-/// and `view` the direction the cursor looks along.
+/// and `view` the direction the cursor looks along. The ends of curved edges
+/// stay out, so a click near them measures the edge.
 fn snap_of(
     mesh: &RichMesh,
     hit: &super::picking::PickHit,
@@ -357,9 +358,17 @@ fn snap_of(
     near: impl Fn(glam::Vec3) -> f32,
 ) -> Option<SnapPick> {
     use modeling_module::topo::name::SubshapeKind;
+    let curved_end = |snap: &SnapPick| {
+        matches!(snap.point.kind, SnapKind::EdgeEnd(_))
+            && mesh.edges.iter().any(|e| {
+                e.name == snap.pick.name
+                    && !e.snaps.iter().any(|s| s.kind == SnapKind::EdgeMidpoint)
+            })
+    };
     let nearest = |snaps: Vec<SnapPick>| {
         snaps
             .into_iter()
+            .filter(|s| !curved_end(s))
             .min_by(|a, b| near(a.point.at).total_cmp(&near(b.point.at)))
     };
     if hit.kind == SubshapeKind::Edge {
@@ -409,7 +418,12 @@ fn edge_face<'m>(
     let facing = |face: &PickableFace| {
         let on = face_pick(face);
         let frame = mesh.model.as_ref().and_then(|model| {
-            let snap = edge_snaps_of(edge, Some(&on)).into_iter().next()?;
+            // A circle center's frame ignores a curved face, so it can't tell the faces apart.
+            let snaps = edge_snaps_of(edge, Some(&on));
+            let snap = snaps
+                .iter()
+                .find(|s| s.point.kind != SnapKind::CircleCenter)
+                .or_else(|| snaps.first())?;
             snap.frame(&model.0)
         });
         frame.map_or(f64::NEG_INFINITY, |frame| {

@@ -491,6 +491,59 @@ fn a_corner_snap_named_by_its_twin_shows_again() {
     let shown = SnapPick::of(&snap, &built).expect("the stored corner snap shows");
     assert!(shown.point.at.distance(pick.point.at) < 1e-4);
 }
+/// A lens of two arcs meeting at (0, 1) and (0, -1), extruded from z 0 to 1.
+fn lens(f: &mut Fixture) -> DataId {
+    let part = f.document::<ModelingModule>();
+    let point = |i: u128| Uuid::from_u128(100 + i);
+    let arc = |center, start, end| SketchEntity::Arc {
+        center: point(center),
+        start: point(start),
+        end: point(end),
+    };
+    f.extruded(
+        part,
+        1,
+        &[(0.0, -1.0), (0.0, 1.0), (-1.0, 0.0), (1.0, 0.0)],
+        vec![arc(2, 0, 1), arc(3, 1, 0)],
+    );
+    part
+}
+
+#[test]
+fn a_corner_between_two_arcs_offers_a_snap() {
+    use modeling_workspace::viewport::state::SnapKind;
+    let mut f = Fixture::new();
+    let part = lens(&mut f);
+    let (pos, angles) = tilted(glam::Vec3::new(0.0, 0.93, 1.0));
+    let state = snap_hover(&f, part, pos, angles);
+    let Some((point, _)) = state.hovered_snap else {
+        panic!("a snap under the cursor, got {:?}", state.hovered_snap);
+    };
+    assert!(matches!(point.kind, SnapKind::EdgeEnd(_)), "{point:?}");
+    assert!(
+        point.at.distance(glam::Vec3::new(0.0, 1.0, 1.0)) < 1e-4,
+        "{point:?}"
+    );
+}
+
+#[test]
+fn measure_takes_no_point_at_the_end_of_an_arc() {
+    let mut f = Fixture::new();
+    let part = lens(&mut f);
+    let (pos, angles) = tilted(glam::Vec3::new(0.0, 0.93, 1.0));
+    let state = ModelingViewportState {
+        camera: camera(pos, angles),
+        pick_mode: PickMode::Measure,
+        ..ModelingViewportState::default()
+    };
+    let moved = iced::mouse::Event::CursorMoved {
+        position: iced::Point::new(400.0, 400.0),
+    };
+    let state = f.run(part, state, &[moved, CLICK[0], CLICK[1]]);
+    assert!(state.picked_snaps.is_empty(), "{:?}", state.picked_snaps);
+    assert_eq!(state.selected.len(), 1, "{:?}", state.selected);
+}
+
 #[test]
 fn the_part_of_the_other_snap_takes_no_snap_pick() {
     let (f, _, assembly) = table();

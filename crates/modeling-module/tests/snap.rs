@@ -178,3 +178,57 @@ fn an_edge_snap_points_into_a_narrow_face() {
         "{frame:?}"
     );
 }
+
+#[test]
+fn a_vertex_snap_on_an_arc_points_across_the_arc_into_its_face() {
+    let mut pd = PersistentData::default();
+    cube(&mut pd, 0.0, 1);
+    add(
+        &mut pd,
+        3,
+        ModelingOperation::Hole(Hole {
+            plane: SketchPlane::World(Plane::XY),
+            centers: vec![Point2D::new(1.0, 0.5)],
+            kind: HoleKind::Simple { diameter: 0.4 },
+            extent: ExtrudeExtent::ThroughAll,
+        }),
+    );
+    let model = pd.build();
+    assert!(model.errors.is_empty(), "{:?}", model.errors);
+    let arc = model
+        .shape
+        .edges()
+        .find(|e| {
+            e.circle_axis()
+                .is_some_and(|axis| (axis.location().z() - 1.0).abs() < 1e-9)
+        })
+        .expect("the hole cuts an arc into the top face");
+    let snap = SnapGeometry::Vertex {
+        vertex: Box::new(vertex_at(&model, [1.0, 0.3, 1.0])),
+        edge: reference(&model, &Shape::from_edge(&arc)),
+    };
+    let top = model
+        .shape
+        .faces()
+        .map(|f| Shape::from_face(&f))
+        .find(|f| {
+            let face = f.as_face().unwrap();
+            face.surface().as_plane().is_some() && (face.centroid().unwrap().z() - 1.0).abs() < 1e-9
+        })
+        .expect("the model has a top face");
+    let on = reference(&model, &top);
+    let frame = frame_at(&model.names, &model.shape, &snap, Some(&on)).unwrap();
+    let origin = frame.translation.vector;
+    assert!(
+        (origin - Vector3::new(1.0, 0.3, 1.0)).norm() < 1e-9,
+        "{origin:?}"
+    );
+    assert!(
+        (frame * Vector3::z() - Vector3::z()).norm() < 1e-9,
+        "{frame:?}"
+    );
+    assert!(
+        (frame * Vector3::x() + Vector3::y()).norm() < 1e-9,
+        "{frame:?}"
+    );
+}

@@ -19,7 +19,7 @@ pub enum SnapGeometry {
     CylinderAxis(TopoRef),
     /// Middle of a straight edge, X into `on` across the edge.
     EdgeMidpoint(TopoRef),
-    /// A vertex of `edge`, X into `on` across the edge.
+    /// A vertex of `edge`, straight or curved, X into `on` across the edge.
     Vertex { vertex: Box<TopoRef>, edge: TopoRef },
     /// The part's origin, Z along one of its axes.
     Origin { axis: WorldAxis },
@@ -191,13 +191,32 @@ pub fn frame_at(
         SnapGeometry::EdgeMidpoint(edge) => {
             across_edge(names, shape, edge, on, |[a, b]| Ok(a + (b - a) / 2.0))
         }
-        SnapGeometry::Vertex { vertex, edge } => across_edge(names, shape, edge, on, |_| {
-            let vertex = names
-                .resolve_single(vertex)
-                .and_then(Shape::as_vertex)
-                .ok_or(SnapError::VertexGone)?;
-            Ok(point(&vertex.point()))
-        }),
+        SnapGeometry::Vertex { vertex, edge } => {
+            let resolve = || {
+                names
+                    .resolve_single(vertex)
+                    .and_then(Shape::as_vertex)
+                    .ok_or(SnapError::VertexGone)
+            };
+            let curve = names
+                .resolve_single(edge)
+                .and_then(Shape::as_edge)
+                .ok_or(SnapError::EdgeGone)?;
+            if curve.is_line() {
+                return across_edge(names, shape, edge, on, |_| Ok(point(&resolve()?.point())));
+            }
+            let vertex = resolve()?;
+            let face = face_of(names, shape, on.ok_or(SnapError::NoFace)?)?;
+            let along = face
+                .edge_tangent(&curve, &vertex)
+                .ok_or(SnapError::NotTouching)?;
+            let z = vector(&face.normal_at(&vertex.point()).ok_or(SnapError::NoNormal)?);
+            Ok(frame_from(
+                point(&vertex.point()),
+                z,
+                z.cross(&Vector3::from(along)),
+            ))
+        }
         SnapGeometry::Origin { axis } => Ok(frame(Point3::origin(), axis.direction())),
     }
 }
