@@ -80,8 +80,9 @@ Nothing new is saved. Both caches live in memory for the session:
   the model last built, and a debug build asserts that (`NoBuildsHere`). On
   the web nothing on the page walks while the worker runs. Export reads
   the models built away too, natively after waiting up to 1 s for one.
-- A build prepares the triangulation of its model and its preview on its
-  own thread before anyone can take it, so drawing only reads the triangles.
+- A part's build prepares the triangulation of its model and its preview on
+  its own thread before anyone can take it, and an assembly uses those of
+  its parts, so drawing only reads the triangles.
 - Builds never write into shapes another thread may read. A walk that
   applies steps after the ones it takes from the last walk starts from a
   copy of their shapes, so its Booleans only change shapes of its own, and
