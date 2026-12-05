@@ -296,23 +296,26 @@ impl PartWorkspace {
         &self,
         cx: &ViewCx<'_>,
         state: &ModelingViewportState,
-    ) -> Option<(String, Vec<Candidate>)> {
+    ) -> (String, Vec<Candidate>) {
         if let Some(body) = &self.body_selected {
             let label = Self::part_title(cx, &PartId::Body(body.clone()));
-            return Some((
+            return (
                 label,
                 vec![
                     Candidate::Tool(StepKind::Move, "Move"),
                     Candidate::Tool(StepKind::Pattern, "Pattern"),
                     Candidate::Hide(body.clone()),
                 ],
-            ));
+            );
         }
-        if let Some(id) = self.tree_selected {
-            return self.step_row_candidates(cx, state, id);
+        if let Some(row) = self
+            .tree_selected
+            .and_then(|id| self.step_row_candidates(cx, state, id))
+        {
+            return row;
         }
         if let Some(plane) = self.selected_plane(cx, state) {
-            return Some((
+            return (
                 format!("{} plane", plane_name(plane)),
                 vec![
                     Candidate::Action(
@@ -326,17 +329,17 @@ impl PartWorkspace {
                         Message::Suggest(Suggest::DatumOn(plane)),
                     ),
                 ],
-            ));
+            );
         }
         let label = if Self::steps(cx).is_empty() {
             EMPTY_PART
         } else {
             "Nothing selected"
         };
-        Some((
+        (
             label.into(),
             vec![Candidate::Start(StepKind::Sketch, "Sketch")],
-        ))
+        )
     }
 
     /// The selection's name and its list of candidates in order.
@@ -355,7 +358,7 @@ impl PartWorkspace {
         }
         let picked = !state.selected.is_empty() || !state.picked_regions.is_empty();
         if !picked {
-            return self.unpicked_candidates(cx, state);
+            return Some(self.unpicked_candidates(cx, state));
         }
         let label = describe(state, false)?;
         if !state.picked_regions.is_empty() {
