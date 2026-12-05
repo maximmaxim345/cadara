@@ -620,7 +620,14 @@ impl RenderPipeline {
                 .iter()
                 .position(|mesh| mesh.id == mesh_data.id)
                 .map(|index| self.kept_meshes.remove(index));
-            let shown = kept.unwrap_or_else(|| MeshBuffers::build(device, &primitive.mesh));
+            let shown = kept.unwrap_or_else(|| {
+                MeshBuffers::build(device, &primitive.mesh, |key| {
+                    self.mesh
+                        .iter()
+                        .chain(&self.kept_meshes)
+                        .find_map(|mesh| mesh.piece(key))
+                })
+            });
             if let Some(previous) = self.mesh.replace(shown) {
                 self.kept_meshes.push(previous);
                 if self.kept_meshes.len() > KEPT_MESHES {
@@ -670,7 +677,7 @@ impl RenderPipeline {
                         Projection::Perspective { .. } => at - camera.pos,
                         Projection::Orthographic { .. } => camera.front(),
                     };
-                    let shown = mesh.edge_segments.iter().filter(|(segment, normals)| {
+                    let shown = mesh.edge_segments().filter(|(segment, normals)| {
                         let view = toward(segment.a.midpoint(segment.b));
                         normals.is_empty() || normals.iter().any(|n| n.dot(view) < 0.0)
                     });
@@ -826,10 +833,7 @@ impl RenderPipeline {
         viewport: iced::Rectangle<u32>,
     ) {
         // An empty model produces zero-size buffers whose slices panic.
-        let mesh_drawable = self
-            .mesh
-            .as_ref()
-            .is_some_and(|m| m.vertex.size() > 0 && m.index.size() > 0);
+        let mesh_drawable = self.mesh.as_ref().is_some_and(MeshBuffers::drawable);
         if let Some(mesh) = self.mesh.as_ref().filter(|_| mesh_drawable && self.cutting) {
             self.front_depth.draw(
                 encoder,
@@ -876,9 +880,7 @@ impl RenderPipeline {
         render_pass.set_bind_group(0, &self.sectioned_camera_bind_group, &[]);
         render_pass.set_bind_group(1, &self.front_depth.bind_group, &[]);
         if let Some(mesh) = self.mesh.as_ref().filter(|_| mesh_drawable) {
-            render_pass.set_vertex_buffer(0, mesh.vertex.slice(..));
-            render_pass.set_index_buffer(mesh.index.slice(..), wgpu::IndexFormat::Uint32);
-            render_pass.draw_indexed(0..mesh.index.size() as u32 / 4, 0, 0..1);
+            mesh.draw(&mut render_pass);
 
             // Face highlights: extra draw calls over the tinted spans.
             render_pass.set_pipeline(&self.highlight_pipeline);
@@ -889,27 +891,24 @@ impl RenderPipeline {
                 &self.colors.preview_add.bind_group
             };
             render_pass.set_bind_group(1, preview_binding, &[]);
-            for span in preview_spans {
-                render_pass.draw_indexed(span.clone(), 0, 0..1);
-            }
+            mesh.draw_spans(&mut render_pass, preview_spans);
             render_pass.set_bind_group(1, &self.colors.selected.bind_group, &[]);
-            for span in &self.selected_face_spans {
-                render_pass.draw_indexed(span.clone(), 0, 0..1);
-            }
+            mesh.draw_spans(&mut render_pass, &self.selected_face_spans);
             if self.overlay.is_none() {
                 render_pass.set_bind_group(1, &self.colors.hover.bind_group, &[]);
-                for span in &self.hover_face_spans {
-                    render_pass.draw_indexed(span.clone(), 0, 0..1);
-                }
+                mesh.draw_spans(&mut render_pass, &self.hover_face_spans);
             }
 
             // Edges: all in dark gray, then hovered/selected in accent color.
-            let edges = if self.cutting {
-                &self.cut_edges
+            let edges: Vec<&StrokeBuffer> = if self.cutting {
+                self.cut_edges.iter().collect()
             } else {
-                &mesh.edges
+                mesh.pieces
+                    .iter()
+                    .filter_map(|(piece, _)| piece.edges.as_ref())
+                    .collect()
             };
-            if let Some(edges) = edges {
+            for edges in edges {
                 self.strokes.draw(
                     &mut render_pass,
                     edges,
@@ -1147,15 +1146,11 @@ impl RenderPipeline {
             // Depth-tested so only the visible surface darkens, hidden faces never stack.
             render_pass.set_pipeline(&self.highlight_pipeline);
             render_pass.set_bind_group(0, &self.sectioned_camera_bind_group, &[]);
-            render_pass.set_vertex_buffer(0, mesh.vertex.slice(..));
-            render_pass.set_index_buffer(mesh.index.slice(..), wgpu::IndexFormat::Uint32);
             render_pass.set_bind_group(1, &self.colors.dim.bind_group, &[]);
-            render_pass.draw_indexed(0..mesh.index.size() as u32 / 4, 0, 0..1);
+            mesh.draw(render_pass);
             // What the Project tool would project shows over the dimmed model.
             render_pass.set_bind_group(1, &self.colors.hover.bind_group, &[]);
-            for span in &self.hover_face_spans {
-                render_pass.draw_indexed(span.clone(), 0, 0..1);
-            }
+            mesh.draw_spans(render_pass, &self.hover_face_spans);
             if let Some(highlights) = &self.edge_highlights {
                 self.strokes.draw(
                     render_pass,

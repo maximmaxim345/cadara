@@ -200,9 +200,7 @@ impl Pass {
         );
         render_pass.set_pipeline(&self.pipeline);
         render_pass.set_bind_group(0, camera, &[]);
-        render_pass.set_vertex_buffer(0, mesh.vertex.slice(..));
-        render_pass.set_index_buffer(mesh.index.slice(..), wgpu::IndexFormat::Uint32);
-        render_pass.draw_indexed(0..mesh.index.size() as u32 / 4, 0, 0..1);
+        mesh.draw(&mut render_pass);
     }
 }
 
