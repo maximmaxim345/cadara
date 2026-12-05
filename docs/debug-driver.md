@@ -9,6 +9,12 @@ for the shell's messages, `run_debug_message` in
 Assembly workspace's, which the shell asks for every name it does not know. On macOS the driver keeps the system from throttling the
 app while it idles, so commands and shots stay fast with a hidden window.
 
+Only native builds with debug assertions (`cargo build -p cadara`) or the
+`debug-driver` feature of the `cadara` crate
+(`cargo build --release -p cadara --features debug-driver`) compile the
+driver. Other builds, the web builds included, ignore `CADARA_DEBUG_DRIVER`
+and `CADARA_BACKGROUND`.
+
 ## General
 
 `msg add:sketch`, `msg plane:yz`, `msg tool:circle`, `msg value:0.8`,

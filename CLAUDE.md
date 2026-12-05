@@ -64,6 +64,11 @@ without OS-level screen recording or accessibility permissions. This is the
 required way to verify UI changes: launch the app, drive it, screenshot it,
 and **look at the screenshot**.
 
+Native builds with debug assertions compile the driver, so
+`cargo build -p cadara` has it while `cargo build --release` and the web
+builds do not. `--features debug-driver` adds it to a native release build
+for measuring (`cargo build --release -p cadara --features debug-driver`).
+
 ### Protocol
 
 Launch with `CADARA_DEBUG_DRIVER=<path>` pointing at a command file. Every
