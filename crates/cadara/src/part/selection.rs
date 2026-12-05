@@ -161,12 +161,12 @@ impl PickField {
         !matches!(self, Self::Profiles | Self::Path | Self::Sections)
     }
 
-    /// Whether picking into the field turns the preview off, which features and bodies picked whole and edges don't.
+    /// Whether picking into the field turns the preview off, which features and bodies picked whole, edges and hole centers don't.
     pub const fn hides_preview(self) -> bool {
         self.picks_model()
             && !matches!(
                 self,
-                Self::Features | Self::Bodies | Self::Edges | Self::References
+                Self::Features | Self::Bodies | Self::Edges | Self::References | Self::Centers
             )
     }
 
@@ -1812,7 +1812,7 @@ impl PartWorkspace {
         // A previewed Fillet, Chamfer or Hole picks on the body before it, `None` until that lands.
         let picked_on = if matches!(
             self.active_field,
-            Some(PickField::Edges | PickField::References)
+            Some(PickField::Edges | PickField::References | PickField::Centers)
         ) && Self::draft(cx).is_some_and(|d| d.preview)
         {
             self.cache.before_draft_ready(cx.view, cx.data)

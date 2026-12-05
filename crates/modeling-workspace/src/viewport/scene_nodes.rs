@@ -885,9 +885,11 @@ fn sync_value_handle(
             .zip(active_sketch)
             .and_then(|(draft, (_, sketch, frame))| offset_handle(draft, sketch, frame))
     } else if session.draft.is_some() {
+        // Hole centers pick sketch points, which a handle or its value box could cover.
         session
             .draft
             .as_ref()
+            .filter(|_| state.pick_mode != PickMode::Points)
             .and_then(|draft| persistent.resolve(&draft.step).ok())
             .and_then(|step| {
                 knob_handle(state.knob_draft, step.id, &step.operation)

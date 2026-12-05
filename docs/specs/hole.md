@@ -20,15 +20,17 @@ frames (sketch.md).
    body. It has no key: H already shows and hides the selected Design tree
    row.
 2. The dialog opens with its Centers field picking. Clicking a flat face
-   places the hole where the click lands and ends picking, so the preview
-   and the handle show. Picking again from the field, a click on a face
+   places the hole where the click lands and ends picking, so the handle
+   shows. Picking again from the field, a click on a face
    moves the hole there, also onto another face. Clicking a point of a shown
    sketch (a line end, a circle center, a point) adds a hole there, and
    each further point of the same sketch adds one more, a second click on a
    point takes its hole away. A point of another sketch, or a face click
    after sketch points, starts over with that pick. The picked points show
-   as dots. Editing a placed hole opens with no field picking, so the
-   preview shows. References is optional and never picks on its own.
+   as dots, and the holes preview while Centers picks, picked on the model
+   before the hole like Fillet's Edges, without the handle and its value
+   box, which could cover the next point. Editing a placed hole opens with
+   no field picking. References is optional and never picks on its own.
    A circular edge selected before Hole opens places the hole at its center
    on the flat face it bounds, and selected sketch circles or arcs place a
    hole at each of their centers (`Preselection`). The suggestion bar

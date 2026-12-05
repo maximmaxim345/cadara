@@ -403,7 +403,8 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   named by its hole and section (`NameTag::HoleWall`, `NameTag::HoleFloor`,
   `hole_section`). Its handle and value box sit on the number that takes
   typing (`ToolPreview::number_handles`,
-  `ModelingViewportState::handle_number`), the angles have none.
+  `ModelingViewportState::handle_number`), but not while Centers picks,
+  the angles have none.
 - A sketch on a model face has its origin at the world origin projected onto
   the face. Datums and images on a face center on the face, a hole on the
   click that places it.
@@ -1576,8 +1577,8 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   edges are picked (a whole-body default would make every pickable edge
   self-referential).
 - Fillet and Chamfer keep their preview on while the Edges field picks
-  (`PickField::hides_preview`), like Fusion (and a Hole while References
-  picks): each pick or unpick shows the
+  (`PickField::hides_preview`), like Fusion (and a Hole while Centers or
+  References picks): each pick or unpick shows the
   result with its green and red volumes. Their edges pick on the model
   before the draft (`ModelCache::before_draft_tracked`, `BeforeDraftNode`),
   so the preview's own edges never pick and an edge the preview rounded
