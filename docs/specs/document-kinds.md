@@ -3,8 +3,8 @@
 Status: accepted by the manager on 2026-10-14 on the owner's behalf (the
 owner may still adjust it), with the open questions decided as recommended.
 Supersedes
-`unified-documents.md`, changes `assembly.md`, `projects.md` and
-`saved-format.md` (see "Changes to older specs").
+the earlier unified documents spec, changes `assembly.md`, `projects.md`
+and `saved-format.md` (see "Changes to older specs").
 
 Scope: documents with a kind (Part, Assembly, later Drawing) set by their
 primary data, a separate assembly module (instances, joints, grounding,
@@ -785,7 +785,7 @@ the parts that don't need them.
 
 ## Changes to older specs
 
-`unified-documents.md` (superseded):
+The unified documents spec (superseded, removed):
 - Options: B (one module with insert and joint steps) is replaced by a
   separate assembly module, decided by the owner on 2026-10-11.
 - Types: `Insert` and `Joint` leave `ModelingOperation`, `Insert.source:
@@ -794,9 +794,13 @@ the parts that don't need them.
   assembly build does, through `Sources` and the `ModelCache`.
 - References across documents: cycles fail deterministically at every
   instance on the loop, not at the one where the walk entered.
-- Decisions 1 (extend `ModelingModule`), 8 (joint not above inserts) and 9
-  (insert ignores rollback, now `built` ignores the session) are replaced.
-  3, 5, 6, 7 and 10 stand.
+- Its decisions 1 (extend `ModelingModule`), 8 (joint not above inserts)
+  and 9 (insert ignores rollback, now `built` ignores the session) are
+  replaced. These stand: references to other documents are live, with
+  version pinning later. Inserted fingerprints are in the local frame. An
+  instance places a whole document or one body of a part
+  (`InstanceTarget`). Deleting a used document is allowed behind the
+  confirm dialog. Cross-project inserts stay out of scope.
 
 `assembly.md`:
 - Scope: assembly content lives in Assembly documents, not unified ones.
