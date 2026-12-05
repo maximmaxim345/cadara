@@ -1013,7 +1013,13 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   points the way a positive Offset moves the moving part, also for a
   Revolute or Rigid, and a drag on it sets Offset as one draft step. It
   starts past the triads and the turn arc with a plus past its tip, and the
-  axis line then ends where it starts, without slide arrowheads. The
+  axis line then ends where it starts, without slide arrowheads. A value
+  box beside its tip (`assembly/offset_box.rs`) reads the Offset with its
+  sign, live while the arrow drags, and takes typing like a step's value
+  box: a click opens it, a digit typed while Offset takes typing types
+  into it, Enter or a press outside keeps the value, Esc puts it back. It
+  keeps clear of the panels framing counts (`view_frame::covers` and the
+  suggestion bar's), on the arrow's other side or the nearest clear spot. The
   chip of the part the build moves says "moves", and that part is outlined
   in `ACCENT`. Switching the axis carries the offset over to the new axis.
   An edge or vertex snap names the face it sits on, and `Use the other

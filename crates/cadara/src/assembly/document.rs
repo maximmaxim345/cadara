@@ -333,6 +333,7 @@ impl AssemblyWorkspace {
         self.number_target = None;
         self.focused_number = None;
         self.typed_number = None;
+        self.offset_box = None;
         self.batch = None;
         self.axis_chosen = false;
         self.deactivate_field(&cx.read());
@@ -350,6 +351,7 @@ impl AssemblyWorkspace {
                 },
             );
             self.numbers.clear();
+            self.offset_box = None;
             self.batch = None;
             self.end_preview_hold(cx);
             if let Some(field) = self.field {

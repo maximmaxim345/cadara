@@ -81,6 +81,12 @@ pub enum DraftMessage {
     NumberBlurred(Number),
     /// Enter in a number field: keeps a typed value, else accepts the dialog.
     Submit,
+    /// A click on the value box of the joint's offset arrow.
+    EditOffsetBox,
+    /// Enter or a press outside the offset box keeps what was typed.
+    CommitOffsetBox,
+    /// Esc in the offset box.
+    CancelOffsetBox,
     /// Tab outside widgets that take it.
     TabKey,
     /// A digit, `.` or `-` typed outside text fields.
@@ -259,6 +265,12 @@ impl AssemblyWorkspace {
                 }
                 self.accept_draft(cx);
             }
+            DraftMessage::EditOffsetBox => return self.edit_offset_box(cx, None),
+            DraftMessage::CommitOffsetBox => {
+                self.offset_box = None;
+                self.typed_number = None;
+            }
+            DraftMessage::CancelOffsetBox => self.cancel_offset_box(cx),
             DraftMessage::TabKey => return self.next_number(&cx.read()),
             DraftMessage::TypeKey(text) => return self.type_key(cx, text),
             DraftMessage::ToggleGrounded => {
@@ -731,6 +743,7 @@ impl AssemblyWorkspace {
                 container(self.snap_overlay(cx)).into(),
                 container(self.snap_label(cx)).into(),
                 container(self.lock_mark(cx)).into(),
+                container(self.offset_box(cx)).into(),
                 container(crate::box_select::overlay(cx.viewport)).into(),
                 container(
                     self.analysis

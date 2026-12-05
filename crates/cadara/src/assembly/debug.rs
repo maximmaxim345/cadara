@@ -98,6 +98,7 @@ impl AssemblyWorkspace {
                 Message::Analysis(AnalysisMessage::Section(SectionMessage::ToggleFlip))
             }
             "flip" => Message::Draft(DraftMessage::ToggleFlip),
+            "offsetbox" => Message::Draft(DraftMessage::EditOffsetBox),
             "value" if section => {
                 let (_, text) = arg.split_once('=').unwrap_or(("", arg));
                 Message::SectionOffset(text.into())
@@ -288,6 +289,11 @@ impl AssemblyWorkspace {
                     d.shift,
                     d.handle
                 )),
+            ));
+            lines.push(format!(
+                "debug dump offset box: {:?} editing={}",
+                self.offset_box_at(cx),
+                self.offset_box.is_some(),
             ));
             lines.push(format!(
                 "debug dump handles: joint={:?} hover={:?} lock={:?}",

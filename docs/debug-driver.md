@@ -372,7 +372,10 @@ empty a snap, `msg jface:<first|second>` puts an edge snap on the other face
 along its edge, `msg jtype:<rigid|revolute|slider|cylindrical>` sets the
 motion, `msg jaxis:<x|y|z>` the axis, `msg value:offset=<mm>` and
 `msg value:angle=<deg>` the numbers, and `msg flip` toggles Flip. The
-arrow on the joint axis drags the Offset with `move`/`press`/`move`/`release`.
+arrow on the joint axis drags the Offset with `move`/`press`/`move`/`release`,
+and `msg offsetbox` clicks the value box at its tip, which then takes typing
+(`dump` logs the box's center, the offset it shows and whether it is typed
+into).
 `msg editjoint:<n>` opens the n-th joint, `msg hoverjoint:<n>` hovers its
 row (`msg hoverjoint` ends it), `msg selectjoint:<n>` selects its row like a
 press (`key Delete` then deletes it), `msg deljoint:<n>` deletes it,

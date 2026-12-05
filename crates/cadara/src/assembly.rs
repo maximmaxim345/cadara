@@ -9,6 +9,7 @@ mod drag;
 mod export;
 mod inline;
 mod joints;
+mod offset_box;
 mod overlay;
 mod panels;
 mod picker;
@@ -70,6 +71,8 @@ pub struct AssemblyWorkspace {
     focused_number: Option<dialogs::Number>,
     /// The number typed into since its field took the focus, whose Enter keeps the value.
     typed_number: Option<dialogs::Number>,
+    /// The Offset text when typing into the offset arrow's value box started, while it is typed into.
+    offset_box: Option<String>,
     /// The field the newest draft undo step groups typing in, extended while it continues.
     batch: Option<dialogs::Batch>,
     /// Joint row under the pointer, whose snaps and parts show.
@@ -103,6 +106,7 @@ impl AssemblyWorkspace {
             axis_chosen: false,
             numbers: BTreeMap::new(),
             typed_number: None,
+            offset_box: None,
             number_target: None,
             focused_number: None,
             batch: None,

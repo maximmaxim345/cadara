@@ -90,7 +90,7 @@ impl AssemblyWorkspace {
 
     /// The arrow on the open joint's axis that drags its offset, pointing the way a growing offset
     /// moves the part the joint moves. None while a snap field picks or the joint moves no part.
-    fn offset_handle(&self, cx: &ViewCx<'_>) -> Option<JointHandles> {
+    pub(crate) fn offset_handle(&self, cx: &ViewCx<'_>) -> Option<JointHandles> {
         let joint = Self::draft_joint(cx).filter(|_| self.field.is_none())?;
         let instance = self.moved_by(cx, joint.id)?;
         Some(JointHandles {
@@ -301,6 +301,10 @@ impl AssemblyWorkspace {
     pub(crate) fn part_drag_label<'a, M: 'a>(cx: &ViewCx<'_>) -> Option<iced::Element<'a, M>> {
         let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
         let drag = state.part_drag.as_ref()?;
+        // The offset arrow's drag reads its value in the arrow's value box.
+        if Self::draft(cx).is_some() {
+            return None;
+        }
         let text = |unit, value| crate::ui::numbers::value_text(UNITS, unit, value);
         let label = match drag.motion {
             PartMotion::Free { .. } => {

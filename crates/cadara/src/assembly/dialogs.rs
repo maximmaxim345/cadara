@@ -167,7 +167,7 @@ pub const fn axis_color(index: usize) -> iced::Color {
 
 impl AssemblyWorkspace {
     /// The text a number field shows: what was typed, else the draft's value.
-    fn number_text(&self, cx: &ViewCx<'_>, number: Number) -> String {
+    pub(crate) fn number_text(&self, cx: &ViewCx<'_>, number: Number) -> String {
         self.numbers.get(&number).cloned().unwrap_or_else(|| {
             Self::draft(cx)
                 .and_then(|d| number.get(&d.item))
@@ -229,7 +229,11 @@ impl AssemblyWorkspace {
             .on_focus(Message::Draft(DraftMessage::NumberFocused(number)))
             .on_blur(Message::Draft(DraftMessage::NumberBlurred(number)))
             .on_submit(Message::Draft(DraftMessage::Submit))
-            .ready(self.focused_number.is_none() && self.typing_target(cx) == Some(number))
+            .ready(
+                self.focused_number.is_none()
+                    && self.typing_target(cx) == Some(number)
+                    && (number != Number::Offset || self.offset_box_at(cx).is_none()),
+            )
             .error(error)
             .into()
     }
@@ -297,6 +301,13 @@ impl AssemblyWorkspace {
         let Some(number) = self.typing_target(&cx.read()) else {
             return iced::Task::none();
         };
+        if number == Number::Offset && self.offset_box_at(&cx.read()).is_some() {
+            let text = match (&self.offset_box, self.numbers.get(&number)) {
+                (Some(_), Some(typed)) => format!("{typed}{text}"),
+                _ => text,
+            };
+            return self.edit_offset_box(cx, Some(text));
+        }
         let text = match self.numbers.get(&number) {
             Some(typed) if self.focused_number == Some(number) => format!("{typed}{text}"),
             _ => text,
