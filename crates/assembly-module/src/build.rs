@@ -4,6 +4,7 @@ use crate::assembly::{Assembly, Instance, InstanceTarget};
 use crate::joint::{Joint, JointKind, Snap};
 use crate::joint_solver::{self, JointConstraint};
 use crate::session::{AssemblySession, ShownSession};
+use modeling_module::body::BodyId;
 use modeling_module::occurrence::{isometry, joined_names, Occurrence};
 use modeling_module::persistent_data::{BuiltModel, Derived};
 use modeling_module::placement::Placement;
@@ -15,7 +16,7 @@ use occara::shape::{Compound, Shape};
 use project::DataId;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use uuid::Uuid;
 
 /// Builds the sources of an assembly's instances.
@@ -183,11 +184,33 @@ pub fn placement_beside(scene: &BuiltModel, source: Option<&BuiltModel>) -> Plac
     }
 }
 
-/// The part of `built` that `target` places.
+/// A part, one of its bodies and the model of that body alone.
+type Selected = (Arc<BuiltModel>, BodyId, Arc<BuiltModel>);
+
+static SELECTED: Mutex<Vec<Selected>> = Mutex::new(Vec::new());
+
+fn selected() -> std::sync::MutexGuard<'static, Vec<Selected>> {
+    SELECTED
+        .lock()
+        .expect("no code panics while holding the selected bodies")
+}
+
+/// The part of `built` that `target` places, the same model while `built` lives.
 fn select(target: &InstanceTarget, built: Arc<BuiltModel>) -> Result<Arc<BuiltModel>, SourceError> {
     let InstanceTarget::Body(id) = target else {
         return Ok(built);
     };
+    {
+        let mut selected = selected();
+        // A part only this holds can never be built again.
+        selected.retain(|(part, _, _)| Arc::strong_count(part) > 1);
+        if let Some((_, _, model)) = selected
+            .iter()
+            .find(|(part, body, _)| Arc::ptr_eq(part, &built) && body == id)
+        {
+            return Ok(Arc::clone(model));
+        }
+    }
     let body = built
         .bodies
         .iter()
@@ -206,13 +229,15 @@ fn select(target: &InstanceTarget, built: Arc<BuiltModel>) -> Result<Arc<BuiltMo
             names.insert(name.clone(), sub);
         }
     }
-    Ok(Arc::new(BuiltModel {
+    let model = Arc::new(BuiltModel {
         shape: body.shape.clone(),
         occurrences: Vec::new(),
         names,
         bodies: vec![body],
         ..(*built).clone()
-    }))
+    });
+    selected().push((built, id.clone(), Arc::clone(&model)));
+    Ok(model)
 }
 
 #[derive(Default)]
