@@ -387,8 +387,9 @@ selects both.
 - Saved format: one new `NameTag` variant, written only for twins.
 - User sees: Chamfer, Fillet and Project on either wall of a thin ring, and
   one click selecting one of two edges that once shared a name.
-- Tests: `tests/unique_names.rs`, `tests/user_test_projects.rs` (the user
-  test projects of 2026-11-30 build every step as that build did),
+- Tests: `tests/unique_names.rs`, `tests/user_test_projects.rs` (no step
+  of the user test projects of 2026-11-30 names two subshapes alike, and
+  `crates/cadara/tests/baselines.rs` checks they build as that build did),
   `tests/old_names.rs` (every face, edge and vertex reference and body id
   the build before twins took resolves as it did, to the same subshape and
   body or to none, and its name still holds that subshape), and
