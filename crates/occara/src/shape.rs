@@ -776,12 +776,14 @@ impl From<Result<cxx::UniquePtr<ffi::ShapeOperation>, cxx::Exception>> for Shape
 
 impl ShapeOperation {
     /// # Errors
-    /// Returns [`OperationError`] when the underlying algorithm reports failure.
+    /// Returns [`OperationError`] when the underlying algorithm reports failure or gives no shape.
     pub fn shape(&self) -> Result<Shape, OperationError> {
         let operation = self.0.as_ref().map_err(Clone::clone)?;
-        Ok(Shape(
-            ffi::ShapeOperation_shape(operation).map_err(KernelError::from)?,
-        ))
+        let shape = Shape(ffi::ShapeOperation_shape(operation).map_err(KernelError::from)?);
+        if shape.is_null() {
+            return Err(OperationError::Invalid);
+        }
+        Ok(shape)
     }
 
     /// Faces swept from `profile_sub` along `spine_sub`. Empty for
