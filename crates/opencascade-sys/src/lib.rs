@@ -18,6 +18,8 @@ const OPENCASCADE_DIR_NAME: &str = "opencascade-sys";
 const LIB_DIR: &str = "occt_lib";
 const INCLUDE_DIR: &str = "occt_include";
 const OCCT_VERSION_LOCK_FILE: &str = "occt_commit_hash.lock";
+const PREBUILT_ENV: &str = "CADARA_OCCT_PREBUILT";
+const PREBUILT_MANIFEST: &str = "cadara-occt.txt";
 
 #[cfg(feature = "debug")]
 const DEBUG_BUILD: bool = true;
@@ -65,6 +67,14 @@ impl OpenCascadeSource {
 
         let occt_version_lock_path = current_dir.join(OCCT_VERSION_LOCK_FILE);
 
+        // STEP import and export need TKDESTEP and its dependency closure.
+        let additional_toolkits = "TKDESTEP";
+        let build_config = format!("BUILD_ADDITIONAL_TOOLKITS={additional_toolkits}\n");
+
+        if let Some(prebuilt) = self.prebuilt(&occt_version_lock_path, &build_config) {
+            return prebuilt;
+        }
+
         let occt_dir = &cargo_target_dir.join(OPENCASCADE_DIR_NAME);
         let source_path = &occt_dir.join("source");
 
@@ -98,10 +108,6 @@ impl OpenCascadeSource {
         // TODO: we split opencascade-sys and their bindings into two crates
         // The complex logic here was necessary to avoid rebuilding the library on every build, when rebuilding
         // bindings. this is not necessary anymore, so simplify this build script
-        // STEP import and export need TKDESTEP and its dependency closure.
-        let additional_toolkits = "TKDESTEP";
-        let build_config = format!("BUILD_ADDITIONAL_TOOLKITS={additional_toolkits}\n");
-
         if is_rebuild_required(source_path, &build_marker, &build_config) {
             // More or less minimal configuration for our use case
             config
@@ -177,6 +183,54 @@ impl OpenCascadeSource {
         OpenCascadeBuild {
             lib_dir,
             include_dir,
+        }
+    }
+
+    /// Uses the prebuilt ``OpenCASCADE`` named by `CADARA_OCCT_PREBUILT` when its manifest matches this build.
+    fn prebuilt(
+        &self,
+        occt_version_lock_path: &Path,
+        build_config: &str,
+    ) -> Option<OpenCascadeBuild> {
+        println!("cargo:rerun-if-env-changed={PREBUILT_ENV}");
+        let dir = PathBuf::from(env::var_os(PREBUILT_ENV).filter(|dir| !dir.is_empty())?);
+        let Ok(commit) = fs::read_to_string(occt_version_lock_path) else {
+            println!("cargo:warning={PREBUILT_ENV} is set but no OCCT commit is locked, building OCCT from source");
+            return None;
+        };
+        let expected = format!(
+            "commit={}\ntarget={}\nprofile={}\n{build_config}",
+            commit.trim(),
+            env::var("TARGET").unwrap(),
+            self.profile.as_deref().unwrap_or_default(),
+        );
+        let manifest = dir.join(PREBUILT_MANIFEST);
+        println!("cargo:rerun-if-changed={}", manifest.display());
+        println!(
+            "cargo:rerun-if-changed={}",
+            occt_version_lock_path.display()
+        );
+        match fs::read_to_string(&manifest) {
+            Ok(found) if found == expected => Some(OpenCascadeBuild {
+                lib_dir: dir.join(LIB_DIR),
+                include_dir: dir.join(INCLUDE_DIR),
+            }),
+            Ok(found) => {
+                println!(
+                    "cargo:warning={} holds OCCT for {:?}, this build needs {:?}, building OCCT from source",
+                    dir.display(),
+                    found,
+                    expected
+                );
+                None
+            }
+            Err(e) => {
+                println!(
+                    "cargo:warning={} has no readable {PREBUILT_MANIFEST} ({e}), building OCCT from source",
+                    dir.display()
+                );
+                None
+            }
         }
     }
 }
