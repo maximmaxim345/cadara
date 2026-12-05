@@ -105,32 +105,46 @@ workspace = false
 script = '''
 //! ```cargo
 //! [dependencies]
+//! sha2 = "0.10"
 //! ureq = "2"
 //! zip = "9"
 //! ```
-fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let target_dir = "target/wasm-libcxx";
+use sha2::Digest;
 
-    // Check if library already exists
-    if std::path::Path::new(target_dir).exists() {
+const RELEASE: &str = "v0.1.6";
+const SHA256: &str = "7e3c5c4c382e11e97ea71820654a8953b88b59fdd4b356691cdee4ae16bf8081";
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let target_dir = std::path::Path::new("target/wasm-libcxx");
+    let marker = target_dir.join(".release");
+    if std::fs::read_to_string(&marker).is_ok_and(|release| release == RELEASE) {
         return Ok(());
     }
 
-    let url = "https://github.com/maximmaxim345/wasm32-unknown-unknown-libcxx/releases/latest/download/wasm32-unknown-unknown-libcxx.zip";
+    let url = format!(
+        "https://github.com/maximmaxim345/wasm32-unknown-unknown-libcxx/releases/download/{RELEASE}/wasm32-unknown-unknown-libcxx.zip"
+    );
 
-    std::fs::create_dir_all(target_dir)?;
-
-    println!("Downloading libcxx...");
-    let response = ureq::get(url).call()?;
+    println!("Downloading libcxx {RELEASE}...");
+    let response = ureq::get(&url).call()?;
     let mut content = Vec::new();
     response.into_reader().read_to_end(&mut content)?;
+    let digest = format!("{:x}", sha2::Sha256::digest(&content));
+    if digest != SHA256 {
+        return Err(format!("libcxx {RELEASE} has sha256 {digest}, expected {SHA256}").into());
+    }
 
-    println!("Extracting archive to {}...", target_dir);
+    if target_dir.exists() {
+        std::fs::remove_dir_all(target_dir)?;
+    }
+    std::fs::create_dir_all(target_dir)?;
+    println!("Extracting archive to {}...", target_dir.display());
     let reader = std::io::Cursor::new(content);
     let mut archive = zip::ZipArchive::new(reader)?;
     archive.extract(target_dir)?;
+    std::fs::write(&marker, RELEASE)?;
 
-    println!("WASM library successfully installed in {}", target_dir);
+    println!("WASM library successfully installed in {}", target_dir.display());
     Ok(())
 }
 '''
