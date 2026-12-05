@@ -183,6 +183,8 @@ struct WalkState<'a> {
     preview_bodies: Option<Vec<crate::body::Body>>,
     /// The shape whose volume was measured last, with that volume.
     measured_volume: Option<(Shape, f64)>,
+    /// What is left of the time the walk may spend explaining failed fillets and chamfers.
+    diagnosis_left: web_time::Duration,
 }
 
 impl<'a> WalkState<'a> {
@@ -212,6 +214,7 @@ impl<'a> WalkState<'a> {
             preview_model: PreviewModel::None,
             preview_bodies: None,
             measured_volume: None,
+            diagnosis_left: edge_feature::DIAGNOSIS_TIME,
         }
     }
 

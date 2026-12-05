@@ -275,11 +275,7 @@ impl WalkState<'_> {
                 }
             }
             if built.is_none() {
-                let sources = self.sources;
-                let time_left = || sources.now().duration_since(started) < DIAGNOSIS_TIME;
-                let error = edge_feature_error(
-                    &self.body, &edges, picks, &contours, &builder, feature, &time_left,
-                );
+                let error = self.explain(started, &edges, picks, &contours, &builder, feature);
                 self.fail(step, error);
                 return;
             }
@@ -353,6 +349,26 @@ impl WalkState<'_> {
             );
         }
         self.body = result;
+    }
+
+    /// Why the feature does not build, explained within the walk's diagnosis time left since `started`.
+    fn explain(
+        &mut self,
+        started: web_time::Instant,
+        edges: &[&Edge],
+        picks: &[Option<usize>],
+        contours: &[Vec<Shape>],
+        failed: &EdgeBuilder,
+        feature: EdgeFeature,
+    ) -> WalkError {
+        let sources = self.sources;
+        let budget = self.diagnosis_left;
+        let time_left = || sources.now().duration_since(started) < budget;
+        let error = edge_feature_error(
+            &self.body, edges, picks, contours, failed, feature, &time_left,
+        );
+        self.diagnosis_left = budget.saturating_sub(sources.now().duration_since(started));
+        error
     }
 }
 
@@ -471,8 +487,8 @@ const EXPLAINS: f64 = 1.5;
 /// Builds the feature tries at smaller sizes before it gives no size.
 const SIZE_TRIALS: usize = 3;
 
-/// How long after the failed build the walk may keep starting builds to explain it, since the UI waits for the walk.
-const DIAGNOSIS_TIME: Duration = Duration::from_secs(1);
+/// How long a walk may keep starting builds to explain its failed builds, since the UI waits for the walk.
+pub(super) const DIAGNOSIS_TIME: Duration = Duration::from_secs(1);
 
 /// The largest size, of a few tried below the requested one and rounded down to two digits, at which the feature builds.
 /// The first try is `fits`, the size the faces beside the edges leave room for, when it is the smaller.

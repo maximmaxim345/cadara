@@ -388,3 +388,38 @@ fn a_failed_fillet_out_of_time_for_trial_builds_says_only_that_it_failed() {
         .collect();
     assert_eq!(errors, [WalkError::Fillet(FilletError::Kernel)]);
 }
+
+/// A clock that jumps an hour on its second read and then stands still.
+struct JumpOnce(Cell<u32>, Instant);
+
+impl ProjectInputs for JumpOnce {
+    fn now(&self) -> Instant {
+        self.0.set(self.0.get() + 1);
+        if self.0.get() == 1 {
+            self.1
+        } else {
+            self.1 + Duration::from_secs(3600)
+        }
+    }
+}
+
+#[test]
+fn failing_fillets_share_one_diagnosis_time_per_walk() {
+    let mut pd = cube();
+    let edges = vec![edge_at(&pd, [1.0, 0.0, 2.0]), edge_at(&pd, [1.0, 2.0, 0.0])];
+    add(&mut pd, PROBE, fillet(edges.clone(), 5.0));
+    add(&mut pd, PROBE + 1, fillet(edges, 5.0));
+    let errors: Vec<WalkError> = pd
+        .build_with(&JumpOnce(Cell::new(0), Instant::now()))
+        .errors
+        .into_iter()
+        .map(|e| e.error)
+        .collect();
+    assert_eq!(
+        errors,
+        [
+            WalkError::Fillet(FilletError::Kernel),
+            WalkError::Fillet(FilletError::Kernel)
+        ]
+    );
+}
