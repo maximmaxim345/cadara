@@ -54,7 +54,7 @@ cmake = "0.1"
 
 miette = { version = "7", features = ["fancy"] }
 criterion = { version = "0.8", features = ["html_reports"] }
-serde_json = "1.0"
+serde_json = { version = "1.0", features = ["float_roundtrip"] }
 erased-serde = "0.4"
 lazy_static = "1.4"
 anyhow = "1.0"
