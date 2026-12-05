@@ -179,7 +179,7 @@ impl PartWorkspace {
         );
     }
 
-    /// Frames the scene beside the dialog after a typed draft number or a sketch pattern pick, if it reaches under a panel.
+    /// Frames the scene beside the dialog after a typed draft number, if what it changes reaches under a panel or out of the view, or after a sketch pattern pick, if the sketch does.
     pub(crate) fn request_typed_fit(&mut self, cx: &ViewCx<'_>) {
         if Self::session(cx).active_sketch.is_some() || Self::draft(cx).is_none() {
             self.typed_fit_pending = false;
@@ -207,7 +207,8 @@ impl PartWorkspace {
                     cx.shared.dialog_height,
                 ),
                 zoom_out: true,
-                ..FitIfCovered::default()
+                pan_first: true,
+                changed: true,
             };
             cx.viewport
                 .state

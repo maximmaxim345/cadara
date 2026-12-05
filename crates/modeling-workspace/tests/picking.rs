@@ -2454,6 +2454,7 @@ fn a_dialog_frames_only_once_the_drawn_mesh_is_the_settled_model() {
     let points = DrawnPoints {
         points: mesh.mesh.vertices.iter().map(|v| v.pos).collect(),
         bounds: None,
+        changed: 0..0,
     };
     let state = ModelingViewportState {
         free_frame: Some(iced::Rectangle::new(
@@ -2468,6 +2469,7 @@ fn a_dialog_frames_only_once_the_drawn_mesh_is_the_settled_model() {
             )],
             zoom_out: false,
             pan_first: false,
+            changed: false,
         }),
         ..Default::default()
     };

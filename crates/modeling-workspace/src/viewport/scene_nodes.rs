@@ -43,11 +43,13 @@ fn run(
 ) -> DrawnPoints {
     let mut points: Vec<glam::Vec3> = mesh.mesh.vertices.iter().map(|v| v.pos).collect();
     points.extend(images.images.iter().flat_map(|image| image.corners));
+    let start = points.len();
     if let Some(preview) = &mesh.preview {
         for ghost in [&preview.added, &preview.removed] {
             points.extend(ghost.mesh.vertices.iter().map(|v| v.pos));
         }
     }
+    let changed = start..points.len();
     points.extend(sketch.idle_curves.iter().flatten());
     // Datum quads take their size from the model, so only their centers count.
     points.extend(sketch.datum_planes.iter().map(|q| (q[0] + q[2]) / 2.0));
@@ -79,7 +81,11 @@ fn run(
             .iter()
             .fold((*first, *first), |(min, max), p| (min.min(*p), max.max(*p)))
     });
-    DrawnPoints { points, bounds }
+    DrawnPoints {
+        points,
+        bounds,
+        changed,
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -272,6 +278,7 @@ pub fn run(
                 .is_none_or(|drawn| drawn == model && model.1),
             |step| part.is_none() || session.draft.as_ref().map(|d| d.step.id) == Some(step),
             &scene.points,
+            &scene.points[scene.changed.clone()],
             event.bounds,
         );
         super::sketch_follow::follow(

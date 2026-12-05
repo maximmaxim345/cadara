@@ -434,6 +434,8 @@ pub struct FitIfCovered {
     pub zoom_out: bool,
     /// Pans at the current zoom whenever the whole scene fits the free area there, so a framed zoom never grows.
     pub pan_first: bool,
+    /// Checks only what the drafted step adds or removes, and nothing while it changes nothing.
+    pub changed: bool,
 }
 
 /// Minimum and maximum corner of a world-space box.
@@ -444,6 +446,8 @@ pub type SceneBounds = Option<(glam::Vec3, glam::Vec3)>;
 pub struct DrawnPoints {
     pub points: Vec<glam::Vec3>,
     pub bounds: SceneBounds,
+    /// Where `points` holds what the previewed draft adds or removes.
+    pub changed: std::ops::Range<usize>,
 }
 
 /// An axis drawn as a dashed line through the scene, its arrow showing the direction it runs.

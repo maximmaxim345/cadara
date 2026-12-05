@@ -49,14 +49,15 @@ pub(super) fn fit_new_body(state: &mut ModelingViewportState, mesh: &RichMesh, i
     state.had_body = has_body;
 }
 
-/// Frames the scene beside a newly opened or closed dialog once its draft is `drafted`
-/// and the model `settled`, if `points` reach under a panel.
+/// Frames the scene beside a newly opened or closed dialog once its draft is `drafted` and the
+/// model `settled`, if `points`, or the `changed` ones the draft adds or removes, reach under a panel.
 pub fn fit_if_covered(
     state: &mut ModelingViewportState,
     event: &iced::Event,
     settled: bool,
     drafted: impl Fn(Uuid) -> bool,
     points: &[glam::Vec3],
+    changed: &[glam::Vec3],
     bounds: iced::Rectangle,
 ) {
     use iced::mouse::Event as Mouse;
@@ -78,9 +79,10 @@ pub fn fit_if_covered(
     else {
         return;
     };
-    let Some(screen) = state.camera.screen_box(points, bounds) else {
+    let checked = if request.changed { changed } else { points };
+    let Some(screen) = state.camera.screen_box(checked, bounds) else {
         // Points past the camera's depth range lie out of the view.
-        if !points.is_empty() {
+        if !checked.is_empty() {
             state.fit_animated();
         }
         return;
@@ -99,8 +101,12 @@ pub fn fit_if_covered(
     }
     let free = state.free_screen_rect(bounds);
     let too_large = screen.width > free.width || screen.height > free.height;
-    if request.pan_first && !too_large {
-        state.pan_into_free_frame(screen, bounds);
+    let scene = state
+        .camera
+        .screen_box(points, bounds)
+        .filter(|scene| scene.width <= free.width && scene.height <= free.height);
+    if let Some(scene) = scene.filter(|_| request.pan_first) {
+        state.pan_into_free_frame(scene, bounds);
     } else if state.zoom_is_framed() || (request.zoom_out && too_large) {
         state.fit_animated();
     } else {

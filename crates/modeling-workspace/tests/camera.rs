@@ -445,13 +445,14 @@ fn dialog_over_box() -> (ModelingViewportState, Vec<Vec3>) {
         ],
         zoom_out: false,
         pan_first: false,
+        changed: false,
     });
     (state, points)
 }
 
 fn frame_for_dialog(state: &mut ModelingViewportState, points: &[Vec3]) {
     let event = iced::Event::Mouse(iced::mouse::Event::CursorEntered);
-    fit_if_covered(state, &event, true, |_| true, points, bounds());
+    fit_if_covered(state, &event, true, |_| true, points, &[], bounds());
     let start = iced::time::Instant::now();
     state.animate_view(start);
     state.animate_view(start + iced::time::Duration::from_secs(1));
@@ -481,7 +482,7 @@ fn a_dialog_over_the_scene_frames_it_into_the_free_area() {
 fn a_stand_in_model_keeps_the_framing_for_the_model_that_lands() {
     let (mut state, points) = dialog_over_box();
     let event = iced::Event::Mouse(iced::mouse::Event::CursorEntered);
-    fit_if_covered(&mut state, &event, false, |_| true, &points, bounds());
+    fit_if_covered(&mut state, &event, false, |_| true, &points, &[], bounds());
     assert!(state.fit_if_covered.is_some());
 }
 
@@ -498,6 +499,7 @@ fn a_dialog_beside_the_scene_keeps_the_view() {
         }],
         zoom_out: false,
         pan_first: false,
+        changed: false,
     });
     let before = state.camera.clone();
 
@@ -593,6 +595,7 @@ fn a_zoom_out_request_frames_a_scene_running_out_of_the_view() {
         covers: vec![],
         zoom_out: true,
         pan_first: false,
+        changed: false,
     });
 
     frame_for_dialog(&mut state, &points);
@@ -629,6 +632,45 @@ fn a_zoom_out_request_keeps_a_zoom_the_scene_fits_at() {
 }
 
 #[test]
+fn a_typed_value_whose_change_stays_in_view_keeps_a_close_up() {
+    let (mut state, points) = dialog_over_box();
+    state.camera.set_orthographic(true);
+    let target = state.camera.target;
+    state.camera.zoom_at(0.2, target);
+    let near = Vec3::splat(0.5);
+    let changed = [near, -near];
+    state.fit_if_covered = Some(FitIfCovered {
+        covers: vec![],
+        zoom_out: true,
+        pan_first: true,
+        changed: true,
+        ..FitIfCovered::default()
+    });
+    assert!(!state
+        .camera
+        .screen_box(&points, bounds())
+        .unwrap()
+        .is_within(&bounds()));
+    let before = state.camera.clone();
+    let event = iced::Event::Mouse(iced::mouse::Event::CursorEntered);
+
+    fit_if_covered(
+        &mut state,
+        &event,
+        true,
+        |_| true,
+        &points,
+        &changed,
+        bounds(),
+    );
+    let start = iced::time::Instant::now();
+    state.animate_view(start);
+    state.animate_view(start + iced::time::Duration::from_secs(1));
+
+    assert_eq!(state.camera, before);
+}
+
+#[test]
 fn a_request_frames_a_scene_reaching_past_the_camera() {
     let (mut state, mut points) = dialog_over_box();
     for point in &mut points {
@@ -657,7 +699,7 @@ fn a_dialog_opened_during_a_turn_frames_once_it_ends() {
     state.orient(StandardView::Front.yaw_pitch(), false);
     let event = iced::Event::Mouse(iced::mouse::Event::CursorEntered);
 
-    fit_if_covered(&mut state, &event, true, |_| true, &points, bounds());
+    fit_if_covered(&mut state, &event, true, |_| true, &points, &[], bounds());
 
     assert!(state.fit_if_covered.is_some());
 }
