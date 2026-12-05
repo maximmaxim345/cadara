@@ -1050,7 +1050,9 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   Wide and Medium, else a bottom sheet in portrait and a side sheet on the
   left in landscape, with the floating buttons and the suggestion bar on
   its edge, and a dialog moving between these
-  places frames the scene again. On Phone a sketch has no sheet: a chip at
+  places frames the scene again. A window moving between these places
+  while no dialog shows pans the scene out from under the panels and the
+  suggestion bar like a dialog closing. On Phone a sketch has no sheet: a chip at
   the top left names it (`Sketch 1 on XY`, `workspace::Layout::chip`),
   carries a warning mark while its status block holds an error or a
   warning, shows the pick prompt under it and opens a popover with Plane,

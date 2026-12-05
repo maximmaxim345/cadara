@@ -518,7 +518,8 @@ pub struct DialogFrame<K> {
 impl<K: PartialEq> DialogFrame<K> {
     /// Notes the dialog `key` on screen and where `layout` places it, measuring a newly shown,
     /// moved, collapsed or expanded one again and framing beside it when `frames`, which is false
-    /// while no dialog shows.
+    /// while no dialog shows. While none shows, a window whose size class moves dialogs to another
+    /// place pans the scene out from under the panels like a dialog closing.
     pub fn show(
         &mut self,
         key: K,
@@ -536,7 +537,12 @@ impl<K: PartialEq> DialogFrame<K> {
         );
         let place = Some((std::mem::discriminant(&layout.dialog), collapsed));
         if key != self.shown || place != self.place {
-            self.closed = self.framing && !frames;
+            let resized = !frames
+                && !self.framing
+                && self
+                    .place
+                    .is_some_and(|(was, _)| Some(was) != place.map(|(now, _)| now));
+            self.closed = (self.framing && !frames) || resized;
             self.shown = key;
             self.place = place;
             self.pending = frames;

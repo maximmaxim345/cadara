@@ -622,7 +622,9 @@ switcher next to the panel button, on the Projects page too (5.6).
   cube and the area below it and its `View` button, framing takes the one
   where the scene, by the shape of its box seen from the camera's
   direction, shows largest next to the open dialog, also
-  beside or below a floating dialog.
+  beside or below a floating dialog. A window moving between floating
+  dialogs and sheets while no dialog shows pans the scene out from under
+  the panels and the suggestion bar, like a dialog closing.
 - The Joint sheet opens short down to Snap 2, so both snap fields show.
   Once both snaps are picked, the view moves only when the moved part
   reaches under a panel or out of the view: it pans the scene into the
