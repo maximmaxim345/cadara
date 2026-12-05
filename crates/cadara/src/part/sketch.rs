@@ -610,7 +610,13 @@ impl PartWorkspace {
                 &sketch, &picks,
             ))
             .collect();
-        Self::edit_sketch(cx, step_id, changes);
+        let mut deleted = sketch.clone();
+        for change in &changes {
+            deleted.apply_change(change.clone());
+        }
+        if deleted != sketch {
+            Self::edit_sketch(cx, step_id, changes);
+        }
     }
 
     /// Sketch mode messages: entering a sketch, its tools, the ruler and the constraint glyphs.
