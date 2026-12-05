@@ -304,14 +304,16 @@ impl BuildState {
         Ok(occurrence.frame_at(&snap.at, snap.on.as_ref())?)
     }
 
-    /// Whether a reference of `snap` resolves by its fingerprint to another subshape than its name.
+    /// Whether a reference of `snap` resolves by its fingerprint to another subshape than its
+    /// name, or was repaired after its name went.
     fn found_by_position(&self, snap: &Snap) -> bool {
         self.occurrence(snap.instance).is_some_and(|o| {
+            let names = &o.source.names;
             snap.at
                 .references()
                 .into_iter()
                 .chain(snap.on.as_ref())
-                .any(|r| o.source.names.found_by_fingerprint(r))
+                .any(|r| names.found_by_fingerprint(r) || names.repaired(r))
         })
     }
 

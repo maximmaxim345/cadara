@@ -644,6 +644,12 @@ impl NameRegistry {
             )
     }
 
+    /// Whether `r`'s name is gone and a repair by its neighbors or fingerprint still finds a subshape.
+    #[must_use]
+    pub fn repaired(&self, r: &TopoRef) -> bool {
+        self.resolve_or_twins(&r.name).is_empty() && self.repair(r).is_some()
+    }
+
     /// Repairs a reference whose name is gone, by its neighbors first, then by its fingerprint.
     fn repair(&self, r: &TopoRef) -> Option<&Shape> {
         let candidates = self.repair_candidates(r);

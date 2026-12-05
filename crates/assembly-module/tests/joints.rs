@@ -1038,13 +1038,13 @@ fn a_cylinder_end_stays_on_its_rim_when_the_extrude_turns_round() {
     assert_near(placed(&built, B, [0.5, 0.5, -3.0]), [0.5, 0.5, 3.0]);
 }
 
-/// The joint of a pin's bottom end into a through hole, built after `change` added step 3 to the
-/// pin the end was picked on.
-fn seated_after(change: impl FnOnce(&TopoRef) -> ModelingOperation) -> BuiltAssembly {
+/// The joint of the bottom end of a pin of `radius` onto a through hole's, built after `change`
+/// added step 3 to the pin the end was picked on.
+fn seated_after(radius: f64, change: impl FnOnce(&TopoRef) -> ModelingOperation) -> BuiltAssembly {
     let plate = plate_with_hole(ExtrudeExtent::ThroughAll);
     let mut pin = PersistentData::default();
-    post(&mut pin, 1, 0.2, 3.0);
-    let at = end_at(&pin.build(), 0.2, 0.0);
+    post(&mut pin, 1, radius, 3.0);
+    let at = end_at(&pin.build(), radius, 0.0);
     let SnapGeometry::CylinderEnd { rim, .. } = &at else {
         unreachable!("end_at makes a cylinder end")
     };
@@ -1055,20 +1055,38 @@ fn seated_after(change: impl FnOnce(&TopoRef) -> ModelingOperation) -> BuiltAsse
 }
 
 #[test]
-fn a_cylinder_end_follows_its_rim_to_where_a_later_fillet_starts() {
-    let built = seated_after(|rim| {
+fn a_fillet_over_a_cylinder_end_repairs_it_to_where_the_fillet_starts_and_warns() {
+    let built = seated_after(0.2, |rim| {
         ModelingOperation::Fillet(Fillet {
             radius: 0.1,
             target: FilletTarget::Edges(vec![rim.clone()]),
         })
     });
     assert!(built.joint_errors.is_empty(), "{:?}", built.joint_errors);
+    assert_eq!(built.joint_warnings, vec![(Uuid::from_u128(JOINT), 0)]);
     assert_near(placed(&built, B, [0.5, 0.5, 0.1]), [0.5, 0.5, 0.0]);
 }
 
 #[test]
+fn a_small_fillet_over_a_large_cylinder_end_loses_it() {
+    let built = seated_after(2.0, |rim| {
+        ModelingOperation::Fillet(Fillet {
+            radius: 0.05,
+            target: FilletTarget::Edges(vec![rim.clone()]),
+        })
+    });
+    assert_eq!(
+        built.joint_errors,
+        vec![(
+            Uuid::from_u128(JOINT),
+            JointError::Snap(SnapError::EdgeGone)
+        )]
+    );
+}
+
+#[test]
 fn a_cylinder_end_whose_rim_is_cut_away_names_the_joint() {
-    let built = seated_after(|_| {
+    let built = seated_after(0.2, |_| {
         ModelingOperation::Hole(Hole {
             plane: SketchPlane::World(Plane::XY),
             centers: vec![Point2D::new(0.5, 0.5)],
