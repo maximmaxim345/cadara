@@ -243,6 +243,7 @@ impl BuildState {
                 source,
                 placement: isometry(&instance.placement),
                 grounded: instance.grounded,
+                shown: false,
             }),
             Err(e) => self.instance_errors.push((instance.id, e)),
         }
@@ -454,7 +455,7 @@ impl BuildState {
             .collect();
         let mut shape = Compound::builder();
         let mut names = Vec::new();
-        for occurrence in &self.occurrences {
+        for occurrence in &mut self.occurrences {
             if hidden.is_some_and(|h| h.contains(&occurrence.id)) {
                 continue;
             }
@@ -462,6 +463,7 @@ impl BuildState {
                 Some((placed, placed_names)) => {
                     shape.add(&placed);
                     names.push(placed_names);
+                    occurrence.shown = true;
                 }
                 None => self
                     .instance_errors

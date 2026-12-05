@@ -57,6 +57,7 @@ impl Writer {
                 source: self.model(&occurrence.source),
                 placement: occurrence.placement,
                 grounded: occurrence.grounded,
+                shown: occurrence.shown,
             })
             .collect();
         let derived = model.derived.to_bytes().map(|bytes| {
@@ -209,6 +210,7 @@ impl Reader {
                     source: Arc::clone(self.model(placed.source)?),
                     placement: placed.placement,
                     grounded: placed.grounded,
+                    shown: placed.shown,
                 })
             })
             .collect::<Option<_>>()?;
@@ -303,6 +305,7 @@ struct PlacedSource {
     source: ModelIndex,
     placement: Isometry3<f64>,
     grounded: bool,
+    shown: bool,
 }
 
 #[derive(Debug, Serialize, Deserialize)]

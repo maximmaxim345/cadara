@@ -19,6 +19,8 @@ pub struct Occurrence {
     pub source: Arc<BuiltModel>,
     pub placement: Isometry3<f64>,
     pub grounded: bool,
+    /// Whether the shape of the model placing it holds it, false while hidden or when the kernel can't place it.
+    pub shown: bool,
 }
 
 /// Rotations about the X, Y and Z axes through the origin, then the translation.
