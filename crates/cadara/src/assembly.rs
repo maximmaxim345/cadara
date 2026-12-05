@@ -68,6 +68,8 @@ pub struct AssemblyWorkspace {
     number_target: Option<dialogs::Number>,
     /// The number whose dialog field has the focus, or takes it for a key typed into it.
     focused_number: Option<dialogs::Number>,
+    /// The number typed into since its field took the focus, whose Enter keeps the value.
+    typed_number: Option<dialogs::Number>,
     /// The field the newest draft undo step groups typing in, extended while it continues.
     batch: Option<dialogs::Batch>,
     /// Joint row under the pointer, whose snaps and parts show.
@@ -100,6 +102,7 @@ impl AssemblyWorkspace {
             shown_picks: Vec::new(),
             axis_chosen: false,
             numbers: BTreeMap::new(),
+            typed_number: None,
             number_target: None,
             focused_number: None,
             batch: None,

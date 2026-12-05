@@ -332,6 +332,7 @@ impl AssemblyWorkspace {
         self.numbers.clear();
         self.number_target = None;
         self.focused_number = None;
+        self.typed_number = None;
         self.batch = None;
         self.axis_chosen = false;
         self.deactivate_field(&cx.read());

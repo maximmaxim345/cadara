@@ -228,7 +228,7 @@ impl AssemblyWorkspace {
             .on_input(move |text| Message::Draft(DraftMessage::Number(number, text)))
             .on_focus(Message::Draft(DraftMessage::NumberFocused(number)))
             .on_blur(Message::Draft(DraftMessage::NumberBlurred(number)))
-            .on_submit(Message::Draft(DraftMessage::Accept))
+            .on_submit(Message::Draft(DraftMessage::Submit))
             .ready(self.focused_number.is_none() && self.typing_target(cx) == Some(number))
             .error(error)
             .into()
@@ -302,6 +302,7 @@ impl AssemblyWorkspace {
             _ => text,
         };
         self.focused_number = Some(number);
+        self.typed_number = Some(number);
         self.type_number(cx, number, text);
         cx.request(workspace::Request::ShowDialogInputs);
         let id = field_id(number);

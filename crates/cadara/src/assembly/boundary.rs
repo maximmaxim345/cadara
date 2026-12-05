@@ -79,6 +79,8 @@ pub enum DraftMessage {
     Number(Number, String),
     NumberFocused(Number),
     NumberBlurred(Number),
+    /// Enter in a number field: keeps a typed value, else accepts the dialog.
+    Submit,
     /// Tab outside widgets that take it.
     TabKey,
     /// A digit, `.` or `-` typed outside text fields.
@@ -234,12 +236,28 @@ impl AssemblyWorkspace {
         match message {
             DraftMessage::Accept => self.accept_draft(cx),
             DraftMessage::Cancel => self.cancel_draft(cx),
-            DraftMessage::Number(number, text) => self.type_number(cx, number, text),
-            DraftMessage::NumberFocused(number) => self.focused_number = Some(number),
+            DraftMessage::Number(number, text) => {
+                self.typed_number = Some(number);
+                self.type_number(cx, number, text);
+            }
+            DraftMessage::NumberFocused(number) => {
+                self.focused_number = Some(number);
+                self.typed_number = self.typed_number.filter(|n| *n == number);
+            }
             DraftMessage::NumberBlurred(number) => {
                 if self.focused_number == Some(number) {
                     self.focused_number = None;
                 }
+                self.typed_number = self.typed_number.filter(|n| *n != number);
+            }
+            DraftMessage::Submit => {
+                if self.typed_number.take().is_some() {
+                    self.focused_number = None;
+                    return iced::advanced::widget::operate(
+                        iced::advanced::widget::operation::focusable::unfocus(),
+                    );
+                }
+                self.accept_draft(cx);
             }
             DraftMessage::TabKey => return self.next_number(&cx.read()),
             DraftMessage::TypeKey(text) => return self.type_key(cx, text),
