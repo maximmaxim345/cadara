@@ -22,11 +22,9 @@ the fitting priority.
 
 - [ ] Trim/Extend do not drag-draw; a drag with them pans. Consider a
   swipe-to-trim gesture like the shape tools' drag-to-draw.
-- [ ] A sub-8px wiggle with a shape tool still counts as a click; very
+- [ ] A sub-4px wiggle with a shape tool still counts as a click; very
   small intended drags fall back to click-click.
 - [ ] Panel drag handles (mockups show movable floating panels).
 - [ ] Region picking on touchpads: region toggle requires a sub-4px
   press-release travel; consider a small tolerance bump if users report
   missed picks while zoomed out.
-- [ ] Cursor moves over floating panels still update viewport hover
-  highlights behind them (visual noise only, clicks are shielded).

@@ -1,6 +1,6 @@
 # Reference images
 
-Status: draft for review.
+Status: built (`ModelingOperation::ReferenceImage`).
 
 Scope: a photo or drawing placed on a plane of the document so the user can
 trace over it in a sketch (Fusion's Canvas). Placing it on an origin plane,
