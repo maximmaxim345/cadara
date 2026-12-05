@@ -392,6 +392,7 @@ impl PartWorkspace {
             ],
             (0, 1) if Self::circular_edge(cx, state) => vec![
                 Some(Candidate::Tool(StepKind::Fillet, "Fillet")),
+                Some(Candidate::Tool(StepKind::Chamfer, "Chamfer")),
                 Some(Candidate::Preset(
                     StepKind::Pattern,
                     Preset::Circular,

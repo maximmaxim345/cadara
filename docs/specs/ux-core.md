@@ -422,7 +422,7 @@ constraints) have their own checks.
 | Several flat faces | Extrude, Shell with these faces open, Measure (two faces) |
 | A curved face | Fillet its edges, Shell with this face open, Measure |
 | One straight edge | Fillet, Chamfer, Measure |
-| A circular edge | Fillet, Circular pattern around its axis, Measure |
+| A circular edge | Fillet, Chamfer, Circular pattern around its axis, Measure |
 | Several edges | Fillet, Chamfer |
 | A body (Parts row) | Move, Pattern, Hide |
 | Sketch regions (outside sketch mode) | Extrude, Revolve (when the sketch has a line), Edit sketch |
