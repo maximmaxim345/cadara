@@ -1235,7 +1235,9 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   from the name selects the value, so typing replaces it. A new row's
   fields read Name and Value. A plain number shows the unit the inputs
   reading it take, directly or through other parameters (mm when nothing
-  reads it, none when they disagree or take a count).
+  reads it, none when they disagree or take a count). The names sit in a
+  column as wide as the widest of them, at most 90 px, past which a name
+  ends in an ellipsis and its tip shows it whole.
 - The suggestion bar (`part/suggestions.rs`, `assembly/suggestions.rs`,
   `Panels::bar`) floats 16 px above the bottom, centred in the width right
   of the left column and, while one is open, a floating dialog, whatever

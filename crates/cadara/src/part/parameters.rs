@@ -16,6 +16,8 @@ use uuid::Uuid;
 
 const NAME_FIELD: &str = "parameter-name";
 const EXPRESSION_FIELD: &str = "parameter-expression";
+/// Widest the name column of the Parameters rows grows, past which names end in an ellipsis.
+const NAME_COLUMN_MAX: f32 = 90.0;
 
 /// A parameter row being typed.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -476,20 +478,38 @@ impl PartWorkspace {
         let mut rows = column![].spacing(2);
         let editing = self.params.edit.as_ref();
         let parameters = Self::persistent(cx).parameters();
-        for parameter in parameters {
+        let name_widths: Vec<f32> = parameters
+            .iter()
+            .map(|p| icara::text_width(&p.name, icara::theme::TEXT_ROW))
+            .collect();
+        let name_column = name_widths
+            .iter()
+            .copied()
+            .fold(0.0, f32::max)
+            .min(NAME_COLUMN_MAX);
+        for (parameter, name_width) in parameters.iter().zip(name_widths) {
             if let Some(edit) = editing.filter(|e| e.original.as_ref() == Some(&parameter.name)) {
                 rows = rows.push(Self::parameter_editor(cx, edit));
                 continue;
             }
             let name = parameter.name.clone();
+            let name_cell = container(icara::ellipsized(
+                parameter.name.clone(),
+                icara::theme::TEXT_ROW,
+                name_column,
+            ))
+            .width(name_column);
+            let name_cell: iced::Element<'_, Message> = if name_width > name_column {
+                icara::tooltip(name_cell, parameter.name.clone())
+            } else {
+                name_cell.into()
+            };
             let line = row![
-                text(parameter.name.clone())
-                    .size(icara::theme::TEXT_ROW)
-                    .width(iced::Length::FillPortion(2)),
+                name_cell,
                 icara::tap_area(
                     text(Self::parameter_expression_text(cx, parameter))
                         .size(icara::theme::TEXT_ROW)
-                        .width(iced::Length::FillPortion(3)),
+                        .width(iced::Length::Fill),
                 )
                 .on_press(Message::Params(ParamMessage::EditValue(name.clone())))
                 .interaction(iced::mouse::Interaction::Text),
@@ -498,9 +518,9 @@ impl PartWorkspace {
                 text(Self::parameter_value_text(cx, parameter).unwrap_or_default())
                     .size(icara::theme::TEXT_BODY)
                     .color(icara::theme::DISABLED_INK)
-                    .width(iced::Length::FillPortion(2)),
+                    .wrapping(text::Wrapping::None),
             )
-            .spacing(6)
+            .spacing(12)
             .align_y(iced::Alignment::Center);
             rows = rows.push(
                 icara::tree_row(

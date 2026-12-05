@@ -66,6 +66,7 @@ pub use card::{card, card_title, display_heading};
 pub use card_row::card_row;
 pub use dialog::{Dialog, DialogChip, SheetHeight};
 pub use dimension_line::dimension_line;
+pub use ellipsized::{ellipsized, text_width};
 pub use explorer::{empty_state, empty_state_with, file_row, thumbnail, FileRow, Landing, RowLead};
 pub use field::{checkbox, prompt_line, value_field};
 pub use finger_tap::finger_tap;

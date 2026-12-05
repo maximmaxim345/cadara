@@ -21,6 +21,26 @@ pub fn ellipsized<'a, Message: 'a>(
     })
 }
 
+/// Width of `content` on one line at `size` in the app's sans font.
+#[must_use]
+pub fn text_width(content: &str, size: f32) -> f32 {
+    Paragraph::with_text(text::Text {
+        content,
+        bounds: Size::INFINITE,
+        size: Pixels(size),
+        line_height: text::LineHeight::default(),
+        font: iced::Font {
+            family: crate::theme::SANS,
+            ..iced::Font::DEFAULT
+        },
+        align_x: text::Alignment::Default,
+        align_y: iced::alignment::Vertical::Top,
+        shaping: text::Shaping::default(),
+        wrapping: text::Wrapping::None,
+    })
+    .min_width()
+}
+
 struct Ellipsized {
     content: String,
     size: f32,
