@@ -413,3 +413,8 @@ fn polygon_project_builds_as_recorded() {
 fn sketch_settled_by_deleting_its_parameter_builds_as_recorded() {
     check("settled-sketch");
 }
+
+#[test]
+fn sketch_offsets_build_as_recorded() {
+    check("sketch-offset");
+}

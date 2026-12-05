@@ -395,9 +395,11 @@ message:
   A's final project, the example project a fresh
   library gets, a sweep along curves picked one by one out of order, a
   pin seated in its hole and a bushing on the pin by cylinder end snaps
-  (`pin-in-hole`), drilled holes of every type and extent (`holes`) and
+  (`pin-in-hole`), drilled holes of every type and extent (`holes`),
   a sketch length bound to a parameter that was changed and then deleted
-  with its value (`settled-sketch`), all in `tests/data/baselines/`, read
+  with its value (`settled-sketch`) and sketch offsets of a rectangle by
+  a parameter, a circle and a slot (`sketch-offset`), all in
+  `tests/data/baselines/`, read
   as Import reads them and build every step of every part (error, warnings,
   bodies, solids, faces, edges, vertices, volume, bounds) and every
   assembly's placements and joint errors and warnings as recorded, and tester A's Jar
