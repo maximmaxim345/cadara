@@ -16,6 +16,8 @@ pub const ROW_HEIGHT: f32 = 32.0;
 const ICON_SIZE: f32 = 18.0;
 /// Where the icon starts inside the row, which is also where the separator starts.
 const ICON_INSET: f32 = 6.0;
+/// Gap between a row's name and its note.
+const NOTE_GAP: f32 = 8.0;
 
 /// Visual state of a list row.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -124,18 +126,31 @@ fn row_content<'a, Message: Clone + 'a>(
             }
             label.into()
         }
-        NameCell::Noted(label, note) => row![
-            text(label)
-                .size(TEXT_ROW)
-                .color(ink)
-                .wrapping(text::Wrapping::None),
-            text(note)
-                .size(TEXT_SMALL)
-                .color(DISABLED_INK)
-                .wrapping(text::Wrapping::None),
-        ]
-        .spacing(8)
-        .align_y(iced::Alignment::Center)
+        NameCell::Noted(label, note) => iced::widget::responsive(move |room| {
+            let inked = |content: &str, size, color| {
+                container(crate::ellipsized(content, size, f32::INFINITY)).style(move |_| {
+                    container::Style {
+                        text_color: Some(color),
+                        ..container::Style::default()
+                    }
+                })
+            };
+            let cell = row![
+                inked(&label, TEXT_ROW, ink),
+                inked(&note, TEXT_SMALL, DISABLED_INK),
+            ]
+            .spacing(NOTE_GAP)
+            .align_y(iced::Alignment::Center);
+            let width = crate::text_width(&label, TEXT_ROW)
+                + NOTE_GAP
+                + crate::text_width(&note, TEXT_SMALL);
+            if width > room.width {
+                crate::tooltip(cell, format!("{label} {note}"))
+            } else {
+                cell.into()
+            }
+        })
+        .height(Length::Shrink)
         .into(),
         NameCell::Editor(editor) => editor,
     };

@@ -1144,7 +1144,8 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   it, eye, menu Rename, Move, Ground or Unground, Open, Move to own
   document for inline parts,
   Delete, double-click opens the source, inline parts noted "in this
-  assembly", inline parts no instance places greyed
+  assembly", a name and note too long for the row ending in an ellipsis
+  with a tip showing them whole, inline parts no instance places greyed
   with `Place`, and with one part placed and no dialog open a note under
   `+ Insert` that a second part joins them) and its joints in `Joints` (hover shows
   both snaps and outlines both parts, double-click edits, a press selects
