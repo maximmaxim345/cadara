@@ -19,7 +19,7 @@ const SNAP_MARKER_PX: f32 = 16.0;
 
 /// The model pick under the cursor that the pick mode accepts, regions
 /// winning over faces they are not behind.
-enum ModelHit {
+pub(super) enum ModelHit {
     Pick(PickHit),
     /// A face clicked in an edge field, standing for the edges bounding it.
     FaceEdges(TopoName, Vec<SelectedPick>),
@@ -31,7 +31,7 @@ enum ModelHit {
 }
 
 #[allow(clippy::too_many_lines)]
-fn model_hit(
+pub(super) fn model_hit(
     state: &ModelingViewportState,
     sketches: &[VisibleSketch],
     mesh: &RichMesh,

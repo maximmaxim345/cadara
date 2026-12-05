@@ -828,6 +828,7 @@ fn empty_at(
         sketch_empty_at(state, active_sketch, at, bounds)
     } else {
         pick_list::candidates(state, sketches, mesh, at, bounds).is_empty()
+            && super::model_picks::model_hit(state, sketches, mesh, at, bounds).is_none()
     }
 }
 

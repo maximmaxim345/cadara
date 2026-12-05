@@ -15,7 +15,9 @@ use modeling_workspace::viewport::camera::Camera;
 use modeling_workspace::viewport::gesture::BOX_HOLD;
 use modeling_workspace::viewport::scene_nodes::{RichMesh, UpdateStateNode};
 use modeling_workspace::viewport::sketch_overlay::SketchDrawData;
-use modeling_workspace::viewport::state::{DrawnPoints, ModelingViewportState};
+use modeling_workspace::viewport::state::{
+    DrawnPoints, ModelingViewportState, PickMode, PointPick,
+};
 use module::DataSection;
 use std::sync::Arc;
 use uuid::Uuid;
@@ -326,4 +328,21 @@ fn a_press_dragged_before_the_hold_fills_pans() {
     assert!(dragged.box_drag.is_none());
     assert_eq!(dragged.selected, picked.selected);
     assert_ne!(dragged.camera.target, picked.camera.target, "the drag pans");
+}
+
+#[test]
+fn a_held_press_on_a_face_a_points_field_takes_picks_it() {
+    let view = View::new();
+    let top = view.screen(Vec3::new(0.5, 0.5, 0.3));
+    let state = ModelingViewportState {
+        pick_mode: PickMode::Points,
+        ..view.state()
+    };
+    let held = view.run(state, &held_drag(top, top));
+    assert!(held.box_drag.is_none());
+    assert!(
+        matches!(held.picked_points.as_slice(), [PointPick::Face { .. }]),
+        "{:?}",
+        held.picked_points
+    );
 }
