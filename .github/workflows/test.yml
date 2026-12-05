@@ -29,6 +29,10 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
         with:
           toolchain: ${{ matrix.toolchain }}
+      - name: Install cargo-nextest
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest
       - name: Cache Cargo
         uses: actions/cache@v5
         with:
@@ -53,17 +57,25 @@ jobs:
       - name: Build
         run: cargo build --verbose --workspace --all-features
       - name: Run tests
-        run: cargo test --verbose --workspace --all-features -- --include-ignored
+        run: cargo nextest run --workspace --all-features --run-ignored all --profile ci
+      - name: Run doc tests
+        run: cargo test --workspace --doc --all-features
 
   test-wasm:
     runs-on: ubuntu-latest
+    env:
+      CC_wasm32_unknown_unknown: clang-22
+      CXX_wasm32_unknown_unknown: clang++-22
+      AR_wasm32_unknown_unknown: llvm-ar-22
     steps:
       - name: Checkout repository
         uses: actions/checkout@v6
       - name: Set up Rust
         uses: dtolnay/rust-toolchain@stable
-      - name: Install cargo-make
-        run: cargo install cargo-make
+      - name: Install cargo-make and wasm-pack
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-make,wasm-pack
       - name: Cache Cargo
         uses: actions/cache@v5
         with:
@@ -90,8 +102,6 @@ jobs:
           chmod +x llvm.sh
           sudo ./llvm.sh 22 all
       - name: Run WASM tests
-        env:
-          CC_wasm32_unknown_unknown: clang-22
-          CXX_wasm32_unknown_unknown: clang++-22
-          AR_wasm32_unknown_unknown: llvm-ar-22
         run: cargo make test-wasm
+      - name: Build the web app
+        run: cargo make build-wasm-dev
