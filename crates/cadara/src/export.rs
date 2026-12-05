@@ -60,6 +60,9 @@ pub enum ExportError {
     Failed,
     #[error("Writing the file failed: {0}")]
     Write(#[from] std::io::Error),
+    #[cfg(target_arch = "wasm32")]
+    #[error(transparent)]
+    Download(#[from] crate::ui::download::DownloadError),
 }
 
 /// `products` as one product: the only one, else an assembly named `name` holding them.
@@ -248,7 +251,7 @@ pub(crate) fn save(
     #[cfg(target_arch = "wasm32")]
     {
         let bytes = bytes(product, choices)?;
-        crate::ui::download::offer(&file_name, &bytes);
+        crate::ui::download::offer(&file_name, &bytes)?;
         Ok(Some(file_name))
     }
 }

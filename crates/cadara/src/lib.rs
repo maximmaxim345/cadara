@@ -387,7 +387,9 @@ impl App {
             #[cfg(target_arch = "wasm32")]
             Message::ProjectArchived(file_name, archived, missing) => {
                 if let Some(bytes) = self.finish_export(archived, missing) {
-                    ui::download::offer(&file_name, &bytes);
+                    if let Err(e) = ui::download::offer(&file_name, &bytes) {
+                        self.report_file_error(format!("Export failed. {e}"));
+                    }
                 }
             }
             #[cfg(debug_driver)]
