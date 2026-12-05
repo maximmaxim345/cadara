@@ -375,3 +375,8 @@ fn tester_a_jar_keeps_its_numbered_names() {
 fn example_project_builds_as_recorded() {
     check("example");
 }
+
+#[test]
+fn sweep_along_single_curves_builds_as_recorded() {
+    check("sweep-chain");
+}
