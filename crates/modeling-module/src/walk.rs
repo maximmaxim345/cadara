@@ -1,6 +1,6 @@
 use crate::body::PartId;
 use crate::built_model::{BuiltModel, ToolPreview};
-use crate::inputs::{NoProject, ProjectInputs};
+use crate::inputs::{NoProject, ProjectInputs, WalkedStep};
 use crate::operation::sketch::{Point2D, ResolvedFrame, Sketch, SketchRegion};
 use crate::operation::ModelingOperation;
 use crate::persistent_data::{ModelingTransaction, PersistentData, Step};
@@ -159,14 +159,22 @@ impl PersistentData {
         state.preview_step = plan.preview;
         state.handle_drag = plan.handle_drag;
         let resolved: Vec<_> = plan.steps.iter().map(|(s, _)| self.resolved(s)).collect();
+        let mut before = 0;
         let planned: Vec<cache::Planned<'_, '_>> = plan
             .steps
             .iter()
             .zip(&resolved)
-            .map(|((step, role), resolved)| cache::Planned {
-                step: resolved,
-                role: *role,
-                previewed: (plan.preview == Some(step.id)).then_some(plan.handle_drag),
+            .map(|((step, role), resolved)| {
+                let walked = WalkedStep::after(before, &resolved.0);
+                if *role == Role::Apply {
+                    before = walked.values;
+                }
+                cache::Planned {
+                    step: resolved,
+                    role: *role,
+                    previewed: (plan.preview == Some(step.id)).then_some(plan.handle_drag),
+                    walked,
+                }
             })
             .collect();
         let mut links = cache.map_or_else(Vec::new, |cache| {
@@ -175,7 +183,7 @@ impl PersistentData {
         for planned in &planned[links.len()..] {
             match planned.role {
                 Role::Apply => {
-                    state.apply(planned.step);
+                    state.apply(planned.step, planned.walked);
                     if cache.is_some() {
                         links.push(cache::Link::after(planned, &state, &recorder));
                     }
@@ -183,7 +191,7 @@ impl PersistentData {
                 Role::Trial => {
                     // Builds the hidden draft aside so its failure still reaches the dialog.
                     let mut trial = state.clone();
-                    trial.apply(planned.step);
+                    trial.apply(planned.step, planned.walked);
                     state.errors = trial.errors;
                     state.warnings = trial.warnings;
                 }
@@ -614,12 +622,18 @@ impl<'a> WalkState<'a> {
     }
 
     /// Applies `step`, failing it with `error` but still walking a failed sketch so it stays visible.
-    fn apply(&mut self, resolved: &(Cow<'_, Step>, Option<InputError>)) {
+    fn apply(&mut self, resolved: &(Cow<'_, Step>, Option<InputError>), walked: WalkedStep) {
         let step = &resolved.0;
         if !self.check(resolved) {
             self.snapshots.push((step.id, self.body.clone()));
             return;
         }
+        if let Some(halt) = self.sources.halted(walked) {
+            self.fail(step.id, halt);
+            self.snapshots.push((step.id, self.body.clone()));
+            return;
+        }
+        self.sources.walking(walked);
         let before = self.body.clone();
         let failed_before = self.errors.len();
         match &step.operation {

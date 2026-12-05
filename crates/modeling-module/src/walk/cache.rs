@@ -104,6 +104,14 @@ impl ProjectInputs for Recorder<'_> {
     fn now(&self) -> web_time::Instant {
         self.inner.now()
     }
+
+    fn walking(&self, step: crate::inputs::WalkedStep) {
+        self.inner.walking(step);
+    }
+
+    fn halted(&self, step: crate::inputs::WalkedStep) -> Option<crate::inputs::Halt> {
+        self.inner.halted(step)
+    }
 }
 
 /// One planned step with its inputs as the walk reads them.
@@ -111,6 +119,7 @@ pub(super) struct Planned<'p, 's> {
     pub(super) step: &'p (Cow<'s, Step>, Option<InputError>),
     pub(super) role: Role,
     pub(super) previewed: Option<bool>,
+    pub(super) walked: crate::inputs::WalkedStep,
 }
 
 impl WalkCache {

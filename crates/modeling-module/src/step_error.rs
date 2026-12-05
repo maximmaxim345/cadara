@@ -58,6 +58,8 @@ pub enum WalkError {
     Move(#[from] MoveError),
     #[error(transparent)]
     Import(#[from] ImportError),
+    #[error(transparent)]
+    Halted(#[from] crate::inputs::Halt),
     /// A sketch the step builds from failed, so it gave nothing to build from.
     #[error("{input} failed, so {step} can't build.")]
     InputFailed {
