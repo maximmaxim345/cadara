@@ -471,7 +471,10 @@ impl AssemblyWorkspace {
         cx: &mut Cx<'_>,
         message: RowMessage,
     ) -> iced::Task<Message> {
-        self.menu = None;
+        // The pointer leaves a Joints row on its way into the row's menu.
+        if !matches!(message, RowMessage::HoverJoint(_)) {
+            self.menu = None;
+        }
         let editable = Self::draft(&cx.read()).is_none();
         match message {
             RowMessage::Select(id) => {
