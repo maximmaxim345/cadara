@@ -10,7 +10,7 @@ use modeling_module::operation::{ModelingChange, ModelingOperation};
 use modeling_module::persistent_data::{
     BuiltModel, ModelingTransaction, PersistentData, Step, WalkCache,
 };
-use modeling_module::session_data::{Draft, DraftOrigin, SessionData};
+use modeling_module::session_data::{Draft, DraftOrigin, Rollback, SessionData};
 use module::DataSection;
 use occara::shape::Shape;
 use std::cell::Cell;
@@ -62,6 +62,26 @@ fn a_walk_resumed_before_its_last_step_shares_no_face_with_the_last_model() {
             .shape
             .faces()
             .all(|old| !Shape::from_face(&old).is_same(&face)));
+    }
+}
+
+#[test]
+fn a_walk_ending_inside_the_cached_steps_shares_no_edge_with_the_last_model() {
+    let pd = three_cubes();
+    let cache = WalkCache::default();
+    let last = pd.build_cached(&NoProject, &cache.walk());
+    let session = SessionData {
+        rollback: Rollback::After(Uuid::from_u128(4)),
+        ..SessionData::default()
+    };
+    let rolled_back = pd.build_shown_cached(session.shown(), &NoProject, &cache.walk());
+    assert_eq!(rolled_back.bodies.len(), 2);
+    for edge in rolled_back.shape.edges() {
+        let edge = Shape::from_edge(&edge);
+        assert!(last
+            .shape
+            .edges()
+            .all(|old| !Shape::from_edge(&old).is_same(&edge)));
     }
 }
 

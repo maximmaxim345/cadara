@@ -154,11 +154,13 @@ impl WalkCache {
             })
             .count();
         let links = chain.links[..shared].to_vec();
+        // A walk ending inside the chain shares edges with later models already shown, which meshing this one would write into.
+        let copy = shared < planned.len() || shared < chain.links.len();
         drop(chain);
         if let Some(last) = links.last() {
             let fresh = state.clone();
             state.restore(&last.after);
-            if shared < planned.len() && !state.copy_shapes() {
+            if copy && !state.copy_shapes() {
                 *state = fresh;
                 return Vec::new();
             }
