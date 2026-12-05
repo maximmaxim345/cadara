@@ -31,7 +31,7 @@ use modeling_module::topo::name::SubshapeKind;
 use modeling_workspace::viewport::constrain::{self, Fit};
 use modeling_workspace::viewport::plane_pick::PlaneCandidate;
 use modeling_workspace::viewport::sketch_mode::SketchPick;
-use modeling_workspace::viewport::state::{ModelingViewportState, SelectedPick};
+use modeling_workspace::viewport::state::{ModelingViewportState, PointPick, SelectedPick};
 use occara::shape::Shape;
 use sketch_solver::{ConstraintState, SolveStatus};
 use std::sync::{Arc, Weak};
@@ -356,13 +356,17 @@ impl PartWorkspace {
             let (label, candidates) = sketch_candidates(&sketch, &state.sketch_selection, used);
             return Some((label, candidates));
         }
-        let picked = !state.selected.is_empty() || !state.picked_regions.is_empty();
+        let sketch_picks = !state.picked_curves.is_empty() || !state.picked_points.is_empty();
+        let picked = !state.selected.is_empty() || !state.picked_regions.is_empty() || sketch_picks;
         if !picked {
             return Some(self.unpicked_candidates(cx, state));
         }
         let label = describe(state, false)?;
         if !state.picked_regions.is_empty() {
             return Some((label, region_candidates(cx, state)));
+        }
+        if state.selected.is_empty() {
+            return Some((label, curve_candidates(state)));
         }
         let faces: Vec<&SelectedPick> = state
             .selected
@@ -753,6 +757,24 @@ fn region_candidates(cx: &ViewCx<'_>, state: &ModelingViewportState) -> Vec<Cand
                 Icon::Revolve,
             ));
         }
+        candidates.push(Candidate::Edit(sketch, "Edit sketch", Icon::Sketch));
+    }
+    candidates
+}
+
+/// Hole and Edit sketch for picked sketch curves and points.
+fn curve_candidates(state: &ModelingViewportState) -> Vec<Candidate> {
+    let mut sketches = state
+        .picked_curves
+        .iter()
+        .map(|(sketch, _)| Some(*sketch))
+        .chain(state.picked_points.iter().map(|p| match p {
+            PointPick::Sketch { sketch, .. } => Some(*sketch),
+            PointPick::Face { .. } => None,
+        }));
+    let first = sketches.next().flatten();
+    let mut candidates = vec![Candidate::Tool(StepKind::Hole, "Hole")];
+    if let Some(sketch) = first.filter(|first| sketches.all(|s| s == Some(*first))) {
         candidates.push(Candidate::Edit(sketch, "Edit sketch", Icon::Sketch));
     }
     candidates
