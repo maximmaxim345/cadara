@@ -596,6 +596,35 @@ fn ribs_drawn_on_a_projected_edge_fill_alone() {
 }
 
 #[test]
+fn drawn_lines_closed_by_a_projected_edge_fill_alone() {
+    let shown = shown_face_sketch(
+        vec![
+            (60, 0.2, 0.0),
+            (61, 0.2, 0.3),
+            (62, 0.6, 0.3),
+            (63, 0.6, 0.0),
+        ],
+        [(60, 61), (61, 62), (62, 63)]
+            .into_iter()
+            .enumerate()
+            .map(|(i, (start, end))| {
+                (
+                    80 + i as u128,
+                    SketchEntity::Line {
+                        start: id(start),
+                        end: id(end),
+                    },
+                )
+            })
+            .collect(),
+    );
+    let profile = build_profile(id(SKETCH), &shown);
+    let filled = profile.drawn_filled_regions(&shown);
+    assert_eq!(filled.len(), 1, "the drawn U and the edge closing it");
+    assert!(filled[0].probe.x > 0.2 && filled[0].probe.x < 0.6 && filled[0].probe.y < 0.3);
+}
+
+#[test]
 fn a_drawn_rectangle_around_a_projected_face_fills_whole() {
     let shown = face_with_polygons(&[&[(-0.5, -0.5), (1.5, -0.5), (1.5, 1.5), (-0.5, 1.5)]]);
     let profile = build_profile(id(SKETCH), &shown);

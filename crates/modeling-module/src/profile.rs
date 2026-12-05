@@ -979,12 +979,34 @@ impl Profile {
             .collect()
     }
 
-    /// The regions of `sketch` lying in a filled region of its drawn curves alone, or every filled region when those close none.
+    /// The regions of `sketch` lying in a filled region of its drawn curves, or every filled region when those close none.
+    ///
+    /// A projected piece counts as drawn when both its ends are ends of drawn curves, so it closes them.
     #[must_use]
     pub fn drawn_filled_regions(&self, sketch: &Sketch) -> Vec<&ProfileRegion> {
-        let mut drawn = sketch.clone();
-        drawn.entities.retain(|(id, _)| !sketch.is_projected(*id));
-        let drawn_profile = build_profile(Uuid::nil(), &drawn);
+        let drawn = |id: Uuid| !sketch.construction.contains(&id) && !sketch.is_projected(id);
+        let ends: Vec<Point2D> = sketch
+            .entities
+            .iter()
+            .filter(|(id, _)| drawn(*id))
+            .filter_map(|(_, entity)| entity_geom(sketch, entity))
+            .filter(|geom| !geom.is_full_circle())
+            .flat_map(|geom| [geom.point_at(0.0), geom.point_at(geom.param_end())])
+            .collect();
+        let drawn_end = |p: Point2D| ends.iter().any(|end| end.distance(p) < POINT_TOLERANCE);
+        let fragments: Vec<CurveFragment> = self
+            .fragments
+            .iter()
+            .filter(|fragment| {
+                let (start, end) = fragment.curve.ends();
+                drawn(fragment.key.entity)
+                    || self.tracing(sketch, &fragment.key).into_iter().any(drawn)
+                    || (drawn_end(start) && drawn_end(end))
+            })
+            .cloned()
+            .collect();
+        let regions = assemble_regions(Uuid::nil(), &fragments);
+        let drawn_profile = Self { fragments, regions };
         let drawn_filled = drawn_profile.filled_regions();
         if drawn_filled.is_empty() {
             return self.filled_regions();
