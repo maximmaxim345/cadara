@@ -10,6 +10,7 @@ use modeling_module::persistent_data::BuiltModel;
 use modeling_module::persistent_data::{Create, ModelingTransaction, PersistentData};
 use modeling_module::profile::build_profile;
 use modeling_module::profile::RegionRef;
+use modeling_module::session_data::Rollback;
 use modeling_module::step_error::{ProfileError, ProfileFeature, WalkError};
 use modeling_module::topo::name::{RefSelector, TopoRef};
 use modeling_module::topo::registry::NameRegistry;
@@ -19,7 +20,7 @@ use std::f64::consts::PI;
 use uuid::Uuid;
 
 mod common;
-use common::rect_sketch;
+use common::{rect_sketch, saved_part_at};
 
 fn pt(x: f64, y: f64) -> SketchPoint {
     SketchPoint {
@@ -954,4 +955,34 @@ fn a_slot_joined_by_tangent_arcs_does_not_warn() {
         ..Sketch::default()
     };
     assert_eq!(sketch_warnings(slot), Vec::<String>::new());
+}
+
+/// Tester D's enclosure of the bench of 2026-12-05 as it was after the change at Lamport time `as_of`, built up to step `name`.
+fn bench_enclosure(as_of: u64, name: &str) -> (Uuid, BuiltModel) {
+    let pd = saved_part_at(
+        include_bytes!("data/bench-tester-d.log"),
+        "Enclosure",
+        as_of,
+    );
+    let step = pd
+        .steps()
+        .iter()
+        .find(|s| s.name == name)
+        .unwrap_or_else(|| panic!("the enclosure has {name}"))
+        .id;
+    (step, pd.build_until(Rollback::After(step)))
+}
+
+#[test]
+fn a_lip_region_whose_probe_a_longer_box_moved_stays_the_lip() {
+    // L went from 90 to 100, so the lip outline crosses the projected rim and the lip's stored probe lies in the opening.
+    let (lip, built) = bench_enclosure(35, "Extrude 2");
+    assert_eq!(built.shape.solids().len(), 1, "{:?}", built.warnings);
+    assert!(
+        built
+            .warnings
+            .iter()
+            .any(|w| w.step == lip && w.pick_again.is_some()),
+        "the changed lip region still warns"
+    );
 }

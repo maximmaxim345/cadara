@@ -932,12 +932,22 @@ impl Profile {
         if let Some(exact) = self.regions.iter().find(|reg| reg.key == r.key) {
             return vec![exact];
         }
-        let start = self.region_containing(r.probe).or_else(|| {
-            best_boundary_overlap(
+        let kept = |reg: &ProfileRegion| {
+            reg.key
+                .boundary
+                .iter()
+                .filter(|k| r.boundary.contains(k))
+                .count()
+        };
+        // A probe moved out of its region by changed geometry lands where few of the stored walls are.
+        let start = match self.region_containing(r.probe) {
+            Some(region) if 2 * kept(region) >= r.boundary.len() => Some(region),
+            probed => best_boundary_overlap(
                 self.regions.iter().map(|reg| (&reg.key.boundary, reg)),
                 &r.boundary,
             )
-        });
+            .or(probed),
+        };
         let Some(start) = start else {
             return Vec::new();
         };
