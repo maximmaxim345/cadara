@@ -936,8 +936,8 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   document for inline parts,
   Delete, double-click opens the source, inline parts noted "in this
   assembly", inline parts no instance places greyed
-  with `Place`, and with one part placed a note under `+ Insert` that a
-  second part joins them) and its joints in `Joints` (hover shows
+  with `Place`, and with one part placed and no dialog open a note under
+  `+ Insert` that a second part joins them) and its joints in `Joints` (hover shows
   both snaps and outlines both parts, double-click edits, a press selects
   the row until a press outside the rows, a view selection or Esc, and
   Delete then deletes the joint as one undo step). An instance not renamed shows its source's

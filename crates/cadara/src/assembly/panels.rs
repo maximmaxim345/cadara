@@ -217,7 +217,7 @@ impl AssemblyWorkspace {
                 .is_none()
                 .then_some(Message::Picker(super::boundary::PickerMessage::Open(None))),
         ));
-        if Self::assembly(cx).instances().len() == 1 {
+        if Self::assembly(cx).instances().len() == 1 && Self::draft(cx).is_none() {
             rows = rows.push(
                 container(
                     text("Insert a second part to join them")
