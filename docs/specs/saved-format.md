@@ -363,8 +363,9 @@ promise covers more than the bytes:
   one whose subshape no longer matches its stored fingerprint takes the one
   subshape numbered alike that does, warning that it was repaired.
 - The camera of `SavedView`: yaw, pitch and roll turn as `Camera::front`
-  does, and `distance` is the perspective distance at `camera::FOV` that
-  shows as much as the orthographic view.
+  does, and `distance` is the perspective distance at a 60 degree
+  vertical lens (`camera::SAVED_FOV`), whatever lens the view draws with,
+  that shows as much as the orthographic view.
 - Numbers: a value written reads back bit for bit, which `serde_json`
   does only with its `float_roundtrip` feature.
 
@@ -413,6 +414,8 @@ message:
   change leaves them out.
 - `crates/project/tests/float_round_trip.rs`: numbers read back bit for
   bit.
+- `crates/modeling-workspace/tests/camera.rs`: a saved view shows as much
+  at its target as a 60 degree lens did and saves back alike.
 - `crates/modeling-module/tests/old_names.rs` and
   `crates/modeling-workspace/tests/twin_selection.rs`: names saved before
   twins had their own still resolve as they did.
