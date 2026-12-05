@@ -4,13 +4,15 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-CADara is an early-stage parametric CAD application built with Rust, OpenCASCADE, iced, and wgpu. The project uses a modular architecture with:
+CADara is an early-stage parametric CAD application built with Rust, OpenCASCADE, iced, and wgpu. It runs natively and in the browser. The project uses a modular architecture with:
 
 - **Projects**: Containers for documents with version control
 - **Documents**: Collections of data, with a primary data whose module sets the document's kind (Part, Assembly)
 - **Data**: Described by modules, defining their structure and operations
 - **Modules**: Define data structures and operations (see `module` trait)
 - **Workspaces**: Used to "open" and work with data, providing associated tools (for modifying data) and viewport plugins (for UI/visualization)
+
+What the app does for the user is specified in `docs/specs/` (see "Where behaviour is specified" below). When implementing features, verify against the actual code in `crates/`, not design documents.
 
 ## Build System & Commands
 
@@ -26,36 +28,26 @@ Includes everything in `verify` plus slower tests (e.g., comparing Rust vs C++ m
 
 ### Essential Commands
 
-**Individual verification tasks:**
 ```bash
+# Individual verification tasks
 cargo make run-tests          # Run tests with nextest
 cargo make lint               # Run clippy with -D warnings
 cargo make docs               # Generate docs with warnings as errors
 cargo make spell-check        # Run typos checker
-```
-
-**Native Development:**
-```bash
+# Single tests
+cargo nextest run -p <crate-name> <test-name>
+cargo nextest run -p computegraph test_basic_node
+# Native development
 cargo run -p cadara           # Run the main application (opens GUI window)
 cargo build --release         # Build release version
-```
-
-**WASM Development:**
-```bash
+# WASM development
 cargo make dev                # Build WASM (dev) and start server on :8080
 cargo make debug              # Build WASM with debug info and serve
 cargo make build-wasm-dev     # Build WASM target only (development)
 cargo make test-wasm          # Run WASM-specific tests
 ```
 
-WASM support is now functional with full testing enabled. Tests run in both native and WASM contexts. Only run `cargo make test-wasm` if specifically requested or when working on WASM-related changes.
-
-### Running Single Tests
-
-```bash
-cargo nextest run -p <crate-name> <test-name>
-cargo nextest run -p computegraph test_basic_node
-```
+Tests run in both native and WASM contexts. Only run `cargo make test-wasm` if specifically requested or when working on WASM-related changes.
 
 ## GUI Debugging: Drive the Real App
 
@@ -69,62 +61,12 @@ Native builds with debug assertions compile the driver, so
 builds do not. `--features debug-driver` adds it to a native release build
 for measuring (`cargo build --release -p cadara --features debug-driver`).
 
-### Protocol
-
-Launch with `CADARA_DEBUG_DRIVER=<path>` pointing at a command file. Every
-20 ms tick the app reads the file, deletes it, and executes its lines in file
-order (lines after `ui*` or `key` lines wait a tick for their replay, and
-`shot`, `dump` and `meshdump` wait a tick after other lines, so they see
-those lines drawn):
-
-- `move X Y` / `press` / `release` / `rpress` / `rrelease` - synthetic mouse
-  events in window-logical coordinates, injected through the same pipeline as
-  real input. These reach ONLY the viewport, never iced widgets, and count
-  as the last pointer input like `touch` does
-- `uimove X Y` / `uipress` / `uirelease` / `uirpress` / `uirrelease` /
-  `uiscroll DY` - synthetic mouse events replayed into the whole widget
-  tree, so real buttons, pills, text inputs, and context menus are clickable
-  (use these to test UI controls end to end)
-- `key NAME [cmd|ctrl|shift]...` - key press (`Escape`, `Delete`,
-  `Backspace`, `Enter`, or a character, e.g. `key f`) replayed into the
-  whole widget tree, then to the app's shortcuts when no widget captured it
-- `hold [cmd|ctrl|shift]...` - holds these modifiers for the viewport and
-  the widget tree until the next `hold` (`hold` alone lets go), so a
-  `press`, `move` or `release` runs with them held
-- `scroll DY` - wheel scroll (zoom)
-- `pixelscroll DX DY [ctrl|shift]` - pixel scroll in physical pixels, as
-  a touchpad sends, with the modifiers held for it
-- `touch ID down|move|up|lost [X Y]` - synthetic fingers in
-  window-logical coordinates, viewport only like `press`. `uitouch` takes
-  the same arguments and replays into the whole widget tree (taps need
-  `down` and `up` in one file, a press held 0.5 s is a long press)
-- `pinch M` (macOS) - a native touchpad pinch of magnification M
-- `resize W H` - resize the window to W x H logical pixels
-- `shot PATH` - write a screenshot as raw RGBA (`u32le width, u32le height,
-  pixels`), taken via `iced::window::screenshot`
-- `dump` - log the data of the tab on screen and its kind, pick/selection
-  state (`active_field`, `pick_mode`, selection count) and the open draft's
-  undo and redo depth at ERROR level
-- `meshdump` - log the pickable faces and edges of the current document, and
-  the unnamed edges it draws but never picks, at ERROR level
-- `msg NAME` - dispatch an application message by name, e.g. `msg add:sketch`,
-  `msg plane:xy`, `msg tool:rect`, `msg value:10`, `msg finish`, `msg undo`.
-  Every message, by area, is listed in `docs/debug-driver.md`
-
-Write commands atomically (write to a temp file, then `mv` onto the command
-path), then poll until the file disappears plus ~0.3 s for the tick to apply.
-
-### Typical session
-
-The app starts on the Projects page and autosaves every opened project into
-its folder in the projects root (`<name>/project.log`). Always point
-`CADARA_PROJECTS_DIR` at a scratch folder so debug sessions never write
-into the user's `~/CADara`. An empty projects folder starts with the
-example project `Examples` (`ui::example`, `docs/specs/projects.md`), so
-a fresh scratch folder lists one project. `msg save` forces
-pending changes to disk. Set `CADARA_BACKGROUND=1` alongside the driver to
-keep the window hidden, so the app never takes focus from the user. It still
-renders, `shot` still captures real pixels, and all driver input still works.
+Launch with `CADARA_DEBUG_DRIVER=<path>` pointing at a command file the app
+reads and deletes every 20 ms tick. Always set `CADARA_PROJECTS_DIR` to a
+scratch folder so debug sessions never write into the user's `~/CADara`, and
+`CADARA_BACKGROUND=1` to keep the window hidden, so the app never takes focus
+from the user (`shot` still captures real pixels). Write each command file
+atomically (write a temp file, then `mv` it onto the command path).
 
 ```bash
 S=/tmp/cadara-debug
@@ -134,23 +76,12 @@ CADARA_DEBUG_DRIVER="$S/cmds" CADARA_PROJECTS_DIR="$S/projects" CADARA_BACKGROUN
 sleep 4
 printf 'msg newproject:Personal\nmsg newdoc\n' > "$S/c.tmp" && mv "$S/c.tmp" "$S/cmds"
 sleep 0.6
-printf 'msg add:sketch\nmsg plane:xy\nmsg tool:rect\n' > "$S/c.tmp" && mv "$S/c.tmp" "$S/cmds"
-sleep 0.6
-printf 'move 450 350\npress\nrelease\n' > "$S/c.tmp" && mv "$S/c.tmp" "$S/cmds"
-sleep 0.6
-printf 'move 600 450\npress\nrelease\n' > "$S/c.tmp" && mv "$S/c.tmp" "$S/cmds"
-sleep 0.6
 printf 'shot %s/shot.raw\n' "$S" > "$S/c.tmp" && mv "$S/c.tmp" "$S/cmds"
 ```
 
-`msg newdoc` creates and opens a Part, `msg newassembly` an Assembly.
-Sketches are drafts: `msg add:sketch` asks for a plane, and `msg finish`
-accepts the sketch and leaves sketch editing, so draw before it. The
-rectangle tool takes two clicks (or one drag), one per corner.
-
-Convert the raw screenshot to PNG with stdlib-only Python (read `w`/`h` from
-the 8-byte header, wrap rows with filter byte 0, zlib-compress into a minimal
-IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
+The command lines (mouse, `ui*` widget input, keys, touch, `shot`, `dump`,
+`meshdump`, `msg NAME`), a longer session, how to turn a raw shot into a PNG
+and every `msg` name by area are in `docs/debug-driver.md`.
 
 ### Lessons that cost real debugging time
 
@@ -164,7 +95,8 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   as a click, more as a camera drag.
 - A blank or unchanged screenshot is a finding, not a failure to test. Compare
   against what the change should look like.
-- Kill leftover instances before relaunching: `pkill -f target/debug/cadara`.
+- Stop the instance you started by its pid (`kill $PID` of the launch), not
+  by name, since another session may run its own instance.
 - A model build that takes longer than a frame runs on its own thread, on
   the web every build in a Web Worker (`crates/cadara/src/builds.rs`,
   `crates/cadara/src/worker.rs`, `docs/specs/background-rebuild.md`) while
@@ -174,74 +106,50 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   draw their mesh, also in the same command file (at most 5 s,
   `docs/debug-driver.md`).
 
-### Where behaviour is specified
-
-User-facing behaviour lives in `docs/specs/`, not here.
-
 ## Architecture
+
+A fuller description of how the crates fit together is in `docs/architecture.md`.
+`docs/architecture.md` describes the structure, flows, rules and debts of the code, not its sizes. A change that moves a responsibility, adds a crate, a cache or a flow between components, or settles one of its debts updates it in the same PR.
 
 ### Workspace Structure
 
 The project is organized as a Cargo workspace with the following key crates:
 
-- **`cadara`**: Main iced application, integrates all components, runs update loop.
-  The shell (window, Projects page, tabs, header and history group, title
-  box, autosave, recovery file, thumbnails, import and export, debug driver)
-  lives in `crates/cadara/src/*.rs`, the Part workspace in
-  `crates/cadara/src/part.rs` and `crates/cadara/src/part/`, the Assembly
-  workspace in `crates/cadara/src/assembly.rs` and
-  `crates/cadara/src/assembly/`, and `crates/cadara/src/workspaces.rs` maps
-  a module to its kind and dispatches to the workspace of a tab
+- **`cadara`**: Main iced application, integrates all components, runs update loop. The shell (window, Projects page, tabs, header and history group, title box, autosave, recovery file, thumbnails, import and export, debug driver) lives in `crates/cadara/src/*.rs`, the Part workspace in `crates/cadara/src/part.rs` and `crates/cadara/src/part/`, the Assembly workspace in `crates/cadara/src/assembly.rs` and `crates/cadara/src/assembly/`, Section and Measure, which both workspaces share, in `crates/cadara/src/analysis.rs`, and `crates/cadara/src/workspaces.rs` maps a module to its kind and dispatches to the workspace of a tab
 - **`opencascade-sys`**: Low-level FFI bindings to OpenCASCADE C++ library
 - **`occara`**: High-level safe Rust API wrapping OpenCASCADE for B-Rep operations
   - `geom` module: Points, Vectors, Directions, Surfaces, Curves
   - `shape` module: Edges, Wires, Faces, Solids, boolean operations (fuse, fillet, extrude, shell, etc.)
-- **`computegraph`**: Core computation DAG framework with caching (powers viewport)
+- **`computegraph`** (with `computegraph_macros`): Core computation DAG framework with caching (powers viewport)
 - **`viewport`**: Rendering and scene graph system using plugins and compute graphs
 - **`module`**: Module system trait definitions for document data sections and transactions
 - **`project`**: Project, document, and data management with change tracking and undo/redo
-- **`workspace`**: The `Workspace` trait between the shell and a workspace,
-  with its `Context`, `ViewContext`, `Request`, `Panels`, `History` and `Embedding`
+- **`workspace`**: The `Workspace` trait between the shell and a workspace, with its `Context`, `ViewContext`, `Request`, `Panels`, `History` and `Embedding`
 - **`modeling-module`**: Concrete module implementation for parametric modeling features
-- **`modeling-workspace`**: The modeling viewport plugin (rendering, picking,
-  camera, manipulators) the Part workspace draws with
-- **`icara`**: Widget library and design language of the UI (light paper theme,
-  outlined floating panels, serif headings, pill/tab/segment buttons). The look
-  follows `docs/mockups/*.png`; new UI goes through `icara` styles, not ad-hoc
-  iced styling
+- **`assembly-module`**: The module of Assembly documents: placed instances of parts and assemblies held together by joints
+- **`model-cache`**: The built parts and assemblies of one project, shared by every tab, instance, thumbnail and export that shows them
+- **`modeling-workspace`**: The modeling viewport plugin (rendering, picking, camera, manipulators) the Part workspace draws with
+- **`icara`**: Widget library and design language of the UI (light paper theme, outlined floating panels, serif headings, pill/tab/segment buttons). The look follows `docs/mockups/*.png`; new UI goes through `icara` styles, not ad-hoc iced styling
 - **`sketch-solver`**: Levenberg-Marquardt constraint solver for 2D sketches
+- **`replay-check`**: Tests only, the baseline projects replay to the saved data recorded natively, each floating point number within 1e-6 of its size (within 1e-6 below a size of 1) and everything else exactly, on every platform and on the web (`cargo make test-wasm`)
+- **`wasm-libc`**: The libc and libc++ functions `wasm32-unknown-unknown-libcxx` leaves to the wasm build
 
 ### Core Architectural Concepts
 
 #### ComputeGraph System
 
-The `computegraph` crate provides a DAG-based computation framework that:
-- Executes nodes in dependency order
-- Caches intermediate results to avoid redundant computation
-- Dynamically rebuilds the graph each frame (viewport use case)
-- Supports typed and untyped node connections
-
-Custom nodes are defined using the `#[node]` macro. The graph automatically handles type checking, caching, and execution scheduling.
+The `computegraph` crate provides a DAG-based computation framework that executes nodes in dependency order, caches intermediate results, rebuilds the graph each frame (viewport use case) and supports typed and untyped node connections. Custom nodes are defined using the `#[node]` macro.
 
 #### Viewport Pipeline
 
-The viewport uses a plugin-based architecture where **plugins are themselves ComputeGraph nodes**:
-- **Viewport Plugins**: Implemented using the `#[node]` macro, added by workspaces
-- Each plugin builds a scene graph (which is also a `ComputeGraph`)
-- Scene graphs contain:
-  - **Model nodes**: Build geometry from project data
-  - **Operation nodes**: Transform data (e.g., meshing)
-  - **Render nodes**: Output rendering primitives (connected to special render ports)
-  - **Update nodes**: Handle input events (connected to special update ports)
-- The final scene graph is executed each frame with automatic caching
-- Example: `ModelingViewportPlugin` creates nodes for model → meshing → rendering pipeline
+The viewport uses a plugin-based architecture where **plugins are themselves ComputeGraph nodes**, added by workspaces. Each plugin builds a scene graph (also a `ComputeGraph`) of model nodes (build geometry from project data), operation nodes (e.g. meshing), render nodes (connected to render ports) and update nodes (handle input events, connected to update ports). The final scene graph is executed each frame with automatic caching. Example: `ModelingViewportPlugin` creates nodes for model → meshing → rendering pipeline.
 
 #### Module System
 
 Modules define document data and how it can be modified:
 - **Data Sections**: Four types implementing `DataSection` trait:
   - `PersistentData`: Saved to disk, tracked in undo/redo
-  - `PersistentUserData`: User-specific, saved, tracked in undo/redo
+  - `PersistentUserData`: User-specific and saved, not tracked in undo/redo: the app writes it with `Context::commit_user_state` (`Project::apply_user_state`), outside every undo history like the camera (sections, shown and hidden steps and parts, `docs/specs/saved-format.md` section 6)
   - `SessionData`: Temporary, not saved, not tracked (per-session state)
   - `SharedData`: Temporary, not saved, not tracked (synchronized between users)
 - **Transactions**: Each `DataSection` defines an `Args` type and deterministic `apply(&mut self, args)` method
@@ -270,26 +178,11 @@ Workspaces define how users interact with data in the application
 
 #### Project System
 
-The `project` crate provides comprehensive project management with version control:
-- **Project**: Root container storing complete change history in a chronological log
-- **ProjectView**: Read-only snapshot created by replaying the log
-- **ChangeBuilder**: Records atomic change sets to be applied to the project
-- **Documents**: Contain data sections organized hierarchically, one of them the primary data whose module is the document's kind
-- **Data**: Individual module instances within documents
-- **Change Tracking**: Every change to persistent data is logged with:
-  - User and session information
-  - Branch and checkpoint support (partially implemented)
-  - Complete undo/redo history (in development)
-- **Workflow**: Create `ProjectView` → make changes via `ChangeBuilder` → apply to `Project` → create new view
-- Designed for multi-user collaboration with offline support
+The `project` crate keeps the complete change history of a project in a chronological log. A `ProjectView` is a read-only snapshot made by replaying the log, a `ChangeBuilder` records an atomic change set, and the workflow is: create `ProjectView` → make changes via `ChangeBuilder` → apply to `Project` → create new view. Documents hold data, one of them the primary data whose module is the document's kind. Every change is logged with its user and session, branches and checkpoints are partly implemented, and the design aims at multi-user collaboration with offline support.
 
 #### occara (OpenCASCADE Bindings)
 
-Provides Rust access to OpenCASCADE B-Rep kernel:
-- C++ wrapper layer (parse-able subset of C++) for performance-critical code
-- Rust bindings generated via `cxx`
-- Safe, idiomatic Rust API layer on top
-- WASM support with specialized build configuration
+A C++ wrapper layer (a parse-able subset of C++) for performance-critical code, Rust bindings generated via `cxx`, and a safe, idiomatic Rust API on top, with WASM support through a specialized build configuration.
 
 ### Important Build Details
 
@@ -316,8 +209,7 @@ Provides Rust access to OpenCASCADE B-Rep kernel:
   winit answer `applicationShouldTerminate:`
 
 **C++ Autocomplete in occara:**
-- Run `touch cpp && bear -- cargo build` in `crates/occara/`
-- Generates `compile_commands.json` for C++ language servers
+- Run `touch cpp && bear -- cargo build` in `crates/occara/` to generate `compile_commands.json` for C++ language servers
 
 ## Development Guidelines
 
@@ -349,6 +241,10 @@ Provides Rust access to OpenCASCADE B-Rep kernel:
   transaction's `Args`, `PersistentData`, `PersistentUserData`, the
   `.cadara` export) is additive with a default, or comes with a migration
   and a `FORMAT_VERSION` bump (`crates/project/src/format.rs`)
+- A migration is a step from one version to the next: a format step in
+  `FORMAT_STEPS` (`crates/project/src/migration.rs`), a module step in its
+  `Module::migrate_args`, `migrate_user_args` or `migrate_draft`, which
+  loading runs on the JSON before deserializing
 - How changes apply, topological names and the camera convention belong to
   the format too (`docs/specs/saved-format.md` section 11, which lists the
   tests guarding it)
@@ -387,6 +283,20 @@ Viewport plugins are ComputeGraph nodes that build scene graphs:
 4. Return the plugin from the workspace's `Workspace::viewport_plugins()`
 5. See `crates/modeling-workspace/src/viewport.rs` for complete example
 
+### Working with ComputeGraph
+
+When creating custom nodes:
+1. Define a struct for your node (must be `Clone + Debug + PartialEq`)
+2. Use `#[node(NodeName)]` or `#[node(NodeName -> output_name)]` macro
+3. Implement `run(&self, param1: &Type1, param2: &Type2) -> OutputType`
+4. Input parameter names become port names (e.g., `param1` → `node.input_param1()`)
+5. Output types implementing `PartialEq` will be cached (use `-> !` to opt out)
+6. Connect nodes with `graph.connect(from_port, to_port)`
+7. A slow node returns `Background<T>` (its port has type `T`): the work
+   runs through the context's spawner while the node's last output stands
+   in, and `ComputationCache::pending` says whether any still runs
+   (`docs/specs/pending-nodes.md`)
+
 ### UI Development
 
 Product principles every UI change is judged against:
@@ -406,34 +316,53 @@ Product principles every UI change is judged against:
   the workspace's `Panels` and the shell's layers float above it (header with
   tab bar and toolbar groups, the title box over the workspace's side panels,
   the workspace's dialogs and tips). The first toolbar group is the shell's
-  history group with Undo and Redo, labeled by the workspace's `History`,
-  whose `undo_name` and `redo_name` name what their tips reach ("Undo
-  Sketch 1 (Cmd+Z)", plain while a draft is open):
-  `Document` (with Export, which the title box menu also has and Compact
-  and Phone keep only there and in the tool gallery) in model mode and in
-  an Assembly without an open dialog, `Sketch` with the sketch's own history in sketch mode. The stack
-  delivers events topmost-first and stops on capture, so buttons never leak
-  clicks into the viewport.
+  history group with Undo and Redo, labeled by the workspace's `History`.
+  The stack delivers events topmost-first and stops on capture, so buttons
+  never leak clicks into the viewport.
 - Build controls from `icara` (`pill_button`, `segment_button`,
   `labeled_button`, `tab`, `panel`, `dialog_footer`, `toolbar_group`); palette
   constants and container styles live in `icara::theme`. Match `docs/mockups/*.png` before inventing
   new visuals.
 - After any UI change, verify with the debug driver and a screenshot, not
   just by compiling.
+- A change to what the user sees or does updates the spec in `docs/specs/`
+  that describes it.
 
-### Working with ComputeGraph
+## Where behaviour is specified
 
-When creating custom nodes:
-1. Define a struct for your node (must be `Clone + Debug + PartialEq`)
-2. Use `#[node(NodeName)]` or `#[node(NodeName -> output_name)]` macro
-3. Implement `run(&self, param1: &Type1, param2: &Type2) -> OutputType`
-4. Input parameter names become port names (e.g., `param1` → `node.input_param1()`)
-5. Output types implementing `PartialEq` will be cached (use `-> !` to opt out)
-6. Connect nodes with `graph.connect(from_port, to_port)`
-7. A slow node returns `Background<T>` (its port has type `T`): the work
-   runs through the context's spawner while the node's last output stands
-   in, and `ComputationCache::pending` says whether any still runs
-   (`docs/specs/pending-nodes.md`)
+Each file in `docs/specs/` describes one area of what the user sees and does:
+
+- `assembly.md`: inserting parts, moving them, joints, grounding and limits in an Assembly
+- `attachments-and-step-import.md`: imported files kept in the project, STEP import and the `.cadara` export
+- `background-rebuild.md`: step reuse and builds that run off the drawing thread
+- `design-panel.md`: the Design tree, the Parts and Parameters panels and the document title
+- `document-kinds.md`: Part and Assembly documents, their data, inline parts and the workspace boundary
+- `drag-constrain.md`: point and curve drags, automatic constraints and driven dimensions
+- `edge-pick-preview.md`: the Fillet and Chamfer preview while their edges are picked
+- `export.md`: STEP, STL and 3MF export of Parts and Assemblies
+- `framing.md`: when the camera frames the scene on its own, and the free area
+- `hole.md`: the Hole step
+- `joint-alignment.md`: joint snap frames, aligning by edge or axis and moving jointed parts
+- `joint-snaps.md`: the snaps a joint offers on arcs, holes and cylinders
+- `naming.md`: stable names for faces and edges and how picks are repaired
+- `pending-nodes.md`: values computed away from the drawing thread and stopping a build
+- `picking.md`: what a click picks, the pick list, Plane and Axis fields and how the selection seeds a tool
+- `projects.md`: the Projects page, project and folder management and document tabs
+- `reference-images.md`: reference images on a plane and their calibration
+- `saved-format.md`: the project file, versions, user data, the recovery file and compatibility
+- `section-measure.md`: the Section and Measure tools
+- `sketch.md`: sketching, constraints, dimensions, drawing tools and selection feeding Extrude
+- `sketch-fillets.md`: fillets and chamfers inside a sketch
+- `sketch-offset.md`: offset copies of sketch curves
+- `sketch-patterns.md`: mirror, linear and circular patterns inside a sketch
+- `sketch-polygons.md`: regular polygons that stay editable
+- `sketch-trim.md`: the sketch Trim and Extend tools
+- `steps.md`: what every dialog shares: Esc, the status block, failures, undo and previews
+- `sweep-path.md`: the Sweep path and chain selection
+- `ux-core.md`: gestures, handles, the suggestion bar, the view cube, screen sizes and touch
+- `web.md`: what is particular to the app in a browser
+
+`docs/debug-driver.md` lists every debug driver command and message.
 
 ## Contribution Conventions
 
@@ -466,32 +395,11 @@ When creating custom nodes:
 - PRs merge as **merge commits with feature-branch history preserved** (not squashed, not rebased)
 - Every individual commit therefore lands on `main`, so keep each one clean and atomic, not just the PR as a whole
 
-## Key Examples & Learning Resources
+## Key Examples
 
-**Understanding occara API:**
-- `crates/occara/src/make_bottle.rs` - Complete example building a bottle with threads
-  - Shows: profiles, mirroring, extrusion, filleting, fusion, shelling, lofting
-  - Demonstrates high-level ergonomic API
+- occara API: `crates/occara/src/make_bottle.rs` builds a bottle with threads (profiles, mirroring, extrusion, filleting, fusion, shelling, lofting) with the high-level API
+- Project system: `crates/cadara/src/lib.rs` shows project creation and module registration, document and data management, applying transactions and the viewport integration
+- Viewport plugins: `crates/modeling-workspace/src/viewport.rs` shows scene graph construction with ComputeGraph nodes, the model → meshing → rendering pipeline and the update and render ports
+- ComputeGraph: `crates/computegraph/src/lib.rs` has extensive documentation and examples, and the crate tests show node patterns and caching behavior
 
-**Understanding Project System:**
-- `crates/cadara/src/lib.rs` - Main app showing full integration
-  - Project creation and module registration
-  - Document and data management
-  - Transaction application workflow
-  - Viewport integration
-
-**Understanding Viewport Plugins:**
-- `crates/modeling-workspace/src/viewport.rs` - Complete viewport plugin
-  - Shows scene graph construction with ComputeGraph nodes
-  - Model → meshing → rendering pipeline
-  - Update and render node port wiring
-
-**Understanding ComputeGraph:**
-- `crates/computegraph/src/lib.rs` - Extensive documentation and examples
-- Crate tests show various node patterns and caching behavior
-
-## Current Implementation Status
-
-See [README.md](README.md) for current implementation status and roadmap.
-
-**Important:** When implementing features, verify against actual code in `crates/`, not design documents.
+What works today and what is planned is in [README.md](README.md).

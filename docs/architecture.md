@@ -2,8 +2,8 @@
 
 Describes what the code does, not what the specs planned. Every claim names
 the file (and the type or function) that shows it. "Unverified" marks what
-nobody checked in the source. Interaction behavior lives in `CLAUDE.md` and
-`docs/specs/`, and this document links there instead of repeating it.
+nobody checked in the source. Interaction behavior lives in `docs/specs/`,
+and this document links there instead of repeating it.
 
 Keeping it current: this document describes structure, flows, rules and
 debts, not sizes, so it gives no counts of lines, fields, tests or call
@@ -391,8 +391,7 @@ where:
   drag and hidden instances of an assembly (`AssemblySession`,
   `session.rs`).
 - `SharedData`: neither uses it. `modeling-module/src/shared_data.rs` and
-  `AssemblyShared` are empty with `()` args. `CLAUDE.md` says `PersistentUserData` is
-"tracked in undo/redo", which the code contradicts (`apply_user_state`).
+  `AssemblyShared` are empty with `()` args.
 
 ### 3.3 Modeling module (`crates/modeling-module`)
 
@@ -590,8 +589,8 @@ nodes (`sketch_overlay.rs`) and reference images.
   `crates/cadara/src`.
 - **Gestures and navigation.** `gesture.rs` (`Recognizer`) turns mouse,
   touch and touchpad input into gestures, `navigation.rs` and `camera.rs`
-  orbit, pan, zoom and frame. Semantics: `CLAUDE.md`, "Viewport
-  interaction semantics".
+  orbit, pan, zoom and frame. Semantics: `docs/specs/ux-core.md`
+  section 1.
 - **Picking.** CPU ray picking over the `RichMesh` (`rich_mesh.rs`,
   `picking.rs`): faces by ray against every triangle (`face_hit`), edges by
   screen distance to their polylines. No GPU readback, so native and web
@@ -1036,10 +1035,6 @@ Ranked by how likely they bite a user and what they cost a maintainer.
     `operation/sketch_solve.rs`, `operation/sketch.rs` and
     `crates/occara/src/shape.rs`, and many functions carry a
     `too_many_lines` waiver.
-16. **`CLAUDE.md` is long**, mostly interaction behavior that the
-    specs also describe. It is the only full description of many behaviors,
-    which makes it a spec no test checks, and it contradicts the code on
-    undo of `PersistentUserData` (section 3.2). (cosmetic)
 
 ## 6. Decisions
 
@@ -1075,5 +1070,5 @@ Decided on 2026-12-06.
   13).
 - **Workspace dispatch** keeps the closed enum while there are two kinds
   (debt 11).
-- **`CLAUDE.md`.** Interaction behavior moves into `docs/specs/`, and
-  `CLAUDE.md` keeps rules, commands and pointers (debt 16).
+- **`CLAUDE.md`.** Interaction behavior lives in `docs/specs/`, and
+  `CLAUDE.md` keeps rules, commands and pointers.
