@@ -65,8 +65,10 @@ fn crosses_axis(region: &SketchRegion, axis: &geom::Axis, normal: &Vector3<f64>)
     let (mut below, mut above) = (false, false);
     for boundary in &region.boundary_edges {
         let edge = &boundary.edge;
-        let (start, end) = edge.endpoints();
-        let mut points = vec![point3(&start.point()), point3(&end.point())];
+        let mut points = Vec::new();
+        if let Some((start, end)) = edge.endpoints() {
+            points.extend([point3(&start.point()), point3(&end.point())]);
+        }
         if let (Some(circle), Some(radius)) = (edge.circle_axis(), edge.circle_radius()) {
             let center = point3(&circle.location());
             let shape = Shape::from_edge(edge);
@@ -127,7 +129,10 @@ fn name_full_turn_rings(
         if !op.generated(&Shape::from_edge(edge)).is_empty() {
             continue;
         }
-        let ends: [Vertex; 2] = edge.endpoints().into();
+        let Some(ends) = edge.endpoints() else {
+            continue;
+        };
+        let ends: [Vertex; 2] = ends.into();
         let circles: Vec<Shape> = ends
             .iter()
             .flat_map(|end| op.generated(&Shape::from_vertex(end)))

@@ -590,7 +590,7 @@ fn narrowest_reach(
 
 /// The angle between the outward normals of the two faces beside `edge`, at one of its ends.
 fn normal_angle(edge: &Shape, first: &Face, second: &Face) -> Option<f64> {
-    let (start, _) = edge.as_edge()?.endpoints();
+    let (start, _) = edge.as_edge()?.endpoints()?;
     let point = start.point();
     let (ax, ay, az) = first.normal_at(&point)?.get_components();
     let (bx, by, bz) = second.normal_at(&point)?.get_components();

@@ -1301,7 +1301,16 @@ void Compound::init() { builder.MakeCompound(compound); }
 
 void Compound::add_shape(const Shape &shape) {
   if (shape.shape.IsNull()) {
-    throw Standard_NullObject("TopoDS_Builder::Add got a null shape");
+    return;
+  }
+  if (!compound.Free()) {
+    // Builds on a new compound, since one already placed in another shape is frozen.
+    TopoDS_Compound unfrozen;
+    builder.MakeCompound(unfrozen);
+    for (TopoDS_Iterator it(compound, Standard_False, Standard_False); it.More(); it.Next()) {
+      builder.Add(unfrozen, it.Value());
+    }
+    compound = unfrozen;
   }
   builder.Add(compound, shape.shape);
 }

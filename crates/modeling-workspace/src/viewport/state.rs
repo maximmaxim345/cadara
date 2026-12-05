@@ -1141,7 +1141,7 @@ fn part_model(instance: Option<Uuid>, built: &BuiltModel) -> Option<&BuiltModel>
 
 /// The vertex at end `end` of the edge `edge` names in `model`, 0 for its first vertex.
 fn edge_end(model: &BuiltModel, edge: &TopoRef, end: u8) -> Option<TopoRef> {
-    let (first, last) = model.names.resolve_single(edge)?.as_edge()?.endpoints();
+    let (first, last) = model.names.resolve_single(edge)?.as_edge()?.endpoints()?;
     let vertex = Shape::from_vertex(if end == 0 { &first } else { &last });
     Some(TopoRef {
         name: model.names.name_of(&vertex)?.clone(),

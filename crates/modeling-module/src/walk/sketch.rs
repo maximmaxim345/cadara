@@ -213,7 +213,7 @@ pub fn project_edge(
     let ids = projected_point_ids(id);
     let [start_id, end_id, _] = ids;
     let world = |p: &Point| Point3::new(p.x(), p.y(), p.z());
-    let (first, last) = edge.endpoints();
+    let (first, last) = edge.endpoints().ok_or(ProjectionError::Unsupported)?;
     let (first, last) = (first.point(), last.point());
     let (a, b) = (frame.project(world(&first)), frame.project(world(&last)));
     if edge.is_line() {

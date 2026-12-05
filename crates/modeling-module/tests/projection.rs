@@ -174,7 +174,7 @@ fn a_projected_fillet_arc_solves() {
         .shape
         .edges()
         .find(|e| {
-            let (first, last) = e.endpoints();
+            let (first, last) = e.endpoints().unwrap();
             let (first, last) = (first.point(), last.point());
             e.circle_axis()
                 .is_some_and(|a| a.direction().get_components().2.abs() > 1.0 - 1e-9)

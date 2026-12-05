@@ -205,7 +205,7 @@ fn exact(p: &occara::geom::Point) -> Exact {
 }
 
 fn edge_anchor(edge: &occara::shape::Edge) -> Option<Anchor> {
-    let (first, last) = edge.endpoints();
+    let (first, last) = edge.endpoints()?;
     let ends = (!Shape::from_vertex(&first).is_same(&Shape::from_vertex(&last)))
         .then(|| (exact(&first.point()), exact(&last.point())));
     if let Some(axis) = edge.circle_axis() {

@@ -484,7 +484,7 @@ pub fn edge_line(
     if !edge.is_line() {
         return Err(HoleError::CurvedEdge);
     }
-    let (start, end) = edge.endpoints();
+    let (start, end) = edge.endpoints().ok_or(HoleError::MissingEdge)?;
     let flat = |p: geom::Point| {
         let p = frame.project(point3(&p));
         Vector2::new(p.x, p.y)

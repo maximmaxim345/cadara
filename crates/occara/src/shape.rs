@@ -1324,13 +1324,13 @@ impl Edge {
         })
     }
 
+    /// `None` when the edge has no vertex at an end, like an unbounded edge.
     #[must_use]
-    pub fn endpoints(&self) -> (Vertex, Vertex) {
-        let bounded = "edges of a B-rep end in vertices";
-        (
-            Vertex(ffi::Edge_first_vertex(&self.0).expect(bounded)),
-            Vertex(ffi::Edge_last_vertex(&self.0).expect(bounded)),
-        )
+    pub fn endpoints(&self) -> Option<(Vertex, Vertex)> {
+        Some((
+            Vertex(logged(ffi::Edge_first_vertex(&self.0))?),
+            Vertex(logged(ffi::Edge_last_vertex(&self.0))?),
+        ))
     }
 }
 
@@ -1823,12 +1823,11 @@ impl Compound {
         Self(a)
     }
 
-    /// # Panics
-    ///
-    /// When `shape` is null or this compound was already added into another shape.
+    /// Adds `shape`, leaving a null one out.
     pub fn add(&mut self, shape: &Shape) -> &mut Self {
-        ffi::Compound_add_shape(self.0.pin_mut(), &shape.0)
-            .expect("callers add shapes that are not null to a compound not yet placed in another");
+        if let Err(exception) = ffi::Compound_add_shape(self.0.pin_mut(), &shape.0) {
+            log::warn!("A shape could not join a compound: {}", exception.what());
+        }
         self
     }
 

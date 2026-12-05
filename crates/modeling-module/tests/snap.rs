@@ -145,7 +145,8 @@ fn a_vertex_snap_follows_its_vertex_when_the_edge_turns_around() {
             .unwrap()
             .as_edge()
             .unwrap()
-            .endpoints();
+            .endpoints()
+            .unwrap();
         assert!(
             near(&first.point(), [0.0, 0.0, 0.0]),
             "the edge runs along +X"

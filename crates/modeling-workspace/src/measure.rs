@@ -139,7 +139,7 @@ fn line_ends(edge: &Edge) -> Option<(Vector3<f64>, Vector3<f64>)> {
     if !edge.is_line() {
         return None;
     }
-    let (first, last) = edge.endpoints();
+    let (first, last) = edge.endpoints()?;
     let vector = |p: Point| Vector3::new(p.x(), p.y(), p.z());
     Some((vector(first.point()), vector(last.point())))
 }

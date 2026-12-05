@@ -116,7 +116,7 @@ pub fn axis_line(
             if !edge.is_line() {
                 return Err(AxisError::CurvedEdge);
             }
-            let (a, b) = edge.endpoints();
+            let (a, b) = edge.endpoints().ok_or(AxisError::MissingEdge)?;
             let (a, b) = (point3(&a.point()), point3(&b.point()));
             if (b - a).norm() <= 1e-12 {
                 return Err(AxisError::MissingEdge);

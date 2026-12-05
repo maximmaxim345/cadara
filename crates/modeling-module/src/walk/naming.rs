@@ -171,7 +171,7 @@ impl Corner {
         let shared = pair(|b| b.shared, &incident)?;
         let keys = pair(|b| b.key, &incident)?;
         incident.sort_by_key(|b| b.key);
-        let (first, _) = incident[0].edge.endpoints();
+        let (first, _) = incident[0].edge.endpoints()?;
         let ends_first = !Shape::from_vertex(&first).is_same(&vertex);
         Some(Self {
             vertex,
@@ -223,7 +223,9 @@ pub(super) fn cap_edges_along(op: &ShapeOperation, cap: &Shape, profile_edge: &E
 
 /// True when the face has corner vertices at both endpoints of the edge.
 pub(super) fn face_touches_edge_endpoints(face: &Shape, edge: &Edge) -> bool {
-    let (a, b) = edge.endpoints();
+    let Some((a, b)) = edge.endpoints() else {
+        return false;
+    };
     let close = |target: &occara::shape::Vertex| {
         let t = target.point();
         face.vertices().any(|v| {
@@ -239,6 +241,7 @@ pub(super) fn face_has_edge(face: &Face, edge: &Shape) -> bool {
 }
 
 pub(super) fn edge_touches_vertex(edge: &Edge, vertex: &Shape) -> bool {
-    let (a, b) = edge.endpoints();
-    Shape::from_vertex(&a).is_same(vertex) || Shape::from_vertex(&b).is_same(vertex)
+    edge.endpoints().is_some_and(|(a, b)| {
+        Shape::from_vertex(&a).is_same(vertex) || Shape::from_vertex(&b).is_same(vertex)
+    })
 }

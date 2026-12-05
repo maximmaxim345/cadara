@@ -57,7 +57,7 @@ fn edge_length_and_endpoints_match_unit_box() {
     let b = unit_box();
     for edge in b.edges() {
         assert!((edge.length().unwrap() - 1.0).abs() < 1e-9);
-        let (first, last) = edge.endpoints();
+        let (first, last) = edge.endpoints().unwrap();
         let dist = ((first.x() - last.x()).powi(2)
             + (first.y() - last.y()).powi(2)
             + (first.z() - last.z()).powi(2))
@@ -132,7 +132,7 @@ fn mapped_mesh_edge_polylines_match_edge_endpoints() {
 
     for (polyline, edge) in mesh.edge_polylines().iter().zip(b.edges()) {
         assert!(polyline.len() >= 2);
-        let (first, last) = edge.endpoints();
+        let (first, last) = edge.endpoints().unwrap();
         let ends = [
             [first.x(), first.y(), first.z()],
             [last.x(), last.y(), last.z()],

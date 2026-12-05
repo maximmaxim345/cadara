@@ -1,6 +1,6 @@
 use occara::{
     geom::{Axis, Direction, Point},
-    shape::{AddableToWire, Edge, OperationError, Shape, Wire},
+    shape::{AddableToWire, Compound, Edge, OperationError, Shape, Wire},
 };
 use std::f64::consts::TAU;
 use wasm_bindgen_test::*;
@@ -78,4 +78,20 @@ fn revolve_beside_axis_at_tolerance_is_an_error() {
     ] {
         assert!(revolve(x0).is_ok(), "{x0}");
     }
+}
+
+#[wasm_bindgen_test(unsupported = test)]
+fn adding_to_a_compound_placed_in_another_keeps_the_placed_one() {
+    wasm_libc::init();
+    let line = |x: f64| {
+        Shape::from_edge(&Edge::line(&Point::new(x, 0.0, 0.0), &Point::new(x, 1.0, 0.0)).unwrap())
+    };
+    let mut inner = Compound::builder();
+    inner.add(&line(0.0));
+    let placed = inner.build();
+    let outer = Compound::builder().add(&placed).build();
+    let grown = inner.add(&line(1.0)).build();
+    assert_eq!(grown.edges().count(), 2);
+    assert_eq!(outer.edges().count(), 1);
+    assert_eq!(placed.edges().count(), 1);
 }
