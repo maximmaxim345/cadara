@@ -191,6 +191,12 @@ Rules:
   it leaves free follows those joints, so `Angle` of a turning joint and
   `Offset` of a sliding one are greyed, their tooltip saying the other joints
   set them, and typing and Tab skip them.
+- Once both snaps are picked and no field picks, an arrow on the joint axis
+  at the moving part points the way a positive `Offset` moves that part, for
+  every kind. It starts past the snap triads and the turn arc, a plus sits
+  past its tip, and the axis line then ends where the arrow starts, without
+  the slide arrowheads. Dragging it moves the part along the axis and sets `Offset`,
+  snapped like a part drag, as one step of the dialog's history.
 - A snap whose geometry disappears after a source-part edit: the joint row goes
   to the error state with the reason as its tooltip, and editing it shows the
   empty field ready to repick.

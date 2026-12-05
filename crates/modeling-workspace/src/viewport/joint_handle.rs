@@ -13,6 +13,8 @@ use uuid::Uuid;
 pub const TURN_PX: f32 = 50.0;
 /// Radius of the knob at the end of the turn arc on screen.
 pub const KNOB_PX: f32 = 7.0;
+/// Where the slide arrow of a selected part starts on screen, just clear of the joint origin.
+pub const SLIDE_FROM_PX: f32 = CENTER_PX * 1.5;
 const TURN_SPAN: f32 = std::f32::consts::FRAC_PI_3 * 2.0;
 const ARC_STEPS: u16 = 16;
 
@@ -22,6 +24,8 @@ pub struct JointHandles {
     pub instance: Uuid,
     /// How the joint moves the part, handles show only for [`PartMotion::Joint`].
     pub motion: PartMotion,
+    /// Screen distance from the joint origin at which the slide arrow starts.
+    pub slide_from_px: f32,
 }
 
 /// A grabbable joint handle, each driving only its own motion.
@@ -106,10 +110,11 @@ impl JointHandles {
             return None;
         }
         let unit = scale * camera.world_per_pixel_at(origin, bounds.height);
+        let base = self.slide_from_px + ARROW_PX - SLIDE_FROM_PX;
         Some([
-            origin + z * CENTER_PX * 1.5 * unit,
-            origin + z * ARROW_PX * unit,
-            origin + z * (ARROW_PX + ARROW_HEAD_PX) * unit,
+            origin + z * self.slide_from_px * unit,
+            origin + z * base * unit,
+            origin + z * (base + ARROW_HEAD_PX) * unit,
         ])
     }
 

@@ -202,6 +202,24 @@ fn a_grounded_first_part_stays_and_the_second_part_moves() {
 }
 
 #[test]
+fn the_joint_axis_points_the_way_a_growing_offset_moves_the_moved_part() {
+    for (grounded, moved) in [([true, false], B), ([false, true], A)] {
+        let mut f = Fixture::cubes(&[(A, 0.0, grounded[0]), (B, 5.0, grounded[1])]);
+        f.join(JOINT, stack(&f.source, B, A));
+        let built = f.build();
+        let axis = built.joint_axis(Uuid::from_u128(JOINT)).unwrap();
+        let before = placed(&built, moved, [0.0, 0.0, 0.0]);
+        f.assembly.apply(AssemblyTransaction::EditJoint {
+            id: Uuid::from_u128(JOINT),
+            change: JointChange::SetOffset([0.0, 0.0, 1.0]),
+        });
+        let after = placed(&f.build(), moved, [0.0, 0.0, 0.0]);
+        let z = axis.rotation * Vector3::z();
+        assert!((after - before - z).norm() < 1e-9, "{z:?}");
+    }
+}
+
+#[test]
 fn joined_parts_move_together() {
     let mut f = Fixture::cubes(&[(A, 0.0, true), (B, 5.0, false), (C, 9.0, false)]);
     f.join(JOINT, stack(&f.source, C, B));

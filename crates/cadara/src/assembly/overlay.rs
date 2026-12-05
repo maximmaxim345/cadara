@@ -8,6 +8,8 @@ use assembly_module::freedom::Freedom;
 use iced::widget::canvas::{self, Frame, Geometry, Path, Stroke};
 use iced::{mouse, Color, Point, Rectangle, Renderer, Theme, Vector};
 use modeling_workspace::viewport::camera::Camera;
+use modeling_workspace::viewport::joint_handle::JointHandles;
+use modeling_workspace::viewport::part_drag::PartMotion;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use nalgebra::{Isometry3, Point3, Vector3};
 use uuid::Uuid;
@@ -20,6 +22,10 @@ const PICKED_TRIAD_PX: f32 = 24.0;
 const AXIS_PX: f32 = 70.0;
 /// Radius of the turn arrow around the joint axis on screen.
 const TURN_PX: f32 = 16.0;
+/// Where the offset arrow of the joint dialog starts on screen, clear of the triads and the turn arrow.
+pub const OFFSET_FROM_PX: f32 = PICKED_TRIAD_PX + 8.0;
+/// Half the size of the plus past the offset arrow's tip on screen.
+const PLUS_PX: f32 = 6.0;
 
 /// Screen lines of the overlay, each with its color and width.
 #[derive(Debug, Default)]
@@ -97,20 +103,42 @@ impl Projector<'_> {
         }
     }
 
-    /// The joint axis through `frame` along its Z, with arrows for the motion it leaves.
-    fn joint_axis(&self, frame: &Isometry3<f64>, turns: bool, slides: bool, lines: &mut Lines) {
+    /// The joint axis through `frame` along its Z, with arrows for the motion it leaves. With
+    /// the `slide` arrow of the joint handles on it, the axis ends where that arrow starts and a
+    /// plus marks the arrow's tip.
+    fn joint_axis(
+        &self,
+        frame: &Isometry3<f64>,
+        (turns, slides): (bool, bool),
+        slide: Option<[glam::Vec3; 3]>,
+        lines: &mut Lines,
+    ) {
         let origin = Point3::from(frame.translation.vector);
         let along = frame.rotation * Vector3::z();
         let length = self.world_per(origin, AXIS_PX);
-        let (Some(back), Some(ahead)) = (
-            self.screen(origin - along * length),
-            self.screen(origin + along * length),
-        ) else {
+        let point = |p: glam::Vec3| self.screen(Point3::new(p.x.into(), p.y.into(), p.z.into()));
+        let ahead = match slide {
+            Some([start, ..]) => point(start),
+            None => self.screen(origin + along * length),
+        };
+        let (Some(back), Some(ahead)) = (self.screen(origin - along * length), ahead) else {
             return;
         };
         let accent = icara::theme::ACCENT;
         lines.0.push((vec![back, ahead], accent, 2.0));
-        if slides {
+        if let Some((base, tip)) =
+            slide.and_then(|[_, base, tip]| Some((point(base)?, point(tip)?)))
+        {
+            let d = tip - base;
+            let unit = Vector::new(d.x, d.y) * (1.0 / d.x.hypot(d.y).max(f32::EPSILON));
+            let center = tip + unit * (PLUS_PX * 2.0);
+            for (dx, dy) in [(PLUS_PX, 0.0), (0.0, PLUS_PX)] {
+                let half = Vector::new(dx, dy);
+                lines
+                    .0
+                    .push((vec![center - half, center + half], accent, 2.0));
+            }
+        } else if slides {
             for (tip, from) in [(back, ahead), (ahead, back)] {
                 lines.0.push((arrow_head(from, tip), accent, 2.0));
             }
@@ -158,6 +186,10 @@ impl AssemblyWorkspace {
             bounds: cx.viewport.bounds(),
         };
         let mut lines = Lines::default();
+        let slide_arrow = |shows: &dyn Fn(&JointHandles) -> bool| {
+            let handles = state.joint_handles.filter(|h| shows(h))?;
+            handles.slide_arrow(&state.camera, projector.bounds, state.handle_scale())
+        };
         if self.field.is_some() {
             if let Some(frame) = state
                 .hovered_snap_pick
@@ -179,11 +211,19 @@ impl AssemblyWorkspace {
             }
             let second = joint.second.as_deref().and_then(|snap| snap.frame(&model));
             if let (Some(_), Some(second)) = (&joint.first, second) {
-                let frame = second
-                    * nalgebra::Translation3::from(Vector3::from(joint.offset))
-                    * joint.axis.from_z();
+                let frame = self
+                    .built(cx)
+                    .and_then(|built| built.joint_axis(joint.id))
+                    .unwrap_or_else(|| {
+                        second
+                            * nalgebra::Translation3::from(Vector3::from(joint.offset))
+                            * joint.axis.from_z()
+                    });
                 let turns = joint.kind.turns() || joint.angle_deg != 0.0;
-                projector.joint_axis(&frame, turns, joint.kind.slides(), &mut lines);
+                let slide = slide_arrow(
+                    &|h| matches!(h.motion, PartMotion::Joint { joint: j, .. } if j == joint.id),
+                );
+                projector.joint_axis(&frame, (turns, joint.kind.slides()), slide, &mut lines);
             }
         }
         if let (Some(drag), Some(built)) = (&state.part_drag, self.built(cx)) {
@@ -194,7 +234,8 @@ impl AssemblyWorkspace {
                 ..
             } = built.freedom(drag.instance)
             {
-                projector.joint_axis(&axis, turns, slides, &mut lines);
+                let slide = slide_arrow(&|h| h.instance == drag.instance);
+                projector.joint_axis(&axis, (turns, slides), slide, &mut lines);
             }
         }
         (!lines.0.is_empty()).then(|| {

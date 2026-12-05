@@ -287,7 +287,8 @@ Drawn while picking:
 - A picked snap keeps a smaller triad. Once both are picked, the joint axis
   is a line through the second snap along `axis` in `ACCENT`, with an arc
   arrow around it when the kind turns (or the angle is not 0) and a double
-  arrow along it when it slides.
+  arrow along it when it slides. While the offset arrow shows, the line ends
+  at that arrow's start without the double arrow, and a plus marks its tip.
 - The part that moves (`joint_moves`) is outlined in `ACCENT` and animates
   into place (250 ms, `assembly.md` step 4). A grounded part shows its pin
   at its snap.

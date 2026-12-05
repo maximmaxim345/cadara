@@ -763,6 +763,7 @@ impl AssemblyWorkspace {
         self.apply_manipulator_moves(cx);
         self.end_handle_drag(cx);
         self.drop_stale_part_drag(cx);
+        self.apply_offset_drop(cx);
         Self::apply_part_drag(cx);
         cx.viewport.update(cx.view.clone());
         self.cache.retain(cx.view);

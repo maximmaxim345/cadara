@@ -1,12 +1,14 @@
 //! Dragging parts in the view along the motion their joints leave them.
 
-use crate::assembly::dialogs::{axis_index, edit_joint, UNITS};
+use crate::assembly::dialogs::{axis_index, edit_joint, Number, UNITS};
+use crate::assembly::overlay::OFFSET_FROM_PX;
 use crate::assembly::{AssemblyWorkspace, Cx, ViewCx};
 use assembly_module::assembly::{AssemblyTransaction, InstanceChange};
 use assembly_module::freedom::Freedom;
+use assembly_module::joint::{Joint, JointChange};
 use assembly_module::session::{DraftItem, SessionChange};
 use modeling_module::number::Unit;
-use modeling_workspace::viewport::joint_handle::{JointHandle, JointHandles};
+use modeling_workspace::viewport::joint_handle::{JointHandle, JointHandles, SLIDE_FROM_PX};
 use modeling_workspace::viewport::part_drag::{PartDrag, PartMotion};
 use modeling_workspace::viewport::state::ModelingViewportState;
 use uuid::Uuid;
@@ -40,19 +42,37 @@ fn same_start(a: &PartMotion, b: &PartMotion) -> bool {
     }
 }
 
+/// The edit setting `joint`'s offset along its axis to `offset`, none when it keeps it.
+#[allow(
+    clippy::float_cmp,
+    reason = "a drag that ends where it started hands back the stored offset itself"
+)]
+fn offset_dragged(joint: &Joint, offset: f64) -> Vec<AssemblyTransaction> {
+    let mut shifted = joint.offset;
+    shifted[axis_index(joint.axis)] = offset;
+    if shifted == joint.offset {
+        return Vec::new();
+    }
+    vec![edit_joint(joint, JointChange::SetOffset(shifted))]
+}
+
 impl AssemblyWorkspace {
-    /// Lets the view drag the parts that can move, and shows the joint handles of the selected part placed by one joint.
+    /// Lets the view drag the parts that can move, and shows the joint handles of the selected part
+    /// placed by one joint, or the offset arrow of the open joint dialog.
     pub(crate) fn sync_part_motions(&self, cx: &ViewCx<'_>) {
         let motions = self.part_motions(cx);
         let hidden = &Self::session(cx).hidden;
-        let handles = Self::selected_instance(cx)
-            .filter(|id| !hidden.contains(id))
-            .and_then(|id| motions.iter().find(|(i, _)| *i == id))
-            .filter(|(_, motion)| matches!(motion, PartMotion::Joint { .. }))
-            .map(|(instance, motion)| JointHandles {
-                instance: *instance,
-                motion: *motion,
-            });
+        let handles = self.offset_handle(cx).or_else(|| {
+            Self::selected_instance(cx)
+                .filter(|id| !hidden.contains(id))
+                .and_then(|id| motions.iter().find(|(i, _)| *i == id))
+                .filter(|(_, motion)| matches!(motion, PartMotion::Joint { .. }))
+                .map(|(instance, motion)| JointHandles {
+                    instance: *instance,
+                    motion: *motion,
+                    slide_from_px: SLIDE_FROM_PX,
+                })
+        });
         cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
@@ -68,9 +88,57 @@ impl AssemblyWorkspace {
             });
     }
 
+    /// The arrow on the open joint's axis that drags its offset, pointing the way a growing offset
+    /// moves the part the joint moves. None while a snap field picks or the joint moves no part.
+    fn offset_handle(&self, cx: &ViewCx<'_>) -> Option<JointHandles> {
+        let joint = Self::draft_joint(cx).filter(|_| self.field.is_none())?;
+        let instance = self.moved_by(cx, joint.id)?;
+        Some(JointHandles {
+            instance,
+            motion: PartMotion::Joint {
+                joint: joint.id,
+                axis: self.built(cx)?.joint_axis(joint.id)?,
+                turns: false,
+                slides: true,
+                angle_deg: joint.angle_deg,
+                offset: joint.offset[axis_index(joint.axis)],
+            },
+            slide_from_px: OFFSET_FROM_PX,
+        })
+    }
+
+    /// Takes a released drag of the open joint's offset arrow into the draft as one undo step.
+    pub(crate) fn apply_offset_drop(&mut self, cx: &mut Cx<'_>) {
+        let Some(joint) = Self::draft_joint(&cx.read()).map(|j| j.id) else {
+            return;
+        };
+        let Some(drag) = cx
+            .viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                s.part_dropped.take_if(
+                    |d| matches!(d.motion, PartMotion::Joint { joint: j, .. } if j == joint),
+                )
+            })
+            .flatten()
+        else {
+            return;
+        };
+        let edits = Self::drag_edits(&cx.read(), &drag);
+        if Self::session(&cx.read()).drag.is_some() {
+            Self::commit_session(cx, SessionChange::Drag(None));
+        }
+        self.numbers.remove(&Number::Offset);
+        self.edit_draft(cx, None, edits);
+    }
+
     /// Drops the live part drag, like Esc, once its part no longer moves the way the drag started.
     pub(crate) fn drop_stale_part_drag(&self, cx: &mut Cx<'_>) {
-        let motions = self.part_motions(&cx.read());
+        let mut motions = self.part_motions(&cx.read());
+        motions.extend(
+            self.offset_handle(&cx.read())
+                .map(|handle| (handle.instance, handle.motion)),
+        );
         let stale = cx
             .viewport
             .state
@@ -178,9 +246,12 @@ impl AssemblyWorkspace {
                 PartMotion::Free { root } => {
                     DraftItem::Instance(Self::assembly(&read).instance(root)?.clone())
                 }
-                PartMotion::Joint { joint, .. } => {
-                    DraftItem::Joint(Self::assembly(&read).joint(joint)?.clone())
-                }
+                PartMotion::Joint { joint, .. } => DraftItem::Joint(
+                    Self::draft_joint(&read)
+                        .filter(|j| j.id == joint)
+                        .or_else(|| Self::assembly(&read).joint(joint))?
+                        .clone(),
+                ),
             };
             for edit in edits {
                 item.apply_edit(edit);
@@ -212,12 +283,17 @@ impl AssemblyWorkspace {
                     change: InstanceChange::SetPlacement(placement),
                 }]
             }
-            PartMotion::Joint { joint, .. } => assembly.joint(joint).map_or_else(Vec::new, |j| {
-                j.dragged(drag.angle_deg, drag.offset)
-                    .into_iter()
-                    .map(|change| edit_joint(j, change))
-                    .collect()
-            }),
+            PartMotion::Joint { joint, .. } => {
+                if let Some(drafted) = Self::draft_joint(cx).filter(|j| j.id == joint) {
+                    return offset_dragged(drafted, drag.offset);
+                }
+                assembly.joint(joint).map_or_else(Vec::new, |j| {
+                    j.dragged(drag.angle_deg, drag.offset)
+                        .into_iter()
+                        .map(|change| edit_joint(j, change))
+                        .collect()
+                })
+            }
         }
     }
 

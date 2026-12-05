@@ -31,6 +31,17 @@ impl BuiltAssembly {
         instance
     }
 
+    /// The axis of the applied `joint` through its offset second snap, Z pointing the way a
+    /// growing angle turns and a growing offset slides the part it moved, `None` for a joint that failed.
+    #[must_use]
+    pub fn joint_axis(&self, joint: Uuid) -> Option<Isometry3<f64>> {
+        self.joint_moves
+            .iter()
+            .zip(&self.applied)
+            .find(|((id, _), _)| *id == joint)
+            .map(|(_, applied)| applied.axis)
+    }
+
     #[must_use]
     pub fn freedom(&self, instance: Uuid) -> Freedom {
         let occurrences = &self.model.occurrences;

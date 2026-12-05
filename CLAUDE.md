@@ -997,7 +997,12 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   candidate shows a triad (X red, Y green, Z
   blue), picked snaps smaller ones, and the joint axis is an `ACCENT` line
   through Snap 2 moved by the joint's offset (in the dialog and on a Joints
-  row hover) with a turn arc and slide arrows for the motion left. The
+  row hover) with a turn arc and slide arrows for the motion left. While
+  no field picks, an arrow on that axis (`AssemblyWorkspace::offset_handle`)
+  points the way a positive Offset moves the moving part, also for a
+  Revolute or Rigid, and a drag on it sets Offset as one draft step. It
+  starts past the triads and the turn arc with a plus past its tip, and the
+  axis line then ends where it starts, without slide arrowheads. The
   chip of the part the build moves says "moves", and that part is outlined
   in `ACCENT`. Switching the axis carries the offset over to the new axis.
   An edge or vertex snap names the face it sits on, and `Use the other
