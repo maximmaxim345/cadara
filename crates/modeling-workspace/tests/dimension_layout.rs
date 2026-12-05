@@ -439,3 +439,50 @@ fn a_value_slides_out_of_the_way_of_one_with_nowhere_else_to_go() {
         "{a:?} and {b:?} overlap"
     );
 }
+
+#[test]
+fn clicked_values_of_short_lines_side_by_side_slide_apart() {
+    let mut sketch = Sketch::default();
+    for (n, x) in [0.0, 1.0, 1.5, 2.5].into_iter().enumerate() {
+        sketch.points.push((
+            Uuid::from_u128(n as u128),
+            SketchPoint {
+                pos: Point2D::new(x, 0.0),
+                fixed: false,
+            },
+        ));
+    }
+    for (line, (start, end)) in [(10, (0, 1)), (11, (2, 3))] {
+        sketch.entities.push((
+            Uuid::from_u128(line),
+            SketchEntity::Line {
+                start: Uuid::from_u128(start),
+                end: Uuid::from_u128(end),
+            },
+        ));
+    }
+    for (id, (a, b)) in [(20, (0, 1)), (21, (2, 3))] {
+        sketch.constraints.push((
+            Uuid::from_u128(id),
+            SketchConstraint::Distance {
+                a: Uuid::from_u128(a),
+                b: Uuid::from_u128(b),
+                value: 1.0,
+                axis: DistanceAxis::Aligned,
+            },
+        ));
+        sketch.dimension_labels.push((
+            Uuid::from_u128(id),
+            DimensionPlacement {
+                along: None,
+                across: 2.0,
+            },
+        ));
+    }
+    let placed = layout(&sketch, &[], &[], WORLD_PER_PX, &[], None, &[], &[]);
+    let (a, b) = (placed[0].at.unwrap(), placed[1].at.unwrap());
+    assert!(
+        (a.x - b.x).abs() > 88.0 * WORLD_PER_PX || (a.y - b.y).abs() > 28.0 * WORLD_PER_PX,
+        "{a:?} and {b:?} overlap"
+    );
+}

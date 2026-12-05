@@ -79,8 +79,12 @@ const CLEAR_PX: [f64; 5] = [4.0, 13.0, 22.0, 40.0, 58.0];
 /// Positions along the span tried for a length, as fractions of the span from its middle.
 const ALONG: [f64; 3] = [0.0, 0.3, -0.3];
 
-/// Positions along the line tried for a length placed by its creation click.
+/// Positions along the line tried for a length placed by its creation click,
+/// as fractions of its span or of [`SLIDE_PILLS`] pill widths when that is longer.
 const SLIDE: [f64; 7] = [0.0, 0.25, -0.25, 0.45, -0.45, 0.7, -0.7];
+
+/// Pill widths a length's value slides over at least, so a short span still has spots clear of its neighbours.
+const SLIDE_PILLS: f64 = 3.0;
 
 /// Pixels beyond the rim and directions tried for a radius or diameter nobody placed.
 const RIM_PX: [f64; 2] = [10.0, 34.0];
@@ -457,14 +461,16 @@ fn candidates(
     ruler: &Ruler,
     stored: Option<DimensionPlacement>,
     world_per_px: f64,
+    width_px: f64,
     half_height_px: f64,
 ) -> Vec<Point2D> {
     match (ruler.measure, stored) {
         (Measure::Length, Some(placement)) if placement.along.is_none() => SLIDE
             .iter()
             .map(|f| {
+                let slide = ruler.span().max(SLIDE_PILLS * width_px * world_per_px);
                 ruler.placed_at(DimensionPlacement {
-                    along: Some(f * ruler.span()),
+                    along: Some(f * slide),
                     ..placement
                 })
             })
@@ -554,6 +560,7 @@ pub fn layout(
                         &ruler,
                         sketch.dimension_label(*id),
                         world_per_px,
+                        width(*id),
                         pill_height_px / 2.0,
                     );
                     (*id, ruler, spots)
