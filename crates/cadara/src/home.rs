@@ -1081,7 +1081,7 @@ impl App {
 
     /// Recent projects and collections.
     fn overview(&self) -> iced::Element<'_, Message> {
-        use iced::widget::{column, text};
+        use iced::widget::column;
 
         let columns = self.page().card_columns();
         let recent: Vec<iced::Element<'_, Message>> = self
@@ -1104,11 +1104,31 @@ impl App {
             HomeMessage::StartNewCollection,
         ));
         let mut sections = column![icara::display_heading("Recent projects")].spacing(16);
-        sections = if recent.is_empty() {
+        let naming = matches!(
+            &self.home.draft,
+            Some(Draft::NewProject { collection, .. }) if collection == library::PERSONAL
+        );
+        sections = if recent.is_empty() && naming {
+            sections.push(card_grid(
+                vec![self.new_card(
+                    "New project",
+                    "",
+                    true,
+                    HomeMessage::StartNewProject(library::PERSONAL.into()),
+                )],
+                columns,
+            ))
+        } else if recent.is_empty() {
             sections.push(
-                text("No projects yet. Create one in a collection below.")
-                    .size(icara::theme::TEXT_ROW)
-                    .color(icara::theme::DISABLED_INK),
+                iced::widget::container(icara::empty_state(
+                    "No projects yet. A project holds your parts and assemblies.",
+                    [(
+                        "New project",
+                        Message::Home(HomeMessage::StartNewProject(library::PERSONAL.into())),
+                    )],
+                ))
+                .padding([24, 0])
+                .center_x(iced::Length::Fill),
             )
         } else {
             sections.push(card_grid(recent, columns))
