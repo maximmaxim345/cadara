@@ -219,7 +219,9 @@ impl WalkState<'_> {
             sub: delta_sub,
         };
         let (mut short_cuts, mut loose_joins) = (Vec::new(), Vec::new());
-        if body_is_empty(&deltas.add) {
+        // One boolean slows down sharply with each tool on a spline surface the body shares, as a cut through a fillet has.
+        let on_spline = deltas.sub.faces().any(|face| face.is_spline());
+        if body_is_empty(&deltas.add) && !on_spline {
             let Some(short) = self.cut_pattern_copies(step, &transforms, &deltas) else {
                 return;
             };

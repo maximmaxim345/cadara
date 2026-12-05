@@ -3,10 +3,11 @@ use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, R
 use modeling_module::operation::hole::{Hole, HoleKind};
 use modeling_module::operation::pattern::{Axis, AxisRef, Pattern, PatternSource, WorldAxis};
 use modeling_module::operation::sketch::{
-    Plane, Point2D, Sketch, SketchChange, SketchEntity, SketchPlane, SketchPoint,
+    Plane, Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity, SketchPlane, SketchPoint,
 };
 use modeling_module::operation::{ModelingChange, ModelingOperation};
 use modeling_module::persistent_data::{ModelingTransaction, PersistentData};
+use modeling_module::session_data::Rollback;
 use modeling_module::topo::name::{NameTag, RefSelector, TopoRef};
 use modeling_module::topo::registry::NameRegistry;
 use module::DataSection;
@@ -15,7 +16,7 @@ use std::f64::consts::{PI, TAU};
 use uuid::Uuid;
 
 mod common;
-use common::add;
+use common::{add, saved_part_at};
 
 const BASE_SKETCH: u128 = 100;
 const BASE_EXTRUDE: u128 = 200;
@@ -795,4 +796,41 @@ fn circular_pattern_of_a_boss_leaves_a_touching_body_alone() {
         "mass: {} vs {expected}",
         built.shape.mass()
     );
+}
+
+/// Tester D's knob of the bench of 2026-12-05 with its side 9 mm high, so its 24 flute cuts reach into the dome fillet.
+#[test]
+fn a_cut_pattern_through_a_spline_fillet_builds_in_time() {
+    let mut pd = saved_part_at(include_bytes!("data/bench-tester-d.log"), "Knob", u64::MAX);
+    let step = |pd: &PersistentData, name: &str| {
+        pd.steps()
+            .iter()
+            .find(|s| s.name == name)
+            .unwrap_or_else(|| panic!("the knob has {name}"))
+            .clone()
+    };
+    let ModelingOperation::Sketch(sketch) = step(&pd, "Sketch 1").operation else {
+        panic!("Sketch 1 is a sketch");
+    };
+    let side = sketch
+        .constraints
+        .iter()
+        .find(|(_, c)| matches!(c, SketchConstraint::Distance { value, .. } if (value - 11.0).abs() < 1e-9))
+        .expect("the side is 11 mm high")
+        .0;
+    pd.apply(ModelingTransaction::Edit {
+        step_id: step(&pd, "Sketch 1").id,
+        change: ModelingChange::Sketch(SketchChange::SetConstraintValue {
+            id: side,
+            value: 9.0,
+        }),
+    });
+    let pattern = step(&pd, "Pattern 1").id;
+    let (sender, receiver) = std::sync::mpsc::channel();
+    std::thread::spawn(move || sender.send(pd.build_until(Rollback::After(pattern))).ok());
+    let built = receiver
+        .recv_timeout(std::time::Duration::from_secs(120))
+        .expect("the pattern builds in time");
+    assert_eq!(built.errors, []);
+    assert_eq!(built.shape.solids().len(), 1);
 }
