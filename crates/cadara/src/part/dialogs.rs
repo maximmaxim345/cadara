@@ -89,10 +89,43 @@ impl PartWorkspace {
             .plugin_state::<ModelingViewportState>()
             .map_or_default(|s| (s.step_errors.clone(), s.step_warnings.clone()));
         let mut lines = Vec::new();
-        for error in errors
+        let (lost, errors): (Vec<_>, Vec<_>) = errors
             .into_iter()
             .filter(|e| e.step == step.id && !hidden(&e.error))
-        {
+            .partition(|e| {
+                matches!(
+                    e.error,
+                    WalkError::Sketch(SketchError::MissingProjection { .. })
+                )
+            });
+        let (suppressed, lost): (Vec<_>, Vec<_>) =
+            lost.into_iter().partition(|e| e.suppressed.is_some());
+        if let Some(first) = suppressed.first() {
+            lines.push(icara::StatusLine::error(first.to_string()));
+        }
+        if let Some(first) = lost.first() {
+            let entities: Vec<_> = lost
+                .iter()
+                .filter_map(|e| match e.error {
+                    WalkError::Sketch(SketchError::MissingProjection { entity }) => Some(entity),
+                    _ => None,
+                })
+                .collect();
+            let text = match entities.len() {
+                1 => first.to_string(),
+                n => format!(
+                    "{n} projected edges or points are no longer in the model. Delete them from the sketch, or project others."
+                ),
+            };
+            let editing = Self::active_sketch(cx).is_some_and(|(id, _)| id == step.id);
+            lines.push(icara::StatusLine::error(text).action(
+                "Delete",
+                editing.then_some(Message::Sketch(SketchMessage::DeleteLostProjections(
+                    entities,
+                ))),
+            ));
+        }
+        for error in errors {
             let line = match self.failed_input(cx, &error.error, step) {
                 Some((label, repair)) => icara::StatusLine::error(format!("{label}: {error}"))
                     .action("Pick again", repair),

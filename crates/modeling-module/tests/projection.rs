@@ -335,10 +335,26 @@ fn vanished_projected_edge_is_repairable() {
         change: ModelingChange::Sketch(SketchChange::DeleteEntity { id: id(11) }),
     });
     let built = pd.build();
+    let lost: Vec<&WalkError> = built
+        .errors
+        .iter()
+        .filter(|e| e.step == id(SKETCH))
+        .map(|e| &e.error)
+        .collect();
+    assert_eq!(
+        lost,
+        [&WalkError::Sketch(SketchError::MissingProjection {
+            entity: id(50)
+        })]
+    );
+    pd.apply(ModelingTransaction::Edit {
+        step_id: id(SKETCH),
+        change: ModelingChange::Sketch(SketchChange::DeleteEntity { id: id(50) }),
+    });
+    let built = pd.build();
     assert!(
-        built.errors.iter().any(|e| e.step == id(SKETCH)
-            && e.error == WalkError::Sketch(SketchError::MissingProjection)),
-        "{:?}",
+        built.errors.iter().all(|e| e.step != id(SKETCH)),
+        "deleting the lost projection repairs the sketch: {:?}",
         built.errors
     );
 }

@@ -36,6 +36,8 @@ pub enum SketchMessage {
     ToolButton(SketchTool),
     /// Opens the value field of the selection's ruler.
     ConvertRuler,
+    /// Deletes projections whose model edge or vertex is gone, with their constraints.
+    DeleteLostProjections(Vec<Uuid>),
     HoverGlyph(Option<Uuid>),
     ShowConstraints(bool),
     SketchSlice(bool),
@@ -598,6 +600,15 @@ impl PartWorkspace {
             SketchMessage::ToggleConstruction => self.toggle_construction(cx),
             SketchMessage::CommitSketchOffset => self.commit_sketch_offset(cx),
             SketchMessage::ConvertRuler => return self.convert_ruler(cx),
+            SketchMessage::DeleteLostProjections(entities) => {
+                if let Some((step_id, sketch)) = Self::active_sketch(&cx.read()) {
+                    let picks: Vec<SketchPick> =
+                        entities.iter().copied().map(SketchPick::Entity).collect();
+                    let changes =
+                        modeling_workspace::viewport::sketch_mode::delete_changes(&sketch, &picks);
+                    Self::edit_sketch(cx, step_id, changes);
+                }
+            }
             SketchMessage::HoverGlyph(id) => self.hover_glyph(&cx.read(), *id),
             SketchMessage::ShowConstraints(show) => Self::set_show_constraints(cx, *show),
             SketchMessage::SketchSlice(slice) => cx.shared.sketch_slice = *slice,

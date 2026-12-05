@@ -161,7 +161,10 @@ pub enum SketchError {
     #[error(transparent)]
     Regions(#[from] ComputeRegionsError),
     #[error("A projected edge or point is no longer in the model. Delete it from the sketch, or project another one.")]
-    MissingProjection,
+    MissingProjection {
+        /// The projected entity whose edge or vertex is gone.
+        entity: Uuid,
+    },
     #[error(transparent)]
     Projection(#[from] ProjectionError),
     #[error("The constraints no longer solve since the projected edges moved. Edit the sketch and change a constraint.")]

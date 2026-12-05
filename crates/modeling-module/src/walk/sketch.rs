@@ -119,7 +119,7 @@ impl WalkState<'_> {
                     continue;
                 }
                 let Some(edge) = shape.and_then(Shape::as_edge) else {
-                    self.fail(step, SketchError::MissingProjection);
+                    self.fail(step, SketchError::MissingProjection { entity: *id });
                     continue;
                 };
                 match project_edge(&edge, frame, *id) {

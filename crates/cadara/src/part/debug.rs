@@ -19,6 +19,7 @@ use modeling_module::operation::{
     ModelingOperation,
 };
 use modeling_module::session_data::SketchTool;
+use modeling_module::step_error::{SketchError, WalkError};
 use modeling_module::ModelingModule;
 use modeling_workspace::viewport::constrain;
 use modeling_workspace::viewport::sketch_mode::SketchPick;
@@ -798,6 +799,23 @@ impl PartWorkspace {
             "cancel" => Message::Step(StepMessage::CancelStep),
             "slice" => Message::Sketch(SketchMessage::SketchSlice(arg != "off")),
             "snap" => Message::Sketch(SketchMessage::Snap(arg != "off")),
+            "deletelost" => {
+                let (sketch, _) = Self::active_sketch(cx)?;
+                let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
+                Message::Sketch(SketchMessage::DeleteLostProjections(
+                    state
+                        .step_errors
+                        .iter()
+                        .filter(|e| e.step == sketch && e.suppressed.is_none())
+                        .filter_map(|e| match e.error {
+                            WalkError::Sketch(SketchError::MissingProjection { entity }) => {
+                                Some(entity)
+                            }
+                            _ => None,
+                        })
+                        .collect(),
+                ))
+            }
             "delete" => Message::Step(StepMessage::DeleteStep),
             _ => return None,
         })
