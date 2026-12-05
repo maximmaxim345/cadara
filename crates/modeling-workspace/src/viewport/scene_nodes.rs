@@ -370,7 +370,8 @@ pub fn run(
         ) {
             continue;
         }
-        // A finger drawing places its point above itself, so it never hides the snap.
+        // A finger drawing places the point it drags above itself, so it never hides the snap,
+        // and its press places the first point where it lands, like a tap.
         let lifts =
             touch && in_sketch_mode && state.pick_mode == PickMode::Normal && drag_draws(tool);
         let lift = |p: iced::Point| {
@@ -406,7 +407,7 @@ pub fn run(
             GestureKind::DragStart { from } => {
                 start_drag(
                     &mut state,
-                    lift(from),
+                    from,
                     gesture.modifiers,
                     touch,
                     in_sketch_mode,
