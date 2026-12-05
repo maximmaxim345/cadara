@@ -395,3 +395,8 @@ fn sweep_along_single_curves_builds_as_recorded() {
 fn pin_seated_by_cylinder_ends_builds_as_recorded() {
     check("pin-in-hole");
 }
+
+#[test]
+fn polygon_project_builds_as_recorded() {
+    check("polygons");
+}
