@@ -49,22 +49,7 @@ fn safe_size(viewport: &viewport::Viewport, layout: &workspace::Layout) -> iced:
 /// Margins beside the view cube, or below it and its buttons when that leaves more of the view,
 /// as in a window held upright.
 fn safe_column_insets(viewport: &viewport::Viewport, layout: &workspace::Layout) -> iced::Padding {
-    let open = iced::Padding {
-        top: layout.top,
-        left: layout
-            .column
-            .map_or(MARGIN, |column| column.left + column.width + MARGIN),
-        right: MARGIN,
-        bottom: layout.bottom,
-    };
-    let beside = iced::Padding {
-        right: VIEW_CUBE_MARGIN + layout.cube + MARGIN,
-        ..open
-    };
-    let below = iced::Padding {
-        top: layout.top + layout.cube + view_controls() + MARGIN,
-        ..open
-    };
+    let [beside, below] = around_cube(layout);
     let bounds = safe_size(viewport, layout);
     if area(bounds, below) > area(bounds, beside) {
         below
@@ -73,10 +58,72 @@ fn safe_column_insets(viewport: &viewport::Viewport, layout: &workspace::Layout)
     }
 }
 
+/// Margins under the header, right of the side panels and above the floating buttons, beside
+/// the view cube and below it and its buttons.
+fn around_cube(layout: &workspace::Layout) -> [iced::Padding; 2] {
+    let open = iced::Padding {
+        top: layout.top,
+        left: layout
+            .column
+            .map_or(MARGIN, |column| column.left + column.width + MARGIN),
+        right: MARGIN,
+        bottom: layout.bottom,
+    };
+    [
+        iced::Padding {
+            right: VIEW_CUBE_MARGIN + layout.cube + MARGIN,
+            ..open
+        },
+        iced::Padding {
+            top: layout.top + layout.cube + view_controls() + MARGIN,
+            ..open
+        },
+    ]
+}
+
 /// The area `bounds` leaves inside `insets`.
 fn area(bounds: iced::Size, insets: iced::Padding) -> f32 {
     (bounds.width - insets.left - insets.right).max(0.0)
         * (bounds.height - insets.top - insets.bottom).max(0.0)
+}
+
+/// Width to height of a scene without a box to measure.
+const SCENE_ASPECT: f32 = 4.0 / 3.0;
+
+/// Width to height of the scene's box seen along the view direction, whatever the zoom and pan.
+fn scene_aspect(viewport: &viewport::Viewport) -> f32 {
+    viewport
+        .state
+        .plugin_state::<ModelingViewportState>()
+        .and_then(|state| {
+            let (min, max) = state.scene_bounds?;
+            let corners = (0..8).map(|i| {
+                glam::Vec3::select(
+                    glam::BVec3::new(i & 1 != 0, i & 2 != 0, i & 4 != 0),
+                    max,
+                    min,
+                )
+            });
+            let extent = |axis: glam::Vec3| {
+                let (low, high) = corners
+                    .clone()
+                    .map(|corner| axis.dot(corner))
+                    .fold((f32::MAX, f32::MIN), |(low, high), d| {
+                        (low.min(d), high.max(d))
+                    });
+                high - low
+            };
+            let aspect = extent(state.camera.right()) / extent(state.camera.up());
+            (aspect.is_finite() && aspect > 0.0).then_some(aspect)
+        })
+        .unwrap_or(SCENE_ASPECT)
+}
+
+/// The width a scene of `aspect` fills in what `bounds` leaves inside `insets`.
+fn scene_fill(bounds: iced::Size, insets: iced::Padding, aspect: f32) -> f32 {
+    let width = (bounds.width - insets.left - insets.right).max(0.0);
+    let height = (bounds.height - insets.top - insets.bottom).max(0.0);
+    width.min(height * aspect)
 }
 
 /// Tells the viewport which part of it lies inside `insets`, if known, and where the view cube goes.
@@ -141,8 +188,9 @@ fn shown_place(layout: &workspace::Layout) -> DialogPlace {
 }
 
 /// Viewport margins while a dialog of `dialog_height` is open: beside or
-/// below a floating one, whichever leaves more, above a bottom sheet or
-/// right of a side sheet. `None` while the dialog waits for its height.
+/// below a floating one, above a bottom sheet or right of a side sheet, and
+/// beside or below the view cube, whichever shows a scene largest. `None`
+/// while the dialog waits for its height.
 pub fn dialog_insets(
     viewport: &viewport::Viewport,
     layout: &workspace::Layout,
@@ -151,37 +199,56 @@ pub fn dialog_insets(
     if dialog_height <= 0.0 {
         return None;
     }
-    let column = safe_column_insets(viewport, layout);
     let bounds = safe_size(viewport, layout);
-    let insets = match shown_place(layout) {
-        DialogPlace::Float { at, width } => {
-            let beside = iced::Padding {
+    let none = iced::Padding::ZERO;
+    let dialog = match shown_place(layout) {
+        DialogPlace::Float { at, width } => [
+            iced::Padding {
                 left: at.x + width + MARGIN,
-                ..column
-            };
-            let below = iced::Padding {
+                ..none
+            },
+            iced::Padding {
                 top: at.y + dialog_height + MARGIN,
-                ..column
-            };
-            if area(bounds, below) > area(bounds, beside) {
-                below
-            } else {
-                beside
-            }
+                ..none
+            },
+        ],
+        DialogPlace::Bottom { .. } => {
+            [iced::Padding {
+                bottom: dialog_height + layout.bottom,
+                ..none
+            }; 2]
         }
-        DialogPlace::Bottom { .. } => iced::Padding {
-            bottom: dialog_height + layout.bottom,
-            ..column
-        },
-        DialogPlace::Side { width, .. } => iced::Padding {
-            left: width + MARGIN,
-            ..column
-        },
-        DialogPlace::Chip { at } => iced::Padding {
-            top: column.top.max(at.y + dialog_height + MARGIN),
-            ..column
-        },
+        DialogPlace::Side { width, .. } => {
+            [iced::Padding {
+                left: width + MARGIN,
+                ..none
+            }; 2]
+        }
+        DialogPlace::Chip { at } => {
+            [iced::Padding {
+                top: at.y + dialog_height + MARGIN,
+                ..none
+            }; 2]
+        }
     };
+    let aspect = scene_aspect(viewport);
+    let insets = around_cube(layout)
+        .into_iter()
+        .flat_map(|cube| {
+            dialog.map(|dialog| iced::Padding {
+                top: cube.top.max(dialog.top),
+                right: cube.right.max(dialog.right),
+                bottom: cube.bottom.max(dialog.bottom),
+                left: cube.left.max(dialog.left),
+            })
+        })
+        .reduce(|best, insets| {
+            if scene_fill(bounds, insets, aspect) > scene_fill(bounds, best, aspect) {
+                insets
+            } else {
+                best
+            }
+        })?;
     Some(around_safe_area(layout, insets))
 }
 
