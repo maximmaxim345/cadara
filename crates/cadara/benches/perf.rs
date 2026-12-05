@@ -1,0 +1,1275 @@
+//! Times what a user waits for on the workloads 0.1 promises: rebuilds of
+//! saved parts, hover, clicks, box selection and orbiting through the real
+//! viewport pipeline in a 1440 x 900 view, sketches of 50 to 300 curves, and
+//! part drags in assemblies.
+//!
+//! `cargo bench -p cadara --bench perf -- [filter] [extra.cadara ...]` prints
+//! the median, the 90th percentile and the slowest sample of each case whose
+//! name contains `filter`. Extra `.cadara` files join the saved parts.
+//! With `PERF_WRITE=<folder>` the generated parts, sketches and assemblies
+//! are also written there as `.cadara` files the app opens.
+//! Rendering on the GPU and the app's own update after a view change are not
+//! part of these numbers.
+
+use assembly_module::assembly::{AssemblyTransaction, Instance, InstanceTarget};
+use assembly_module::freedom::Freedom;
+use assembly_module::joint::{Joint, JointAxis, JointKind, Snap};
+use assembly_module::session::{DraftItem, SessionChange as AssemblySessionChange};
+use assembly_module::AssemblyModule;
+use cadara_lib::ui::files::{
+    archive_project, deserialize_project, serialize_project, unarchive_project,
+};
+use iced::widget::shader::Program;
+use iced::{keyboard, mouse, Point, Rectangle};
+use model_cache::{ModelCache, Shown};
+use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
+use modeling_module::operation::fillet::{Fillet, FilletTarget};
+use modeling_module::operation::pattern::WorldAxis;
+use modeling_module::operation::sketch::{
+    DistanceAxis, Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity, SketchPoint,
+};
+use modeling_module::operation::sketch_solve::{
+    classify_typed, sketch_definition, solve_sketch, typed_moves,
+};
+use modeling_module::operation::{ModelingChange, ModelingOperation, Operation};
+use modeling_module::persistent_data::{Create, ModelingTransaction, PersistentData};
+use modeling_module::placement::Placement;
+use modeling_module::session_data::{Rollback, SessionChange};
+use modeling_module::snap::SnapGeometry;
+use modeling_module::ModelingModule;
+use modeling_workspace::viewport::mesh_cache::MeshCache;
+use modeling_workspace::viewport::state::{ModelingViewportState, SharedModel};
+use modeling_workspace::viewport::{ModelingViewportPlugin, SharedCache};
+use module::DataSection;
+use project::{ChangeBuilder, DataId, ModuleRegistry, Project, ProjectView};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+use uuid::Uuid;
+
+const VIEW: Rectangle = Rectangle {
+    x: 0.0,
+    y: 0.0,
+    width: 1440.0,
+    height: 900.0,
+};
+
+fn main() {
+    let args: Vec<String> = std::env::args()
+        .skip(1)
+        .filter(|a| !a.starts_with('-'))
+        .collect();
+    let (files, filters): (Vec<String>, Vec<String>) =
+        args.into_iter().partition(|a| a.ends_with(".cadara"));
+    let filter = filters.first().cloned().unwrap_or_default();
+    let mut table = Table::default();
+    let baselines = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/data/baselines");
+    let mut parts: Vec<(String, Loaded)> = ["Drybox", "Drybox-1"]
+        .iter()
+        .map(|name| {
+            let path = baselines.join(format!("{name}.cadara"));
+            ((*name).to_string(), load(&path))
+        })
+        .chain(files.iter().map(|file| {
+            let path = PathBuf::from(file);
+            let name = path
+                .file_stem()
+                .map_or_else(|| file.clone(), |stem| stem.to_string_lossy().into_owned());
+            (name, load(&path))
+        }))
+        .collect();
+    parts.push(("holes".to_string(), hole_plate()));
+    for (name, loaded) in &parts {
+        let Some(data) = first_part(&loaded.view) else {
+            continue;
+        };
+        if wanted(&filter, &format!("rebuild {name}")) {
+            rebuild(&mut table, name, loaded, data);
+        }
+        if wanted(&filter, &format!("view {name}")) {
+            picking(&mut table, name, loaded, data);
+        }
+    }
+    for kind in [
+        SketchKind::Rectangles,
+        SketchKind::Outline,
+        SketchKind::Circles,
+    ] {
+        for curves in [50, 100, 200, 300] {
+            let name = format!("sketch {} {curves}", kind.name());
+            if wanted(&filter, &name) {
+                sketch_case(&mut table, &name, kind, curves);
+            }
+        }
+    }
+    let tester_b = load(&baselines.join("tester-b.cadara"));
+    if wanted(&filter, "assembly hinge") {
+        assembly_drag(&mut table, "assembly hinge", tester_b);
+    }
+    if wanted(&filter, "assembly four dry boxes") {
+        let drybox = load(&baselines.join("Drybox.cadara"));
+        let four = four_dry_boxes(drybox);
+        assembly_drag(&mut table, "assembly four dry boxes", four);
+    }
+    table.print();
+}
+
+fn wanted(filter: &str, name: &str) -> bool {
+    name.contains(filter)
+}
+
+#[derive(Default)]
+struct Table {
+    rows: Vec<(String, Vec<Duration>)>,
+}
+
+impl Table {
+    fn add(&mut self, name: impl Into<String>, mut samples: Vec<Duration>) {
+        let name = name.into();
+        samples.sort();
+        let ms = |d: Duration| d.as_secs_f64() * 1e3;
+        let pick = |q: f64| {
+            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+            let index = ((samples.len() - 1) as f64 * q).round() as usize;
+            ms(samples[index])
+        };
+        if samples.is_empty() {
+            eprintln!("{name}: no samples");
+            return;
+        }
+        eprintln!(
+            "{name:<48} n {:>4}  median {:>9.3} ms  p90 {:>9.3} ms  max {:>9.3} ms",
+            samples.len(),
+            pick(0.5),
+            pick(0.9),
+            pick(1.0)
+        );
+        self.rows.push((name, samples));
+    }
+
+    fn print(&self) {
+        println!("| Case | Samples | Median ms | p90 ms | Max ms |");
+        println!("|---|---|---|---|---|");
+        for (name, samples) in &self.rows {
+            let ms = |d: Duration| d.as_secs_f64() * 1e3;
+            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+            let at = |q: f64| ms(samples[((samples.len() - 1) as f64 * q).round() as usize]);
+            println!(
+                "| {name} | {} | {:.2} | {:.2} | {:.2} |",
+                samples.len(),
+                at(0.5),
+                at(0.9),
+                at(1.0)
+            );
+        }
+    }
+}
+
+fn time<T>(f: impl FnOnce() -> T) -> (T, Duration) {
+    let start = Instant::now();
+    let out = f();
+    (out, start.elapsed())
+}
+
+fn registry() -> ModuleRegistry {
+    let mut reg = ModuleRegistry::new();
+    reg.register::<ModelingModule>();
+    reg.register_references::<AssemblyModule>();
+    reg
+}
+
+struct Loaded {
+    project: Project,
+    view: Arc<ProjectView>,
+}
+
+/// Writes `project` as `<name>.cadara` into the folder `PERF_WRITE` names, if any.
+fn write(name: &str, project: &Project) {
+    let Some(folder) = std::env::var_os("PERF_WRITE") else {
+        return;
+    };
+    let log = serialize_project(project, &registry()).expect("a project serializes");
+    let archive = archive_project(&log, []).expect("a project archives");
+    let path = PathBuf::from(folder).join(format!("{name}.cadara"));
+    std::fs::write(&path, archive).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+}
+
+fn load(path: &Path) -> Loaded {
+    let bytes = std::fs::read(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    let archive = unarchive_project(&bytes).expect("the file unarchives");
+    let reg = registry();
+    let project = deserialize_project(&archive.project_file, &reg).expect("the project loads");
+    let view = Arc::new(project.create_view(&reg).expect("the project replays"));
+    Loaded { project, view }
+}
+
+/// The part with the most steps.
+fn first_part(view: &ProjectView) -> Option<DataId> {
+    view.documents()
+        .flat_map(|d| d.data().to_vec())
+        .filter_map(|data| {
+            let part = view.open_data_by_id::<ModelingModule>(data)?;
+            Some((part.persistent.steps().len(), data))
+        })
+        .max_by_key(|(steps, _)| *steps)
+        .map(|(_, data)| data)
+}
+
+fn persistent(view: &ProjectView, data: DataId) -> PersistentData {
+    view.open_data_by_id::<ModelingModule>(data)
+        .expect("the data is a part")
+        .persistent
+        .clone()
+}
+
+/// A 200 mm plate with a 10 x 10 grid of holes, its corners and hole rims filleted.
+fn hole_plate() -> Loaded {
+    let reg = registry();
+    let mut project = Project::new();
+    let view = project.create_view(&reg).expect("an empty project replays");
+    let mut cb = ChangeBuilder::from(&view);
+    let mut doc =
+        view.create_document::<ModelingModule>(&mut cb, "/holes".try_into().expect("a path"));
+    let mut data = doc.primary_data::<ModelingModule>();
+    let mut sketch = Builder::default();
+    let corners = [(0.0, 0.0), (200.0, 0.0), (200.0, 200.0), (0.0, 200.0)];
+    let points = corners.map(|(x, y)| sketch.point(x, y));
+    for i in 0..4 {
+        sketch.line(points[i], points[(i + 1) % 4]);
+    }
+    let mut holes = Builder::default();
+    for i in 0..10 {
+        for j in 0..10 {
+            let center = holes.point(
+                f64::from(i).mul_add(18.0, 19.0),
+                f64::from(j).mul_add(18.0, 19.0),
+            );
+            holes.circle(center, 4.0);
+        }
+    }
+    let mut pd = PersistentData::default();
+    let steps: Vec<(u128, &str, ModelingOperation)> = vec![
+        (1, "Sketch 1", ModelingOperation::Sketch(sketch.sketch)),
+        (
+            2,
+            "Extrude 1",
+            ModelingOperation::Extrude(extrude(
+                1,
+                ExtrudeExtent::Blind { depth: 10.0 },
+                ExtrudeMode::Add,
+            )),
+        ),
+        (3, "Sketch 2", ModelingOperation::Sketch(holes.sketch)),
+        (
+            4,
+            "Extrude 2",
+            ModelingOperation::Extrude(extrude(
+                3,
+                ExtrudeExtent::Symmetric { depth: 30.0 },
+                ExtrudeMode::Subtract,
+            )),
+        ),
+    ];
+    for (id, name, operation) in steps {
+        let create = create(id, name, operation);
+        pd.apply(create.clone());
+        data.apply_persistent(create);
+    }
+    let built = pd.build();
+    let reference = |edge: &occara::shape::Shape| {
+        built
+            .names
+            .reference(edge, &built.shape)
+            .expect("a built edge has a name")
+    };
+    let mut corners = Vec::new();
+    let mut rims = Vec::new();
+    for edge in built
+        .shape
+        .edges()
+        .map(|e| occara::shape::Shape::from_edge(&e))
+    {
+        let Some((min, max)) = edge.bounding_box() else {
+            continue;
+        };
+        let vertical = (max[2] - min[2] - 10.0).abs() < 1e-3;
+        let top = (min[2] - 10.0).abs() < 1e-3 && (max[2] - 10.0).abs() < 1e-3;
+        let span = (max[0] - min[0]).max(max[1] - min[1]);
+        if vertical && (max[0] - min[0]) < 1e-3 && (max[1] - min[1]) < 1e-3 {
+            corners.push(reference(&edge));
+        } else if top && (span - 8.0).abs() < 1e-2 {
+            rims.push(reference(&edge));
+        }
+    }
+    for (id, name, edges, radius) in [(5, "Fillet 1", corners, 5.0), (6, "Fillet 2", rims, 1.0)] {
+        let create = create(
+            id,
+            name,
+            ModelingOperation::Fillet(Fillet {
+                radius,
+                target: FilletTarget::Edges(edges),
+            }),
+        );
+        pd.apply(create.clone());
+        data.apply_persistent(create);
+    }
+    project.apply_changes(cb, &reg).expect("the plate applies");
+    let view = Arc::new(project.create_view(&reg).expect("the plate replays"));
+    write("holes", &project);
+    Loaded { project, view }
+}
+
+fn create(id: u128, name: &str, operation: ModelingOperation) -> ModelingTransaction {
+    ModelingTransaction::Create(Create {
+        id: Uuid::from_u128(id),
+        before: None,
+        name: name.to_string(),
+        operation,
+        part_number: None,
+    })
+}
+
+fn extrude(sketch: u128, extent: ExtrudeExtent, mode: ExtrudeMode) -> Extrude {
+    Extrude {
+        sketch_id: Uuid::from_u128(sketch),
+        extent,
+        picked_mode: Some(mode),
+        regions: RegionSelection::All,
+        faces: Vec::new(),
+    }
+}
+
+fn rebuild(table: &mut Table, name: &str, loaded: &Loaded, data: DataId) {
+    let pd = persistent(&loaded.view, data);
+    let view = &loaded.view;
+    let full: Vec<Duration> = (0..5)
+        .map(|_| time(|| pd.build_until_with(Rollback::End, view.as_ref())).1)
+        .collect();
+    table.add(format!("rebuild {name}: full walk"), full);
+    let model = Arc::new(pd.build_until_with(Rollback::End, view.as_ref()));
+    let meshes: Vec<Duration> = (0..5)
+        .map(|_| {
+            let cache = MeshCache::default();
+            time(|| cache.mesh(&SharedModel(Arc::clone(&model)))).1
+        })
+        .collect();
+    table.add(format!("rebuild {name}: mesh"), meshes);
+    let mut previous = Duration::ZERO;
+    let mut steps: Vec<(String, Duration)> = Vec::new();
+    for step in pd.steps() {
+        let (_, took) = time(|| pd.build_until_with(Rollback::After(step.id), view.as_ref()));
+        steps.push((step.name.clone(), took.saturating_sub(previous)));
+        previous = took;
+    }
+    steps.sort_by_key(|step| std::cmp::Reverse(step.1));
+    let slowest: Vec<String> = steps
+        .iter()
+        .take(4)
+        .map(|(step, took)| format!("{step} {:.0} ms", took.as_secs_f64() * 1e3))
+        .collect();
+    eprintln!("rebuild {name}: slowest steps {}", slowest.join(", "));
+    if let Some(edit) = early_edit(&pd) {
+        let reg = registry();
+        let mut project = clone_project(&loaded.project, &reg);
+        let samples: Vec<Duration> = (0..5)
+            .map(|round| {
+                let change = edit.at(round);
+                let cache = ModelCache::new();
+                let (view, commit) = time(|| {
+                    let view = project.create_view(&reg).expect("the project replays");
+                    let mut cb = ChangeBuilder::from(&view);
+                    let part = view
+                        .open_data_by_id::<ModelingModule>(data)
+                        .expect("a part");
+                    for transaction in &change {
+                        part.apply_persistent(transaction.clone(), &mut cb);
+                    }
+                    project.apply_changes(cb, &reg).expect("the edit applies");
+                    Arc::new(project.create_view(&reg).expect("the edit replays"))
+                });
+                let (shown, build) = time(|| cache.shown(&view, data).expect("the part shows"));
+                let (_, mesh) = time(|| {
+                    cache
+                        .attached::<MeshCache>()
+                        .mesh(&SharedModel(Arc::clone(shown.model())))
+                });
+                if round == 0 {
+                    eprintln!(
+                        "rebuild {name}: {} commit {:.1} ms, build {:.1} ms, mesh {:.1} ms",
+                        edit.label,
+                        commit.as_secs_f64() * 1e3,
+                        build.as_secs_f64() * 1e3,
+                        mesh.as_secs_f64() * 1e3
+                    );
+                }
+                commit + build + mesh
+            })
+            .collect();
+        table.add(format!("rebuild {name}: {}", edit.label), samples);
+    }
+}
+
+/// The project's log in a fresh project, so edits leave the loaded one as it was.
+fn clone_project(project: &Project, reg: &ModuleRegistry) -> Project {
+    let bytes = project.to_bytes(reg).expect("a loaded project serializes");
+    Project::from_bytes(&bytes, reg).expect("a serialized project loads")
+}
+
+struct EarlyEdit {
+    label: String,
+    step: Uuid,
+    kind: EditKind,
+}
+
+enum EditKind {
+    /// A dimension of the first sketch, with the sketch to solve it in.
+    Dimension(Sketch, Uuid, f64),
+    Depth(Extrude, f64),
+}
+
+impl EarlyEdit {
+    /// The transactions of a slightly different value each round, as a typed value commits them.
+    fn at(&self, round: u32) -> Vec<ModelingTransaction> {
+        let factor = 1.0 + 0.01 * f64::from(round + 1);
+        match &self.kind {
+            EditKind::Dimension(sketch, id, value) => {
+                let set = SketchChange::SetConstraintValue {
+                    id: *id,
+                    value: value * factor,
+                };
+                let mut solving = sketch.clone();
+                solving.apply_change(set.clone());
+                std::iter::once(set)
+                    .chain(typed_moves(&solving))
+                    .map(|change| ModelingTransaction::Edit {
+                        step_id: self.step,
+                        change: ModelingChange::Sketch(change),
+                    })
+                    .collect()
+            }
+            EditKind::Depth(extrude, depth) => {
+                let mut extrude = extrude.clone();
+                extrude.extent = ExtrudeExtent::Blind {
+                    depth: depth * factor,
+                };
+                vec![ModelingTransaction::Edit {
+                    step_id: self.step,
+                    change: ModelingChange::Extrude(
+                        modeling_module::operation::extrude::ExtrudeChange::SetExtent(
+                            extrude.extent,
+                        ),
+                    ),
+                }]
+            }
+        }
+    }
+}
+
+/// A dimension of the first sketch holding one, else the depth of the first blind extrude.
+fn early_edit(pd: &PersistentData) -> Option<EarlyEdit> {
+    pd.steps()
+        .iter()
+        .find_map(|step| {
+            let ModelingOperation::Sketch(sketch) = &step.operation else {
+                return None;
+            };
+            sketch.constraints.iter().find_map(|(id, c)| {
+                let value = match c {
+                    SketchConstraint::Distance { value, .. }
+                    | SketchConstraint::Radius { value, .. } => *value,
+                    _ => return None,
+                };
+                (!sketch.driven.contains(id)).then(|| EarlyEdit {
+                    label: format!("edit a dimension of {}", step.name),
+                    step: step.id,
+                    kind: EditKind::Dimension(sketch.clone(), *id, value),
+                })
+            })
+        })
+        .or_else(|| {
+            pd.steps().iter().find_map(|step| match &step.operation {
+                ModelingOperation::Extrude(e) => match e.extent {
+                    ExtrudeExtent::Blind { depth } => Some(EarlyEdit {
+                        label: format!("edit the depth of {}", step.name),
+                        step: step.id,
+                        kind: EditKind::Depth(e.clone(), depth),
+                    }),
+                    _ => None,
+                },
+                _ => None,
+            })
+        })
+}
+
+/// A viewport of one data as a tab shows it, fed events as iced feeds the shader widget.
+struct Scene {
+    reg: ModuleRegistry,
+    project: Project,
+    viewport: viewport::Viewport,
+}
+
+impl Scene {
+    fn new(project: Project, data: DataId) -> Self {
+        let reg = registry();
+        let view = Arc::new(project.create_view(&reg).expect("the project replays"));
+        let cache = Arc::new(ModelCache::new());
+        let mut viewport = viewport::Viewport::new(view);
+        viewport
+            .pipeline
+            .add_dynamic_plugin(
+                viewport::DynamicViewportPlugin::new(
+                    ModelingViewportPlugin {
+                        data_uuid: data,
+                        cache: SharedCache(Arc::clone(&cache)),
+                        embedding: workspace::Embedding::default(),
+                    }
+                    .into(),
+                )
+                .expect("the modeling plugin is a viewport plugin"),
+            )
+            .expect("a fresh pipeline takes one plugin");
+        let scene = Self {
+            reg,
+            project,
+            viewport,
+        };
+        scene.redraw();
+        scene
+    }
+
+    fn feed(&self, event: iced::Event, cursor: Point) -> Duration {
+        let program = self.viewport.program(());
+        time(|| {
+            program.update(&mut (), &event, VIEW, mouse::Cursor::Available(cursor));
+        })
+        .1
+    }
+
+    fn redraw(&self) -> Duration {
+        self.feed(
+            iced::Event::Window(iced::window::Event::RedrawRequested(
+                iced::time::Instant::now(),
+            )),
+            Point::new(-10.0, -10.0),
+        )
+    }
+
+    fn moved(&self, at: Point) -> Duration {
+        self.feed(
+            iced::Event::Mouse(mouse::Event::CursorMoved { position: at }),
+            at,
+        )
+    }
+
+    fn button(&self, button: mouse::Button, pressed: bool, at: Point) -> Duration {
+        let event = if pressed {
+            mouse::Event::ButtonPressed(button)
+        } else {
+            mouse::Event::ButtonReleased(button)
+        };
+        self.feed(iced::Event::Mouse(event), at)
+    }
+
+    fn modifiers(&self, modifiers: keyboard::Modifiers) {
+        self.feed(
+            iced::Event::Keyboard(keyboard::Event::ModifiersChanged(modifiers)),
+            Point::new(-10.0, -10.0),
+        );
+    }
+
+    fn state(&self) -> Arc<ModelingViewportState> {
+        self.viewport
+            .state
+            .plugin_state()
+            .expect("the plugin state exists after the first event")
+    }
+
+    fn with_state(&self, f: impl FnOnce(&mut ModelingViewportState)) {
+        self.viewport.state.with_plugin_state_mut(f);
+    }
+
+    /// Applies what `record` plans as the app commits it, and hands the new view to the viewport.
+    fn commit(&mut self, record: impl FnOnce(&ProjectView, &mut ChangeBuilder)) -> Duration {
+        let (view, took) = time(|| {
+            let view = self.viewport.project_view.clone();
+            let mut cb = ChangeBuilder::from(view.as_ref());
+            record(&view, &mut cb);
+            self.project
+                .apply_changes(cb, &self.reg)
+                .expect("the change applies");
+            Arc::new(
+                self.project
+                    .create_view(&self.reg)
+                    .expect("the change replays"),
+            )
+        });
+        self.viewport.update(view);
+        took
+    }
+
+    fn fit(&self) {
+        self.redraw();
+        self.with_state(ModelingViewportState::fit_all);
+        self.redraw();
+    }
+
+    /// Screen points over the model's box on screen, `columns` by `rows`.
+    fn grid(&self, columns: u16, rows: u16) -> Vec<Point> {
+        let state = self.state();
+        let Some((min, max)) = state.scene_bounds else {
+            return Vec::new();
+        };
+        let corners: Vec<glam::Vec3> = (0..8)
+            .map(|i| {
+                glam::Vec3::new(
+                    if i & 1 == 0 { min.x } else { max.x },
+                    if i & 2 == 0 { min.y } else { max.y },
+                    if i & 4 == 0 { min.z } else { max.z },
+                )
+            })
+            .collect();
+        let Some(screen) = state.camera.screen_box(&corners, VIEW) else {
+            return Vec::new();
+        };
+        let mut points = Vec::new();
+        for row in 0..rows {
+            for column in 0..columns {
+                points.push(Point::new(
+                    screen.x + screen.width * (f32::from(column) + 0.5) / f32::from(columns),
+                    screen.y + screen.height * (f32::from(row) + 0.5) / f32::from(rows),
+                ));
+            }
+        }
+        points
+    }
+}
+
+fn picking(table: &mut Table, name: &str, loaded: &Loaded, data: DataId) {
+    let reg = registry();
+    let scene = Scene::new(clone_project(&loaded.project, &reg), data);
+    let (_, first) = time(|| scene.fit());
+    eprintln!(
+        "view {name}: first frames (build, mesh, fit) {:.1} ms",
+        first.as_secs_f64() * 1e3
+    );
+    let points = scene.grid(24, 15);
+    let hover: Vec<Duration> = points.iter().map(|p| scene.moved(*p)).collect();
+    let hovered = points
+        .iter()
+        .filter(|p| {
+            scene.moved(**p);
+            scene.state().hovered.is_some()
+        })
+        .count();
+    eprintln!(
+        "view {name}: {hovered} of {} hover points over the part",
+        points.len()
+    );
+    table.add(format!("view {name}: hover"), hover);
+    let clicks: Vec<Duration> = points
+        .iter()
+        .step_by(7)
+        .map(|p| {
+            scene.moved(*p)
+                + scene.button(mouse::Button::Left, true, *p)
+                + scene.button(mouse::Button::Left, false, *p)
+        })
+        .collect();
+    table.add(format!("view {name}: click"), clicks);
+    scene.with_state(|s| s.selected.clear());
+    scene.redraw();
+    let mut boxes = Vec::new();
+    let mut releases = Vec::new();
+    for round in 0..3u8 {
+        let from = Point::new(12.0, 12.0 + f32::from(round));
+        scene.modifiers(keyboard::Modifiers::COMMAND);
+        scene.moved(from);
+        scene.button(mouse::Button::Left, true, from);
+        for step in 1..=30u16 {
+            let t = f32::from(step) / 30.0;
+            let at = Point::new(12.0 + t * 1400.0, 12.0 + t * 870.0);
+            boxes.push(scene.moved(at));
+        }
+        let end = Point::new(1412.0, 882.0);
+        releases.push(scene.button(mouse::Button::Left, false, end));
+        scene.modifiers(keyboard::Modifiers::empty());
+    }
+    let selected = scene.state().selected.len();
+    eprintln!("view {name}: box selection took {selected} picks");
+    table.add(format!("view {name}: box select frame"), boxes);
+    table.add(format!("view {name}: box select release"), releases);
+    let center = Point::new(720.0, 450.0);
+    let mut orbit = Vec::new();
+    for round in 0..3 {
+        scene.moved(center);
+        scene.button(mouse::Button::Right, true, center);
+        for step in 1..=40u16 {
+            let at = Point::new(
+                720.0 + f32::from(step) * 6.0,
+                450.0 + f32::from(step) * 2.0 * if round % 2 == 0 { 1.0 } else { -1.0 },
+            );
+            orbit.push(scene.moved(at) + scene.redraw());
+        }
+        scene.button(mouse::Button::Right, false, Point::new(960.0, 450.0));
+    }
+    table.add(format!("view {name}: orbit frame"), orbit);
+}
+
+/// Sketches built in place, with their geometry already where the constraints put it.
+#[derive(Default)]
+struct Builder {
+    sketch: Sketch,
+    next: u128,
+}
+
+impl Builder {
+    fn id(&mut self) -> Uuid {
+        self.next += 1;
+        Uuid::from_u128(0x5000_0000 + self.next)
+    }
+
+    fn point(&mut self, x: f64, y: f64) -> Uuid {
+        let id = self.id();
+        self.sketch.points.push((
+            id,
+            SketchPoint {
+                pos: Point2D::new(x, y),
+                fixed: false,
+            },
+        ));
+        id
+    }
+
+    fn line(&mut self, start: Uuid, end: Uuid) -> Uuid {
+        let id = self.id();
+        self.sketch
+            .entities
+            .push((id, SketchEntity::Line { start, end }));
+        id
+    }
+
+    fn circle(&mut self, center: Uuid, radius: f64) -> Uuid {
+        let id = self.id();
+        self.sketch
+            .entities
+            .push((id, SketchEntity::Circle { center, radius }));
+        id
+    }
+
+    fn arc(&mut self, center: Uuid, start: Uuid, end: Uuid) -> Uuid {
+        let id = self.id();
+        self.sketch
+            .entities
+            .push((id, SketchEntity::Arc { center, start, end }));
+        id
+    }
+
+    fn constrain(&mut self, constraint: SketchConstraint) -> Uuid {
+        let id = self.id();
+        self.sketch.constraints.push((id, constraint));
+        id
+    }
+}
+
+#[derive(Clone, Copy)]
+enum SketchKind {
+    /// A grid of rectangles, each with its width and height dimensioned.
+    Rectangles,
+    /// One closed star outline of lines and tangent arcs, like a gear.
+    Outline,
+    /// A grid of circles of one radius, spaced by dimensions.
+    Circles,
+}
+
+impl SketchKind {
+    const fn name(self) -> &'static str {
+        match self {
+            Self::Rectangles => "rectangles",
+            Self::Outline => "outline",
+            Self::Circles => "circles",
+        }
+    }
+}
+
+/// A sketch of about `curves` curves, a point to drag, a dimension to type and a contradicting constraint.
+struct Generated {
+    sketch: Sketch,
+    drag: Uuid,
+    dimension: (Uuid, f64),
+    contradiction: SketchConstraint,
+}
+
+#[allow(clippy::too_many_lines)]
+fn generate(kind: SketchKind, curves: u32) -> Generated {
+    let mut b = Builder::default();
+    match kind {
+        SketchKind::Rectangles => {
+            let count = curves / 4;
+            let columns = f64::from(count).sqrt().ceil() as u32;
+            let mut middle = None;
+            let mut first = None;
+            for k in 0..count {
+                let (x, y) = (f64::from(k % columns) * 12.0, f64::from(k / columns) * 9.0);
+                let p = [(x, y), (x + 8.0, y), (x + 8.0, y + 5.0), (x, y + 5.0)]
+                    .map(|(x, y)| b.point(x, y));
+                let l = [0, 1, 2, 3].map(|i| b.line(p[i], p[(i + 1) % 4]));
+                b.constrain(SketchConstraint::Horizontal { line: l[0] });
+                b.constrain(SketchConstraint::Horizontal { line: l[2] });
+                b.constrain(SketchConstraint::Vertical { line: l[1] });
+                b.constrain(SketchConstraint::Vertical { line: l[3] });
+                let width = b.constrain(SketchConstraint::Distance {
+                    a: p[0],
+                    b: p[1],
+                    value: 8.0,
+                    axis: DistanceAxis::Horizontal,
+                });
+                b.constrain(SketchConstraint::Distance {
+                    a: p[1],
+                    b: p[2],
+                    value: 5.0,
+                    axis: DistanceAxis::Vertical,
+                });
+                if k == count / 2 {
+                    middle = Some((p[2], width));
+                }
+                if k == 0 {
+                    first = Some((p[0], p[2]));
+                }
+            }
+            let (drag, width) = middle.expect("a sketch has a middle rectangle");
+            let (a, c) = first.expect("a sketch has a first rectangle");
+            Generated {
+                sketch: b.sketch,
+                drag,
+                dimension: (width, 8.0),
+                contradiction: SketchConstraint::Distance {
+                    a,
+                    b: c,
+                    value: 10.0,
+                    axis: DistanceAxis::Aligned,
+                },
+            }
+        }
+        SketchKind::Outline => {
+            let teeth = curves / 4;
+            let corners = 2 * teeth;
+            let outer = 1.6f64.mul_add(f64::from(teeth), 20.0);
+            let inner = outer - 8.0;
+            let radius = 1.0;
+            let vertex = |k: u32| {
+                let angle = std::f64::consts::PI * f64::from(k) / f64::from(teeth);
+                let r = if k.is_multiple_of(2) { outer } else { inner };
+                (r * angle.cos(), r * angle.sin())
+            };
+            let mut ends = Vec::new();
+            let mut arcs = Vec::new();
+            for k in 0..corners {
+                let v = vertex(k);
+                let prev = vertex((k + corners - 1) % corners);
+                let next = vertex((k + 1) % corners);
+                let unit = |a: (f64, f64), b: (f64, f64)| {
+                    let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+                    let len = dx.hypot(dy);
+                    (dx / len, dy / len)
+                };
+                let d1 = unit(prev, v);
+                let d2 = unit(v, next);
+                let turn = d1.0.mul_add(d2.1, -(d1.1 * d2.0));
+                let cos = (-d1.0).mul_add(d2.0, -(d1.1 * d2.1));
+                let half = cos.clamp(-1.0, 1.0).acos() / 2.0;
+                let t = radius / half.tan();
+                let t1 = b.point(d1.0.mul_add(-t, v.0), d1.1.mul_add(-t, v.1));
+                let t2 = b.point(d2.0.mul_add(t, v.0), d2.1.mul_add(t, v.1));
+                let bis = unit((0.0, 0.0), (d2.0 - d1.0, d2.1 - d1.1));
+                let reach = radius / half.sin();
+                let center = b.point(bis.0.mul_add(reach, v.0), bis.1.mul_add(reach, v.1));
+                let arc = if turn > 0.0 {
+                    b.arc(center, t1, t2)
+                } else {
+                    b.arc(center, t2, t1)
+                };
+                arcs.push(arc);
+                ends.push((t1, t2));
+            }
+            let mut lines = Vec::new();
+            for k in 0..corners as usize {
+                let next = (k + 1) % corners as usize;
+                let line = b.line(ends[k].1, ends[next].0);
+                b.constrain(SketchConstraint::Tangent {
+                    a: line,
+                    b: arcs[k],
+                    internal: false,
+                });
+                b.constrain(SketchConstraint::Tangent {
+                    a: line,
+                    b: arcs[next],
+                    internal: false,
+                });
+                lines.push(line);
+            }
+            for k in 2..corners as usize {
+                b.constrain(SketchConstraint::EqualRadius {
+                    a: arcs[k - 2],
+                    b: arcs[k],
+                });
+                b.constrain(SketchConstraint::EqualLength {
+                    a: lines[k - 2],
+                    b: lines[k],
+                });
+            }
+            let outer_radius = b.constrain(SketchConstraint::Radius {
+                entity: arcs[0],
+                value: radius,
+            });
+            b.constrain(SketchConstraint::Radius {
+                entity: arcs[1],
+                value: radius,
+            });
+            Generated {
+                drag: ends[corners as usize / 2].1,
+                dimension: (outer_radius, radius),
+                contradiction: SketchConstraint::Radius {
+                    entity: arcs[2],
+                    value: radius * 1.5,
+                },
+                sketch: b.sketch,
+            }
+        }
+        SketchKind::Circles => {
+            let columns = f64::from(curves).sqrt().ceil() as u32;
+            let rows = curves.div_ceil(columns);
+            let mut centers = vec![vec![Uuid::nil(); columns as usize]; rows as usize];
+            let mut circles = Vec::new();
+            for row in 0..rows {
+                for column in 0..columns {
+                    let center = b.point(f64::from(column) * 10.0, f64::from(row) * 10.0);
+                    centers[row as usize][column as usize] = center;
+                    circles.push(b.circle(center, 3.0));
+                }
+            }
+            for pair in circles.windows(2) {
+                b.constrain(SketchConstraint::EqualRadius {
+                    a: pair[0],
+                    b: pair[1],
+                });
+            }
+            b.constrain(SketchConstraint::Radius {
+                entity: circles[0],
+                value: 3.0,
+            });
+            let mut spacing = None;
+            for row in 0..rows as usize {
+                for column in 0..columns as usize {
+                    let here = centers[row][column];
+                    if column > 0 {
+                        let left = centers[row][column - 1];
+                        b.constrain(SketchConstraint::HorizontalPoints { a: left, b: here });
+                        if row == 0 {
+                            let id = b.constrain(SketchConstraint::Distance {
+                                a: left,
+                                b: here,
+                                value: 10.0,
+                                axis: DistanceAxis::Horizontal,
+                            });
+                            spacing.get_or_insert(id);
+                        }
+                    }
+                    if row > 0 {
+                        let below = centers[row - 1][column];
+                        b.constrain(SketchConstraint::VerticalPoints { a: below, b: here });
+                        if column == 0 {
+                            b.constrain(SketchConstraint::Distance {
+                                a: below,
+                                b: here,
+                                value: 10.0,
+                                axis: DistanceAxis::Vertical,
+                            });
+                        }
+                    }
+                }
+            }
+            let drag = centers[rows as usize / 2][columns as usize / 2];
+            Generated {
+                drag,
+                dimension: (spacing.expect("a grid has two columns"), 10.0),
+                contradiction: SketchConstraint::Distance {
+                    a: centers[1][0],
+                    b: centers[1][1],
+                    value: 11.0,
+                    axis: DistanceAxis::Horizontal,
+                },
+                sketch: b.sketch,
+            }
+        }
+    }
+}
+
+fn sketch_project(name: &str, sketch: &Sketch) -> (Project, DataId) {
+    let reg = registry();
+    let mut project = Project::new();
+    let view = project.create_view(&reg).expect("an empty project replays");
+    let mut cb = ChangeBuilder::from(&view);
+    let mut doc =
+        view.create_document::<ModelingModule>(&mut cb, "/sketch".try_into().expect("a path"));
+    let mut data = doc.primary_data::<ModelingModule>();
+    let id = *data;
+    data.apply_persistent(create(
+        1,
+        "Sketch 1",
+        ModelingOperation::Sketch(sketch.clone()),
+    ));
+    project.apply_changes(cb, &reg).expect("the sketch applies");
+    write(name, &project);
+    (project, id)
+}
+
+fn sketch_case(table: &mut Table, name: &str, kind: SketchKind, curves: u32) {
+    let generated = generate(kind, curves);
+    let sketch = &generated.sketch;
+    let solves: Vec<Duration> = (0..5)
+        .map(|_| time(|| solve_sketch(sketch, None)).1)
+        .collect();
+    table.add(format!("{name}: solve"), solves);
+    let definition: Vec<Duration> = (0..5)
+        .map(|_| time(|| sketch_definition(sketch)).1)
+        .collect();
+    let defined = sketch_definition(sketch);
+    if !defined.conflicts.is_empty() {
+        eprintln!(
+            "{name}: the generated sketch over defines: {:?}",
+            defined.conflicts.len()
+        );
+    }
+    table.add(format!("{name}: definition"), definition);
+    let mut contradicted = sketch.clone();
+    contradicted.constraints.push((
+        Uuid::from_u128(0x9000_0001),
+        generated.contradiction.clone(),
+    ));
+    let (found, _) = time(|| sketch_definition(&contradicted));
+    let conflict: Vec<Duration> = (0..if curves > 200 { 1 } else { 3 })
+        .map(|_| time(|| sketch_definition(&contradicted)).1)
+        .collect();
+    eprintln!(
+        "{name}: conflict search names {} constraints",
+        found.conflicts.len()
+    );
+    table.add(format!("{name}: conflict search"), conflict);
+
+    let (dimension, value) = generated.dimension;
+    let set = SketchChange::SetConstraintValue {
+        id: dimension,
+        value: value * 1.1,
+    };
+    let typed: Vec<Duration> = (0..3)
+        .map(|_| {
+            time(|| {
+                let _ = classify_typed(sketch, std::slice::from_ref(&set));
+                let mut solving = sketch.clone();
+                solving.apply_change(set.clone());
+                let moves = typed_moves(&solving);
+                for change in moves {
+                    solving.apply_change(change);
+                }
+                let _ = solving.new_collapse(sketch);
+                sketch_definition(&solving)
+            })
+            .1
+        })
+        .collect();
+    table.add(format!("{name}: typed value (solver part)"), typed);
+
+    let (project, data) = sketch_project(&name.replace(' ', "-"), sketch);
+    let mut scene = Scene::new(project, data);
+    let mut opens = Vec::new();
+    for round in 0..3 {
+        let enter = scene.commit(|view, cb| {
+            let part = view
+                .open_data_by_id::<ModelingModule>(data)
+                .expect("a part");
+            part.apply_session(SessionChange::EnterSketch(Uuid::from_u128(1)), cb);
+        });
+        let first = scene.redraw();
+        let second = scene.redraw();
+        opens.push(enter + first + second);
+        if round < 2 {
+            scene.commit(|view, cb| {
+                let part = view
+                    .open_data_by_id::<ModelingModule>(data)
+                    .expect("a part");
+                part.apply_session(SessionChange::LeaveSketch, cb);
+            });
+            scene.redraw();
+        }
+    }
+    table.add(format!("{name}: open sketch"), opens);
+    for _ in 0..3 {
+        scene.redraw();
+    }
+    scene.with_state(|s| s.view_animation = None);
+    let pos = {
+        let point = sketch
+            .points
+            .iter()
+            .find(|(id, _)| *id == generated.drag)
+            .expect("the dragged point exists")
+            .1
+            .pos;
+        scene
+            .state()
+            .camera
+            .world_to_screen([point.x, point.y, 0.0], VIEW)
+            .expect("the dragged point is in view")
+    };
+    scene.moved(pos);
+    scene.button(mouse::Button::Left, true, pos);
+    let mut frames = Vec::new();
+    let steps: u16 = if curves > 100 { 5 } else { 30 };
+    for step in 1..=steps {
+        let at = Point::new(pos.x + 4.0 + f32::from(step), pos.y + f32::from(step) * 0.5);
+        frames.push(scene.moved(at) + scene.redraw());
+    }
+    let dragging = scene.state().point_drag.is_some();
+    let end = Point::new(
+        pos.x + 4.0 + f32::from(steps),
+        pos.y + f32::from(steps) * 0.5,
+    );
+    let (_, release) = time(|| scene.button(mouse::Button::Left, false, end));
+    if !dragging {
+        eprintln!("{name}: the press at {pos:?} started no point drag");
+    }
+    table.add(format!("{name}: point drag frame"), frames);
+    table.add(format!("{name}: point drag release (view)"), vec![release]);
+    let rebuilds: Vec<Duration> = (0..3)
+        .map(|round| {
+            let set = SketchChange::SetConstraintValue {
+                id: dimension,
+                value: value * (1.0 + 0.05 * f64::from(round + 1)),
+            };
+            scene.commit(|view, cb| {
+                let part = view
+                    .open_data_by_id::<ModelingModule>(data)
+                    .expect("a part");
+                part.apply_persistent(
+                    ModelingTransaction::Edit {
+                        step_id: Uuid::from_u128(1),
+                        change: ModelingChange::Sketch(set),
+                    },
+                    cb,
+                );
+            }) + scene.redraw()
+        })
+        .collect();
+    table.add(format!("{name}: typed value (commit and redraw)"), rebuilds);
+}
+
+fn assembly_of(view: &ProjectView) -> Option<DataId> {
+    view.documents()
+        .flat_map(|d| d.data().to_vec())
+        .find(|data| view.open_data_by_id::<AssemblyModule>(*data).is_some())
+}
+
+/// The Drybox project with an assembly of four dry boxes, the second and third turning on Revolute joints.
+fn four_dry_boxes(drybox: Loaded) -> Loaded {
+    let reg = registry();
+    let Loaded { mut project, view } = drybox;
+    let part = first_part(&view).expect("the Drybox holds a part");
+    let mut cb = ChangeBuilder::from(view.as_ref());
+    let mut doc =
+        view.create_document::<AssemblyModule>(&mut cb, "/Four".try_into().expect("a path"));
+    let mut data = doc.primary_data::<AssemblyModule>();
+    for k in 0..4u32 {
+        data.apply_persistent(AssemblyTransaction::AddInstance(Instance {
+            id: Uuid::from_u128(u128::from(k) + 1),
+            source: part,
+            target: InstanceTarget::Whole,
+            name: String::new(),
+            number: k + 1,
+            placement: Placement {
+                translation: [f64::from(k) * 250.0, 0.0, 0.0],
+                rotation_deg: [0.0; 3],
+            },
+            grounded: k == 0,
+        }));
+    }
+    let origin = |instance: u128| {
+        Some(Box::new(Snap {
+            instance: Uuid::from_u128(instance),
+            at: SnapGeometry::Origin { axis: WorldAxis::Z },
+            on: None,
+        }))
+    };
+    for (id, first, second) in [(11, 2, 1), (12, 3, 2)] {
+        data.apply_persistent(AssemblyTransaction::AddJoint(Joint {
+            id: Uuid::from_u128(id),
+            name: format!("Revolute {}", id - 10),
+            kind: JointKind::Revolute,
+            first: origin(first),
+            second: origin(second),
+            axis: JointAxis::Z,
+            offset: [250.0, 0.0, 0.0],
+            angle_deg: 0.0,
+            flip: false,
+        }));
+    }
+    project
+        .apply_changes(cb, &reg)
+        .expect("the assembly applies");
+    let view = Arc::new(project.create_view(&reg).expect("the assembly replays"));
+    write("four-dry-boxes", &project);
+    Loaded { project, view }
+}
+
+/// Frames of a drag turning the first part placed by one turning joint, as the app commits them.
+fn assembly_drag(table: &mut Table, name: &str, loaded: Loaded) {
+    let Some(data) = assembly_of(&loaded.view) else {
+        eprintln!("{name}: no assembly");
+        return;
+    };
+    let Some(Shown::Assembly(built)) = ModelCache::new().shown(&loaded.view, data) else {
+        eprintln!("{name}: the assembly does not build");
+        return;
+    };
+    let assembly = loaded
+        .view
+        .open_data_by_id::<AssemblyModule>(data)
+        .expect("an assembly")
+        .persistent
+        .clone();
+    let Some(joint) =
+        assembly
+            .instances()
+            .iter()
+            .find_map(|instance| match built.freedom(instance.id) {
+                Freedom::Joint {
+                    joint, turns: true, ..
+                } => assembly.joint(joint).cloned(),
+                _ => None,
+            })
+    else {
+        eprintln!("{name}: no part turns on a joint");
+        return;
+    };
+    let mut scene = Scene::new(loaded.project, data);
+    scene.fit();
+    let mut commits = Vec::new();
+    let mut frames = Vec::new();
+    for step in 1..=30u32 {
+        let mut turned = joint.clone();
+        turned.angle_deg += f64::from(step) * 2.0;
+        let commit = scene.commit(|view, cb| {
+            let assembly = view
+                .open_data_by_id::<AssemblyModule>(data)
+                .expect("an assembly");
+            assembly.apply_session(
+                AssemblySessionChange::Drag(Some(DraftItem::Joint(turned))),
+                cb,
+            );
+        });
+        let redraw = scene.redraw();
+        commits.push(commit);
+        frames.push(commit + redraw);
+    }
+    table.add(format!("{name}: drag commit"), commits);
+    table.add(format!("{name}: drag frame"), frames);
+}

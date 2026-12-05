@@ -93,3 +93,7 @@ web-sys = { workspace = true, features = [
 [lib]
 crate-type = ["cdylib", "rlib"]
 name = "cadara_lib"
+
+[[bench]]
+name = "perf"
+harness = false
