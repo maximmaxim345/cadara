@@ -1092,12 +1092,18 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   midpoints, corners (also the ends of arcs and splines, X along the edge
   there) and circle centers, else the center of its circular edge (a
   hole's, a rounded corner's arc) within the edge pick radius (12 px, 20 px
-  under touch density, so a large hole's center takes no aim at it), else
+  under touch density, so a large hole's center takes no aim at it), the
+  end of the hole whose closed rim it is in place of either center (of
+  one within 16 px only while no other circle of the face shares it, and
+  never a pin's end from its own end face), else
   its own center (a face center off the face's material, in a hole, gives
   way to the circle centers, so a hole wins over the ring around it, like
   Fusion), a cylinder or cone the
   center of the rim whose edge lies nearest the cursor, while within 16 px
-  of it or in the third of the face next to it, else its axis middle, like
+  of it or in the third of the face next to it, on a cylinder its end at a
+  closed rim (`CylinderEnd`, stored by the rim, Z along the normal of the
+  flat face across the rim, else along the axis away from the cylinder, so
+  a chamfered pin ends where its chamfer starts), else its axis middle, like
   Fusion, and another curved face (a sphere, a torus, a fillet) the nearest
   of its edges' snaps. While Snap 2 picks, the part of Snap 1 neither
   hovers nor takes the click when another part shows, and a click putting
@@ -1105,7 +1111,7 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   one document are fine). The hovered
   candidate shows a triad (X red, Y green, Z
   blue) with its name beside it ("Circle center", "Face center", "Edge
-  midpoint", "Corner"), picked snaps smaller ones, and the joint axis is
+  midpoint", "Corner", "Cylinder end"), picked snaps smaller ones, and the joint axis is
   an `ACCENT` line through Snap 2 moved by the joint's offset (in the dialog and on a Joints
   row hover) with a turn arc and slide arrows for the motion left. While
   no field picks, an arrow on that axis (`AssemblyWorkspace::offset_handle`)

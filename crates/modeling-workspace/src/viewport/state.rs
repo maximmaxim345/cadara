@@ -1053,6 +1053,8 @@ pub enum SnapKind {
     FaceCenter,
     CircleCenter,
     CylinderAxis,
+    /// A cylinder's end at one of its closed rims, picked as the rim's center from the cylinder.
+    CylinderEnd,
     EdgeMidpoint,
     /// One end of an edge that isn't closed, 0 for its first vertex.
     EdgeEnd(u8),
@@ -1152,7 +1154,7 @@ impl SnapPick {
         built: &BuiltModel,
     ) -> Option<(Option<Uuid>, SnapGeometry, Option<TopoRef>)> {
         let (instance, reference) = part_reference(&self.pick, built)?;
-        let on = match &self.on {
+        let mut on = match &self.on {
             Some(face) => Some(part_reference(face, built)?.1),
             None => None,
         };
@@ -1160,6 +1162,11 @@ impl SnapPick {
             SnapKind::FaceCenter => SnapGeometry::FaceCenter(reference),
             SnapKind::CircleCenter => SnapGeometry::CircleCenter(reference),
             SnapKind::CylinderAxis => SnapGeometry::CylinderAxis(reference),
+            // A cylinder end keeps the cylinder it was picked from as its own face.
+            SnapKind::CylinderEnd => SnapGeometry::CylinderEnd {
+                face: Box::new(on.take()?),
+                rim: reference,
+            },
             SnapKind::EdgeMidpoint => SnapGeometry::EdgeMidpoint(reference),
             SnapKind::EdgeEnd(end) => SnapGeometry::Vertex {
                 vertex: Box::new(edge_end(part_model(instance, built)?, &reference, end)?),
@@ -1201,6 +1208,7 @@ impl SnapPick {
             SnapGeometry::FaceCenter(r) => (SnapKind::FaceCenter, r),
             SnapGeometry::CircleCenter(r) => (SnapKind::CircleCenter, r),
             SnapGeometry::CylinderAxis(r) => (SnapKind::CylinderAxis, r),
+            SnapGeometry::CylinderEnd { rim, .. } => (SnapKind::CylinderEnd, rim),
             SnapGeometry::EdgeMidpoint(r) => (SnapKind::EdgeMidpoint, r),
             SnapGeometry::Vertex { vertex, edge } => {
                 let model = part_model(Some(snap.instance), built)?;
@@ -1214,7 +1222,11 @@ impl SnapPick {
         };
         let at = snap.frame(built)?.translation.vector;
         let at = glam::Vec3::new(at.x as f32, at.y as f32, at.z as f32);
-        let on = match &snap.on {
+        let on = match &snap.at {
+            SnapGeometry::CylinderEnd { face, .. } => Some(&**face),
+            _ => snap.on.as_ref(),
+        };
+        let on = match on {
             Some(face) => Some(stored_pick(snap.instance, face, built)?),
             None => None,
         };

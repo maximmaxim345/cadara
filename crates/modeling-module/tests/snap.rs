@@ -1,6 +1,9 @@
+use modeling_module::operation::chamfer::{Chamfer, ChamferTarget};
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::hole::{Hole, HoleKind};
-use modeling_module::operation::sketch::{Plane, Point2D, SketchPlane};
+use modeling_module::operation::sketch::{
+    Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
+};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{BuiltModel, PersistentData};
 use modeling_module::snap::{frame_at, SnapError, SnapGeometry};
@@ -231,4 +234,101 @@ fn a_vertex_snap_on_an_arc_points_across_the_arc_into_its_face() {
         (frame * Vector3::x() + Vector3::y()).norm() < 1e-9,
         "{frame:?}"
     );
+}
+
+/// The end of `model`'s cylinder of `radius` at its rim at height `z`.
+fn cylinder_end(model: &BuiltModel, radius: f64, z: f64) -> SnapGeometry {
+    let face = model
+        .shape
+        .faces()
+        .find(|f| {
+            f.cylinder_radius()
+                .is_some_and(|r| (r - radius).abs() < 1e-9)
+        })
+        .expect("the model has a cylinder of that radius");
+    let rim = face
+        .edges()
+        .find(|e| {
+            e.circle_axis()
+                .is_some_and(|axis| (axis.location().z() - z).abs() < 1e-9)
+        })
+        .expect("the cylinder has a rim at that height");
+    SnapGeometry::CylinderEnd {
+        face: Box::new(reference(model, &Shape::from_face(&face))),
+        rim: reference(model, &Shape::from_edge(&rim)),
+    }
+}
+
+#[test]
+fn a_cylinder_end_points_out_of_the_material_or_along_the_axis() {
+    let mut blind = PersistentData::default();
+    cube(&mut blind, 0.0, 1);
+    add(
+        &mut blind,
+        3,
+        ModelingOperation::Hole(Hole {
+            plane: SketchPlane::World(Plane::XY),
+            centers: vec![Point2D::new(0.5, 0.5)],
+            kind: HoleKind::Simple { diameter: 0.4 },
+            extent: ExtrudeExtent::Blind { depth: 0.5 },
+        }),
+    );
+    let blind = blind.build();
+    let mut pin = PersistentData::default();
+    add(
+        &mut pin,
+        1,
+        ModelingOperation::Sketch(Sketch {
+            plane: SketchPlane::World(Plane::XY),
+            points: vec![(
+                Uuid::from_u128(100),
+                SketchPoint {
+                    pos: Point2D::new(0.5, 0.5),
+                    fixed: false,
+                },
+            )],
+            entities: vec![(
+                Uuid::from_u128(101),
+                SketchEntity::Circle {
+                    center: Uuid::from_u128(100),
+                    radius: 0.5,
+                },
+            )],
+            ..Sketch::default()
+        }),
+    );
+    add(
+        &mut pin,
+        2,
+        ModelingOperation::Extrude(Extrude {
+            sketch_id: Uuid::from_u128(1),
+            extent: ExtrudeExtent::Blind { depth: 3.0 },
+            picked_mode: Some(ExtrudeMode::Add),
+            regions: RegionSelection::All,
+            faces: Vec::new(),
+        }),
+    );
+    let bottom = edge_at(&pin.build(), [0.5, 0.5, 0.0]);
+    add(
+        &mut pin,
+        3,
+        ModelingOperation::Chamfer(Chamfer {
+            distance: 0.1,
+            target: ChamferTarget::Edges(vec![bottom]),
+        }),
+    );
+    let pin = pin.build();
+    for (model, radius, z, origin, out) in [
+        (&blind, 0.2, 0.0, [0.5, 0.5, 0.0], -Vector3::z()),
+        (&blind, 0.2, 0.5, [0.5, 0.5, 0.5], -Vector3::z()),
+        (&pin, 0.5, 0.1, [0.5, 0.5, 0.1], -Vector3::z()),
+        (&pin, 0.5, 3.0, [0.5, 0.5, 3.0], Vector3::z()),
+    ] {
+        assert!(model.errors.is_empty(), "{:?}", model.errors);
+        let end = cylinder_end(model, radius, z);
+        let frame = frame_at(&model.names, &model.shape, &end, None).unwrap();
+        let at = frame.translation.vector;
+        assert!((at - Vector3::from(origin)).norm() < 1e-9, "{at:?}");
+        assert!((frame * Vector3::z() - out).norm() < 1e-9, "{frame:?}");
+    }
 }

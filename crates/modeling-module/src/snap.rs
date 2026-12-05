@@ -4,7 +4,7 @@ use crate::operation::pattern::WorldAxis;
 use crate::topo::name::TopoRef;
 use crate::topo::registry::NameRegistry;
 use nalgebra::{Isometry3, Point3, Rotation3, Translation3, UnitQuaternion, Vector3};
-use occara::shape::{Face, Shape};
+use occara::shape::{Edge, Face, Shape};
 use serde::{Deserialize, Serialize};
 
 /// A point with a full frame on a part. References on an instance use its
@@ -17,6 +17,9 @@ pub enum SnapGeometry {
     CircleCenter(TopoRef),
     /// Middle of a cylindrical or conical face's axis, Z along the axis.
     CylinderAxis(TopoRef),
+    /// The end of a cylindrical face at its closed circular edge `rim`, Z along the normal of
+    /// the flat face across the rim, else along the axis away from the face.
+    CylinderEnd { face: Box<TopoRef>, rim: TopoRef },
     /// Middle of a straight edge, X into `on` across the edge.
     EdgeMidpoint(TopoRef),
     /// A vertex of `edge`, straight or curved, X into `on` across the edge.
@@ -36,6 +39,7 @@ impl SnapGeometry {
             | Self::EdgeMidpoint(r) => {
                 vec![r]
             }
+            Self::CylinderEnd { face, rim } => vec![&**face, rim],
             Self::Vertex { vertex, edge } => vec![&**vertex, edge],
             Self::Origin { .. } => vec![],
         }
@@ -59,6 +63,8 @@ pub enum SnapError {
     NotCircular,
     #[error("An axis snap needs a cylindrical or conical face. Pick another snap.")]
     NotCylindrical,
+    #[error("A cylinder end needs a cylindrical face. Pick another snap.")]
+    NotCylinder,
     #[error("An edge snap needs a straight edge. Pick another snap.")]
     NotStraight,
     #[error("An edge snap needs the face it was picked on. Pick the snap again.")]
@@ -120,6 +126,70 @@ pub fn face_center(face: &Face) -> Option<Point3<f64>> {
     let outer = face.outer_wire()?;
     let filled = Face::from_wires(&outer, &[]).ok()?;
     Some(point(&filled.centroid()?))
+}
+
+/// Where a cylinder ends at one of its rims.
+struct RimEnd {
+    at: Point3<f64>,
+    /// Out of the material.
+    out: Vector3<f64>,
+    /// `out` points away from the cylinder, so no face closes it there.
+    open: bool,
+    boss: bool,
+}
+
+/// The end of the cylindrical `face` at its circular edge `rim`.
+fn rim_end(shape: &Shape, face: &Face, rim: &Edge) -> Result<RimEnd, SnapError> {
+    let span = face.cylinder_span().ok_or(SnapError::NotCylinder)?;
+    let at = point(&rim.circle_axis().ok_or(SnapError::NotCircular)?.location());
+    let own = Shape::from_edge(rim);
+    let bounds = |f: &Face| f.edges().any(|e| Shape::from_edge(&e).is_same(&own));
+    if !bounds(face) {
+        return Err(SnapError::NotTouching);
+    }
+    let (start, end) = (Point3::from(span.start), Point3::from(span.end));
+    let away = at - (start + (end - start) / 2.0);
+    let itself = Shape::from_face(face);
+    let out = shape
+        .faces()
+        .filter(|f| !Shape::from_face(f).is_same(&itself) && bounds(f))
+        .find_map(|f| outward_normal(&f))
+        .filter(|normal| normal.dot(&away.normalize()).abs() > 1.0 - 1e-9)
+        .unwrap_or(away);
+    Ok(RimEnd {
+        at,
+        out,
+        open: out.dot(&away) > 0.0,
+        boss: span.boss,
+    })
+}
+
+/// An open end of a cylinder a cylinder end snap sits on, see [`open_cylinder_end`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct OpenEnd {
+    /// The material lies inside the cylinder, a pin rather than a hole.
+    pub boss: bool,
+    pub radius: f64,
+}
+
+/// The open end a cylinder end snap `at` sits on, `None` for other snaps, a closed end or one
+/// that doesn't resolve.
+#[must_use]
+pub fn open_cylinder_end(
+    names: &NameRegistry,
+    shape: &Shape,
+    at: &SnapGeometry,
+) -> Option<OpenEnd> {
+    let SnapGeometry::CylinderEnd { face, rim } = at else {
+        return None;
+    };
+    let face = face_of(names, shape, face).ok()?;
+    let rim = names.resolve_single(rim).and_then(Shape::as_edge)?;
+    let end = rim_end(shape, &face, &rim).ok()?;
+    end.open.then_some(OpenEnd {
+        boss: end.boss,
+        radius: face.cylinder_radius()?,
+    })
 }
 
 /// The face `reference` names on `shape`, oriented as the part uses it.
@@ -204,6 +274,15 @@ pub fn frame_at(
                 point(&axis.location()),
                 upward(vector(&axis.direction())),
             ))
+        }
+        SnapGeometry::CylinderEnd { face, rim } => {
+            let face = face_of(names, shape, face)?;
+            let rim = names
+                .resolve_single(rim)
+                .and_then(Shape::as_edge)
+                .ok_or(SnapError::EdgeGone)?;
+            let end = rim_end(shape, &face, &rim)?;
+            Ok(frame(end.at, end.out))
         }
         SnapGeometry::EdgeMidpoint(edge) => {
             across_edge(names, shape, edge, on, |[a, b]| Ok(a + (b - a) / 2.0))

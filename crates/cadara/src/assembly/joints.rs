@@ -97,6 +97,7 @@ pub const fn at_label(at: &SnapGeometry) -> &'static str {
         SnapGeometry::CircleCenter(_) => "circle center",
         SnapGeometry::EdgeMidpoint(_) => "edge midpoint",
         SnapGeometry::CylinderAxis(_) => "cylinder axis",
+        SnapGeometry::CylinderEnd { .. } => "cylinder end",
         SnapGeometry::Vertex { .. } => "corner",
         SnapGeometry::Origin { .. } => "origin",
     }
@@ -108,6 +109,7 @@ pub const fn kind_label(kind: SnapKind) -> &'static str {
         SnapKind::FaceCenter => "Face center",
         SnapKind::CircleCenter => "Circle center",
         SnapKind::CylinderAxis => "Cylinder axis",
+        SnapKind::CylinderEnd => "Cylinder end",
         SnapKind::EdgeMidpoint => "Edge midpoint",
         SnapKind::EdgeEnd(_) => "Corner",
     }

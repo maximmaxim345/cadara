@@ -369,7 +369,31 @@ fn straight_edges_snap_to_their_nearest_end() {
 }
 
 #[test]
-fn a_flat_face_offers_the_center_of_a_hole_beside_the_cursor() {
+fn a_flat_face_offers_the_end_of_a_small_hole_at_its_center() {
+    use modeling_module::operation::hole::{Hole, HoleKind};
+    use modeling_workspace::viewport::state::SnapKind;
+    let mut f = Fixture::new();
+    let part = f.cube();
+    f.add(
+        part,
+        3,
+        ModelingOperation::Hole(Hole {
+            plane: SketchPlane::World(Plane::XY),
+            centers: vec![Point2D::new(0.3, 0.3)],
+            kind: HoleKind::Simple { diameter: 0.04 },
+            extent: ExtrudeExtent::ThroughAll,
+        }),
+    );
+    let down = (-std::f32::consts::FRAC_PI_2, -std::f32::consts::FRAC_PI_2);
+    let state = snap_hover(&f, part, glam::Vec3::new(0.33, 0.3, 3.0), down);
+    let Some((point, _)) = state.hovered_snap else {
+        panic!("a snap, got {:?}", state.hovered_snap);
+    };
+    assert_eq!(point.kind, SnapKind::CylinderEnd);
+}
+
+#[test]
+fn a_flat_face_offers_the_end_of_a_hole_beside_the_cursor() {
     use modeling_module::operation::hole::{Hole, HoleKind};
     use modeling_workspace::viewport::state::SnapKind;
     let mut f = Fixture::new();
@@ -389,15 +413,28 @@ fn a_flat_face_offers_the_center_of_a_hole_beside_the_cursor() {
     let Some((point, false)) = state.hovered_snap else {
         panic!("a hollow snap marker, got {:?}", state.hovered_snap);
     };
-    assert_eq!(point.kind, SnapKind::CircleCenter);
+    assert_eq!(point.kind, SnapKind::CylinderEnd);
     assert!(
         point.at.distance(glam::Vec3::new(0.3, 0.3, 1.0)) < 1e-4,
         "{point:?}"
     );
+    let state = ModelingViewportState {
+        camera: camera(glam::Vec3::new(0.465, 0.3, 3.0), down),
+        pick_mode: PickMode::Snaps,
+        ..ModelingViewportState::default()
+    };
+    let [pick] = &f.run(part, state, &CLICK).picked_snaps[..] else {
+        panic!("one snap picked");
+    };
+    assert!(pick.on.as_ref().is_some_and(|on| !on.planar), "{pick:?}");
+    let frame = pick
+        .frame(&f.built(part))
+        .expect("the cylinder end resolves");
+    assert!((frame * nalgebra::Vector3::z() - nalgebra::Vector3::z()).norm() < 1e-9);
 }
 
 #[test]
-fn curved_faces_snap_to_the_nearest_rim_center_or_their_axis() {
+fn a_cylinder_snaps_to_its_end_at_the_nearest_rim_or_its_middle() {
     use modeling_workspace::viewport::state::SnapKind;
     let mut f = Fixture::new();
     let part = f.document::<ModelingModule>();
@@ -408,8 +445,9 @@ fn curved_faces_snap_to_the_nearest_rim_center_or_their_axis() {
     f.extruded(part, 1, &[(0.0, 0.0)], vec![circle]);
     let front = (std::f32::consts::FRAC_PI_2, 0.0);
     for (height, kind, at) in [
-        (0.1, SnapKind::CircleCenter, glam::Vec3::ZERO),
+        (0.1, SnapKind::CylinderEnd, glam::Vec3::ZERO),
         (0.45, SnapKind::CylinderAxis, glam::Vec3::new(0.0, 0.0, 0.5)),
+        (0.9, SnapKind::CylinderEnd, glam::Vec3::Z),
     ] {
         let state = snap_hover(&f, part, glam::Vec3::new(0.2, -5.0, height), front);
         let Some((point, _)) = state.hovered_snap else {
@@ -425,6 +463,26 @@ fn curved_faces_snap_to_the_nearest_rim_center_or_their_axis() {
             "the curved face is lit, got {:?}",
             state.hovered
         );
+    }
+}
+
+#[test]
+fn a_pin_end_face_offers_no_cylinder_end() {
+    use modeling_workspace::viewport::state::SnapKind;
+    let mut f = Fixture::new();
+    let part = f.document::<ModelingModule>();
+    let circle = SketchEntity::Circle {
+        center: Uuid::from_u128(100),
+        radius: 0.5,
+    };
+    f.extruded(part, 1, &[(0.0, 0.0)], vec![circle]);
+    let down = (-std::f32::consts::FRAC_PI_2, -std::f32::consts::FRAC_PI_2);
+    for x in [0.02, 0.48] {
+        let state = snap_hover(&f, part, glam::Vec3::new(x, 0.0, 3.0), down);
+        let Some((point, _)) = state.hovered_snap else {
+            panic!("a snap under the cursor, got {:?}", state.hovered_snap);
+        };
+        assert_ne!(point.kind, SnapKind::CylinderEnd, "at {x}");
     }
 }
 
@@ -454,7 +512,7 @@ fn an_edge_picked_off_the_model_takes_the_face_facing_the_camera() {
 }
 
 #[test]
-fn a_wall_below_its_top_rim_snaps_to_that_rim_center() {
+fn a_wall_below_its_top_rim_snaps_to_its_top_end() {
     use modeling_workspace::viewport::state::SnapKind;
     let mut f = Fixture::new();
     let part = f.document::<ModelingModule>();
@@ -475,7 +533,7 @@ fn a_wall_below_its_top_rim_snaps_to_that_rim_center() {
     let Some((point, _)) = state.hovered_snap else {
         panic!("a snap under the cursor, got {:?}", state.hovered_snap);
     };
-    assert_eq!(point.kind, SnapKind::CircleCenter);
+    assert_eq!(point.kind, SnapKind::CylinderEnd);
     assert!(point.at.distance(glam::Vec3::Z) < 1e-4, "{point:?}");
 }
 

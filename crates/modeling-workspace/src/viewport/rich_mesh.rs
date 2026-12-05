@@ -101,6 +101,15 @@ impl GhostMesh {
     }
 }
 
+/// Which side of a cylindrical face its material lies on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Cylinder {
+    /// Inside, a pin.
+    Boss,
+    /// Outside, a hole.
+    Hole,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PickableFace {
     pub name: TopoName,
@@ -111,6 +120,8 @@ pub struct PickableFace {
     pub planar: bool,
     /// Flat, cylindrical and conical faces give an axis.
     pub axial: bool,
+    /// A cylinder, whose closed circular rims joints take as its ends.
+    pub cylinder: Option<Cylinder>,
     pub snap: Option<SnapPoint>,
     /// Named edges bounding the face, whose snaps it offers too.
     pub edges: Vec<TopoName>,
@@ -475,6 +486,13 @@ impl SourceMesh {
                         adjacency: around.of(&sub),
                         planar,
                         axial: planar || face.revolution_axis().is_some(),
+                        cylinder: face.cylinder_span().map(|span| {
+                            if span.boss {
+                                Cylinder::Boss
+                            } else {
+                                Cylinder::Hole
+                            }
+                        }),
                         snap: None,
                         edges: face
                             .edges()
@@ -630,6 +648,7 @@ impl SourceMesh {
                 adjacency: face.adjacency.iter().map(name).collect(),
                 planar: face.planar,
                 axial: face.axial,
+                cylinder: face.cylinder,
                 snap: snaps(*anchor).into_iter().next(),
                 edges: face.edges.iter().map(name).collect(),
                 start: indices + face.start,

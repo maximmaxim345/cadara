@@ -4,12 +4,14 @@ use uuid::Uuid;
 use super::{
     pick_list::PickCandidate,
     picking::{face_hit, near_edges, pick_within, point_segment_distance, screen_ray, PickHit},
-    rich_mesh::{PickableEdge, PickableFace, RichMesh},
+    rich_mesh::{Cylinder, PickableEdge, PickableFace, RichMesh},
     sketch_picks::{
         curve_hit, near_cursor, point_hit, region_hit, to_screen, VisibleSketch, CURVE_PICK_PX,
         PLAIN_CURVE_PICK_PX,
     },
-    state::{ModelingViewportState, PickMode, PointPick, SelectedPick, SnapKind, SnapPick},
+    state::{
+        ModelingViewportState, PickMode, PointPick, SelectedPick, SnapKind, SnapPick, SnapPoint,
+    },
 };
 
 /// Cursor distance in logical pixels within which a snap marker fills.
@@ -315,11 +317,23 @@ fn snap_at(
             .into_iter()
             .next()
             .filter(|(distance, _)| *distance <= radius)
-            .map(|(_, center)| center)
+            .map(|(_, center)| cylinder_end(mesh, &center, None).unwrap_or(center))
+    };
+    // A hole's center is its cylinder's end, unless another circle shares that center.
+    let hole_end = |snap: SnapPick| {
+        let shared = snaps
+            .iter()
+            .filter(|s| s.point.kind == SnapKind::CircleCenter)
+            .any(|s| s.pick.name != snap.pick.name && s.point.at.distance(snap.point.at) < 1e-6);
+        let end = (face.planar && !shared)
+            .then(|| cylinder_end(mesh, &snap, None))
+            .flatten();
+        end.unwrap_or(snap)
     };
     nearest
         .clone()
         .filter(|s| !face.planar || near(s.point.at) <= SNAP_MARKER_PX)
+        .map(hole_end)
         .or_else(rim)
         .or_else(own)
         .or(nearest)
@@ -327,6 +341,7 @@ fn snap_at(
 
 /// The center of the rim of a curved face whose edge lies nearest the cursor on screen,
 /// while the cursor is within [`SNAP_MARKER_PX`] of it or in the third of the face next to it.
+/// A cylinder offers its end there instead.
 fn rim_snap(
     mesh: &RichMesh,
     face: &PickableFace,
@@ -337,7 +352,48 @@ fn rim_snap(
     let rims = rims(mesh, face, None, camera, position, bounds);
     let (nearest, center) = rims.first()?;
     let third = rims.get(1).map_or(0.0, |(next, _)| (nearest + next) / 3.0);
-    (*nearest <= SNAP_MARKER_PX.max(third)).then(|| center.clone())
+    (*nearest <= SNAP_MARKER_PX.max(third)).then(|| {
+        face.cylinder
+            .is_some()
+            .then(|| cylinder_end(mesh, center, Some(face)))
+            .flatten()
+            .unwrap_or_else(|| center.clone())
+    })
+}
+
+/// The end of the cylinder whose closed rim `rim` is the center of, picked from the cylinder
+/// `on`, else from a flat face, which offers only a hole's end. `None` when no cylinder or
+/// several have that rim.
+fn cylinder_end(mesh: &RichMesh, rim: &SnapPick, on: Option<&PickableFace>) -> Option<SnapPick> {
+    let edge = mesh
+        .edges
+        .iter()
+        .find(|e| e.name == rim.pick.name && e.fingerprint == rim.pick.fingerprint)?;
+    let closed = !edge
+        .snaps
+        .iter()
+        .any(|s| matches!(s.kind, SnapKind::EdgeEnd(_)));
+    if rim.point.kind != SnapKind::CircleCenter || !closed {
+        return None;
+    }
+    let mut cylinders = mesh
+        .faces
+        .iter()
+        .filter(|f| f.cylinder.is_some() && f.edges.contains(&edge.name));
+    let cylinder = cylinders.next()?;
+    let only = cylinders.next().is_none()
+        && on.map_or_else(
+            || cylinder.cylinder == Some(Cylinder::Hole),
+            |on| on.name == cylinder.name,
+        );
+    only.then(|| SnapPick {
+        pick: rim.pick.clone(),
+        point: SnapPoint {
+            kind: SnapKind::CylinderEnd,
+            at: rim.point.at,
+        },
+        on: Some(face_pick(cylinder)),
+    })
 }
 
 /// The centers of the circular edges of `face`, picked from `on`, nearest the cursor on screen
