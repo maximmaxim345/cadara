@@ -575,3 +575,14 @@ fn a_placing_click_on_an_axis_places_when_the_axis_adds_nothing() {
         None
     );
 }
+
+#[test]
+fn a_placing_click_on_a_curve_the_dimension_cannot_take_places_it() {
+    let sketch = sketch();
+    let mut picks = vec![FREE_1, FREE_2];
+    assert!(matches!(
+        click(ConstraintKind::Dimension, &sketch, &mut picks, Some(LINE_A)),
+        Click::Place(constraints)
+            if matches!(constraints[..], [SketchConstraint::Distance { .. }])
+    ));
+}

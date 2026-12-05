@@ -376,7 +376,10 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   crossing an axis takes the click. While a dimension waits for its
   placement an axis takes the click only within 2 px (10 px for a finger,
   a mouse keeps 2 px under touch density) and when the dimension it makes
-  takes freedom (`constrain::placing_pick`), else the click places it.
+  takes freedom (`constrain::placing_pick`), else the click places it. A
+  curve or point under a placing click joins the picks only when the
+  dimension it makes is complete, else the click places it, also on a
+  picked curve.
   Dimension and the Constrain tools pick model vertices and edges in the
   snap zones of drawing (`constrain::model_pick`), after the sketch's own
   geometry and the origin and before the axes, only those the armed

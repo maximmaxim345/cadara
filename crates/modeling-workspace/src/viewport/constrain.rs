@@ -639,11 +639,15 @@ pub fn accepts(
     picks: &[SketchPick],
     pick: SketchPick,
 ) -> bool {
-    picks.contains(&pick) || {
-        let mut next = picks.to_vec();
-        next.push(pick);
-        !matches!(evaluate(kind, sketch, &next), Fit::Invalid(_))
+    let mut next = picks.to_vec();
+    next.push(pick);
+    let fit = evaluate(kind, sketch, &next);
+    if kind == ConstraintKind::Dimension
+        && matches!(evaluate(kind, sketch, picks), Fit::Complete(_))
+    {
+        return !picks.contains(&pick) && matches!(fit, Fit::Complete(_));
     }
+    picks.contains(&pick) || !matches!(fit, Fit::Invalid(_))
 }
 
 /// What a constraining click at `cursor` picks: `pick` of the sketch's own geometry or the origin, else the vertex or edge of `model` there that `kind` accepts after `picks`, held to the placement rule of the axes while a Dimension waits for its placement, else the origin axis `pick` names. `sketch` holds the projections of `model`.
@@ -745,13 +749,25 @@ pub fn click(
             _ => Click::Ignored,
         };
     };
+    let placing = match evaluate(kind, sketch, picks) {
+        Fit::Complete(constraints) if kind == ConstraintKind::Dimension => Some(constraints),
+        _ => None,
+    };
+    let mut next = picks.clone();
+    next.push(pick);
+    let fit = evaluate(kind, sketch, &next);
+    // A click that can't make another dimension places the one waiting for its placement.
+    if let Some(constraints) =
+        placing.filter(|_| picks.contains(&pick) || !matches!(fit, Fit::Complete(_)))
+    {
+        picks.clear();
+        return Click::Place(constraints);
+    }
     if let Some(index) = picks.iter().position(|p| *p == pick) {
         picks.remove(index);
         return Click::Changed;
     }
-    let mut next = picks.clone();
-    next.push(pick);
-    match evaluate(kind, sketch, &next) {
+    match fit {
         Fit::Invalid(_) => Click::Rejected,
         Fit::Prefix => {
             *picks = next;
