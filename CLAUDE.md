@@ -334,6 +334,8 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   names itself, one pick fills the field and ends picking, and Flip runs the
   axis the other way until another axis is picked. While the dialog is open
   its axis draws as a dashed line with an arrow where it points.
+- The End face field of a To face Extrude takes flat faces only, and a
+  click on a curved face says so in a notice.
 - The End face field of a To face Extrude and the Body field of Move
   (`PickField::takes_one`) end picking once a pick fills them, also a pick
   of what they hold, like Plane and Axis, so the preview their picking

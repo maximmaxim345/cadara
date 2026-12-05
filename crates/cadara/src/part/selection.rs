@@ -1829,6 +1829,11 @@ impl PartWorkspace {
                 })
                 .is_some()
         };
+        let curved = field == PickField::EndFace
+            && read
+                .selected
+                .iter()
+                .any(|p| p.kind == SubshapeKind::Face && !p.planar);
         field.read(
             &mut operation,
             &mut read,
@@ -1841,6 +1846,11 @@ impl PartWorkspace {
                 body_faces: &body_faces,
             },
         );
+        if curved {
+            cx.request(workspace::Request::Notice(
+                "To face ends only on a flat face. Pick a flat face, or use Distance.".into(),
+            ));
+        }
         self.read_picks = Some(pick_snapshot(&read));
         if read != *state {
             cx.viewport
