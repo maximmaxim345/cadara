@@ -893,7 +893,11 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   value). Text typed while no field has the keyboard is dropped. When the
   page hides or goes away (`visibilitychange`, `pagehide`, `web::hides`)
   the app writes what autosave holds and the shown camera at once
-  (`App::save_now`, `docs/specs/saved-format.md` section 10).
+  (`App::save_now`, `docs/specs/saved-format.md` section 10). A browser
+  without WebAssembly exception handling (exnref), or with neither WebGL 2
+  nor a WebGPU adapter, gets a plain page from `index.html` naming the
+  versions that work (Chrome and Edge 137, Firefox 131, Safari 18.4, from
+  MDN's compat data) and the app never starts.
 - `New part` in an Assembly makes an inline part "Part N" (a part data of
   the assembly's document, listed in its `parts`) with one instance whose
   origin sits where Insert places a part, 10 mm past the parts already

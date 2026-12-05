@@ -15,11 +15,46 @@
 </head>
   <body style="height: 100%; margin: 0">
 
+    <script>
+      function unsupported(runs) {
+        const page = document.createElement("div");
+        page.style.cssText = "position: fixed; inset: 0; z-index: 2147483647; overflow: auto; background: #efeeeb; color: #141414; font: 17px/1.5 system-ui, sans-serif; display: flex; align-items: center; justify-content: center; padding: 24px; box-sizing: border-box";
+        const text = document.createElement("div");
+        text.style.maxWidth = "34em";
+        const title = document.createElement("h1");
+        title.style.cssText = "font: 600 28px/1.25 Georgia, serif; margin: 0 0 12px";
+        title.textContent = runs ? "CADara can't draw in this browser" : "CADara needs a newer browser";
+        const why = document.createElement("p");
+        why.textContent = runs
+          ? "This browser has 3D graphics (WebGL 2 and WebGPU) turned off or unavailable. Turning on hardware acceleration in its settings may help."
+          : "This browser is too old to run CADara.";
+        const versions = document.createElement("p");
+        versions.textContent = "CADara runs in Chrome or Edge 137, Firefox 131 and Safari 18.4 (iOS and iPadOS 18.4 on iPhone and iPad) or newer.";
+        text.appendChild(title);
+        text.appendChild(why);
+        text.appendChild(versions);
+        page.appendChild(text);
+        document.body.appendChild(page);
+        return false;
+      }
+      // A function body using try_table validates only where WebAssembly exception handling with exnref runs.
+      const exnref = new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 4, 1, 96, 0, 0, 3, 2, 1, 0, 10, 8, 1, 6, 0, 31, 64, 0, 11, 11]);
+      const runs = typeof WebAssembly === "object" && WebAssembly.validate(exnref);
+      const webgl2 = !!document.createElement("canvas").getContext("webgl2");
+      const adapter = runs && !webgl2 && navigator.gpu
+        ? navigator.gpu.requestAdapter().catch(function () { return null; })
+        : Promise.resolve(null);
+      window.cadaraSupported = !runs
+        ? Promise.resolve(unsupported(false))
+        : adapter.then(function (found) { return webgl2 || !!found || unsupported(true); });
+    </script>
     <script type="module">
       import init from "./pkg/cadara_lib.js";
 
       (async () => {
-        await init();
+        if (await window.cadaraSupported) {
+          await init();
+        }
       })();
     </script>
   </body>
