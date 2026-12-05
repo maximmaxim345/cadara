@@ -1006,7 +1006,10 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   sets the axis to Y for edge and vertex snaps, Z otherwise, unless the
   axis was chosen. A new joint is named after its type ("Revolute 1"),
   and a joint the user never renamed takes the new type's name when its
-  type changes, also while editing it.
+  type changes, also while editing it. A joint closing a loop greys the
+  Angle of a turning kind and the Offset of a sliding one, which the other
+  joints set, with a tip saying so (`AssemblyWorkspace::idle_reason`), and
+  typing and Tab skip them.
   The Insert, Move and Joint dialogs' first number takes typing as they
   open, like a step dialog's.
   Tab in a number of the Insert, Move or Joint dialog keeps the value and

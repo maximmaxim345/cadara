@@ -214,12 +214,16 @@ impl AssemblyWorkspace {
 
     fn number_field<'a>(&'a self, cx: &ViewCx<'a>, number: Number) -> iced::Element<'a, Message> {
         let text = self.number_text(cx, number);
+        let field = icara::value_field(number.label(), text.clone(), UNITS.suffix(number.unit()));
+        if let Some(reason) = self.idle_reason(cx, number) {
+            return icara::side_tooltip(field, reason);
+        }
         let error = self
             .numbers
             .contains_key(&number)
             .then(|| evaluate(number, &text).err())
             .flatten();
-        icara::value_field(number.label(), text, UNITS.suffix(number.unit()))
+        field
             .id(field_id(number))
             .on_input(move |text| Message::Draft(DraftMessage::Number(number, text)))
             .on_focus(Message::Draft(DraftMessage::NumberFocused(number)))
@@ -230,9 +234,39 @@ impl AssemblyWorkspace {
             .into()
     }
 
+    /// Why `number` of the open joint does nothing: the free motion of a joint closing a loop follows the other joints.
+    pub(crate) fn idle_reason(&self, cx: &ViewCx<'_>, number: Number) -> Option<&'static str> {
+        let joint = Self::draft_joint(cx)?;
+        let closes = self
+            .built(cx)?
+            .joint_moves
+            .iter()
+            .any(|(id, moved)| *id == joint.id && moved.is_none());
+        match number {
+            Number::Angle if closes && joint.kind.turns() => {
+                Some("This joint closes a loop, so the other joints set its angle.")
+            }
+            Number::Offset if closes && joint.kind.slides() => {
+                Some("This joint closes a loop, so the other joints set its offset.")
+            }
+            _ => None,
+        }
+    }
+
+    /// The numbers of the open dialog that take a value.
+    fn live_numbers(&self, cx: &ViewCx<'_>) -> Vec<Number> {
+        Self::draft(cx).map_or_default(|draft| {
+            Number::of(&draft.item)
+                .iter()
+                .copied()
+                .filter(|n| self.idle_reason(cx, *n).is_none())
+                .collect()
+        })
+    }
+
     /// The number of the open dialog that typing goes to: the one Tab moved to, else the first.
     pub(crate) fn typing_target(&self, cx: &ViewCx<'_>) -> Option<Number> {
-        let numbers = Number::of(&Self::draft(cx)?.item);
+        let numbers = self.live_numbers(cx);
         self.number_target
             .filter(|n| numbers.contains(n))
             .or_else(|| numbers.first().copied())
@@ -240,10 +274,10 @@ impl AssemblyWorkspace {
 
     /// Tab: keeps what was typed and moves typing to the dialog's next number, after its last to its first.
     pub(crate) fn next_number(&mut self, cx: &ViewCx<'_>) -> iced::Task<Message> {
-        let Some(draft) = Self::draft(cx) else {
+        let numbers = self.live_numbers(cx);
+        if numbers.is_empty() {
             return iced::Task::none();
-        };
-        let numbers = Number::of(&draft.item);
+        }
         let next = self
             .focused_number
             .or_else(|| self.typing_target(cx))

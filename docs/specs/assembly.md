@@ -187,6 +187,10 @@ Rules:
   message names the conflicting joint.
 - Editing a joint (double-click its row) reopens the dialog with both snaps
   filled, rolled back to that row.
+- A joint between parts other joints already hold closes a loop: the motion
+  it leaves free follows those joints, so `Angle` of a turning joint and
+  `Offset` of a sliding one are greyed, their tooltip saying the other joints
+  set them, and typing and Tab skip them.
 - A snap whose geometry disappears after a source-part edit: the joint row goes
   to the error state with the reason as its tooltip, and editing it shows the
   empty field ready to repick.

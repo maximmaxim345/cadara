@@ -10,13 +10,29 @@ pub fn tooltip<'a, Message: 'a>(
     content: impl Into<Element<'a, Message>>,
     tip: impl text::IntoFragment<'a>,
 ) -> Element<'a, Message> {
+    placed_tooltip(content, tip, iced::widget::tooltip::Position::Bottom)
+}
+
+/// A [`tooltip`] left of `content`, for a row whose tip would cover the controls below it.
+pub fn side_tooltip<'a, Message: 'a>(
+    content: impl Into<Element<'a, Message>>,
+    tip: impl text::IntoFragment<'a>,
+) -> Element<'a, Message> {
+    placed_tooltip(content, tip, iced::widget::tooltip::Position::Left)
+}
+
+fn placed_tooltip<'a, Message: 'a>(
+    content: impl Into<Element<'a, Message>>,
+    tip: impl text::IntoFragment<'a>,
+    position: iced::widget::tooltip::Position,
+) -> Element<'a, Message> {
     crate::touch_tip::touch_tip(
         iced::widget::tooltip(
             content,
             container(text(tip).size(TEXT_SMALL))
                 .style(panel_style)
                 .padding([4, 8]),
-            iced::widget::tooltip::Position::Bottom,
+            position,
         )
         .gap(4),
     )
