@@ -364,7 +364,9 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   face meets itself) are never drawn or picked. A mouse over a floating
   panel hovers nothing behind it, while drawing tools hold their shape still.
   In a sketch the origin and the X and Y axes (`X_AXIS`, `Y_AXIS`, never
-  stored) pick like a point and lines for constraints and dimensions,
+  stored) pick like a point and lines for constraints and dimensions. The
+  origin takes a click within 10 px over a curve or a farther point, but
+  not over the rim of a circle or arc centered on it. An axis takes it
   where no sketch point or curve lies within its snap radius, so an edge
   crossing an axis takes the click. While a dimension waits for its
   placement an axis takes the click only within 2 px (10 px for a finger,
