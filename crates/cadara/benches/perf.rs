@@ -107,12 +107,31 @@ fn main() {
     }
     let tester_b = load(&baselines.join("tester-b.cadara"));
     if wanted(&filter, "assembly hinge") {
-        assembly_drag(&mut table, "assembly hinge", tester_b);
+        assembly_drags(&mut table, "assembly hinge", &tester_b);
     }
     if wanted(&filter, "assembly four dry boxes") {
         let drybox = load(&baselines.join("Drybox.cadara"));
         let four = four_dry_boxes(drybox);
-        assembly_drag(&mut table, "assembly four dry boxes", four);
+        assembly_drags(&mut table, "assembly four dry boxes", &four);
+    }
+    if wanted(&filter, "assembly twenty dry boxes") {
+        let drybox = load(&baselines.join("Drybox.cadara"));
+        let twenty = twenty_instances(drybox);
+        assembly_drags(&mut table, "assembly twenty dry boxes", &twenty);
+    }
+    if wanted(&filter, "assembly twenty parts") {
+        assembly_drags(&mut table, "assembly twenty parts", &twenty_parts());
+    }
+    for file in &files {
+        let path = PathBuf::from(file);
+        let name = format!(
+            "assembly {}",
+            path.file_stem()
+                .map_or_else(|| file.clone(), |s| s.to_string_lossy().into_owned())
+        );
+        if wanted(&filter, &name) {
+            assembly_drags(&mut table, &name, &load(&path));
+        }
     }
     table.print();
 }
@@ -1273,8 +1292,234 @@ fn four_dry_boxes(drybox: Loaded) -> Loaded {
     Loaded { project, view }
 }
 
-/// Frames of a drag turning the first part placed by one turning joint, as the app commits them.
-fn assembly_drag(table: &mut Table, name: &str, loaded: Loaded) {
+/// How a drag in an assembly changes it each frame.
+#[derive(Clone, Copy)]
+enum Motion {
+    /// A free part moved in the view plane.
+    Free,
+    /// A part turning on its Revolute or Cylindrical joint.
+    Turn,
+    /// A part sliding on its Slider or Cylindrical joint.
+    Slide,
+    /// The manipulator of a Move draft dragging a free part.
+    Move,
+}
+
+impl Motion {
+    const fn name(self) -> &'static str {
+        match self {
+            Self::Free => "free drag",
+            Self::Turn => "joint turn",
+            Self::Slide => "joint slide",
+            Self::Move => "move draft",
+        }
+    }
+}
+
+fn assembly_drags(table: &mut Table, name: &str, loaded: &Loaded) {
+    for motion in [Motion::Free, Motion::Turn, Motion::Slide, Motion::Move] {
+        assembly_drag(table, name, loaded, motion);
+    }
+}
+
+/// The Drybox project with an assembly of twenty dry boxes: the first grounded, the
+/// second turning on a Revolute joint, the third sliding on a Slider joint, the rest free.
+fn twenty_instances(drybox: Loaded) -> Loaded {
+    let part = first_part(&drybox.view).expect("the Drybox holds a part");
+    with_assembly(drybox, "twenty-dry-boxes", &[part; 20], 250.0)
+}
+
+/// Twenty parts, each a plate of its own size with its own count of holes, in an
+/// assembly placing each once, jointed like [`twenty_instances`].
+fn twenty_parts() -> Loaded {
+    let reg = registry();
+    let mut project = Project::new();
+    let view = project.create_view(&reg).expect("an empty project replays");
+    let mut cb = ChangeBuilder::from(&view);
+    let mut parts = Vec::new();
+    for k in 0..20u32 {
+        let path = format!("/Plate {}", k + 1);
+        let mut doc = view
+            .create_document::<ModelingModule>(&mut cb, path.as_str().try_into().expect("a path"));
+        let mut data = doc.primary_data::<ModelingModule>();
+        parts.push(data.id);
+        let side = f64::from(k).mul_add(2.0, 40.0);
+        let mut outline = Builder::default();
+        let corners = [(0.0, 0.0), (side, 0.0), (side, side), (0.0, side)];
+        let points = corners.map(|(x, y)| outline.point(x, y));
+        for i in 0..4 {
+            outline.line(points[i], points[(i + 1) % 4]);
+        }
+        let mut holes = Builder::default();
+        for i in 0..=k {
+            let center = holes.point(f64::from(i).mul_add(1.8, 5.0), side / 2.0);
+            holes.circle(center, 0.6);
+        }
+        for (id, name, operation) in [
+            (1, "Sketch 1", ModelingOperation::Sketch(outline.sketch)),
+            (
+                2,
+                "Extrude 1",
+                ModelingOperation::Extrude(extrude(
+                    1,
+                    ExtrudeExtent::Blind {
+                        depth: 5.0 + f64::from(k),
+                    },
+                    ExtrudeMode::Add,
+                )),
+            ),
+            (3, "Sketch 2", ModelingOperation::Sketch(holes.sketch)),
+            (
+                4,
+                "Extrude 2",
+                ModelingOperation::Extrude(extrude(
+                    3,
+                    ExtrudeExtent::Symmetric { depth: 100.0 },
+                    ExtrudeMode::Subtract,
+                )),
+            ),
+        ] {
+            data.apply_persistent(create(id, name, operation));
+        }
+    }
+    project.apply_changes(cb, &reg).expect("the plates apply");
+    let view = Arc::new(project.create_view(&reg).expect("the plates replay"));
+    with_assembly(Loaded { project, view }, "twenty-parts", &parts, 90.0)
+}
+
+/// `loaded` with an assembly placing `sources` in a row `spacing` apart: the first
+/// grounded, the second on a Revolute and the third on a Slider joint to it, the rest free.
+fn with_assembly(loaded: Loaded, name: &str, sources: &[DataId], spacing: f64) -> Loaded {
+    let reg = registry();
+    let Loaded { mut project, view } = loaded;
+    let mut cb = ChangeBuilder::from(view.as_ref());
+    let path = format!("/{name}");
+    let mut doc =
+        view.create_document::<AssemblyModule>(&mut cb, path.as_str().try_into().expect("a path"));
+    let mut data = doc.primary_data::<AssemblyModule>();
+    for (k, source) in (0u32..).zip(sources) {
+        data.apply_persistent(AssemblyTransaction::AddInstance(Instance {
+            id: Uuid::from_u128(u128::from(k) + 1),
+            source: *source,
+            target: InstanceTarget::Whole,
+            name: String::new(),
+            number: k + 1,
+            placement: Placement {
+                translation: [f64::from(k) * spacing, 0.0, 0.0],
+                rotation_deg: [0.0; 3],
+            },
+            grounded: k == 0,
+        }));
+    }
+    let origin = |instance: u128| {
+        Some(Box::new(Snap {
+            instance: Uuid::from_u128(instance),
+            at: SnapGeometry::Origin { axis: WorldAxis::Z },
+            on: None,
+        }))
+    };
+    for (id, kind, first, offset) in [
+        (101, JointKind::Revolute, 2, spacing),
+        (102, JointKind::Slider, 3, 2.0 * spacing),
+    ] {
+        data.apply_persistent(AssemblyTransaction::AddJoint(Joint {
+            id: Uuid::from_u128(id),
+            name: format!("Joint {}", id - 100),
+            kind,
+            first: origin(first),
+            second: origin(1),
+            axis: JointAxis::Z,
+            offset: [offset, 0.0, 0.0],
+            angle_deg: 0.0,
+            flip: false,
+        }));
+    }
+    project
+        .apply_changes(cb, &reg)
+        .expect("the assembly applies");
+    let view = Arc::new(project.create_view(&reg).expect("the assembly replays"));
+    write(name, &project);
+    Loaded { project, view }
+}
+
+/// The session change of frame `step` of a drag of `motion`, `None` when no part moves that way.
+fn drag_frame(
+    assembly: &assembly_module::assembly::Assembly,
+    built: &assembly_module::build::BuiltAssembly,
+    motion: Motion,
+) -> Option<Box<dyn Fn(u32) -> AssemblySessionChange>> {
+    let free = || {
+        assembly.instances().iter().find_map(|instance| {
+            matches!(built.freedom(instance.id), Freedom::Free { root } if root == instance.id)
+                .then(|| instance.clone())
+        })
+    };
+    let jointed = |turns_wanted: bool| {
+        assembly
+            .instances()
+            .iter()
+            .find_map(|instance| match built.freedom(instance.id) {
+                Freedom::Joint {
+                    joint,
+                    turns,
+                    slides,
+                    ..
+                } if (turns_wanted && turns) || (!turns_wanted && slides) => {
+                    assembly.joint(joint).cloned()
+                }
+                _ => None,
+            })
+    };
+    let shifted = |instance: &Instance, step: u32| {
+        let mut moved = instance.clone();
+        moved.placement.translation[0] += f64::from(step) * 2.0;
+        moved.placement.translation[1] += f64::from(step);
+        moved
+    };
+    match motion {
+        Motion::Free => {
+            let instance = free()?;
+            Some(Box::new(move |step| {
+                AssemblySessionChange::Drag(Some(DraftItem::Instance(shifted(&instance, step))))
+            }))
+        }
+        Motion::Turn => {
+            let joint = jointed(true)?;
+            Some(Box::new(move |step| {
+                let mut turned = joint.clone();
+                turned.angle_deg += f64::from(step) * 2.0;
+                AssemblySessionChange::Drag(Some(DraftItem::Joint(turned)))
+            }))
+        }
+        Motion::Slide => {
+            let joint = jointed(false)?;
+            Some(Box::new(move |step| {
+                let mut slid = joint.clone();
+                let along = match slid.axis {
+                    JointAxis::X => 0,
+                    JointAxis::Y => 1,
+                    JointAxis::Z => 2,
+                };
+                slid.offset[along] += f64::from(step) * 2.0;
+                AssemblySessionChange::Drag(Some(DraftItem::Joint(slid)))
+            }))
+        }
+        Motion::Move => {
+            let instance = free()?;
+            Some(Box::new(move |step| {
+                AssemblySessionChange::EditDraft(AssemblyTransaction::EditInstance {
+                    id: instance.id,
+                    change: assembly_module::assembly::InstanceChange::SetPlacement(
+                        shifted(&instance, step).placement,
+                    ),
+                })
+            }))
+        }
+    }
+}
+
+/// Frames of a drag of `motion`, as the app commits them, and where the time of each goes.
+fn assembly_drag(table: &mut Table, name: &str, loaded: &Loaded, motion: Motion) {
     let Some(data) = assembly_of(&loaded.view) else {
         eprintln!("{name}: no assembly");
         return;
@@ -1289,40 +1534,64 @@ fn assembly_drag(table: &mut Table, name: &str, loaded: Loaded) {
         .expect("an assembly")
         .persistent
         .clone();
-    let Some(joint) =
-        assembly
-            .instances()
-            .iter()
-            .find_map(|instance| match built.freedom(instance.id) {
-                Freedom::Joint {
-                    joint, turns: true, ..
-                } => assembly.joint(joint).cloned(),
-                _ => None,
-            })
-    else {
-        eprintln!("{name}: no part turns on a joint");
+    let Some(frame) = drag_frame(&assembly, &built, motion) else {
+        eprintln!("{name}: no part takes a {}", motion.name());
         return;
     };
-    let mut scene = Scene::new(loaded.project, data);
+    let reg = registry();
+    let mut scene = Scene::new(clone_project(&loaded.project, &reg), data);
     scene.fit();
-    let mut commits = Vec::new();
-    let mut frames = Vec::new();
+    if let Motion::Move = motion {
+        if let AssemblySessionChange::EditDraft(AssemblyTransaction::EditInstance { id, .. }) =
+            frame(0)
+        {
+            let instance = assembly.instance(id).expect("the moved instance").clone();
+            scene.commit(|view, cb| {
+                let assembly = view
+                    .open_data_by_id::<AssemblyModule>(data)
+                    .expect("an assembly");
+                assembly.apply_session(
+                    AssemblySessionChange::OpenDraft(assembly_module::session::AssemblyDraft {
+                        item: DraftItem::Instance(instance),
+                        origin: assembly_module::session::DraftOrigin::Edit { edits: Vec::new() },
+                        preview: true,
+                        history: Vec::new(),
+                        redo: Vec::new(),
+                    }),
+                    cb,
+                );
+            });
+            scene.redraw();
+        }
+    }
+    let split = ModelCache::new();
+    let _ = split.shown(&scene.viewport.project_view, data);
+    let (mut commits, mut frames, mut builds, mut meshes) =
+        (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     for step in 1..=30u32 {
-        let mut turned = joint.clone();
-        turned.angle_deg += f64::from(step) * 2.0;
+        let change = frame(step);
         let commit = scene.commit(|view, cb| {
             let assembly = view
                 .open_data_by_id::<AssemblyModule>(data)
                 .expect("an assembly");
-            assembly.apply_session(
-                AssemblySessionChange::Drag(Some(DraftItem::Joint(turned))),
-                cb,
-            );
+            assembly.apply_session(change, cb);
         });
         let redraw = scene.redraw();
         commits.push(commit);
         frames.push(commit + redraw);
+        let view = Arc::clone(&scene.viewport.project_view);
+        let (shown, build) = time(|| split.shown(&view, data).expect("the assembly shows"));
+        let (_, mesh) = time(|| {
+            split
+                .attached::<MeshCache>()
+                .mesh(&SharedModel(Arc::clone(shown.model()), true))
+        });
+        builds.push(build);
+        meshes.push(mesh);
     }
-    table.add(format!("{name}: drag commit"), commits);
-    table.add(format!("{name}: drag frame"), frames);
+    let motion = motion.name();
+    table.add(format!("{name}: {motion} commit"), commits);
+    table.add(format!("{name}: {motion} build"), builds);
+    table.add(format!("{name}: {motion} mesh"), meshes);
+    table.add(format!("{name}: {motion} frame"), frames);
 }
