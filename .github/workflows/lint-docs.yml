@@ -34,12 +34,11 @@ jobs:
           key: cargo-docs-${{ hashFiles('**/Cargo.lock') }}
           restore-keys: |
             cargo-docs-
-      - name: Name the OpenCASCADE build
+      - name: Look for prebuilt OpenCASCADE
         id: occt
-        run: |
-          name=$(ci/occt-key.sh)
-          echo "name=$name" >> "$GITHUB_OUTPUT"
+        run: ci/occt-prebuilt.sh fetch
       - name: Load OpenCASCADE Cache
+        if: env.CADARA_OCCT_PREBUILT == ''
         uses: actions/cache/restore@v5
         with:
           path: |

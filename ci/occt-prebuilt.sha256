@@ -1,0 +1,2 @@
+# sha256 and name of each prebuilt OpenCASCADE archive CI may use, as the SHA256SUMS
+# asset of a cadara-occt release lists them. See ci/occt-fork/README.md.

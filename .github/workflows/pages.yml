@@ -62,11 +62,9 @@ jobs:
         uses: taiki-e/install-action@v2
         with:
           tool: cargo-make,wasm-pack
-      - name: Name the OpenCASCADE build
+      - name: Look for prebuilt OpenCASCADE
         id: occt
-        run: |
-          name=$(ci/occt-key.sh wasm32-unknown-unknown)
-          echo "name=$name" >> "$GITHUB_OUTPUT"
+        run: ci/occt-prebuilt.sh fetch wasm32-unknown-unknown
       - name: Cache Cargo
         uses: actions/cache@v5
         with:
@@ -85,6 +83,7 @@ jobs:
             cargo-pages-v1-${{ runner.os }}-
       - name: Restore OpenCASCADE
         id: occt-cache
+        if: env.CADARA_OCCT_PREBUILT == ''
         uses: actions/cache/restore@v5
         with:
           path: |
