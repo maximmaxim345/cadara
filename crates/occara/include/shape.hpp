@@ -211,6 +211,8 @@ struct Face {
   // Surface kind (0 other, 1 plane, 2 cylinder, 3 cone, 4 sphere, 5 torus) with
   // its outward normal or axis and radii or half angle in `out`.
   int32_t surface_type(double *out) const;
+  // Whether the face lies on a B-spline or Bezier surface.
+  bool is_spline() const;
 };
 
 struct FaceIterator {

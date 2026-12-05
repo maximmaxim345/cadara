@@ -610,6 +610,8 @@ pub mod ffi {
         #[namespace = "occara::shape"]
         fn Face_surface_type(face: &Face, out: &mut [f64]) -> Result<i32>;
         #[namespace = "occara::shape"]
+        fn Face_is_spline(face: &Face) -> Result<bool>;
+        #[namespace = "occara::shape"]
         fn Face_from_wires(outer: &Wire, holes: &ShapeList) -> Result<UniquePtr<Face>>;
 
         // FaceIterator functions

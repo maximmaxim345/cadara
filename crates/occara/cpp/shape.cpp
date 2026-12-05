@@ -933,6 +933,11 @@ int32_t Face::surface_type(double *out) const {
   }
 }
 
+bool Face::is_spline() const {
+  const GeomAbs_SurfaceType type = BRepAdaptor_Surface(face).GetType();
+  return type == GeomAbs_BSplineSurface || type == GeomAbs_BezierSurface;
+}
+
 bool Face::cylinder_radius(Standard_Real &radius) const {
   const BRepAdaptor_Surface surface(face);
   if (surface.GetType() != GeomAbs_Cylinder) {

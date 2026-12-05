@@ -379,6 +379,10 @@ inline bool Shape_shells_are_closed(const Shape& s) {
     return true;
 }
 
+inline bool Face_is_spline(const Face& f) {
+    return f.is_spline();
+}
+
 inline bool Shape_self_intersects(const Shape& s) {
     BOPAlgo_ArgumentAnalyzer analyzer;
     analyzer.SetShape1(s.shape);

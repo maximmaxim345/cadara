@@ -1437,6 +1437,12 @@ impl Face {
         ffi::Face_is_seam(&self.0, &edge.0)
     }
 
+    /// Whether the face lies on a B-spline or Bezier surface, `false` when the kernel can't tell.
+    #[must_use]
+    pub fn is_spline(&self) -> bool {
+        logged(ffi::Face_is_spline(&self.0)).unwrap_or(false)
+    }
+
     /// The kind of surface the face lies on, `None` when the kernel can't tell.
     #[must_use]
     pub fn surface_type(&self) -> Option<SurfaceType> {
