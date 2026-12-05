@@ -300,7 +300,11 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   rebuilds never frame. A pick that changes a complete sketch pattern
   frames the same way when its copies reach under a panel, the suggestion
   bar or out of the view, zooming out when they don't fit at the user's
-  zoom (`PartWorkspace::request_sketch_fit`).
+  zoom (`PartWorkspace::request_sketch_fit`). A dialog that closes
+  (`view_frame::DialogFrame`) pans the scene out from under the panels
+  and the suggestion bar coming back (`view_frame::idle_covers`) at the
+  zoom it has, zooming out only when the scene is too large for the free
+  area at a zoom framing chose and never in (`FitIfCovered::pan_first`).
 - Entering a sketch aligns the camera orthographically onto the plane and
   frames the scene into the free area once the sketch dialog has its size,
   the dimension values the user placed counted with the sketch's curves

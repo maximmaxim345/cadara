@@ -403,6 +403,10 @@ suggestion bar can never disagree with the toolbar.
 - `More` opens the tool gallery (5.3), which starts with a group `For this
   selection` holding every candidate.
 - Framing counts the bar as covered in every mode.
+- When a dialog closes and the bar comes back, the view pans what it draws
+  out from under the bar, the header, the left column and the view cube,
+  at the zoom it has. It zooms out only when the scene is too large for
+  the free area at a zoom framing chose, and never zooms in.
 
 ### 3.2 What it shows
 
