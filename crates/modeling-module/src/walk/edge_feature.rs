@@ -41,8 +41,13 @@ impl EdgeFeature {
         }
     }
 
-    const fn kernel_error(self, edges: usize) -> WalkError {
-        match (self, edges) {
+    /// The plain failure, worded for one edge when `picks` hold the pieces of one pick.
+    fn kernel_error(self, picks: &[Option<usize>]) -> WalkError {
+        let split = picks
+            .windows(2)
+            .filter(|w| w[0].is_some() && w[0] == w[1])
+            .count();
+        match (self, picks.len() - split) {
             (Self::Fillet { .. }, 1) => WalkError::Fillet(FilletError::KernelOnEdge),
             (Self::Fillet { .. }, _) => WalkError::Fillet(FilletError::Kernel),
             (Self::Chamfer { .. }, 1) => WalkError::Chamfer(ChamferError::KernelOnEdge),
@@ -246,7 +251,7 @@ impl WalkState<'_> {
     ) {
         let edges: Vec<&Edge> = chosen.iter().collect();
         let Some(mut builder) = feature.builder(&self.body, &edges) else {
-            self.fail(step, feature.kernel_error(edges.len()));
+            self.fail(step, feature.kernel_error(picks));
             return;
         };
         let mut built = builder.build();
@@ -257,7 +262,7 @@ impl WalkState<'_> {
             }
             // A handle drag rebuilds every frame, so it gets the plain text and the release the retry and the diagnosis.
             if self.handle_drag {
-                self.fail(step, feature.kernel_error(edges.len()));
+                self.fail(step, feature.kernel_error(picks));
                 return;
             }
             let started = self.sources.now();
@@ -409,7 +414,7 @@ fn edge_feature_error(
     feature: EdgeFeature,
     time_left: &dyn Fn() -> bool,
 ) -> WalkError {
-    let kernel_error = feature.kernel_error(edges.len());
+    let kernel_error = feature.kernel_error(picks);
     if contours.len() > DIAGNOSED_CHAINS {
         return kernel_error;
     }
