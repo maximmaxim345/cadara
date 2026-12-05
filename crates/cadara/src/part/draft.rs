@@ -7,7 +7,7 @@ use crate::part::selection::{Filled, PickField, Preselection};
 use crate::part::suggestions::Preset;
 use modeling_module::operation::{
     extrude::{ExtrudeExtent, RegionSelection},
-    hole::HoleKind,
+    hole::Hole,
     sketch::{Point2D, Sketch, SketchEntity, SketchPlane},
     ModelingOperation, Operation,
 };
@@ -292,10 +292,8 @@ impl PartWorkspace {
                     .unwrap_or_else(|| size(0.05).map_or(fallback, |thickness| -thickness));
             }
             ModelingOperation::Hole(hole) => {
-                if let HoleKind::Simple { diameter } = &mut hole.kind {
-                    if let Some(size) = cx.shared.last_sizes.hole.or_else(|| size(0.1)) {
-                        *diameter = size;
-                    }
+                if let Some(size) = cx.shared.last_sizes.hole.or_else(|| size(0.1)) {
+                    *hole = Hole::new(size);
                 }
             }
             _ => {}
@@ -375,7 +373,15 @@ impl PartWorkspace {
         if Self::session(&cx.read()).active_sketch.is_some() {
             Self::commit_session(cx, SessionChange::LeaveSketch);
         }
-        let picking = PickField::opening(&step.operation);
+        // A hole saved before holes drilled one way opens drilled, which no undo takes back.
+        let drilled = match &step.operation {
+            ModelingOperation::Hole(hole) if hole.drill.is_none() => Some(ModelingOperation::Hole(
+                hole.drilled(&Self::model_in_view(&cx.read()).datum_frames),
+            )),
+            _ => None,
+        };
+        let picking = PickField::opening(drilled.as_ref().unwrap_or(&step.operation));
+        let (step_id, opened) = (step.id, step.operation.clone());
         self.open_draft(
             cx,
             Draft {
@@ -386,6 +392,19 @@ impl PartWorkspace {
                 redo: vec![],
             },
         );
+        if let Some(drilled) = drilled {
+            Self::commit(cx, |data, cb| {
+                for change in opened.changes_to(&drilled) {
+                    record_edit(
+                        data,
+                        cb,
+                        true,
+                        ModelingTransaction::Edit { step_id, change },
+                    );
+                }
+            });
+            self.load_numbers();
+        }
         if let Some(field) = picking {
             self.activate_field(cx, field);
         }
@@ -465,13 +484,7 @@ pub struct LastSizes {
 impl LastSizes {
     pub(crate) const fn remember(&mut self, operation: &ModelingOperation) {
         match operation {
-            ModelingOperation::Hole(hole) => {
-                self.hole = Some(match hole.kind {
-                    HoleKind::Simple { diameter }
-                    | HoleKind::Counterbore { diameter, .. }
-                    | HoleKind::Countersink { diameter, .. } => diameter,
-                });
-            }
+            ModelingOperation::Hole(hole) => self.hole = Some(hole.diameter()),
             ModelingOperation::Fillet(fillet) => self.fillet = Some(fillet.radius),
             ModelingOperation::Chamfer(chamfer) => self.chamfer = Some(chamfer.distance),
             ModelingOperation::Shell(shell) => self.shell = Some(shell.thickness),

@@ -15,6 +15,7 @@ use modeling_module::operation::pattern::{Axis, AxisRef, Pattern, PatternSource,
 use modeling_module::operation::{
     extrude::{Extrude, ExtrudeExtent, ExtrudeMode},
     fillet::Fillet,
+    hole::{Drill, Hole, HoleKind, HoleTip},
     move_body::{default_pivot, MoveBody},
     sketch::{Sketch, SketchChange, SketchPlane},
     ModelingChange, ModelingOperation,
@@ -51,6 +52,22 @@ pub enum PatternObjects {
     Bodies,
 }
 
+/// Extents the hole dialog can switch to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HoleExtentKind {
+    Distance,
+    ToFace,
+    ThroughAll,
+}
+
+/// Hole types the hole dialog can switch to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HoleType {
+    Simple,
+    Counterbore,
+    Countersink,
+}
+
 /// Draft messages, see `PartWorkspace::update_params`.
 #[derive(Debug, Clone)]
 pub enum DraftMessage {
@@ -77,6 +94,12 @@ pub enum DraftMessage {
     SetPlane(SketchPlane),
     /// The Fillet or Chamfer switch of an edge step.
     SetEdgeKind(StepKind),
+    SetHoleType(HoleType),
+    /// Drills the hole to its depth, to a face or through everything.
+    SetHoleExtent(HoleExtentKind),
+    /// Gives the hole an angled drill tip, or a flat one.
+    SetHoleAngledTip(bool),
+    FlipHole,
 }
 
 impl PartWorkspace {
@@ -138,6 +161,70 @@ impl PartWorkspace {
             DraftMessage::FlipExtrude => self.edit_extrude_depth(cx, Extrude::flip),
             DraftMessage::SetPatternKind(kind) => self.set_pattern_kind(cx, *kind),
             DraftMessage::SetEdgeKind(kind) => self.pick_edge_kind(cx, *kind),
+            DraftMessage::SetHoleType(kind) => {
+                let bore = Self::drafted_before(&cx.read(), |hole| match hole.kind {
+                    HoleKind::Counterbore {
+                        bore_diameter,
+                        bore_depth,
+                        ..
+                    } => Some((bore_diameter, bore_depth)),
+                    _ => None,
+                });
+                let sink = Self::drafted_before(&cx.read(), |hole| match hole.kind {
+                    HoleKind::Countersink {
+                        sink_diameter,
+                        angle,
+                        ..
+                    } => Some((sink_diameter, angle)),
+                    _ => None,
+                });
+                self.edit_hole(cx, |hole| {
+                    let diameter = hole.diameter();
+                    hole.kind = match (kind, hole.kind, bore, sink) {
+                        (HoleType::Simple, ..) => HoleKind::Simple { diameter },
+                        (HoleType::Counterbore, kept @ HoleKind::Counterbore { .. }, ..)
+                        | (HoleType::Countersink, kept @ HoleKind::Countersink { .. }, ..) => kept,
+                        (HoleType::Counterbore, _, Some((bore_diameter, bore_depth)), _) => {
+                            HoleKind::Counterbore {
+                                diameter,
+                                bore_diameter,
+                                bore_depth,
+                            }
+                        }
+                        (HoleType::Countersink, _, _, Some((sink_diameter, angle))) => {
+                            HoleKind::Countersink {
+                                diameter,
+                                sink_diameter,
+                                angle,
+                            }
+                        }
+                        (HoleType::Counterbore, ..) => hole.counterbore(),
+                        (HoleType::Countersink, ..) => hole.countersink(),
+                    };
+                });
+            }
+            DraftMessage::SetHoleExtent(kind) => self.set_hole_extent(cx, *kind),
+            DraftMessage::SetHoleAngledTip(angled) => {
+                let angle = Self::drafted_before(&cx.read(), |hole| match hole.drill?.tip {
+                    HoleTip::Angle { angle } => Some(angle),
+                    HoleTip::Flat => None,
+                })
+                .unwrap_or(Hole::DRILL_TIP_ANGLE);
+                self.edit_hole(cx, |hole| {
+                    if let Some(drill) = &mut hole.drill {
+                        drill.tip = match (angled, drill.tip) {
+                            (false, _) => HoleTip::Flat,
+                            (true, tip @ HoleTip::Angle { .. }) => tip,
+                            (true, HoleTip::Flat) => HoleTip::Angle { angle },
+                        };
+                    }
+                });
+            }
+            DraftMessage::FlipHole => self.edit_hole(cx, |hole| {
+                if let Some(Drill { flipped, .. }) = &mut hole.drill {
+                    *flipped = !*flipped;
+                }
+            }),
             DraftMessage::SetPatternObjects(objects) => self.set_pattern_objects(cx, *objects),
             DraftMessage::TogglePatternNewBody => self.edit_draft(cx, |op| {
                 if let ModelingOperation::Pattern(p) = op {
@@ -181,6 +268,60 @@ impl PartWorkspace {
                 self.sync_offset_input(&cx.read());
             }
         }
+    }
+
+    /// Switches the drafted hole's extent. `To face` waits for a face pick.
+    fn set_hole_extent(&mut self, cx: &mut Cx<'_>, kind: HoleExtentKind) {
+        let Some(ModelingOperation::Hole(hole)) =
+            Self::draft(&cx.read()).map(|d| d.step.operation.clone())
+        else {
+            return;
+        };
+        let extent = match (kind, hole.extent.clone()) {
+            (HoleExtentKind::ToFace, extent) => {
+                if !matches!(extent, ExtrudeExtent::UpToFace(_)) {
+                    self.end_face_pending = true;
+                }
+                self.activate_field(cx, PickField::EndFace);
+                return;
+            }
+            (HoleExtentKind::Distance, extent @ ExtrudeExtent::Blind { .. }) => extent,
+            (HoleExtentKind::Distance, _) => ExtrudeExtent::Blind {
+                depth: Self::drafted_before(&cx.read(), |hole| match hole.extent {
+                    ExtrudeExtent::Blind { depth } => Some(depth),
+                    _ => None,
+                })
+                .unwrap_or_else(|| 2.0 * hole.diameter()),
+            },
+            (HoleExtentKind::ThroughAll, _) => ExtrudeExtent::ThroughAll,
+        };
+        self.end_face_pending = false;
+        if self.active_field == Some(PickField::EndFace) {
+            self.deactivate_field(cx);
+        }
+        self.edit_hole(cx, |hole| hole.extent = extent);
+    }
+
+    /// The newest value `read` takes from the open draft's earlier states, so a choice switched away and back keeps what was typed.
+    fn drafted_before<T>(cx: &ViewCx<'_>, read: impl Fn(&Hole) -> Option<T>) -> Option<T> {
+        Self::draft(cx)?
+            .history
+            .iter()
+            .rev()
+            .find_map(|state| match &state.operation {
+                ModelingOperation::Hole(hole) => read(hole),
+                _ => None,
+            })
+    }
+
+    /// Edits the drafted hole with `edit`.
+    fn edit_hole(&mut self, cx: &mut Cx<'_>, edit: impl FnOnce(&mut Hole)) {
+        self.edit_draft(cx, |op| {
+            if let ModelingOperation::Hole(hole) = op {
+                edit(hole);
+            }
+        });
+        self.load_numbers();
     }
 
     /// Opens a new step of `kind` filled from the selection, with `preset` applied before the selection fills it.
@@ -290,10 +431,7 @@ impl PartWorkspace {
                 ModelingOperation::Chamfer(modeling_module::operation::chamfer::Chamfer::default()),
                 "Chamfer",
             ),
-            StepKind::Hole => (
-                ModelingOperation::Hole(modeling_module::operation::hole::Hole::default()),
-                "Hole",
-            ),
+            StepKind::Hole => (ModelingOperation::Hole(Hole::default()), "Hole"),
             StepKind::Datum => (
                 ModelingOperation::Datum(modeling_module::operation::datum::DatumPlane::default()),
                 "Datum",

@@ -15,7 +15,7 @@ const ARROW_PX: f32 = 14.0;
 /// Half length of the shown axis in an empty scene.
 const SHOWN_HALF_MIN: f32 = 10.0;
 
-/// The shown axis, and the origin axes offered while an axis field picks.
+/// The shown axis, the hole's guide lines, and the origin axes offered while an axis field picks.
 pub(super) fn axis_strokes(
     device: &wgpu::Device,
     state: &ModelingViewportState,
@@ -51,7 +51,22 @@ pub(super) fn axis_strokes(
             shown_segments(state, &axis, camera, bounds),
         )
     });
-    StrokeBuffer::build(device, offered.chain(shown))
+    let guides = (!state.guide_lines.is_empty()).then(|| {
+        let width = Stroke::Dimension.width();
+        (
+            Stroke::Dimension,
+            state
+                .guide_lines
+                .iter()
+                .map(|[a, b]| Segment {
+                    a: *a,
+                    b: *b,
+                    width,
+                })
+                .collect(),
+        )
+    });
+    StrokeBuffer::build(device, offered.chain(shown).chain(guides))
 }
 
 /// A dashed line along `axis` across the scene, with an arrow head at the end it runs to.

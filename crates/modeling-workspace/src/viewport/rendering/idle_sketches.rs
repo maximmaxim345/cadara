@@ -1,8 +1,9 @@
 use iced::wgpu::{self, util::DeviceExt};
+use uuid::Uuid;
 
 use super::Vertex;
 use crate::viewport::{
-    state::ModelingViewportState,
+    state::{ModelingViewportState, PickMode},
     strokes::{Segment, Stroke, StrokeBuffer},
 };
 
@@ -46,7 +47,44 @@ pub(super) fn idle_through_strokes(
                 Segment::polyline(polyline, stroke.width()).collect(),
             )
         });
-    StrokeBuffer::build(device, strokes)
+    let points = sketch
+        .idle_points
+        .iter()
+        .filter(|(step, ..)| state.sees_through(*step))
+        .filter_map(|(sketch_id, point_id, at)| {
+            let stroke = point_stroke(state, *sketch_id, *point_id)?;
+            Some((
+                stroke,
+                vec![Segment {
+                    a: *at,
+                    b: *at,
+                    width: stroke.dot_width(),
+                }],
+            ))
+        });
+    StrokeBuffer::build(device, strokes.chain(points))
+}
+
+/// How a point of a shown sketch draws outside sketch mode, `None` when it draws nothing.
+fn point_stroke(state: &ModelingViewportState, sketch_id: Uuid, point_id: Uuid) -> Option<Stroke> {
+    let picked = state.picked_points.iter().any(|p| {
+        matches!(p, crate::viewport::state::PointPick::Sketch { sketch, point }
+            if *sketch == sketch_id && *point == point_id)
+    });
+    let boxed = state
+        .box_drag
+        .as_ref()
+        .is_some_and(|b| b.picks.points.contains(&(sketch_id, point_id)));
+    if picked {
+        Some(Stroke::Selected)
+    } else if boxed {
+        Some(Stroke::Hovered)
+    } else if state.pick_mode == PickMode::Points {
+        // A field picking sketch points shows every point it can take.
+        Some(Stroke::Sketch)
+    } else {
+        None
+    }
 }
 
 /// Why a region is filled, which sets its color.
@@ -147,19 +185,7 @@ pub(super) fn idle_pick_strokes(
         ));
     }
     for (sketch_id, point_id, at) in &sketch.idle_points {
-        let picked = state.picked_points.iter().any(|p| {
-            matches!(p, crate::viewport::state::PointPick::Sketch { sketch, point }
-                if sketch == sketch_id && point == point_id)
-        });
-        let boxed = state
-            .box_drag
-            .as_ref()
-            .is_some_and(|b| b.picks.points.contains(&(*sketch_id, *point_id)));
-        let stroke = if picked {
-            Stroke::Selected
-        } else if boxed {
-            Stroke::Hovered
-        } else {
+        let Some(stroke) = point_stroke(state, *sketch_id, *point_id) else {
             continue;
         };
         strokes.push((

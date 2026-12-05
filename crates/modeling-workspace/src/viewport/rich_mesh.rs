@@ -1,4 +1,5 @@
 use modeling_module::body::PartId;
+use modeling_module::number::Number;
 use modeling_module::occurrence::Occurrence;
 use modeling_module::operation::sketch::ResolvedFrame;
 use modeling_module::persistent_data::{BuiltModel, Derive, HandleAnchor, StepError, StepWarning};
@@ -61,6 +62,7 @@ pub struct PreviewMesh {
     pub added: GhostMesh,
     pub removed: GhostMesh,
     pub handle: Option<HandleAnchor>,
+    pub number_handles: Vec<(Number, HandleAnchor)>,
 }
 
 /// Triangles and edge polylines of preview solids, never pickable.
@@ -301,6 +303,7 @@ struct SentPreview {
     added: Vec<Vec<glam::Vec3>>,
     removed: Vec<Vec<glam::Vec3>>,
     handle: Option<HandleAnchor>,
+    number_handles: Vec<(Number, HandleAnchor)>,
 }
 
 impl Derive for RichMesh {
@@ -323,6 +326,7 @@ impl Derive for RichMesh {
                 added: preview.added.edges.clone(),
                 removed: preview.removed.edges.clone(),
                 handle: preview.handle,
+                number_handles: preview.number_handles.clone(),
             }),
             buffers: meshes
                 .iter()
@@ -373,6 +377,7 @@ impl RichMesh {
                     edges: preview.removed,
                 },
                 handle: preview.handle,
+                number_handles: preview.number_handles,
             }),
             None => None,
         };
@@ -584,6 +589,7 @@ impl SourceMesh {
                 added: GhostMesh::of(&preview.added),
                 removed: GhostMesh::of(&preview.removed),
                 handle: preview.handle,
+                number_handles: preview.number_handles.clone(),
             }),
             pieces: Vec::new(),
         };

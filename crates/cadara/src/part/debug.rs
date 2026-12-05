@@ -6,7 +6,7 @@ use crate::part::design_panel::StepMessage;
 use crate::part::glyphs::{constraint_picks, element_name};
 use crate::part::numbers::NumberMessage;
 use crate::part::parameters::ParamMessage;
-use crate::part::params::{DraftMessage, ExtentKind};
+use crate::part::params::{DraftMessage, ExtentKind, HoleExtentKind, HoleType};
 use crate::part::parts_panel::PanelMessage;
 use crate::part::pick_list::PickListMessage;
 use crate::part::sketch::SketchMessage;
@@ -537,6 +537,29 @@ impl PartWorkspace {
             {
                 Message::Draft(DraftMessage::FlipExtrude)
             }
+            "flip"
+                if Self::draft(cx)
+                    .is_some_and(|d| matches!(d.step.operation, ModelingOperation::Hole(_))) =>
+            {
+                Message::Draft(DraftMessage::FlipHole)
+            }
+            "htype" => Message::Draft(DraftMessage::SetHoleType(match arg {
+                "simple" => HoleType::Simple,
+                "counterbore" => HoleType::Counterbore,
+                "countersink" => HoleType::Countersink,
+                _ => return None,
+            })),
+            "hextent" => Message::Draft(DraftMessage::SetHoleExtent(match arg {
+                "distance" => HoleExtentKind::Distance,
+                "toface" => HoleExtentKind::ToFace,
+                "all" => HoleExtentKind::ThroughAll,
+                _ => return None,
+            })),
+            "htip" => Message::Draft(DraftMessage::SetHoleAngledTip(match arg {
+                "flat" => false,
+                "angle" => true,
+                _ => return None,
+            })),
             "looksright" => Message::AcceptRepair(arg.parse().unwrap_or(0)),
             "valuebox" => Message::ValueBox(crate::part::value_box::ValueBoxMessage::Edit),
             "suggest" if arg == "done" => self.suggestion_bar(cx)?.done?,
@@ -716,6 +739,7 @@ impl PartWorkspace {
                     "faces" => PickField::OpenFaces,
                     "axis" => PickField::Axis,
                     "centers" => PickField::Centers,
+                    "references" => PickField::References,
                     "features" => PickField::Features,
                     "bodies" => PickField::Bodies,
                     "plane" => PickField::Plane,

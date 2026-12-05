@@ -39,7 +39,7 @@ notice, which shows once a build runs 0.3 s and offers Stop from 2 s on.
 
 `msg field:NAME` and `msg clear:NAME` take the selection field names
 `profiles`, `endface`, `edges`, `faces`, `axis` (the Axis or Direction field
-of a Revolve or Pattern), `centers`, `plane` (the Plane field of a Datum,
+of a Revolve or Pattern), `centers`, `references`, `plane` (the Plane field of a Datum,
 Mirror or Image), `features`, `bodies`, `path`, `sections` and `body`.
 
 `dump` logs how the document and the selection fit each tool
@@ -159,6 +159,13 @@ picked face.
 `msg extent:<blind|symmetric|through|toface>` and
 `msg emode:<add|subtract|newbody>` set the Extrude options, and `msg flip`
 presses its Flip.
+`msg htype:<simple|counterbore|countersink>`,
+`msg hextent:<distance|toface|all>` and `msg htip:<flat|angle>` set the Hole
+options (`toface` then picks its End face), `msg flip` presses its Flip,
+`msg field:centers` takes the face or sketch points clicked next,
+`msg field:references` its edges and `msg field:endface` the face it drills
+to. Its numbers type by label, such as
+`msg value:counterbore_depth=3` or `msg value:from_edge_1=4`.
 `msg axis:<x|y|z>` puts that origin axis into the Axis field of a Revolve or
 Pattern, and `msg flip` presses the field's Flip. `dump` logs the drafted
 axis, the axis drawn in the view (`shown`) and the one under the cursor

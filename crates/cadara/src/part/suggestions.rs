@@ -399,6 +399,7 @@ impl PartWorkspace {
                     "Circular pattern",
                     Icon::CircularPattern,
                 )),
+                Some(Candidate::Tool(StepKind::Hole, "Hole at center")),
                 Some(Candidate::Measure),
             ],
             (f, e) => vec![

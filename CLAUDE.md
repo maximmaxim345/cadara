@@ -380,9 +380,32 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   that stays off the profile's plane (`misses_plane` in `walk/sweep.rs`)
   still builds along a moved copy of it, like Fusion, and warns with Pick
   again on Path.
+- Hole (`docs/specs/hole.md`, no key since H shows and hides tree rows)
+  places one hole by a face click, which ends Centers picking, or one per
+  sketch point clicked (`Hole::points`), following the points. A circular
+  edge selected before it opens places the hole at its center, selected
+  sketch circles and arcs at theirs, and the suggestion bar offers it for
+  one circular edge. A face hole's References field takes up to two
+  straight edges with a "From edge" distance each (`held_center`), picked
+  with the preview on and on the model before the hole like Fillet's
+  Edges, and while the dialog is open they draw picked with a line from
+  each to the center (`ModelingViewportState::held_edges`, `guide_lines`).
+  A deleted sketch point loses only its hole, with a warning. Switching
+  Type, Extent or Tip away and back keeps what the draft held
+  (`PartWorkspace::drafted_before`). Simple,
+  Counterbore and Countersink, Distance, To face (each hole ends flat on
+  the plane of one flat face, picked in the End face field like Extrude's)
+  or All, a Flat or Angle tip (118 degrees to start) for Distance, and
+  Flip, which drills along the face normal instead of into it
+  (`Hole::drill`). A hole saved without `drill` builds as it was saved and
+  opens drilled when edited (`Hole::drilled`). Every wall and floor is
+  named by its hole and section (`NameTag::HoleWall`, `NameTag::HoleFloor`,
+  `hole_section`). Its handle and value box sit on the number that takes
+  typing (`ToolPreview::number_handles`,
+  `ModelingViewportState::handle_number`), the angles have none.
 - A sketch on a model face has its origin at the world origin projected onto
-  the face. Datums and images on a face center on the face, holes on the
-  first click.
+  the face. Datums and images on a face center on the face, a hole on the
+  click that places it.
 - The Sketch dialog's Offset moves the sketch along the normal of any plane
   it sits on (origin plane, datum or face), stored as
   `SketchPlane::Offset` around that plane. Picking another plane keeps the
@@ -1206,7 +1229,7 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   toolbar keeps the row selected, a press elsewhere or Esc ends it), Extrude
   takes selected regions over faces, and a sketch Mirror takes a selected
   construction line as its mirror line. The selection, the Parts row included,
-  ends once the tool opens. The dialog then picks into its first empty
+  ends once the tool opens. The dialog then picks into its first empty required
   field, else into its first field when picking there keeps the preview
   (regions, sketch curves and edges). Editing a step opens it the same way, the
   field showing what it holds. Finish and extrude picks the sketch's filled
@@ -1459,7 +1482,8 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   edges are picked (a whole-body default would make every pickable edge
   self-referential).
 - Fillet and Chamfer keep their preview on while the Edges field picks
-  (`PickField::hides_preview`), like Fusion: each pick or unpick shows the
+  (`PickField::hides_preview`), like Fusion (and a Hole while References
+  picks): each pick or unpick shows the
   result with its green and red volumes. Their edges pick on the model
   before the draft (`ModelCache::before_draft_tracked`, `BeforeDraftNode`),
   so the preview's own edges never pick and an edge the preview rounded

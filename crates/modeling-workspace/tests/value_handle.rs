@@ -116,6 +116,7 @@ fn handle_of(pd: &PersistentData, operation: &ModelingOperation) -> ValueHandle 
         Uuid::from_u128(DRAFT),
         operation,
         &previewed(pd, operation.clone()),
+        None,
     )
     .expect("the previewed step has a handle")
 }

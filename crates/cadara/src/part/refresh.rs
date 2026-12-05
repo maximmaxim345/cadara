@@ -70,6 +70,7 @@ impl PartWorkspace {
     }
 
     /// Drains pending viewport gestures into one committed batch, then hands the part's state to the viewport.
+    #[allow(clippy::too_many_lines)]
     pub(crate) fn catch_up(&mut self, cx: &mut Cx<'_>) -> iced::Task<Message> {
         // Drain sketch transactions produced by viewport gestures and commit
         // them through the normal change pipeline. One batch = one
@@ -162,6 +163,7 @@ impl PartWorkspace {
         self.sync_field(cx);
         self.sync_preview(&cx.read());
         Self::sync_shown_axis(&cx.read());
+        Self::sync_hole_guides(&cx.read());
         Self::sync_dimension_widths(&cx.read());
         self.sync_calibration(&cx.read());
         Self::sync_manipulator(&cx.read());

@@ -52,7 +52,7 @@ const fn takes(kind: StepKind) -> &'static str {
         StepKind::Move => "Move takes a face of a body",
         StepKind::Datum => "Datum takes a flat face",
         StepKind::Image => "Image takes a flat face",
-        StepKind::Hole => "Hole takes points",
+        StepKind::Hole => "Hole takes a click on a face or sketch points",
         StepKind::Import => "Import picks a file",
     }
 }
@@ -151,7 +151,7 @@ impl PartWorkspace {
         let complete = filled.took
             && PickField::fields(&operation)
                 .into_iter()
-                .all(|f| f.summary(&operation).is_some());
+                .all(|f| f.optional() || f.summary(&operation).is_some());
         if complete {
             ToolFit::Complete {
                 dropped: filled.dropped,
@@ -188,6 +188,7 @@ impl PartWorkspace {
             StepKind::Fillet
             | StepKind::Chamfer
             | StepKind::Shell
+            | StepKind::Hole
             | StepKind::Pattern
             | StepKind::Move
                 if !has_solid() =>

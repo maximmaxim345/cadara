@@ -129,16 +129,27 @@ pub struct ValueDragged {
     pub signed: bool,
 }
 
-/// The handle of the drafted `step` running `operation`, where the walk that built `mesh` anchored it.
+/// The handle of the drafted `step` on `wanted` where the walk placed one, else on its first number.
 #[must_use]
 pub fn value_handle(
     step: Uuid,
     operation: &ModelingOperation,
     mesh: &RichMesh,
+    wanted: Option<Number>,
 ) -> Option<ValueHandle> {
-    let number = *Number::of(operation).first()?;
+    let preview = mesh.preview.as_ref()?;
+    let placed = wanted
+        .filter(|number| Number::of(operation).contains(number))
+        .and_then(|number| {
+            let (_, anchor) = preview.number_handles.iter().find(|(n, _)| *n == number)?;
+            Some((number, *anchor))
+        });
+    let (number, anchor) = match placed {
+        Some(placed) => placed,
+        None => (*Number::of(operation).first()?, preview.handle?),
+    };
     let value = number.get(operation)?;
-    let shape = match mesh.preview.as_ref()?.handle? {
+    let shape = match anchor {
         HandleAnchor::Arrow { origin, direction } => HandleShape::Arrow {
             zero: point(&origin),
             direction: point(&direction),

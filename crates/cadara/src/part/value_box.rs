@@ -3,6 +3,7 @@
 //! number that takes typing in the box or in its dialog field.
 
 use crate::part::numbers::{Field, Number, NumberMessage, Unit};
+use crate::part::selection::PickField;
 use crate::part::{Cx, Message, PartWorkspace, ViewCx};
 #[cfg(debug_driver)]
 use modeling_module::operation::sketch_pattern::PatternValue;
@@ -94,7 +95,7 @@ impl PartWorkspace {
             .is_some_and(|e| e.in_box && e.number == number);
         if editing {
             let text = self.numbers.get(&number).cloned().unwrap_or_default();
-            let width = icara::value_box_editor_width(number.label(), &text, unit);
+            let width = icara::value_box_editor_width(number.box_label(), &text, unit);
             return Reading {
                 number,
                 text,
@@ -110,7 +111,7 @@ impl PartWorkspace {
         } else {
             (value, unit)
         };
-        let width = icara::value_box_width(number.label(), &text, unit);
+        let width = icara::value_box_width(number.box_label(), &text, unit);
         Reading {
             number,
             text,
@@ -199,14 +200,15 @@ impl PartWorkspace {
 
     /// The number of the open step dialog that typing goes to: the one Tab moved to, else the first.
     pub(crate) fn typing_target(&self, cx: &ViewCx<'_>) -> Option<Number> {
+        let operation = &Self::draft(cx)?.step.operation;
         if Self::session(cx).active_sketch.is_some()
             || Self::pattern_draft(cx).is_some()
             || self.calibration.is_some()
-            || self.end_face_pending
+            || (self.end_face_pending && PickField::EndFace.summary(operation).is_none())
         {
             return None;
         }
-        let numbers = Number::of(&Self::draft(cx)?.step.operation);
+        let numbers = Number::of(operation);
         self.number_target
             .filter(|n| numbers.contains(n))
             .or_else(|| numbers.first().copied())
@@ -411,7 +413,7 @@ impl PartWorkspace {
             );
             icara::commit_outside(
                 icara::value_box_editor(
-                    number.label(),
+                    number.box_label(),
                     iced::widget::row![
                         field,
                         iced::widget::text(unit).size(icara::theme::TEXT_SMALL)
@@ -425,7 +427,7 @@ impl PartWorkspace {
             )
         } else {
             icara::value_box(
-                number.label(),
+                number.box_label(),
                 text,
                 unit,
                 self.ready_number(cx) == Some(number),
@@ -455,6 +457,21 @@ impl PartWorkspace {
             .is_some_and(|edit| !self.numbers.contains_key(&edit.number))
         {
             self.number_edit = None;
+        }
+        let number = self
+            .number_edit
+            .as_ref()
+            .map(|edit| edit.number)
+            .or(self.focused_number)
+            .or_else(|| self.typing_target(cx));
+        if let Some(state) = cx.viewport.state.plugin_state::<ModelingViewportState>() {
+            if state.handle_number != number {
+                cx.viewport
+                    .state
+                    .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                        s.handle_number = number;
+                    });
+            }
         }
     }
 

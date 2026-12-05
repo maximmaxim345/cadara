@@ -7,7 +7,7 @@ use workspace::Read;
 use crate::part::design_panel::StepMessage;
 use crate::part::numbers::{Field, Number};
 use crate::part::params::DraftMessage;
-use crate::part::params::{ExtentKind, PatternKind};
+use crate::part::params::{ExtentKind, HoleExtentKind, HoleType, PatternKind};
 use crate::part::selection::PickField;
 use crate::part::sketch::SketchMessage;
 use crate::part::step_kind::StepKind;
@@ -15,6 +15,7 @@ use modeling_module::operation::{
     chamfer::ChamferTarget,
     extrude::{ExtrudeExtent, ExtrudeMode, RegionSelection},
     fillet::FilletTarget,
+    hole::{Hole, HoleKind, HoleTip},
     pattern::PatternSource,
     ModelingOperation,
 };
@@ -289,9 +290,29 @@ impl PartWorkspace {
                 panel = panel.push(self.pick_field(cx, PickField::Edges, &step.operation));
                 panel = panel.push(self.number_fields(cx, &step.operation));
             }
-            ModelingOperation::Hole(_) => {
+            ModelingOperation::Hole(hole) => {
                 panel = panel.push(self.pick_field(cx, PickField::Centers, &step.operation));
-                panel = panel.push(self.number_fields(cx, &step.operation));
+                if hole.face_plane().is_some() {
+                    panel = panel.push(self.pick_field(cx, PickField::References, &step.operation));
+                }
+                let to_face =
+                    self.end_face_pending || matches!(hole.extent, ExtrudeExtent::UpToFace(_));
+                panel = panel.push(hole_rows(hole, to_face));
+                if to_face {
+                    panel = panel.push(self.pick_field(cx, PickField::EndFace, &step.operation));
+                }
+                // A hole waiting for its end face shows the numbers it will have once the face is picked.
+                let numbered = if self.end_face_pending
+                    && !matches!(hole.extent, ExtrudeExtent::UpToFace(_))
+                {
+                    ModelingOperation::Hole(Hole {
+                        extent: ExtrudeExtent::ThroughAll,
+                        ..hole.clone()
+                    })
+                } else {
+                    step.operation.clone()
+                };
+                panel = panel.push(self.number_fields(cx, &numbered));
             }
             ModelingOperation::Shell(_) => {
                 panel = panel.push(self.pick_field(cx, PickField::OpenFaces, &step.operation));
@@ -610,7 +631,12 @@ impl PartWorkspace {
                 let ChamferTarget::Edges(edges) = &c.target;
                 edges.is_empty().then_some(PickField::Edges)
             }
-            ModelingOperation::Hole(h) if h.centers.is_empty() => Some(PickField::Centers),
+            ModelingOperation::Hole(h) if !h.is_placed() => Some(PickField::Centers),
+            ModelingOperation::Hole(h)
+                if self.end_face_pending && !matches!(h.extent, ExtrudeExtent::UpToFace(_)) =>
+            {
+                Some(PickField::EndFace)
+            }
             ModelingOperation::Sweep(sw) => {
                 if no_regions(&sw.regions) {
                     Some(PickField::Profiles)
@@ -679,6 +705,65 @@ fn edge_kind_row<'a>(operation: &ModelingOperation) -> iced::Element<'a, Message
             seg("Chamfer", StepKind::Chamfer, !fillet, convertible),
         ],
     )
+}
+
+/// The Type, Extent and Tip switches of the hole dialog, the tip for a hole to a depth only.
+fn hole_rows<'a>(hole: &Hole, to_face: bool) -> iced::Element<'a, Message> {
+    use iced::widget::{column, row};
+    let seg = |label, active, message| {
+        icara::segment_button(label, active, Some(Message::Draft(message)))
+    };
+    let current = if to_face {
+        HoleExtentKind::ToFace
+    } else if hole.extent == ExtrudeExtent::ThroughAll {
+        HoleExtentKind::ThroughAll
+    } else {
+        HoleExtentKind::Distance
+    };
+    let extent = |label, kind| seg(label, current == kind, DraftMessage::SetHoleExtent(kind));
+    let angled = matches!(hole.tip(), HoleTip::Angle { .. });
+    let kind = |label, kind: HoleType| {
+        let active = matches!(
+            (kind, hole.kind),
+            (HoleType::Simple, HoleKind::Simple { .. })
+                | (HoleType::Counterbore, HoleKind::Counterbore { .. })
+                | (HoleType::Countersink, HoleKind::Countersink { .. })
+        );
+        seg(label, active, DraftMessage::SetHoleType(kind))
+    };
+    let mut rows = column![
+        caption(
+            "Type",
+            row![
+                kind("Simple", HoleType::Simple),
+                kind("Counterbore", HoleType::Counterbore),
+                kind("Countersink", HoleType::Countersink),
+            ],
+        ),
+        caption(
+            "Extent",
+            row![
+                row![
+                    extent("Distance", HoleExtentKind::Distance),
+                    extent("To face", HoleExtentKind::ToFace),
+                    extent("All", HoleExtentKind::ThroughAll),
+                ],
+                seg("Flip", hole.flipped(), DraftMessage::FlipHole),
+            ]
+            .spacing(8),
+        ),
+    ]
+    .spacing(3);
+    if current == HoleExtentKind::Distance {
+        rows = rows.push(caption(
+            "Tip",
+            row![
+                seg("Flat", !angled, DraftMessage::SetHoleAngledTip(false)),
+                seg("Angle", angled, DraftMessage::SetHoleAngledTip(true)),
+            ],
+        ));
+    }
+    rows.into()
 }
 
 /// Add / Subtract / New body segment row highlighting the active mode.

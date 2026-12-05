@@ -323,6 +323,10 @@ pub struct ModelingViewportState {
     pub axis_picked: Option<super::axis_pick::AxisCandidate>,
     /// The axis of the open step dialog, set by the application.
     pub shown_axis: Option<ShownAxis>,
+    /// The reference edges of the open Hole, drawn picked, set by the application.
+    pub held_edges: Vec<TopoName>,
+    /// Lines from those edges to the hole center, set by the application.
+    pub guide_lines: Vec<[glam::Vec3; 2]>,
     /// Part of the view not covered by floating panels, in fractions of
     /// its size, `None` until the application reports it.
     pub free_frame: Option<iced::Rectangle>,
@@ -366,6 +370,8 @@ pub struct ModelingViewportState {
     pub value_dragged: Option<super::value_handle::ValueDragged>,
     /// A lost or second finger dropped the handle drag, until the application puts its value back.
     pub value_drag_dropped: bool,
+    /// The number of the drafted step that takes typing, whose handle shows where the walk placed one, set by the application.
+    pub handle_number: Option<modeling_module::number::Number>,
     /// The tool whose handle the selection shows, set by the application from the tool fits.
     pub handle_offer: Option<super::value_handle::SelectionTool>,
     /// The face or edge picked last, where the selection's handle sits.

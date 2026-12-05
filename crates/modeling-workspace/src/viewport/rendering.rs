@@ -810,6 +810,7 @@ impl RenderPipeline {
                 Stroke::Hovered
             } else if is_selected(&edge.name, &edge.fingerprint)
                 || in_part(&edge.name, &state.selected_parts)
+                || state.held_edges.contains(&edge.name)
             {
                 Stroke::Selected
             } else if edge.name.tag == NameTag::Inserted

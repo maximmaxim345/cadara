@@ -129,13 +129,13 @@ pub struct BeforeDraftNode {
 }
 
 #[node(BeforeDraftNode)]
-/// The model before a previewed Fillet or Chamfer draft, whose edges its field picks, once it is built.
+/// The model before a previewed Fillet, Chamfer or Hole draft, whose edges its field picks, once it is built.
 fn run(&self, project: &ProjectState) -> Option<SharedModel> {
     let part = project.open_data_by_id::<ModelingModule>(self.data_uuid)?;
     let draft = part.session_data().draft.as_ref()?;
     let picks_edges = matches!(
         draft.step.operation,
-        ModelingOperation::Fillet(_) | ModelingOperation::Chamfer(_)
+        ModelingOperation::Fillet(_) | ModelingOperation::Chamfer(_) | ModelingOperation::Hole(_)
     );
     if !draft.preview || !picks_edges {
         return None;
@@ -857,7 +857,7 @@ fn sync_value_handle(
             .and_then(|draft| persistent.resolve(&draft.step).ok())
             .and_then(|step| {
                 knob_handle(state.knob_draft, step.id, &step.operation)
-                    .or_else(|| value_handle(step.id, &step.operation, mesh))
+                    .or_else(|| value_handle(step.id, &step.operation, mesh, state.handle_number))
             })
     } else {
         state
