@@ -390,7 +390,8 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   A pick stands for one face or edge: the pieces a later step splits one
   into share its name, and a click selects and highlights only the piece
   it hit (`ModelingViewportState::pick_is`, name and fingerprint), so a
-  click on another piece adds it. Hover still lights every piece.
+  click on another piece adds it. Hover lights only the piece under the
+  cursor too.
   Outside sketch mode, regions and curves of visible sketches are pickable
   too, a curve within 5 px wins over the region it bounds, and the nearest
   one under the cursor wins over a face it is not behind. A

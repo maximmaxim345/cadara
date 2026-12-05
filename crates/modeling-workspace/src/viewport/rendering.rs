@@ -752,7 +752,7 @@ impl RenderPipeline {
             |name: &TopoName, fingerprint: &Fingerprint| state.is_selected(name, fingerprint);
         let boxed = state.box_drag.as_ref().map(|b| &b.picks);
         let is_hovered = |name: &TopoName, fingerprint: &Fingerprint| {
-            (state.hovered.as_ref() == Some(name) && hovered_part.is_none())
+            (state.hover_is(name, fingerprint) && hovered_part.is_none())
                 || boxed.is_some_and(|b| {
                     b.picks
                         .iter()

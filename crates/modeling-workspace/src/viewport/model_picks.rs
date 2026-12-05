@@ -391,6 +391,7 @@ pub(super) fn model_hover(
     bounds: iced::Rectangle,
 ) {
     state.hovered = None;
+    state.hovered_piece = None;
     state.hovered_region = None;
     state.hovered_curve = None;
     state.hovered_snap = None;
@@ -408,13 +409,19 @@ pub(super) fn model_hover(
         Vec::new()
     };
     match model_hit(state, sketches, mesh, position, bounds) {
-        Some(ModelHit::Pick(hit)) => state.hovered = Some(hit.name),
+        Some(ModelHit::Pick(hit)) => {
+            state.hovered_piece = Some((hit.name.clone(), hit.fingerprint));
+            state.hovered = Some(hit.name);
+        }
         Some(ModelHit::FaceEdges(face, _)) => state.hovered = Some(face),
         Some(ModelHit::Region(sketch, region)) => {
             state.hovered_region = Some((sketch, region.boundary));
         }
         Some(ModelHit::Curve(sketch, entity)) => state.hovered_curve = Some((sketch, entity)),
-        Some(ModelHit::Point(PointPick::Face { face, .. })) => state.hovered = Some(face.name),
+        Some(ModelHit::Point(PointPick::Face { face, .. })) => {
+            state.hovered_piece = Some((face.name.clone(), face.fingerprint));
+            state.hovered = Some(face.name);
+        }
         Some(ModelHit::Snap(snap)) => {
             state.hovered_snap_pick = Some((*snap).clone());
             let SnapPick { pick, point, .. } = *snap;

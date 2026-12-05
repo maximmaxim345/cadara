@@ -103,6 +103,7 @@ pub fn open(
 /// Clears the hover the list showed.
 fn clear_hover(state: &mut ModelingViewportState) {
     state.hovered = None;
+    state.hovered_piece = None;
     state.hovered_region = None;
     state.hovered_curve = None;
     state.plane_hover = None;
@@ -202,7 +203,10 @@ pub fn hover(state: &mut ModelingViewportState, index: Option<usize>) {
     let candidate = index.and_then(|i| list.candidates.get(i)).cloned();
     clear_hover(state);
     match candidate {
-        Some(PickCandidate::Pick(hit) | PickCandidate::Body(hit)) => state.hovered = Some(hit.name),
+        Some(PickCandidate::Pick(hit) | PickCandidate::Body(hit)) => {
+            state.hovered_piece = Some((hit.name.clone(), hit.fingerprint));
+            state.hovered = Some(hit.name);
+        }
         Some(PickCandidate::Region(sketch, region)) => {
             state.hovered_region = Some((sketch, region.boundary));
         }
@@ -211,6 +215,7 @@ pub fn hover(state: &mut ModelingViewportState, index: Option<usize>) {
         }
         Some(PickCandidate::Plane(plane)) => {
             if let PlaneCandidate::Face(face) = &plane {
+                state.hovered_piece = Some((face.name.clone(), face.fingerprint));
                 state.hovered = Some(face.name.clone());
             }
             state.plane_hover = Some(plane);

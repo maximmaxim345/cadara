@@ -224,7 +224,9 @@ pub(super) fn hover_at(
             state.clear_hover();
         }
     } else if in_sketch_mode && active_tool == SketchTool::Project {
-        state.hovered = project_hit(state, mesh, position, bounds).map(|hit| hit.name);
+        let hit = project_hit(state, mesh, position, bounds);
+        state.hovered_piece = hit.as_ref().map(|hit| (hit.name.clone(), hit.fingerprint));
+        state.hovered = hit.map(|hit| hit.name);
         state.sketch_hover = None;
     } else if in_sketch_mode {
         sketch_hover(state, position, active_tool, active_sketch, bounds);
@@ -232,18 +234,22 @@ pub(super) fn hover_at(
         super::calibration::hover(state, position, bounds);
     } else if state.pick_mode == PickMode::Plane {
         state.plane_hover = plane_pick::plane_at(state, mesh, position, bounds);
-        state.hovered = match &state.plane_hover {
-            Some(plane_pick::PlaneCandidate::Face(face)) => Some(face.name.clone()),
-            _ => None,
-        };
-    } else if state.pick_mode == PickMode::Axis {
-        state.axis_hover = axis_pick::axis_at(state, sketches, mesh, position, bounds);
-        state.hovered = match &state.axis_hover {
-            Some(axis_pick::AxisCandidate::Edge(pick) | axis_pick::AxisCandidate::Face(pick)) => {
-                Some(pick.name.clone())
+        state.hovered_piece = match &state.plane_hover {
+            Some(plane_pick::PlaneCandidate::Face(face)) => {
+                Some((face.name.clone(), face.fingerprint))
             }
             _ => None,
         };
+        state.hovered = state.hovered_piece.as_ref().map(|(name, _)| name.clone());
+    } else if state.pick_mode == PickMode::Axis {
+        state.axis_hover = axis_pick::axis_at(state, sketches, mesh, position, bounds);
+        state.hovered_piece = match &state.axis_hover {
+            Some(axis_pick::AxisCandidate::Edge(pick) | axis_pick::AxisCandidate::Face(pick)) => {
+                Some((pick.name.clone(), pick.fingerprint))
+            }
+            _ => None,
+        };
+        state.hovered = state.hovered_piece.as_ref().map(|(name, _)| name.clone());
         state.hovered_curve = match &state.axis_hover {
             Some(axis_pick::AxisCandidate::SketchLine { sketch, entity }) => {
                 Some((*sketch, *entity))

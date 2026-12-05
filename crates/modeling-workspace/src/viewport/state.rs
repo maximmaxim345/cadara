@@ -156,6 +156,8 @@ pub struct ModelingViewportState {
     pub hovered: Option<TopoName>,
     /// Edge a hovered status line names, drawn hovered over the selection, set by the application.
     pub named: Option<TopoName>,
+    /// The piece under the pointer, which alone of the pieces of `hovered` draws hovered.
+    pub hovered_piece: Option<(TopoName, Fingerprint)>,
     pub selected: BTreeSet<SelectedPick>,
     /// The instances selected as whole parts, in the order they were selected.
     pub selected_parts: Vec<Uuid>,
@@ -444,6 +446,17 @@ pub struct ShownAxis {
 }
 
 impl ModelingViewportState {
+    /// Whether the piece `name` with `fingerprint` draws hovered.
+    #[must_use]
+    pub fn hover_is(&self, name: &TopoName, fingerprint: &Fingerprint) -> bool {
+        self.hovered.as_ref() == Some(name)
+            && self
+                .hovered_piece
+                .as_ref()
+                .filter(|(piece, _)| piece == name)
+                .is_none_or(|(_, piece)| piece == fingerprint)
+    }
+
     /// Whether `pick` stands for the subshape `name` and `fingerprint`
     /// describe: of the subshapes sharing its name, the one nearest its
     /// fingerprint. A name stored before twins had names of their own stands
@@ -638,6 +651,7 @@ impl ModelingViewportState {
     pub fn clear_hover(&mut self) {
         self.hover_camera = None;
         self.hovered = None;
+        self.hovered_piece = None;
         self.hovered_region = None;
         self.hovered_curve = None;
         self.hovered_snap = None;
