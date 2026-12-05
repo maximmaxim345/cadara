@@ -17,7 +17,9 @@ use modeling_module::persistent_data::{BuiltModel, Step};
 use modeling_module::profile::RegionRef;
 use modeling_module::session_data::{DraftOrigin, SessionChange};
 use modeling_module::step_error::WalkError;
-use modeling_module::topo::name::{Fingerprint, NameTag, SubshapeKind, TopoName, TopoRef};
+use modeling_module::topo::name::{
+    Fingerprint, NameTag, RegionKey, SubshapeKind, TopoName, TopoRef,
+};
 use modeling_workspace::viewport::axis_pick::AxisCandidate;
 use modeling_workspace::viewport::plane_pick::PlaneCandidate;
 use modeling_workspace::viewport::state::{
@@ -624,18 +626,19 @@ impl PickField {
                 }
                 if state.selected.is_empty() {
                     e.faces.clear();
-                    (e.sketch_id, e.regions) = read_profiles(state, e.sketch_id, steps);
+                    (e.sketch_id, e.regions) = read_profiles(state, e.sketch_id, &e.regions, steps);
                 } else {
                     e.faces = refs(state, SubshapeKind::Face, &e.faces);
                     e.regions = RegionSelection::Regions(vec![]);
                 }
             }
             (Self::Profiles, ModelingOperation::Revolve(r)) => {
-                (r.sketch_id, r.regions) = read_profiles(state, r.sketch_id, steps);
+                (r.sketch_id, r.regions) = read_profiles(state, r.sketch_id, &r.regions, steps);
             }
             (Self::Axis, operation) => read_axis(operation, state, context),
             (Self::Profiles, ModelingOperation::Sweep(s)) => {
-                (s.profile_sketch, s.regions) = read_profiles(state, s.profile_sketch, steps);
+                (s.profile_sketch, s.regions) =
+                    read_profiles(state, s.profile_sketch, &s.regions, steps);
             }
             (Self::Path, ModelingOperation::Sweep(s)) => read_path(s, state, steps),
             (Self::Sections, ModelingOperation::Loft(l)) => {
@@ -1143,9 +1146,12 @@ fn unpick_pulled_sources(state: &mut ModelingViewportState, draft_id: Uuid) {
 }
 
 /// The picked regions of the latest pick's sketch, marked with the patterns they cover, and that sketch.
+///
+/// A `held` reference found again stays as it is while every region it covers now stays picked.
 fn read_profiles(
     state: &mut ModelingViewportState,
     sketch_id: Uuid,
+    held: &RegionSelection,
     steps: &[Step],
 ) -> (Uuid, RegionSelection) {
     let sketch = state
@@ -1166,6 +1172,22 @@ fn read_profiles(
         .map(|(_, _, walked)| walked);
     if let Some(source) = walked.or_else(|| sketch_of(steps, sketch)) {
         source.mark_pattern_regions(sketch, &mut refs);
+    }
+    if let (true, RegionSelection::Regions(held)) = (sketch == sketch_id, held) {
+        for stored in held {
+            let covered = seed_regions(state, sketch, std::slice::from_ref(stored), steps);
+            let found_again = covered.iter().all(|(_, r)| r.key != stored.key);
+            let kept = |key: &RegionKey| refs.iter().position(|r| r.key == *key);
+            if found_again && covered.iter().all(|(_, r)| kept(&r.key).is_some()) {
+                let at = covered
+                    .iter()
+                    .filter_map(|(_, r)| kept(&r.key))
+                    .min()
+                    .expect("every covered region is picked");
+                refs.retain(|r| covered.iter().all(|(_, c)| c.key != r.key));
+                refs.insert(at.min(refs.len()), stored.clone());
+            }
+        }
     }
     (sketch, RegionSelection::Regions(refs))
 }
