@@ -363,28 +363,41 @@ fn removed_point(sketch: &Sketch, own: &[Uuid], point: Uuid) -> Vec<SketchChange
             if !refs.contains(&point) || refs.contains(&partner) {
                 continue;
             }
-            let id = *id;
-            changes.push(SketchChange::DeleteConstraint { id });
-            changes.push(SketchChange::AddConstraint {
-                id,
-                constraint: constraint.with_ref(point, partner),
-            });
-            if let Some(at) = sketch.dimension_label(id) {
-                changes.push(SketchChange::PlaceDimension { id, at });
-            }
-            if sketch.is_driven(id) {
-                changes.push(SketchChange::SetDriven { id, driven: true });
-            }
-            if let Some(snapped) = sketch.snapped(id) {
-                let snapped = if snapped == point { partner } else { snapped };
-                changes.push(SketchChange::SetAutomatic {
-                    id,
-                    snapped: Some(snapped),
-                });
-            }
+            changes.extend(replaced(
+                sketch,
+                *id,
+                constraint.with_ref(point, partner),
+                |snapped| if snapped == point { partner } else { snapped },
+            ));
         }
     }
     changes.push(SketchChange::DeletePoint { id: point });
+    changes
+}
+
+/// Changes putting `constraint` in place of constraint `id`, keeping its id, label, driven state and its snap mapped by `snap`.
+pub(crate) fn replaced(
+    sketch: &Sketch,
+    id: Uuid,
+    constraint: SketchConstraint,
+    snap: impl Fn(Uuid) -> Uuid,
+) -> Vec<SketchChange> {
+    let mut changes = vec![
+        SketchChange::DeleteConstraint { id },
+        SketchChange::AddConstraint { id, constraint },
+    ];
+    if let Some(at) = sketch.dimension_label(id) {
+        changes.push(SketchChange::PlaceDimension { id, at });
+    }
+    if sketch.is_driven(id) {
+        changes.push(SketchChange::SetDriven { id, driven: true });
+    }
+    if let Some(snapped) = sketch.snapped(id) {
+        changes.push(SketchChange::SetAutomatic {
+            id,
+            snapped: Some(snap(snapped)),
+        });
+    }
     changes
 }
 
