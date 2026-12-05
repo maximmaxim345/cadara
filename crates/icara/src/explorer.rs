@@ -320,7 +320,10 @@ pub fn empty_state_with<'a, Message: 'a>(
     controls: impl IntoIterator<Item = Element<'a, Message>>,
 ) -> Element<'a, Message> {
     column![
-        text(message).size(TEXT_LARGE).color(DISABLED_INK),
+        text(message)
+            .size(TEXT_LARGE)
+            .color(DISABLED_INK)
+            .align_x(text::Alignment::Center),
         row(controls).spacing(8)
     ]
     .spacing(14)
