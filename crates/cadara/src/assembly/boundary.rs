@@ -815,8 +815,9 @@ impl AssemblyWorkspace {
         );
         self.sync_free_frame(&cx.read());
         self.restore_view(&cx.read());
+        let bar = self.bar_shown(&cx.read());
         self.dialog_frame
-            .request(cx.viewport, &cx.layout, key.0, self.dialog_height);
+            .request(cx.viewport, &cx.layout, key.0, self.dialog_height, bar);
         Self::frame_inserted(&cx.read());
         Self::sync_preview_guard(cx);
         let covered = Self::draft(&cx.read()).is_some();

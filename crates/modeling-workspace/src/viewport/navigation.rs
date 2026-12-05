@@ -49,7 +49,7 @@ pub(super) fn fit_new_body(state: &mut ModelingViewportState, mesh: &RichMesh, i
     state.had_body = has_body;
 }
 
-/// Frames the scene beside a newly opened dialog once its draft is `drafted`
+/// Frames the scene beside a newly opened or closed dialog once its draft is `drafted`
 /// and the model `settled`, if `points` reach under a panel.
 pub fn fit_if_covered(
     state: &mut ModelingViewportState,
@@ -99,7 +99,9 @@ pub fn fit_if_covered(
     }
     let free = state.free_screen_rect(bounds);
     let too_large = screen.width > free.width || screen.height > free.height;
-    if state.zoom_is_framed() || (request.zoom_out && too_large) {
+    if request.pan_first && !too_large {
+        state.pan_into_free_frame(screen, bounds);
+    } else if state.zoom_is_framed() || (request.zoom_out && too_large) {
         state.fit_animated();
     } else {
         state.pan_into_free_frame(screen, bounds);

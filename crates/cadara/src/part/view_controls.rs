@@ -85,6 +85,7 @@ impl PartWorkspace {
             draft: Self::draft(cx).map(|d| d.step.id),
             covers: Self::sketch_covers(cx),
             zoom_out: true,
+            ..FitIfCovered::default()
         };
         cx.viewport
             .state
@@ -174,6 +175,7 @@ impl PartWorkspace {
             &layout,
             Self::draft(cx).map(|d| d.step.id),
             cx.shared.dialog_height,
+            self.bar_shown(cx),
         );
     }
 
@@ -205,6 +207,7 @@ impl PartWorkspace {
                     cx.shared.dialog_height,
                 ),
                 zoom_out: true,
+                ..FitIfCovered::default()
             };
             cx.viewport
                 .state

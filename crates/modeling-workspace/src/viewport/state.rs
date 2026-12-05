@@ -423,8 +423,8 @@ pub struct ModelingViewportState {
     pub pivot_dot: Option<glam::Vec3>,
 }
 
-/// The floating panels over the view when a dialog opens, and the draft it opened.
-#[derive(Debug, Clone, PartialEq)]
+/// The floating panels over the view when a dialog opens or closes, and the draft it opened.
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct FitIfCovered {
     /// The draft whose build the check waits for.
     pub draft: Option<Uuid>,
@@ -432,6 +432,8 @@ pub struct FitIfCovered {
     pub covers: Vec<iced::Rectangle>,
     /// Also frames a scene that runs out of the view, and zooms out at a zoom the user chose when it is too large to pan into the free area.
     pub zoom_out: bool,
+    /// Pans at the current zoom whenever the whole scene fits the free area there, so a framed zoom never grows.
+    pub pan_first: bool,
 }
 
 /// Minimum and maximum corner of a world-space box.

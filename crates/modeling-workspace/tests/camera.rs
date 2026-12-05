@@ -444,6 +444,7 @@ fn dialog_over_box() -> (ModelingViewportState, Vec<Vec3>) {
             },
         ],
         zoom_out: false,
+        pan_first: false,
     });
     (state, points)
 }
@@ -496,6 +497,7 @@ fn a_dialog_beside_the_scene_keeps_the_view() {
             height: 0.02,
         }],
         zoom_out: false,
+        pan_first: false,
     });
     let before = state.camera.clone();
 
@@ -518,6 +520,47 @@ fn a_dialog_over_a_zoom_the_user_chose_only_pans() {
 
     assert!((state.camera.view_height() - height).abs() < 1e-4);
     assert!(state.camera.screen_box(&points, bounds()).unwrap().x > left + 1.0);
+}
+
+#[test]
+fn a_closed_dialog_pans_the_scene_out_from_under_a_panel_without_zooming_in() {
+    let (mut state, points) = dialog_over_box();
+    state.fit_all();
+    let height = state.camera.view_height();
+    state.free_frame = Some(iced::Rectangle {
+        x: 0.0,
+        y: 0.0,
+        width: 1.0,
+        height: 0.8,
+    });
+    let bar = iced::Rectangle {
+        x: 0.3,
+        y: 0.8,
+        width: 0.4,
+        height: 0.2,
+    };
+    state.camera.pan(0.0, 0.3 * height);
+    assert!(state
+        .camera
+        .screen_box(&points, bounds())
+        .unwrap()
+        .intersects(&iced::Rectangle {
+            x: 300.0,
+            y: 480.0,
+            width: 400.0,
+            height: 120.0,
+        }));
+    state.fit_if_covered = Some(FitIfCovered {
+        covers: vec![bar],
+        pan_first: true,
+        ..FitIfCovered::default()
+    });
+
+    frame_for_dialog(&mut state, &points);
+
+    assert!((state.camera.view_height() - height).abs() < 1e-4);
+    let screen = state.camera.screen_box(&points, bounds()).unwrap();
+    assert!(screen.y + screen.height <= 480.0 + 1.0, "{screen:?}");
 }
 
 #[test]
@@ -549,6 +592,7 @@ fn a_zoom_out_request_frames_a_scene_running_out_of_the_view() {
         draft: None,
         covers: vec![],
         zoom_out: true,
+        pan_first: false,
     });
 
     frame_for_dialog(&mut state, &points);

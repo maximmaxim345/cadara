@@ -201,6 +201,47 @@ pub fn covers(
         width: width / view.width,
         height: height / view.height,
     };
+    let dialog = match shown_place(layout) {
+        DialogPlace::Float { at, width } => fraction(at.x, at.y, width, dialog_height),
+        DialogPlace::Bottom { .. } => fraction(
+            0.0,
+            bounds.height - dialog_height,
+            bounds.width,
+            dialog_height,
+        ),
+        DialogPlace::Side { width, .. } => fraction(0.0, 0.0, width, bounds.height),
+        DialogPlace::Chip { at } => fraction(0.0, 0.0, bounds.width, at.y + dialog_height),
+    };
+    let mut covers = panel_covers(viewport, layout);
+    covers.push(dialog);
+    covers
+}
+
+/// The floating panels over the view while no dialog is open, in fractions
+/// of the view's size: the header, the side panels, the view cube with the
+/// buttons under it, and the suggestion bar while `bar` shows.
+pub fn idle_covers(
+    viewport: &viewport::Viewport,
+    layout: &workspace::Layout,
+    bar: bool,
+) -> Vec<iced::Rectangle> {
+    let mut covers = panel_covers(viewport, layout);
+    if bar {
+        covers.push(suggestion_bar_cover(viewport, layout, None));
+    }
+    covers
+}
+
+/// The header, the side panels and the view cube with the buttons under it, in fractions of the view's size.
+fn panel_covers(viewport: &viewport::Viewport, layout: &workspace::Layout) -> Vec<iced::Rectangle> {
+    let (view, safe) = (viewport.bounds(), layout.safe_area);
+    let bounds = safe_size(viewport, layout);
+    let fraction = |x: f32, y: f32, width: f32, height: f32| iced::Rectangle {
+        x: (safe.left + x) / view.width,
+        y: (safe.top + y) / view.height,
+        width: width / view.width,
+        height: height / view.height,
+    };
     // Panels not measured yet count as large as they can get.
     let (header, column) = viewport
         .state
@@ -216,32 +257,18 @@ pub fn covers(
     } else {
         bounds.height - layout.top
     };
-    let dialog = match shown_place(layout) {
-        DialogPlace::Float { at, width } => fraction(at.x, at.y, width, dialog_height),
-        DialogPlace::Bottom { .. } => fraction(
-            0.0,
-            bounds.height - dialog_height,
-            bounds.width,
-            dialog_height,
-        ),
-        DialogPlace::Side { width, .. } => fraction(0.0, 0.0, width, bounds.height),
-        DialogPlace::Chip { at } => fraction(0.0, 0.0, bounds.width, at.y + dialog_height),
-    };
     std::iter::once(fraction(0.0, 0.0, bounds.width, header))
         .chain(
             layout
                 .column
                 .map(|c| fraction(c.left, layout.top, c.width, column_height)),
         )
-        .chain([
-            dialog,
-            fraction(
-                bounds.width - VIEW_CUBE_MARGIN - layout.cube,
-                layout.top,
-                layout.cube,
-                layout.cube + view_controls(),
-            ),
-        ])
+        .chain([fraction(
+            bounds.width - VIEW_CUBE_MARGIN - layout.cube,
+            layout.top,
+            layout.cube,
+            layout.cube + view_controls(),
+        )])
         .chain(safe_strips(view, safe))
         .collect()
 }
@@ -348,6 +375,19 @@ pub fn suggestion_bar_cover(
     fraction(bar.x, bar.y, bar.width, bar.height)
 }
 
+/// Asks the viewport to pan the scene out from under the panels and the suggestion bar of a
+/// just closed dialog, zooming out only when it is too large to fit at a zoom framing chose.
+fn request_closed_fit(viewport: &viewport::Viewport, layout: &workspace::Layout, bar: bool) {
+    let fit = FitIfCovered {
+        covers: idle_covers(viewport, layout, bar),
+        pan_first: true,
+        ..FitIfCovered::default()
+    };
+    viewport
+        .state
+        .with_plugin_state_mut(|s: &mut ModelingViewportState| s.fit_if_covered = Some(fit));
+}
+
 /// Asks the viewport to frame the scene once `draft` builds, if it reaches under the panels.
 pub fn request_fit(
     viewport: &viewport::Viewport,
@@ -358,23 +398,27 @@ pub fn request_fit(
     let fit = FitIfCovered {
         draft,
         covers: covers(viewport, layout, dialog_height),
-        zoom_out: false,
+        ..FitIfCovered::default()
     };
     viewport
         .state
         .with_plugin_state_mut(|s: &mut ModelingViewportState| s.fit_if_covered = Some(fit));
 }
 
-/// The dialog on screen, framing the scene beside it once its height is known.
+/// The dialog on screen, framing the scene beside it once its height is known and when it closes.
 #[derive(Debug, Default)]
 pub struct DialogFrame<K> {
     shown: K,
     place: Option<(std::mem::Discriminant<workspace::DialogPlace>, bool)>,
     pending: bool,
+    framing: bool,
+    closed: bool,
 }
 
 impl<K: PartialEq> DialogFrame<K> {
-    /// Notes the dialog `key` on screen and where `layout` places it, measuring a newly shown, moved, collapsed or expanded one again and framing beside it when `frames`.
+    /// Notes the dialog `key` on screen and where `layout` places it, measuring a newly shown,
+    /// moved, collapsed or expanded one again and framing beside it when `frames`, which is false
+    /// while no dialog shows.
     pub fn show(
         &mut self,
         key: K,
@@ -392,21 +436,28 @@ impl<K: PartialEq> DialogFrame<K> {
         );
         let place = Some((std::mem::discriminant(&layout.dialog), collapsed));
         if key != self.shown || place != self.place {
+            self.closed = self.framing && !frames;
             self.shown = key;
             self.place = place;
             self.pending = frames;
+            self.framing = frames;
             *dialog_height = 0.0;
         }
     }
 
-    /// Asks the viewport to frame the scene beside a newly shown dialog once it has its height.
+    /// Asks the viewport to frame the scene beside a newly shown dialog once it has its height,
+    /// or out from under the panels and the suggestion bar, while `bar` shows, once it closed.
     pub fn request(
         &mut self,
         viewport: &viewport::Viewport,
         layout: &workspace::Layout,
         draft: Option<uuid::Uuid>,
         dialog_height: f32,
+        bar: bool,
     ) {
+        if std::mem::take(&mut self.closed) {
+            request_closed_fit(viewport, layout, bar);
+        }
         if dialog_height > 0.0 && std::mem::take(&mut self.pending) {
             request_fit(viewport, layout, draft, dialog_height);
         }
