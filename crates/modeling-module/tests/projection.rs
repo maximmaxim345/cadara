@@ -507,6 +507,9 @@ fn a_region_pick_on_a_shown_face_sketch_takes_no_projected_edges() {
     };
     assert!(pattern.toggle_region(&shown, &profile, &around));
     assert_eq!(pattern.sources, [id(61)]);
+    let mut left = pattern.region_left_out(&shown, &profile, &around);
+    left.sort();
+    assert_eq!(left, [id(50), id(51), id(52), id(53)]);
 }
 
 #[test]
@@ -555,6 +558,9 @@ fn a_region_pick_takes_a_drawn_line_lying_on_a_projected_edge() {
     assert!(pattern.toggle_region(&shown, &profile, &around));
     pattern.sources.sort();
     assert_eq!(pattern.sources, [id(70), id(71), id(72)]);
+    assert!(pattern
+        .region_left_out(&shown, &profile, &around)
+        .is_empty());
 }
 
 /// A face sketch on the unit cube's bottom with its four edges projected and `drawn` added.

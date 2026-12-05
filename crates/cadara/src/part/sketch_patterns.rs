@@ -587,14 +587,27 @@ impl PartWorkspace {
         if let Some(boundary) = region.filter(|_| field == PatternField::Curves) {
             let profile = build_profile(step, &sketch);
             let mut toggled = false;
+            let mut added = false;
             Self::change_pattern(cx, |edit| {
                 let mut pattern = edit.pattern.clone();
                 toggled = pattern.toggle_region(&sketch, &profile, &boundary)
                     && !branches(&sketch, &pattern);
                 if toggled {
+                    added = pattern.sources.len() > edit.pattern.sources.len();
                     edit.pattern = pattern;
                 }
             });
+            if added {
+                if let Some(edit) = Self::pattern_draft(&cx.read()) {
+                    let left = edit
+                        .pattern
+                        .region_left_out(&sketch, &profile, &boundary)
+                        .len();
+                    if left > 0 {
+                        self.notify(projected_left_out(&edit.pattern, left));
+                    }
+                }
+            }
             if !toggled {
                 if let Some(edit) = Self::pattern_draft(&cx.read()).filter(|edit| {
                     edit.pattern
@@ -1340,12 +1353,27 @@ fn branches(sketch: &Sketch, pattern: &SketchPattern) -> bool {
 
 /// Why a pattern takes no projected edge, and what to do instead.
 fn projected_refusal(pattern: &SketchPattern) -> String {
-    let verb = if matches!(pattern.kind, PatternKind::Offset { .. }) {
+    format!(
+        "Projected edges can't be {}. Draw curves over them and pick those.",
+        copy_verb(pattern)
+    )
+}
+
+/// That a region pick passed over `left` projected edges, and what to do instead.
+fn projected_left_out(pattern: &SketchPattern, left: usize) -> String {
+    let were = if left == 1 { "was" } else { "were" };
+    format!(
+        "Projected edges can't be {}, so {left} {were} left out. Draw curves over them and pick those.",
+        copy_verb(pattern)
+    )
+}
+
+const fn copy_verb(pattern: &SketchPattern) -> &'static str {
+    if matches!(pattern.kind, PatternKind::Offset { .. }) {
         "offset"
     } else {
         "copied"
-    };
-    format!("Projected edges can't be {verb}. Draw curves over them and pick those.")
+    }
 }
 
 /// What a click fills `field` with: curves to copy, or a line or point outside the pattern.

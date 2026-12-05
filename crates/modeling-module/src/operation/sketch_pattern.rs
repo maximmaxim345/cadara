@@ -422,6 +422,30 @@ impl SketchPattern {
         curves
     }
 
+    /// The projected edges bounding a region with `boundary` that no drawn curve over them stands for, each once.
+    #[must_use]
+    pub fn region_left_out(
+        &self,
+        sketch: &Sketch,
+        profile: &Profile,
+        boundary: &[CurveFragmentKey],
+    ) -> Vec<Uuid> {
+        let mut left: Vec<Uuid> = Vec::new();
+        for key in boundary {
+            if sketch.is_projected(key.entity)
+                && !self.can_copy(sketch, key.entity)
+                && !profile
+                    .tracing(sketch, key)
+                    .into_iter()
+                    .any(|c| self.can_copy(sketch, c))
+                && !left.contains(&key.entity)
+            {
+                left.push(key.entity);
+            }
+        }
+        left
+    }
+
     /// Adds the curves bounding a region of `profile` it may copy, or removes them once it copies each, keeping those of the other regions it copies whole. `false` when the pick changes nothing.
     pub fn toggle_region(
         &mut self,
