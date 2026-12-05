@@ -494,7 +494,7 @@ impl ValueDrag {
     }
 }
 
-/// The arrow on the copy of the first curve of the offset the open pattern dialog edits in `sketch`.
+/// The arrow on the copy of the top curve of the offset the open pattern dialog edits in `sketch`.
 #[must_use]
 pub fn offset_handle(
     draft: &modeling_module::session_data::PatternDraft,

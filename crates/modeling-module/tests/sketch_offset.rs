@@ -211,6 +211,20 @@ fn a_mirror_has_no_offset_span() {
     assert_eq!(sketch.offset_span(id(OFFSET)), None);
 }
 
+#[test]
+fn the_offset_span_sits_on_the_top_source_whatever_the_pick_order() {
+    for first in 11..15u128 {
+        let mut sketch = rectangle(true);
+        let sources = (0..4).map(|k| id(11 + (first - 11 + k) % 4)).collect();
+        offset(&mut sketch, sources, 2.0);
+        let (from, to) = sketch.offset_span(id(OFFSET)).unwrap();
+        assert!(
+            near(from, 5.0, 6.0) && near(to, 5.0, 8.0),
+            "picked from {first}"
+        );
+    }
+}
+
 fn add_arc(sketch: &mut Sketch, n: u128, center: u128, start: u128, end: u128) {
     sketch.apply_change(SketchChange::AddEntity {
         id: id(n),

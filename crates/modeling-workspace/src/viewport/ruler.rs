@@ -401,7 +401,7 @@ impl Ruler {
     }
 }
 
-/// The dimension offset `id` shows, from the middle of its first source to its copy, its constraint naming the offset.
+/// The dimension offset `id` shows, from the middle of its top source to its copy, its constraint naming the offset.
 #[must_use]
 pub fn of_offset(sketch: &Sketch, id: Uuid) -> Option<Ruler> {
     let (from, to) = sketch.offset_span(id)?;

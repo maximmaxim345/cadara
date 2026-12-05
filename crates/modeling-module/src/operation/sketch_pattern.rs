@@ -890,14 +890,29 @@ impl Sketch {
         turned_source(self, &plan, &copies, &pattern.sources)
     }
 
-    /// The middle of the first source of offset `id` and the matching point on its copy, from the placed copies.
+    /// The middle of the source of offset `id` that lies highest in the sketch, the leftmost of those level with it, and the matching point on its copy.
     #[must_use]
     pub fn offset_span(&self, id: Uuid) -> Option<(Point2D, Point2D)> {
         let pattern = self.pattern(id)?;
         if !matches!(pattern.kind, PatternKind::Offset { .. }) {
             return None;
         }
-        let source = *pattern.sources.first()?;
+        pattern
+            .sources
+            .iter()
+            .filter_map(|source| self.offset_span_of(id, *source))
+            .reduce(|best, span| {
+                let (a, b) = (best.0, span.0);
+                let higher = b.y - a.y > SAME_SPOT || ((b.y - a.y).abs() <= SAME_SPOT && b.x < a.x);
+                if higher {
+                    span
+                } else {
+                    best
+                }
+            })
+    }
+
+    fn offset_span_of(&self, id: Uuid, source: Uuid) -> Option<(Point2D, Point2D)> {
         let copy = self.entity(copy_id(id, source, 1))?;
         let pos = |id: Uuid| self.point_position(id);
         match (self.entity(source)?, copy) {
