@@ -999,6 +999,36 @@ bool Face::revolution_axis(geom::Axis &axis) const {
   return true;
 }
 
+bool Face::cylinder_span(double *out) const {
+  const BRepAdaptor_Surface surface(face);
+  if (surface.GetType() != GeomAbs_Cylinder) {
+    return false;
+  }
+  const gp_Ax1 axis = surface.Cylinder().Axis();
+  const gp_Vec along(axis.Direction());
+  const gp_Pnt ends[2] = {
+      axis.Location().Translated(along * surface.FirstVParameter()),
+      axis.Location().Translated(along * surface.LastVParameter())};
+  for (int i = 0; i < 2; ++i) {
+    out[3 * i] = ends[i].X();
+    out[3 * i + 1] = ends[i].Y();
+    out[3 * i + 2] = ends[i].Z();
+  }
+  gp_Pnt point;
+  gp_Vec du, dv;
+  surface.D1((surface.FirstUParameter() + surface.LastUParameter()) / 2.0,
+             (surface.FirstVParameter() + surface.LastVParameter()) / 2.0,
+             point, du, dv);
+  gp_Vec normal = du.Crossed(dv);
+  if (face.Orientation() == TopAbs_REVERSED) {
+    normal.Reverse();
+  }
+  const gp_Vec offset(axis.Location(), point);
+  const gp_Vec radial = offset - along * offset.Dot(along);
+  out[6] = normal.Dot(radial) > 0.0 ? 1.0 : 0.0;
+  return true;
+}
+
 bool Face::outer_wire(Wire &wire) const {
   const TopoDS_Wire outer = BRepTools::OuterWire(face);
   if (outer.IsNull()) {
@@ -1047,6 +1077,40 @@ bool Face::edge_ends(const Edge &edge, double *out) const {
       out[3 * i + 1] = points[i].Y();
       out[3 * i + 2] = points[i].Z();
     }
+    return true;
+  }
+  return false;
+}
+
+bool Face::edge_tangent(const Edge &edge, const Vertex &vertex,
+                        double *out) const {
+  for (TopExp_Explorer it(face, TopAbs_EDGE); it.More(); it.Next()) {
+    if (!it.Current().IsSame(edge.edge)) {
+      continue;
+    }
+    const TopoDS_Edge oriented = TopoDS::Edge(it.Current());
+    const BRepAdaptor_Curve curve(oriented);
+    Standard_Real parameter;
+    if (TopExp::FirstVertex(oriented).IsSame(vertex.vertex)) {
+      parameter = curve.FirstParameter();
+    } else if (TopExp::LastVertex(oriented).IsSame(vertex.vertex)) {
+      parameter = curve.LastParameter();
+    } else {
+      return false;
+    }
+    gp_Pnt point;
+    gp_Vec tangent;
+    curve.D1(parameter, point, tangent);
+    if (tangent.Magnitude() < Precision::Confusion()) {
+      return false;
+    }
+    if (oriented.Orientation() == TopAbs_REVERSED) {
+      tangent.Reverse();
+    }
+    tangent.Normalize();
+    out[0] = tangent.X();
+    out[1] = tangent.Y();
+    out[2] = tangent.Z();
     return true;
   }
   return false;

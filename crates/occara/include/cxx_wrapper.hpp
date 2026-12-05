@@ -933,6 +933,14 @@ inline bool Face_edge_ends(const Face& f, const Edge& edge, rust::Slice<double> 
     return f.edge_ends(edge, out.data());
 }
 
+inline bool Face_cylinder_span(const Face& f, rust::Slice<double> out) {
+    return out.size() == 7 && f.cylinder_span(out.data());
+}
+
+inline bool Face_edge_tangent(const Face& f, const Edge& edge, const Vertex& vertex, rust::Slice<double> out) {
+    return out.size() == 3 && f.edge_tangent(edge, vertex, out.data());
+}
+
 inline bool Face_contains_point(const Face& f, const geom::Point& point) {
     return f.contains_point(point);
 }

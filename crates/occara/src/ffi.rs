@@ -623,6 +623,15 @@ pub mod ffi {
         #[namespace = "occara::shape"]
         fn Face_is_seam(face: &Face, edge: &Edge) -> bool;
         #[namespace = "occara::shape"]
+        fn Face_cylinder_span(face: &Face, out: &mut [f64]) -> Result<bool>;
+        #[namespace = "occara::shape"]
+        fn Face_edge_tangent(
+            face: &Face,
+            edge: &Edge,
+            vertex: &Vertex,
+            out: &mut [f64],
+        ) -> Result<bool>;
+        #[namespace = "occara::shape"]
         fn Face_surface_type(face: &Face, out: &mut [f64]) -> Result<i32>;
         #[namespace = "occara::shape"]
         fn Face_is_spline(face: &Face) -> Result<bool>;

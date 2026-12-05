@@ -1365,6 +1365,17 @@ unsafe impl Send for Edge {}
 // C++ type is designed for thread-safe read operations.
 unsafe impl Sync for Edge {}
 
+/// Where a cylindrical face lies along its axis.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CylinderSpan {
+    /// The axis point at the start of the face's extent, in the surface's direction.
+    pub start: [f64; 3],
+    /// The axis point at the end of the face's extent.
+    pub end: [f64; 3],
+    /// Whether the material lies inside the cylinder, like a pin and unlike a hole.
+    pub boss: bool,
+}
+
 pub struct Face(pub(crate) cxx::UniquePtr<ffi::Face>);
 
 impl Face {
@@ -1466,6 +1477,18 @@ impl Face {
         (!axis.is_null()).then(|| geom::Axis(axis))
     }
 
+    /// The axis points at both ends of a cylindrical face's extent along the axis, `None` for
+    /// other surfaces or when the kernel can't tell.
+    #[must_use]
+    pub fn cylinder_span(&self) -> Option<CylinderSpan> {
+        let mut out = [0.0; 7];
+        logged(ffi::Face_cylinder_span(&self.0, &mut out))?.then(|| CylinderSpan {
+            start: [out[0], out[1], out[2]],
+            end: [out[3], out[4], out[5]],
+            boss: out[6] > 0.5,
+        })
+    }
+
     /// The loop bounding the face from outside, `None` for a face without wires.
     #[must_use]
     pub fn outer_wire(&self) -> Option<Wire> {
@@ -1504,6 +1527,17 @@ impl Face {
         let mut out = [0.0; 6];
         ffi::Face_edge_ends(&self.0, &edge.0, &mut out)
             .then(|| ([out[0], out[1], out[2]], [out[3], out[4], out[5]]))
+    }
+
+    /// The direction the face's boundary runs along `edge` at its vertex `vertex`, `None` when
+    /// the edge does not bound the face, `vertex` is not one of its ends or the kernel can't tell.
+    #[must_use]
+    pub fn edge_tangent(&self, edge: &Edge, vertex: &Vertex) -> Option<[f64; 3]> {
+        let mut out = [0.0; 3];
+        logged(ffi::Face_edge_tangent(
+            &self.0, &edge.0, &vertex.0, &mut out,
+        ))?
+        .then_some(out)
     }
 
     /// Whether the face lies on both sides of `edge`, like a cylinder along its seam.

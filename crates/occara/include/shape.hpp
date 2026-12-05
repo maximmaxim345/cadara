@@ -204,11 +204,15 @@ struct Face {
   bool cylinder_radius(Standard_Real &radius) const;
   // The axis of a cylindrical or conical face through the middle of the face's extent along it.
   bool revolution_axis(geom::Axis &axis) const;
+  // The axis points at the face's ends along the axis, then 1 when its outward normal points away from the axis.
+  bool cylinder_span(double *out) const;
   bool outer_wire(Wire &wire) const;
   bool normal_at(const geom::Point &point, geom::Direction &normal) const;
   // The ends of `edge` in the order the face's boundary runs through it, as
   // start then end coordinates in `out`.
   bool edge_ends(const Edge &edge, double *out) const;
+  // The direction the face's boundary runs along `edge` at its vertex `vertex`, in `out`.
+  bool edge_tangent(const Edge &edge, const Vertex &vertex, double *out) const;
   // Whether the face lies on both sides of `edge`, like a cylinder along its seam.
   bool is_seam(const Edge &edge) const;
   // Surface kind (0 other, 1 plane, 2 cylinder, 3 cone, 4 sphere, 5 torus) with
