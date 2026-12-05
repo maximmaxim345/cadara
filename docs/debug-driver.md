@@ -22,7 +22,8 @@ before them in this one, then until no model build runs in the background,
 the tab draws no stand-in for a background output such as the mesh, and
 the last one to land had a tick to show, at most 5 s, so they see the
 model of the commands before them, also in the same command file. After
-5 s they run anyway and log `debug: builds still run`.
+5 s they run anyway and log `debug: builds still run`, so a shot taken
+while a build hangs misses notices that last less than 5 s.
 
 `msg build:stop` stops the build of the tab on screen like the Stop of its
 notice, which shows once a build runs 0.3 s and offers Stop from 2 s on.

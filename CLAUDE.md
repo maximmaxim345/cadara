@@ -163,8 +163,9 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
 - A blank or unchanged screenshot is a finding, not a failure to test. Compare
   against what the change should look like.
 - Kill leftover instances before relaunching: `pkill -f target/debug/cadara`.
-- A model build that takes longer than a frame runs on its own thread
-  (`crates/cadara/src/builds.rs`, `docs/specs/background-rebuild.md`) while
+- A model build that takes longer than a frame runs on its own thread, on
+  the web every build in a Web Worker (`crates/cadara/src/builds.rs`,
+  `crates/cadara/src/worker.rs`, `docs/specs/background-rebuild.md`) while
   the view keeps the model it showed, and keeps the mesh it drew while the
   mesh of a landed model is made (`docs/specs/pending-nodes.md`). `shot`, `dump` and `meshdump` wait
   for the builds the lines before them start to land and for the tab to
@@ -774,14 +775,22 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   other Pattern buttons are greyed.
 - While the build of the tab on screen runs longer than 0.3 s a notice at
   the bottom names the step it walks ("Building Shell 1",
-  `build_notice.rs`), from 2 s on with its seconds and Stop
-  (`msg build:stop`, `ModelCache::stop`). Stop ends the build (on the web
+  `build_notice.rs`), from 2 s on with its seconds, Stop
+  (`msg build:stop`, `ModelCache::stop`) and a line saying what Stop does,
+  below any other notice (`App::notice`). Stop ends the build (on the web
   the worker, natively its thread runs on unseen) and builds again without
   that step, which fails ("Building this step took too long, so it was
-  stopped.") while its resolved values stay the same (`Halt`,
-  `WalkedStep`). A step the web worker died in twice fails the same way
-  (`Halt::Crashed`). A first build runs away too, an empty model standing
-  in (natively after 1 s). Draft and document stay as they were.
+  stopped.") while it and the steps before it read the same (`Halt`,
+  `WalkedStep`), also through a rename, a suppress round trip, Accept or
+  an undo back to that state, and builds again once one of them changes. A
+  step the web worker died in twice fails with "This step crashed the
+  modeling kernel, so it was stopped." (`Halt::Crashed`). Cancel of a draft
+  ends its build (`ModelCache::drop_shown`). A first build runs away too,
+  an empty model standing in (natively after 1 s), while the Parts panel
+  and the Export tip say "The model is building". Draft and document stay
+  as they were. Drawing never builds or waits (`NoBuildsHere` asserts it in
+  debug builds), and Export refuses a model not built yet ("The model is
+  still building", natively after waiting 1 s, `ModelCache::built_soon`).
 - A notice at the bottom names the file an export made ("Exported
   Untitled 1.stl", "Downloading Untitled 1.stl" on the web) and replaces
   the error banner, which says why an export made none. Both show only
