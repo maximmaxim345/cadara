@@ -3,6 +3,7 @@
 use assembly_module::assembly::{Assembly, AssemblyTransaction, Instance, InstanceTarget};
 use assembly_module::build::{SourceError, Sources};
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
+use modeling_module::operation::hole::{Hole, HoleKind};
 use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
 };
@@ -113,10 +114,10 @@ fn sketch(points: Vec<(u128, f64, f64)>, entities: Vec<(u128, SketchEntity)>) ->
     }
 }
 
-fn extrude(sketch: u128) -> ModelingOperation {
+fn extrude(sketch: u128, depth: f64) -> ModelingOperation {
     ModelingOperation::Extrude(Extrude {
         sketch_id: Uuid::from_u128(sketch),
-        extent: ExtrudeExtent::Blind { depth: 1.0 },
+        extent: ExtrudeExtent::Blind { depth },
         picked_mode: Some(ExtrudeMode::Add),
         regions: RegionSelection::All,
         faces: Vec::new(),
@@ -142,7 +143,7 @@ pub fn cube(pd: &mut PersistentData, x0: f64, base: u128) {
         })
         .collect();
     add(pd, base, ModelingOperation::Sketch(sketch(points, lines)));
-    add(pd, base + 1, extrude(base));
+    add(pd, base + 1, extrude(base, 1.0));
 }
 
 pub fn source_cube() -> Arc<BuiltModel> {
@@ -153,17 +154,64 @@ pub fn source_cube() -> Arc<BuiltModel> {
 
 /// A cylinder of radius 0.5 and height 1 standing on the XY plane at (0.5, 0.5).
 pub fn source_cylinder() -> Arc<BuiltModel> {
+    source_rod(0.5, 1.0)
+}
+
+/// A cylinder of `radius` at (0.5, 0.5) from the XY plane to z `depth`.
+pub fn source_rod(radius: f64, depth: f64) -> Arc<BuiltModel> {
     let mut source = PersistentData::default();
+    post(&mut source, 1, radius, depth);
+    Arc::new(source.build())
+}
+
+/// A cylinder of `radius` at (0.5, 0.5) from the XY plane to z `depth`, added to the part from
+/// steps `step` and `step + 1`.
+pub fn post(pd: &mut PersistentData, step: u128, radius: f64, depth: f64) {
+    let ids = step * 100;
     let circle = SketchEntity::Circle {
-        center: Uuid::from_u128(100),
-        radius: 0.5,
+        center: Uuid::from_u128(ids),
+        radius,
     };
     add(
-        &mut source,
-        1,
-        ModelingOperation::Sketch(sketch(vec![(100, 0.5, 0.5)], vec![(110, circle)])),
+        pd,
+        step,
+        ModelingOperation::Sketch(sketch(vec![(ids, 0.5, 0.5)], vec![(ids + 10, circle)])),
     );
-    add(&mut source, 2, extrude(1));
+    add(pd, step + 1, extrude(step, depth));
+}
+
+/// A hole at (0.5, 0.5) drilled up from the XY plane as step `step`.
+pub fn drill(pd: &mut PersistentData, step: u128, kind: HoleKind, extent: ExtrudeExtent) {
+    add(
+        pd,
+        step,
+        ModelingOperation::Hole(Hole {
+            plane: SketchPlane::World(Plane::XY),
+            centers: vec![Point2D::new(0.5, 0.5)],
+            kind,
+            extent,
+        }),
+    );
+}
+
+/// A bolt at (0.5, 0.5): a head of radius 0.5 from z 0 to 0.5 over a shank of radius 0.15 down to z -2.
+pub fn source_bolt() -> Arc<BuiltModel> {
+    let mut source = PersistentData::default();
+    post(&mut source, 1, 0.5, 0.5);
+    post(&mut source, 3, 0.15, -2.0);
+    Arc::new(source.build())
+}
+
+/// A tube at (0.5, 0.5) from z 0 to 2, radius 0.5 outside and 0.2 inside.
+pub fn source_tube() -> Arc<BuiltModel> {
+    let mut source = PersistentData::default();
+    post(&mut source, 1, 0.5, 2.0);
+    drill(
+        &mut source,
+        3,
+        HoleKind::Simple { diameter: 0.4 },
+        ExtrudeExtent::ThroughAll,
+    );
     Arc::new(source.build())
 }
 
@@ -190,7 +238,7 @@ pub fn source_grooved() -> Arc<BuiltModel> {
         1,
         ModelingOperation::Sketch(sketch(points, lines)),
     );
-    add(&mut source, 2, extrude(1));
+    add(&mut source, 2, extrude(1, 1.0));
     let circle = SketchEntity::Circle {
         center: Uuid::from_u128(200),
         radius: 1.0,

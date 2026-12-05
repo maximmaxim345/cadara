@@ -3,7 +3,9 @@ use assembly_module::build::{BuiltAssembly, JointError};
 use assembly_module::freedom::Freedom;
 use assembly_module::joint::{Joint, JointAxis, JointChange, JointKind, JointLimits, Limits, Snap};
 use modeling_module::occurrence::Occurrence;
+use modeling_module::operation::chamfer::{Chamfer, ChamferTarget};
 use modeling_module::operation::extrude::ExtrudeExtent;
+use modeling_module::operation::fillet::{Fillet, FilletTarget};
 use modeling_module::operation::hole::{Hole, HoleKind};
 use modeling_module::operation::sketch::{Plane, Point2D, SketchPlane};
 use modeling_module::operation::ModelingOperation;
@@ -20,7 +22,8 @@ use uuid::Uuid;
 
 mod common;
 use common::{
-    add, assembly_of, cube, data_id, instance, source_cube, source_cylinder, source_grooved, Fixed,
+    add, assembly_of, cube, data_id, drill, instance, post, source_bolt, source_cube,
+    source_cylinder, source_grooved, source_rod, source_tube, Fixed,
 };
 
 const A: u128 = 900;
@@ -624,27 +627,79 @@ fn a_cylindrical_joint_on_edge_snaps_turns_about_the_edges() {
     }
 }
 
-#[test]
-fn a_pin_slides_along_the_axis_of_its_hole_out_of_the_part_top() {
+/// The unit cube with a hole of `kind` at (0.5, 0.5) drilled up from its bottom.
+fn plate_with(kind: HoleKind, extent: ExtrudeExtent) -> Arc<BuiltModel> {
     let mut plate = PersistentData::default();
     cube(&mut plate, 0.0, 1);
-    add(
-        &mut plate,
-        3,
-        ModelingOperation::Hole(Hole {
-            plane: SketchPlane::World(Plane::XY),
-            centers: vec![Point2D::new(0.5, 0.5)],
-            kind: HoleKind::Simple { diameter: 0.4 },
-            extent: ExtrudeExtent::ThroughAll,
-        }),
-    );
-    let plate = Arc::new(plate.build());
-    let wall = plate
+    drill(&mut plate, 3, kind, extent);
+    Arc::new(plate.build())
+}
+
+/// The unit cube with a hole of diameter 0.4 at (0.5, 0.5) drilled up from its bottom.
+fn plate_with_hole(extent: ExtrudeExtent) -> Arc<BuiltModel> {
+    plate_with(HoleKind::Simple { diameter: 0.4 }, extent)
+}
+
+/// The source's cylindrical face of `radius`.
+fn cylinder(source: &BuiltModel, radius: f64) -> occara::shape::Face {
+    source
         .shape
         .faces()
-        .find(|f| f.cylinder_radius().is_some())
-        .expect("the plate has a hole");
-    let wall = reference(&plate, &Shape::from_face(&wall));
+        .find(|f| {
+            f.cylinder_radius()
+                .is_some_and(|r| (r - radius).abs() < 1e-9)
+        })
+        .expect("the source has a cylinder of that radius")
+}
+
+/// The end of the source's cylinder of `radius` at its rim at height `z`.
+fn end_at(source: &BuiltModel, radius: f64, z: f64) -> SnapGeometry {
+    let face = cylinder(source, radius);
+    let rim = face
+        .edges()
+        .find(|e| {
+            e.circle_axis()
+                .is_some_and(|axis| (axis.location().z() - z).abs() < 1e-9)
+        })
+        .expect("the cylinder has a rim at that height");
+    SnapGeometry::CylinderEnd {
+        face: Box::new(reference(source, &Shape::from_face(&face))),
+        rim: reference(source, &Shape::from_edge(&rim)),
+    }
+}
+
+/// `mover`'s snap `at` joined rigidly onto `onto` of a grounded `target`.
+fn joined(
+    target: &Arc<BuiltModel>,
+    onto: SnapGeometry,
+    mover: &Arc<BuiltModel>,
+    at: SnapGeometry,
+) -> BuiltAssembly {
+    let sources = [
+        (data_id(), Arc::clone(target)),
+        (data_id(), Arc::clone(mover)),
+    ];
+    let mut assembly = assembly_of(sources[0].0, &[(A, 0.0, true)]);
+    assembly.apply(AssemblyTransaction::AddInstance(instance(
+        B,
+        sources[1].0,
+        5.0,
+        false,
+    )));
+    assembly.apply(AssemblyTransaction::AddJoint(Joint {
+        id: Uuid::from_u128(JOINT),
+        kind: JointKind::Rigid,
+        first: snap_at(B, at),
+        second: snap_at(A, onto),
+        ..Joint::default()
+    }));
+    assembly.build(None, &Fixed::of(&sources))
+}
+
+#[test]
+fn a_pin_slides_along_the_axis_of_its_hole_out_of_the_part_top() {
+    let plate = plate_with_hole(ExtrudeExtent::ThroughAll);
+    let wall = reference(&plate, &Shape::from_face(&cylinder(&plate, 0.2)));
     let pin = source_cylinder();
     let rim = pin
         .shape
@@ -688,6 +743,347 @@ fn a_pin_slides_along_the_axis_of_its_hole_out_of_the_part_top() {
         let rim_height = placed(&built, B, [0.5, 0.5, 0.0]).z;
         assert!((rim_height - 0.5 - lift).abs() < 1e-9, "{rim_height}");
     }
+}
+
+#[test]
+fn cylinder_end_snaps_seat_a_boss_that_fits_in_a_hole() {
+    let plate = plate_with_hole(ExtrudeExtent::ThroughAll);
+    let blind = plate_with_hole(ExtrudeExtent::Blind { depth: 0.5 });
+    let counterbore = plate_with(
+        HoleKind::Counterbore {
+            diameter: 0.4,
+            bore_diameter: 0.8,
+            bore_depth: 0.4,
+        },
+        ExtrudeExtent::ThroughAll,
+    );
+    let standoff = {
+        let mut standoff = PersistentData::default();
+        cube(&mut standoff, 0.0, 1);
+        post(&mut standoff, 3, 0.2, 2.0);
+        drill(
+            &mut standoff,
+            5,
+            HoleKind::Simple { diameter: 0.2 },
+            ExtrudeExtent::ThroughAll,
+        );
+        Arc::new(standoff.build())
+    };
+    let (pin, knob) = (source_rod(0.2, 3.0), source_rod(0.5, 1.0));
+    let (bolt, tube) = (source_bolt(), source_tube());
+    let face = |source: &BuiltModel, center| SnapGeometry::FaceCenter(face_at(source, center));
+    let rim = |source: &BuiltModel, z: f64| {
+        let edge = source
+            .shape
+            .edges()
+            .map(|e| Shape::from_edge(&e))
+            .find(|e| {
+                e.as_edge()
+                    .unwrap()
+                    .circle_axis()
+                    .is_some_and(|axis| (axis.location().z() - z).abs() < 1e-9)
+            })
+            .expect("a rim at that height");
+        SnapGeometry::CircleCenter(reference(source, &edge))
+    };
+    let wall = |z| end_at(&plate, 0.2, z);
+    let middle =
+        SnapGeometry::CylinderAxis(reference(&plate, &Shape::from_face(&cylinder(&plate, 0.2))));
+    let pin_end = |z| end_at(&pin, 0.2, z);
+    let (pin_ends, knob_ends, bolt_ends, tube_ends) =
+        ([0.0, 3.0], [0.0, 1.0], [0.5, -2.0], [0.0, 2.0]);
+    for (target, onto, mover, at, ends, placed_at) in [
+        (&plate, wall(0.0), &pin, pin_end(0.0), pin_ends, [0.0, 3.0]),
+        (&plate, wall(1.0), &pin, pin_end(3.0), pin_ends, [-2.0, 1.0]),
+        (&plate, wall(1.0), &pin, pin_end(0.0), pin_ends, [1.0, -2.0]),
+        (
+            &plate,
+            wall(1.0),
+            &pin,
+            face(&pin, BOTTOM),
+            pin_ends,
+            [1.0, 4.0],
+        ),
+        (
+            &plate,
+            wall(1.0),
+            &pin,
+            rim(&pin, 0.0),
+            pin_ends,
+            [1.0, 4.0],
+        ),
+        (
+            &plate,
+            wall(0.0),
+            &pin,
+            face(&pin, BOTTOM),
+            pin_ends,
+            [0.0, -3.0],
+        ),
+        (
+            &plate,
+            wall(1.0),
+            &knob,
+            end_at(&knob, 0.5, 0.0),
+            knob_ends,
+            [1.0, 2.0],
+        ),
+        (
+            &plate,
+            wall(1.0),
+            &knob,
+            face(&knob, BOTTOM),
+            knob_ends,
+            [1.0, 2.0],
+        ),
+        (
+            &plate,
+            wall(1.0),
+            &knob,
+            rim(&knob, 0.0),
+            knob_ends,
+            [1.0, 2.0],
+        ),
+        (&plate, middle, &pin, pin_end(0.0), pin_ends, [0.5, 3.5]),
+        (
+            &plate,
+            wall(1.0),
+            &bolt,
+            face(&bolt, BOTTOM),
+            bolt_ends,
+            [1.5, -1.0],
+        ),
+        (
+            &plate,
+            rim(&plate, 0.0),
+            &pin,
+            face(&pin, BOTTOM),
+            pin_ends,
+            [0.0, -3.0],
+        ),
+        (&plate, wall(1.0), &plate, wall(0.0), [0.0, 1.0], [1.0, 2.0]),
+        (&pin, pin_end(3.0), &pin, pin_end(0.0), pin_ends, [3.0, 6.0]),
+        (
+            &blind,
+            end_at(&blind, 0.2, 0.0),
+            &pin,
+            pin_end(0.0),
+            pin_ends,
+            [0.0, 3.0],
+        ),
+        (
+            &blind,
+            end_at(&blind, 0.2, 0.0),
+            &pin,
+            face(&pin, BOTTOM),
+            pin_ends,
+            [0.0, -3.0],
+        ),
+        (
+            &blind,
+            end_at(&blind, 0.2, 0.0),
+            &knob,
+            face(&knob, BOTTOM),
+            knob_ends,
+            [0.0, -1.0],
+        ),
+        (
+            &blind,
+            end_at(&blind, 0.2, 0.5),
+            &pin,
+            pin_end(3.0),
+            pin_ends,
+            [-2.5, 0.5],
+        ),
+        (
+            &blind,
+            end_at(&blind, 0.2, 0.5),
+            &pin,
+            face(&pin, [0.5, 0.5, 3.0]),
+            pin_ends,
+            [-2.5, 0.5],
+        ),
+        (
+            &plate,
+            wall(0.0),
+            &tube,
+            end_at(&tube, 0.5, 0.0),
+            tube_ends,
+            [0.0, -2.0],
+        ),
+        (
+            &plate,
+            wall(0.0),
+            &tube,
+            face(&tube, BOTTOM),
+            tube_ends,
+            [0.0, -2.0],
+        ),
+        (
+            &pin,
+            pin_end(3.0),
+            &tube,
+            end_at(&tube, 0.2, 0.0),
+            tube_ends,
+            [3.0, 1.0],
+        ),
+        (
+            &tube,
+            end_at(&tube, 0.2, 2.0),
+            &pin,
+            pin_end(0.0),
+            pin_ends,
+            [2.0, -1.0],
+        ),
+        (
+            &counterbore,
+            end_at(&counterbore, 0.2, 0.4),
+            &pin,
+            pin_end(0.0),
+            pin_ends,
+            [0.4, 3.4],
+        ),
+        (
+            &counterbore,
+            end_at(&counterbore, 0.4, 0.4),
+            &pin,
+            pin_end(3.0),
+            pin_ends,
+            [-2.6, 0.4],
+        ),
+        (
+            &standoff,
+            end_at(&standoff, 0.2, 2.0),
+            &tube,
+            end_at(&tube, 0.2, 0.0),
+            tube_ends,
+            [2.0, 0.0],
+        ),
+        (
+            &standoff,
+            end_at(&standoff, 0.1, 2.0),
+            &pin,
+            pin_end(0.0),
+            pin_ends,
+            [2.0, 5.0],
+        ),
+        (
+            &standoff,
+            end_at(&standoff, 0.2, 1.0),
+            &pin,
+            pin_end(3.0),
+            pin_ends,
+            [4.0, 1.0],
+        ),
+    ] {
+        let built = joined(target, onto, mover, at);
+        assert!(built.joint_errors.is_empty(), "{:?}", built.joint_errors);
+        for (local, world) in ends.into_iter().zip(placed_at) {
+            assert_near(placed(&built, B, [0.5, 0.5, local]), [0.5, 0.5, world]);
+        }
+    }
+}
+
+#[test]
+fn a_chamfered_pin_seats_where_its_cylinder_ends() {
+    let plate = plate_with_hole(ExtrudeExtent::ThroughAll);
+    let mut pin = PersistentData::default();
+    post(&mut pin, 1, 0.2, 3.0);
+    let bottom = {
+        let built = pin.build();
+        let rim = built
+            .shape
+            .edges()
+            .find(|e| {
+                e.circle_axis()
+                    .is_some_and(|axis| axis.location().z().abs() < 1e-9)
+            })
+            .expect("the pin has a bottom rim");
+        reference(&built, &Shape::from_edge(&rim))
+    };
+    add(
+        &mut pin,
+        3,
+        ModelingOperation::Chamfer(Chamfer {
+            distance: 0.1,
+            target: ChamferTarget::Edges(vec![bottom]),
+        }),
+    );
+    let pin = Arc::new(pin.build());
+    let built = joined(
+        &plate,
+        end_at(&plate, 0.2, 0.0),
+        &pin,
+        end_at(&pin, 0.2, 0.1),
+    );
+    assert!(built.joint_errors.is_empty(), "{:?}", built.joint_errors);
+    assert_near(placed(&built, B, [0.5, 0.5, 0.1]), [0.5, 0.5, 0.0]);
+    assert_near(placed(&built, B, [0.5, 0.5, 3.0]), [0.5, 0.5, 2.9]);
+}
+
+#[test]
+fn a_cylinder_end_stays_on_its_rim_when_the_extrude_turns_round() {
+    let plate = plate_with_hole(ExtrudeExtent::ThroughAll);
+    let up = source_rod(0.2, 3.0);
+    let down = source_rod(0.2, -3.0);
+    let at = end_at(&up, 0.2, 0.0);
+    let built = joined(&plate, end_at(&plate, 0.2, 0.0), &down, at);
+    assert!(built.joint_errors.is_empty(), "{:?}", built.joint_errors);
+    assert!(
+        built.joint_warnings.is_empty(),
+        "{:?}",
+        built.joint_warnings
+    );
+    assert_near(placed(&built, B, [0.5, 0.5, 0.0]), [0.5, 0.5, 0.0]);
+    assert_near(placed(&built, B, [0.5, 0.5, -3.0]), [0.5, 0.5, 3.0]);
+}
+
+/// The joint of a pin's bottom end into a through hole, built after `change` added step 3 to the
+/// pin the end was picked on.
+fn seated_after(change: impl FnOnce(&TopoRef) -> ModelingOperation) -> BuiltAssembly {
+    let plate = plate_with_hole(ExtrudeExtent::ThroughAll);
+    let mut pin = PersistentData::default();
+    post(&mut pin, 1, 0.2, 3.0);
+    let at = end_at(&pin.build(), 0.2, 0.0);
+    let SnapGeometry::CylinderEnd { rim, .. } = &at else {
+        unreachable!("end_at makes a cylinder end")
+    };
+    add(&mut pin, 3, change(rim));
+    let pin = Arc::new(pin.build());
+    assert!(pin.errors.is_empty(), "{:?}", pin.errors);
+    joined(&plate, end_at(&plate, 0.2, 0.0), &pin, at)
+}
+
+#[test]
+fn a_cylinder_end_follows_its_rim_to_where_a_later_fillet_starts() {
+    let built = seated_after(|rim| {
+        ModelingOperation::Fillet(Fillet {
+            radius: 0.1,
+            target: FilletTarget::Edges(vec![rim.clone()]),
+        })
+    });
+    assert!(built.joint_errors.is_empty(), "{:?}", built.joint_errors);
+    assert_near(placed(&built, B, [0.5, 0.5, 0.1]), [0.5, 0.5, 0.0]);
+}
+
+#[test]
+fn a_cylinder_end_whose_rim_is_cut_away_names_the_joint() {
+    let built = seated_after(|_| {
+        ModelingOperation::Hole(Hole {
+            plane: SketchPlane::World(Plane::XY),
+            centers: vec![Point2D::new(0.5, 0.5)],
+            kind: HoleKind::Simple { diameter: 1.2 },
+            extent: ExtrudeExtent::Blind { depth: 1.0 },
+        })
+    });
+    let joint = Uuid::from_u128(JOINT);
+    assert!(
+        built.joint_errors.iter().any(|(id, _)| *id == joint)
+            || built.joint_warnings.iter().any(|(id, _)| *id == joint),
+        "{:?} {:?}",
+        built.joint_errors,
+        placed(&built, B, [0.5, 0.5, 1.0])
+    );
 }
 
 #[test]
@@ -992,7 +1388,7 @@ fn the_motion_frame_turns_and_slides_the_moved_part_from_its_zero_angle_and_offs
         }
         let moved = f.build();
         let frame = joint
-            .motion_frame(&moved.model, second == B)
+            .motion_frame(&moved.model, second == B, false)
             .expect("both snaps resolve");
         let motion = frame
             * Isometry3::new(Vector3::z() * along, Vector3::z() * angle.to_radians())

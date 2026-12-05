@@ -70,6 +70,8 @@ pub struct BuiltAssembly {
     pub joint_warnings: Vec<(Uuid, usize)>,
     /// Per applied joint, the instance whose group it moved, `None` when it closed a loop.
     pub joint_moves: Vec<(Uuid, Option<Uuid>)>,
+    /// Joints whose cylinder end seats a boss in a hole, see [`Joint::seats_inside`].
+    pub seated: Vec<Uuid>,
     /// Instances joined into a group, each pointing towards its group's root.
     pub(crate) joined: HashMap<Uuid, Uuid>,
     /// The applied joints in the order of `joint_moves`.
@@ -95,6 +97,7 @@ pub struct WrittenAssembly {
     joint_errors: Vec<(Uuid, JointError)>,
     joint_warnings: Vec<(Uuid, usize)>,
     joint_moves: Vec<(Uuid, Option<Uuid>)>,
+    seated: Vec<Uuid>,
     joined: Vec<(Uuid, Uuid)>,
     applied: Vec<AppliedJoint>,
 }
@@ -109,6 +112,7 @@ impl BuiltAssembly {
             joint_errors: self.joint_errors.clone(),
             joint_warnings: self.joint_warnings.clone(),
             joint_moves: self.joint_moves.clone(),
+            seated: self.seated.clone(),
             joined: self.joined.iter().map(|(a, b)| (*a, *b)).collect(),
             applied: self.applied.clone(),
         }
@@ -125,6 +129,7 @@ impl WrittenAssembly {
             joint_errors: self.joint_errors,
             joint_warnings: self.joint_warnings,
             joint_moves: self.joint_moves,
+            seated: self.seated,
             joined: self.joined.into_iter().collect(),
             applied: self.applied,
         })
@@ -249,6 +254,7 @@ struct BuildState {
     /// Name and constraint of every joint applied so far.
     joints: Vec<(String, JointConstraint)>,
     joint_moves: Vec<(Uuid, Option<Uuid>)>,
+    seated: Vec<Uuid>,
     instance_errors: Vec<(Uuid, SourceError)>,
     joint_errors: Vec<(Uuid, JointError)>,
     joint_warnings: Vec<(Uuid, usize)>,
@@ -332,11 +338,11 @@ impl BuildState {
                 self.joint_warnings.push((joint.id, index));
             }
         }
-        let facing = if joint.flip {
-            UnitQuaternion::identity()
-        } else {
-            UnitQuaternion::from_axis_angle(&Vector3::x_axis(), std::f64::consts::PI)
-        };
+        let seated = joint.seats_inside(&self.occurrences);
+        if seated {
+            self.seated.push(joint.id);
+        }
+        let facing = joint.facing(seated);
         let rest = Isometry3::from_parts(
             Translation3::from(Vector3::from(joint.offset)),
             UnitQuaternion::from_scaled_axis(joint.axis.direction() * joint.angle_deg.to_radians()),
@@ -508,6 +514,7 @@ impl BuildState {
             joint_errors: self.joint_errors,
             joint_warnings: self.joint_warnings,
             joint_moves: self.joint_moves,
+            seated: self.seated,
             joined: self.joined,
             applied,
         }

@@ -396,7 +396,9 @@ impl AssemblyWorkspace {
             .moved_by(cx, joint.id)
             .zip(joint.second.as_deref())
             .map(|(moved, second)| moved == second.instance);
-        let Some(frame) = second_moves.and_then(|second| joint.motion_frame(&built.model, second))
+        let seated = built.seated.contains(&joint.id);
+        let Some(frame) =
+            second_moves.and_then(|second| joint.motion_frame(&built.model, second, seated))
         else {
             return;
         };

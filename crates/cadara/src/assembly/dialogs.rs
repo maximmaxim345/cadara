@@ -646,12 +646,25 @@ impl AssemblyWorkspace {
             .push(self.number_field(cx, Number::Angle));
         fields
             .push(self.limit_fields(cx, joint))
-            .push(row![icara::segment_button(
-                "Flip",
-                joint.flip,
-                Some(Message::Draft(DraftMessage::ToggleFlip))
-            )])
+            .push(self.flip_row(cx, joint))
             .into()
+    }
+
+    /// Flip, and beside it whether the joint seats a boss in a hole.
+    fn flip_row<'a>(&'a self, cx: &ViewCx<'a>, joint: &Joint) -> iced::Element<'a, Message> {
+        iced::widget::row![icara::segment_button(
+            "Flip",
+            joint.flip,
+            Some(Message::Draft(DraftMessage::ToggleFlip))
+        )]
+        .push(self.seat_note(cx, joint).map(|note| {
+            iced::widget::text(note)
+                .size(icara::theme::TEXT_ROW)
+                .color(icara::theme::DIMMED_INK)
+        }))
+        .spacing(12)
+        .align_y(iced::Alignment::Center)
+        .into()
     }
 
     /// A checkbox per limit of the joint's motion, with its number once checked.

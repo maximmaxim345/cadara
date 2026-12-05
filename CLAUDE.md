@@ -1108,7 +1108,14 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   of its edges' snaps. While Snap 2 picks, the part of Snap 1 neither
   hovers nor takes the click when another part shows, and a click putting
   both snaps on one instance is refused with a notice (two instances of
-  one document are fine). The hovered
+  one document are fine). A joint whose two snaps are open cylinder
+  ends, a boss on one and a hole at least as wide on the other
+  (`joint::FIT_TOLERANCE`), seats the boss inside the hole, the Z of
+  both snaps along each other (`Joint::seats_inside`, `Joint::facing`,
+  judged at every build into `BuiltAssembly::seated`), so a pin end on a
+  hole's end slides in from that end, and the dialog beside Flip and the
+  Joints row tip say "Seated in the hole" or "Not seated in a hole".
+  Other snaps face each other. The hovered
   candidate shows a triad (X red, Y green, Z
   blue) with its name beside it ("Circle center", "Face center", "Edge
   midpoint", "Corner", "Cylinder end"), picked snaps smaller ones, and the joint axis is

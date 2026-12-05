@@ -532,6 +532,22 @@ impl AssemblyWorkspace {
         ))
     }
 
+    /// Whether the build seated a boss in a hole, said only once both snaps are picked and one is a cylinder end.
+    pub(crate) fn seat_note(&self, cx: &ViewCx<'_>, joint: &Joint) -> Option<&'static str> {
+        let (Some(first), Some(second)) = (&joint.first, &joint.second) else {
+            return None;
+        };
+        let ends = [first, second]
+            .into_iter()
+            .any(|snap| matches!(snap.at, SnapGeometry::CylinderEnd { .. }));
+        let seated = self.built(cx)?.seated.contains(&joint.id);
+        ends.then_some(if seated {
+            "Seated in the hole"
+        } else {
+            "Not seated in a hole"
+        })
+    }
+
     /// Which pick or fix the joint draft still needs, `None` when it can be accepted.
     pub(crate) fn joint_blocker(&self, cx: &ViewCx<'_>, joint: &Joint) -> Option<String> {
         let (Some(first), Some(second)) = (&joint.first, &joint.second) else {

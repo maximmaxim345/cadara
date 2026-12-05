@@ -1,12 +1,16 @@
 //! Joints: one instance placed against another by matching two snap points.
 
+use modeling_module::occurrence::Occurrence;
 use modeling_module::persistent_data::BuiltModel;
-use modeling_module::snap::SnapGeometry;
+use modeling_module::snap::{open_cylinder_end, SnapGeometry};
 use modeling_module::topo::name::TopoRef;
 use nalgebra::{Isometry3, UnitQuaternion, Vector3};
 use serde::{Deserialize, Serialize};
 use std::hash::{Hash, Hasher};
 use uuid::Uuid;
+
+/// How much wider than its hole, relative to the hole's radius, a boss may be and still seat.
+pub const FIT_TOLERANCE: f64 = 1e-6;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum JointKind {
@@ -171,23 +175,58 @@ impl Joint {
 
     /// The frame on the part the joint holds still that the moved part turns about and slides
     /// along at its angle and offset: Z the way both grow, X at angle 0, the origin at offset 0.
-    /// `second_moves` when the build moved the second snap's part.
+    /// `second_moves` when the build moved the second snap's part, `seated` when it seated a
+    /// boss in a hole.
     #[must_use]
-    pub fn motion_frame(&self, model: &BuiltModel, second_moves: bool) -> Option<Isometry3<f64>> {
-        let half_turn = UnitQuaternion::from_axis_angle(&Vector3::x_axis(), std::f64::consts::PI);
+    pub fn motion_frame(
+        &self,
+        model: &BuiltModel,
+        second_moves: bool,
+        seated: bool,
+    ) -> Option<Isometry3<f64>> {
         if second_moves {
-            let facing = if self.flip {
-                UnitQuaternion::identity()
-            } else {
-                half_turn
-            };
+            let half_turn =
+                UnitQuaternion::from_axis_angle(&Vector3::x_axis(), std::f64::consts::PI);
             let first = self.first.as_deref()?.frame(model)?;
-            return Some(first * facing * self.axis.from_z() * half_turn);
+            return Some(first * self.facing(seated) * self.axis.from_z() * half_turn);
         }
         let mut across = Vector3::from(self.offset);
         across -= self.axis.direction() * across.dot(&self.axis.direction());
         let second = self.second.as_deref()?.frame(model)?;
         Some(second * nalgebra::Translation3::from(across) * self.axis.from_z())
+    }
+
+    /// How the first snap's frame turns onto the second's: Z against Z, or along it with
+    /// `flip`, the other way round when `seated`.
+    #[must_use]
+    pub fn facing(&self, seated: bool) -> UnitQuaternion<f64> {
+        if self.flip == seated {
+            UnitQuaternion::from_axis_angle(&Vector3::x_axis(), std::f64::consts::PI)
+        } else {
+            UnitQuaternion::identity()
+        }
+    }
+
+    /// Whether the joint seats a boss in a hole: both snaps are open cylinder ends, one a boss
+    /// and the other a hole at least as wide, `occurrences` holding their parts.
+    #[must_use]
+    pub fn seats_inside(&self, occurrences: &[Occurrence]) -> bool {
+        let (Some(first), Some(second)) = (self.first.as_deref(), self.second.as_deref()) else {
+            return false;
+        };
+        let end = |snap: &Snap| {
+            let source = &occurrences.iter().find(|o| o.id == snap.instance)?.source;
+            open_cylinder_end(&source.names, &source.shape, &snap.at)
+        };
+        let (Some(a), Some(b)) = (end(first), end(second)) else {
+            return false;
+        };
+        let (boss, hole) = match (a.boss, b.boss) {
+            (true, false) => (a, b),
+            (false, true) => (b, a),
+            _ => return false,
+        };
+        boss.radius <= hole.radius * (1.0 + FIT_TOLERANCE)
     }
 
     /// The changes a drag to `angle_deg` and to `offset` mm along the joint axis makes, none for values it keeps.

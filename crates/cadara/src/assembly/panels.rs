@@ -323,9 +323,14 @@ impl AssemblyWorkspace {
                 .on_double_click(Message::Row(RowMessage::EditJoint(id)))
                 .on_right_press(move |at| Message::OpenMenu(target, at));
             rows = rows.push(
-                mouse_area(with_tip(row, error.or(warning)))
-                    .on_enter(Message::Row(RowMessage::HoverJoint(Some(id))))
-                    .on_exit(Message::Row(RowMessage::HoverJoint(None))),
+                mouse_area(with_tip(
+                    row,
+                    error
+                        .or(warning)
+                        .or_else(|| self.seat_note(cx, &joint).map(String::from)),
+                ))
+                .on_enter(Message::Row(RowMessage::HoverJoint(Some(id))))
+                .on_exit(Message::Row(RowMessage::HoverJoint(None))),
             );
         }
         let rows: iced::Element<'_, Message> = if selected.is_some() {
