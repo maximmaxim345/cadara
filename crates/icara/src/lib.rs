@@ -11,6 +11,7 @@
 
 pub mod button;
 pub mod card;
+pub mod card_row;
 pub mod density;
 pub mod dialog;
 pub mod dimension_line;
@@ -60,7 +61,8 @@ pub use button::{
     joined_pill, joined_value, labeled_button, link_button, menu_button, pill_button,
     quiet_pill_button, segment_button, GlyphButton,
 };
-pub use card::{card, card_row, card_title, display_heading};
+pub use card::{card, card_title, display_heading};
+pub use card_row::card_row;
 pub use dialog::{Dialog, DialogChip, SheetHeight};
 pub use dimension_line::dimension_line;
 pub use explorer::{empty_state, empty_state_with, file_row, thumbnail, FileRow, Landing, RowLead};

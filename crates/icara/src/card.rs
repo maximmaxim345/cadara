@@ -86,18 +86,3 @@ pub fn display_heading<'a>(label: impl text::IntoFragment<'a>) -> text::Text<'a>
         .size(TEXT_DISPLAY)
         .color(INK)
 }
-
-/// A row of up to `columns` cards, padding the tail with blanks so grids
-/// keep their column widths.
-#[must_use]
-pub fn card_row<'a, Message: 'a>(
-    cards: Vec<Element<'a, Message>>,
-    columns: usize,
-) -> Element<'a, Message> {
-    let missing = columns.saturating_sub(cards.len());
-    let mut row = iced::widget::row(cards).spacing(18);
-    for _ in 0..missing {
-        row = row.push(iced::widget::space().width(iced::Length::Fill));
-    }
-    row.into()
-}
