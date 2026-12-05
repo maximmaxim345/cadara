@@ -857,7 +857,7 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   around or shrinks a radius to nothing greys Accept and names the curve,
   and a stored offset that becomes too large warns in the status block,
   except in its own dialog, whose prompt names it. After Accept the offset
-  draws a dimension from its first source to its copy
+  draws a dimension from its top source to its copy
   (`ruler::of_offset`), whose value ("fx: 5 mm" when an expression sets
   it) reopens the dialog.
 - While the build of the tab on screen runs longer than 0.3 s a notice at

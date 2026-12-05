@@ -58,15 +58,16 @@ Cancel.
   outside, and curves picked into a stored offset take their side while the
   ones it held keep theirs. `Flip` negates it, or the expression it reads,
   and so does typing a negative value.
-- While the dialog is open, an arrow handle sits on the middle of the first
-  picked curve's copy, pointing away from the source. Dragging it sets the
-  distance with the snapping of every length handle, and pulled across the
-  source it flips the side, and Esc during the drag puts back the distance
-  it found. A value box beside the arrow's tip shows `Distance 5 mm`, placed
-  like every handle's value box: a click types into it, Enter or a press
-  outside keeps the value, Esc puts the old one back. While Distance takes
-  typing (the dialog's first number), the box is outlined and a digit typed
-  where no field takes it types into the box.
+- While the dialog is open, an arrow handle sits on the middle of the copy
+  of the top source curve (the one whose middle lies highest in the sketch,
+  the leftmost of those level with it), pointing away from the source.
+  Dragging it sets the distance with the snapping of every length handle,
+  and pulled across the source it flips the side, and Esc during the drag
+  puts back the distance it found. A value box beside the arrow's tip shows
+  `Distance 5 mm`, placed like every handle's value box: a click types into
+  it, Enter or a press outside keeps the value, Esc puts the old one back.
+  While Distance takes typing (the dialog's first number), the box is
+  outlined and a digit typed where no field takes it types into the box.
 - The copies show live as real geometry while picking, dragging, typing and
   flipping, also when the distance reads a parameter: the draft holds the
   typed expression from the first keystroke, as it holds the pattern, so
@@ -185,7 +186,7 @@ pub enum PatternKind {
 
 ## 5. In the sketch after Accept
 
-- The offset shows a dimension between the middle of its first source curve
+- The offset shows a dimension between the middle of its top source curve
   and its copy: a dimension line with extension lines and the value (always
   positive, the side shows in the geometry, "fx: 5 mm" when an expression
   sets it), drawn like a dimension. A click
