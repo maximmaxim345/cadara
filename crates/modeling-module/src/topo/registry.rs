@@ -476,7 +476,7 @@ impl NameRegistry {
         self.resolution(r).0
     }
 
-    /// Whether `r` resolves by its fingerprint to another subshape than its index or neighbors pick.
+    /// Whether `r` resolves by its fingerprint to another subshape than its index or neighbors pick, or with its name gone.
     #[must_use]
     pub fn found_by_fingerprint(&self, r: &TopoRef) -> bool {
         self.resolution(r).1
@@ -486,7 +486,9 @@ impl NameRegistry {
     fn resolution(&self, r: &TopoRef) -> (Vec<&Shape>, bool) {
         let live = self.resolve_or_twins(&r.name);
         if live.is_empty() {
-            return (self.repair(r).into_iter().collect(), false);
+            let repaired = self.repair(r);
+            let by_position = repaired.is_some() && !self.repaired_by_neighbors(r);
+            return (repaired.into_iter().collect(), by_position);
         }
         let chosen = match r.selector {
             RefSelector::All => return (live.iter().map(|l| &l.shape).collect(), false),
@@ -642,12 +644,6 @@ impl NameRegistry {
                 self.by_neighbors(&self.repair_candidates(r), r).as_slice(),
                 [_]
             )
-    }
-
-    /// Whether `r`'s name is gone and a repair by its neighbors or fingerprint still finds a subshape.
-    #[must_use]
-    pub fn repaired(&self, r: &TopoRef) -> bool {
-        self.resolve_or_twins(&r.name).is_empty() && self.repair(r).is_some()
     }
 
     /// Repairs a reference whose name is gone, by its neighbors first, then by its fingerprint.

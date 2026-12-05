@@ -313,7 +313,7 @@ impl BuildState {
                 .references()
                 .into_iter()
                 .chain(snap.on.as_ref())
-                .any(|r| names.found_by_fingerprint(r) || names.repaired(r))
+                .any(|r| names.found_by_fingerprint(r) || names.repaired_by_neighbors(r))
         })
     }
 

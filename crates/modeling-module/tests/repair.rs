@@ -207,3 +207,40 @@ fn a_fillet_that_keeps_some_edges_warns_of_the_lost_ones() {
     );
     assert!(built.shape.mass() < 0.5, "the kept edge is rounded");
 }
+
+#[test]
+fn a_pick_whose_name_is_gone_warns_when_its_position_alone_finds_it() {
+    let mut pd = filleted_box();
+    for change in [
+        SketchChange::DeleteEntity {
+            id: Uuid::from_u128(20),
+        },
+        SketchChange::AddEntity {
+            id: Uuid::from_u128(25),
+            entity: SketchEntity::Line {
+                start: Uuid::from_u128(10),
+                end: Uuid::from_u128(11),
+            },
+        },
+    ] {
+        pd.apply(ModelingTransaction::Edit {
+            step_id: Uuid::from_u128(SKETCH),
+            change: ModelingChange::Sketch(change),
+        });
+    }
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    assert!(
+        built.shape.mass() < 1.0,
+        "the edge at (1, 0) is still rounded"
+    );
+    let warning = built
+        .warnings
+        .iter()
+        .find(|w| w.step == Uuid::from_u128(FILLET))
+        .expect("the fillet warns");
+    assert_eq!(
+        warning.message,
+        "A pick was repaired from its position, check it."
+    );
+}
