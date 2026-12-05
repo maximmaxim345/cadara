@@ -116,7 +116,8 @@ fn model_hit(
                 })
             };
             let face = snap_face(state, mesh, position, bounds)?;
-            return snap_at(mesh, &face, camera, position, bounds, near).map(|snap| {
+            let radius = state.edge_pick_radius();
+            return snap_at(mesh, &face, camera, position, bounds, radius, near).map(|snap| {
                 ModelHit::Snap(Box::new(snap), face.lit.then(|| face.face.name.clone()))
             });
         }
@@ -265,14 +266,16 @@ fn snap_face<'m>(
 }
 
 /// The snap a joint pick takes on `face`: on a flat face the nearest of its snaps within
-/// [`SNAP_MARKER_PX`], else its center, on a cylinder or cone the center of the rim
-/// [`rim_snap`] finds, else its axis, on another curved face the nearest of its snaps.
+/// [`SNAP_MARKER_PX`], else the center of its circular edge within `radius`, else its center,
+/// on a cylinder or cone the center of the rim [`rim_snap`] finds, else its axis, on another
+/// curved face the nearest of its snaps.
 fn snap_at(
     mesh: &RichMesh,
     face: &SnapFace<'_>,
     camera: &super::camera::Camera,
     position: iced::Point,
     bounds: iced::Rectangle,
+    radius: f32,
     near: impl Fn(glam::Vec3) -> f32,
 ) -> Option<SnapPick> {
     let face = face.face;
@@ -303,9 +306,21 @@ fn snap_at(
         .iter()
         .min_by(|a, b| near(a.point.at).total_cmp(&near(b.point.at)))
         .cloned();
+    let rim = || {
+        if !face.planar {
+            return None;
+        }
+        let on = face_pick(face);
+        rims(mesh, face, Some(&on), camera, position, bounds)
+            .into_iter()
+            .next()
+            .filter(|(distance, _)| *distance <= radius)
+            .map(|(_, center)| center)
+    };
     nearest
         .clone()
         .filter(|s| !face.planar || near(s.point.at) <= SNAP_MARKER_PX)
+        .or_else(rim)
         .or_else(own)
         .or(nearest)
 }
@@ -319,13 +334,29 @@ fn rim_snap(
     position: iced::Point,
     bounds: iced::Rectangle,
 ) -> Option<SnapPick> {
+    let rims = rims(mesh, face, None, camera, position, bounds);
+    let (nearest, center) = rims.first()?;
+    let third = rims.get(1).map_or(0.0, |(next, _)| (nearest + next) / 3.0);
+    (*nearest <= SNAP_MARKER_PX.max(third)).then(|| center.clone())
+}
+
+/// The centers of the circular edges of `face`, picked from `on`, nearest the cursor on screen
+/// first, with their distance from it.
+fn rims(
+    mesh: &RichMesh,
+    face: &PickableFace,
+    on: Option<&SelectedPick>,
+    camera: &super::camera::Camera,
+    position: iced::Point,
+    bounds: iced::Rectangle,
+) -> Vec<(f32, SnapPick)> {
     let cursor = glam::Vec2::new(position.x, position.y);
     let mut rims: Vec<(f32, SnapPick)> = mesh
         .edges
         .iter()
         .filter(|e| face.edges.contains(&e.name))
         .filter_map(|edge| {
-            let center = edge_snaps_of(edge, None)
+            let center = edge_snaps_of(edge, on)
                 .into_iter()
                 .find(|s| s.point.kind == SnapKind::CircleCenter)?;
             let points: Vec<glam::Vec2> = edge
@@ -341,9 +372,7 @@ fn rim_snap(
         })
         .collect();
     rims.sort_by(|a, b| a.0.total_cmp(&b.0));
-    let (nearest, center) = rims.first()?;
-    let third = rims.get(1).map_or(0.0, |(next, _)| (nearest + next) / 3.0);
-    (*nearest <= SNAP_MARKER_PX.max(third)).then(|| center.clone())
+    rims
 }
 
 /// The snap of the picked edge nearest the cursor, as `near` measures it,

@@ -1088,11 +1088,14 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   while picking. The face under the cursor (off the model, the face the
   view shows just across an edge within 12 px, else, untinted, the face
   along it that faces the camera most) is tinted and offers its snaps
-  (`model_picks::snap_at`): a flat face its center and, within 16 px, its
-  edges' midpoints, corners (also the ends of arcs and splines, X along
-  the edge there) and circle centers (a face center off the
-  face's material, in a hole, gives way to the circle centers, so a hole
-  wins over the ring around it, like Fusion), a cylinder or cone the
+  (`model_picks::snap_at`): a flat face, within 16 px, its edges'
+  midpoints, corners (also the ends of arcs and splines, X along the edge
+  there) and circle centers, else the center of its circular edge (a
+  hole's, a rounded corner's arc) within the edge pick radius (12 px, 20 px
+  under touch density, so a large hole's center takes no aim at it), else
+  its own center (a face center off the face's material, in a hole, gives
+  way to the circle centers, so a hole wins over the ring around it, like
+  Fusion), a cylinder or cone the
   center of the rim whose edge lies nearest the cursor, while within 16 px
   of it or in the third of the face next to it, else its axis middle, like
   Fusion, and another curved face (a sphere, a torus, a fillet) the nearest

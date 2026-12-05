@@ -369,6 +369,34 @@ fn straight_edges_snap_to_their_nearest_end() {
 }
 
 #[test]
+fn a_flat_face_offers_the_center_of_a_hole_beside_the_cursor() {
+    use modeling_module::operation::hole::{Hole, HoleKind};
+    use modeling_workspace::viewport::state::SnapKind;
+    let mut f = Fixture::new();
+    let part = f.cube();
+    f.add(
+        part,
+        3,
+        ModelingOperation::Hole(Hole {
+            plane: SketchPlane::World(Plane::XY),
+            centers: vec![Point2D::new(0.3, 0.3)],
+            kind: HoleKind::Simple { diameter: 0.3 },
+            extent: ExtrudeExtent::ThroughAll,
+        }),
+    );
+    let down = (-std::f32::consts::FRAC_PI_2, -std::f32::consts::FRAC_PI_2);
+    let state = snap_hover(&f, part, glam::Vec3::new(0.465, 0.3, 3.0), down);
+    let Some((point, false)) = state.hovered_snap else {
+        panic!("a hollow snap marker, got {:?}", state.hovered_snap);
+    };
+    assert_eq!(point.kind, SnapKind::CircleCenter);
+    assert!(
+        point.at.distance(glam::Vec3::new(0.3, 0.3, 1.0)) < 1e-4,
+        "{point:?}"
+    );
+}
+
+#[test]
 fn curved_faces_snap_to_the_nearest_rim_center_or_their_axis() {
     use modeling_workspace::viewport::state::SnapKind;
     let mut f = Fixture::new();
