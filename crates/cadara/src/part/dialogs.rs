@@ -216,8 +216,9 @@ impl PartWorkspace {
         } else {
             icara::pill_button("Close", Some(Message::Step(StepMessage::AcceptStep))).into()
         };
+        let hint = drafting.then(|| self.pick_hint(&step.operation)).flatten();
         // An always present wrapper keeps the fields' widget state when the reason clears.
-        let reason = iced::widget::container(blocker.filter(|r| !r.is_empty()).map(|reason| {
+        let reason = iced::widget::container(hint.map(|reason| {
             iced::widget::container(
                 iced::widget::text(reason)
                     .size(icara::theme::TEXT_SMALL)
@@ -552,65 +553,65 @@ impl PartWorkspace {
 
     /// Why the draft cannot be accepted yet besides invalid numbers, `None` when nothing blocks it.
     pub(crate) fn accept_blocker(&self, operation: &ModelingOperation) -> Option<String> {
-        let reason = match operation {
+        self.missing_field(operation)
+            .map(|field| field.hint(operation).into())
+    }
+
+    /// The first pick field the draft still needs filled before it can be accepted.
+    fn missing_field(&self, operation: &ModelingOperation) -> Option<PickField> {
+        let no_regions = |regions: &RegionSelection| matches!(regions, RegionSelection::Regions(list) if list.is_empty());
+        match operation {
             ModelingOperation::Extrude(e) => {
-                if e.faces.is_empty()
-                    && matches!(&e.regions, RegionSelection::Regions(list) if list.is_empty())
-                {
-                    "Pick the regions or faces to extrude."
+                if e.faces.is_empty() && no_regions(&e.regions) {
+                    Some(PickField::Profiles)
                 } else if self.end_face_pending && !matches!(e.extent, ExtrudeExtent::UpToFace(_)) {
-                    "Pick the face to extrude up to."
+                    Some(PickField::EndFace)
                 } else {
-                    return None;
+                    None
                 }
             }
             ModelingOperation::Fillet(f) if matches!(&f.target, FilletTarget::Edges(e) if e.is_empty()) => {
-                "Pick the edges to round, or faces for all their edges."
+                Some(PickField::Edges)
             }
             ModelingOperation::Chamfer(c) => {
                 let ChamferTarget::Edges(edges) = &c.target;
-                if edges.is_empty() {
-                    "Pick the edges to chamfer, or faces for all their edges."
-                } else {
-                    return None;
-                }
+                edges.is_empty().then_some(PickField::Edges)
             }
-            ModelingOperation::Hole(h) if h.centers.is_empty() => {
-                "Pick points for the hole centers."
-            }
+            ModelingOperation::Hole(h) if h.centers.is_empty() => Some(PickField::Centers),
             ModelingOperation::Sweep(sw) => {
-                if matches!(&sw.regions, RegionSelection::Regions(list) if list.is_empty()) {
-                    "Pick the regions to sweep."
+                if no_regions(&sw.regions) {
+                    Some(PickField::Profiles)
                 } else if sw.path.is_empty() {
-                    "Pick the path to sweep along."
+                    Some(PickField::Path)
                 } else {
-                    return None;
+                    None
                 }
             }
-            ModelingOperation::Loft(l) if l.sections.len() < 2 => {
-                "Pick a region in each of at least two sketches."
-            }
+            ModelingOperation::Loft(l) if l.sections.len() < 2 => Some(PickField::Sections),
             ModelingOperation::Pattern(p) => match p.source() {
-                PatternSource::Features(steps) if steps.is_empty() => {
-                    "Pick the features to pattern."
-                }
+                PatternSource::Features(steps) if steps.is_empty() => Some(PickField::Features),
                 PatternSource::Bodies { bodies, .. } if bodies.is_empty() => {
-                    "Pick the bodies to pattern."
+                    Some(PickField::Bodies)
                 }
-                _ => return None,
+                _ => None,
             },
             ModelingOperation::Revolve(r) => {
-                if matches!(&r.regions, RegionSelection::Regions(list) if list.is_empty()) {
-                    "Pick the regions to revolve."
+                if no_regions(&r.regions) {
+                    Some(PickField::Profiles)
                 } else if r.axis.is_none() {
-                    "Pick the axis to revolve around."
+                    Some(PickField::Axis)
                 } else {
-                    return None;
+                    None
                 }
             }
-            _ => return None,
-        };
-        Some(reason.into())
+            _ => None,
+        }
+    }
+
+    /// What a click picks now while the draft can't be accepted: the active field's picks, else the missing ones.
+    fn pick_hint(&self, operation: &ModelingOperation) -> Option<&'static str> {
+        let missing = self.missing_field(operation)?;
+        Some(self.active_field.unwrap_or(missing).hint(operation))
     }
 }
 

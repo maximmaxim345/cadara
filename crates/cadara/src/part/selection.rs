@@ -197,6 +197,39 @@ impl PickField {
         }
     }
 
+    /// The sentence asking for this field's picks.
+    pub const fn hint(self, operation: &ModelingOperation) -> &'static str {
+        match self {
+            Self::Profiles => match operation {
+                ModelingOperation::Extrude(_) => "Pick the regions or faces to extrude.",
+                ModelingOperation::Revolve(_) => "Pick the regions to revolve.",
+                _ => "Pick the regions to sweep.",
+            },
+            Self::EndFace => "Pick the face to extrude up to.",
+            Self::Edges => match operation {
+                ModelingOperation::Chamfer(_) => {
+                    "Pick the edges to chamfer, or faces for all their edges."
+                }
+                _ => "Pick the edges to round, or faces for all their edges.",
+            },
+            Self::Centers => "Pick points for the hole centers.",
+            Self::Path => "Pick the path to sweep along.",
+            Self::Sections => "Pick a region in each of at least two sketches.",
+            Self::Features => "Pick the features to pattern.",
+            Self::Bodies => "Pick the bodies to pattern.",
+            Self::Axis => match operation {
+                ModelingOperation::Pattern(Pattern::Linear { .. }) => {
+                    "Pick the direction to pattern along."
+                }
+                ModelingOperation::Pattern(_) => "Pick the axis to pattern around.",
+                _ => "Pick the axis to revolve around.",
+            },
+            Self::Plane => "Pick the plane.",
+            Self::OpenFaces => "Pick the faces to remove.",
+            Self::MoveBody => "Pick a face of the body to move.",
+        }
+    }
+
     /// The field a new draft of this operation starts picking into.
     pub const fn first(operation: &ModelingOperation) -> Option<Self> {
         match operation {
