@@ -380,11 +380,11 @@ Making a change:
 Tests guarding it, each record changed only with a reason in the commit
 message:
 
-- `crates/cadara/tests/baselines.rs`: the two user test files and tester
-  B's hinge project (`tests/data/baselines/`) read as Import reads them and
-  build every step of every part (error, warnings, bodies, solids, faces,
-  edges, vertices, volume, bounds) and every assembly's placements and joint
-  errors as recorded.
+- `crates/cadara/tests/baselines.rs`: the two user test files, tester B's
+  hinge project and tester A's final project (`tests/data/baselines/`) read
+  as Import reads them and build every step of every part (error, warnings,
+  bodies, solids, faces, edges, vertices, volume, bounds) and every
+  assembly's placements and joint errors as recorded.
 - `crates/cadara/tests/every_change.rs`: a log using every variant of every
   enum the stored changes reach decodes and replays to its recorded state.
   Lines are only added, so a field without a default fails to read it, and

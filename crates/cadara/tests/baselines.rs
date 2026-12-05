@@ -261,3 +261,8 @@ fn drybox_1_builds_as_recorded() {
 fn tester_b_parts_and_hinge_build_as_recorded() {
     check("tester-b");
 }
+
+#[test]
+fn tester_a_parts_build_as_recorded() {
+    check("tester-a");
+}
