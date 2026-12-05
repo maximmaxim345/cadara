@@ -71,7 +71,8 @@ Builds on: the CRDT log of the `project` crate, attachments
   `uuid`, `branch`, `lamport_clock`, `log`.
 - The format version bumps for any change to the prefix, the compression, the
   encoding, the body, `LogEntry`, `LogPayload` or `Change`. It is `1` at 0.1
-  and stays `1` until then, however often this branch changes the format.
+  and stays `1` until then, though from the user test build of 2026-11-30
+  on a change needs a migration and a bump (section 11).
 - A module's version is `Module::version() -> u32`, kept in the
   `ModuleRegistry`. It bumps for any change to the serialized form of its
   `PersistentData::Args`, `PersistentUserData::Args` or `Draft` (additions
@@ -89,8 +90,9 @@ Builds on: the CRDT log of the `project` crate, attachments
 - Encoding and decoding move into `project` (`Project::to_bytes`,
   `Project::from_bytes` with the registry), since the migration and a future
   sync layer need the same code. `ui::files` keeps storage and the archive.
-- Projects from before this branch stop opening: no conversion script, no
-  compatibility code before 0.1 (owner).
+- Projects from before the user test build of 2026-11-30 may stop opening:
+  no conversion script for them (owner). Projects from that build on keep
+  opening (section 11).
 
 ## 3. Migration after 0.1 (plan, nothing to build)
 
@@ -332,6 +334,67 @@ deterministic across native and wasm. No format change.
   change. Not guaranteed: a browser or system that ends the process
   outright, and browsers that drop transactions still open when a page
   unloads.
+
+## 11. What the compatibility promise covers
+
+A project saved by the user test build of 2026-11-30 (8a68e48ac) or later
+opens and builds in every later version, and a pick that may have changed
+warns, never moves silently. The file holds changes, not results, so the
+promise covers more than the bytes:
+
+- How a change applies: replay runs today's `DataSection::apply` on every
+  stored change, the sketch's `Sketch::apply_change` and its cascades
+  included. Changing what a stored change does changes saved projects.
+- How the walk builds a step from its stored inputs.
+- Topological names: `TopoName`, `NameTag` and the rule numbering names
+  among equal parents. A change to how a name is built is a format change
+  even when the JSON still parses, since old names then resolve to another
+  subshape or to none.
+- The camera of `SavedView`: yaw, pitch and roll turn as `Camera::front`
+  does, and `distance` is the perspective distance at `camera::FOV` that
+  shows as much as the orthographic view.
+- Numbers: a value written reads back bit for bit, which `serde_json`
+  does only with its `float_roundtrip` feature.
+
+Outside the promise: `draft.recovery` (a kept draft that no longer reads
+is reported and dropped, the project still opens), `.library/state.json`
+(section 9) and session and shared data, which are never saved.
+
+Making a change:
+
+- Additive: a new field with `#[serde(default)]` or as an `Option`, or a
+  new enum variant, where the default keeps old changes applying as
+  before. Renaming or removing a field or a variant breaks old files.
+- Anything else comes with a migration (section 3): a container change
+  (prefix, compression, body, `LogEntry`, `LogPayload`, `Change`) bumps
+  `FORMAT_VERSION` in `crates/project/src/format.rs`, a change to a
+  module's arguments or to what they mean bumps its `Module::version()`.
+  Neither version reaches a deserializer yet (`format::decode` and
+  `ModuleRegistry::check_versions` only refuse newer files), so the first
+  migration adds that.
+- A change of meaning without a version bump keeps every recorded result
+  below, or warns with Pick again where a pick may differ.
+
+Tests guarding it, each record changed only with a reason in the commit
+message:
+
+- `crates/cadara/tests/baselines.rs`: the two user test files and tester
+  B's hinge project (`tests/data/baselines/`) read as Import reads them and
+  build every step of every part (error, warnings, bodies, solids, faces,
+  edges, vertices, volume, bounds) and every assembly's placements and joint
+  errors as recorded.
+- `crates/cadara/tests/every_change.rs`: a log using every variant of every
+  enum the stored changes reach decodes and replays to its recorded state.
+  Lines are only added, so a field without a default fails to read it, and
+  a new variant fails until `CADARA_RECORD=1` adds a line using it.
+- `crates/modeling-module/tests/saved_defaults.rs`: fields added after
+  that build and before the every-change log read as recorded when a saved
+  change leaves them out.
+- `crates/project/tests/float_round_trip.rs`: numbers read back bit for
+  bit.
+- `crates/modeling-module/tests/old_names.rs` and
+  `crates/modeling-workspace/tests/twin_selection.rs`: names saved before
+  twins had their own still resolve as they did.
 
 ## Branches and history: what the format needs now
 

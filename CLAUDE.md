@@ -1430,6 +1430,9 @@ Provides Rust access to OpenCASCADE B-Rep kernel:
   transaction's `Args`, `PersistentData`, `PersistentUserData`, the
   `.cadara` export) is additive with a default, or comes with a migration
   and a `FORMAT_VERSION` bump (`crates/project/src/format.rs`)
+- How changes apply, topological names and the camera convention belong to
+  the format too (`docs/specs/saved-format.md` section 11, which lists the
+  tests guarding it)
 
 ### Working with OpenCASCADE
 
