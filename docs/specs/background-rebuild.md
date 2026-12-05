@@ -79,7 +79,9 @@ Nothing new is saved. Both caches live in memory for the session:
 - Drawing never builds or waits for a build: it reads the model on screen or
   the model last built, and a debug build asserts that (`NoBuildsHere`). On
   the web nothing on the page walks while the worker runs. Export reads
-  the models built away too, natively after waiting up to 1 s for one.
+  the models built away too, natively after waiting up to 1 s for one
+  (`ModelCache::built_soon`), and refuses a model not built yet ("The
+  model is still building. Export again once it shows.").
 - A part's build prepares the triangulation of its model and its preview on
   its own thread before anyone can take it, and an assembly uses those of
   its parts, so drawing only reads the triangles.

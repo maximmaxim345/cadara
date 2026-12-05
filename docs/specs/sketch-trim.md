@@ -1,0 +1,40 @@
+# Sketch Trim and Extend
+
+Scope: the Trim and Extend tools of the sketch's Modify group. How a
+trimmed line keeps its id and constraints is in `naming.md` section 11.
+
+## Trim
+
+- Trim acts only on the editable line, arc or circle under the cursor
+  (within the entity snap radius). Clicks on empty space do nothing.
+- Trim removes the piece between the crossings around the click (a circle
+  becomes an arc), keeps the id on the piece at the start and holds each
+  new end on the curve that cut it.
+- Construction curves cut and get trimmed too.
+- A line or arc crossing nothing, or a circle crossed at most once, is
+  deleted.
+- A removed end another curve still uses stays, held on the trimmed curve,
+  and a removed end hands its constraints and dimensions to the point it
+  was coincident with, else they go and a notice names the user ones
+  ("Trim removed Distance 12 mm", `sketch_edit::dropped`), in the same undo
+  step.
+- A trimmed line whose removed end held its direction keeps it as
+  Horizontal or Vertical, when that takes freedom
+  (`sketch_solve::taking_freedom`).
+- While Trim is armed the piece a click removes draws in `DANGER`.
+
+## Extend
+
+- Extend acts only on the editable line, arc or circle under the cursor
+  (within the entity snap radius). Clicks on empty space do nothing.
+- It moves the nearer end of the line or arc along its line or circle to
+  the first curve it meets.
+- While Extend is armed the piece a click adds draws like a drawing
+  preview (`sketch_mode::edit_preview`).
+
+## Patterns and polygons
+
+- Trimming or extending a pattern copy does nothing
+  (`sketch-patterns.md`).
+- Trim and Extend skip a polygon's geometry with a notice naming Take
+  control (`sketch-polygons.md`).

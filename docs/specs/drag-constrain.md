@@ -65,8 +65,9 @@ offers Keep and Remove, and release stores only snaps held for 120 ms.
 
 ## 1. What a drag can add
 
-A drag runs the same inference as drawing, with the dragged point P as the
-point being placed. Every snap the drag shows is a constraint it adds.
+A drag (`viewport/point_drag.rs`) runs the same inference as drawing
+(`viewport/inference.rs`), with the dragged point P as the point being
+placed. Every snap the drag shows is a constraint it adds.
 There is no snap without a constraint any more.
 
 | Snap (in priority order) | Catch zone | Constraint |
@@ -97,7 +98,16 @@ There is no snap without a constraint any more.
   add `Tangent { curve, round }` (`rim_tangent`), touching from inside
   when both centers lie on the same side. A 3-point arc's start or end
   click or a center arc's start click on another arc's end, leaving along
-  that arc, adds `Tangent { other arc, arc }` (`end_tangent`).
+  that arc, adds `Tangent { other arc, arc }` (`end_tangent`). A circle's
+  rim click or an arc's third click on a point passes through it (Point on
+  curve of that point, never its own center). A center arc's end click
+  within a curve's or an axis's snap zone of where its circle crosses it
+  ends there, on it (Point on curve). Sketch axes and projected edges get
+  no such Tangent.
+- The glyph names what is stored: Point on curve for a curve or axis,
+  Coincident only for point on point. Hover computes the click's changes
+  (`ToolOutput::inferred` names the inferred ones), its glyphs follow the
+  cursor and the click commits exactly those.
 - At most one point snap (the first four rows) and one direction or
   tangent constraint per line or arc at P, the same limits drawing has.
   A point snap comes first: held direction and tangent snaps it
@@ -120,11 +130,12 @@ There is no snap without a constraint any more.
   sketch plus the constraints this drag already holds are offered. An
   implied one (Horizontal on a line that already is) or a conflicting one
   (Coincident with a point off the line of a Horizontal user line) shows no
-  snap and no glyph, the point just follows the cursor. The result is
+  snap and no glyph, the point just follows the cursor, and a refused
+  target gives way to the next one in range. The result is
   cached per candidate, so the trial solves run when the candidate changes,
   not every move.
-- Curve drags (Select, a press on a curve away from its points, past the
-  click travel) snap nothing, as in Fusion: dragging a whole line onto a
+- Curve drags (`viewport/curve_drag.rs`, Select, a press on a curve away
+  from its points, past the click travel) snap nothing, as in Fusion: dragging a whole line onto a
   point would snap two ends at once, and the user meant to move it. A line
   drag pulls both ends by the cursor's travel since the press. A rim drag
   pulls a point on the rim under the press by it, and faint pulls keep the
@@ -199,7 +210,7 @@ P. It is measured in logical pixels, so it means the same at every zoom.
   it snapped to instead of pulling that point along, and a line snapped
   Horizontal keeps its other end where it was.
 - Letting go: a tentative snap holds while the cursor stays within its
-  hold zone, the catch zone plus a margin: 3 px for pixel zones (13 px for
+  hold zone, the catch zone plus a margin (`HOLD_MARGIN_PX`): 3 px for pixel zones (13 px for
   points, 9 px for curves and axes), 1 degree for angle zones but never
   less than 3 px past the zone's width at the cursor, and for a dragged
   direction or tangent never past 13 px. 3 px is what a touchpad wiggles
@@ -228,13 +239,13 @@ P. It is measured in logical pixels, so it means the same at every zoom.
   go of while the cursor was already outside its catch zone (a jump of
   one frame) catches again as soon as the cursor is back in it.
 - Release stores only the tentative snaps whose catch zone the cursor is
-  in and that held for at least 120 ms (`inference.rs`), so a flick
+  in and that held for at least 120 ms (`SNAP_SETTLE` in `inference.rs`), so a flick
   through a snap stores nothing. A snap released in its hold margin is
   dropped, and P lands where the solve puts it for the cursor without it.
   That solve only drops snaps: it never adds one no frame showed. While the
   cursor is in a snap's hold margin, and for the first 120 ms a snap holds,
   its glyph beside the cursor and above P draws grey, as automatic glyphs
-  do.
+  do (`PointDrag::dropping`).
 - User constraints never break. Pulling against them, P slides along what
   they leave free (section 5) and the gap just grows.
 - Snaps and breaks are judged with the far end held still of every line
@@ -267,7 +278,8 @@ P. It is measured in logical pixels, so it means the same at every zoom.
   their geometry can follow a new radius (`sketch_solve::rim_turned`): the
   circle resizes and the points follow its rim. When the constraints hold
   the radius, the rim drag moves the circle and carries them like a center
-  drag. A 3-point circle drawn through a free triangle's corners then
+  drag, and one through a triangle with dimensioned sides breaks one Point
+  on curve past its hold. The carried geometry takes no snaps. A 3-point circle drawn through a free triangle's corners then
   carries the triangle when its center is dragged and deforms it when its
   rim is. Every other automatic attachment still breaks when pulled.
   Direction
@@ -307,8 +319,10 @@ Esc during a drag cancels it: the preview drops and nothing commits.
 Applying the same constraint with the Constrain tools keeps it: today's
 rule 17 path ("Already horizontal") finds the automatic equivalent through
 `has_equivalent` and commits `SetAutomatic { automatic: false }` instead,
-with the notice "Horizontal kept". Geometry first and constraint first both
-work. Clicking an automatic constraint's glyph selects it and shows Keep
+with the notice "Horizontal kept". So does applying one that automatic
+constraints only imply: a Symmetric of the other corner pair keeps the
+snapped one (`sketch_solve::implying_automatic`), the notice naming what
+it kept. Geometry first and constraint first both work. Clicking an automatic constraint's glyph selects it and shows Keep
 and Remove beside it (decided 2026-10-20, replacing the keep on click of
 2026-10-16), so coincident points and a point on the origin, which no
 second pick can reach, can be kept or removed. An automatic Coincident
@@ -398,7 +412,8 @@ Stored: the constraint keeps its kind (`Distance`, `PointLineDistance`,
 The stored `value` is written at creation and otherwise ignored. A driven
 dimension can't hold an expression.
 
-Making it driving: double-click (or `msg dim:<n>`) opens its value field.
+Making it driving: a press and release on its value (or `msg dim:<n>`)
+opens its value field.
 Committing a value tries the dimension as driving: if it now takes freedom
 (the user deleted what defined it) and the value is reachable, it commits
 `SetConstraintValue` plus `SetDriven { driven: false }` in one batch.
@@ -436,13 +451,16 @@ defines a sketch keeps today's red marking and converts nothing.
   moves nothing, as today.
 - Model vertices and edges snap with automatic projection, like Fusion's
   "Auto project edges on reference": every named vertex and edge of the
-  model shown, projected onto the sketch plane, the one nearest the plane
-  where projections overlap. Vertices rank after the sketch's own points,
+  model shown (`BuiltModel::projectable`, `ModelSnaps`), projected onto
+  the sketch plane, the one nearest the plane where projections overlap,
+  that lies on the sketch plane or that the view shows at the cursor, not
+  hidden behind a face or the slice. They snap in the same zones in
+  drawing and point drags. Vertices rank after the sketch's own points,
   midpoints and mirrors, then the midpoints of straight edges, edges after
   its curves and before the axes. Projections meeting at a model vertex
-  share one point. A
+  share one point (`resolve_projected_edges`). A
   release that stores a snap onto one stores just that vertex or edge as a
-  projection in the same undo step, which then holds still like any
+  projection (`SketchEntity::Projected`) in the same undo step, which then holds still like any
   projected geometry. A snap the drag lets go of stores nothing.
 
 ## 9. What this needs from `refactor/sketch-tools`

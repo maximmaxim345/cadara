@@ -23,7 +23,8 @@ frames (sketch.md).
    places the hole where the click lands and ends picking, so the handle
    shows. Picking again from the field, a click on a face
    moves the hole there, also onto another face. Clicking a point of a shown
-   sketch (a line end, a circle center, a point) adds a hole there, and
+   sketch (a line end, a circle center, a point) adds a hole there
+   (`Hole::points`, following the points), and
    each further point of the same sketch adds one more, a second click on a
    point takes its hole away. A point of another sketch, or a face click
    after sketch points, starts over with that pick. The picked points show
@@ -46,7 +47,11 @@ frames (sketch.md).
    drops them. A distance typed as an expression stays with its edge: when
    edge 1 is removed, edge 2's expression moves to "From edge 1", and the
    expression of a removed or replaced edge is dropped. Distances are above
-   0, so the center keeps its side of each edge.
+   0, so the center keeps its side of each edge (`held_center`). The edges
+   pick with the preview on and on the model before the hole, like
+   Fillet's Edges, and while the dialog is open they draw picked with a
+   line from each to the center (`ModelingViewportState::held_edges`,
+   `guide_lines`).
 4. Type: Simple, Counterbore or Countersink, as segment buttons.
    Counterbore adds "Counterbore diameter" and "Counterbore depth",
    Countersink adds "Countersink diameter" and "Countersink angle". A type
@@ -72,13 +77,17 @@ frames (sketch.md).
 6. Tip: Flat or Angle, shown for Distance, greyed for To face and All. A new hole
    starts with an
    Angle tip of 118 degrees, like Fusion's default drill point. Angle adds
-   "Tip angle", typed, and Flat ends the hole on a flat floor.
+   "Tip angle", typed, and Flat ends the hole on a flat floor. Switching
+   Type, Extent or Tip away and back keeps what the draft held
+   (`PartWorkspace::drafted_before`).
 7. The hole drills into the face, or against the sketch plane's normal.
-   Flip drills the other way.
+   Flip drills the other way, along the face normal (`Hole::drill`).
 8. Every number has its label and unit in the dialog. Diameter takes
    typing first, and Tab moves typing on to the next number like other
    steps. The drag handle and its value box sit on the number that takes
-   typing (or is typed into): an arrow across the hole for the diameters,
+   typing (or is typed into, `ToolPreview::number_handles`,
+   `ModelingViewportState::handle_number`), but not while Centers picks:
+   an arrow across the hole for the diameters,
    along its axis for the depths, and across the face from the edge for
    "From edge" distances. The value box names the number short where the
    dialog label is too long for it: "Bore", "Bore depth" and "Sink", and
@@ -113,7 +122,8 @@ frames (sketch.md).
 - "The hole's sketch is gone. Pick a face or other sketch points." and "The
   hole's sketch points are gone. Pick the points again." (Pick again on
   Centers) when none of its points is left.
-- "1 hole lost its sketch point." (or "2 holes lost their sketch points.")
+- A deleted sketch point loses only its hole, with a warning: "1 hole lost
+  its sketch point." (or "2 holes lost their sketch points.")
   with Pick again on Centers, when some of its points are gone: the step
   drills at the points that are left, like a Fillet that lost some of its
   edges.

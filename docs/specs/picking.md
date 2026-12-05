@@ -1,0 +1,205 @@
+# Picking and the selection feeding tools
+
+Scope: what a click or tap in the view picks, the pick list for
+overlapping picks, the Plane, Axis and End face fields, how the selection
+fills a tool's fields and how tools judge their fit. Selection in model
+mode and the Profiles field are in `sketch.md` section 7, box selection in
+`ux-core.md` section 1.7.
+
+## Faces, edges and sketches
+
+- Faces pick by ray-triangle, edges win within 12 px of their polyline
+  (20 px under touch density, which also grabs handles from 22 px).
+- On the face under the cursor the edge zone shrinks to a quarter of the
+  face's width when that is less, the width taken from its edge nearest
+  the cursor to the nearer of its own edges on the other side within the
+  zone and the nearest visible point of its boundary straight across the
+  cursor (the same edge on a round face, the other rim on a ring). So the
+  face wins in the middle half of a face up to four times the edge zone
+  wide, and an edge keeps its whole zone on the side of a wider face or
+  empty space.
+- Of edges drawn over each other (a hole's rims seen straight on) the one
+  nearest the camera picks.
+- While a plane cuts, edges whose faces all turn away from the camera lie
+  behind the cap: they neither draw nor pick.
+- Seams (where a cylinder or revolved face meets itself) are never drawn
+  or picked.
+- A mouse over a floating panel hovers nothing behind it, while drawing
+  tools hold their shape still.
+- A pick stands for one face or edge: the pieces a later step splits one
+  into share its name, and a click selects and highlights only the piece
+  it hit (`ModelingViewportState::pick_is`, name and fingerprint), so a
+  click on another piece adds it. Hover lights only the piece under the
+  cursor too.
+- Outside sketch mode, regions and curves of visible sketches are pickable
+  too, a curve within 5 px wins over the region it bounds, and the nearest
+  one under the cursor wins over a face it is not behind.
+- A sketch that sees through the model
+  (`ModelingViewportState::sees_through`) wins over every face: selecting
+  its Design tree row selects it in the view (`selected_sketch`) until a
+  face or edge click, a click on nothing or Esc, and every shown sketch
+  does while a field picks regions, curves, axes or sketch points. Such a
+  sketch draws its curves, and every region when selected, faded where the
+  model hides them.
+- Reference images never take viewport clicks (`reference-images.md`).
+- In plain selection the Design tree shows the steps that made the picked
+  faces, edges, regions and curves selected, and the Parts panel their
+  bodies.
+
+## Pick modes
+
+- The active selection field of a dialog sets `PickMode` (`Edges`,
+  `Faces`, `Regions`, ...) to restrict what clicks toggle, and a dialog
+  without one sets `Off`.
+- While `Edges` picks the nearest edge within the edge zone wins, a face
+  standing for its edges only where no edge is near or from the pick list.
+- While `Faces` picks the face under the cursor wins also inside its
+  edges' zones, so both rims and the face of a ring under 1 mm wide take
+  clicks.
+
+## In a sketch
+
+- The origin and the X and Y axes (`X_AXIS`, `Y_AXIS`, never stored) pick
+  like a point and lines for constraints and dimensions.
+- The origin takes a click within 10 px over a curve or a farther point,
+  but not over the rim of a circle or arc centered on it.
+- An axis takes it where no sketch point or curve lies within its snap
+  radius, so an edge crossing an axis takes the click.
+- While a dimension waits for its placement an axis takes the click only
+  within 2 px (10 px for a finger, a mouse keeps 2 px under touch density)
+  and when the dimension it makes takes freedom
+  (`constrain::placing_pick`), else the click places it. A curve or point
+  under a placing click joins the picks only when the dimension it makes
+  is complete, else the click places it, also on a picked curve.
+- Dimension and the Constrain tools pick model vertices and edges in the
+  snap zones of drawing (`constrain::model_pick`), after the sketch's own
+  geometry and the origin and before the axes, only those the armed
+  constraint takes, and like an axis only within that distance of a
+  placing click and when the dimension constrains. They hover and draw
+  like projected geometry. The constraint stores what it uses as a
+  projection in its undo step (`ModelingViewportState::model_picks`), and
+  a hover, Esc or a cancelled dimension store nothing. Select picks no
+  model geometry.
+- A drawn curve wins over a projected one under it (within 0.5 px of as
+  near, `sketch_mode::snap`) for Select, the Constrain tools and the
+  pattern dialog.
+- The rim of a circle or arc wins over its center (any center point on
+  that spot, also the origin) where the cursor is nearer the rim and more
+  than 5 px from the center (8 px for a finger), so the end arc of a small
+  slot still takes a click and the center dot always takes its own.
+
+## The pick list
+
+- A long press, held in place for 0.5 s (`gesture::LONG_PRESS`) off a drag
+  handle, or a right click opens the pick list when more than one thing
+  the pick mode takes lies under it: the edges near the cursor, the face in
+  front (in an Edges field standing for its edges) and in plain selection
+  its body, regions and curves of shown sketches and, while a Plane field
+  picks, every plane.
+- Hovering an entry shows it in the view, choosing it picks it like a click
+  (the body entry selects its Parts row), and the release of the held
+  press picks the entry it lands on, like Fusion, else nothing.
+- Entries that would read alike are numbered in list order ("Edge 2 of
+  Extrude 1").
+- A finger's list opens 56 px above the finger (else below, right or left
+  of it), a mouse's beside the cursor.
+- Sketch mode has no pick list.
+
+## Plane fields
+
+- The Plane field of Datum, Mirror and Image picks like the sketch plane
+  picker: the origin planes show and sit as XY, XZ and YZ buttons under
+  the field (the Sketch dialog has none, its origin planes pick in the
+  view), datum planes and flat faces pick too, the plane under the cursor
+  names itself and the held plane is tinted.
+- A face under the cursor wins over the origin planes, which pick only
+  where no face is hit and reach a quarter past a model around their
+  middle (`plane_pick::origin_quads`) so their rims pick beside it.
+- A datum competes by depth with faces and with an origin plane parallel
+  to it (the datum on a tie), wins over an origin plane crossing it, and
+  the pick list offers every plane under the cursor. Hidden datums never
+  pick in the view, while their Design tree rows do.
+- One pick fills the field and ends picking. A new Datum or Image opens
+  picking its plane unless the selection filled it.
+- A selected Datum row in the Design tree is the plane a new Sketch,
+  Datum or Image takes, and its suggestion bar starts with Sketch on it.
+  While a plane picks, a click on a Datum row picks that datum
+  (`PartWorkspace::picks_plane_row`).
+
+## Axis fields
+
+- The Axis field of Revolve and Pattern (Direction for a linear one) takes
+  a sketch line (construction lines too), a straight or circular edge, a
+  face (a flat face's normal through its center, a cylinder's or cone's
+  axis), a datum plane's normal or an origin axis, which show in the view
+  while it picks and sit as X, Y and Z buttons under it.
+- The axis under the cursor names itself, one pick fills the field and
+  ends picking, and Flip runs the axis the other way until another axis is
+  picked.
+- While the dialog is open its axis draws as a dashed line with an arrow
+  where it points.
+
+## Fields that take one pick
+
+- The End face field of a To face Extrude takes flat faces only, and a
+  click on a curved face says so in a notice.
+- The End face field of a To face Extrude and the Body field of Move
+  (`PickField::takes_one`) end picking once a pick fills them, also a pick
+  of what they hold, like Plane and Axis, so the preview their picking
+  hides shows again.
+- A draft undo or redo that empties such a field picks into it again, one
+  that fills it ends picking.
+
+## The selection seeds the tool
+
+- Opening a tool fills its pick fields from the selection
+  (`selection::Preselection`): each field in dialog order takes the picks
+  it can hold that no earlier field took, picks no field holds are
+  ignored.
+- Faces stand for their edges in Fillet and Chamfer (only the sharp ones
+  when a face has any), also when clicked while the Edges field picks (a
+  click on a face whose edges are all picked drops them), and a Fillet or
+  Chamfer keeps the size its open dialog shows when edges are picked into
+  it, like Fusion.
+- A selected Parts row stands for its body in Pattern (which then copies
+  Bodies) and Move, a selected Design tree row for its feature in
+  Pattern's Features (a press on the toolbar keeps the row selected, a
+  press elsewhere or Esc ends it).
+- Extrude takes selected regions over faces, and a sketch Mirror takes a
+  selected construction line as its mirror line.
+- The selection, the Parts row included, ends once the tool opens.
+- The dialog then picks into its first empty required field, else into its
+  first field when picking there keeps the preview (regions, sketch curves
+  and edges). Editing a step opens it the same way, the field showing what
+  it holds.
+- Finish and extrude picks the sketch's filled regions
+  (`Profile::filled_regions`), and an Extrude, Revolve or Sweep opened
+  without regions on a sketch nothing builds from yet picks its filled
+  region when it has exactly one. A region inside an odd number of hole
+  loops stays out and one inside an even number (an island in a hole) is
+  picked, so holes stay holes until clicked.
+- When the drawn curves alone close a region, pattern copies counted as
+  drawn, Finish and extrude picks only the regions lying in a filled region
+  of the drawn curves alone (`Profile::drawn_filled_regions`), so ribs
+  drawn on a projected edge or a circle drawn in a projected face extrude
+  alone and a rectangle drawn around a projected face extrudes whole. A
+  sketch whose drawn curves close nothing picks every filled region.
+- An Offset copy draws a wall beside its source
+  (`Profile::offset_filled_regions`, also for a tool opened by hand), as
+  `ux-core.md` section 3.2 describes.
+- A tool opened by hand reads the stored sketch, where projections have no
+  curves, so it never picks theirs.
+
+## Tool fits
+
+- Model tools judge their fit the same way (`tool_fit::ToolFit`):
+  `Complete` when the selection fills every field the tool needs,
+  `Partial` when the tool opens with some or none filled, `Invalid` only
+  when the document lacks what the tool needs (no body for Fillet, no
+  sketch or body for Extrude).
+- Invalid tools are greyed with the reason as their tip, and a tool with a
+  key names the key after its tip, or else after its name ("Line (L)").
+- A selection never greys a tool: picks no field takes are dropped, and
+  the tip says which.
+- A press on a greyed tool shows that reason under it for 3 s
+  (`icara::press_tip`).

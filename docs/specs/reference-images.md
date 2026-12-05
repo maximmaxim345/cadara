@@ -212,11 +212,12 @@ Dialog (draft and later edits):
   part of the draft, so Accept makes the whole dialog one undo entry.
 - Accept commits the step, Cancel removes a new image and leaves no history.
 
-Design panel: one row per image with its own glyph, an eye toggle (session
-`hidden_steps`, like sketches and datums), Edit, Rename, Delete, Roll back,
+Design panel: one row per image with its own glyph, an eye toggle (saved per user like sketches and datums,
+`SessionData::step_visibility`), Edit, Rename, Delete, Roll back,
 Reorder. Edit reopens the dialog.
 
-Picking: images never take viewport clicks outside calibration. A click on
+Picking: images never take viewport clicks outside calibration
+(`PickMode::Calibrate`), where clicks land on the image's plane. A click on
 an image picks the face or region behind it, so tracing and modeling work
 through the image. An image is selected from its row.
 

@@ -164,20 +164,21 @@ How it works:
 
 What the user sees:
 - While the build of the tab on screen runs longer than 0.3 s, a notice at
-  the bottom names the step it walks ("Building Shell 1"), or says
+  the bottom (`build_notice.rs`) names the step it walks ("Building Shell 1"), or says
   "Building the model" outside a walk. From 2 s on it counts the seconds
-  ("Building Shell 1, 4 s"), offers Stop, and says on a second line what
+  ("Building Shell 1, 4 s"), offers Stop (`msg build:stop`,
+  `ModelCache::stop`), and says on a second line what
   Stop does: "Stop leaves this step out until it or a step before it
   changes.", or outside a walk "Stop shows the model from before this
   change."
 - Another notice, such as "Press Cancel to discard the changes", shows
-  above the build notice for its time.
+  above the build notice for its time (`App::notice`).
 - Stop ends the build and builds again without the step it walked, which
   fails with "Building this step took too long, so it was stopped. It
   builds again once it or a step before it changes." The steps after it
   build on the model before it. The document, an open draft and its undo
-  history stay as they were. On the web Stop ends the worker and starts a
-  new one.
+  history stay as they were (`Halt`). On the web Stop ends the worker and
+  starts a new one.
 - A change made while a build runs waits for it, so after an undo the
   notice still names the step the running build walks until it ends or
   is stopped.
@@ -193,10 +194,12 @@ What the user sees:
   replaces the worker), so the next change builds at once and the notice
   never names a step of a closed draft.
 - On the web a build whose worker dies (a trap, out of memory) runs again
-  on a new worker. A step the worker died in twice fails with "This step
-  crashed the modeling kernel, so it was stopped. It builds again once it
+  on a new worker. A step the worker died in twice fails
+  (`Halt::Crashed`) with "This step crashed the modeling kernel, so it was
+  stopped. It builds again once it
   or a step before it changes."
-- A first build runs away from the page too, so a document whose saved
+- A first build runs away from the page too (natively after 1 s, an empty
+  model standing in), so a document whose saved
   steps never finish building opens, shows the notice and can be stopped.
   Until its model lands, the Parts panel and the tip of a greyed Export
   say "The model is building".

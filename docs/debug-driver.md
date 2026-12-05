@@ -1,8 +1,12 @@
-# Debug driver messages
+# Debug driver
+
+The app has a built-in automation driver so agents can verify GUI behavior
+without OS-level screen recording or accessibility permissions: launch the
+app, drive it, screenshot it and look at the screenshot. The lessons learned
+using it are in `CLAUDE.md`.
 
 `msg NAME` lines in a `CADARA_DEBUG_DRIVER` command file dispatch application
-messages by name. The protocol, a typical session and the lessons learned are
-in `CLAUDE.md`. See `debug_message` in `crates/cadara/src/debug_commands.rs`
+messages by name. See `debug_message` in `crates/cadara/src/debug_commands.rs`
 for the shell's messages, `run_debug_message` in
 `crates/cadara/src/part/debug.rs` for the Part workspace's and
 `debug_assembly_message` in `crates/cadara/src/assembly/debug.rs` for the
@@ -14,6 +18,88 @@ Only native builds with debug assertions (`cargo build -p cadara`) or the
 (`cargo build --release -p cadara --features debug-driver`) compile the
 driver. Other builds, the web builds included, ignore `CADARA_DEBUG_DRIVER`
 and `CADARA_BACKGROUND`.
+
+## Protocol
+
+Launch with `CADARA_DEBUG_DRIVER=<path>` pointing at a command file. Every
+20 ms tick the app reads the file, deletes it, and executes its lines in file
+order (lines after `ui*` or `key` lines wait a tick for their replay, and
+`shot`, `dump` and `meshdump` wait a tick after other lines, so they see
+those lines drawn):
+
+- `move X Y` / `press` / `release` / `rpress` / `rrelease`: synthetic mouse
+  events in window-logical coordinates, injected through the same pipeline as
+  real input. These reach only the viewport, never iced widgets, and count
+  as the last pointer input like `touch` does.
+- `uimove X Y` / `uipress` / `uirelease` / `uirpress` / `uirrelease` /
+  `uiscroll DY`: synthetic mouse events replayed into the whole widget
+  tree, so real buttons, pills, text inputs, and context menus are clickable
+  (use these to test UI controls end to end).
+- `key NAME [cmd|ctrl|shift]...`: key press (`Escape`, `Delete`,
+  `Backspace`, `Enter`, or a character, e.g. `key f`) replayed into the
+  whole widget tree, then to the app's shortcuts when no widget captured it.
+- `hold [cmd|ctrl|shift]...`: holds these modifiers for the viewport and
+  the widget tree until the next `hold` (`hold` alone lets go), so a
+  `press`, `move` or `release` runs with them held.
+- `scroll DY`: wheel scroll (zoom).
+- `pixelscroll DX DY [ctrl|shift]`: pixel scroll in physical pixels, as
+  a touchpad sends, with the modifiers held for it.
+- `touch ID down|move|up|lost [X Y]`: synthetic fingers in window-logical
+  coordinates, viewport only like `press`. `uitouch` takes the same
+  arguments and replays into the whole widget tree (see Touch below).
+- `pinch M` (macOS): a native touchpad pinch of magnification M.
+- `resize W H`: resize the window to W x H logical pixels.
+- `shot PATH`: write a screenshot as raw RGBA (`u32le width, u32le height,
+  pixels`), taken via `iced::window::screenshot`.
+- `dump`: log the data of the tab on screen and its kind, pick and
+  selection state (`active_field`, `pick_mode`, selection count) and the
+  open draft's undo and redo depth at ERROR level.
+- `meshdump`: log the pickable faces and edges of the current document, and
+  the unnamed edges it draws but never picks, at ERROR level.
+- `msg NAME`: dispatch an application message by name, listed by area
+  below.
+
+Write commands atomically (write to a temp file, then `mv` onto the command
+path), then poll until the file disappears plus about 0.3 s for the tick to
+apply.
+
+## A typical session
+
+The app starts on the Projects page and autosaves every opened project into
+its folder in the projects root (`<name>/project.log`). Point
+`CADARA_PROJECTS_DIR` at a scratch folder so debug sessions never write into
+the user's `~/CADara`. An empty projects folder starts with the example
+project `Examples` (`ui::example`, `docs/specs/projects.md`), so a fresh
+scratch folder lists one project. `msg save` forces pending changes to disk. Set
+`CADARA_BACKGROUND=1` alongside the driver to keep the window hidden, so the
+app never takes focus from the user. It still renders, `shot` still
+captures real pixels, and all driver input still works.
+
+```bash
+S=/tmp/cadara-debug
+mkdir -p "$S/projects"
+cargo build -p cadara
+CADARA_DEBUG_DRIVER="$S/cmds" CADARA_PROJECTS_DIR="$S/projects" CADARA_BACKGROUND=1 ./target/debug/cadara &
+sleep 4
+printf 'msg newproject:Personal\nmsg newdoc\n' > "$S/c.tmp" && mv "$S/c.tmp" "$S/cmds"
+sleep 0.6
+printf 'msg add:sketch\nmsg plane:xy\nmsg tool:rect\n' > "$S/c.tmp" && mv "$S/c.tmp" "$S/cmds"
+sleep 0.6
+printf 'move 450 350\npress\nrelease\n' > "$S/c.tmp" && mv "$S/c.tmp" "$S/cmds"
+sleep 0.6
+printf 'move 600 450\npress\nrelease\n' > "$S/c.tmp" && mv "$S/c.tmp" "$S/cmds"
+sleep 0.6
+printf 'shot %s/shot.raw\n' "$S" > "$S/c.tmp" && mv "$S/c.tmp" "$S/cmds"
+```
+
+`msg newdoc` creates and opens a Part, `msg newassembly` an Assembly.
+Sketches are drafts: `msg add:sketch` asks for a plane, and `msg finish`
+accepts the sketch and leaves sketch editing, so draw before it. The
+rectangle tool takes two clicks (or one drag), one per corner.
+
+Convert the raw screenshot to PNG with stdlib-only Python (read `w` and `h`
+from the 8-byte header, wrap rows with filter byte 0, zlib-compress into a
+minimal IHDR, IDAT, IEND PNG), then read the PNG to inspect the UI state.
 
 ## General
 
@@ -190,7 +276,7 @@ Value handles: a previewed Extrude (Distance or Symmetric), Revolve, Fillet,
 Chamfer or Shell shows a drag handle on its number (an arrow, or a knob on
 the Revolve arc). `dump` logs the label and value its box shows and its `grab` point: drag it
 with `move`/`press`/`move`/`release` split over several command files. Drags
-snap to steps by the distance dragged, the value and zoom (see `CLAUDE.md`), Shift drags freely. The
+snap to steps by the distance dragged, the value and zoom (see `docs/specs/ux-core.md` section 2.5), Shift drags freely. The
 same line names the handle on the selection (`Selection(Extrude)` or
 `Selection(Edge)`) with its anchor and step while no draft is open.
 `dump` logs where the value box sits and whether it is typed into

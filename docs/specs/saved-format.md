@@ -228,22 +228,27 @@ step would revert it.
   perspective is chosen (`face_view`, added later the same way, left out
   when false). Opening
   a document restores it instead of the iso fit, zoomed out in a view of a
-  narrower shape than `window` until it shows as much across, never in.
+  narrower shape than `window` until it shows as much across, never in
+  (`ModelingViewportState::restore_view`).
   In a narrower or shorter view a scene larger than the view stays as it
-  shows, any other reaching under a panel or out of the view is panned
-  into the area the panels leave free, or
-  framed there when it doesn't fit at that zoom. Until the user moves the
+  shows, any other reaching under a panel, the suggestion bar or out of
+  the view is panned into the area the panels and the suggestion bar leave
+  free, or framed there when it doesn't fit at that zoom
+  (`view_frame::restore_view`). Until the user moves the
   camera or another framing does, leaving the document saves nothing, so
   `window` stays the size the view was chosen in. The
   projection the user chose is saved, not the orthographic view sketch mode
-  forces, and a face view opens orthographic until the next orbit.
+  forces, and in sketch mode the view from before the sketch. A face view
+  opens orthographic until the next orbit. An assembly saves its camera per
+  user the same way.
 - Not in undo: Ctrl+Z must never undo a camera save. A new payload
   `LogPayload::UserState(Vec<Change>)` carries only `UserTransaction`s, the
   resolver keeps it always active and it neither takes undo nor clears redo.
   `Project::apply_user_state(cb)` writes it. A `UserTransaction` inside
   `Changes` stays undoable with the changes around it.
 - Written when a document tab is left (switching tabs, closing it, closing
-  the app), only if the view changed since the last save. Never per frame:
+  the app), only if the view changed since the last save
+  (`view_frame::save_view`). Never per frame:
   each save stays in the history forever. A crash loses the last view.
 - `UserState` entries are not edits: `document_edit_times` and the future
   history list skip them.
@@ -267,15 +272,17 @@ step would revert it.
   record in the browser build). Same prefix, format and module versions and
   compression. Body: `modules` and one entry per document with an open
   draft, holding the serialized `Draft` with `history` and `redo` each
-  capped to the newest 50 checkpoints.
+  capped to the newest 50 checkpoints. An open Assembly draft (Insert,
+  Move, Joint) is kept and guarded by `draft.opening` like a step draft.
 - It exists only while some document of the project has an open draft. It
   is written on the autosave timing when a draft changes, kept on quit and
   when a tab closes, and loses an entry on that draft's Accept (Finish for
   a sketch) or Cancel (the file goes with the last one).
 - On open the draft comes back as session data, never as a log entry, and
-  its dialog reopens silently (no notice, owner). Its Cancel discards it. A
-  kept draft shows a small marker on its document in the Projects page and
-  the tab bar, which reads only the entry list of the file.
+  its dialog reopens silently (no notice, owner). Only Accept (Finish for a
+  sketch) or Cancel end a draft. A kept draft shows a pencil mark on its
+  document in the Projects page, on its project card and in the tab bar,
+  which reads only the entry list of the file.
 - `draft.opening` next to it (a record in the browser build) holds a JSON
   array of the data ids whose draft preview is guarded. Showing a draft
   adds it, and the first frame that drew a build with its preview removes

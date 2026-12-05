@@ -210,7 +210,7 @@ Toolbar: a `Pattern` group between Modify and Constrain with `Mirror`,
 - One dialog with a `Type` segment, like the `Pattern` step dialog. Each
   toolbar button opens it on its type, switching type keeps the curves. It
   takes the Sketch dialog's place while open and gives it back on Accept or
-  Cancel.
+  Cancel. Opening it ends the drawing tool.
 - Editing a stored pattern keeps its type, as in Fusion, since its copies
   derive from it: the dialog shows the type as text in place of the segment,
   and the toolbar buttons of the other types are greyed while it is open.
@@ -222,16 +222,19 @@ Toolbar: a `Pattern` group between Modify and Constrain with `Mirror`,
 - Picking follows the selection field rules: clicks go to the active field.
   Curves toggle, the line and center fields hold one pick. Invalid picks are
   ignored and the prompt blinks: copies and projected edges as curves (a
-  notice saying to draw curves over a projected edge), the
-  pattern's own curves or any copy as line or center. A curve drawn on a
-  projected edge takes a click on them, the projection a click beside it. A center click on a
+  notice saying to draw curves over a projected edge, and a click on a
+  copy says so in a notice too), the pattern's own curves or any copy as
+  line or center. A curve drawn on a projected edge takes a click on them,
+  also in a region click (`Profile::tracing`), the projection a click
+  beside it. A center click on a
   point of the pattern's own curves takes another point on the same spot
   instead, so a circle centered on a projected corner turns about the corner
   (`SketchPattern::center_pick`).
 - `Curves` takes several curve sets (a slot and a hole, several circles),
   all copied by the same transform.
-- A click inside a closed region of the sketch, away from its curves, picks
-  the region while `Curves` is active, like picking a profile in Fusion: it
+- A click inside a closed region of the sketch, away from its curves, also
+  near the origin or an axis, picks the region while `Curves` is active
+  (`SketchPattern::toggle_region`), like picking a profile in Fusion: it
   adds every curve bounding the region (its holes included) that the
   pattern may copy, a curve drawn on a projected edge in its place. Once
   the pattern copies each of them, the click removes
@@ -284,7 +287,8 @@ In the sketch:
   of copies of one pattern offers `Edit pattern` (`Edit offset` for an
   offset) in the suggestion bar, and neither Delete nor Construction. A
   selection of sources no other pattern copies offers it first too, and a
-  double-click (Select tool) on a copy or such a source opens the dialog.
+  double-click (Select tool) on a copy or such a source opens the dialog
+  (`Sketch::pattern_owning`).
 - The DOF line needs no change: copies add no freedom.
 
 ## Out of scope

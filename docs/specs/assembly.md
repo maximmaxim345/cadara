@@ -134,11 +134,12 @@ Moving a part later:
 
 Handles on a selected part:
 - A selected part shows its handles without a dialog, while no dialog, field, menu, Measure or Section is open.
-- A free part shows the manipulator of the Move draft, at the same place. The first travel of a handle opens the Move draft with the drag's value as its opening state, and the dialog stays open after the release.
-- A part placed by one joint shows only what the joint leaves free: a turn arc with a knob for a Revolute, an arrow for a Slider, both for a Cylindrical. A drag stores the joint's Angle or Offset as in section 7.
-- A grounded part and a part held by its joints show no handles and a lock mark, whose tip names what holds the part.
-- At touch density the handles draw one and a half times as large and grab within 44 px.
-- `Move` is a tool in the Assemble group and the tool gallery, after `Joint`. For a held part it is greyed and its tip names what holds the part.
+- A free part shows the manipulator of the Move draft, at the same place, the middle of the part's box. Its rings and typed Rotate values turn the part about that point, also in the Move and Insert drafts. The first travel of a handle opens the Move draft with the drag's value as its opening state, and the dialog stays open after the release.
+- Manipulator drags snap their travel (1 mm, 15 degrees), so a drag released back at the stored placement drops the draft and keeps the selection, like the Part's selection handles. Esc during the drag closes the draft it opened and selects the part again, else puts the part back where the drag found it.
+- A part placed by one joint shows only what the joint leaves free (`viewport/joint_handle.rs`): an `ACCENT` turn arc with a knob about the joint axis for a Revolute, an arrow along it for a Slider, both for a Cylindrical. A drag on one stores only its Angle or Offset as in section 7, as one undo step, and nothing under a hovered or dragged handle hovers.
+- A grounded part and a part held by its joints show no handles and a lock mark, whose tip names what holds the part (`AssemblyWorkspace::move_blocker`), and a part whose group a drag moves shows none.
+- At touch density these handles, the lock mark and the manipulator (`Manipulator::touch_sized`) draw one and a half times as large and take fingers within 22 px of their lines.
+- `Move` is a tool in the Assemble group and the tool gallery, after `Joint`, offered only while the part is free (`BuiltAssembly::freedom`). Otherwise it is greyed and its tip names what holds the part (the joint, the grounding, or a part with no design yet), which M on such a part shows as a notice.
 - A Parts row reads `free` for a part no joint or grounding holds.
 
 ## 3. Joints
@@ -163,6 +164,7 @@ Flow (tool first):
    snap point is filled. A small triad preview shows the joint's Z axis (face
    normal or circle axis).
 3. Click: the snap fills the first field, the second field becomes active.
+   The parts hold still while a snap field picks.
 4. Hover and click on a different part: fills the second field. While it
    picks, the part of the first snap neither hovers nor takes the click when
    the assembly shows another part. The first
@@ -186,6 +188,9 @@ Rules:
 - Picks on the same part for both fields: the click is refused with the
   notice "Both snaps would be on Leaf. Pick this one on another part." Two
   instances of one document are different parts.
+- An edge or vertex snap names the face it sits on, and `Use the other
+  face` puts it on the other face along its edge. An edge picked from the
+  front face of the usual view takes the front face.
 - Clicking a filled field clears it and makes it active. Esc clears the active
   field, a second Esc cancels the draft unless it has changes.
 - A joint that conflicts with existing joints (cannot be satisfied): the
@@ -196,7 +201,29 @@ Rules:
 - A joint between parts other joints already hold closes a loop: the motion
   it leaves free follows those joints, so `Angle` of a turning joint and
   `Offset` of a sliding one are greyed, their tooltip saying the other joints
-  set them, and typing and Tab skip them.
+  set them (`AssemblyWorkspace::idle_reason`), and typing and Tab skip them.
+- A new joint is named after its type ("Revolute 1"), and a joint the user
+  never renamed takes the new type's name when its type changes, also
+  while editing it.
+- A new second snap sets the axis to Y for edge and vertex snaps, Z
+  otherwise, unless the axis was chosen. Switching the axis carries the
+  offset over to the new axis.
+- The axis line goes through Snap 2 moved by the joint's offset, in the
+  dialog and on a Joints row hover. The chip of the part the build moves
+  says "moves", and that part is outlined in `ACCENT`.
+- A value box beside the Offset arrow's tip (`assembly/offset_box.rs`,
+  `AssemblyWorkspace::offset_handle`) reads the Offset with its sign, live
+  while the arrow drags, and takes typing like a step's value box: a click
+  opens it, a digit typed while Offset takes typing types into it, Enter or
+  a press outside keeps the value, Esc puts it back. It keeps clear of the
+  panels framing counts and the floating buttons (`view_frame::box_covers`),
+  on the arrow's other side or the nearest clear spot, and takes the
+  arrow's side clear of the moved part when one is.
+- The Insert, Move and Joint dialogs' first number takes typing as they
+  open, like a step dialog's. Tab in a number keeps the value and moves
+  typing to the next number (outlined in `ACCENT`), so letters are
+  shortcuts again and a digit types into that number. Enter keeps a typed
+  value with the dialog open, Enter with nothing typed accepts it.
 - Once both snaps are picked and no field picks, an arrow on the joint axis
   at the moving part points the way a positive `Offset` moves that part, for
   every kind. It starts past the snap triads and the turn arc, a plus sits
@@ -249,7 +276,9 @@ Design timeline rows (same rail, states and actions as design-panel.md):
 - Reorder rule: a joint cannot move above either of its insert rows.
 
 Parts panel rows for inserts (projects.md unified documents): cube with link
-badge, name `<Document> N` when inserted more than once ("Bolt 1", "Bolt 2"),
+badge, an instance not renamed showing its source's name, numbered from
+its second placement ("Bolt", "Bolt 2", "Untitled 1 (2)"), which it keeps
+when others go, like Fusion,
 secondary text "from Bolt", pin when grounded, eye. Right side shows `●` in
 `DANGER` when the part is involved in a failing joint, its tooltip naming
 each failed joint on it and why ("Revolute 1 failed: ...").
@@ -286,7 +315,8 @@ rows are drag sources for Path B. Collapses after a drop.
 ## 7. Dragging parts
 
 Like Fusion, a part drags along the motion its joints leave it, and the
-drag edits the assembly in place. This replaces the Alt-drag of section 2
+drag edits the assembly in place (`viewport/part_drag.rs`,
+`assembly/drag.rs`). This replaces the Alt-drag of section 2
 and decision 3 below, as `joint-alignment.md` section 6 decided.
 
 When: no dialog is open (Insert, Move, Joint, Measure, Section, the
@@ -333,9 +363,9 @@ turns, the group's other parts drag the group.
 - Without limits a Slider slides without end and a Revolute turns past
   full turns (the angle keeps its value, 400 degrees stays 400). A joint
   with limits stops the drag at them, see section 9.
-- While dragging, the session previews the part and what follows it, and
-  nothing reaches the log. Release commits one undo step, named like the
-  joint or instance edit. A drag that ends on the values it started from
+- While dragging, the session previews the part and what follows it
+  (`AssemblySession::drag`), and nothing reaches the log. Release commits
+  one undo step, named like the joint or instance edit. A drag that ends on the values it started from
   stores nothing.
 - The view shows the joint axis as in the Joint dialog (dashed `ACCENT`
   line, turn arc, slide arrows) and a label beside the cursor with the
@@ -359,7 +389,7 @@ won't move.
 
 ## 8. Dragging documents from Projects onto an assembly
 
-Fusion drags a design from its Data Panel into the canvas,
+Code: `crates/cadara/src/place_drop.rs`. Fusion drags a design from its Data Panel into the canvas,
 the drop places it there and Move opens. CADara keeps its documents on
 the Projects page, so the drag starts there and lands on an Assembly
 through the tab strip, which sits above both pages on Wide and Medium.
@@ -391,7 +421,7 @@ page outside its folders) does nothing. Esc cancels the drag on either
 page, and so does a lost finger.
 
 Under the cursor: the part's origin sits on the ground plane (world XY)
-where the cursor ray meets it, rounded to the 0.01 mm the Position fields
+where the cursor ray meets it (`ground_point`), rounded to the 0.01 mm the Position fields
 show. Insert places a part by its origin too, so a part keeps the height
 it was modeled at, and the drop needs no build of the part, so a part
 still building lands under the cursor as well. When the ray runs along
@@ -508,7 +538,7 @@ limit it reached ("Angle 110° (maximum)").
 Drawing: while the Joint dialog is open, while a Joints row is hovered and
 while a part drag or a joint handle drag turns or slides the part, the
 joint axis shows its limits where the part the joint holds still sets
-them, so they stay still while the part moves:
+them (`Joint::motion_frame`), so they stay still while the part moves:
 - Turning: an arc around the axis from the Minimum to the Maximum, outside
   the turn arrow (and outside the turn knob's arc during a drag), with a
   tick across it at each limit, and a line from the axis at the current

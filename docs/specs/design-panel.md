@@ -119,6 +119,18 @@ No outline, no rounded box, no pill around rows.
 - Click toggles visibility only. It never selects the row, never starts a drag,
   never creates an undo entry.
 - Rolled-back rows keep the eye but it is `DISABLED_INK` and inert.
+- A sketch hides once a built step builds from its regions or curves
+  (Extrude, Revolve, Sweep profile and path, Loft sections), like in
+  Fusion. Its eye shows it again and that choice sticks, also when another
+  step uses it later. Hiding it again returns it to that default.
+- A step dialog shows the sketches it reads while it is open without
+  opening their eye, and rolling back above the using step shows the
+  sketch.
+- What the user showed or hid (steps, parts, assembly instances) is saved
+  per user in the document's `PersistentUserData`, outside undo like the
+  camera (`saved-format.md` section 6), and copied into the session
+  (`SessionData::step_visibility`, `hidden_parts`,
+  `AssemblySession::hidden`) when the document opens.
 
 ## Interaction rules
 
@@ -190,26 +202,28 @@ Drafts and the panel:
 Suppress takes a step out of the model without deleting it (Fusion and
 Onshape convention).
 
-- The row menu offers `Suppress`, and `Unsuppress` on a suppressed step. It
-  acts on the selected row.
-- Suppression is part of the design: a flag on the step in the document's
+- The row menu offers `Suppress`, and `Unsuppress` on a suppressed step
+  (`StepMessage::Suppress`). It acts on the selected row.
+- Suppression is part of the design: a flag on the step
+  (`Step::suppressed`, `ModelingTransaction::Suppress`) in the document's
   `PersistentData`, saved with the project, one undo step per toggle
   ("Suppress" or "Unsuppress"), named in the Undo and Redo tips ("Undo
   suppressing Extrude 1") and the two finger undo notice.
 - The walk skips a suppressed step. Later steps that read its geometry fail
   as after a Delete of it (warnings, Pick again), with an error naming it
-  ("Sketch 1 is suppressed."), and build again on Unsuppress with their
-  references intact, unless an edit meanwhile picked their inputs again.
+  ("Sketch 1 is suppressed.", `StepError::suppressed`), and build again on
+  Unsuppress with their references intact, unless an edit meanwhile picked
+  their inputs again.
 - The row stays at its place in the timeline, drawn in `DISABLED_INK` with
   its name struck through, also when rolled back. It keeps hover, select,
   rename, reorder, roll back and delete. It has no eye and no error badge.
 - A suppressed sketch, datum or image draws nothing in the view, like a
   hidden one, and a new step never binds to a suppressed sketch. A sketch
-  used only by suppressed steps shows by default, and a new Extrude or
-  Revolve picks its only region.
+  used only by suppressed steps shows by default, and a new Extrude,
+  Revolve or Sweep picks its only region (`seed_only_region`).
 - A new step never takes the part number of a suppressed body. A new
-  Extrude picks its mode as if suppressed bodies were missing, an edited one
-  counts them, so a cut stays a cut after Unsuppress.
+  Extrude picks its mode as if suppressed bodies were missing
+  (`Draft::body_before`), an edited one counts them, so a cut stays a cut after Unsuppress.
 - The Delete prompt leaves suppressed users out.
 - The rollback marker may sit after a suppressed step, the walk stops there
   as usual.
@@ -264,6 +278,20 @@ Rules:
 - Empty state: "No parts yet" in `DISABLED_INK`.
 - Parts of rolled-back geometry are not listed (they do not exist at the
   cursor).
+
+## Parameters panel
+
+- A click on a Parameters row's value opens the row with the value
+  selected, a double click on the row with the name selected, and Tab from
+  the name selects the value, so typing replaces it.
+- A new row's fields read Name and Value.
+- A plain number shows the unit the inputs reading it take, directly or
+  through other parameters (mm when nothing reads it, none when they
+  disagree or take a count).
+- The names sit in a column as wide as the widest of them, at most 90 px,
+  past which a name ends in an ellipsis and its tip shows it whole.
+- How Parameters folds when the column is short is in `ux-core.md`
+  section 5.1.
 
 ## Document title and its menu
 
@@ -377,6 +405,8 @@ The owner accepted every recommendation below on 2026-09-28.
 2. Should visibility (steps and parts) persist per user across sessions?
    Recommendation: yes, store it per user and document in the library state
    (not shared, not in undo), so reopening a document keeps the view.
+   Later moved into the document's `PersistentUserData`, still outside
+   undo (`saved-format.md` section 6).
 3. Part identity: if per-body identity through the walk lands later, accept
    positional names (Part N by creation order) in phase 1? Recommendation:
    yes, but ship rename only once identity is stable, otherwise renamed parts

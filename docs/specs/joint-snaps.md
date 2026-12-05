@@ -28,7 +28,9 @@ click takes as a triad with its name beside it.
   within the edge pick radius (12 px, 20 px under touch density) of that
   edge, after the snaps within 16 px of the cursor and before the face's
   center. So a large hole's center needs no aim at the center, also in a
-  view straight down the hole.
+  view straight down the hole. A face center off the face's material, in
+  a hole, gives way to the circle centers, so a hole wins over the ring
+  around it, like Fusion.
 - Cylinder ends: where a cone offers the center of its rim (the rim
   nearest the cursor within 16 px, or in the third of the face next to
   it), a cylinder offers its end at that rim when the rim is closed
@@ -62,7 +64,7 @@ when the material lies inside it (a pin, a shaft, a tube's outside) and a
 hole otherwise (a bore, a tube's inside).
 
 The joint turns the first part so the two Z axes face each other, like two
-faces touching. A joint has one exception: when both snaps are open
+faces touching (`Joint::facing`). A joint has one exception: when both snaps are open
 cylinder ends, one a boss and the other a hole at least as wide, it seats
 the boss inside the hole, both Z axes pointing the same way, so the two
 picked ends are flush. A boss up to a millionth of the hole's radius wider

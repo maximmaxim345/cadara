@@ -24,8 +24,8 @@ selection rules (sketch.md), the pattern dialog and its live preview
    - Chamfer: a `Type` segment `Equal | Two | Angle` like Fusion's Equal
      distance, Two distances and Distance and angle, with `Distance`
      (default 2 mm), `Distance 2` (default 2 mm) or `Angle` (default 45°).
-     `Distance` runs along the side nearer the sketch's X axis, of two
-     equally near the one running up, and the angle is measured from that
+     `Distance` runs along the side nearer the sketch's X axis
+     (`Sketch::corner_at`), of two equally near the one running up, and the angle is measured from that
      side, so around a rectangle every corner takes `Distance` along its
      horizontal side. `Flip` swaps the sides at every corner.
    - Pressing Chamfer while a new fillet's dialog is open turns it into a
@@ -38,7 +38,8 @@ selection rules (sketch.md), the pattern dialog and its live preview
    soon as the dialog opens, also while it picks, outlined in `ACCENT` like
    a step dialog's first number: a digit, `.` or `-` replaces it, Enter
    keeps the typed value, Enter with nothing typed accepts, Tab moves
-   typing to the next number and Esc puts the number back.
+   typing to the next number and Esc puts the number back
+   (`PartWorkspace::type_fillet`).
 5. Corners selected before pressing the tool fill the dialog: a selected
    corner point, and every corner two selected curves share, so a selected
    rectangle fills its four corners.
@@ -75,13 +76,14 @@ Refused, with the prompt blinking and saying why:
   curves ("More than two curves end here.").
 - The curves meet tangent ("These curves meet tangent, there is no corner").
 - A projected edge or a curve a pattern or an offset copies.
-- A copy a pattern or an offset owns, naming it ("Offset 1 owns this
+- A copy a pattern or an offset owns, naming it (`CornerError::Pattern`, "Offset 1 owns this
   corner. Fillet or chamfer the curves before offsetting them.", "...
   before patterning them", "... before mirroring them").
 - A curve or point another fillet or chamfer owns ("Fillet 1 owns this
   corner. Delete it or take control of it first.").
 - A polygon's corner, like Trim and Extend on its sides ("Polygon 1 keeps
-  its corners. Double-click it and Take control to change them.").
+  its corners. Double-click it and Take control to change them.",
+  `CornerError::Polygon`).
 - An arc in a chamfer's corner ("Chamfers take two lines."), at the pick,
   and in the prompt for corners picked before Fillet switched to Chamfer.
 - A size that does not fit: a tangent point past the far end of its curve,
@@ -153,7 +155,7 @@ Changes:
   than its two Point on curve constraints goes with them. Undo name "Take
   control".
 
-The sketch keeps one invariant after every change: a recorded corner whose
+The sketch keeps one invariant after every change (`reconcile_fillets`): a recorded corner whose
 corner point, curve or one of its trimmed curves is gone, or whose trimmed
 curve no longer ends at its new end, is dropped from its fillet (its
 geometry stays plain), and a fillet without corners is dropped. A dropped
@@ -168,7 +170,7 @@ dropped one becomes a plain constraint, so a released arc keeps its radius.
 
 ## Changing a stored fillet
 
-Edit writes plain changes on the fillet's own parts and ends with
+Edit (`fillet_changes`) writes plain changes on the fillet's own parts and ends with
 `SetFillet`, so the stored fillet changes in place and never goes away in
 between. In order:
 
@@ -205,8 +207,9 @@ change of a region's curves.
 
 ## Putting a corner back
 
-Delete, and an Edit that leaves a corner out, put it back the same way,
-never deleting another curve:
+Delete (`SketchChange::DeleteFillet`), and an Edit that leaves a corner
+out, put it back the same way (`corner_removal`), never deleting another
+curve:
 1. Each trimmed curve ends at the corner point again.
 2. The corner's own constraints go, then its arc or chamfer line, with the
    constraints on it.

@@ -62,13 +62,15 @@ Cancel.
   that, so deleting a side of an offset rectangle leaves the other copies
   outside, and curves picked into a stored offset take their side while the
   ones it held keep theirs. `Flip` negates it, or the expression it reads,
-  and so does typing a negative value.
-- While the dialog is open, an arrow handle sits on the middle of the copy
-  of the top source curve (the one whose middle lies highest in the sketch,
-  the leftmost of those level with it), pointing away from the source.
-  Dragging it sets the distance with the snapping of every length handle,
-  and pulled across the source it flips the side, and Esc during the drag
-  puts back the distance it found. A value box beside the arrow's tip shows
+  and so does typing a negative value, and the copies move with it before
+  Accept.
+- While the dialog is open, an arrow handle (`HandleTarget::SketchOffset`)
+  sits on the middle of the copy of the top source curve (the one whose
+  middle lies highest in the sketch, the leftmost of those level with it),
+  pointing away from the source. Dragging it sets the distance with the
+  snapping of every length handle, and pulled across the source it flips
+  the side, and Esc during the drag puts back the distance it found. A
+  value box beside the arrow's tip (`part/offset_box.rs`) shows
   `Distance 5 mm`, placed like every handle's value box: a click types into
   it, Enter or a press outside keeps the value, Esc puts the old one back.
   While Distance takes typing (the dialog's first number), the box is
@@ -138,15 +140,16 @@ pub fn add_corner_point(&mut self, near: PointHandle, first: OffsetCurve, second
 pub fn add_offset_scalar(&mut self, base: ScalarHandle, delta: f64) -> ScalarHandle;
 ```
 
-- A line offset point is `base` moved `distance` along the left normal of
-  `line`, a radial one `base` moved `delta` away from `center`.
+- A line offset point (`PointDef::LineOffset`) is `base` moved `distance`
+  along the left normal of `line`, a radial one (`PointDef::RadialOffset`)
+  `base` moved `delta` away from `center`.
 - `OffsetCurve` is a line `(a, b)` moved `distance` to its left, or a circle
   about `center` through `through` with its radius changed by `delta`. A
-  corner point is where the two meet, the intersection nearest the two
+  corner point (`PointDef::Corner`) is where the two meet, the intersection nearest the two
   offset positions of `near`. Lines that never meet and circles that miss
   each other give the closest point instead, which only a too large
   distance reaches.
-- An offset scalar is `base + delta`: a copy arc's or circle's radius, so a
+- An offset scalar (`ScalarDef::Offset`) is `base + delta`: a copy arc's or circle's radius, so a
   radius dimension or a tangency on a copy drives the source's radius.
   `Determination::scalar` reports it pinned exactly when its base is.
 
@@ -194,7 +197,7 @@ pub enum PatternKind {
 ## 5. In the sketch after Accept
 
 - The offset shows a dimension between the middle of its top source curve
-  and its copy: a dimension line with extension lines and the value (always
+  and its copy (`ruler::of_offset`): a dimension line with extension lines and the value (always
   positive, the side shows in the geometry, "fx: 5 mm" when an expression
   sets it), drawn like a dimension. A click
   on the value reopens the Offset dialog, where Fusion opens the offset

@@ -45,6 +45,10 @@ Both show in the dialog's status block and offer Pick again, which
 activates the Path field. While the path is refused the sweep builds
 nothing, like any failing step.
 
+A sweep that intersects itself or has no volume fails too, naming the
+cause ("The sweep intersects itself. Bend the path less tightly than the
+profile's size, or keep its turns apart.", "The sweep has no volume. ...").
+
 Corners are refused because the kernel sweep (`BRepOffsetAPI_MakePipe`)
 keeps the profile in its plane past a corner: the part after it comes out
 flat (an L-shaped path gives half the expected volume, and the
@@ -70,7 +74,7 @@ doesn't reach the profile's plane, so the sweep runs along a moved copy of
 it. Pick a path that starts at the profile." Pick again activates the Path
 field.
 
-The walk warns when every point of the spine lies on one side of the plane
+The walk warns (`misses_plane` in `walk/sweep.rs`) when every point of the spine lies on one side of the plane
 and farther off it than a tenth of the profile region's size (at least
 0.01 mm), so path ends a click left a few tenths off the plane of a large
 profile don't warn. Unchecking chain selection makes this common, since

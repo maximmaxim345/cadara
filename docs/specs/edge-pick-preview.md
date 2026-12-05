@@ -51,7 +51,8 @@ stored as before, as references to the body before the step.
 ## How it works
 
 - `PickField::hides_preview` (was `picks_model`) leaves out `Edges`, so
-  activating the field, typing, undo and redo keep the preview on.
+  activating the field, typing, undo and redo keep the preview on. It
+  leaves out a Hole's Centers and References fields the same way.
 - The model cache keeps the body before an open draft
   (`ModelCache::before_draft_tracked`, `PersistentData::build_before_draft`),
   kept while the draft's place, the steps and the hidden parts stay, so a

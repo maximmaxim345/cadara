@@ -369,9 +369,10 @@ impl ProjectView {
   parts are inline in 0.1, never sub-assemblies.
 - New part (in an assembly): one entry with `CreateData` (owner the
   assembly's document), `AddInlinePart { name: "Part N" }` and `AddInstance`
-  with its origin where Insert places a part, beside the parts already placed
-  (grounded when it is the first instance). The part opens in
-  its own tab.
+  with its origin where Insert places a part, 10 mm past the parts already
+  placed on +X (the origin in an empty assembly, grounded when it is the
+  first instance), as one undo step. The part opens in its own tab ("Part
+  1 (in Table)").
 - It can have any number of instances in its assembly, and can't be placed
   in any other assembly (rule above). The assembly holding it can still be
   placed elsewhere: Table with an inline Leg placed in Room is fine.
@@ -389,7 +390,8 @@ impl ProjectView {
 - Every instance keeps pointing to the same `DataId`, so nothing else
   changes: the instances now show "from Leg" and the rule above holds
   because the data is now a primary data. An open "Leg (in Table)" tab
-  becomes the "Leg" tab (tabs are keyed by data).
+  becomes the "Leg" tab (tabs are keyed by data, the shell updates
+  `Tab::document` after every message).
 - `project` offers the generic half, `assembly-module` the combined helper:
 
 ```rust
@@ -559,8 +561,6 @@ pub struct History<M> { pub label: &'static str, pub can_undo: bool, pub can_red
   `part/`.
 - The shell's Undo always goes through `undo`: the Part workspace steps its
   draft, else the data's history, and keeps its rollback across the step.
-- Section, Measure and the view controls stay in the Part workspace until
-  A5 moves them where both workspaces reach them.
 - The workspace's state is today's `DocState` minus what the shell keeps.
   The shell owns the tab's `Viewport` (it composes plugins from the host and
   the active workspace, draws the shader as the bottom layer and feeds it
@@ -571,7 +571,8 @@ pub struct History<M> { pub label: &'static str, pub can_undo: bool, pub can_red
   (tabs, Ctrl+Z, Ctrl+Y, Ctrl+S, Esc, Ctrl+W). F and O stay with the camera
   in the viewport plugin and the Part workspace.
 - Section and Measure are shared analysis tools that both workspaces offer,
-  since both show a `BuiltModel`.
+  since both show a `BuiltModel` (`crates/cadara/src/analysis.rs`,
+  `section-measure.md`).
 
 What stays in `cadara` (the shell): the window, the Projects page and its
 explorer, search and recents, tabs and the tab strip, the header frame and
@@ -625,9 +626,11 @@ Projects page:
 - Document rows show a small kind glyph before the name (cube, two cubes).
 - An assembly with inline parts gets a chevron, collapsed by default. Inline
   parts are indented under it with thumbnail and name, their menu has
-  `Open`, `Rename`, `Move to own document`, `Delete`. Search lists them as
-  "Leg in Table".
-- Delete of a used document names its users (`view.users`).
+  `Open`, `Rename`, `Move to own document`, `Delete`. Search and the
+  recent documents list them as "Leg in Table".
+- Delete of a used document names its users (`ProjectView::users`).
+- Pencil marks follow the data with the draft, so an inline part's draft
+  marks its own row and tab, not its assembly's.
 
 Assembly tab:
 - Header: history group, then Assemble (`New part`, `Insert`, `Joint`,
@@ -637,6 +640,18 @@ Assembly tab:
   assembly", inline parts without instances greyed with `Place`), `Joints`
   panel (one row per joint, glyph per type, hover highlights both snaps,
   error state). No Design timeline, no Parameters panel.
+- Parts rows: pin when grounded, `free` for a part no joint or grounding
+  holds, an error badge with the reasons as its tip (its own and "Revolute
+  1 failed: ..." per failed joint on it), eye, a name and note too long for
+  the row ending in an ellipsis with a tip showing them whole. A part with
+  nothing modeled yet shows no error dot. With one part placed and no
+  dialog open a note under `+ Insert` says that a second part joins them.
+- Joints rows: hover shows both snaps and outlines both parts,
+  double-click edits, a press selects the row until a press outside the
+  rows, a view selection or Esc, and Delete then deletes the joint as one
+  undo step. A snap repaired or found by its position draws a warning
+  mark, "Snap 1 was found by its position, check it." as its tip and in
+  the Joint dialog with Pick again, until that snap is picked again.
 - Empty state: "Start with a new part, or insert one from this project" with
   `New part` and `Insert`.
 - Insert picker as `assembly.md` section 1, listing Part and Assembly

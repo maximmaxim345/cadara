@@ -1,4 +1,4 @@
-# Projects browser, document tabs, unified documents
+# Projects browser and document tabs
 
 Scope: the Projects tab as a file explorer (home, collections, projects,
 folders, search, thumbnails, Learning Center), real document tabs, and the UX
@@ -37,7 +37,8 @@ Header on every Projects page (`collection.png`):
 ## Home page
 
 Layout as `projects.png`, three sections with serif headings, cards in a
-responsive grid (3 columns at 1200 px and above, 2 below, 1 under 700 px).
+responsive grid (3 columns on Wide, 2 on Medium and Compact, 1 on Phone,
+`ux-core.md` section 5.6).
 
 ```
  Recent projects                                         
@@ -58,12 +59,13 @@ responsive grid (3 columns at 1200 px and above, 2 below, 1 under 700 px).
   the project page. Right-click: `Open`, `Rename`, `Move to collection ▸`,
   `Remove from recents`, `Delete`. Delete asks first, naming the project
   and how many documents it holds, moves its folder to the Trash (on the
-  web it removes it, and the confirm says it can't be undone) and closes
-  its tabs. A project that can't be opened deletes the same way.
+  web it removes it, and the confirm says it can't be undone), closes its
+  tabs and drops it from the recents and the page history. A project that
+  can't be opened deletes the same way.
 - Collections: one card per collection with its line icon (`projects.png`
   person, bulb, graduate). Click opens the collection page. The last card is a
   `+ New collection` card: click turns its title into a text field, Enter
-  creates, Esc or a click elsewhere cancels. Right-click or long press on a
+  creates (see "New names" below). Right-click or long press on a
   collection card: `Open`, `Rename`, `Delete`. Rename turns its title into a
   text field like a project's, a taken name is refused with an error. Delete
   asks first, naming the collection and how many projects it holds, and
@@ -142,7 +144,7 @@ New project flow:
 1. Click `+ New project`. The card shows a focused name field with "New
    project" selected.
 2. Enter creates the project and opens its project page (empty state below).
-   Esc or a click elsewhere cancels, nothing is created.
+   See "New names" below for Esc and a press outside.
 
 ## Project page (the file explorer)
 
@@ -171,24 +173,50 @@ Layout as `project.png`: left `Project` panel (name, description, tags,
 - A name too long for its row ends in an ellipsis, so the item count or
   edited time stays in view.
 - Multi-select: Ctrl/Cmd+click, Shift+click.
-- Drag documents or folders onto a folder row to move them (row highlights in
-  `HOVER_FILL`, 500 ms hover over a collapsed folder expands it). Drop on the
-  project root area moves to top level. Esc cancels the drag. Moving is
-  undoable with Ctrl/Cmd+Z while on the page (phase 2, see decision 3).
+- Dragging a document or folder row (more than 4 px) shows it faded beside
+  the cursor and outlines the folder it drops into: the folder row under
+  the cursor, or the folder holding the row under it, open or collapsed, or
+  the whole listing for the page's own folder. The folder it is already in
+  never lights up. A thin line marks where a dragged document lands among
+  that folder's documents, which stay sorted by name ignoring case, like
+  every listing of documents and folders. Hovering a collapsed folder for
+  0.5 s opens it, Esc cancels the drag. A document or folder dropped
+  where its name is taken stays where it was, and the page says "Moving
+  failed. A document or folder with this name already exists here."
+  Moving is undoable with Ctrl/Cmd+Z
+  while on the page (phase 2, see decision 3).
+- Each tree level draws a faint guide line under its parent's chevron,
+  inline parts included.
+- A finger drag on a row or card scrolls the page, a long press opens its
+  menu and moving on from there drags it.
+- Project cards drag onto the collection cards of the home page, and the
+  project menu's `Move to collection` does the same. A taken name gets a
+  numeric suffix, and a free one drops it.
+- A click or tap on the project page's title renames the project, and a
+  right press on it or on the project's breadcrumb segment (a long press on
+  the title) opens the project's menu, as on its card.
 - Context menu on documents: `Open`, `Rename` (F2), `Duplicate`, `Move to ▸`,
   `Delete`. On folders: `New document here`, `New folder here`, `Rename`,
   `Delete`. On empty space: `New document`, `New folder`.
 - Rename: inline, same rules as the design tree (Enter commits, Esc reverts).
 - Delete: confirm dialog "Delete Crankshaft? Engine assembly uses it." (the
-  second sentence only if referenced), `Cancel` / `Delete`. Deleting a folder
-  lists how many documents it contains.
-- `+ New document`: creates `Untitled N` in the selected folder (or root),
-  opens it in a new tab immediately without focusing the title. There is no
-  document type choice.
+  second sentence only if referenced, `ProjectView::users`), `Cancel` /
+  `Delete`. Deleting a folder lists how many documents it contains and
+  names the documents that use them.
+- A document whose primary data is gone shows greyed and its menu offers
+  only Delete.
+- `+ New document`: opens a menu of the document kinds, Part first and
+  picked by Enter (`document-kinds.md` section 5), creates `Untitled N` in
+  the selected folder (or root) and opens it in a new tab immediately
+  without focusing the title.
 - `+ New folder`: inserts a folder row with an inline name field. Enter
-  creates it, Esc or a click elsewhere cancels.
+  creates it. A new folder's name gets a numeric suffix when taken.
 - Empty project: centered empty state "This project has no documents yet.
   Start with a part." with `New part` and `New assembly` pills.
+
+New names: the name of a new collection, project or folder is kept by
+Enter or a press or tap outside its field, Esc drops it, and so does a
+press outside while the name can't name it.
 
 ## Thumbnails
 
@@ -247,33 +275,8 @@ Two search surfaces, as the mockups draw both:
 
 ## Unified documents
 
-Owner direction: one document type that can be whatever the user needs (Fusion
-360), not separate part and assembly types (CATIA, SolidWorks).
-
-What the user sees:
-- The project explorer and `New document` never ask for a type. Rows show a
-  thumbnail, never a part or assembly badge.
-- Every document opens in the same view: title, Design timeline, Parts panel,
-  header with Document, Create and Assemble groups.
-- Create group: part features (Sketch, Extrude, Fillet, ...). Assemble group:
-  `Insert`, `Joint`, `Ground` (see assembly.md). Both are always available.
-- The Design timeline is one chronological list mixing feature rows and
-  assembly rows (`Insert Bracket`, `Revolute 1`), all with the same rail,
-  cursor, rollback and draft rules. Fusion 360 does the same in one timeline.
-- The Parts panel lists everything solid in the document at the cursor:
-  - own parts (bodies made in this document): cube glyph, as in the mockup
-  - inserted parts: cube glyph with a small link badge, secondary text with
-    the source document name ("from Crankshaft")
-  - an inserted document with several parts shows as one expandable row
-    (chevron), its parts indented below it
-  - grounded rows show a pin glyph before the eye
-- Double-click an inserted row opens the source document in its own tab
-  (Fusion "Open", Onshape "Switch to").
-- A document with only insert and joint rows is what users call an assembly.
-  A document with only features is a part. Mixed is allowed and normal (a
-  frame modeled in place plus bought parts inserted).
-- Existing assembly documents open as unified documents whose timeline holds
-  their inserts and mates (mates shown per assembly.md mapping).
+Replaced by `document-kinds.md` sections 1 and 5: a document has a kind,
+Part or Assembly, set by the module of its primary data.
 
 ## icara mapping
 
@@ -338,8 +341,8 @@ New debug messages needed: `msg newdoc` (replaces `newpart` and
    the strip does not overflow the window (scrolls).
 8. Type a document name into the header search on Home: the dropdown lists
    it under `Documents` with its path, Enter opens it in a tab.
-9. `msg newdoc`: the new document opens with the Create and Assemble groups
-    both visible in the header.
+9. `msg newdoc`: the new document opens as a Part, without the Assemble
+    group.
 
 ## Decisions
 
@@ -358,4 +361,5 @@ The owner accepted every recommendation below on 2026-09-28.
 4. Should the tab or explorer row mark documents that contain inserted parts
    (a small assembly badge), even though there is one type? Recommendation:
    no badge in phase 1, the thumbnail already shows it. Add a filter
-   "Contains inserts" to `Filter documents` later if users ask.
+   "Contains inserts" to `Filter documents` later if users ask. Replaced
+   by the kind glyph of `document-kinds.md` section 5.

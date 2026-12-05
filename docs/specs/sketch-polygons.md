@@ -28,7 +28,8 @@ their owned copies (sketch-patterns.md), dependent solver points.
    snapping.
 4. The polygon is placed as one undo step and the tool hands back to
    Select, like every other variant. Its side count becomes the next
-   polygon's (6 at first), remembered per user in the library state.
+   polygon's (6 at first), remembered per user in the library state
+   (`PartSession::polygon_sides`).
 
 Afterwards:
 - Its sides draw, pick, snap and take constraints and dimensions like drawn

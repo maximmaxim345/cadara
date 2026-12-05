@@ -290,7 +290,9 @@ Candidates (`modeling-workspace`, `model_picks.rs`, after
 
 Drawn while picking:
 - The hovered candidate shows a triad at its origin: X red, Y green, Z
-  blue, 40 px, Z thicker. Hollow markers for the other candidates as today.
+  blue, 40 px, Z thicker, with its name beside it ("Circle center", "Face
+  center", "Edge midpoint", "Corner", "Cylinder end", "Cylinder axis").
+  Hollow markers for the other candidates as today.
 - A picked snap keeps a smaller triad. Once both are picked, the joint axis
   is a line through the second snap along `axis` in `ACCENT`, with an arc
   arrow around it when the kind turns (or the angle is not 0) and a double
