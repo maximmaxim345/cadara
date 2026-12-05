@@ -44,6 +44,8 @@ pub struct Dialog<'a, Message> {
     pub body: Element<'a, Message>,
     /// Cancel and Accept, which stay in view in a sheet.
     pub footer: Option<Element<'a, Message>>,
+    /// A line above the footer, such as why Accept is off, which stays in view in a sheet.
+    pub hint: Option<Element<'a, Message>>,
     /// The dialog can show as a chip, with its body and discard button in a popover.
     pub chip: Option<DialogChip<'a, Message>>,
 }
@@ -54,6 +56,7 @@ impl<'a, Message: 'a> Dialog<'a, Message> {
             title: title.into_fragment(),
             body: body.into(),
             footer: None,
+            hint: None,
             chip: None,
         }
     }
@@ -70,12 +73,19 @@ impl<'a, Message: 'a> Dialog<'a, Message> {
         self
     }
 
+    #[must_use]
+    pub fn hint(mut self, hint: Option<impl Into<Element<'a, Message>>>) -> Self {
+        self.hint = hint.map(Into::into);
+        self
+    }
+
     /// The same dialog sending `f` of its messages.
     pub fn map<B: 'a>(self, f: impl Fn(Message) -> B + Clone + 'a) -> Dialog<'a, B> {
         Dialog {
             title: self.title,
             body: self.body.map(f.clone()),
             footer: self.footer.map(|footer| footer.map(f.clone())),
+            hint: self.hint.map(|hint| hint.map(f.clone())),
             chip: self.chip.map(|chip| DialogChip {
                 icon: chip.icon,
                 detail: chip.detail,
@@ -144,10 +154,16 @@ impl<'a, Message: 'a> Dialog<'a, Message> {
 
     /// The dialog as a floating panel `width` wide.
     pub fn floating(self, width: f32) -> Element<'a, Message> {
-        panel(self.title, column![self.body].push(self.footer).spacing(8))
-            .style(panel_translucent_style)
-            .width(width)
-            .into()
+        panel(
+            self.title,
+            column![self.body]
+                .push(self.hint)
+                .push(self.footer)
+                .spacing(8),
+        )
+        .style(panel_translucent_style)
+        .width(width)
+        .into()
     }
 
     /// The dialog across the bottom of the window, sending `on_measure` of its inputs' whole
@@ -184,6 +200,7 @@ impl<'a, Message: 'a> Dialog<'a, Message> {
         if height.collapsed && height.inputs <= 0.0 {
             return container(
                 column![crate::drag_bar::drag_bar(on_drag, on_release), head]
+                    .push(self.hint.map(sheet_hint))
                     .push(self.footer)
                     .spacing(4),
             )
@@ -204,6 +221,7 @@ impl<'a, Message: 'a> Dialog<'a, Message> {
                 hairline(OUTLINE),
                 inputs,
             ]
+            .push(self.hint.map(sheet_hint))
             .push(self.footer),
         )
         .style(bottom_sheet_style)
@@ -223,6 +241,7 @@ impl<'a, Message: 'a> Dialog<'a, Message> {
                 )
                 .max_height(max_height),
             ]
+            .push(self.hint.map(sheet_hint))
             .push(self.footer),
         )
         .style(bottom_sheet_style)
@@ -249,10 +268,14 @@ impl<'a, Message: 'a> Dialog<'a, Message> {
         .align_y(iced::Alignment::Center)
         .padding([8, 12]);
         if collapsed {
-            return container(column![head].push(self.footer))
-                .style(drawer_style)
-                .width(width)
-                .into();
+            return container(
+                column![head]
+                    .push(self.hint.map(sheet_hint))
+                    .push(self.footer),
+            )
+            .style(drawer_style)
+            .width(width)
+            .into();
         }
         container(
             column![
@@ -261,6 +284,7 @@ impl<'a, Message: 'a> Dialog<'a, Message> {
                 scrollable(container(self.body).padding([8, 12]).width(Length::Fill))
                     .height(Length::Fill),
             ]
+            .push(self.hint.map(sheet_hint))
             .push(self.footer),
         )
         .style(drawer_style)
@@ -296,6 +320,11 @@ const POPOVER_PADDING: f32 = 4.0;
 /// Height of a chip's discard button and the hairline over it.
 fn discard_height() -> f32 {
     crate::density::height(crate::density::line(TEXT_BODY) + 16.0) + 1.0
+}
+
+/// `hint` inset like a sheet's inputs.
+fn sheet_hint<'a, Message: 'a>(hint: Element<'a, Message>) -> Element<'a, Message> {
+    container(hint).padding([4, 12]).into()
 }
 
 /// A full-width button lettered in [`DANGER`] that discards a dialog shown as a chip.

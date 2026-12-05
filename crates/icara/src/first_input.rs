@@ -170,6 +170,8 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for SheetBody<'_, Mes
                 .map_or(bounds.height, |mark| {
                     (mark.y + mark.height - bounds.y + self.bottom).min(bounds.height)
                 });
+            // Whole pixels, since a scrolled body puts its marks a rounding error off each frame.
+            let short = short.round();
             let heights = (bounds.height, short);
             let sent = tree.state.downcast_mut::<Sent>();
             if sent.0 != Some(heights) {

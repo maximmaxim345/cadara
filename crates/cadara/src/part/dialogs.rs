@@ -236,18 +236,16 @@ impl PartWorkspace {
         } else {
             icara::pill_button("Close", Some(Message::Step(StepMessage::AcceptStep))).into()
         };
+        // Above the footer, so the inputs stay in place when the hint comes or goes.
         let hint = drafting.then(|| self.pick_hint(&step.operation)).flatten();
-        // An always present wrapper keeps the fields' widget state when the reason clears.
-        let reason = iced::widget::container(hint.map(|reason| {
-            iced::widget::container(
-                iced::widget::text(reason)
-                    .size(icara::theme::TEXT_SMALL)
-                    .color(icara::theme::DISABLED_INK),
-            )
-            .padding(iced::Padding::default().bottom(8))
-        }));
+        let reason = hint.map(|reason| {
+            iced::widget::text(reason)
+                .size(icara::theme::TEXT_SMALL)
+                .color(icara::theme::DISABLED_INK)
+        });
         Some(
-            icara::Dialog::new(title, iced::widget::column![reason, self.param_panel(cx)])
+            icara::Dialog::new(title, self.param_panel(cx))
+                .hint(reason)
                 .footer(actions),
         )
     }
@@ -431,6 +429,9 @@ impl PartWorkspace {
                 ));
                 if current == Some(ExtentKind::UpToFace) {
                     panel = panel.push(self.pick_field(cx, PickField::EndFace, &step.operation));
+                } else if current == Some(ExtentKind::ThroughAll) {
+                    // Holds the Depth row's place, so Operation stays under the pointer.
+                    panel = panel.push(icara::value_field::<Message>("Depth", "Through all", ""));
                 } else {
                     panel = panel.push(self.number_fields(cx, &step.operation));
                 }
