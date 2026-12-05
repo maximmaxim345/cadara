@@ -117,7 +117,14 @@ pub fn pick_within(
     clip: Clip,
     radius: f32,
 ) -> Option<PickHit> {
-    let probe = Probe::new(mesh, camera, cursor, bounds, clip);
+    let probe = Probe::new(
+        mesh,
+        camera,
+        cursor,
+        bounds,
+        clip,
+        radius / STRIP_EDGE_SHARE,
+    );
     let face_hit = face_hit(mesh, &probe.ray, clip);
     let near = near_edges(mesh, camera, cursor, bounds, clip, radius);
     let width = face_hit
@@ -198,7 +205,7 @@ pub fn near_edges(
     clip: Clip,
     radius: f32,
 ) -> Vec<NearEdge> {
-    let probe = Probe::new(mesh, camera, cursor, bounds, clip);
+    let probe = Probe::new(mesh, camera, cursor, bounds, clip, radius);
     let mut near: Vec<NearEdge> = mesh
         .edges
         .iter()
@@ -226,6 +233,10 @@ struct Probe<'a> {
     bounds: iced::Rectangle,
     cursor: glam::Vec2,
     clip: Clip,
+    /// Logical pixels from the cursor within which `visible` checks only `blockers`.
+    reach: f32,
+    /// The triangles that can hide a point within `reach` of the cursor.
+    blockers: std::cell::OnceCell<Vec<[Vec3; 3]>>,
 }
 
 impl<'a> Probe<'a> {
@@ -235,6 +246,7 @@ impl<'a> Probe<'a> {
         cursor: iced::Point,
         bounds: iced::Rectangle,
         clip: Clip,
+        reach: f32,
     ) -> Self {
         Self {
             mesh,
@@ -243,7 +255,48 @@ impl<'a> Probe<'a> {
             bounds,
             cursor: glam::Vec2::new(cursor.x, cursor.y),
             clip,
+            reach,
+            blockers: std::cell::OnceCell::new(),
         }
+    }
+
+    /// The triangles whose screen box comes within `reach` of the cursor, or
+    /// with a corner outside the depth range.
+    ///
+    /// The line of sight from the cursor to a point within `reach` stays within
+    /// `reach` on screen, so only these triangles can cross it.
+    fn blockers(&self) -> &[[Vec3; 3]] {
+        self.blockers.get_or_init(|| {
+            let reach = self.reach + BLOCKER_MARGIN_PX;
+            let (low, high) = (self.cursor - reach, self.cursor + reach);
+            let screen: Vec<Option<glam::Vec2>> = self
+                .mesh
+                .mesh
+                .vertices
+                .iter()
+                .map(|v| self.to_pixels(v.pos))
+                .collect();
+            let mut blockers = Vec::new();
+            for face in &self.mesh.faces {
+                for triangle in self.mesh.mesh.indices[face.start..face.start + face.count]
+                    .as_chunks::<3>()
+                    .0
+                {
+                    let corners = triangle.map(|i| screen[i as usize]);
+                    let near = match corners {
+                        [Some(a), Some(b), Some(c)] => {
+                            let (min, max) = (a.min(b).min(c), a.max(b).max(c));
+                            min.cmple(high).all() && max.cmpge(low).all()
+                        }
+                        _ => true,
+                    };
+                    if near {
+                        blockers.push(triangle.map(|i| self.mesh.mesh.vertices[i as usize].pos));
+                    }
+                }
+            }
+            blockers
+        })
     }
 
     fn to_pixels(&self, p: Vec3) -> Option<glam::Vec2> {
@@ -304,8 +357,21 @@ impl<'a> Probe<'a> {
     fn visible(&self, edge: &PickableEdge, point: Vec3) -> bool {
         let origin = self.ray.origin;
         let cutting = !self.clip.planes().is_empty();
+        let within_reach = self
+            .to_pixels(point)
+            .is_some_and(|px| px.distance(self.cursor) <= self.reach);
+        let occluded = if within_reach {
+            edge_point_occluded(self.blockers().iter().copied(), origin, point, self.clip)
+        } else {
+            let all = self
+                .mesh
+                .faces
+                .iter()
+                .flat_map(|f| face_triangles(self.mesh, f));
+            edge_point_occluded(all, origin, point, self.clip)
+        };
         self.clip.keeps(point)
-            && !edge_point_occluded(self.mesh, origin, point, self.clip)
+            && !occluded
             && !(cutting && behind_cap(self.mesh, edge, point, point - origin))
     }
 
@@ -339,6 +405,9 @@ impl<'a> Probe<'a> {
 
 /// Screen distance under which two edges count as drawn over each other.
 const OVERLAP_PX: f32 = 0.5;
+
+/// Slack around [`Probe::reach`] for rounding between world and screen space.
+const BLOCKER_MARGIN_PX: f32 = 2.0;
 
 /// Nearest face along the ray that `clip` keeps, ignoring edges.
 #[must_use]
@@ -414,7 +483,12 @@ pub(super) fn point_segment_distance_3d(p: Vec3, a: Vec3, b: Vec3) -> f32 {
 /// Whether any face lies strictly between the camera and an edge point.
 /// Faces adjacent to the edge meet the ray at the point itself and do not
 /// count as blockers.
-fn edge_point_occluded(mesh: &RichMesh, origin: Vec3, point: Vec3, clip: Clip) -> bool {
+fn edge_point_occluded(
+    triangles: impl IntoIterator<Item = [Vec3; 3]>,
+    origin: Vec3,
+    point: Vec3,
+    clip: Clip,
+) -> bool {
     let distance = (point - origin).length();
     if distance < 1e-6 {
         return false;
@@ -424,22 +498,10 @@ fn edge_point_occluded(mesh: &RichMesh, origin: Vec3, point: Vec3, clip: Clip) -
         dir: (point - origin) / distance,
     };
     let limit = distance - (distance * 1e-3).max(MESH_SLACK);
-    for face in &mesh.faces {
-        for triangle in mesh.mesh.indices[face.start..face.start + face.count]
-            .as_chunks::<3>()
-            .0
-        {
-            let a = mesh.mesh.vertices[triangle[0] as usize].pos;
-            let b = mesh.mesh.vertices[triangle[1] as usize].pos;
-            let c = mesh.mesh.vertices[triangle[2] as usize].pos;
-            if ray_triangle(&ray, a, b, c)
-                .is_some_and(|t| t < limit && clip.keeps(ray.origin + ray.dir * t))
-            {
-                return true;
-            }
-        }
-    }
-    false
+    triangles.into_iter().any(|[a, b, c]| {
+        ray_triangle(&ray, a, b, c)
+            .is_some_and(|t| t < limit && clip.keeps(ray.origin + ray.dir * t))
+    })
 }
 
 /// Distance from a point to a segment plus the normalized position along it.

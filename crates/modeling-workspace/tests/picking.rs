@@ -15,7 +15,12 @@ const SKETCH_STEP: u128 = 100;
 
 /// The demo box: unit square sketch extruded by 0.3.
 fn demo_box_data() -> PersistentData {
-    let corners = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)];
+    box_data(1.0, 1.0, 0.3)
+}
+
+/// A `width` by `length` rectangle on XY from the origin, extruded by `depth`.
+fn box_data(width: f64, length: f64, depth: f64) -> PersistentData {
+    let corners = [(0.0, 0.0), (width, 0.0), (width, length), (0.0, length)];
     let sketch = Sketch {
         plane: SketchPlane::World(Plane::XY),
         points: corners
@@ -63,7 +68,7 @@ fn demo_box_data() -> PersistentData {
         name: "extrude".into(),
         operation: ModelingOperation::Extrude(Extrude {
             sketch_id: Uuid::from_u128(SKETCH_STEP),
-            extent: ExtrudeExtent::Blind { depth: 0.3 },
+            extent: ExtrudeExtent::Blind { depth },
             picked_mode: Some(ExtrudeMode::Add),
             regions: RegionSelection::All,
             faces: Vec::new(),
@@ -374,6 +379,35 @@ fn pick_beside_a_top_edge_skips_the_hidden_edge_below_it() {
     let hit = pick(&mesh, &camera, px, bounds, Clip::default()).expect("edge under cursor");
     assert_eq!(hit.kind, SubshapeKind::Edge);
     assert!((hit.fingerprint.centroid[2] - 0.3).abs() < 1e-9, "{hit:?}");
+}
+
+#[test]
+fn a_face_reaching_behind_the_camera_still_hides_the_edge_behind_it() {
+    // Close to one end of a long bar, its side face reaches behind the camera
+    // and hides the far vertical edge at (0, 1).
+    let built = box_data(100.0, 1.0, 1.0).build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    let mesh = rich_mesh(&built);
+    let pos = Vec3::new(99.0, -1.35, 0.25);
+    let corner = Vec3::new(0.0, 1.0, 1.0);
+    let look = (corner - pos).normalize();
+    let camera = Camera {
+        pos,
+        yaw: look.y.atan2(look.x),
+        pitch: look.z.asin(),
+        aspect: 1.0,
+        ..Camera::default()
+    };
+    let bounds = test_bounds();
+    let ndc = camera.view_projection_matrix().project_point3(corner);
+    let px = iced::Point::new(
+        (ndc.x + 1.0) / 2.0 * bounds.width,
+        (1.0 - ndc.y) / 2.0 * bounds.height,
+    );
+    let hit = pick(&mesh, &camera, px, bounds, Clip::default()).expect("edge near cursor");
+    assert_eq!(hit.kind, SubshapeKind::Edge);
+    let [x, y, _] = hit.fingerprint.centroid;
+    assert!(x.abs() < 1e-6 && y.abs() < 1e-6, "{hit:?}");
 }
 
 #[test]
