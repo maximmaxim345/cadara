@@ -162,6 +162,9 @@ pub enum StateReset {
         "Some settings and recents could not be read and were reset. The file is kept as {0}."
     )]
     Kept(String),
+    /// Kept where the user can't open it, in the browser's storage.
+    #[error("Some settings and recents could not be read and were reset.")]
+    KeptUnseen,
     #[error(
         "Some settings and recents could not be read and were reset. Keeping the file failed: {0}."
     )]
@@ -309,7 +312,11 @@ pub fn open_state(root: &Path) -> (LibraryState, Option<StateReset>) {
             if let Err(e) = save_state(root, &state) {
                 log::warn!("Writing the readable library state failed: {e}");
             }
-            StateReset::Kept(relative(root, &kept))
+            if cfg!(target_arch = "wasm32") {
+                StateReset::KeptUnseen
+            } else {
+                StateReset::Kept(relative(root, &kept))
+            }
         }
         Err(e) => StateReset::NotKept(e),
     };
