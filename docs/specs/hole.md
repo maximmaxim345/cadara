@@ -150,7 +150,7 @@ pub struct Hole {
 
 pub struct SketchPoints { pub sketch: Uuid, pub points: Vec<Uuid> }
 pub struct EdgeDistance { pub edge: TopoRef, pub distance: f64 }
-pub struct Drill { pub tip: HoleTip, pub flipped: bool }
+pub struct Drill { pub tip: HoleTip, pub flipped: bool, #[serde(default)] pub oriented: bool }
 pub enum HoleTip { Flat, Angle { angle: f64 } }
 
 pub enum HoleKind {              // unchanged
@@ -171,7 +171,11 @@ first center to where their distances meet. While `points` is set,
 `plane`, `centers` and `references` are left unused.
 
 A hole with a `drill` drills against its plane's normal, into the face, or
-along it when `flipped`. Its `extent` reads `Blind { depth }` as the depth
+along it when `flipped`. A new hole is `oriented`: it takes the normal of a
+face it sits on, directly or through its sketch, from the face's
+orientation. A hole saved before (`oriented` false) reads it from the
+face's plane axis, which points into the material on some revolved and
+mirrored faces, and keeps building as it was saved. Its `extent` reads `Blind { depth }` as the depth
 to where the tip starts, above 0, `ThroughAll` as through every body that
 way, and `UpToFace` as to the plane of that flat face. Other extents fail
 with "A hole drills to a depth, to a face or through all. Pick one of
