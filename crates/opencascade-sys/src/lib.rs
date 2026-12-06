@@ -161,10 +161,10 @@ impl OpenCascadeSource {
                     .define("CMAKE_C_COMPILER_WORKS", "TRUE")
                     .define("CMAKE_CXX_COMPILER_WORKS", "TRUE")
                     .define("CMAKE_SIZEOF_VOID_P", "4");
-
-                // OCCT takes this target for an X11 platform, which has no Xlib headers.
-                config.define("USE_XLIB", "OFF");
             }
+
+            // OCCT turns Xlib on for Linux and wasm, which would need the X11 headers.
+            config.define("USE_XLIB", "OFF");
 
             config.build();
 
