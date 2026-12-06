@@ -292,24 +292,45 @@ impl AssemblyWorkspace {
             .iter()
             .find(|p| !self.shown_picks.contains(p))
             .cloned();
-        let snap = clicked.and_then(|pick| pick.snap(&state.model.as_ref()?.0));
-        let Some(snap) = snap else {
-            // A click on a shown marker unpicks nothing, the field keeps its snap.
-            self.activate_field(&cx.read(), field);
-            return;
+        let model = state.model.as_ref().map(|m| m.0.clone());
+        let snap = clicked
+            .as_ref()
+            .and_then(|pick| pick.snap(model.as_deref()?));
+        let changes = if let Some(snap) = snap {
+            if field.other().snap(&joint).map(|s| s.instance) == Some(snap.instance) {
+                let name = Self::instance_name(&cx.read(), snap.instance);
+                cx.request(workspace::Request::Notice(format!(
+                    "Both snaps would be on {name}. Pick this one on another part."
+                )));
+                self.activate_field(&cx.read(), field);
+                return;
+            }
+            let mut changes = vec![field.change(Some(snap.clone()))];
+            if field == SnapField::Second && !self.axis_chosen && joint.axis != default_axis(&snap)
+            {
+                changes.extend(switch_axis(&joint, default_axis(&snap)));
+            }
+            changes
+        } else {
+            // A click on the field's own marker picks its snap again, so a snap saved before
+            // `Snap::oriented` reads the face normal from then on. Other markers unpick nothing.
+            let picked_again = field.snap(&joint).filter(|stored| {
+                clicked.is_none()
+                    && !stored.oriented
+                    && model
+                        .as_deref()
+                        .and_then(|m| SnapPick::of(stored, m))
+                        .is_some_and(|own| !state.picked_snaps.contains(&own))
+            });
+            let Some(stored) = picked_again else {
+                self.activate_field(&cx.read(), field);
+                return;
+            };
+            vec![field.change(Some(Snap {
+                oriented: true,
+                ..stored.clone()
+            }))]
         };
-        if field.other().snap(&joint).map(|s| s.instance) == Some(snap.instance) {
-            let name = Self::instance_name(&cx.read(), snap.instance);
-            cx.request(workspace::Request::Notice(format!(
-                "Both snaps would be on {name}. Pick this one on another part."
-            )));
-            self.activate_field(&cx.read(), field);
-            return;
-        }
-        let mut changes = vec![field.change(Some(snap.clone()))];
-        if field == SnapField::Second && !self.axis_chosen && joint.axis != default_axis(&snap) {
-            changes.extend(switch_axis(&joint, default_axis(&snap)));
-        }
         self.edit_draft(
             cx,
             None,
