@@ -235,7 +235,8 @@ pub(super) fn choose_regions(
                 .collect();
             let accepted =
                 covered.len() == r.accepted.len() && covered.iter().all(|k| r.accepted.contains(k));
-            found_again |= !covered.is_empty() && !accepted;
+            let outlined = matches!(covered.as_slice(), [only] if only_split(&r.key, only));
+            found_again |= !covered.is_empty() && !accepted && !outlined;
             now.push(RegionRef {
                 accepted: covered.clone(),
                 ..r.clone()
@@ -260,6 +261,15 @@ pub(super) fn choose_regions(
         missing,
         found_again: found_again.then_some(now),
     }
+}
+
+/// Whether `now` is `stored` with its outline cut at more points, such as where another curve touches it, which keeps its shape.
+fn only_split(stored: &RegionKey, now: &RegionKey) -> bool {
+    stored.boundary.iter().all(|k| now.boundary.contains(k))
+        && now
+            .boundary
+            .iter()
+            .all(|k| stored.boundary.iter().any(|s| s.entity == k.entity))
 }
 
 pub fn face_frame(

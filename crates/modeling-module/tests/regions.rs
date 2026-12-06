@@ -388,7 +388,6 @@ fn a_picked_inner_rectangle_stays_the_block_when_a_line_crosses_it() {
         ((5.5, -1.0), (5.5, 11.0)),
         ((5.5, 2.0), (5.5, 8.0)),
         ((3.0, 7.0), (7.0, 3.0)),
-        ((5.5, 0.0), (5.5, 3.0)),
     ];
     for (from, to) in lines {
         let mut pd = inner_block();
@@ -400,6 +399,39 @@ fn a_picked_inner_rectangle_stays_the_block_when_a_line_crosses_it() {
             "the inner block, not the frame, after a line from {from:?} to {to:?}: {mass}"
         );
         assert!(found_again(&built), "{:?}", built.warnings);
+    }
+}
+
+#[test]
+fn a_line_touching_a_picked_region_keeps_it_without_a_warning() {
+    let lens = 2.0f64.mul_add(0.3f64.acos(), -(0.3 * (4.0f64 - 0.36).sqrt()));
+    let cases = [
+        (
+            model_with_selected_region(overlapping_circles(), Point2D::new(-0.7, 0.0)),
+            ((-1.0, -1.0), (-1.0, 1.0)),
+            (PI - lens) * DEPTH,
+        ),
+        (inner_block(), ((5.5, 0.0), (5.5, 3.0)), 16.0 * DEPTH),
+    ];
+    for (mut pd, (from, to), volume) in cases {
+        let before = pd.build().shape.mass();
+        draw_line(&mut pd, 500, from, to);
+        let built = pd.build();
+        assert!(built.errors.is_empty(), "{:?}", built.errors);
+        assert!(
+            (before - volume).abs() < 0.02 * volume,
+            "the picked region: {before}"
+        );
+        assert!(
+            (built.shape.mass() - before).abs() < 1e-9,
+            "{}",
+            built.shape.mass()
+        );
+        assert!(
+            !found_again(&built),
+            "a line from {from:?} to {to:?}: {:?}",
+            built.warnings
+        );
     }
 }
 
