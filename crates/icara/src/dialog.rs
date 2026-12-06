@@ -136,16 +136,21 @@ impl<'a, Message: 'a> Dialog<'a, Message> {
         if !open {
             return (button, chip.note);
         }
-        let inputs = 2.0f32.mul_add(-POPOVER_PADDING, max_height) - discard_height();
-        let popover = container(
-            column![container(
-                scrollable(container(self.body).padding([10, 12]).width(Length::Fill))
-                    .width(Length::Fill),
-            )
-            .max_height(inputs.max(0.0))]
-            .push(self.hint.map(sheet_hint))
-            .push(discard_footer(chip.discard, chip.on_discard)),
-        )
+        let body = scrollable(container(self.body).padding([10, 12]).width(Length::Fill))
+            .width(Length::Fill)
+            .into();
+        let footer = discard_footer(chip.discard, chip.on_discard);
+        // The body gives up height first, so the hint and the discard button stay whole.
+        let popover = container(crate::share_column(
+            std::iter::once(body)
+                .chain(self.hint.map(sheet_hint))
+                .chain(std::iter::once(footer))
+                .collect(),
+            0,
+            0.0,
+            discard_height(),
+            0.0,
+        ))
         .style(crate::floating::popover_style)
         .padding(POPOVER_PADDING)
         .width(width)
