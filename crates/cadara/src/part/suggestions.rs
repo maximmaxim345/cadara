@@ -1160,7 +1160,7 @@ fn sketch_candidates(
         });
     let mut fillets = selection.iter().map(|pick| {
         let (SketchPick::Point(id) | SketchPick::Entity(id)) = *pick;
-        sketch.fillet_owning(id)
+        sketch.fillet_owning(id).or_else(|| sketch.sharp_fillet(id))
     });
     let edit_fillet = fillets
         .next()
