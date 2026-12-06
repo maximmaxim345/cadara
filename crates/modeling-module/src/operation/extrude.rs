@@ -162,6 +162,7 @@ pub enum ExtrudeChange {
     SetMode(Option<ExtrudeMode>),
     SetRegions(RegionSelection),
     SetFaces(Vec<TopoRef>),
+    SetFacesOriented(bool),
 }
 
 impl crate::operation::Operation for Extrude {
@@ -174,6 +175,7 @@ impl crate::operation::Operation for Extrude {
             ExtrudeChange::SetMode(m) => self.picked_mode = m,
             ExtrudeChange::SetRegions(r) => self.regions = r,
             ExtrudeChange::SetFaces(faces) => self.faces = faces,
+            ExtrudeChange::SetFacesOriented(oriented) => self.faces_oriented = oriented,
         }
     }
 
@@ -194,6 +196,9 @@ impl crate::operation::Operation for Extrude {
         if self.faces != target.faces {
             changes.push(ExtrudeChange::SetFaces(target.faces.clone()));
         }
+        if self.faces_oriented != target.faces_oriented {
+            changes.push(ExtrudeChange::SetFacesOriented(target.faces_oriented));
+        }
         changes
     }
 }
@@ -206,7 +211,7 @@ impl ExtrudeChange {
             Self::SetExtent(_) => "Set extent",
             Self::SetMode(_) => "Set mode",
             Self::SetRegions(_) => "Set regions",
-            Self::SetFaces(_) => "Set faces",
+            Self::SetFaces(_) | Self::SetFacesOriented(_) => "Set faces",
         }
     }
 }

@@ -5,7 +5,7 @@ use modeling_module::operation::fillet::{Fillet, FilletTarget};
 use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchChange, SketchEntity, SketchPlane, SketchPoint,
 };
-use modeling_module::operation::{ModelingChange, ModelingOperation};
+use modeling_module::operation::{ModelingChange, ModelingOperation, Operation};
 use modeling_module::persistent_data::{ModelingTransaction, PersistentData};
 use modeling_module::topo::name::{NameTag, RefSelector, TopoRef};
 use modeling_module::topo::registry::NameRegistry;
@@ -220,4 +220,36 @@ fn a_saved_pull_of_a_revolved_bottom_builds_as_saved() {
     let built = bottle_bottom_pulled(false);
     assert_eq!(built.warnings.len(), 1, "{:?}", built.warnings);
     assert!((built.shape.mass() - before).abs() < 1e-6);
+}
+
+#[test]
+fn a_saved_extrude_given_new_faces_pulls_a_revolved_bottom_away_from_the_body() {
+    let mut pd = common::bottle(SKETCH, BASE);
+    let before = pd.build().shape.mass();
+    let bottom = reference_at(&pd, [0.0; 3], false);
+    let saved = Extrude {
+        sketch_id: Uuid::nil(),
+        extent: ExtrudeExtent::Blind { depth: 5.0 },
+        picked_mode: None,
+        regions: RegionSelection::Regions(vec![]),
+        faces: Vec::new(),
+        faces_oriented: false,
+    };
+    add(&mut pd, PULL, ModelingOperation::Extrude(saved.clone()));
+    let picked = Extrude {
+        faces: vec![bottom],
+        faces_oriented: true,
+        ..saved.clone()
+    };
+    for change in saved.changes_to(&picked) {
+        pd.apply(ModelingTransaction::Edit {
+            step_id: Uuid::from_u128(PULL),
+            change: ModelingChange::Extrude(change),
+        });
+    }
+    let built = pd.build();
+    assert!(built.warnings.is_empty(), "{:?}", built.warnings);
+    let added = built.shape.mass() - before;
+    let expected = std::f64::consts::PI * 20.0 * 20.0 * 5.0;
+    assert!((added - expected).abs() < 1e-3 * expected, "{added}");
 }

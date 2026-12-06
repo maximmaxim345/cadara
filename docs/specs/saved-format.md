@@ -382,7 +382,8 @@ promise covers more than the bytes:
   read a flat face's normal from the plane's axis turned by the face's
   orientation, which points into the material on revolve caps, mirrored
   faces and some chamfer faces. A new pick sets the flag and reads the
-  normal out of the material. A hole saved with `Drill::oriented` on a
+  normal out of the material. A face extrude whose faces change sets
+  `faces_oriented` for every face it holds (`ExtrudeChange::SetFacesOriented`). A hole saved with `Drill::oriented` on a
   plane without `PlaneFrame::oriented` takes the normal from the face's
   orientation (`hole.md`). `GeometryKey::Plane` and an axis of Revolve
   or Pattern on a flat face keep the axis formula on every face.

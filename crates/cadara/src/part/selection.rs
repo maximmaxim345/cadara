@@ -720,7 +720,10 @@ impl PickField {
                     e.faces.clear();
                     (e.sketch_id, e.regions) = read_profiles(state, e.sketch_id, &e.regions, steps);
                 } else {
-                    e.faces = refs(state, SubshapeKind::Face, &e.faces);
+                    let faces = refs(state, SubshapeKind::Face, &e.faces);
+                    // Every face of a step reads its normal out of the material once its faces change.
+                    e.faces_oriented |= faces != e.faces;
+                    e.faces = faces;
                     e.regions = RegionSelection::Regions(vec![]);
                 }
             }
