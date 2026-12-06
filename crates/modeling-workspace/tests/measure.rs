@@ -1,8 +1,8 @@
 mod common;
 
 use modeling_workspace::measure::{measure, Quantity, Target};
-use occara::geom::{Direction, Point};
-use occara::shape::Shape;
+use occara::geom::{Axis, Direction, Point};
+use occara::shape::{Edge, Shape, Wire};
 
 fn face_at_height(shape: &Shape, z: f64) -> Target {
     shape
@@ -23,6 +23,35 @@ fn opposite_box_faces_are_their_gap_apart() {
         matches!(
             measured.quantities.as_slice(),
             [Quantity::Distance(d), Quantity::Angle(a)] if (d - 10.0).abs() < 1e-9 && (a - 180.0).abs() < 1e-9
+        ),
+        "{measured:?}"
+    );
+}
+
+#[test]
+fn revolved_caps_face_away_from_each_other() {
+    let corners = [
+        Point::new(5.0, 0.0, 0.0),
+        Point::new(25.0, 0.0, 0.0),
+        Point::new(25.0, 0.0, 30.0),
+        Point::new(5.0, 0.0, 30.0),
+    ];
+    let edge = |i: usize| Edge::line(&corners[i], &corners[(i + 1) % 4]).unwrap();
+    let ring = Wire::new(&[&edge(0), &edge(1), &edge(2), &edge(3)])
+        .unwrap()
+        .face()
+        .unwrap()
+        .revolve_op(
+            &Axis::new(&Point::origin(), &Direction::z()),
+            std::f64::consts::TAU,
+        )
+        .shape()
+        .unwrap();
+    let measured = measure(&[face_at_height(&ring, 0.0), face_at_height(&ring, 30.0)]);
+    assert!(
+        matches!(
+            measured.quantities.as_slice(),
+            [Quantity::Distance(_), Quantity::Angle(a)] if (a - 180.0).abs() < 1e-9
         ),
         "{measured:?}"
     );

@@ -1,5 +1,6 @@
 //! Measurements of picked faces, edges and points.
 
+use modeling_module::snap::FaceNormal;
 use nalgebra::Vector3;
 use occara::geom::Point;
 use occara::shape::{Edge, Face, Shape, Vertex};
@@ -99,7 +100,10 @@ pub fn measure(targets: &[Target]) -> Measurement {
 fn angle(a: &Target, b: &Target) -> Option<f64> {
     let degrees = |u: Vector3<f64>, v: Vector3<f64>| u.angle(&v).to_degrees();
     match (a, b) {
-        (Target::Face(a), Target::Face(b)) => Some(degrees(face_normal(a)?, face_normal(b)?)),
+        (Target::Face(a), Target::Face(b)) => Some(degrees(
+            FaceNormal::Outward.of(a)?,
+            FaceNormal::Outward.of(b)?,
+        )),
         (Target::Edge(a), Target::Edge(b)) => {
             let (a_start, a_end) = line_ends(a)?;
             let (b_start, b_end) = line_ends(b)?;
@@ -127,12 +131,6 @@ fn angle(a: &Target, b: &Target) -> Option<f64> {
         }
         _ => None,
     }
-}
-
-fn face_normal(face: &Face) -> Option<Vector3<f64>> {
-    let (x, y, z) = face.surface().as_plane()?.axis().get_components();
-    let normal = Vector3::new(x, y, z);
-    Some(if face.is_reversed() { -normal } else { normal })
 }
 
 fn line_ends(edge: &Edge) -> Option<(Vector3<f64>, Vector3<f64>)> {
