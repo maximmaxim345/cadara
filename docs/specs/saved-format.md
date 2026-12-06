@@ -411,7 +411,8 @@ message:
   pin seated in its hole and a bushing on the pin by cylinder end snaps
   (`pin-in-hole`), drilled holes of every type and extent (`holes`),
   a sketch length bound to a parameter that was changed and then deleted
-  with its value (`settled-sketch`) and sketch offsets of a rectangle by
+  with its value (`settled-sketch`), the same for a sketch angle
+  (`settled-angle`) and sketch offsets of a rectangle by
   a parameter, a circle and a slot (`sketch-offset`), all in
   `tests/data/baselines/`, read
   as Import reads them and build every step of every part (error, warnings,
