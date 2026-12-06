@@ -188,6 +188,7 @@ fn mounting_plate() -> Vec<ModelingTransaction> {
             picked_mode: None,
             regions: RegionSelection::All,
             faces: Vec::new(),
+            faces_oriented: true,
         }),
     );
     model.expression(plate, Input::Number(Number::Depth), "thickness");
@@ -251,6 +252,7 @@ fn mounting_plate() -> Vec<ModelingTransaction> {
             picked_mode: Some(ExtrudeMode::Subtract),
             regions: RegionSelection::All,
             faces: Vec::new(),
+            faces_oriented: true,
         }),
     );
     model.transactions

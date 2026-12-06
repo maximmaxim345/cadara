@@ -121,6 +121,7 @@ fn extrude(sketch: u128, depth: f64) -> ModelingOperation {
         picked_mode: Some(ExtrudeMode::Add),
         regions: RegionSelection::All,
         faces: Vec::new(),
+        faces_oriented: true,
     })
 }
 
@@ -263,6 +264,7 @@ pub fn source_grooved() -> Arc<BuiltModel> {
             picked_mode: Some(ExtrudeMode::Subtract),
             regions: RegionSelection::All,
             faces: Vec::new(),
+            faces_oriented: true,
         }),
     );
     Arc::new(source.build())

@@ -73,6 +73,10 @@ pub struct Extrude {
     pub regions: RegionSelection,
     /// Planar body faces extruded along their outward normals instead of sketch regions.
     pub faces: Vec<TopoRef>,
+    /// Reads the normals of `faces` out of the material, which extrudes saved before it read
+    /// from the face's plane axis, into the material on some revolved, mirrored and chamfered faces.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub faces_oriented: bool,
 }
 
 impl Default for Extrude {
@@ -83,6 +87,7 @@ impl Default for Extrude {
             picked_mode: None,
             regions: RegionSelection::All,
             faces: Vec::new(),
+            faces_oriented: true,
         }
     }
 }

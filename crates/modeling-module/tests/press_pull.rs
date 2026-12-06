@@ -69,6 +69,7 @@ fn cube() -> PersistentData {
             picked_mode: Some(ExtrudeMode::Add),
             regions: RegionSelection::All,
             faces: Vec::new(),
+            faces_oriented: true,
         }),
     );
     pd
@@ -111,6 +112,7 @@ fn pull(pd: &mut PersistentData, face: TopoRef, depth: f64, mode: ExtrudeMode) {
             picked_mode: Some(mode),
             regions: RegionSelection::Regions(vec![]),
             faces: vec![face],
+            faces_oriented: true,
         }),
     );
 }
@@ -180,4 +182,42 @@ fn fillet_on_a_pulled_cap_edge_survives_an_upstream_depth_change() {
     assert_clean(&pd);
     let volume = pd.shape().mass();
     assert!(volume < 16.0 - 1e-3 && volume > 15.0, "{volume}");
+}
+
+/// The model after the bottom of [`common::bottle`] is pulled 5 with the mode left to the depth.
+fn bottle_bottom_pulled(faces_oriented: bool) -> modeling_module::persistent_data::BuiltModel {
+    let mut pd = common::bottle(SKETCH, BASE);
+    let bottom = reference_at(&pd, [0.0; 3], false);
+    add(
+        &mut pd,
+        PULL,
+        ModelingOperation::Extrude(Extrude {
+            sketch_id: Uuid::nil(),
+            extent: ExtrudeExtent::Blind { depth: 5.0 },
+            picked_mode: None,
+            regions: RegionSelection::Regions(vec![]),
+            faces: vec![bottom],
+            faces_oriented,
+        }),
+    );
+    pd.build()
+}
+
+#[test]
+fn a_revolved_bottom_pulls_away_from_the_body() {
+    let before = common::bottle(SKETCH, BASE).build().shape.mass();
+    let built = bottle_bottom_pulled(true);
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    assert!(built.warnings.is_empty(), "{:?}", built.warnings);
+    let added = built.shape.mass() - before;
+    let expected = std::f64::consts::PI * 20.0 * 20.0 * 5.0;
+    assert!((added - expected).abs() < 1e-3 * expected, "{added}");
+}
+
+#[test]
+fn a_saved_pull_of_a_revolved_bottom_builds_as_saved() {
+    let before = common::bottle(SKETCH, BASE).build().shape.mass();
+    let built = bottle_bottom_pulled(false);
+    assert_eq!(built.warnings.len(), 1, "{:?}", built.warnings);
+    assert!((built.shape.mass() - before).abs() < 1e-6);
 }

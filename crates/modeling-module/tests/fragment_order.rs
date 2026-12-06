@@ -162,6 +162,7 @@ fn grooved_box(x: f64) -> (PersistentData, TopoRef) {
             picked_mode: Some(mode),
             regions: RegionSelection::All,
             faces: Vec::new(),
+            faces_oriented: true,
         })
     };
     add(
@@ -266,6 +267,7 @@ fn a_repaired_pick_of_a_shell_or_an_end_face_picks_its_field_again() {
         picked_mode: None,
         regions: RegionSelection::All,
         faces: Vec::new(),
+        faces_oriented: true,
     });
     assert_eq!(
         extrude.pick_again(&pick),

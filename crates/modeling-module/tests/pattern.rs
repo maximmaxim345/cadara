@@ -71,6 +71,7 @@ fn extrude_of(sketch: u128, depth: f64) -> ModelingOperation {
         picked_mode: Some(ExtrudeMode::Add),
         regions: RegionSelection::All,
         faces: Vec::new(),
+        faces_oriented: true,
     })
 }
 
@@ -720,6 +721,7 @@ fn plate_with_pin() -> PersistentData {
             picked_mode: Some(ExtrudeMode::NewBody),
             regions: RegionSelection::All,
             faces: Vec::new(),
+            faces_oriented: true,
         }),
     );
     pd

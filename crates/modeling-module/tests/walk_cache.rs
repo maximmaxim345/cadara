@@ -193,6 +193,7 @@ fn a_finished_draft_builds_without_its_preview() {
         picked_mode: Some(ExtrudeMode::Add),
         regions: RegionSelection::All,
         faces: Vec::new(),
+        faces_oriented: true,
     });
     let session = SessionData {
         draft: Some(Draft {

@@ -195,6 +195,7 @@ fn model_with_selected_region(sketch: Sketch, probe: Point2D) -> PersistentData 
             picked_mode: Some(ExtrudeMode::Add),
             regions: RegionSelection::Regions(vec![reference]),
             faces: Vec::new(),
+            faces_oriented: true,
         }),
     );
     pd
@@ -469,6 +470,7 @@ fn a_region_kept_as_found_again_names_what_later_steps_pick_as_before() {
                 RegionSelection::Regions(vec![])
             },
             faces,
+            faces_oriented: true,
         })
     };
     add_step(&mut pd, 400, extrude(300, vec![]));

@@ -115,6 +115,7 @@ impl Fixture {
                 picked_mode: Some(ExtrudeMode::Add),
                 regions: RegionSelection::All,
                 faces: Vec::new(),
+                faces_oriented: true,
             }),
         );
     }
@@ -719,6 +720,7 @@ fn a_hole_near_its_face_center_wins_over_it() {
                 picked_mode: Some(ExtrudeMode::Subtract),
                 regions: RegionSelection::All,
                 faces: Vec::new(),
+                faces_oriented: true,
             }),
         );
         let state = snap_hover(

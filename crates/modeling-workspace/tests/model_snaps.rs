@@ -77,6 +77,7 @@ fn cube() -> PersistentData {
                 picked_mode: Some(ExtrudeMode::Add),
                 regions: RegionSelection::All,
                 faces: Vec::new(),
+                faces_oriented: true,
             }),
         ),
         (

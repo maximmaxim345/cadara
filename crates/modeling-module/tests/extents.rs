@@ -69,6 +69,7 @@ fn extrude_with(sketch_id: u128, extent: ExtrudeExtent, mode: ExtrudeMode) -> Mo
         picked_mode: Some(mode),
         regions: RegionSelection::All,
         faces: Vec::new(),
+        faces_oriented: true,
     })
 }
 

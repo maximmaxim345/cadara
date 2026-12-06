@@ -94,6 +94,7 @@ fn filleted_box() -> PersistentData {
             picked_mode: Some(ExtrudeMode::Add),
             regions: RegionSelection::All,
             faces: Vec::new(),
+            faces_oriented: true,
         }),
     );
     let target = spine_ref(&pd, [20, 21]);

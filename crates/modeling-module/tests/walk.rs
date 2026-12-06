@@ -127,6 +127,7 @@ fn add_extrude_on_empty_seeds_body() {
             picked_mode: Some(ExtrudeMode::Add),
             regions: RegionSelection::All,
             faces: Vec::new(),
+            faces_oriented: true,
         }),
     );
     let (minx, maxx, miny, maxy, minz, maxz) = bbox(&pd);
@@ -165,6 +166,7 @@ fn subtract_on_empty_is_noop() {
             picked_mode: Some(ExtrudeMode::Subtract),
             regions: RegionSelection::All,
             faces: Vec::new(),
+            faces_oriented: true,
         }),
     );
     assert!(pd.shape().mesh().unwrap().vertices().is_empty());
@@ -182,6 +184,7 @@ fn extrude_with_unknown_sketch_id_is_skipped() {
             picked_mode: Some(ExtrudeMode::Add),
             regions: RegionSelection::All,
             faces: Vec::new(),
+            faces_oriented: true,
         }),
     );
     assert!(pd.shape().mesh().unwrap().vertices().is_empty());
@@ -205,6 +208,7 @@ fn extrude_referencing_non_sketch_step_is_skipped() {
             picked_mode: Some(ExtrudeMode::Add),
             regions: RegionSelection::All,
             faces: Vec::new(),
+            faces_oriented: true,
         }),
     );
     assert!(pd.shape().mesh().unwrap().vertices().is_empty());
@@ -228,6 +232,7 @@ fn fillet_whole_body_shrinks_bounding_box_or_equal() {
             picked_mode: Some(ExtrudeMode::Add),
             regions: RegionSelection::All,
             faces: Vec::new(),
+            faces_oriented: true,
         }),
     );
     let (minx0, maxx0, _, _, _, _) = bbox(&pd);
@@ -264,6 +269,7 @@ fn fillet_with_dead_reference_is_noop() {
             picked_mode: Some(ExtrudeMode::Add),
             regions: RegionSelection::All,
             faces: Vec::new(),
+            faces_oriented: true,
         }),
     );
     let before = bbox(&pd);
@@ -309,6 +315,7 @@ fn yz_sketch_extrudes_along_x() {
             picked_mode: Some(ExtrudeMode::Add),
             regions: RegionSelection::All,
             faces: Vec::new(),
+            faces_oriented: true,
         }),
     );
     let (minx, maxx, miny, maxy, minz, maxz) = bbox(&pd);
@@ -390,6 +397,7 @@ fn disconnected_sketch_walks_without_aborting() {
             picked_mode: Some(ExtrudeMode::Add),
             regions: RegionSelection::All,
             faces: Vec::new(),
+            faces_oriented: true,
         }),
     );
     // The unbuildable sketch is skipped, so the walk yields an empty shape.
@@ -440,6 +448,7 @@ fn extrude_names_caps_and_sides() {
             picked_mode: Some(ExtrudeMode::Add),
             regions: RegionSelection::All,
             faces: Vec::new(),
+            faces_oriented: true,
         }),
     );
     let built = pd.build();
@@ -489,6 +498,7 @@ fn subtract_keeps_first_end_cap_resolvable() {
             picked_mode: Some(ExtrudeMode::Add),
             regions: RegionSelection::All,
             faces: Vec::new(),
+            faces_oriented: true,
         }),
     );
     // A small square hole cut through the middle.
@@ -507,6 +517,7 @@ fn subtract_keeps_first_end_cap_resolvable() {
             picked_mode: Some(ExtrudeMode::Subtract),
             regions: RegionSelection::All,
             faces: Vec::new(),
+            faces_oriented: true,
         }),
     );
     let built = pd.build();
@@ -536,6 +547,7 @@ fn extrude_with_missing_sketch_reports_error() {
             picked_mode: Some(ExtrudeMode::Add),
             regions: RegionSelection::All,
             faces: Vec::new(),
+            faces_oriented: true,
         }),
     );
     let built = pd.build();
@@ -561,6 +573,7 @@ fn new_body_places_a_disjoint_solid() {
             picked_mode: Some(ExtrudeMode::Add),
             regions: RegionSelection::All,
             faces: Vec::new(),
+            faces_oriented: true,
         }),
     );
     // A second square far away becomes its own body.
@@ -579,6 +592,7 @@ fn new_body_places_a_disjoint_solid() {
             picked_mode: Some(ExtrudeMode::NewBody),
             regions: RegionSelection::All,
             faces: Vec::new(),
+            faces_oriented: true,
         }),
     );
     let built = pd.build();
@@ -610,6 +624,7 @@ fn rollback_bar_stops_the_walk_after_its_step() {
             picked_mode: Some(ExtrudeMode::Add),
             regions: RegionSelection::All,
             faces: Vec::new(),
+            faces_oriented: true,
         }),
     );
     let rolled = pd.build_until(Rollback::After(sketch_id));
@@ -670,6 +685,7 @@ fn adjacent_region_extrude_produces_a_seamless_solid() {
             picked_mode: Some(ExtrudeMode::Add),
             regions: RegionSelection::All,
             faces: Vec::new(),
+            faces_oriented: true,
         }),
     );
     let built = pd.build();
@@ -707,6 +723,7 @@ fn touching_rectangles_extrude_produces_a_seamless_solid() {
             picked_mode: Some(ExtrudeMode::Add),
             regions: RegionSelection::All,
             faces: Vec::new(),
+            faces_oriented: true,
         }),
     );
     let built = pd.build();

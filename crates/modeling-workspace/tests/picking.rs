@@ -76,6 +76,7 @@ fn box_data(width: f64, length: f64, depth: f64) -> PersistentData {
             picked_mode: Some(ExtrudeMode::Add),
             regions: RegionSelection::All,
             faces: Vec::new(),
+            faces_oriented: true,
         }),
         part_number: None,
     }));
@@ -120,6 +121,7 @@ fn cylinder() -> BuiltModel {
                 picked_mode: Some(ExtrudeMode::Add),
                 regions: RegionSelection::All,
                 faces: Vec::new(),
+                faces_oriented: true,
             }),
         ),
     ] {
@@ -174,6 +176,7 @@ fn drilled_box() -> BuiltModel {
                 picked_mode: Some(ExtrudeMode::Subtract),
                 regions: RegionSelection::All,
                 faces: Vec::new(),
+                faces_oriented: true,
             }),
         ),
     ] {
@@ -602,6 +605,7 @@ fn an_edge_keeps_its_full_zone_on_the_side_of_a_wide_face() {
                 picked_mode: Some(ExtrudeMode::Add),
                 regions: RegionSelection::All,
                 faces: Vec::new(),
+                faces_oriented: true,
             }),
         ),
     ] {
@@ -686,6 +690,7 @@ fn a_face_picks_between_two_edges_of_an_acute_corner() {
                 picked_mode: Some(ExtrudeMode::Add),
                 regions: RegionSelection::All,
                 faces: Vec::new(),
+                faces_oriented: true,
             }),
         ),
     ] {
@@ -1228,6 +1233,7 @@ fn rich_mesh_carries_walk_errors() {
             picked_mode: Some(ExtrudeMode::Add),
             regions: RegionSelection::All,
             faces: Vec::new(),
+            faces_oriented: true,
         }),
         part_number: None,
     }));
@@ -1563,6 +1569,7 @@ fn rich_mesh_names_merged_touching_rectangles() {
             picked_mode: Some(ExtrudeMode::Add),
             regions: RegionSelection::All,
             faces: Vec::new(),
+            faces_oriented: true,
         }),
         part_number: None,
     }));
@@ -1836,6 +1843,7 @@ fn demo_steps(with_extrude: bool) -> Vec<ModelingTransaction> {
                 picked_mode: Some(ExtrudeMode::Add),
                 regions: RegionSelection::All,
                 faces: Vec::new(),
+                faces_oriented: true,
             }),
             part_number: None,
         }));

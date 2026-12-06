@@ -126,6 +126,7 @@ fn projected_slab_model() -> PersistentData {
             picked_mode: Some(ExtrudeMode::Add),
             regions: RegionSelection::All,
             faces: Vec::new(),
+            faces_oriented: true,
         }),
     );
     let built = pd.build();
@@ -183,6 +184,7 @@ fn projected_slab_model() -> PersistentData {
             picked_mode: Some(ExtrudeMode::Add),
             regions: RegionSelection::All,
             faces: Vec::new(),
+            faces_oriented: true,
         }),
     );
     pd
@@ -626,6 +628,7 @@ fn an_extrude_of_a_region_bounded_by_a_trimmed_circle_survives() {
                 accepted: Vec::new(),
             }]),
             faces: Vec::new(),
+            faces_oriented: true,
         }),
     );
     let bitten = 0.125f64.mul_add(-std::f64::consts::PI, 8.0);

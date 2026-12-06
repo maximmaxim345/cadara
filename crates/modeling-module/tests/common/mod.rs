@@ -125,6 +125,7 @@ pub fn cube(pd: &mut PersistentData, x0: f64, base: u128) {
             picked_mode: Some(ExtrudeMode::Add),
             regions: RegionSelection::All,
             faces: Vec::new(),
+            faces_oriented: true,
         }),
     );
 }

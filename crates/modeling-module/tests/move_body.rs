@@ -291,6 +291,7 @@ fn a_move_of_a_mirror_copy_fails_once_a_step_joins_it_to_another_copy() {
             picked_mode: Some(ExtrudeMode::Add),
             regions: RegionSelection::All,
             faces: Vec::new(),
+            faces_oriented: true,
         }),
     );
     move_up_y(&mut pd, second_copy);

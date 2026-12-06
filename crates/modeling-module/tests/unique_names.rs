@@ -131,6 +131,7 @@ fn extrude(sketch: u128, regions: RegionSelection) -> ModelingOperation {
         picked_mode: Some(ExtrudeMode::Add),
         regions,
         faces: Vec::new(),
+        faces_oriented: true,
     })
 }
 

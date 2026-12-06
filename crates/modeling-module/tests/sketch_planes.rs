@@ -78,6 +78,7 @@ fn extrude(sketch_id: u128, depth: f64) -> ModelingOperation {
         picked_mode: Some(ExtrudeMode::Add),
         regions: RegionSelection::All,
         faces: Vec::new(),
+        faces_oriented: true,
     })
 }
 
@@ -435,6 +436,7 @@ fn boss_on_bottle_bottom(frame_hint: PlaneFrame) -> (PersistentData, TopoRef) {
             picked_mode: None,
             regions: RegionSelection::All,
             faces: Vec::new(),
+            faces_oriented: true,
         }),
     );
     (pd, reference)

@@ -63,6 +63,7 @@ fn part(points: &[(f64, f64)], entities: &[SketchEntity], depth: f64) -> Arc<Bui
                 picked_mode: Some(ExtrudeMode::Add),
                 regions: RegionSelection::All,
                 faces: Vec::new(),
+                faces_oriented: true,
             }),
         ),
     ] {

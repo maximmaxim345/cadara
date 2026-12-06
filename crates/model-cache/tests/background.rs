@@ -182,6 +182,7 @@ fn extrude_of_sketch_3() -> ModelingOperation {
         picked_mode: Some(ExtrudeMode::Add),
         regions: RegionSelection::All,
         faces: Vec::new(),
+        faces_oriented: true,
     })
 }
 

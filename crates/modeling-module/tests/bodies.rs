@@ -67,6 +67,7 @@ fn extrude(sketch_id: Uuid, extent: ExtrudeExtent, mode: ExtrudeMode) -> Modelin
         picked_mode: Some(mode),
         regions: RegionSelection::All,
         faces: Vec::new(),
+        faces_oriented: true,
     })
 }
 

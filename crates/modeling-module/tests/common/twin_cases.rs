@@ -159,6 +159,7 @@ fn extrude(
         picked_mode: Some(mode),
         regions,
         faces: Vec::new(),
+        faces_oriented: true,
     })
 }
 

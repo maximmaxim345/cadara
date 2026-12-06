@@ -106,6 +106,7 @@ fn filleted(
                 accepted: Vec::new(),
             }]),
             faces: Vec::new(),
+            faces_oriented: true,
         }),
     );
     let built = pd.build();

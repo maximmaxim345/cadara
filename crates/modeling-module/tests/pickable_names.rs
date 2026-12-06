@@ -152,6 +152,7 @@ fn cube_with_through_cut() -> PersistentData {
             picked_mode: Some(ExtrudeMode::Subtract),
             regions: RegionSelection::All,
             faces: Vec::new(),
+            faces_oriented: true,
         }),
     );
     pd
@@ -269,6 +270,7 @@ fn everything_named_after_body_mirror() {
             picked_mode: Some(ExtrudeMode::Add),
             regions: RegionSelection::All,
             faces: Vec::new(),
+            faces_oriented: true,
         }),
     );
     add(
@@ -304,6 +306,7 @@ fn symmetric_extrude() -> PersistentData {
             picked_mode: Some(ExtrudeMode::Add),
             regions: RegionSelection::All,
             faces: Vec::new(),
+            faces_oriented: true,
         }),
     );
     pd
@@ -375,6 +378,7 @@ fn face_extrude_of_a_whole_face_merges_the_sides() {
             picked_mode: Some(ExtrudeMode::Add),
             regions: RegionSelection::Regions(vec![]),
             faces: vec![top],
+            faces_oriented: true,
         }),
     );
     let built = pd.build();
@@ -493,6 +497,7 @@ fn fillet_boundary_edge_pick_stays_on_its_neighbor_after_reordering() {
             picked_mode: Some(ExtrudeMode::Add),
             regions: RegionSelection::All,
             faces: Vec::new(),
+            faces_oriented: true,
         }),
     );
     let target = reference(&pd.build(), spine(110, 111));
@@ -567,6 +572,7 @@ fn slotted_bar() -> PersistentData {
             picked_mode: Some(ExtrudeMode::Subtract),
             regions: RegionSelection::All,
             faces: Vec::new(),
+            faces_oriented: true,
         }),
     );
     pd
@@ -797,6 +803,7 @@ fn a_crossing_added_before_another_keeps_the_later_side_names() {
                 accepted: Vec::new(),
             }]),
             faces: Vec::new(),
+            faces_oriented: true,
         }),
     );
     let front = |built: &BuiltModel| {
@@ -841,6 +848,7 @@ fn picked_extrude(built: &BuiltModel, sketch: u128, depth: f64) -> ModelingOpera
             accepted: Vec::new(),
         }]),
         faces: Vec::new(),
+        faces_oriented: true,
     })
 }
 

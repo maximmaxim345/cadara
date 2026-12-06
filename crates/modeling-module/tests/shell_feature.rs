@@ -70,6 +70,7 @@ fn box_model() -> PersistentData {
             picked_mode: Some(ExtrudeMode::Add),
             regions: RegionSelection::All,
             faces: Vec::new(),
+            faces_oriented: true,
         }),
     );
     pd
@@ -298,6 +299,7 @@ fn shell_opening_a_face_with_a_through_hole_and_a_fillet_names_the_fillet() {
             picked_mode: Some(ExtrudeMode::Subtract),
             regions: RegionSelection::All,
             faces: Vec::new(),
+            faces_oriented: true,
         }),
     );
     assert_eq!(
@@ -347,6 +349,7 @@ fn shell_opening_a_face_with_a_hole_says_so() {
                 picked_mode: Some(ExtrudeMode::Subtract),
                 regions: RegionSelection::All,
                 faces: Vec::new(),
+                faces_oriented: true,
             }),
         ),
     ] {

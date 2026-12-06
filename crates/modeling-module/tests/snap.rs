@@ -124,6 +124,7 @@ fn block_from(min: (f64, f64), max: (f64, f64)) -> BuiltModel {
             picked_mode: Some(ExtrudeMode::Add),
             regions: RegionSelection::All,
             faces: Vec::new(),
+            faces_oriented: true,
         }),
     );
     pd.build()
@@ -344,6 +345,7 @@ fn a_cylinder_end_points_out_of_the_material_or_along_the_axis() {
             picked_mode: Some(ExtrudeMode::Add),
             regions: RegionSelection::All,
             faces: Vec::new(),
+            faces_oriented: true,
         }),
     );
     let bottom = edge_at(&pin.build(), [0.5, 0.5, 0.0]);

@@ -96,7 +96,8 @@ impl WalkState<'_> {
         }
         let mut profiles: Vec<FaceProfile> = Vec::new();
         for reference in &e.faces {
-            let Some(profile) = self.face_profile(reference, FaceNormal::Axis) else {
+            let Some(profile) = self.face_profile(reference, FaceNormal::new(e.faces_oriented))
+            else {
                 self.fail(step, ProfileError::MissingFace);
                 continue;
             };

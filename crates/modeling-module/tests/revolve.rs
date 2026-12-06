@@ -370,6 +370,7 @@ fn box_and_revolve_around(axis: Axis) -> PersistentData {
             picked_mode: Some(ExtrudeMode::Add),
             regions: RegionSelection::All,
             faces: Vec::new(),
+            faces_oriented: true,
         }),
     );
     add(
@@ -447,6 +448,7 @@ fn extrude_after_a_refused_revolve_keeps_the_box() {
             picked_mode: Some(ExtrudeMode::Add),
             regions: RegionSelection::All,
             faces: Vec::new(),
+            faces_oriented: true,
         }),
     );
     let built = pd.build();

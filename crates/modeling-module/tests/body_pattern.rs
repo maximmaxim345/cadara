@@ -127,6 +127,7 @@ fn mirror_keeps_a_different_copy_with_the_same_bounds() {
             picked_mode: Some(ExtrudeMode::Add),
             regions: RegionSelection::All,
             faces: Vec::new(),
+            faces_oriented: true,
         }),
     );
     let body = pd.build().bodies[0].id.clone();

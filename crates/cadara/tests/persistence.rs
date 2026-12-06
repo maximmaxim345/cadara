@@ -77,6 +77,7 @@ fn project_round_trips_through_saving() {
             picked_mode: Some(ExtrudeMode::Add),
             regions: RegionSelection::All,
             faces: Vec::new(),
+            faces_oriented: true,
         }),
         part_number: None,
     }));
@@ -139,6 +140,7 @@ fn small_part_round_trips_through_cadara_format() {
             picked_mode: Some(ExtrudeMode::Add),
             regions: RegionSelection::All,
             faces: Vec::new(),
+            faces_oriented: true,
         }),
         part_number: None,
     }));

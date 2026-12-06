@@ -53,6 +53,7 @@ fn extrude(pd: &mut PersistentData, id: u128, sketch: u128, depth: f64) {
             picked_mode: Some(ExtrudeMode::Add),
             regions: RegionSelection::All,
             faces: Vec::new(),
+            faces_oriented: true,
         }),
     );
 }
@@ -482,6 +483,7 @@ fn thin_ring() -> (PersistentData, Vec<TopoRef>) {
             picked_mode: Some(ExtrudeMode::Subtract),
             regions: RegionSelection::All,
             faces: Vec::new(),
+            faces_oriented: true,
         }),
     );
     let rims = edges_where(&pd, |e| {
