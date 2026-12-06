@@ -381,7 +381,8 @@ impl PartWorkspace {
                 _ => Message::Number(NumberMessage::CancelTyping),
             })
             .ready(ready)
-            .note(note);
+            .note(note)
+            .keep_note_line(field != Field::Dimension);
         let error = evaluated.err().filter(|_| checked);
         // These dialogs list the hint above their footer, so their rows stay in place.
         input = if matches!(

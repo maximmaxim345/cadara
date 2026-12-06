@@ -11,6 +11,14 @@ use std::borrow::Cow;
 /// The widest note a field's line keeps room for beside its box.
 const NOTE_ROOM: &str = "= 000.00 mm";
 
+/// Whether a field keeps the line under its box for a note while none shows.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum NoteLine {
+    None,
+    Kept,
+    Loose,
+}
+
 /// A labelled numeric field with its unit inside the box, built with [`value_field`].
 pub struct ValueField<'a, Message> {
     label: &'a str,
@@ -24,7 +32,7 @@ pub struct ValueField<'a, Message> {
     error: Option<Cow<'a, str>>,
     invalid: bool,
     note: Option<Cow<'a, str>>,
-    takes_note: bool,
+    note_line: NoteLine,
     id: Option<iced::widget::Id>,
     ready: bool,
 }
@@ -48,7 +56,7 @@ pub fn value_field<'a, Message>(
         error: None,
         invalid: false,
         note: None,
-        takes_note: false,
+        note_line: NoteLine::None,
         id: None,
         ready: false,
     }
@@ -118,7 +126,20 @@ impl<'a, Message> ValueField<'a, Message> {
     #[must_use]
     pub fn note(mut self, note: Option<impl Into<Cow<'a, str>>>) -> Self {
         self.note = note.map(Into::into);
-        self.takes_note = true;
+        if self.note_line == NoteLine::None {
+            self.note_line = NoteLine::Kept;
+        }
+        self
+    }
+
+    /// Keeps the line under the box for a note while none shows, on by default.
+    #[must_use]
+    pub const fn keep_note_line(mut self, keep: bool) -> Self {
+        self.note_line = if keep {
+            NoteLine::Kept
+        } else {
+            NoteLine::Loose
+        };
         self
     }
 }
@@ -183,7 +204,7 @@ impl<'a, Message: Clone + 'a> From<ValueField<'a, Message>> for Element<'a, Mess
             ..container::Style::default()
         });
         let label_width = crate::text_width(field.label, TEXT_SMALL);
-        let reserve = if field.takes_note && field.error.is_none() {
+        let reserve = if field.note_line == NoteLine::Kept && field.error.is_none() {
             crate::density::line(TEXT_CAPTION)
         } else {
             0.0
