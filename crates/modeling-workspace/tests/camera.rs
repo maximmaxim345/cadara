@@ -567,6 +567,25 @@ fn orthographic_depth_range_returns_after_a_zoom_out_and_back() {
 }
 
 #[test]
+fn orthographic_zoom_stops_at_a_finite_height_and_comes_back() {
+    let mut camera = camera();
+    camera.set_orthographic(true);
+    for _ in 0..1000 {
+        camera.zoom_at(1.2, Vec3::new(30.0, 20.0, 0.0));
+    }
+    let Projection::Orthographic { height: out } = camera.projection else {
+        panic!("orthographic");
+    };
+    camera.zoom_at(0.5, camera.target);
+    let Projection::Orthographic { height: back } = camera.projection else {
+        panic!("orthographic");
+    };
+
+    assert!(out.is_finite() && camera.target.is_finite());
+    assert!((back - out * 0.5).abs() < out * 1e-3);
+}
+
+#[test]
 fn orthographic_clip_keeps_a_large_scene_in_front_of_the_camera_while_orbiting() {
     let mut camera = camera();
     camera.target = Vec3::new(0.0, -300.0, 0.0);

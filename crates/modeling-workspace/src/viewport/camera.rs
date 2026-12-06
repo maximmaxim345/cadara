@@ -16,6 +16,10 @@ pub const SAVED_FOV: f32 = std::f32::consts::FRAC_PI_3;
 /// Share of the free frame a framed scene fills along its tighter axis.
 pub const FIT_FILL: f32 = 0.85;
 
+/// Smallest and largest height an orthographic zoom shows, in mm.
+const MIN_HEIGHT: f32 = 0.01;
+const MAX_HEIGHT: f32 = 1.0e6;
+
 /// How far the ground grid reaches from the target, in saved distances.
 pub const GRID_REACH: f32 = 4.0;
 
@@ -198,9 +202,9 @@ impl Camera {
             }
             // Only sideways moves: depth must keep the sketch plane in range.
             Projection::Orthographic { height } => {
-                self.projection = Projection::Orthographic {
-                    height: height * factor,
-                };
+                let zoomed = (height * factor).clamp(MIN_HEIGHT, MAX_HEIGHT);
+                let factor = zoomed / height;
+                self.projection = Projection::Orthographic { height: zoomed };
                 let front = self.front();
                 let offset = point - self.target;
                 let shift = (offset - front * offset.dot(front)) * (1.0 - factor);
