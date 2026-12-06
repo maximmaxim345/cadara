@@ -5,10 +5,8 @@ use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, R
 use modeling_module::operation::hole::{
     Drill, EdgeDistance, Hole, HoleChange, HoleKind, HoleTip, SketchPoints,
 };
-use modeling_module::operation::pattern::{Axis, AxisRef};
-use modeling_module::operation::revolve::Revolve;
 use modeling_module::operation::sketch::{
-    Plane, PlaneFrame, Point2D, Sketch, SketchChange, SketchEntity, SketchPlane, SketchPoint,
+    Plane, PlaneFrame, Point2D, SketchChange, SketchPlane, SketchPoint,
 };
 use modeling_module::operation::{ModelingChange, ModelingOperation, Operation};
 use modeling_module::persistent_data::{BuiltModel, ModelingTransaction, PersistentData, Step};
@@ -804,70 +802,9 @@ fn a_previewed_hole_failing_its_sizes_keeps_its_drag_handles() {
     assert!(!preview.number_handles.is_empty());
 }
 
-/// A bottle revolved from its half section on XZ about the Z axis, 80 tall, its bottom on XY.
-fn bottle() -> PersistentData {
-    let corners = [
-        (0.0, 0.0),
-        (20.0, 0.0),
-        (20.0, 50.0),
-        (8.0, 65.0),
-        (8.0, 80.0),
-        (0.0, 80.0),
-    ];
-    let count = corners.len() as u128;
-    let point = |i: u128| Uuid::from_u128(100 + i % count);
-    let sketch = Sketch {
-        plane: SketchPlane::World(Plane::XZ),
-        points: (0..count)
-            .map(|i| {
-                let (x, y) = corners[i as usize];
-                (
-                    point(i),
-                    SketchPoint {
-                        pos: Point2D::new(x, y),
-                        fixed: false,
-                    },
-                )
-            })
-            .collect(),
-        entities: (0..count)
-            .map(|i| {
-                (
-                    Uuid::from_u128(200 + i),
-                    SketchEntity::Line {
-                        start: point(i),
-                        end: point(i + 1),
-                    },
-                )
-            })
-            .collect(),
-        ..Sketch::default()
-    };
-    let mut pd = PersistentData::default();
-    add(&mut pd, SKETCH, ModelingOperation::Sketch(sketch));
-    add(
-        &mut pd,
-        EXTRUDE,
-        ModelingOperation::Revolve(Revolve {
-            sketch_id: Uuid::from_u128(SKETCH),
-            axis: Some(Axis {
-                reference: AxisRef::SketchLine {
-                    sketch: Uuid::from_u128(SKETCH),
-                    entity: Uuid::from_u128(200 + count - 1),
-                },
-                flip: false,
-            }),
-            angle: std::f64::consts::TAU,
-            mode: ExtrudeMode::Add,
-            regions: RegionSelection::All,
-        }),
-    );
-    pd
-}
-
 /// The volume a 2 wide, 3 deep flat hole at the center of the bottle's bottom removes with `drill`.
 fn bottom_hole_removes(drill: Drill) -> f64 {
-    let mut pd = bottle();
+    let mut pd = common::bottle(SKETCH, EXTRUDE);
     let before = pd.build().shape.mass();
     let hole = Hole {
         plane: face_plane(&pd, [0.0, 0.0, 0.0]),
