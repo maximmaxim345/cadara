@@ -529,7 +529,7 @@ fn candidates(
     }
 }
 
-/// Where every dimension of `sketch` shows its value.
+/// Where every dimension and offset distance of `sketch` shows its value, an offset by its pattern id.
 ///
 /// The geometry is moved to `preview` points and `radii`, `widths` holds the
 /// pixel widths of the pills, `pill_height_px` their height, `dragged` the value being dragged and `covered`
@@ -583,6 +583,11 @@ pub fn layout(
                 }
             })
         })
+        .chain(moved.patterns.iter().filter_map(|(id, _)| {
+            let ruler = ruler::of_offset(&moved, *id)?;
+            let spots = candidates(&ruler, None, world_per_px, width(*id), pill_height_px / 2.0);
+            Some((*id, ruler, spots))
+        }))
         .collect();
     let curves = curve_segments(&moved);
     let covered: Vec<Rect> = covered

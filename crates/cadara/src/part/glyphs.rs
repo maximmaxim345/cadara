@@ -431,27 +431,13 @@ impl PartWorkspace {
         };
         let step = Self::step(cx, step_id);
         let open = Self::pattern_draft(cx).map(|e| e.id);
-        sketch
-            .patterns
-            .iter()
-            .filter(|(id, _)| Some(*id) != open)
-            .filter_map(|(id, _)| {
-                let ruler = modeling_workspace::viewport::ruler::of_offset(&sketch, *id)?;
-                let at = Self::dimension_anchor(cx, &ruler, None)?;
-                let label = Self::measure_label(cx, ruler.measure, ruler.value);
-                let input = crate::part::numbers::Input::SketchPattern {
-                    pattern: *id,
-                    value: modeling_module::operation::sketch_pattern::PatternValue::Distance,
-                };
-                let label = if step
-                    .as_ref()
-                    .is_some_and(|step| step.expressions.iter().any(|(i, _)| *i == input))
-                {
-                    format!("fx: {label}")
-                } else {
-                    label
-                };
-                Some((*id, label, at))
+        Self::dimension_layout(cx, &sketch)
+            .into_iter()
+            .filter(|placed| sketch.pattern(placed.id).is_some() && Some(placed.id) != open)
+            .filter_map(|placed| {
+                let at = Self::dimension_anchor(cx, &placed.ruler, placed.at)?;
+                let label = Self::offset_pill_text(cx, step.as_ref(), placed.id, &placed.ruler);
+                Some((placed.id, label, at))
             })
             .collect()
     }

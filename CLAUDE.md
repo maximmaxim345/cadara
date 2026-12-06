@@ -711,7 +711,8 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   and tethers each pulled end held back, the holding glyph at the end
   farthest back. Projected edges, pattern copies and fixed curves don't
   drag.
-- Dimension values place themselves (`dimension_layout::layout`): each
+- Dimension values place themselves (`dimension_layout::layout`), and
+  after them the distance values of the sketch's offsets: each
   takes the first of a few spots, in constraint order, whose pill overlaps no
   other value and no curve, and never one under a floating panel, the
   suggestion bar or outside the view when another spot is clear of them.

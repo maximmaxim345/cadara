@@ -104,6 +104,7 @@ impl PartWorkspace {
         let step = Self::step(cx, step_id);
         Self::dimension_layout(cx, &sketch)
             .into_iter()
+            .filter(|placed| sketch.pattern(placed.id).is_none())
             .filter_map(|placed| {
                 let (id, ruler) = (placed.id, placed.ruler);
                 let at = Self::dimension_anchor(cx, &ruler, placed.at)?;
@@ -132,11 +133,35 @@ impl PartWorkspace {
         }
     }
 
-    /// Hands the viewport the widths of the active sketch's dimension pills, which its layout leaves room for.
+    /// The text of offset `id`'s distance pill, after `fx:` when an expression sets it.
+    pub(crate) fn offset_pill_text(
+        cx: &ViewCx<'_>,
+        step: Option<&modeling_module::persistent_data::Step>,
+        id: Uuid,
+        ruler: &modeling_workspace::viewport::ruler::Ruler,
+    ) -> String {
+        let label = Self::measure_label(cx, ruler.measure, ruler.value);
+        let input = crate::part::numbers::Input::SketchPattern {
+            pattern: id,
+            value: modeling_module::operation::sketch_pattern::PatternValue::Distance,
+        };
+        if step.is_some_and(|step| step.expressions.iter().any(|(i, _)| *i == input)) {
+            format!("fx: {label}")
+        } else {
+            label
+        }
+    }
+
+    /// Hands the viewport the widths of the active sketch's dimension and offset pills, which its layout leaves room for.
     pub(crate) fn sync_dimension_widths(cx: &ViewCx<'_>) {
         let widths: Vec<(Uuid, f64)> =
             Self::active_sketch(cx).map_or_default(|(step_id, sketch)| {
                 let step = Self::step(cx, step_id);
+                let offsets = sketch.patterns.iter().filter_map(|(id, _)| {
+                    let ruler = modeling_workspace::viewport::ruler::of_offset(&sketch, *id)?;
+                    let text = Self::offset_pill_text(cx, step.as_ref(), *id, &ruler);
+                    Some((*id, dimension_layout::pill_width(&text)))
+                });
                 sketch
                     .constraints
                     .iter()
@@ -148,6 +173,7 @@ impl PartWorkspace {
                             Self::dimension_pill_text(cx, step.as_ref(), &sketch, *id, &ruler);
                         Some((*id, dimension_layout::pill_width(&text)))
                     })
+                    .chain(offsets)
                     .collect()
             });
         cx.viewport

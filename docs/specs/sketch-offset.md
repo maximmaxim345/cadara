@@ -82,7 +82,8 @@ Cancel.
 
 Editing: `Edit` beside the offset's selected glyph plate, `msg editpat`, or a
 click on the offset's dimension value reopens the dialog on the stored
-offset. The pattern buttons are greyed while an Offset dialog is open and
+offset. That value takes its spot with the sketch's dimension values
+(`dimension_layout::layout`), so neither covers the other. The pattern buttons are greyed while an Offset dialog is open and
 `Offset` while a pattern dialog is, since each dialog keeps its own kind.
 
 ## 2. The geometry

@@ -325,13 +325,6 @@ fn dimension_strokes(
         )
     })
     .collect();
-    out.extend(
-        sketch
-            .patterns
-            .iter()
-            .filter_map(|(id, _)| ruler::of_offset(sketch, *id))
-            .map(|ruler| dimension_segments(active, &ruler, None, Stroke::Dimension, world_per_px)),
-    );
     let armed = matches!(
         state.last_tool,
         SketchTool::Constrain(ConstraintKind::Dimension)
