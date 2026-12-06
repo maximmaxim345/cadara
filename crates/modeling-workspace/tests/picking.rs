@@ -2410,6 +2410,97 @@ fn a_face_behind_an_origin_plane_takes_the_plane_pick() {
 }
 
 #[test]
+fn a_datum_behind_an_origin_plane_takes_the_plane_pick() {
+    use modeling_module::operation::datum::DatumPlane;
+    use modeling_workspace::viewport::state::{ModelingViewportState, PickMode};
+    const DATUM: u128 = 300;
+    let mut txs = demo_steps(false);
+    txs.push(ModelingTransaction::Create(Create {
+        id: Uuid::from_u128(DATUM),
+        before: None,
+        name: "datum".into(),
+        operation: ModelingOperation::Datum(DatumPlane {
+            base: SketchPlane::World(Plane::XY),
+            offset: 1.0,
+        }),
+        part_number: None,
+    }));
+    // Looking down at the far quarter of the datum through the XZ and YZ planes.
+    let camera = Camera {
+        yaw: 1.25 * std::f32::consts::PI,
+        pitch: -0.6,
+        aspect: 1.0,
+        ..Camera::default()
+    };
+    let camera = Camera {
+        pos: Vec3::new(-0.25, -0.25, 1.0) - camera.front() * 5.0,
+        ..camera
+    };
+    let state = ModelingViewportState {
+        camera,
+        pick_mode: PickMode::Plane,
+        ..Default::default()
+    };
+    let state = click_center(&txs, &state);
+    assert_eq!(
+        state.plane_picked,
+        Some(PlaneCandidate::Datum(Uuid::from_u128(DATUM)))
+    );
+}
+
+#[test]
+fn a_datum_parallel_to_an_origin_plane_competes_with_it_by_depth() {
+    use modeling_module::operation::datum::DatumPlane;
+    use modeling_workspace::viewport::pick_list::{candidates, PickCandidate};
+    use modeling_workspace::viewport::plane_pick::plane_at;
+    use modeling_workspace::viewport::state::{ModelingViewportState, PickMode};
+    let datum = PlaneCandidate::Datum(Uuid::from_u128(300));
+    let mut pd = PersistentData::default();
+    for tx in demo_steps(false) {
+        pd.apply(tx);
+    }
+    pd.apply(ModelingTransaction::Create(Create {
+        id: Uuid::from_u128(300),
+        before: None,
+        name: "datum".into(),
+        operation: ModelingOperation::Datum(DatumPlane {
+            base: SketchPlane::World(Plane::XY),
+            offset: 1.0,
+        }),
+        part_number: None,
+    }));
+    let mesh = rich_mesh(&pd.build());
+    let center = iced::Point::new(400.0, 400.0);
+    for (pitch, nearer) in [
+        (-FRAC_PI_2 + 0.01, datum.clone()),
+        (FRAC_PI_2 - 0.01, PlaneCandidate::World(Plane::XY)),
+    ] {
+        let camera = Camera {
+            pitch,
+            aspect: 1.0,
+            ..Camera::default()
+        };
+        let camera = Camera {
+            pos: Vec3::new(0.25, 0.25, 0.5) - camera.front() * 5.0,
+            ..camera
+        };
+        let state = ModelingViewportState {
+            camera,
+            pick_mode: PickMode::Plane,
+            ..Default::default()
+        };
+        assert_eq!(plane_at(&state, &mesh, center, test_bounds()), Some(nearer));
+        let listed = candidates(&state, &[], &mesh, center, test_bounds());
+        for plane in [datum.clone(), PlaneCandidate::World(Plane::XY)] {
+            assert!(
+                listed.contains(&PickCandidate::Plane(plane.clone())),
+                "{plane:?} in {listed:?}"
+            );
+        }
+    }
+}
+
+#[test]
 fn an_orbit_turns_around_the_grabbed_point_unless_it_lies_deeper_than_the_middle() {
     use modeling_workspace::viewport::navigation::{pivot_at, PivotKind};
     use modeling_workspace::viewport::state::ModelingViewportState;

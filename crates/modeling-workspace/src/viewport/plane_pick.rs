@@ -88,9 +88,11 @@ pub fn plane_quads(
         .collect()
 }
 
-/// The planar face, datum or origin plane under the cursor. Faces and datums
-/// compete by depth, origin planes only pick where no face is hit, and a
-/// curved face in front gives `None`.
+/// The planar face, datum or origin plane under the cursor.
+///
+/// Faces and datums compete by depth, an origin plane competes by depth with a
+/// datum parallel to it and gives way to one crossing it, and a curved face in
+/// front gives `None`.
 #[must_use]
 pub fn plane_at(
     state: &ModelingViewportState,
@@ -99,21 +101,23 @@ pub fn plane_at(
     bounds: iced::Rectangle,
 ) -> Option<PlaneCandidate> {
     let ray = screen_ray(&state.camera, cursor, bounds);
-    let quads = plane_quads(state, mesh);
+    let hits: Vec<(f32, PlaneCandidate, glam::Vec3)> = plane_quads(state, mesh)
+        .into_iter()
+        .filter_map(|(candidate, q)| {
+            let t = ray_triangle(&ray, q[0], q[1], q[2])
+                .or_else(|| ray_triangle(&ray, q[0], q[2], q[3]))?;
+            let normal = (q[1] - q[0]).cross(q[3] - q[0]).normalize_or_zero();
+            Some((t, candidate, normal))
+        })
+        .collect();
     let nearest = |origin: bool| {
-        quads
-            .iter()
-            .filter(|(candidate, _)| matches!(candidate, PlaneCandidate::World(_)) == origin)
-            .filter_map(|(candidate, q)| {
-                let t = ray_triangle(&ray, q[0], q[1], q[2])
-                    .or_else(|| ray_triangle(&ray, q[0], q[2], q[3]))?;
-                Some((t, candidate.clone()))
-            })
+        hits.iter()
+            .filter(|(_, candidate, _)| matches!(candidate, PlaneCandidate::World(_)) == origin)
             .min_by(|a, b| a.0.total_cmp(&b.0))
     };
     let datum = nearest(false);
     match face_hit(mesh, &ray, state.clip(mesh)) {
-        Some(face) if datum.as_ref().is_none_or(|(t, _)| face.t <= *t) => face.planar.then(|| {
+        Some(face) if datum.is_none_or(|(t, ..)| face.t <= *t) => face.planar.then(|| {
             PlaneCandidate::Face(Box::new(SelectedPick {
                 name: face.name,
                 kind: face.kind,
@@ -122,11 +126,18 @@ pub fn plane_at(
                 adjacency: face.adjacency,
             }))
         }),
-        Some(_) => datum.map(|(_, candidate)| candidate),
-        None => datum
-            .into_iter()
-            .chain(nearest(true))
-            .min_by(|a, b| a.0.total_cmp(&b.0))
-            .map(|(_, candidate)| candidate),
+        Some(_) => datum.map(|(_, candidate, _)| candidate.clone()),
+        None => {
+            let origin = hits
+                .iter()
+                .filter(|(t, candidate, normal)| {
+                    matches!(candidate, PlaneCandidate::World(_))
+                        && datum.is_none_or(|(datum_t, _, datum_normal)| {
+                            t < datum_t && normal.dot(*datum_normal).abs() > 1.0 - 1e-4
+                        })
+                })
+                .min_by(|a, b| a.0.total_cmp(&b.0));
+            origin.or(datum).map(|(_, candidate, _)| candidate.clone())
+        }
     }
 }
