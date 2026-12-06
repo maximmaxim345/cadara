@@ -243,7 +243,8 @@ Toolbar: a `Pattern` group between Modify and Constrain with `Mirror`,
   whole region its copies cut the clicked one from. A region bounded by
   the same curves as the clicked one (two halves of a projected face split
   by one line) keeps none. Hovering a region highlights the
-  curves the click takes. A click that adds curves while projected edges
+  curves bounding it, which is what a click adds, while a click that
+  removes may keep some of them or take more, as above. A click that adds curves while projected edges
   no drawn curve covers bound the region too says in a notice how many
   projected edges it left out and to draw curves over them. A region bounded only by copies and
   projected edges shows no hover and is an invalid pick, and so is a click
