@@ -768,7 +768,7 @@ fn apart_warning(step: Uuid, parts: usize, feature: ProfileFeature) -> StepWarni
     StepWarning {
         step,
         message: format!(
-            "This makes {parts} separate parts, since its pieces don't touch. Pick New body to keep them as separate parts."
+            "This makes {parts} separate parts, since its pieces don't touch. Pick New body if that is intended."
         ),
         accept: None,
         pick_again: (feature != ProfileFeature::Loft)

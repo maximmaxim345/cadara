@@ -557,7 +557,7 @@ fn a_first_add_of_regions_apart_warns_of_its_parts_until_new_body_is_picked() {
     let messages: Vec<&str> = added.warnings.iter().map(|w| w.message.as_str()).collect();
     assert_eq!(
         messages,
-        ["This makes 2 separate parts, since its pieces don't touch. Pick New body to keep them as separate parts."]
+        ["This makes 2 separate parts, since its pieces don't touch. Pick New body if that is intended."]
     );
     assert!(separate.warnings.is_empty());
 }

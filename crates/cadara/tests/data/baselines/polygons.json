@@ -35,7 +35,7 @@
           "vertices": 40,
           "volume": 20929.437554450295,
           "warnings": [
-            "This makes 3 separate parts, since its pieces don't touch. Pick New body to keep them as separate parts."
+            "This makes 3 separate parts, since its pieces don't touch. Pick New body if that is intended."
           ]
         }
       ]
