@@ -248,6 +248,10 @@ inline std::unique_ptr<Direction> Plane_axis(const Plane& p) {
     return std::make_unique<Direction>(p.axis());
 }
 
+inline std::unique_ptr<Direction> Plane_surface_normal(const Plane& p) {
+    return std::make_unique<Direction>(p.surface_normal());
+}
+
 // Surface wrappers
 inline std::unique_ptr<Surface> Surface_from_cylindrical_surface(const CylindricalSurface& surface) {
     return std::make_unique<Surface>(Surface::from_cylindrical_surface(surface));

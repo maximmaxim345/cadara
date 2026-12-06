@@ -167,6 +167,7 @@ struct Plane {
 
   Point location() const;
   Direction axis() const;
+  Direction surface_normal() const;
 };
 
 struct Surface {

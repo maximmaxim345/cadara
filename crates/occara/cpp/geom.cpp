@@ -207,6 +207,11 @@ Direction Plane::axis() const {
   return Direction{plane->Pln().Axis().Direction()};
 }
 
+Direction Plane::surface_normal() const {
+  const gp_Ax3 &position = plane->Position();
+  return Direction{position.XDirection().Crossed(position.YDirection())};
+}
+
 // Surface
 
 Surface Surface::from_cylindrical_surface(const CylindricalSurface &surface) {

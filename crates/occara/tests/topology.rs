@@ -296,3 +296,63 @@ fn moved_shape_reuses_the_source_triangulation() {
     assert_eq!(mesh.indices().len(), fine);
     assert!(mesh.vertices().iter().all(|p| (8.9..=11.1).contains(&p[0])));
 }
+
+/// Asserts that every planar face of `solid` has its surface normal, turned by its orientation,
+/// along its normal at its centroid, and that the plane axis disagrees on at least one.
+fn assert_surface_normals_face_out(solid: &Shape) {
+    let components = |d: &Direction| {
+        let (x, y, z) = d.get_components();
+        [x, y, z]
+    };
+    let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    let mut turned = 0;
+    for face in solid.faces() {
+        let Some(plane) = face.surface().as_plane() else {
+            continue;
+        };
+        let sign = if face.is_reversed() { -1.0 } else { 1.0 };
+        let normal = components(&face.normal_at(&face.centroid().unwrap()).unwrap());
+        let surface = components(&plane.surface_normal());
+        assert!(
+            (sign * dot(surface, normal) - 1.0).abs() < 1e-9,
+            "{surface:?} {normal:?}"
+        );
+        if sign * dot(components(&plane.axis()), normal) < 0.0 {
+            turned += 1;
+        }
+    }
+    assert!(turned > 0, "no face has a left-handed plane");
+}
+
+#[wasm_bindgen_test(unsupported = test)]
+fn revolved_caps_take_their_normal_from_the_surface() {
+    use occara::geom::Axis;
+    wasm_libc::init();
+    let corners = [
+        Point::new(5.0, 0.0, 0.0),
+        Point::new(25.0, 0.0, 0.0),
+        Point::new(25.0, 0.0, 30.0),
+        Point::new(5.0, 0.0, 30.0),
+    ];
+    let edge = |i: usize| Edge::line(&corners[i], &corners[(i + 1) % 4]).unwrap();
+    let wire = Wire::new(&[&edge(0), &edge(1), &edge(2), &edge(3)]).unwrap();
+    let z = Axis::new(&Point::new(0.0, 0.0, 0.0), &Direction::z());
+    let solid = wire
+        .face()
+        .unwrap()
+        .revolve_op(&z, std::f64::consts::TAU)
+        .shape()
+        .unwrap();
+    assert_surface_normals_face_out(&solid);
+}
+
+#[wasm_bindgen_test(unsupported = test)]
+fn mirrored_faces_take_their_normal_from_the_surface() {
+    wasm_libc::init();
+    let mirror = Transformation::plane_mirror(&PlaneAxis::new(
+        &Point::new(2.0, 0.0, 0.0),
+        &Direction::new(1.0, 0.0, 0.0).unwrap(),
+    ));
+    let solid = unit_box().transform_op(&mirror).shape().unwrap();
+    assert_surface_normals_face_out(&solid);
+}

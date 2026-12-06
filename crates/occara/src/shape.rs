@@ -1588,8 +1588,9 @@ pub enum CurveType {
     Other,
 }
 
-/// The kind of surface a face lies on. A plane's normal points out of the
-/// face's material side, axes have no meaningful sign.
+/// The kind of surface a face lies on. A plane's normal is its axis turned by
+/// the face's orientation, out of the material on a right-handed plane, axes
+/// have no meaningful sign.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum SurfaceType {
     Plane {

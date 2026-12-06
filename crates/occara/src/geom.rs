@@ -678,6 +678,12 @@ impl Plane {
     pub fn axis(&self) -> Direction {
         Direction(ffi::Plane_axis(&self.0))
     }
+
+    /// The normal a face's orientation is relative to, X cross Y of the plane's frame.
+    #[must_use]
+    pub fn surface_normal(&self) -> Direction {
+        Direction(ffi::Plane_surface_normal(&self.0))
+    }
 }
 
 impl Clone for Plane {
