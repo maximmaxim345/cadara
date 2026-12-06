@@ -9,7 +9,7 @@ use modeling_module::operation::sketch_polygon::{
 };
 use modeling_module::operation::sketch_solve::{converged_moves, solve_sketch};
 use modeling_module::operation::Operation;
-use modeling_module::profile::build_profile;
+use modeling_module::profile::{build_profile, Profile, ProfileRegion};
 use uuid::Uuid;
 
 const OFFSET: u128 = 100;
@@ -56,6 +56,10 @@ fn rectangle(counterclockwise: bool) -> Sketch {
 }
 
 fn offset(sketch: &mut Sketch, sources: Vec<Uuid>, distance: f64) {
+    offset_as(sketch, OFFSET, sources, distance);
+}
+
+fn offset_as(sketch: &mut Sketch, pattern_id: u128, sources: Vec<Uuid>, distance: f64) {
     let mut pattern = SketchPattern {
         sources,
         kind: PatternKind::Offset {
@@ -65,7 +69,7 @@ fn offset(sketch: &mut Sketch, sources: Vec<Uuid>, distance: f64) {
     };
     pattern.resolve_offset_sides(sketch, None);
     sketch.apply_change(SketchChange::SetPattern {
-        id: id(OFFSET),
+        id: id(pattern_id),
         pattern,
     });
 }
@@ -532,4 +536,117 @@ fn dropping_the_right_half_keeps_the_left_half_whole() {
     let mut sources = pattern.sources.clone();
     sources.sort_unstable();
     assert_eq!(sources, [11, 13, 14, 15].map(id));
+}
+
+/// The rectangle with a hole of radius 0.5 at (3, 3), its sides offset by `distance`.
+fn offset_plate_with_hole(distance: f64) -> Sketch {
+    let mut sketch = rectangle(true);
+    add_circle(&mut sketch, 30, (3.0, 3.0), 0.5);
+    offset(&mut sketch, [11, 12, 13, 14].map(id).to_vec(), distance);
+    sketch
+}
+
+/// Adds circle `n + 1` of `radius` around center point `n` at `center`.
+fn add_circle(sketch: &mut Sketch, n: u128, (x, y): (f64, f64), radius: f64) {
+    add_point(sketch, n, x, y);
+    sketch.apply_change(SketchChange::AddEntity {
+        id: id(n + 1),
+        entity: SketchEntity::Circle {
+            center: id(n),
+            radius,
+        },
+    });
+}
+
+/// The keys of the regions holding `points`, sorted.
+fn regions_at(profile: &Profile, points: &[(f64, f64)]) -> Vec<String> {
+    let mut keys: Vec<String> = points
+        .iter()
+        .map(|(x, y)| {
+            let region = profile
+                .region_containing(Point2D::new(*x, *y))
+                .expect("each point lies in a region");
+            format!("{:?}", region.key)
+        })
+        .collect();
+    keys.sort();
+    keys
+}
+
+fn sorted_keys(regions: &[&ProfileRegion]) -> Vec<String> {
+    let mut keys: Vec<String> = regions.iter().map(|r| format!("{:?}", r.key)).collect();
+    keys.sort();
+    keys
+}
+
+/// Asserts that Finish and extrude picks exactly the regions holding `points`.
+fn assert_extrudes(sketch: &Sketch, points: &[(f64, f64)]) {
+    let profile = build_profile(Uuid::nil(), sketch);
+    assert_eq!(
+        sorted_keys(&profile.drawn_filled_regions(sketch)),
+        regions_at(&profile, points)
+    );
+}
+
+#[test]
+fn an_outward_offset_extrudes_with_its_plate_and_keeps_the_hole_open() {
+    let sketch = offset_plate_with_hole(2.0);
+    assert_extrudes(&sketch, &[(-1.0, 3.0), (6.0, 3.0)]);
+}
+
+#[test]
+fn an_inward_offset_extrudes_its_wall_and_keeps_the_hole_open() {
+    let sketch = offset_plate_with_hole(-1.0);
+    assert_extrudes(&sketch, &[(0.5, 3.0)]);
+}
+
+#[test]
+fn two_outward_offsets_extrude_both_rings_and_the_plate_with_the_hole_open() {
+    let mut sketch = offset_plate_with_hole(2.0);
+    offset_as(
+        &mut sketch,
+        OFFSET + 1,
+        [11, 12, 13, 14].map(id).to_vec(),
+        4.0,
+    );
+    assert_extrudes(&sketch, &[(-3.0, 3.0), (-1.0, 3.0), (6.0, 3.0)]);
+}
+
+#[test]
+fn a_screw_hole_in_the_wall_of_an_inward_offset_stays_open() {
+    let mut sketch = rectangle(true);
+    add_circle(&mut sketch, 30, (0.5, 3.0), 0.3);
+    offset(&mut sketch, [11, 12, 13, 14].map(id).to_vec(), -1.0);
+    assert_extrudes(&sketch, &[(0.5, 1.5)]);
+}
+
+#[test]
+fn two_holes_offset_together_stay_open() {
+    let mut sketch = rectangle(true);
+    add_circle(&mut sketch, 30, (3.0, 3.0), 0.5);
+    add_circle(&mut sketch, 32, (7.0, 3.0), 0.5);
+    offset(&mut sketch, vec![id(31), id(33)], 0.3);
+    assert_extrudes(&sketch, &[(5.0, 3.0), (3.0, 3.65), (7.0, 3.65)]);
+}
+
+#[test]
+fn an_inward_offset_crossing_a_hole_extrudes_only_its_wall() {
+    let sketch = offset_plate_with_hole(-2.8);
+    assert_extrudes(&sketch, &[(1.0, 1.0)]);
+}
+
+#[test]
+fn bolt_holes_in_an_outward_flange_stay_open_and_their_islands_fill() {
+    let mut sketch = rectangle(true);
+    add_circle(&mut sketch, 30, (-1.5, 3.0), 0.5);
+    add_circle(&mut sketch, 32, (11.5, 3.0), 0.5);
+    sketch.apply_change(SketchChange::AddEntity {
+        id: id(34),
+        entity: SketchEntity::Circle {
+            center: id(32),
+            radius: 0.2,
+        },
+    });
+    offset(&mut sketch, [11, 12, 13, 14].map(id).to_vec(), 3.0);
+    assert_extrudes(&sketch, &[(-1.5, 0.5), (5.0, 3.0), (11.5, 3.0)]);
 }

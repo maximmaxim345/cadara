@@ -588,7 +588,7 @@ pub fn round_nice(value: f64) -> f64 {
 /// The filled region of a sketch that has exactly one.
 fn only_region(sketch_id: Uuid, sketch: &Sketch) -> Option<RegionRef> {
     let profile = modeling_module::profile::build_profile(sketch_id, sketch);
-    let [region] = profile.filled_regions()[..] else {
+    let [region] = profile.offset_filled_regions(sketch)[..] else {
         return None;
     };
     Some(RegionRef {

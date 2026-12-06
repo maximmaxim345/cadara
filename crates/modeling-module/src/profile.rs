@@ -1,6 +1,7 @@
 //! Sketch curves split at their intersections into fragments, assembled into regions with stable identity.
 
 use crate::operation::sketch::{Point2D, Sketch, SketchEntity};
+use crate::operation::sketch_pattern::PatternKind;
 use crate::topo::name::{CurveFragmentKey, FragmentStart, RegionKey};
 use serde::{Deserialize, Serialize};
 use std::f64::consts::TAU;
@@ -1039,9 +1040,125 @@ impl Profile {
             .collect()
     }
 
+    /// [`Profile::filled_regions`] of `sketch` with each Offset copy drawing a wall beside its source.
+    ///
+    /// Each region is judged by its probe: inside an outward copy of an outline and outside that
+    /// outline it is filled when it lies inside an even number of the other loops of the curves
+    /// without offset copies, elsewhere when those curves fill it, and never inside an inward copy of
+    /// an outline. An outline is a source loop those curves fill just inside.
+    #[must_use]
+    pub fn offset_filled_regions(&self, sketch: &Sketch) -> Vec<&ProfileRegion> {
+        let offsets: Vec<(Uuid, &[Uuid])> = sketch
+            .patterns
+            .iter()
+            .filter(|(_, pattern)| matches!(pattern.kind, PatternKind::Offset { .. }))
+            .map(|(id, pattern)| (*id, pattern.sources.as_slice()))
+            .collect();
+        if offsets.is_empty() {
+            return self.filled_regions();
+        }
+        let copy_of = |entity: Uuid| sketch.pattern_copy(entity);
+        let without_offsets = self.keeping(|fragment| {
+            copy_of(fragment.key.entity)
+                .is_none_or(|copy| offsets.iter().all(|(id, _)| *id != copy.pattern))
+        });
+        let filled_without = without_offsets.filled_regions();
+        let fills = |p: Point2D| {
+            without_offsets
+                .region_containing(p)
+                .is_some_and(|region| filled_without.iter().any(|f| f.key == region.key))
+        };
+        let loops = without_offsets.closed_loops();
+        let mut walls: Vec<Wall> = Vec::new();
+        for (id, sources) in &offsets {
+            let source_loops = self
+                .keeping(|fragment| sources.contains(&fragment.key.entity))
+                .closed_loops();
+            let copies = self.keeping(|fragment| {
+                copy_of(fragment.key.entity).is_some_and(|copy| copy.pattern == *id)
+            });
+            for (entities, copy) in copies.closed_loops() {
+                let mut from: Vec<Uuid> = entities
+                    .iter()
+                    .filter_map(|entity| copy_of(*entity).map(|copy| copy.source))
+                    .collect();
+                from.sort_unstable();
+                from.dedup();
+                let Some((_, source)) = source_loops.iter().find(|(e, _)| *e == from) else {
+                    continue;
+                };
+                if outline(source, fills) {
+                    let outward = polygon_area(&copy).abs() > polygon_area(source).abs();
+                    let holes = loops
+                        .iter()
+                        .map(|(_, polygon)| polygon)
+                        .filter(|polygon| !source.iter().all(|v| point_in_polygon(polygon, *v)))
+                        .cloned()
+                        .collect();
+                    walls.push(Wall {
+                        copy,
+                        source: source.clone(),
+                        outward,
+                        holes,
+                    });
+                }
+            }
+        }
+        self.regions
+            .iter()
+            .filter(|region| {
+                let p = region.probe;
+                let mut rings = walls.iter().filter(|wall| {
+                    wall.outward
+                        && point_in_polygon(&wall.copy, p)
+                        && !point_in_polygon(&wall.source, p)
+                });
+                let ring = rings.next().map(|wall| {
+                    wall.holes
+                        .iter()
+                        .filter(|hole| point_in_polygon(hole, p))
+                        .count()
+                        % 2
+                        == 0
+                });
+                let cut = walls
+                    .iter()
+                    .any(|wall| !wall.outward && point_in_polygon(&wall.copy, p));
+                ring.unwrap_or_else(|| fills(p)) && !cut
+            })
+            .collect()
+    }
+
+    /// The profile of the fragments `keep` holds.
+    fn keeping(&self, keep: impl Fn(&CurveFragment) -> bool) -> Self {
+        let fragments: Vec<CurveFragment> =
+            self.fragments.iter().filter(|f| keep(f)).cloned().collect();
+        let regions = assemble_regions(Uuid::nil(), &fragments);
+        Self { fragments, regions }
+    }
+
+    /// Each closed loop with the sorted entities it runs along.
+    fn closed_loops(&self) -> Vec<(Vec<Uuid>, Vec<Point2D>)> {
+        self.regions
+            .iter()
+            .map(|region| {
+                let mut entities: Vec<Uuid> = region
+                    .outer
+                    .fragments
+                    .iter()
+                    .map(|(key, _)| key.entity)
+                    .collect();
+                entities.sort_unstable();
+                entities.dedup();
+                (entities, region_loop_polygon(self, &region.outer))
+            })
+            .collect()
+    }
+
     /// The regions of `sketch` lying in a filled region of its drawn curves, or every filled region when those close none.
     ///
     /// A projected piece counts as drawn when both its ends are ends of drawn curves, so it closes them.
+    /// Both read Offset copies as [`Profile::offset_filled_regions`] does.
     #[must_use]
     pub fn drawn_filled_regions(&self, sketch: &Sketch) -> Vec<&ProfileRegion> {
         let drawn = |id: Uuid| !sketch.construction.contains(&id) && !sketch.is_projected(id);
@@ -1067,9 +1184,9 @@ impl Profile {
             .collect();
         let regions = assemble_regions(Uuid::nil(), &fragments);
         let drawn_profile = Self { fragments, regions };
-        let drawn_filled = drawn_profile.filled_regions();
+        let drawn_filled = drawn_profile.offset_filled_regions(sketch);
         if drawn_filled.is_empty() {
-            return self.filled_regions();
+            return self.offset_filled_regions(sketch);
         }
         self.regions
             .iter()
@@ -1286,6 +1403,41 @@ fn polygon_edges(polygon: &[Point2D]) -> impl Iterator<Item = (Point2D, Point2D)
         .iter()
         .copied()
         .zip(polygon.iter().copied().cycle().skip(1))
+}
+
+/// An Offset copy's closed loop beside the outline it copies.
+struct Wall {
+    copy: Vec<Point2D>,
+    source: Vec<Point2D>,
+    outward: bool,
+    /// The closed loops of the curves without offset copies that don't enclose `source`.
+    holes: Vec<Vec<Point2D>>,
+}
+
+/// Whether `fills` holds just inside the closed polygon somewhere along it.
+fn outline(polygon: &[Point2D], fills: impl Fn(Point2D) -> bool) -> bool {
+    let step = (polygon.len() / 8).max(1);
+    polygon_edges(polygon).step_by(step).any(|(a, b)| {
+        let length = a.distance(b);
+        if length <= POINT_TOLERANCE {
+            return false;
+        }
+        let middle = Point2D::new(f64::midpoint(a.x, b.x), f64::midpoint(a.y, b.y));
+        let nudge = 1e-4 / length;
+        let side = Point2D::new(
+            (a.y - b.y).mul_add(nudge, middle.x),
+            (b.x - a.x).mul_add(nudge, middle.y),
+        );
+        let inside = if point_in_polygon(polygon, side) {
+            side
+        } else {
+            Point2D::new(
+                2.0f64.mul_add(middle.x, -side.x),
+                2.0f64.mul_add(middle.y, -side.y),
+            )
+        };
+        fills(inside)
+    })
 }
 
 /// Even-odd point-in-polygon over a closed polyline.
