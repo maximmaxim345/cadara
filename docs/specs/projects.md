@@ -63,7 +63,14 @@ responsive grid (3 columns at 1200 px and above, 2 below, 1 under 700 px).
 - Collections: one card per collection with its line icon (`projects.png`
   person, bulb, graduate). Click opens the collection page. The last card is a
   `+ New collection` card: click turns its title into a text field, Enter
-  creates, Esc or a click elsewhere cancels.
+  creates, Esc or a click elsewhere cancels. Right-click or long press on a
+  collection card: `Open`, `Rename`, `Delete`. Rename turns its title into a
+  text field like a project's, a taken name is refused with an error. Delete
+  asks first, naming the collection and how many projects it holds, and
+  moves its folder with the projects to the Trash (on the web it removes it,
+  and the confirm says it can't be undone), closing their tabs and dropping
+  them from the recents. Personal is the projects folder itself, so its
+  `Rename` and `Delete` are greyed and say so.
 - Learning Center: hidden until it has tutorials to show.
 
 ## Example project
@@ -125,7 +132,9 @@ Layout as `collection.png`: left column of panels, right content area.
 - Left `Filter` panel: tag pills of all tags used in this collection. Click
   toggles a tag filter (active pill uses `ACTIVE_FILL`). Multiple tags are
   AND. Hidden when no project has tags.
-- Right: `Personal · 2 Projects` serif heading, `Filter projects` field right
+- Right: `Personal · 2 Projects` serif heading (a click on the name renames
+  the collection, a right-click or long press on it or on its breadcrumb
+  segment opens its menu, as on its card), `Filter projects` field right
   aligned (filters cards in place as you type), project card grid, a trailing
   `+ New project` card.
 

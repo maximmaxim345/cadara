@@ -997,7 +997,13 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   the documents that use it (`ProjectView::users`). A click or tap on the
   project page's title renames the project, and a right press on it or on
   the project's breadcrumb segment (a long press on the title) opens the
-  project's menu, as on its card. Delete in a project
+  project's menu, as on its card. The collection page's title and its
+  breadcrumb segment do the same for the collection, whose card's menu
+  (right press or long press) has Open, Rename and Delete, greyed for
+  Personal, the projects root itself. Deleting a collection moves its
+  folder with its projects to the Trash (removes it on the web) after a
+  confirm naming it and its project count, then closes their tabs and
+  drops them from the recents. Delete in a project
   card's menu, also of one that can't be opened, moves its folder to the
   Trash (removes it on the web) after a confirm naming it, then closes its
   tabs and drops it from the recents and the page history. The name of a
