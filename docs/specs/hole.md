@@ -66,8 +66,10 @@ frames (sketch.md).
    through to a face behind a gap. Pressing To face before a face is picked
    keeps the old extent until the pick, and Finish waits for it ("Pick the
    face to drill to."), like Extrude's To face. All goes through every body
-   in the drilling direction.
-6. Tip: Flat or Angle, shown for Distance only. A new hole starts with an
+   in the drilling direction and greys the Tip row, Depth reading "Through
+   all" and Tip angle "No tip", so the rows below keep their place.
+6. Tip: Flat or Angle, shown for Distance, greyed for All. A new hole
+   starts with an
    Angle tip of 118 degrees, like Fusion's default drill point. Angle adds
    "Tip angle", typed, and Flat ends the hole on a flat floor.
 7. The hole drills into the face, or against the sketch plane's normal.

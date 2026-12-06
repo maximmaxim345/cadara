@@ -1512,9 +1512,10 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   their numbers above the footer too. A number reading
   an expression shows its value ("= 12 mm") left
   of its box where its label and the value fit beside it, else under the
-  box on a line the field keeps while empty. An Extrude with All keeps a greyed Depth row
-  reading "Through all", so pressing an Extent button moves neither it nor
-  Operation. An error that names a pick input offers Pick again, which
+  box on a line the field keeps while empty. An Extrude or Hole with All
+  keeps a greyed Depth row reading "Through all" (a Hole its Tip rows
+  too), so pressing an Extent button moves neither it nor the rows below.
+  An error that names a pick input offers Pick again, which
   activates that field, and so does the warning of a Fillet or Chamfer
   counting the picked smooth edges (`Shape::is_smooth_edge`), which stay
   as they are while the sharp ones build. Looks right accepts a pick

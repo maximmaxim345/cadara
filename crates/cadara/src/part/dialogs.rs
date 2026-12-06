@@ -341,7 +341,11 @@ impl PartWorkspace {
                 } else {
                     step.operation.clone()
                 };
-                panel = panel.push(self.number_fields(cx, &numbered));
+                if !to_face && hole.extent == ExtrudeExtent::ThroughAll {
+                    panel = panel.push(self.through_hole_fields(cx, &numbered, hole));
+                } else {
+                    panel = panel.push(self.number_fields(cx, &numbered));
+                }
             }
             ModelingOperation::Shell(_) => {
                 panel = panel.push(self.pick_field(cx, PickField::OpenFaces, &step.operation));
@@ -604,6 +608,31 @@ impl PartWorkspace {
         fields.into()
     }
 
+    /// The number fields of a hole through all, holding the places of the numbers a hole to a depth shows.
+    fn through_hole_fields<'a>(
+        &'a self,
+        cx: &ViewCx<'a>,
+        operation: &ModelingOperation,
+        hole: &Hole,
+    ) -> iced::Element<'a, Message> {
+        let shown = Number::of(operation);
+        let blind = ModelingOperation::Hole(Hole {
+            extent: ExtrudeExtent::Blind { depth: 1.0 },
+            ..hole.clone()
+        });
+        let mut fields = iced::widget::column![].spacing(4);
+        for number in Number::of(&blind) {
+            fields = fields.push(if shown.contains(number) {
+                self.step_number_field(cx, operation, *number)
+            } else if *number == Number::TipAngle {
+                icara::value_field::<Message>(number.label(), "No tip", "").into()
+            } else {
+                icara::value_field::<Message>(number.label(), "Through all", "").into()
+            });
+        }
+        fields.into()
+    }
+
     /// The field of one number of the drafted operation.
     fn step_number_field<'a>(
         &'a self,
@@ -752,7 +781,7 @@ fn edge_kind_row<'a>(operation: &ModelingOperation) -> iced::Element<'a, Message
     )
 }
 
-/// The Type, Extent and Tip switches of the hole dialog, the tip for a hole to a depth only.
+/// The Type, Extent and Tip switches of the hole dialog, the tip greyed for a hole through all.
 fn hole_rows<'a>(hole: &Hole, to_face: bool) -> iced::Element<'a, Message> {
     use iced::widget::{column, row};
     let seg = |label, active, message| {
@@ -799,13 +828,19 @@ fn hole_rows<'a>(hole: &Hole, to_face: bool) -> iced::Element<'a, Message> {
         ),
     ]
     .spacing(3);
-    if current == HoleExtentKind::Distance {
+    if current != HoleExtentKind::ToFace {
+        // A hole through all greys the Tip row, so the rows under it stay in place.
+        let tip = |label, active, angle| {
+            icara::segment_button(
+                label,
+                active,
+                (current == HoleExtentKind::Distance)
+                    .then_some(Message::Draft(DraftMessage::SetHoleAngledTip(angle))),
+            )
+        };
         rows = rows.push(caption(
             "Tip",
-            row![
-                seg("Flat", !angled, DraftMessage::SetHoleAngledTip(false)),
-                seg("Angle", angled, DraftMessage::SetHoleAngledTip(true)),
-            ],
+            row![tip("Flat", !angled, false), tip("Angle", angled, true)],
         ));
     }
     rows.into()
