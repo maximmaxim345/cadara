@@ -235,7 +235,7 @@ fn a_renamed_collection_keeps_its_projects_recents_and_details_and_leaves_its_ne
         .documents[0]
         .id;
     record_opened(&root, &root.join("Work/Drone"), 100).unwrap();
-    record_opened(&root, &root.join("Workshop/Bench"), 200).unwrap();
+    record_opened(&root, &root.join("Workshop").join("Bench"), 200).unwrap();
     record_document_opened(&root, &root.join("Work/Drone"), document, None, 100).unwrap();
     let icon = load_state(&root).collections["Work"].icon;
 
