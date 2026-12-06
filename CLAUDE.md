@@ -288,7 +288,8 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   again shows that view instead of framing the first body, zoomed out in a
   view of a narrower shape until it shows as much across as it did, never
   in (`ModelingViewportState::restore_view`). In a narrower or shorter view
-  a scene larger than the view (a close-up) stays as it shows, any other is
+  a scene larger than the view (a close-up) stays as it shows, any other
+  reaching under a panel, the suggestion bar or out of the view is
   panned into the area the panels and the suggestion bar leave free, or
   framed there when it doesn't fit at that zoom (`view_frame::restore_view`).
   Until the user moves the camera or another framing does, leaving the tab

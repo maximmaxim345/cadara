@@ -226,7 +226,8 @@ step would revert it.
   a document restores it instead of the iso fit, zoomed out in a view of a
   narrower shape than `window` until it shows as much across, never in.
   In a narrower or shorter view a scene larger than the view stays as it
-  shows, any other is panned into the area the panels leave free, or
+  shows, any other reaching under a panel or out of the view is panned
+  into the area the panels leave free, or
   framed there when it doesn't fit at that zoom. Until the user moves the
   camera or another framing does, leaving the document saves nothing, so
   `window` stays the size the view was chosen in. The
