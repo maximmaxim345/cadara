@@ -732,9 +732,11 @@ fn box_gesture(
     match gesture.kind {
         GestureKind::DragStart { from } => {
             let hold = state.box_hold.filter(|hold| hold.from == from);
+            let anywhere = matches!(mode, Some(BoxMode::Field(_)));
             let starts = state.box_next
                 || hold.is_some_and(|hold| {
-                    hold.armed(now) || (hold.empty && gesture.modifiers.command())
+                    hold.armed(now)
+                        || (gesture.modifiers.command() && (hold.empty || (hold.clear && anywhere)))
                 });
             let Some(mode) = mode.filter(|_| starts) else {
                 return false;
@@ -790,15 +792,34 @@ fn sync_box_hold(
         .filter(|_| boxes && state.box_drag.is_none() && state.dimension_drag.is_none());
     state.box_hold = pressed.map(|(from, since)| match state.box_hold {
         Some(hold) if hold.from == from => BoxHold { since, ..hold },
-        _ => BoxHold {
-            from,
-            since,
-            empty: empty_at(state, sketches, mesh, active_sketch, from, bounds),
-        },
+        _ => {
+            let clear = clear_at(state, from, bounds);
+            BoxHold {
+                from,
+                since,
+                empty: clear && empty_at(state, sketches, mesh, active_sketch, from, bounds),
+                clear,
+            }
+        }
     });
 }
 
-/// Whether nothing a click picks, no handle and no view cube lies at `at`.
+/// Whether no handle and no view cube lies at `at`.
+fn clear_at(state: &ModelingViewportState, at: iced::Point, bounds: iced::Rectangle) -> bool {
+    let grab = state.grab_px(state.pointer_touch);
+    let on_handle = state.manipulator.is_some_and(|m| {
+        let scale = state.manipulator_scale(&m);
+        super::manipulator::handle_at(&state.camera, bounds, &m, at, grab, scale).is_some()
+    }) || state.joint_handles.is_some_and(|h| {
+        h.handle_at(&state.camera, bounds, at, grab, state.handle_scale())
+            .is_some()
+    }) || state
+        .value_handle
+        .is_some_and(|h| h.grabs(&state.camera, bounds, at, grab));
+    !on_handle && !state.view_cube_rect(bounds).contains(at)
+}
+
+/// Whether nothing a click picks lies at `at`.
 fn empty_at(
     state: &ModelingViewportState,
     sketches: &[super::sketch_picks::VisibleSketch],
@@ -811,19 +832,6 @@ fn empty_at(
     at: iced::Point,
     bounds: iced::Rectangle,
 ) -> bool {
-    let grab = state.grab_px(state.pointer_touch);
-    let on_handle = state.manipulator.is_some_and(|m| {
-        let scale = state.manipulator_scale(&m);
-        super::manipulator::handle_at(&state.camera, bounds, &m, at, grab, scale).is_some()
-    }) || state.joint_handles.is_some_and(|h| {
-        h.handle_at(&state.camera, bounds, at, grab, state.handle_scale())
-            .is_some()
-    }) || state
-        .value_handle
-        .is_some_and(|h| h.grabs(&state.camera, bounds, at, grab));
-    if on_handle || state.view_cube_rect(bounds).contains(at) {
-        return false;
-    }
     if active_sketch.is_some() {
         sketch_empty_at(state, active_sketch, at, bounds)
     } else {

@@ -43,6 +43,8 @@ pub struct BoxHold {
     pub since: Option<Instant>,
     /// Nothing a click picks, no handle and no view cube lies under the press.
     pub empty: bool,
+    /// No handle and no view cube lies under the press.
+    pub clear: bool,
 }
 
 impl BoxHold {
@@ -96,6 +98,7 @@ impl BoxMode {
             return (tool == SketchTool::Select && !state.single_pick).then_some(Self::Sketch);
         }
         match state.pick_mode {
+            _ if state.single_pick => None,
             PickMode::Normal => Some(Self::Select),
             mode @ (PickMode::Edges
             | PickMode::Faces

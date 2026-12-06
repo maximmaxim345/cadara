@@ -229,8 +229,9 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   dashed square with a ring that fills (from 0.1 s in, so a click shows
   none), and a drag from there draws a box, while travel before the ring
   fills pans. Cmd drag (Ctrl off macOS) from empty space draws one without
-  the hold, and `Box select` in the Select button's menu
-  (`AnalysisMessage::BoxSelect`, `msg boxselect`,
+  the hold, and while a field taking several picks picks, from anywhere
+  but a handle or the view cube, and `Box select` in the Select button's
+  menu (`AnalysisMessage::BoxSelect`, `msg boxselect`,
   `ModelingViewportState::box_next`) disarms the armed tool like Select and
   makes the next drag draw one from wherever it starts, also on a curve, a
   handle or a part, then Select returns. Arming a sketch tool or opening
@@ -246,7 +247,8 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   armed, faces and edges in a Part, whole parts in an Assembly
   (`selected_parts`), and the picks of a field taking several (edges, faces,
   regions, curves, sketch points, for Profiles planar faces and regions),
-  none while Plane, Axis, Snaps, Measure or Calibrate pick. Esc or a second
+  none while Plane, Axis, Snaps, Measure, Calibrate or a field taking one
+  pick (`PickField::takes_one`, `single_pick`) picks. Esc or a second
   finger cancels it, and it counts as a drag (`dragging`).
 - A double click or double tap within 300 ms and 10 px on empty space
   fits the scene. On a face it opens the step that made the face, on a

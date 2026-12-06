@@ -720,22 +720,7 @@ impl PartWorkspace {
 
     /// Shows the dialog's curves and references in the view. Runs after every message.
     pub(crate) fn sync_pattern_highlight(&self, cx: &ViewCx<'_>) {
-        let edit = Self::pattern_draft(cx);
-        let single = edit.is_some()
-            && self
-                .pattern_field
-                .is_some_and(|f| f != PatternField::Curves);
-        if cx
-            .viewport
-            .state
-            .plugin_state::<ModelingViewportState>()
-            .is_some_and(|s| s.single_pick != single)
-        {
-            cx.viewport
-                .state
-                .with_plugin_state_mut(|s: &mut ModelingViewportState| s.single_pick = single);
-        }
-        let Some(edit) = edit else {
+        let Some(edit) = Self::pattern_draft(cx) else {
             return;
         };
         let mut picks: Vec<SketchPick> = edit

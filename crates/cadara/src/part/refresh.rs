@@ -2,7 +2,9 @@
 
 use crate::part::design_panel::StepMessage;
 use crate::part::parts_panel::PanelMessage;
-use crate::part::{Cx, Message, PartWorkspace};
+use crate::part::selection::PickField;
+use crate::part::sketch_patterns::PatternField;
+use crate::part::{Cx, Message, PartWorkspace, ViewCx};
 use modeling_module::body::PartId;
 use modeling_module::operation::sketch::{Sketch, SketchChange, SketchEntity};
 use modeling_module::operation::sketch_edit;
@@ -189,10 +191,30 @@ impl PartWorkspace {
         self.sync_dialog_frame(cx);
         self.request_typed_fit(&cx.read());
         self.analysis.sync_measure(cx.viewport);
+        self.sync_single_pick(&cx.read());
         self.sync_pattern_highlight(&cx.read());
         self.sync_fillet_highlight(&cx.read());
         Self::sync_picked_image(&cx.read());
         placement
+    }
+
+    /// Tells the view whether the active field takes one pick, so a drag in it draws no box.
+    fn sync_single_pick(&self, cx: &ViewCx<'_>) {
+        let single = (Self::pattern_draft(cx).is_some()
+            && self
+                .pattern_field
+                .is_some_and(|f| f != PatternField::Curves))
+            || self.active_field.is_some_and(PickField::takes_one);
+        if cx
+            .viewport
+            .state
+            .plugin_state::<ModelingViewportState>()
+            .is_some_and(|s| s.single_pick != single)
+        {
+            cx.viewport
+                .state
+                .with_plugin_state_mut(|s: &mut ModelingViewportState| s.single_pick = single);
+        }
     }
 
     /// Once the model landed, drops the picks it lost and keeps the sizes of

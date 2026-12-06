@@ -202,7 +202,7 @@ pub struct ModelingViewportState {
     pub box_drag: Option<super::box_select::BoxDrag>,
     /// The next drag draws a box from wherever it starts, set by the application's Box select.
     pub box_next: bool,
-    /// A field that takes one pick picks in sketch mode, so no box draws, set by the application.
+    /// A field that takes one pick picks, so no box draws, set by the application.
     pub single_pick: bool,
     /// Picks of the armed constraint, in pick order.
     pub constraint_picks: Vec<SketchPick>,

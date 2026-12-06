@@ -239,6 +239,9 @@ only navigate once a pen was seen".
   (never the origin or the axes), in a Part faces and edges, in an Assembly
   parts. While a field picks, the box adds its picks to that field.
 - Cmd drag (Ctrl off macOS) from empty space draws a box without the hold.
+  While a field taking several picks picks, it draws one from anywhere but
+  a handle or the view cube, so a Cmd drag starting on a face boxes there
+  while a plain press on it picks. A field taking one pick draws no box.
 - The Select button's menu has `Box select`. Once chosen, the next drag
   draws a box from wherever it starts, also on a curve, a handle or a part,
   and Select returns after it.

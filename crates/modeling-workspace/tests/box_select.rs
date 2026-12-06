@@ -346,3 +346,25 @@ fn a_held_press_on_a_face_a_points_field_takes_picks_it() {
         held.picked_points
     );
 }
+
+#[test]
+fn a_command_drag_on_a_face_boxes_in_a_field_taking_several_picks() {
+    let view = View::new();
+    let top = view.screen(Vec3::new(0.5, 0.5, 0.3));
+    let (_, max) = view.around(20.0);
+    let state = ModelingViewportState {
+        pick_mode: PickMode::Edges,
+        ..view.state()
+    };
+    let boxed = view.run(state.clone(), &command_drag(top, max));
+    assert_eq!(boxed.camera.target, state.camera.target, "the drag boxes");
+    assert!(!boxed.selected.is_empty());
+    let single = ModelingViewportState {
+        pick_mode: PickMode::Faces,
+        single_pick: true,
+        ..view.state()
+    };
+    let panned = view.run(single.clone(), &command_drag(top, max));
+    assert!(panned.selected.is_empty(), "{:?}", panned.selected);
+    assert_ne!(panned.camera.target, single.camera.target, "the drag pans");
+}
