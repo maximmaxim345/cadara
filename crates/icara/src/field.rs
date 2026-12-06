@@ -109,7 +109,7 @@ impl<'a, Message> ValueField<'a, Message> {
         self
     }
 
-    /// Shows `note` below the field in muted ink, unless an error shows.
+    /// Shows `note` left of the field's box in muted ink, unless an error shows.
     #[must_use]
     pub fn note(mut self, note: Option<impl Into<Cow<'a, str>>>) -> Self {
         self.note = note.map(Into::into);
@@ -176,26 +176,25 @@ impl<'a, Message: Clone + 'a> From<ValueField<'a, Message>> for Element<'a, Mess
             },
             ..container::Style::default()
         });
-        let line = row![
-            text(field.label)
-                .size(TEXT_SMALL)
-                .color(if enabled { INK } else { DISABLED_INK })
-                .width(Length::Fill),
-            boxed,
-        ]
+        let note = field
+            .note
+            .filter(|_| field.error.is_none())
+            .map(|note| text(note).size(TEXT_CAPTION).color(DISABLED_INK));
+        // The note shares the label's slot, so the box keeps its place in the tree and its focus.
+        let label = row![text(field.label)
+            .size(TEXT_SMALL)
+            .color(if enabled { INK } else { DISABLED_INK })
+            .width(Length::Fill)]
+        .push(note)
         .spacing(8)
         .align_y(iced::Alignment::Center);
+        let line = row![label, boxed]
+            .spacing(8)
+            .align_y(iced::Alignment::Center);
         // One shape with or without the hint, so the input keeps its focus.
-        let below: Option<Element<'a, Message>> = match (field.error, field.note) {
-            (Some(hint), _) => Some(text(hint).size(TEXT_CAPTION).color(DANGER).into()),
-            (None, Some(note)) => Some(
-                container(text(note).size(TEXT_CAPTION).color(DISABLED_INK))
-                    .width(Length::Fill)
-                    .align_x(iced::alignment::Horizontal::Right)
-                    .into(),
-            ),
-            (None, None) => None,
-        };
+        let below = field
+            .error
+            .map(|hint| text(hint).size(TEXT_CAPTION).color(DANGER));
         crate::first_input::number(column![line].push(below).spacing(2))
     }
 }
