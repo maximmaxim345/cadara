@@ -826,7 +826,8 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   already, keeping those of other regions picked whole
   (`SketchPattern::toggle_region`). Copies and projected edges never become
   sources (a click on a copy, on a projected edge or in a region only
-  projected edges bound says so in a notice), and a curve drawn on a projected edge takes its place in a click
+  projected edges bound says so in a notice, and a region click taking
+  curves names how many projected edges it left out), and a curve drawn on a projected edge takes its place in a click
   or a region click (`Profile::tracing`). A Center click on a point of the pattern's own curves takes
   another point on its spot, a projected one or the origin
   (`SketchPattern::center_pick`). Editing a stored pattern

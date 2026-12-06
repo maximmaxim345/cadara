@@ -238,9 +238,11 @@ Toolbar: a `Pattern` group between Modify and Constrain with `Mirror`,
   them, except the curves of every other region the pattern copies whole,
   so in a rectangle split into A and B, picking A, B and A again keeps all
   of B, the shared middle line included. Hovering a region highlights the
-  curves the click takes. A region bounded only by copies and projected
-  edges shows no hover and is an invalid pick, and so is a click that
-  changes nothing.
+  curves the click takes. A click that adds curves while projected edges
+  no drawn curve covers bound the region too says in a notice how many
+  projected edges it left out and to draw curves over them. A region bounded only by copies and
+  projected edges shows no hover and is an invalid pick, and so is a click
+  that changes nothing.
 - Preselection: curves selected before pressing a button fill `Curves`, and
   the next field becomes active. For Mirror a selected construction line
   (the last one picked) fills `Mirror line` instead, and `Curves` stays

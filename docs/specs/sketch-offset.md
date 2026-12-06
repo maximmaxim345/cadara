@@ -48,7 +48,8 @@ Cancel.
   the prompt blinks. So is a pick that leaves three picked curves sharing
   one end, since the offset could not tell how to join them there. A click
   on a projected edge, or in a region only projected edges bound, also says
-  in a notice to draw curves over them.
+  in a notice to draw curves over them. A region click that takes curves
+  and leaves projected edges out says how many it left out the same way.
 - A polygon's sides (`docs/specs/sketch-polygons.md`) are picks like any
   curves, unlike in the other patterns: a click on a side takes all of them,
   and their copies are plain copies that follow the polygon.
