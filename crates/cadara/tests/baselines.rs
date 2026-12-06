@@ -428,3 +428,44 @@ fn sketch_offsets_build_as_recorded() {
 fn sketch_fillet_project_builds_as_recorded() {
     check("sketch-fillets");
 }
+
+#[test]
+fn baselines_read_alike_through_the_migration_pass() {
+    let mut reg = project::ModuleRegistry::new();
+    reg.register::<ModelingModule>();
+    reg.register_references::<AssemblyModule>();
+    let mut read = 0;
+    for entry in std::fs::read_dir(path("")).expect("the baselines are listed") {
+        let file = entry.expect("the baselines are listed").path();
+        if file
+            .extension()
+            .is_none_or(|extension| extension != "cadara")
+        {
+            continue;
+        }
+        let bytes = std::fs::read(&file).expect("the baseline is readable");
+        let log = unarchive_project(&bytes)
+            .expect("the baseline unarchives")
+            .project_file;
+        let direct = project::Project::from_bytes(&log, &reg).expect("the baseline loads");
+        let json = project::format::decode(&log).expect("the baseline decodes");
+        let mut body: Value = serde_json::from_slice(&json).expect("the body is JSON");
+        // Version 0 is older than every module, so loading migrates the body as JSON.
+        for version in body["modules"]
+            .as_object_mut()
+            .expect("modules")
+            .values_mut()
+        {
+            *version = 0.into();
+        }
+        let older = project::format::encode(&serde_json::to_vec(&body).expect("JSON serializes"));
+        let migrated = project::Project::from_bytes(&older, &reg).expect("the older body loads");
+        assert!(
+            direct.to_bytes(&reg).expect("saves") == migrated.to_bytes(&reg).expect("saves"),
+            "{} reads differently through the migration pass",
+            file.display()
+        );
+        read += 1;
+    }
+    assert!(read > 0);
+}
