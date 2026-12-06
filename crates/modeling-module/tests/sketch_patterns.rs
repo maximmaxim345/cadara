@@ -651,3 +651,71 @@ fn a_click_on_a_piece_a_copy_cuts_off_drops_the_whole_half() {
     click_stored(&mut pattern, &mut sketch, Point2D::new(-3.0, 7.0));
     assert_eq!(pattern.sources, Vec::<Uuid>::new());
 }
+
+/// A 20 x 10 rectangle, lines 11 to 14, mirrored by pattern 100, and `other` mirrored across the Y axis by pattern 200.
+fn rectangle_under_another_copy(other: SketchEntity, points: &[(u128, Point2D)]) -> Sketch {
+    let mut sketch = Sketch::default();
+    add_rectangle(
+        &mut sketch,
+        1,
+        11,
+        Point2D::new(0.0, 0.0),
+        Point2D::new(20.0, 10.0),
+    );
+    sketch.apply_change(SketchChange::SetPattern {
+        id: id(PATTERN),
+        pattern: SketchPattern {
+            sources: (11..15).map(id).collect(),
+            kind: PatternKind::Mirror { axis: X_AXIS },
+        },
+    });
+    for (point, pos) in points {
+        sketch.apply_change(SketchChange::AddPoint {
+            id: id(*point),
+            point: SketchPoint {
+                pos: *pos,
+                fixed: false,
+            },
+        });
+    }
+    sketch.apply_change(SketchChange::AddEntity {
+        id: id(61),
+        entity: other,
+    });
+    sketch.apply_change(SketchChange::SetPattern {
+        id: id(200),
+        pattern: mirror_of(vec![id(61)]),
+    });
+    sketch
+}
+
+#[test]
+fn a_region_click_drops_a_picked_region_another_pattern_crosses_whole() {
+    let sketch = rectangle_under_another_copy(
+        SketchEntity::Line {
+            start: id(60),
+            end: id(62),
+        },
+        &[
+            (60, Point2D::new(-10.0, -3.0)),
+            (62, Point2D::new(-10.0, 13.0)),
+        ],
+    );
+    let mut pattern = sketch.pattern(id(PATTERN)).unwrap().clone();
+    assert!(toggle_at(&mut pattern, &sketch, Point2D::new(5.0, 5.0)));
+    assert!(pattern.sources.is_empty(), "{:?}", pattern.sources);
+}
+
+#[test]
+fn a_click_inside_another_patterns_copy_drops_the_picked_region_around_it() {
+    let sketch = rectangle_under_another_copy(
+        SketchEntity::Circle {
+            center: id(60),
+            radius: 2.0,
+        },
+        &[(60, Point2D::new(-10.0, 5.0))],
+    );
+    let mut pattern = sketch.pattern(id(PATTERN)).unwrap().clone();
+    assert!(toggle_at(&mut pattern, &sketch, Point2D::new(10.0, 5.0)));
+    assert!(pattern.sources.is_empty(), "{:?}", pattern.sources);
+}

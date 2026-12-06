@@ -446,7 +446,7 @@ impl SketchPattern {
         left
     }
 
-    /// Adds the curves bounding a region of `profile` it may copy, or removes them once it copies each, keeping those of the other regions it copies whole. Which regions it copies whole is judged without its own copies, so the strip between a curve and its copy keeps nothing. `false` when the pick changes nothing.
+    /// Adds the curves bounding a region of `profile` it may copy, or removes them once it copies each, keeping those of the other regions it copies whole. Which regions it copies whole is judged without the copies of every pattern, so the strip between a curve and its copy keeps nothing and another pattern's copy crossing a picked region drops it whole. `false` when the pick changes nothing.
     pub fn toggle_region(
         &mut self,
         sketch: &Sketch,
@@ -457,18 +457,20 @@ impl SketchPattern {
         let before = self.sources.clone();
         if curves.iter().all(|c| self.sources.contains(c)) {
             let mut bare = sketch.clone();
-            bare.entities.retain(|(id, _)| {
-                sketch
-                    .pattern_copy(*id)
-                    .is_none_or(|copy| !self.sources.contains(&copy.source))
-            });
+            bare.entities
+                .retain(|(id, _)| sketch.pattern_copy(*id).is_none());
             let bare_profile = crate::profile::build_profile(Uuid::nil(), &bare);
+            let others_copy = boundary.iter().any(|key| {
+                sketch
+                    .pattern_copy(key.entity)
+                    .is_some_and(|copy| !self.sources.contains(&copy.source))
+            });
             let clicked = profile
                 .regions
                 .iter()
                 .find(|region| region.key.boundary == boundary)
                 .and_then(|region| bare_profile.region_containing(region.probe))
-                .filter(|_| !curves.is_empty());
+                .filter(|_| !curves.is_empty() || others_copy);
             if let Some(clicked) = clicked {
                 for curve in self.region_curves(&bare, &bare_profile, &clicked.key.boundary) {
                     if !curves.contains(&curve) {
