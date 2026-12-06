@@ -189,6 +189,7 @@ impl Sheet {
 
 /// How the document and Projects pages lay out in the window.
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[allow(clippy::struct_excessive_bools)]
 pub struct Page {
     pub class: SizeClass,
     /// The window is wider than tall.
@@ -200,6 +201,8 @@ pub struct Page {
     pub toolbar: f32,
     /// A dialog's sheet shows only its title row and footer.
     pub sheet_collapsed: bool,
+    /// A dialog's bottom sheet shows every input.
+    pub sheet_full: bool,
     /// The edges of the window the pages keep clear, `window` being the size inside them.
     pub safe_area: iced::Padding,
 }
@@ -278,6 +281,7 @@ impl Page {
         } else {
             workspace::DialogPlace::Bottom {
                 collapsed: self.sheet_collapsed,
+                full: self.sheet_full,
             }
         };
         let bar_size = |sheet| {
@@ -410,6 +414,7 @@ impl App {
             panels: self.panels_shown,
             toolbar: self.toolbar_height,
             sheet_collapsed: self.sheet.collapsed,
+            sheet_full: self.sheet.full,
             safe_area: self.safe_area,
         }
     }
@@ -512,8 +517,12 @@ impl App {
             );
         let dialog = match place {
             workspace::DialogPlace::Float { .. } => "dialog",
-            workspace::DialogPlace::Bottom { collapsed: false } => "bottom sheet",
-            workspace::DialogPlace::Bottom { collapsed: true } => "collapsed bottom sheet",
+            workspace::DialogPlace::Bottom {
+                collapsed: false, ..
+            } => "bottom sheet",
+            workspace::DialogPlace::Bottom {
+                collapsed: true, ..
+            } => "collapsed bottom sheet",
             workspace::DialogPlace::Side {
                 collapsed: false, ..
             } => "side sheet",

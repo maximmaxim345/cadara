@@ -523,7 +523,7 @@ pub fn request_moved_fit(
 #[derive(Debug, Default)]
 pub struct DialogFrame<K> {
     shown: K,
-    place: Option<(std::mem::Discriminant<workspace::DialogPlace>, bool)>,
+    place: Option<(std::mem::Discriminant<workspace::DialogPlace>, bool, bool)>,
     pending: bool,
     framing: bool,
     closed: bool,
@@ -531,7 +531,7 @@ pub struct DialogFrame<K> {
 
 impl<K: PartialEq> DialogFrame<K> {
     /// Notes the dialog `key` on screen and where `layout` places it, measuring a newly shown,
-    /// moved, collapsed or expanded one again and framing beside it when `frames`, which is false
+    /// moved, collapsed, expanded, grown or shrunk one again and framing beside it when `frames`, which is false
     /// while no dialog shows. While none shows, a window whose size class moves dialogs to another
     /// place pans the scene out from under the panels like a dialog closing.
     pub fn show(
@@ -543,19 +543,22 @@ impl<K: PartialEq> DialogFrame<K> {
     ) {
         let collapsed = matches!(
             layout.dialog,
-            DialogPlace::Bottom { collapsed: true }
-                | DialogPlace::Side {
-                    collapsed: true,
-                    ..
-                }
+            DialogPlace::Bottom {
+                collapsed: true,
+                ..
+            } | DialogPlace::Side {
+                collapsed: true,
+                ..
+            }
         );
-        let place = Some((std::mem::discriminant(&layout.dialog), collapsed));
+        let full = matches!(layout.dialog, DialogPlace::Bottom { full: true, .. });
+        let place = Some((std::mem::discriminant(&layout.dialog), collapsed, full));
         if key != self.shown || place != self.place {
             let resized = !frames
                 && !self.framing
                 && self
                     .place
-                    .is_some_and(|(was, _)| Some(was) != place.map(|(now, _)| now));
+                    .is_some_and(|(was, ..)| Some(was) != place.map(|(now, ..)| now));
             self.closed = (self.framing && !frames) || resized;
             self.shown = key;
             self.place = place;

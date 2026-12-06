@@ -103,8 +103,8 @@ pub enum DialogPlace {
     /// Floating `width` wide with its top left corner at `at`.
     Float { at: iced::Point, width: f32 },
     /// A sheet across the bottom of the window, showing only its title row and footer while
-    /// `collapsed`.
-    Bottom { collapsed: bool },
+    /// `collapsed`, every input while `full`.
+    Bottom { collapsed: bool, full: bool },
     /// A sheet down the left side of the window, `width` wide, or only its title row and footer
     /// at the top while `collapsed`.
     Side { width: f32, collapsed: bool },

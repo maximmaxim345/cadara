@@ -469,7 +469,7 @@ impl App {
         let mut content = dialog.content.map(Message::Workspace);
         let placed = match place {
             workspace::DialogPlace::Float { width, .. } => content.floating(width),
-            workspace::DialogPlace::Bottom { collapsed } => content.bottom_sheet(
+            workspace::DialogPlace::Bottom { collapsed, .. } => content.bottom_sheet(
                 icara::SheetHeight {
                     inputs: self.sheet.inputs(page),
                     full: self.sheet.full,

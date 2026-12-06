@@ -621,7 +621,8 @@ switcher next to the panel button, on the Projects page too (5.6).
   at Depth).
 - The camera frames the free area beside or above the sheet
   (`feat/camera-free-area` reports the sheet as covering that side), and
-  above the floating buttons riding on it. Of the area beside the view
+  above the floating buttons riding on it, again when a bottom sheet grows
+  or shrinks between its short and full height. Of the area beside the view
   cube and the area below it and its `View` button, framing takes the one
   where the scene, by the shape of its box seen from the camera's
   direction, shows largest next to the open dialog, also
