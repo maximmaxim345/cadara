@@ -256,6 +256,15 @@ macro_rules! define_type_erased {
                         {
                             let mut module = None;
                             let mut data = None;
+                            // A migrated body is a `serde_json::Value`, whose maps sort `data` before `module`.
+                            let mut early_data = None;
+                            let deserialize_fn = |module: ModuleId| {
+                                self.registry
+                                    .0
+                                    .get(&module)
+                                    .map(|entry| entry.$reg_entry)
+                                    .ok_or_else(|| serde::de::Error::custom("module not found in registry"))
+                            };
                             while let Some(key) = map.next_key()? {
                                 match key {
                                     ModuleField::Module => {
@@ -265,27 +274,31 @@ macro_rules! define_type_erased {
                                         module = Some(map.next_value::<ModuleId>()?);
                                     }
                                     ModuleField::Data => {
-                                        if data.is_some() {
+                                        if data.is_some() || early_data.is_some() {
                                             return Err(serde::de::Error::duplicate_field("data"));
                                         }
-                                        let module = module.ok_or_else(|| {
-                                            serde::de::Error::custom("module must precede data")
-                                        })?;
-                                        let d = self.registry.0.get(&module).ok_or_else(|| {
-                                            serde::de::Error::custom("module not found in registry")
-                                        })?.$reg_entry;
-
-                                        data = Some(map.next_value_seed(ErasedDeserializeSeed(d))?);
+                                        match module {
+                                            Some(module) => {
+                                                let d = deserialize_fn(module)?;
+                                                data = Some(map.next_value_seed(ErasedDeserializeSeed(d))?);
+                                            }
+                                            None => early_data = Some(map.next_value::<serde_json::Value>()?),
+                                        }
                                     }
                                     ModuleField::Ignore => {
                                         let _: serde::de::IgnoredAny = map.next_value()?;
                                     }
                                 }
                             }
-                            Ok([<Erased $d>] {
-                                module: module.ok_or_else(|| serde::de::Error::missing_field("module"))?,
-                                data: data.ok_or_else(|| serde::de::Error::missing_field("data"))?,
-                            })
+                            let module = module.ok_or_else(|| serde::de::Error::missing_field("module"))?;
+                            let data = match (data, early_data) {
+                                (Some(data), _) => data,
+                                (None, Some(value)) => ErasedDeserializeSeed(deserialize_fn(module)?)
+                                    .deserialize(value)
+                                    .map_err(serde::de::Error::custom)?,
+                                (None, None) => return Err(serde::de::Error::missing_field("data")),
+                            };
+                            Ok([<Erased $d>] { module, data })
                         }
                     }
 
