@@ -1137,10 +1137,16 @@ impl Tree<'_> {
                 .width(280),
                 draft,
             ),
-            _ => iced::widget::text(name)
-                .size(icara::theme::TEXT_ROW)
-                .color(color)
-                .into(),
+            _ => iced::widget::container(icara::ellipsized(
+                name,
+                icara::theme::TEXT_ROW,
+                f32::INFINITY,
+            ))
+            .style(move |_| iced::widget::container::Style {
+                text_color: Some(color),
+                ..iced::widget::container::Style::default()
+            })
+            .into(),
         }
     }
 

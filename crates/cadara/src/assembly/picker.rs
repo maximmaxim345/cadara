@@ -325,9 +325,11 @@ impl AssemblyWorkspace {
                     expanded,
                     on_toggle: toggle.clone(),
                 },
-                name: iced::widget::text(folder.get_name().into_owned())
-                    .size(icara::theme::TEXT_ROW)
-                    .into(),
+                name: icara::ellipsized(
+                    folder.get_name().into_owned(),
+                    icara::theme::TEXT_ROW,
+                    f32::INFINITY,
+                ),
                 meta: String::new(),
                 selected: false,
                 highlighted: false,
@@ -371,14 +373,20 @@ impl AssemblyWorkspace {
         meta: String,
     ) -> iced::Element<'static, Message> {
         let blocked = Self::insertable(cx, data).err();
-        let name =
-            iced::widget::text(name)
-                .size(icara::theme::TEXT_ROW)
-                .color(if blocked.is_some() {
-                    icara::theme::DISABLED_INK
-                } else {
-                    icara::theme::INK
-                });
+        let color = if blocked.is_some() {
+            icara::theme::DISABLED_INK
+        } else {
+            icara::theme::INK
+        };
+        let name = iced::widget::container(icara::ellipsized(
+            name,
+            icara::theme::TEXT_ROW,
+            f32::INFINITY,
+        ))
+        .style(move |_| iced::widget::container::Style {
+            text_color: Some(color),
+            ..iced::widget::container::Style::default()
+        });
         let row = icara::file_row(icara::FileRow {
             depth,
             lead: icara::RowLead::Document(icara::thumbnail(

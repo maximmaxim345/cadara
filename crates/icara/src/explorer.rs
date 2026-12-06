@@ -165,8 +165,7 @@ pub fn file_row<'a, Message: Clone + 'a>(row_data: FileRow<'a, Message>) -> Elem
     let indent = INDENT * depth as f32;
     let content = row![
         lead,
-        name,
-        space().width(Length::Fill),
+        container(name).width(Length::Fill),
         text(meta).size(TEXT_SMALL).color(DISABLED_INK),
     ]
     .spacing(12)
