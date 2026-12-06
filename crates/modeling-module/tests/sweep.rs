@@ -784,3 +784,97 @@ fn sweep_warns_when_its_path_stays_off_the_profile_plane() {
         assert!(on.warnings.is_empty(), "{from:?}: {:?}", on.warnings);
     }
 }
+
+/// A U handle on XZ: a line out from `(start_x, 45)`, a half arc around (40, 30) and a line back to
+/// `(end_x, 15)`, under a disc of radius 3 on the YZ plane at x = 25, centered on the first line.
+fn u_handle((start_x, end_x): (f64, f64), path: &[u128]) -> PersistentData {
+    let line = |start: u128, end: u128| SketchEntity::Line {
+        start: Uuid::from_u128(start),
+        end: Uuid::from_u128(end),
+    };
+    let path_sketch = Sketch {
+        entities: vec![
+            (Uuid::from_u128(50), line(40, 41)),
+            (
+                Uuid::from_u128(51),
+                SketchEntity::Arc {
+                    center: Uuid::from_u128(42),
+                    start: Uuid::from_u128(43),
+                    end: Uuid::from_u128(41),
+                },
+            ),
+            (Uuid::from_u128(52), line(43, 44)),
+        ],
+        ..path_sketch(
+            vec![
+                (40, (start_x, 45.0)),
+                (41, (40.0, 45.0)),
+                (42, (40.0, 30.0)),
+                (43, (40.0, 15.0)),
+                (44, (end_x, 15.0)),
+            ],
+            line(40, 41),
+        )
+    };
+    let profile = Sketch {
+        plane: SketchPlane::World(Plane::YZ).with_offset(25.0),
+        points: vec![(
+            Uuid::from_u128(10),
+            SketchPoint {
+                pos: Point2D::new(0.0, 45.0),
+                fixed: false,
+            },
+        )],
+        ..disc_profile(3.0)
+    };
+    let mut pd = PersistentData::default();
+    add(&mut pd, PROFILE, ModelingOperation::Sketch(profile));
+    add(&mut pd, PATH, ModelingOperation::Sketch(path_sketch));
+    add(
+        &mut pd,
+        SWEEP,
+        ModelingOperation::Sweep(Sweep {
+            path: path.iter().copied().map(Uuid::from_u128).collect(),
+            ..match sweep_step() {
+                ModelingOperation::Sweep(sweep) => sweep,
+                _ => unreachable!("sweep_step makes a sweep"),
+            }
+        }),
+    );
+    pd
+}
+
+#[test]
+fn sweep_along_a_u_handle_ending_short_of_the_profile_plane_builds_the_whole_handle() {
+    // Both ends stop the same distance short of the plane, as clicked ends land.
+    for start_x in [25.01, 25.3] {
+        for path in [[50, 51, 52], [52, 51, 50]] {
+            let built = u_handle((start_x, start_x), &path).build();
+            assert!(
+                built.errors.is_empty(),
+                "{start_x} {path:?}: {:?}",
+                built.errors
+            );
+            // Pappus: the disc's area times the length of the path through its center.
+            let expected = 9.0
+                * std::f64::consts::PI
+                * 2.0f64.mul_add(40.0 - start_x, 15.0 * std::f64::consts::PI);
+            assert!(
+                (built.shape.mass() - expected).abs() < expected * 1e-4,
+                "{start_x} {path:?}: mass {} vs {expected}",
+                built.shape.mass()
+            );
+        }
+    }
+}
+
+#[test]
+fn sweep_along_a_u_handle_that_built_before_keeps_its_shape() {
+    for path in [[50, 51, 52], [52, 51, 50]] {
+        let built = u_handle((25.2, 25.3), &path).build();
+        assert!(built.errors.is_empty(), "{path:?}: {:?}", built.errors);
+        let (_, max) = built.shape.bounding_box().expect("the handle has bounds");
+        // The half arc's far side plus the disc's radius, where the unmoved path puts it.
+        assert!((max[0] - 58.0).abs() < 0.05, "{path:?}: max x {}", max[0]);
+    }
+}

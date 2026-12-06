@@ -73,32 +73,23 @@ impl WalkState<'_> {
                         });
                         let edges = turned.map_or_else(|| path_edges.clone(), |edge| vec![edge]);
                         beside |= misses_plane(&edges, profile_frame, region);
-                        let spine = Wire::new(
-                            &edges
-                                .iter()
-                                .map(|edge| edge as &dyn AddableToWire)
-                                .collect::<Vec<_>>(),
-                        )
-                        .map_err(|_| ProfileError::PathWire)?;
                         let profile_plane = s.start_on_profile.then_some(profile_frame);
-                        let swept =
-                            sweep_region(region, step, (&spine, &edges, &path_keys), profile_plane)
-                                .map_err(|_| ProfileError::Kernel(ProfileFeature::Sweep))?;
-                        if swept.0.solids().iter().any(|solid| solid.mass() <= 1e-9) {
-                            let corner = this
-                                .sketch_outputs
+                        let corner = || {
+                            this.sketch_outputs
                                 .get(&s.path_sketch)
-                                .is_some_and(|path| path.sketch.stops_at_corner(&s.path));
-                            return Err(if corner {
-                                ProfileError::SweepPathCorner
-                            } else {
-                                ProfileError::SweepFlat
-                            });
+                                .is_some_and(|path| path.sketch.stops_at_corner(&s.path))
+                        };
+                        let sweep = |edges: &[Edge]| {
+                            checked_sweep(region, step, (edges, &path_keys), profile_plane, corner)
+                        };
+                        match sweep(&edges) {
+                            Err(ProfileError::SweepFlat) => {
+                                reaching_plane(&edges, profile_frame, region)
+                                    .and_then(|moved| sweep(&moved).ok())
+                                    .ok_or(ProfileError::SweepFlat)
+                            }
+                            swept => swept,
                         }
-                        if swept.0.self_intersects() {
-                            return Err(ProfileError::SweepSelfIntersects);
-                        }
-                        Ok(swept)
                     })
                     .collect::<Result<Vec<_>, _>>()?;
                 if beside {
@@ -116,6 +107,36 @@ impl WalkState<'_> {
             },
         );
     }
+}
+
+/// The region swept along `edges`, refused when it has no volume or intersects itself.
+fn checked_sweep(
+    region: &SketchRegion,
+    step: Uuid,
+    (edges, keys): (&[Edge], &[CurveFragmentKey]),
+    profile_plane: Option<&ResolvedFrame>,
+    corner: impl Fn() -> bool,
+) -> Result<(Shape, NameRegistry), ProfileError> {
+    let spine = Wire::new(
+        &edges
+            .iter()
+            .map(|edge| edge as &dyn AddableToWire)
+            .collect::<Vec<_>>(),
+    )
+    .map_err(|_| ProfileError::PathWire)?;
+    let swept = sweep_region(region, step, (&spine, edges, keys), profile_plane)
+        .map_err(|_| ProfileError::Kernel(ProfileFeature::Sweep))?;
+    if swept.0.solids().iter().any(|solid| solid.mass() <= 1e-9) {
+        return Err(if corner() {
+            ProfileError::SweepPathCorner
+        } else {
+            ProfileError::SweepFlat
+        });
+    }
+    if swept.0.self_intersects() {
+        return Err(ProfileError::SweepSelfIntersects);
+    }
+    Ok(swept)
 }
 
 /// Whether every point of the spine lies on one side of the plane and farther off it than a
@@ -141,6 +162,57 @@ fn misses_plane(edges: &[Edge], plane: &ResolvedFrame, region: &SketchRegion) ->
         }
     }
     sides[0] != sides[1]
+}
+
+/// The spine moved along the plane's normal until its free end nearest the region lies on the
+/// plane, `None` when the spine meets the plane or has no free end.
+///
+/// A sweep along a spine that stays off the profile plane can come out without volume, as along
+/// a U path ending equally short of the plane at both ends, and builds along this one.
+fn reaching_plane(
+    edges: &[Edge],
+    plane: &ResolvedFrame,
+    region: &SketchRegion,
+) -> Option<Vec<Edge>> {
+    let point = |p: occara::geom::Point| Point3::new(p.x(), p.y(), p.z());
+    let off = |p: &Point3<f64>| (p - plane.origin).dot(&plane.normal);
+    let mut sides = [false; 2];
+    for edge in edges {
+        for p in edge.sample(64)? {
+            let off = off(&point(p));
+            if off.abs() <= 1e-7 {
+                return None;
+            }
+            sides[usize::from(off > 0.0)] = true;
+        }
+    }
+    if sides[0] && sides[1] {
+        return None;
+    }
+    let centroid = point(region.face.centroid()?);
+    let ends: Vec<Point3<f64>> = edges
+        .iter()
+        .filter_map(Edge::endpoints)
+        .flat_map(|(start, end)| [point(start.point()), point(end.point())])
+        .collect();
+    let anchor = ends
+        .iter()
+        .filter(|p| ends.iter().filter(|q| (*p - *q).norm() <= 1e-6).count() == 1)
+        .min_by(|a, b| (*a - centroid).norm().total_cmp(&(*b - centroid).norm()))?;
+    let shift = plane.normal * -off(anchor);
+    let transformation = occara::geom::Transformation::translation(&occara::geom::Vector::new(
+        shift.x, shift.y, shift.z,
+    ));
+    edges
+        .iter()
+        .map(|edge| {
+            Shape::from_edge(edge)
+                .moved_op(&transformation)
+                .shape()
+                .ok()?
+                .as_edge()
+        })
+        .collect()
 }
 
 /// The arc turned about its axis to start or end on the profile plane nearest the region,
