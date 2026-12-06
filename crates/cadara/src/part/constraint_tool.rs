@@ -460,11 +460,14 @@ impl PartWorkspace {
     }
 
     fn notify_conflicts(&mut self, text: String, conflicts: Vec<Uuid>) {
-        let time = if conflicts.is_empty() {
-            NOTICE_TIME
-        } else {
-            CONFLICT_NOTICE_TIME
-        };
+        let time = crate::history::notice_time(
+            &text,
+            if conflicts.is_empty() {
+                NOTICE_TIME
+            } else {
+                CONFLICT_NOTICE_TIME
+            },
+        );
         self.sketch_notice = Some(SketchNotice {
             text,
             conflicts,

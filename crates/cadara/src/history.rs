@@ -49,11 +49,8 @@ impl App {
     }
 
     pub(crate) fn show_notice(&mut self, text: String) {
-        self.shell_notice = Some((
-            text,
-            Instant::now() + NOTICE_TIME,
-            self.tab().map(|tab| tab.data),
-        ));
+        let until = Instant::now() + notice_time(&text, NOTICE_TIME);
+        self.shell_notice = Some((text, until, self.tab().map(|tab| tab.data)));
     }
 
     pub(crate) fn drop_expired_notice(&mut self) {
@@ -100,6 +97,13 @@ impl App {
 
 /// How long a notice shows.
 const NOTICE_TIME: Duration = Duration::from_millis(2000);
+
+/// How long a notice of `text` shows: `short` for up to six words, longer for each word past them.
+pub fn notice_time(text: &str, short: Duration) -> Duration {
+    let extra = text.split_whitespace().count().saturating_sub(6);
+    (short + Duration::from_millis(250) * u32::try_from(extra).unwrap_or(u32::MAX))
+        .min(Duration::from_secs(6).max(short))
+}
 
 /// An item an undo or redo may change, with its id and the name the user sees.
 pub type Named<T> = (Uuid, String, T);

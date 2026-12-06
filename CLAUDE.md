@@ -1414,7 +1414,8 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   from the draft. In sketch mode a digit nothing takes shows what to do
   ("Pick what to dimension first", `PartWorkspace::drop_sketch_typing`).
   Sketch notices like this float above the suggestion bar
-  (`Panels::notice`), so the dialog never moves. The sketch pattern
+  (`Panels::notice`), so the dialog never moves, and a notice past six
+  words shows longer the more words it has (`history::notice_time`). The sketch pattern
   dialog's numbers take typing the same way while no field has the focus
   (`PartWorkspace::pattern_typing_target`): a digit replaces the number
   and focuses its field, Esc puts it back, Tab moves typing to the next
