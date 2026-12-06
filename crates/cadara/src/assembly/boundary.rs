@@ -582,9 +582,7 @@ impl AssemblyWorkspace {
             .and_then(|d| d.persistent_user.view)
         {
             self.sync_free_frame(cx);
-            cx.viewport
-                .state
-                .with_plugin_state_mut(|s: &mut ModelingViewportState| s.restore_view(&saved));
+            crate::view_frame::restore_view(cx.viewport, &cx.layout, &saved, self.bar_shown(cx));
         }
     }
 

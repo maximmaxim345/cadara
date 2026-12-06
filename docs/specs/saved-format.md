@@ -220,8 +220,11 @@ step would revert it.
   modeling module's section is per document.
 - First use, in this branch: `PersistentUserData { view: Option<SavedView> }`
   with `SetView(SavedView)`. `SavedView` holds the orbit target, yaw, pitch,
-  distance and whether it is orthographic, nothing that depends on the
-  window. Opening a document restores it instead of the iso fit. The
+  distance and whether it is orthographic, and the logical size of the
+  view it was saved in (`window`, added after the user test build of
+  2026-11-30, left out when unknown, and ignored by older builds). Opening a document restores it instead of the iso fit, and in a
+  narrower or shorter view than `window` pans or zooms the scene out from
+  under the panels, never in. The
   projection the user chose is saved, not the orthographic view sketch mode
   forces.
 - Not in undo: Ctrl+Z must never undo a camera save. A new payload
@@ -415,7 +418,8 @@ message:
 - `crates/project/tests/float_round_trip.rs`: numbers read back bit for
   bit.
 - `crates/modeling-workspace/tests/camera.rs`: a saved view shows as much
-  at its target as a 60 degree lens did and saves back alike.
+  at its target as a 60 degree lens did and saves back alike, and one
+  saved without its window reads and saves back alike.
 - `crates/modeling-module/tests/old_names.rs` and
   `crates/modeling-workspace/tests/twin_selection.rs`: names saved before
   twins had their own still resolve as they did.

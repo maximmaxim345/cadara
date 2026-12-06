@@ -284,8 +284,11 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   undo or redo, or Accept.
 - Leaving a document tab (switching, closing it, quitting) saves its camera
   and chosen projection for the user, outside undo, in sketch mode the view
-  from before the sketch. Opening the document again shows that view
-  instead of framing the first body.
+  from before the sketch, with the size of the view. Opening the document
+  again shows that view instead of framing the first body, and in a
+  narrower or shorter view pans the scene out from under the panels and
+  the suggestion bar like a dialog closing, zooming out when it doesn't
+  fit there and never in (`view_frame::restore_view`).
 - `F` or Fit in the `View ▾` menu frame the scene inside the area
   the floating panels leave free, beside the view cube or, when that
   leaves more (a window held upright), below it and its `View ▾`

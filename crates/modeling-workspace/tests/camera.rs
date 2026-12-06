@@ -278,6 +278,7 @@ fn a_saved_view_shows_as_much_at_its_target_as_a_sixty_degree_lens_did_and_saves
         roll: 0.0,
         distance: 80.0,
         orthographic: false,
+        window: None,
     };
     let mut state = ModelingViewportState::default();
     state.camera.set_aspect(bounds().width, bounds().height);
@@ -289,6 +290,29 @@ fn a_saved_view_shows_as_much_at_its_target_as_a_sixty_degree_lens_did_and_saves
         state.saved_view().same_as(&view),
         "{:?}",
         state.saved_view()
+    );
+}
+
+#[test]
+fn a_saved_view_keeps_its_window_and_one_saved_without_reads_and_saves_back_alike() {
+    let mut state = ModelingViewportState::default();
+    state.camera.set_aspect(bounds().width, bounds().height);
+    state.view_size = bounds().size();
+    assert_eq!(state.saved_view().window, Some([1000.0, 600.0]));
+
+    let old = serde_json::json!({
+        "target": [6.75, 1.5, 6.0],
+        "yaw": 1.75,
+        "pitch": 0.25,
+        "roll": 0.0,
+        "distance": 9.5,
+        "orthographic": true
+    });
+    let read: SavedView = serde_json::from_value(old.clone()).expect("an old view reads");
+    assert_eq!(read.window, None);
+    assert_eq!(
+        serde_json::to_value(read).expect("the view serializes"),
+        old
     );
 }
 

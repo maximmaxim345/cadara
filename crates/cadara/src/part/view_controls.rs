@@ -132,10 +132,9 @@ impl PartWorkspace {
         self.restore_pending = false;
         let data = cx.view.open_data_by_id::<ModelingModule>(cx.data);
         if let Some(saved) = data.as_ref().and_then(|d| d.persistent_user.view) {
-            self.sync_free_frame(&cx.read());
-            cx.viewport
-                .state
-                .with_plugin_state_mut(|s: &mut ModelingViewportState| s.restore_view(&saved));
+            let cx = &cx.read();
+            self.sync_free_frame(cx);
+            crate::view_frame::restore_view(cx.viewport, &cx.layout, &saved, self.bar_shown(cx));
         }
         let Some(draft) = data.and_then(|d| d.session_data.draft.clone()) else {
             return;

@@ -887,7 +887,7 @@ impl ModelingViewportState {
     pub fn saved_view(&self) -> SavedView {
         match (self.last_active_sketch, self.view_before_sketch) {
             (Some(_), Some((view, _))) => view,
-            _ => view_of(&self.camera, self.orthographic),
+            _ => view_of(&self.camera, self.orthographic, self.view_size),
         }
     }
 
@@ -900,7 +900,7 @@ impl ModelingViewportState {
         if let Some((min, max)) = self.scene_bounds {
             camera.fit(min, max, self.fit_frame());
         }
-        view_of(&camera, self.orthographic)
+        view_of(&camera, self.orthographic, self.view_size)
     }
 
     /// Shows `view` in place of framing the first body, in sketch mode once the sketch ends.
@@ -1018,7 +1018,7 @@ const EMPTY_SKETCH_SPAN: (f32, f32) = (100.0, 200.0);
 /// Millimeters per pixel of an empty sketch between those spans.
 const EMPTY_SKETCH_MM_PER_PX: f32 = 0.25;
 
-fn view_of(camera: &Camera, orthographic: bool) -> SavedView {
+fn view_of(camera: &Camera, orthographic: bool, window: iced::Size) -> SavedView {
     SavedView {
         target: camera.target.to_array(),
         yaw: camera.yaw,
@@ -1026,6 +1026,8 @@ fn view_of(camera: &Camera, orthographic: bool) -> SavedView {
         roll: camera.roll,
         distance: camera.saved_distance(),
         orthographic,
+        window: (window.width > 0.0 && window.height > 0.0)
+            .then_some([window.width, window.height]),
     }
 }
 

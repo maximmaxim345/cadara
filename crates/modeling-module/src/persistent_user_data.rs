@@ -27,10 +27,13 @@ pub struct SavedView {
     /// Distance from the target, of the perspective view showing as much as an orthographic one.
     pub distance: f32,
     pub orthographic: bool,
+    /// Logical width and height of the view it was saved in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub window: Option<[f32; 2]>,
 }
 
 impl SavedView {
-    /// Whether both show the same view, ignoring the rounding a restored camera adds.
+    /// Whether both show the same view, ignoring the rounding a restored camera adds and the window.
     #[must_use]
     pub fn same_as(&self, other: &Self) -> bool {
         let length = self.distance.abs().max(other.distance.abs()) * 1e-4;
@@ -54,6 +57,7 @@ impl Hash for SavedView {
         self.roll.to_bits().hash(state);
         self.distance.to_bits().hash(state);
         self.orthographic.hash(state);
+        self.window.map(|size| size.map(f32::to_bits)).hash(state);
     }
 }
 
