@@ -530,3 +530,34 @@ fn an_add_of_several_regions_takes_in_a_body_it_encloses() {
         "the enclosed body leaves no solid of its own, got {volume}"
     );
 }
+
+#[test]
+fn a_first_add_of_regions_apart_warns_of_its_parts_until_new_body_is_picked() {
+    let mut sketch = rect_sketch(SketchPlane::World(Plane::XY), 100, (0.0, 0.0), (1.0, 1.0));
+    let apart = rect_sketch(SketchPlane::World(Plane::XY), 200, (3.0, 0.0), (4.0, 1.0));
+    sketch.points.extend(apart.points);
+    sketch.entities.extend(apart.entities);
+    let mut pd = PersistentData::default();
+    add(&mut pd, PROFILE, ModelingOperation::Sketch(sketch));
+    let build = |picked| {
+        let mut pd = pd.clone();
+        add(
+            &mut pd,
+            EXTRUDE,
+            ModelingOperation::Extrude(Extrude {
+                sketch_id: Uuid::from_u128(PROFILE),
+                ..blind(1.0, picked)
+            }),
+        );
+        pd.build()
+    };
+    let (added, separate) = (build(None), build(Some(ExtrudeMode::NewBody)));
+    assert_eq!((added.bodies.len(), separate.bodies.len()), (2, 2));
+    assert!((added.shape.mass() - separate.shape.mass()).abs() < 1e-9);
+    let messages: Vec<&str> = added.warnings.iter().map(|w| w.message.as_str()).collect();
+    assert_eq!(
+        messages,
+        ["This makes 2 separate parts, since its pieces don't touch. Pick New body to keep them as separate parts."]
+    );
+    assert!(separate.warnings.is_empty());
+}

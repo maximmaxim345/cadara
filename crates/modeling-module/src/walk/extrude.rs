@@ -257,6 +257,10 @@ impl WalkState<'_> {
                 });
                 self.fuse_into_body(step, tool, new_names).map(|fused| {
                     let Some((body, added, solids)) = before else {
+                        let parts = fused.solids().len();
+                        if parts > 1 {
+                            self.warnings.push(apart_warning(step, parts, feature));
+                        }
                         return;
                     };
                     if self.volume_of(&fused) - body <= added * 1e-6 {
@@ -757,4 +761,17 @@ fn ray_triangle_f64(
     }
     let t = e2.dot(&qvec) * inv_det;
     (t > 1e-9).then_some(t)
+}
+
+/// The warning of a first add whose `parts` pieces don't touch, offering to pick its profiles again.
+fn apart_warning(step: Uuid, parts: usize, feature: ProfileFeature) -> StepWarning {
+    StepWarning {
+        step,
+        message: format!(
+            "This makes {parts} separate parts, since its pieces don't touch. Pick New body to keep them as separate parts."
+        ),
+        accept: None,
+        pick_again: (feature != ProfileFeature::Loft)
+            .then(|| ProfileError::MissingRegion(feature).into()),
+    }
 }

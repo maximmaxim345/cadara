@@ -1572,7 +1572,10 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   mode, an add names Subtract and a Distance cut Flip and Subtract. A cut
   that would remove the whole body fails, saying so, and keeps the body. An added Extrude, Revolve, Sweep or Loft fuses only
   with the bodies it touches, and one that touches no body warns that it
-  makes a separate part, in its dialog and on its Design row.
+  makes a separate part, in its dialog and on its Design row, as does a
+  first one whose pieces don't touch (a picked island in a hole), with
+  Pick again on its profiles, until New body is picked, which builds the
+  same parts.
 - A previewed draft draws what it adds green and what it removes red, both
   translucent. Extrude, Revolve, Sweep, Loft, Pattern and Hole record their
   tool, every other step (Fillet, Chamfer, Shell, Move) records the
