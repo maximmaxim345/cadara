@@ -275,7 +275,8 @@ then measure between tangent points and change with the radius.
   changes the fillet in place (see "Changing a stored fillet"), so
   expressions on its dimensions stay bound. A selection of one fillet's arcs, lines or
   points offers `Edit fillet` (`Edit chamfer`) in the suggestion bar, like
-  a polygon's `Edit polygon`.
+  a polygon's `Edit polygon`, and a double-click (Select tool) on them
+  opens the dialog the same way.
 - Take control turns the fillet into the plain arcs or lines with their
   plain constraints: their glyphs show, each can be deleted alone. A
   corner point nothing else uses goes, and so do both points of a corner

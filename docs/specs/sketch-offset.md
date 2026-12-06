@@ -80,7 +80,8 @@ Cancel.
   Accept leaves one undo step in the sketch's history, Cancel and Esc behave
   as in the pattern dialog.
 
-Editing: `Edit` beside the offset's selected glyph plate, `msg editpat`, or a
+Editing: `Edit` beside the offset's selected glyph plate, `Edit offset` in
+the suggestion bar, a double-click on a copy or a source, `msg editpat`, or a
 click on the offset's dimension value reopens the dialog on the stored
 offset. That value takes its spot with the sketch's dimension values
 (`dimension_layout::layout`), so neither covers the other. The pattern buttons are greyed while an Offset dialog is open and

@@ -282,7 +282,9 @@ In the sketch:
   copies, and the prompt says "Copies belong to Linear pattern 1. Edit or
   delete the pattern." Trim and Extend do nothing on a copy. A selection
   of copies of one pattern offers `Edit pattern` (`Edit offset` for an
-  offset) in the suggestion bar, and neither Delete nor Construction.
+  offset) in the suggestion bar, and neither Delete nor Construction. A
+  selection of sources no other pattern copies offers it first too, and a
+  double-click (Select tool) on a copy or such a source opens the dialog.
 - The DOF line needs no change: copies add no freedom.
 
 ## Out of scope

@@ -257,7 +257,8 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   tree row (`ModelingViewportState::open_step`), and the second click
   leaves the selection as the first made it. In sketch mode and while a
   field picks it is two clicks, except that with Select a double click on
-  a polygon opens its Polygon dialog (`ModelingViewportState::open_polygon`).
+  a polygon, a fillet or chamfer, or a pattern's or offset's copies or the
+  sources only it copies opens its dialog (`ModelingViewportState::open_shape`).
 - The view cube sits in the top-right corner below the header. Hovering
   highlights a face, edge or corner, clicking one animates the camera to it
   and frames the scene, dragging it orbits, in sketch mode too, and a
@@ -851,7 +852,9 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   `Sketch::apply_change`, and solver points computed from their sources, so
   they add no freedom. Deleting, trimming, extending or toggling construction
   on a copy does nothing, and a selection of copies of one pattern offers
-  `Edit pattern` (`Edit offset`) in the suggestion bar in their place.
+  `Edit pattern` (`Edit offset`) in the suggestion bar in their place, and
+  one of sources no other pattern copies offers it first
+  (`Sketch::pattern_owning`).
   Opening the pattern dialog ends the drawing
   tool. While the pattern dialog is open, sketch clicks go to its
   active field. A click inside a region away from its curves while Curves
@@ -963,7 +966,7 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   back past its corner is refused (`Collapse::Folded`). Its first number
   takes typing on open like a step dialog's (`PartWorkspace::type_fillet`).
   A selection of one fillet's geometry offers `Edit fillet` or `Edit
-  chamfer` in the suggestion bar. A polygon's corner is refused with a
+  chamfer` in the suggestion bar, which opens the dialog like a double click. A polygon's corner is refused with a
   notice naming Take control (`CornerError::Polygon`), a corner of pattern
   or offset copies with one naming the pattern (`CornerError::Pattern`).
 - A notice at the bottom names the file an export made ("Exported
