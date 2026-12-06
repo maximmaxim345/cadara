@@ -14,9 +14,6 @@ the fitting priority.
 - [ ] **Project/collection descriptions, tags, members** (`collection.png`,
   `project.png` side panels): need project-level metadata storage; project
   cards currently show only name and collection.
-- [ ] **Rollback rebuild cost**: dragging the bar rebuilds the walk on
-  every row change with no per-step caching; fine for small trees, will
-  need walk caching for big ones.
 
 ## Low: polish
 

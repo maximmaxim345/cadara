@@ -750,7 +750,7 @@ switching per document, expressions and named parameters, driven (reference)
 dimensions in parentheses (SolidWorks), a context mini toolbar of valid
 constraints next to the selection.
 
-Out of scope: splines, text, sketch patterns, 3D sketches.
+Out of scope: splines, text, 3D sketches.
 
 ## Acceptance criteria
 

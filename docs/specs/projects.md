@@ -315,7 +315,7 @@ editing everywhere, `Move to collection`, reopen closed tab, overflow menu,
 per-user expanded folder state, recent dropdown `⟲`.
 
 Out of scope: collection members and roles (needs accounts), sharing, version
-history UI, trash and restore, import and export flows, custom window chrome.
+history UI, trash and restore, custom window chrome.
 
 ## Acceptance criteria
 

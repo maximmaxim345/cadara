@@ -356,7 +356,7 @@ Units submenu, Description, Duplicate, `Hide others`, panel resize handle,
 horizontal timeline option (Notes.md).
 
 Out of scope: feature groups/folders in the timeline, part
-appearance and materials, section views.
+appearance and materials.
 
 ## Acceptance criteria
 

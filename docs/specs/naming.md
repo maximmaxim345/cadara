@@ -119,8 +119,7 @@ Decisions:
 - Saved format: new tags in `NameTag`, `UnnamedDiagnostic` gone (it was
   never stored).
 - User sees: every visible edge pickable, on lofts, sweeps, shells, pattern
-  copies and cut rims too. Vertices are named for later vertex picks, today
-  nothing picks them.
+  copies and cut rims too. Vertices are named for vertex picks.
 - Branch: `feat/naming-edges`.
 
 ## 3. Pattern copy edges and vertices

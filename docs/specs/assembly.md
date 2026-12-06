@@ -384,8 +384,7 @@ turns, the group's other parts drag the group.
 
 After 0.1: dragging through chains and loops with a solver pull (like
 sketch point drags), Planar and Ball, turning a free part by
-drag, snapping a free drag onto faces, a reason shown when a held part
-won't move.
+drag, snapping a free drag onto faces.
 
 ## 8. Dragging documents from Projects onto an assembly
 

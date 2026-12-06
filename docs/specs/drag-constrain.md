@@ -556,7 +556,7 @@ Each step in its own command file with a short sleep, coordinates from a
   the parenthesized display, making one driving again, `dump`, tests in
   `modeling-module/tests/` (a driven dimension takes no freedom, follows the
   geometry, never conflicts).
-- `refactor/sketch-tools` (phase 4, planned) with section 9.
+- `refactor/sketch-tools` (built, `ToolOutput::inferred`) with section 9.
 - `feat/drag-constrain` (M, after both), commits in order:
   1. `feat(modeling-module)`: `Sketch::automatic` and `SetAutomatic`, pruned
      on delete.
