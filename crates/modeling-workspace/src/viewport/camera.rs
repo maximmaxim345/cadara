@@ -16,6 +16,9 @@ pub const SAVED_FOV: f32 = std::f32::consts::FRAC_PI_3;
 /// Share of the free frame a framed scene fills along its tighter axis.
 pub const FIT_FILL: f32 = 0.85;
 
+/// How far the ground grid reaches from the target, in saved distances.
+pub const GRID_REACH: f32 = 4.0;
+
 /// How the camera projects the scene.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Projection {
@@ -282,7 +285,7 @@ impl Camera {
         );
     }
 
-    /// Keeps the clip planes around the target and the scene.
+    /// Keeps the clip planes around the target, the scene and, in orthographic, the ground grid.
     pub fn clip_to(&mut self, scene: Option<(Vec3, Vec3)>) {
         match self.projection {
             Projection::Perspective { .. } => {
@@ -294,17 +297,18 @@ impl Camera {
                 self.far = (distance * 100.0).max(reach * 1.1);
             }
             // The camera depth does not change the image, so the camera
-            // backs off until the scene lies in front of it from every
-            // direction, which keeps it there while orbiting.
+            // stands just far enough back that the scene and the grid lie in
+            // front of it from every direction, which keeps them there while
+            // orbiting and the depth range as tight as the zoom allows.
             Projection::Orthographic { .. } => {
-                let Some((min, max)) = scene else {
-                    return;
-                };
-                let reach = ((min + max) / 2.0 - self.target).length() + (max - min).length() / 2.0;
-                let distance = self.distance().max(reach + 1.0);
+                let scene = scene.map_or(0.0, |(min, max)| {
+                    ((min + max) / 2.0 - self.target).length() + (max - min).length() / 2.0
+                });
+                let reach = scene.max(GRID_REACH * self.saved_distance());
+                let distance = reach + 1.0;
                 self.set_distance(distance);
                 self.near = Self::default().near;
-                self.far = self.far.max(distance + reach + 1.0);
+                self.far = distance + reach + 1.0;
             }
         }
     }

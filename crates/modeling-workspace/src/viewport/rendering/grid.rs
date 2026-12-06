@@ -1,6 +1,6 @@
 use super::colors::{GRID_MAJOR_COLOR, GRID_MINOR_COLOR, X_AXIS_COLOR, Y_AXIS_COLOR};
 use super::ColorVertex;
-use crate::viewport::camera::Camera;
+use crate::viewport::camera::{Camera, GRID_REACH};
 
 /// Line list of the ground grid on the XY plane around the camera target.
 /// Spacing follows powers of ten of [`Camera::saved_distance`], with a major
@@ -25,7 +25,7 @@ pub(super) fn grid_lines(camera: &Camera) -> Vec<ColorVertex> {
     };
     for (minor, spacing, radius, color) in [
         (true, major / 10.0, distance * 1.5, GRID_MINOR_COLOR),
-        (false, major, distance * 4.0, GRID_MAJOR_COLOR),
+        (false, major, distance * GRID_REACH, GRID_MAJOR_COLOR),
     ] {
         #[allow(clippy::cast_possible_truncation)]
         let steps = |c: f32| {
@@ -59,7 +59,7 @@ pub(super) fn grid_lines(camera: &Camera) -> Vec<ColorVertex> {
             );
         }
     }
-    let radius = distance * 4.0;
+    let radius = distance * GRID_REACH;
     add(
         glam::Vec2::new(center.x - radius, 0.0),
         glam::Vec2::new(center.x + radius, 0.0),

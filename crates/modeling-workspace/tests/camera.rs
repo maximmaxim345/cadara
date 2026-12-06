@@ -550,6 +550,23 @@ fn sketch_mode_keeps_its_projection_and_leaving_restores_the_choice() {
 }
 
 #[test]
+fn orthographic_depth_range_returns_after_a_zoom_out_and_back() {
+    let mut camera = camera();
+    camera.set_orthographic(true);
+    let scene = Some((Vec3::splat(-50.0), Vec3::splat(50.0)));
+    camera.clip_to(scene);
+    let (distance, far) = (camera.distance(), camera.far);
+
+    camera.zoom_at(1000.0, camera.target);
+    camera.clip_to(scene);
+    camera.zoom_at(0.001, camera.target);
+    camera.clip_to(scene);
+
+    assert!((camera.distance() - distance).abs() < distance * 1e-3);
+    assert!((camera.far - far).abs() < far * 1e-3);
+}
+
+#[test]
 fn orthographic_clip_keeps_a_large_scene_in_front_of_the_camera_while_orbiting() {
     let mut camera = camera();
     camera.target = Vec3::new(0.0, -300.0, 0.0);
