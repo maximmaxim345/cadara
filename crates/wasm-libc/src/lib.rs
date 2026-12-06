@@ -34,7 +34,6 @@ pub fn init() {
 // TODO(wasm32): implement unimplemented functions
 // TODO(wasm32): test if some functions can be removed/implemented in C/C++
 // TODO(wasm32): move this crate out of this repo into a separate library
-// TODO(wasm32): exceptions are broken, fix them
 // TODO(wasm32): verify that these functions are safe
 #[cfg(target_arch = "wasm32")]
 mod api {
