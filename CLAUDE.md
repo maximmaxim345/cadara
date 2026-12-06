@@ -1515,7 +1515,9 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   line that appears after a press or a key in the dialog moves none of its
   rows. The sketch dialog (in a Phone chip's popover too), the sketch
   pattern, sketch Fillet and Chamfer and Polygon dialogs show the hints of
-  their numbers above the footer too. A number reading
+  their numbers above the footer too, the sketch dialog also its pick and
+  tool prompts (a bottom sheet grows by that line), and its freedom line
+  holds its place once it has a plane. A number reading
   an expression shows its value ("= 12 mm") left
   of its box where its label and the value fit beside it, else under the
   box on a line the field keeps while empty. An Extrude or Hole with All

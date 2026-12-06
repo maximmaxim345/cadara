@@ -42,7 +42,6 @@ impl PartWorkspace {
         } else {
             (prompt, None)
         };
-        let gap = if prompt.is_some() { 8.0 } else { 0.0 };
         let mut body = column![self.plane_chip(cx, &sketch.plane)].spacing(8);
         let offset_error = self.offset_error(cx);
         if self.plane_pick.is_none() {
@@ -55,7 +54,7 @@ impl PartWorkspace {
                 None,
             ));
         }
-        if self.plane_pick.is_none() && !sketch.entities.is_empty() && !chipped {
+        if self.plane_pick.is_none() && !chipped {
             body = body.push(self.dof_line(sketch));
         }
         if self.plane_pick.is_none() {
@@ -80,9 +79,8 @@ impl PartWorkspace {
         let accept = (self.plane_pick != Some(PlanePick::First) && offset_error.is_none())
             .then_some(Message::Step(StepMessage::AcceptStep));
         let step = Self::step(cx, step);
-        // Always present prompt and status slots keep the offset field's widget state when they change.
+        // An always present status slot keeps the offset field's widget state when it changes.
         let body = column![
-            iced::widget::container(prompt).padding(iced::Padding::default().bottom(gap)),
             step.as_ref()
                 .map(|step| self.sketch_status(cx, step, sketch)),
             body
@@ -97,6 +95,11 @@ impl PartWorkspace {
             )],
         );
         if !chipped {
+            // The prompt sits above the footer, so arming a tool moves no row.
+            let hint = match (prompt, hint) {
+                (Some(prompt), Some(hint)) => Some(column![prompt, hint].spacing(4).into()),
+                (prompt, hint) => prompt.map(Into::into).or(hint),
+            };
             return icara::Dialog::new(&self.rename_draft, body)
                 .hint(hint)
                 .footer(icara::dialog_footer(
@@ -248,11 +251,28 @@ pub fn not_fully_defined(dof: usize) -> String {
     format!("{dof} {degrees} of freedom left")
 }
 
+/// Size of the check mark of a fully defined sketch.
+const DOF_ICON: f32 = 14.0;
+
 pub type SolvedState = Option<(Sketch, SolveStatus, Option<ConstraintState>)>;
 
 impl PartWorkspace {
-    /// How far the sketch is defined, solving it again only once it changed.
+    /// How far the sketch is defined, solving it again only once it changed, on a line of the same height in every state.
     fn dof_line<'a>(&self, sketch: &Sketch) -> iced::Element<'a, Message> {
+        let line = if sketch.entities.is_empty() {
+            iced::widget::text("Nothing drawn yet")
+                .size(icara::theme::TEXT_SMALL)
+                .color(icara::theme::DIMMED_INK)
+                .into()
+        } else {
+            self.solved_line(sketch)
+        };
+        iced::widget::container(line)
+            .center_y(icara::density::line(icara::theme::TEXT_SMALL).max(DOF_ICON))
+            .into()
+    }
+
+    fn solved_line<'a>(&self, sketch: &Sketch) -> iced::Element<'a, Message> {
         let mut solved = self.solved_sketch.borrow_mut();
         let (status, state) = match &*solved {
             Some((shown, status, state)) if shown == sketch => (*status, *state),
@@ -280,7 +300,7 @@ fn dof_line<'a>(status: SolveStatus, state: Option<ConstraintState>) -> iced::El
             )
         }
         (SolveStatus::Converged, Some(ConstraintState::FullyConstrained)) => iced::widget::row![
-            icara::icon(icara::Icon::Check, 14.0, icara::theme::INK),
+            icara::icon(icara::Icon::Check, DOF_ICON, icara::theme::INK),
             text("Fully defined").size(icara::theme::TEXT_SMALL),
         ]
         .spacing(4)
