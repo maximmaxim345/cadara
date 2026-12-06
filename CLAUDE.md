@@ -1702,6 +1702,10 @@ The project is organized as a Cargo workspace with the following key crates:
   follows `docs/mockups/*.png`; new UI goes through `icara` styles, not ad-hoc
   iced styling
 - **`sketch-solver`**: Levenberg-Marquardt constraint solver for 2D sketches
+- **`replay-check`**: Tests only, the baseline projects replay to the saved data
+  recorded natively, each floating point number within 1e-6 of its size
+  (within 1e-6 below a size of 1) and everything else exactly, on every
+  platform and on the web (`cargo make test-wasm`)
 
 ### Core Architectural Concepts
 

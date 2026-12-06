@@ -16,6 +16,7 @@ members = [
   "crates/model-cache",
   "crates/sketch-solver",
   "crates/wasm-libc",
+  "crates/replay-check",
 ]
 resolver = "2"
 

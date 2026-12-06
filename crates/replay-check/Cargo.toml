@@ -1,0 +1,22 @@
+[package]
+name = "replay-check"
+description = "Checks that saved projects replay alike on every target."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+categories.workspace = true
+keywords.workspace = true
+publish = false
+
+[dev-dependencies]
+project.workspace = true
+modeling-module.workspace = true
+assembly-module.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+zip.workspace = true
+wasm-bindgen-test.workspace = true
+wasm-libc.workspace = true

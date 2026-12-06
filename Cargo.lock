@@ -3861,6 +3861,20 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "19b30a45b0cd0bcca8037f3d0dc3421eaf95327a17cad11964fb8179b4fc4832"
 
 [[package]]
+name = "replay-check"
+version = "0.1.0"
+dependencies = [
+ "assembly-module",
+ "modeling-module",
+ "project",
+ "serde",
+ "serde_json",
+ "wasm-bindgen-test",
+ "wasm-libc",
+ "zip",
+]
+
+[[package]]
 name = "rfd"
 version = "0.15.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
