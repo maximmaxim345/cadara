@@ -362,7 +362,8 @@ impl PartWorkspace {
                 .state
                 .plugin_state::<ModelingViewportState>()
                 .and_then(|state| self.selected_plane(&cx.read(), &state))
-                .map(SketchPlane::World);
+                .map(SketchPlane::World)
+                .or_else(|| self.selected_datum(&cx.read()).map(SketchPlane::Datum));
             let preselection = self.preselection(&cx.read());
             self.body_selected = None;
             self.tree_selected = None;

@@ -13,6 +13,7 @@ use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{ModelingTransaction, Step};
 use modeling_module::session_data::{Rollback, SessionChange};
 use modeling_module::topo::name::NameTag;
+use modeling_workspace::viewport::plane_pick::PlaneCandidate;
 use modeling_workspace::viewport::state::{ModelingViewportState, PickMode};
 use uuid::Uuid;
 
@@ -149,6 +150,10 @@ impl PartWorkspace {
             if let Some(step) = Self::steps(&cx.read()).iter().find(|s| s.id == *id) {
                 if self.picks_feature_row(&cx.read(), step) {
                     self.pick_feature_row(cx, *id);
+                    return iced::Task::none();
+                }
+                if self.picks_plane_row(&cx.read(), step.id) {
+                    self.pick_plane_row(cx, *id);
                     return iced::Task::none();
                 }
             }
@@ -717,7 +722,14 @@ impl PartWorkspace {
         };
         // Rows drop their own tips while the timeline tips how to leave the draft.
         let finish_first = draft.is_some()
-            && self.active_field != Some(crate::part::selection::PickField::Features);
+            && self.plane_pick.is_none()
+            && !matches!(
+                self.active_field,
+                Some(
+                    crate::part::selection::PickField::Features
+                        | crate::part::selection::PickField::Plane
+                )
+            );
         let mut rows = Vec::with_capacity(steps.len() + 1);
         for (i, step) in steps.iter().enumerate() {
             if draft_index.is_none() && i == cursor {
@@ -815,10 +827,11 @@ impl PartWorkspace {
     ) -> iced::Element<'_, Message> {
         let kind = step_kind(&step.operation);
         let feature_pick = mark == RailMark::Active && self.picks_feature_row(cx, step);
+        let plane_pick = mark == RailMark::Active && self.picks_plane_row(cx, step.id);
         let state = match mark {
             RailMark::Draft => RowState::Draft,
             RailMark::RolledBack | RailMark::Cursor => RowState::RolledBack,
-            RailMark::Active if drafting && !feature_pick => RowState::Disabled,
+            RailMark::Active if drafting && !feature_pick && !plane_pick => RowState::Disabled,
             RailMark::Active => RowState::Normal,
         };
         let eye = (has_eye(kind) && mark != RailMark::Draft && !step.suppressed).then(|| {
@@ -860,13 +873,18 @@ impl PartWorkspace {
                     ModelingOperation::Pattern(p) => p.source_steps().contains(&step.id),
                     _ => false,
                 })
+            } else if plane_pick {
+                cx.viewport
+                    .state
+                    .plugin_state::<ModelingViewportState>()
+                    .is_some_and(|s| s.held_plane == Some(PlaneCandidate::Datum(step.id)))
             } else {
                 !drafting
                     && (self.tree_selected == Some(step.id)
                         || self.params.shown_uses.contains(&step.id)
                         || picked)
             });
-        if feature_pick {
+        if feature_pick || plane_pick {
             row = row.on_press(Message::Step(StepMessage::SelectRow(step.id)));
         } else if !drafting {
             let id = step.id;

@@ -129,6 +129,36 @@ impl PartWorkspace {
         self.choose_sketch_plane(cx, plane);
     }
 
+    /// The built datum whose Design tree row is selected while no dialog is open.
+    pub(crate) fn selected_datum(&self, cx: &ViewCx<'_>) -> Option<uuid::Uuid> {
+        let id = self.tree_selected.filter(|_| Self::draft(cx).is_none())?;
+        Self::model_in_view(cx)
+            .datum_frames
+            .iter()
+            .any(|(datum, _)| *datum == id)
+            .then_some(id)
+    }
+
+    /// Whether a click on the Design tree row of `step` picks it as the plane being picked.
+    pub(crate) fn picks_plane_row(&self, cx: &ViewCx<'_>, step: uuid::Uuid) -> bool {
+        (self.plane_pick.is_some() || self.active_field == Some(PickField::Plane))
+            && Self::draft(cx).is_some_and(|d| d.step.id != step)
+            && Self::model_in_view(cx)
+                .datum_frames
+                .iter()
+                .any(|(datum, _)| *datum == step)
+    }
+
+    /// Picks the datum of a Design tree row as the plane being picked.
+    pub(crate) fn pick_plane_row(&mut self, cx: &mut Cx<'_>, datum: uuid::Uuid) {
+        let plane = SketchPlane::Datum(datum);
+        if self.plane_pick.is_some() {
+            self.choose_sketch_plane(cx, plane);
+        } else {
+            self.set_plane_field(cx, plane);
+        }
+    }
+
     /// Offers the origin planes in the view of a part with no steps while nothing else picks.
     pub(crate) fn sync_origin_planes(&mut self, cx: &ViewCx<'_>) {
         let offer = Self::steps(cx).is_empty()

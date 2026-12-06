@@ -90,8 +90,8 @@ impl Preset {
 /// A suggestion that is more than an existing message.
 #[derive(Debug, Clone)]
 pub enum Suggest {
-    /// A new sketch on an origin plane.
-    SketchOn(Plane),
+    /// A new sketch on an origin plane or a datum.
+    SketchOn(SketchPlane),
     /// A new step of the kind with the preset.
     Step(StepKind, Preset),
     /// Finishes the sketch and extrudes all its regions.
@@ -327,7 +327,7 @@ impl PartWorkspace {
                     Candidate::Action(
                         "Sketch on it".into(),
                         Icon::Sketch,
-                        Message::Suggest(Suggest::SketchOn(plane)),
+                        Message::Suggest(Suggest::SketchOn(SketchPlane::World(plane))),
                     ),
                     Candidate::Action(
                         "Datum".into(),
@@ -451,9 +451,20 @@ impl PartWorkspace {
             if hidden { "Show" } else { "Hide" },
             if hidden { Icon::Eye } else { Icon::EyeHidden },
         );
+        let sketch_on = self
+            .selected_datum(cx)
+            .filter(|datum| *datum == id)
+            .map(|datum| {
+                Candidate::Action(
+                    "Sketch on it".into(),
+                    Icon::Sketch,
+                    Message::Suggest(Suggest::SketchOn(SketchPlane::Datum(datum))),
+                )
+            });
         Some((
             step.name,
             [
+                sketch_on,
                 Some(Candidate::Edit(id, "Edit", step_icon(kind))),
                 if !has_eye(kind) {
                     None
@@ -665,7 +676,7 @@ impl PartWorkspace {
         match suggest {
             Suggest::SketchOn(plane) => {
                 self.update_params(cx, &DraftMessage::AddStep(StepKind::Sketch));
-                self.update_params(cx, &DraftMessage::SetPlane(SketchPlane::World(plane)));
+                self.update_params(cx, &DraftMessage::SetPlane(plane));
             }
             Suggest::Step(kind, preset) => self.add_step(cx, kind, Some(&preset)),
             Suggest::Done => self.escape_key(cx),
