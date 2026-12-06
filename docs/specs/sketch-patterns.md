@@ -280,7 +280,9 @@ In the sketch:
 - Copies draw, pick, snap and take constraints like drawn curves. Dragging a
   copy moves its source through the solver. Delete and Construction skip
   copies, and the prompt says "Copies belong to Linear pattern 1. Edit or
-  delete the pattern." Trim and Extend do nothing on a copy.
+  delete the pattern." Trim and Extend do nothing on a copy. A selection
+  of copies of one pattern offers `Edit pattern` (`Edit offset` for an
+  offset) in the suggestion bar, and neither Delete nor Construction.
 - The DOF line needs no change: copies add no freedom.
 
 ## Out of scope

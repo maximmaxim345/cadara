@@ -8,6 +8,7 @@ use crate::part::parts_panel::PanelMessage;
 use crate::part::selection::{describe, pick_snapshot, PickSnapshot, Preselection};
 use crate::part::sketch::SketchMessage;
 use crate::part::sketch_fillets::FilletMessage;
+use crate::part::sketch_patterns::{pattern_symbol, type_of, PatternMessage};
 use crate::part::sketch_polygons::PolygonMessage;
 use crate::part::step_kind::{step_icon, step_kind, StepKind};
 use crate::part::tool_fit::ToolFit;
@@ -22,6 +23,7 @@ use modeling_module::operation::sketch::{
     X_AXIS, Y_AXIS,
 };
 use modeling_module::operation::sketch_fillet::CornerShape;
+use modeling_module::operation::sketch_pattern::PatternKind;
 use modeling_module::operation::sketch_polygon::PolygonPart;
 use modeling_module::operation::sketch_solve::{self, solve_sketch};
 use modeling_module::operation::ModelingOperation;
@@ -969,9 +971,14 @@ fn sketch_candidates(
         [one] => one.clone(),
         [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
     };
-    let curves = selection.iter().any(
-        |pick| matches!(pick, SketchPick::Entity(id) if axis_line(*id).is_none() && sketch.entity(*id).is_some()),
-    );
+    let copy_of = |pick: &SketchPick| {
+        let (SketchPick::Point(id) | SketchPick::Entity(id)) = *pick;
+        sketch.pattern_copy(id).map(|copy| copy.pattern)
+    };
+    let curves = selection.iter().any(|pick| {
+        matches!(pick, SketchPick::Entity(id) if axis_line(*id).is_none() && sketch.entity(*id).is_some())
+            && copy_of(pick).is_none()
+    });
     let construction = curves.then(|| {
         Candidate::Action(
             "Construction".into(),
@@ -979,9 +986,12 @@ fn sketch_candidates(
             Message::Sketch(SketchMessage::ToggleConstruction),
         )
     });
-    let deletable = selection.iter().any(|pick| match *pick {
-        SketchPick::Point(id) => id != ORIGIN,
-        SketchPick::Entity(id) => axis_line(id).is_none(),
+    let deletable = selection.iter().any(|pick| {
+        copy_of(pick).is_none()
+            && match *pick {
+                SketchPick::Point(id) => id != ORIGIN,
+                SketchPick::Entity(id) => axis_line(id).is_none(),
+            }
     });
     let delete = deletable.then(|| {
         Candidate::Action(
@@ -1156,9 +1166,29 @@ fn sketch_candidates(
                 Message::SketchFillet(FilletMessage::Edit(id)),
             ))
         });
+    let mut copies = selection.iter().map(copy_of);
+    let edit_pattern = copies
+        .next()
+        .flatten()
+        .filter(|first| copies.all(|p| p == Some(*first)))
+        .and_then(|id| {
+            let kind = &sketch.pattern(id)?.kind;
+            let (icon, _) = pattern_symbol(type_of(kind));
+            let label = if matches!(kind, PatternKind::Offset { .. }) {
+                "Edit offset"
+            } else {
+                "Edit pattern"
+            };
+            Some(Candidate::Action(
+                label.into(),
+                icon,
+                Message::SketchPattern(PatternMessage::Edit(id)),
+            ))
+        });
     let candidates = edit
         .into_iter()
         .chain(edit_fillet)
+        .chain(edit_pattern)
         .chain(candidates.into_iter().flatten());
     (label, candidates.collect())
 }

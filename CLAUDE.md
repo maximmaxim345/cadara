@@ -836,7 +836,9 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   copies are stored geometry with derived ids, kept in line by
   `Sketch::apply_change`, and solver points computed from their sources, so
   they add no freedom. Deleting, trimming, extending or toggling construction
-  on a copy does nothing. Opening the pattern dialog ends the drawing
+  on a copy does nothing, and a selection of copies of one pattern offers
+  `Edit pattern` (`Edit offset`) in the suggestion bar in their place.
+  Opening the pattern dialog ends the drawing
   tool. While the pattern dialog is open, sketch clicks go to its
   active field. A click inside a region away from its curves while Curves
   picks, also near the origin or an axis, adds the curves bounding it, or removes them when each is picked
