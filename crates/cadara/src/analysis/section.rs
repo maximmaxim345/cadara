@@ -436,12 +436,6 @@ impl Analysis {
         let panel = self.section.as_ref()?;
         let message = |m| wrap(AnalysisMessage::Section(m));
         let mut body = column![].spacing(8);
-        if panel.picking {
-            body = body.push(icara::prompt_line(
-                "Pick a plane or a flat face in the view.",
-                false,
-            ));
-        }
         let pick = message(SectionMessage::PickPlane);
         body = body.push(
             icara::selection_field(
@@ -492,7 +486,15 @@ impl Analysis {
                     .then(|| message(SectionMessage::Close)),
             ),
         );
-        Some(icara::Dialog::new(panel.name.clone(), body).footer(footer))
+        // The prompt sits above the footer, so picking a plane moves none of the rows.
+        let prompt = panel
+            .picking
+            .then(|| icara::prompt_line("Pick a plane or a flat face in the view.", false));
+        Some(
+            icara::Dialog::new(panel.name.clone(), body)
+                .hint(prompt)
+                .footer(footer),
+        )
     }
 
     /// One row per saved section with its eye, `None` while there are none.

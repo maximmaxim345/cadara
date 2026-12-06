@@ -455,7 +455,8 @@ a Maximum.
 The Joint dialog, under Offset and Angle, shows a `Limits` caption and one
 row per limit of the motion: a checkbox named after the limit
 (`Minimum angle`), which once checked shows the limit's number with its
-unit (degrees or mm) on the right, like the other numbers.
+unit (degrees or mm) on the right, like the other numbers. Unchecked, a
+greyed field holds that place, so checking a limit moves no row.
 
 ```
 │ Offset            [ 0 mm   ] │

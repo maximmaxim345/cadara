@@ -710,7 +710,12 @@ impl AssemblyWorkspace {
                 ]
                 .align_y(iced::Alignment::Center)
             } else {
-                row![icara::checkbox(number.label(), false, toggle)]
+                // A greyed field holds the place of the number checking it adds.
+                row![
+                    icara::checkbox(number.label(), false, toggle),
+                    icara::value_field::<Message>("", "", UNITS.suffix(number.unit()))
+                ]
+                .align_y(iced::Alignment::Center)
             });
         }
         any.then(|| icara::caption("Limits", rows))
