@@ -731,6 +731,24 @@ impl App {
         )
     }
 
+    /// Where the switcher says `tab` named `name` lies, when another tab shares the name: its project and folder, after its collection when another project shares those too.
+    fn switcher_place(&self, tab: &Tab, name: &str) -> Option<String> {
+        let mut shared = self
+            .tabs
+            .iter()
+            .filter(|other| self.tab_name(other) == name);
+        shared.clone().nth(1)?;
+        let location = self.tab_location(tab);
+        let twin =
+            shared.any(|other| other.path != tab.path && self.tab_location(other) == location);
+        Some(
+            match self.home_listing.project(&tab.path).filter(|_| twin) {
+                Some(card) => format!("{} / {location}", card.collection),
+                None => location,
+            },
+        )
+    }
+
     /// The open documents above the switcher, `bottom` px above the window's lower edge, with Projects first.
     pub(crate) fn switcher_list(
         &self,
@@ -751,15 +769,12 @@ impl App {
                      close: Option<usize>| {
             let names = iced::widget::column![text(name).size(icara::theme::TEXT_ROW)]
                 .push(place.map(|place| {
-                    container(icara::ellipsized(
-                        place,
-                        icara::theme::TEXT_SMALL,
-                        f32::INFINITY,
-                    ))
-                    .style(|_| container::Style {
-                        text_color: Some(icara::theme::DIMMED_INK),
-                        ..container::Style::default()
-                    })
+                    container(icara::ellipsized_middle(place, icara::theme::TEXT_SMALL)).style(
+                        |_| container::Style {
+                            text_color: Some(icara::theme::DIMMED_INK),
+                            ..container::Style::default()
+                        },
+                    )
                 }))
                 .width(Fill);
             let label = row![lead, names]
@@ -796,16 +811,11 @@ impl App {
         ))
         .chain(self.tabs.iter().enumerate().map(|(index, tab)| {
             let name = self.tab_name(tab);
-            let shared = self
-                .tabs
-                .iter()
-                .filter(|other| self.tab_name(other) == name)
-                .nth(1)
-                .is_some();
+            let place = self.switcher_place(tab, &name);
             entry(
                 self.tab_preview(tab),
                 name,
-                shared.then(|| self.tab_location(tab)),
+                place,
                 self.tab_kept(tab),
                 !on_projects && self.active_doc == Some(index),
                 index + 1,

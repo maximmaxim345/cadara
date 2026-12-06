@@ -1053,7 +1053,9 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   header. There the panels open as a drawer over the dimmed view from the
   round panel button at the bottom left, next to the document switcher (a
   list of Projects and the open tabs, a name two tabs share with the
-  project and folder under it in grey on one line like a tab's tip, a
+  project and folder under it in grey on one line like a tab's tip, the
+  collection first where two projects share the name too, cut in the
+  middle where it doesn't fit, a
   sideways swipe switches to the neighbour tab), and Phone floats Undo and
   Redo at the bottom right, in
   sketch mode after `Finish` (`History::finish`, filled in ink, the

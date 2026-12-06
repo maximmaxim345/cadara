@@ -18,6 +18,20 @@ pub fn ellipsized<'a, Message: 'a>(
         content: content.into(),
         size,
         max_width,
+        middle: false,
+    })
+}
+
+/// `content` on one line at `size`, its middle cut and replaced by an ellipsis where it doesn't fit, so both ends stay readable.
+pub fn ellipsized_middle<'a, Message: 'a>(
+    content: impl Into<String>,
+    size: f32,
+) -> Element<'a, Message> {
+    Element::new(Ellipsized {
+        content: content.into(),
+        size,
+        max_width: f32::INFINITY,
+        middle: true,
     })
 }
 
@@ -45,6 +59,7 @@ struct Ellipsized {
     content: String,
     size: f32,
     max_width: f32,
+    middle: bool,
 }
 
 /// The shown paragraph and what it was shaped for, so a layout shapes again only after a change.
@@ -69,16 +84,23 @@ impl Ellipsized {
         })
     }
 
-    /// The longest start of the content that fits `max_width` with an ellipsis after it.
+    /// The most of the content that fits `max_width` with an ellipsis after its start, or in its middle.
     fn fitted(&self, renderer: &iced::Renderer, max_width: f32) -> Paragraph {
         let whole = self.paragraph(renderer, &self.content);
         if whole.min_width() <= max_width {
             return whole;
         }
         let ends: Vec<usize> = self.content.char_indices().map(|(at, _)| at).collect();
+        let at = |char: usize| ends.get(char).copied().unwrap_or(self.content.len());
         let cut = |chars: usize| {
-            let start = self.content[..ends[chars]].trim_end();
-            self.paragraph(renderer, &format!("{start}\u{2026}"))
+            let (head, tail) = if self.middle {
+                (chars.div_ceil(2), chars / 2)
+            } else {
+                (chars, 0)
+            };
+            let start = self.content[..at(head)].trim_end();
+            let end = self.content[at(ends.len() - tail)..].trim_start();
+            self.paragraph(renderer, &format!("{start}\u{2026}{end}"))
         };
         let (mut fits, mut wide) = (0, ends.len());
         while wide - fits > 1 {
