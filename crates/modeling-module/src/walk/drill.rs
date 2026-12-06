@@ -47,11 +47,7 @@ impl WalkState<'_> {
                 pick_again: Some(HoleError::MissingPoint.into()),
             });
         }
-        let direction = if drill.flipped {
-            frame.normal
-        } else {
-            -frame.normal
-        };
+        let direction = drill_direction(drill, &frame);
         let lengths = match self.hole_lengths(hole, &frame, &centers, direction) {
             Ok(lengths) => lengths,
             Err(e) => {
@@ -112,11 +108,7 @@ impl WalkState<'_> {
         frame: &ResolvedFrame,
         centers: &[Point2D],
     ) -> bool {
-        let direction = if drill.flipped {
-            frame.normal
-        } else {
-            -frame.normal
-        };
+        let direction = drill_direction(drill, frame);
         let Ok(lengths) = self.hole_lengths(hole, frame, centers, direction) else {
             return false;
         };
@@ -296,6 +288,15 @@ struct Placed {
     centers: Vec<Point2D>,
     feet: Vec<Point2D>,
     lost: usize,
+}
+
+/// The way `drill` drills from the plane of `frame`.
+fn drill_direction(drill: Drill, frame: &ResolvedFrame) -> Vector3<f64> {
+    if drill.flipped {
+        frame.normal
+    } else {
+        -frame.normal
+    }
 }
 
 /// How deep a countersink of `sink` across reaches before it narrows to the hole's `diameter`.
