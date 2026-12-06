@@ -134,27 +134,12 @@ fn run(
                 .map(|mesh| (step.id, mesh)),
         );
         for (point_id, point) in &sk.points {
-            let p = frame.1.lift(point.pos);
-            #[allow(clippy::cast_possible_truncation)]
-            idle_points.push((
-                step.id,
-                *point_id,
-                glam::Vec3::new(p.x() as f32, p.y() as f32, p.z() as f32),
-            ));
+            idle_points.push((step.id, *point_id, lifted(&frame.1, point.pos)));
         }
         for (entity_id, _) in &sk.entities {
             if let Some(polyline) = tessellate_entity(sk, *entity_id, &[], &[]) {
                 idle_curve_ids.push((step.id, *entity_id));
-                idle_curves.push(
-                    polyline
-                        .iter()
-                        .map(|p| {
-                            let point = frame.1.lift(*p);
-                            #[allow(clippy::cast_possible_truncation)]
-                            glam::Vec3::new(point.x() as f32, point.y() as f32, point.z() as f32)
-                        })
-                        .collect(),
-                );
+                idle_curves.push(polyline.iter().map(|p| lifted(&frame.1, *p)).collect());
             }
         }
     }
@@ -250,6 +235,12 @@ impl ActiveSketchDraw {
         );
         std::borrow::Cow::Owned(out)
     }
+}
+
+#[allow(clippy::cast_possible_truncation)]
+fn lifted(frame: &ResolvedFrame, p: modeling_module::operation::sketch::Point2D) -> glam::Vec3 {
+    let point = frame.lift(p);
+    glam::Vec3::new(point.x() as f32, point.y() as f32, point.z() as f32)
 }
 
 /// The stored sketch of `step` as the walk built it when the walk solves it.
