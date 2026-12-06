@@ -1177,7 +1177,10 @@ fn sketch_candidates(
                 Message::SketchFillet(FilletMessage::Edit(id)),
             ))
         });
-    let mut copies = selection.iter().map(copy_of);
+    let mut copies = selection.iter().map(|pick| {
+        let (SketchPick::Point(id) | SketchPick::Entity(id)) = *pick;
+        sketch.pattern_owning(id)
+    });
     let edit_pattern = copies
         .next()
         .flatten()
