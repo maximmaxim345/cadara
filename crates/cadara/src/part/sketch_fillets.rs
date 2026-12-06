@@ -424,6 +424,9 @@ impl PartWorkspace {
             flip: false,
         };
         self.selected_constraint = None;
+        cx.viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.sketch_selection.clear());
         self.start_fillet_dialog(cx, id, dialog, true);
     }
 
