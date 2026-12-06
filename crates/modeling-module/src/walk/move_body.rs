@@ -11,11 +11,11 @@ impl WalkState<'_> {
         let Some(id) = &m.body else {
             return;
         };
-        let bodies = self.bodies.bodies();
-        let Some(moved) = bodies.iter().find(|b| b.id == *id) else {
+        let Some(moved) = self.bodies.body(id).cloned() else {
             self.fail(step, MoveError::MissingBody);
             return;
         };
+        let bodies = self.bodies.bodies();
         let pivot = Point3::from(m.pivot);
         let turn = isometry(&m.placement);
         let about_pivot = Translation3::from(turn.rotation * -pivot.coords + pivot.coords);
@@ -27,7 +27,7 @@ impl WalkState<'_> {
                 return;
             };
             let mut model = Compound::builder();
-            for body in bodies.iter().filter(|b| b.id != *id) {
+            for body in bodies.iter().filter(|b| b.id != moved.id) {
                 model.add(&body.shape);
             }
             model.add(&next);

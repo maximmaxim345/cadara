@@ -227,6 +227,15 @@ impl BodyTracker {
         self.bodies = bodies;
     }
 
+    /// The current body with identity `id`.
+    #[must_use]
+    pub(crate) fn body(&self, id: &BodyId) -> Option<&Body> {
+        self.bodies
+            .iter()
+            .find(|tracked| tracked.body.id == *id)
+            .map(|tracked| &tracked.body)
+    }
+
     /// The current bodies, oldest first.
     #[must_use]
     pub(crate) fn bodies(&self) -> Vec<Body> {

@@ -84,10 +84,9 @@ impl WalkState<'_> {
         if ids.is_empty() {
             return;
         }
-        let bodies = self.bodies.bodies();
         let mut sources = Vec::new();
         for id in ids {
-            let Some(body) = bodies.iter().find(|b| b.id == *id) else {
+            let Some(body) = self.bodies.body(id) else {
                 self.fail(step, PatternError::MissingBody);
                 return;
             };
