@@ -961,8 +961,19 @@ impl PartWorkspace {
                 },
             ));
         }
+        let hints = self.number_hints(
+            cx,
+            FilletValue::of(edit.dialog.shape).iter().map(|value| {
+                (
+                    Field::SketchFillet(*value),
+                    value.label(),
+                    Self::fillet_field_text(cx, *value),
+                )
+            }),
+        );
         Some(
             icara::Dialog::new(fillet_name(&named, edit.id, edit.dialog.shape), body)
+                .hint(hints)
                 .footer(footer),
         )
     }

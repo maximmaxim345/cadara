@@ -1502,7 +1502,9 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   followed by what the step still needs before Accept ("Pick the face to
   extrude up to.") or, while a Joint snap field picks, its prompt, so a
   line that appears after a press or a key in the dialog moves none of its
-  rows. A number reading an expression shows its value ("= 12 mm") left
+  rows. The sketch pattern, sketch Fillet and Chamfer and Polygon dialogs
+  show the hints of their numbers above the footer too. A number reading
+  an expression shows its value ("= 12 mm") left
   of its box. An Extrude with All keeps a greyed Depth row
   reading "Through all", so pressing an Extent button moves neither it nor
   Operation. An error that names a pick input offers Pick again, which

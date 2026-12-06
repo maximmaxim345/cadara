@@ -952,8 +952,19 @@ impl PartWorkspace {
         if named.pattern(edit.id).is_none() {
             named.patterns.push((edit.id, edit.pattern.clone()));
         }
+        let hints = self.number_hints(
+            cx,
+            PatternValue::of(&edit.pattern.kind).iter().map(|value| {
+                (
+                    Field::SketchPattern(*value),
+                    value.label(),
+                    Self::pattern_field_text(cx, *value),
+                )
+            }),
+        );
         Some(
             icara::Dialog::new(pattern_name(&named, edit.id, &edit.pattern.kind), body)
+                .hint(hints)
                 .footer(footer),
         )
     }

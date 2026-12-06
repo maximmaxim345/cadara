@@ -524,6 +524,14 @@ impl PartWorkspace {
             }),
             body
         ];
-        Some(icara::Dialog::new(polygon_name(&sketch, edit.id), body).footer(footer))
+        let hints = self.number_hints(
+            cx,
+            [(Field::PolygonSides, "Sides", Self::polygon_sides_text(cx))],
+        );
+        Some(
+            icara::Dialog::new(polygon_name(&sketch, edit.id), body)
+                .hint(hints)
+                .footer(footer),
+        )
     }
 }

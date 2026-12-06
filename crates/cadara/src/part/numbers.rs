@@ -311,6 +311,23 @@ impl PartWorkspace {
         out
     }
 
+    /// A status block naming each of `fields` whose text is no value, shown above a dialog's footer.
+    pub(crate) fn number_hints<'a>(
+        &self,
+        cx: &ViewCx<'_>,
+        fields: impl IntoIterator<Item = (Field, &'static str, Option<String>)>,
+    ) -> Option<iced::Element<'a, Message>> {
+        let lines: Vec<_> = fields
+            .into_iter()
+            .filter_map(|(field, label, text)| {
+                self.evaluate_field(cx, field, &text.unwrap_or_default())
+                    .err()
+                    .map(|hint| icara::StatusLine::error(format!("{label}: {hint}")))
+            })
+            .collect();
+        (!lines.is_empty()).then(|| icara::status_block(lines))
+    }
+
     /// The labelled input of `field` showing `text`, with completions while a name is typed.
     pub(crate) fn number_field<'a>(
         &'a self,
@@ -366,8 +383,11 @@ impl PartWorkspace {
             .ready(ready)
             .note(note);
         let error = evaluated.err().filter(|_| checked);
-        // A step dialog lists the hint in its status block, so its rows stay in place.
-        input = if matches!(field, Field::Step(_)) {
+        // These dialogs list the hint above their footer, so their rows stay in place.
+        input = if matches!(
+            field,
+            Field::Step(_) | Field::SketchPattern(_) | Field::SketchFillet(_) | Field::PolygonSides
+        ) {
             input.invalid(error.is_some())
         } else {
             input.error(error)
