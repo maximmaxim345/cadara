@@ -467,8 +467,8 @@ fn request_closed_fit(viewport: &viewport::Viewport, layout: &workspace::Layout,
         .with_plugin_state_mut(|s: &mut ModelingViewportState| s.fit_if_covered = Some(fit));
 }
 
-/// Shows the saved `view`, and in a narrower or shorter window than it was saved in pans the
-/// scene out from under the panels and the suggestion bar while `bar` shows.
+/// Shows the saved `view`, and in a smaller window than it was saved in fits the scene clear
+/// of the panels and the suggestion bar while `bar` shows, unless the scene is larger than the view.
 pub fn restore_view(
     viewport: &viewport::Viewport,
     layout: &workspace::Layout,
@@ -478,15 +478,7 @@ pub fn restore_view(
     let covers = idle_covers(viewport, layout, bar);
     viewport
         .state
-        .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-            if s.restore_view(view) {
-                s.fit_if_covered = Some(FitIfCovered {
-                    covers,
-                    pan_first: true,
-                    ..FitIfCovered::default()
-                });
-            }
-        });
+        .with_plugin_state_mut(|s: &mut ModelingViewportState| s.restore_view(view, covers));
 }
 
 /// Asks the viewport to frame the scene once `draft` builds, if it reaches under the panels.

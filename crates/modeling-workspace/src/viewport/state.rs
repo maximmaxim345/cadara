@@ -441,6 +441,7 @@ pub struct ModelingViewportState {
 
 /// The floating panels over the view when a dialog opens or closes, and the draft it opened.
 #[derive(Debug, Clone, PartialEq, Default)]
+#[allow(clippy::struct_excessive_bools)]
 pub struct FitIfCovered {
     /// The draft whose build the check waits for.
     pub draft: Option<Uuid>,
@@ -454,6 +455,8 @@ pub struct FitIfCovered {
     pub changed: bool,
     /// Checks only these points when there are any, also for running out of the view, and keeps a zoom the user chose that they don't fit.
     pub focus: Vec<glam::Vec3>,
+    /// Shows a restored view: leaves a scene larger than the view as it is.
+    pub restore: bool,
 }
 
 /// Minimum and maximum corner of a world-space box.
@@ -915,16 +918,14 @@ impl ModelingViewportState {
         view_of(&camera, self.orthographic, self.view_size)
     }
 
-    /// Shows `view` in place of framing the first body, in sketch mode once the sketch ends,
-    /// zoomed out so a narrower view than it was saved in shows as much. Returns whether
-    /// the view shown is narrower or shorter than the one it was saved in.
-    pub fn restore_view(&mut self, view: &SavedView) -> bool {
+    /// Shows `view` in place of framing the first body, as much of it as it showed across, and in a smaller view fits the scene clear of `covers`.
+    pub fn restore_view(&mut self, view: &SavedView, covers: Vec<iced::Rectangle>) {
         self.orthographic = view.orthographic;
         self.had_body = true;
         self.restored = None;
         if self.last_active_sketch.is_some() {
             self.view_before_sketch = Some((*view, view.orthographic));
-            return false;
+            return;
         }
         let size = self.view_size;
         let Some([width, height]) = view
@@ -932,7 +933,7 @@ impl ModelingViewportState {
             .filter(|_| size.width > 0.0 && size.height > 0.0)
         else {
             self.show_view(view);
-            return false;
+            return;
         };
         // The view keeps its height in the world, so only a narrower shape needs more of it.
         let scale = ((width / height) / (size.width / size.height)).max(1.0);
@@ -941,7 +942,15 @@ impl ModelingViewportState {
             ..*view
         });
         self.restored = Some((*view, self.view_of(&self.camera)));
-        size.width + WINDOW_SLACK_PX < width || size.height + WINDOW_SLACK_PX < height
+        if size.width + WINDOW_SLACK_PX < width || size.height + WINDOW_SLACK_PX < height {
+            self.fit_if_covered = Some(FitIfCovered {
+                covers,
+                zoom_out: true,
+                pan_first: true,
+                restore: true,
+                ..FitIfCovered::default()
+            });
+        }
     }
 
     /// Keeps the view on screen to show again when the sketch ends.

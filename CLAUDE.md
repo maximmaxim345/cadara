@@ -287,10 +287,12 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   from before the sketch, with the size of the view. Opening the document
   again shows that view instead of framing the first body, zoomed out in a
   view of a narrower shape until it shows as much across as it did, never
-  in (`ModelingViewportState::restore_view`), and in a narrower or shorter
-  view pans the scene out from under the panels and the suggestion bar at
-  that zoom, without framing it (`view_frame::restore_view`). Until the
-  user moves the camera, leaving the tab keeps the saved view and its size.
+  in (`ModelingViewportState::restore_view`). In a narrower or shorter view
+  a scene larger than the view (a close-up) stays as it shows, any other is
+  panned into the area the panels and the suggestion bar leave free, or
+  framed there when it doesn't fit at that zoom (`view_frame::restore_view`).
+  Until the user moves the camera, leaving the tab keeps the saved view and
+  its size.
 - `F` or Fit in the `View ▾` menu frame the scene inside the area
   the floating panels leave free, beside the view cube or, when that
   leaves more (a window held upright), below it and its `View ▾`

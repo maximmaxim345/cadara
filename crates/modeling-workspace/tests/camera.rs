@@ -262,7 +262,7 @@ fn restored_view_shows_the_scene_where_it_was_saved() {
     saved.fit_all();
     let corner = Vec3::new(14.0, 1.0, 3.0);
     let mut reopened = new_state();
-    reopened.restore_view(&saved.saved_view());
+    reopened.restore_view(&saved.saved_view(), Vec::new());
     assert_near(
         world_to_screen(&reopened.camera, corner),
         world_to_screen(&saved.camera, corner),
@@ -283,7 +283,7 @@ fn a_saved_view_shows_as_much_at_its_target_as_a_sixty_degree_lens_did_and_saves
     let mut state = ModelingViewportState::default();
     state.camera.set_aspect(bounds().width, bounds().height);
     state.free_frame = Some(free_frame());
-    state.restore_view(&view);
+    state.restore_view(&view, Vec::new());
     let sixty_degree_height = 2.0 * 80.0 * (std::f32::consts::FRAC_PI_6).tan();
     assert!((state.camera.view_height() - sixty_degree_height).abs() < 1e-3);
     assert!(
@@ -339,7 +339,7 @@ fn a_view_opened_in_a_narrower_window_shows_what_it_showed_and_saves_back_as_sto
     saved.fit_all();
     let whole = saved.saved_view();
     let mut opened = state(phone);
-    assert!(opened.restore_view(&whole));
+    opened.restore_view(&whole, Vec::new());
     let screen = iced::Rectangle::new(iced::Point::ORIGIN, phone);
     for corner in [
         scene.0,
@@ -358,7 +358,7 @@ fn a_view_opened_in_a_narrower_window_shows_what_it_showed_and_saves_back_as_sto
     saved.camera.zoom_at(0.1, target);
     let close = saved.saved_view();
     let mut opened = state(phone);
-    opened.restore_view(&close);
+    opened.restore_view(&close, Vec::new());
     let ((width, height), (was_width, was_height)) = (visible(&opened), visible(&saved));
     assert!(width >= was_width * 0.999 && height >= was_height * 0.999);
     assert!(
@@ -368,6 +368,114 @@ fn a_view_opened_in_a_narrower_window_shows_what_it_showed_and_saves_back_as_sto
     let kept = opened.saved_view();
     assert!(
         kept.same_as(&close) && kept.window == close.window,
+        "{kept:?}"
+    );
+}
+
+/// A 200 x 60 mm plate seen from the top in a window of `size` with a 256 px left column.
+fn plate(size: iced::Size) -> ModelingViewportState {
+    let mut state = ModelingViewportState::default();
+    state.camera.set_aspect(size.width, size.height);
+    state.camera.set_view(StandardView::Top);
+    state.view_size = size;
+    state.scene_bounds = Some(plate_box());
+    state.free_frame = Some(beside_left_column(size, 1.0));
+    state
+}
+
+fn plate_box() -> (Vec3, Vec3) {
+    (Vec3::new(-100.0, -30.0, 0.0), Vec3::new(100.0, 30.0, 2.0))
+}
+
+/// The free frame between a 256 px left column and `right`, in fractions of the view.
+fn beside_left_column(size: iced::Size, right: f32) -> iced::Rectangle {
+    let x = 256.0 / size.width;
+    iced::Rectangle {
+        x,
+        y: 0.0,
+        width: right - x,
+        height: 1.0,
+    }
+}
+
+fn left_column(size: iced::Size) -> iced::Rectangle {
+    iced::Rectangle {
+        x: 0.0,
+        y: 0.0,
+        width: 256.0 / size.width,
+        height: 1.0,
+    }
+}
+
+fn settle(state: &mut ModelingViewportState) {
+    let (min, max) = plate_box();
+    let event = iced::Event::Mouse(iced::mouse::Event::CursorEntered);
+    let bounds = iced::Rectangle::new(iced::Point::ORIGIN, state.view_size);
+    fit_if_covered(
+        state,
+        &event,
+        true,
+        |_| true,
+        &box_corners(min, max),
+        &[],
+        bounds,
+    );
+    let start = iced::time::Instant::now();
+    state.animate_view(start);
+    state.animate_view(start + iced::time::Duration::from_secs(1));
+}
+
+fn plate_on_screen(state: &ModelingViewportState) -> iced::Rectangle {
+    let (min, max) = plate_box();
+    let bounds = iced::Rectangle::new(iced::Point::ORIGIN, state.view_size);
+    state
+        .camera
+        .screen_box(&box_corners(min, max), bounds)
+        .expect("the plate is in front of the camera")
+}
+
+const DEFAULT_WINDOW: iced::Size = iced::Size::new(1024.0, 768.0);
+
+#[test]
+fn a_restored_close_up_larger_than_the_view_stays_where_it_was_saved() {
+    let mut saved = plate(iced::Size::new(1600.0, 1000.0));
+    saved.fit_all();
+    saved.camera.zoom_at(0.3, Vec3::new(100.0, 0.0, 2.0));
+    saved.camera.pan(30.0, 0.0);
+    let mut opened = plate(DEFAULT_WINDOW);
+    opened.restore_view(&saved.saved_view(), vec![left_column(DEFAULT_WINDOW)]);
+    let (screen, free) = (
+        plate_on_screen(&opened),
+        opened.free_rect(iced::Rectangle::new(iced::Point::ORIGIN, DEFAULT_WINDOW)),
+    );
+    let edge = screen.x + screen.width;
+    assert!(
+        free.x < edge && edge < free.x + free.width,
+        "the plate's edge shows outside the free area at {edge}"
+    );
+    let shown = opened.camera.clone();
+
+    settle(&mut opened);
+
+    assert_eq!(opened.camera, shown);
+}
+
+#[test]
+fn a_restored_whole_scene_ends_inside_the_free_area_of_a_smaller_window() {
+    let mut saved = plate(iced::Size::new(2560.0, 1440.0));
+    saved.fit_all();
+    let stored = saved.saved_view();
+    let mut opened = plate(DEFAULT_WINDOW);
+    opened.restore_view(&stored, vec![left_column(DEFAULT_WINDOW)]);
+
+    settle(&mut opened);
+
+    let free = opened.free_rect(iced::Rectangle::new(iced::Point::ORIGIN, DEFAULT_WINDOW));
+    let screen = plate_on_screen(&opened);
+    assert!(screen.is_within(&free), "{screen:?} outside {free:?}");
+    let kept = opened.saved_view();
+    assert!(
+        kept.same_as(&stored) && kept.window == stored.window,
         "{kept:?}"
     );
 }
@@ -488,7 +596,7 @@ fn a_sketch_restored_on_reopening_ends_in_the_saved_view() {
     };
     state.camera.set_view(StandardView::Top);
 
-    state.restore_view(&view);
+    state.restore_view(&view, Vec::new());
     assert_eq!(state.saved_view(), view);
     state.last_active_sketch = None;
     state.leave_sketch();
@@ -514,10 +622,8 @@ fn a_sketch_opened_from_a_face_view_ends_in_it_until_the_next_orbit() {
     assert!(!state.camera.is_orthographic());
 }
 
-/// A box framed in the whole view, then panels covering all but the free frame.
-fn dialog_over_box() -> (ModelingViewportState, Vec<Vec3>) {
-    let (min, max) = (Vec3::splat(-10.0), Vec3::splat(10.0));
-    let points = (0..8)
+fn box_corners(min: Vec3, max: Vec3) -> Vec<Vec3> {
+    (0..8)
         .map(|i| {
             Vec3::select(
                 glam::BVec3::new(i & 1 != 0, i & 2 != 0, i & 4 != 0),
@@ -525,7 +631,13 @@ fn dialog_over_box() -> (ModelingViewportState, Vec<Vec3>) {
                 min,
             )
         })
-        .collect();
+        .collect()
+}
+
+/// A box framed in the whole view, then panels covering all but the free frame.
+fn dialog_over_box() -> (ModelingViewportState, Vec<Vec3>) {
+    let (min, max) = (Vec3::splat(-10.0), Vec3::splat(10.0));
+    let points = box_corners(min, max);
     let mut state = ModelingViewportState::default();
     state.camera.set_aspect(bounds().width, bounds().height);
     state.scene_bounds = Some((min, max));

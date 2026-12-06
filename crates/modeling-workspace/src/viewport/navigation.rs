@@ -79,6 +79,15 @@ pub fn fit_if_covered(
     else {
         return;
     };
+    // A restored close-up, a scene larger than the view, stays as it was saved.
+    if request.restore
+        && state
+            .camera
+            .screen_box(points, bounds)
+            .is_none_or(|scene| scene.width > bounds.width || scene.height > bounds.height)
+    {
+        return;
+    }
     let shown = state.view_of(&state.camera);
     frame_if_covered(state, &request, points, changed, bounds);
     let framed = state.view_of(
