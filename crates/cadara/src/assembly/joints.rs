@@ -515,7 +515,7 @@ impl AssemblyWorkspace {
             &source.shape,
             &snap.at,
             snap.on.as_ref(),
-            modeling_module::snap::FaceNormal::Axis,
+            snap.face_normal(),
         )
         .ok()
         .map(|frame| frame * nalgebra::Vector3::z());

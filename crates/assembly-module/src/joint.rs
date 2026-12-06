@@ -109,12 +109,27 @@ pub struct Snap {
     pub at: SnapGeometry,
     /// The face an edge, vertex or circle snap was picked from, whose normal is then its Z axis.
     pub on: Option<TopoRef>,
+    /// Reads the normals of flat faces out of the material, which snaps saved before it read
+    /// from the face's plane axis, into the material on some revolved, mirrored and chamfered faces.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub oriented: bool,
 }
 
 impl Snap {
     #[must_use]
     pub const fn new(instance: Uuid, at: SnapGeometry, on: Option<TopoRef>) -> Self {
-        Self { instance, at, on }
+        Self {
+            instance,
+            at,
+            on,
+            oriented: true,
+        }
+    }
+
+    /// The normal the snap's flat faces read.
+    #[must_use]
+    pub const fn face_normal(&self) -> FaceNormal {
+        FaceNormal::new(self.oriented)
     }
 
     /// The snap's frame in the assembly `model`, `None` when its instance or geometry is gone.
@@ -124,7 +139,7 @@ impl Snap {
             .occurrences
             .iter()
             .find(|o| o.id == self.instance)?
-            .frame_at(&self.at, self.on.as_ref(), FaceNormal::Axis)
+            .frame_at(&self.at, self.on.as_ref(), self.face_normal())
             .ok()
     }
 }
@@ -221,7 +236,7 @@ impl Joint {
         };
         let end = |snap: &Snap| {
             let source = &occurrences.iter().find(|o| o.id == snap.instance)?.source;
-            open_cylinder_end(&source.names, &source.shape, &snap.at, FaceNormal::Axis)
+            open_cylinder_end(&source.names, &source.shape, &snap.at, snap.face_normal())
         };
         let (Some(a), Some(b)) = (end(first), end(second)) else {
             return false;

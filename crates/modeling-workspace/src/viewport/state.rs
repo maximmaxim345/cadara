@@ -1260,14 +1260,14 @@ impl SnapPick {
                 &built.shape,
                 &at,
                 on.as_ref(),
-                FaceNormal::Axis,
+                FaceNormal::Outward,
             )
             .ok(),
             Some(instance) => built
                 .occurrences
                 .iter()
                 .find(|o| o.id == instance)?
-                .frame_at(&at, on.as_ref(), FaceNormal::Axis)
+                .frame_at(&at, on.as_ref(), FaceNormal::Outward)
                 .ok(),
         }
     }

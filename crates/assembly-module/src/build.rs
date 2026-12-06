@@ -8,7 +8,7 @@ use modeling_module::body::BodyId;
 use modeling_module::occurrence::{isometry, joined_names, Occurrence};
 use modeling_module::persistent_data::{BuiltModel, Derived};
 use modeling_module::placement::Placement;
-use modeling_module::snap::{FaceNormal, SnapError};
+use modeling_module::snap::SnapError;
 use modeling_module::topo::registry::NameRegistry;
 use modeling_module::transfer::{ModelIndex, Reader, Writer};
 use nalgebra::{Isometry3, Translation3, UnitQuaternion, Vector3};
@@ -301,7 +301,7 @@ impl BuildState {
         let occurrence = self
             .occurrence(snap.instance)
             .ok_or(JointError::MissingPart)?;
-        Ok(occurrence.frame_at(&snap.at, snap.on.as_ref(), FaceNormal::Axis)?)
+        Ok(occurrence.frame_at(&snap.at, snap.on.as_ref(), snap.face_normal())?)
     }
 
     /// Whether a reference of `snap` resolves by its fingerprint to another subshape than its

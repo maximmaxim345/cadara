@@ -4,6 +4,8 @@ use assembly_module::assembly::{Assembly, AssemblyTransaction, Instance, Instanc
 use assembly_module::build::{SourceError, Sources};
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::hole::{Hole, HoleKind};
+use modeling_module::operation::pattern::{Axis, AxisRef};
+use modeling_module::operation::revolve::Revolve;
 use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
 };
@@ -196,6 +198,53 @@ pub fn drill(pd: &mut PersistentData, step: u128, kind: HoleKind, extent: Extrud
             drill: None,
         }),
     );
+}
+
+/// A pin of `radius` turned about the z axis from the XY plane to z `height`, whose bottom lies
+/// on a plane with a left-handed axis.
+pub fn source_turned_pin(radius: f64, height: f64) -> Arc<BuiltModel> {
+    let corners = [(0.0, 0.0), (radius, 0.0), (radius, height), (0.0, height)];
+    let points = (0..4u128)
+        .map(|i| (100 + i, corners[i as usize].0, corners[i as usize].1))
+        .collect();
+    let lines = (0..4u128)
+        .map(|i| {
+            (
+                110 + i,
+                SketchEntity::Line {
+                    start: Uuid::from_u128(100 + i),
+                    end: Uuid::from_u128(100 + (i + 1) % 4),
+                },
+            )
+        })
+        .collect();
+    let mut source = PersistentData::default();
+    add(
+        &mut source,
+        1,
+        ModelingOperation::Sketch(Sketch {
+            plane: SketchPlane::World(Plane::XZ),
+            ..sketch(points, lines)
+        }),
+    );
+    add(
+        &mut source,
+        2,
+        ModelingOperation::Revolve(Revolve {
+            sketch_id: Uuid::from_u128(1),
+            axis: Some(Axis {
+                reference: AxisRef::SketchLine {
+                    sketch: Uuid::from_u128(1),
+                    entity: Uuid::from_u128(113),
+                },
+                flip: false,
+            }),
+            angle: std::f64::consts::TAU,
+            mode: ExtrudeMode::Add,
+            regions: RegionSelection::All,
+        }),
+    );
+    Arc::new(source.build())
 }
 
 /// A bolt at (0.5, 0.5): a head of radius 0.5 from z 0 to 0.5 over a shank of radius 0.15 down to z -2.

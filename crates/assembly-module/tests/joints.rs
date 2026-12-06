@@ -23,7 +23,7 @@ use uuid::Uuid;
 mod common;
 use common::{
     add, assembly_of, cube, data_id, drill, instance, post, source_bolt, source_cube,
-    source_cylinder, source_grooved, source_rod, source_tube, Fixed,
+    source_cylinder, source_grooved, source_rod, source_tube, source_turned_pin, Fixed,
 };
 
 const A: u128 = 900;
@@ -1417,4 +1417,57 @@ fn the_motion_frame_turns_and_slides_the_moved_part_from_its_zero_angle_and_offs
             );
         }
     }
+}
+
+/// Where a pin turned to 3 tall, its bottom face center joined onto the cube's top with a snap
+/// marked `oriented`, puts its top center.
+fn turned_pin_top_on_cube(oriented: bool) -> Point3<f64> {
+    let cube = source_cube();
+    let pin = source_turned_pin(0.2, 3.0);
+    let bottom = SnapGeometry::FaceCenter(face_at(&pin, [0.0, 0.0, 0.0]));
+    let sources = [(data_id(), Arc::clone(&cube)), (data_id(), pin)];
+    let mut assembly = assembly_of(sources[0].0, &[(A, 0.0, true)]);
+    assembly.apply(AssemblyTransaction::AddInstance(instance(
+        B,
+        sources[1].0,
+        5.0,
+        false,
+    )));
+    assembly.apply(AssemblyTransaction::AddJoint(Joint {
+        id: Uuid::from_u128(JOINT),
+        first: Some(Box::new(Snap {
+            oriented,
+            ..Snap::new(Uuid::from_u128(B), bottom, None)
+        })),
+        second: snap(A, face_at(&cube, TOP)),
+        ..Joint::default()
+    }));
+    let built = assembly.build(None, &Fixed::of(&sources));
+    assert!(built.joint_errors.is_empty(), "{:?}", built.joint_errors);
+    placed(&built, B, [0.0, 0.0, 3.0])
+}
+
+#[test]
+fn a_turned_pin_stands_on_the_face_its_bottom_is_joined_to() {
+    assert_near(turned_pin_top_on_cube(true), [0.5, 0.5, 4.0]);
+}
+
+#[test]
+fn a_saved_snap_on_a_turned_bottom_places_its_part_as_saved() {
+    assert_near(turned_pin_top_on_cube(false), [0.5, 0.5, -2.0]);
+}
+
+#[test]
+fn a_turned_pin_end_seats_in_a_hole() {
+    let plate = plate_with_hole(ExtrudeExtent::ThroughAll);
+    let pin = source_turned_pin(0.2, 3.0);
+    let built = joined(
+        &plate,
+        end_at(&plate, 0.2, 0.0),
+        &pin,
+        end_at(&pin, 0.2, 0.0),
+    );
+    assert!(built.joint_errors.is_empty(), "{:?}", built.joint_errors);
+    assert!(built.seated.contains(&Uuid::from_u128(JOINT)));
+    assert_near(placed(&built, B, [0.0, 0.0, 3.0]), [0.5, 0.5, 3.0]);
 }
