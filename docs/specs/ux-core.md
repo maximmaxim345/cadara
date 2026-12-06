@@ -695,6 +695,8 @@ switcher next to the panel button, on the Projects page too (5.6).
 
 - Compact and Phone have no tab strip. The panel button and the document switcher float
   at the bottom left of the view, each a separate button with a shadow.
+  The switcher's list names a document that shares its name with another
+  open tab with its project and folder below in grey.
   Compact keeps its toolbar header.
 - Phone has no bar at all, held upright or sideways. Undo and Redo float at
   the bottom right, the view cube stays at the top right.

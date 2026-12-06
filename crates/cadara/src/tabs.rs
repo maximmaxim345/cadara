@@ -744,11 +744,25 @@ impl App {
         }
         let entry = |lead: iced::Element<'static, Message>,
                      name: String,
+                     place: Option<String>,
                      kept: bool,
                      active: bool,
                      slot: usize,
                      close: Option<usize>| {
-            let label = row![lead, text(name).size(icara::theme::TEXT_ROW).width(Fill)]
+            let names = iced::widget::column![text(name).size(icara::theme::TEXT_ROW)]
+                .push(place.map(|place| {
+                    container(icara::ellipsized(
+                        place,
+                        icara::theme::TEXT_SMALL,
+                        f32::INFINITY,
+                    ))
+                    .style(|_| container::Style {
+                        text_color: Some(icara::theme::DIMMED_INK),
+                        ..container::Style::default()
+                    })
+                }))
+                .width(Fill);
+            let label = row![lead, names]
                 .push(kept.then(|| icara::inline_icon(icara::Icon::Draft, 14.0)))
                 .spacing(8)
                 .align_y(iced::Alignment::Center);
@@ -774,15 +788,24 @@ impl App {
         let rows = std::iter::once(entry(
             icara::inline_icon(icara::Icon::Folder, 18.0),
             "Projects".into(),
+            None,
             false,
             on_projects,
             0,
             None,
         ))
         .chain(self.tabs.iter().enumerate().map(|(index, tab)| {
+            let name = self.tab_name(tab);
+            let shared = self
+                .tabs
+                .iter()
+                .filter(|other| self.tab_name(other) == name)
+                .nth(1)
+                .is_some();
             entry(
                 self.tab_preview(tab),
-                self.tab_name(tab),
+                name,
+                shared.then(|| self.tab_location(tab)),
                 self.tab_kept(tab),
                 !on_projects && self.active_doc == Some(index),
                 index + 1,

@@ -1043,8 +1043,10 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   itself. Compact shows the toolbar alone and Phone no
   header. There the panels open as a drawer over the dimmed view from the
   round panel button at the bottom left, next to the document switcher (a
-  list of Projects and the open tabs, a sideways swipe switches to the
-  neighbour tab), and Phone floats Undo and Redo at the bottom right, in
+  list of Projects and the open tabs, a name two tabs share with the
+  project and folder under it in grey on one line like a tab's tip, a
+  sideways swipe switches to the neighbour tab), and Phone floats Undo and
+  Redo at the bottom right, in
   sketch mode after `Finish` (`History::finish`, filled in ink, the
   switcher's name cut short with an ellipsis to make room), and draws the view cube two thirds as large. A tap on the dimmed view, a
   swipe toward the edge, Esc (with the title menu and a title rename in
