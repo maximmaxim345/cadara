@@ -2,6 +2,7 @@
 
 use crate::branch::BranchId;
 use crate::format::{self, DecodeError};
+use crate::migration;
 use crate::module_data::{ModuleId, ModuleVersions, VersionError, MODULE_REGISTRY};
 use crate::oplog::{Change, LogEntry, LogPayload};
 use crate::{ModuleRegistry, Project};
@@ -78,10 +79,22 @@ impl Project {
     /// Returns [`FromBytesError`] for files of a newer format or module version, unknown modules
     /// and damaged files.
     pub fn from_bytes(bytes: &[u8], reg: &ModuleRegistry) -> Result<Self, FromBytesError> {
-        let json = format::decode(bytes)?;
-        let header: Header = serde_json::from_slice(&json)?;
-        reg.check_versions(&header.modules)?;
-        let body: Body = with_registry(reg, || serde_json::from_slice(&json))?;
+        let (version, json) = format::decode_with_version(bytes)?;
+        let current = version == format::FORMAT_VERSION && {
+            let header: Header = serde_json::from_slice(&json)?;
+            reg.check_versions(&header.modules)?;
+            reg.is_current(&header.modules)
+        };
+        let body: Body = if current {
+            with_registry(reg, || serde_json::from_slice(&json))?
+        } else {
+            let mut body = serde_json::from_slice(&json)?;
+            migration::upgrade_format(version, &mut body);
+            let header = Header::deserialize(&body)?;
+            reg.check_versions(&header.modules)?;
+            migration::upgrade_args(&mut body, &header.modules, reg);
+            with_registry(reg, || serde_json::from_value(body))?
+        };
         Ok(Self {
             branch: body.branch,
             lamport_clock: body.lamport_clock,

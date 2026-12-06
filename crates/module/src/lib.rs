@@ -95,5 +95,15 @@ pub trait Module: Clone + Default + Debug + Send + Sync + 'static {
     ///
     /// Bump it for any change to how they serialize or what stored args mean
     /// when applied, so older `CADara` versions refuse files they can not read.
+    /// A bump adds a step to each `migrate_` method whose saved form or meaning changed.
     fn version() -> u32;
+
+    /// Upgrades stored [`Self::PersistentData`] args saved at `from_version` to the next version.
+    fn migrate_args(_from_version: u32, _args: &mut serde_json::Value) {}
+
+    /// Upgrades stored [`Self::PersistentUserData`] args saved at `from_version` to the next version.
+    fn migrate_user_args(_from_version: u32, _args: &mut serde_json::Value) {}
+
+    /// Upgrades a kept draft saved at `from_version` to the next version.
+    fn migrate_draft(_from_version: u32, _draft: &mut serde_json::Value) {}
 }

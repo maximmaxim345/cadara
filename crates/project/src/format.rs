@@ -33,6 +33,14 @@ pub fn encode(json: &[u8]) -> Vec<u8> {
 /// # Errors
 /// Returns [`DecodeError`] for a missing prefix, a newer format version or a damaged body.
 pub fn decode(bytes: &[u8]) -> Result<Vec<u8>, DecodeError> {
+    Ok(decode_with_version(bytes)?.1)
+}
+
+/// The format version and JSON body of bytes written by [`encode`] of this or an older version.
+///
+/// # Errors
+/// Returns [`DecodeError`] for a missing prefix, a newer format version or a damaged body.
+pub(crate) fn decode_with_version(bytes: &[u8]) -> Result<(u16, Vec<u8>), DecodeError> {
     let Some((prefix, body)) = bytes.split_at_checked(PREFIX_LEN) else {
         return Err(DecodeError::NotCadara);
     };
@@ -40,10 +48,13 @@ pub fn decode(bytes: &[u8]) -> Result<Vec<u8>, DecodeError> {
         return Err(DecodeError::NotCadara);
     }
     let version = u16::from_le_bytes([prefix[MAGIC.len()], prefix[MAGIC.len() + 1]]);
+    if version == 0 {
+        return Err(DecodeError::NotCadara);
+    }
     if version > FORMAT_VERSION {
         return Err(DecodeError::NewerFormat);
     }
-    Ok(inflate(body)?)
+    Ok((version, inflate(body)?))
 }
 
 /// `bytes` as a zlib stream, the codec of the body of [`encode`].

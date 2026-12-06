@@ -440,6 +440,9 @@ pub enum ModuleRegistryError {
 #[derive(Clone, Debug)]
 pub struct ModuleRegistryEntry {
     pub(crate) version: u32,
+    pub(crate) migrate_args: MigrateFn,
+    pub(crate) migrate_user_args: MigrateFn,
+    pub(crate) migrate_draft: MigrateFn,
     pub(crate) deserialize_data: ErasedDeserializeFn<Box<dyn DataTrait>>,
     pub(crate) deserialize_transaction_args: ErasedDeserializeFn<Box<dyn DataTransactionArgsTrait>>,
     pub(crate) deserialize_user_transaction_args:
@@ -498,6 +501,9 @@ thread_local! {
     pub static MODULE_REGISTRY: RefCell<Option<*const ModuleRegistry>> = const { RefCell::new(None) };
 }
 
+/// One step of a [`Module`] migration, like [`Module::migrate_args`].
+pub type MigrateFn = fn(u32, &mut serde_json::Value);
+
 /// A registry containing all supported modules necessary for working with a [`crate::Project`].
 ///
 /// By default, the [`ModuleRegistry`] is empty. You must first register [`Module`]s with [`ModuleRegistry::register`].
@@ -537,6 +543,35 @@ impl ModuleRegistry {
         Ok(())
     }
 
+    /// Whether every module of a saved body is registered at the version it was saved in.
+    pub(crate) fn is_current(&self, modules: &ModuleVersions) -> bool {
+        modules
+            .iter()
+            .all(|(&module, &saved)| self.version(module) == Some(saved))
+    }
+
+    /// Upgrades `value` of `module`, saved at version `from`, to the registered version, one step at a time.
+    pub(crate) fn migrate(
+        &self,
+        module: ModuleId,
+        from: u32,
+        step: impl Fn(&ModuleRegistryEntry) -> MigrateFn,
+        value: &mut serde_json::Value,
+    ) {
+        let Some(entry) = self.0.get(&module) else {
+            return;
+        };
+        let step = step(entry);
+        for version in from..entry.version {
+            step(version, value);
+        }
+    }
+
+    /// Upgrades a kept draft of `module`, saved at version `from`, to the registered version.
+    pub fn migrate_draft(&self, module: ModuleId, from: u32, draft: &mut serde_json::Value) {
+        self.migrate(module, from, |entry| entry.migrate_draft, draft);
+    }
+
     /// Create a new, empty [`ModuleRegistry`].
     ///
     /// Use [`ModuleRegistry::register`] to add [`Module`]s to it.
@@ -562,6 +597,9 @@ impl ModuleRegistry {
             ModuleId::from_module::<M>(),
             ModuleRegistryEntry {
                 version: M::version(),
+                migrate_args: M::migrate_args,
+                migrate_user_args: M::migrate_user_args,
+                migrate_draft: M::migrate_draft,
                 deserialize_data: |d| Ok(Box::new(erased_serde::deserialize::<Data<M>>(d)?)),
                 deserialize_transaction_args: |d| {
                     Ok(Box::new(

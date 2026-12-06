@@ -177,6 +177,7 @@ mod document;
 mod folder;
 pub mod format;
 mod merge;
+mod migration;
 mod module_data;
 mod oplog;
 mod project;
