@@ -194,7 +194,8 @@ Onshape convention).
   acts on the selected row.
 - Suppression is part of the design: a flag on the step in the document's
   `PersistentData`, saved with the project, one undo step per toggle
-  ("Suppress" or "Unsuppress").
+  ("Suppress" or "Unsuppress"), named in the Undo and Redo tips ("Undo
+  suppressing Extrude 1") and the two finger undo notice.
 - The walk skips a suppressed step. Later steps that read its geometry fail
   as after a Delete of it (warnings, Pick again), with an error naming it
   ("Sketch 1 is suppressed."), and build again on Unsuppress with their

@@ -14,6 +14,7 @@ pub const SKETCH_UNDO_TIP: &str =
 
 impl PartWorkspace {
     /// Steps the change log one entry back or forward, naming what changed.
+    #[allow(clippy::too_many_lines)]
     pub(crate) fn undo_redo(&mut self, cx: &mut Cx<'_>, undo: bool) -> Option<String> {
         Self::hover_named(&cx.read(), None);
         if Self::draft(&cx.read()).is_some() {
@@ -94,7 +95,16 @@ impl PartWorkspace {
                 .collect()
         };
         let (was, now) = (named(&before), named(&after));
-        let notice = crate::history::change_notice(undo, &was, &now)
+        let suppressed = before.iter().any(|b| {
+            after
+                .iter()
+                .any(|a| a.id == b.id && a.suppressed != b.suppressed)
+        });
+        let notice = reached
+            .clone()
+            .filter(|_| suppressed)
+            .map(|name| crate::history::reached_notice(undo, &name))
+            .or_else(|| crate::history::change_notice(undo, &was, &now))
             .or_else(|| crate::history::rename_notice(undo, &view_before, cx.view, cx.data))
             .or_else(|| crate::history::moved_notice(undo, &was, &now, reached))
             .or_else(|| {
@@ -150,8 +160,16 @@ impl PartWorkspace {
                         }
                         Some(*id)
                     }
-                    T::Suppress { step_id: id, .. }
-                    | T::Edit { step_id: id, .. }
+                    T::Suppress {
+                        step_id: id,
+                        suppressed,
+                    } => {
+                        if let Some(step) = steps.iter().find(|s| s.id == *id) {
+                            return crate::history::suppressing(&step.name, *suppressed);
+                        }
+                        Some(*id)
+                    }
+                    T::Edit { step_id: id, .. }
                     | T::SetExpression { step_id: id, .. }
                     | T::ReplaceReferences { step_id: id, .. } => Some(*id),
                     T::SetUnits(_) => None,

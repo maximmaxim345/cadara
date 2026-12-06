@@ -170,6 +170,16 @@ pub fn moving(name: &str) -> String {
     format!("moving {name}")
 }
 
+/// What suppressing the step `name`, or unsuppressing it for `!suppressed`, reads as in an Undo or Redo tip.
+pub fn suppressing(name: &str, suppressed: bool) -> String {
+    let verb = if suppressed {
+        "suppressing"
+    } else {
+        "unsuppressing"
+    };
+    format!("{verb} {name}")
+}
+
 /// What a rename to `name` reads as in an Undo or Redo tip.
 pub fn renaming(name: &str) -> String {
     format!("renaming to {name}")
@@ -208,7 +218,12 @@ pub fn moved_notice<T>(
     let moved = was != now && sorted(was) == sorted(now);
     reached
         .filter(|_| moved)
-        .map(|name| format!("{} {name}", verb(undo)))
+        .map(|name| reached_notice(undo, &name))
+}
+
+/// The notice of an undo, or a redo for `!undo`, of the change its tip named `reached`.
+pub fn reached_notice(undo: bool, reached: &str) -> String {
+    format!("{} {reached}", verb(undo))
 }
 
 /// The notice of an undo or redo inside the draft named `name`.
