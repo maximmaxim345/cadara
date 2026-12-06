@@ -478,7 +478,7 @@ impl WalkState<'_> {
             };
             self.warnings.push(StepWarning {
                 step,
-                message: "A picked region changed, so the shape may be wrong. Check it.".into(),
+                message: "A picked region changed, so the shape may be wrong. Check it, or pick the regions again.".into(),
                 accept: change.map(|change| ModelingTransaction::Edit {
                     step_id: step,
                     change,
