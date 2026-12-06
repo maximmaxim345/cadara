@@ -639,7 +639,8 @@ switcher next to the panel button, on the Projects page too (5.6).
 - On Phone a sketch has no sheet. A chip at the top left names it
   (`Sketch 1 on XY`) and opens a popover with Plane, Offset, the three
   checkboxes, the status block and `Cancel sketch`. The chip carries a
-  warning mark while the status block holds an error or a warning.
+  warning mark while the status block holds an error or a warning or the
+  Offset holds no value.
 - To make this possible, `Panels` gets `dialog: Option<Element>` as its own
   slot beside `overlays`, so the shell decides where the dialog goes.
 

@@ -386,7 +386,11 @@ impl PartWorkspace {
         // These dialogs list the hint above their footer, so their rows stay in place.
         input = if matches!(
             field,
-            Field::Step(_) | Field::SketchPattern(_) | Field::SketchFillet(_) | Field::PolygonSides
+            Field::Step(_)
+                | Field::SketchPattern(_)
+                | Field::SketchFillet(_)
+                | Field::PolygonSides
+                | Field::SketchOffset
         ) {
             input.invalid(error.is_some())
         } else {

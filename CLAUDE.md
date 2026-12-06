@@ -1074,7 +1074,7 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   suggestion bar like a dialog closing. On Phone a sketch has no sheet: a chip at
   the top left names it (`Sketch 1 on XY`, `workspace::Layout::chip`),
   carries a warning mark while its status block holds an error or a
-  warning, shows the pick prompt under it and opens a popover with Plane,
+  warning or its Offset holds no value, shows the pick prompt under it and opens a popover with Plane,
   Offset, the three checkboxes, the status block and `Cancel sketch`
   (`icara::Dialog::chipped`). A press outside the popover, Esc or the
   Plane field picking closes it, and framing counts only the chip. In
@@ -1505,8 +1505,9 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   followed by what the step still needs before Accept ("Pick the face to
   extrude up to.") or, while a Joint snap field picks, its prompt, so a
   line that appears after a press or a key in the dialog moves none of its
-  rows. The sketch pattern, sketch Fillet and Chamfer and Polygon dialogs
-  show the hints of their numbers above the footer too. A number reading
+  rows. The sketch dialog (in a Phone chip's popover too), the sketch
+  pattern, sketch Fillet and Chamfer and Polygon dialogs show the hints of
+  their numbers above the footer too. A number reading
   an expression shows its value ("= 12 mm") left
   of its box where its label and the value fit beside it, else under the
   box on a line the field keeps while empty. An Extrude with All keeps a greyed Depth row

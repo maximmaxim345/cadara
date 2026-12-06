@@ -46,7 +46,7 @@ pub struct Dialog<'a, Message> {
     pub footer: Option<Element<'a, Message>>,
     /// A line above the footer, such as why Accept is off, which stays in view in a sheet.
     pub hint: Option<Element<'a, Message>>,
-    /// The dialog can show as a chip, with its body and discard button in a popover.
+    /// The dialog can show as a chip, with its body, hint and discard button in a popover.
     pub chip: Option<DialogChip<'a, Message>>,
 }
 
@@ -137,14 +137,15 @@ impl<'a, Message: 'a> Dialog<'a, Message> {
             return (button, chip.note);
         }
         let inputs = 2.0f32.mul_add(-POPOVER_PADDING, max_height) - discard_height();
-        let popover = container(column![
-            container(
+        let popover = container(
+            column![container(
                 scrollable(container(self.body).padding([10, 12]).width(Length::Fill))
                     .width(Length::Fill),
             )
-            .max_height(inputs.max(0.0)),
-            discard_footer(chip.discard, chip.on_discard),
-        ])
+            .max_height(inputs.max(0.0))]
+            .push(self.hint.map(sheet_hint))
+            .push(discard_footer(chip.discard, chip.on_discard)),
+        )
         .style(crate::floating::popover_style)
         .padding(POPOVER_PADDING)
         .width(width)

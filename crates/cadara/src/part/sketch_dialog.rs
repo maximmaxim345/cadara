@@ -88,26 +88,39 @@ impl PartWorkspace {
             body
         ];
         let cancel = Message::Step(StepMessage::CancelStep);
+        let hint = self.number_hints(
+            cx,
+            [(
+                Field::SketchOffset,
+                "Offset",
+                Some(self.offset_input.clone()),
+            )],
+        );
         if !chipped {
-            return icara::Dialog::new(&self.rename_draft, body).footer(icara::dialog_footer(
-                ("Cancel", Some(cancel)),
-                ("Finish", accept),
-            ));
+            return icara::Dialog::new(&self.rename_draft, body)
+                .hint(hint)
+                .footer(icara::dialog_footer(
+                    ("Cancel", Some(cancel)),
+                    ("Finish", accept),
+                ));
         }
-        let warning = step.as_ref().is_some_and(|step| {
-            !Self::sketch_conflicts(cx).is_empty()
-                || !self.status_lines(cx, step, |_| false).is_empty()
-        });
+        let warning = offset_error.is_some()
+            || step.as_ref().is_some_and(|step| {
+                !Self::sketch_conflicts(cx).is_empty()
+                    || !self.status_lines(cx, step, |_| false).is_empty()
+            });
         let detail = (self.plane_pick != Some(PlanePick::First))
             .then(|| format!("on {}", Self::chip_plane_label(cx, &sketch.plane)));
-        icara::Dialog::new(&self.rename_draft, body).chip(icara::DialogChip {
-            icon: icara::Icon::Sketch,
-            detail,
-            warning,
-            note: note.map(Into::into),
-            discard: "Cancel sketch",
-            on_discard: cancel,
-        })
+        icara::Dialog::new(&self.rename_draft, body)
+            .hint(hint)
+            .chip(icara::DialogChip {
+                icon: icara::Icon::Sketch,
+                detail,
+                warning,
+                note: note.map(Into::into),
+                discard: "Cancel sketch",
+                on_discard: cancel,
+            })
     }
 
     /// The constraints that over define the drafted sketch.
