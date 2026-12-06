@@ -610,7 +610,8 @@ switcher next to the panel button, on the Projects page too (5.6).
   every input and scrolls, so it needs no heights.
 - The footer (Cancel, Accept) stays at the bottom of the sheet. The status
   block, then what the step still needs before Accept, sit right above the
-  footer, in the dialog and the sheet, so a press on an option never moves
+  footer, in the dialog and the sheet (also in an Assembly's Insert, Move
+  and Joint dialogs), so a press on an option never moves
   the rows above it in a dialog or a side sheet (a bottom sheet grows upward by that line). Options that drop
   an input keep its row in place (Extrude's All shows a greyed Depth
   reading "Through all", and a short sheet ends at To face's End face as

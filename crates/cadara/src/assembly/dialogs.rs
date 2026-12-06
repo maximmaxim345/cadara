@@ -456,7 +456,7 @@ impl AssemblyWorkspace {
         &'a self,
         cx: &ViewCx<'a>,
     ) -> Option<icara::Dialog<'a, Message>> {
-        use iced::widget::{column, container, text};
+        use iced::widget::{column, text};
         let draft = Self::draft(cx)?;
         let new = matches!(draft.origin, DraftOrigin::New);
         let (title, body) = match &draft.item {
@@ -472,12 +472,16 @@ impl AssemblyWorkspace {
             DraftItem::Joint(joint) => (joint.name.clone(), self.joint_fields(cx, joint)),
         };
         let blocker = self.accept_blocker(cx);
-        // An always present wrapper keeps the fields' widget state when the reason clears.
-        let reason = container(blocker.clone().filter(|r| !r.is_empty()).map(|reason| {
-            text(reason)
-                .size(icara::theme::TEXT_SMALL)
-                .color(icara::theme::DISABLED_INK)
-        }));
+        // Above the footer, so the inputs stay in place when a status line or the reason comes or goes.
+        let lines = self.status_lines(cx);
+        let reason = blocker.clone().filter(|r| !r.is_empty());
+        let below = (!lines.is_empty() || reason.is_some()).then(|| {
+            column![icara::status_block(lines)].push(reason.map(|reason| {
+                text(reason)
+                    .size(icara::theme::TEXT_SMALL)
+                    .color(icara::theme::DISABLED_INK)
+            }))
+        });
         let footer = icara::dialog_footer(
             ("Cancel", Some(Message::Draft(DraftMessage::Cancel))),
             (
@@ -487,14 +491,11 @@ impl AssemblyWorkspace {
                     .then_some(Message::Draft(DraftMessage::Accept)),
             ),
         );
-        Some(
-            icara::Dialog::new(title, column![self.status(cx), body, reason].spacing(8))
-                .footer(footer),
-        )
+        Some(icara::Dialog::new(title, body).hint(below).footer(footer))
     }
 
     /// The errors of the drafted item and the draft's notice.
-    fn status(&self, cx: &ViewCx<'_>) -> iced::Element<'static, Message> {
+    fn status_lines(&self, cx: &ViewCx<'_>) -> Vec<icara::StatusLine<'static, Message>> {
         let mut lines = Vec::new();
         if let (Some(draft), Some(built)) = (Self::draft(cx), self.built(cx)) {
             let id = draft.item.id();
@@ -521,7 +522,7 @@ impl AssemblyWorkspace {
         {
             lines.push(icara::StatusLine::warning(notice));
         }
-        icara::status_block(lines)
+        lines
     }
 
     fn placement_fields<'a>(
