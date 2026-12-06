@@ -475,8 +475,9 @@ greyed field holds that place, so checking a limit moves no row.
 - The Minimum stays at most the Maximum (Fusion keeps them in that order).
   A typed Minimum above the Maximum shows "Minimum angle: Enter at most
   the maximum, 110°." in the status block above the footer, a typed
-  Maximum below the Minimum "Enter at least the minimum, 0°.", the joint keeps its limit and Accept greys out,
-  like an invalid number.
+  Maximum below the Minimum "Maximum angle: Enter at least the minimum,
+  0°.", the joint keeps its limit and Accept greys out, like an invalid
+  number.
 - The joint's Angle and its offset along the axis always lie within the
   limits of its motion: Fusion holds a joint inside its limits, so a value
   past a limit clamps to it. A typed Angle of 180 with a Maximum of 110
