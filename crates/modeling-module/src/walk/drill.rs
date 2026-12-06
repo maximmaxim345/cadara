@@ -3,7 +3,7 @@ use crate::built_model::HandleAnchor;
 use crate::number::Number;
 use crate::operation::extrude::ExtrudeExtent;
 use crate::operation::hole::{held_center, Drill, EdgeLine, Hole, HoleKind, HoleTip};
-use crate::operation::sketch::{Point2D, ResolvedFrame};
+use crate::operation::sketch::{Point2D, ResolvedFrame, SketchPlane};
 use crate::persistent_data::StepWarning;
 use crate::step_error::HoleError;
 use crate::topo::name::{hole_section, NameTag, SubshapeKind, TopoName, TopoRef};
@@ -47,7 +47,7 @@ impl WalkState<'_> {
                 pick_again: Some(HoleError::MissingPoint.into()),
             });
         }
-        let direction = drill_direction(drill, &frame);
+        let direction = self.drill_direction(hole, drill, &frame);
         let lengths = match self.hole_lengths(hole, &frame, &centers, direction) {
             Ok(lengths) => lengths,
             Err(e) => {
@@ -108,7 +108,7 @@ impl WalkState<'_> {
         frame: &ResolvedFrame,
         centers: &[Point2D],
     ) -> bool {
-        let direction = drill_direction(drill, frame);
+        let direction = self.drill_direction(hole, drill, frame);
         let Ok(lengths) = self.hole_lengths(hole, frame, centers, direction) else {
             return false;
         };
@@ -124,6 +124,42 @@ impl WalkState<'_> {
             .solids()
             .iter()
             .any(|solid| overlaps(solid, &tool))
+    }
+
+    /// The way `drill` drills `hole` from the plane of `frame`.
+    fn drill_direction(&self, hole: &Hole, drill: Drill, frame: &ResolvedFrame) -> Vector3<f64> {
+        let normal = if drill.oriented && self.face_turned(hole, frame) {
+            -frame.normal
+        } else {
+            frame.normal
+        };
+        if drill.flipped {
+            normal
+        } else {
+            -normal
+        }
+    }
+
+    /// Whether the face `hole` sits on, directly or through its sketch, faces against `frame`.
+    fn face_turned(&self, hole: &Hole, frame: &ResolvedFrame) -> bool {
+        let plane = match &hole.points {
+            Some(points) => match self.sketch_outputs.get(&points.sketch) {
+                Some(output) => &output.sketch.plane,
+                None => return false,
+            },
+            None => &hole.plane,
+        };
+        let SketchPlane::Face { reference, .. } = plane.base() else {
+            return false;
+        };
+        self.names
+            .resolve_single(reference)
+            .and_then(Shape::as_face)
+            .and_then(|face| face.normal_at(&kernel_point(&frame.origin)))
+            .is_some_and(|normal| {
+                let (x, y, z) = normal.get_components();
+                Vector3::new(x, y, z).dot(&frame.normal) < 0.0
+            })
     }
 
     /// The plane and the centers of `hole` in it that are left, with the foot on each reference edge of its first center.
@@ -288,15 +324,6 @@ struct Placed {
     centers: Vec<Point2D>,
     feet: Vec<Point2D>,
     lost: usize,
-}
-
-/// The way `drill` drills from the plane of `frame`.
-fn drill_direction(drill: Drill, frame: &ResolvedFrame) -> Vector3<f64> {
-    if drill.flipped {
-        frame.normal
-    } else {
-        -frame.normal
-    }
 }
 
 /// How deep a countersink of `sink` across reaches before it narrows to the hole's `diameter`.

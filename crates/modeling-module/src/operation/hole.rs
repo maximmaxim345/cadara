@@ -66,6 +66,7 @@ impl Hole {
                     angle: Self::DRILL_TIP_ANGLE,
                 },
                 flipped: false,
+                oriented: true,
             }),
         }
     }
@@ -142,6 +143,7 @@ impl Hole {
             drill: Some(Drill {
                 tip: HoleTip::Flat,
                 flipped,
+                oriented: false,
             }),
             ..self.clone()
         }
@@ -299,6 +301,10 @@ pub struct Drill {
     pub tip: HoleTip,
     /// Drills along the plane's normal instead of against it.
     pub flipped: bool,
+    /// Takes the plane's normal from the orientation of the face under it, which holes saved
+    /// before it read from the face's plane axis, the other way on some revolved and mirrored faces.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub oriented: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]

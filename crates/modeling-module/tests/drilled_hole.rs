@@ -5,8 +5,10 @@ use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, R
 use modeling_module::operation::hole::{
     Drill, EdgeDistance, Hole, HoleChange, HoleKind, HoleTip, SketchPoints,
 };
+use modeling_module::operation::pattern::{Axis, AxisRef};
+use modeling_module::operation::revolve::Revolve;
 use modeling_module::operation::sketch::{
-    Plane, PlaneFrame, Point2D, SketchChange, SketchPlane, SketchPoint,
+    Plane, PlaneFrame, Point2D, Sketch, SketchChange, SketchEntity, SketchPlane, SketchPoint,
 };
 use modeling_module::operation::{ModelingChange, ModelingOperation, Operation};
 use modeling_module::persistent_data::{BuiltModel, ModelingTransaction, PersistentData, Step};
@@ -108,7 +110,11 @@ fn top_hole(pd: &PersistentData, diameter: f64) -> Hole {
 }
 
 fn drill(tip: HoleTip, flipped: bool) -> Option<Drill> {
-    Some(Drill { tip, flipped })
+    Some(Drill {
+        tip,
+        flipped,
+        oriented: true,
+    })
 }
 
 fn removed(pd: &mut PersistentData, hole: Hole) -> f64 {
@@ -799,4 +805,102 @@ fn a_previewed_hole_failing_its_sizes_keeps_its_drag_handles() {
         "the diameter handle stays to drag back"
     );
     assert!(!preview.number_handles.is_empty());
+}
+
+/// A bottle revolved from its half section on XZ about the Z axis, 80 tall, its bottom on XY.
+fn bottle() -> PersistentData {
+    let corners = [
+        (0.0, 0.0),
+        (20.0, 0.0),
+        (20.0, 50.0),
+        (8.0, 65.0),
+        (8.0, 80.0),
+        (0.0, 80.0),
+    ];
+    let count = corners.len() as u128;
+    let point = |i: u128| Uuid::from_u128(100 + i % count);
+    let sketch = Sketch {
+        plane: SketchPlane::World(Plane::XZ),
+        points: (0..count)
+            .map(|i| {
+                let (x, y) = corners[i as usize];
+                (
+                    point(i),
+                    SketchPoint {
+                        pos: Point2D::new(x, y),
+                        fixed: false,
+                    },
+                )
+            })
+            .collect(),
+        entities: (0..count)
+            .map(|i| {
+                (
+                    Uuid::from_u128(200 + i),
+                    SketchEntity::Line {
+                        start: point(i),
+                        end: point(i + 1),
+                    },
+                )
+            })
+            .collect(),
+        ..Sketch::default()
+    };
+    let mut pd = PersistentData::default();
+    add(&mut pd, SKETCH, ModelingOperation::Sketch(sketch));
+    add(
+        &mut pd,
+        EXTRUDE,
+        ModelingOperation::Revolve(Revolve {
+            sketch_id: Uuid::from_u128(SKETCH),
+            axis: Some(Axis {
+                reference: AxisRef::SketchLine {
+                    sketch: Uuid::from_u128(SKETCH),
+                    entity: Uuid::from_u128(200 + count - 1),
+                },
+                flip: false,
+            }),
+            angle: std::f64::consts::TAU,
+            mode: ExtrudeMode::Add,
+            regions: RegionSelection::All,
+        }),
+    );
+    pd
+}
+
+/// The volume a 2 wide, 3 deep flat hole at the center of the bottle's bottom removes with `drill`.
+fn bottom_hole_removes(drill: Drill) -> f64 {
+    let mut pd = bottle();
+    let before = pd.build().shape.mass();
+    let hole = Hole {
+        plane: face_plane(&pd, [0.0, 0.0, 0.0]),
+        centers: vec![Point2D::new(0.0, 0.0)],
+        extent: ExtrudeExtent::Blind { depth: 3.0 },
+        drill: Some(drill),
+        ..Hole::new(2.0)
+    };
+    add(&mut pd, HOLE, ModelingOperation::Hole(hole));
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    before - built.shape.mass()
+}
+
+#[test]
+fn a_new_hole_on_a_revolved_bottom_drills_into_the_body() {
+    let drill = Hole::new(2.0).drill.expect("a new hole drills");
+    let removed = bottom_hole_removes(Drill {
+        tip: HoleTip::Flat,
+        ..drill
+    });
+    assert!(close(removed, PI * 3.0), "{removed}");
+}
+
+#[test]
+fn a_saved_flipped_hole_on_a_revolved_bottom_still_drills_into_the_body() {
+    let removed = bottom_hole_removes(Drill {
+        tip: HoleTip::Flat,
+        flipped: true,
+        oriented: false,
+    });
+    assert!(close(removed, PI * 3.0), "{removed}");
 }
