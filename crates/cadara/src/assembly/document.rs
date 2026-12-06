@@ -406,56 +406,132 @@ impl AssemblyWorkspace {
     }
 
     /// The part, joint or change Undo, or Redo for `redo`, would reach, as its tip names it.
+    #[allow(clippy::too_many_lines)]
     pub(crate) fn history_name(cx: &ViewCx<'_>, redo: bool) -> Option<String> {
         use AssemblyTransaction as T;
         let changes = cx.project.history_changes_in(cx.data, redo);
         let assembly = Self::assembly(cx);
         let instances = assembly.instances();
-        changes
+        let transactions: Vec<&T> = changes
             .iter()
             .filter_map(|c| c.transaction::<AssemblyModule>())
-            .find(|(data, transaction)| {
-                *data == cx.data && !matches!(transaction, T::RenameInlinePart { .. })
+            .filter(|(data, _)| *data == cx.data)
+            .map(|(_, transaction)| transaction)
+            .collect();
+        let part = |id: Uuid| {
+            assembly.instance(id).map_or_else(
+                || "a part".into(),
+                |_| instance_name(cx.view, instances, id),
+            )
+        };
+        let joint = |id: Uuid| {
+            assembly
+                .joint(id)
+                .map_or_else(|| "a joint".into(), |j| j.name.clone())
+        };
+        let named =
+            |found: &dyn Fn(&T) -> Option<String>| transactions.iter().find_map(|t| found(t));
+        named(&|t| match t {
+            T::EditInstance {
+                change: InstanceChange::Rename(name),
+                ..
+            }
+            | T::EditJoint {
+                change: JointChange::Rename(name),
+                ..
+            }
+            | T::RenameInlinePart { name, .. } => Some(crate::history::renaming(name)),
+            _ => None,
+        })
+        .or_else(|| {
+            named(&|t| match t {
+                T::AddInlinePart(added) => Some(added.name.clone()),
+                T::RemoveInlinePart(data) => Some(crate::history::deleting(
+                    &assembly
+                        .parts()
+                        .iter()
+                        .find(|p| p.data == *data)
+                        .map_or_else(|| "a part".into(), |p| p.name.clone()),
+                )),
+                _ => None,
             })
-            .map(|(_, transaction)| {
-                if let T::EditInstance {
-                    change: InstanceChange::Rename(name),
-                    ..
-                }
-                | T::EditJoint {
-                    change: JointChange::Rename(name),
-                    ..
-                } = transaction
-                {
-                    return crate::history::renaming(name);
-                }
-                let instance = match transaction {
-                    T::AddInstance(Instance { id, .. })
-                    | T::EditInstance { id, .. }
-                    | T::RemoveInstance(id) => Some(*id),
-                    _ => None,
-                };
-                let joint = match transaction {
-                    T::AddJoint(Joint { id, .. })
-                    | T::EditJoint { id, .. }
-                    | T::RemoveJoint(id) => Some(*id),
-                    _ => None,
-                };
-                instance
-                    .filter(|id| instances.iter().any(|i| i.id == *id))
-                    .map(|id| instance_name(cx.view, instances, id))
-                    .or_else(|| {
-                        joint
-                            .and_then(|id| assembly.joints().iter().find(|j| j.id == id))
-                            .map(|j| j.name.clone())
-                    })
-                    .unwrap_or_else(|| {
-                        crate::history::change_name(
-                            &<Assembly as module::DataSection>::undo_history_name(transaction),
-                        )
-                    })
+        })
+        .or_else(|| {
+            named(&|t| match t {
+                T::AddInstance(instance) => Some(format!(
+                    "inserting {}",
+                    instance_name(cx.view, std::slice::from_ref(instance), instance.id)
+                )),
+                T::RemoveInstance(id) => Some(crate::history::deleting(&part(*id))),
+                _ => None,
             })
-            .or_else(|| crate::history::rename_name(changes, cx.data))
+        })
+        .or_else(|| {
+            named(&|t| match t {
+                T::AddJoint(added) => Some(added.name.clone()),
+                T::RemoveJoint(id) => Some(crate::history::deleting(&joint(*id))),
+                _ => None,
+            })
+        })
+        .or_else(|| {
+            named(&|t| match t {
+                T::EditInstance {
+                    id,
+                    change: InstanceChange::SetGrounded(grounded),
+                } => Some(format!(
+                    "{} {}",
+                    if *grounded {
+                        "grounding"
+                    } else {
+                        "ungrounding"
+                    },
+                    part(*id)
+                )),
+                _ => None,
+            })
+        })
+        .or_else(|| {
+            named(&|t| match t {
+                T::EditInstance {
+                    id,
+                    change: InstanceChange::SetPlacement(_),
+                } => Some(crate::history::moving(&part(*id))),
+                _ => None,
+            })
+        })
+        .or_else(|| {
+            let id = transactions.iter().find_map(|t| match t {
+                T::EditJoint { id, .. } => Some(*id),
+                _ => None,
+            })?;
+            let edits: Vec<&JointChange> = transactions
+                .iter()
+                .filter_map(|t| match t {
+                    T::EditJoint { id: edited, change } if *edited == id => Some(change),
+                    _ => None,
+                })
+                .collect();
+            let turns = edits.iter().any(|c| matches!(c, JointChange::SetAngle(_)));
+            let slides = edits.iter().any(|c| matches!(c, JointChange::SetOffset(_)));
+            let only_motion = edits
+                .iter()
+                .all(|c| matches!(c, JointChange::SetAngle(_) | JointChange::SetOffset(_)));
+            let verb = match (only_motion, turns, slides) {
+                (true, true, false) => "turning",
+                (true, false, true) => "sliding",
+                (true, true, true) => "turning and sliding",
+                _ => "editing",
+            };
+            Some(format!("{verb} {}", joint(id)))
+        })
+        .or_else(|| {
+            transactions.first().map(|t| {
+                crate::history::change_name(&<Assembly as module::DataSection>::undo_history_name(
+                    t,
+                ))
+            })
+        })
+        .or_else(|| crate::history::rename_name(changes, cx.data))
     }
 }
 
