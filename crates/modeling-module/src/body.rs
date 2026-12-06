@@ -75,6 +75,8 @@ pub(crate) struct BodyTracker {
     labels: Vec<(TopoName, String)>,
     /// Whether a body numbered so far skipped `reserved`.
     read_reserved: bool,
+    /// Each new body's step and face names as that step left them.
+    created: Vec<(Uuid, Vec<TopoName>)>,
 }
 
 impl BodyTracker {
@@ -85,6 +87,7 @@ impl BodyTracker {
             reserved,
             labels: Vec::new(),
             read_reserved: false,
+            created: Vec::new(),
         }
     }
 
@@ -214,6 +217,7 @@ impl BodyTracker {
                 .iter()
                 .find(|(face, _)| candidate.faces.binary_search(face).is_ok())
                 .map(|(_, label)| label.clone());
+            self.created.push((step, candidate.faces.clone()));
             bodies.push(Tracked {
                 body: Body {
                     id,
@@ -227,13 +231,43 @@ impl BodyTracker {
         self.bodies = bodies;
     }
 
-    /// The current body with identity `id`.
+    /// The current body with identity `id`, else the only body of its step that still has the
+    /// seed face of `id` and no face its step gave another body.
+    ///
+    /// A copy's face names hold its source's face names as parents, so faces an earlier step
+    /// adds to the source can make another face the copy's seed, while the old seed face stays.
     #[must_use]
     pub(crate) fn body(&self, id: &BodyId) -> Option<&Body> {
-        self.bodies
+        if let Some(tracked) = self.bodies.iter().find(|tracked| tracked.body.id == *id) {
+            return Some(&tracked.body);
+        }
+        let seed = id.seed.as_ref()?;
+        let holds_seed =
+            |step: &Uuid, faces: &[TopoName]| *step == id.step && faces.binary_search(seed).is_ok();
+        let [(_, origin)] = self
+            .created
             .iter()
-            .find(|tracked| tracked.body.id == *id)
-            .map(|tracked| &tracked.body)
+            .filter(|(step, faces)| holds_seed(step, faces))
+            .collect::<Vec<_>>()[..]
+        else {
+            return None;
+        };
+        let [tracked] = self
+            .bodies
+            .iter()
+            .filter(|tracked| {
+                holds_seed(&tracked.body.id.step, &tracked.faces)
+                    && tracked
+                        .faces
+                        .iter()
+                        .filter(|face| face.step == id.step)
+                        .all(|face| origin.binary_search(face).is_ok())
+            })
+            .collect::<Vec<_>>()[..]
+        else {
+            return None;
+        };
+        Some(&tracked.body)
     }
 
     /// The current bodies, oldest first.
