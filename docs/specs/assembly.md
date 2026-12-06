@@ -62,7 +62,8 @@ Path A, Insert dialog (toolbar Assemble > `Insert`, shortcut I):
    with "Crankshaft already uses this document".
 3. Single click selects a row and shows a larger preview on the right side of
    the dialog, except on Compact and Phone, where the dialog takes the
-   window's width and the list all of it. Double-click, Enter, or `Insert`
+   window's width and the list all of it. In a short window the list gives
+   up height so `Insert` stays on screen. Double-click, Enter, or `Insert`
    places it (step 5). A
    document with several parts can be expanded to pick one part, or inserted
    whole.

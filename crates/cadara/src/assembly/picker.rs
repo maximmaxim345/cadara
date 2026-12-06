@@ -178,7 +178,7 @@ impl AssemblyWorkspace {
     ) -> Option<iced::Element<'a, Message>> {
         use iced::widget::{column, container, row, scrollable, space, text};
         let picker = self.picker.as_ref()?;
-        // Windows that show dialogs as sheets have no room beside the list for the preview.
+        // Windows that show dialogs as sheets drop the preview.
         let narrow = !matches!(cx.layout.dialog, workspace::DialogPlace::Float { .. });
         let project = crate::home::project_name(cx.path);
         let mut rows = Vec::new();
@@ -233,28 +233,30 @@ impl AssemblyWorkspace {
         } else {
             iced::Length::Fixed(220.0)
         });
-        let body = column![
-            row![text(if grouped { String::new() } else { project }).size(icara::theme::TEXT_BODY)]
-                .push((!narrow).then(|| space().width(iced::Length::Fill)))
-                .push(filter)
-                .spacing(12)
-                .align_y(iced::Alignment::Center),
-            row![scrollable(column(rows).spacing(2))
-                .height(320)
-                .width(iced::Length::Fill)]
-            .push((!narrow).then(|| container(preview).width(240).center_x(240)))
-            .spacing(12),
-            icara::dialog_footer(
-                ("Cancel", Some(Message::Picker(PickerMessage::Close))),
-                (
-                    "Insert",
-                    picker
-                        .selected
-                        .map(|d| Message::Picker(PickerMessage::Insert(d))),
-                ),
+        let mut head = row![].spacing(12).align_y(iced::Alignment::Center);
+        let mut list = row![scrollable(column(rows).spacing(2))
+            .height(320)
+            .width(iced::Length::Fill)]
+        .spacing(12);
+        if !grouped {
+            head = head.push(text(project).size(icara::theme::TEXT_BODY));
+        }
+        if !narrow {
+            head = head.push(space().width(iced::Length::Fill));
+            list = list.push(container(preview).width(240).center_x(240));
+        }
+        let head = head.push(filter);
+        let footer = icara::dialog_footer(
+            ("Cancel", Some(Message::Picker(PickerMessage::Close))),
+            (
+                "Insert",
+                picker
+                    .selected
+                    .map(|d| Message::Picker(PickerMessage::Insert(d))),
             ),
-        ]
-        .spacing(10);
+        );
+        // The list gives up height down to 48 px so the footer stays in a short window.
+        let body = icara::share_column(vec![head.into(), list.into(), footer], 1, 0.0, 48.0, 10.0);
         Some(
             container(icara::shield(
                 icara::panel("Insert", body)
