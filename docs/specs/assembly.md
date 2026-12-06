@@ -480,7 +480,8 @@ greyed field holds that place, so checking a limit moves no row.
 - The joint's Angle and its offset along the axis always lie within the
   limits of its motion: Fusion holds a joint inside its limits, so a value
   past a limit clamps to it. A typed Angle of 180 with a Maximum of 110
-  sets 110, and the field keeps the typed text with "Angle: Held at the maximum,
+  sets 110, and the field keeps the typed text until the typing is kept
+  (Enter, Tab or leaving it), then shows 110, with "Angle: Held at the maximum,
   110°." in the status block above the footer. A limit typed past the current value moves the part to
   the limit, and so does switching to a motion whose stored limits exclude
   the current value. A limit applies once typed, not keystroke by

@@ -1284,7 +1284,8 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   starts at the current value once checked (unchecked, a greyed field
   holds its place). `Joint::apply_change` clamps
   the angle and offset into them, so a typed value past a limit holds at
-  it ("Held at the maximum, 110°."), and a Minimum above the Maximum is
+  it ("Held at the maximum, 110°.", the field showing the held value once
+  the typing is kept), and a Minimum above the Maximum is
   refused. A limit typed digit by digit clamps against the angle and
   offset from before its typing. Tab and typing reach the shown limits
   after Angle. A joint closing a loop shows no `Limits`, and typing and

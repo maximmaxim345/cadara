@@ -326,12 +326,22 @@ impl AssemblyWorkspace {
     }
 
     fn number_field<'a>(&'a self, cx: &ViewCx<'a>, number: Number) -> iced::Element<'a, Message> {
-        let text = self.number_text(cx, number);
-        let field = icara::value_field(number.label(), text.clone(), UNITS.suffix(number.unit()));
+        let typed = self.number_text(cx, number);
+        let (error, held) = self.number_hints(cx, number, &typed);
+        // A kept value a limit holds shows as held, while the typed text keeps its note.
+        let text = if held.is_some() && self.typed_number != Some(number) {
+            Self::draft(cx)
+                .and_then(|d| number.get(&d.item))
+                .map_or(typed, |v| {
+                    crate::ui::numbers::value_text(UNITS, number.unit(), v)
+                })
+        } else {
+            typed
+        };
+        let field = icara::value_field(number.label(), text, UNITS.suffix(number.unit()));
         if let Some(reason) = self.idle_reason(cx, number) {
             return icara::side_tooltip(field, reason);
         }
-        let (error, _) = self.number_hints(cx, number, &text);
         field
             .id(field_id(number))
             .on_input(move |text| Message::Draft(DraftMessage::Number(number, text)))
