@@ -214,14 +214,14 @@ impl PickField {
             Self::EndFace => "Pick a flat face",
             Self::Plane => PLANE_PLACEHOLDER,
             Self::Features => "Pick faces of features",
-            Self::Bodies => "Pick faces or rows of bodies",
+            Self::Bodies => "Pick faces or body rows",
             Self::Path => "Pick a sketch curve",
             Self::Sections => "Pick a region per sketch",
             Self::Edges => "Pick edges",
             Self::OpenFaces => "Pick faces",
-            Self::Axis => "Pick a line, edge, face or axis",
-            Self::Centers => "Pick a flat face or sketch points",
-            Self::References => "Pick up to two straight edges",
+            Self::Axis => "Pick a line, edge or face",
+            Self::Centers => "Pick a face or sketch points",
+            Self::References => "Pick straight edges",
             Self::MoveBody => "Pick a face of the body to move",
         }
     }
