@@ -329,6 +329,13 @@ pub fn run(
             state.named = None;
         }
     }
+    // A menu or panel that went away under a resting mouse leaves it over the view.
+    let uncovered = !state.pointer_free
+        && !state.pointer_touch
+        && event.cursor.position_over(event.bounds).is_some();
+    if uncovered {
+        state.pointer_free = true;
+    }
     let now = match &event.event {
         iced::Event::Window(iced::window::Event::RedrawRequested(now)) => *now,
         _ => iced::time::Instant::now(),
@@ -654,11 +661,12 @@ pub fn run(
         active_sketch.as_ref(),
         event.bounds,
     );
-    // The camera moved under a resting pointer, so the hover names what lies under it now.
-    if state
-        .hover_camera
-        .as_ref()
-        .is_some_and(|camera| *camera != state.camera)
+    // The camera moved under a resting pointer, or what covered it went, so the hover names what lies under it now.
+    if (uncovered
+        || state
+            .hover_camera
+            .as_ref()
+            .is_some_and(|camera| *camera != state.camera))
         && state.pointer_free
         && state.pick_list.is_none()
         && state.dimension_drag.is_none()

@@ -222,7 +222,8 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   sketch plane again. When the camera moves under a resting mouse (a
   framing, Fit, a view cube turn, a sketch aligning, a wheel zoom) the
   hover is computed again where the pointer rests, once per camera change
-  and not while a button is down (`hover_camera`).
+  and not while a button is down (`hover_camera`), and so it is when a
+  menu or panel over the resting mouse goes away.
 - Box selection (`viewport/box_select.rs`, `docs/specs/ux-core.md`
   section 1.7): a press on empty space (nothing a click picks, no handle,
   not the view cube) held in place for 0.4 s (`gesture::BOX_HOLD`) shows a
