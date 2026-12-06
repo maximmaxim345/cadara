@@ -225,3 +225,35 @@ fn loading_refuses_a_newer_module_version() {
         Err(FromBytesError::Version(VersionError::Newer(_)))
     ));
 }
+
+#[test]
+fn loading_refuses_transaction_args_saved_as_an_array() {
+    let p = setup_project();
+    let json = format::decode(&p.project.to_bytes(&p.reg).unwrap()).unwrap();
+    let mut body: serde_json::Value = serde_json::from_slice(&json).unwrap();
+    let mut replaced = 0;
+    for entry in body["log"].as_array_mut().unwrap() {
+        let Some(changes) = entry["payload"].get_mut("Changes") else {
+            continue;
+        };
+        for change in changes.as_array_mut().unwrap() {
+            if let Some(transaction) = change.get_mut("Transaction") {
+                transaction["args"] = serde_json::json!([]);
+                replaced += 1;
+            }
+        }
+    }
+    assert!(replaced > 0);
+    let current = format::encode(&serde_json::to_vec(&body).unwrap());
+    for version in body["modules"].as_object_mut().unwrap().values_mut() {
+        *version = 0.into();
+    }
+    let migrated = format::encode(&serde_json::to_vec(&body).unwrap());
+
+    for bytes in [current, migrated] {
+        assert!(matches!(
+            Project::from_bytes(&bytes, &p.reg),
+            Err(FromBytesError::Json(_))
+        ));
+    }
+}

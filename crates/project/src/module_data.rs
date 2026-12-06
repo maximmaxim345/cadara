@@ -232,24 +232,6 @@ macro_rules! define_type_erased {
                         }
 
                         #[inline]
-                        fn visit_seq<V>(self, mut _seq: V) -> Result<[<Erased $d>], V::Error>
-                        where
-                            V: serde::de::SeqAccess<'de>,
-                        {
-                            // let uuid = seq
-                            //     .next_element()?
-                            //     .ok_or_else(|| serde::de::Error::invalid_length(0, &self))?;
-                            // let model = seq
-                            //     // .next_element_seed(ModuleSeed {
-                            //     //     registry: self.registry,
-                            //     // })?
-                            //     .next_element()?
-                            //     .ok_or_else(|| serde::de::Error::invalid_length(1, &self))?;
-                            // Ok(ErasedDataModel { uuid, model })
-                            todo!("sequential deserialization is not supported yet")
-                        }
-
-                        #[inline]
                         fn visit_map<V>(self, mut map: V) -> Result<[<Erased $d>], V::Error>
                         where
                             V: serde::de::MapAccess<'de>,
