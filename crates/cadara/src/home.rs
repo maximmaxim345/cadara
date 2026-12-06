@@ -710,14 +710,18 @@ impl App {
 
     /// Drops the pages of the project at `path` from the back and forward history.
     fn forget_project_pages(&mut self, path: &Path) {
+        self.forget_pages(|view| matches!(view, HomeView::Project { path: p, .. } if p == path));
+    }
+
+    /// Drops the `gone` pages from the back and forward history.
+    fn forget_pages(&mut self, gone: impl Fn(&HomeView) -> bool) {
         let position = self.home.position;
         let mut kept: Vec<HomeView> = Vec::new();
         for (index, view) in std::mem::take(&mut self.home.history)
             .into_iter()
             .enumerate()
         {
-            let gone = matches!(&view, HomeView::Project { path: p, .. } if p == path);
-            if !gone && kept.last() != Some(&view) {
+            if !gone(&view) && kept.last() != Some(&view) {
                 kept.push(view);
             }
             if index == position {
@@ -781,6 +785,11 @@ impl App {
 
     /// Moves open tabs, autosaves and pages of the project at `from` along to `to`.
     fn follow_project_move(&mut self, from: &Path, to: &Path) {
+        self.follow_project_paths(from, to);
+        self.rescan();
+    }
+
+    fn follow_project_paths(&mut self, from: &Path, to: &Path) {
         let to = to.to_path_buf();
         self.home.hovered_project = None;
         if self.project_path() == Some(from) {
@@ -813,7 +822,6 @@ impl App {
                 }
             }
         }
-        self.rescan();
     }
 
     /// The Projects tab: tab strip, navigation header, and the page.
