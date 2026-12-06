@@ -635,7 +635,7 @@ fn click_stored(pattern: &mut SketchPattern, sketch: &mut Sketch, p: Point2D) {
 }
 
 #[test]
-fn dropping_a_half_keeps_the_other_half_whole_where_a_copy_crosses_it() {
+fn a_click_on_a_piece_a_copy_cuts_off_drops_the_whole_half() {
     let mut sketch = split_rectangle(-5.0);
     let mut pattern = SketchPattern {
         sources: Vec::new(),
@@ -646,11 +646,8 @@ fn dropping_a_half_keeps_the_other_half_whole_where_a_copy_crosses_it() {
             spread: AngleSpread::Total,
         },
     };
-    let (left, right) = (Point2D::new(-3.0, 5.0), Point2D::new(12.0, 5.0));
-    click_stored(&mut pattern, &mut sketch, right);
-    click_stored(&mut pattern, &mut sketch, left);
-    click_stored(&mut pattern, &mut sketch, right);
-    let mut sources = pattern.sources.clone();
-    sources.sort_unstable();
-    assert_eq!(sources, [11, 13, 14, 15].map(id));
+    click_stored(&mut pattern, &mut sketch, Point2D::new(-3.0, 5.0));
+    // The copies of the bottom and the middle line cut this corner off the middle line.
+    click_stored(&mut pattern, &mut sketch, Point2D::new(-3.0, 7.0));
+    assert_eq!(pattern.sources, Vec::<Uuid>::new());
 }
