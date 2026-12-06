@@ -201,6 +201,10 @@ pub struct PlaneFrame {
     pub origin_hint: [f64; 3],
     /// Sketch X direction on faces facing straight up or down, repaired by projection.
     pub x_hint: [f64; 3],
+    /// Reads the face's normal out of the material, which planes picked before it read from
+    /// the face's plane axis, into the material on some revolved, mirrored and chamfered faces.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub oriented: bool,
 }
 
 impl PlaneFrame {
@@ -209,6 +213,7 @@ impl PlaneFrame {
         Self {
             origin_hint,
             x_hint,
+            oriented: true,
         }
     }
 }
@@ -220,6 +225,7 @@ impl Hash for PlaneFrame {
         for v in self.origin_hint.iter().chain(&self.x_hint) {
             v.to_bits().hash(state);
         }
+        self.oriented.hash(state);
     }
 }
 

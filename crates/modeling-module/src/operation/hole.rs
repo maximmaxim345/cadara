@@ -149,6 +149,17 @@ impl Hole {
         }
     }
 
+    /// Makes a hole saved before [`Drill::oriented`] drill into the body once its face, framed
+    /// `from` as saved, is picked again and framed `to` by its face normal.
+    pub fn orient(&mut self, from: &ResolvedFrame, to: &ResolvedFrame) {
+        if let Some(drill) = &mut self.drill {
+            if !drill.oriented && from.normal.dot(&to.normal) < 0.0 {
+                drill.flipped = false;
+            }
+            drill.oriented = true;
+        }
+    }
+
     /// Whether the hole has a center to drill at.
     #[must_use]
     pub fn is_placed(&self) -> bool {

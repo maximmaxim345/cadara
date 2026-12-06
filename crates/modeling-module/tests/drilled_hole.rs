@@ -6,7 +6,7 @@ use modeling_module::operation::hole::{
     Drill, EdgeDistance, Hole, HoleChange, HoleKind, HoleTip, SketchPoints,
 };
 use modeling_module::operation::sketch::{
-    Plane, PlaneFrame, Point2D, SketchChange, SketchPlane, SketchPoint,
+    Plane, PlaneFrame, Point2D, Sketch, SketchChange, SketchPlane, SketchPoint,
 };
 use modeling_module::operation::{ModelingChange, ModelingOperation, Operation};
 use modeling_module::persistent_data::{BuiltModel, ModelingTransaction, PersistentData, Step};
@@ -802,39 +802,150 @@ fn a_previewed_hole_failing_its_sizes_keeps_its_drag_handles() {
     assert!(!preview.number_handles.is_empty());
 }
 
-/// The volume a 2 wide, 3 deep flat hole at the center of the bottle's bottom removes with `drill`.
-fn bottom_hole_removes(drill: Drill) -> f64 {
-    let mut pd = common::bottle(SKETCH, EXTRUDE);
-    let before = pd.build().shape.mass();
-    let hole = Hole {
-        plane: face_plane(&pd, [0.0, 0.0, 0.0]),
+/// A 2 wide, 3 deep hole at the center of the bottle's bottom, its face framed by `frame_hint`.
+fn bottom_hole(pd: &PersistentData, frame_hint: PlaneFrame, drill: Drill) -> Hole {
+    Hole {
+        plane: SketchPlane::Face {
+            reference: Box::new(face_at(pd, [0.0, 0.0, 0.0])),
+            frame_hint,
+        },
         centers: vec![Point2D::new(0.0, 0.0)],
         extent: ExtrudeExtent::Blind { depth: 3.0 },
         drill: Some(drill),
         ..Hole::new(2.0)
-    };
+    }
+}
+
+const fn flat(flipped: bool, oriented: bool) -> Drill {
+    Drill {
+        tip: HoleTip::Flat,
+        flipped,
+        oriented,
+    }
+}
+
+/// The volume `hole` removes from the bottle.
+fn removed_from_bottle(mut pd: PersistentData, hole: Hole) -> f64 {
+    let before = pd.build().shape.mass();
     add(&mut pd, HOLE, ModelingOperation::Hole(hole));
     let built = pd.build();
     assert!(built.errors.is_empty(), "{:?}", built.errors);
     before - built.shape.mass()
 }
 
+fn saved_bottom_frame() -> PlaneFrame {
+    PlaneFrame {
+        oriented: false,
+        ..PlaneFrame::new([0.0; 3], [1.0, 0.0, 0.0])
+    }
+}
+
 #[test]
 fn a_new_hole_on_a_revolved_bottom_drills_into_the_body() {
+    let pd = common::bottle(SKETCH, EXTRUDE);
     let drill = Hole::new(2.0).drill.expect("a new hole drills");
-    let removed = bottom_hole_removes(Drill {
-        tip: HoleTip::Flat,
-        ..drill
-    });
+    let hole = bottom_hole(
+        &pd,
+        PlaneFrame::new([0.0; 3], [1.0, 0.0, 0.0]),
+        Drill {
+            tip: HoleTip::Flat,
+            ..drill
+        },
+    );
+    let removed = removed_from_bottle(pd, hole);
     assert!(close(removed, PI * 3.0), "{removed}");
 }
 
 #[test]
 fn a_saved_flipped_hole_on_a_revolved_bottom_still_drills_into_the_body() {
-    let removed = bottom_hole_removes(Drill {
-        tip: HoleTip::Flat,
-        flipped: true,
-        oriented: false,
-    });
+    let pd = common::bottle(SKETCH, EXTRUDE);
+    let hole = bottom_hole(&pd, saved_bottom_frame(), flat(true, false));
+    let removed = removed_from_bottle(pd, hole);
     assert!(close(removed, PI * 3.0), "{removed}");
+}
+
+#[test]
+fn a_hole_saved_oriented_on_a_revolved_bottom_builds_and_saves_as_before() {
+    let pd = common::bottle(SKETCH, EXTRUDE);
+    let hole = bottom_hole(&pd, saved_bottom_frame(), flat(false, true));
+    let saved = serde_json::to_string(&ModelingOperation::Hole(hole.clone())).unwrap();
+    assert!(saved.contains(r#""oriented":true"#), "{saved}");
+    assert_eq!(
+        serde_json::from_str::<ModelingOperation>(&saved).unwrap(),
+        ModelingOperation::Hole(hole.clone())
+    );
+    let removed = removed_from_bottle(pd, hole);
+    assert!(close(removed, PI * 3.0), "{removed}");
+}
+
+#[test]
+fn a_new_hole_on_a_saved_sketch_on_a_revolved_bottom_drills_into_the_body() {
+    const SKETCH_2: u128 = 5;
+    const POINT: u128 = 500;
+    let mut pd = common::bottle(SKETCH, EXTRUDE);
+    let sketch = Sketch {
+        plane: SketchPlane::Face {
+            reference: Box::new(face_at(&pd, [0.0, 0.0, 0.0])),
+            frame_hint: saved_bottom_frame(),
+        },
+        points: vec![(
+            Uuid::from_u128(POINT),
+            SketchPoint {
+                pos: Point2D::new(0.0, 0.0),
+                fixed: false,
+            },
+        )]
+        .into_iter()
+        .collect(),
+        ..Sketch::default()
+    };
+    add(&mut pd, SKETCH_2, ModelingOperation::Sketch(sketch));
+    let drill = Hole::new(2.0).drill.expect("a new hole drills");
+    let hole = Hole {
+        points: Some(SketchPoints {
+            sketch: Uuid::from_u128(SKETCH_2),
+            points: vec![Uuid::from_u128(POINT)],
+        }),
+        extent: ExtrudeExtent::Blind { depth: 3.0 },
+        drill: Some(Drill {
+            tip: HoleTip::Flat,
+            ..drill
+        }),
+        ..Hole::new(2.0)
+    };
+    let removed = removed_from_bottle(pd, hole);
+    assert!(close(removed, PI * 3.0), "{removed}");
+}
+
+#[test]
+fn a_saved_hole_picked_again_on_its_face_drills_into_the_body() {
+    let pd = common::bottle(SKETCH, EXTRUDE);
+    let built = pd.build();
+    let frame = |hole: &Hole| {
+        let SketchPlane::Face {
+            reference,
+            frame_hint,
+        } = &hole.plane
+        else {
+            unreachable!("the hole sits on the bottom face")
+        };
+        built
+            .face_frame(reference, frame_hint)
+            .expect("the bottom is flat")
+    };
+    for (saved, expected) in [
+        (flat(false, false), PI * 3.0),
+        (flat(true, false), PI * 3.0),
+        (flat(false, true), PI * 3.0),
+        (flat(true, true), 0.0),
+    ] {
+        let mut hole = bottom_hole(&pd, saved_bottom_frame(), saved);
+        let before = frame(&hole);
+        if let SketchPlane::Face { frame_hint, .. } = &mut hole.plane {
+            *frame_hint = PlaneFrame::new([0.0; 3], [1.0, 0.0, 0.0]);
+        }
+        hole.orient(&before, &frame(&hole));
+        let removed = removed_from_bottle(pd.clone(), hole);
+        assert!(close(removed, expected), "{saved:?} removes {removed}");
+    }
 }

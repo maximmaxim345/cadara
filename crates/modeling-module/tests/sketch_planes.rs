@@ -401,3 +401,74 @@ fn empty_sketch_still_resolves_its_frame() {
         .expect("the empty sketch has a resolved frame");
     assert_eq!(frame.normal, nalgebra::Vector3::x());
 }
+
+/// A 4 x 4 square sketched on the bottom of [`common::bottle`] around its center, framed by
+/// `frame_hint`, extruded 5 with its mode left to the depth, and the model built from it.
+fn boss_on_bottle_bottom(frame_hint: PlaneFrame) -> (PersistentData, TopoRef) {
+    let mut pd = common::bottle(1, 2);
+    let built = pd.build();
+    let bottom = built
+        .shape
+        .faces()
+        .map(|f| Shape::from_face(&f))
+        .find(|f| NameRegistry::fingerprint(f).centroid[2].abs() < 1e-9)
+        .expect("the bottle has a flat bottom");
+    let reference = built
+        .names
+        .reference(&bottom, &built.shape)
+        .expect("every face is named");
+    let plane = SketchPlane::Face {
+        reference: Box::new(reference.clone()),
+        frame_hint,
+    };
+    add(
+        &mut pd,
+        SKETCH1,
+        ModelingOperation::Sketch(square(plane, -2.0, -2.0, 4.0, 10)),
+    );
+    add(
+        &mut pd,
+        EXTRUDE1,
+        ModelingOperation::Extrude(Extrude {
+            sketch_id: Uuid::from_u128(SKETCH1),
+            extent: ExtrudeExtent::Blind { depth: 5.0 },
+            picked_mode: None,
+            regions: RegionSelection::All,
+            faces: Vec::new(),
+        }),
+    );
+    (pd, reference)
+}
+
+#[test]
+fn a_sketch_on_a_revolved_bottom_extrudes_out_of_the_part() {
+    let before = common::bottle(1, 2).build().shape.mass();
+    let hint = PlaneFrame::new([0.0; 3], [1.0, 0.0, 0.0]);
+    let (pd, bottom) = boss_on_bottle_bottom(hint.clone());
+    let built = pd.build();
+    let frame = built
+        .face_frame(&bottom, &hint)
+        .expect("the bottom is flat");
+    assert!((frame.normal.z + 1.0).abs() < 1e-9, "{:?}", frame.normal);
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    assert!(built.warnings.is_empty(), "{:?}", built.warnings);
+    let added = built.shape.mass() - before;
+    assert!((added - 80.0).abs() < 1e-6, "{added}");
+}
+
+#[test]
+fn a_saved_sketch_on_a_revolved_bottom_builds_as_saved() {
+    let before = common::bottle(1, 2).build().shape.mass();
+    let hint = PlaneFrame {
+        oriented: false,
+        ..PlaneFrame::new([0.0; 3], [1.0, 0.0, 0.0])
+    };
+    let (pd, bottom) = boss_on_bottle_bottom(hint.clone());
+    let built = pd.build();
+    let frame = built
+        .face_frame(&bottom, &hint)
+        .expect("the bottom is flat");
+    assert!((frame.normal.z - 1.0).abs() < 1e-9, "{:?}", frame.normal);
+    assert_eq!(built.warnings.len(), 1, "{:?}", built.warnings);
+    assert!((built.shape.mass() - before).abs() < 1e-6);
+}

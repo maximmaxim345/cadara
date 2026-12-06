@@ -1455,6 +1455,16 @@ fn read_centers(hole: &mut Hole, state: &mut ModelingViewportState, context: &Re
                     &hole.plane,
                     SketchPlane::Face { reference: old, .. } if old.name == reference.name
                 );
+            let before = match &hole.plane {
+                SketchPlane::Face {
+                    reference: old,
+                    frame_hint,
+                } if same_face => (context.face_frame)(old, frame_hint),
+                _ => None,
+            };
+            if let Some(before) = before {
+                hole.orient(&before, &frame);
+            }
             hole.references = if same_face {
                 hole.references
                     .iter()
