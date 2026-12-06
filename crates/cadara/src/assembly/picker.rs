@@ -178,6 +178,8 @@ impl AssemblyWorkspace {
     ) -> Option<iced::Element<'a, Message>> {
         use iced::widget::{column, container, row, scrollable, space, text};
         let picker = self.picker.as_ref()?;
+        // Windows that show dialogs as sheets have no room beside the list for the preview.
+        let narrow = !matches!(cx.layout.dialog, workspace::DialogPlace::Float { .. });
         let project = crate::home::project_name(cx.path);
         let mut rows = Vec::new();
         let filter = picker.filter.to_lowercase();
@@ -226,20 +228,21 @@ impl AssemblyWorkspace {
                 .on_input(|t| Message::Picker(PickerMessage::Filter(t)))
                 .on_submit(submit),
         )
-        .width(220);
+        .width(if narrow {
+            iced::Length::Fill
+        } else {
+            iced::Length::Fixed(220.0)
+        });
         let body = column![
-            row![
-                text(if grouped { String::new() } else { project }).size(icara::theme::TEXT_BODY),
-                space().width(iced::Length::Fill),
-                filter
-            ]
-            .align_y(iced::Alignment::Center),
-            row![
-                scrollable(column(rows).spacing(2))
-                    .height(320)
-                    .width(iced::Length::Fill),
-                container(preview).width(240).center_x(240),
-            ]
+            row![text(if grouped { String::new() } else { project }).size(icara::theme::TEXT_BODY)]
+                .push((!narrow).then(|| space().width(iced::Length::Fill)))
+                .push(filter)
+                .spacing(12)
+                .align_y(iced::Alignment::Center),
+            row![scrollable(column(rows).spacing(2))
+                .height(320)
+                .width(iced::Length::Fill)]
+            .push((!narrow).then(|| container(preview).width(240).center_x(240)))
             .spacing(12),
             icara::dialog_footer(
                 ("Cancel", Some(Message::Picker(PickerMessage::Close))),
@@ -253,9 +256,14 @@ impl AssemblyWorkspace {
         ]
         .spacing(10);
         Some(
-            container(icara::shield(icara::panel("Insert", body).width(720)))
-                .center(iced::Length::Fill)
-                .into(),
+            container(icara::shield(
+                icara::panel("Insert", body)
+                    .width(iced::Length::Fill)
+                    .max_width(720),
+            ))
+            .center(iced::Length::Fill)
+            .padding(16)
+            .into(),
         )
     }
 

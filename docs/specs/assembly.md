@@ -61,7 +61,9 @@ Path A, Insert dialog (toolbar Assemble > `Insert`, shortcut I):
    inserted into itself". Documents that already insert this one are greyed
    with "Crankshaft already uses this document".
 3. Single click selects a row and shows a larger preview on the right side of
-   the dialog. Double-click, Enter, or `Insert` places it (step 5). A
+   the dialog, except on Compact and Phone, where the dialog takes the
+   window's width and the list all of it. Double-click, Enter, or `Insert`
+   places it (step 5). A
    document with several parts can be expanded to pick one part, or inserted
    whole.
 4. Drag a row out of the dialog into the viewport: goes to Path B step 2.
