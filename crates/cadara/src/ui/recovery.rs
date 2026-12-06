@@ -105,7 +105,13 @@ pub fn decode(
     let json = project::format::decode(bytes)?;
     let header: Header = serde_json::from_slice(&json)?;
     registry.check_versions(&header.modules)?;
-    Ok(serde_json::from_slice::<Body>(&json)?.drafts)
+    let mut drafts = serde_json::from_slice::<Body>(&json)?.drafts;
+    for kept in &mut drafts {
+        if let Some(&from) = header.modules.get(&kept.module) {
+            registry.migrate_draft(kept.module, from, &mut kept.draft);
+        }
+    }
+    Ok(drafts)
 }
 
 /// Writes the recovery file of the project folder `project`, removing it when no draft is open.
