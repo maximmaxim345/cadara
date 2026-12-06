@@ -9,7 +9,7 @@ use iced::{Background, Border, Element, Length};
 use std::borrow::Cow;
 
 /// The widest note a field's line keeps room for beside its box.
-const NOTE_ROOM: &str = "= 000.00 mm";
+const NOTE_ROOM: &str = "= -0000.00 mm";
 
 /// Whether a field keeps the line under its box for a note while none shows.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -205,7 +205,9 @@ impl<'a, Message: Clone + 'a> From<ValueField<'a, Message>> for Element<'a, Mess
         });
         let label_width = crate::text_width(field.label, TEXT_SMALL);
         let reserve = if field.note_line == NoteLine::Kept && field.error.is_none() {
-            crate::density::line(TEXT_CAPTION)
+            text::LineHeight::default()
+                .to_absolute(TEXT_CAPTION.into())
+                .0
         } else {
             0.0
         };
