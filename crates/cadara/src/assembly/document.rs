@@ -368,8 +368,19 @@ impl AssemblyWorkspace {
         }
         let before = Self::assembly(&cx.read()).clone();
         let view_before = cx.view.clone();
+        let placed = self.built(&cx.read()).map(|built| {
+            built
+                .model
+                .occurrences
+                .iter()
+                .map(|o| (o.id, o.placement))
+                .collect()
+        });
         cx.step_history(redo);
         let after = Self::assembly(&cx.read());
+        if *after != before {
+            self.history_fit = placed;
+        }
         let instances = |view: &ProjectView, assembly: &Assembly| -> Vec<_> {
             let all = assembly.instances();
             all.iter()

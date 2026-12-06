@@ -16,7 +16,7 @@ use assembly_module::AssemblyModule;
 use modeling_module::occurrence::isometry;
 use modeling_module::placement::Placement;
 use modeling_workspace::viewport::manipulator::{Manipulator, Moved};
-use modeling_workspace::viewport::state::ModelingViewportState;
+use modeling_workspace::viewport::state::{FitIfCovered, ModelingViewportState};
 use nalgebra::Vector3;
 use project::{ChangeBuilder, DataId, ProjectView};
 use std::sync::Arc;
@@ -821,6 +821,7 @@ impl AssemblyWorkspace {
                 );
             }
         }
+        self.frame_history_step(cx);
         self.sync_field(cx);
         self.sync_joint_draft(cx);
         self.sync_manipulator(&cx.read());
@@ -857,6 +858,48 @@ impl AssemblyWorkspace {
             self.renaming = None;
         }
         self.selected_joint = self.selected_joint(&cx.read());
+    }
+
+    /// Once an undo or redo built, brings the parts it placed elsewhere into view when they lie under a panel, the suggestion bar or out of the view.
+    fn frame_history_step(&mut self, cx: &Cx<'_>) {
+        if self.history_fit.is_none() {
+            return;
+        }
+        let read = cx.read();
+        if Self::draft(&read).is_some() {
+            self.history_fit = None;
+            return;
+        }
+        let Some(built) = self.built(&read) else {
+            return;
+        };
+        if self.cache.building(self.data) {
+            return;
+        }
+        let Some(placed) = self.history_fit.take() else {
+            return;
+        };
+        let moved: Vec<glam::Vec3> = built
+            .model
+            .occurrences
+            .iter()
+            .filter(|o| o.shown && !placed.contains(&(o.id, o.placement)))
+            .flat_map(|o| {
+                crate::assembly::joints::box_corners(o, occara::shape::Shape::bounding_box)
+            })
+            .collect();
+        if moved.is_empty() {
+            return;
+        }
+        let fit = FitIfCovered {
+            covers: crate::view_frame::idle_covers(cx.viewport, &cx.layout, self.bar_shown(&read)),
+            pan_first: true,
+            focus: moved,
+            ..FitIfCovered::default()
+        };
+        cx.viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.fit_if_covered = Some(fit));
     }
 
     /// Lets the framing of a new Insert draft also bring its part into the view, zooming out

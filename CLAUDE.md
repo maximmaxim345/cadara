@@ -326,6 +326,9 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   view: it pans the scene into the free area when it fits there, frames
   it at a zoom framing chose, else pans the moved part in, and keeps a
   close-up the moved part doesn't fit (`view_frame::request_moved_fit`).
+  An Assembly undo or redo that puts parts elsewhere moves the view the
+  same way for those parts, the suggestion bar counted, once they build
+  (`AssemblyWorkspace::history_fit`).
   A dialog that closes
   (`view_frame::DialogFrame`) pans the scene out from under the panels
   and the suggestion bar coming back (`view_frame::idle_covers`) at the

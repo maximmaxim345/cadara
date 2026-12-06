@@ -92,6 +92,8 @@ pub struct AssemblyWorkspace {
     handle_draft: Option<Uuid>,
     /// The joint draft just got both snaps, so the view keeps the parts it joins in view once it shows them.
     joined_fit: bool,
+    /// Where the parts were placed before an undo or redo, so the view brings the parts it placed elsewhere into view once they build.
+    history_fit: Option<Vec<(Uuid, nalgebra::Isometry3<f64>)>>,
 }
 
 impl AssemblyWorkspace {
@@ -122,6 +124,7 @@ impl AssemblyWorkspace {
             dialog_frame: crate::view_frame::DialogFrame::default(),
             dialog_height: 0.0,
             joined_fit: false,
+            history_fit: None,
             handle_draft: None,
         }
     }
