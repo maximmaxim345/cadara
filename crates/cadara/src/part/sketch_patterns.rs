@@ -357,8 +357,11 @@ impl PartWorkspace {
         self.start_pattern_dialog(cx, Uuid::new_v4(), pattern, layouts, Some(field));
     }
 
-    fn edit_pattern(&mut self, cx: &mut Cx<'_>, id: Uuid) {
-        if Self::pattern_draft(&cx.read()).is_some() || Self::fillet_draft(&cx.read()).is_some() {
+    pub(super) fn edit_pattern(&mut self, cx: &mut Cx<'_>, id: Uuid) {
+        if Self::pattern_draft(&cx.read()).is_some()
+            || Self::fillet_draft(&cx.read()).is_some()
+            || Self::polygon_draft(&cx.read()).is_some()
+        {
             return;
         }
         let Some((_, sketch)) =
@@ -374,6 +377,9 @@ impl PartWorkspace {
             layouts[at] = pattern.kind.clone();
         }
         self.selected_constraint = None;
+        cx.viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.sketch_selection.clear());
         self.start_pattern_dialog(cx, id, pattern, layouts, None);
     }
 

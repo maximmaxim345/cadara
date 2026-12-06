@@ -2,7 +2,7 @@ mod common;
 use common::shown;
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::sketch::{
-    Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
+    OwnedShape, Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
 };
 use modeling_module::operation::{ModelingChange, ModelingOperation};
 use modeling_module::persistent_data::{BuiltModel, Create, ModelingTransaction, PersistentData};
@@ -2803,5 +2803,5 @@ fn a_double_click_on_a_polygon_opens_it_in_a_reopened_sketch() {
         state = send(&state, press.clone());
         state = send(&state, release.clone());
     }
-    assert_eq!(state.open_polygon, Some(polygon));
+    assert_eq!(state.open_shape, Some(OwnedShape::Polygon(polygon)));
 }

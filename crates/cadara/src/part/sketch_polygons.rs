@@ -141,7 +141,7 @@ impl PartWorkspace {
         }
     }
 
-    fn edit_polygon(cx: &mut Cx<'_>, id: Uuid) {
+    pub(super) fn edit_polygon(cx: &mut Cx<'_>, id: Uuid) {
         if Self::polygon_draft(&cx.read()).is_some()
             || Self::pattern_draft(&cx.read()).is_some()
             || Self::fillet_draft(&cx.read()).is_some()
@@ -365,16 +365,8 @@ impl PartWorkspace {
         });
     }
 
-    /// Opens the polygon a double tap in the view asked for, and shows the open one's geometry. Runs after every message.
+    /// Shows the open polygon's geometry, closing the dialog once its sketch is left. Runs after every message.
     fn sync_polygon_dialog(cx: &mut Cx<'_>) {
-        let open = cx
-            .viewport
-            .state
-            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.open_polygon.take())
-            .flatten();
-        if let Some(id) = open {
-            Self::edit_polygon(cx, id);
-        }
         if Self::polygon_draft(&cx.read()).is_some()
             && Self::session(&cx.read())
                 .active_sketch

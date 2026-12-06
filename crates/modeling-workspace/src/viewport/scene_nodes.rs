@@ -390,7 +390,7 @@ pub fn run(
             && (in_sketch_mode || state.pick_mode != PickMode::Normal)
         {
             gesture.kind = GestureKind::Tap;
-            let polygon = active_sketch
+            let shape = active_sketch
                 .as_ref()
                 .filter(|_| {
                     tool == SketchTool::Select
@@ -399,10 +399,10 @@ pub fn run(
                 .zip(state.sketch_hover)
                 .and_then(|((_, sketch, _), pick)| {
                     let (SketchPick::Point(id) | SketchPick::Entity(id)) = pick;
-                    sketch.polygon_of(id)
+                    sketch.shape_owning(id)
                 });
-            if let Some((polygon, _)) = polygon {
-                state.open_polygon = Some(polygon);
+            if shape.is_some() {
+                state.open_shape = shape;
                 continue;
             }
         }

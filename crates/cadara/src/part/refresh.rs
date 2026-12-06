@@ -6,7 +6,7 @@ use crate::part::selection::PickField;
 use crate::part::sketch_patterns::PatternField;
 use crate::part::{Cx, Message, PartWorkspace, ViewCx};
 use modeling_module::body::PartId;
-use modeling_module::operation::sketch::{Sketch, SketchChange, SketchEntity};
+use modeling_module::operation::sketch::{OwnedShape, Sketch, SketchChange, SketchEntity};
 use modeling_module::operation::sketch_edit;
 use modeling_module::session_data::{SessionChange, SketchTool};
 use modeling_workspace::viewport::state::ModelingViewportState;
@@ -24,6 +24,21 @@ impl PartWorkspace {
         id.map_or_else(iced::Task::none, |id| {
             self.update_tree(cx, &StepMessage::EditStep(id))
         })
+    }
+
+    /// Opens the dialog of the polygon, fillet or pattern a double tap in sketch mode asked for.
+    fn open_tapped_shape(&mut self, cx: &mut Cx<'_>) {
+        let shape = cx
+            .viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.open_shape.take())
+            .flatten();
+        match shape {
+            Some(OwnedShape::Polygon(id)) => Self::edit_polygon(cx, id),
+            Some(OwnedShape::Fillet(id)) => self.edit_fillet(cx, id),
+            Some(OwnedShape::Pattern(id)) => self.edit_pattern(cx, id),
+            None => {}
+        }
     }
 
     /// Selects the Parts row of the body the pick list chose.
@@ -136,6 +151,7 @@ impl PartWorkspace {
             self.seen_sketch_clicks = clicks;
             self.selected_constraint = None;
         }
+        self.open_tapped_shape(cx);
         self.catch_up_polygons(cx, &drained, clicked);
         self.sync_ruler_edit(cx, clicked);
         let mut placement = self.apply_dimension_placement(cx);

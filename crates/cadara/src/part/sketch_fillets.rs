@@ -402,7 +402,7 @@ impl PartWorkspace {
         self.start_fillet_dialog(cx, Uuid::new_v4(), dialog, false);
     }
 
-    fn edit_fillet(&mut self, cx: &mut Cx<'_>, id: Uuid) {
+    pub(super) fn edit_fillet(&mut self, cx: &mut Cx<'_>, id: Uuid) {
         if Self::fillet_draft(&cx.read()).is_some()
             || Self::pattern_draft(&cx.read()).is_some()
             || Self::polygon_draft(&cx.read()).is_some()

@@ -7,7 +7,7 @@ use super::point_drag::PointDrag;
 use super::sketch_mode::{closest_on_entity, Cursor, SketchPick, ToolState};
 use assembly_module::joint::Snap;
 use modeling_module::operation::sketch::{
-    Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity,
+    OwnedShape, Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity,
 };
 use modeling_module::persistent_data::{BuiltModel, StepError, StepWarning};
 use modeling_module::persistent_user_data::SavedView;
@@ -418,8 +418,8 @@ pub struct ModelingViewportState {
     pub pick_list_at: Option<iced::Point>,
     /// The step a double tap outside sketch mode asks the application to open.
     pub open_step: Option<Uuid>,
-    /// The polygon a double tap in sketch mode asks the application to open.
-    pub open_polygon: Option<Uuid>,
+    /// The polygon, fillet or pattern a double tap in sketch mode asks the application to open.
+    pub open_shape: Option<OwnedShape>,
     /// A face whose body the pick list chose, for the application to select.
     pub body_picked: Option<TopoName>,
     /// The sketch plane points under a drawing finger and of the point it places above it.
