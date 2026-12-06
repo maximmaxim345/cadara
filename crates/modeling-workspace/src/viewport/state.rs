@@ -409,6 +409,8 @@ pub struct ModelingViewportState {
     pub orthographic: bool,
     /// The view shown when the active sketch opened and whether it was orthographic on screen.
     pub view_before_sketch: Option<(SavedView, bool)>,
+    /// The saved view a document opened with and the view it showed for it, saved again in its place until the user moves the camera.
+    pub restored: Option<(SavedView, SavedView)>,
     /// Whether the workspace shows a pick list for held presses, set by the application.
     pub pick_list_offered: bool,
     pub pick_list: Option<super::pick_list::PickList>,
@@ -885,10 +887,20 @@ impl ModelingViewportState {
     /// The camera to save for the user, in sketch mode the view from before the sketch.
     #[must_use]
     pub fn saved_view(&self) -> SavedView {
-        match (self.last_active_sketch, self.view_before_sketch) {
-            (Some(_), Some((view, _))) => view,
-            _ => view_of(&self.camera, self.orthographic, self.view_size),
+        if let (Some(_), Some((view, _))) = (self.last_active_sketch, self.view_before_sketch) {
+            return view;
         }
+        let view = self.view_of(&self.camera);
+        match self.restored {
+            Some((stored, shown)) if shown.same_as(&view) => stored,
+            _ => view,
+        }
+    }
+
+    /// `camera` as a view to save.
+    #[must_use]
+    pub fn view_of(&self, camera: &Camera) -> SavedView {
+        view_of(camera, self.orthographic, self.view_size)
     }
 
     /// The view a document without a saved view opens with: the scene framed from the default direction.
@@ -903,15 +915,33 @@ impl ModelingViewportState {
         view_of(&camera, self.orthographic, self.view_size)
     }
 
-    /// Shows `view` in place of framing the first body, in sketch mode once the sketch ends.
-    pub fn restore_view(&mut self, view: &SavedView) {
+    /// Shows `view` in place of framing the first body, in sketch mode once the sketch ends,
+    /// zoomed out so a narrower view than it was saved in shows as much. Returns whether
+    /// the view shown is narrower or shorter than the one it was saved in.
+    pub fn restore_view(&mut self, view: &SavedView) -> bool {
         self.orthographic = view.orthographic;
         self.had_body = true;
         if self.last_active_sketch.is_some() {
             self.view_before_sketch = Some((*view, view.orthographic));
-            return;
+            return false;
         }
-        self.show_view(view);
+        let size = self.view_size;
+        let Some([width, height]) = view
+            .window
+            .filter(|_| size.width > 0.0 && size.height > 0.0)
+        else {
+            self.show_view(view);
+            self.restored = None;
+            return false;
+        };
+        // The view keeps its height in the world, so only a narrower shape needs more of it.
+        let scale = ((width / height) / (size.width / size.height)).max(1.0);
+        self.show_view(&SavedView {
+            distance: view.distance * scale,
+            ..*view
+        });
+        self.restored = Some((*view, self.view_of(&self.camera)));
+        size.width + WINDOW_SLACK_PX < width || size.height + WINDOW_SLACK_PX < height
     }
 
     /// Keeps the view on screen to show again when the sketch ends.
@@ -1011,6 +1041,9 @@ impl ModelingViewportState {
         })
     }
 }
+
+/// How much smaller a view may be than the one a view was saved in and still count as the same size.
+const WINDOW_SLACK_PX: f32 = 0.5;
 
 /// Millimeters the shorter side of the free area spans in an empty sketch, at least and at most.
 const EMPTY_SKETCH_SPAN: (f32, f32) = (100.0, 200.0);

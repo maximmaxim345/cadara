@@ -317,6 +317,62 @@ fn a_saved_view_keeps_its_window_and_one_saved_without_reads_and_saves_back_alik
 }
 
 #[test]
+fn a_view_opened_in_a_narrower_window_shows_what_it_showed_and_saves_back_as_stored() {
+    let scene = (Vec3::new(-60.0, -40.0, 0.0), Vec3::new(60.0, 40.0, 8.0));
+    let (wide, phone) = (
+        iced::Size::new(1600.0, 1000.0),
+        iced::Size::new(390.0, 844.0),
+    );
+    let state = |size: iced::Size| {
+        let mut state = ModelingViewportState::default();
+        state.camera.set_aspect(size.width, size.height);
+        state.view_size = size;
+        state.scene_bounds = Some(scene);
+        state
+    };
+    let visible = |state: &ModelingViewportState| {
+        let height = state.camera.view_height();
+        (height * state.camera.aspect, height)
+    };
+
+    let mut saved = state(wide);
+    saved.fit_all();
+    let whole = saved.saved_view();
+    let mut opened = state(phone);
+    assert!(opened.restore_view(&whole));
+    let screen = iced::Rectangle::new(iced::Point::ORIGIN, phone);
+    for corner in [
+        scene.0,
+        scene.1,
+        Vec3::new(-60.0, 40.0, 8.0),
+        Vec3::new(60.0, -40.0, 0.0),
+    ] {
+        let at = opened
+            .camera
+            .world_to_screen([corner.x.into(), corner.y.into(), corner.z.into()], screen)
+            .expect("the corner is in front of the camera");
+        assert!(screen.contains(at), "{corner} shows at {at:?}");
+    }
+
+    let target = saved.camera.target;
+    saved.camera.zoom_at(0.1, target);
+    let close = saved.saved_view();
+    let mut opened = state(phone);
+    opened.restore_view(&close);
+    let ((width, height), (was_width, was_height)) = (visible(&opened), visible(&saved));
+    assert!(width >= was_width * 0.999 && height >= was_height * 0.999);
+    assert!(
+        width < scene.1.x - scene.0.x,
+        "the close-up shows the whole scene"
+    );
+    let kept = opened.saved_view();
+    assert!(
+        kept.same_as(&close) && kept.window == close.window,
+        "{kept:?}"
+    );
+}
+
+#[test]
 fn projection_toggle_keeps_the_target_size_and_round_trips() {
     let mut state = ModelingViewportState::default();
     state.camera.set_aspect(bounds().width, bounds().height);

@@ -285,10 +285,12 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
 - Leaving a document tab (switching, closing it, quitting) saves its camera
   and chosen projection for the user, outside undo, in sketch mode the view
   from before the sketch, with the size of the view. Opening the document
-  again shows that view instead of framing the first body, and in a
-  narrower or shorter view pans the scene out from under the panels and
-  the suggestion bar like a dialog closing, zooming out when it doesn't
-  fit there and never in (`view_frame::restore_view`).
+  again shows that view instead of framing the first body, zoomed out in a
+  view of a narrower shape until it shows as much across as it did, never
+  in (`ModelingViewportState::restore_view`), and in a narrower or shorter
+  view pans the scene out from under the panels and the suggestion bar at
+  that zoom, without framing it (`view_frame::restore_view`). Until the
+  user moves the camera, leaving the tab keeps the saved view and its size.
 - `F` or Fit in the `View ▾` menu frame the scene inside the area
   the floating panels leave free, beside the view cube or, when that
   leaves more (a window held upright), below it and its `View ▾`

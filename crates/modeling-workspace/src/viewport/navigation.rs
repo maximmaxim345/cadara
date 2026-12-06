@@ -3,7 +3,7 @@ use super::{
     gesture::{Gesture, GestureKind},
     picking::{pick, screen_ray},
     rich_mesh::RichMesh,
-    state::ModelingViewportState,
+    state::{FitIfCovered, ModelingViewportState},
 };
 use iced::time::{Duration, Instant};
 use uuid::Uuid;
@@ -79,6 +79,27 @@ pub fn fit_if_covered(
     else {
         return;
     };
+    let shown = state.view_of(&state.camera);
+    frame_if_covered(state, &request, points, changed, bounds);
+    let framed = state.view_of(
+        state
+            .view_animation
+            .as_ref()
+            .map_or(&state.camera, |a| &a.to),
+    );
+    // A restored view this framing moves is still saved as restored.
+    if let Some((_, restored)) = state.restored.as_mut().filter(|(_, r)| r.same_as(&shown)) {
+        *restored = framed;
+    }
+}
+
+fn frame_if_covered(
+    state: &mut ModelingViewportState,
+    request: &FitIfCovered,
+    points: &[glam::Vec3],
+    changed: &[glam::Vec3],
+    bounds: iced::Rectangle,
+) {
     let focused = !request.focus.is_empty();
     let checked = if focused {
         request.focus.as_slice()

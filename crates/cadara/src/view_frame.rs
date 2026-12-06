@@ -468,35 +468,26 @@ fn request_closed_fit(viewport: &viewport::Viewport, layout: &workspace::Layout,
 }
 
 /// Shows the saved `view`, and in a narrower or shorter window than it was saved in pans the
-/// scene out from under the panels and the suggestion bar while `bar` shows, zooming out when it doesn't fit.
+/// scene out from under the panels and the suggestion bar while `bar` shows.
 pub fn restore_view(
     viewport: &viewport::Viewport,
     layout: &workspace::Layout,
     view: &SavedView,
     bar: bool,
 ) {
-    let size = viewport.bounds().size();
-    let smaller = view.window.is_some_and(|[width, height]| {
-        size.width + WINDOW_SLACK_PX < width || size.height + WINDOW_SLACK_PX < height
-    });
     let covers = idle_covers(viewport, layout, bar);
     viewport
         .state
         .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-            s.restore_view(view);
-            if smaller && s.last_active_sketch.is_none() {
+            if s.restore_view(view) {
                 s.fit_if_covered = Some(FitIfCovered {
                     covers,
-                    zoom_out: true,
                     pan_first: true,
                     ..FitIfCovered::default()
                 });
             }
         });
 }
-
-/// How much smaller a window may be than the one a view was saved in and still show it as saved.
-const WINDOW_SLACK_PX: f32 = 0.5;
 
 /// Asks the viewport to frame the scene once `draft` builds, if it reaches under the panels.
 pub fn request_fit(

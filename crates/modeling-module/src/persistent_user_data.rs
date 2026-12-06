@@ -17,7 +17,7 @@ pub struct PersistentUserData {
     pub hidden_parts: BTreeSet<PartId>,
 }
 
-/// A camera view independent of the window: orbit, distance and the projection the user chose.
+/// A camera view: orbit, distance, the projection the user chose and the size of the view it was saved in.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct SavedView {
     pub target: [f32; 3],
