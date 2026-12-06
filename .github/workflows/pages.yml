@@ -1,7 +1,9 @@
 name: Deploy Web App
 
 on:
-  push:
+  workflow_run:
+    workflows: [Build and Test]
+    types: [completed]
     branches: [main]
   workflow_dispatch:
 
@@ -17,8 +19,33 @@ env:
   CARGO_INCREMENTAL: 0
 
 jobs:
+  tip:
+    name: Check that the commit is the tip of main
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push')
+    runs-on: ubuntu-latest
+    outputs:
+      current: ${{ steps.tip.outputs.current }}
+    steps:
+      - name: Compare with the tip of main
+        id: tip
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          tip=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+          if [ -z "$HEAD_SHA" ] || [ "$HEAD_SHA" = "$tip" ]; then
+            echo "current=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::$HEAD_SHA is no longer the tip of main ($tip), so it deploys nothing."
+          fi
+
   build:
     name: Build the web app
+    needs: tip
+    if: needs.tip.outputs.current == 'true'
     runs-on: ubuntu-latest
     env:
       CC_wasm32_unknown_unknown: clang-22
@@ -27,6 +54,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
       - name: Set up Rust
         uses: dtolnay/rust-toolchain@stable
       - name: Install cargo-make and wasm-pack
