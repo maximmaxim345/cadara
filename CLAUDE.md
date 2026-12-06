@@ -1092,7 +1092,7 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   (`Layout::with_strip`). A bottom sheet
   opens short, down to its first number field (else its first pick field
   or checkbox, `icara::first_input`, the Joint sheet down to Snap 2, an
-  Extrude To face down to End face, `icara::short_end`), framing counting the floating buttons on its edge
+  Extrude or Hole To face down to End face, `icara::short_end`), framing counting the floating buttons on its edge
   as covered, and grows to every input (both at
   most 60 % of the window) from `All inputs`, a tap on its title or a drag of its grab bar, which snaps
   to the nearer height. A drag down past half the short height collapses
@@ -1520,7 +1520,9 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   of its box where its label and the value fit beside it, else under the
   box on a line the field keeps while empty. An Extrude or Hole with All
   keeps a greyed Depth row reading "Through all" (a Hole its Tip rows
-  too), so pressing an Extent button moves neither it nor the rows below.
+  too), a Hole with To face its End face field in the Depth row and its Tip
+  rows greyed, so pressing an Extent button moves neither it nor the rows
+  below. Leaving To face picks into the field the dialog opens with.
   An error that names a pick input offers Pick again, which
   activates that field, and so does the warning of a Fillet or Chamfer
   counting the picked smooth edges (`Shape::is_smooth_edge`), which stay

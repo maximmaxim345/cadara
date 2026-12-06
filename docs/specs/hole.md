@@ -59,8 +59,9 @@ frames (sketch.md).
 5. Extent: Distance, To face or All (through all), like Fusion's Distance,
    To and All. Distance shows "Depth", measured from the face to where the
    drill's tip starts, like Fusion, with a drag handle along the hole's axis
-   and a value box like Extrude's depth. To face shows an End face field
-   that picks one flat face and ends picking. Each hole then runs from its
+   and a value box like Extrude's depth. To face shows an End face field in
+   the Depth row that picks one flat face and ends picking, and greys the
+   Tip row, and leaving To face picks into the field the dialog opens with. Each hole then runs from its
    center along the drilling direction to where its axis meets that face's
    plane and ends flat there, so a hole drills to the floor of a pocket or
    through to a face behind a gap. Pressing To face before a face is picked
@@ -68,7 +69,7 @@ frames (sketch.md).
    face to drill to."), like Extrude's To face. All goes through every body
    in the drilling direction and greys the Tip row, Depth reading "Through
    all" and Tip angle "No tip", so the rows below keep their place.
-6. Tip: Flat or Angle, shown for Distance, greyed for All. A new hole
+6. Tip: Flat or Angle, shown for Distance, greyed for To face and All. A new hole
    starts with an
    Angle tip of 118 degrees, like Fusion's default drill point. Angle adds
    "Tip angle", typed, and Flat ends the hole on a flat floor.

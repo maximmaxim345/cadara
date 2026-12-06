@@ -327,9 +327,6 @@ impl PartWorkspace {
                 let to_face =
                     self.end_face_pending || matches!(hole.extent, ExtrudeExtent::UpToFace(_));
                 panel = panel.push(hole_rows(hole, to_face));
-                if to_face {
-                    panel = panel.push(self.pick_field(cx, PickField::EndFace, &step.operation));
-                }
                 // A hole waiting for its end face shows the numbers it will have once the face is picked.
                 let numbered = if self.end_face_pending
                     && !matches!(hole.extent, ExtrudeExtent::UpToFace(_))
@@ -341,8 +338,8 @@ impl PartWorkspace {
                 } else {
                     step.operation.clone()
                 };
-                if !to_face && hole.extent == ExtrudeExtent::ThroughAll {
-                    panel = panel.push(self.through_hole_fields(cx, &numbered, hole));
+                if to_face || hole.extent == ExtrudeExtent::ThroughAll {
+                    panel = panel.push(self.through_hole_fields(cx, &numbered, hole, to_face));
                 } else {
                     panel = panel.push(self.number_fields(cx, &numbered));
                 }
@@ -608,12 +605,13 @@ impl PartWorkspace {
         fields.into()
     }
 
-    /// The number fields of a hole through all, holding the places of the numbers a hole to a depth shows.
+    /// The number fields of a hole through all or to a face, holding the places of the numbers a hole to a depth shows, the End face field in the Depth row's.
     fn through_hole_fields<'a>(
         &'a self,
         cx: &ViewCx<'a>,
         operation: &ModelingOperation,
         hole: &Hole,
+        to_face: bool,
     ) -> iced::Element<'a, Message> {
         let shown = Number::of(operation);
         let blind = ModelingOperation::Hole(Hole {
@@ -626,6 +624,9 @@ impl PartWorkspace {
                 self.step_number_field(cx, operation, *number)
             } else if *number == Number::TipAngle {
                 icara::value_field::<Message>(number.label(), "No tip", "").into()
+            } else if to_face {
+                // A short sheet shows the End face field the hole needs.
+                icara::short_end(self.pick_field(cx, PickField::EndFace, operation))
             } else {
                 icara::value_field::<Message>(number.label(), "Through all", "").into()
             });
@@ -781,7 +782,7 @@ fn edge_kind_row<'a>(operation: &ModelingOperation) -> iced::Element<'a, Message
     )
 }
 
-/// The Type, Extent and Tip switches of the hole dialog, the tip greyed for a hole through all.
+/// The Type, Extent and Tip switches of the hole dialog, the tip greyed for a hole through all or to a face.
 fn hole_rows<'a>(hole: &Hole, to_face: bool) -> iced::Element<'a, Message> {
     use iced::widget::{column, row};
     let seg = |label, active, message| {
@@ -805,7 +806,7 @@ fn hole_rows<'a>(hole: &Hole, to_face: bool) -> iced::Element<'a, Message> {
         );
         seg(label, active, DraftMessage::SetHoleType(kind))
     };
-    let mut rows = column![
+    let rows = column![
         caption(
             "Type",
             row![
@@ -828,22 +829,20 @@ fn hole_rows<'a>(hole: &Hole, to_face: bool) -> iced::Element<'a, Message> {
         ),
     ]
     .spacing(3);
-    if current != HoleExtentKind::ToFace {
-        // A hole through all greys the Tip row, so the rows under it stay in place.
-        let tip = |label, active, angle| {
-            icara::segment_button(
-                label,
-                active,
-                (current == HoleExtentKind::Distance)
-                    .then_some(Message::Draft(DraftMessage::SetHoleAngledTip(angle))),
-            )
-        };
-        rows = rows.push(caption(
-            "Tip",
-            row![tip("Flat", !angled, false), tip("Angle", angled, true)],
-        ));
-    }
-    rows.into()
+    // A hole through all or to a face greys the Tip row, so the rows under it stay in place.
+    let tip = |label, active, angle| {
+        icara::segment_button(
+            label,
+            active,
+            (current == HoleExtentKind::Distance)
+                .then_some(Message::Draft(DraftMessage::SetHoleAngledTip(angle))),
+        )
+    };
+    rows.push(caption(
+        "Tip",
+        row![tip("Flat", !angled, false), tip("Angle", angled, true)],
+    ))
+    .into()
 }
 
 /// Add / Subtract / New body segment row highlighting the active mode.
