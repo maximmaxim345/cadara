@@ -215,10 +215,19 @@ pub enum PathError {
     Corner,
 }
 
+fn missing_sketch(feature: ProfileFeature) -> String {
+    match feature {
+        ProfileFeature::Loft => {
+            "A sketch of this loft was deleted. Pick the sections again.".into()
+        }
+        feature => format!("The sketch of this {feature} was deleted. Pick other regions."),
+    }
+}
+
 /// Why an extrude, revolve, sweep or loft could not be applied.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
 pub enum ProfileError {
-    #[error("The sketch of this {0} was deleted. Pick other regions.")]
+    #[error("{}", missing_sketch(*.0))]
     MissingSketch(ProfileFeature),
     #[error("A picked region is no longer in its sketch. Pick the regions again.")]
     MissingRegion(ProfileFeature),
