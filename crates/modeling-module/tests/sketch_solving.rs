@@ -3,8 +3,8 @@ use modeling_module::operation::sketch::{
     SketchPlane, SketchPoint, ORIGIN, X_AXIS,
 };
 use modeling_module::operation::sketch_solve::{
-    apply_solution, classify_addition, classify_typed, driving_changes, sketch_definition,
-    solve_sketch, solve_typed, takes_freedom, Addition,
+    apply_solution, classify_addition, classify_typed, defining_driven, driving_changes,
+    sketch_definition, solve_sketch, solve_typed, takes_freedom, Addition,
 };
 use modeling_module::operation::Operation;
 use sketch_solver::{ConstraintState, SolveStatus};
@@ -458,6 +458,18 @@ fn a_driven_dimension_drives_again_once_it_takes_freedom() {
     let solved = solve_sketch(&sketch, None);
     apply_solution(&mut sketch, &solved);
     assert!((diagonal(&sketch) - 1.6).abs() < 1e-8);
+}
+
+#[test]
+fn deleting_what_defines_a_driven_dimension_lets_it_drive() {
+    let mut sketch = with_driven_diagonal(constrained_square(), 2f64.sqrt());
+    let id = Uuid::from_u128(30);
+    let defining = defining_driven(&sketch, id, 1.6);
+    assert!(!defining.is_empty() && !defining.contains(&id));
+    for constraint in defining {
+        sketch.apply_change(SketchChange::DeleteConstraint { id: constraint });
+    }
+    assert!(driving_changes(&sketch, id, 1.6).is_some());
 }
 
 fn at(id: u128, x: f64, y: f64, fixed: bool) -> (Uuid, SketchPoint) {

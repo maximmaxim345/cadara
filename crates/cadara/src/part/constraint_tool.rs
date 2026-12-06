@@ -459,7 +459,7 @@ impl PartWorkspace {
         self.notify_conflicts(text, vec![]);
     }
 
-    fn notify_conflicts(&mut self, text: String, conflicts: Vec<Uuid>) {
+    pub(crate) fn notify_conflicts(&mut self, text: String, conflicts: Vec<Uuid>) {
         let time = crate::history::notice_time(
             &text,
             if conflicts.is_empty() {

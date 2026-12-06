@@ -764,7 +764,8 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   A dimension an expression sets (a parameter, `d/2`) reads "fx: 20 mm",
   like Fusion.
   Typing a value into it makes it driving only once it takes freedom and the
-  value is reachable, otherwise "Still defined by other constraints".
+  value is reachable, otherwise a notice names the constraints that define
+  it ("Still defined by Distance 20 mm"), drawn like a refused constraint's.
 - An over defined sketch (a typed value, a parameter or a projection
   left constraints that contradict or repeat each other) names its
   conflicting constraints (`SketchDefinition::conflicts`,

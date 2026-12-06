@@ -1991,6 +1991,17 @@ pub fn driving_changes(sketch: &Sketch, id: Uuid, value: f64) -> Option<Vec<Sket
     constrains(&valued, std::slice::from_ref(&drive)).then(|| vec![set, drive])
 }
 
+/// The constraints that already define driven dimension `id`, which making it drive at `value` would contradict or repeat.
+#[must_use]
+pub fn defining_driven(sketch: &Sketch, id: Uuid, value: f64) -> Vec<Uuid> {
+    let mut driving = sketch.clone();
+    driving.apply_change(SketchChange::SetConstraintValue { id, value });
+    driving.apply_change(SketchChange::SetDriven { id, driven: false });
+    conflicts(&driving, |c| {
+        c != id && sketch.constraints.iter().any(|(i, _)| *i == c) && !sketch.is_driven(c)
+    })
+}
+
 /// Which curves the constraints hold in place or contradict.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SketchDefinition {

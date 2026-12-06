@@ -402,8 +402,9 @@ Making it driving: double-click (or `msg dim:<n>`) opens its value field.
 Committing a value tries the dimension as driving: if it now takes freedom
 (the user deleted what defined it) and the value is reachable, it commits
 `SetConstraintValue` plus `SetDriven { driven: false }` in one batch.
-Otherwise the field closes with "Still defined by other constraints" and it
-stays driven. It never turns driving on its own.
+Otherwise the field closes with a notice naming the constraints that define
+it ("Still defined by Distance 20 mm", "other constraints" when the search
+names none), marked like a refused constraint's, and it stays driven. It never turns driving on its own.
 
 Collaboration: the choice is made once, in the user's own edit, and stored
 as a change, so replays and merges are deterministic. A merge that over

@@ -11,7 +11,9 @@ use modeling_module::expression::Expression;
 use modeling_module::operation::sketch::{
     Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity,
 };
-use modeling_module::operation::sketch_solve::{driving_changes, implied, solve_typed};
+use modeling_module::operation::sketch_solve::{
+    defining_driven, driving_changes, implied, solve_typed,
+};
 use modeling_module::operation::Operation;
 use modeling_module::session_data::{ConstraintKind, SketchTool};
 use modeling_workspace::viewport::dimension_layout::{self, DimensionDrag, Placed};
@@ -341,9 +343,22 @@ impl PartWorkspace {
         let Some((step_id, sketch)) = Self::active_sketch(&cx.read()) else {
             return false;
         };
-        let changes = constraint_value(constraint).and_then(|v| driving_changes(&sketch, id, v));
-        let Some(changes) = changes else {
+        let Some(value) = constraint_value(constraint) else {
             self.notify("Still defined by other constraints".into());
+            return false;
+        };
+        let Some(changes) = driving_changes(&sketch, id, value) else {
+            let defining = defining_driven(&sketch, id, value);
+            let names: Vec<String> = defining
+                .iter()
+                .map(|c| Self::conflict_name(&cx.read(), step_id, &sketch, *c))
+                .collect();
+            let text = if names.is_empty() {
+                "Still defined by other constraints".into()
+            } else {
+                format!("Still defined by {}", names.join(", "))
+            };
+            self.notify_conflicts(text, defining);
             return false;
         };
         if let Some(collapse) = Self::edit_sketch_keeping_shape(cx, step_id, changes) {
