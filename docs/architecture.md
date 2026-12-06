@@ -27,8 +27,8 @@ Contents:
 
 CADara is a Cargo workspace of Rust crates over OpenCASCADE, which `occara`
 reaches through hand written C++ wrappers. The app crate `cadara` is the
-largest. The tests of `crates/occara/tests/` also run as
-`#[wasm_bindgen_test]` in the browser.
+largest. The tests of `crates/occara/tests/` and `crates/replay-check/tests/`
+also run as `#[wasm_bindgen_test]` in the browser.
 
 | Crate | Owns |
 |---|---|
@@ -47,6 +47,7 @@ largest. The tests of `crates/occara/tests/` also run as
 | `workspace` | The `Workspace` trait between shell and workspaces |
 | `opencascade-sys` | Builds OpenCASCADE with CMake |
 | `module` | The `Module` and `DataSection` traits |
+| `replay-check` | Tests only: the baseline projects replay on every target as recorded natively |
 
 Dependencies, read from every `Cargo.toml` (normal dependencies only, build
 and target dependencies dashed):
@@ -860,13 +861,17 @@ format, as do the naming rules and the same domain merge of the walk.
 Guarded by the baselines in `crates/cadara/tests/baselines.rs`,
 `crates/cadara/tests/every_change.rs`,
 `crates/project/tests/float_round_trip.rs` and the name tests listed in
-`docs/specs/saved-format.md` section 11. No migration code exists yet:
-`format::decode` and `check_versions` only refuse newer or unknown files.
+`docs/specs/saved-format.md` section 11. Loading runs the migration steps
+on the JSON before deserializing (`FORMAT_STEPS` in
+`crates/project/src/migration.rs`, and each module's `Module::migrate_args`,
+`migrate_user_args` and `migrate_draft`), none written yet, and
+`check_versions` refuses newer or unknown files.
 One open question: the solver calls `f64::atan2`
 (`crates/sketch-solver/src/constraint.rs`), and native and wasm builds use
 different math library implementations, so a solve inside `apply` could
-differ in its last bits between the desktop and the web. Unverified whether
-it does in practice.
+differ in its last bits between the desktop and the web. `crates/replay-check`
+checks that the baselines replay within 1e-6 of the state recorded natively,
+on every platform and on the web, not to the same bits.
 
 **Thread safety.** Public types of `computegraph`, `project`, `model-cache`,
 `modeling-module`, `sketch-solver` and `occara` are `Send + Sync` and each
@@ -957,14 +962,14 @@ Ranked by how likely they bite a user and what they cost a maintainer.
    on wasm aborting the instance (section 3.11). `wasm-libc` itself is
    hand written libc with no tests of its own, and the web build runs on
    it.
-6. **The compatibility promise has guards but no migration path.**
+6. **The compatibility promise has guards and a migration path, no step yet.**
    (maintainer, user-visible once broken) The baselines catch a change in
-   how old projects build, but the first change that must alter a stored
-   change's meaning has nowhere to land: the `Module::migrate_args` and
-   `serde_json::Value` pass of `docs/specs/saved-format.md` section 3 do
-   not exist. Solver output, naming rules and the same domain merge are all
-   part of the format, so routine fixes there can hit this. Whether native
-   and wasm replay to the same bits is unverified (section 4).
+   how old projects build, and a change that must alter a stored change's
+   meaning lands as a step in `FORMAT_STEPS` or a module's
+   `Module::migrate_args`, `migrate_user_args` or `migrate_draft`, but no
+   step exists yet. Solver output, naming rules and the same domain merge
+   are all part of the format, so routine fixes there can hit this. Native
+   and wasm replay agree within 1e-6, not to the same bits (section 4).
 7. **The walk cache under contention.** (user-visible, performance) One
    chain and one lock per part. With a draft open the `Built`, `Shown` and
    `BeforeDraft` builds of a part compete, and the one that loses walks
@@ -1058,10 +1063,10 @@ Decided on 2026-12-06.
   a `Result` call in `occara` (`Vertex::point`) and the panicking stubs of
   `wasm-libc` (debt 5).
 - **Migration.** An additive change with a default stays the rule for
-  simple changes, and a change of meaning takes a migration. The empty
-  migration pipeline (`Module::migrate_args` and the pass over
-  `serde_json::Value`, `docs/specs/saved-format.md` section 3) is planned
-  before the first release (debt 6).
+  simple changes, and a change of meaning takes a migration. The
+  migration pipeline (`FORMAT_STEPS` and the `Module::migrate_*` hooks,
+  `docs/specs/saved-format.md` section 3) is built and holds no step yet
+  (debt 6).
 - **Stop on the desktop** is a known limit of 0.1 (debt 9).
 - **After 0.1.** The rules for committing a sketch edit move into
   `modeling-module`, Part and Assembly share one draft engine, the Part and
