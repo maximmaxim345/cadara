@@ -222,7 +222,10 @@ step would revert it.
   with `SetView(SavedView)`. `SavedView` holds the orbit target, yaw, pitch,
   distance and whether it is orthographic, and the logical size of the
   view it was saved in (`window`, added after the user test build of
-  2026-11-30, left out when unknown, and ignored by older builds). Opening
+  2026-11-30, left out when unknown, and ignored by older builds), and
+  whether it was a view cube face view shown orthographic while
+  perspective is chosen (`face_view`, added later the same way, left out
+  when false). Opening
   a document restores it instead of the iso fit, zoomed out in a view of a
   narrower shape than `window` until it shows as much across, never in.
   In a narrower or shorter view a scene larger than the view stays as it
@@ -232,7 +235,7 @@ step would revert it.
   camera or another framing does, leaving the document saves nothing, so
   `window` stays the size the view was chosen in. The
   projection the user chose is saved, not the orthographic view sketch mode
-  forces.
+  forces, and a face view opens orthographic until the next orbit.
 - Not in undo: Ctrl+Z must never undo a camera save. A new payload
   `LogPayload::UserState(Vec<Change>)` carries only `UserTransaction`s, the
   resolver keeps it always active and it neither takes undo nor clears redo.
@@ -424,7 +427,8 @@ message:
 - `crates/project/tests/float_round_trip.rs`: numbers read back bit for
   bit.
 - `crates/modeling-workspace/tests/camera.rs`: a saved view shows as much
-  at its target as a 60 degree lens did and saves back alike, one
+  at its target as a 60 degree lens did and saves back alike, a face view
+  reopens orthographic as it showed, one
   saved without its window reads and saves back alike, and one opened in a
   narrower window shows as much as it did, a whole scene still whole, and
   saves back as stored. In a smaller window with a left column a close-up

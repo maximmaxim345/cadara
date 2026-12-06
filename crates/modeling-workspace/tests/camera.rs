@@ -279,6 +279,7 @@ fn a_saved_view_shows_as_much_at_its_target_as_a_sixty_degree_lens_did_and_saves
         distance: 80.0,
         orthographic: false,
         window: None,
+        face_view: false,
     };
     let mut state = ModelingViewportState::default();
     state.camera.set_aspect(bounds().width, bounds().height);
@@ -646,6 +647,30 @@ fn a_sketch_opened_from_a_face_view_ends_in_it_until_the_next_orbit() {
     assert!(state.camera.is_orthographic());
     state.orbit(0.1, 0.0);
     assert!(!state.camera.is_orthographic());
+}
+
+#[test]
+fn a_face_view_reopens_orthographic_as_it_showed_until_the_next_orbit() {
+    let mut saved = plate(DEFAULT_WINDOW);
+    saved.camera.set_view(StandardView::Front);
+    saved.fit_all();
+    saved.camera.set_orthographic(true);
+    let stored = saved.saved_view();
+    let mut opened = plate(DEFAULT_WINDOW);
+    opened.camera.set_view(StandardView::Top);
+
+    opened.restore_view(&stored, vec![left_column(DEFAULT_WINDOW)]);
+
+    assert_eq!(opened.camera.projection, saved.camera.projection);
+    let (shown, was) = (plate_on_screen(&opened), plate_on_screen(&saved));
+    assert_near(shown.position(), was.position());
+    assert_near(
+        iced::Point::new(shown.width, shown.height),
+        iced::Point::new(was.width, was.height),
+    );
+    assert_eq!(opened.saved_view(), stored);
+    opened.orbit(0.1, 0.0);
+    assert!(!opened.camera.is_orthographic());
 }
 
 fn box_corners(min: Vec3, max: Vec3) -> Vec<Vec3> {

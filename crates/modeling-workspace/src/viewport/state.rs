@@ -903,7 +903,12 @@ impl ModelingViewportState {
     /// `camera` as a view to save.
     #[must_use]
     pub fn view_of(&self, camera: &Camera) -> SavedView {
-        view_of(camera, self.orthographic, self.view_size)
+        SavedView {
+            face_view: camera.is_orthographic()
+                && !self.orthographic
+                && self.last_active_sketch.is_none(),
+            ..view_of(camera, self.orthographic, self.view_size)
+        }
     }
 
     /// The view a document without a saved view opens with: the scene framed from the default direction.
@@ -924,7 +929,7 @@ impl ModelingViewportState {
         self.had_body = true;
         self.restored = None;
         if self.last_active_sketch.is_some() {
-            self.view_before_sketch = Some((*view, view.orthographic));
+            self.view_before_sketch = Some((*view, view.orthographic || view.face_view));
             return;
         }
         let size = self.view_size;
@@ -979,7 +984,8 @@ impl ModelingViewportState {
         (self.camera.yaw, self.camera.pitch, self.camera.roll) = (view.yaw, view.pitch, view.roll);
         self.camera
             .set_distance(crate::viewport::camera::from_saved_distance(view.distance));
-        self.camera.set_orthographic(view.orthographic);
+        self.camera
+            .set_orthographic(view.orthographic || view.face_view);
         self.camera.center_in(self.fit_frame());
         self.camera.clip_to(self.scene_bounds);
         self.framed_zoom = None;
@@ -1070,6 +1076,7 @@ fn view_of(camera: &Camera, orthographic: bool, window: iced::Size) -> SavedView
         orthographic,
         window: (window.width > 0.0 && window.height > 0.0)
             .then_some([window.width, window.height]),
+        face_view: false,
     }
 }
 

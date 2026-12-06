@@ -285,8 +285,10 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   undo or redo, or Accept.
 - Leaving a document tab (switching, closing it, quitting) saves its camera
   and chosen projection for the user, outside undo, in sketch mode the view
-  from before the sketch, with the size of the view. Opening the document
-  again shows that view instead of framing the first body, zoomed out in a
+  from before the sketch, with the size of the view. A view cube face view
+  is saved as one (`SavedView::face_view`) and opens orthographic until the
+  next orbit. Opening the document again shows that view instead of
+  framing the first body, zoomed out in a
   view of a narrower shape until it shows as much across as it did, never
   in (`ModelingViewportState::restore_view`). In a narrower or shorter view
   a scene larger than the view (a close-up) stays as it shows, any other

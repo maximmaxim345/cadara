@@ -30,6 +30,9 @@ pub struct SavedView {
     /// Logical width and height of the view it was saved in.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub window: Option<[f32; 2]>,
+    /// Shown orthographic until the next orbit, like a view cube face, while perspective is chosen.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub face_view: bool,
 }
 
 impl SavedView {
@@ -39,6 +42,7 @@ impl SavedView {
         let length = self.distance.abs().max(other.distance.abs()) * 1e-4;
         let close = |a: f32, b: f32, tolerance: f32| (a - b).abs() <= tolerance;
         self.orthographic == other.orthographic
+            && self.face_view == other.face_view
             && close(self.distance, other.distance, length)
             && close(self.yaw, other.yaw, 1e-5)
             && close(self.pitch, other.pitch, 1e-5)
@@ -57,6 +61,7 @@ impl Hash for SavedView {
         self.roll.to_bits().hash(state);
         self.distance.to_bits().hash(state);
         self.orthographic.hash(state);
+        self.face_view.hash(state);
         self.window.map(|size| size.map(f32::to_bits)).hash(state);
     }
 }
