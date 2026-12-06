@@ -713,7 +713,7 @@ impl App {
         self.forget_pages(|view| matches!(view, HomeView::Project { path: p, .. } if p == path));
     }
 
-    /// Drops the `gone` pages from the back and forward history.
+    /// Drops the `gone` pages from the back and forward history, leaving a shown one for the page before it.
     fn forget_pages(&mut self, gone: impl Fn(&HomeView) -> bool) {
         let position = self.home.position;
         let mut kept: Vec<HomeView> = Vec::new();
@@ -729,6 +729,10 @@ impl App {
             }
         }
         self.home.history = kept;
+        if gone(&self.home_view) {
+            let shown = self.home.history.get(self.home.position).cloned();
+            self.show_page(shown.unwrap_or_default());
+        }
     }
 
     /// The Delete confirm of a project, naming how many documents go with it.
