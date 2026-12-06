@@ -1320,7 +1320,6 @@ bool is_deleted(const BRepBuilderAPI_MakeShape *maker, const Shape &sub) {
 
 // Since Compound is self-referential, we require a separate initialization
 // step.
-// TODO: use constructors instead when supported with autocxx on wasm
 void Compound::init() { builder.MakeCompound(compound); }
 
 void Compound::add_shape(const Shape &shape) {
