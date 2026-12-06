@@ -118,11 +118,11 @@ impl App {
 
     /// The view of `tab`, telling a dragged row where it is free of panels.
     pub(crate) fn row_drop_view<'a>(&self, tab: &'a Tab) -> iced::widget::MouseArea<'a, Message> {
-        let area = iced::widget::mouse_area(
+        let area = iced::widget::mouse_area(icara::under_grabs(
             iced::widget::shader(tab.viewport.program(Message::ViewportChanged))
                 .width(iced::Length::Fill)
                 .height(iced::Length::Fill),
-        );
+        ));
         if self.home.drag.as_ref().is_some_and(|d| d.moved) {
             area.on_enter(Message::Home(HomeMessage::DragOverView(true)))
                 .on_exit(Message::Home(HomeMessage::DragOverView(false)))

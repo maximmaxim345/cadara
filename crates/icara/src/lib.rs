@@ -76,7 +76,7 @@ pub use floating::{
     floating_button, floating_ink_button, floating_menu_button, panel_button, PanelButton,
 };
 pub use gallery::{all_tools_button, tool_gallery};
-pub use grab::grab;
+pub use grab::{grab, under_grabs};
 pub use hit_area::hit_area;
 pub use icon::{eye_toggle, icon, icon_mark, icon_toggle, inline_icon, Icon};
 pub use inline_text::{commit_outside, inline_text, inline_text_hint, press_outside};
