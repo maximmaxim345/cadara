@@ -165,6 +165,11 @@ pub fn deleting(name: &str) -> String {
     format!("deleting {name}")
 }
 
+/// What moving the step `name` in the Design tree reads as in an Undo or Redo tip.
+pub fn moving(name: &str) -> String {
+    format!("moving {name}")
+}
+
 /// What a rename to `name` reads as in an Undo or Redo tip.
 pub fn renaming(name: &str) -> String {
     format!("renaming to {name}")

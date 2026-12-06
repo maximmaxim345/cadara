@@ -141,8 +141,13 @@ impl PartWorkspace {
                         return crate::history::deleting(name)
                     }
                     T::SetParameter(parameter) => return parameter.name.clone(),
-                    T::Reorder(Reorder { id, .. })
-                    | T::Suppress { step_id: id, .. }
+                    T::Reorder(Reorder { id, .. }) => {
+                        if let Some(moved) = steps.iter().find(|s| s.id == *id) {
+                            return crate::history::moving(&moved.name);
+                        }
+                        Some(*id)
+                    }
+                    T::Suppress { step_id: id, .. }
                     | T::Edit { step_id: id, .. }
                     | T::SetExpression { step_id: id, .. }
                     | T::ReplaceReferences { step_id: id, .. } => Some(*id),
