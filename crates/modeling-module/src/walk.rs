@@ -597,8 +597,9 @@ impl<'a> WalkState<'a> {
             .copied()
             .filter(|r| self.names.repaired_by_neighbors(r))
             .collect();
-        if !repaired.is_empty() {
-            self.warn_of_repair(step, &repaired, "neighbors", None);
+        if let Some(first) = repaired.first() {
+            let pick_again = step.operation.pick_again(first);
+            self.warn_of_repair(step, &repaired, "neighbors", pick_again);
         }
         let found: Vec<&TopoRef> = references
             .iter()

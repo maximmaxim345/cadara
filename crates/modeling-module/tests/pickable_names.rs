@@ -10,6 +10,7 @@ use modeling_module::operation::sketch::{
 use modeling_module::operation::{ModelingChange, ModelingOperation};
 use modeling_module::persistent_data::{BuiltModel, ModelingTransaction, PersistentData};
 use modeling_module::session_data::{Draft, DraftOrigin, SessionData};
+use modeling_module::step_error::{PlaneError, SketchError};
 use modeling_module::topo::name::{
     CapSide, CurveFragmentKey, FragmentStart, NameTag, RefSelector, SubshapeKind, TopoName, TopoRef,
 };
@@ -1003,9 +1004,15 @@ fn a_face_pick_with_a_dead_name_follows_its_neighbors_far() {
         "on the moved top: {:?}",
         frame.origin
     );
-    assert!(
-        tall.warnings.iter().any(|w| w.step == Uuid::from_u128(3)),
-        "the repair shows a warning"
+    let warning = tall
+        .warnings
+        .iter()
+        .find(|w| w.step == Uuid::from_u128(3))
+        .expect("the repair shows a warning");
+    assert_eq!(
+        warning.pick_again,
+        Some(SketchError::Plane(PlaneError::MissingFace).into()),
+        "the repair offers to pick the plane again"
     );
 }
 
