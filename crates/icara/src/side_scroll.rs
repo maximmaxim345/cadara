@@ -293,15 +293,18 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for SideScroll<'_, Me
                     ),
                 )
             };
-            if offset > 0.5 {
-                let (quad, background) = fade(bounds.x, -std::f32::consts::FRAC_PI_2);
-                renderer.fill_quad(quad, background);
-            }
-            if hidden(layout) - offset > 0.5 {
-                let (quad, background) =
-                    fade(bounds.x + bounds.width - FADE, std::f32::consts::FRAC_PI_2);
-                renderer.fill_quad(quad, background);
-            }
+            // A layer of their own puts the fades over the content's text and icons too.
+            renderer.with_layer(clip, |renderer| {
+                if offset > 0.5 {
+                    let (quad, background) = fade(bounds.x, -std::f32::consts::FRAC_PI_2);
+                    renderer.fill_quad(quad, background);
+                }
+                if hidden(layout) - offset > 0.5 {
+                    let (quad, background) =
+                        fade(bounds.x + bounds.width - FADE, std::f32::consts::FRAC_PI_2);
+                    renderer.fill_quad(quad, background);
+                }
+            });
         });
     }
 
