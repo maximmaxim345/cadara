@@ -468,25 +468,12 @@ impl AssemblyWorkspace {
             return Vec::new();
         };
         let moved = self.moved_by(cx, id);
-        let Some(occurrence) = built.model.occurrences.iter().find(|o| Some(o.id) == moved) else {
-            return Vec::new();
-        };
-        let Some((min, max)) = around(&occurrence.source.shape) else {
-            return Vec::new();
-        };
-        (0..8)
-            .map(|corner| {
-                let pick = |axis: usize| {
-                    if corner >> axis & 1 == 0 {
-                        min[axis]
-                    } else {
-                        max[axis]
-                    }
-                };
-                let world = occurrence.placement * nalgebra::Point3::new(pick(0), pick(1), pick(2));
-                glam::DVec3::new(world.x, world.y, world.z).as_vec3()
-            })
-            .collect()
+        built
+            .model
+            .occurrences
+            .iter()
+            .find(|o| Some(o.id) == moved)
+            .map_or_else(Vec::new, |occurrence| box_corners(occurrence, around))
     }
 
     /// What a snap chip shows: the part, where on it, and "moves" for the part the joint moves.
@@ -633,4 +620,27 @@ fn facing(n: nalgebra::Vector3<f64>) -> &'static str {
     } else {
         "front"
     }
+}
+
+/// The corners of the box `around` the part `occurrence` places, where the view shows them.
+pub fn box_corners(
+    occurrence: &modeling_module::occurrence::Occurrence,
+    around: BoxOf,
+) -> Vec<glam::Vec3> {
+    let Some((min, max)) = around(&occurrence.source.shape) else {
+        return Vec::new();
+    };
+    (0..8)
+        .map(|corner| {
+            let pick = |axis: usize| {
+                if corner >> axis & 1 == 0 {
+                    min[axis]
+                } else {
+                    max[axis]
+                }
+            };
+            let world = occurrence.placement * nalgebra::Point3::new(pick(0), pick(1), pick(2));
+            glam::DVec3::new(world.x, world.y, world.z).as_vec3()
+        })
+        .collect()
 }
