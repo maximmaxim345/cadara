@@ -363,11 +363,17 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   field (the Sketch dialog has none, its origin planes pick in the view),
   datum planes and flat faces pick too, the
   plane under the cursor names itself and the held plane is tinted. A face
-  under the cursor wins over the origin planes, which pick only where no face
-  is hit and reach a quarter past a model around their middle
-  (`plane_pick::origin_quads`) so their rims pick beside it, while datums compete with faces by depth and hidden datums never
-  pick. One pick fills the field and ends picking. A new Datum or Image opens
-  picking its plane unless the selection filled it.
+  under the cursor wins over the origin planes, which pick only where no
+  face is hit and reach a quarter past a model around their middle
+  (`plane_pick::origin_quads`) so their rims pick beside it. A datum
+  competes by depth with faces and with an origin plane parallel to it (the
+  datum on a tie), wins over an origin plane crossing it, and the pick list
+  offers every plane under the cursor. Hidden datums never pick in the
+  view, while their Design tree rows do. One pick fills the field and ends picking. A new Datum or Image opens
+  picking its plane unless the selection filled it. A selected Datum row in
+  the Design tree is the plane a new Sketch, Datum or Image takes, and its
+  suggestion bar starts with Sketch on it. While a plane picks, a click on
+  a Datum row picks that datum (`PartWorkspace::picks_plane_row`).
 - The Axis field of Revolve and Pattern (Direction for a linear one) takes a
   sketch line (construction lines too), a straight or circular edge, a face
   (a flat face's normal through its center, a cylinder's or cone's axis), a

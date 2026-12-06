@@ -27,7 +27,10 @@ Flow A, pick after invoking (Fusion 360, Onshape):
    (XY, XZ, YZ, 60% of the fit-view size, `ACCENT` at 15% alpha, 1 px outline,
    reaching a quarter past the model where it covers a plane's middle, so
    the plane's rim shows and picks beside the model) and the axis triad, even if origin planes are hidden. Existing datum planes
-   and every planar face of visible parts are pickable.
+   and every planar face of visible parts are pickable. A datum competes by
+   depth with an origin plane parallel to it (the datum on a tie) and wins
+   over one crossing it. A click on a datum's Design tree row picks it too,
+   also when the datum is hidden.
 4. Hover over a plane or planar face: it fills with `ACCENT` at 30% and its
    name shows as a cursor tooltip ("XY plane", "Face of Extrude 1", "Plane 1").
    Non-planar faces show the not-allowed cursor and no highlight.
@@ -39,7 +42,7 @@ Flow A, pick after invoking (Fusion 360, Onshape):
 6. Esc or `Cancel` in step 2 to 4 cancels the whole sketch draft.
 
 Flow B, preselect (Notes.md "selection prior to invocation is the default"):
-a planar face or plane is selected, then `Sketch` enters step 5 directly.
+a planar face, plane or Datum row is selected, then `Sketch` enters step 5 directly.
 
 Changing the plane later: the dialog's `Plane` row shows the chosen plane as a
 selection chip (`selection_field`), clicking it re-enters "choose plane".
