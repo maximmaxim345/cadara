@@ -192,6 +192,25 @@ pub fn rename_name(changes: &[project::Change], data: project::DataId) -> Option
     })
 }
 
+/// The notice of an undo or redo that only moved items from the order `before` to `after`, named `reached` as its tip named it.
+pub fn moved_notice<T>(
+    undo: bool,
+    before: &[Named<T>],
+    after: &[Named<T>],
+    reached: Option<String>,
+) -> Option<String> {
+    let ids = |items: &[Named<T>]| items.iter().map(|(id, ..)| *id).collect::<Vec<_>>();
+    let sorted = |mut ids: Vec<Uuid>| {
+        ids.sort_unstable();
+        ids
+    };
+    let (was, now) = (ids(before), ids(after));
+    let moved = was != now && sorted(was) == sorted(now);
+    reached
+        .filter(|_| moved)
+        .map(|name| format!("{} {name}", verb(undo)))
+}
+
 /// The notice of an undo or redo inside the draft named `name`.
 pub fn draft_notice(undo: bool, name: &str) -> String {
     format!("{} the last change in {name}", verb(undo))
