@@ -486,13 +486,18 @@ impl Analysis {
                     .then(|| message(SectionMessage::Close)),
             ),
         );
-        // The prompt sits above the footer, so picking a plane moves none of the rows.
-        let prompt = panel
-            .picking
-            .then(|| icara::prompt_line("Pick a plane or a flat face in the view.", false));
+        // The prompt sits above the footer and keeps its line once a plane is picked, so picking moves no row.
+        let prompt = icara::prompt_line(
+            if panel.picking {
+                "Pick a plane or a flat face in the view."
+            } else {
+                " "
+            },
+            false,
+        );
         Some(
             icara::Dialog::new(panel.name.clone(), body)
-                .hint(prompt)
+                .hint(Some(prompt))
                 .footer(footer),
         )
     }
