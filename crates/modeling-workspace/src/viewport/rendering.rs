@@ -710,10 +710,13 @@ impl RenderPipeline {
 
         // Idle sketch curves and datum quads, rebuilt per frame.
         // ponytail: cache by content if slow
-        self.idle_lines = idle_strokes(device, &primitive.sketch.idle_curves);
-        self.idle_through = idle_through_strokes(device, &primitive.sketch, &primitive.state);
+        let world_per_px = camera.world_per_pixel(bounds.height.max(1.0));
+        self.idle_lines = idle_strokes(device, &primitive.sketch, world_per_px);
+        self.idle_through =
+            idle_through_strokes(device, &primitive.sketch, &primitive.state, world_per_px);
         self.idle_region_fills = idle_region_fills(device, &primitive.sketch, &primitive.state);
-        self.idle_picks = idle_pick_strokes(device, &primitive.sketch, &primitive.state);
+        self.idle_picks =
+            idle_pick_strokes(device, &primitive.sketch, &primitive.state, world_per_px);
         self.snap_markers = snap_markers(device, &primitive.state, &camera, bounds);
         self.axes = axis_strokes(device, &primitive.state, &camera, bounds);
         self.calibration_marks = calibration_marks(device, &primitive.state, &camera, bounds);

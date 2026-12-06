@@ -14,7 +14,7 @@ use crate::viewport::{
 };
 
 /// Dash and gap length of construction curves in logical pixels.
-const CONSTRUCTION_DASH_PX: f32 = 6.0;
+pub(super) const CONSTRUCTION_DASH_PX: f32 = 6.0;
 
 /// GPU buffers of the sketch overlay, rebuilt every frame in sketch mode.
 #[derive(Debug)]

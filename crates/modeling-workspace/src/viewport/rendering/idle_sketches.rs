@@ -1,35 +1,52 @@
 use iced::wgpu::{self, util::DeviceExt};
 use uuid::Uuid;
 
-use super::Vertex;
+use super::{sketch_overlay::CONSTRUCTION_DASH_PX, Vertex};
 use crate::viewport::{
+    sketch_overlay::SketchDrawData,
     state::{ModelingViewportState, PickMode},
     strokes::{Segment, Stroke, StrokeBuffer},
 };
 
 pub(super) fn idle_strokes(
     device: &wgpu::Device,
-    idle_curves: &[Vec<glam::Vec3>],
+    sketch: &SketchDrawData,
+    world_per_px: f32,
 ) -> Option<StrokeBuffer> {
-    let segments = idle_curves
-        .iter()
-        .flat_map(|polyline| Segment::polyline(polyline, Stroke::Idle.width()))
+    let segments = (0..sketch.idle_curves.len())
+        .flat_map(|i| curve_segments(sketch, i, Stroke::Idle.width(), world_per_px))
         .collect();
     StrokeBuffer::build(device, [(Stroke::Idle, segments)])
+}
+
+/// Segments of idle curve `i`, dashed like in sketch mode for a construction curve.
+fn curve_segments(
+    sketch: &SketchDrawData,
+    i: usize,
+    width: f32,
+    world_per_px: f32,
+) -> Vec<Segment> {
+    let polyline = &sketch.idle_curves[i];
+    if sketch.idle_construction.get(i).copied().unwrap_or(false) {
+        Segment::dashed(polyline, width, CONSTRUCTION_DASH_PX * world_per_px)
+    } else {
+        Segment::polyline(polyline, width).collect()
+    }
 }
 
 /// Strokes of the idle sketches drawn through the model, highlighted when hovered or picked.
 pub(super) fn idle_through_strokes(
     device: &wgpu::Device,
-    sketch: &crate::viewport::sketch_overlay::SketchDrawData,
+    sketch: &SketchDrawData,
     state: &ModelingViewportState,
+    world_per_px: f32,
 ) -> Option<StrokeBuffer> {
     let strokes = sketch
         .idle_curve_ids
         .iter()
-        .zip(&sketch.idle_curves)
-        .filter(|((step, _), _)| state.sees_through(*step))
-        .map(|(id, polyline)| {
+        .enumerate()
+        .filter(|(_, (step, _))| state.sees_through(*step))
+        .map(|(i, id)| {
             let stroke = if state.picked_curves.contains(id) {
                 Stroke::Selected
             } else if state.hovered_curve.as_ref() == Some(id)
@@ -44,7 +61,7 @@ pub(super) fn idle_through_strokes(
             };
             (
                 stroke,
-                Segment::polyline(polyline, stroke.width()).collect(),
+                curve_segments(sketch, i, stroke.width(), world_per_px),
             )
         });
     let points = sketch
@@ -162,11 +179,12 @@ pub(super) fn idle_region_fills(
 /// Highlight strokes of the hovered and picked idle curves and points.
 pub(super) fn idle_pick_strokes(
     device: &wgpu::Device,
-    sketch: &crate::viewport::sketch_overlay::SketchDrawData,
+    sketch: &SketchDrawData,
     state: &ModelingViewportState,
+    world_per_px: f32,
 ) -> Option<StrokeBuffer> {
     let mut strokes: Vec<(Stroke, Vec<Segment>)> = Vec::new();
-    for (id, polyline) in sketch.idle_curve_ids.iter().zip(&sketch.idle_curves) {
+    for (i, id) in sketch.idle_curve_ids.iter().enumerate() {
         let stroke = if state.picked_curves.contains(id) {
             Stroke::Selected
         } else if state.hovered_curve.as_ref() == Some(id)
@@ -181,7 +199,7 @@ pub(super) fn idle_pick_strokes(
         };
         strokes.push((
             stroke,
-            Segment::polyline(polyline, stroke.width()).collect(),
+            curve_segments(sketch, i, stroke.width(), world_per_px),
         ));
     }
     for (sketch_id, point_id, at) in &sketch.idle_points {

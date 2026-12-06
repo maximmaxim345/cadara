@@ -57,6 +57,8 @@ pub struct SketchDrawData {
     pub idle_curves: Vec<Vec<glam::Vec3>>,
     /// Sketch step and entity of each idle curve.
     pub idle_curve_ids: Vec<(Uuid, Uuid)>,
+    /// Whether each idle curve is a construction curve.
+    pub idle_construction: Vec<bool>,
     /// Shaded regions of the idle sketches, drawn while hovered or picked.
     pub idle_regions: Vec<(Uuid, RegionMesh)>,
     /// World position of every idle sketch point, by sketch step and point.
@@ -114,6 +116,7 @@ fn run(
     // user hid them from the tree.
     let mut idle_curves: Vec<Vec<glam::Vec3>> = Vec::new();
     let mut idle_curve_ids: Vec<(Uuid, Uuid)> = Vec::new();
+    let mut idle_construction: Vec<bool> = Vec::new();
     let mut idle_regions: Vec<(Uuid, RegionMesh)> = Vec::new();
     let mut idle_points: Vec<(Uuid, Uuid, glam::Vec3)> = Vec::new();
     for step in persistent.steps() {
@@ -139,6 +142,7 @@ fn run(
         for (entity_id, _) in &sk.entities {
             if let Some(polyline) = tessellate_entity(sk, *entity_id, &[], &[]) {
                 idle_curve_ids.push((step.id, *entity_id));
+                idle_construction.push(sk.construction.contains(entity_id));
                 idle_curves.push(polyline.iter().map(|p| lifted(&frame.1, *p)).collect());
             }
         }
@@ -152,10 +156,12 @@ fn run(
         datum_planes.push(plane_pick::quad(frame, half));
     }
     let datum_for_idle = datum_planes.clone();
+    let construction_for_idle = idle_construction.clone();
     let idle = move |idle_curves: Vec<Vec<glam::Vec3>>| SketchDrawData {
         sketch: None,
         idle_curves,
         idle_curve_ids,
+        idle_construction: construction_for_idle,
         idle_regions,
         idle_points,
         datum_planes: datum_for_idle,
@@ -187,6 +193,7 @@ fn run(
         )),
         idle_curves,
         idle_curve_ids: Vec::new(),
+        idle_construction,
         idle_regions: Vec::new(),
         idle_points: Vec::new(),
         datum_planes,

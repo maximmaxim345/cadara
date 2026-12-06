@@ -358,7 +358,8 @@ Interaction:
 
 Geometry state colors (SolidWorks and Fusion convention): under-defined curves
 `ACCENT`-blue, fully defined curves `INK`, over-defined curves `DANGER`,
-construction curves dashed. Line widths and point sizes come from the
+construction curves dashed, also where a finished sketch shows outside
+sketch mode. Line widths and point sizes come from the
 in-progress visibility work.
 
 ## 6. Labels and units for every number
