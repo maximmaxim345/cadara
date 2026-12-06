@@ -205,7 +205,13 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for ShareColumn<'_, M
                 node
             })
             .collect();
-        let height = (y - self.spacing).max(0.0);
+        let mut height = (y - self.spacing).max(0.0);
+        // Each panel kept at its own height can pass its share by up to 0.5 px, which would show a scrollable's bar.
+        #[allow(clippy::cast_precision_loss, reason = "a column holds a few panels")]
+        let slack = 0.5 * natural.len() as f32;
+        if height > column && height < column + slack {
+            height = column;
+        }
         layout::Node::with_children(Size::new(width, height), nodes)
     }
 
