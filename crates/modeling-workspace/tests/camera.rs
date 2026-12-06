@@ -220,10 +220,7 @@ fn assert_opens_like(
 fn face_sketches_open_like_the_standard_view_of_their_side() {
     use modeling_module::operation::sketch::{PlaneFrame, ResolvedFrame};
     use nalgebra::{Point3, Vector3};
-    let hint = PlaneFrame {
-        origin_hint: [0.0; 3],
-        x_hint: [1.0, 0.0, 0.0],
-    };
+    let hint = PlaneFrame::new([0.0; 3], [1.0, 0.0, 0.0]);
     for (normal, view) in [
         (Vector3::x(), StandardView::Right),
         (-Vector3::x(), StandardView::Left),

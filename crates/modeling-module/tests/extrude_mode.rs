@@ -131,10 +131,7 @@ fn face_extrudes_follow_the_outward_normal_on_every_side() {
 fn sketch_extrudes_go_along_the_plane_normal_without_flipping() {
     let top = |pd: &PersistentData| SketchPlane::Face {
         reference: Box::new(face_at(pd, [1.0, 1.0, 2.0])),
-        frame_hint: PlaneFrame {
-            origin_hint: [0.0, 0.0, 2.0],
-            x_hint: [1.0, 0.0, 0.0],
-        },
+        frame_hint: PlaneFrame::new([0.0, 0.0, 2.0], [1.0, 0.0, 0.0]),
     };
     // XZ faces -Y, so a negative depth goes into the box behind it.
     let planes: [&dyn Fn(&PersistentData) -> SketchPlane; 2] =

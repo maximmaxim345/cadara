@@ -191,10 +191,7 @@ fn face_sketch_model() -> PersistentData {
         ModelingOperation::Sketch(square(
             SketchPlane::Face {
                 reference: Box::new(top_cap_ref()),
-                frame_hint: PlaneFrame {
-                    origin_hint: [0.5, 0.5, 0.5],
-                    x_hint: [1.0, 0.0, 0.0],
-                },
+                frame_hint: PlaneFrame::new([0.5, 0.5, 0.5], [1.0, 0.0, 0.0]),
             },
             -0.2,
             -0.2,
@@ -236,10 +233,7 @@ fn offset_face_sketch_follows_the_moved_face() {
     let sketch = Uuid::from_u128(300);
     let plane = SketchPlane::Face {
         reference: Box::new(top_cap_ref()),
-        frame_hint: PlaneFrame {
-            origin_hint: [0.5, 0.5, 0.5],
-            x_hint: [1.0, 0.0, 0.0],
-        },
+        frame_hint: PlaneFrame::new([0.5, 0.5, 0.5], [1.0, 0.0, 0.0]),
     }
     .with_offset(0.3);
     pd.apply(ModelingTransaction::Edit {
@@ -279,10 +273,7 @@ fn face_frames_point_out_of_the_solid() {
     let built = pd.build();
     assert!(built.errors.is_empty(), "{:?}", built.errors);
     let center = nalgebra::Point3::new(1.5, 1.5, 0.25);
-    let hint = PlaneFrame {
-        origin_hint: [0.0; 3],
-        x_hint: [1.0, 0.0, 0.0],
-    };
+    let hint = PlaneFrame::new([0.0; 3], [1.0, 0.0, 0.0]);
     let mut faces = 0;
     for face in built.shape.faces() {
         let sub = Shape::from_face(&face);

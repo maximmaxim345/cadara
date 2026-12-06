@@ -28,10 +28,7 @@ pub fn face_plane(reference: TopoRef) -> SketchPlane {
     let origin_hint = reference.fingerprint.centroid;
     SketchPlane::Face {
         reference: Box::new(reference),
-        frame_hint: PlaneFrame {
-            origin_hint,
-            x_hint: [1.0, 0.0, 0.0],
-        },
+        frame_hint: PlaneFrame::new(origin_hint, [1.0, 0.0, 0.0]),
     }
 }
 

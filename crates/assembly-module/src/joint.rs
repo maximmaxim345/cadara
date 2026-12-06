@@ -2,7 +2,7 @@
 
 use modeling_module::occurrence::Occurrence;
 use modeling_module::persistent_data::BuiltModel;
-use modeling_module::snap::{open_cylinder_end, SnapGeometry};
+use modeling_module::snap::{open_cylinder_end, FaceNormal, SnapGeometry};
 use modeling_module::topo::name::TopoRef;
 use nalgebra::{Isometry3, UnitQuaternion, Vector3};
 use serde::{Deserialize, Serialize};
@@ -112,6 +112,11 @@ pub struct Snap {
 }
 
 impl Snap {
+    #[must_use]
+    pub const fn new(instance: Uuid, at: SnapGeometry, on: Option<TopoRef>) -> Self {
+        Self { instance, at, on }
+    }
+
     /// The snap's frame in the assembly `model`, `None` when its instance or geometry is gone.
     #[must_use]
     pub fn frame(&self, model: &BuiltModel) -> Option<Isometry3<f64>> {
@@ -119,7 +124,7 @@ impl Snap {
             .occurrences
             .iter()
             .find(|o| o.id == self.instance)?
-            .frame_at(&self.at, self.on.as_ref())
+            .frame_at(&self.at, self.on.as_ref(), FaceNormal::Axis)
             .ok()
     }
 }
@@ -216,7 +221,7 @@ impl Joint {
         };
         let end = |snap: &Snap| {
             let source = &occurrences.iter().find(|o| o.id == snap.instance)?.source;
-            open_cylinder_end(&source.names, &source.shape, &snap.at)
+            open_cylinder_end(&source.names, &source.shape, &snap.at, FaceNormal::Axis)
         };
         let (Some(a), Some(b)) = (end(first), end(second)) else {
             return false;

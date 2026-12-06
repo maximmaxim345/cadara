@@ -203,6 +203,16 @@ pub struct PlaneFrame {
     pub x_hint: [f64; 3],
 }
 
+impl PlaneFrame {
+    #[must_use]
+    pub const fn new(origin_hint: [f64; 3], x_hint: [f64; 3]) -> Self {
+        Self {
+            origin_hint,
+            x_hint,
+        }
+    }
+}
+
 impl Eq for PlaneFrame {}
 
 impl Hash for PlaneFrame {

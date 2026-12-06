@@ -451,10 +451,7 @@ fn a_region_kept_as_found_again_names_what_later_steps_pick_as_before() {
     let on_cap = rect_sketch(
         SketchPlane::Face {
             reference: Box::new(cap),
-            frame_hint: PlaneFrame {
-                origin_hint: [0.0, 0.0, DEPTH],
-                x_hint: [1.0, 0.0, 0.0],
-            },
+            frame_hint: PlaneFrame::new([0.0, 0.0, DEPTH], [1.0, 0.0, 0.0]),
         },
         201,
         (4.0, 4.0),

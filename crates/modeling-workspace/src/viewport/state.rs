@@ -13,7 +13,7 @@ use modeling_module::persistent_data::{BuiltModel, StepError, StepWarning};
 use modeling_module::persistent_user_data::SavedView;
 use modeling_module::profile::RegionRef;
 use modeling_module::session_data::SketchTool;
-use modeling_module::snap::{frame_at, SnapGeometry};
+use modeling_module::snap::{frame_at, FaceNormal, SnapGeometry};
 use modeling_module::topo::name::{
     CurveFragmentKey, Fingerprint, NameTag, RefSelector, SubshapeKind, TopoName, TopoRef,
 };
@@ -1247,7 +1247,7 @@ impl SnapPick {
         let (Some(instance), at, on) = self.geometry(built)? else {
             return None;
         };
-        Some(Snap { instance, at, on })
+        Some(Snap::new(instance, at, on))
     }
 
     /// The picked snap's frame in `built`, `None` when its part or geometry is gone.
@@ -1255,12 +1255,19 @@ impl SnapPick {
     pub fn frame(&self, built: &BuiltModel) -> Option<Isometry3<f64>> {
         let (instance, at, on) = self.geometry(built)?;
         match instance {
-            None => frame_at(&built.names, &built.shape, &at, on.as_ref()).ok(),
+            None => frame_at(
+                &built.names,
+                &built.shape,
+                &at,
+                on.as_ref(),
+                FaceNormal::Axis,
+            )
+            .ok(),
             Some(instance) => built
                 .occurrences
                 .iter()
                 .find(|o| o.id == instance)?
-                .frame_at(&at, on.as_ref())
+                .frame_at(&at, on.as_ref(), FaceNormal::Axis)
                 .ok(),
         }
     }

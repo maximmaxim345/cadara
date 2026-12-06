@@ -4,6 +4,7 @@ use crate::operation::pattern::{Axis, AxisRef};
 use crate::operation::sketch::{PlaneFrame, ResolvedFrame, Sketch, SketchPlane, SketchRegion};
 use crate::operation::sketch_pattern::PatternRegion;
 use crate::profile::{build_profile, Profile, RegionRef};
+use crate::snap::FaceNormal;
 use crate::step_error::{AxisError, PlaneError, ProfileError, WalkError};
 use crate::topo::name::{RegionKey, TopoRef};
 use crate::topo::registry::NameRegistry;
@@ -128,7 +129,7 @@ pub fn axis_line(
                 .resolve_single(reference)
                 .and_then(Shape::as_face)
                 .ok_or(AxisError::MissingFace)?;
-            if let Some(normal) = crate::snap::outward_normal(&face) {
+            if let Some(normal) = FaceNormal::Axis.of(&face) {
                 let center = crate::snap::face_center(&face).ok_or(AxisError::MissingFace)?;
                 return Ok((center, normal));
             }
@@ -269,7 +270,7 @@ pub fn face_frame(
     let location = face.surface().as_plane()?.location();
     Some(ResolvedFrame::on_plane(
         Point3::new(location.x(), location.y(), location.z()),
-        crate::snap::outward_normal(&face)?,
+        FaceNormal::Axis.of(&face)?,
         hint,
     ))
 }

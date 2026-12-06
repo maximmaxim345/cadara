@@ -103,10 +103,7 @@ fn image_on_a_face_follows_the_face() {
         IMAGE,
         ModelingOperation::ReferenceImage(image(SketchPlane::Face {
             reference: Box::new(top),
-            frame_hint: PlaneFrame {
-                origin_hint: [0.5, 0.5, 1.0],
-                x_hint: [1.0, 0.0, 0.0],
-            },
+            frame_hint: PlaneFrame::new([0.5, 0.5, 1.0], [1.0, 0.0, 0.0]),
         })),
     );
     assert_near(corners(&pd)[0], [-0.5, 0.0, 1.0]);

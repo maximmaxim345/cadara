@@ -233,10 +233,10 @@ fn hole_on_dead_face_plane_reports_error() {
                 },
                 adjacency: vec![],
             }),
-            frame_hint: modeling_module::operation::sketch::PlaneFrame {
-                origin_hint: [0.0; 3],
-                x_hint: [1.0, 0.0, 0.0],
-            },
+            frame_hint: modeling_module::operation::sketch::PlaneFrame::new(
+                [0.0; 3],
+                [1.0, 0.0, 0.0],
+            ),
         },
         centers: vec![Point2D::new(0.5, 0.5)],
         kind: HoleKind::Simple { diameter: 0.2 },

@@ -59,7 +59,7 @@ impl SectionPlane {
                     .as_face()?;
                 let location = face.surface().as_plane()?.location();
                 let origin = Point3::new(location.x(), location.y(), location.z());
-                (origin, -crate::snap::outward_normal(&face)?)
+                (origin, -crate::snap::FaceNormal::Axis.of(&face)?)
             }
         };
         Some(direction.dot(&(center - origin)))

@@ -778,10 +778,7 @@ impl PickField {
                 let current = match &e.extent {
                     ExtrudeExtent::UpToFace(face) => SketchPlane::Face {
                         reference: face.clone(),
-                        frame_hint: PlaneFrame {
-                            origin_hint: [0.0; 3],
-                            x_hint: [1.0, 0.0, 0.0],
-                        },
+                        frame_hint: PlaneFrame::new([0.0; 3], [1.0, 0.0, 0.0]),
                     },
                     _ => SketchPlane::World(Plane::XY),
                 };
@@ -794,10 +791,7 @@ impl PickField {
                 let current = match &h.extent {
                     ExtrudeExtent::UpToFace(face) => SketchPlane::Face {
                         reference: face.clone(),
-                        frame_hint: PlaneFrame {
-                            origin_hint: [0.0; 3],
-                            x_hint: [1.0, 0.0, 0.0],
-                        },
+                        frame_hint: PlaneFrame::new([0.0; 3], [1.0, 0.0, 0.0]),
                     },
                     _ => SketchPlane::World(Plane::XY),
                 };
@@ -1215,10 +1209,7 @@ fn read_face_plane(
     let pick = state.selected.first()?;
     Some(SketchPlane::Face {
         reference: Box::new(pick.reference()),
-        frame_hint: PlaneFrame {
-            origin_hint: pick.fingerprint.centroid,
-            x_hint: [1.0, 0.0, 0.0],
-        },
+        frame_hint: PlaneFrame::new(pick.fingerprint.centroid, [1.0, 0.0, 0.0]),
     })
 }
 
@@ -1453,10 +1444,7 @@ fn read_centers(hole: &mut Hole, state: &mut ModelingViewportState, context: &Re
                 at,
             }];
             let reference = face.reference();
-            let frame_hint = PlaneFrame {
-                origin_hint: at,
-                x_hint: [1.0, 0.0, 0.0],
-            };
+            let frame_hint = PlaneFrame::new(at, [1.0, 0.0, 0.0]);
             // The frame must match how the model resolves the face plane.
             let Some(frame) = (context.face_frame)(&reference, &frame_hint) else {
                 return;

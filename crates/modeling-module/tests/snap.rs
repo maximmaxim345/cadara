@@ -6,7 +6,7 @@ use modeling_module::operation::sketch::{
 };
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{BuiltModel, PersistentData};
-use modeling_module::snap::{frame_at, SnapError, SnapGeometry};
+use modeling_module::snap::{frame_at, FaceNormal, SnapError, SnapGeometry};
 use modeling_module::topo::name::{RefSelector, TopoRef};
 use modeling_module::topo::registry::NameRegistry;
 use nalgebra::{Point3, Vector3};
@@ -99,6 +99,7 @@ fn a_face_center_stays_when_its_holes_move() {
             &model.shape,
             &SnapGeometry::FaceCenter(top),
             None,
+            FaceNormal::Outward,
         )
         .unwrap();
         let origin = frame.translation.vector;
@@ -151,7 +152,14 @@ fn a_vertex_snap_follows_its_vertex_when_the_edge_turns_around() {
             near(&first.point(), [0.0, 0.0, 0.0]),
             "the edge runs along +X"
         );
-        let frame = frame_at(&model.names, &model.shape, &snap, Some(&on)).unwrap();
+        let frame = frame_at(
+            &model.names,
+            &model.shape,
+            &snap,
+            Some(&on),
+            FaceNormal::Outward,
+        )
+        .unwrap();
         let origin = frame.translation.vector;
         assert!((origin - Vector3::from(at)).norm() < 1e-9, "{origin:?}");
     }
@@ -165,7 +173,13 @@ fn an_edge_snap_on_a_face_away_from_its_edge_fails() {
     let snap = SnapGeometry::EdgeMidpoint(edge_at(&model, [0.5, 0.0, 1.0]));
     let back = face_at(&model, [0.5, 1.0, 0.5]);
     assert_eq!(
-        frame_at(&model.names, &model.shape, &snap, Some(&back)),
+        frame_at(
+            &model.names,
+            &model.shape,
+            &snap,
+            Some(&back),
+            FaceNormal::Outward
+        ),
         Err(SnapError::NotTouching)
     );
 }
@@ -175,7 +189,14 @@ fn an_edge_snap_points_into_a_narrow_face() {
     let model = block_from((0.0, 0.0), (100.0, 0.05));
     let snap = SnapGeometry::EdgeMidpoint(edge_at(&model, [50.0, 0.0, 1.0]));
     let top = face_at(&model, [50.0, 0.025, 1.0]);
-    let frame = frame_at(&model.names, &model.shape, &snap, Some(&top)).unwrap();
+    let frame = frame_at(
+        &model.names,
+        &model.shape,
+        &snap,
+        Some(&top),
+        FaceNormal::Outward,
+    )
+    .unwrap();
     assert!(
         (frame * Vector3::x() - Vector3::y()).norm() < 1e-9,
         "{frame:?}"
@@ -227,7 +248,14 @@ fn a_vertex_snap_on_an_arc_points_across_the_arc_into_its_face() {
         })
         .expect("the model has a top face");
     let on = reference(&model, &top);
-    let frame = frame_at(&model.names, &model.shape, &snap, Some(&on)).unwrap();
+    let frame = frame_at(
+        &model.names,
+        &model.shape,
+        &snap,
+        Some(&on),
+        FaceNormal::Outward,
+    )
+    .unwrap();
     let origin = frame.translation.vector;
     assert!(
         (origin - Vector3::new(1.0, 0.3, 1.0)).norm() < 1e-9,
@@ -336,7 +364,7 @@ fn a_cylinder_end_points_out_of_the_material_or_along_the_axis() {
     ] {
         assert!(model.errors.is_empty(), "{:?}", model.errors);
         let end = cylinder_end(model, radius, z);
-        let frame = frame_at(&model.names, &model.shape, &end, None).unwrap();
+        let frame = frame_at(&model.names, &model.shape, &end, None, FaceNormal::Outward).unwrap();
         let at = frame.translation.vector;
         assert!((at - Vector3::from(origin)).norm() < 1e-9, "{at:?}");
         assert!((frame * Vector3::z() - out).norm() < 1e-9, "{frame:?}");

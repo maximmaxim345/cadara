@@ -12,11 +12,11 @@ mod common;
 use common::instance;
 
 fn origin_snap(instance: Uuid) -> Option<Box<Snap>> {
-    Some(Box::new(Snap {
+    Some(Box::new(Snap::new(
         instance,
-        at: SnapGeometry::Origin { axis: WorldAxis::Z },
-        on: None,
-    }))
+        SnapGeometry::Origin { axis: WorldAxis::Z },
+        None,
+    )))
 }
 
 struct Fixture {

@@ -108,11 +108,7 @@ fn edge_at(source: &BuiltModel, center: [f64; 3]) -> TopoRef {
 }
 
 fn snap_at(instance: u128, at: SnapGeometry) -> Option<Box<Snap>> {
-    Some(Box::new(Snap {
-        instance: Uuid::from_u128(instance),
-        at,
-        on: None,
-    }))
+    Some(Box::new(Snap::new(Uuid::from_u128(instance), at, None)))
 }
 
 fn snap(instance: u128, face: TopoRef) -> Option<Box<Snap>> {
@@ -499,11 +495,11 @@ fn a_hinge_along_an_edge_turns_about_the_edge_to_close_a_loop() {
 fn an_edge_snap_picked_on_a_face_takes_the_face_normal() {
     let mut f = Fixture::cubes(&[(A, 0.0, true), (B, 5.0, false)]);
     let joint = Joint {
-        first: Some(Box::new(Snap {
-            instance: Uuid::from_u128(B),
-            at: SnapGeometry::EdgeMidpoint(edge_at(&f.source, [0.5, 0.0, 1.0])),
-            on: Some(face_at(&f.source, TOP)),
-        })),
+        first: Some(Box::new(Snap::new(
+            Uuid::from_u128(B),
+            SnapGeometry::EdgeMidpoint(edge_at(&f.source, [0.5, 0.0, 1.0])),
+            Some(face_at(&f.source, TOP)),
+        ))),
         second: snap(A, face_at(&f.source, TOP)),
         ..Joint::default()
     };
@@ -548,11 +544,11 @@ fn edge_snap(
     edge: [f64; 3],
     on: [f64; 3],
 ) -> Option<Box<Snap>> {
-    Some(Box::new(Snap {
-        instance: Uuid::from_u128(instance),
-        at: SnapGeometry::EdgeMidpoint(edge_at(source, edge)),
-        on: Some(face_at(source, on)),
-    }))
+    Some(Box::new(Snap::new(
+        Uuid::from_u128(instance),
+        SnapGeometry::EdgeMidpoint(edge_at(source, edge)),
+        Some(face_at(source, on)),
+    )))
 }
 
 /// B's bottom front edge on grounded A's top front edge, as `kind` about `axis`.
@@ -1307,11 +1303,11 @@ fn a_snap_found_by_its_position_warns_and_keeps_its_place() {
     let groove = reference(&source, &groove);
     let line = |x: f64| edge_at(&source, [x, 0.0, 1.0]);
     let joint = |edge: TopoRef| Joint {
-        first: Some(Box::new(Snap {
-            instance: Uuid::from_u128(B),
-            at: SnapGeometry::EdgeMidpoint(edge),
-            on: Some(groove.clone()),
-        })),
+        first: Some(Box::new(Snap::new(
+            Uuid::from_u128(B),
+            SnapGeometry::EdgeMidpoint(edge),
+            Some(groove.clone()),
+        ))),
         second: snap(A, face_at(&source, [0.0, 0.0, 0.0])),
         ..Joint::default()
     };

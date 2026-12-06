@@ -286,10 +286,7 @@ fn hole_on_top_face(built: &BuiltModel) -> (TopoRef, PlaneFrame, Point2D) {
         .and_then(|face| built.names.reference(&face, &built.shape))
         .expect("the plate has a named top face");
     let at = [HOLE_INSET, HOLE_INSET, THICKNESS];
-    let frame_hint = PlaneFrame {
-        origin_hint: at,
-        x_hint: [1.0, 0.0, 0.0],
-    };
+    let frame_hint = PlaneFrame::new(at, [1.0, 0.0, 0.0]);
     let center = built
         .face_frame(&top, &frame_hint)
         .expect("the top face is flat")

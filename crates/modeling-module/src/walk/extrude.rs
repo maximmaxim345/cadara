@@ -14,6 +14,7 @@ use crate::operation::sketch::{
 use crate::operation::sweep::SweepChange;
 use crate::operation::ModelingChange;
 use crate::persistent_data::ModelingTransaction;
+use crate::snap::FaceNormal;
 use crate::step_error::{ExtentError, ProfileError, ProfileFeature, StepWarning};
 use crate::topo::name::{
     sort_by_fingerprint, untwined_parents, CapSide, NameTag, SubshapeKind, TopoName, TopoRef,
@@ -95,7 +96,7 @@ impl WalkState<'_> {
         }
         let mut profiles: Vec<FaceProfile> = Vec::new();
         for reference in &e.faces {
-            let Some(profile) = self.face_profile(reference) else {
+            let Some(profile) = self.face_profile(reference, FaceNormal::Axis) else {
                 self.fail(step, ProfileError::MissingFace);
                 continue;
             };
@@ -129,8 +130,9 @@ impl WalkState<'_> {
         self.merge_feature_tool(step, parts, e.mode(), ProfileFeature::Extrude, Turn::of(e));
     }
 
-    /// Resolves a planar body face and names its edges and vertices by their neighbor faces.
-    fn face_profile(&self, reference: &TopoRef) -> Option<FaceProfile> {
+    /// Resolves a planar body face, framed along its `normal`, and names its edges and vertices
+    /// by their neighbor faces.
+    fn face_profile(&self, reference: &TopoRef, normal: FaceNormal) -> Option<FaceProfile> {
         let single = self.names.resolve_single(reference)?;
         // The body's own copy carries the orientation the outward normal needs.
         let faces: Vec<Face> = self.body.faces().collect();
@@ -138,16 +140,13 @@ impl WalkState<'_> {
             .iter()
             .find(|f| Shape::from_face(f).is_same(single))?
             .clone();
-        let normal = crate::snap::outward_normal(&face)?;
+        let normal = normal.of(&face)?;
         let centroid = face.centroid()?;
         let centroid = [centroid.x(), centroid.y(), centroid.z()];
         let frame = ResolvedFrame::on_plane(
             centroid.into(),
             normal,
-            &PlaneFrame {
-                origin_hint: centroid,
-                x_hint: [1.0, 0.0, 0.0],
-            },
+            &PlaneFrame::new(centroid, [1.0, 0.0, 0.0]),
         );
         let face_sub = Shape::from_face(&face);
         let source = self

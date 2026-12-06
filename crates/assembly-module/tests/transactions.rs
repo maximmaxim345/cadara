@@ -9,11 +9,11 @@ mod common;
 use common::{assembly_of, data_id, instance};
 
 fn origin_snap(instance: u128) -> Option<Box<Snap>> {
-    Some(Box::new(Snap {
-        instance: Uuid::from_u128(instance),
-        at: SnapGeometry::Origin { axis: WorldAxis::Z },
-        on: None,
-    }))
+    Some(Box::new(Snap::new(
+        Uuid::from_u128(instance),
+        SnapGeometry::Origin { axis: WorldAxis::Z },
+        None,
+    )))
 }
 
 #[test]

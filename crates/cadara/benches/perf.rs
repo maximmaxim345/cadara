@@ -1265,11 +1265,11 @@ fn four_dry_boxes(drybox: Loaded) -> Loaded {
         }));
     }
     let origin = |instance: u128| {
-        Some(Box::new(Snap {
-            instance: Uuid::from_u128(instance),
-            at: SnapGeometry::Origin { axis: WorldAxis::Z },
-            on: None,
-        }))
+        Some(Box::new(Snap::new(
+            Uuid::from_u128(instance),
+            SnapGeometry::Origin { axis: WorldAxis::Z },
+            None,
+        )))
     };
     for (id, first, second) in [(11, 2, 1), (12, 3, 2)] {
         data.apply_persistent(AssemblyTransaction::AddJoint(Joint {
@@ -1413,11 +1413,11 @@ fn with_assembly(loaded: Loaded, name: &str, sources: &[DataId], spacing: f64) -
         }));
     }
     let origin = |instance: u128| {
-        Some(Box::new(Snap {
-            instance: Uuid::from_u128(instance),
-            at: SnapGeometry::Origin { axis: WorldAxis::Z },
-            on: None,
-        }))
+        Some(Box::new(Snap::new(
+            Uuid::from_u128(instance),
+            SnapGeometry::Origin { axis: WorldAxis::Z },
+            None,
+        )))
     };
     for (id, kind, first, offset) in [
         (101, JointKind::Revolute, 2, spacing),

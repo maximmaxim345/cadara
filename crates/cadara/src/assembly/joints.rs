@@ -189,11 +189,8 @@ impl AssemblyWorkspace {
         } else {
             (a, b)
         };
-        let origin = |instance| Snap {
-            instance,
-            at: SnapGeometry::Origin { axis: WorldAxis::Z },
-            on: None,
-        };
+        let origin =
+            |instance| Snap::new(instance, SnapGeometry::Origin { axis: WorldAxis::Z }, None);
         Some((origin(first), origin(second)))
     }
 
@@ -518,6 +515,7 @@ impl AssemblyWorkspace {
             &source.shape,
             &snap.at,
             snap.on.as_ref(),
+            modeling_module::snap::FaceNormal::Axis,
         )
         .ok()
         .map(|frame| frame * nalgebra::Vector3::z());

@@ -87,10 +87,7 @@ fn face_at(pd: &PersistentData, at: [f64; 3]) -> TopoRef {
 fn face_plane(pd: &PersistentData, at: [f64; 3]) -> SketchPlane {
     SketchPlane::Face {
         reference: Box::new(face_at(pd, at)),
-        frame_hint: PlaneFrame {
-            origin_hint: at,
-            x_hint: [1.0, 0.0, 0.0],
-        },
+        frame_hint: PlaneFrame::new(at, [1.0, 0.0, 0.0]),
     }
 }
 

@@ -260,10 +260,7 @@ fn l_bracket() -> PersistentData {
         ModelingOperation::Sketch(rect_sketch(
             SketchPlane::Face {
                 reference: Box::new(top_face),
-                frame_hint: PlaneFrame {
-                    origin_hint: [0.0, 0.0, 0.2],
-                    x_hint: [1.0, 0.0, 0.0],
-                },
+                frame_hint: PlaneFrame::new([0.0, 0.0, 0.2], [1.0, 0.0, 0.0]),
             },
             40,
             [(0.0, 0.0), (0.2, 0.0), (0.2, 1.0), (0.0, 1.0)],

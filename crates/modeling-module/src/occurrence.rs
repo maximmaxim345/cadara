@@ -2,7 +2,7 @@
 
 use crate::persistent_data::BuiltModel;
 use crate::placement::Placement;
-use crate::snap::{frame_at, SnapError, SnapGeometry};
+use crate::snap::{frame_at, FaceNormal, SnapError, SnapGeometry};
 use crate::topo::name::{Fingerprint, NameTag, TopoName, TopoRef};
 use crate::topo::registry::{LiveSubshape, NameRegistry};
 use nalgebra::{Isometry3, Translation3, UnitQuaternion, Vector3};
@@ -78,7 +78,7 @@ pub fn joined_names(placed: &[NameRegistry]) -> NameRegistry {
 
 impl Occurrence {
     /// The frame at `at` on the source model, placed. `on` is the face an
-    /// edge, vertex or circle snap was picked from.
+    /// edge, vertex or circle snap was picked from, and `normal` the normal its planar faces read.
     ///
     /// # Errors
     /// Returns the [`SnapError`] of geometry that is gone from the source.
@@ -86,8 +86,9 @@ impl Occurrence {
         &self,
         at: &SnapGeometry,
         on: Option<&TopoRef>,
+        normal: FaceNormal,
     ) -> Result<Isometry3<f64>, SnapError> {
-        Ok(self.placement * frame_at(&self.source.names, &self.source.shape, at, on)?)
+        Ok(self.placement * frame_at(&self.source.names, &self.source.shape, at, on, normal)?)
     }
 
     /// The source model moved into place, sharing its geometry and triangulation,

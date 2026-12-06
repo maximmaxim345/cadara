@@ -861,10 +861,10 @@ fn a_notch_in_the_base_sketch_keeps_a_sketch_on_the_cap() {
     let mut on_cap = rect_sketch(SketchPlane::World(Plane::XY), 200, (0.5, 0.5), (1.0, 1.0));
     on_cap.plane = SketchPlane::Face {
         reference: Box::new(cap),
-        frame_hint: modeling_module::operation::sketch::PlaneFrame {
-            origin_hint: [0.0, 0.0, 1.0],
-            x_hint: [1.0, 0.0, 0.0],
-        },
+        frame_hint: modeling_module::operation::sketch::PlaneFrame::new(
+            [0.0, 0.0, 1.0],
+            [1.0, 0.0, 0.0],
+        ),
     };
     add(&mut pd, 3, ModelingOperation::Sketch(on_cap));
     assert!(pd.build().errors.is_empty());
@@ -971,10 +971,10 @@ fn sketch_on_a_moved_top() -> PersistentData {
     let mut on_top = rect_sketch(SketchPlane::World(Plane::XY), 300, (0.2, 0.2), (0.4, 0.4));
     on_top.plane = SketchPlane::Face {
         reference: Box::new(pick),
-        frame_hint: modeling_module::operation::sketch::PlaneFrame {
-            origin_hint: [0.0, 0.0, 1.0],
-            x_hint: [1.0, 0.0, 0.0],
-        },
+        frame_hint: modeling_module::operation::sketch::PlaneFrame::new(
+            [0.0, 0.0, 1.0],
+            [1.0, 0.0, 0.0],
+        ),
     };
     add(&mut pd, 3, ModelingOperation::Sketch(on_top));
     // Three times as tall: the top moves far beyond what fingerprint repair accepts.
@@ -1263,10 +1263,10 @@ fn a_sketch_on_a_removed_riser_stays_off_the_outer_face() {
     let mut on_riser = rect_sketch(SketchPlane::World(Plane::YZ), 300, (1.5, 0.2), (2.5, 0.8));
     on_riser.plane = SketchPlane::Face {
         reference: Box::new(pick),
-        frame_hint: modeling_module::operation::sketch::PlaneFrame {
-            origin_hint: [1.0, 2.0, 0.5],
-            x_hint: [0.0, 1.0, 0.0],
-        },
+        frame_hint: modeling_module::operation::sketch::PlaneFrame::new(
+            [1.0, 2.0, 0.5],
+            [0.0, 1.0, 0.0],
+        ),
     };
     add(&mut pd, 3, ModelingOperation::Sketch(on_riser));
     assert!(pd.build().errors.is_empty());
