@@ -237,7 +237,12 @@ Toolbar: a `Pattern` group between Modify and Constrain with `Mirror`,
   the pattern copies each of them, the click removes
   them, except the curves of every other region the pattern copies whole,
   so in a rectangle split into A and B, picking A, B and A again keeps all
-  of B, the shared middle line included. Hovering a region highlights the
+  of B, the shared middle line included. Which regions it copies whole is
+  judged on the sketch without the pattern's own copies, so a copy
+  crossing B changes nothing, and the click removes the curves of the
+  whole region its copies cut the clicked one from. A region bounded by
+  the same curves as the clicked one (two halves of a projected face split
+  by one line) keeps none. Hovering a region highlights the
   curves the click takes. A click that adds curves while projected edges
   no drawn curve covers bound the region too says in a notice how many
   projected edges it left out and to draw curves over them. A region bounded only by copies and

@@ -41,7 +41,9 @@ Cancel.
   circle is a chain of its own.
 - A click inside a closed region away from its curves takes every curve
   bounding it, its holes included, and a second click drops them, like the
-  pattern dialog (`SketchPattern::toggle_region`).
+  pattern dialog (`SketchPattern::toggle_region`). The strip between a
+  curve and its copy keeps no curve picked, since regions are judged
+  without the offset's own copies.
 - A box (`docs/specs/ux-core.md` section 1.7) adds the curves it takes,
   each alone, and passes over those that would branch.
 - Copies of any pattern, projected edges and the axes are invalid picks:

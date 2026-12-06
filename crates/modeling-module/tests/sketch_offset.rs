@@ -9,6 +9,7 @@ use modeling_module::operation::sketch_polygon::{
 };
 use modeling_module::operation::sketch_solve::{converged_moves, solve_sketch};
 use modeling_module::operation::Operation;
+use modeling_module::profile::build_profile;
 use uuid::Uuid;
 
 const OFFSET: u128 = 100;
@@ -467,4 +468,68 @@ fn a_corner_whose_copies_miss_is_too_large() {
     add_arc(&mut sketch, 12, 3, 2, 4);
     offset(&mut sketch, vec![id(11), id(12)], 0.95);
     assert!(sketch.offset_too_large(id(OFFSET)).is_some());
+}
+
+/// Clicks the region of `sketch` around (`x`, `y`) into the offset's sources.
+fn toggle_at(pattern: &mut SketchPattern, sketch: &Sketch, x: f64, y: f64) {
+    let profile = build_profile(id(1000), sketch);
+    let boundary = profile
+        .region_containing(Point2D::new(x, y))
+        .expect("the click lies in a region")
+        .key
+        .boundary
+        .clone();
+    pattern.toggle_region(sketch, &profile, &boundary);
+}
+
+#[test]
+fn a_second_click_in_a_region_drops_it_past_the_strips_its_copies_bound() {
+    let mut sketch = rectangle(true);
+    add_point(&mut sketch, 5, 5.0, 0.0);
+    add_point(&mut sketch, 6, 5.0, 6.0);
+    add_line(&mut sketch, 15, 5, 6);
+    let mut pattern = SketchPattern {
+        sources: Vec::new(),
+        kind: PatternKind::Offset {
+            distance: 1.0,
+            right: Vec::new(),
+        },
+    };
+    toggle_at(&mut pattern, &sketch, 2.0, 3.0);
+    assert_eq!(pattern.sources.len(), 4);
+    offset(&mut sketch, pattern.sources.clone(), -1.0);
+    toggle_at(&mut pattern, &sketch, 2.0, 3.0);
+    assert!(pattern.sources.is_empty(), "{:?}", pattern.sources);
+}
+
+/// Clicks the region around (`x`, `y`) and stores the offset with its copies, each source keeping the side it had.
+fn click_stored(pattern: &mut SketchPattern, sketch: &mut Sketch, x: f64, y: f64) {
+    let before = pattern.clone();
+    toggle_at(pattern, sketch, x, y);
+    pattern.resolve_offset_sides(sketch, Some(&before));
+    sketch.apply_change(SketchChange::SetPattern {
+        id: id(OFFSET),
+        pattern: pattern.clone(),
+    });
+}
+
+#[test]
+fn dropping_the_right_half_keeps_the_left_half_whole() {
+    let mut sketch = rectangle(true);
+    add_point(&mut sketch, 5, 5.0, 0.0);
+    add_point(&mut sketch, 6, 5.0, 6.0);
+    add_line(&mut sketch, 15, 5, 6);
+    let mut pattern = SketchPattern {
+        sources: Vec::new(),
+        kind: PatternKind::Offset {
+            distance: -1.0,
+            right: Vec::new(),
+        },
+    };
+    click_stored(&mut pattern, &mut sketch, 8.0, 3.0);
+    click_stored(&mut pattern, &mut sketch, 1.0, 3.0);
+    click_stored(&mut pattern, &mut sketch, 8.0, 3.0);
+    let mut sources = pattern.sources.clone();
+    sources.sort_unstable();
+    assert_eq!(sources, [11, 13, 14, 15].map(id));
 }

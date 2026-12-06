@@ -823,8 +823,9 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   tool. While the pattern dialog is open, sketch clicks go to its
   active field. A click inside a region away from its curves while Curves
   picks, also near the origin or an axis, adds the curves bounding it, or removes them when each is picked
-  already, keeping those of other regions picked whole
-  (`SketchPattern::toggle_region`). Copies and projected edges never become
+  already, keeping those of other regions picked whole, judged on the
+  sketch without the pattern's own copies (`SketchPattern::toggle_region`).
+  Copies and projected edges never become
   sources (a click on a copy, on a projected edge or in a region only
   projected edges bound says so in a notice, and a region click taking
   curves names how many projected edges it left out), and a curve drawn on a projected edge takes its place in a click

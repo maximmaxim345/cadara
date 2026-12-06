@@ -580,6 +580,37 @@ fn shown_face_sketch(points: Vec<(u128, f64, f64)>, drawn: Vec<(u128, SketchEnti
     face.with_projections(walked)
 }
 
+#[test]
+fn a_click_in_the_other_half_a_line_splits_a_projected_face_into_drops_the_line() {
+    let shown = shown_face_sketch(
+        vec![(60, 0.0, 0.5), (61, 1.0, 0.5)],
+        vec![(
+            70,
+            SketchEntity::Line {
+                start: id(60),
+                end: id(61),
+            },
+        )],
+    );
+    let profile = build_profile(id(SKETCH), &shown);
+    let half = |y: f64| {
+        profile
+            .region_containing(Point2D::new(0.5, y))
+            .unwrap()
+            .key
+            .boundary
+            .clone()
+    };
+    let mut pattern = SketchPattern {
+        sources: Vec::new(),
+        kind: PatternKind::Mirror { axis: Y_AXIS },
+    };
+    assert!(pattern.toggle_region(&shown, &profile, &half(0.25)));
+    assert_eq!(pattern.sources, [id(70)]);
+    assert!(pattern.toggle_region(&shown, &profile, &half(0.75)));
+    assert!(pattern.sources.is_empty());
+}
+
 /// The projected face sketch with closed polygons of lines through the corners drawn, points numbered from 60 and lines from 80.
 fn face_with_polygons(corners: &[&[(f64, f64)]]) -> Sketch {
     let mut points = Vec::new();

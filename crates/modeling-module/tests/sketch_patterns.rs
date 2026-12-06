@@ -595,3 +595,62 @@ fn unpicking_a_region_keeps_the_curves_of_another_picked_region() {
     sources.sort_unstable();
     assert_eq!(sources, [11, 12, 13, 15].map(id));
 }
+
+/// A 20 x 10 rectangle from (`x`, 0), lines 11 to 14, split at its middle by line 15 into a left and a right half.
+fn split_rectangle(x: f64) -> Sketch {
+    let mut sketch = Sketch::default();
+    add_rectangle(
+        &mut sketch,
+        1,
+        11,
+        Point2D::new(x, 0.0),
+        Point2D::new(x + 20.0, 10.0),
+    );
+    for (n, y) in [(5, 0.0), (6, 10.0)] {
+        sketch.apply_change(SketchChange::AddPoint {
+            id: id(n),
+            point: SketchPoint {
+                pos: Point2D::new(x + 10.0, y),
+                fixed: false,
+            },
+        });
+    }
+    sketch.apply_change(SketchChange::AddEntity {
+        id: id(15),
+        entity: SketchEntity::Line {
+            start: id(5),
+            end: id(6),
+        },
+    });
+    sketch
+}
+
+/// Clicks the region around `p` and stores the pattern with its copies, as the pattern dialog does.
+fn click_stored(pattern: &mut SketchPattern, sketch: &mut Sketch, p: Point2D) {
+    toggle_at(pattern, sketch, p);
+    sketch.apply_change(SketchChange::SetPattern {
+        id: id(PATTERN),
+        pattern: pattern.clone(),
+    });
+}
+
+#[test]
+fn dropping_a_half_keeps_the_other_half_whole_where_a_copy_crosses_it() {
+    let mut sketch = split_rectangle(-5.0);
+    let mut pattern = SketchPattern {
+        sources: Vec::new(),
+        kind: PatternKind::Circular {
+            center: ORIGIN,
+            count: 2,
+            angle: 90f64.to_radians(),
+            spread: AngleSpread::Total,
+        },
+    };
+    let (left, right) = (Point2D::new(-3.0, 5.0), Point2D::new(12.0, 5.0));
+    click_stored(&mut pattern, &mut sketch, right);
+    click_stored(&mut pattern, &mut sketch, left);
+    click_stored(&mut pattern, &mut sketch, right);
+    let mut sources = pattern.sources.clone();
+    sources.sort_unstable();
+    assert_eq!(sources, [11, 13, 14, 15].map(id));
+}

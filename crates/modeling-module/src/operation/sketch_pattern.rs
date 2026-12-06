@@ -446,7 +446,7 @@ impl SketchPattern {
         left
     }
 
-    /// Adds the curves bounding a region of `profile` it may copy, or removes them once it copies each, keeping those of the other regions it copies whole. `false` when the pick changes nothing.
+    /// Adds the curves bounding a region of `profile` it may copy, or removes them once it copies each, keeping those of the other regions it copies whole. Which regions it copies whole is judged without its own copies, so the strip between a curve and its copy keeps nothing. `false` when the pick changes nothing.
     pub fn toggle_region(
         &mut self,
         sketch: &Sketch,
@@ -456,12 +456,39 @@ impl SketchPattern {
         let mut curves = self.region_curves(sketch, profile, boundary);
         let before = self.sources.clone();
         if curves.iter().all(|c| self.sources.contains(c)) {
-            let kept: HashSet<Uuid> = profile
+            let mut bare = sketch.clone();
+            bare.entities.retain(|(id, _)| {
+                sketch
+                    .pattern_copy(*id)
+                    .is_none_or(|copy| !self.sources.contains(&copy.source))
+            });
+            let bare_profile = crate::profile::build_profile(Uuid::nil(), &bare);
+            let clicked = profile
                 .regions
                 .iter()
-                .filter(|region| region.key.boundary != boundary)
-                .map(|region| self.region_curves(sketch, profile, &region.key.boundary))
-                .filter(|other| !other.is_empty() && other.iter().all(|c| self.sources.contains(c)))
+                .find(|region| region.key.boundary == boundary)
+                .and_then(|region| bare_profile.region_containing(region.probe))
+                .filter(|_| !curves.is_empty());
+            if let Some(clicked) = clicked {
+                for curve in self.region_curves(&bare, &bare_profile, &clicked.key.boundary) {
+                    if !curves.contains(&curve) {
+                        curves.push(curve);
+                    }
+                }
+            }
+            let same = |other: &[Uuid]| {
+                other.len() == curves.len() && other.iter().all(|c| curves.contains(c))
+            };
+            let kept: HashSet<Uuid> = bare_profile
+                .regions
+                .iter()
+                .filter(|region| clicked.is_none_or(|c| region.key.boundary != c.key.boundary))
+                .map(|region| self.region_curves(&bare, &bare_profile, &region.key.boundary))
+                .filter(|other| {
+                    !other.is_empty()
+                        && !same(other)
+                        && other.iter().all(|c| self.sources.contains(c))
+                })
                 .flatten()
                 .collect();
             self.sources
