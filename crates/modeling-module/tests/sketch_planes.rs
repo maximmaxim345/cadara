@@ -2,7 +2,7 @@ use modeling_module::operation::datum::DatumPlane;
 use modeling_module::operation::extrude::{
     Extrude, ExtrudeChange, ExtrudeExtent, ExtrudeMode, RegionSelection,
 };
-use modeling_module::operation::pattern::{Axis, AxisRef};
+use modeling_module::operation::pattern::{Axis, AxisRef, Pattern, PatternSource};
 use modeling_module::operation::revolve::Revolve;
 use modeling_module::operation::sketch::{
     Plane, PlaneFrame, Point2D, Sketch, SketchChange, SketchEntity, SketchPlane, SketchPoint,
@@ -473,4 +473,82 @@ fn a_saved_sketch_on_a_revolved_bottom_builds_as_saved() {
     assert!((frame.normal.z - 1.0).abs() < 1e-9, "{:?}", frame.normal);
     assert_eq!(built.warnings.len(), 1, "{:?}", built.warnings);
     assert!((built.shape.mass() - before).abs() < 1e-6);
+}
+
+#[test]
+fn a_sketch_on_a_mirrored_body_copy_extrudes_out_of_the_copy() {
+    const PATTERN: u128 = 300;
+    const SKETCH2: u128 = 400;
+    const EXTRUDE2: u128 = 500;
+    let mut pd = PersistentData::default();
+    add(
+        &mut pd,
+        SKETCH1,
+        ModelingOperation::Sketch(square(SketchPlane::World(Plane::XY), 1.0, 0.0, 2.0, 10)),
+    );
+    add(
+        &mut pd,
+        EXTRUDE1,
+        ModelingOperation::Extrude(Extrude {
+            sketch_id: Uuid::from_u128(SKETCH1),
+            extent: ExtrudeExtent::Blind { depth: 2.0 },
+            picked_mode: Some(ExtrudeMode::Add),
+            regions: RegionSelection::All,
+            faces: Vec::new(),
+            faces_oriented: true,
+        }),
+    );
+    let body = pd.build().bodies[0].id.clone();
+    add(
+        &mut pd,
+        PATTERN,
+        ModelingOperation::Pattern(Pattern::Mirror {
+            source: PatternSource::Bodies {
+                bodies: vec![body],
+                new_body: true,
+            },
+            plane: SketchPlane::World(Plane::YZ),
+        }),
+    );
+    let built = pd.build();
+    let before = built.shape.mass();
+    let top = built
+        .shape
+        .faces()
+        .map(|f| Shape::from_face(&f))
+        .find(|f| {
+            let c = NameRegistry::fingerprint(f).centroid;
+            (c[0] + 2.0).abs() < 1e-9 && (c[1] - 1.0).abs() < 1e-9 && (c[2] - 2.0).abs() < 1e-9
+        })
+        .expect("the copy has a top face");
+    let reference = built
+        .names
+        .reference(&top, &built.shape)
+        .expect("every face is named");
+    let plane = SketchPlane::Face {
+        reference: Box::new(reference),
+        frame_hint: PlaneFrame::new([0.0; 3], [1.0, 0.0, 0.0]),
+    };
+    add(
+        &mut pd,
+        SKETCH2,
+        ModelingOperation::Sketch(square(plane, -2.5, 0.5, 1.0, 20)),
+    );
+    add(
+        &mut pd,
+        EXTRUDE2,
+        ModelingOperation::Extrude(Extrude {
+            sketch_id: Uuid::from_u128(SKETCH2),
+            extent: ExtrudeExtent::Blind { depth: 1.0 },
+            picked_mode: None,
+            regions: RegionSelection::All,
+            faces: Vec::new(),
+            faces_oriented: true,
+        }),
+    );
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    assert!(built.warnings.is_empty(), "{:?}", built.warnings);
+    let added = built.shape.mass() - before;
+    assert!((added - 1.0).abs() < 1e-6, "{added}");
 }
