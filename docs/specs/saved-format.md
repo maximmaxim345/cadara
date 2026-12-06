@@ -366,7 +366,9 @@ promise covers more than the bytes:
   `apply` solves a sketch and stores the result when a dimension
   expression turns plain (`SetExpression`, or deleting a parameter with a
   value, `settle_plain_expressions`). Both give the same geometry for
-  saved input in every later version, so a solver change that moves the
+  saved input in every later version and on every platform, each floating
+  point number within 1e-6 of its size (within 1e-6 below a size of 1) and
+  everything else exactly, so a solver change that moves the
   geometry of a saved project comes with a migration or is refused.
 - Topological names: `TopoName`, `NameTag` and the rule numbering names
   among equal parents. A change to how a name is built is a format change
@@ -419,6 +421,16 @@ message:
   bodies, solids, faces, edges, vertices, volume, bounds) and every
   assembly's placements and joint errors and warnings as recorded, and tester A's Jar
   gives the names it numbers by fingerprint order to the subshapes recorded.
+- `crates/replay-check/tests/replay.rs`: every baseline replays to the
+  saved data recorded natively, each floating point number within 1e-6 of
+  its size (within 1e-6 below a size of 1) and everything else exactly, on
+  every platform and on the web under `cargo make test-wasm`. Replay gives
+  the same state within that bound, not the same bits: the solver's
+  `mul_add` (fused natively, not on the web), `atan2` and `hypot` and the
+  `sin_cos` placing sketch pattern copies come from the platform. Exact
+  agreement needs the settled positions stored in the change.
+  `CADARA_EXACT_REPLAY=1` checks the bits on the machine that recorded
+  them.
 - `crates/cadara/tests/every_change.rs`: a log using every variant of every
   enum the stored changes reach decodes and replays to its recorded state.
   Lines are only added, so a field without a default fails to read it, and
