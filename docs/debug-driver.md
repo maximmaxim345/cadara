@@ -247,14 +247,17 @@ or why the target refuses it.
 project, a fresh projects folder lists the example project `Examples`), `msg renameproject:<n>` (starts renaming the n-th listed project,
 then `msg draft:<name>` and `msg submitdraft`), `msg projectmenu:<n>` (opens the
 menu of the n-th listed project at the cursor), `msg delproject:<n>` (asks to delete the
-n-th listed project, `msg confirmdelproject` confirms), `msg movetocollection:<n>:<collection>`
+n-th listed project, `msg confirmdelproject` confirms), `msg collectionmenu:<name>` (opens
+the menu of the collection at the cursor), `msg renamecollection:<name>` (starts renaming it,
+then `msg draft:<name>` and `msg submitdraft`), `msg delcollection:<name>` (asks to delete it,
+`msg confirmdelcollection` confirms, `_` types a space in each), `msg movetocollection:<n>:<collection>`
 (moves the n-th listed project into the collection, `_` types a space), `msg newfolder:<name>`, `msg expand:<folder>` (toggles a folder
 row), `msg opendoc:<n>` (n-th document of the shown project by name),
 `msg opendata:<n>` (n-th data of the document on screen, in its tab),
 `msg nav:<breadcrumb index>`, `msg home`, `msg tab:<n>` (0 is Projects),
 `msg closetab:<n>`, `msg draft:<text>` and `msg submitdraft` for in-place
 name fields (`_` types a space), `msg leavedraft` (a press outside the field
-of a new collection, project or folder), `msg search:<text>`, `msg searchdown` and
+of a new collection, project or folder, or of a collection being renamed), `msg search:<text>`, `msg searchdown` and
 `msg searchenter` for the header search. `msg exportproject:<n>:<path>`
 writes the `.cadara` archive of the n-th listed project to `path` without
 the save dialog, and `msg importproject:<path>` imports a `.cadara` archive

@@ -663,9 +663,24 @@ impl App {
     }
 }
 
+/// Maps a debug command on the collection named `arg`, `_` typing a space, to its message.
+fn debug_collection_message(head: &str, arg: &str) -> Option<Message> {
+    let name = arg.replace('_', " ");
+    Some(Message::Home(match head {
+        "collectionmenu" => HomeMessage::OpenMenu(crate::home::MenuTarget::Collection(name)),
+        "renamecollection" => HomeMessage::StartRenameCollection(name),
+        "delcollection" => HomeMessage::AskDeleteCollection(name),
+        "confirmdelcollection" => HomeMessage::DeleteCollection,
+        _ => return None,
+    }))
+}
+
 impl App {
-    /// Maps a debug command on the `n`-th listed project, `<command>:<n>[:<arg>]`, to its message.
+    /// Maps a debug command on a collection, or on the `n`-th listed project as `<command>:<n>[:<arg>]`, to its message.
     fn debug_project_message(&self, head: &str, arg: &str) -> Option<Message> {
+        if let Some(message) = debug_collection_message(head, arg) {
+            return Some(message);
+        }
         let (n, rest) = arg.split_once(':').unwrap_or((arg, ""));
         let path = self
             .home_listing

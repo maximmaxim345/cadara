@@ -205,6 +205,32 @@ pub enum CreateCollectionError {
     State(#[from] SaveStateError),
 }
 
+/// Error renaming a collection.
+#[derive(Debug, thiserror::Error)]
+pub enum RenameCollectionError {
+    #[error("Personal holds the projects of the projects folder itself, so it keeps its name.")]
+    Personal,
+    #[error("A collection with this name already exists.")]
+    Exists,
+    #[error("Collection names can't be empty, start with a dot or contain slashes.")]
+    InvalidName,
+    #[error("The collection folder could not be renamed: {0}.")]
+    Io(#[from] std::io::Error),
+    #[error(transparent)]
+    State(#[from] SaveStateError),
+}
+
+/// Error deleting a collection.
+#[derive(Debug, thiserror::Error)]
+pub enum DeleteCollectionError {
+    #[error("Personal holds the projects of the projects folder itself, so it can't be deleted.")]
+    Personal,
+    #[error("The collection folder could not be deleted: {0}.")]
+    Io(#[from] std::io::Error),
+    #[error(transparent)]
+    State(#[from] SaveStateError),
+}
+
 /// The order listings show names in: ignoring case, then case-sensitively so equal names stay apart.
 #[must_use]
 pub fn name_order(a: &str, b: &str) -> std::cmp::Ordering {
@@ -651,6 +677,69 @@ pub fn move_project(
     storage::rename(from, &to)?;
     rename_opened(root, from, &to)?;
     Ok(to)
+}
+
+/// Renames the folder of a collection, taking its icon, description and
+/// the recents of its projects along.
+///
+/// # Errors
+/// Returns [`RenameCollectionError`] for Personal, taken or invalid names
+/// and failed writes.
+pub fn rename_collection(root: &Path, from: &str, to: &str) -> Result<(), RenameCollectionError> {
+    let to = to.trim();
+    if from == PERSONAL {
+        return Err(RenameCollectionError::Personal);
+    }
+    if !valid_name(to) {
+        return Err(RenameCollectionError::InvalidName);
+    }
+    if to == from {
+        return Ok(());
+    }
+    let (old, new) = (root.join(from), root.join(to));
+    let case_only = from.to_lowercase() == to.to_lowercase();
+    let spelled_exactly =
+        storage::list(root).is_ok_and(|entries| entries.iter().any(|entry| entry.path == new));
+    if to == PERSONAL || (storage::exists(&new) && (!case_only || spelled_exactly)) {
+        return Err(RenameCollectionError::Exists);
+    }
+    storage::rename(&old, &new)?;
+    let mut state = load_state(root);
+    if let Some(meta) = state.collections.remove(from) {
+        state.collections.insert(to.to_string(), meta);
+    }
+    let moved = |path: &mut String| {
+        if let Ok(rest) = Path::new(path.as_str()).strip_prefix(from) {
+            *path = Path::new(to).join(rest).to_string_lossy().into_owned();
+        }
+    };
+    state.recent.iter_mut().for_each(|r| moved(&mut r.path));
+    state
+        .recent_documents
+        .iter_mut()
+        .for_each(|r| moved(&mut r.path));
+    save_state(root, &state)?;
+    Ok(())
+}
+
+/// Moves the folder of a collection with its projects to the Trash, or
+/// removes it where there is none, and forgets its details and the recents
+/// of its projects.
+///
+/// # Errors
+/// Returns [`DeleteCollectionError`] for Personal and failed writes.
+pub fn delete_collection(root: &Path, name: &str) -> Result<(), DeleteCollectionError> {
+    if name == PERSONAL {
+        return Err(DeleteCollectionError::Personal);
+    }
+    storage::discard_dir(&root.join(name))?;
+    let mut state = load_state(root);
+    state.collections.remove(name);
+    let inside = |path: &str| Path::new(path).starts_with(name);
+    state.recent.retain(|r| !inside(&r.path));
+    state.recent_documents.retain(|r| !inside(&r.path));
+    save_state(root, &state)?;
+    Ok(())
 }
 
 /// Documents and folders of a project, for listing without keeping it

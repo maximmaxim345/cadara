@@ -1,7 +1,7 @@
 use cadara_lib::ui::files::write_project;
 use cadara_lib::ui::library::{
-    library_dir, load_state, log_path, move_project, record_document_opened, record_opened, scan,
-    Listing, RECENT_DOCUMENTS,
+    create_collection, library_dir, load_state, log_path, move_project, record_document_opened,
+    record_opened, rename_collection, scan, Listing, RenameCollectionError, RECENT_DOCUMENTS,
 };
 use modeling_module::ModelingModule;
 use std::path::{Path, PathBuf};
@@ -219,6 +219,64 @@ fn moved_projects_list_in_their_new_collection_and_stay_recent() {
     let back = move_project(&root, &moved, "Personal").unwrap();
 
     assert_eq!(back, root.join("Drone"));
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
+fn a_renamed_collection_keeps_its_projects_recents_and_details_and_leaves_its_neighbours() {
+    let reg = registry();
+    let root = fresh_root();
+    create_collection(&root, "Work").unwrap();
+    write_part(&reg, &root.join("Work/Drone"), "/Frame");
+    write_part(&reg, &root.join("Workshop/Bench"), "/Top");
+    let document = scan(&root, &reg, &Listing::default(), &[])
+        .project(&root.join("Work/Drone"))
+        .unwrap()
+        .documents[0]
+        .id;
+    record_opened(&root, &root.join("Work/Drone"), 100).unwrap();
+    record_opened(&root, &root.join("Workshop/Bench"), 200).unwrap();
+    record_document_opened(&root, &root.join("Work/Drone"), document, None, 100).unwrap();
+    let icon = load_state(&root).collections["Work"].icon;
+
+    rename_collection(&root, "Work", "Clients").unwrap();
+
+    let listing = scan(&root, &reg, &Listing::default(), &[]);
+    let drone = listing.project(&root.join("Clients/Drone")).unwrap();
+    assert_eq!(
+        (drone.collection.as_str(), drone.opened),
+        ("Clients", Some(100))
+    );
+    assert_eq!(
+        listing
+            .project(&root.join("Workshop/Bench"))
+            .unwrap()
+            .opened,
+        Some(200)
+    );
+    assert_eq!(
+        listing.recent_documents,
+        vec![(root.join("Clients/Drone"), document, None)]
+    );
+    let state = load_state(&root);
+    assert!(!state.collections.contains_key("Work"));
+    assert_eq!(state.collections["Clients"].icon, icon);
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
+fn a_collection_keeps_its_name_when_the_new_one_is_taken() {
+    let reg = registry();
+    let root = fresh_root();
+    write_part(&reg, &root.join("Work/Drone"), "/Frame");
+    std::fs::create_dir_all(root.join("Ideas")).unwrap();
+
+    let taken = rename_collection(&root, "Work", "Ideas");
+    let personal = rename_collection(&root, "Work", "Personal");
+
+    assert!(matches!(taken, Err(RenameCollectionError::Exists)));
+    assert!(matches!(personal, Err(RenameCollectionError::Exists)));
+    assert!(log_path(&root.join("Work/Drone")).exists());
     std::fs::remove_dir_all(&root).unwrap();
 }
 

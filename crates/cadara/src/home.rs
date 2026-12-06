@@ -63,6 +63,10 @@ pub enum Draft {
         path: PathBuf,
         name: String,
     },
+    RenameCollection {
+        from: String,
+        name: String,
+    },
 }
 
 impl Draft {
@@ -72,16 +76,17 @@ impl Draft {
             | Self::NewProject { name, .. }
             | Self::NewFolder { name, .. }
             | Self::Rename { name, .. }
-            | Self::RenameProject { name, .. } => name,
+            | Self::RenameProject { name, .. }
+            | Self::RenameCollection { name, .. } => name,
         }
     }
 
     /// Whether a press outside the field creates the item, else it drops the draft.
     fn usable(&self) -> bool {
         match self {
-            Self::NewCollection(name) | Self::NewProject { name, .. } => {
-                library::valid_name(name.trim())
-            }
+            Self::NewCollection(name)
+            | Self::NewProject { name, .. }
+            | Self::RenameCollection { name, .. } => library::valid_name(name.trim()),
             Self::NewFolder { name, .. }
             | Self::Rename { name, .. }
             | Self::RenameProject { name, .. } => !name.trim().is_empty(),
@@ -96,6 +101,7 @@ pub enum MenuTarget {
     /// Empty space of the project page.
     Page,
     Project(PathBuf),
+    Collection(String),
     /// The kinds `+ New document` creates in this folder.
     NewDocument(project::FolderPath),
 }
@@ -140,6 +146,8 @@ pub struct HomeState {
     pub confirm_delete: Option<Item>,
     /// Project waiting for its delete confirmation.
     pub confirm_delete_project: Option<PathBuf>,
+    /// Collection waiting for its delete confirmation.
+    pub confirm_delete_collection: Option<String>,
     pub selected: Option<Item>,
     /// Expanded folders per project.
     pub expanded: std::collections::BTreeSet<(PathBuf, project::Path)>,
@@ -192,6 +200,10 @@ pub enum HomeMessage {
     AskDeleteProject(PathBuf),
     CancelDeleteProject,
     DeleteProject,
+    StartRenameCollection(String),
+    AskDeleteCollection(String),
+    CancelDeleteCollection,
+    DeleteCollection,
     Explorer(crate::explorer::ExplorerMessage),
     Search(crate::search::SearchMessage),
     ToggleRecent,
@@ -421,6 +433,21 @@ impl App {
                     self.delete_project(&path);
                 }
             }
+            HomeMessage::StartRenameCollection(from) => {
+                self.home.menu = None;
+                let name = from.clone();
+                return self.start_draft(Draft::RenameCollection { from, name });
+            }
+            HomeMessage::AskDeleteCollection(name) => {
+                self.home.menu = None;
+                self.home.confirm_delete_collection = Some(name);
+            }
+            HomeMessage::CancelDeleteCollection => self.home.confirm_delete_collection = None,
+            HomeMessage::DeleteCollection => {
+                if let Some(name) = self.home.confirm_delete_collection.take() {
+                    self.delete_collection(&name);
+                }
+            }
             HomeMessage::Explorer(message) => {
                 self.home.menu = None;
                 return self.update_explorer(message);
@@ -489,7 +516,7 @@ impl App {
                             touch: true,
                         });
                     }
-                    MenuTarget::Page | MenuTarget::NewDocument(_) => {}
+                    MenuTarget::Page | MenuTarget::Collection(_) | MenuTarget::NewDocument(_) => {}
                 }
                 return self.update_home(HomeMessage::OpenMenuAt(target, from));
             }
@@ -567,6 +594,7 @@ impl App {
             && !self.escape_search()
             && self.home.confirm_delete.take().is_none()
             && self.home.confirm_delete_project.take().is_none()
+            && self.home.confirm_delete_collection.take().is_none()
             && self.home.draft.take().is_none()
         {
             self.home.filter.clear();
@@ -626,6 +654,7 @@ impl App {
                 }
             }
             Draft::RenameProject { path, name } => self.rename_project(&path, name.trim()),
+            Draft::RenameCollection { from, name } => self.rename_collection(&from, name.trim()),
             Draft::NewFolder { parent, name } => self.create_folder(&parent, name.trim()),
             Draft::Rename { item, name } => self.rename_item(&item, name.trim()),
         }
@@ -758,6 +787,83 @@ impl App {
             question,
             Message::Home(HomeMessage::CancelDeleteProject),
             Message::Home(HomeMessage::DeleteProject),
+        ))
+    }
+
+    /// Projects of the collection `name`.
+    fn collection_projects(&self, name: &str) -> Vec<PathBuf> {
+        self.home_listing
+            .projects
+            .iter()
+            .filter(|p| p.collection == name)
+            .map(|p| p.path.clone())
+            .collect()
+    }
+
+    /// Renames a collection folder, moving open tabs, recents and pages of its projects along.
+    fn rename_collection(&mut self, from: &str, name: &str) {
+        if name == from || self.flush_autosave().is_err() {
+            return;
+        }
+        let root = library::projects_root();
+        if let Err(e) = library::rename_collection(&root, from, name) {
+            self.report_file_error(format!("Renaming the collection failed. {e}"));
+            return;
+        }
+        for path in self.collection_projects(from) {
+            let to = root.join(name).join(project_name(&path));
+            self.follow_project_paths(&path, &to);
+        }
+        let views = self
+            .home
+            .history
+            .iter_mut()
+            .chain(std::iter::once(&mut self.home_view));
+        for view in views {
+            if matches!(view, HomeView::Collection(shown) if shown == from) {
+                *view = HomeView::Collection(name.to_string());
+            }
+        }
+        self.rescan();
+    }
+
+    /// Moves a collection folder with its projects to the Trash, or removes it where there is none, closing the tabs of its projects.
+    fn delete_collection(&mut self, name: &str) {
+        let projects = self.collection_projects(name);
+        if let Err(e) = library::delete_collection(&library::projects_root(), name) {
+            self.report_file_error(format!("Deleting the collection failed. {e}"));
+            return;
+        }
+        for path in &projects {
+            self.drop_deleted_project(path);
+        }
+        self.home.hovered_project = None;
+        self.forget_pages(|view| match view {
+            HomeView::Collection(shown) => shown == name,
+            HomeView::Project { path, .. } => projects.contains(path),
+            HomeView::Overview => false,
+        });
+        self.rescan();
+    }
+
+    /// The Delete confirm of a collection, naming how many projects go with it.
+    fn delete_collection_dialog(&self) -> Option<iced::Element<'_, Message>> {
+        let name = self.home.confirm_delete_collection.as_ref()?;
+        let projects = self.collection_projects(name).len();
+        let question = match projects {
+            0 => format!("Delete the collection {name}?"),
+            1 => format!("Delete the collection {name} and the project inside it?"),
+            n => format!("Delete the collection {name} and the {n} projects inside it?"),
+        };
+        let consequence = match (cfg!(target_arch = "wasm32"), projects) {
+            (true, _) => "This can't be undone.",
+            (false, 0) => "It moves to the Trash.",
+            (false, _) => "The collection and its projects move to the Trash.",
+        };
+        Some(crate::explorer::delete_confirm(
+            format!("{question} {consequence}"),
+            Message::Home(HomeMessage::CancelDeleteCollection),
+            Message::Home(HomeMessage::DeleteCollection),
         ))
     }
 
@@ -898,7 +1004,10 @@ impl App {
         if let Some(dialog) = self.delete_dialog() {
             layers = layers.push(self.in_safe_area(dialog));
         }
-        if let Some(dialog) = self.delete_project_dialog() {
+        if let Some(dialog) = self
+            .delete_project_dialog()
+            .or_else(|| self.delete_collection_dialog())
+        {
             layers = layers.push(dialog);
         }
         if let Some(banner) = self.file_error_banner(None) {
@@ -1075,11 +1184,15 @@ impl App {
         let mut segments = self.breadcrumb();
         let (_, home) = segments.remove(0);
         let menu = match &self.home_view {
+            HomeView::Collection(name) => Some((
+                0,
+                Message::Home(HomeMessage::OpenMenu(MenuTarget::Collection(name.clone()))),
+            )),
             HomeView::Project { path, .. } => Some((
                 usize::from(self.home_listing.project(path).is_some()),
                 Message::Home(HomeMessage::OpenMenu(MenuTarget::Project(path.clone()))),
             )),
-            _ => None,
+            HomeView::Overview => None,
         };
         row![
             icara::icon_button(
@@ -1168,9 +1281,42 @@ impl App {
             .into()
     }
 
+    /// A collection card with its menu, its name field while `renames` and it is being renamed.
+    fn collection_card<'a>(&self, c: Collection, renames: bool) -> iced::Element<'a, Message> {
+        let icon = icara::icon(collection_icon(c.icon), 64.0, icara::theme::INK);
+        match &self.home.draft {
+            Some(Draft::RenameCollection { from, name }) if renames && *from == c.name => {
+                icara::card(
+                    collection_name_field(name, icara::theme::TEXT_TITLE),
+                    c.description,
+                    iced::widget::space(),
+                    icon,
+                    None,
+                )
+                .into()
+            }
+            _ => {
+                let menu = MenuTarget::Collection(c.name.clone());
+                icara::card(
+                    icara::card_title(c.name.clone()),
+                    c.description,
+                    iced::widget::space(),
+                    icon,
+                    Some(Message::Home(HomeMessage::Navigate(HomeView::Collection(
+                        c.name,
+                    )))),
+                )
+                .on_right_press(Message::Home(HomeMessage::OpenMenu(menu.clone())))
+                .on_long_press(Message::Home(HomeMessage::LongPress(menu)))
+                .into()
+            }
+        }
+    }
+
     /// A collection card that takes dragged projects, outlined while one would drop into it.
     fn collection_drop_card<'a>(&self, c: &'a Collection) -> iced::Element<'a, Message> {
-        let mut card = iced::widget::stack![collection_card(c)].width(iced::Length::Fill);
+        let mut card =
+            iced::widget::stack![self.collection_card(c.clone(), true)].width(iced::Length::Fill);
         if self.collection_drop_target() == Some(c.name.as_str()) {
             card = card.push(
                 iced::widget::container(iced::widget::space())
@@ -1352,7 +1498,7 @@ impl App {
                 icon: CollectionIcon::Person,
                 description: String::new(),
             });
-        let side = icara::panel("Collection", collection_card_owned(collection)).width(280);
+        let side = icara::panel("Collection", self.collection_card(collection, false)).width(280);
         let filter = filter_field("Filter projects", &self.home.filter);
         let (side, filter): (iced::Element<'_, Message>, _) = if page.small() {
             (column![side, filter].spacing(10).into(), None)
@@ -1360,7 +1506,7 @@ impl App {
             (side.into(), Some(filter))
         };
         let heading = row![
-            icara::display_heading(name.to_string()),
+            self.collection_heading(name),
             text(if count == 1 {
                 "\u{b7}  1 project".to_string()
             } else {
@@ -1379,6 +1525,25 @@ impl App {
                 .width(iced::Length::Fill)
                 .into(),
         )
+    }
+
+    /// The collection page's title: the name being renamed, or the name that renames on a click, but Personal's.
+    fn collection_heading<'a>(&self, name: &str) -> iced::Element<'a, Message> {
+        if let Some(Draft::RenameCollection { from, name: typed }) = &self.home.draft {
+            if from == name {
+                return collection_name_field(typed, icara::theme::TEXT_DISPLAY);
+            }
+        }
+        let menu = MenuTarget::Collection(name.to_string());
+        let mut heading = icara::tap_area(icara::display_heading(name.to_string()))
+            .on_right_press(Message::Home(HomeMessage::OpenMenu(menu.clone())))
+            .on_long_press(Message::Home(HomeMessage::LongPress(menu)));
+        if name != library::PERSONAL {
+            heading = heading.on_click(Message::Home(HomeMessage::StartRenameCollection(
+                name.to_string(),
+            )));
+        }
+        heading.into()
     }
 
     /// Entries moving the project at `path` into each collection it is not in.
@@ -1429,6 +1594,7 @@ impl App {
                 ),
                 menu_item("Delete", home(HomeMessage::AskDeleteProject(path.clone()))),
             ],
+            MenuTarget::Collection(name) => collection_menu(name),
             MenuTarget::NewDocument(folder) => {
                 let [part, assembly] = new_document_items(folder, false);
                 vec![
@@ -1508,6 +1674,31 @@ impl App {
     }
 }
 
+/// The menu of a collection, greying what Personal, the projects folder itself, can't do.
+fn collection_menu(name: &str) -> Vec<icara::MenuItem<Message>> {
+    let home = |m: HomeMessage| Some(Message::Home(m));
+    let personal = (name == library::PERSONAL).then_some("The projects folder itself");
+    let entry = |label: &str, message: HomeMessage| {
+        personal.map_or_else(
+            || icara::menu_item(label, home(message.clone())),
+            |reason| icara::menu_item(label, None).detail(reason),
+        )
+    };
+    vec![
+        icara::menu_item(
+            "Open",
+            home(HomeMessage::Navigate(HomeView::Collection(
+                name.to_string(),
+            ))),
+        ),
+        entry(
+            "Rename",
+            HomeMessage::StartRenameCollection(name.to_string()),
+        ),
+        entry("Delete", HomeMessage::AskDeleteCollection(name.to_string())),
+    ]
+}
+
 /// Entries creating a Part and an Assembly in `folder`, labelled `New part here` while `here`.
 fn new_document_items(folder: &project::FolderPath, here: bool) -> [icara::MenuItem<Message>; 2] {
     use crate::workspaces::Kind;
@@ -1571,21 +1762,22 @@ const fn collection_icon(icon: CollectionIcon) -> icara::Icon {
     }
 }
 
-fn collection_card(c: &Collection) -> iced::Element<'_, Message> {
-    collection_card_owned(c.clone())
-}
-
-fn collection_card_owned<'a>(c: Collection) -> iced::Element<'a, Message> {
-    icara::card(
-        icara::card_title(c.name.clone()),
-        c.description,
-        iced::widget::space(),
-        icara::icon(collection_icon(c.icon), 64.0, icara::theme::INK),
-        Some(Message::Home(HomeMessage::Navigate(HomeView::Collection(
-            c.name,
-        )))),
+/// The inline field renaming a collection, sized `size`.
+fn collection_name_field<'a>(name: &str, size: f32) -> iced::Element<'a, Message> {
+    icara::commit_outside(
+        icara::system_keyboard(
+            icara::inline_text(
+                DRAFT_ID,
+                name,
+                draft_input,
+                Message::Home(HomeMessage::SubmitDraft),
+            )
+            .size(size),
+            name,
+        ),
+        Message::Home(HomeMessage::LeaveDraft),
+        Message::Home(HomeMessage::DismissMenu),
     )
-    .into()
 }
 
 /// Keys of the Projects tab, the mouse back and forward buttons, and the
