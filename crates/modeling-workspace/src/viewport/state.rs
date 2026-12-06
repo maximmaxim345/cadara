@@ -921,6 +921,7 @@ impl ModelingViewportState {
     pub fn restore_view(&mut self, view: &SavedView) -> bool {
         self.orthographic = view.orthographic;
         self.had_body = true;
+        self.restored = None;
         if self.last_active_sketch.is_some() {
             self.view_before_sketch = Some((*view, view.orthographic));
             return false;
@@ -931,7 +932,6 @@ impl ModelingViewportState {
             .filter(|_| size.width > 0.0 && size.height > 0.0)
         else {
             self.show_view(view);
-            self.restored = None;
             return false;
         };
         // The view keeps its height in the world, so only a narrower shape needs more of it.
