@@ -515,7 +515,7 @@ pub enum PatternError {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
 pub enum MoveError {
-    #[error("The body to move is no longer in the model.")]
+    #[error("The body to move is no longer in the model. Pick the body again.")]
     MissingBody,
     #[error("The body could not be moved there. Try another placement.")]
     Kernel,
