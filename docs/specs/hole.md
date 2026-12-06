@@ -171,11 +171,17 @@ first center to where their distances meet. While `points` is set,
 `plane`, `centers` and `references` are left unused.
 
 A hole with a `drill` drills against its plane's normal, into the face, or
-along it when `flipped`. A new hole is `oriented`: it takes the normal of a
-face it sits on, directly or through its sketch, from the face's
-orientation. A hole saved before (`oriented` false) reads it from the
-face's plane axis, which points into the material on some revolved and
-mirrored faces, and keeps building as it was saved. Its `extent` reads `Blind { depth }` as the depth
+along it when `flipped`. On a face, the plane's normal points out of the
+material for a plane picked since `PlaneFrame::oriented`, else along the
+face's plane axis, as it was saved (`saved-format.md` section 11). A new
+hole is `oriented`: it takes the normal of a face it sits on, directly or
+through its sketch, from the face's orientation. A hole saved before
+(`oriented` false) reads it from the face's plane axis, which points into
+the material on some revolved and mirrored faces, and keeps building as it
+was saved. Both flags stay, since holes were saved with `Drill::oriented`
+on planes without `PlaneFrame::oriented`. A click on the face a hole
+without `oriented` sits on sets it, and the hole drills into the body
+where the new frame's normal runs the other way (`Hole::orient`). Its `extent` reads `Blind { depth }` as the depth
 to where the tip starts, above 0, `ThroughAll` as through every body that
 way, and `UpToFace` as to the plane of that flat face. Other extents fail
 with "A hole drills to a depth, to a face or through all. Pick one of

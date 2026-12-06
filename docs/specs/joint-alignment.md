@@ -73,6 +73,9 @@ turn open.
 | `Origin { axis }` | part origin | that axis | part X laid across it (as today) |
 
 Y is always Z x X, so on edge and vertex snaps Y runs along the edge.
+A snap saved before `Snap::oriented` reads a flat face's normal from its
+plane axis, into the material on some revolved, mirrored and chamfered
+faces (`saved-format.md` section 11).
 
 - Edge and vertex snaps always have `on`: the face the snap was picked
   from. A pick on the edge itself takes the adjacent face the cursor ray

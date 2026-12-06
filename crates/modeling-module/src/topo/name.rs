@@ -289,7 +289,8 @@ pub struct Fingerprint {
 /// The kind of surface or curve a subshape lies on, with its orientation and size.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub enum GeometryKey {
-    /// `normal` points out of the face's material side.
+    /// `normal` is the plane's axis turned by the face's orientation, out of the material on a
+    /// right-handed plane.
     Plane {
         normal: [f64; 3],
     },

@@ -377,6 +377,15 @@ promise covers more than the bytes:
   while each gap between them in sorted order is under 1e-6, and a pick of
   one whose subshape no longer matches its stored fingerprint takes the one
   subshape numbered alike that does, warning that it was repaired.
+- Face normals: a face plane, a face extrude and a joint snap saved without
+  `PlaneFrame::oriented`, `Extrude::faces_oriented` or `Snap::oriented`
+  read a flat face's normal from the plane's axis turned by the face's
+  orientation, which points into the material on revolve caps, mirrored
+  faces and some chamfer faces. A new pick sets the flag and reads the
+  normal out of the material. A hole saved with `Drill::oriented` on a
+  plane without `PlaneFrame::oriented` takes the normal from the face's
+  orientation (`hole.md`). `GeometryKey::Plane` and an axis of Revolve
+  or Pattern on a flat face keep the axis formula on every face.
 - The camera of `SavedView`: yaw, pitch and roll turn as `Camera::front`
   does, and `distance` is the perspective distance at a 60 degree
   vertical lens (`camera::SAVED_FOV`), whatever lens the view draws with,

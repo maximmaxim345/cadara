@@ -232,8 +232,8 @@ pub enum GeometryKey {
 ```
 
 Repair by fingerprint accepts a candidate only with the same `GeometryKey`
-variant, normal or axis within 10 degrees (a plane's outward normal with its
-sign, axes and lines without), radius within 10%, and a score (centroid
+variant, normal or axis within 10 degrees (a plane's normal with its sign,
+its axis turned by the face's orientation, axes and lines without), radius within 10%, and a score (centroid
 distance over the subshape's own scale, square root of the area or the
 length, plus relative size change) under a threshold. The best must beat the
 second best by a margin, otherwise the reference is ambiguous and the step

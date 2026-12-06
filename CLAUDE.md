@@ -358,6 +358,11 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   the sketch X. Plane normals point at that view, so the XZ normal is -Y.
   Only exactly horizontal faces keep world X, nearly horizontal ones follow
   the side face rule and jump like the camera does (accepted for 0.1).
+  A plane, face extrude or joint snap picked on a flat face reads its
+  normal out of the material, also on revolved, mirrored and chamfered
+  faces whose plane axis points in. One saved before keeps the axis it read
+  until the face is picked again (`PlaneFrame::oriented`,
+  `Extrude::faces_oriented`, `Snap::oriented`).
 - The Plane field of Datum, Mirror and Image picks like the sketch plane
   picker: the origin planes show and sit as XY, XZ and YZ buttons under the
   field (the Sketch dialog has none, its origin planes pick in the view),
@@ -421,7 +426,9 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   or All, a Flat or Angle tip (118 degrees to start) for Distance, and
   Flip, which drills along the face normal instead of into it
   (`Hole::drill`). A hole saved without `drill` builds as it was saved and
-  opens drilled when edited (`Hole::drilled`). Every wall and floor is
+  opens drilled when edited (`Hole::drilled`). A click on its own face
+  makes a hole saved before on a revolved or mirrored face drill into
+  the body (`Hole::orient`). Every wall and floor is
   named by its hole and section (`NameTag::HoleWall`, `NameTag::HoleFloor`,
   `hole_section`). Its handle and value box sit on the number that takes
   typing (`ToolPreview::number_handles`,
