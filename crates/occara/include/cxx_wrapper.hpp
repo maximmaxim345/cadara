@@ -244,8 +244,8 @@ inline std::unique_ptr<Point> Plane_location(const Plane& p) {
     return std::make_unique<Point>(p.location());
 }
 
-inline std::unique_ptr<Direction> Plane_normal(const Plane& p) {
-    return std::make_unique<Direction>(p.normal());
+inline std::unique_ptr<Direction> Plane_axis(const Plane& p) {
+    return std::make_unique<Direction>(p.axis());
 }
 
 // Surface wrappers

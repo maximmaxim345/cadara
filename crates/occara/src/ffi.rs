@@ -181,7 +181,7 @@ pub mod ffi {
         #[namespace = "occara::geom"]
         fn Plane_location(plane: &Plane) -> UniquePtr<Point>;
         #[namespace = "occara::geom"]
-        fn Plane_normal(plane: &Plane) -> UniquePtr<Direction>;
+        fn Plane_axis(plane: &Plane) -> UniquePtr<Direction>;
 
         // Surface functions
         #[namespace = "occara::geom"]

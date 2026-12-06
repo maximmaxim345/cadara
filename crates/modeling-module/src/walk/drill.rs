@@ -233,7 +233,7 @@ impl WalkState<'_> {
                     .and_then(Shape::as_face)
                     .ok_or(HoleError::MissingEndFace)?;
                 let plane = face.surface().as_plane().ok_or(HoleError::CurvedEndFace)?;
-                let (x, y, z) = plane.normal().get_components();
+                let (x, y, z) = plane.axis().get_components();
                 (point3(&plane.location()), Vector3::new(x, y, z))
             }
             ExtrudeExtent::Symmetric { .. }

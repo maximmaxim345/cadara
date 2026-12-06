@@ -166,7 +166,7 @@ struct Plane {
   Plane clone() const;
 
   Point location() const;
-  Direction normal() const;
+  Direction axis() const;
 };
 
 struct Surface {

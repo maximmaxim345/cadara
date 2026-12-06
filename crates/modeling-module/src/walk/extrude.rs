@@ -371,7 +371,7 @@ impl WalkState<'_> {
                     .surface()
                     .as_plane()
                     .ok_or(ExtentError::MissingEndFace)?;
-                let (x, y, z) = plane.normal().get_components();
+                let (x, y, z) = plane.axis().get_components();
                 let target_normal = Vector3::new(x, y, z);
                 let denom = frame.normal.dot(&target_normal);
                 if denom.abs() < 1e-9 {

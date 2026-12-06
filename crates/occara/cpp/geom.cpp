@@ -203,7 +203,7 @@ Plane Plane::clone() const { return *this; }
 
 Point Plane::location() const { return Point{plane->Location()}; }
 
-Direction Plane::normal() const {
+Direction Plane::axis() const {
   return Direction{plane->Pln().Axis().Direction()};
 }
 

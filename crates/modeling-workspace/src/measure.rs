@@ -130,7 +130,7 @@ fn angle(a: &Target, b: &Target) -> Option<f64> {
 }
 
 fn face_normal(face: &Face) -> Option<Vector3<f64>> {
-    let (x, y, z) = face.surface().as_plane()?.normal().get_components();
+    let (x, y, z) = face.surface().as_plane()?.axis().get_components();
     let normal = Vector3::new(x, y, z);
     Some(if face.is_reversed() { -normal } else { normal })
 }

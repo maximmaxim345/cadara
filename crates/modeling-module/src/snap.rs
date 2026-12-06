@@ -117,7 +117,7 @@ pub(crate) fn upward(direction: Vector3<f64>) -> Vector3<f64> {
 /// The normal of a planar face pointing out of the part, `None` for curved faces.
 pub(crate) fn outward_normal(face: &Face) -> Option<Vector3<f64>> {
     let plane = face.surface().as_plane()?;
-    Some(vector(&plane.normal()) * if face.is_reversed() { -1.0 } else { 1.0 })
+    Some(vector(&plane.axis()) * if face.is_reversed() { -1.0 } else { 1.0 })
 }
 
 /// The centroid of the area inside a planar face's outer loop, so holes never move it.

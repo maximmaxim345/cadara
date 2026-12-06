@@ -673,9 +673,10 @@ impl Plane {
         Point(ffi::Plane_location(&self.0))
     }
 
+    /// The plane's main axis, against the face normal on a left-handed plane.
     #[must_use]
-    pub fn normal(&self) -> Direction {
-        Direction(ffi::Plane_normal(&self.0))
+    pub fn axis(&self) -> Direction {
+        Direction(ffi::Plane_axis(&self.0))
     }
 }
 
