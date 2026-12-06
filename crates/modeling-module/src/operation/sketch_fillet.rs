@@ -202,6 +202,8 @@ impl Corner {
 pub enum CornerError {
     #[error("Pick a point where two curves meet.")]
     NotACorner,
+    #[error("More than two curves end here.")]
+    Branch,
     #[error("These curves meet tangent, there is no corner.")]
     Tangent,
     #[error("Projected edges and curves a pattern copies can't be rounded.")]
@@ -345,7 +347,7 @@ impl Sketch {
         class
     }
 
-    /// The corner at point `id`.
+    /// The corner at point `id`, leaving out construction curves when more than two curves end there.
     ///
     /// # Errors
     /// [`CornerError`] when no two curves make a corner there that a fillet may round.
@@ -372,8 +374,15 @@ impl Sketch {
                 }
             }
         }
+        if sides.len() > 2 {
+            sides.retain(|(curve, _)| !self.construction.contains(curve));
+        }
         let [first, second] = sides[..] else {
-            return Err(CornerError::NotACorner);
+            return Err(if sides.len() > 2 {
+                CornerError::Branch
+            } else {
+                CornerError::NotACorner
+            });
         };
         if first.0 == second.0 {
             return Err(CornerError::NotACorner);

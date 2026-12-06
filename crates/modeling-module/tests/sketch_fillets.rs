@@ -683,3 +683,56 @@ fn chamfer_distances_start_on_the_side_nearer_horizontal() {
         );
     }
 }
+
+/// The rectangle with lines 15 and 16 from corner to corner, construction when `construction` is set.
+fn with_diagonals(construction: bool) -> Sketch {
+    let mut sketch = rectangle();
+    for (id, start, end) in [(15, 1, 3), (16, 2, 4)] {
+        sketch.apply_change(SketchChange::AddEntity {
+            id: Uuid::from_u128(id),
+            entity: SketchEntity::Line {
+                start: Uuid::from_u128(start),
+                end: Uuid::from_u128(end),
+            },
+        });
+        sketch.apply_change(SketchChange::SetConstruction {
+            id: Uuid::from_u128(id),
+            construction,
+        });
+    }
+    sketch
+}
+
+#[test]
+fn construction_diagonals_stay_on_the_sharp_corners_of_a_fillet() {
+    let original = with_diagonals(true);
+    let mut sketch = original.clone();
+    let corners = corners(&sketch, &[1, 2, 3, 4]);
+    let changes = fillet_changes(&sketch, FILLET, &corners, CornerSize::Radius(3.0)).expect("fits");
+    apply(&mut sketch, changes);
+    for (id, start, end) in [(15, 1, 3), (16, 2, 4)] {
+        assert_eq!(
+            sketch.entity(Uuid::from_u128(id)),
+            Some(SketchEntity::Line {
+                start: Uuid::from_u128(start),
+                end: Uuid::from_u128(end),
+            })
+        );
+    }
+    let mut deleted = sketch.clone();
+    deleted.apply_change(SketchChange::DeleteFillet { id: FILLET });
+    assert_eq!(deleted.entities, original.entities);
+    sketch.apply_change(SketchChange::ReleaseFillet { id: FILLET });
+    for point in 1..=4 {
+        assert!(sketch.point_position(Uuid::from_u128(point)).is_some());
+    }
+}
+
+#[test]
+fn a_corner_of_three_drawn_curves_is_refused() {
+    let sketch = with_diagonals(false);
+    assert_eq!(
+        sketch.corner_at(Uuid::from_u128(1)),
+        Err(CornerError::Branch)
+    );
+}

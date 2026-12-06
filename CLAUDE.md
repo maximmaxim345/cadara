@@ -910,8 +910,8 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
 - Sketch fillets and chamfers (`docs/specs/sketch-fillets.md`,
   `Sketch::fillets`) record plain geometry and constraints they own: Fillet
   and Chamfer in the Modify group open a dialog in place of the Sketch
-  dialog that picks corners (a point where two curves end, or the two
-  curves) and previews every change. The corner point stays as a virtual
+  dialog that picks corners (a point where two curves end, construction curves
+  left out when more end there, or the two curves) and previews every change. The corner point stays as a virtual
   sharp held on both curves, drawn with dashed lines to the new ends, so
   constraints on it keep their meaning. The first corner carries the
   dimensions, other corners are Equal to it (`EqualDistance` for chamfer

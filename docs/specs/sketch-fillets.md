@@ -64,11 +64,15 @@ once per sketch and dialog state.
 ## Corners
 
 A corner is a sketch point where exactly two curves end: lines or arcs, also
-when their ends are two points held together by Coincident. Fillets take two
+when their ends are two points held together by Coincident. When more end
+there, construction curves don't count, like Fusion, so a center rectangle's
+diagonals stay on the sharp corner point, which stays when a diagonal is
+deleted. Fillets take two
 lines, a line and an arc, or two arcs. Chamfers take two lines.
 
 Refused, with the prompt blinking and saying why:
-- More or fewer than two curves end there.
+- Fewer than two curves end there, or more than two besides construction
+  curves ("More than two curves end here.").
 - The curves meet tangent ("These curves meet tangent, there is no corner").
 - A projected edge or a curve a pattern or an offset copies.
 - A copy a pattern or an offset owns, naming it ("Offset 1 owns this
@@ -296,7 +300,7 @@ releasefillet:<n>` and `msg delfillet:<n>` act on the sketch's n-th fillet.
 - Fillets on circles (no corner) and between a curve and a projected edge.
 - Chamfers with an arc.
 - A drag handle on the radius: the dimension pill and the dialog edit it.
-- Corners where three or more curves meet.
+- Corners where three or more curves that are not construction meet.
 - Trim and Extend on a fillet's own arc keep working as on any arc and may
   release its corner.
 

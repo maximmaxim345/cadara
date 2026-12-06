@@ -679,6 +679,64 @@ fn deleting_a_point_drops_its_lines_and_their_orphaned_endpoints() {
 }
 
 #[test]
+fn deleting_a_construction_diagonal_keeps_the_fillet_on_its_corners() {
+    use modeling_module::operation::sketch::SketchChange;
+    use modeling_module::operation::sketch_fillet::{fillet_changes, CornerSize};
+    use modeling_workspace::viewport::sketch_mode::{delete_changes, SketchPick};
+
+    let id = Uuid::from_u128;
+    let corners = [(0.0, 0.0), (40.0, 0.0), (40.0, 20.0), (0.0, 20.0)];
+    let mut sketch = Sketch {
+        points: (1..)
+            .zip(corners)
+            .map(|(i, (x, y))| (id(i), pt(x, y)))
+            .collect(),
+        entities: (0..4)
+            .map(|i| {
+                (
+                    id(11 + i),
+                    SketchEntity::Line {
+                        start: id(1 + i),
+                        end: id(1 + (i + 1) % 4),
+                    },
+                )
+            })
+            .chain([(15, 1, 3), (16, 2, 4)].map(|(line, start, end)| {
+                (
+                    id(line),
+                    SketchEntity::Line {
+                        start: id(start),
+                        end: id(end),
+                    },
+                )
+            }))
+            .collect(),
+        construction: vec![id(15), id(16)],
+        ..Sketch::default()
+    };
+    let picked: Vec<_> = (1..=4)
+        .map(|p| {
+            sketch
+                .corner_at(id(p))
+                .expect("construction diagonals are left out")
+        })
+        .collect();
+    let fillet = id(0xf111e7);
+    let changes = fillet_changes(&sketch, fillet, &picked, CornerSize::Radius(3.0)).expect("fits");
+    for change in changes {
+        sketch.apply_change(change);
+    }
+    let changes = delete_changes(&sketch, &[SketchPick::Entity(id(15))]);
+    for change in changes {
+        sketch.apply_change(change);
+    }
+    assert!(sketch.entity(id(15)).is_none());
+    assert_eq!(sketch.fillets[0].1.corners.len(), 4);
+    sketch.apply_change(SketchChange::DeleteFillet { id: fillet });
+    assert!((11..=14).all(|line| sketch.entity(id(line)).is_some()));
+}
+
+#[test]
 fn the_origin_beats_a_farther_point_in_snap_range() {
     use modeling_module::operation::sketch::ORIGIN;
     use modeling_workspace::viewport::sketch_mode::{pick_at, SketchPick};

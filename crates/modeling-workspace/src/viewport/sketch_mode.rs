@@ -1533,7 +1533,7 @@ pub fn drag_release_changes(
 }
 
 /// Changes deleting the picked elements plus the endpoints of deleted
-/// entities that no remaining entity uses.
+/// entities that no remaining entity or fillet uses.
 #[must_use]
 pub fn delete_changes(sketch: &Sketch, picks: &[SketchPick]) -> Vec<SketchChange> {
     let mut polygons: Vec<Uuid> = Vec::new();
@@ -1588,10 +1588,11 @@ pub fn delete_changes(sketch: &Sketch, picks: &[SketchPick]) -> Vec<SketchChange
         .flat_map(|(id, entity)| entity.points().into_iter().filter(|p| !foreign(p, *id)))
         .collect();
     for point in deleted_endpoints {
-        let still_used = sketch
-            .entities
-            .iter()
-            .any(|(id, entity)| !entities.contains(id) && entity.points().contains(&point));
+        let still_used = sketch.is_sharp(point)
+            || sketch
+                .entities
+                .iter()
+                .any(|(id, entity)| !entities.contains(id) && entity.points().contains(&point));
         if !still_used && !points.contains(&point) {
             points.push(point);
         }
