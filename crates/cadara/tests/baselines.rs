@@ -420,6 +420,11 @@ fn sketch_settled_by_deleting_its_parameter_builds_as_recorded() {
 }
 
 #[test]
+fn sketch_angle_settled_by_deleting_its_parameter_builds_as_recorded() {
+    check("settled-angle");
+}
+
+#[test]
 fn sketch_offsets_build_as_recorded() {
     check("sketch-offset");
 }
