@@ -1487,9 +1487,13 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   step's errors, warnings and draft notice in one status block, above its
   inputs except in a step dialog and the Insert, Move and Joint dialogs.
   These show it above the footer (`icara::Dialog::hint`), in a sheet too,
+  with the hint of a number whose text they don't take ("Depth: Enter a
+  length other than 0, like 10 or 5 mm.", the field outlined in `DANGER`)
+  and a Joint number a limit holds ("Angle: Held at the maximum, 110°."),
   followed by what the step still needs before Accept ("Pick the face to
-  extrude up to."), so a line that appears after a press in the dialog
-  moves none of its rows, and an Extrude with All keeps a greyed Depth row
+  extrude up to.") or, while a Joint snap field picks, its prompt, so a
+  line that appears after a press or a key in the dialog moves none of its
+  rows, and an Extrude with All keeps a greyed Depth row
   reading "Through all", so pressing an Extent button moves neither it nor
   Operation. An error that names a pick input offers Pick again, which
   activates that field, and so does the warning of a Fillet or Chamfer

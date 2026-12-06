@@ -331,10 +331,33 @@ impl AssemblyWorkspace {
         if let Some(reason) = self.idle_reason(cx, number) {
             return icara::side_tooltip(field, reason);
         }
+        let (error, _) = self.number_hints(cx, number, &text);
+        field
+            .id(field_id(number))
+            .on_input(move |text| Message::Draft(DraftMessage::Number(number, text)))
+            .on_focus(Message::Draft(DraftMessage::NumberFocused(number)))
+            .on_blur(Message::Draft(DraftMessage::NumberBlurred(number)))
+            .on_submit(Message::Draft(DraftMessage::Submit))
+            .ready(
+                self.focused_number.is_none()
+                    && self.typing_target(cx) == Some(number)
+                    && (number != Number::Offset || self.offset_box_at(cx).is_none()),
+            )
+            .invalid(error.is_some())
+            .into()
+    }
+
+    /// Why the text typed into `number` is no value, and where a limit held the value it reads.
+    fn number_hints(
+        &self,
+        cx: &ViewCx<'_>,
+        number: Number,
+        text: &str,
+    ) -> (Option<String>, Option<String>) {
         let typed = self
             .numbers
             .contains_key(&number)
-            .then(|| Self::draft(cx).map(|d| value(&d.item, number, &text)))
+            .then(|| Self::draft(cx).map(|d| value(&d.item, number, text)))
             .flatten();
         let error = typed.clone().and_then(Result::err);
         let held = typed
@@ -349,20 +372,7 @@ impl AssemblyWorkspace {
                     value_with_unit(number.unit(), held)
                 )
             });
-        field
-            .id(field_id(number))
-            .on_input(move |text| Message::Draft(DraftMessage::Number(number, text)))
-            .on_focus(Message::Draft(DraftMessage::NumberFocused(number)))
-            .on_blur(Message::Draft(DraftMessage::NumberBlurred(number)))
-            .on_submit(Message::Draft(DraftMessage::Submit))
-            .ready(
-                self.focused_number.is_none()
-                    && self.typing_target(cx) == Some(number)
-                    && (number != Number::Offset || self.offset_box_at(cx).is_none()),
-            )
-            .error(error)
-            .note(held)
-            .into()
+        (error, held)
     }
 
     /// Why `number` of the open joint does nothing: the free motion of a joint closing a loop, and its limits, follow the other joints.
@@ -474,12 +484,18 @@ impl AssemblyWorkspace {
         let blocker = self.accept_blocker(cx);
         // Above the footer, so the inputs stay in place when a status line or the reason comes or goes.
         let lines = self.status_lines(cx);
+        let prompt = matches!(draft.item, DraftItem::Joint(_))
+            .then_some(self.field)
+            .flatten()
+            .map(|field| icara::prompt_line(icara::pointer::tap_word(field.prompt()), false));
         let reason = blocker.clone().filter(|r| !r.is_empty());
-        let below = (!lines.is_empty() || reason.is_some()).then(|| {
-            column![icara::status_block(lines)].push(reason.map(|reason| {
-                text(reason)
-                    .size(icara::theme::TEXT_SMALL)
-                    .color(icara::theme::DISABLED_INK)
+        let below = (!lines.is_empty() || prompt.is_some() || reason.is_some()).then(|| {
+            column![icara::status_block(lines)].push(prompt.or_else(|| {
+                reason.map(|reason| {
+                    text(reason)
+                        .size(icara::theme::TEXT_SMALL)
+                        .color(icara::theme::DISABLED_INK)
+                })
             }))
         });
         let footer = icara::dialog_footer(
@@ -494,7 +510,7 @@ impl AssemblyWorkspace {
         Some(icara::Dialog::new(title, body).hint(below).footer(footer))
     }
 
-    /// The errors of the drafted item and the draft's notice.
+    /// The errors of the drafted item, the hints of its typed numbers and the draft's notice.
     fn status_lines(&self, cx: &ViewCx<'_>) -> Vec<icara::StatusLine<'static, Message>> {
         let mut lines = Vec::new();
         if let (Some(draft), Some(built)) = (Self::draft(cx), self.built(cx)) {
@@ -514,6 +530,12 @@ impl AssemblyWorkspace {
                         .action("Pick again", pick),
                 );
             }
+        }
+        for number in self.live_numbers(cx) {
+            let (error, held) = self.number_hints(cx, number, &self.number_text(cx, number));
+            let label = number.label();
+            lines.extend(error.map(|e| icara::StatusLine::error(format!("{label}: {e}"))));
+            lines.extend(held.map(|h| icara::StatusLine::warning(format!("{label}: {h}"))));
         }
         if let Some(notice) = Self::session(cx)
             .draft_notice
@@ -574,12 +596,6 @@ impl AssemblyWorkspace {
                 .spacing(6)
                 .align_y(iced::Alignment::Center),
             );
-        }
-        if let Some(field) = self.field {
-            fields = fields.push(icara::prompt_line(
-                icara::pointer::tap_word(field.prompt()),
-                false,
-            ));
         }
         let mut snaps = column![].spacing(6);
         for field in [SnapField::First, SnapField::Second] {

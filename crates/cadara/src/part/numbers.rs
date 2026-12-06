@@ -364,8 +364,14 @@ impl PartWorkspace {
                 _ => Message::Number(NumberMessage::CancelTyping),
             })
             .ready(ready)
-            .error(evaluated.err().filter(|_| checked))
             .note(note);
+        let error = evaluated.err().filter(|_| checked);
+        // A step dialog lists the hint in its status block, so its rows stay in place.
+        input = if matches!(field, Field::Step(_)) {
+            input.invalid(error.is_some())
+        } else {
+            input.error(error)
+        };
         if let Some(message) = on_submit {
             input = input.on_submit(message);
         }

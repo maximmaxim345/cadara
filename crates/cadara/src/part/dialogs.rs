@@ -252,7 +252,19 @@ impl PartWorkspace {
             icara::pill_button("Close", Some(Message::Step(StepMessage::AcceptStep))).into()
         };
         // Above the footer, so the inputs stay in place when a status line or the hint comes or goes.
-        let lines = self.status_lines(cx, &step, |_| false);
+        let mut lines = self.status_lines(cx, &step, |_| false);
+        for number in Number::of(&step.operation) {
+            if let Some(Err(hint)) = self
+                .numbers
+                .get(number)
+                .map(|text| self.evaluate_field(cx, Field::Step(*number), text))
+            {
+                lines.push(icara::StatusLine::error(format!(
+                    "{}: {hint}",
+                    number.label()
+                )));
+            }
+        }
         let hint = drafting.then(|| self.pick_hint(&step.operation)).flatten();
         let below = (!lines.is_empty() || hint.is_some()).then(|| {
             iced::widget::column![icara::status_block(lines)].push(hint.map(|reason| {

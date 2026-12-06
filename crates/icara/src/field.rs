@@ -19,6 +19,7 @@ pub struct ValueField<'a, Message> {
     on_blur: Option<Message>,
     on_escape: Option<Message>,
     error: Option<Cow<'a, str>>,
+    invalid: bool,
     note: Option<Cow<'a, str>>,
     id: Option<iced::widget::Id>,
     ready: bool,
@@ -41,6 +42,7 @@ pub fn value_field<'a, Message>(
         on_blur: None,
         on_escape: None,
         error: None,
+        invalid: false,
         note: None,
         id: None,
         ready: false,
@@ -100,6 +102,13 @@ impl<'a, Message> ValueField<'a, Message> {
         self
     }
 
+    /// Outlines the field in [`DANGER`] while `invalid`, for a dialog that names the problem elsewhere.
+    #[must_use]
+    pub const fn invalid(mut self, invalid: bool) -> Self {
+        self.invalid = invalid;
+        self
+    }
+
     /// Shows `note` below the field in muted ink, unless an error shows.
     #[must_use]
     pub fn note(mut self, note: Option<impl Into<Cow<'a, str>>>) -> Self {
@@ -135,7 +144,7 @@ impl<'a, Message: Clone + 'a> From<ValueField<'a, Message>> for Element<'a, Mess
         if let Some(message) = field.on_submit {
             input = input.on_submit(message);
         }
-        let invalid = field.error.is_some();
+        let invalid = field.error.is_some() || field.invalid;
         let ready = field.ready && !invalid;
         let boxed = container(
             row![
