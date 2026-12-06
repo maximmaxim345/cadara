@@ -9,7 +9,7 @@ saving when a browser page goes away.
 Builds on: the CRDT log of the `project` crate, attachments
 (attachments-and-step-import.md), step drafts (sketch.md).
 
-## Today
+## Before this spec
 
 - A project is one `<name>.cadara` file: `serde_json` of `Project` (`user`,
   `session`, `branch`, `lamport_clock`, `uuid`, `log: Vec<LogEntry>`). A
@@ -94,15 +94,16 @@ Builds on: the CRDT log of the `project` crate, attachments
   no conversion script for them (owner). Projects from that build on keep
   opening (section 11).
 
-## 3. Migration after 0.1 (plan, nothing to build)
+## 3. Migration after 0.1 (the load pass is built, backups and the handshake are not)
 
 - On open, an older file is upgraded in memory: the body is parsed into a
   `serde_json::Value`, `project` upgrades its own structure one format version
-  at a time, then each `Transaction` and `UserTransaction` args value goes
-  through its module's `Module::migrate_args(from_version, &mut Value)` step by
-  step, then the typed deserializer runs. Files already at the current
-  versions skip the `Value` pass. A recovery file's drafts migrate the same
-  way.
+  at a time, then each `Transaction` args value goes through its module's
+  `Module::migrate_args(from_version, &mut Value)` step by step (a
+  `UserTransaction`'s through `migrate_user_args`), then the typed
+  deserializer runs. Files already at the current versions skip the `Value`
+  pass. A recovery file's drafts go through their module's `migrate_draft`
+  the same way.
 - A migration must keep replay equivalent: the migrated log replayed by the
   new code builds the same `PersistentData` as the old log replayed by the old
   code. Entry keys `(lamport, session)` and order never change, so replicas
@@ -392,11 +393,11 @@ Making a change:
   before. Renaming or removing a field or a variant breaks old files.
 - Anything else comes with a migration (section 3): a container change
   (prefix, compression, body, `LogEntry`, `LogPayload`, `Change`) bumps
-  `FORMAT_VERSION` in `crates/project/src/format.rs`, a change to a
-  module's arguments or to what they mean bumps its `Module::version()`.
-  Neither version reaches a deserializer yet (`format::decode` and
-  `ModuleRegistry::check_versions` only refuse newer files), so the first
-  migration adds that.
+  `FORMAT_VERSION` in `crates/project/src/format.rs` and adds its step to
+  `FORMAT_STEPS` in `crates/project/src/migration.rs`, a change to a
+  module's arguments or to what they mean bumps its `Module::version()` and
+  adds its step to `Module::migrate_args`, `migrate_user_args` or
+  `migrate_draft`.
 - A change of meaning without a version bump keeps every recorded result
   below, or warns with Pick again where a pick may differ.
 
