@@ -468,6 +468,7 @@ impl App {
         let small = self.page().small();
         if was_small != Some(small) {
             self.panels_shown = !small;
+            self.tab_strip.switcher &= small;
         }
     }
 
