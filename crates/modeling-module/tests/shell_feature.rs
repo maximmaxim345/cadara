@@ -214,9 +214,8 @@ fn shell_with_dead_reference_reports_error() {
     assert!((built.shape.mass() - 1.0).abs() < 1e-6);
 }
 
-#[test]
-fn shell_opening_tangent_to_fillet_reports_error() {
-    let mut pd = box_model();
+/// The errors of a shell opening the top cap of `pd` after a fillet on one of the cap's edges.
+fn shell_errors_of_filleted_top(mut pd: PersistentData) -> Vec<WalkError> {
     let built = pd.build();
     let (name, fingerprint) = built
         .shape
@@ -262,12 +261,48 @@ fn shell_opening_tangent_to_fillet_reports_error() {
             faces: vec![cap],
         }),
     );
-    let built = pd.build();
-    assert!(
-        built.errors.iter().any(|e| e.step == Uuid::from_u128(SHELL)
-            && e.error == WalkError::Shell(ShellError::SmoothOpening)),
-        "{:?}",
-        built.errors
+    pd.build()
+        .errors
+        .into_iter()
+        .filter(|e| e.step == Uuid::from_u128(SHELL))
+        .map(|e| e.error)
+        .collect()
+}
+
+#[test]
+fn shell_opening_tangent_to_fillet_reports_error() {
+    assert_eq!(
+        shell_errors_of_filleted_top(box_model()),
+        [WalkError::Shell(ShellError::SmoothOpening)]
+    );
+}
+
+#[test]
+fn shell_opening_a_face_with_a_through_hole_and_a_fillet_names_the_fillet() {
+    let mut pd = box_model();
+    let plane = SketchPlane::Offset {
+        base: Box::new(SketchPlane::World(Plane::XY)),
+        distance: 1.0,
+    };
+    add(
+        &mut pd,
+        600,
+        ModelingOperation::Sketch(rect_sketch(plane, 700, (0.4, 0.4), (0.6, 0.6))),
+    );
+    add(
+        &mut pd,
+        601,
+        ModelingOperation::Extrude(Extrude {
+            sketch_id: Uuid::from_u128(600),
+            extent: ExtrudeExtent::Blind { depth: -1.5 },
+            picked_mode: Some(ExtrudeMode::Subtract),
+            regions: RegionSelection::All,
+            faces: Vec::new(),
+        }),
+    );
+    assert_eq!(
+        shell_errors_of_filleted_top(pd),
+        [WalkError::Shell(ShellError::SmoothOpening)]
     );
 }
 

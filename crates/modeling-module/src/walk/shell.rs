@@ -121,9 +121,6 @@ fn shell_error(solid: &Shape, faces: &[&Face], thickness: f64) -> ShellError {
     // Thin walls that do build mean the thickness is the input to change.
     if hollow(solid, faces, thickness / 10.0).is_some() {
         ShellError::TooThick
-    } else if faces.iter().any(|face| face.has_holes()) {
-        // The kernel builds no wall around a blind hole or boss in an opened face.
-        ShellError::FaceWithHoles
     } else if faces.iter().any(|face| {
         Shape::from_face(face)
             .edges()
@@ -131,6 +128,9 @@ fn shell_error(solid: &Shape, faces: &[&Face], thickness: f64) -> ShellError {
     }) {
         // The kernel offsets no face tangent to an opened one.
         ShellError::SmoothOpening
+    } else if faces.iter().any(|face| face.has_holes()) {
+        // The kernel builds no wall around a blind hole or boss in an opened face.
+        ShellError::FaceWithHoles
     } else {
         ShellError::Kernel
     }
