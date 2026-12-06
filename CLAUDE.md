@@ -291,8 +291,8 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   a scene larger than the view (a close-up) stays as it shows, any other is
   panned into the area the panels and the suggestion bar leave free, or
   framed there when it doesn't fit at that zoom (`view_frame::restore_view`).
-  Until the user moves the camera, leaving the tab keeps the saved view and
-  its size.
+  Until the user moves the camera or another framing does, leaving the tab
+  keeps the saved view and its size.
 - `F` or Fit in the `View ▾` menu frame the scene inside the area
   the floating panels leave free, beside the view cube or, when that
   leaves more (a window held upright), below it and its `View ▾`

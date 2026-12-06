@@ -409,7 +409,7 @@ pub struct ModelingViewportState {
     pub orthographic: bool,
     /// The view shown when the active sketch opened and whether it was orthographic on screen.
     pub view_before_sketch: Option<(SavedView, bool)>,
-    /// The saved view a document opened with and the view it showed for it, saved again in its place until the user moves the camera.
+    /// The saved view a document opened with and the view it showed for it, saved again in its place until the user or another framing than the restore's moves the camera.
     pub restored: Option<(SavedView, SavedView)>,
     /// Whether the workspace shows a pick list for held presses, set by the application.
     pub pick_list_offered: bool,
@@ -455,7 +455,7 @@ pub struct FitIfCovered {
     pub changed: bool,
     /// Checks only these points when there are any, also for running out of the view, and keeps a zoom the user chose that they don't fit.
     pub focus: Vec<glam::Vec3>,
-    /// Shows a restored view: leaves a scene larger than the view as it is.
+    /// Shows a restored view: leaves a scene larger than the view as it is, and saves what it frames as the restored view.
     pub restore: bool,
 }
 

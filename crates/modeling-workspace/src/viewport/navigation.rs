@@ -96,9 +96,12 @@ pub fn fit_if_covered(
             .as_ref()
             .map_or(&state.camera, |a| &a.to),
     );
-    // A restored view this framing moves is still saved as restored.
-    if let Some((_, restored)) = state.restored.as_mut().filter(|(_, r)| r.same_as(&shown)) {
-        *restored = framed;
+    if request.restore {
+        if let Some((_, restored)) = state.restored.as_mut() {
+            *restored = framed;
+        }
+    } else if !framed.same_as(&shown) {
+        state.restored = None;
     }
 }
 

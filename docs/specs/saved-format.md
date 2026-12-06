@@ -228,8 +228,8 @@ step would revert it.
   In a narrower or shorter view a scene larger than the view stays as it
   shows, any other is panned into the area the panels leave free, or
   framed there when it doesn't fit at that zoom. Until the user moves the
-  camera, leaving the document saves nothing, so `window` stays the size
-  the view was chosen in. The
+  camera or another framing does, leaving the document saves nothing, so
+  `window` stays the size the view was chosen in. The
   projection the user chose is saved, not the orthographic view sketch mode
   forces.
 - Not in undo: Ctrl+Z must never undo a camera save. A new payload
@@ -427,7 +427,8 @@ message:
   saved without its window reads and saves back alike, and one opened in a
   narrower window shows as much as it did, a whole scene still whole, and
   saves back as stored. In a smaller window with a left column a close-up
-  stays where it was and a whole scene ends in the free area.
+  stays where it was, a whole scene ends in the free area, and a framing
+  after the restore saves the view it framed.
 - `crates/modeling-module/tests/old_names.rs` and
   `crates/modeling-workspace/tests/twin_selection.rs`: names saved before
   twins had their own still resolve as they did.

@@ -481,6 +481,32 @@ fn a_restored_whole_scene_ends_inside_the_free_area_of_a_smaller_window() {
 }
 
 #[test]
+fn a_framing_after_a_restore_saves_the_view_it_framed() {
+    let mut saved = plate(DEFAULT_WINDOW);
+    saved.fit_all();
+    let stored = saved.saved_view();
+    let mut opened = plate(DEFAULT_WINDOW);
+    opened.restore_view(&stored, vec![left_column(DEFAULT_WINDOW)]);
+    let dialog = iced::Rectangle {
+        x: 0.6,
+        y: 0.0,
+        width: 0.4,
+        height: 1.0,
+    };
+    opened.free_frame = Some(beside_left_column(DEFAULT_WINDOW, dialog.x));
+    opened.fit_if_covered = Some(FitIfCovered {
+        covers: vec![left_column(DEFAULT_WINDOW), dialog],
+        ..FitIfCovered::default()
+    });
+
+    settle(&mut opened);
+
+    let framed = opened.view_of(&opened.camera);
+    assert!(!framed.same_as(&stored), "the dialog framed nothing");
+    assert_eq!(opened.saved_view(), framed);
+}
+
+#[test]
 fn projection_toggle_keeps_the_target_size_and_round_trips() {
     let mut state = ModelingViewportState::default();
     state.camera.set_aspect(bounds().width, bounds().height);
