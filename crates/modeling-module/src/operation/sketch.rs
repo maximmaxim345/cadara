@@ -906,7 +906,29 @@ impl Hash for SketchChange {
     }
 }
 
+/// A shape of a sketch that owns geometry and has a dialog to edit it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OwnedShape {
+    Polygon(Uuid),
+    Fillet(Uuid),
+    /// A pattern or an offset.
+    Pattern(Uuid),
+}
+
 impl Sketch {
+    /// The shape whose dialog edits point or curve `id`: its polygon, else its fillet or chamfer (also by its sharp), else its pattern ([`Self::pattern_owning`]).
+    #[must_use]
+    pub fn shape_owning(&self, id: Uuid) -> Option<OwnedShape> {
+        self.polygon_of(id)
+            .map(|(polygon, _)| OwnedShape::Polygon(polygon))
+            .or_else(|| {
+                self.fillet_owning(id)
+                    .or_else(|| self.sharp_fillet(id))
+                    .map(OwnedShape::Fillet)
+            })
+            .or_else(|| self.pattern_owning(id).map(OwnedShape::Pattern))
+    }
+
     /// Position of a stored point, of [`ORIGIN`], or of a fixed axis point.
     #[must_use]
     pub fn point_position(&self, id: Uuid) -> Option<Point2D> {

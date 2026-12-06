@@ -2,7 +2,7 @@ use modeling_module::expression::{Expression, Parameter, Units};
 use modeling_module::number::Input;
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::sketch::{
-    compute_regions, DistanceAxis, Plane, Point2D, ResolvedFrame, Sketch, SketchChange,
+    compute_regions, DistanceAxis, OwnedShape, Plane, Point2D, ResolvedFrame, Sketch, SketchChange,
     SketchConstraint, SketchEntity, SketchPoint, ORIGIN, X_AXIS, Y_AXIS,
 };
 use modeling_module::operation::sketch_pattern::{
@@ -158,6 +158,32 @@ fn deleting_a_pattern_keeps_its_sources_and_copies_cannot_be_deleted_alone() {
     assert!(sketch.entity(copy).is_none());
     assert_eq!(sketch.entities.len(), 8);
     assert_eq!(sketch.points.len(), 8);
+}
+
+#[test]
+fn a_source_opens_its_pattern_only_while_no_other_pattern_copies_it() {
+    let mut sketch = plate_with_slots(3);
+    let pattern = Some(OwnedShape::Pattern(id(PATTERN)));
+    let copy = copy_id(id(PATTERN), id(31), 1);
+    assert_eq!(sketch.shape_owning(id(31)), pattern);
+    assert_eq!(sketch.shape_owning(copy), pattern);
+    assert_eq!(sketch.shape_owning(id(11)), None);
+    sketch.apply_change(SketchChange::SetPattern {
+        id: id(PATTERN + 1),
+        pattern: SketchPattern {
+            sources: slot_lines(),
+            kind: PatternKind::Linear {
+                first: PatternRow {
+                    direction: Y_AXIS,
+                    count: 2,
+                    spacing: 5.0,
+                },
+                second: None,
+            },
+        },
+    });
+    assert_eq!(sketch.shape_owning(id(31)), None);
+    assert_eq!(sketch.shape_owning(copy), pattern);
 }
 
 #[test]

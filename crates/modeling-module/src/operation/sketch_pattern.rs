@@ -1018,6 +1018,20 @@ impl Sketch {
         self.patterns.iter().find(|(i, _)| *i == id).map(|(_, p)| p)
     }
 
+    /// The pattern copy `id` belongs to, else the one pattern copying the curve `id`, `None` when several do.
+    #[must_use]
+    pub fn pattern_owning(&self, id: Uuid) -> Option<Uuid> {
+        if let Some(copy) = self.pattern_copy(id) {
+            return Some(copy.pattern);
+        }
+        let mut copying = self
+            .patterns
+            .iter()
+            .filter(|(_, p)| p.sources.contains(&id))
+            .map(|(pattern, _)| *pattern);
+        copying.next().filter(|_| copying.next().is_none())
+    }
+
     /// The instance of pattern `id` a region boundary belongs to, with the boundary of its instance 0.
     fn region_instance(
         &self,

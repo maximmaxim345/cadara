@@ -308,6 +308,15 @@ impl Sketch {
         })
     }
 
+    /// The fillet whose corner has the virtual sharp `id`.
+    #[must_use]
+    pub fn sharp_fillet(&self, id: Uuid) -> Option<Uuid> {
+        self.fillets
+            .iter()
+            .find(|(_, f)| f.corners.iter().any(|c| c.sharp == id))
+            .map(|(fillet, _)| *fillet)
+    }
+
     /// Whether `id` is the virtual sharp of a fillet corner.
     #[must_use]
     pub fn is_sharp(&self, id: Uuid) -> bool {

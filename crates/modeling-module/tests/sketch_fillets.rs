@@ -1,6 +1,6 @@
 use modeling_module::operation::sketch::{
-    DistanceAxis, Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity, SketchPoint,
-    ORIGIN,
+    DistanceAxis, OwnedShape, Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity,
+    SketchPoint, ORIGIN,
 };
 use modeling_module::operation::sketch_fillet::{
     fillet_changes, CornerError, CornerSize, FilletError,
@@ -147,6 +147,19 @@ fn filleting_every_corner_keeps_the_rectangle_fully_defined() {
             assert!((sharp.distance(end) - 3.0).abs() < 1e-7);
         }
     }
+}
+
+#[test]
+fn a_fillet_opens_from_its_arc_and_its_sharp() {
+    let sketch = filleted(CornerSize::Radius(3.0), &[1]);
+    let corner = &sketch
+        .fillet(FILLET)
+        .expect("the fillet is recorded")
+        .corners[0];
+    let fillet = Some(OwnedShape::Fillet(FILLET));
+    assert_eq!(sketch.shape_owning(corner.curve), fillet);
+    assert_eq!(sketch.shape_owning(corner.sharp), fillet);
+    assert_eq!(sketch.shape_owning(Uuid::from_u128(3)), None);
 }
 
 #[test]
