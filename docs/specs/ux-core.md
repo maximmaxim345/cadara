@@ -474,8 +474,18 @@ constraints) have their own checks.
   drawn), it picks only the regions inside the filled regions of the drawn
   curves alone: ribs drawn on a projected edge or a circle drawn in a
   projected face extrude alone, and a rectangle drawn around a projected
-  face extrudes whole. A sketch whose drawn curves close nothing picks
-  every filled region.
+  face extrudes whole. An Offset copy draws a wall beside its source,
+  also for a tool opened by hand, judged per region by a point inside
+  it: a region inside an outward copy's closed loop of an outline and
+  outside that outline is filled when it lies inside an even number of
+  the other closed loops of the curves without offset copies, any other
+  region when those curves fill it, and never one inside an inward
+  copy's closed loop of an outline. An outline is a closed loop of
+  sources those curves fill just inside. So outward offsets of an
+  outline add every ring to the plate, an inward one leaves only its
+  wall, holes stay holes wherever they lie, an offset of a hole changes
+  nothing, and copies that close no loop add and remove nothing. A sketch whose drawn curves close
+  nothing picks every filled region.
 - A constraint or dimension shows only when it takes freedom, as today.
 - No candidate is specific to one drawn shape. A rectangle gets what its
   four lines get.
