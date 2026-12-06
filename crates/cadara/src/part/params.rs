@@ -296,10 +296,19 @@ impl PartWorkspace {
             (HoleExtentKind::ThroughAll, _) => ExtrudeExtent::ThroughAll,
         };
         self.end_face_pending = false;
-        if self.active_field == Some(PickField::EndFace) {
-            self.deactivate_field(cx);
-        }
+        let left_end_face = self.active_field == Some(PickField::EndFace);
         self.edit_hole(cx, |hole| hole.extent = extent);
+        if left_end_face {
+            self.pick_after_end_face(cx);
+        }
+    }
+
+    /// Picks into the field the dialog opens with, now that End face is gone, else stops picking.
+    fn pick_after_end_face(&mut self, cx: &mut Cx<'_>) {
+        match Self::draft(&cx.read()).and_then(|d| PickField::opening(&d.step.operation)) {
+            Some(field) => self.activate_field(cx, field),
+            None => self.deactivate_field(cx),
+        }
     }
 
     /// The newest value `read` takes from the open draft's earlier states, so a choice switched away and back keeps what was typed.
@@ -809,14 +818,15 @@ impl PartWorkspace {
             ExtentKind::ThroughAll => ExtrudeExtent::ThroughAll,
         };
         self.end_face_pending = false;
-        if self.active_field == Some(PickField::EndFace) {
-            self.deactivate_field(cx);
-        }
+        let left_end_face = self.active_field == Some(PickField::EndFace);
         self.edit_draft(cx, |op| {
             if let ModelingOperation::Extrude(e) = op {
                 e.set_extent(extent);
             }
         });
+        if left_end_face {
+            self.pick_after_end_face(cx);
+        }
         self.load_numbers();
     }
 
