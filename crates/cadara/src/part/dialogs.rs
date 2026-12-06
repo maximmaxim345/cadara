@@ -519,11 +519,12 @@ impl PartWorkspace {
             && crate::part::selection::axis_of(operation)
                 .is_some_and(|axis| Self::axis_deleted(cx, &axis.reference));
         let active = self.active_field == Some(field);
-        let more = (field == PickField::Edges && summary.is_some()).then(|| {
+        // Shown also while empty, so the first pick moves no row.
+        let more = (field == PickField::Edges).then(|| {
             icara::pointer::tap_word(if active {
-                "Click more edges or faces to add them"
+                "Click edges or faces to add them"
             } else {
-                "Click the field, then more edges or faces to add them"
+                "Click the field, then edges or faces to add them"
             })
         });
         icara::selection_field(
