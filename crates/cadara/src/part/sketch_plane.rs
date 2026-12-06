@@ -339,10 +339,27 @@ impl PartWorkspace {
             return None;
         };
         let at = state.cursor_position;
+        let height = icara::theme::TEXT_SMALL.mul_add(1.3, 6.0);
+        let width = icara::text_width(&label, icara::theme::TEXT_SMALL) + 14.0;
+        let bar = crate::view_frame::suggestion_bar_cover(
+            cx.viewport,
+            &Self::dialog_layout(cx),
+            Some(cx.shared.dialog_height),
+        );
+        let view = cx.viewport.bounds();
+        let bar_top = bar.y * view.height;
+        let (bar_left, bar_right) = (bar.x * view.width, (bar.x + bar.width) * view.width);
+        let over_bar = at.y + 18.0 + height > bar_top
+            && at.x + 14.0 < bar_right
+            && at.x + 14.0 + width > bar_left;
         Some(
             iced::widget::container(icara::tip(label))
                 .padding(iced::Padding {
-                    top: at.y + 18.0,
+                    top: if over_bar {
+                        (at.y - 8.0 - height).max(0.0)
+                    } else {
+                        at.y + 18.0
+                    },
                     left: at.x + 14.0,
                     right: 0.0,
                     bottom: 0.0,
