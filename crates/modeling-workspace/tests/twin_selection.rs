@@ -213,7 +213,7 @@ fn every_pick_taken_before_twins_shows_on_its_own_subshape() {
                     .filter(|(_, name, print)| state.pick_is(&picked, name, print))
                     .map(|(at, _, _)| at)
                     .collect();
-                if shown != [&t.at] {
+                if shown.len() != 1 || !twin_cases::same_place(shown[0], &t.at) {
                     wrong.push(format!("{case} / {}: {} shows on {shown:?}", t.step, t.at));
                 }
             }

@@ -10,7 +10,7 @@ use occara::shape::Shape;
 use serde::Deserialize;
 
 mod common;
-use common::twin_cases::twin_cases;
+use common::twin_cases::{same_place, twin_cases};
 
 /// A reference to one subshape of a twin case, taken after `step` by the
 /// build before twins had names of their own (f45e4fab6), where that subshape
@@ -73,7 +73,12 @@ fn every_reference_taken_before_twins_resolves_as_it_did() {
                     .into_iter()
                     .map(at)
                     .collect();
-                if got != t.resolves_to {
+                if got.len() != t.resolves_to.len()
+                    || !got
+                        .iter()
+                        .zip(&t.resolves_to)
+                        .all(|(g, r)| same_place(g, r))
+                {
                     wrong.push(format!(
                         "{case} / {}: {} resolves to {got:?}, not {:?}",
                         t.step, t.at, t.resolves_to
@@ -121,11 +126,11 @@ fn every_name_taken_before_twins_still_names_its_subshape() {
                 let renumbered = || {
                     subshapes
                         .iter()
-                        .filter(|sub| at(sub) == t.at)
+                        .filter(|sub| same_place(&at(sub), &t.at))
                         .filter_map(|sub| built.names.name_of(sub))
                         .any(|name| name.alike_but_order(&t.reference.name))
                 };
-                if !live.iter().any(|l| at(&l.shape) == t.at) {
+                if !live.iter().any(|l| same_place(&at(&l.shape), &t.at)) {
                     let entry = format!("{case} / {}: {}", t.step, t.at);
                     if renumbered() {
                         renumbered_by_noise.push(entry);

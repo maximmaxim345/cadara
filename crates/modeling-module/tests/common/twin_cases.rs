@@ -20,6 +20,25 @@ fn id(n: u128) -> Uuid {
     Uuid::from_u128(n)
 }
 
+/// Whether two printed places name the same kind at the same numbers, up to the rounding noise platforms differ by.
+pub fn same_place(a: &str, b: &str) -> bool {
+    fn parts(place: &str) -> (&str, Vec<f64>) {
+        let (kind, rest) = place.split_once('(').unwrap_or((place, ""));
+        let numbers = rest
+            .split(['(', ',', ')', '=', ' '])
+            .filter_map(|n| n.parse().ok())
+            .collect();
+        (kind, numbers)
+    }
+    let (kind_a, a) = parts(a);
+    let (kind_b, b) = parts(b);
+    kind_a == kind_b
+        && a.len() == b.len()
+        && a.iter()
+            .zip(&b)
+            .all(|(a, b)| (a - b).abs() <= 1e-3 + 1e-5 * b.abs())
+}
+
 fn sketch(
     plane: SketchPlane,
     points: &[(u128, f64, f64)],
