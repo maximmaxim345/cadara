@@ -1508,7 +1508,8 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   rows. The sketch pattern, sketch Fillet and Chamfer and Polygon dialogs
   show the hints of their numbers above the footer too. A number reading
   an expression shows its value ("= 12 mm") left
-  of its box. An Extrude with All keeps a greyed Depth row
+  of its box where its label and the value fit beside it, else under the
+  box on a line the field keeps while empty. An Extrude with All keeps a greyed Depth row
   reading "Through all", so pressing an Extent button moves neither it nor
   Operation. An error that names a pick input offers Pick again, which
   activates that field, and so does the warning of a Fillet or Chamfer

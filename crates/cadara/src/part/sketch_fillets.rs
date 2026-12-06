@@ -1011,7 +1011,7 @@ impl PartWorkspace {
                     ),
                 ]
                 .spacing(8)
-                .align_y(iced::alignment::Vertical::Center)
+                .align_y(iced::alignment::Vertical::Top)
                 .into()
             } else {
                 field

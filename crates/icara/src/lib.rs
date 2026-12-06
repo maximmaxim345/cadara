@@ -28,6 +28,7 @@ pub mod hit_area;
 pub mod icon;
 pub mod inline_text;
 pub mod menu;
+mod note_line;
 pub mod overflow;
 pub mod panel;
 pub mod pointer;

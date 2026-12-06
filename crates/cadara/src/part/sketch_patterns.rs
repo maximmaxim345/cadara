@@ -986,7 +986,7 @@ impl PartWorkspace {
                 icara::segment_button("Flip", false, Some(message(PatternMessage::Flip))),
             ]
             .spacing(8)
-            .align_y(iced::alignment::Vertical::Center)
+            .align_y(iced::alignment::Vertical::Top)
         };
         let mut body = column![].spacing(8);
         match &edit.pattern.kind {
