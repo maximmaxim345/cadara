@@ -599,26 +599,36 @@ impl PartWorkspace {
     ) -> iced::Element<'a, Message> {
         let mut fields = iced::widget::column![].spacing(4);
         for number in Number::of(operation) {
-            let text = self.numbers.get(number).cloned().unwrap_or_else(|| {
-                Self::draft(cx).map_or_else(
-                    || {
-                        number
-                            .get(operation)
-                            .map_or_default(|v| Self::value_text(cx, number.unit(), v))
-                    },
-                    |draft| Self::step_field_text(cx, &draft.step, *number),
-                )
-            });
-            fields = fields.push(self.number_field(
-                cx,
-                Field::Step(*number),
-                number.label(),
-                text,
-                Some(Message::Number(crate::part::numbers::NumberMessage::Submit)),
-                Some(crate::part::value_box::step_field_id(*number)),
-            ));
+            fields = fields.push(self.step_number_field(cx, operation, *number));
         }
         fields.into()
+    }
+
+    /// The field of one number of the drafted operation.
+    fn step_number_field<'a>(
+        &'a self,
+        cx: &ViewCx<'a>,
+        operation: &ModelingOperation,
+        number: Number,
+    ) -> iced::Element<'a, Message> {
+        let text = self.numbers.get(&number).cloned().unwrap_or_else(|| {
+            Self::draft(cx).map_or_else(
+                || {
+                    number
+                        .get(operation)
+                        .map_or_default(|v| Self::value_text(cx, number.unit(), v))
+                },
+                |draft| Self::step_field_text(cx, &draft.step, number),
+            )
+        });
+        self.number_field(
+            cx,
+            Field::Step(number),
+            number.label(),
+            text,
+            Some(Message::Number(crate::part::numbers::NumberMessage::Submit)),
+            Some(crate::part::value_box::step_field_id(number)),
+        )
     }
 
     /// Whether a number field of the draft holds text that does not parse.
