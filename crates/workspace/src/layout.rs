@@ -60,6 +60,9 @@ impl Layout {
     /// `Finish` among the floating buttons.
     #[must_use]
     pub fn with_strip(self) -> Self {
+        if self.strip <= 0.0 {
+            return self;
+        }
         let taller = |size: iced::Size| iced::Size::new(size.width, size.height + self.strip);
         Self {
             bar: taller(self.bar),
