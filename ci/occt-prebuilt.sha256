@@ -1,2 +1,6 @@
 # sha256 and name of each prebuilt OpenCASCADE archive CI may use, as the SHA256SUMS
 # asset of a cadara-occt release lists them. See ci/occt-fork/README.md.
+279fe83d7d909622a72fc157e2080231a5233ef3709c9e5c0b2beb0ead774b7c  occt-1a1955695d16-e50e643228e6-aarch64-apple-darwin.tar.gz
+62b43b9ff36c8b4941a7592b65fb2d1a8cdf70d6573da882c250b6089bdc2b64  occt-1a1955695d16-e50e643228e6-wasm32-unknown-unknown-libcxx-v0.1.6.tar.gz
+1dac35b834a2dfc004284a1d971b6951be7529a8e4cb26ad33a590390a5fbdd2  occt-1a1955695d16-e50e643228e6-x86_64-pc-windows-msvc.tar.gz
+075f769b1231b69fbe1fa1e8f9dff7258dc57b101d258beac9971b818b714e34  occt-1a1955695d16-e50e643228e6-x86_64-unknown-linux-gnu.tar.gz
