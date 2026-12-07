@@ -1,0 +1,122 @@
+name: CADara prebuilt OpenCASCADE
+
+on:
+  workflow_dispatch:
+    inputs:
+      cadara_ref:
+        description: CADara branch, tag or commit whose locked OCCT commit and build script to build
+        required: true
+        default: main
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  native:
+    name: Build for ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # The runners CADara's own CI tests on.
+        os: [ubuntu-latest, macos-latest, windows-2022]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Checkout CADara
+        uses: actions/checkout@v6
+        with:
+          repository: maximmaxim345/cadara
+          ref: ${{ inputs.cadara_ref }}
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+      - name: Build OpenCASCADE
+        run: cargo build -p occara
+      - name: Pack OpenCASCADE
+        shell: bash
+        run: ci/occt-prebuilt.sh pack "" target/opencascade-sys/build-Debug "$RUNNER_TEMP/out"
+      - name: Upload the archive
+        uses: actions/upload-artifact@v7
+        with:
+          name: occt-${{ matrix.os }}
+          path: ${{ runner.temp }}/out/*.tar.gz
+          if-no-files-found: error
+
+  wasm:
+    name: Build for wasm32
+    runs-on: ubuntu-latest
+    env:
+      CC_wasm32_unknown_unknown: clang-22
+      CXX_wasm32_unknown_unknown: clang++-22
+      AR_wasm32_unknown_unknown: llvm-ar-22
+    steps:
+      - name: Checkout CADara
+        uses: actions/checkout@v6
+        with:
+          repository: maximmaxim345/cadara
+          ref: ${{ inputs.cadara_ref }}
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+      - name: Install cargo-make and wasm-pack
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-make,wasm-pack
+      - name: Install LLVM 22
+        run: |
+          wget https://apt.llvm.org/llvm.sh
+          chmod +x llvm.sh
+          sudo ./llvm.sh 22 all
+      - name: Build and test OpenCASCADE
+        run: cargo make test-wasm
+      - name: Pack OpenCASCADE
+        run: ci/occt-prebuilt.sh pack wasm32-unknown-unknown target/opencascade-sys/build-Debug-wasm32-unknown-unknown "$RUNNER_TEMP/out"
+      - name: Upload the archive
+        uses: actions/upload-artifact@v7
+        with:
+          name: occt-wasm32
+          path: ${{ runner.temp }}/out/*.tar.gz
+          if-no-files-found: error
+
+  release:
+    name: Publish the release
+    needs: [native, wasm]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout CADara
+        uses: actions/checkout@v6
+        with:
+          repository: maximmaxim345/cadara
+          ref: ${{ inputs.cadara_ref }}
+          path: cadara
+      - name: Download the archives
+        uses: actions/download-artifact@v8
+        with:
+          pattern: occt-*
+          path: assets
+          merge-multiple: true
+      - name: Publish the archives
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CADARA_REF: ${{ inputs.cadara_ref }}
+        run: |
+          tag=$(cadara/ci/occt-prebuilt.sh tag)
+          commit=$(tr -d '[:space:]' < cadara/crates/occara/occt_commit_hash.lock)
+          cd assets
+          sha256sum -- *.tar.gz > SHA256SUMS
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            echo "::error::Release $tag exists. Its archives stay as CADara pins them, delete the release first to build it again."
+            exit 1
+          fi
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$commit" \
+            --title "$tag" \
+            --notes "OpenCASCADE $commit built by the build script of CADara $CADARA_REF. Copy SHA256SUMS into ci/occt-prebuilt.sha256 of CADara to use these in its CI." \
+            -- *.tar.gz SHA256SUMS
+          {
+            echo '```'
+            cat SHA256SUMS
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
