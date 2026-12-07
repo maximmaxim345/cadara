@@ -32,8 +32,8 @@ warns and builds from source. Without the variable a build behaves as it always 
 `cargo make setup` unpacks the pinned archives of the host and of wasm into
 `~/.cache/cadara-occt`, which every checkout shares, and writes `.cargo/config.toml` so that
 cargo sets `CADARA_OCCT_PREBUILT` to the host archive in that checkout. The wasm tasks of
-`Makefile.toml` point it at the wasm archive. Run it again after `ci/occt-prebuilt.sha256`
-changes.
+`Makefile.toml` point it at the wasm archive. Run it again after `ci/occt-prebuilt.sha256` or
+`crates/opencascade-sys` changes.
 
 ## Publishing archives
 

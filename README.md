@@ -130,7 +130,7 @@ CADara's interface is designed with a focus on simplicity and efficiency while m
 You need a Rust toolchain from [rustup](https://rustup.rs/), [cargo-make](https://github.com/sagiegurari/cargo-make), git, CMake and a C++ compiler. The first build compiles OpenCASCADE and takes a while, unless `cargo make setup` has downloaded a prebuilt one for the checkout.
 
 ```bash
-cargo make setup              # use a prebuilt OpenCASCADE, again after ci/occt-prebuilt.sha256 changes
+cargo make setup              # use a prebuilt OpenCASCADE, again after ci/occt-prebuilt.sha256 or crates/opencascade-sys changes
 cargo run -p cadara           # run the desktop app
 cargo make verify             # run the tests and checks
 ```
