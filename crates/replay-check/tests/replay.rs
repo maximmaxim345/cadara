@@ -312,6 +312,7 @@ baselines! {
     drybox: "Drybox",
     drybox_1: "Drybox-1",
     example: "example",
+    example_drybox: "example-drybox",
     holes: "holes",
     pin_in_hole: "pin-in-hole",
     polygons: "polygons",

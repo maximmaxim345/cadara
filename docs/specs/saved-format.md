@@ -440,7 +440,10 @@ message:
   bodies, solids, faces, edges, vertices, volume, bounds) and every
   assembly's placements and joint errors and warnings as recorded, and the
   Jar of `tester-a` gives the names it numbers by fingerprint order to the
-  subshapes recorded.
+  subshapes recorded. The example project a fresh library gets now
+  (`example-drybox`) lies there too: it replays and migrates like the
+  others, and `crates/cadara/tests/example.rs` builds each of its parts and
+  its assembly to the end without errors or warnings.
 - `crates/replay-check/tests/replay.rs`: every baseline replays to the
   saved data recorded natively, each floating point number within 1e-6 of
   its size (within 1e-6 below a size of 1) and everything else exactly, on

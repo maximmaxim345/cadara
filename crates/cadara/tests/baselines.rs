@@ -4,7 +4,8 @@
 //! fingerprint order are recorded too (`tester-a-jar-names.json`), since
 //! rounding noise can swap them between mirrored edges without changing a shape.
 //!
-//! Each `data/baselines/<name>.cadara` has its record `<name>.json`, written
+//! Each `data/baselines/<name>.cadara` but `example-drybox`, which only
+//! replays and migrates, has its record `<name>.json`, written
 //! by this test from the current build when run with `CADARA_RECORD=1`
 //! (`CADARA_RECORD=1 cargo nextest run -p cadara --test baselines`), which
 //! then fails so a recording run never passes. A commit that changes a
