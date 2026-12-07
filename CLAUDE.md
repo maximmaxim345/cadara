@@ -29,6 +29,8 @@ Includes everything in `verify` plus slower tests (e.g., comparing Rust vs C++ m
 ### Essential Commands
 
 ```bash
+# Once per checkout, and again after ci/occt-prebuilt.sha256 changes
+cargo make setup              # Use a prebuilt OpenCASCADE instead of compiling it
 # Individual verification tasks
 cargo make run-tests          # Run tests with nextest
 cargo make lint               # Run clippy with -D warnings

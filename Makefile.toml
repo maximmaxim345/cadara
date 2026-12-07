@@ -3,6 +3,12 @@ CARGO_MAKE_EXTEND_WORKSPACE_MAKEFILE = true
 # wasm-opt for wasm-pack, which takes one on PATH before its own older download.
 BINARYEN_VERSION = "version_133"
 
+[tasks.setup]
+description = "Use the prebuilt OpenCASCADE pinned in ci/occt-prebuilt.sha256 for builds in this checkout"
+workspace = false
+command = "bash"
+args = ["ci/occt-prebuilt.sh", "setup"]
+
 [tasks.verify]
 description = "Run most verification tasks"
 workspace = false
@@ -243,6 +249,7 @@ script_runner = "@shell"
 # This works on cmd, bash, zsh and sh
 script = '''
 WASM32_UNKNOWN_UNKNOWN_STDLIB_DIR="$(pwd)/target/wasm-libcxx/wasm32-unknown-unknown-libcxx" # shell2batch:
+export CADARA_OCCT_PREBUILT="${CADARA_OCCT_PREBUILT:-$(bash ci/occt-prebuilt.sh path wasm32-unknown-unknown)}" # shell2batch:
 . $WASM32_UNKNOWN_UNKNOWN_STDLIB_DIR/env.sh # shell2batch: call target\wasm-libcxx\wasm32-unknown-unknown-libcxx\env.bat
 if [ -z "$CC_wasm32_unknown_unknown" ]; then for cc in "$WASM_CC" /opt/homebrew/opt/llvm/bin/clang /usr/local/opt/llvm/bin/clang clang; do if [ -n "$cc" ] && command -v "$cc" >/dev/null 2>&1 && "$cc" -print-targets 2>/dev/null | grep -q wasm32; then ar_dir="$(dirname "$(command -v "$cc")")"; ar="$ar_dir/llvm-ar"; [ -x "$ar" ] || ar="llvm-ar"; export CC_wasm32_unknown_unknown="$cc" CXX_wasm32_unknown_unknown="${cc}++" AR_wasm32_unknown_unknown="$ar"; echo "Using wasm clang: $cc"; break; fi; done; fi # shell2batch:
 cd crates/cadara
@@ -270,6 +277,7 @@ script_runner = "@shell"
 script = '''
 WASM32_UNKNOWN_UNKNOWN_STDLIB_DIR="$(pwd)/target/wasm-libcxx/wasm32-unknown-unknown-libcxx" # shell2batch:
 export PATH="$(pwd)/target/binaryen/binaryen-$BINARYEN_VERSION/bin:$PATH" # shell2batch: set PATH=%CD%\target\binaryen\binaryen-%BINARYEN_VERSION%\bin;%PATH%
+export CADARA_OCCT_PREBUILT="${CADARA_OCCT_PREBUILT:-$(bash ci/occt-prebuilt.sh path wasm32-unknown-unknown)}" # shell2batch:
 . $WASM32_UNKNOWN_UNKNOWN_STDLIB_DIR/env.sh # shell2batch: call target\wasm-libcxx\wasm32-unknown-unknown-libcxx\env.bat
 if [ -z "$CC_wasm32_unknown_unknown" ]; then for cc in "$WASM_CC" /opt/homebrew/opt/llvm/bin/clang /usr/local/opt/llvm/bin/clang clang; do if [ -n "$cc" ] && command -v "$cc" >/dev/null 2>&1 && "$cc" -print-targets 2>/dev/null | grep -q wasm32; then ar_dir="$(dirname "$(command -v "$cc")")"; ar="$ar_dir/llvm-ar"; [ -x "$ar" ] || ar="llvm-ar"; export CC_wasm32_unknown_unknown="$cc" CXX_wasm32_unknown_unknown="${cc}++" AR_wasm32_unknown_unknown="$ar"; echo "Using wasm clang: $cc"; break; fi; done; fi # shell2batch:
 cd crates/cadara
@@ -306,6 +314,7 @@ dependencies = ["setup-wasm"]
 script_runner = "@shell"
 script = '''
 WASM32_UNKNOWN_UNKNOWN_STDLIB_DIR="$(pwd)/target/wasm-libcxx/wasm32-unknown-unknown-libcxx" # shell2batch:
+export CADARA_OCCT_PREBUILT="${CADARA_OCCT_PREBUILT:-$(bash ci/occt-prebuilt.sh path wasm32-unknown-unknown)}" # shell2batch:
 . $WASM32_UNKNOWN_UNKNOWN_STDLIB_DIR/env.sh # shell2batch: call target\wasm-libcxx\wasm32-unknown-unknown-libcxx\env.bat
 if [ -z "$CC_wasm32_unknown_unknown" ]; then for cc in "$WASM_CC" /opt/homebrew/opt/llvm/bin/clang /usr/local/opt/llvm/bin/clang clang; do if [ -n "$cc" ] && command -v "$cc" >/dev/null 2>&1 && "$cc" -print-targets 2>/dev/null | grep -q wasm32; then ar_dir="$(dirname "$(command -v "$cc")")"; ar="$ar_dir/llvm-ar"; [ -x "$ar" ] || ar="llvm-ar"; export CC_wasm32_unknown_unknown="$cc" CXX_wasm32_unknown_unknown="${cc}++" AR_wasm32_unknown_unknown="$ar"; echo "Using wasm clang: $cc"; break; fi; done; fi # shell2batch:
 cd crates/occara
@@ -338,6 +347,7 @@ fn main() {
     println!("  All commands must be executed from the repository root directory\n");
 
     println!("{}", "Primary Commands:".bold().green());
+    println!("  setup       - Use the prebuilt OpenCASCADE for builds in this checkout");
     println!("  verify      - Run standard verification suite");
     println!("  verify-all  - Run extended verification suite (including ignored tests)");
     println!("  dev         - Start WASM server");

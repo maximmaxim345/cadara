@@ -1,4 +1,4 @@
-# Prebuilt OpenCASCADE for CI
+# Prebuilt OpenCASCADE
 
 CI builds OpenCASCADE (OCCT) from source on every cache miss, which took 22 minutes for wasm on
 the last measured run. A release of the OCCT fork `maximmaxim345/cadara-occt` can hold OCCT
@@ -26,6 +26,14 @@ Each archive holds `occt_lib`, `occt_include` and `cadara-occt.txt`, a manifest 
 target, cmake profile and build configuration. The `opencascade-sys` build script uses the
 folder named by `CADARA_OCCT_PREBUILT` only when that manifest matches its own build, else it
 warns and builds from source. Without the variable a build behaves as it always did.
+
+## Local builds
+
+`cargo make setup` unpacks the pinned archives of the host and of wasm into
+`~/.cache/cadara-occt`, which every checkout shares, and writes `.cargo/config.toml` so that
+cargo sets `CADARA_OCCT_PREBUILT` to the host archive in that checkout. The wasm tasks of
+`Makefile.toml` point it at the wasm archive. Run it again after `ci/occt-prebuilt.sha256`
+changes.
 
 ## Publishing archives
 
