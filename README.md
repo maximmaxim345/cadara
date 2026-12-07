@@ -31,49 +31,15 @@ CADara's vision is both clear and ambitious:
 - **📜 Version History**: Comprehensive tracking of design evolution, allowing precise historical views
 - **🔓 Open-Source**: Your designs remain yours, free from vendor lock-in
 
-## 🆚 Current CAD Landscape
+## 🆚 Other CAD Software
 
-The CAD software landscape is divided between proprietary and open-source solutions, each with distinct advantages and limitations.
+Commercial tools such as SolidWorks, Fusion and Onshape are polished and complete, but they come with subscriptions and proprietary file formats, and most have no Linux version.
 
-### Proprietary Solutions
+FreeCAD is the most complete open-source parametric CAD application, with a large community and several releases a year. Other open-source tools take different approaches: OpenSCAD, CadQuery and build123d build models from code, CAD Sketcher works inside Blender, and Dune3D, SolveSpace, Chili3D, MitCAD and SolidCraft are interactive modelers.
 
-Professional tools like SolidWorks, Fusion 360, and Onshape dominate the market, offering:
+CADara aims for an interface a first-time CAD user can pick up, and runs on the desktop and in the browser.
 
-- Polished, mostly intuitive user interfaces
-- Comprehensive feature sets
-- Professional support and training
-- Regular updates and improvements
-
-However, they come with significant drawbacks:
-
-- Increasing subscription costs
-- Vendor lock-in through proprietary file formats
-- Limited platform availability (especially on Linux)
-- Risk of feature removal or pricing changes
-- Data accessibility concerns if subscriptions lapse
-
-### Existing Open-Source Alternatives
-
-**FreeCAD**
-
-- By far the most solid open source CAD application
-- Has made significant progress with version 1.0
-- Offers powerful features rivaling commercial solutions
-- Large and active community
-- Despite its capabilities, FreeCAD's underlying architecture can make it prone to bugs and unexpected behavior
-- User experience has been a weak point, but recent initiatives are actively addressing this issue
-- Complex workflows can be challenging to master
-
-**Other Applications**
-
-- BRL-CAD: Focus on solid modeling and ray-tracing
-- CAD Sketcher: Blender-integrated parametric modeling
-- CadQuery: Programming-based approach
-- OpenSCAD: Script-based modeling
-- Dune3D: Modern codebase with unique non-traditional workflow
-- Most rely on CSG or scripting, limiting accessibility
-
-### Core Principles
+## 🧭 Core Principles
 
 CADara aims to bridge the gap between proprietary polish and open-source flexibility through:
 
