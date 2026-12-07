@@ -2,7 +2,7 @@
 
 CADara is an open-source parametric CAD application, designed with a focus on simplicity and user experience. Built on the robust [OpenCASCADE](https://dev.opencascade.org/) B-Rep kernel and modern technologies like [Rust](https://www.rust-lang.org/), [iced](https://iced.rs/), and [wgpu](https://wgpu.rs/), CADara aims to be a user-friendly open-source CAD solution while maintaining power and flexibility.
 
-CADara is young, but you can use it today to design parts and simple assemblies and export them for 3D printing (STL, 3MF) or to other CAD tools (STEP). Projects you save now keep opening in later versions. Collaboration, drawings and more are still missing, see Status and Roadmap below.
+CADara is young, but you can use it today to design parts and simple assemblies and export them for 3D printing (STL, 3MF) or to other CAD tools (STEP). Projects you make now keep opening in later versions. Collaboration, drawings and more are still missing (see Status and Roadmap below).
 
 ## 🌐 Try It in the Browser
 
@@ -107,7 +107,7 @@ CADara's interface is designed with a focus on simplicity and efficiency while m
 - **Clean and Focused**: Minimalist design that reduces cognitive load
 - **Contextual Tools**: Tools and options appear when and where you need them
 - **Consistent Layout and Behavior**: Familiar patterns across all workflows
-- **Discoverability through Context**: Interactive tutorials, contextual tooltips, and a context-aware help system guide users to discover relevant features and tools.
+- **Discoverability through Context**: Contextual tooltips, and later interactive tutorials and a context-aware help system, guide users to discover relevant features and tools.
 
 [View detailed interface mockups](docs/interface-design.md)
 
