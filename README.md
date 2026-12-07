@@ -6,9 +6,9 @@ CADara is young, but you can use it today to design parts and simple assemblies 
 
 ## 🌐 Try It in the Browser
 
-The easiest way to try CADara is in the browser at **[maximmaxim345.github.io/cadara](https://maximmaxim345.github.io/cadara/)**, built from `main` once its tests pass. It works on desktops, tablets and phones, with mouse, touchpad and touch input. It needs Chrome or Edge 137, Firefox 131 or Safari 18.4 (also on iPhone and iPad) or newer.
+The easiest way to try CADara is in your browser at **[maximmaxim345.github.io/cadara](https://maximmaxim345.github.io/cadara/)**. It works on computers, tablets and phones, with a mouse, touchpad or touch, in an up-to-date Chrome, Edge, Firefox or Safari.
 
-Projects you make there are kept in that browser's storage on that device. Export a project as a `.cadara` file to keep a copy or to open it elsewhere.
+Your projects stay private: they are saved in your browser on that device and never uploaded. Export a project as a `.cadara` file to keep a copy or to open it elsewhere.
 
 ## 🌟 Key Differentiators
 
@@ -153,6 +153,10 @@ cargo make dev                # build the web app and serve it on http://localho
 - [CLAUDE.md](CLAUDE.md): how the code is organized, build commands and conventions
 - [docs/debug-driver.md](docs/debug-driver.md): driving the app from scripts to test it
 - [docs/interface-design.md](docs/interface-design.md): the mockups the interface follows
+
+## 🤝 Contributing
+
+If you'd like to help, I'd appreciate it. Feel free to open an issue or a pull request, and I'll try to get back to you.
 
 ## 📝 Additional Information
 
