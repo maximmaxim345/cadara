@@ -4,6 +4,12 @@ CADara is an open-source parametric CAD application, designed with a focus on si
 
 CADara is young, but you can use it today to design parts and simple assemblies and export them for 3D printing (STL, 3MF) or to other CAD tools (STEP). Projects you make now keep opening in later versions. Collaboration, drawings and more are still missing (see Status and Roadmap below).
 
+<p align="center">
+  <img src="docs/screenshots/desktop.png" alt="An assembly of a drybox base and its lid, cut open by a section, on a desktop" width="57%">
+  <img src="docs/screenshots/tablet.png" alt="Editing a circular pattern of grip ribs on a tablet" width="24.5%">
+  <img src="docs/screenshots/phone.png" alt="A fully defined sketch on a phone" width="16.3%">
+</p>
+
 ## 🌐 Try It in the Browser
 
 The easiest way to try CADara is in your browser at **[maximmaxim345.github.io/cadara](https://maximmaxim345.github.io/cadara/)**. It works on computers, tablets and phones, with a mouse, touchpad or touch, in an up-to-date Chrome, Edge, Firefox or Safari.
