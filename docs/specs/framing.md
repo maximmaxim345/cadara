@@ -1,0 +1,93 @@
+# Framing the view
+
+Scope: when the camera frames the scene on its own (Fit, a dialog opening
+or closing, a sketch, a typed value) and the free area it frames into.
+Gestures, the view cube and its menu are in `ux-core.md` sections 1 and 4,
+the saved view in `saved-format.md` section 6.
+
+## The free area
+
+- Framing fits what the view draws into the area the floating panels
+  leave free: the header, the left column, the open dialog, the view cube
+  and its `View ▾` button, and the suggestion bar, which framing counts as
+  covered in every mode (`ux-core.md` section 3.1), in sketch mode with the
+  Phone tool strip (`Layout::with_strip`).
+- `F` or Fit in the `View ▾` menu frame the scene beside the view cube or,
+  when that leaves more (a window held upright), below it and its `View ▾`
+  button (`view_frame::column_insets`).
+- The free area of an open dialog is beside or below the view cube and its
+  `View` button, whichever shows the scene largest next to the dialog,
+  judged by the shape of the box around it seen from the camera's
+  direction (`view_frame::dialog_insets`).
+- A bottom sheet counts the floating buttons on its edge as covered.
+
+## A dialog opening
+
+- A dialog that opens (a step's, the sketch's or its pattern's, Section,
+  Insert, Move, Joint) frames the scene once its size is known, animated
+  and keeping the view direction, when what the view draws reaches under
+  the header, the left column, the dialog or the view cube at their
+  measured sizes (`view_frame::covers`, `navigation::fit_if_covered`).
+- When the user zoomed since the last automatic framing, it only pans the
+  scene into the free area at that zoom, unless the scene reaches behind
+  the camera or past its far plane.
+- A press or wheel scroll drops the framing, a camera turn postpones it
+  until the turn ends, and preview rebuilds never frame.
+- Closing the dialog of the first body frames the scene automatically.
+- A pick that changes a complete sketch pattern, and the release of the
+  sketch Offset handle, frame the same way when its copies reach under a
+  panel, the suggestion bar or out of the view, zooming out when they don't
+  fit at the user's zoom (`PartWorkspace::request_sketch_fit`).
+- A Joint draft that gets both snaps moves the view only when the moved
+  part reaches under a panel or out of the view: it pans the scene into the
+  free area when it fits there, frames it at a zoom framing chose, else
+  pans the moved part in, and keeps a close-up the moved part doesn't fit
+  (`view_frame::request_moved_fit`).
+- An Assembly undo or redo that puts parts elsewhere moves the view the
+  same way for those parts, the suggestion bar counted, once they build
+  (`AssemblyWorkspace::history_fit`).
+- A dialog moving between a floating dialog, a bottom sheet and a side
+  sheet, and a sheet collapsing, opening, growing or shrinking, frame the
+  scene again.
+
+## A dialog closing
+
+- A dialog that closes (`view_frame::DialogFrame`) pans the scene out from
+  under the panels and the suggestion bar coming back
+  (`view_frame::idle_covers`) at the zoom it has, zooming out only when the
+  scene is too large for the free area at a zoom framing chose and never in
+  (`FitIfCovered::pan_first`).
+- A window moving between the places of a dialog (floating, bottom sheet,
+  side sheet) while no dialog shows pans the scene out from under the
+  panels and the suggestion bar the same way.
+- Leaving a sketch turns back to the view from before it (also for a
+  sketch reopened after a relaunch) and frames the scene. A face view comes
+  back orthographic until the next orbit, like after a face click.
+
+## Sketches
+
+- Entering a sketch aligns the camera orthographically onto the plane and
+  frames the scene into the free area once the sketch dialog has its size,
+  the dimension values the user placed counted with the sketch's curves
+  (`SceneBoundsNode`), so a reopened sketch shows them clear of the
+  suggestion bar.
+- An empty sketch puts its origin at the center of the free area, which in
+  sketch mode also leaves out the suggestion bar, at 4 px per mm, held
+  between 100 mm and 200 mm across the free area's shorter side.
+- The camera realigns whenever the active sketch's resolved frame changes.
+- Once a typed dimension, or a shape placed with typed sizes, shows, the
+  view zooms out (animated) when the curves it changed or added leave the
+  free area, until they fit, holding the shape's fixed point still: the
+  first point of a typed shape, else the changed point that moved least.
+  It zooms about the free area's center instead when that point lies near
+  or outside the free area's edge, so that holding it would zoom out more
+  than 1.5 times as far (`sketch_follow.rs`).
+- It never zooms in and never moves for a change that stays in the free
+  area, and a parameter never moves the camera. A press or wheel scroll
+  before the change shows, or 1 s without it, drops the wait.
+
+## Typed values
+
+A value kept in a value box or dialog field moves the view only when what
+the draft adds or removes reaches under a panel or out of the view
+(`ux-core.md` section 2.4.1).

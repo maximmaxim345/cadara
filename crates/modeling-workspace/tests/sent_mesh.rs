@@ -1,0 +1,108 @@
+use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode};
+use modeling_module::operation::sketch::{
+    Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
+};
+use modeling_module::operation::ModelingOperation;
+use modeling_module::persistent_data::{Create, ModelingTransaction, PersistentData, Step};
+use modeling_module::session_data::{Draft, DraftOrigin, SessionData};
+use modeling_module::transfer::{ModelIndex, Reader, Writer};
+use modeling_workspace::viewport::rich_mesh::{mesh_with, rich_mesh, RichMesh};
+use module::DataSection;
+use std::sync::Arc;
+use uuid::Uuid;
+
+fn square() -> Sketch {
+    let corners = [(0.0, 0.0), (2.0, 0.0), (2.0, 2.0), (0.0, 2.0)];
+    let point = |i: usize| Uuid::from_u128(10 + i as u128);
+    Sketch {
+        plane: SketchPlane::World(Plane::XY),
+        points: (0..4)
+            .map(|i| {
+                let (x, y) = corners[i];
+                let pos = Point2D::new(x, y);
+                (point(i), SketchPoint { pos, fixed: false })
+            })
+            .collect(),
+        entities: (0..4)
+            .map(|i| {
+                let (start, end) = (point(i), point((i + 1) % 4));
+                (
+                    Uuid::from_u128(20 + i as u128),
+                    SketchEntity::Line { start, end },
+                )
+            })
+            .collect(),
+        ..Sketch::default()
+    }
+}
+
+fn extrude(depth: f64) -> ModelingOperation {
+    ModelingOperation::Extrude(Extrude {
+        sketch_id: Uuid::from_u128(1),
+        extent: ExtrudeExtent::Blind { depth },
+        picked_mode: Some(ExtrudeMode::Add),
+        ..Extrude::default()
+    })
+}
+
+/// A block with a taller extrude of its sketch previewing in its dialog.
+fn previewed_block() -> Arc<modeling_module::persistent_data::BuiltModel> {
+    let mut pd = PersistentData::default();
+    for (id, operation) in [(1, ModelingOperation::Sketch(square())), (2, extrude(1.0))] {
+        pd.apply(ModelingTransaction::Create(Create {
+            id: Uuid::from_u128(id),
+            before: None,
+            name: String::new(),
+            operation,
+            part_number: None,
+        }));
+    }
+    let draft = Step {
+        id: Uuid::from_u128(9),
+        name: String::new(),
+        operation: extrude(3.0),
+        part_number: None,
+        expressions: vec![],
+        suppressed: false,
+    };
+    let session = SessionData {
+        draft: Some(Draft {
+            step: draft,
+            origin: DraftOrigin::New { before: None },
+            preview: true,
+            history: vec![],
+            redo: vec![],
+        }),
+        ..SessionData::default()
+    };
+    Arc::new(pd.build_session(&session))
+}
+
+fn without_ids(mut mesh: RichMesh) -> RichMesh {
+    mesh.mesh.id = Uuid::nil();
+    for piece in &mut mesh.pieces {
+        piece.key = 0;
+    }
+    if let Some(preview) = &mut mesh.preview {
+        preview.added.mesh.id = Uuid::nil();
+        preview.removed.mesh.id = Uuid::nil();
+    }
+    mesh
+}
+
+#[test]
+fn a_mesh_sent_with_its_model_reads_back_as_meshed_here() {
+    let model = previewed_block();
+    let here = rich_mesh(&model);
+    assert!(here.preview.is_some() && !here.faces.is_empty());
+    mesh_with(&model);
+
+    let mut writer = Writer::new();
+    let index = writer.model(&model);
+    let (reader, index): (Reader, ModelIndex) =
+        Reader::read(&writer.finish(&index).unwrap()).unwrap();
+    let read = reader.model(index).unwrap();
+
+    let sent = read.derived.get(RichMesh::from_bytes).unwrap();
+    assert_eq!(without_ids(sent), without_ids(here));
+}

@@ -1,0 +1,147 @@
+//! The Assembly workspace: places parts and joins them together.
+
+mod boundary;
+#[cfg(debug_driver)]
+mod debug;
+mod dialogs;
+mod document;
+mod drag;
+mod export;
+mod inline;
+mod joints;
+mod offset_box;
+mod overlay;
+mod panels;
+mod picker;
+mod suggestions;
+
+pub use boundary::{Message, PickerMessage, OPEN_DIALOG_TIP};
+pub use document::{and_list, delete_part_question, instance_name, source_name};
+pub use picker::placeable;
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+use uuid::Uuid;
+
+/// The assembly holding `data` as one of its own parts, and the part's name.
+pub fn inline_host(
+    view: &project::ProjectView,
+    data: project::DataId,
+) -> Option<(project::DataId, String)> {
+    let primary = view.open_document(view.owner_of(data)?)?.primary();
+    let assembly = view.open_data_by_id::<assembly_module::AssemblyModule>(primary)?;
+    let part = assembly
+        .persistent
+        .parts()
+        .iter()
+        .find(|p| p.data == data)?;
+    Some((primary, part.name.clone()))
+}
+
+/// The Assembly workspace's context while it handles a message.
+pub type Cx<'a> = workspace::Context<'a, Shared>;
+/// The Assembly workspace's context while it is drawn.
+pub type ViewCx<'a> = workspace::ViewContext<'a, Shared>;
+
+/// The Assembly workspace of one tab.
+pub struct AssemblyWorkspace {
+    data: project::DataId,
+    cache: Arc<model_cache::ModelCache>,
+    analysis: crate::analysis::Analysis,
+    /// The open Insert picker.
+    picker: Option<picker::InsertPicker>,
+    /// The open Export dialog.
+    export: Option<crate::export::Choices>,
+    /// Open row menu and where it opens.
+    menu: Option<(panels::RowTarget, iced::Point)>,
+    /// Inline rename in progress in the Parts or Joints panel.
+    renaming: Option<(panels::RowTarget, String)>,
+    /// Instance waiting for the confirmation to delete it with its joints, or inline part with its instances.
+    confirm_delete: Option<panels::RowTarget>,
+    /// The joint snap field clicks in the view pick into.
+    field: Option<joints::SnapField>,
+    /// Viewport snap picks the active field last wrote, to tell a new click from them.
+    shown_picks: Vec<modeling_workspace::viewport::state::SnapPick>,
+    /// The joint axis was chosen in this draft, so a new second snap keeps it.
+    axis_chosen: bool,
+    /// Text typed into the open dialog's number fields.
+    numbers: BTreeMap<dialogs::Number, String>,
+    /// The number of the open dialog Tab moved typing to.
+    number_target: Option<dialogs::Number>,
+    /// The number whose dialog field has the focus, or takes it for a key typed into it.
+    focused_number: Option<dialogs::Number>,
+    /// The number typed into since its field took the focus, whose Enter keeps the value.
+    typed_number: Option<dialogs::Number>,
+    /// The Offset text when typing into the offset arrow's value box started, while it is typed into.
+    offset_box: Option<String>,
+    /// The field the newest draft undo step groups typing in, extended while it continues.
+    batch: Option<dialogs::Batch>,
+    /// The joint's angle and offset from before the batch typing a limit began.
+    limit_start: Option<(f64, [f64; 3])>,
+    /// Joint row under the pointer, whose snaps and parts show.
+    hovered_joint: Option<Uuid>,
+    /// Joint row selected by a press, while the view selects nothing.
+    selected_joint: Option<Uuid>,
+    /// The saved camera of a newly shown assembly still waits to be shown.
+    restore_pending: bool,
+    /// The draft's dialog or the Section panel shown on the last update.
+    dialog_frame: crate::view_frame::DialogFrame<(Option<Uuid>, Option<Uuid>)>,
+    /// Height of the open dialog, for the free part of the view.
+    dialog_height: f32,
+    /// The instance whose Move draft the drag of its handle opened, until the drag ends.
+    handle_draft: Option<Uuid>,
+    /// The joint draft just got both snaps, so the view keeps the parts it joins in view once it shows them.
+    joined_fit: bool,
+    /// Where the parts were placed before an undo or redo, so the view brings the parts it placed elsewhere into view once they build.
+    history_fit: Option<Vec<(Uuid, nalgebra::Isometry3<f64>)>>,
+}
+
+impl AssemblyWorkspace {
+    /// The workspace of the assembly `data`, building its models in `cache`.
+    pub fn new(data: project::DataId, cache: Arc<model_cache::ModelCache>) -> Self {
+        Self {
+            data,
+            cache,
+            analysis: crate::analysis::Analysis::default(),
+            picker: None,
+            export: None,
+            menu: None,
+            renaming: None,
+            confirm_delete: None,
+            field: None,
+            shown_picks: Vec::new(),
+            axis_chosen: false,
+            numbers: BTreeMap::new(),
+            typed_number: None,
+            offset_box: None,
+            number_target: None,
+            focused_number: None,
+            batch: None,
+            limit_start: None,
+            hovered_joint: None,
+            selected_joint: None,
+            restore_pending: true,
+            dialog_frame: crate::view_frame::DialogFrame::default(),
+            dialog_height: 0.0,
+            joined_fit: false,
+            history_fit: None,
+            handle_draft: None,
+        }
+    }
+}
+
+/// The assembly workspace's state shared by all its tabs.
+#[allow(clippy::struct_excessive_bools)]
+#[derive(Debug, Default)]
+pub struct Shared {
+    /// Parts panel collapsed to its heading.
+    pub parts_collapsed: bool,
+    /// Joints panel collapsed to its heading.
+    pub joints_collapsed: bool,
+    /// Sections panel collapsed to its heading.
+    pub sections_collapsed: bool,
+    /// The Joint dialog's first-use explanation was dismissed on this machine.
+    pub joint_intro_dismissed: bool,
+    /// Drafts whose preview crashed the app or still waits for its first drawn build, shared with the Part workspace.
+    pub preview_guards: crate::ui::recovery::PreviewGuards,
+}

@@ -1,0 +1,777 @@
+use super::naming::{
+    cap_edges_along, edge_touches_vertex, face_has_edge, name_prism_caps,
+    name_prism_sides_and_spines,
+};
+use super::references::{choose_regions, ChosenRegions};
+use super::{body_is_empty, overlaps, point3, scaled_vector, CutError, WalkState};
+use crate::operation::extrude::{
+    Extrude, ExtrudeChange, ExtrudeExtent, ExtrudeMode, RegionSelection,
+};
+use crate::operation::revolve::RevolveChange;
+use crate::operation::sketch::{
+    merge_regions, BoundaryEdge, PlaneFrame, ResolvedFrame, SketchRegion,
+};
+use crate::operation::sweep::SweepChange;
+use crate::operation::ModelingChange;
+use crate::persistent_data::ModelingTransaction;
+use crate::snap::FaceNormal;
+use crate::step_error::{ExtentError, ProfileError, ProfileFeature, StepWarning};
+use crate::topo::name::{
+    sort_by_fingerprint, untwined_parents, CapSide, NameTag, SubshapeKind, TopoName, TopoRef,
+};
+use crate::topo::registry::NameRegistry;
+use nalgebra::{Point3, Vector3};
+use occara::geom::{Direction, Transformable, Transformation, Vector};
+use occara::shape::{Edge, Face, OperationError, Shape, ShapeHistory, ShapeOperation};
+use uuid::Uuid;
+
+/// What the dialog offers to turn around an extrude that changes nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Turn {
+    /// Flip runs the depth the other way and keeps the picked mode.
+    Flip,
+    /// The depth's sign picks the mode, `flips` telling whether Flip runs the depth the other way.
+    SignedMode { flips: bool },
+}
+
+impl Turn {
+    fn of(e: &Extrude) -> Option<Self> {
+        let flips = matches!(e.extent, ExtrudeExtent::Blind { .. });
+        match e.picked_mode {
+            None => Some(Self::SignedMode { flips }),
+            Some(_) => flips.then_some(Self::Flip),
+        }
+    }
+}
+
+/// Concrete distances an extent resolved to.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum ExtentSpan {
+    /// One prism along the normal (negative goes backward).
+    OneSided(f64),
+    /// One prism from `start` behind to `end` in front of the sketch plane.
+    TwoSided { start: f64, end: f64 },
+}
+
+impl WalkState<'_> {
+    pub(super) fn apply_extrude(&mut self, step: Uuid, e: &Extrude) {
+        if !e.faces.is_empty() {
+            self.apply_face_extrude(step, e);
+            return;
+        }
+        let extrude = |state: &mut Self, frame: &ResolvedFrame, selected: &[SketchRegion]| {
+            let span = state.resolve_extent(&e.extent, frame, selected)?;
+            let normal = frame.normal_dir();
+            if let Some(center) = selected[0].face.centroid() {
+                state.preview_depth(step, &e.extent, &center, &normal);
+            }
+            selected
+                .iter()
+                .map(|region| match span {
+                    ExtentSpan::OneSided(depth) => {
+                        extrude_region(region, step, &scaled_vector(&normal, depth))
+                    }
+                    ExtentSpan::TwoSided { start, end } => {
+                        extrude_region_two_sided(region, step, &normal, start, end)
+                    }
+                })
+                .collect::<Result<_, _>>()
+                .map_err(|_| ProfileError::Kernel(ProfileFeature::Extrude))
+        };
+        self.apply_region_feature(
+            step,
+            ProfileFeature::Extrude,
+            e.sketch_id,
+            &e.regions,
+            (e.mode(), Turn::of(e)),
+            extrude,
+        );
+    }
+
+    /// Extrudes planar body faces along their outward normals, one prism per face.
+    fn apply_face_extrude(&mut self, step: Uuid, e: &Extrude) {
+        if matches!(e.extent, ExtrudeExtent::UpToNext) {
+            self.fail(step, ProfileError::UpToNextOnFaces);
+            return;
+        }
+        let mut profiles: Vec<FaceProfile> = Vec::new();
+        for reference in &e.faces {
+            let Some(profile) = self.face_profile(reference, FaceNormal::new(e.faces_oriented))
+            else {
+                self.fail(step, ProfileError::MissingFace);
+                continue;
+            };
+            let sub = Shape::from_face(&profile.face);
+            if profiles
+                .iter()
+                .all(|p| !Shape::from_face(&p.face).is_same(&sub))
+            {
+                profiles.push(profile);
+            }
+        }
+        let mut parts: Vec<(Shape, NameRegistry)> = Vec::new();
+        for profile in &profiles {
+            let span = match self.resolve_extent(&e.extent, &profile.frame, &[]) {
+                Ok(span) => span,
+                Err(error) => {
+                    self.fail(step, ProfileError::Extent(error));
+                    return;
+                }
+            };
+            let normal = profile.frame.normal_dir();
+            if let Some(center) = profile.face.centroid() {
+                self.preview_depth(step, &e.extent, &center, &normal);
+            }
+            let Ok(part) = extrude_face_profile(profile, step, &normal, span) else {
+                self.fail(step, ProfileError::Kernel(ProfileFeature::Extrude));
+                return;
+            };
+            parts.push(part);
+        }
+        self.merge_feature_tool(step, parts, e.mode(), ProfileFeature::Extrude, Turn::of(e));
+    }
+
+    /// Resolves a planar body face, framed along its `normal`, and names its edges and vertices
+    /// by their neighbor faces.
+    fn face_profile(&self, reference: &TopoRef, normal: FaceNormal) -> Option<FaceProfile> {
+        let single = self.names.resolve_single(reference)?;
+        // The body's own copy carries the orientation the outward normal needs.
+        let faces: Vec<Face> = self.body.faces().collect();
+        let face = faces
+            .iter()
+            .find(|f| Shape::from_face(f).is_same(single))?
+            .clone();
+        let normal = normal.of(&face)?;
+        let centroid = face.centroid()?;
+        let centroid = [centroid.x(), centroid.y(), centroid.z()];
+        let frame = ResolvedFrame::on_plane(
+            centroid.into(),
+            normal,
+            &PlaneFrame::new(centroid, [1.0, 0.0, 0.0]),
+        );
+        let face_sub = Shape::from_face(&face);
+        let source = self
+            .names
+            .name_of(&face_sub)
+            .cloned()
+            .unwrap_or_else(|| reference.name.clone());
+        let edges: Vec<(TopoName, Edge)> = face
+            .edges()
+            .map(|edge| {
+                let sub = Shape::from_edge(&edge);
+                let neighbor = faces
+                    .iter()
+                    .find(|f| !Shape::from_face(f).is_same(&face_sub) && face_has_edge(f, &sub))
+                    .and_then(|f| self.names.name_of(&Shape::from_face(f)))
+                    .cloned()
+                    .unwrap_or_else(|| source.clone());
+                (neighbor, edge)
+            })
+            .collect();
+        let edges = sort_by_fingerprint(edges, |(_, edge)| {
+            NameRegistry::fingerprint(&Shape::from_edge(edge))
+        });
+        let edges = with_indices(edges, |(neighbor, _)| {
+            vec![source.clone(), neighbor.clone()]
+        });
+        let vertices: Vec<(Vec<TopoName>, Shape)> = face_sub
+            .vertices()
+            .map(|vertex| {
+                let vertex = Shape::from_vertex(&vertex);
+                let mut neighbors: Vec<TopoName> = edges
+                    .iter()
+                    .filter(|(_, _, (_, e))| edge_touches_vertex(e, &vertex))
+                    .map(|(parents, _, _)| parents[1].clone())
+                    .collect();
+                neighbors.sort();
+                neighbors.dedup();
+                neighbors.insert(0, source.clone());
+                (neighbors, vertex)
+            })
+            .collect();
+        let vertices =
+            sort_by_fingerprint(vertices, |(_, vertex)| NameRegistry::fingerprint(vertex));
+        let vertices = with_indices(vertices, |(parents, _)| parents.clone())
+            .into_iter()
+            .map(|(parents, index, (_, vertex))| (parents, index, vertex))
+            .collect();
+        Some(FaceProfile {
+            source,
+            face,
+            frame,
+            edges: edges
+                .into_iter()
+                .map(|(parents, index, (_, edge))| (parents, index, edge))
+                .collect(),
+            vertices,
+        })
+    }
+
+    /// Fuses per-region solids and applies the add/subtract mode to the
+    /// body, remapping names through every boolean. `turn` names what the
+    /// dialog offers to turn around an extrude that changes nothing.
+    pub(super) fn merge_feature_tool(
+        &mut self,
+        step: Uuid,
+        parts: Vec<(Shape, NameRegistry)>,
+        mode: ExtrudeMode,
+        feature: ProfileFeature,
+        turn: Option<Turn>,
+    ) {
+        let mut combined: Option<(Shape, NameRegistry)> = None;
+        for (solid, names) in parts {
+            combined = Some(match combined {
+                None => (solid, names),
+                Some((acc, mut acc_names)) => {
+                    let op = acc.fuse_op(&solid);
+                    let Ok(result) = op.shape() else {
+                        self.fail(step, ProfileError::Boolean(feature));
+                        return;
+                    };
+                    acc_names.merge(names);
+                    acc_names.apply_history(&op, &result);
+                    (result, acc_names)
+                }
+            });
+        }
+        let Some((tool, new_names)) = combined else {
+            return;
+        };
+        if tool.solids().iter().any(|solid| solid.mass() <= 1e-9) {
+            self.fail(step, ProfileError::NoVolume(feature));
+            return;
+        }
+        let warn = |warnings: &mut Vec<StepWarning>, message: String| {
+            warnings.push(StepWarning {
+                step,
+                message,
+                accept: None,
+                pick_again: None,
+            });
+        };
+        let combined = match mode {
+            ExtrudeMode::Add => {
+                let before = (!body_is_empty(&self.body)).then(|| {
+                    let body = self.body.clone();
+                    (self.volume_of(&body), tool.mass(), body.solids().len())
+                });
+                self.fuse_into_body(step, tool, new_names).map(|fused| {
+                    let Some((body, added, solids)) = before else {
+                        let parts = fused.solids().len();
+                        if parts > 1 {
+                            self.warnings.push(apart_warning(step, parts, feature));
+                        }
+                        return;
+                    };
+                    if self.volume_of(&fused) - body <= added * 1e-6 {
+                        let hint = match turn {
+                            Some(Turn::Flip) => " Press Flip to extrude the other way.",
+                            Some(Turn::SignedMode { .. }) => " Pick Subtract to cut it.",
+                            None => "",
+                        };
+                        warn(&mut self.warnings, format!("This adds nothing.{hint}"));
+                    } else if fused.solids().len() > solids {
+                        self.warnings.push(StepWarning {
+                            step,
+                            message: "This doesn't touch the body, so it makes a separate part."
+                                .into(),
+                            accept: None,
+                            pick_again: None,
+                        });
+                    }
+                })
+            }
+            ExtrudeMode::Subtract if body_is_empty(&self.body) => {
+                self.fail(step, ProfileError::NoBody(feature));
+                return;
+            }
+            ExtrudeMode::Subtract => {
+                if !self
+                    .body
+                    .solids()
+                    .iter()
+                    .any(|solid| overlaps(solid, &tool))
+                {
+                    let hint = match turn {
+                        Some(Turn::Flip) => " Press Flip to cut the other way.",
+                        Some(Turn::SignedMode { flips: true }) => {
+                            " Press Flip and pick Subtract to cut the other way."
+                        }
+                        Some(Turn::SignedMode { flips: false }) | None => "",
+                    };
+                    warn(
+                        &mut self.warnings,
+                        format!("This cut removes nothing.{hint}"),
+                    );
+                }
+                match self.subtract_from_body(step, std::slice::from_ref(&tool), new_names) {
+                    Err(CutError::RemovesAll) => {
+                        self.fail(step, ProfileError::RemovesBody);
+                        return;
+                    }
+                    cut => cut.map_err(|_| OperationError::Invalid),
+                }
+            }
+            ExtrudeMode::NewBody => self.add_bodies(step, tool, new_names),
+        };
+        if combined.is_err() {
+            self.fail(step, ProfileError::Boolean(feature));
+        }
+    }
+
+    /// The distances along the normal an extent reaches.
+    pub(super) fn resolve_extent(
+        &self,
+        extent: &ExtrudeExtent,
+        frame: &ResolvedFrame,
+        regions: &[SketchRegion],
+    ) -> Result<ExtentSpan, ExtentError> {
+        match extent {
+            ExtrudeExtent::Blind { depth } => {
+                if depth.abs() <= 1e-12 {
+                    return Err(ExtentError::Zero);
+                }
+                Ok(ExtentSpan::OneSided(*depth))
+            }
+            ExtrudeExtent::Symmetric { depth } => {
+                if depth.abs() <= 1e-12 {
+                    return Err(ExtentError::Zero);
+                }
+                Ok(ExtentSpan::TwoSided {
+                    start: depth / 2.0,
+                    end: depth / 2.0,
+                })
+            }
+            ExtrudeExtent::TwoSides { start, end } => {
+                if (start + end).abs() <= 1e-12 {
+                    return Err(ExtentError::Zero);
+                }
+                Ok(ExtentSpan::TwoSided {
+                    start: *start,
+                    end: *end,
+                })
+            }
+            ExtrudeExtent::ThroughAll => {
+                if body_is_empty(&self.body) {
+                    return Err(ExtentError::NoBodyToPass);
+                }
+                let reach = self.body_reach(frame).ok_or(ExtentError::Unmeasured)?;
+                Ok(ExtentSpan::TwoSided {
+                    start: reach,
+                    end: reach,
+                })
+            }
+            ExtrudeExtent::UpToFace(reference) => {
+                let face = self
+                    .names
+                    .resolve_single(reference)
+                    .and_then(Shape::as_face)
+                    .ok_or(ExtentError::MissingEndFace)?;
+                let plane = face
+                    .surface()
+                    .as_plane()
+                    .ok_or(ExtentError::MissingEndFace)?;
+                let (x, y, z) = plane.axis().get_components();
+                let target_normal = Vector3::new(x, y, z);
+                let denom = frame.normal.dot(&target_normal);
+                if denom.abs() < 1e-9 {
+                    return Err(ExtentError::MissingEndFace);
+                }
+                let to_target = point3(&plane.location()) - frame.origin;
+                let depth = to_target.dot(&target_normal) / denom;
+                if depth.abs() <= 1e-12 {
+                    return Err(ExtentError::EndFaceOnSketchPlane);
+                }
+                Ok(ExtentSpan::OneSided(depth))
+            }
+            ExtrudeExtent::UpToNext => {
+                if body_is_empty(&self.body) {
+                    return Err(ExtentError::NoBodyToReach);
+                }
+                // Farthest first-hit over the selected regions, so every
+                // region reaches its next face.
+                let depth = regions
+                    .iter()
+                    .filter_map(|region| self.first_hit_along_normal(frame, region))
+                    .fold(f64::NAN, f64::max);
+                if !depth.is_finite() || depth.abs() <= 1e-12 {
+                    return Err(ExtentError::NoHit);
+                }
+                Ok(ExtentSpan::OneSided(depth))
+            }
+        }
+    }
+
+    /// Distance from a region's centroid to the first body triangle along
+    /// the sketch normal (backward hits count negative).
+    fn first_hit_along_normal(&self, frame: &ResolvedFrame, region: &SketchRegion) -> Option<f64> {
+        let origin = point3(&region.face.centroid()?);
+        let mesh = self.body.mesh().ok()?;
+        let vertices = mesh.vertices();
+        let indices = mesh.indices();
+        let mut best: Option<f64> = None;
+        for triangle in indices.as_chunks::<3>().0 {
+            let corner = |i: usize| point3(&vertices[triangle[i]]);
+            for direction in [1.0, -1.0] {
+                let dir = frame.normal * direction;
+                if let Some(t) = ray_triangle_f64(origin, dir, corner(0), corner(1), corner(2)) {
+                    let signed = t * direction;
+                    if best.is_none_or(|b: f64| t < b.abs()) {
+                        best = Some(signed);
+                    }
+                }
+            }
+        }
+        best
+    }
+
+    /// A distance guaranteed to span the whole body from the sketch plane, `None` when the
+    /// body can't be meshed.
+    pub(super) fn body_reach(&self, frame: &ResolvedFrame) -> Option<f64> {
+        let mut reach: f64 = 1.0;
+        for v in self.body.mesh().ok()?.vertices() {
+            let along = (point3(&v) - frame.origin).dot(&frame.normal);
+            reach = reach.max(along.abs() * 2.0);
+        }
+        Some(reach)
+    }
+
+    /// Builds tool solids from the regions `selection` picks in a sketch and combines them with the body.
+    pub(super) fn apply_region_feature(
+        &mut self,
+        step: Uuid,
+        feature: ProfileFeature,
+        sketch_id: Uuid,
+        selection: &RegionSelection,
+        (mode, turn): (ExtrudeMode, Option<Turn>),
+        tools: impl FnOnce(
+            &mut Self,
+            &ResolvedFrame,
+            &[SketchRegion],
+        ) -> Result<Vec<(Shape, NameRegistry)>, ProfileError>,
+    ) {
+        let Some(sketch) = self.sketch_outputs.get(&sketch_id) else {
+            self.fail_without(step, sketch_id, ProfileError::MissingSketch(feature));
+            return;
+        };
+        let ChosenRegions {
+            chosen,
+            missing,
+            found_again,
+        } = choose_regions(sketch_id, &sketch.regions, selection, &sketch.sketch);
+        // Adjacent picks union into one profile: no interior seams to
+        // split faces and hinder later fillets/chamfers.
+        let selected = merge_regions(sketch_id, &sketch.sketch, &sketch.frame, chosen);
+        if let Some(now) = found_again {
+            let regions = RegionSelection::Regions(now);
+            let change = match feature {
+                ProfileFeature::Extrude => {
+                    Some(ModelingChange::Extrude(ExtrudeChange::SetRegions(regions)))
+                }
+                ProfileFeature::Revolve => {
+                    Some(ModelingChange::Revolve(RevolveChange::SetRegions(regions)))
+                }
+                ProfileFeature::Sweep => {
+                    Some(ModelingChange::Sweep(SweepChange::SetRegions(regions)))
+                }
+                ProfileFeature::Loft => None,
+            };
+            self.warnings.push(StepWarning {
+                step,
+                message: "A picked region changed, so the shape may be wrong. Check it, or pick the regions again.".into(),
+                accept: change.map(|change| ModelingTransaction::Edit {
+                    step_id: step,
+                    change,
+                }),
+                pick_again: Some(ProfileError::MissingRegion(feature).into()),
+            });
+        }
+        let frame = sketch.frame.clone();
+        let built = (!selected.is_empty()).then(|| tools(self, &frame, &selected));
+        if missing {
+            self.fail(step, ProfileError::MissingRegion(feature));
+        }
+        match built {
+            Some(Ok(parts)) => self.merge_feature_tool(step, parts, mode, feature, turn),
+            Some(Err(e)) => self.fail(step, e),
+            None if matches!(selection, RegionSelection::All) => {
+                self.fail(step, ProfileError::NoRegions(feature));
+            }
+            None => {}
+        }
+    }
+}
+
+/// Extrudes one region and names its caps, side faces, cap edges, and spine edges.
+fn extrude_region(
+    region: &SketchRegion,
+    step: Uuid,
+    vector: &Vector,
+) -> Result<(Shape, NameRegistry), OperationError> {
+    let op = region.face.extrude_op(vector);
+    let solid = op.shape()?;
+    let mut names = NameRegistry::default();
+    name_prism_caps(&mut names, &op, step, region);
+    name_prism_sides_and_spines(&mut names, &op, step, region);
+    Ok((solid, names))
+}
+
+/// A planar body face as an extrude profile, its edges and vertices keyed
+/// by their name parents plus an index among equal parents.
+struct FaceProfile {
+    source: TopoName,
+    face: Face,
+    /// Frame on the face with the normal pointing out of the body.
+    frame: ResolvedFrame,
+    edges: Vec<(Vec<TopoName>, u32, Edge)>,
+    vertices: Vec<(Vec<TopoName>, u32, Shape)>,
+}
+
+impl FaceProfile {
+    /// This profile moved `distance` against `normal`, its edges and vertices mapped through the move.
+    fn moved_back(&self, normal: &Direction, distance: f64) -> Result<Self, OperationError> {
+        let op = Shape::from_face(&self.face).transform_op(&Transformation::translation(
+            &scaled_vector(normal, -distance),
+        ));
+        let image = |sub: &Shape| {
+            op.modified(sub)
+                .into_iter()
+                .next()
+                .ok_or(OperationError::Invalid)
+        };
+        let edges = self
+            .edges
+            .iter()
+            .map(|(parents, index, edge)| {
+                let moved = image(&Shape::from_edge(edge))?
+                    .as_edge()
+                    .ok_or(OperationError::Invalid)?;
+                Ok((parents.clone(), *index, moved))
+            })
+            .collect::<Result<_, OperationError>>()?;
+        let vertices = self
+            .vertices
+            .iter()
+            .map(|(parents, index, vertex)| Ok((parents.clone(), *index, image(vertex)?)))
+            .collect::<Result<_, OperationError>>()?;
+        Ok(Self {
+            source: self.source.clone(),
+            face: op.shape()?.as_face().ok_or(OperationError::Invalid)?,
+            frame: self.frame.offset(-distance),
+            edges,
+            vertices,
+        })
+    }
+}
+
+/// Pairs each item with its parents and its index among items whose parents untwine alike, keeping order.
+fn with_indices<T>(
+    items: Vec<T>,
+    parents: impl Fn(&T) -> Vec<TopoName>,
+) -> Vec<(Vec<TopoName>, u32, T)> {
+    let mut out: Vec<(Vec<TopoName>, u32, T)> = Vec::new();
+    let mut untwined: Vec<Vec<TopoName>> = Vec::new();
+    for item in items {
+        let key = parents(&item);
+        let counted = untwined_parents(&key);
+        let index = u32::try_from(untwined.iter().filter(|k| **k == counted).count())
+            .expect("a face has fewer than u32::MAX subshapes");
+        untwined.push(counted);
+        out.push((key, index, item));
+    }
+    out
+}
+
+/// Extrudes one body face and names its caps, side faces, cap edges, and spine edges.
+fn extrude_face_profile(
+    profile: &FaceProfile,
+    step: Uuid,
+    normal: &Direction,
+    span: ExtentSpan,
+) -> Result<(Shape, NameRegistry), OperationError> {
+    let (start, end) = match span {
+        ExtentSpan::OneSided(depth) => (0.0, depth),
+        ExtentSpan::TwoSided { start, end } => (start, end),
+    };
+    let moved;
+    let profile = if start.abs() <= 1e-12 {
+        profile
+    } else {
+        moved = profile.moved_back(normal, start)?;
+        &moved
+    };
+    let op = profile.face.extrude_op(&scaled_vector(normal, start + end));
+    let solid = op.shape()?;
+    let mut names = NameRegistry::default();
+    for (cap, side, depth) in [
+        (op.first_shape(), CapSide::Start, start),
+        (op.last_shape(), CapSide::End, end),
+    ] {
+        if let Some(cap) = cap.filter(|_| depth.abs() > 1e-12) {
+            name_face_cap(&mut names, &op, step, profile, &cap, side);
+        }
+    }
+    name_face_sides_and_spines(&mut names, &op, step, profile);
+    Ok((solid, names))
+}
+
+fn name_face_cap(
+    names: &mut NameRegistry,
+    op: &ShapeOperation,
+    step: Uuid,
+    profile: &FaceProfile,
+    cap: &Shape,
+    side: CapSide,
+) {
+    if cap.as_face().is_none() {
+        return;
+    }
+    names.insert(
+        TopoName {
+            step,
+            kind: SubshapeKind::Face,
+            tag: NameTag::FaceExtrudeCap { side },
+            parents: vec![profile.source.clone()],
+        },
+        cap.clone(),
+    );
+    for (parents, index, edge) in &profile.edges {
+        for cap_edge in cap_edges_along(op, cap, edge) {
+            names.insert(
+                TopoName {
+                    step,
+                    kind: SubshapeKind::Edge,
+                    tag: NameTag::FaceExtrudeCapEdge {
+                        side,
+                        index: *index,
+                    },
+                    parents: parents.clone(),
+                },
+                cap_edge,
+            );
+        }
+    }
+}
+
+fn name_face_sides_and_spines(
+    names: &mut NameRegistry,
+    op: &ShapeOperation,
+    step: Uuid,
+    profile: &FaceProfile,
+) {
+    for (parents, index, edge) in &profile.edges {
+        for face in op.generated(&Shape::from_edge(edge)) {
+            if face.as_face().is_some() {
+                names.insert(
+                    TopoName {
+                        step,
+                        kind: SubshapeKind::Face,
+                        tag: NameTag::FaceExtrudeSide { index: *index },
+                        parents: parents.clone(),
+                    },
+                    face,
+                );
+            }
+        }
+    }
+    for (parents, index, vertex) in &profile.vertices {
+        for spine in op.generated(vertex) {
+            if spine.as_edge().is_some() {
+                names.insert(
+                    TopoName {
+                        step,
+                        kind: SubshapeKind::Edge,
+                        tag: NameTag::FaceExtrudeSpineEdge { index: *index },
+                        parents: parents.clone(),
+                    },
+                    spine,
+                );
+            }
+        }
+    }
+}
+
+/// One prism from `start` behind to `end` in front of the sketch plane, its
+/// region moved back to where the prism starts.
+fn extrude_region_two_sided(
+    region: &SketchRegion,
+    step: Uuid,
+    normal: &Direction,
+    start: f64,
+    end: f64,
+) -> Result<(Shape, NameRegistry), OperationError> {
+    let extent = scaled_vector(normal, start + end);
+    if start.abs() <= 1e-12 {
+        return extrude_region(region, step, &extent);
+    }
+    let shift = Transformation::translation(&scaled_vector(normal, -start));
+    let op = Shape::from_face(&region.face).transform_op(&shift);
+    let boundary_edges = region
+        .boundary_edges
+        .iter()
+        .map(|boundary| {
+            let moved = op.modified(&Shape::from_edge(&boundary.edge));
+            moved
+                .first()
+                .and_then(Shape::as_edge)
+                .map(|edge| BoundaryEdge {
+                    edge,
+                    ..boundary.clone()
+                })
+                .ok_or(OperationError::Invalid)
+        })
+        .collect::<Result<_, _>>()?;
+    let moved = SketchRegion {
+        key: region.key.clone(),
+        face: op.shape()?.as_face().ok_or(OperationError::Invalid)?,
+        outer: region
+            .outer
+            .transform(&shift)
+            .map_err(|_| OperationError::Invalid)?,
+        boundary_edges,
+    };
+    extrude_region(&moved, step, &extent)
+}
+
+/// Möller-Trumbore in f64, `None` on miss or grazing hits.
+fn ray_triangle_f64(
+    origin: Point3<f64>,
+    dir: Vector3<f64>,
+    v0: Point3<f64>,
+    v1: Point3<f64>,
+    v2: Point3<f64>,
+) -> Option<f64> {
+    let e1 = v1 - v0;
+    let e2 = v2 - v0;
+    let pvec = dir.cross(&e2);
+    let det = e1.dot(&pvec);
+    if det.abs() < 1e-12 {
+        return None;
+    }
+    let inv_det = 1.0 / det;
+    let svec = origin - v0;
+    let u = svec.dot(&pvec) * inv_det;
+    if !(0.0..=1.0).contains(&u) {
+        return None;
+    }
+    let qvec = svec.cross(&e1);
+    let v = dir.dot(&qvec) * inv_det;
+    if v < 0.0 || u + v > 1.0 {
+        return None;
+    }
+    let t = e2.dot(&qvec) * inv_det;
+    (t > 1e-9).then_some(t)
+}
+
+/// The warning of a first add whose `parts` pieces don't touch, offering to pick its profiles again.
+fn apart_warning(step: Uuid, parts: usize, feature: ProfileFeature) -> StepWarning {
+    StepWarning {
+        step,
+        message: format!(
+            "This makes {parts} separate parts, since its pieces don't touch. Pick New body if that is intended."
+        ),
+        accept: None,
+        pick_again: (feature != ProfileFeature::Loft)
+            .then(|| ProfileError::MissingRegion(feature).into()),
+    }
+}

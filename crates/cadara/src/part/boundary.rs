@@ -1,0 +1,479 @@
+//! The Part workspace behind the shell's `Workspace` boundary.
+
+use crate::part::design_panel::StepMessage;
+use crate::part::numbers::Field;
+use crate::part::params::DraftMessage;
+use crate::part::sketch_fillets::FilletMessage;
+use crate::part::sketch_patterns::PatternMessage;
+use crate::part::step_kind::StepKind;
+use crate::part::{
+    constraint_tool, design_panel, export, numbers, parameters, params, parts_panel, pick_list,
+    reference_images, sketch, sketch_fillets, sketch_patterns, Cx, PartSession, PartWorkspace,
+    ViewCx,
+};
+use crate::ui::recovery::{KEPT_CHECKPOINTS, PREVIEW_HELD};
+use modeling_module::operation::ModelingOperation;
+use modeling_module::session_data::{Draft, FilletDraft, PatternDraft, SessionChange, SketchTool};
+use modeling_module::ModelingModule;
+use modeling_workspace::viewport::state::ModelingViewportState;
+use project::{ChangeBuilder, DataId, ProjectView};
+use std::sync::Arc;
+use workspace::{Embedding, History, Panels, Read, RestoreError, Workspace};
+
+/// A draft kept in the recovery file.
+#[derive(serde::Serialize, serde::Deserialize)]
+struct KeptDraft {
+    draft: Draft,
+    /// The draft's sketch was being edited in sketch mode.
+    sketching: bool,
+    /// The sketch pattern dialog open over the sketch.
+    pattern: Option<PatternDraft>,
+    /// The sketch fillet dialog open over the sketch.
+    fillet: Option<FilletDraft>,
+}
+
+#[derive(Debug, Clone)]
+pub enum Message {
+    /// Time passed or a frame was drawn for work waiting on it.
+    Poll,
+    Sketch(sketch::SketchMessage),
+    /// Enter outside text fields: converts the ruler, else accepts the sketch.
+    Confirm,
+    /// D: converts the ruler, else arms the Dimension constraint.
+    DimensionKey,
+    Constraint(constraint_tool::ConstraintMessage),
+    SketchPattern(sketch_patterns::PatternMessage),
+    SketchPolygon(crate::part::sketch_polygons::PolygonMessage),
+    SketchFillet(sketch_fillets::FilletMessage),
+    Panel(parts_panel::PanelMessage),
+    Step(design_panel::StepMessage),
+    OpenMenu(design_panel::MenuTarget, iced::Point),
+    CloseMenu,
+    /// The pointer entered a row of the open menu.
+    HoverMenu(Option<usize>),
+    PickList(pick_list::PickListMessage),
+    /// A press outside the timeline, which takes the keys and selection from the Design panel.
+    Blur,
+    /// A press some widget captured.
+    PointerPressed,
+    Draft(params::DraftMessage),
+    ReferenceImage(reference_images::ImageMessage),
+    Analysis(crate::analysis::AnalysisMessage),
+    Number(numbers::NumberMessage),
+    /// Esc in one of the workspace's text fields.
+    Escape,
+    Params(parameters::ParamMessage),
+    /// Keeps the repaired picks of the selected step's n-th warning with Looks right.
+    AcceptRepair(usize),
+    /// The pointer entered or left a status line naming a picked edge.
+    HoverNamed(Option<modeling_module::topo::name::TopoName>),
+    DialogResized(iced::Size),
+    Export(export::ExportMessage),
+    ValueBox(crate::part::value_box::ValueBoxMessage),
+    DrawSize(crate::part::draw_size::DrawSizeMessage),
+    Suggest(crate::part::suggestions::Suggest),
+    /// The `Select` button: disarms the sketch tool, or ends Measure and Section.
+    Select,
+}
+
+/// The message for a pointer press, given whether a widget captured it.
+pub fn event(event: &iced::Event, status: iced::event::Status) -> Option<Message> {
+    match event {
+        iced::Event::Mouse(iced::mouse::Event::ButtonPressed(_))
+        | iced::Event::Touch(iced::touch::Event::FingerPressed { .. }) => {
+            Some(if status == iced::event::Status::Ignored {
+                Message::Blur
+            } else {
+                Message::PointerPressed
+            })
+        }
+        _ => None,
+    }
+}
+
+impl PartWorkspace {
+    pub(crate) fn handle(&mut self, cx: &mut Cx<'_>, message: Message) -> iced::Task<Message> {
+        if let Some(task) = self.gate(cx, &message) {
+            return task;
+        }
+        match message {
+            Message::Poll => {}
+            Message::HoverMenu(submenu) => self.menu_submenu = submenu,
+            Message::Sketch(message) => return self.update_sketch(cx, &message),
+            Message::Panel(message) => self.update_panels(cx, message),
+            Message::Params(message) => return self.update_parameters(cx, message),
+            Message::Number(message) => return self.update_numbers(cx, message),
+            Message::Confirm => return self.confirm(cx),
+            Message::DimensionKey => return self.dimension_key(cx),
+            Message::Escape => {
+                self.escape_key(cx);
+            }
+            Message::Select if Self::session(&cx.read()).active_sketch.is_some() => {
+                Self::commit_session(cx, SessionChange::SetTool(SketchTool::Select));
+            }
+            Message::Select => {
+                let measured = self.analysis.measuring();
+                if !self.analysis.disarm(cx.viewport) {
+                    self.notify(crate::keys::KEEPS_CHANGES.into());
+                }
+                if measured {
+                    self.release_fields(&cx.read());
+                }
+            }
+            Message::Analysis(crate::analysis::AnalysisMessage::BoxSelect) => {
+                let task = self.handle(cx, Message::Select);
+                self.update_analysis(&cx.read(), crate::analysis::AnalysisMessage::BoxSelect);
+                return task;
+            }
+            Message::Analysis(message) => {
+                self.update_analysis(&cx.read(), message);
+                if let crate::analysis::AnalysisMessage::ForceTouchDensity(forced) = message {
+                    cx.request(workspace::Request::ForceTouchDensity(forced));
+                }
+            }
+            Message::Constraint(message) => return self.update_constraints(cx, &message),
+            Message::SketchPattern(PatternMessage::EditDistance) => {
+                return self.edit_offset_distance(cx);
+            }
+            Message::SketchPattern(message) => self.update_sketch_pattern(cx, message),
+            Message::SketchPolygon(message) => self.update_sketch_polygon(cx, message),
+            Message::SketchFillet(message) => self.update_sketch_fillet(cx, message),
+            Message::Step(message) => return self.update_tree(cx, &message),
+            Message::OpenMenu(target, position) => self.open_menu(&cx.read(), &target, position),
+            Message::CloseMenu => self.menu = None,
+            Message::PickList(message) => Self::update_pick_list(cx.viewport, &message),
+            Message::Blur => {
+                // A press anywhere can move focus off the number field being typed into.
+                self.draft_batch = None;
+                self.blur_tree();
+            }
+            Message::PointerPressed => self.draft_batch = None,
+            Message::Draft(DraftMessage::AddStep(StepKind::Image)) => {
+                return self.pick_reference_image(cx);
+            }
+            Message::ReferenceImage(message) => self.update_reference_image(cx, &message),
+            Message::Draft(message) => self.update_params(cx, &message),
+            Message::AcceptRepair(n) => self.accept_repair(cx, n),
+            Message::HoverNamed(name) => Self::hover_named(&cx.read(), name),
+            Message::Export(message) => self.update_export(cx, message),
+            Message::DialogResized(size) => cx.shared.dialog_height = size.height,
+            Message::ValueBox(message) => return self.update_value_box(cx, &message),
+            Message::DrawSize(message) => return self.update_draw_size(&cx.read(), message),
+            Message::Suggest(suggest) => return self.suggest(cx, suggest),
+        }
+        iced::Task::none()
+    }
+
+    /// The document page's layers of the part on screen.
+    fn layers<'a>(&'a self, cx: &ViewCx<'a>) -> Panels<'a, Message> {
+        use iced::widget::{container, stack};
+        use iced::Length::Fill;
+
+        let bar = self.suggestion_bar(cx);
+        let section = || {
+            self.analysis.section_dialog(
+                |plane| Self::section_plane_label(cx, plane),
+                self.number_field(
+                    cx,
+                    Field::SectionOffset,
+                    "Offset",
+                    self.analysis.section_offset_input().unwrap_or_default(),
+                    None,
+                    None,
+                ),
+                Message::Analysis,
+            )
+        };
+        let dialog = self
+            .param_dialog(cx)
+            .or_else(section)
+            .map(|content| {
+                workspace::Dialog::measured(content, &self.dialog_key(cx), Message::DialogResized)
+            })
+            .or_else(|| {
+                self.analysis
+                    .measure_panel(Self::units(cx), |_| "Part".into())
+                    .map(|panel| workspace::Dialog::unmeasured(panel.map(Message::Analysis)))
+            });
+        let overlays: [Option<iced::Element<'a, Message>>; 12] = [
+            self.ruler_overlay(cx),
+            self.pick_tip(cx),
+            Self::inference_tip(cx),
+            self.menu_layer(cx),
+            Self::pick_list_layer(cx),
+            self.analysis
+                .section_menu(&Self::user(cx).sections, cx.viewport.bounds())
+                .map(|menu| menu.map(Message::Analysis))
+                .or_else(|| self.view_menu(cx)),
+            self.export_dialog(cx),
+            self.delete_parameter_dialog(cx),
+            self.delete_step_dialog(cx),
+            Self::drag_label(cx),
+            self.value_box(cx).or_else(|| self.offset_box(cx)),
+            self.draw_size_overlay(cx),
+        ];
+        Panels {
+            annotations: vec![
+                stack(self.annotation_overlays(cx))
+                    .width(Fill)
+                    .height(Fill)
+                    .into(),
+                container(Self::chain_end_mark(cx)).into(),
+                container(
+                    self.analysis
+                        .measure_overlay(cx.viewport, Self::units(cx))
+                        .map(|overlay| overlay.map(Message::Analysis)),
+                )
+                .into(),
+                container(crate::box_select::overlay(cx.viewport)).into(),
+            ],
+            empty_state: None,
+            side: [
+                Some(self.design_panel(cx)),
+                self.analysis.sections_panel(
+                    &Self::user(cx).sections,
+                    Self::draft(cx).is_some(),
+                    cx.shared.sections_collapsed,
+                    Message::Panel(parts_panel::PanelMessage::ToggleSectionsPanel),
+                    Message::Analysis,
+                ),
+                Some(self.parts_panel(cx)),
+                Some(self.parameters_panel(cx)),
+            ]
+            .into_iter()
+            .flatten()
+            .collect(),
+            side_folded: (!cx.shared.params_collapsed
+                && !cx.shared.params_opened
+                && self.params.edit.is_none())
+            .then(|| Self::folded_parameters_panel(cx)),
+            view_controls: Some(Self::view_controls(cx)),
+            dialog,
+            overlays: overlays
+                .into_iter()
+                .map(|layer| container(layer).into())
+                .collect(),
+            title_menu: Self::units_menu_items(cx),
+            strip: self.tool_strip(cx),
+            bar,
+            notice: self.sketch_notice.as_ref().map(|n| n.text.clone()),
+        }
+    }
+}
+
+impl Workspace for PartWorkspace {
+    type Message = Message;
+    type Shared = PartSession;
+
+    fn viewport_plugins(&self, embedding: &Embedding) -> Vec<viewport::DynamicViewportPlugin> {
+        vec![viewport::DynamicViewportPlugin::new(
+            modeling_workspace::viewport::ModelingViewportPlugin {
+                data_uuid: self.data,
+                cache: modeling_workspace::viewport::SharedCache(Arc::clone(&self.cache)),
+                embedding: *embedding,
+            }
+            .into(),
+        )
+        .expect("the modeling plugin is a viewport plugin")]
+    }
+
+    fn toolbar(&self, cx: &ViewCx<'_>) -> Vec<icara::ToolGroup<Message>> {
+        self.toolbar_groups(cx)
+    }
+
+    fn history(&self, cx: &ViewCx<'_>) -> History<Message> {
+        self.history_group(cx)
+    }
+
+    fn panels<'a>(&'a self, cx: &ViewCx<'a>) -> Panels<'a, Message> {
+        self.layers(cx)
+    }
+
+    fn update(&mut self, cx: &mut Cx<'_>, message: Message) -> iced::Task<Message> {
+        self.handle(cx, message)
+    }
+
+    fn refresh(&mut self, cx: &mut Cx<'_>) -> iced::Task<Message> {
+        self.catch_up(cx)
+    }
+
+    fn shortcut(
+        &self,
+        _cx: &ViewCx<'_>,
+        key: &iced::keyboard::Key,
+        modifiers: iced::keyboard::Modifiers,
+    ) -> Option<Message> {
+        crate::part::keys::shortcut(key, modifiers)
+    }
+
+    fn subscription(&self, cx: &ViewCx<'_>) -> iced::Subscription<Message> {
+        use iced::time;
+        let mut subscriptions = vec![iced::event::listen_with(|e, status, _window| {
+            event(&e, status)
+        })];
+        if self.sketch_notice.is_some() || self.prompt_blink.is_some() {
+            subscriptions.push(time::every(time::Duration::from_millis(20)).map(|_| Message::Poll));
+        }
+        if cx.shown && crate::view_frame::animating(cx.viewport) {
+            subscriptions.push(iced::window::frames().map(|_| Message::Poll));
+        }
+        iced::Subscription::batch(subscriptions)
+    }
+
+    fn undo(&mut self, cx: &mut Cx<'_>, redo: bool) -> Option<String> {
+        // The pattern and fillet dialogs take Undo as their Cancel, and the delete confirm waits for an answer.
+        if Self::pattern_draft(&cx.read()).is_some() {
+            if redo {
+                return None;
+            }
+            self.update_sketch_pattern(cx, PatternMessage::Cancel);
+            Some("Undid the sketch pattern".into())
+        } else if Self::polygon_draft(&cx.read()).is_some() {
+            if redo {
+                return None;
+            }
+            self.update_sketch_polygon(cx, crate::part::sketch_polygons::PolygonMessage::Cancel);
+            Some("Undid the polygon change".into())
+        } else if Self::fillet_draft(&cx.read()).is_some() {
+            if redo {
+                return None;
+            }
+            self.update_sketch_fillet(cx, FilletMessage::Cancel);
+            Some("Undid the sketch fillet".into())
+        } else if self.confirm_delete_step.is_none() {
+            self.undo_redo(cx, !redo)
+        } else {
+            None
+        }
+    }
+
+    fn escape(&mut self, cx: &mut Cx<'_>) {
+        self.escape_key(cx);
+    }
+
+    fn close_menu(&mut self) -> bool {
+        self.menu.take().is_some() || self.analysis.close_section_menu()
+    }
+
+    fn enter(&mut self, cx: &mut Cx<'_>) {
+        if self.restore_pending {
+            Self::restore_hidden(cx);
+        }
+        if Self::draft(&cx.read()).is_some_and(|d| d.preview) {
+            Self::arm_preview_guard(cx);
+        }
+    }
+
+    fn leave(&mut self, cx: &mut Cx<'_>) {
+        Self::disarm_preview_guard(cx);
+        Self::hover_named(&cx.read(), None);
+        Self::save_view(cx);
+        cx.viewport
+            .state
+            .with_plugin_state_mut(ModelingViewportState::release_pointer);
+    }
+
+    fn unfinished(&self, cx: &ViewCx<'_>) -> Option<String> {
+        let pending = self.pending_step?;
+        let data = cx.view.open_data_by_id::<ModelingModule>(cx.data)?;
+        let steps = data.persistent.steps();
+        steps
+            .iter()
+            .find(|s| s.id == pending)
+            .map(|s| s.name.clone())
+    }
+
+    fn discard(&mut self, cx: &mut Cx<'_>) {
+        let _ = self.update_tree(cx, &StepMessage::CancelStep);
+    }
+
+    fn has_draft(view: &ProjectView, data: DataId) -> bool {
+        view.open_data_by_id::<ModelingModule>(data)
+            .is_some_and(|data| data.session_data.draft.is_some())
+    }
+
+    fn kept_draft(
+        view: &ProjectView,
+        data: DataId,
+    ) -> Result<Option<serde_json::Value>, serde_json::Error> {
+        let Some(data) = view.open_data_by_id::<ModelingModule>(data) else {
+            return Ok(None);
+        };
+        let Some(mut draft) = data.session_data.draft.clone() else {
+            return Ok(None);
+        };
+        let dropped = draft.history.len().saturating_sub(KEPT_CHECKPOINTS);
+        for steps in [&mut draft.history, &mut draft.redo] {
+            steps.drain(..steps.len().saturating_sub(KEPT_CHECKPOINTS));
+        }
+        let pattern = data.session_data.sketch_pattern.clone().map(|mut pattern| {
+            pattern.history = pattern.history.saturating_sub(dropped);
+            pattern.preview_from = pattern.preview_from.and_then(|at| at.checked_sub(dropped));
+            pattern
+        });
+        let fillet = data.session_data.sketch_fillet.clone().map(|mut fillet| {
+            fillet.history = fillet.history.saturating_sub(dropped);
+            fillet.preview_from = fillet.preview_from.and_then(|at| at.checked_sub(dropped));
+            fillet
+        });
+        let kept = KeptDraft {
+            sketching: data.session_data.active_sketch == Some(draft.step.id),
+            draft,
+            pattern,
+            fillet,
+        };
+        serde_json::to_value(kept).map(Some)
+    }
+
+    fn restore_draft(
+        view: &ProjectView,
+        data: DataId,
+        draft: serde_json::Value,
+        held: bool,
+        cb: &mut ChangeBuilder,
+    ) -> Result<(), RestoreError> {
+        let kept: KeptDraft = serde_json::from_value(draft)?;
+        let data = view
+            .open_data_by_id::<ModelingModule>(data)
+            .ok_or(RestoreError::Gone)?;
+        let (mut draft, fits) = kept.draft.rebased(data.persistent.steps());
+        draft.preview = !held;
+        let sketch =
+            matches!(draft.step.operation, ModelingOperation::Sketch(_)).then_some(draft.step.id);
+        data.apply_session(SessionChange::OpenDraft(draft), cb);
+        let accept = if sketch.is_some() { "Finish" } else { "Accept" };
+        let gone = format!(
+            "The step this dialog edited was deleted since. {accept} adds it again as a new step."
+        );
+        let notice = match (fits, held) {
+            (true, false) => None,
+            (false, false) => Some(gone),
+            (true, true) => Some(PREVIEW_HELD.to_string()),
+            (false, true) => Some(format!("{gone} {PREVIEW_HELD}")),
+        };
+        if notice.is_some() {
+            data.apply_session(SessionChange::NoteDraft(notice), cb);
+        }
+        if let Some(id) = sketch.filter(|_| kept.sketching && !held) {
+            data.apply_session(SessionChange::EnterSketch(id), cb);
+            data.apply_session(SessionChange::SetSketchPattern(kept.pattern), cb);
+            data.apply_session(SessionChange::SetSketchFillet(kept.fillet), cb);
+        }
+        Ok(())
+    }
+
+    #[cfg(debug_driver)]
+    fn debug_message(
+        &mut self,
+        cx: &mut Cx<'_>,
+        name: &str,
+        arg: &str,
+    ) -> Option<iced::Task<Message>> {
+        self.run_debug_message(cx, name, arg)
+    }
+
+    #[cfg(debug_driver)]
+    fn debug_dump(&self, cx: &ViewCx<'_>, command: &str) -> Vec<String> {
+        self.debug_lines(cx, command)
+    }
+}

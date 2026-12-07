@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+<style>.fl{fill:currentColor;stroke:none}.s{fill:#fff}</style>
+<path d="M9 7L15.5 10.63L15.5 17.88L9 21.5L2.5 17.88L2.5 10.63Z" class="s"/>
+<path d="M2.5 10.63L9 14.25L15.5 10.63M9 14.25L9 21.5"/>
+<path d="M18.5 1.5Q18.5 5.5 22.5 5.5Q18.5 5.5 18.5 9.5Q18.5 5.5 14.5 5.5Q18.5 5.5 18.5 1.5Z" class="fl a"/>
+</svg>

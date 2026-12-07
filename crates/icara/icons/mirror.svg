@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+<style>.ax{stroke-dasharray:2.2 2}</style>
+<path d="M12 2v20" class="ax"/>
+<path d="M8.6 6 2.5 18h6.1Z"/>
+<path d="M15.4 6 21.5 18h-6.1Z" class="a"/>
+</svg>

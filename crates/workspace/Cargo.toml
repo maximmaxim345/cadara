@@ -1,6 +1,6 @@
 [package]
 name = "workspace"
-description = "Traits for defining CADara workspaces."
+description = "The boundary between the CADara shell and its workspaces."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -13,3 +13,9 @@ publish = false
 
 [dependencies]
 viewport.workspace = true
+nalgebra.workspace = true
+project.workspace = true
+iced.workspace = true
+icara.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true

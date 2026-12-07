@@ -1,0 +1,383 @@
+//! Lines wider than the one physical pixel line topologies rasterize at,
+//! expanded to screen-space quads in the vertex shader.
+
+use super::camera::{Camera, Projection};
+use iced::wgpu::{self, util::DeviceExt};
+
+/// How far strokes move toward the camera, in stroke-width pixels, so
+/// faces meeting the stroked edge do not cover its outer half.
+const DEPTH_OFFSET_PX: f32 = 3.0;
+
+/// Flat color class of a stroke.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Stroke {
+    /// A sketch curve the constraints hold in place.
+    Sketch,
+    /// A sketch curve that can still move.
+    Free,
+    /// A sketch curve of contradicting constraints.
+    Conflict,
+    /// Model geometry projected into the sketch.
+    Projected,
+    /// A measurement that is not a dimension yet.
+    Ruler,
+    /// A dimension's line.
+    Dimension,
+    Idle,
+    /// A model edge.
+    Edge,
+    Hovered,
+    Selected,
+    /// A whole part the application marks, in `ACCENT`.
+    Outline,
+    /// Snap point markers, dark on a white halo.
+    Snap,
+    Halo,
+    /// The origin axes offered while an axis field picks, in the colors of the world axes.
+    AxisX,
+    AxisY,
+    AxisZ,
+    /// Where a section plane cuts the model.
+    Cut,
+}
+
+impl Stroke {
+    /// Curve width in logical pixels.
+    pub const fn width(self) -> f32 {
+        match self {
+            Self::Ruler | Self::Dimension | Self::Cut | Self::Edge => 1.5,
+            Self::Sketch
+            | Self::Free
+            | Self::Conflict
+            | Self::Projected
+            | Self::Idle
+            | Self::AxisX
+            | Self::AxisY
+            | Self::AxisZ => 2.0,
+            Self::Hovered | Self::Snap => 3.0,
+            Self::Selected | Self::Outline | Self::Halo => 4.0,
+        }
+    }
+
+    /// Point dot size in logical pixels.
+    pub const fn dot_width(self) -> f32 {
+        if matches!(
+            self,
+            Self::Sketch | Self::Free | Self::Conflict | Self::Projected
+        ) {
+            6.0
+        } else {
+            9.0
+        }
+    }
+}
+
+/// How strokes meet the model in the depth buffer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StrokeDepth {
+    /// Drawn where the model does not hide them.
+    Tested,
+    /// Drawn faded where the model hides them.
+    Hidden,
+    /// Drawn over everything.
+    Overlay,
+}
+
+/// One stroked segment, drawn as a quad instance. A zero-length segment
+/// draws as a square dot.
+#[derive(Copy, Clone, Debug, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
+#[repr(C)]
+pub struct Segment {
+    pub a: glam::Vec3,
+    pub b: glam::Vec3,
+    pub width: f32,
+}
+
+impl Segment {
+    const ATTRIBS: [wgpu::VertexAttribute; 3] = wgpu::vertex_attr_array![
+        0 => Float32x3,
+        1 => Float32x3,
+        2 => Float32,
+    ];
+
+    const fn desc<'a>() -> wgpu::VertexBufferLayout<'a> {
+        wgpu::VertexBufferLayout {
+            array_stride: size_of::<Self>() as wgpu::BufferAddress,
+            step_mode: wgpu::VertexStepMode::Instance,
+            attributes: &Self::ATTRIBS,
+        }
+    }
+
+    /// Dashes of length `dash` along a polyline, with equal gaps.
+    pub fn dashed(points: &[glam::Vec3], width: f32, dash: f32) -> Vec<Self> {
+        if dash <= 0.0 {
+            return Self::polyline(points, width).collect();
+        }
+        let mut out = Vec::new();
+        // Distance along the polyline where each segment starts.
+        let mut at = 0.0;
+        for pair in points.windows(2) {
+            let (a, b) = (pair[0], pair[1]);
+            let length = a.distance(b);
+            let first = (at / dash).floor() as i64;
+            let last = ((at + length) / dash).ceil() as i64;
+            for k in (first..last).filter(|k| k % 2 == 0) {
+                #[allow(
+                    clippy::cast_precision_loss,
+                    reason = "dash counts stay far below f32 precision"
+                )]
+                let (from, to) = (k as f32 * dash, (k + 1) as f32 * dash);
+                let (from, to) = ((from - at).max(0.0), (to - at).min(length));
+                if to > from {
+                    out.push(Self {
+                        a: a.lerp(b, from / length),
+                        b: a.lerp(b, to / length),
+                        width,
+                    });
+                }
+            }
+            at += length;
+        }
+        out
+    }
+
+    /// Segments along a polyline.
+    pub fn polyline(points: &[glam::Vec3], width: f32) -> impl Iterator<Item = Self> + '_ {
+        points.windows(2).map(move |p| Self {
+            a: p[0],
+            b: p[1],
+            width,
+        })
+    }
+}
+
+/// Stroke instances grouped into same-colored draw ranges.
+#[derive(Debug)]
+pub struct StrokeBuffer {
+    instances: wgpu::Buffer,
+    ranges: Vec<(std::ops::Range<u32>, Stroke)>,
+}
+
+impl StrokeBuffer {
+    /// `None` when there is nothing to draw.
+    pub fn build(
+        device: &wgpu::Device,
+        strokes: impl IntoIterator<Item = (Stroke, Vec<Segment>)>,
+    ) -> Option<Self> {
+        let mut segments: Vec<Segment> = Vec::new();
+        let mut ranges: Vec<(std::ops::Range<u32>, Stroke)> = Vec::new();
+        for (stroke, part) in strokes {
+            #[allow(clippy::cast_possible_truncation)]
+            let start = segments.len() as u32;
+            segments.extend(part);
+            #[allow(clippy::cast_possible_truncation)]
+            let end = segments.len() as u32;
+            match ranges.last_mut() {
+                Some((range, last)) if *last == stroke => range.end = end,
+                _ => ranges.push((start..end, stroke)),
+            }
+        }
+        (!segments.is_empty()).then(|| Self {
+            instances: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("Stroke Instances"),
+                contents: bytemuck::cast_slice(&segments),
+                usage: wgpu::BufferUsages::VERTEX,
+            }),
+            ranges,
+        })
+    }
+}
+
+#[derive(Copy, Clone, Debug, bytemuck::Pod, bytemuck::Zeroable)]
+#[repr(C)]
+struct StrokeUniform {
+    viewport: [f32; 2],
+    /// Clip-space depth offset: `z -= relative * (w - z) + constant * w`.
+    depth_offset: [f32; 2],
+}
+
+/// Stroke pipelines plus the per-frame viewport uniform they share.
+///
+/// The uniform shares bind group 0 with the camera, since downlevel
+/// targets allow only two bind groups.
+#[derive(Debug)]
+pub struct StrokeRenderer {
+    /// Depth-tested against the model, for model edges and idle sketches.
+    tested: wgpu::RenderPipeline,
+    /// Only where the model hides them, for sketches seen through it.
+    hidden: wgpu::RenderPipeline,
+    /// Drawn over everything, for the sketch overlay.
+    overlay: wgpu::RenderPipeline,
+    uniform: wgpu::Buffer,
+    bind_group: wgpu::BindGroup,
+    /// Also clips by the section plane, for the model's edges.
+    sectioned_bind_group: wgpu::BindGroup,
+}
+
+impl StrokeRenderer {
+    #[allow(clippy::too_many_lines)]
+    pub fn new(
+        device: &wgpu::Device,
+        format: wgpu::TextureFormat,
+        camera: &wgpu::Buffer,
+        section: &wgpu::Buffer,
+        no_section: &wgpu::Buffer,
+        color_layout: &wgpu::BindGroupLayout,
+    ) -> Self {
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("stroke"),
+            source: wgpu::ShaderSource::Wgsl(std::borrow::Cow::Borrowed(include_str!(
+                "stroke.wgsl"
+            ))),
+        });
+        let entry = |binding, visibility| wgpu::BindGroupLayoutEntry {
+            binding,
+            visibility,
+            ty: wgpu::BindingType::Buffer {
+                ty: wgpu::BufferBindingType::Uniform,
+                has_dynamic_offset: false,
+                min_binding_size: None,
+            },
+            count: None,
+        };
+        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("stroke_bind_group_layout"),
+            entries: &[
+                entry(0, wgpu::ShaderStages::VERTEX),
+                entry(1, wgpu::ShaderStages::VERTEX),
+                entry(2, wgpu::ShaderStages::FRAGMENT),
+            ],
+        });
+        let uniform = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("stroke uniform"),
+            size: size_of::<StrokeUniform>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let bind_group = |section: &wgpu::Buffer| {
+            device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: None,
+                layout: &layout,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: camera.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: uniform.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 2,
+                        resource: section.as_entire_binding(),
+                    },
+                ],
+            })
+        };
+        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: None,
+            bind_group_layouts: &[&layout, color_layout],
+            push_constant_ranges: &[],
+        });
+        let pipeline = |depth_compare| {
+            let blend = Some(wgpu::BlendState::ALPHA_BLENDING);
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("stroke"),
+                layout: Some(&pipeline_layout),
+                vertex: wgpu::VertexState {
+                    module: &shader,
+                    entry_point: Some("vs_stroke"),
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                    buffers: &[Segment::desc()],
+                },
+                fragment: Some(wgpu::FragmentState {
+                    module: &shader,
+                    entry_point: Some(if depth_compare == wgpu::CompareFunction::Greater {
+                        "fs_stroke_hidden"
+                    } else {
+                        "fs_stroke"
+                    }),
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format,
+                        blend,
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                }),
+                primitive: wgpu::PrimitiveState::default(),
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: wgpu::TextureFormat::Depth32Float,
+                    depth_write_enabled: false,
+                    depth_compare,
+                    stencil: wgpu::StencilState::default(),
+                    bias: wgpu::DepthBiasState::default(),
+                }),
+                multisample: wgpu::MultisampleState::default(),
+                multiview: None,
+                cache: None,
+            })
+        };
+        Self {
+            tested: pipeline(wgpu::CompareFunction::LessEqual),
+            hidden: pipeline(wgpu::CompareFunction::Greater),
+            overlay: pipeline(wgpu::CompareFunction::Always),
+            bind_group: bind_group(no_section),
+            sectioned_bind_group: bind_group(section),
+            uniform,
+        }
+    }
+
+    /// Uploads the viewport size and the depth offset for this camera.
+    pub fn update(&self, queue: &wgpu::Queue, camera: &Camera, bounds: iced::Rectangle) {
+        let height = bounds.height.max(1.0);
+        let depth_offset = match camera.projection {
+            // Perspective depth moves by a fraction of the view distance,
+            // which keeps the offset a constant pixel size on screen.
+            Projection::Perspective { fov } => {
+                [DEPTH_OFFSET_PX * 2.0 * (fov / 2.0).tan() / height, 0.0]
+            }
+            Projection::Orthographic { height: world } => [
+                0.0,
+                DEPTH_OFFSET_PX * world / height / (camera.far - camera.near),
+            ],
+        };
+        let uniform = StrokeUniform {
+            viewport: [bounds.width.max(1.0), height],
+            depth_offset,
+        };
+        queue.write_buffer(&self.uniform, 0, bytemuck::cast_slice(&[uniform]));
+    }
+
+    /// Draws `strokes` as `depth` says, optionally clipped by the section
+    /// plane, then puts `camera` back into bind group 0 for the other pipelines.
+    pub fn draw<'a>(
+        &self,
+        render_pass: &mut wgpu::RenderPass<'_>,
+        strokes: &StrokeBuffer,
+        depth: StrokeDepth,
+        sectioned: bool,
+        color: impl Fn(Stroke) -> &'a wgpu::BindGroup,
+        camera: &wgpu::BindGroup,
+    ) {
+        render_pass.set_pipeline(match depth {
+            StrokeDepth::Tested => &self.tested,
+            StrokeDepth::Hidden => &self.hidden,
+            StrokeDepth::Overlay => &self.overlay,
+        });
+        render_pass.set_bind_group(
+            0,
+            if sectioned {
+                &self.sectioned_bind_group
+            } else {
+                &self.bind_group
+            },
+            &[],
+        );
+        render_pass.set_vertex_buffer(0, strokes.instances.slice(..));
+        for (range, stroke) in &strokes.ranges {
+            render_pass.set_bind_group(1, color(*stroke), &[]);
+            render_pass.draw(0..6, range.clone());
+        }
+        render_pass.set_bind_group(0, camera, &[]);
+    }
+}

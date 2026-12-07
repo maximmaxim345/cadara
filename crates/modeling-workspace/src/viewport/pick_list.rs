@@ -1,0 +1,271 @@
+//! The pick list: a long press lists everything under it, and choosing an
+//! entry picks it like a click would.
+
+use modeling_module::profile::RegionRef;
+use modeling_module::topo::name::{NameTag, SubshapeKind};
+use uuid::Uuid;
+
+use super::{
+    model_picks::{apply_candidate, face_edges, selected_pick},
+    picking::{face_hit, near_edges, ray_triangle, screen_ray, PickHit},
+    plane_pick::{plane_quads, PlaneCandidate},
+    rich_mesh::RichMesh,
+    sketch_picks::{curves_near, regions_under, VisibleSketch, CURVE_PICK_PX},
+    state::{ModelingViewportState, PickMode, SelectedPick},
+};
+
+/// One pickable under the cursor that the pick list offers.
+#[derive(Debug, Clone, PartialEq)]
+pub enum PickCandidate {
+    /// A face or edge of the model.
+    Pick(PickHit),
+    /// A face in an edge field, standing for the edges it picks.
+    FaceEdges(PickHit, Vec<SelectedPick>),
+    /// The body of a face, as the face it lies under.
+    Body(PickHit),
+    /// A region of a shown sketch, with the sketch step.
+    Region(Uuid, RegionRef),
+    /// A curve of a shown sketch, as sketch step and entity.
+    Curve(Uuid, Uuid),
+    Plane(PlaneCandidate),
+}
+
+impl PickCandidate {
+    /// The step a double tap on it opens: the one that made a face, the sketch of a region or curve.
+    #[must_use]
+    pub fn step(&self) -> Option<Uuid> {
+        match self {
+            Self::Pick(hit) | Self::FaceEdges(hit, _)
+                if hit.kind == SubshapeKind::Face && hit.name.tag != NameTag::Inserted =>
+            {
+                Some(hit.name.step)
+            }
+            Self::Region(sketch, _) | Self::Curve(sketch, _) => Some(*sketch),
+            Self::Pick(_) | Self::FaceEdges(..) | Self::Body(_) | Self::Plane(_) => None,
+        }
+    }
+}
+
+/// The open pick list.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PickList {
+    /// Where the press was held, in window coordinates.
+    pub at: iced::Point,
+    pub candidates: Vec<PickCandidate>,
+    /// The entry under the pointer, shown in the view.
+    pub hovered: Option<usize>,
+    /// A finger held the press.
+    pub touch: bool,
+    /// Whether the press that opened the list is still down, so its release picks the hovered entry.
+    pub held: bool,
+    bounds: iced::Rectangle,
+}
+
+/// Whether a held press in this state opens the pick list.
+pub(super) const fn offered(state: &ModelingViewportState) -> bool {
+    state.pick_list_offered
+        && state.last_active_sketch.is_none()
+        && matches!(
+            state.pick_mode,
+            PickMode::Normal
+                | PickMode::Edges
+                | PickMode::Faces
+                | PickMode::Regions
+                | PickMode::Curves
+                | PickMode::Profiles
+                | PickMode::Plane
+        )
+}
+
+/// Opens the pick list at `at` when more than one pickable lies under it,
+/// returning whether it opened. A held press on a single one stays a click.
+pub fn open(
+    state: &mut ModelingViewportState,
+    sketches: &[VisibleSketch],
+    mesh: &RichMesh,
+    at: iced::Point,
+    bounds: iced::Rectangle,
+) -> bool {
+    let candidates = candidates(state, sketches, mesh, at, bounds);
+    if candidates.len() < 2 {
+        return false;
+    }
+    state.pick_list = Some(PickList {
+        at,
+        candidates,
+        hovered: None,
+        touch: state.pointer_touch,
+        held: state.recognizer.holding(),
+        bounds,
+    });
+    clear_hover(state);
+    true
+}
+
+/// Clears the hover the list showed.
+fn clear_hover(state: &mut ModelingViewportState) {
+    state.hovered = None;
+    state.hovered_piece = None;
+    state.hovered_region = None;
+    state.hovered_curve = None;
+    state.plane_hover = None;
+    state.hovered_snap = None;
+    state.hovered_snap_pick = None;
+}
+
+/// Everything under `at` the pick mode takes: edges near it, the face in
+/// front and in plain selection its body, regions and curves of shown
+/// sketches, then planes, each nearest first.
+#[must_use]
+pub fn candidates(
+    state: &ModelingViewportState,
+    sketches: &[VisibleSketch],
+    mesh: &RichMesh,
+    at: iced::Point,
+    bounds: iced::Rectangle,
+) -> Vec<PickCandidate> {
+    let camera = &state.camera;
+    let clip = state.clip(mesh);
+    let ray = screen_ray(camera, at, bounds);
+    let mode = state.pick_mode;
+    let mut out = Vec::new();
+    if matches!(mode, PickMode::Normal | PickMode::Edges) {
+        out.extend(
+            near_edges(mesh, camera, at, bounds, clip, state.edge_pick_radius())
+                .into_iter()
+                .map(|edge| PickCandidate::Pick(edge.hit)),
+        );
+    }
+    // Only the face in front, which the cursor shows.
+    let face = face_hit(mesh, &ray, clip);
+    out.extend(match mode {
+        PickMode::Normal => face
+            .into_iter()
+            .flat_map(|face| {
+                let body =
+                    (face.name.tag != NameTag::Inserted).then(|| PickCandidate::Body(face.clone()));
+                std::iter::once(PickCandidate::Pick(face)).chain(body)
+            })
+            .collect(),
+        PickMode::Faces => face.map(PickCandidate::Pick).into_iter().collect(),
+        PickMode::Edges => face
+            .and_then(|face| {
+                Some(PickCandidate::FaceEdges(
+                    face.clone(),
+                    face_edges(mesh, &face)?,
+                ))
+            })
+            .into_iter()
+            .collect(),
+        PickMode::Profiles => face
+            .filter(|f| f.planar)
+            .map(PickCandidate::Pick)
+            .into_iter()
+            .collect(),
+        PickMode::Plane => face
+            .filter(|f| f.planar)
+            .map(|face| PickCandidate::Plane(PlaneCandidate::Face(Box::new(selected_pick(face)))))
+            .into_iter()
+            .collect(),
+        _ => Vec::new(),
+    });
+    if matches!(
+        mode,
+        PickMode::Normal | PickMode::Regions | PickMode::Profiles
+    ) {
+        out.extend(
+            regions_under(sketches, camera, at, bounds)
+                .into_iter()
+                .map(|(_, sketch, region)| PickCandidate::Region(sketch, region)),
+        );
+    }
+    if matches!(mode, PickMode::Normal | PickMode::Curves) {
+        out.extend(
+            curves_near(sketches, camera, at, bounds, CURVE_PICK_PX, |_| true)
+                .into_iter()
+                .map(|(_, sketch, entity)| PickCandidate::Curve(sketch, entity)),
+        );
+    }
+    if mode == PickMode::Plane {
+        let mut planes: Vec<(f32, PlaneCandidate)> = plane_quads(state, mesh)
+            .into_iter()
+            .filter_map(|(candidate, q)| {
+                let t = ray_triangle(&ray, q[0], q[1], q[2])
+                    .or_else(|| ray_triangle(&ray, q[0], q[2], q[3]))?;
+                Some((t, candidate))
+            })
+            .collect();
+        planes.sort_by(|a, b| a.0.total_cmp(&b.0));
+        out.extend(planes.into_iter().map(|(_, c)| PickCandidate::Plane(c)));
+    }
+    // Features only take the own body, like a click.
+    if mode != PickMode::Normal {
+        out.retain(|c| {
+            !matches!(c, PickCandidate::Pick(hit) | PickCandidate::FaceEdges(hit, _)
+                if hit.name.tag == NameTag::Inserted)
+        });
+    }
+    out
+}
+
+/// Shows entry `index` of the open pick list in the view, `None` for none.
+pub fn hover(state: &mut ModelingViewportState, index: Option<usize>) {
+    let Some(list) = &mut state.pick_list else {
+        return;
+    };
+    list.hovered = index;
+    let candidate = index.and_then(|i| list.candidates.get(i)).cloned();
+    clear_hover(state);
+    match candidate {
+        Some(
+            PickCandidate::Pick(hit) | PickCandidate::Body(hit) | PickCandidate::FaceEdges(hit, _),
+        ) => {
+            state.hovered_piece = Some((hit.name.clone(), hit.fingerprint));
+            state.hovered = Some(hit.name);
+        }
+        Some(PickCandidate::Region(sketch, region)) => {
+            state.hovered_region = Some((sketch, region.boundary));
+        }
+        Some(PickCandidate::Curve(sketch, entity)) => {
+            state.hovered_curve = Some((sketch, entity));
+        }
+        Some(PickCandidate::Plane(plane)) => {
+            if let PlaneCandidate::Face(face) = &plane {
+                state.hovered_piece = Some((face.name.clone(), face.fingerprint));
+                state.hovered = Some(face.name.clone());
+            }
+            state.plane_hover = Some(plane);
+        }
+        None => {}
+    }
+}
+
+/// Picks entry `index` of the open pick list like a click on it, and closes the list.
+pub fn choose(state: &mut ModelingViewportState, index: usize) {
+    let Some(list) = state.pick_list.take() else {
+        return;
+    };
+    clear_hover(state);
+    if let Some(candidate) = list.candidates.into_iter().nth(index) {
+        apply_candidate(state, candidate, list.bounds);
+    }
+}
+
+/// The press that opened the list came up: picks the entry it was released on, like Fusion.
+pub fn release(state: &mut ModelingViewportState) {
+    let Some(list) = &mut state.pick_list else {
+        return;
+    };
+    if std::mem::take(&mut list.held) {
+        if let Some(index) = list.hovered {
+            choose(state, index);
+        }
+    }
+}
+
+/// Closes the pick list without picking.
+pub fn close(state: &mut ModelingViewportState) {
+    if state.pick_list.take().is_some() {
+        clear_hover(state);
+    }
+}

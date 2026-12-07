@@ -13,8 +13,8 @@ publish = false
 
 [dependencies]
 cxx.workspace = true
+log.workspace = true
 thiserror.workspace = true
-walkdir.workspace = true
 
 [build-dependencies]
 opencascade-sys.workspace = true

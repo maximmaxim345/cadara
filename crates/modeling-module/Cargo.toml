@@ -16,3 +16,12 @@ module.workspace = true
 uuid.workspace = true
 serde.workspace = true
 occara.workspace = true
+sketch-solver.workspace = true
+thiserror.workspace = true
+nalgebra.workspace = true
+serde_json.workspace = true
+project.workspace = true
+web-time.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

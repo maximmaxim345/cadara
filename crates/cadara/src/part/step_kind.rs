@@ -1,0 +1,63 @@
+//! Step kinds: what the add buttons create and how each kind shows.
+
+use icara::Icon;
+use modeling_module::operation::ModelingOperation;
+
+/// Step kinds offered by the add buttons.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StepKind {
+    Sketch,
+    Extrude,
+    Fillet,
+    Chamfer,
+    Datum,
+    Hole,
+    Shell,
+    Revolve,
+    Sweep,
+    Loft,
+    Pattern,
+    Move,
+    Image,
+    Import,
+}
+
+/// Step kind of an operation, for icons and per-kind tree controls.
+pub const fn step_kind(operation: &ModelingOperation) -> StepKind {
+    match operation {
+        ModelingOperation::Sketch(_) => StepKind::Sketch,
+        ModelingOperation::Extrude(_) => StepKind::Extrude,
+        ModelingOperation::Fillet(_) => StepKind::Fillet,
+        ModelingOperation::Chamfer(_) => StepKind::Chamfer,
+        ModelingOperation::Hole(_) => StepKind::Hole,
+        ModelingOperation::Datum(_) => StepKind::Datum,
+        ModelingOperation::Shell(_) => StepKind::Shell,
+        ModelingOperation::Revolve(_) => StepKind::Revolve,
+        ModelingOperation::Sweep(_) => StepKind::Sweep,
+        ModelingOperation::Loft(_) => StepKind::Loft,
+        ModelingOperation::Pattern(_) => StepKind::Pattern,
+        ModelingOperation::Move(_) => StepKind::Move,
+        ModelingOperation::ReferenceImage(_) => StepKind::Image,
+        ModelingOperation::Import(_) => StepKind::Import,
+    }
+}
+
+/// Icon of a step kind, shown above toolbar labels and in the design tree.
+pub const fn step_icon(kind: StepKind) -> Icon {
+    match kind {
+        StepKind::Sketch => Icon::Sketch,
+        StepKind::Extrude => Icon::Extrude,
+        StepKind::Revolve => Icon::Revolve,
+        StepKind::Sweep => Icon::Sweep,
+        StepKind::Loft => Icon::Loft,
+        StepKind::Fillet => Icon::Fillet,
+        StepKind::Chamfer => Icon::Chamfer,
+        StepKind::Hole => Icon::Hole,
+        StepKind::Shell => Icon::Shell,
+        StepKind::Pattern => Icon::Pattern,
+        StepKind::Datum => Icon::Datum,
+        StepKind::Move => Icon::Move,
+        StepKind::Image => Icon::Image,
+        StepKind::Import => Icon::Import,
+    }
+}

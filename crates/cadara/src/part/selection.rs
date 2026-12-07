@@ -1,0 +1,2339 @@
+//! Dialog inputs filled by picking in the viewport.
+
+use crate::part::{Cx, PartWorkspace, ViewCx};
+use workspace::Read;
+
+use modeling_module::body::{Body, BodyId};
+use modeling_module::operation::move_body::default_pivot;
+use modeling_module::operation::{
+    chamfer::ChamferTarget,
+    extrude::{ExtrudeExtent, RegionSelection},
+    fillet::FilletTarget,
+    hole::{held_center, EdgeDistance, EdgeLine, Hole, SketchPoints},
+    pattern::{Axis, AxisRef, Pattern, PatternSource, WorldAxis},
+    sketch::{Plane, PlaneFrame, ResolvedFrame, SketchEntity, SketchPlane},
+    ModelingOperation,
+};
+use modeling_module::persistent_data::{BuiltModel, Step};
+use modeling_module::profile::RegionRef;
+use modeling_module::session_data::{DraftOrigin, SessionChange};
+use modeling_module::step_error::WalkError;
+use modeling_module::topo::name::{
+    Fingerprint, NameTag, RegionKey, SubshapeKind, TopoName, TopoRef,
+};
+use modeling_workspace::viewport::axis_pick::AxisCandidate;
+use modeling_workspace::viewport::plane_pick::PlaneCandidate;
+use modeling_workspace::viewport::state::{
+    ModelingViewportState, PickMode, PointPick, SelectedPick, ShownAxis, SnapPick,
+};
+use uuid::Uuid;
+
+/// A step input picked in the viewport.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PickField {
+    Profiles,
+    EndFace,
+    Edges,
+    OpenFaces,
+    /// The axis of a Revolve, or the axis or direction of a Pattern.
+    Axis,
+    Centers,
+    /// The edges a face hole's center keeps its distances to.
+    References,
+    /// The plane of a Datum, Mirror or Image.
+    Plane,
+    Features,
+    Bodies,
+    Path,
+    Sections,
+    MoveBody,
+}
+
+impl PickField {
+    const fn mode(self, operation: &ModelingOperation) -> PickMode {
+        match self {
+            Self::Profiles if matches!(operation, ModelingOperation::Extrude(_)) => {
+                PickMode::Profiles
+            }
+            Self::Profiles | Self::Sections => PickMode::Regions,
+            Self::EndFace | Self::OpenFaces | Self::Features | Self::Bodies | Self::MoveBody => {
+                PickMode::Faces
+            }
+            Self::Plane => PickMode::Plane,
+            Self::Edges | Self::References => PickMode::Edges,
+            Self::Axis => PickMode::Axis,
+            Self::Path => PickMode::Curves,
+            Self::Centers => PickMode::Points,
+        }
+    }
+
+    /// The field of the input whose failure `error` reports, if it names one.
+    pub const fn failed(error: &WalkError, operation: &ModelingOperation) -> Option<Self> {
+        use modeling_module::step_error::{
+            ChamferError, ExtentError, FilletError, HoleError, MoveError, PatternError,
+            ProfileError, ProfileFeature, ShellError,
+        };
+        Some(match error {
+            WalkError::Fillet(
+                FilletError::MissingTarget
+                | FilletError::SmoothEdge
+                | FilletError::TooLarge { .. }
+                | FilletError::Meets { .. }
+                | FilletError::NarrowFace { .. }
+                | FilletError::Corner(_),
+            )
+            | WalkError::Chamfer(
+                ChamferError::MissingTarget
+                | ChamferError::SmoothEdge
+                | ChamferError::TooLarge { .. }
+                | ChamferError::Meets { .. }
+                | ChamferError::NarrowFace { .. }
+                | ChamferError::Corner(_),
+            ) => Self::Edges,
+            WalkError::Shell(
+                ShellError::MissingFace | ShellError::FaceWithHoles | ShellError::SmoothOpening,
+            ) => Self::OpenFaces,
+            WalkError::Profile(ProfileError::Extent(
+                ExtentError::MissingEndFace | ExtentError::EndFaceOnSketchPlane,
+            ))
+            | WalkError::Hole(
+                HoleError::MissingEndFace | HoleError::CurvedEndFace | HoleError::EndFaceBehind,
+            ) => Self::EndFace,
+            WalkError::Profile(
+                ProfileError::MissingSketch(ProfileFeature::Loft)
+                | ProfileError::MissingRegion(ProfileFeature::Loft),
+            )
+            | WalkError::InputFailed {
+                missing: ProfileError::MissingSketch(ProfileFeature::Loft),
+                ..
+            } => Self::Sections,
+            WalkError::Profile(
+                ProfileError::MissingPathSketch
+                | ProfileError::MissingPath
+                | ProfileError::Path(_)
+                | ProfileError::SweepPathCorner,
+            )
+            | WalkError::InputFailed {
+                missing: ProfileError::MissingPathSketch,
+                ..
+            } => Self::Path,
+            WalkError::Profile(
+                ProfileError::Axis(_) | ProfileError::AxisAcrossPlane | ProfileError::CrossesAxis,
+            )
+            | WalkError::Pattern(PatternError::Axis(_))
+            | WalkError::InputFailed {
+                missing: ProfileError::Axis(_),
+                ..
+            } => Self::Axis,
+            WalkError::Profile(
+                ProfileError::MissingSketch(_)
+                | ProfileError::MissingRegion(_)
+                | ProfileError::MissingFace,
+            )
+            | WalkError::InputFailed { .. } => Self::Profiles,
+            WalkError::Hole(
+                HoleError::Plane(_) | HoleError::MissingSketch | HoleError::MissingPoint,
+            ) => Self::Centers,
+            WalkError::Hole(
+                HoleError::MissingEdge
+                | HoleError::CurvedEdge
+                | HoleError::EdgeIntoFace
+                | HoleError::ParallelEdges,
+            ) => Self::References,
+            WalkError::Plane(_)
+                if matches!(
+                    operation,
+                    ModelingOperation::Datum(_) | ModelingOperation::ReferenceImage(_)
+                ) =>
+            {
+                Self::Plane
+            }
+            WalkError::Pattern(PatternError::MissingSource) => Self::Features,
+            WalkError::Pattern(PatternError::MissingBody) => Self::Bodies,
+            WalkError::Pattern(PatternError::Plane(_)) => Self::Plane,
+            WalkError::Move(MoveError::MissingBody) => Self::MoveBody,
+            _ => return None,
+        })
+    }
+
+    /// Picks on model topology need the model without the draft's own changes.
+    pub const fn picks_model(self) -> bool {
+        !matches!(self, Self::Profiles | Self::Path | Self::Sections)
+    }
+
+    /// Whether picking into the field turns the preview off, which features and bodies picked whole, edges and hole centers don't.
+    pub const fn hides_preview(self) -> bool {
+        self.picks_model()
+            && !matches!(
+                self,
+                Self::Features | Self::Bodies | Self::Edges | Self::References | Self::Centers
+            )
+    }
+
+    /// Whether one pick fills the field and ends picking into it.
+    pub(crate) const fn takes_one(self) -> bool {
+        matches!(self, Self::EndFace | Self::MoveBody)
+    }
+
+    pub const fn label(self, operation: &ModelingOperation) -> &'static str {
+        match self {
+            Self::Plane => match operation {
+                ModelingOperation::Datum(_) => "Base plane",
+                ModelingOperation::Pattern(_) => "Mirror plane",
+                _ => "Plane",
+            },
+            Self::Profiles => "Profiles",
+            Self::EndFace => "End face",
+            Self::Edges => "Edges",
+            Self::OpenFaces => "Faces to remove",
+            Self::Axis
+                if matches!(
+                    operation,
+                    ModelingOperation::Pattern(Pattern::Linear { .. })
+                ) =>
+            {
+                "Direction"
+            }
+            Self::Axis => "Axis",
+            Self::Centers => "Centers",
+            Self::References => "References",
+            Self::Features => "Features",
+            Self::Bodies => "Bodies",
+            Self::Path => "Path",
+            Self::Sections => "Sections",
+            Self::MoveBody => "Body",
+        }
+    }
+
+    pub const fn placeholder(self, operation: &ModelingOperation) -> &'static str {
+        match self {
+            Self::Profiles if matches!(operation, ModelingOperation::Extrude(_)) => {
+                "Pick regions or flat faces"
+            }
+            Self::Profiles => "Pick regions",
+            Self::EndFace => "Pick a flat face",
+            Self::Plane => PLANE_PLACEHOLDER,
+            Self::Features => "Pick faces of features",
+            Self::Bodies => "Pick faces or body rows",
+            Self::Path => "Pick a sketch curve",
+            Self::Sections => "Pick a region per sketch",
+            Self::Edges => "Pick edges",
+            Self::OpenFaces => "Pick faces",
+            Self::Axis => "Pick a line, edge or face",
+            Self::Centers => "Pick a face or sketch points",
+            Self::References => "Pick straight edges",
+            Self::MoveBody => "Pick a face of the body to move",
+        }
+    }
+
+    /// The sentence asking for this field's picks.
+    pub const fn hint(self, operation: &ModelingOperation) -> &'static str {
+        match self {
+            Self::Profiles => match operation {
+                ModelingOperation::Extrude(_) => "Pick the regions or faces to extrude.",
+                ModelingOperation::Revolve(_) => "Pick the regions to revolve.",
+                _ => "Pick the regions to sweep.",
+            },
+            Self::EndFace if matches!(operation, ModelingOperation::Hole(_)) => {
+                "Pick the face to drill to."
+            }
+            Self::EndFace => "Pick the face to extrude up to.",
+            Self::Edges => match operation {
+                ModelingOperation::Chamfer(_) => {
+                    "Pick the edges to chamfer, or faces for all their edges."
+                }
+                _ => "Pick the edges to round, or faces for all their edges.",
+            },
+            Self::Centers => "Pick a face or sketch points for the hole.",
+            Self::References => "Pick up to two straight edges to place the hole from.",
+            Self::Path => "Pick the path to sweep along.",
+            Self::Sections => "Pick a region in each of at least two sketches.",
+            Self::Features => "Pick the features to pattern.",
+            Self::Bodies => "Pick the bodies to pattern.",
+            Self::Axis => match operation {
+                ModelingOperation::Pattern(Pattern::Linear { .. }) => {
+                    "Pick the direction to pattern along."
+                }
+                ModelingOperation::Pattern(_) => "Pick the axis to pattern around.",
+                _ => "Pick the axis to revolve around.",
+            },
+            Self::Plane => "Pick the plane.",
+            Self::OpenFaces => "Pick the faces to remove.",
+            Self::MoveBody => "Pick a face of the body to move.",
+        }
+    }
+
+    /// The field a new draft of this operation starts picking into.
+    pub const fn first(operation: &ModelingOperation) -> Option<Self> {
+        match operation {
+            ModelingOperation::Extrude(_)
+            | ModelingOperation::Revolve(_)
+            | ModelingOperation::Sweep(_) => Some(Self::Profiles),
+            ModelingOperation::Loft(_) => Some(Self::Sections),
+            ModelingOperation::Pattern(p) => Some(match p.source() {
+                PatternSource::Features(_) => Self::Features,
+                PatternSource::Bodies { .. } => Self::Bodies,
+            }),
+            ModelingOperation::Hole(_) => Some(Self::Centers),
+            ModelingOperation::Fillet(_) | ModelingOperation::Chamfer(_) => Some(Self::Edges),
+            ModelingOperation::Shell(_) => Some(Self::OpenFaces),
+            ModelingOperation::Move(_) => Some(Self::MoveBody),
+            _ => None,
+        }
+    }
+
+    /// The pick fields the dialog of `operation` shows, in dialog order.
+    pub fn fields(operation: &ModelingOperation) -> Vec<Self> {
+        match operation {
+            ModelingOperation::Extrude(e) if matches!(e.extent, ExtrudeExtent::UpToFace(_)) => {
+                vec![Self::Profiles, Self::EndFace]
+            }
+            ModelingOperation::Extrude(_) => vec![Self::Profiles],
+            ModelingOperation::Revolve(_) => vec![Self::Profiles, Self::Axis],
+            ModelingOperation::Sweep(_) => vec![Self::Profiles, Self::Path],
+            ModelingOperation::Loft(_) => vec![Self::Sections],
+            ModelingOperation::Pattern(p) => vec![
+                match p.source() {
+                    PatternSource::Features(_) => Self::Features,
+                    PatternSource::Bodies { .. } => Self::Bodies,
+                },
+                match p {
+                    Pattern::Mirror { .. } => Self::Plane,
+                    Pattern::Linear { .. } | Pattern::Circular { .. } => Self::Axis,
+                },
+            ],
+            ModelingOperation::Hole(h) => {
+                let mut fields = vec![Self::Centers];
+                if h.face_plane().is_some() {
+                    fields.push(Self::References);
+                }
+                if matches!(h.extent, ExtrudeExtent::UpToFace(_)) {
+                    fields.push(Self::EndFace);
+                }
+                fields
+            }
+            ModelingOperation::Fillet(_) | ModelingOperation::Chamfer(_) => vec![Self::Edges],
+            ModelingOperation::Shell(_) => vec![Self::OpenFaces],
+            ModelingOperation::Datum(_) | ModelingOperation::ReferenceImage(_) => vec![Self::Plane],
+            ModelingOperation::Move(_) => vec![Self::MoveBody],
+            _ => vec![],
+        }
+    }
+
+    /// The field a dialog opens picking into: the first empty required one, else
+    /// the first when it picks regions, sketch curves or edges, which keep the preview.
+    pub fn opening(operation: &ModelingOperation) -> Option<Self> {
+        Self::fields(operation)
+            .into_iter()
+            .find(|f| !f.optional() && f.summary(operation).is_none())
+            .or_else(|| Self::first(operation).filter(|f| !f.picks_model() || *f == Self::Edges))
+    }
+
+    /// Whether the step builds with the field empty.
+    pub const fn optional(self) -> bool {
+        matches!(self, Self::References)
+    }
+
+    /// What the field holds, `None` when nothing is picked.
+    pub fn summary(self, operation: &ModelingOperation) -> Option<String> {
+        let count = |n: usize, one: &str, many: &str| {
+            (n > 0).then(|| format!("{n} {}", if n == 1 { one } else { many }))
+        };
+        match (self, operation) {
+            (Self::Profiles, ModelingOperation::Extrude(e)) if !e.faces.is_empty() => {
+                count(e.faces.len(), "face", "faces")
+            }
+            (Self::Profiles, ModelingOperation::Extrude(e)) => profile_summary(&e.regions),
+            (Self::Profiles, ModelingOperation::Revolve(r)) => profile_summary(&r.regions),
+            (Self::Profiles, ModelingOperation::Sweep(s)) => profile_summary(&s.regions),
+            (Self::Path, ModelingOperation::Sweep(s)) => count(s.path.len(), "curve", "curves"),
+            (Self::Sections, ModelingOperation::Loft(l)) => {
+                count(l.sections.len(), "sketch", "sketches")
+            }
+            (Self::Features, ModelingOperation::Pattern(p)) => {
+                count(p.source_steps().len(), "feature", "features")
+            }
+            (Self::Bodies, ModelingOperation::Pattern(p)) => match p.source() {
+                PatternSource::Bodies { bodies, .. } => count(bodies.len(), "body", "bodies"),
+                PatternSource::Features(_) => None,
+            },
+            (Self::Axis, operation) => axis_of(operation).map(|axis| axis_summary(&axis.reference)),
+            (Self::Centers, ModelingOperation::Hole(h)) => match &h.points {
+                Some(points) => count(points.points.len(), "point", "points"),
+                None if h.drill.is_some() => {
+                    (!h.centers.is_empty()).then(|| "1 point on a face".into())
+                }
+                None => count(h.centers.len(), "point", "points"),
+            },
+            (Self::References, ModelingOperation::Hole(h)) => {
+                count(h.references.len(), "edge", "edges")
+            }
+            (Self::Plane, operation) => plane_of(operation).map(plane_summary),
+            (Self::EndFace, ModelingOperation::Extrude(e)) => {
+                matches!(e.extent, ExtrudeExtent::UpToFace(_)).then(|| "1 face".into())
+            }
+            (Self::EndFace, ModelingOperation::Hole(h)) => {
+                matches!(h.extent, ExtrudeExtent::UpToFace(_)).then(|| "1 face".into())
+            }
+            (Self::Edges, ModelingOperation::Fillet(f)) => match &f.target {
+                FilletTarget::WholeBody => Some("Whole body".into()),
+                FilletTarget::Face(_) => Some("Edges of 1 face".into()),
+                FilletTarget::Edges(edges) => count(edges.len(), "edge", "edges"),
+            },
+            (Self::Edges, ModelingOperation::Chamfer(c)) => {
+                let ChamferTarget::Edges(edges) = &c.target;
+                count(edges.len(), "edge", "edges")
+            }
+            (Self::OpenFaces, ModelingOperation::Shell(s)) => count(s.faces.len(), "face", "faces"),
+            (Self::MoveBody, ModelingOperation::Move(m)) => {
+                m.body.as_ref().map(|_| "1 body".into())
+            }
+            _ => None,
+        }
+    }
+
+    /// Empties the field.
+    pub fn clear(self, operation: &mut ModelingOperation) {
+        match (self, operation) {
+            (Self::Profiles, ModelingOperation::Extrude(e)) => {
+                e.regions = RegionSelection::Regions(vec![]);
+                e.faces.clear();
+            }
+            (Self::EndFace, ModelingOperation::Extrude(e)) => {
+                if matches!(e.extent, ExtrudeExtent::UpToFace(_)) {
+                    e.set_extent(ExtrudeExtent::ThroughAll);
+                }
+            }
+            (Self::EndFace, ModelingOperation::Hole(h)) => {
+                if matches!(h.extent, ExtrudeExtent::UpToFace(_)) {
+                    h.extent = ExtrudeExtent::ThroughAll;
+                }
+            }
+            (Self::Edges, ModelingOperation::Fillet(f)) => f.target = FilletTarget::Edges(vec![]),
+            (Self::Edges, ModelingOperation::Chamfer(c)) => {
+                c.target = ChamferTarget::Edges(vec![]);
+            }
+            (Self::OpenFaces, ModelingOperation::Shell(s)) => s.faces.clear(),
+            (Self::Profiles, ModelingOperation::Revolve(r)) => {
+                r.regions = RegionSelection::Regions(vec![]);
+            }
+            (Self::Axis, ModelingOperation::Revolve(r)) => r.axis = None,
+            (Self::Centers, ModelingOperation::Hole(h)) => {
+                h.centers.clear();
+                h.points = None;
+                h.references.clear();
+            }
+            (Self::References, ModelingOperation::Hole(h)) => h.references.clear(),
+            (Self::Plane, ModelingOperation::Datum(d)) => {
+                d.base = SketchPlane::World(Plane::XY);
+            }
+            (Self::Profiles, ModelingOperation::Sweep(s)) => {
+                s.regions = RegionSelection::Regions(vec![]);
+            }
+            (Self::Path, ModelingOperation::Sweep(s)) => s.path.clear(),
+            (Self::Sections, ModelingOperation::Loft(l)) => l.sections.clear(),
+            (Self::Features, ModelingOperation::Pattern(p)) => {
+                *p.source_mut() = PatternSource::Features(Vec::new());
+            }
+            (Self::Bodies, ModelingOperation::Pattern(p)) => {
+                if let PatternSource::Bodies { bodies, .. } = p.source_mut() {
+                    bodies.clear();
+                }
+            }
+            (Self::Plane, ModelingOperation::Pattern(Pattern::Mirror { plane, .. })) => {
+                *plane = SketchPlane::World(Plane::YZ);
+            }
+            (Self::Axis, ModelingOperation::Pattern(Pattern::Circular { axis, .. })) => {
+                *axis = Axis::world(WorldAxis::Z);
+            }
+            (Self::Axis, ModelingOperation::Pattern(Pattern::Linear { direction, .. })) => {
+                *direction = Axis::world(WorldAxis::X);
+            }
+            (Self::MoveBody, ModelingOperation::Move(m)) => m.body = None,
+            (Self::Plane, ModelingOperation::ReferenceImage(i)) => {
+                i.plane = SketchPlane::default();
+            }
+            _ => {}
+        }
+    }
+
+    /// Shows the field's current value as viewport picks.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one arm per field keeps each field's seeding together"
+    )]
+    fn seed<'a>(
+        self,
+        operation: &ModelingOperation,
+        state: &mut ModelingViewportState,
+        steps: &[Step],
+        built: &dyn Fn() -> &'a BuiltModel,
+    ) {
+        match (self, operation) {
+            (Self::Profiles, ModelingOperation::Extrude(e)) => {
+                state
+                    .selected
+                    .extend(e.faces.iter().map(|r| to_pick(r, SubshapeKind::Face)));
+                if let RegionSelection::Regions(list) = &e.regions {
+                    state.picked_regions = seed_regions(state, e.sketch_id, list, steps);
+                }
+            }
+            (Self::EndFace, ModelingOperation::Extrude(e)) => {
+                if let ExtrudeExtent::UpToFace(face) = &e.extent {
+                    state.selected.insert(to_pick(face, SubshapeKind::Face));
+                }
+            }
+            (Self::EndFace, ModelingOperation::Hole(h)) => {
+                if let ExtrudeExtent::UpToFace(face) = &h.extent {
+                    state.selected.insert(to_pick(face, SubshapeKind::Face));
+                }
+            }
+            (Self::Edges, ModelingOperation::Fillet(f)) => {
+                if let FilletTarget::Edges(edges) = &f.target {
+                    state
+                        .selected
+                        .extend(edges.iter().map(|r| to_pick(r, SubshapeKind::Edge)));
+                }
+            }
+            (Self::Edges, ModelingOperation::Chamfer(c)) => {
+                let ChamferTarget::Edges(edges) = &c.target;
+                state
+                    .selected
+                    .extend(edges.iter().map(|r| to_pick(r, SubshapeKind::Edge)));
+            }
+            (Self::OpenFaces, ModelingOperation::Shell(s)) => {
+                state
+                    .selected
+                    .extend(s.faces.iter().map(|r| to_pick(r, SubshapeKind::Face)));
+            }
+            (Self::Profiles, ModelingOperation::Revolve(r)) => {
+                if let RegionSelection::Regions(list) = &r.regions {
+                    state.picked_regions = seed_regions(state, r.sketch_id, list, steps);
+                }
+            }
+            (Self::Axis, operation) => match axis_of(operation).map(|axis| &axis.reference) {
+                Some(AxisRef::SketchLine { sketch, entity }) => {
+                    state.picked_curves = vec![(*sketch, *entity)];
+                }
+                Some(AxisRef::Edge(edge)) => {
+                    state.selected.insert(to_pick(edge, SubshapeKind::Edge));
+                }
+                Some(AxisRef::Face(face)) => {
+                    state.selected.insert(to_pick(face, SubshapeKind::Face));
+                }
+                Some(AxisRef::World(_) | AxisRef::Datum(_)) | None => {}
+            },
+            (Self::Plane, operation) => match plane_of(operation) {
+                Some(SketchPlane::Face { reference, .. }) => {
+                    state
+                        .selected
+                        .insert(to_pick(reference, SubshapeKind::Face));
+                }
+                Some(SketchPlane::World(plane)) => {
+                    state.held_plane = Some(PlaneCandidate::World(*plane));
+                }
+                Some(SketchPlane::Datum(id)) => {
+                    state.held_plane = Some(PlaneCandidate::Datum(*id));
+                }
+                Some(SketchPlane::Offset { .. }) | None => {}
+            },
+            (Self::Profiles, ModelingOperation::Sweep(s)) => {
+                if let RegionSelection::Regions(list) = &s.regions {
+                    state.picked_regions = seed_regions(state, s.profile_sketch, list, steps);
+                }
+            }
+            (Self::Path, ModelingOperation::Sweep(s)) => {
+                state.picked_curves = s.path.iter().map(|e| (s.path_sketch, *e)).collect();
+            }
+            (Self::Sections, ModelingOperation::Loft(l)) => {
+                state.picked_regions = l
+                    .sections
+                    .iter()
+                    .filter_map(|id| Some((*id, first_region(steps, *id)?)))
+                    .collect();
+            }
+            (Self::Features, ModelingOperation::Pattern(p)) => {
+                let built = built();
+                state
+                    .selected
+                    .extend(p.source_steps().iter().filter_map(|step| {
+                        Some(to_pick(&built.face_of_step(*step)?, SubshapeKind::Face))
+                    }));
+            }
+            (Self::Bodies, ModelingOperation::Pattern(p)) => {
+                if let PatternSource::Bodies { bodies, .. } = p.source() {
+                    let built = built();
+                    state.selected.extend(
+                        bodies
+                            .iter()
+                            .flat_map(|id| built.body_faces(id))
+                            .map(|face| to_pick(&face, SubshapeKind::Face)),
+                    );
+                }
+            }
+            (Self::Centers, ModelingOperation::Hole(h)) => {
+                state.picked_points = seed_centers(h, built);
+            }
+            (Self::References, ModelingOperation::Hole(h)) => {
+                state.selected.extend(
+                    h.references
+                        .iter()
+                        .map(|r| to_pick(&r.edge, SubshapeKind::Edge)),
+                );
+            }
+            _ => {}
+        }
+    }
+
+    /// Keeps the picks a click into the field could make. Faces stand for their
+    /// edges in an edge field, the selected body row for its faces in a body field
+    /// and the selected Design tree row for its face `row_face` in the Features field.
+    fn admit(
+        self,
+        operation: &ModelingOperation,
+        picks: &mut ModelingViewportState,
+        body: Option<&BodyId>,
+        row_face: Option<&TopoRef>,
+        context: &ReadContext,
+        boundary_edges: &dyn Fn(&[Fingerprint]) -> Vec<TopoRef>,
+    ) {
+        let mode = self.mode(operation);
+        if mode == PickMode::Edges && self != Self::References {
+            let faces: Vec<_> = picks
+                .selected
+                .iter()
+                .filter(|p| p.kind == SubshapeKind::Face)
+                .map(|p| p.fingerprint)
+                .collect();
+            if !faces.is_empty() {
+                let edges: Vec<SelectedPick> = boundary_edges(&faces)
+                    .iter()
+                    .filter(|e| {
+                        picks
+                            .selected
+                            .iter()
+                            .all(|p| p.fingerprint != e.fingerprint)
+                    })
+                    .map(|e| to_pick(e, SubshapeKind::Edge))
+                    .collect();
+                picks.selected.extend(edges);
+            }
+        }
+        // A circular edge stands for its center on the flat face it bounds.
+        if self == Self::Centers {
+            let centers: Vec<PointPick> = picks
+                .selected
+                .iter()
+                .filter(|p| p.kind == SubshapeKind::Edge)
+                .filter_map(|p| (context.circle_center)(&p.reference()))
+                .collect();
+            picks.picked_points.extend(centers);
+            let sketch_centers: Vec<PointPick> = picks
+                .picked_curves
+                .iter()
+                .filter_map(|&(sketch, curve)| {
+                    let point = curve_center(context.steps, sketch, curve)?;
+                    Some(PointPick::Sketch { sketch, point })
+                })
+                .collect();
+            picks.picked_points.extend(sketch_centers);
+        }
+        if let (Self::Bodies | Self::MoveBody, Some(body)) = (self, body) {
+            picks.selected.extend(
+                (context.body_faces)(body)
+                    .iter()
+                    .map(|face| to_pick(face, SubshapeKind::Face)),
+            );
+        }
+        if let (Self::Features, Some(face)) = (self, row_face) {
+            picks.selected.insert(to_pick(face, SubshapeKind::Face));
+        }
+        picks.selected.retain(|p| match mode {
+            PickMode::Edges => p.kind == SubshapeKind::Edge,
+            PickMode::Faces => p.kind == SubshapeKind::Face,
+            PickMode::Axis => matches!(p.kind, SubshapeKind::Edge | SubshapeKind::Face),
+            PickMode::Profiles | PickMode::Plane => p.kind == SubshapeKind::Face && p.planar,
+            _ => false,
+        });
+        if !matches!(mode, PickMode::Regions | PickMode::Profiles) {
+            picks.picked_regions.clear();
+        }
+        // Profiles take the selected regions over the faces they lie on.
+        if mode == PickMode::Profiles && !picks.picked_regions.is_empty() {
+            picks.selected.clear();
+        }
+        if !matches!(mode, PickMode::Curves | PickMode::Axis) {
+            picks.picked_curves.clear();
+        }
+        if mode != PickMode::Points {
+            picks.picked_points.clear();
+        }
+        if mode != PickMode::Snaps {
+            picks.picked_snaps.clear();
+        }
+    }
+
+    /// Writes the viewport picks into the operation, dropping picks the
+    /// field cannot hold from `state`.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one arm per field keeps each field's reading together"
+    )]
+    fn read(
+        self,
+        operation: &mut ModelingOperation,
+        state: &mut ModelingViewportState,
+        context: &ReadContext,
+    ) {
+        let steps = context.steps;
+        // Picks already in the field keep their order, new ones follow.
+        let refs = |state: &ModelingViewportState, kind, current: &[TopoRef]| -> Vec<TopoRef> {
+            let mut refs: Vec<TopoRef> = state
+                .selected
+                .iter()
+                .filter(|p| p.kind == kind)
+                .map(SelectedPick::reference)
+                .collect();
+            refs.sort_by_key(|r| {
+                current
+                    .iter()
+                    .position(|c| c.name == r.name)
+                    .unwrap_or(usize::MAX)
+            });
+            refs
+        };
+        match (self, operation) {
+            (Self::Profiles, ModelingOperation::Extrude(e)) => {
+                unpick_pulled_sources(state, context.draft_id);
+                state
+                    .selected
+                    .retain(|p| p.kind == SubshapeKind::Face && p.planar);
+                // The kind picked last replaces the other.
+                if e.faces.is_empty() {
+                    if !state.selected.is_empty() {
+                        state.picked_regions.clear();
+                    }
+                } else if !state.picked_regions.is_empty() {
+                    state.selected.clear();
+                }
+                if state.selected.is_empty() {
+                    e.faces.clear();
+                    (e.sketch_id, e.regions) = read_profiles(state, e.sketch_id, &e.regions, steps);
+                } else {
+                    let faces = refs(state, SubshapeKind::Face, &e.faces);
+                    // Every face of a step reads its normal out of the material once its faces change.
+                    e.faces_oriented |= faces != e.faces;
+                    e.faces = faces;
+                    e.regions = RegionSelection::Regions(vec![]);
+                }
+            }
+            (Self::Profiles, ModelingOperation::Revolve(r)) => {
+                (r.sketch_id, r.regions) = read_profiles(state, r.sketch_id, &r.regions, steps);
+            }
+            (Self::Axis, operation) => read_axis(operation, state, context),
+            (Self::Profiles, ModelingOperation::Sweep(s)) => {
+                (s.profile_sketch, s.regions) =
+                    read_profiles(state, s.profile_sketch, &s.regions, steps);
+            }
+            (Self::Path, ModelingOperation::Sweep(s)) => read_path(s, state, steps),
+            (Self::Sections, ModelingOperation::Loft(l)) => {
+                // One section per sketch, in pick order.
+                let mut sections: Vec<Uuid> = Vec::new();
+                state.picked_regions.retain(|(sketch, _)| {
+                    let new = !sections.contains(sketch);
+                    if new {
+                        sections.push(*sketch);
+                    }
+                    new
+                });
+                l.sections = sections;
+            }
+            (Self::Features, ModelingOperation::Pattern(p)) => {
+                state
+                    .selected
+                    .retain(|pick| pick.name.step != context.draft_id);
+                let mut features: Vec<Uuid> = Vec::new();
+                for pick in &state.selected {
+                    if !features.contains(&pick.name.step) {
+                        features.push(pick.name.step);
+                    }
+                }
+                let current = p.source_steps();
+                features.sort_by_key(|f| current.iter().position(|c| c == f).unwrap_or(usize::MAX));
+                *p.source_mut() = PatternSource::Features(features);
+            }
+            (Self::Bodies, ModelingOperation::Pattern(p)) => {
+                let PatternSource::Bodies { bodies, .. } = p.source_mut() else {
+                    return;
+                };
+                read_bodies(bodies, state, context);
+            }
+            (Self::Centers, ModelingOperation::Hole(h)) => read_centers(h, state, context),
+            (Self::References, ModelingOperation::Hole(h)) => read_references(h, state, context),
+            (Self::Plane, operation) => {
+                if let Some(plane) = plane_of_mut(operation) {
+                    if let Some(face) = read_face_plane(state, plane) {
+                        *plane = face;
+                    }
+                }
+            }
+            (Self::EndFace, ModelingOperation::Extrude(e)) => {
+                let current = match &e.extent {
+                    ExtrudeExtent::UpToFace(face) => SketchPlane::Face {
+                        reference: face.clone(),
+                        frame_hint: PlaneFrame::new([0.0; 3], [1.0, 0.0, 0.0]),
+                    },
+                    _ => SketchPlane::World(Plane::XY),
+                };
+                if let Some(SketchPlane::Face { reference, .. }) = read_face_plane(state, &current)
+                {
+                    e.set_extent(ExtrudeExtent::UpToFace(reference));
+                }
+            }
+            (Self::EndFace, ModelingOperation::Hole(h)) => {
+                let current = match &h.extent {
+                    ExtrudeExtent::UpToFace(face) => SketchPlane::Face {
+                        reference: face.clone(),
+                        frame_hint: PlaneFrame::new([0.0; 3], [1.0, 0.0, 0.0]),
+                    },
+                    _ => SketchPlane::World(Plane::XY),
+                };
+                if let Some(SketchPlane::Face { reference, .. }) = read_face_plane(state, &current)
+                {
+                    h.extent = ExtrudeExtent::UpToFace(reference);
+                }
+            }
+            (Self::Edges, ModelingOperation::Fillet(f)) => {
+                let current = match &f.target {
+                    FilletTarget::Edges(edges) => edges.as_slice(),
+                    _ => &[],
+                };
+                f.target = FilletTarget::Edges(refs(state, SubshapeKind::Edge, current));
+            }
+            (Self::Edges, ModelingOperation::Chamfer(c)) => {
+                let ChamferTarget::Edges(current) = &c.target;
+                c.target = ChamferTarget::Edges(refs(state, SubshapeKind::Edge, current));
+            }
+            (Self::OpenFaces, ModelingOperation::Shell(s)) => {
+                s.faces = refs(state, SubshapeKind::Face, &s.faces);
+            }
+            (Self::MoveBody, ModelingOperation::Move(m)) => {
+                // A pick on another body than the current one replaces it.
+                let picked: Vec<_> = state
+                    .selected
+                    .iter()
+                    .filter_map(|p| Some((p.clone(), (context.body_of)(&p.name)?)))
+                    .collect();
+                let Some((pick, body)) = picked
+                    .iter()
+                    .find(|(_, body)| m.body.as_ref() != Some(&body.id))
+                    .or_else(|| picked.first())
+                    .cloned()
+                else {
+                    return;
+                };
+                state.selected.retain(|p| *p == pick);
+                m.pivot = default_pivot(&body.shape).unwrap_or(m.pivot);
+                m.body = Some(body.id);
+            }
+            _ => {}
+        }
+    }
+}
+
+/// What reading picks into a field may look up.
+struct ReadContext<'a> {
+    steps: &'a [Step],
+    draft_id: Uuid,
+    gives_axis: &'a dyn Fn(&AxisRef) -> bool,
+    face_frame: &'a dyn Fn(&TopoRef, &PlaneFrame) -> Option<ResolvedFrame>,
+    /// A straight edge flattened onto a face hole's plane.
+    hole_edge: &'a dyn Fn(&TopoRef, &ResolvedFrame) -> Option<EdgeLine>,
+    /// The center of a circular edge on the flat face it bounds.
+    circle_center: &'a dyn Fn(&TopoRef) -> Option<PointPick>,
+    body_of: &'a dyn Fn(&TopoName) -> Option<Body>,
+    body_faces: &'a dyn Fn(&BodyId) -> Vec<TopoRef>,
+}
+
+/// The selection made before a tool opens, which seeds the tool's pick fields.
+#[derive(Debug, Default)]
+pub struct Preselection {
+    /// The viewport picks, with the walked sketches regions are read against.
+    picks: ModelingViewportState,
+    /// The body whose Parts row is selected.
+    body: Option<BodyId>,
+    /// The step whose Design tree row is selected.
+    row: Option<Uuid>,
+}
+
+impl Preselection {
+    /// The picks of plain selection in `state` and the selected body row.
+    pub fn of(state: &ModelingViewportState, body: Option<BodyId>) -> Self {
+        Self {
+            picks: ModelingViewportState {
+                // Features build on the own part only.
+                selected: state
+                    .selected
+                    .iter()
+                    .filter(|p| p.name.tag != NameTag::Inserted)
+                    .cloned()
+                    .collect(),
+                picked_regions: state.picked_regions.clone(),
+                picked_curves: state.picked_curves.clone(),
+                picked_points: state.picked_points.clone(),
+                picked_snaps: state.picked_snaps.clone(),
+                walked_sketches: state.walked_sketches.clone(),
+                ..ModelingViewportState::default()
+            },
+            body,
+            row: None,
+        }
+    }
+
+    /// Whether the view holds no picks, whatever body row is selected.
+    pub fn no_picks(&self) -> bool {
+        no_picks(&self.picks)
+    }
+
+    pub fn has_faces(&self) -> bool {
+        self.picks
+            .selected
+            .iter()
+            .any(|p| p.kind == SubshapeKind::Face)
+    }
+
+    pub const fn body(&self) -> Option<&BodyId> {
+        self.body.as_ref()
+    }
+
+    /// Adds the step of the selected Design tree row, whose feature seeds the Features field.
+    #[must_use]
+    pub const fn with_row(mut self, row: Option<Uuid>) -> Self {
+        self.row = row;
+        self
+    }
+
+    /// Fills the pick fields of `operation` in dialog order, each with the picks
+    /// it holds that no earlier field took. `row_face` is a face of the selected
+    /// Design tree row's step. `true` when a field took one.
+    fn fill(
+        &self,
+        operation: &mut ModelingOperation,
+        context: &ReadContext,
+        boundary_edges: &dyn Fn(&[Fingerprint]) -> Vec<TopoRef>,
+        mut row_face: Option<&TopoRef>,
+    ) -> Filled {
+        let mut left = self.picks.clone();
+        let mut body = self.body.clone();
+        let mut took = false;
+        for field in PickField::fields(operation) {
+            let mut picks = left.clone();
+            field.admit(
+                operation,
+                &mut picks,
+                body.as_ref(),
+                row_face,
+                context,
+                boundary_edges,
+            );
+            if no_picks(&picks) {
+                continue;
+            }
+            let before = operation.clone();
+            field.read(operation, &mut picks, context);
+            // A pick of what the field already holds, like the only body for Move, counts as taken.
+            let kept = !no_picks(&picks) && field.summary(operation).is_some();
+            if *operation == before && !kept {
+                continue;
+            }
+            took = true;
+            // Faces stand for their edges in an edge field.
+            if field.mode(operation) == PickMode::Edges {
+                left.selected.retain(|p| p.kind != SubshapeKind::Face);
+            }
+            left.selected
+                .retain(|p| picks.selected.iter().all(|q| q.name != p.name));
+            left.picked_regions.retain(|(sketch, region)| {
+                picks
+                    .picked_regions
+                    .iter()
+                    .all(|(s, r)| s != sketch || r.key != region.key)
+            });
+            left.picked_curves
+                .retain(|c| !picks.picked_curves.contains(c));
+            left.picked_points
+                .retain(|p| !picks.picked_points.contains(p));
+            left.picked_snaps
+                .retain(|p| !picks.picked_snaps.contains(p));
+            if field == PickField::Centers {
+                left.selected.retain(|p| {
+                    p.kind != SubshapeKind::Edge
+                        || (context.circle_center)(&p.reference()).is_none()
+                });
+                left.picked_curves.retain(|&(sketch, curve)| {
+                    curve_center(context.steps, sketch, curve).is_none()
+                });
+            }
+            if matches!(field, PickField::Bodies | PickField::MoveBody) {
+                body = None;
+            }
+            if field == PickField::Features {
+                row_face = None;
+            }
+        }
+        Filled {
+            took,
+            dropped: describe(&left, body.is_some()),
+        }
+    }
+
+    /// The picks no tool field takes when `face` alone is used, as [`Filled::dropped`] says them.
+    pub fn dropped_besides(&self, face: Option<&TopoName>) -> Option<String> {
+        let mut left = self.picks.clone();
+        left.selected.retain(|p| Some(&p.name) != face);
+        describe(&left, self.body.is_some())
+    }
+}
+
+/// What filling a new step's fields from a [`Preselection`] did.
+#[derive(Debug, Default)]
+pub struct Filled {
+    /// A field took a pick.
+    pub took: bool,
+    /// The picks no field took, as "2 edges and 1 region".
+    pub dropped: Option<String>,
+}
+
+/// The picks of `state`, and a selected body row when `body`, counted by kind.
+pub fn describe(state: &ModelingViewportState, body: bool) -> Option<String> {
+    let count = |n: usize, one: &str, many: &str| {
+        (n > 0).then(|| format!("{n} {}", if n == 1 { one } else { many }))
+    };
+    let of_kind = |kind| state.selected.iter().filter(|p| p.kind == kind).count();
+    let parts: Vec<String> = [
+        count(of_kind(SubshapeKind::Face), "face", "faces"),
+        count(of_kind(SubshapeKind::Edge), "edge", "edges"),
+        count(state.picked_regions.len(), "region", "regions"),
+        count(state.picked_curves.len(), "curve", "curves"),
+        count(state.picked_points.len(), "point", "points"),
+        count(state.picked_snaps.len(), "snap", "snaps"),
+        body.then(|| "1 body".into()),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    match parts.as_slice() {
+        [] => None,
+        [one] => Some(one.clone()),
+        [rest @ .., last] => Some(format!("{} and {last}", rest.join(", "))),
+    }
+}
+
+fn no_picks(state: &ModelingViewportState) -> bool {
+    state.selected.is_empty()
+        && state.picked_regions.is_empty()
+        && state.picked_curves.is_empty()
+        && state.picked_points.is_empty()
+        && state.picked_snaps.is_empty()
+}
+
+/// Picks every body with a picked face and selects all its faces. A face
+/// clicked off a picked body unpicks the whole body.
+fn read_bodies(bodies: &mut Vec<BodyId>, state: &mut ModelingViewportState, context: &ReadContext) {
+    let picked: Vec<TopoName> = state
+        .selected
+        .iter()
+        .filter(|p| p.kind == SubshapeKind::Face)
+        .map(|p| p.name.clone())
+        .collect();
+    let (mut kept, dropped): (Vec<BodyId>, Vec<BodyId>) =
+        std::mem::take(bodies).into_iter().partition(|id| {
+            (context.body_faces)(id)
+                .iter()
+                .all(|face| picked.contains(&face.name))
+        });
+    for name in &picked {
+        if let Some(body) = (context.body_of)(name) {
+            if !dropped.contains(&body.id) && !kept.contains(&body.id) {
+                kept.push(body.id);
+            }
+        }
+    }
+    state.selected = kept
+        .iter()
+        .flat_map(|id| (context.body_faces)(id))
+        .map(|face| to_pick(&face, SubshapeKind::Face))
+        .collect();
+    *bodies = kept;
+}
+
+/// What the plane field of the dialogs shows while empty, the sketch's included.
+pub const PLANE_PLACEHOLDER: &str = "Pick a plane or flat face";
+
+pub const fn plane_of(operation: &ModelingOperation) -> Option<&SketchPlane> {
+    match operation {
+        ModelingOperation::Datum(d) => Some(&d.base),
+        ModelingOperation::Pattern(Pattern::Mirror { plane, .. }) => Some(plane),
+        ModelingOperation::ReferenceImage(i) => Some(&i.plane),
+        _ => None,
+    }
+}
+
+const fn plane_of_mut(operation: &mut ModelingOperation) -> Option<&mut SketchPlane> {
+    match operation {
+        ModelingOperation::Datum(d) => Some(&mut d.base),
+        ModelingOperation::Pattern(Pattern::Mirror { plane, .. }) => Some(plane),
+        ModelingOperation::ReferenceImage(i) => Some(&mut i.plane),
+        _ => None,
+    }
+}
+
+fn plane_summary(plane: &SketchPlane) -> String {
+    match plane {
+        SketchPlane::World(plane) => format!("{plane:?} plane"),
+        SketchPlane::Offset { base, .. } => plane_summary(base),
+        SketchPlane::Datum(_) => "Datum plane".into(),
+        SketchPlane::Face { .. } => "1 face".into(),
+    }
+}
+
+fn axis_summary(axis: &AxisRef) -> String {
+    match axis {
+        AxisRef::World(axis) => format!("{axis:?} axis"),
+        AxisRef::SketchLine { .. } => "1 line".into(),
+        AxisRef::Edge(_) => "1 edge".into(),
+        AxisRef::Datum(_) => "Datum normal".into(),
+        AxisRef::Face(_) => "1 face".into(),
+    }
+}
+
+pub const fn axis_of(operation: &ModelingOperation) -> Option<&Axis> {
+    match operation {
+        ModelingOperation::Revolve(r) => r.axis.as_ref(),
+        ModelingOperation::Pattern(
+            Pattern::Linear {
+                direction: axis, ..
+            }
+            | Pattern::Circular { axis, .. },
+        ) => Some(axis),
+        _ => None,
+    }
+}
+
+pub const fn axis_of_mut(operation: &mut ModelingOperation) -> Option<&mut Axis> {
+    match operation {
+        ModelingOperation::Revolve(r) => r.axis.as_mut(),
+        ModelingOperation::Pattern(
+            Pattern::Linear {
+                direction: axis, ..
+            }
+            | Pattern::Circular { axis, .. },
+        ) => Some(axis),
+        _ => None,
+    }
+}
+
+/// Puts `reference` into the Axis field of `operation`, with Flip off when the axis changes.
+fn put_axis(operation: &mut ModelingOperation, reference: AxisRef) {
+    if axis_of(operation).is_some_and(|axis| axis.reference == reference) {
+        return;
+    }
+    let axis = Axis {
+        reference,
+        flip: false,
+    };
+    match operation {
+        ModelingOperation::Revolve(r) => r.axis = Some(axis),
+        ModelingOperation::Pattern(
+            Pattern::Linear {
+                direction: current, ..
+            }
+            | Pattern::Circular { axis: current, .. },
+        ) => *current = axis,
+        _ => {}
+    }
+}
+
+/// The axis of the newest picked sketch line, else of the first picked edge or
+/// face that gives one, dropping every other pick.
+fn read_axis(
+    operation: &mut ModelingOperation,
+    state: &mut ModelingViewportState,
+    context: &ReadContext,
+) {
+    let of_pick = |pick: &SelectedPick| match pick.kind {
+        SubshapeKind::Edge => AxisRef::Edge(Box::new(pick.reference())),
+        _ => AxisRef::Face(Box::new(pick.reference())),
+    };
+    let reference = if let Some((sketch, entity)) = read_line(state, context.steps) {
+        state.selected.clear();
+        Some(AxisRef::SketchLine { sketch, entity })
+    } else {
+        let pick = state
+            .selected
+            .iter()
+            .find(|pick| (context.gives_axis)(&of_pick(pick)))
+            .cloned();
+        state.selected.retain(|p| Some(p) == pick.as_ref());
+        pick.as_ref().map(of_pick)
+    };
+    if let Some(reference) = reference {
+        put_axis(operation, reference);
+    }
+}
+
+/// The newest picked sketch line, dropping every other curve pick.
+fn read_line(state: &mut ModelingViewportState, steps: &[Step]) -> Option<(Uuid, Uuid)> {
+    state.picked_curves.retain(|(sketch, entity)| {
+        sketch_of(steps, *sketch).is_some_and(|s| {
+            s.entities
+                .iter()
+                .any(|(id, e)| id == entity && matches!(e, SketchEntity::Line { .. }))
+        })
+    });
+    let last = *state.picked_curves.last()?;
+    state.picked_curves = vec![last];
+    Some(last)
+}
+
+/// The newest picked flat face as a plane, dropping every other face pick.
+fn read_face_plane(
+    state: &mut ModelingViewportState,
+    current: &SketchPlane,
+) -> Option<SketchPlane> {
+    state.selected.retain(|p| p.planar);
+    let current = match current {
+        SketchPlane::Face { reference, .. } => Some(reference.name.clone()),
+        _ => None,
+    };
+    if state.selected.len() > 1 {
+        state.selected.retain(|p| Some(&p.name) != current.as_ref());
+    }
+    let pick = state.selected.first()?;
+    Some(SketchPlane::Face {
+        reference: Box::new(pick.reference()),
+        frame_hint: PlaneFrame::new(pick.fingerprint.centroid, [1.0, 0.0, 0.0]),
+    })
+}
+
+/// A reference to the first region of a sketch, to show a loft section.
+fn first_region(steps: &[Step], sketch_id: Uuid) -> Option<RegionRef> {
+    let profile = modeling_module::profile::build_profile(sketch_id, sketch_of(steps, sketch_id)?);
+    let region = profile.regions.first()?;
+    Some(RegionRef {
+        key: region.key.clone(),
+        probe: modeling_module::operation::sketch::Point2D::new(0.0, 0.0),
+        boundary: region.key.boundary.clone(),
+        pattern: None,
+        accepted: Vec::new(),
+    })
+}
+
+fn profile_summary(regions: &RegionSelection) -> Option<String> {
+    match regions {
+        RegionSelection::All => Some("All regions".into()),
+        RegionSelection::Regions(list) => match list.len() {
+            0 => None,
+            1 => Some("1 profile".into()),
+            n => Some(format!("{n} profiles")),
+        },
+    }
+}
+
+/// Turns a click on the draft's own pulled face preview into unpicking its source face.
+fn unpick_pulled_sources(state: &mut ModelingViewportState, draft_id: Uuid) {
+    let own: Vec<SelectedPick> = state
+        .selected
+        .iter()
+        .filter(|p| p.name.step == draft_id)
+        .cloned()
+        .collect();
+    for pick in own {
+        state.selected.remove(&pick);
+        if matches!(
+            pick.name.tag,
+            NameTag::FaceExtrudeCap { .. } | NameTag::FaceExtrudeSide { .. }
+        ) {
+            if let Some(source) = pick.name.parents.first() {
+                state.selected.retain(|p| p.name != *source);
+            }
+        }
+    }
+}
+
+/// The picked regions of the latest pick's sketch, marked with the patterns they cover, and that sketch.
+///
+/// A `held` reference found again stays as it is while every region it covers now stays picked.
+fn read_profiles(
+    state: &mut ModelingViewportState,
+    sketch_id: Uuid,
+    held: &RegionSelection,
+    steps: &[Step],
+) -> (Uuid, RegionSelection) {
+    let sketch = state
+        .picked_regions
+        .last()
+        .map_or(sketch_id, |(sketch, _)| *sketch);
+    state.picked_regions.retain(|(s, _)| *s == sketch);
+    let mut refs: Vec<RegionRef> = state
+        .picked_regions
+        .iter()
+        .map(|(_, r)| r.clone())
+        .collect();
+    // Regions are picked in the sketch the walk built, with counts its expressions resolved.
+    let walked = state
+        .walked_sketches
+        .iter()
+        .find(|(id, _, _)| *id == sketch)
+        .map(|(_, _, walked)| walked);
+    if let Some(source) = walked.or_else(|| sketch_of(steps, sketch)) {
+        source.mark_pattern_regions(sketch, &mut refs);
+    }
+    if let (true, RegionSelection::Regions(held)) = (sketch == sketch_id, held) {
+        for stored in held {
+            let covered = seed_regions(state, sketch, std::slice::from_ref(stored), steps);
+            let found_again = covered.iter().all(|(_, r)| r.key != stored.key);
+            let kept = |key: &RegionKey| refs.iter().position(|r| r.key == *key);
+            if found_again && covered.iter().all(|(_, r)| kept(&r.key).is_some()) {
+                let at = covered
+                    .iter()
+                    .filter_map(|(_, r)| kept(&r.key))
+                    .min()
+                    .expect("every covered region is picked");
+                refs.retain(|r| covered.iter().all(|(_, c)| c.key != r.key));
+                refs.insert(at.min(refs.len()), stored.clone());
+            }
+        }
+    }
+    (sketch, RegionSelection::Regions(refs))
+}
+
+/// Every region the stored references cover now, so both pieces of a split region show picked.
+fn seed_regions(
+    state: &ModelingViewportState,
+    sketch_id: Uuid,
+    list: &[RegionRef],
+    steps: &[Step],
+) -> Vec<(Uuid, RegionRef)> {
+    let walked = state
+        .walked_sketches
+        .iter()
+        .find(|(id, _, _)| *id == sketch_id)
+        .map(|(_, _, walked)| walked);
+    let Some(sketch) = walked.or_else(|| sketch_of(steps, sketch_id)) else {
+        return list.iter().map(|r| (sketch_id, r.clone())).collect();
+    };
+    let profile = modeling_module::profile::build_profile(sketch_id, sketch);
+    let mut seeded: Vec<(Uuid, RegionRef)> = Vec::new();
+    for r in list {
+        let covered = profile.covered_by(r);
+        if covered.is_empty() || covered.iter().any(|region| region.key == r.key) {
+            seeded.push((sketch_id, r.clone()));
+            continue;
+        }
+        for region in covered {
+            if seeded.iter().all(|(_, s)| s.key != region.key) {
+                seeded.push((
+                    sketch_id,
+                    RegionRef {
+                        key: region.key.clone(),
+                        probe: region.probe,
+                        boundary: region.key.boundary.clone(),
+                        pattern: r.pattern,
+                        accepted: Vec::new(),
+                    },
+                ));
+            }
+        }
+    }
+    seeded
+}
+
+/// A picked curve takes its tangent chain as the path, unpicking a curve of the path drops it.
+/// Without chain selection the picked curves of the newest pick's sketch are the path.
+fn read_path(
+    sweep: &mut modeling_module::operation::sweep::Sweep,
+    state: &mut ModelingViewportState,
+    steps: &[Step],
+) {
+    let held: Vec<(Uuid, Uuid)> = sweep.path.iter().map(|e| (sweep.path_sketch, *e)).collect();
+    let newest = state
+        .picked_curves
+        .iter()
+        .rev()
+        .find(|c| !held.contains(c))
+        .copied();
+    if !sweep.chain {
+        if let Some((sketch, _)) = newest {
+            sweep.path_sketch = sketch;
+        }
+        sweep.path = state
+            .picked_curves
+            .iter()
+            .filter(|(sketch, _)| *sketch == sweep.path_sketch)
+            .map(|(_, entity)| *entity)
+            .collect();
+    } else if let Some((sketch, entity)) = newest {
+        let walked = state
+            .walked_sketches
+            .iter()
+            .find(|(id, _, _)| *id == sketch)
+            .map(|(_, _, walked)| walked);
+        sweep.path_sketch = sketch;
+        sweep.path = walked
+            .or_else(|| sketch_of(steps, sketch))
+            .map_or_else(|| vec![entity], |s| s.tangent_chain(entity));
+    } else if held.iter().any(|c| !state.picked_curves.contains(c)) {
+        sweep.path.clear();
+    }
+    state.picked_curves = sweep.path.iter().map(|e| (sweep.path_sketch, *e)).collect();
+}
+
+fn sketch_of(steps: &[Step], id: Uuid) -> Option<&modeling_module::operation::sketch::Sketch> {
+    steps.iter().find_map(|s| match &s.operation {
+        ModelingOperation::Sketch(sketch) if s.id == id => Some(sketch),
+        _ => None,
+    })
+}
+
+/// The center point of a sketch circle or arc.
+fn curve_center(steps: &[Step], sketch: Uuid, curve: Uuid) -> Option<Uuid> {
+    match sketch_of(steps, sketch)?
+        .entities
+        .iter()
+        .find(|(id, _)| *id == curve)?
+        .1
+    {
+        SketchEntity::Circle { center, .. } | SketchEntity::Arc { center, .. } => Some(center),
+        _ => None,
+    }
+}
+
+/// Hole placement from the points picked: the latest face point alone, or the points of the latest pick's sketch.
+fn read_centers(hole: &mut Hole, state: &mut ModelingViewportState, context: &ReadContext) {
+    let Some(last) = state.picked_points.last().cloned() else {
+        hole.centers.clear();
+        hole.points = None;
+        hole.references.clear();
+        return;
+    };
+    match last {
+        PointPick::Sketch { sketch, .. } => {
+            let has = |point: &Uuid| {
+                sketch_of(context.steps, sketch)
+                    .is_some_and(|s| s.points.iter().any(|(id, _)| id == point))
+            };
+            state.picked_points.retain(
+                |p| matches!(p, PointPick::Sketch { sketch: s, point } if *s == sketch && has(point)),
+            );
+            hole.plane = SketchPlane::default();
+            hole.centers.clear();
+            hole.references.clear();
+            hole.points = Some(SketchPoints {
+                sketch,
+                points: state
+                    .picked_points
+                    .iter()
+                    .filter_map(|p| match p {
+                        PointPick::Sketch { point, .. } => Some(*point),
+                        PointPick::Face { .. } => None,
+                    })
+                    .collect(),
+            });
+        }
+        PointPick::Face { face, at } => {
+            state.picked_points = vec![PointPick::Face {
+                face: face.clone(),
+                at,
+            }];
+            let reference = face.reference();
+            let frame_hint = PlaneFrame::new(at, [1.0, 0.0, 0.0]);
+            // The frame must match how the model resolves the face plane.
+            let Some(frame) = (context.face_frame)(&reference, &frame_hint) else {
+                return;
+            };
+            let center = frame.project(at.into());
+            let same_face = hole.points.is_none()
+                && matches!(
+                    &hole.plane,
+                    SketchPlane::Face { reference: old, .. } if old.name == reference.name
+                );
+            let before = match &hole.plane {
+                SketchPlane::Face {
+                    reference: old,
+                    frame_hint,
+                } if same_face => (context.face_frame)(old, frame_hint),
+                _ => None,
+            };
+            if let Some(before) = before {
+                hole.orient(&before, &frame);
+            }
+            hole.references = if same_face {
+                hole.references
+                    .iter()
+                    .filter_map(|r| {
+                        let line = (context.hole_edge)(&r.edge, &frame)?;
+                        Some(EdgeDistance {
+                            edge: r.edge.clone(),
+                            distance: round_distance(line.distance(center)),
+                        })
+                    })
+                    .collect()
+            } else {
+                Vec::new()
+            };
+            hole.points = None;
+            hole.plane = SketchPlane::Face {
+                reference: Box::new(reference),
+                frame_hint,
+            };
+            hole.centers = vec![center];
+        }
+    }
+}
+
+/// The lines from a face hole's reference edges to the center they hold, in the world.
+fn hole_guides(hole: &Hole, model: &BuiltModel) -> Vec<[glam::Vec3; 2]> {
+    let (
+        SketchPlane::Face {
+            reference,
+            frame_hint,
+        },
+        Some(at),
+    ) = (&hole.plane, hole.centers.first())
+    else {
+        return Vec::new();
+    };
+    let Some(frame) = model.face_frame(reference, frame_hint) else {
+        return Vec::new();
+    };
+    let Some(lines) = hole
+        .references
+        .iter()
+        .map(|r| model.hole_edge(&r.edge, &frame).ok())
+        .collect::<Option<Vec<_>>>()
+    else {
+        return Vec::new();
+    };
+    let center = held_center(*at, &hole.references, &lines).unwrap_or(*at);
+    #[allow(clippy::cast_possible_truncation, reason = "the viewport draws in f32")]
+    let world = |p| {
+        let p = frame.lift(p);
+        glam::Vec3::new(p.x() as f32, p.y() as f32, p.z() as f32)
+    };
+    lines
+        .iter()
+        .map(|line| [world(line.foot(center)), world(center)])
+        .collect()
+}
+
+/// A new reference distance, to the finest step a handle drag snaps to.
+fn round_distance(distance: f64) -> f64 {
+    (distance * 100.0).round() / 100.0
+}
+
+/// A face hole's reference edges from the straight edges picked, at most two: the first and the latest.
+fn read_references(hole: &mut Hole, state: &mut ModelingViewportState, context: &ReadContext) {
+    let (
+        None,
+        SketchPlane::Face {
+            reference,
+            frame_hint,
+        },
+        [at, ..],
+    ) = (&hole.points, &hole.plane, hole.centers.as_mut_slice())
+    else {
+        state.selected.clear();
+        return;
+    };
+    let Some(frame) = (context.face_frame)(reference, frame_hint) else {
+        return;
+    };
+    let references = &mut hole.references;
+    let line = |edge: &TopoRef| (context.hole_edge)(edge, &frame);
+    let lines: Option<Vec<EdgeLine>> = references.iter().map(|r| line(&r.edge)).collect();
+    // New distances count from where the current ones hold the center.
+    if let Some(center) = lines.and_then(|lines| held_center(*at, references, &lines).ok()) {
+        *at = center;
+    }
+    let mut picked: Vec<(TopoRef, EdgeLine)> = state
+        .selected
+        .iter()
+        .filter(|p| p.kind == SubshapeKind::Edge)
+        .filter_map(|p| {
+            let edge = p.reference();
+            let line = line(&edge)?;
+            Some((edge, line))
+        })
+        .collect();
+    picked.sort_by_key(|(edge, _)| {
+        references
+            .iter()
+            .position(|r| r.edge.name == edge.name)
+            .unwrap_or(usize::MAX)
+    });
+    if picked.len() > 2 {
+        picked.drain(1..picked.len() - 1);
+    }
+    *references = picked
+        .into_iter()
+        .map(|(edge, line)| {
+            let distance = references
+                .iter()
+                .find(|r| r.edge.name == edge.name)
+                .map_or_else(|| round_distance(line.distance(*at)), |r| r.distance);
+            EdgeDistance { edge, distance }
+        })
+        .collect();
+    state.selected.retain(|p| {
+        p.kind == SubshapeKind::Edge && references.iter().any(|r| r.edge.name == p.name)
+    });
+}
+
+/// The picks showing a hole's centers: its face points, the first where the references hold it, or its sketch points.
+fn seed_centers<'a>(hole: &Hole, built: &dyn Fn() -> &'a BuiltModel) -> Vec<PointPick> {
+    if let Some(points) = &hole.points {
+        return points
+            .points
+            .iter()
+            .map(|point| PointPick::Sketch {
+                sketch: points.sketch,
+                point: *point,
+            })
+            .collect();
+    }
+    let SketchPlane::Face {
+        reference,
+        frame_hint,
+    } = &hole.plane
+    else {
+        return vec![];
+    };
+    let built = built();
+    let Some(frame) = built.face_frame(reference, frame_hint) else {
+        return vec![];
+    };
+    let mut centers = hole.centers.clone();
+    if let Some(first) = centers.first_mut() {
+        if let Some(held) = hole
+            .references
+            .iter()
+            .map(|r| built.hole_edge(&r.edge, &frame).ok())
+            .collect::<Option<Vec<_>>>()
+            .and_then(|lines| held_center(*first, &hole.references, &lines).ok())
+        {
+            *first = held;
+        }
+    }
+    let face = to_pick(reference, SubshapeKind::Face);
+    centers
+        .iter()
+        .map(|c| {
+            let at = frame.lift(*c);
+            PointPick::Face {
+                face: Box::new(face.clone()),
+                at: [at.x(), at.y(), at.z()],
+            }
+        })
+        .collect()
+}
+
+pub fn to_pick(reference: &TopoRef, kind: SubshapeKind) -> SelectedPick {
+    SelectedPick {
+        name: reference.name.clone(),
+        kind,
+        fingerprint: reference.fingerprint,
+        planar: true,
+        adjacency: reference.adjacency.clone(),
+    }
+}
+
+/// The picks of a viewport state, compared to skip unchanged reads.
+pub type PickSnapshot = (
+    Vec<SelectedPick>,
+    Vec<(Uuid, RegionRef)>,
+    Vec<(Uuid, Uuid)>,
+    Vec<PointPick>,
+    Vec<SnapPick>,
+);
+
+pub fn pick_snapshot(state: &ModelingViewportState) -> PickSnapshot {
+    (
+        state.selected.iter().cloned().collect(),
+        state.picked_regions.clone(),
+        state.picked_curves.clone(),
+        state.picked_points.clone(),
+        state.picked_snaps.clone(),
+    )
+}
+
+fn clear_picks(state: &mut ModelingViewportState) {
+    state.selected.clear();
+    state.held_plane = None;
+    state.plane_hover = None;
+    state.axis_hover = None;
+    state.selected_sketch = None;
+    state.picked_regions.clear();
+    state.picked_curves.clear();
+    state.picked_points.clear();
+    state.picked_snaps.clear();
+}
+
+impl PartWorkspace {
+    /// Sends viewport picks to `field` of the open draft.
+    pub(crate) fn activate_field(&mut self, cx: &mut Cx<'_>, field: PickField) {
+        let Some(draft) = Self::draft(&cx.read()).cloned() else {
+            return;
+        };
+        self.active_field = Some(field);
+        self.draft_batch = None;
+        let steps = Self::steps(&cx.read());
+        let preview = !field.hides_preview() && !Self::preview_held(&cx.read());
+        if draft.preview != preview {
+            Self::commit_session(cx, SessionChange::SetDraftPreview(preview));
+        }
+        let model = Self::model_in_view(&cx.read());
+        let built = || &*model;
+        cx.viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                s.pick_mode = field.mode(&draft.step.operation);
+                clear_picks(s);
+                field.seed(&draft.step.operation, s, &steps, &built);
+            });
+        // Only picks made after activation change the field.
+        self.read_picks = cx
+            .viewport
+            .state
+            .plugin_state::<ModelingViewportState>()
+            .map(|s| pick_snapshot(&s));
+    }
+
+    /// Fills the pick fields of the new step `id` from `preselection`, reading
+    /// against the model in view.
+    pub(crate) fn preselect(
+        cx: &ViewCx<'_>,
+        preselection: &Preselection,
+        operation: &mut ModelingOperation,
+        id: Uuid,
+    ) -> Filled {
+        if preselection.no_picks() && preselection.body().is_none() && preselection.row.is_none() {
+            return Filled::default();
+        }
+        let model = Self::model_in_view(cx);
+        let row_face = preselection.row.and_then(|step| model.face_of_step(step));
+        let steps = Self::steps(cx);
+        let face_frame = |reference: &TopoRef, hint: &PlaneFrame| model.face_frame(reference, hint);
+        let hole_edge = |edge: &TopoRef, frame: &ResolvedFrame| model.hole_edge(edge, frame).ok();
+        let circle_center = |edge: &TopoRef| {
+            model.circle_seat(edge).map(|(face, at)| PointPick::Face {
+                face: Box::new(to_pick(&face, SubshapeKind::Face)),
+                at,
+            })
+        };
+        let body_of = |face: &TopoName| model.body_of_face(face).cloned();
+        let body_faces = |body: &BodyId| model.body_faces(body);
+        let gives_axis = |reference: &AxisRef| {
+            model
+                .axis_line(&Axis {
+                    reference: reference.clone(),
+                    flip: false,
+                })
+                .is_some()
+        };
+        preselection.fill(
+            operation,
+            &ReadContext {
+                steps: &steps,
+                draft_id: id,
+                gives_axis: &gives_axis,
+                face_frame: &face_frame,
+                hole_edge: &hole_edge,
+                circle_center: &circle_center,
+                body_of: &body_of,
+                body_faces: &body_faces,
+            },
+            &|faces| model.face_boundary_edges(faces),
+            row_face.as_ref(),
+        )
+    }
+
+    /// Whether a timeline click on `step` picks it into the Features field.
+    pub(crate) fn picks_feature_row(&self, cx: &ViewCx<'_>, step: &Step) -> bool {
+        self.active_field == Some(PickField::Features)
+            && Self::draft(cx).is_some_and(|d| d.step.id != step.id)
+            && !matches!(
+                step.operation,
+                ModelingOperation::Sketch(_)
+                    | ModelingOperation::Datum(_)
+                    | ModelingOperation::ReferenceImage(_)
+            )
+    }
+
+    /// Toggles `step` in the Features field as if one of its faces was picked.
+    pub(crate) fn pick_feature_row(&mut self, cx: &mut Cx<'_>, step: Uuid) {
+        cx.viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                if s.selected.iter().any(|p| p.name.step == step) {
+                    s.selected.retain(|p| p.name.step != step);
+                } else if let Some(face) = s.step_faces.iter().find(|f| f.name.step == step) {
+                    s.selected.insert(face.clone());
+                }
+            });
+        self.sync_field(cx);
+    }
+
+    /// Toggles `body` in the Bodies field as if one of its faces was clicked.
+    pub(crate) fn pick_body_row(&mut self, cx: &mut Cx<'_>, body: &BodyId) {
+        let Some(model) = Self::shown_model(&cx.read()) else {
+            return;
+        };
+        let faces = model.body_faces(body);
+        cx.viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                let of_body = |p: &SelectedPick| faces.iter().any(|f| f.name == p.name);
+                if s.selected.iter().any(of_body) {
+                    s.selected.retain(|p| !of_body(p));
+                } else {
+                    s.selected
+                        .extend(faces.iter().map(|f| to_pick(f, SubshapeKind::Face)));
+                }
+            });
+        self.sync_field(cx);
+    }
+
+    /// Drops the picks of faces, edges, sketch curves, regions and bodies the model they were picked on no longer holds.
+    pub(crate) fn drop_vanished_picks(&mut self, cx: &ViewCx<'_>) {
+        let Some(shown) = self.cache.shown_ready(cx.view, cx.data) else {
+            return;
+        };
+        let model = shown.model();
+        // A previewed Fillet, Chamfer or Hole picks on the body before it, `None` until that lands.
+        let picked_on = if matches!(
+            self.active_field,
+            Some(PickField::Edges | PickField::References | PickField::Centers)
+        ) && Self::draft(cx).is_some_and(|d| d.preview)
+        {
+            self.cache.before_draft_ready(cx.view, cx.data)
+        } else {
+            Some(std::sync::Arc::clone(model))
+        };
+        self.recheck_picks = self.cache.building(cx.data) || picked_on.is_none();
+        let sketch = |id: Uuid| {
+            model
+                .sketches
+                .iter()
+                .find(|(s, _)| *s == id)
+                .map(|(_, s)| s)
+        };
+        let steps: Vec<Uuid> = Self::steps(cx).iter().map(|s| s.id).collect();
+        cx.viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                if let Some(picked_on) = &picked_on {
+                    s.selected
+                        .retain(|p| !picked_on.names.resolve_or_twins(&p.name).is_empty());
+                }
+                s.picked_regions.retain(|(id, region)| {
+                    sketch(*id).is_some_and(|sketch| {
+                        !modeling_module::profile::build_profile(*id, sketch)
+                            .covered_by(region)
+                            .is_empty()
+                    })
+                });
+                s.picked_curves.retain(|(id, curve)| {
+                    sketch(*id)
+                        .is_some_and(|sketch| sketch.entities.iter().any(|(e, _)| e == curve))
+                });
+                s.selected_sketch = s.selected_sketch.filter(|sketch| steps.contains(sketch));
+            });
+        if self
+            .body_selected
+            .as_ref()
+            .is_some_and(|body| model.bodies.iter().all(|b| b.id != *body))
+        {
+            self.body_selected = None;
+        }
+    }
+
+    /// Stops picking into the draft, keeping what is picked.
+    pub(crate) fn deactivate_field(&mut self, cx: &mut Cx<'_>) {
+        self.active_field = None;
+        self.draft_batch = None;
+        self.read_picks = None;
+        if !Self::preview_held(&cx.read()) && Self::draft(&cx.read()).is_some_and(|d| !d.preview) {
+            Self::commit_session(cx, SessionChange::SetDraftPreview(true));
+        }
+        cx.viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                s.pick_mode = PickMode::Off;
+                clear_picks(s);
+            });
+    }
+
+    pub(crate) fn preview_held(cx: &ViewCx<'_>) -> bool {
+        cx.shared.preview_guards.is_held(cx.path, cx.data)
+    }
+
+    /// The model the viewport drew last.
+    pub(crate) fn shown_model(
+        cx: &ViewCx<'_>,
+    ) -> Option<std::sync::Arc<modeling_module::persistent_data::BuiltModel>> {
+        cx.viewport
+            .state
+            .plugin_state::<ModelingViewportState>()
+            .and_then(|s| s.model.as_ref().map(|m| std::sync::Arc::clone(&m.0)))
+    }
+
+    /// The model the view shows, which picks name, else an empty one before the first draw.
+    pub(crate) fn model_in_view(cx: &ViewCx<'_>) -> std::sync::Arc<BuiltModel> {
+        Self::shown_model(cx).unwrap_or_else(|| {
+            std::sync::Arc::new(modeling_module::persistent_data::PersistentData::default().build())
+        })
+    }
+
+    /// Ends the preview hold of the open draft and drops its notice, `true` when it had one.
+    pub(crate) fn end_preview_hold(cx: &mut Cx<'_>) -> bool {
+        let folder = cx.path;
+        let shown = Self::shown_model(&cx.read());
+        if !cx
+            .shared
+            .preview_guards
+            .release(folder, cx.data, shown.as_ref())
+        {
+            return false;
+        }
+        let notice = Self::session(&cx.read()).draft_notice.clone();
+        let kept = crate::ui::recovery::notice_without_hold(notice.as_deref());
+        if kept != notice {
+            Self::commit_session(cx, SessionChange::NoteDraft(kept));
+        }
+        true
+    }
+
+    /// Guards the preview of the shown draft until a build of it is drawn.
+    pub(crate) fn arm_preview_guard(cx: &mut Cx<'_>) {
+        let folder = cx.path;
+        let shown = Self::shown_model(&cx.read());
+        // A background tab's draft cannot change, so its cached preview build stays safe.
+        if shown.as_ref().is_some_and(|m| m.preview.is_some()) {
+            return;
+        }
+        cx.shared
+            .preview_guards
+            .arm(folder, cx.data, shown.as_ref());
+    }
+
+    /// Drops the guard of the shown draft as it leaves the screen, keeping a hold.
+    pub(crate) fn disarm_preview_guard(cx: &mut Cx<'_>) {
+        cx.shared.preview_guards.disarm(cx.path, cx.data);
+    }
+
+    /// Ends the guard of the shown draft once the viewport drew a build of it.
+    pub(crate) fn sync_preview_guard(cx: &mut Cx<'_>) {
+        // A build missing attachments still to arrive did not run the draft on its real input.
+        if cx.loading {
+            return;
+        }
+        let folder = cx.path;
+        let shown = Self::shown_model(&cx.read());
+        let draft_open = Self::draft(&cx.read()).is_some();
+        cx.shared
+            .preview_guards
+            .drawn(folder, cx.data, shown.as_ref(), draft_open);
+    }
+
+    /// Returns the viewport to plain model selection after a dialog closes.
+    pub(crate) fn release_fields(&mut self, cx: &ViewCx<'_>) {
+        self.active_field = None;
+        self.read_picks = None;
+        cx.viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                s.pick_mode = PickMode::Normal;
+                clear_picks(s);
+            });
+    }
+
+    /// Puts `plane` into the draft's Plane field, ending picking into it like the sketch plane picker.
+    pub(crate) fn set_plane_field(&mut self, cx: &mut Cx<'_>, plane: SketchPlane) {
+        self.edit_draft(cx, |op| {
+            if let Some(field) = plane_of_mut(op) {
+                *field = plane;
+            }
+        });
+        if self.active_field == Some(PickField::Plane) {
+            self.deactivate_field(cx);
+        }
+    }
+
+    /// Puts `reference` into the draft's Axis field, ending picking into it like the Plane field.
+    pub(crate) fn set_axis_field(&mut self, cx: &mut Cx<'_>, reference: AxisRef) {
+        self.edit_draft(cx, |op| put_axis(op, reference));
+        if self.active_field == Some(PickField::Axis) {
+            self.deactivate_field(cx);
+        }
+    }
+
+    /// Applies an axis clicked in the view to the active Axis field.
+    pub(crate) fn apply_axis_pick(&mut self, cx: &mut Cx<'_>) {
+        let Some(candidate) = cx
+            .viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.axis_picked.take())
+            .flatten()
+        else {
+            return;
+        };
+        let Some(draft) = Self::draft(&cx.read()).map(|d| d.step.id) else {
+            return;
+        };
+        if self.active_field != Some(PickField::Axis) {
+            return;
+        }
+        // A previewed draft shows its own faces and edges, which cannot be its inputs.
+        if let AxisCandidate::Edge(pick) | AxisCandidate::Face(pick) = &candidate {
+            if pick.name.step == draft {
+                return;
+            }
+        }
+        self.set_axis_field(cx, candidate.reference());
+    }
+
+    /// What an axis is called in tips and the dialog.
+    pub(crate) fn axis_label(cx: &ViewCx<'_>, axis: &AxisRef) -> String {
+        let step_name = |id, deleted: &str| {
+            Self::step(cx, id).map_or_else(|| format!("a deleted {deleted}"), |s| s.name)
+        };
+        match axis {
+            AxisRef::World(axis) => format!("{axis:?} axis"),
+            AxisRef::Datum(id) => {
+                Self::step(cx, *id).map_or_else(|| "Deleted datum".into(), |s| s.name)
+            }
+            AxisRef::SketchLine { sketch, .. } => {
+                format!("Line of {}", step_name(*sketch, "sketch"))
+            }
+            AxisRef::Edge(edge) => format!("Edge of {}", step_name(edge.name.step, "step")),
+            AxisRef::Face(face) => format!("Face of {}", step_name(face.name.step, "step")),
+        }
+    }
+
+    /// Whether the step holding `axis` is gone.
+    pub(crate) fn axis_deleted(cx: &ViewCx<'_>, axis: &AxisRef) -> bool {
+        let step = match axis {
+            AxisRef::World(_) => return false,
+            AxisRef::Datum(id) | AxisRef::SketchLine { sketch: id, .. } => *id,
+            AxisRef::Edge(pick) | AxisRef::Face(pick) => pick.name.step,
+        };
+        Self::step(cx, step).is_none()
+    }
+
+    /// `operation` without the sketch points of a hole its sketch no longer has.
+    pub(crate) fn without_lost_points(
+        cx: &ViewCx<'_>,
+        operation: &ModelingOperation,
+    ) -> ModelingOperation {
+        let mut operation = operation.clone();
+        if let ModelingOperation::Hole(hole) = &mut operation {
+            if let Some(points) = &mut hole.points {
+                let sketch = Self::step(cx, points.sketch).and_then(|s| match s.operation {
+                    ModelingOperation::Sketch(sketch) => Some(sketch),
+                    _ => None,
+                });
+                points.points.retain(|id| {
+                    sketch
+                        .as_ref()
+                        .is_some_and(|s| s.points.iter().any(|(point, _)| point == id))
+                });
+            }
+        }
+        operation
+    }
+
+    /// Shows the axis of the open draft in the view, where the model resolves it.
+    pub(crate) fn sync_shown_axis(cx: &ViewCx<'_>) {
+        let vector = |v: [f64; 3]| {
+            #[allow(clippy::cast_possible_truncation, reason = "the viewport draws in f32")]
+            glam::Vec3::new(v[0] as f32, v[1] as f32, v[2] as f32)
+        };
+        let shown = Self::draft(cx)
+            .filter(|_| Self::session(cx).active_sketch.is_none())
+            .and_then(|d| axis_of(&d.step.operation).cloned())
+            .and_then(|axis| Self::shown_model(cx)?.axis_line(&axis))
+            .map(|(origin, direction)| ShownAxis {
+                origin: vector(origin),
+                direction: vector(direction),
+            });
+        cx.viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                if s.shown_axis != shown {
+                    s.shown_axis = shown;
+                }
+            });
+    }
+
+    /// Draws the reference edges of the open Hole picked, with a line from each to the center it holds.
+    pub(crate) fn sync_hole_guides(cx: &ViewCx<'_>) {
+        let hole = Self::draft(cx)
+            .filter(|_| Self::session(cx).active_sketch.is_none())
+            .and_then(|d| match &d.step.operation {
+                ModelingOperation::Hole(hole) if hole.points.is_none() => Some(hole.clone()),
+                _ => None,
+            });
+        let held: Vec<TopoName> = hole
+            .iter()
+            .flat_map(|h| h.references.iter().map(|r| r.edge.name.clone()))
+            .collect();
+        let guides = hole
+            .zip(Self::shown_model(cx))
+            .map_or_else(Vec::new, |(hole, model)| hole_guides(&hole, &model));
+        cx.viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                if s.held_edges != held {
+                    s.held_edges = held;
+                }
+                if s.guide_lines != guides {
+                    s.guide_lines = guides;
+                }
+            });
+    }
+
+    /// Empties `field` of the draft and picks into it.
+    pub(crate) fn clear_field(&mut self, cx: &mut Cx<'_>, field: PickField) {
+        self.edit_draft(cx, |op| field.clear(op));
+        self.activate_field(cx, field);
+    }
+
+    /// Copies the active field's viewport picks into the draft.
+    #[allow(clippy::too_many_lines)]
+    pub(crate) fn sync_field(&mut self, cx: &mut Cx<'_>) {
+        let Some(field) = self.active_field else {
+            return;
+        };
+        let Some(draft) = Self::draft(&cx.read()).cloned() else {
+            self.release_fields(&cx.read());
+            return;
+        };
+        let Some(state) = cx.viewport.state.plugin_state::<ModelingViewportState>() else {
+            return;
+        };
+        let picks = pick_snapshot(&state);
+        if self.read_picks.as_ref() == Some(&picks) {
+            return;
+        }
+        let mut read = (*state).clone();
+        let steps = Self::steps(&cx.read());
+        // The preview and the steps after the draft show faces and edges that cannot be its inputs.
+        let later = draft.steps_from(&steps);
+        let names_steps = !matches!(field, PickField::Bodies | PickField::MoveBody);
+        let picked = read.selected.len();
+        read.selected.retain(|p| {
+            p.name.step != draft.step.id && !(names_steps && later.contains(&p.name.step))
+        });
+        if read.selected.len() < picked {
+            cx.request(workspace::Request::Notice(format!(
+                "{} can only use what the steps before it made.",
+                draft.step.name
+            )));
+        }
+        let mut operation = draft.step.operation.clone();
+        let built = Self::model_in_view(&cx.read());
+        let face_frame = |reference: &TopoRef, hint: &PlaneFrame| built.face_frame(reference, hint);
+        let hole_edge = |edge: &TopoRef, frame: &ResolvedFrame| built.hole_edge(edge, frame).ok();
+        let circle_center = |edge: &TopoRef| {
+            built.circle_seat(edge).map(|(face, at)| PointPick::Face {
+                face: Box::new(to_pick(&face, SubshapeKind::Face)),
+                at,
+            })
+        };
+        let body_of = |face: &TopoName| built.body_of_face(face).cloned();
+        let body_faces = |id: &BodyId| built.body_faces(id);
+        let gives_axis = |reference: &AxisRef| {
+            built
+                .axis_line(&Axis {
+                    reference: reference.clone(),
+                    flip: false,
+                })
+                .is_some()
+        };
+        let curved = field == PickField::EndFace
+            && read
+                .selected
+                .iter()
+                .any(|p| p.kind == SubshapeKind::Face && !p.planar);
+        field.read(
+            &mut operation,
+            &mut read,
+            &ReadContext {
+                steps: &steps,
+                draft_id: draft.step.id,
+                gives_axis: &gives_axis,
+                face_frame: &face_frame,
+                hole_edge: &hole_edge,
+                circle_center: &circle_center,
+                body_of: &body_of,
+                body_faces: &body_faces,
+            },
+        );
+        if curved {
+            cx.request(workspace::Request::Notice(
+                "To face ends only on a flat face. Pick a flat face, or use Distance.".into(),
+            ));
+        }
+        self.read_picks = Some(pick_snapshot(&read));
+        if read != *state {
+            cx.viewport
+                .state
+                .with_plugin_state_mut(|s: &mut ModelingViewportState| *s = read);
+        }
+        // A face takes one hole, so its click ends picking like a field taking one pick.
+        let face_hole = field == PickField::Centers
+            && matches!(&operation, ModelingOperation::Hole(h) if h.points.is_none());
+        // A pick of what the field holds ends picking too, like Plane and Axis.
+        let ends = (field.takes_one() || face_hole) && field.summary(&operation).is_some();
+        if operation == draft.step.operation {
+            if ends {
+                self.deactivate_field(cx);
+            }
+            return;
+        }
+        // Fillet and chamfer keep the size their dialog shows, like Fusion.
+        let first_pick = field.summary(&draft.step.operation).is_none()
+            && matches!(draft.origin, DraftOrigin::New { .. })
+            && !self.numbers_edited
+            && !matches!(
+                operation,
+                ModelingOperation::Fillet(_) | ModelingOperation::Chamfer(_)
+            );
+        if first_pick {
+            Self::size_to_first_pick(&cx.read(), &mut operation);
+        }
+        self.edit_draft(cx, |op| *op = operation);
+        if first_pick {
+            self.load_numbers();
+        }
+        if ends {
+            self.deactivate_field(cx);
+        }
+    }
+
+    /// Scales a new draft's default size to what was picked first.
+    pub(crate) fn size_to_first_pick(cx: &ViewCx<'_>, operation: &mut ModelingOperation) {
+        match operation {
+            ModelingOperation::Extrude(e) => {
+                let sketch = Self::step(cx, e.sketch_id).map(|s| s.operation);
+                if let ExtrudeExtent::Blind { depth } | ExtrudeExtent::Symmetric { depth } =
+                    &mut e.extent
+                {
+                    if !e.faces.is_empty() {
+                        *depth = crate::part::draft::default_face_depth(&e.faces);
+                    } else if let Some(ModelingOperation::Sketch(sketch)) = sketch {
+                        *depth = crate::part::draft::default_depth(&sketch);
+                    }
+                }
+            }
+            ModelingOperation::Fillet(f) if cx.shared.last_sizes.fillet.is_none() => {
+                if let FilletTarget::Edges(edges) = &f.target {
+                    f.radius = crate::part::draft::default_radius(edges);
+                }
+            }
+            ModelingOperation::Chamfer(c) if cx.shared.last_sizes.chamfer.is_none() => {
+                let ChamferTarget::Edges(edges) = &c.target;
+                c.distance = crate::part::draft::default_radius(edges);
+            }
+            ModelingOperation::Pattern(Pattern::Linear {
+                source: PatternSource::Bodies { bodies, .. },
+                direction,
+                spacing,
+                ..
+            }) => {
+                let built = Self::model_in_view(cx);
+                let Some((_, direction)) = built.axis_line(direction) else {
+                    return;
+                };
+                let bounds = bodies
+                    .iter()
+                    .filter_map(|id| built.bodies.iter().find(|b| b.id == *id))
+                    .filter_map(|b| b.shape.bounding_box())
+                    .reduce(|(a_min, a_max), (b_min, b_max)| {
+                        (
+                            std::array::from_fn(|i| a_min[i].min(b_min[i])),
+                            std::array::from_fn(|i| a_max[i].max(b_max[i])),
+                        )
+                    });
+                if let Some((min, max)) = bounds {
+                    let size: f64 = (0..3).map(|i| (max[i] - min[i]) * direction[i].abs()).sum();
+                    // At least half a body's gap between copies, in whole millimetres with
+                    // slack for bounding boxes padded by tolerance.
+                    let gapped = size * 1.5;
+                    *spacing = if gapped >= 1.0 {
+                        (gapped - 1e-3).ceil()
+                    } else {
+                        gapped
+                    };
+                }
+            }
+            ModelingOperation::Pattern(Pattern::Linear {
+                source: PatternSource::Features(source_steps),
+                direction,
+                count,
+                spacing,
+                ..
+            }) => {
+                let built = Self::model_in_view(cx);
+                let body = built.body_of_steps(source_steps).unwrap_or(&built.shape);
+                if let (Some(body), Some(feature)) =
+                    (body.bounding_box(), built.steps_bounds(source_steps))
+                {
+                    let normal = source_steps
+                        .first()
+                        .and_then(|step| Self::placement_normal(cx, &built, *step));
+                    let (fitted, fitted_spacing) =
+                        modeling_module::operation::pattern::fitted_linear(
+                            body, feature, normal, *count,
+                        );
+                    // An origin axis follows the fit, an axis picked on the model stays.
+                    if matches!(direction.reference, AxisRef::World(_)) {
+                        *direction = fitted;
+                    }
+                    *spacing = fitted_spacing;
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Normal of the plane `step` was placed on, for steps placed on one.
+    fn placement_normal(cx: &ViewCx<'_>, built: &BuiltModel, step: Uuid) -> Option<[f64; 3]> {
+        let frame_of = |frames: &[(Uuid, ResolvedFrame)], id: Uuid| {
+            frames
+                .iter()
+                .find(|(f, _)| *f == id)
+                .map(|(_, f)| f.normal.into())
+        };
+        match Self::step(cx, step)?.operation {
+            ModelingOperation::Extrude(e) => frame_of(&built.sketch_frames, e.sketch_id),
+            ModelingOperation::Hole(Hole {
+                points: Some(points),
+                ..
+            }) => frame_of(&built.sketch_frames, points.sketch),
+            ModelingOperation::Hole(h) => match h.plane.base() {
+                SketchPlane::World(plane) => Some(ResolvedFrame::world(*plane).normal.into()),
+                SketchPlane::Datum(id) => frame_of(&built.datum_frames, *id),
+                SketchPlane::Face {
+                    reference,
+                    frame_hint,
+                } => built
+                    .face_frame(reference, frame_hint)
+                    .map(|f| f.normal.into()),
+                SketchPlane::Offset { .. } => None,
+            },
+            _ => None,
+        }
+    }
+}

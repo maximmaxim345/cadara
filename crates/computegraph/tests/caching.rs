@@ -800,3 +800,80 @@ fn test_fallback_generator_caching() -> Result<()> {
 
     Ok(())
 }
+
+#[test]
+fn test_replaced_node_is_cached_after_its_rerun() -> Result<()> {
+    let mut graph = ComputeGraph::new();
+    let value = graph.add_node(TestNodeConstant::new(5), "value".to_string())?;
+    let op = graph.add_node(OpNode::sum("op"), "op".to_string())?;
+    let result = graph.add_node(OpNode::keep_a("result"), "result".to_string())?;
+    graph.connect(value.output(), op.input_a())?;
+    graph.connect(value.output(), op.input_b())?;
+    graph.connect(op.output(), result.input_a())?;
+    graph.connect(op.output(), result.input_b())?;
+
+    let mut cache = ComputationCache::default();
+    graph.compute_with(
+        result.output(),
+        &ComputationOptions::default(),
+        Some(&mut cache),
+    )?;
+
+    graph.remove_node(op)?;
+    let op = graph.add_node(OpNode::keep_a("op"), "op".to_string())?;
+    graph.connect(value.output(), op.input_a())?;
+    graph.connect(value.output(), op.input_b())?;
+    graph.connect(op.output(), result.input_a())?;
+    graph.connect(op.output(), result.input_b())?;
+
+    let _ = get_op_log();
+    graph.compute_with(
+        result.output(),
+        &ComputationOptions::default(),
+        Some(&mut cache),
+    )?;
+    assert_eq!(get_op_log_set(), ["op", "result"].into_iter().collect());
+
+    let value = graph.compute_with(
+        result.output(),
+        &ComputationOptions::default(),
+        Some(&mut cache),
+    )?;
+    assert_eq!(
+        get_op_log_set(),
+        ["result"].into_iter().collect(),
+        "The replaced node should be cached once it ran"
+    );
+    assert_eq!(value, 5);
+
+    Ok(())
+}
+
+#[test]
+fn a_change_seen_by_one_output_reaches_the_other() -> Result<()> {
+    let mut cache = ComputationCache::new();
+    let mut compute = |value: usize, second: bool| -> Result<usize> {
+        let mut graph = ComputeGraph::new();
+        let source = graph.add_node(TestNodeConstant::new(value), "source".to_string())?;
+        let one = graph.add_node(TestNodeConstant::new(1), "one".to_string())?;
+        let first_sum = graph.add_node(TestNodeAddition::new(), "first".to_string())?;
+        let second_sum = graph.add_node(TestNodeAddition::new(), "second".to_string())?;
+        let sum = graph.add_node(TestNodeAddition::new(), "sum".to_string())?;
+        graph.connect(source.output(), first_sum.input_a())?;
+        graph.connect(one.output(), first_sum.input_b())?;
+        graph.connect(source.output(), second_sum.input_a())?;
+        graph.connect(one.output(), second_sum.input_b())?;
+        graph.connect(second_sum.output(), sum.input_a())?;
+        graph.connect(one.output(), sum.input_b())?;
+        let output = if second {
+            sum.output()
+        } else {
+            first_sum.output()
+        };
+        Ok(graph.compute_with(output, &ComputationOptions::default(), Some(&mut cache))?)
+    };
+    assert_eq!(compute(1, true)?, 3);
+    assert_eq!(compute(2, false)?, 3);
+    assert_eq!(compute(2, true)?, 4);
+    Ok(())
+}

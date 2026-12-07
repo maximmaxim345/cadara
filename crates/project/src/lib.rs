@@ -82,6 +82,7 @@
 //!    #     type SharedData = Data;
 //!    #     fn name() -> String { String::new() }
 //!    #     fn uuid() -> uuid::Uuid { uuid::uuid!("6ea6d750-47b9-4959-bba3-3cecc0481573") }
+//!    #     fn version() -> u32 { 1 }
 //!    # }
 //!    let mut registry = ModuleRegistry::new();
 //!    registry.register::<MyModule>();
@@ -114,9 +115,10 @@
 //!    #     type SharedData = Data;
 //!    #     fn name() -> String { String::new() }
 //!    #     fn uuid() -> uuid::Uuid { uuid::uuid!("6ea6d750-47b9-4959-bba3-3cecc0481573") }
+//!    #     fn version() -> u32 { 1 }
 //!    # }
 //!    #
-//!    # use project::{Project, ModuleRegistry, ProjectView, ChangeBuilder, Path, PlannedData, PlannedDocument, DataId, DocumentId};
+//!    # use project::{Project, ModuleRegistry, ProjectView, ChangeBuilder, Path, PlannedDocument, DataId, DocumentId};
 //!    # let mut registry = ModuleRegistry::new();
 //!    # registry.register::<MyModule>();
 //!    # let mut project = Project::new();
@@ -126,12 +128,11 @@
 //!    // It can be crated from a Project or any View created from it.
 //!    let mut change_builder = ChangeBuilder::from(&project_view);
 //!
-//!    // Add a new document
-//!    let mut planned_document: PlannedDocument = project_view.create_document(&mut change_builder, Path::try_from("/new_document".to_string()).unwrap());
-//!    let planned_data: PlannedData<MyModule> = planned_document.create_data::<MyModule>();
+//!    // Add a new document, its primary data of `MyModule` sets its kind
+//!    let planned_document: PlannedDocument = project_view.create_document::<MyModule>(&mut change_builder, Path::try_from("/new_document".to_string()).unwrap());
 //!
 //!    // Get the ids of new documents and data to retrieve them later
-//!    let data_id: DataId = *planned_data;
+//!    let data_id: DataId = planned_document.primary;
 //!    let document_id: DocumentId = *planned_document;
 //!
 //!    // Apply the changes to the project
@@ -156,58 +157,68 @@
 //!    # assert_eq!(d.session_data.0, 31);
 //!    ```
 //!
-//! 5. **Serialize and Deserialize a `Project`:**
+//! 5. **Save and load a `Project`:**
 //!    ```rust
-//!    # use project::{Project, ModuleRegistry, ProjectDeserializer};
-//!    # use serde_json;
+//!    # use project::{Project, ModuleRegistry};
 //!    # let project = Project::new();
 //!    # let registry = ModuleRegistry::new();
-//!    // Serialize the project
-//!    let serialized_project = serde_json::to_string(&project).unwrap();
-//!
-//!    // Deserialize the project using ProjectDeserializer
-//!    let deserializer = ProjectDeserializer { registry: &registry };
-//!    let deserialized_project: Project = serde_json::from_str(&serialized_project).unwrap();
+//!    let bytes = project.to_bytes(&registry).unwrap();
+//!    let loaded = Project::from_bytes(&bytes, &registry).unwrap();
 //!    ```
 
 #![warn(clippy::nursery)]
 #![warn(clippy::pedantic)]
 
+mod attachment;
 mod branch;
 mod checkpoint;
 mod data;
 mod document;
+mod folder;
+pub mod format;
 mod merge;
+mod migration;
 mod module_data;
 mod oplog;
 mod project;
+mod references;
+mod replay;
+mod replica;
 mod resolve;
+mod saved;
 mod tracked;
 mod user;
 
-use document::Document;
+use attachment::AttachmentStore;
 use log::error;
-use module_data::{ErasedSessionData, ModuleId, MODULE_REGISTRY};
+use module_data::ErasedSessionData;
 use oplog::PendingChange;
-use serde::de::DeserializeSeed;
-use serde::{Deserialize, Deserializer, Serialize};
-use std::collections::HashMap;
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeSet, HashMap};
 use std::fmt::Debug;
+use std::sync::Arc;
 
 // Public reexports
+pub use attachment::{Attachment, AttachmentId, ParseAttachmentIdError};
 pub use branch::BranchId;
 pub use checkpoint::CheckpointId;
 pub use data::DataId;
 pub use data::DataView;
+pub use data::MoveDataError;
 pub use data::PlannedData;
 pub use document::DocumentId;
 pub use document::DocumentView;
 pub use document::Path;
+pub use document::PathCreationError;
 pub use document::PlannedDocument;
+pub use folder::{CreateFolderError, MoveDocumentError, MoveFolderError};
 pub use merge::MergeError;
-pub use module_data::ModuleRegistry;
+pub use module_data::{ModuleId, ModuleRegistry, ModuleVersions, VersionError};
 pub use oplog::{Change, LogEntry, LogPayload};
 pub use project::ProjectView;
+pub use references::DataReferences;
+pub use replica::{ReadChangesError, ViewChanges};
+pub use saved::{FromBytesError, ToBytesError};
 pub use tracked::AccessRecorder;
 pub use tracked::CacheValidator;
 pub use tracked::TrackedDataView;
@@ -216,54 +227,11 @@ pub use tracked::TrackedProjectView;
 pub use user::SessionId;
 pub use user::UserId;
 
-/// Facilitates the deserialization of a [`Project`] from a serialized format.
-///
-/// [`ProjectDeserializer`] is used to reconstruct a [`Project`] instance from a serialized representation, such as JSON.
-/// It leverages a [`ModuleRegistry`] to properly deserialize module-specific data types based on their uuids.
-pub struct ProjectDeserializer<'a> {
-    pub registry: &'a ModuleRegistry,
-}
-
-impl<'a, 'de> DeserializeSeed<'de> for ProjectDeserializer<'a>
-where
-    'a: 'de,
-{
-    type Value = Project;
-
-    fn deserialize<D>(self, deserializer: D) -> Result<Self::Value, D::Error>
-    where
-        D: Deserializer<'de>,
-    {
-        // Put the registry in thread local storage so
-        // runtime polymorphic types can be deserialized using
-        // functions contained in the registry
-        MODULE_REGISTRY.with(|r| {
-            *r.borrow_mut() = Some(self.registry);
-        });
-
-        let project = Project::deserialize(deserializer);
-
-        // SAFETY: Delete the registry from thread local storage to avoid
-        // use after free
-        MODULE_REGISTRY.with(|r| {
-            *r.borrow_mut() = None;
-        });
-        project
-    }
-}
-
 /// Like [`Path`], but also allowing the Root folder
 #[derive(PartialEq, PartialOrd, Eq, Ord, Clone, Debug, Deserialize, Serialize)]
 pub enum FolderPath {
     Root,
     Path(Path),
-}
-
-#[derive(PartialEq, PartialOrd, Eq, Ord, Clone, Debug, Deserialize, Serialize)]
-pub enum FolderTarget {
-    Root,
-    Path(Path),
-    OneBack,
 }
 
 /// Record changes to be applied to a [`Project`].
@@ -356,6 +324,16 @@ impl ChangeBuilder {
         }
     }
 
+    /// Plans adding `bytes` as an attachment, stored with the changes once applied.
+    pub fn add_attachment(&mut self, bytes: Vec<u8>) -> AttachmentId {
+        let id = AttachmentId::of(&bytes);
+        self.changes.push(PendingChange::AddAttachment(
+            id,
+            Arc::new(Attachment::new(bytes)),
+        ));
+        id
+    }
+
     /// Appends all changes of `other` to be included in this [`ChangeBuilder`].
     ///
     /// Compared to applying multiple [`ChangeBuilder`]s separately, this will make
@@ -366,10 +344,10 @@ impl ChangeBuilder {
     /// Returns an [`AppendError`] if `self` and `other` stem from different projects.
     pub fn append(&mut self, mut other: Self) -> Result<(), AppendError> {
         if self.is_same_source_as(&other) {
-            Err(AppendError { other })
-        } else {
             self.changes.append(&mut other.changes);
             Ok(())
+        } else {
+            Err(AppendError { other })
         }
     }
 }
@@ -399,14 +377,11 @@ impl ChangeBuilder {
 /// To make and save changes to a [`Project`], use a [`ChangeBuilder`] to record changes, then apply
 /// them using [`Project::apply_changes`].
 ///
-/// # Serialization and Deserialization
+/// # Saving and Loading
 ///
-/// Serialize a [`Project`] like any other type implementing [`serde::Deserialize`],
-/// this will not save any shared and session data.
-///
-/// To deserialize, you must use [`ProjectDeserializer`] with a [`ModuleRegistry`] with all containing [`module::Module`]s registered.
-/// While [`Project`] implements [`serde::Serialize`], it will error on any non-trivial project
-#[derive(Serialize, Deserialize, Debug)]
+/// [`Project::to_bytes`] saves the log without shared and session data,
+/// [`Project::from_bytes`] loads it with every used [`module::Module`] registered.
+#[derive(Debug)]
 pub struct Project {
     /// The user owning this [`Project`] struct.
     ///
@@ -427,13 +402,17 @@ pub struct Project {
     /// shared and session data
     log: Vec<LogEntry>,
     /// [`HashMap`] with all [`module::Module::SharedData`] (of this user) in this project.
-    #[serde(skip)]
     shared_data: HashMap<DataId, module_data::ErasedSharedData>,
     /// [`HashMap`] with all [`module::Module::SessionData`] in this project.
-    #[serde(skip)]
     session_data: HashMap<DataId, ErasedSessionData>,
+    /// Bytes of the attachments this replica holds, read back from storage by the caller.
+    attachments: AttachmentStore,
     /// Unique identifier to associate a project with its views and [`ChangeBuilder`]s
     uuid: uuid::Uuid,
+    /// What this session can undo and redo, with the log length and session it was read at.
+    history: std::sync::Mutex<Option<(usize, SessionId, Arc<resolve::ScopeHistory>)>>,
+    /// The replay of the last view of the whole log, without session and shared data.
+    replay: std::sync::Mutex<Option<replay::Replay>>,
 }
 
 impl Default for Project {
@@ -446,7 +425,10 @@ impl Default for Project {
             log: Vec::default(),
             shared_data: HashMap::default(),
             session_data: HashMap::default(),
+            attachments: AttachmentStore::default(),
             uuid: uuid::Uuid::new_v4(),
+            history: std::sync::Mutex::default(),
+            replay: std::sync::Mutex::default(),
         }
     }
 }
@@ -465,9 +447,20 @@ pub enum ProjectViewError {
     UnknownModule(ModuleId),
 }
 
+/// Error of [`Project::insert_attachment`].
+#[derive(thiserror::Error, Debug)]
+pub enum InsertAttachmentError {
+    #[error("The bytes do not match the attachment's hash.")]
+    HashMismatch,
+    #[error("The project does not reference this attachment.")]
+    Unreferenced,
+}
+
 /// Errors that occur
 #[derive(thiserror::Error, Debug)]
 pub enum ApplyError {
+    #[error("User state can only hold user transactions.")]
+    NotUserState,
     #[error("The module {0} is used, but not registered in the registry")]
     UnknownModule(ModuleId),
     #[error("ModuleMismatch")]
@@ -492,6 +485,9 @@ impl Project {
     /// Only log entries with `lamport <= as_of` are included. Each op is
     /// further gated by the per-op branch visibility check.
     ///
+    /// With `as_of` `u64::MAX` it keeps its replay of the log and replays only appended entries
+    /// when they can't change what it replayed.
+    ///
     /// # Errors
     /// Returns an error if a required module is not found in the registry.
     pub fn create_view_at(
@@ -500,65 +496,36 @@ impl Project {
         branch: BranchId,
         as_of: u64,
     ) -> Result<ProjectView, ProjectViewError> {
-        let mut data = HashMap::new();
-        let mut documents = HashMap::new();
-        let mut sessions: HashMap<SessionId, UserId> = HashMap::new();
-        let mut session_branch: HashMap<SessionId, BranchId> = HashMap::new();
-
-        // TODO: keep self.log sorted on write so views can skip this O(N log N) sort.
-        // merge_remote could use a 2-pointer merge between sorted halves.
-        let mut ordered: Vec<&LogEntry> = self.log.iter().filter(|e| e.lamport <= as_of).collect();
-        ordered.sort_by_key(|e| (e.lamport, e.session));
-
-        // First pass: register sessions so apply_change can resolve UserTransaction.
-        for entry in &ordered {
-            if let LogPayload::NewSession { user, branch: b } = entry.payload {
-                sessions.insert(entry.session, user);
-                session_branch.insert(entry.session, b);
+        let latest = as_of == u64::MAX;
+        let cached = if latest {
+            self.replay
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .take()
+        } else {
+            None
+        };
+        let replay = match cached {
+            Some(mut replay) if replay.continues(&self.log, branch, reg) => {
+                replay.extend(&self.log, reg, self.user)?;
+                replay
             }
-        }
-
-        // Second pass: per-session active set via the resolver.
-        let active_key = compute_active_keys(&ordered);
-
-        // Build the live MergeBranch adjacency for branch visibility.
-        let live_merges: Vec<&LogEntry> = ordered
-            .iter()
-            .copied()
-            .filter(|e| {
-                matches!(e.payload, LogPayload::MergeBranch { .. })
-                    && active_key.contains(&(e.lamport, e.session))
-            })
-            .collect();
-        let merges_idx = resolve::live_merges_index(&live_merges);
-
-        // Third pass: walk in global order, apply active+visible Changes only.
-        for entry in &ordered {
-            let active = active_key.contains(&(entry.lamport, entry.session));
-            if let LogPayload::Changes(changes) = &entry.payload {
-                if !active {
-                    continue;
-                }
-                let op_branch = match session_branch.get(&entry.session) {
-                    Some(b) => *b,
-                    None => continue,
-                };
-                if !resolve::op_is_visible(entry.lamport, op_branch, branch, as_of, &merges_idx) {
-                    continue;
-                }
-                for change in changes {
-                    apply_change(
-                        change,
-                        &mut data,
-                        &mut documents,
-                        &sessions,
-                        self.user,
-                        entry.session,
-                        reg,
-                    )?;
-                }
-            }
-        }
+            _ => replay::Replay::full(&self.log, reg, self.user, branch, as_of)?,
+        };
+        let (mut data, documents, folders) = if latest {
+            let state = (
+                replay.data.clone(),
+                replay.documents.clone(),
+                replay.folders.clone(),
+            );
+            *self
+                .replay
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(replay);
+            state
+        } else {
+            (replay.data, replay.documents, replay.folders)
+        };
 
         for (id, session_data) in &self.session_data {
             match data.get_mut(id) {
@@ -600,6 +567,9 @@ impl Project {
             user: UserId::local(),
             data,
             documents,
+            folders,
+            attachments: Arc::clone(&self.attachments),
+            references: reg.reference_fns(),
             uuid: self.uuid,
         })
     }
@@ -631,7 +601,19 @@ impl Project {
             log: self.log.clone(),
             shared_data: HashMap::new(),
             session_data: HashMap::new(),
+            attachments: Arc::clone(&self.attachments),
             uuid: self.uuid,
+            history: std::sync::Mutex::default(),
+            replay: std::sync::Mutex::default(),
+        }
+    }
+
+    /// A copy of this project with the same log under a new id, so it is never merged with this one.
+    #[must_use]
+    pub fn as_new_project(&self) -> Self {
+        Self {
+            uuid: uuid::Uuid::new_v4(),
+            ..self.fork_replica(self.user)
         }
     }
 
@@ -657,6 +639,102 @@ impl Project {
         self.session
     }
 
+    /// Number of entries in the log, which only ever grows.
+    #[must_use]
+    pub const fn log_len(&self) -> usize {
+        self.log.len()
+    }
+
+    /// Ids of every attachment the log adds, also in undone or invisible entries.
+    #[must_use]
+    pub fn attachment_ids(&self) -> BTreeSet<AttachmentId> {
+        self.log
+            .iter()
+            .filter_map(|entry| match &entry.payload {
+                LogPayload::Changes(changes) => Some(changes),
+                _ => None,
+            })
+            .flatten()
+            .filter_map(|change| match change {
+                Change::AddAttachment(id) => Some(*id),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Ids the log adds whose bytes this replica does not hold.
+    #[must_use]
+    pub fn missing_attachments(&self) -> BTreeSet<AttachmentId> {
+        let mut ids = self.attachment_ids();
+        ids.retain(|id| !self.attachments.contains_key(id));
+        ids
+    }
+
+    /// The attachments this replica holds.
+    pub fn attachments(&self) -> impl Iterator<Item = (AttachmentId, &Arc<Attachment>)> {
+        self.attachments.iter().map(|(id, a)| (*id, a))
+    }
+
+    /// Stores the bytes of an attachment the log adds without logging anything.
+    ///
+    /// # Errors
+    /// Returns [`InsertAttachmentError`] when `bytes` do not hash to `id` or the
+    /// log never adds `id`.
+    pub fn insert_attachment(
+        &mut self,
+        id: AttachmentId,
+        bytes: Vec<u8>,
+    ) -> Result<(), InsertAttachmentError> {
+        if AttachmentId::of(&bytes) != id {
+            return Err(InsertAttachmentError::HashMismatch);
+        }
+        if !self.attachment_ids().contains(&id) {
+            return Err(InsertAttachmentError::Unreferenced);
+        }
+        Arc::make_mut(&mut self.attachments)
+            .entry(id)
+            .or_insert_with(|| Arc::new(Attachment::new(bytes)));
+        Ok(())
+    }
+
+    /// Wall-clock time of the latest logged change to each document of
+    /// `view`, by the document or any data it holds in `view`.
+    #[must_use]
+    pub fn document_edit_times(
+        &self,
+        view: &ProjectView,
+    ) -> HashMap<DocumentId, std::time::SystemTime> {
+        let owner: HashMap<DataId, DocumentId> = view
+            .documents
+            .iter()
+            .flat_map(|(id, d)| d.data.iter().map(move |data| (*data, *id)))
+            .collect();
+        let mut times: HashMap<DocumentId, std::time::SystemTime> = HashMap::new();
+        for entry in &self.log {
+            let LogPayload::Changes(changes) = &entry.payload else {
+                continue;
+            };
+            let time = std::time::UNIX_EPOCH + std::time::Duration::from_millis(entry.wall_clock);
+            for change in changes {
+                let document = match change {
+                    Change::CreateDocument { id, .. }
+                    | Change::RenameDocument { id, .. }
+                    | Change::MoveDocument { id, .. } => Some(*id),
+                    Change::CreateData { id, .. }
+                    | Change::MoveData { id, .. }
+                    | Change::Transaction { id, .. }
+                    | Change::UserTransaction { id, .. } => owner.get(id).copied(),
+                    _ => None,
+                };
+                if let Some(document) = document.filter(|d| view.documents.contains_key(d)) {
+                    let latest = times.entry(document).or_insert(time);
+                    *latest = (*latest).max(time);
+                }
+            }
+        }
+        times
+    }
+
     /// Locally switch to `branch`. Does not touch the log; future
     /// `NewSession` entries tag with the new branch.
     pub fn switch_branch(&mut self, branch: BranchId) {
@@ -675,10 +753,56 @@ impl Project {
     /// - Transaction assumes an incorrect Module
     ///   (should normally never happen)
     /// - The [`ChangeBuilder`] was created for a different [`Project`]
-    #[expect(clippy::missing_panics_doc, reason = "expects are prechecked")]
     pub fn apply_changes(
         &mut self,
         cb: ChangeBuilder,
+        reg: &ModuleRegistry,
+    ) -> Result<(), ApplyError> {
+        self.apply_scoped(cb, None, false, reg)
+    }
+
+    /// Like [`Project::apply_changes`], but into the undo history of the data `scope`.
+    ///
+    /// # Errors
+    /// Returns the same errors as [`Project::apply_changes`].
+    pub fn apply_changes_in(
+        &mut self,
+        cb: ChangeBuilder,
+        scope: DataId,
+        reg: &ModuleRegistry,
+    ) -> Result<(), ApplyError> {
+        self.apply_scoped(cb, Some(scope), false, reg)
+    }
+
+    /// Like [`Project::apply_changes`], for changes holding only user transactions,
+    /// which neither take undo nor clear redo.
+    ///
+    /// # Errors
+    /// Returns the same errors as [`Project::apply_changes`], and
+    /// [`ApplyError::NotUserState`] when `cb` holds other persistent changes.
+    pub fn apply_user_state(
+        &mut self,
+        cb: ChangeBuilder,
+        reg: &ModuleRegistry,
+    ) -> Result<(), ApplyError> {
+        let only_user = cb.changes.iter().all(|change| match change {
+            PendingChange::Change(change) => matches!(change, Change::UserTransaction { .. }),
+            PendingChange::AddAttachment(..) => false,
+            PendingChange::SessionTransaction { .. } | PendingChange::SharedTransaction { .. } => {
+                true
+            }
+        });
+        if !only_user {
+            return Err(ApplyError::NotUserState);
+        }
+        self.apply_scoped(cb, None, true, reg)
+    }
+
+    fn apply_scoped(
+        &mut self,
+        cb: ChangeBuilder,
+        scope: Option<DataId>,
+        user_state: bool,
         reg: &ModuleRegistry,
     ) -> Result<(), ApplyError> {
         if cb.uuid != self.uuid {
@@ -701,7 +825,7 @@ impl Project {
                 PendingChange::Change(Change::UserTransaction { args, .. }) => Some(args.module),
                 PendingChange::SessionTransaction { args, .. } => Some(args.module),
                 PendingChange::SharedTransaction { args, .. } => Some(args.module),
-                PendingChange::Change(_) => None,
+                PendingChange::Change(_) | PendingChange::AddAttachment(..) => None,
             };
             if let Some(module) = module {
                 if !reg.0.contains_key(&module) {
@@ -716,6 +840,12 @@ impl Project {
         for pc in cb.changes {
             match pc {
                 PendingChange::Change(c) => grouped.push(c),
+                PendingChange::AddAttachment(id, attachment) => {
+                    Arc::make_mut(&mut self.attachments)
+                        .entry(id)
+                        .or_insert(attachment);
+                    grouped.push(Change::AddAttachment(id));
+                }
                 PendingChange::SessionTransaction { id, args } => {
                     let entry = reg.0.get(&args.module).expect("already checked above");
                     let data = self
@@ -740,7 +870,12 @@ impl Project {
         }
 
         if !grouped.is_empty() {
-            let head = self.new_entry(session, LogPayload::Changes(grouped));
+            let payload = if user_state {
+                LogPayload::UserState(grouped)
+            } else {
+                LogPayload::Changes(grouped)
+            };
+            let head = self.new_entry(session, scope, payload);
             self.log.push(head);
         }
 
@@ -749,22 +884,93 @@ impl Project {
 
     /// Record an `Undo` for the current session.
     ///
-    /// Cancels the most recent live `Changes` or `MergeBranch` entry emitted by
+    /// Cancels the most recent live project-level `Changes` or `MergeBranch` entry emitted by
     /// this session, per the spec's per-session undo/redo algorithm. Has no
     /// effect on other sessions' entries.
     pub fn undo(&mut self) {
-        let session = self.ensure_session();
-        let entry = self.new_entry(session, LogPayload::Undo);
-        self.log.push(entry);
+        self.push_scoped(None, LogPayload::Undo);
     }
 
     /// Record a `Redo` for the current session.
     ///
-    /// Restores the most recently undone entry by this session (LIFO from the
+    /// Restores the most recently undone project-level entry by this session (LIFO from the
     /// per-session redo buffer).
     pub fn redo(&mut self) {
+        self.push_scoped(None, LogPayload::Redo);
+    }
+
+    /// Like [`Project::undo`], but for the entries applied with [`Project::apply_changes_in`] to `scope`.
+    pub fn undo_in(&mut self, scope: DataId) {
+        self.push_scoped(Some(scope), LogPayload::Undo);
+    }
+
+    /// Like [`Project::redo`], but for the entries undone with [`Project::undo_in`] on `scope`.
+    pub fn redo_in(&mut self, scope: DataId) {
+        self.push_scoped(Some(scope), LogPayload::Redo);
+    }
+
+    /// Whether [`Project::undo_in`] on `scope` would cancel an entry of this session.
+    #[must_use]
+    pub fn can_undo_in(&self, scope: DataId) -> bool {
+        self.session_history()
+            .is_some_and(|history| history.undo.contains_key(&Some(scope)))
+    }
+
+    /// Whether [`Project::redo_in`] on `scope` would restore an entry of this session.
+    #[must_use]
+    pub fn can_redo_in(&self, scope: DataId) -> bool {
+        self.session_history()
+            .is_some_and(|history| history.redo.contains_key(&Some(scope)))
+    }
+
+    /// The changes [`Project::undo_in`] on `scope` would cancel, or [`Project::redo_in`] restore for `redo`.
+    #[must_use]
+    pub fn history_changes_in(&self, scope: DataId, redo: bool) -> &[Change] {
+        let Some(history) = self.session_history() else {
+            return &[];
+        };
+        let next = if redo { &history.redo } else { &history.undo };
+        match next.get(&Some(scope)).map(|&i| &self.log[i].payload) {
+            Some(LogPayload::Changes(changes)) => changes,
+            _ => &[],
+        }
+    }
+
+    /// The undo and redo state of this session, walked again only after the log grew.
+    fn session_history(&self) -> Option<Arc<resolve::ScopeHistory>> {
+        let session = self.session?;
+        let len = self.log.len();
+        let cached = self
+            .history
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .as_ref()
+            .filter(|(at, of, _)| *at == len && *of == session)
+            .map(|(.., history)| Arc::clone(history));
+        if cached.is_some() {
+            return cached;
+        }
+        let mut order: Vec<usize> = (0..len)
+            .filter(|&i| self.log[i].session == session)
+            .collect();
+        order.sort_by_key(|&i| self.log[i].lamport);
+        let entries: Vec<&LogEntry> = order.iter().map(|&i| &self.log[i]).collect();
+        let mut history = resolve::per_session_history(&entries);
+        for i in history.undo.values_mut().chain(history.redo.values_mut()) {
+            *i = order[*i];
+        }
+        let history = Arc::new(history);
+        *self
+            .history
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) =
+            Some((len, session, Arc::clone(&history)));
+        Some(history)
+    }
+
+    fn push_scoped(&mut self, scope: Option<DataId>, payload: LogPayload) {
         let session = self.ensure_session();
-        let entry = self.new_entry(session, LogPayload::Redo);
+        let entry = self.new_entry(session, scope, payload);
         self.log.push(entry);
     }
 
@@ -774,7 +980,7 @@ impl Project {
     /// rule for what becomes visible from `into` after this merge.
     pub fn merge_branch(&mut self, from: BranchId, into: BranchId) {
         let session = self.ensure_session();
-        let entry = self.new_entry(session, LogPayload::MergeBranch { from, into });
+        let entry = self.new_entry(session, None, LogPayload::MergeBranch { from, into });
         self.log.push(entry);
     }
 
@@ -785,6 +991,7 @@ impl Project {
         let new_session = SessionId::new();
         let entry = self.new_entry(
             new_session,
+            None,
             LogPayload::NewSession {
                 user: self.user,
                 branch: self.branch,
@@ -795,148 +1002,40 @@ impl Project {
         new_session
     }
 
-    fn new_entry(&mut self, session: SessionId, payload: LogPayload) -> LogEntry {
+    fn new_entry(
+        &mut self,
+        session: SessionId,
+        scope: Option<DataId>,
+        payload: LogPayload,
+    ) -> LogEntry {
         let lamport = self.lamport_clock;
         self.lamport_clock += 1;
         LogEntry {
             lamport,
             session,
-            wall_clock: Some(now_wall_clock()),
+            wall_clock: now_wall_clock(),
+            scope,
             payload,
         }
     }
 }
 
+/// Milliseconds since the Unix epoch.
 #[cfg(not(target_arch = "wasm32"))]
-fn now_wall_clock() -> std::time::SystemTime {
+fn now_wall_clock() -> u64 {
     std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
 }
 
 // wasm32-unknown-unknown has no wall clock, so SystemTime::now() panics. Read
 // the browser clock instead.
 #[cfg(target_arch = "wasm32")]
-fn now_wall_clock() -> std::time::SystemTime {
-    let millis = js_sys::Date::now().max(0.0) as u64;
-    std::time::UNIX_EPOCH + std::time::Duration::from_millis(millis)
-}
-
-/// Group entries by session and union their per-session active sets into a
-/// global `(lamport, session)` key set.
-fn compute_active_keys(ordered: &[&LogEntry]) -> std::collections::HashSet<(u64, SessionId)> {
-    let mut by_session: HashMap<SessionId, Vec<&LogEntry>> = HashMap::new();
-    for entry in ordered {
-        by_session.entry(entry.session).or_default().push(entry);
-    }
-    let mut active_key = std::collections::HashSet::new();
-    for session_entries in by_session.values() {
-        for i in resolve::per_session_active_set(session_entries) {
-            let e = session_entries[i];
-            active_key.insert((e.lamport, e.session));
-        }
-    }
-    active_key
-}
-
-/// Apply a single `Change` to the in-progress view state.
-///
-/// `data` and `documents` are the running per-id maps that `create_view`
-/// builds. `session_user_map` maps a `SessionId` to the `UserId` that
-/// owns it (populated from `NewSession` entries). `viewer` is the user
-/// the view is being constructed for; this gates `UserTransaction`.
 #[allow(
-    clippy::too_many_arguments,
-    reason = "all params are distinct view-building state; no natural grouping"
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "the browser clock is a non-negative whole number of milliseconds"
 )]
-fn apply_change(
-    change: &Change,
-    data: &mut HashMap<DataId, module_data::ErasedData>,
-    documents: &mut HashMap<DocumentId, Document>,
-    session_user_map: &HashMap<SessionId, UserId>,
-    viewer: UserId,
-    issuing_session: SessionId,
-    reg: &ModuleRegistry,
-) -> Result<(), ProjectViewError> {
-    match change {
-        Change::CreateDocument { id, path: _ } => {
-            documents.insert(*id, Document::default());
-        }
-        Change::DeleteDocument(document_id) => {
-            if let Some((_, document)) = documents.remove_entry(document_id) {
-                for data_id in &document.data {
-                    data.remove(data_id);
-                }
-            }
-        }
-        Change::RenameDocument { .. } | Change::MoveDocument { .. } | Change::MoveFolder { .. } => {
-            // Pre-existing TODO: folder support. Intentionally no-op.
-        }
-        Change::CreateData { id, module, owner } => {
-            data.insert(
-                *id,
-                (reg.0
-                    .get(module)
-                    .ok_or(ProjectViewError::UnknownModule(*module))?
-                    .init_data)(),
-            );
-            if let Some(owner) = owner {
-                documents.entry(*owner).or_default().data.push(*id);
-            }
-        }
-        Change::DeleteData(id) => {
-            data.remove(id);
-        }
-        Change::MoveData { id, new_owner } => {
-            for document in documents.values_mut() {
-                document.data.retain(|data_id| data_id != id);
-            }
-            if let Some(new_owner) = new_owner {
-                if let Some(doc) = documents.get_mut(new_owner) {
-                    doc.data.push(*id);
-                } else {
-                    error!("Can not move data to non existent document");
-                }
-            }
-        }
-        Change::Transaction { id, args } => {
-            let entry = reg
-                .0
-                .get(&args.module)
-                .ok_or(ProjectViewError::UnknownModule(args.module))?;
-            match data.get_mut(id) {
-                Some(d) if d.module == args.module => {
-                    if let Err(err) = (entry.apply_data_transaction)(d, args) {
-                        error!("Failed to apply Transaction: {err}");
-                    }
-                }
-                Some(_) => {
-                    error!("Data and DataArgs of {id} do not have the same Module type");
-                }
-                None => {}
-            }
-        }
-        Change::UserTransaction { id, args } => {
-            if let Some(user) = session_user_map.get(&issuing_session) {
-                if viewer == *user {
-                    let entry = reg
-                        .0
-                        .get(&args.module)
-                        .ok_or(ProjectViewError::UnknownModule(args.module))?;
-                    match data.get_mut(id) {
-                        Some(d) if d.module == args.module => {
-                            if let Err(err) = (entry.apply_user_data_transaction)(d, args) {
-                                error!("Failed to apply Transaction: {err}");
-                            }
-                        }
-                        Some(_) => {
-                            error!(
-                                "UserData and UserDataArgs of {id} do not have the same Module type"
-                            );
-                        }
-                        None => {}
-                    }
-                }
-            }
-        }
-    }
-    Ok(())
+fn now_wall_clock() -> u64 {
+    js_sys::Date::now().max(0.0) as u64
 }

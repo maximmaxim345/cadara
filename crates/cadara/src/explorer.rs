@@ -1,0 +1,1373 @@
+//! The project page: a file explorer tree of folders and documents.
+
+use crate::home::{Draft, HomeMessage, HomeView, MenuTarget, DRAFT_ID};
+use crate::ui::library::name_order;
+use crate::workspaces::{Kind, WorkspaceState};
+use crate::{App, Message};
+use assembly_module::assembly::InlinePart;
+use assembly_module::AssemblyModule;
+use modeling_module::ModelingModule;
+use project::{FolderPath, Path as DocPath};
+use std::path::Path;
+
+/// A row of the explorer tree.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Item {
+    Folder(DocPath),
+    Document(project::DocumentId),
+    /// An inline part, listed under its assembly.
+    Part(project::DataId),
+}
+
+/// Interactions with the explorer tree.
+#[derive(Debug, Clone)]
+pub enum ExplorerMessage {
+    Select(Item),
+    /// Opens a document or toggles a folder.
+    Activate(Item),
+    ToggleFolder(DocPath),
+    /// Shows or hides the inline parts under an assembly.
+    ToggleParts(project::DocumentId),
+    NewDocument(FolderPath, Kind),
+    ImportStep(FolderPath),
+    StartNewFolder(FolderPath),
+    #[cfg_attr(not(debug_driver), allow(dead_code))]
+    CreateFolder(FolderPath, String),
+    OpenFolder(DocPath),
+    StartRename(Item),
+    MoveTo(project::DocumentId, FolderPath),
+    /// Moves an inline part into a Part document of its own.
+    OwnDocument(project::DataId),
+    AskDelete(Item),
+    ConfirmDelete,
+    CancelDelete,
+    ClearSelection,
+    /// A finger tapped a row: selects it without picking it up.
+    Tap(Item),
+}
+
+/// A press on an explorer row that becomes a drag once the cursor travels.
+#[derive(Debug, Clone)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "where the cursor is and how the drag started are independent flags"
+)]
+pub struct ItemDrag {
+    pub item: Item,
+    pub from: iced::Point,
+    pub moved: bool,
+    /// Row under the cursor, with the folder a drop on it moves into.
+    pub over: Option<(Item, FolderPath)>,
+    /// When the cursor entered the row under it.
+    pub over_since: iced::time::Instant,
+    /// The cursor is over the listing of the page.
+    pub over_page: bool,
+    /// Data of the document tab under the cursor, and when the cursor entered it.
+    pub over_tab: Option<(project::DataId, iced::time::Instant)>,
+    /// The cursor is over the free view of the document on screen.
+    pub over_view: bool,
+    /// A finger's long press picked the row up, so its menu closes once it moves.
+    pub touch: bool,
+}
+
+/// Cursor travel in logical pixels that turns a press into a drag.
+pub const DRAG_THRESHOLD: f32 = 4.0;
+
+/// How long a drag hovers over a collapsed folder before it expands.
+const HOVER_EXPAND_DELAY: iced::time::Duration = iced::time::Duration::from_millis(500);
+
+/// Error renaming a document.
+#[derive(Debug, thiserror::Error)]
+pub enum RenameDocumentError {
+    #[error("The document no longer exists.")]
+    Gone,
+    #[error("Document names can't be empty.")]
+    Empty,
+    #[error("A document or folder with this name already exists here.")]
+    NameTaken,
+}
+
+/// Id of the document title field, focused when a new document opens.
+pub const DOC_TITLE_ID: &str = "doc-title";
+
+const fn explorer(message: ExplorerMessage) -> Message {
+    Message::Home(HomeMessage::Explorer(message))
+}
+
+/// "edited 5 min ago" style label of an edit time in epoch seconds.
+fn edited_label(edited: Option<u64>, now: u64) -> String {
+    let Some(edited) = edited else {
+        return String::new();
+    };
+    let ago = now.saturating_sub(edited);
+    let when = match ago {
+        0..60 => "just now".to_string(),
+        60..3600 => format!("{} min ago", ago / 60),
+        3600..86_400 => format!("{} h ago", ago / 3600),
+        86_400..172_800 => "yesterday".to_string(),
+        _ => format!("{} days ago", ago / 86_400),
+    };
+    format!("edited {when}")
+}
+
+impl App {
+    fn page_project(&self) -> Option<&Path> {
+        self.home_view.project_path()
+    }
+
+    /// Folder a dragged item would be dropped in, never the one it is in, a dragged folder or one inside it.
+    pub(crate) fn drop_target(&self) -> Option<FolderPath> {
+        let drag = self.home.drag.as_ref().filter(|d| d.moved)?;
+        let target = drag.over.as_ref().map(|(_, f)| f.clone()).or_else(|| {
+            let HomeView::Project { folder, .. } = &self.home_view else {
+                return None;
+            };
+            drag.over_page
+                .then(|| folder.clone().map_or(FolderPath::Root, FolderPath::Path))
+        })?;
+        let current = match &drag.item {
+            Item::Folder(dragged) => {
+                if let FolderPath::Path(folder) = &target {
+                    if folder == dragged || folder.is_inside(dragged) {
+                        return None;
+                    }
+                }
+                dragged.parent()
+            }
+            Item::Document(document) => self
+                .page_project()
+                .and_then(|p| self.project_view_of(p))?
+                .open_document(*document)?
+                .path()
+                .map_or(FolderPath::Root, DocPath::parent),
+            Item::Part(_) => return None,
+        };
+        (target != current).then_some(target)
+    }
+
+    /// The faded copy of the dragged row beside the cursor.
+    pub(crate) fn drag_ghost(&self) -> Option<iced::Element<'_, Message>> {
+        let drag = self.home.drag.as_ref().filter(|d| d.moved)?;
+        let view = self.page_project().and_then(|p| self.project_view_of(p))?;
+        let (glyph, name) = match &drag.item {
+            Item::Folder(folder) => (icara::Icon::Folder, folder.get_name().into_owned()),
+            Item::Document(id) => {
+                let document = view.open_document(*id)?;
+                let kind = document.kind().and_then(Kind::of).unwrap_or(Kind::Part);
+                (kind.icon(), document.name().into_owned())
+            }
+            Item::Part(data) => (
+                Kind::Part.icon(),
+                crate::assembly::inline_host(view, *data)?.1,
+            ),
+        };
+        let refusal = self.landing().and_then(|(_, source)| source.err());
+        Some(icara::explorer::drag_ghost(
+            self.home.cursor,
+            glyph,
+            name,
+            refusal,
+        ))
+    }
+
+    /// Follows the cursor with a pressed explorer row.
+    pub(crate) fn drag_to(&mut self, position: iced::Point) {
+        if let Some(drag) = &mut self.home.drag {
+            let threshold = if drag.touch {
+                icara::pointer::TAP_SLOP
+            } else {
+                DRAG_THRESHOLD
+            };
+            if !drag.moved && drag.from.distance(position) > threshold {
+                drag.moved = true;
+                if drag.touch {
+                    self.home.menu = None;
+                }
+            }
+        }
+    }
+
+    /// Picks up `item` for a finger drag starting at `from`, after a long press selected it.
+    pub(crate) fn pick_up(&mut self, item: Item, from: iced::Point) {
+        self.home.drag = Some(ItemDrag {
+            item: item.clone(),
+            from,
+            moved: false,
+            over: None,
+            over_since: iced::time::Instant::now(),
+            over_page: true,
+            over_tab: None,
+            over_view: false,
+            touch: true,
+        });
+        self.home.selected = Some(item);
+    }
+
+    /// Expands the collapsed folder a drag has hovered over long enough.
+    pub(crate) fn expand_hovered_folder(&mut self) {
+        let Some(drag) = self.home.drag.as_ref().filter(|d| d.moved) else {
+            return;
+        };
+        let Some((Item::Folder(folder), _)) = drag
+            .over
+            .clone()
+            .filter(|_| drag.over_since.elapsed() >= HOVER_EXPAND_DELAY)
+        else {
+            return;
+        };
+        if self.drop_target() != Some(FolderPath::Path(folder.clone())) {
+            return;
+        }
+        if let Some(path) = self.page_project().map(Path::to_path_buf) {
+            self.home.expanded.insert((path, folder));
+        }
+    }
+
+    /// Moves a dragged item into the folder under the cursor.
+    pub(crate) fn drop_item(&mut self) {
+        let target = self.drop_target();
+        let Some(drag) = self.home.drag.take() else {
+            return;
+        };
+        if let (Some(folder), Some(path)) = (target, self.page_project().map(Path::to_path_buf)) {
+            match drag.item {
+                Item::Document(document) => self.move_document(&path, document, folder),
+                Item::Folder(dragged) => self.move_folder(&path, &dragged, folder),
+                Item::Part(_) => {}
+            }
+        }
+    }
+
+    pub(crate) fn update_explorer(&mut self, message: ExplorerMessage) -> iced::Task<Message> {
+        use ExplorerMessage as E;
+        let Some(path) = self.page_project().map(Path::to_path_buf) else {
+            return iced::Task::none();
+        };
+        match message {
+            E::Select(item) => {
+                self.home.drag = Some(ItemDrag {
+                    item: item.clone(),
+                    from: self.home.cursor,
+                    moved: false,
+                    over: None,
+                    over_since: iced::time::Instant::now(),
+                    over_page: true,
+                    over_tab: None,
+                    over_view: false,
+                    touch: false,
+                });
+                self.home.selected = Some(item);
+            }
+            E::Tap(item) => self.home.selected = Some(item),
+            E::ClearSelection => self.home.selected = None,
+            E::Activate(Item::Document(id)) => self.open_tab(&path, id),
+            E::Activate(Item::Part(data)) => {
+                if let Some(document) = self.project_view_of(&path).and_then(|v| v.owner_of(data)) {
+                    self.open_data(&path, document, data);
+                }
+            }
+            E::ToggleParts(document) => {
+                let key = (path, document);
+                if !self.home.open_assemblies.remove(&key) {
+                    self.home.open_assemblies.insert(key);
+                }
+            }
+            E::OwnDocument(part) => {
+                let host = self
+                    .project_view_of(&path)
+                    .and_then(|view| crate::assembly::inline_host(view, part));
+                if let Some((host, _)) = host {
+                    self.move_to_own_document(&path, host, part, None);
+                }
+            }
+            E::Activate(Item::Folder(folder)) | E::ToggleFolder(folder) => {
+                let key = (path, folder);
+                if !self.home.expanded.remove(&key) {
+                    self.home.expanded.insert(key);
+                }
+            }
+            E::NewDocument(folder, kind) => return self.new_document(&path, &folder, kind),
+            E::ImportStep(folder) => return self.pick_step(&path, &folder),
+            E::StartNewFolder(parent) => {
+                let taken = |name: &str| {
+                    self.project_view_of(&path).is_some_and(|view| {
+                        DocPath::in_folder(&parent, name).is_ok_and(|p| view.path_taken(&p))
+                    })
+                };
+                let mut name = "New folder".to_string();
+                for n in 2.. {
+                    if !taken(&name) {
+                        break;
+                    }
+                    name = format!("New folder ({n})");
+                }
+                if let FolderPath::Path(parent) = &parent {
+                    self.home.expanded.insert((path, parent.clone()));
+                }
+                return self.start_draft(Draft::NewFolder { parent, name });
+            }
+            E::CreateFolder(parent, name) => self.create_folder(&parent, &name),
+            E::OpenFolder(folder) => self.navigate(HomeView::Project {
+                path,
+                folder: Some(folder),
+            }),
+            E::StartRename(item) => {
+                let name = match &item {
+                    Item::Folder(folder) => folder.get_name().into_owned(),
+                    Item::Document(id) => self
+                        .project_view_of(&path)
+                        .and_then(|v| v.open_document(*id).map(|d| d.name().into_owned()))
+                        .unwrap_or_default(),
+                    Item::Part(data) => self
+                        .project_view_of(&path)
+                        .and_then(|v| crate::assembly::inline_host(v, *data))
+                        .map_or_default(|(_, name)| name),
+                };
+                return self.start_draft(Draft::Rename { item, name });
+            }
+            E::MoveTo(document, folder) => self.move_document(&path, document, folder),
+            E::AskDelete(item) => self.home.confirm_delete = Some(item),
+            E::CancelDelete => self.home.confirm_delete = None,
+            E::ConfirmDelete => {
+                if let Some(item) = self.home.confirm_delete.take() {
+                    self.delete_item(&path, &item);
+                }
+            }
+        }
+        iced::Task::none()
+    }
+
+    /// Creates the document `Untitled N` of `kind` in `folder` and opens it.
+    fn new_document(
+        &mut self,
+        path: &Path,
+        folder: &FolderPath,
+        kind: Kind,
+    ) -> iced::Task<Message> {
+        let mut created = None;
+        let result = self.edit_project(path, None, |view, cb| {
+            let taken: Vec<String> = view.documents().map(|d| d.name().into_owned()).collect();
+            let name = (1..=taken.len() + 1)
+                .map(|n| format!("Untitled {n}"))
+                .find(|n| !taken.contains(n))
+                .expect("one more name than documents leaves one free");
+            let at = DocPath::in_folder(folder, &name)?;
+            created = Some(match kind {
+                Kind::Part => view.create_document::<ModelingModule>(cb, at).id,
+                Kind::Assembly => view.create_document::<AssemblyModule>(cb, at).id,
+            });
+            Ok::<(), project::PathCreationError>(())
+        });
+        if let Err(e) = result {
+            self.report_file_error(format!("Creating the document failed. {e}"));
+        }
+        if let FolderPath::Path(folder) = folder {
+            self.home
+                .expanded
+                .insert((path.to_path_buf(), folder.clone()));
+        }
+        if let Some(id) = created {
+            self.open_tab(path, id);
+        }
+        iced::Task::none()
+    }
+
+    pub(crate) fn create_folder(&mut self, parent: &FolderPath, name: &str) {
+        let Some(path) = self.page_project().map(Path::to_path_buf) else {
+            return;
+        };
+        if name.is_empty() {
+            return;
+        }
+        let result = self.edit_project(&path, None, |view, cb| {
+            let folder = DocPath::in_folder(parent, name)
+                .map_err(|_| project::CreateFolderError::NameTaken)?;
+            view.create_folder(cb, folder)
+        });
+        if let Err(e) = result {
+            self.report_file_error(format!("Creating the folder failed. {e}"));
+        }
+    }
+
+    pub(crate) fn rename_item(&mut self, item: &Item, name: &str) {
+        let Some(path) = self.page_project().map(Path::to_path_buf) else {
+            return;
+        };
+        if name.is_empty() {
+            return;
+        }
+        match item {
+            Item::Document(id) => self.rename_document(&path, *id, name, None),
+            Item::Part(data) => {
+                let host = self
+                    .project_view_of(&path)
+                    .and_then(|v| crate::assembly::inline_host(v, *data));
+                if let Some((host, _)) = host {
+                    self.rename_inline_part(&path, host, *data, name, None);
+                }
+            }
+            Item::Folder(folder) => {
+                let target = folder.with_name(name);
+                let result = self.edit_project(&path, None, |view, cb| {
+                    view.move_folder(cb, folder, target.clone())
+                });
+                match result {
+                    Err(e) => self.report_file_error(format!("Renaming failed. {e}")),
+                    Ok(()) => self.follow_folder_move(&path, folder, &target),
+                }
+            }
+        }
+    }
+
+    /// Renames a document of the open project at `path`, refusing a name
+    /// another document or folder in its folder has, into the undo history of
+    /// `scope`, or the project's own for `None`.
+    pub(crate) fn rename_document(
+        &mut self,
+        path: &Path,
+        document: project::DocumentId,
+        name: &str,
+        scope: Option<project::DataId>,
+    ) {
+        let result = self.edit_project(path, scope, |view, cb| {
+            let doc = view
+                .open_document(document)
+                .ok_or(RenameDocumentError::Gone)?;
+            let folder = doc.path().map_or(FolderPath::Root, DocPath::parent);
+            let target =
+                DocPath::in_folder(&folder, name).map_err(|_| RenameDocumentError::Empty)?;
+            if doc.path() != Some(&target) {
+                if view.path_taken(&target) {
+                    return Err(RenameDocumentError::NameTaken);
+                }
+                doc.rename(cb, name);
+            }
+            Ok(())
+        });
+        if let Err(e) = result {
+            self.report_file_error(format!("Renaming failed. {e}"));
+        }
+    }
+
+    /// Renames the inline part `part` of `assembly` into the undo history of `scope`, or the project's own for `None`.
+    pub(crate) fn rename_inline_part(
+        &mut self,
+        path: &Path,
+        assembly: project::DataId,
+        part: project::DataId,
+        name: &str,
+        scope: Option<project::DataId>,
+    ) {
+        let _ = self.edit_project(path, scope, |view, cb| {
+            if let Some(host) = view.open_data_by_id::<AssemblyModule>(assembly) {
+                host.apply_persistent(
+                    assembly_module::assembly::AssemblyTransaction::RenameInlinePart {
+                        data: part,
+                        name: name.to_string(),
+                    },
+                    cb,
+                );
+            }
+            Ok::<(), std::convert::Infallible>(())
+        });
+    }
+
+    /// Moves the inline part `part` of `assembly` into a Part document of its
+    /// own, into the undo history of `scope`, or the project's own for `None`.
+    pub(crate) fn move_to_own_document(
+        &mut self,
+        path: &Path,
+        assembly: project::DataId,
+        part: project::DataId,
+        scope: Option<project::DataId>,
+    ) {
+        let result = self.edit_project(path, scope, |view, cb| {
+            assembly_module::move_to_own_document(view, cb, assembly, part).map(|_| ())
+        });
+        if let Err(e) = result {
+            self.report_file_error(format!("Moving the part to its own document failed. {e}"));
+        }
+        self.close_vanished_tabs();
+    }
+
+    /// Keeps expanded folders and folder pages on a moved folder.
+    fn follow_folder_move(&mut self, path: &Path, from: &DocPath, to: &DocPath) {
+        self.home.expanded = std::mem::take(&mut self.home.expanded)
+            .into_iter()
+            .map(|(p, f)| {
+                let moved = (p == path).then(|| f.rebased(from, to)).flatten();
+                (p, moved.unwrap_or(f))
+            })
+            .collect();
+        let views = self
+            .home
+            .history
+            .iter_mut()
+            .chain(std::iter::once(&mut self.home_view));
+        for view in views {
+            if let HomeView::Project {
+                path: p,
+                folder: Some(open),
+            } = view
+            {
+                if p == path {
+                    if let Some(moved) = open.rebased(from, to) {
+                        open.clone_from(&moved);
+                    }
+                }
+            }
+        }
+        self.home.selected = Some(Item::Folder(to.clone()));
+    }
+
+    fn move_document(&mut self, path: &Path, document: project::DocumentId, target: FolderPath) {
+        let result = self.edit_project(path, None, |view, cb| {
+            view.open_document(document)
+                .map_or(Ok(()), |doc| doc.move_to_folder(cb, target.clone()))
+        });
+        match result {
+            Err(e) => self.report_file_error(format!("Moving failed. {e}")),
+            Ok(()) => {
+                if let FolderPath::Path(folder) = target {
+                    self.home.expanded.insert((path.to_path_buf(), folder));
+                }
+            }
+        }
+    }
+
+    fn move_folder(&mut self, path: &Path, folder: &DocPath, target: FolderPath) {
+        let Ok(to) = DocPath::in_folder(&target, &folder.get_name()) else {
+            return;
+        };
+        let result = self.edit_project(path, None, |view, cb| {
+            view.move_folder(cb, folder, to.clone())
+        });
+        if let Err(e) = result {
+            self.report_file_error(format!("Moving failed. {e}"));
+            return;
+        }
+        self.follow_folder_move(path, folder, &to);
+        if let FolderPath::Path(target) = target {
+            self.home.expanded.insert((path.to_path_buf(), target));
+        }
+    }
+
+    /// Deletes the inline part `part` with its instances and the joints on them, into the project's undo history.
+    fn delete_inline_part(&mut self, path: &Path, part: project::DataId) {
+        while let Some(index) = self
+            .tabs
+            .iter()
+            .position(|t| t.path == path && t.data == part)
+        {
+            self.close_tab(index, true);
+        }
+        self.part_session.preview_guards.forget(path, part);
+        let host = self
+            .project_view_of(path)
+            .and_then(|view| crate::assembly::inline_host(view, part));
+        let Some((host, _)) = host else {
+            return;
+        };
+        let result = self.edit_project(path, None, |view, cb| {
+            assembly_module::delete_inline_part(view, cb, host, part)
+        });
+        match result {
+            Err(e) => self.report_file_error(format!("Deleting the part failed. {e}")),
+            Ok(()) => self.refresh_with_users(path, host),
+        }
+        self.home.selected = None;
+    }
+
+    fn delete_item(&mut self, path: &Path, item: &Item) {
+        let Some(view) = self.project_view_of(path).cloned() else {
+            return;
+        };
+        let doomed: Vec<project::DocumentId> = match item {
+            Item::Part(part) => return self.delete_inline_part(path, *part),
+            Item::Document(id) => vec![*id],
+            Item::Folder(folder) => view
+                .documents()
+                .filter(|d| d.path().is_some_and(|p| p.is_inside(folder)))
+                .map(|d| d.id)
+                .collect(),
+        };
+        while let Some(index) = self
+            .tabs
+            .iter()
+            .position(|t| t.path == path && doomed.contains(&t.document))
+        {
+            self.close_tab(index, true);
+        }
+        for id in &doomed {
+            let Some(document) = view.open_document(*id) else {
+                continue;
+            };
+            for data in document.open_data_by_type::<modeling_module::ModelingModule>() {
+                self.part_session.preview_guards.forget(path, data.id);
+            }
+        }
+        let _ = self.edit_project(path, None, |view, cb| {
+            match item {
+                Item::Document(id) => {
+                    if let Some(doc) = view.open_document(*id) {
+                        doc.delete(cb);
+                    }
+                }
+                Item::Folder(folder) => view.delete_folder(cb, folder),
+                Item::Part(_) => {}
+            }
+            Ok::<(), std::convert::Infallible>(())
+        });
+        let root = crate::ui::library::projects_root();
+        if let Err(e) = crate::ui::library::forget_documents(&root, path, &doomed) {
+            self.report_file_error(format!("Updating the recents failed. {e}"));
+        }
+        self.home.selected = None;
+    }
+
+    /// Whether `document` of the shown project no longer holds its primary data.
+    pub(crate) fn lost_content(&self, document: project::DocumentId) -> bool {
+        self.page_project()
+            .and_then(|p| self.project_view_of(p))
+            .and_then(|view| view.open_document(document))
+            .is_some_and(|d| d.kind().and_then(Kind::of).is_none())
+    }
+
+    /// Folders a document can move to, labelled by their path.
+    pub(crate) fn move_targets(&self, document: project::DocumentId) -> Vec<(String, FolderPath)> {
+        let Some((path, view)) = self
+            .page_project()
+            .and_then(|p| Some((p, self.project_view_of(p)?)))
+        else {
+            return Vec::new();
+        };
+        let current = view
+            .open_document(document)
+            .and_then(|d| d.path().map(DocPath::parent));
+        let root = format!("{} (top level)", crate::home::project_name(path));
+        std::iter::once((root, FolderPath::Root))
+            .chain(view.folders().into_iter().map(|f| {
+                let folder = FolderPath::Path(f);
+                (
+                    crate::ui::library::folder_names(&folder).join(" / "),
+                    folder,
+                )
+            }))
+            .filter(|(_, folder)| Some(folder) != current.as_ref())
+            .collect()
+    }
+
+    /// The delete confirmation, naming what else goes with it.
+    pub(crate) fn delete_dialog(&self) -> Option<iced::Element<'_, Message>> {
+        let item = self.home.confirm_delete.as_ref()?;
+        let view = self.page_project().and_then(|p| self.project_view_of(p))?;
+        let question = match item {
+            Item::Document(id) => {
+                let name = view.open_document(*id)?.name().into_owned();
+                match users_outside(view, &[*id]).as_slice() {
+                    [] => format!("Delete {name}?"),
+                    [user] => format!("Delete {name}? {user} uses it."),
+                    users => format!(
+                        "Delete {name}? {} use it.",
+                        crate::assembly::and_list(users)
+                    ),
+                }
+            }
+            Item::Part(part) => {
+                let (host, _) = crate::assembly::inline_host(view, *part)?;
+                crate::assembly::delete_part_question(view, host, *part)
+            }
+            Item::Folder(folder) => {
+                let inside: Vec<project::DocumentId> = view
+                    .documents()
+                    .filter(|d| d.path().is_some_and(|p| p.is_inside(folder)))
+                    .map(|d| d.id)
+                    .collect();
+                let question = match inside.len() {
+                    0 => format!("Delete {}?", folder.get_name()),
+                    1 => format!("Delete {} and the document inside it?", folder.get_name()),
+                    n => format!(
+                        "Delete {} and the {n} documents inside it?",
+                        folder.get_name()
+                    ),
+                };
+                match users_outside(view, &inside).as_slice() {
+                    [] => question,
+                    [user] => format!("{question} {user} uses documents in it."),
+                    users => format!(
+                        "{question} {} use documents in it.",
+                        crate::assembly::and_list(users)
+                    ),
+                }
+            }
+        };
+        Some(delete_confirm(
+            question,
+            explorer(ExplorerMessage::CancelDelete),
+            explorer(ExplorerMessage::ConfirmDelete),
+        ))
+    }
+
+    /// The project page's title: the folder shown, the project name being renamed, or the project name that renames on a click.
+    fn project_heading<'a>(
+        &'a self,
+        path: &Path,
+        folder: Option<&DocPath>,
+        name: String,
+    ) -> iced::Element<'a, Message> {
+        match (folder, &self.home.draft) {
+            (Some(f), _) => icara::display_heading(f.get_name().into_owned()).into(),
+            (None, Some(Draft::RenameProject { path: p, name })) if p == path => {
+                icara::system_keyboard(
+                    icara::inline_text(
+                        DRAFT_ID,
+                        name,
+                        |text| Message::Home(HomeMessage::DraftInput(text)),
+                        Message::Home(HomeMessage::SubmitDraft),
+                    )
+                    .size(icara::theme::TEXT_DISPLAY),
+                    name,
+                )
+            }
+            (None, _) => {
+                let menu = MenuTarget::Project(path.to_path_buf());
+                icara::tap_area(icara::display_heading(name))
+                    .on_click(Message::Home(HomeMessage::StartRenameProject(
+                        path.to_path_buf(),
+                    )))
+                    .on_right_press(Message::Home(HomeMessage::OpenMenu(menu.clone())))
+                    .on_long_press(Message::Home(HomeMessage::LongPress(menu)))
+                    .into()
+            }
+        }
+    }
+
+    /// The project page: project panel and the explorer tree.
+    pub(crate) fn project_page(
+        &self,
+        path: &Path,
+        folder: Option<&DocPath>,
+    ) -> (iced::Element<'_, Message>, iced::Element<'_, Message>) {
+        use iced::widget::{column, text};
+
+        let Some((project, view)) = self.project_of(path) else {
+            return (
+                iced::widget::space().into(),
+                text("This project could not be opened.").into(),
+            );
+        };
+        let small = self.page().small();
+        let now = crate::ui::library::now_secs();
+        let edited: std::collections::HashMap<project::DocumentId, u64> = project
+            .document_edit_times(view)
+            .into_iter()
+            .map(|(id, t)| (id, crate::ui::library::epoch_secs(t)))
+            .collect();
+        let name = crate::home::project_name(path);
+        let count = view.documents().count();
+        let root = folder.map_or(FolderPath::Root, |f| FolderPath::Path(f.clone()));
+        let side = icara::panel(
+            "Project",
+            column![
+                icara::heading(name.clone()),
+                text(match count {
+                    0 => "No documents yet".to_string(),
+                    1 => "1 document".to_string(),
+                    n => format!("{n} documents"),
+                })
+                .size(icara::theme::TEXT_BODY),
+                icara::pill_button(
+                    "Export project\u{2026}",
+                    Some(Message::ExportProject(path.to_path_buf()))
+                ),
+                icara::pill_button(
+                    "Import STEP\u{2026}",
+                    Some(explorer(ExplorerMessage::ImportStep(root.clone())))
+                ),
+            ]
+            .spacing(6),
+        )
+        .width(280);
+        let filter = crate::home::filter_field("Filter documents", &self.home.filter);
+        let (side, filter): (iced::Element<'_, Message>, _) = if small {
+            (column![side, filter].spacing(10).into(), None)
+        } else {
+            (side.into(), Some(filter))
+        };
+        let heading = self.project_heading(path, folder, name);
+        let actions = self.project_actions(heading, &root, filter);
+        let mut rows: Vec<iced::Element<'_, Message>> = Vec::new();
+        let tree = Tree {
+            app: self,
+            path,
+            view,
+            edited: &edited,
+            now,
+        };
+        if self.home.filter.is_empty() {
+            tree.children(&root, 0, &mut rows);
+        } else {
+            tree.matches(&root, &self.home.filter.to_lowercase(), &mut rows);
+        }
+        let listing: iced::Element<'_, Message> =
+            if count == 0 && view.folders().is_empty() && self.home.draft.is_none() {
+                iced::widget::container(icara::empty_state(
+                    "This project has no documents yet. Start with a part.",
+                    [
+                        (
+                            "New part",
+                            explorer(ExplorerMessage::NewDocument(root.clone(), Kind::Part)),
+                        ),
+                        (
+                            "New assembly",
+                            explorer(ExplorerMessage::NewDocument(root.clone(), Kind::Assembly)),
+                        ),
+                    ],
+                ))
+                .padding([60, 0])
+                .center_x(iced::Length::Fill)
+                .into()
+            } else {
+                column(rows).into()
+            };
+        let mut body = iced::widget::container(
+            column![listing, iced::widget::space().height(240)].width(iced::Length::Fill),
+        );
+        if self.drop_target() == Some(root) {
+            body = body.style(icara::theme::drop_zone_style);
+        }
+        let area = icara::tap_area(body)
+            .on_press(explorer(ExplorerMessage::ClearSelection))
+            .on_right_press(Message::Home(HomeMessage::OpenMenu(MenuTarget::Page)));
+        let area = iced::widget::mouse_area(area)
+            .on_enter(Message::Home(HomeMessage::DragOverPage(true)))
+            .on_exit(Message::Home(HomeMessage::DragOverPage(false)));
+        (
+            side,
+            column![actions, area]
+                .spacing(16)
+                .width(iced::Length::Fill)
+                .into(),
+        )
+    }
+
+    /// The page's heading with New document, New folder and `filter`, the buttons under it on Phone.
+    fn project_actions<'a>(
+        &self,
+        heading: iced::Element<'a, Message>,
+        root: &FolderPath,
+        filter: Option<iced::Element<'a, Message>>,
+    ) -> iced::Element<'a, Message> {
+        use iced::widget::{column, row};
+
+        let buttons = row![
+            new_document_button(root),
+            icara::pill_button(
+                "+ New folder",
+                Some(explorer(ExplorerMessage::StartNewFolder(root.clone())))
+            ),
+        ]
+        .push(filter)
+        .spacing(10)
+        .align_y(iced::Alignment::Center);
+        if self.page().class == crate::layout::SizeClass::Phone {
+            column![heading, buttons].spacing(10).into()
+        } else {
+            row![
+                heading,
+                iced::widget::space().width(iced::Length::Fill),
+                buttons,
+            ]
+            .spacing(10)
+            .align_y(iced::Alignment::Center)
+            .into()
+        }
+    }
+}
+
+/// Builds the explorer rows of one project.
+struct Tree<'a> {
+    app: &'a App,
+    path: &'a Path,
+    view: &'a project::ProjectView,
+    edited: &'a std::collections::HashMap<project::DocumentId, u64>,
+    now: u64,
+}
+
+impl Tree<'_> {
+    fn subfolders(&self, parent: &FolderPath) -> Vec<DocPath> {
+        let mut folders: Vec<_> = self
+            .view
+            .folders()
+            .into_iter()
+            .filter(|f| f.parent() == *parent)
+            .collect();
+        folders.sort_by(|a, b| name_order(&a.get_name(), &b.get_name()));
+        folders
+    }
+
+    fn documents(&self, parent: &FolderPath) -> Vec<(project::DocumentId, String)> {
+        let mut docs: Vec<_> = self
+            .view
+            .documents()
+            .filter(|d| d.path().map_or(FolderPath::Root, DocPath::parent) == *parent)
+            .map(|d| (d.id, d.name().into_owned()))
+            .collect();
+        docs.sort_by(|a, b| name_order(&a.1, &b.1));
+        docs
+    }
+
+    /// Rows of the folders and documents directly in `parent`, and of
+    /// every expanded folder below it.
+    fn children(
+        &self,
+        parent: &FolderPath,
+        depth: usize,
+        rows: &mut Vec<iced::Element<'static, Message>>,
+    ) {
+        if let Some(Draft::NewFolder { parent: p, name }) = &self.app.home.draft {
+            if p == parent {
+                rows.push(Self::draft_folder_row(name, depth));
+            }
+        }
+        for folder in self.subfolders(parent) {
+            let expanded = self
+                .app
+                .home
+                .expanded
+                .contains(&(self.path.to_path_buf(), folder.clone()));
+            rows.push(self.folder_row(&folder, depth, expanded));
+            if expanded {
+                self.children(&FolderPath::Path(folder), depth + 1, rows);
+            }
+        }
+        let docs = self.documents(parent);
+        let landing = self.landing_name(parent).map(|dragged| {
+            docs.iter()
+                .position(|(_, name)| name_order(name, &dragged).is_gt())
+                .unwrap_or(docs.len())
+        });
+        for (i, (id, name)) in docs.iter().enumerate() {
+            let parts = if self.parts_open(*id) {
+                self.inline_parts(*id)
+            } else {
+                Vec::new()
+            };
+            let lands_after = landing == Some(docs.len()) && i + 1 == docs.len();
+            let line = if landing == Some(i) {
+                Some(icara::Landing::Above(depth))
+            } else {
+                (lands_after && parts.is_empty()).then_some(icara::Landing::Below(depth))
+            };
+            rows.push(self.document_row(*id, name, depth, None, line));
+            for (j, part) in parts.iter().enumerate() {
+                let line =
+                    (lands_after && j + 1 == parts.len()).then_some(icara::Landing::Below(depth));
+                rows.push(self.part_row(part, depth + 1, None, line));
+            }
+        }
+    }
+
+    /// Name of the document being dragged into `parent`, which lands among its documents by name.
+    fn landing_name(&self, parent: &FolderPath) -> Option<String> {
+        let Item::Document(id) = &self.app.home.drag.as_ref()?.item else {
+            return None;
+        };
+        if self.app.drop_target().as_ref() != Some(parent) {
+            return None;
+        }
+        Some(self.view.open_document(*id)?.name().into_owned())
+    }
+
+    /// The parts the assembly of `document` holds, by name.
+    fn inline_parts(&self, document: project::DocumentId) -> Vec<InlinePart> {
+        let Some(primary) = self.view.open_document(document).map(|d| d.primary()) else {
+            return Vec::new();
+        };
+        let mut parts = self
+            .view
+            .open_data_by_id::<AssemblyModule>(primary)
+            .map_or_default(|a| a.persistent.parts().to_vec());
+        parts.sort_by(|a, b| name_order(&a.name, &b.name));
+        parts
+    }
+
+    fn parts_open(&self, document: project::DocumentId) -> bool {
+        self.app
+            .home
+            .open_assemblies
+            .contains(&(self.path.to_path_buf(), document))
+    }
+
+    /// Flat rows of every folder and document below `root` whose name
+    /// contains `filter`.
+    fn matches(
+        &self,
+        root: &FolderPath,
+        filter: &str,
+        rows: &mut Vec<iced::Element<'static, Message>>,
+    ) {
+        let inside = |p: &DocPath| match root {
+            FolderPath::Root => true,
+            FolderPath::Path(root) => p.is_inside(root),
+        };
+        let mut folders: Vec<_> = self
+            .view
+            .folders()
+            .into_iter()
+            .filter(|f| inside(f) && f.get_name().to_lowercase().contains(filter))
+            .collect();
+        folders.sort_by(|a, b| name_order(&a.get_name(), &b.get_name()));
+        for folder in folders {
+            rows.push(self.folder_row(&folder, 0, false));
+        }
+        let mut docs: Vec<_> = self
+            .view
+            .documents()
+            .filter(|d| d.path().is_none_or(inside) && d.name().to_lowercase().contains(filter))
+            .map(|d| {
+                let folder = d.path().map_or(FolderPath::Root, DocPath::parent);
+                (d.id, d.name().into_owned(), folder)
+            })
+            .collect();
+        docs.sort_by(|a, b| name_order(&a.1, &b.1));
+        for (id, name, folder) in docs {
+            let location = crate::ui::library::folder_names(&folder).join(" / ");
+            rows.push(self.document_row(id, &name, 0, Some(location), None));
+        }
+        let mut parts: Vec<_> = self
+            .view
+            .documents()
+            .filter(|d| d.path().is_none_or(inside))
+            .flat_map(|d| {
+                let location = crate::ui::library::folder_names(
+                    &d.path().map_or(FolderPath::Root, DocPath::parent),
+                )
+                .join(" / ");
+                let host = d.name().into_owned();
+                self.inline_parts(d.id)
+                    .into_iter()
+                    .map(move |p| (format!("{} in {host}", p.name), p, location.clone()))
+            })
+            .filter(|(label, _, _)| label.to_lowercase().contains(filter))
+            .collect();
+        parts.sort_by(|a, b| name_order(&a.0, &b.0));
+        for (label, part, location) in parts {
+            rows.push(self.part_row(
+                &InlinePart {
+                    name: label,
+                    ..part
+                },
+                0,
+                Some(location),
+                None,
+            ));
+        }
+    }
+
+    /// The row of an inline part, indented under its assembly or listed by a search.
+    fn part_row(
+        &self,
+        part: &InlinePart,
+        depth: usize,
+        location: Option<String>,
+        landing: Option<icara::Landing>,
+    ) -> iced::Element<'static, Message> {
+        let item = Item::Part(part.data);
+        let kept = WorkspaceState::data_has_draft(self.view, part.data);
+        let name = iced::widget::row![icara::icon(
+            Kind::Part.icon(),
+            KIND_GLYPH_SIZE,
+            icara::theme::INK
+        )]
+        .push(kept_mark(kept))
+        .push(self.name_or_editor(&item, part.name.clone(), icara::theme::INK))
+        .spacing(8)
+        .align_y(iced::Alignment::Center);
+        let row = icara::file_row(icara::FileRow {
+            depth,
+            lead: icara::RowLead::Document(icara::thumbnail(
+                self.app.thumbnails.handle(part.data).as_ref(),
+                Kind::Part.icon(),
+                64.0,
+                40.0,
+            )),
+            name: name.into(),
+            meta: location
+                .filter(|l| !l.is_empty())
+                .map_or_default(|l| format!("in {l}")),
+            selected: self.app.home.selected.as_ref() == Some(&item),
+            highlighted: false,
+            drop_target: false,
+            landing,
+            on_press: explorer(ExplorerMessage::Select(item.clone())),
+            on_double_click: explorer(ExplorerMessage::Activate(item.clone())),
+            on_right_press: Message::Home(HomeMessage::OpenMenu(MenuTarget::Item(item.clone()))),
+            on_tap: Some(explorer(ExplorerMessage::Tap(item.clone()))),
+            on_long_press: Some(Message::Home(HomeMessage::LongPress(MenuTarget::Item(
+                item.clone(),
+            )))),
+        });
+        let folder = self
+            .view
+            .owner_of(part.data)
+            .and_then(|d| self.view.open_document(d))
+            .and_then(|d| d.path().map(DocPath::parent))
+            .unwrap_or(FolderPath::Root);
+        drop_area(row, item, folder)
+    }
+
+    fn name_or_editor(
+        &self,
+        item: &Item,
+        name: String,
+        color: iced::Color,
+    ) -> iced::Element<'static, Message> {
+        match &self.app.home.draft {
+            Some(Draft::Rename {
+                item: renaming,
+                name: draft,
+            }) if renaming == item => icara::system_keyboard(
+                icara::inline_text(
+                    DRAFT_ID,
+                    draft,
+                    |t| Message::Home(HomeMessage::DraftInput(t)),
+                    Message::Home(HomeMessage::SubmitDraft),
+                )
+                .width(280),
+                draft,
+            ),
+            _ => iced::widget::container(icara::ellipsized(
+                name,
+                icara::theme::TEXT_ROW,
+                f32::INFINITY,
+            ))
+            .style(move |_| iced::widget::container::Style {
+                text_color: Some(color),
+                ..iced::widget::container::Style::default()
+            })
+            .into(),
+        }
+    }
+
+    fn folder_row(
+        &self,
+        folder: &DocPath,
+        depth: usize,
+        expanded: bool,
+    ) -> iced::Element<'static, Message> {
+        let item = Item::Folder(folder.clone());
+        let as_parent = FolderPath::Path(folder.clone());
+        let count = self.subfolders(&as_parent).len() + self.documents(&as_parent).len();
+        let row = icara::file_row(icara::FileRow {
+            depth,
+            lead: icara::RowLead::Folder {
+                expanded,
+                on_toggle: explorer(ExplorerMessage::ToggleFolder(folder.clone())),
+            },
+            name: self.name_or_editor(&item, folder.get_name().into_owned(), icara::theme::INK),
+            meta: match count {
+                1 => "1 item".to_string(),
+                n => format!("{n} items"),
+            },
+            selected: self.app.home.selected.as_ref() == Some(&item),
+            highlighted: false,
+            drop_target: self.app.drop_target() == Some(as_parent.clone()),
+            landing: None,
+            on_press: explorer(ExplorerMessage::Select(item.clone())),
+            on_double_click: explorer(ExplorerMessage::Activate(item.clone())),
+            on_right_press: Message::Home(HomeMessage::OpenMenu(MenuTarget::Item(item.clone()))),
+            on_tap: Some(explorer(ExplorerMessage::Tap(item.clone()))),
+            on_long_press: Some(Message::Home(HomeMessage::LongPress(MenuTarget::Item(
+                item.clone(),
+            )))),
+        });
+        drop_area(row, item, as_parent)
+    }
+
+    fn draft_folder_row(name: &str, depth: usize) -> iced::Element<'static, Message> {
+        icara::file_row(icara::FileRow {
+            depth,
+            lead: icara::RowLead::Folder {
+                expanded: false,
+                on_toggle: Message::Home(HomeMessage::CancelDraft),
+            },
+            name: icara::commit_outside(
+                icara::system_keyboard(
+                    icara::inline_text(
+                        DRAFT_ID,
+                        name,
+                        |t| Message::Home(HomeMessage::DraftInput(t)),
+                        Message::Home(HomeMessage::SubmitDraft),
+                    )
+                    .width(280),
+                    name,
+                ),
+                Message::Home(HomeMessage::LeaveDraft),
+                Message::Home(HomeMessage::DismissMenu),
+            ),
+            meta: "Enter creates it, Esc cancels.".to_string(),
+            selected: false,
+            highlighted: true,
+            drop_target: false,
+            landing: None,
+            on_press: Message::Home(HomeMessage::DismissMenu),
+            on_double_click: Message::Home(HomeMessage::DismissMenu),
+            on_right_press: Message::Home(HomeMessage::DismissMenu),
+            on_tap: None,
+            on_long_press: None,
+        })
+    }
+
+    fn document_row(
+        &self,
+        id: project::DocumentId,
+        name: &str,
+        depth: usize,
+        location: Option<String>,
+        landing: Option<icara::Landing>,
+    ) -> iced::Element<'static, Message> {
+        let item = Item::Document(id);
+        let kind = self
+            .view
+            .open_document(id)
+            .and_then(|d| d.kind())
+            .and_then(Kind::of);
+        let edited = edited_label(self.edited.get(&id).copied(), self.now);
+        let listed = location.is_some();
+        let meta = match location {
+            _ if kind.is_none() => LOST_CONTENT.to_string(),
+            Some(location) if !location.is_empty() => format!("in {location}  \u{b7}  {edited}"),
+            _ => edited,
+        };
+        let kept = self
+            .view
+            .open_document(id)
+            .is_some_and(|d| WorkspaceState::data_has_draft(self.view, d.primary()));
+        let name = name.to_string();
+        let name = match kind {
+            Some(kind) => {
+                iced::widget::row![icara::icon(kind.icon(), KIND_GLYPH_SIZE, icara::theme::INK)]
+                    .push(kept_mark(kept))
+                    .push(self.name_or_editor(&item, name, icara::theme::INK))
+                    .spacing(8)
+                    .align_y(iced::Alignment::Center)
+                    .into()
+            }
+            None => iced::widget::row![]
+                .push(kept_mark(kept))
+                .push(self.name_or_editor(&item, name, icara::theme::DISABLED_INK))
+                .spacing(8)
+                .align_y(iced::Alignment::Center)
+                .into(),
+        };
+        let preview = self.app.document_preview(id, 64.0, 40.0);
+        let lead = if listed || self.inline_parts(id).is_empty() {
+            icara::RowLead::Document(preview)
+        } else {
+            icara::RowLead::Expandable {
+                preview,
+                expanded: self.parts_open(id),
+                on_toggle: explorer(ExplorerMessage::ToggleParts(id)),
+            }
+        };
+        let row = icara::file_row(icara::FileRow {
+            depth,
+            lead,
+            name,
+            meta,
+            selected: self.app.home.selected.as_ref() == Some(&item),
+            highlighted: false,
+            drop_target: false,
+            landing,
+            on_press: explorer(ExplorerMessage::Select(item.clone())),
+            on_double_click: explorer(ExplorerMessage::Activate(item.clone())),
+            on_right_press: Message::Home(HomeMessage::OpenMenu(MenuTarget::Item(item.clone()))),
+            on_tap: Some(explorer(ExplorerMessage::Tap(item.clone()))),
+            on_long_press: Some(Message::Home(HomeMessage::LongPress(MenuTarget::Item(
+                item.clone(),
+            )))),
+        });
+        let folder = self
+            .view
+            .open_document(id)
+            .and_then(|d| d.path().map(DocPath::parent))
+            .unwrap_or(FolderPath::Root);
+        drop_area(row, item, folder)
+    }
+}
+
+/// Names of the documents outside `doomed` that use one of them, by name.
+fn users_outside(view: &project::ProjectView, doomed: &[project::DocumentId]) -> Vec<String> {
+    let mut names: Vec<String> = doomed
+        .iter()
+        .filter_map(|id| view.open_document(*id))
+        .flat_map(|d| view.users(d.primary()))
+        .filter_map(|user| view.owner_of(user))
+        .filter(|owner| !doomed.contains(owner))
+        .filter_map(|owner| Some(view.open_document(owner)?.name().into_owned()))
+        .collect();
+    names.sort_by(|a, b| name_order(a, b));
+    names.dedup();
+    names
+}
+
+/// Reports a drag entering and leaving `row`, which drops into `folder`.
+fn drop_area(
+    row: iced::Element<'static, Message>,
+    item: Item,
+    folder: FolderPath,
+) -> iced::Element<'static, Message> {
+    iced::widget::mouse_area(row)
+        .on_enter(Message::Home(HomeMessage::DragEnter(item.clone(), folder)))
+        .on_exit(Message::Home(HomeMessage::DragExit(item)))
+        .into()
+}
+
+/// Meta text of a document row whose primary data is gone.
+const LOST_CONTENT: &str = "This document lost its content";
+
+/// Size of the kind glyph before a document's name.
+const KIND_GLYPH_SIZE: f32 = 16.0;
+
+/// The pencil before the name of a document that keeps an open draft.
+pub fn kept_mark(kept: bool) -> Option<iced::Element<'static, Message>> {
+    kept.then(|| icara::icon(icara::Icon::Draft, 14.0, icara::theme::INK))
+}
+
+/// `+ New document`, opening the menu of document kinds below it.
+fn new_document_button(folder: &FolderPath) -> iced::Element<'static, Message> {
+    let open = {
+        let folder = folder.clone();
+        move |at| {
+            Message::Home(HomeMessage::OpenMenuAt(
+                MenuTarget::NewDocument(folder.clone()),
+                at,
+            ))
+        }
+    };
+    icara::anchored(
+        icara::pill_button("+ New document", Some(open(iced::Point::ORIGIN))),
+        open,
+    )
+}
+
+/// The Delete panel centered over the page, asking `question`.
+pub fn delete_confirm<'a>(
+    question: String,
+    cancel: Message,
+    delete: Message,
+) -> iced::Element<'a, Message> {
+    let body = iced::widget::column![
+        iced::widget::text(question).size(icara::theme::TEXT_BODY),
+        iced::widget::row![
+            icara::pill_button("Cancel", Some(cancel)),
+            icara::pill_button("Delete", Some(delete)),
+        ]
+        .spacing(8),
+    ]
+    .spacing(12);
+    iced::widget::container(icara::shield(icara::panel("Delete", body).width(420)))
+        .center(iced::Length::Fill)
+        .into()
+}

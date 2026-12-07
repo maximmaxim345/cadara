@@ -1,18 +1,26 @@
 #pragma once
 #include "BRepBuilderAPI_MakeEdge.hxx"
 #include "BRepBuilderAPI_MakeFace.hxx"
+#include "BRepBuilderAPI_MakeShape.hxx"
 #include "BRepBuilderAPI_MakeVertex.hxx"
 #include "BRepBuilderAPI_MakeWire.hxx"
 #include "BRepBuilderAPI_Transform.hxx"
+#include "BRepFilletAPI_MakeChamfer.hxx"
 #include "BRepFilletAPI_MakeFillet.hxx"
 #include "BRepMesh_IncrementalMesh.hxx"
 #include "BRepOffsetAPI_MakeThickSolid.hxx"
 #include "BRepOffsetAPI_ThruSections.hxx"
 #include "BRepPrimAPI_MakePrism.hxx"
+#include "BRepOffsetAPI_MakePipe.hxx"
+#include "BRepPrimAPI_MakeRevol.hxx"
+#include "BRepTools_History.hxx"
 #include "BRep_Tool.hxx"
 #include "IMeshData_Status.hxx"
 #include "IMeshTools_Parameters.hxx"
+#include "ShapeUpgrade_UnifySameDomain.hxx"
 #include "TopExp_Explorer.hxx"
+#include "TopTools_MapOfShape.hxx"
+#include "TopTools_IndexedMapOfShape.hxx"
 #include "TopoDS.hxx"
 #include "TopoDS_Edge.hxx"
 #include "TopoDS_Vertex.hxx"
@@ -24,17 +32,22 @@ namespace occara::shape {
 // Forward declarations
 struct Vertex;
 struct FilletBuilder;
+struct ChamferBuilder;
 struct ShellBuilder;
 struct Shape;
 struct Edge;
 struct EdgeIterator;
 struct Face;
 struct FaceIterator;
+struct VertexIterator;
 struct Wire;
 struct WireBuilder;
 struct Loft;
 struct Compound;
 struct Mesh;
+struct ShapeList;
+struct ShapeOperation;
+struct MappedMesh;
 
 struct Vertex {
   TopoDS_Vertex vertex;
@@ -54,11 +67,22 @@ struct FilletBuilder {
   Shape build();
 };
 
+struct ChamferBuilder {
+  BRepFilletAPI_MakeChamfer make_chamfer;
+
+  ChamferBuilder clone() const;
+
+  void add_edge(Standard_Real distance, const Edge &edge);
+  Shape build();
+};
+
 struct ShellBuilder {
   TopoDS_Shape shape;
   TopTools_ListOfShape faces_to_remove = TopTools_ListOfShape();
   Standard_Real tolerance = 1.e-3;
   Standard_Real offset = 0.0;
+  // Kept after build() so history queries can run against it.
+  std::shared_ptr<BRepOffsetAPI_MakeThickSolid> maker;
 
   static ShellBuilder create(const Shape &shape);
   ShellBuilder clone() const;
@@ -86,18 +110,45 @@ struct Shape {
   TopoDS_Shape shape;
 
   Shape clone() const;
+  Shape deep_copy() const;
 
   FilletBuilder fillet() const;
+  ChamferBuilder chamfer() const;
   Shape fuse(const Shape &other) const;
   Shape subtract(const Shape &other) const;
   Shape intersect(const Shape &other) const;
   static Shape cylinder(const occara::geom::PlaneAxis &axis,
                         Standard_Real radius, Standard_Real height);
+  static Shape cone(const occara::geom::PlaneAxis &axis, Standard_Real radius1,
+                    Standard_Real radius2, Standard_Real height);
   Mesh mesh() const;
+  MappedMesh mesh_mapped(Standard_Real deflection) const;
   ShapeType shape_type() const;
   Standard_Boolean is_null() const;
   Standard_Boolean is_closed() const;
   Standard_Real mass() const;
+  bool bounding_box(double *out) const;
+  bool enclosing_box(double *out) const;
+  bool distance(const Shape &other, double *out) const;
+  ShapeList solids() const;
+  ShapeList children() const;
+
+  bool is_same(const Shape &other) const;
+  bool is_equal(const Shape &other) const;
+  // This shape without `other`, then `other` without this shape, cut from one
+  // intersection. Empty when either cut fails.
+  ShapeList differences(const Shape &other) const;
+  bool is_smooth_edge(const Edge &edge) const;
+  ShapeList smooth_edges() const;
+
+  static Shape from_face(const Face &face);
+  static Shape from_edge(const Edge &edge);
+  static Shape from_vertex(const Vertex &vertex);
+  // Downcasts are only valid after checking shape_type().
+  Face as_face() const;
+  Edge as_edge() const;
+  Wire as_wire() const;
+  Vertex as_vertex() const;
 };
 
 struct Edge {
@@ -107,12 +158,29 @@ struct Edge {
   Edge clone() const;
   static Edge from_2d_curve(const occara::geom::Curve2D &curve,
                             const occara::geom::Surface &surface);
+
+  geom::Point centroid() const;
+  Standard_Real length() const;
+  // Centroid then length in `out`, from one integration.
+  void centroid_and_length(double *out) const;
+  void endpoints(Vertex &first, Vertex &last) const;
+  bool is_line() const;
+  bool circle_axis(geom::Axis &axis) const;
+  bool circle_radius(Standard_Real &radius) const;
+  // Curve kind (0 other, 1 line, 2 circle) with its direction or axis and radius in `out`.
+  int32_t curve_type(double *out) const;
+  // `count` points evenly spaced in the curve's parameter, as x, y, z in `out`.
+  bool sample(double *out, size_t count) const;
 };
 
+// Iterators deduplicate with a seen-set: TopExp_Explorer visits shared
+// subshapes once per owner (a box edge borders two faces).
 struct EdgeIterator {
   std::shared_ptr<TopExp_Explorer> explorer;
+  std::shared_ptr<TopTools_MapOfShape> seen;
 
   static EdgeIterator create(const Shape &shape);
+  static EdgeIterator create_from_face(const Face &face);
   EdgeIterator clone() const;
 
   bool more() const;
@@ -126,16 +194,54 @@ struct Face {
 
   Shape extrude(const occara::geom::Vector &vector) const;
   geom::Surface surface() const;
+
+  geom::Point centroid() const;
+  Standard_Real area() const;
+  // Centroid then area in `out`, from one integration.
+  void centroid_and_area(double *out) const;
+  bool contains_point(const geom::Point &point) const;
+  bool is_reversed() const;
+  bool cylinder_radius(Standard_Real &radius) const;
+  // The axis of a cylindrical or conical face through the middle of the face's extent along it.
+  bool revolution_axis(geom::Axis &axis) const;
+  // The axis points at the face's ends along the axis, then 1 when its outward normal points away from the axis.
+  bool cylinder_span(double *out) const;
+  bool outer_wire(Wire &wire) const;
+  bool normal_at(const geom::Point &point, geom::Direction &normal) const;
+  // The ends of `edge` in the order the face's boundary runs through it, as
+  // start then end coordinates in `out`.
+  bool edge_ends(const Edge &edge, double *out) const;
+  // The direction the face's boundary runs along `edge` at its vertex `vertex`, in `out`.
+  bool edge_tangent(const Edge &edge, const Vertex &vertex, double *out) const;
+  // Whether the face lies on both sides of `edge`, like a cylinder along its seam.
+  bool is_seam(const Edge &edge) const;
+  // Surface kind (0 other, 1 plane, 2 cylinder, 3 cone, 4 sphere, 5 torus) with
+  // its outward normal or axis and radii or half angle in `out`.
+  int32_t surface_type(double *out) const;
+  // Whether the face lies on a B-spline or Bezier surface.
+  bool is_spline() const;
 };
 
 struct FaceIterator {
   std::shared_ptr<TopExp_Explorer> explorer;
+  std::shared_ptr<TopTools_MapOfShape> seen;
 
   static FaceIterator create(const Shape &shape);
   FaceIterator clone() const;
 
   bool more() const;
   Face next();
+};
+
+struct VertexIterator {
+  std::shared_ptr<TopExp_Explorer> explorer;
+  std::shared_ptr<TopTools_MapOfShape> seen;
+
+  static VertexIterator create(const Shape &shape);
+  VertexIterator clone() const;
+
+  bool more() const;
+  Vertex next();
 };
 
 struct Wire {
@@ -145,7 +251,6 @@ struct Wire {
   Wire clone() const;
 
   Wire transform(const occara::geom::Transformation &transformation) const;
-  Face face() const;
   void build_curves_3d();
 };
 
@@ -160,6 +265,7 @@ struct WireBuilder {
 
 struct Loft {
   BRepOffsetAPI_ThruSections loft;
+  int sections = 0;
 
   static Loft create_solid();
   Loft clone() const;
@@ -167,6 +273,8 @@ struct Loft {
   void add_wire(const Wire &wire);
   void ensure_wire_compatibility(Standard_Boolean check);
   Shape build();
+  Shape first_shape() const;
+  Shape last_shape() const;
 };
 
 struct Compound {
@@ -185,6 +293,75 @@ struct Compound {
   Shape build();
 };
 
+struct ShapeList {
+  std::vector<Shape> shapes;
+};
+
+// Wraps a BRepBuilderAPI_MakeShape so callers can query, per input subshape,
+// what it became. shape() throws when the algorithm did not finish.
+struct ShapeOperation {
+  std::unique_ptr<BRepBuilderAPI_MakeShape> maker;
+  // The subshapes of a copied shape, which `copied` maps without throwing.
+  std::shared_ptr<TopTools_IndexedMapOfShape> copied_subshapes;
+
+  static ShapeOperation fuse(const Shape &a, const Shape &b);
+  static ShapeOperation subtract(const Shape &a, const Shape &b);
+  static ShapeOperation intersect(const Shape &a, const Shape &b);
+  static ShapeOperation subtract_all(const Shape &a, const ShapeList &tools);
+  static ShapeOperation intersect_all(const Shape &a, const ShapeList &tools);
+  static ShapeOperation extrude(const Face &face,
+                                const occara::geom::Vector &vector);
+  static ShapeOperation revolve(const Face &face, const occara::geom::Axis &axis,
+                                Standard_Real angle);
+  static ShapeOperation pipe(const Face &profile, const Wire &spine);
+  // Transformed copy of the shape, with per-subshape history.
+  static ShapeOperation
+  transform(const Shape &shape, const occara::geom::Transformation &transformation);
+  // The shape moved by a rigid transformation, sharing its geometry and
+  // triangulation, with per-subshape history.
+  static ShapeOperation
+  moved(const Shape &shape, const occara::geom::Transformation &transformation);
+  // Copy of the shape with its own geometry and no triangulation.
+  static ShapeOperation copy(const Shape &shape);
+  // The copy of `sub`, a subshape of a copied shape, oriented like it.
+  // Null for other makers.
+  Shape copied(const Shape &sub) const;
+  // Pipe-only two-argument history: faces swept from a profile subshape
+  // along a spine subshape. Empty for other makers.
+  ShapeList generated_pipe(const Shape &spine_sub,
+                           const Shape &profile_sub) const;
+
+  Shape shape() const;
+  bool is_done() const;
+  // Caps of a prism, revolution or pipe, null Shape for other makers.
+  Shape first_shape() const;
+  Shape last_shape() const;
+};
+
+// A shape with neighboring faces and edges on one surface or curve merged.
+// create() throws when the merge gives no shape.
+struct SameDomainUnion {
+  TopoDS_Shape result;
+  Handle(BRepTools_History) history;
+
+  static SameDomainUnion create(const Shape &shape);
+
+  ShapeList modified(const Shape &sub) const;
+  ShapeList generated(const Shape &sub) const;
+  bool is_deleted(const Shape &sub) const;
+};
+
+// Throws StdFail_NotDone naming the algorithm and the errors it reported.
+[[noreturn]] void throw_not_done(const BRepBuilderAPI_MakeShape &maker);
+
+// The edge `maker` built, throwing why when it built none.
+Edge edge_of(BRepBuilderAPI_MakeEdge &maker);
+
+// History of a modeling algorithm, empty until the maker succeeded.
+ShapeList modified(const BRepBuilderAPI_MakeShape *maker, const Shape &sub);
+ShapeList generated(const BRepBuilderAPI_MakeShape *maker, const Shape &sub);
+bool is_deleted(const BRepBuilderAPI_MakeShape *maker, const Shape &sub);
+
 struct Mesh {
   // FIXME: This is quite inefficient but works while using autocxx.
   // Later we should solve this by manually creating a binding for this class
@@ -200,6 +377,18 @@ struct Mesh {
   size_t indices_at(size_t index) const { return indices[index]; }
 
   geom::Point vertices_at(size_t index) const { return vertices[index]; }
+};
+
+// Mesh with per-face triangle spans and per-edge polylines. Span order is
+// identical to FaceIterator/EdgeIterator order so callers can zip them.
+struct MappedMesh {
+  std::vector<double> vertices;    // x, y, z per vertex
+  std::vector<size_t> indices;     // triangle list into vertices
+  std::vector<size_t> face_starts; // per face: first index into `indices`
+  std::vector<size_t> face_counts; // per face: number of indices (multiple of 3)
+  std::vector<double> edge_points; // concatenated polyline points, x, y, z each
+  std::vector<size_t> edge_starts; // per edge: first point in edge_points
+  std::vector<size_t> edge_counts; // per edge: number of points
 };
 
 } // namespace occara::shape

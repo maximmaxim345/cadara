@@ -122,6 +122,10 @@ impl Module for TestModule {
     fn uuid() -> Uuid {
         Uuid::parse_str("5105ed71-f116-4fd1-b6df-8dc5f73ee73c").unwrap()
     }
+
+    fn version() -> u32 {
+        1
+    }
 }
 
 // This is a test of this test module, we do not mark it as a test here,

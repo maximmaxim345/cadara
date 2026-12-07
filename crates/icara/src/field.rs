@@ -1,0 +1,285 @@
+//! Labelled input rows of dialogs.
+
+use crate::theme::{
+    DANGER, DISABLED_INK, DISABLED_OUTLINE, INK, OUTLINE, PANEL, RADIUS_SM, RADIUS_XS,
+    TEXT_CAPTION, TEXT_SMALL,
+};
+use iced::widget::{column, container, row, text, text_input};
+use iced::{Background, Border, Element, Length};
+use std::borrow::Cow;
+
+/// The widest note a field's line keeps room for beside its box.
+const NOTE_ROOM: &str = "= -0000.00 mm";
+
+/// Whether a field keeps the line under its box for a note while none shows.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum NoteLine {
+    None,
+    Kept,
+    Loose,
+}
+
+/// A labelled numeric field with its unit inside the box, built with [`value_field`].
+pub struct ValueField<'a, Message> {
+    label: &'a str,
+    value: Cow<'a, str>,
+    unit: &'a str,
+    on_input: Option<Box<dyn Fn(String) -> Message + 'a>>,
+    on_submit: Option<Message>,
+    on_focus: Option<Message>,
+    on_blur: Option<Message>,
+    on_escape: Option<Message>,
+    error: Option<Cow<'a, str>>,
+    invalid: bool,
+    note: Option<Cow<'a, str>>,
+    note_line: NoteLine,
+    id: Option<iced::widget::Id>,
+    ready: bool,
+}
+
+/// A field for `value` in `unit` with its label on the left, disabled without `on_input`.
+#[must_use]
+pub fn value_field<'a, Message>(
+    label: &'a str,
+    value: impl Into<Cow<'a, str>>,
+    unit: &'a str,
+) -> ValueField<'a, Message> {
+    ValueField {
+        label,
+        value: value.into(),
+        unit,
+        on_input: None,
+        on_submit: None,
+        on_focus: None,
+        on_blur: None,
+        on_escape: None,
+        error: None,
+        invalid: false,
+        note: None,
+        note_line: NoteLine::None,
+        id: None,
+        ready: false,
+    }
+}
+
+impl<'a, Message> ValueField<'a, Message> {
+    #[must_use]
+    pub fn on_input(mut self, on_input: impl Fn(String) -> Message + 'a) -> Self {
+        self.on_input = Some(Box::new(on_input));
+        self
+    }
+
+    #[must_use]
+    pub fn on_submit(mut self, message: Message) -> Self {
+        self.on_submit = Some(message);
+        self
+    }
+
+    #[must_use]
+    pub fn on_focus(mut self, message: Message) -> Self {
+        self.on_focus = Some(message);
+        self
+    }
+
+    #[must_use]
+    pub fn on_blur(mut self, message: Message) -> Self {
+        self.on_blur = Some(message);
+        self
+    }
+
+    /// Sends `message` on Esc while the field is focused, before it lets go of the focus.
+    #[must_use]
+    pub fn on_escape(mut self, message: Message) -> Self {
+        self.on_escape = Some(message);
+        self
+    }
+
+    /// Outlines the field in [`ACCENT`](crate::theme::ACCENT) to show that typing goes into it.
+    #[must_use]
+    pub const fn ready(mut self, ready: bool) -> Self {
+        self.ready = ready;
+        self
+    }
+
+    /// Names the text input, so focus and selection operations can target it.
+    #[must_use]
+    pub fn id(mut self, id: iced::widget::Id) -> Self {
+        self.id = Some(id);
+        self
+    }
+
+    /// Outlines the field in [`DANGER`] with `hint` below it.
+    #[must_use]
+    pub fn error(mut self, hint: Option<impl Into<Cow<'a, str>>>) -> Self {
+        self.error = hint.map(Into::into);
+        self
+    }
+
+    /// Outlines the field in [`DANGER`] while `invalid`, for a dialog that names the problem elsewhere.
+    #[must_use]
+    pub const fn invalid(mut self, invalid: bool) -> Self {
+        self.invalid = invalid;
+        self
+    }
+
+    /// Shows `note` in muted ink left of the box where it fits, else under it on a line kept while empty, unless an error shows.
+    #[must_use]
+    pub fn note(mut self, note: Option<impl Into<Cow<'a, str>>>) -> Self {
+        self.note = note.map(Into::into);
+        if self.note_line == NoteLine::None {
+            self.note_line = NoteLine::Kept;
+        }
+        self
+    }
+
+    /// Keeps the line under the box for a note while none shows, on by default.
+    #[must_use]
+    pub const fn keep_note_line(mut self, keep: bool) -> Self {
+        self.note_line = if keep {
+            NoteLine::Kept
+        } else {
+            NoteLine::Loose
+        };
+        self
+    }
+}
+
+impl<'a, Message: Clone + 'a> From<ValueField<'a, Message>> for Element<'a, Message> {
+    fn from(field: ValueField<'a, Message>) -> Self {
+        let enabled = field.on_input.is_some();
+        let mut input = text_input("", &field.value)
+            .size(TEXT_SMALL)
+            .padding([
+                crate::density::padding(2.0, crate::density::line(TEXT_SMALL) + 2.0),
+                4.0,
+            ])
+            .width(Length::Fill)
+            .style(move |_theme, _status| text_input::Style {
+                background: Background::Color(iced::Color::TRANSPARENT),
+                border: Border::default(),
+                icon: INK,
+                placeholder: DISABLED_INK,
+                value: if enabled { INK } else { DISABLED_INK },
+                selection: crate::theme::ACCENT,
+            });
+        if let Some(on_input) = field.on_input {
+            input = input.on_input(on_input);
+        }
+        if let Some(id) = field.id {
+            input = input.id(id);
+        }
+        if let Some(message) = field.on_submit {
+            input = input.on_submit(message);
+        }
+        let invalid = field.error.is_some() || field.invalid;
+        let ready = field.ready && !invalid;
+        let boxed = container(
+            row![
+                crate::system_keyboard(
+                    crate::select_on_focus(input, field.on_focus, field.on_blur, field.on_escape),
+                    &field.value
+                ),
+                text(field.unit).size(TEXT_SMALL).color(DISABLED_INK)
+            ]
+            .spacing(2)
+            .align_y(iced::Alignment::Center),
+        )
+        .padding([1, 6])
+        .width(110)
+        .style(move |_theme| container::Style {
+            background: Some(Background::Color(PANEL)),
+            border: Border {
+                color: if invalid {
+                    DANGER
+                } else if ready {
+                    crate::theme::ACCENT
+                } else if enabled {
+                    OUTLINE
+                } else {
+                    DISABLED_OUTLINE
+                },
+                width: if invalid || ready { 1.5 } else { 1.0 },
+                radius: RADIUS_SM.into(),
+            },
+            ..container::Style::default()
+        });
+        let label_width = crate::text_width(field.label, TEXT_SMALL);
+        let reserve = if field.note_line == NoteLine::Kept && field.error.is_none() {
+            text::LineHeight::default()
+                .to_absolute(TEXT_CAPTION.into())
+                .0
+        } else {
+            0.0
+        };
+        let note = field.note.filter(|_| field.error.is_none());
+        let line = crate::note_line::note_line(
+            text(field.label)
+                .size(TEXT_SMALL)
+                .color(if enabled { INK } else { DISABLED_INK })
+                .width(Length::Fill)
+                .into(),
+            text(note.unwrap_or_default())
+                .size(TEXT_CAPTION)
+                .color(DISABLED_INK)
+                .into(),
+            boxed.into(),
+            label_width,
+            crate::text_width(NOTE_ROOM, TEXT_CAPTION),
+            reserve,
+        );
+        // One shape with or without the hint, so the input keeps its focus.
+        let below = field
+            .error
+            .map(|hint| text(hint).size(TEXT_CAPTION).color(DANGER));
+        crate::first_input::number(column![line].push(below).spacing(2))
+    }
+}
+
+/// One-line instruction under a dialog title, in [`ACCENT`](crate::theme::ACCENT) while blinking.
+pub fn prompt_line<'a>(prompt: impl text::IntoFragment<'a>, blink: bool) -> text::Text<'a> {
+    text(prompt)
+        .size(TEXT_SMALL)
+        .color(if blink { crate::theme::ACCENT } else { INK })
+}
+
+/// Side of a [`checkbox`] box.
+const CHECKBOX_SIZE: f32 = 14.0;
+
+/// A paper-theme checkbox with its label on the right.
+pub fn checkbox<'a, Message: 'a>(
+    label: impl text::IntoFragment<'a>,
+    checked: bool,
+    on_toggle: impl Fn(bool) -> Message + 'a,
+) -> Element<'a, Message> {
+    let checkbox = iced::widget::checkbox(checked)
+        .label(label)
+        .on_toggle(on_toggle)
+        .size(CHECKBOX_SIZE)
+        .text_size(TEXT_SMALL)
+        .style(|_theme, status| {
+            use iced::widget::checkbox::Status;
+            let (checked, hovered) = match status {
+                Status::Active { is_checked } | Status::Disabled { is_checked } => {
+                    (is_checked, false)
+                }
+                Status::Hovered { is_checked } => (is_checked, true),
+            };
+            iced::widget::checkbox::Style {
+                background: Background::Color(if checked {
+                    crate::theme::ACTIVE_FILL
+                } else if hovered {
+                    crate::theme::HOVER_FILL
+                } else {
+                    PANEL
+                }),
+                icon_color: INK,
+                border: Border {
+                    color: OUTLINE,
+                    width: 1.2,
+                    radius: RADIUS_XS.into(),
+                },
+                text_color: Some(INK),
+            }
+        });
+    crate::first_input::input(checkbox)
+}

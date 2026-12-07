@@ -1,4 +1,5 @@
 use crate::{
+    attachment::{Attachment, AttachmentId, AttachmentStore},
     data::{DataId, DataView},
     document::{Document, DocumentId, DocumentView, PlannedDocument},
     module_data::{ErasedData, ModuleId},
@@ -7,7 +8,7 @@ use crate::{
 };
 use module::Module;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::fmt::Debug;
 
 /// A read-only snapshot of a [`crate::Project`] at a specific point in time.
@@ -23,6 +24,13 @@ pub struct ProjectView {
     pub(crate) data: HashMap<DataId, ErasedData>,
     /// A map of all documents found in this project
     pub(crate) documents: HashMap<DocumentId, Document>,
+    /// Folders created explicitly, also when empty.
+    pub(crate) folders: BTreeSet<Path>,
+    #[serde(skip)]
+    pub(crate) attachments: AttachmentStore,
+    /// Reference functions of the registry this view was created with.
+    #[serde(skip)]
+    pub(crate) references: crate::references::ReferenceFns,
     /// Unique identifier to associate a project with its views and [`ChangeBuilder`]s
     #[serde(skip)]
     pub(crate) uuid: uuid::Uuid,
@@ -58,17 +66,28 @@ impl ProjectView {
         })
     }
 
-    /// Plans the creation of a new empty document.
+    /// Iterates read only views of every document in the project.
+    pub fn documents(&self) -> impl Iterator<Item = DocumentView<'_>> + '_ {
+        self.documents.iter().map(|(id, document)| DocumentView {
+            id: *id,
+            project: self,
+            document,
+            uuid: self.uuid,
+        })
+    }
+
+    /// Plans the creation of a new document with an empty primary data of module `M`,
+    /// which sets the document's kind.
     ///
     /// This will not modify the [`crate::Project`], just record this change to `cb`.
     ///
     /// # Returns
-    /// The unique identifier of the document recorded to `cb`.
+    /// The planned document, holding the ids of the document and its primary data.
     ///
     /// # Panics
     /// If a [`ChangeBuilder`] of a different [`crate::Project`] was passed.
     #[must_use]
-    pub fn create_document<'a, 'b>(
+    pub fn create_document<'a, 'b, M: Module>(
         &'a self,
         cb: &'b mut ChangeBuilder,
         path: Path,
@@ -78,14 +97,41 @@ impl ProjectView {
             "ChangeBuilder must stem from the same project"
         );
         let id = DocumentId::new_v4();
-
+        let primary = DataId::new_v4();
+        let module = ModuleId::from_module::<M>();
         cb.changes
-            .push(PendingChange::Change(Change::CreateDocument { id, path }));
+            .push(PendingChange::Change(Change::CreateDocument {
+                id,
+                path,
+                primary,
+            }));
+        cb.changes.push(PendingChange::Change(Change::CreateData {
+            id: primary,
+            module,
+            owner: Some(id),
+        }));
         PlannedDocument {
             id,
+            primary,
+            primary_module: module,
             project: self,
             cb,
         }
+    }
+
+    /// The module of the data `data`, `None` when the view has no such data.
+    #[must_use]
+    pub fn module_of(&self, data: DataId) -> Option<ModuleId> {
+        self.data.get(&data).map(|d| d.module)
+    }
+
+    /// The document holding the data `data`, `None` when no document does.
+    #[must_use]
+    pub fn owner_of(&self, data: DataId) -> Option<DocumentId> {
+        self.documents
+            .iter()
+            .find(|(_, document)| document.data.contains(&data))
+            .map(|(id, _)| *id)
     }
 
     /// Plans the creation of a new empty data section with type `M`.
@@ -110,6 +156,11 @@ impl ProjectView {
             owner: None,
         }));
         id
+    }
+
+    #[must_use]
+    pub fn attachment(&self, id: AttachmentId) -> Option<&std::sync::Arc<Attachment>> {
+        self.attachments.get(&id)
     }
 
     /// Opens a read only [`DataView`].

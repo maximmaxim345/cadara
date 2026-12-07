@@ -1,13 +1,15 @@
 use crate::{
-    module_data::ModuleId, ChangeBuilder, DataId, DataView, DocumentId, DocumentView, Path,
-    PlannedData, PlannedDocument, ProjectSource, ProjectView,
+    attachment::{Attachment, AttachmentId},
+    module_data::ModuleId,
+    ChangeBuilder, DataId, DataView, DocumentId, DocumentView, Path, PlannedData, PlannedDocument,
+    ProjectSource, ProjectView,
 };
 use module::{DataSection, Module};
 use std::sync::{Arc, Mutex};
 use uuid::Uuid;
 
 /// Represents specific events related to accessing project data.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 enum AccessEvent {
     OpenDocument(DocumentId),
     OpenDataById(DataId),
@@ -18,6 +20,10 @@ enum AccessEvent {
     AccessPesistentUser(DataId),
     AccessShared(DataId),
     AccessSession(DataId),
+    Attachment(AttachmentId),
+    Owner(DataId),
+    /// A result that stands in for one still being made, which no view keeps valid.
+    Unsettled,
 }
 
 /// A log of read accesses on a [`TrackedProjectView`] for caching purposes.
@@ -52,7 +58,7 @@ impl AccessRecorder {
 /// An immutable record of read accesses performed on a [`TrackedProjectView`].
 ///
 /// This is used to determine if a cached result derived from that view is still valid.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct CacheValidator(Vec<AccessEvent>);
 
 impl CacheValidator {
@@ -198,6 +204,19 @@ impl CacheValidator {
                         }
                     }
                 }
+                AccessEvent::Attachment(id) => {
+                    if old_view.attachments.contains_key(id)
+                        != new_view.attachments.contains_key(id)
+                    {
+                        return false;
+                    }
+                }
+                AccessEvent::Owner(id) => {
+                    if old_view.owner_of(*id) != new_view.owner_of(*id) {
+                        return false;
+                    }
+                }
+                AccessEvent::Unsettled => return false,
             }
         }
 
@@ -246,6 +265,18 @@ impl TrackedProjectView {
         (Self(pv, accesses.clone()), accesses)
     }
 
+    /// Marks what was read through this view as standing in for a result
+    /// still being made, so a cache built on its reads holds for no view.
+    pub fn mark_unsettled(&self) {
+        self.1.track(AccessEvent::Unsettled);
+    }
+
+    /// The wrapped view. Reads through it are not recorded.
+    #[must_use]
+    pub const fn untracked(&self) -> &Arc<ProjectView> {
+        &self.0
+    }
+
     /// Opens a read only [`TrackedDocumentView`].
     ///
     /// # Arguments
@@ -261,22 +292,49 @@ impl TrackedProjectView {
             .map(|d| TrackedDocumentView(d, self.1.clone()))
     }
 
-    /// Plans the creation of a new empty document.
+    /// Plans the creation of a new document with an empty primary data of module `M`.
     ///
     /// This will not modify the [`crate::Project`], just record this change to `cb`.
     ///
     /// # Returns
-    /// The unique identifier of the document recorded to `cb`.
+    /// The planned document, holding the ids of the document and its primary data.
     ///
     /// # Panics
     /// If a [`ChangeBuilder`] of a different [`crate::Project`] was passed.
     #[must_use]
-    pub fn create_document<'b, 'c>(
+    pub fn create_document<'b, 'c, M: Module>(
         &'b self,
         cb: &'c mut ChangeBuilder,
         path: Path,
     ) -> PlannedDocument<'b, 'c> {
-        self.0.create_document(cb, path)
+        self.0.create_document::<M>(cb, path)
+    }
+
+    /// The module of the data `data`, recording the access.
+    #[must_use]
+    pub fn module_of(&self, data: DataId) -> Option<ModuleId> {
+        self.1.track(AccessEvent::OpenDataById(data));
+        self.0.module_of(data)
+    }
+
+    /// The document holding the data `data`, recording the access.
+    #[must_use]
+    pub fn owner_of(&self, data: DataId) -> Option<DocumentId> {
+        self.1.track(AccessEvent::Owner(data));
+        self.0.owner_of(data)
+    }
+
+    /// The data `data` reads directly, recording the access to its persistent data.
+    #[must_use]
+    pub fn references(&self, data: DataId) -> Vec<DataId> {
+        self.1.track(AccessEvent::AccessPesistent(data));
+        self.0.references(data)
+    }
+
+    /// Like [`ProjectView::reaches`], recording the persistent data of every data it reads.
+    #[must_use]
+    pub fn reaches(&self, from: DataId, to: DataId) -> bool {
+        crate::references::reaches(from, to, |data| self.references(data))
     }
 
     /// Plans the creation of a new empty data section with type `M`.
@@ -291,6 +349,13 @@ impl TrackedProjectView {
     /// If a [`ChangeBuilder`] of a different [`crate::Project`] was passed.
     pub fn create_data<M: Module>(&self, cb: &mut ChangeBuilder) -> DataId {
         self.0.create_data::<M>(cb)
+    }
+
+    /// Reads an attachment, recording whether this view holds it.
+    #[must_use]
+    pub fn attachment(&self, id: AttachmentId) -> Option<&Arc<Attachment>> {
+        self.1.track(AccessEvent::Attachment(id));
+        self.0.attachment(id)
     }
 
     /// Opens a read only [`TrackedDataView`].
@@ -346,6 +411,19 @@ impl From<TrackedDocumentView<'_>> for DocumentId {
 }
 
 impl TrackedDocumentView<'_> {
+    /// The data whose module is this document's kind.
+    #[must_use]
+    pub const fn primary(&self) -> DataId {
+        self.0.primary()
+    }
+
+    /// The module of the primary data, recording the access to that data.
+    #[must_use]
+    pub fn kind(&self) -> Option<ModuleId> {
+        self.1.track(AccessEvent::OpenDataById(self.0.primary()));
+        self.0.kind()
+    }
+
     /// Opens a read only [`TrackedDataView`] to data contained in this document.
     ///
     /// # Arguments

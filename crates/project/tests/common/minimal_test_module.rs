@@ -35,6 +35,10 @@ impl Module for MinimalTestModule {
     fn uuid() -> Uuid {
         Uuid::parse_str("fbf7651c-6152-4068-8df5-15e41052a8f1").unwrap()
     }
+
+    fn version() -> u32 {
+        1
+    }
 }
 
 // This is a test of this test module, we do not mark it as a test here,

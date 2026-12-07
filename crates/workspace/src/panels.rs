@@ -1,0 +1,176 @@
+//! What a workspace shows inside the shell's document page.
+
+use iced::Element;
+use std::hash::Hasher;
+
+/// The workspace's layers of the document page, around the shell's header and title box.
+pub struct Panels<'a, M> {
+    /// Drawn on the viewport, under the header and the panels.
+    pub annotations: Vec<Element<'a, M>>,
+    /// Centered on the viewport while the data is empty.
+    pub empty_state: Option<Element<'a, M>>,
+    /// Under the shell's title box in the left column. When they don't fit,
+    /// the first keeps a share of the column and the others scroll.
+    pub side: Vec<Element<'a, M>>,
+    /// The last side panel folded to its title row, shown in its place while the panels don't fit.
+    pub side_folded: Option<Element<'a, M>>,
+    /// The controls under the view cube, which the shell's drawer covers.
+    pub view_controls: Option<Element<'a, M>>,
+    /// The open dialog, which the shell places beside the panels or as a sheet.
+    pub dialog: Option<Dialog<'a, M>>,
+    /// Above the panels, each placed by the workspace and kept in its slot while hidden.
+    pub overlays: Vec<Element<'a, M>>,
+    /// Entries the title box menu shows after Rename.
+    pub title_menu: Vec<icara::MenuItem<M>>,
+    /// The suggestion bar at the bottom of the viewport, none while `None`.
+    pub bar: Option<SuggestionBar<M>>,
+    /// The tools the shell shows in a strip on the suggestion bar where the window has no toolbar.
+    pub strip: Vec<icara::Tool<M>>,
+    /// A short notice the shell floats above the suggestion bar.
+    pub notice: Option<String>,
+}
+
+/// A dialog of a workspace and how the shell tells it the size it got.
+pub struct Dialog<'a, M> {
+    pub content: icara::Dialog<'a, M>,
+    /// Changes whenever another dialog shows, so the shell measures it anew.
+    pub key: u64,
+    /// The message for the dialog's size, `None` when the workspace doesn't need it.
+    pub resized: Option<Box<dyn Fn(iced::Size) -> M + 'a>>,
+}
+
+impl<'a, M: 'a> Dialog<'a, M> {
+    /// `content` measured again whenever `key` changes, sending `resized` of its size.
+    #[must_use]
+    pub fn measured(
+        content: icara::Dialog<'a, M>,
+        key: &impl std::hash::Hash,
+        resized: impl Fn(iced::Size) -> M + 'a,
+    ) -> Self {
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        key.hash(&mut hasher);
+        Self {
+            content,
+            key: hasher.finish(),
+            resized: Some(Box::new(resized)),
+        }
+    }
+
+    #[must_use]
+    pub const fn unmeasured(content: icara::Dialog<'a, M>) -> Self {
+        Self {
+            content,
+            key: 0,
+            resized: None,
+        }
+    }
+
+    /// The same dialog sending `f` of its messages.
+    pub fn map<B: 'a>(self, f: impl Fn(M) -> B + Clone + 'a) -> Dialog<'a, B> {
+        let resized = self.resized.map(|resized| {
+            let f = f.clone();
+            Box::new(move |size| f(resized(size))) as Box<dyn Fn(iced::Size) -> B + 'a>
+        });
+        Dialog {
+            content: self.content.map(f),
+            key: self.key,
+            resized,
+        }
+    }
+}
+
+/// What the suggestion bar shows.
+#[derive(Debug, Clone)]
+pub struct SuggestionBar<M> {
+    /// The name of the selection, or of the armed tool.
+    pub label: String,
+    /// Under the label: the armed tool's prompt or the state of what is shown.
+    pub detail: Option<String>,
+    /// Every action that fits, in order. The bar shows the first ones it has room for.
+    pub suggestions: Vec<Suggestion<M>>,
+    /// Ends the armed tool, shown as the first tile.
+    pub done: Option<M>,
+    /// The armed tool's picks in pick order.
+    pub picks: Vec<icara::suggestion_bar::PickChip>,
+    /// A drag runs, so the bar greys and takes no presses.
+    pub busy: bool,
+}
+
+impl<M> SuggestionBar<M> {
+    /// The same bar sending `f` of its messages.
+    pub fn map<B>(self, f: impl Fn(M) -> B) -> SuggestionBar<B> {
+        SuggestionBar {
+            label: self.label,
+            detail: self.detail,
+            done: self.done.map(&f),
+            picks: self.picks,
+            suggestions: self
+                .suggestions
+                .into_iter()
+                .map(|suggestion| suggestion.map(&f))
+                .collect(),
+            busy: self.busy,
+        }
+    }
+}
+
+/// One action of the suggestion bar.
+#[derive(Debug, Clone)]
+pub struct Suggestion<M> {
+    pub label: String,
+    pub icon: icara::Icon,
+    /// `None` greys the tile, keeping the place of an action the selection can't take now.
+    pub message: Option<M>,
+}
+
+impl<M> Suggestion<M> {
+    /// The same suggestion sending `f` of its message.
+    pub fn map<B>(self, f: impl Fn(M) -> B) -> Suggestion<B> {
+        Suggestion {
+            label: self.label,
+            icon: self.icon,
+            message: self.message.map(f),
+        }
+    }
+}
+
+/// The shell's history group as the workspace sees it.
+#[derive(Debug, Clone)]
+pub struct History<M> {
+    /// Caption of the group, like "Document" or "Sketch".
+    pub label: &'static str,
+    pub can_undo: bool,
+    pub can_redo: bool,
+    /// Why Undo is greyed out, shown on hover instead of its shortcut.
+    pub undo_tip: Option<&'static str>,
+    /// Why Redo is greyed out, shown on hover instead of its shortcut.
+    pub redo_tip: Option<&'static str>,
+    /// What Undo takes back, named in its tip.
+    pub undo_name: Option<String>,
+    /// What Redo brings back, named in its tip.
+    pub redo_name: Option<String>,
+    /// What the group's Export button sends, no button while `None`.
+    pub export: Option<M>,
+    /// Why Export is greyed out, shown on hover.
+    pub export_tip: Option<&'static str>,
+    /// Ends the open sketch, shown as `Finish` before Undo where Undo and Redo float, none while `None`.
+    pub finish: Option<M>,
+}
+
+impl<M> History<M> {
+    /// The same group sending `f` of the Export message.
+    pub fn map<B>(self, f: impl Fn(M) -> B) -> History<B> {
+        History {
+            label: self.label,
+            can_undo: self.can_undo,
+            can_redo: self.can_redo,
+            undo_tip: self.undo_tip,
+            redo_tip: self.redo_tip,
+            undo_name: self.undo_name,
+            redo_name: self.redo_name,
+            export: self.export.map(&f),
+            export_tip: self.export_tip,
+            finish: self.finish.map(f),
+        }
+    }
+}

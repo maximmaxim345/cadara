@@ -1,7 +1,7 @@
 mod common;
 
 use common::*;
-use project::{ChangeBuilder, ModuleRegistry, Project};
+use project::{ChangeBuilder, DataId, DocumentId, ModuleRegistry, Project};
 
 /// Build a project with one document, one MinimalTestModule data, and apply a
 /// sequence of integer-setting transactions to its persistent data, with the
@@ -14,7 +14,7 @@ fn run_sequence(seq: &[i32]) -> i32 {
 
     let mut cb = ChangeBuilder::from(&project);
     let view = project.create_view(&reg).unwrap();
-    let doc = *view.create_document(&mut cb, "/d".try_into().unwrap());
+    let doc = *view.create_document::<MinimalTestModule>(&mut cb, "/d".try_into().unwrap());
     project.apply_changes(cb, &reg).unwrap();
 
     let mut cb = ChangeBuilder::from(&project);
@@ -65,15 +65,15 @@ fn trace_three_undos_after_branchy_history() {
 }
 
 #[test]
-fn trace_redo_after_new_edit_brings_back_undone() {
-    // [x6, Undo, x7, Redo] -> active {x6, x7}; LWW winner by lamport is x7.
-    assert_eq!(run_sequence(&[6, 0, 7, -1]), 7);
+fn trace_new_edit_after_undo_clears_redo() {
+    // [x6, x7, Undo, x8, Redo, Undo] -> Redo is a no-op, active {x6}.
+    assert_eq!(run_sequence(&[6, 7, 0, 8, -1, 0]), 6);
 }
 
 #[test]
 fn trace_undo_after_redo_targets_max_active() {
-    // [x6, Undo, x7, Redo, Undo] -> active {x6}; state [x6].
-    assert_eq!(run_sequence(&[6, 0, 7, -1, 0]), 6);
+    // [x6, x7, Undo, Redo, Undo] -> active {x6}; state [x6].
+    assert_eq!(run_sequence(&[6, 7, 0, -1, 0]), 6);
 }
 
 #[test]
@@ -85,4 +85,250 @@ fn undo_on_empty_active_is_noop() {
 #[test]
 fn redo_on_empty_buffer_is_noop() {
     assert_eq!(run_sequence(&[5, -1]), 5);
+}
+
+#[test]
+fn appended_builders_undo_as_one_unit() {
+    let mut reg = ModuleRegistry::new();
+    reg.register::<MinimalTestModule>();
+
+    let mut project = Project::new();
+
+    let mut cb = ChangeBuilder::from(&project);
+    let view = project.create_view(&reg).unwrap();
+    let doc = *view.create_document::<MinimalTestModule>(&mut cb, "/d".try_into().unwrap());
+    project.apply_changes(cb, &reg).unwrap();
+
+    let mut cb = ChangeBuilder::from(&project);
+    let view = project.create_view(&reg).unwrap();
+    let data_id = *view
+        .open_document(doc)
+        .unwrap()
+        .create_data::<MinimalTestModule>(&mut cb);
+    project.apply_changes(cb, &reg).unwrap();
+
+    project.reset_session();
+
+    let mut cb = ChangeBuilder::from(&project);
+    let view = project.create_view(&reg).unwrap();
+    view.open_data_by_id::<MinimalTestModule>(data_id)
+        .unwrap()
+        .apply_persistent(6, &mut cb);
+    project.apply_changes(cb, &reg).unwrap();
+
+    let mut cb1 = ChangeBuilder::from(&project);
+    let mut cb2 = ChangeBuilder::from(&project);
+    let view = project.create_view(&reg).unwrap();
+    let data = view.open_data_by_id::<MinimalTestModule>(data_id).unwrap();
+    data.apply_persistent(7, &mut cb1);
+    data.apply_persistent(8, &mut cb2);
+    cb1.append(cb2).unwrap();
+    project.apply_changes(cb1, &reg).unwrap();
+
+    let view = project.create_view(&reg).unwrap();
+    let num = view
+        .open_data_by_id::<MinimalTestModule>(data_id)
+        .unwrap()
+        .persistent
+        .num;
+    assert_eq!(num, 8);
+
+    // One undo reverts both appended changes, back to the pre-append state.
+    project.undo();
+    let view = project.create_view(&reg).unwrap();
+    let num = view
+        .open_data_by_id::<MinimalTestModule>(data_id)
+        .unwrap()
+        .persistent
+        .num;
+    assert_eq!(num, 6);
+}
+
+/// One document holding two `MinimalTestModule` data, created at project level.
+fn two_data(reg: &ModuleRegistry) -> (Project, DocumentId, [DataId; 2]) {
+    let mut project = Project::new();
+    let mut cb = ChangeBuilder::from(&project);
+    let view = project.create_view(reg).unwrap();
+    let mut doc = view.create_document::<MinimalTestModule>(&mut cb, "/d".try_into().unwrap());
+    let data = [doc.primary, *doc.create_data::<MinimalTestModule>()];
+    let doc = doc.id;
+    project.apply_changes(cb, reg).unwrap();
+    (project, doc, data)
+}
+
+fn set_in(project: &mut Project, reg: &ModuleRegistry, data: DataId, n: i32) {
+    let mut cb = ChangeBuilder::from(&*project);
+    let view = project.create_view(reg).unwrap();
+    view.open_data_by_id::<MinimalTestModule>(data)
+        .unwrap()
+        .apply_persistent(n, &mut cb);
+    project.apply_changes_in(cb, data, reg).unwrap();
+}
+
+fn num(project: &Project, reg: &ModuleRegistry, data: DataId) -> i32 {
+    project
+        .create_view(reg)
+        .unwrap()
+        .open_data_by_id::<MinimalTestModule>(data)
+        .unwrap()
+        .persistent
+        .num
+}
+
+#[test]
+fn undo_in_data_skips_newer_edits_of_other_data_in_its_document() {
+    let mut reg = ModuleRegistry::new();
+    reg.register::<MinimalTestModule>();
+    let (mut project, _, [a, b]) = two_data(&reg);
+    set_in(&mut project, &reg, a, 1);
+    set_in(&mut project, &reg, b, 2);
+
+    project.undo_in(a);
+
+    assert_eq!(num(&project, &reg, a), 0);
+    assert_eq!(num(&project, &reg, b), 2);
+}
+
+#[test]
+fn undo_in_data_keeps_project_level_changes() {
+    let mut reg = ModuleRegistry::new();
+    reg.register::<MinimalTestModule>();
+    let (mut project, doc, [a, _]) = two_data(&reg);
+    let mut cb = ChangeBuilder::from(&project);
+    let view = project.create_view(&reg).unwrap();
+    view.open_document(doc).unwrap().rename(&mut cb, "renamed");
+    project.apply_changes(cb, &reg).unwrap();
+
+    project.undo_in(a);
+
+    let view = project.create_view(&reg).unwrap();
+    assert_eq!(view.open_document(doc).unwrap().name(), "renamed");
+}
+
+#[test]
+fn redo_in_data_restores_only_its_own_undo() {
+    let mut reg = ModuleRegistry::new();
+    reg.register::<MinimalTestModule>();
+    let (mut project, _, [a, b]) = two_data(&reg);
+    set_in(&mut project, &reg, a, 1);
+    set_in(&mut project, &reg, b, 2);
+    project.undo_in(a);
+    project.undo_in(b);
+
+    project.redo_in(a);
+
+    assert_eq!(num(&project, &reg, a), 1);
+    assert_eq!(num(&project, &reg, b), 0);
+}
+
+#[test]
+fn undo_at_project_level_skips_newer_data_edits() {
+    let mut reg = ModuleRegistry::new();
+    reg.register::<MinimalTestModule>();
+    let (mut project, doc, [a, _]) = two_data(&reg);
+    let mut cb = ChangeBuilder::from(&project);
+    let view = project.create_view(&reg).unwrap();
+    view.open_document(doc).unwrap().rename(&mut cb, "renamed");
+    project.apply_changes(cb, &reg).unwrap();
+    set_in(&mut project, &reg, a, 1);
+
+    project.undo();
+
+    let view = project.create_view(&reg).unwrap();
+    assert_eq!(view.open_document(doc).unwrap().name(), "d");
+    assert_eq!(num(&project, &reg, a), 1);
+}
+
+#[test]
+fn user_state_neither_takes_undo_nor_clears_redo() {
+    let mut reg = ModuleRegistry::new();
+    reg.register::<MinimalTestModule>();
+    let mut project = Project::new();
+    let mut cb = ChangeBuilder::from(&project);
+    let view = project.create_view(&reg).unwrap();
+    let data_id = *view
+        .create_document::<MinimalTestModule>(&mut cb, "/d".try_into().unwrap())
+        .primary_data::<MinimalTestModule>();
+    project.apply_changes(cb, &reg).unwrap();
+    project.reset_session();
+    let apply = |project: &mut Project, user: bool, value: i32| {
+        let mut cb = ChangeBuilder::from(&*project);
+        let view = project.create_view(&reg).unwrap();
+        let data = view.open_data_by_id::<MinimalTestModule>(data_id).unwrap();
+        if user {
+            data.apply_persistent_user(value, &mut cb);
+            project.apply_user_state(cb, &reg).unwrap();
+        } else {
+            data.apply_persistent(value, &mut cb);
+            project.apply_changes(cb, &reg).unwrap();
+        }
+    };
+    let nums = |project: &Project| {
+        let view = project.create_view(&reg).unwrap();
+        let data = view.open_data_by_id::<MinimalTestModule>(data_id).unwrap();
+        (data.persistent.num, data.persistent_user.num)
+    };
+
+    apply(&mut project, false, 7);
+    project.undo();
+    apply(&mut project, true, 5);
+    project.redo();
+    assert_eq!(nums(&project), (7, 5));
+    project.undo();
+    assert_eq!(nums(&project), (0, 5));
+}
+
+#[test]
+fn can_redo_in_follows_the_redo_buffer_of_its_data() {
+    let mut reg = ModuleRegistry::new();
+    reg.register::<MinimalTestModule>();
+    let (mut project, _, [a, b]) = two_data(&reg);
+    set_in(&mut project, &reg, a, 1);
+    set_in(&mut project, &reg, b, 2);
+    assert!(!project.can_redo_in(a));
+
+    project.undo_in(a);
+    assert!(project.can_redo_in(a));
+    assert!(!project.can_redo_in(b));
+
+    set_in(&mut project, &reg, a, 3);
+    assert!(!project.can_redo_in(a));
+}
+
+#[test]
+fn can_undo_in_follows_the_live_changes_of_its_data() {
+    let mut reg = ModuleRegistry::new();
+    reg.register::<MinimalTestModule>();
+    let (mut project, _, [a, b]) = two_data(&reg);
+    assert!(!project.can_undo_in(a));
+
+    set_in(&mut project, &reg, a, 1);
+    assert!(project.can_undo_in(a));
+    assert!(!project.can_undo_in(b));
+
+    project.undo_in(a);
+    assert!(!project.can_undo_in(a));
+}
+
+#[test]
+fn history_changes_in_data_are_those_its_undo_and_redo_reach() {
+    let mut reg = ModuleRegistry::new();
+    reg.register::<MinimalTestModule>();
+    let (mut project, _, [a, b]) = two_data(&reg);
+    set_in(&mut project, &reg, a, 1);
+    set_in(&mut project, &reg, a, 2);
+    set_in(&mut project, &reg, a, 3);
+    set_in(&mut project, &reg, b, 4);
+    project.undo_in(a);
+
+    let args = |redo| -> Vec<i32> {
+        project
+            .history_changes_in(a, redo)
+            .iter()
+            .filter_map(|c| c.transaction::<MinimalTestModule>())
+            .map(|(_, n)| *n)
+            .collect()
+    };
+    assert_eq!(args(false), [2]);
+    assert_eq!(args(true), [3]);
 }

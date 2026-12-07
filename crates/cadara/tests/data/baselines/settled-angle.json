@@ -1,0 +1,23 @@
+{
+  "assemblies": [],
+  "parts": [
+    {
+      "data": "b8b5ec32-b29d-421c-b15d-360b70dc8894",
+      "name": "Untitled 1 0",
+      "steps": [
+        {
+          "bodies": 0,
+          "bounds": null,
+          "edges": 0,
+          "error": null,
+          "faces": 0,
+          "name": "Sketch 1",
+          "solids": 0,
+          "vertices": 0,
+          "volume": 0.0,
+          "warnings": []
+        }
+      ]
+    }
+  ]
+}

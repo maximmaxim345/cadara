@@ -1,0 +1,19 @@
+[package]
+name = "icara"
+description = "Widget library and design language for the CADara user interface."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+categories.workspace = true
+keywords.workspace = true
+publish = false
+
+[dependencies]
+iced.workspace = true
+
+[build-dependencies]
+i_overlay.workspace = true
+kurbo.workspace = true

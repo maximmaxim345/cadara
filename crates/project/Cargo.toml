@@ -21,6 +21,8 @@ dyn-clone.workspace = true
 paste.workspace = true
 thiserror.workspace = true
 log.workspace = true
+blake3.workspace = true
+flate2.workspace = true
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 js-sys.workspace = true

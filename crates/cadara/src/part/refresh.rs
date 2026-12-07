@@ -1,0 +1,268 @@
+//! Work after every message: drains viewport gestures and syncs the viewport with the part.
+
+use crate::part::design_panel::StepMessage;
+use crate::part::parts_panel::PanelMessage;
+use crate::part::selection::PickField;
+use crate::part::sketch_patterns::PatternField;
+use crate::part::{Cx, Message, PartWorkspace, ViewCx};
+use modeling_module::body::PartId;
+use modeling_module::operation::sketch::{OwnedShape, Sketch, SketchChange, SketchEntity};
+use modeling_module::operation::sketch_edit;
+use modeling_module::session_data::{SessionChange, SketchTool};
+use modeling_workspace::viewport::state::ModelingViewportState;
+use uuid::Uuid;
+use workspace::Read;
+
+impl PartWorkspace {
+    /// Opens the step a double tap on the view asked for, like a double click on its tree row.
+    fn open_double_tapped(&mut self, cx: &mut Cx<'_>) -> iced::Task<Message> {
+        let id = cx
+            .viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.open_step.take())
+            .flatten();
+        id.map_or_else(iced::Task::none, |id| {
+            self.update_tree(cx, &StepMessage::EditStep(id))
+        })
+    }
+
+    /// Opens the dialog of the polygon, fillet or pattern a double tap in sketch mode asked for.
+    fn open_tapped_shape(&mut self, cx: &mut Cx<'_>) {
+        let shape = cx
+            .viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.open_shape.take())
+            .flatten();
+        match shape {
+            Some(OwnedShape::Polygon(id)) => Self::edit_polygon(cx, id),
+            Some(OwnedShape::Fillet(id)) => self.edit_fillet(cx, id),
+            Some(OwnedShape::Pattern(id)) => self.edit_pattern(cx, id),
+            None => {}
+        }
+    }
+
+    /// Selects the Parts row of the body the pick list chose.
+    fn select_picked_body(&mut self, cx: &mut Cx<'_>) {
+        let face = cx
+            .viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.body_picked.take())
+            .flatten();
+        if let Some(body) = face.and_then(|face| Self::body_of(&cx.read(), &face)) {
+            self.update_panels(cx, PanelMessage::SelectPart(PartId::Body(body)));
+        }
+    }
+
+    /// Drops a lock whose tool ended, then hands a tool that is `done` back to Select unless it is locked.
+    fn hand_back_tool(&mut self, cx: &mut Cx<'_>, done: bool) {
+        let armed = Self::session(&cx.read()).active_tool;
+        self.locked_tool = self.locked_tool.filter(|tool| *tool == armed);
+        if done && self.locked_tool.is_none() {
+            Self::commit_session(cx, SessionChange::SetTool(SketchTool::Select));
+        }
+    }
+
+    /// Names in a notice the user constraints and dimensions `changes` drop while Trim is armed.
+    fn name_trimmed(&mut self, cx: &Cx<'_>, sketch_id: Uuid, changes: &[SketchChange]) {
+        if Self::session(&cx.read()).active_tool != SketchTool::Trim {
+            return;
+        }
+        let Some((_, sketch)) = Self::active_sketch(&cx.read()).filter(|(id, _)| *id == sketch_id)
+        else {
+            return;
+        };
+        let dropped = sketch_edit::dropped(&sketch, changes);
+        self.name_removed(cx, sketch_id, &sketch, dropped, "Trim");
+    }
+
+    /// Names in a notice constraints `removed` of `sketch` as gone: "Trim removed Distance 12 mm".
+    pub(crate) fn name_removed(
+        &mut self,
+        cx: &Cx<'_>,
+        sketch_id: Uuid,
+        sketch: &Sketch,
+        removed: Vec<Uuid>,
+        what: &str,
+    ) {
+        let mut names: Vec<String> = removed
+            .into_iter()
+            .map(|id| Self::conflict_name(&cx.read(), sketch_id, sketch, id))
+            .collect();
+        let Some(last) = names.pop() else {
+            return;
+        };
+        let names = if names.is_empty() {
+            last
+        } else {
+            format!("{} and {last}", names.join(", "))
+        };
+        self.notify(format!("{what} removed {names}"));
+    }
+
+    /// Drains pending viewport gestures into one committed batch, then hands the part's state to the viewport.
+    #[allow(clippy::too_many_lines)]
+    pub(crate) fn catch_up(&mut self, cx: &mut Cx<'_>) -> iced::Task<Message> {
+        // Drain sketch transactions produced by viewport gestures and commit
+        // them through the normal change pipeline. One batch = one
+        // ChangeBuilder = one undo step.
+        let (drained, tool_done) = cx
+            .viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                s.pick_list_offered = true;
+                (
+                    std::mem::take(&mut s.pending_changes),
+                    std::mem::take(&mut s.tool_done),
+                )
+            })
+            .unwrap_or_default();
+        let mut touched: Vec<Uuid> = drained.iter().map(|(id, _)| *id).collect();
+        touched.dedup();
+        for sketch_id in touched {
+            let mut changes: Vec<SketchChange> = drained
+                .iter()
+                .filter(|(id, _)| *id == sketch_id)
+                .map(|(_, change)| change.clone())
+                .collect();
+            let added: Vec<Uuid> = changes.iter().filter_map(drawn_curve).collect();
+            if self.construction_armed && !added.is_empty() {
+                self.construction_armed = false;
+                changes.extend(added.into_iter().map(|id| SketchChange::SetConstruction {
+                    id,
+                    construction: true,
+                }));
+            }
+            self.name_trimmed(cx, sketch_id, &changes);
+            Self::edit_sketch(cx, sketch_id, changes);
+        }
+        self.sync_draw_size(&cx.read());
+        self.apply_constraint_picks(cx);
+        self.expire_notices();
+        self.apply_projections(cx);
+        self.apply_pattern_picks(cx);
+        self.apply_fillet_picks(cx);
+        let clicks = cx
+            .viewport
+            .state
+            .plugin_state::<ModelingViewportState>()
+            .map_or(0, |s| s.sketch_clicks);
+        let clicked = clicks != self.seen_sketch_clicks;
+        if clicked {
+            self.seen_sketch_clicks = clicks;
+            self.selected_constraint = None;
+        }
+        self.open_tapped_shape(cx);
+        self.catch_up_polygons(cx, &drained, clicked);
+        self.sync_ruler_edit(cx, clicked);
+        let mut placement = self.apply_dimension_placement(cx);
+        let pill_clicked = cx
+            .viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.dimension_clicked.take())
+            .flatten();
+        if let Some(id) = pill_clicked {
+            placement = iced::Task::batch([placement, self.edit_dimension(cx, id)]);
+        }
+        placement = iced::Task::batch([placement, self.open_double_tapped(cx)]);
+        self.select_picked_body(cx);
+        self.hand_back_tool(cx, tool_done);
+        let (slice, snap_off) = (cx.shared.sketch_slice, cx.shared.snap_off);
+        cx.viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                s.sketch_slice = slice;
+                s.snap_off = snap_off;
+            });
+        let covered =
+            self.selected_step.is_some() || Self::session(&cx.read()).active_sketch.is_some();
+        let units = Self::units(&cx.read());
+        let cache = &self.cache;
+        self.analysis
+            .sync_sections::<modeling_module::ModelingModule, _>(
+                cx,
+                covered,
+                units,
+                |view, data| cache.built_ready(view, data),
+            );
+        self.sync_origin_planes(&cx.read());
+        self.apply_plane_pick(cx);
+        self.apply_axis_pick(cx);
+        self.apply_manipulator_moves(cx);
+        self.apply_value_drags(cx);
+        self.sync_value_box(&cx.read());
+        cx.viewport.update(cx.view.clone());
+        self.cache.retain(cx.view);
+        self.settle_landed(cx);
+        self.sync_field(cx);
+        self.sync_preview(&cx.read());
+        Self::sync_shown_axis(&cx.read());
+        Self::sync_hole_guides(&cx.read());
+        Self::sync_dimension_widths(&cx.read());
+        self.sync_ruler_pill(&cx.read());
+        self.sync_calibration(&cx.read());
+        Self::sync_manipulator(&cx.read());
+        self.sync_handle_offer(&cx.read());
+        Self::sync_preview_guard(cx);
+        self.restore_document(cx);
+        self.sync_dialog_frame(cx);
+        self.request_typed_fit(&cx.read());
+        self.analysis.sync_measure(cx.viewport);
+        self.sync_single_pick(&cx.read());
+        self.sync_pattern_highlight(&cx.read());
+        self.sync_fillet_highlight(&cx.read());
+        Self::sync_picked_image(&cx.read());
+        placement
+    }
+
+    /// Tells the view whether the active field takes one pick, so a drag in it draws no box.
+    fn sync_single_pick(&self, cx: &ViewCx<'_>) {
+        let single = (Self::pattern_draft(cx).is_some()
+            && self
+                .pattern_field
+                .is_some_and(|f| f != PatternField::Curves))
+            || self.active_field.is_some_and(PickField::takes_one);
+        if cx
+            .viewport
+            .state
+            .plugin_state::<ModelingViewportState>()
+            .is_some_and(|s| s.single_pick != single)
+        {
+            cx.viewport
+                .state
+                .with_plugin_state_mut(|s: &mut ModelingViewportState| s.single_pick = single);
+        }
+    }
+
+    /// Once the model landed, drops the picks it lost and keeps the sizes of
+    /// the finished step, unless the step failed there.
+    fn settle_landed(&mut self, cx: &mut Cx<'_>) {
+        if self.cache.building(cx.data) {
+            return;
+        }
+        if self.recheck_picks {
+            self.drop_vanished_picks(&cx.read());
+        }
+        let Some((step, operation)) = self.sizes_to_remember.take() else {
+            return;
+        };
+        let failed = self
+            .cache
+            .shown_ready(cx.view, cx.data)
+            .is_none_or(|shown| shown.model().errors.iter().any(|e| e.step == step));
+        if !failed {
+            cx.shared.last_sizes.remember(&operation);
+        }
+    }
+}
+
+/// The curve `change` draws, `None` for changes adding none and for projections.
+const fn drawn_curve(change: &SketchChange) -> Option<Uuid> {
+    match change {
+        SketchChange::AddEntity {
+            entity: SketchEntity::Projected { .. },
+            ..
+        } => None,
+        SketchChange::AddEntity { id, .. } => Some(*id),
+        _ => None,
+    }
+}

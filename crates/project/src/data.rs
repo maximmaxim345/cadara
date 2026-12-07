@@ -23,6 +23,11 @@ impl DataId {
     pub(crate) fn new_v4() -> Self {
         Self(Uuid::new_v4())
     }
+
+    #[must_use]
+    pub const fn uuid(self) -> Uuid {
+        self.0
+    }
 }
 
 impl fmt::Display for DataId {
@@ -223,6 +228,51 @@ impl<M: Module> DataView<'_, M> {
             }));
     }
 
+    /// Plans moving this data section into a new document at `path`, as its primary data.
+    ///
+    /// The new document and the move land in one log entry, so they undo together.
+    /// This will not modify the [`crate::Project`], just record this change to `cb`.
+    ///
+    /// # Errors
+    /// [`MoveDataError::Primary`] when this data is the primary data of its document,
+    /// [`MoveDataError::NameTaken`] when a document or folder already sits at `path`.
+    ///
+    /// # Panics
+    /// If a [`ChangeBuilder`] of a different [`crate::Project`] was passed.
+    pub fn move_to_new_document(
+        &self,
+        cb: &mut ChangeBuilder,
+        path: crate::Path,
+    ) -> Result<crate::DocumentId, MoveDataError> {
+        assert!(
+            cb.is_same_source_as(self),
+            "ChangeBuilder must stem from the same project"
+        );
+        let is_primary = self
+            .project
+            .owner_of(self.id)
+            .and_then(|owner| self.project.open_document(owner))
+            .is_some_and(|owner| owner.primary() == self.id);
+        if is_primary {
+            return Err(MoveDataError::Primary);
+        }
+        if self.project.path_taken(&path) {
+            return Err(MoveDataError::NameTaken);
+        }
+        let id = crate::DocumentId::new_v4();
+        cb.changes
+            .push(PendingChange::Change(Change::CreateDocument {
+                id,
+                path,
+                primary: self.id,
+            }));
+        cb.changes.push(PendingChange::Change(Change::MoveData {
+            id: self.id,
+            new_owner: Some(id),
+        }));
+        Ok(id)
+    }
+
     /// Plans to make this data section an orphan (not owned by any document).
     ///
     /// This will not modify the [`crate::Project`], just record this change to `cb`.
@@ -240,6 +290,15 @@ impl<M: Module> DataView<'_, M> {
             new_owner: None,
         }));
     }
+}
+
+/// Error of [`DataView::move_to_new_document`].
+#[derive(Debug, thiserror::Error)]
+pub enum MoveDataError {
+    #[error("The primary data of a document can't move to another document.")]
+    Primary,
+    #[error("A document or folder with this name already exists here.")]
+    NameTaken,
 }
 
 /// Pending version of [`DataView`] that does not yet exist in the [`ProjectView`].

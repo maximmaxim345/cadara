@@ -13,7 +13,7 @@ use serde::de::{DeserializeSeed, Visitor};
 use serde::{Deserialize, Deserializer, Serialize};
 use std::any::Any;
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fmt::Debug;
 use std::marker::PhantomData;
 use thiserror::Error;
@@ -28,6 +28,7 @@ pub struct ModuleId(Uuid);
 
 impl ModuleId {
     /// Create a [`ModuleId`] from a [`Module`].
+    #[must_use]
     pub fn from_module<M: Module>() -> Self {
         Self(M::uuid())
     }
@@ -46,7 +47,7 @@ impl fmt::Display for ModuleId {
 /// - Dynamic wrapper types with safe downcasting capabilities
 /// - Clone functionality for dynamic types
 ///
-/// Using [`serde::Deserialize`] only works when inside a [`crate::Project`] and using [`crate::ProjectDeserializer`]
+/// Using [`serde::Deserialize`] only works inside [`crate::Project::from_bytes`]
 /// since [`MODULE_REGISTRY`] is accessed.
 ///
 /// # Arguments
@@ -231,30 +232,21 @@ macro_rules! define_type_erased {
                         }
 
                         #[inline]
-                        fn visit_seq<V>(self, mut _seq: V) -> Result<[<Erased $d>], V::Error>
-                        where
-                            V: serde::de::SeqAccess<'de>,
-                        {
-                            // let uuid = seq
-                            //     .next_element()?
-                            //     .ok_or_else(|| serde::de::Error::invalid_length(0, &self))?;
-                            // let model = seq
-                            //     // .next_element_seed(ModuleSeed {
-                            //     //     registry: self.registry,
-                            //     // })?
-                            //     .next_element()?
-                            //     .ok_or_else(|| serde::de::Error::invalid_length(1, &self))?;
-                            // Ok(ErasedDataModel { uuid, model })
-                            todo!("sequential deserialization is not supported yet")
-                        }
-
-                        #[inline]
                         fn visit_map<V>(self, mut map: V) -> Result<[<Erased $d>], V::Error>
                         where
                             V: serde::de::MapAccess<'de>,
                         {
                             let mut module = None;
                             let mut data = None;
+                            // A migrated body is a `serde_json::Value`, whose maps sort `data` before `module`.
+                            let mut early_data = None;
+                            let deserialize_fn = |module: ModuleId| {
+                                self.registry
+                                    .0
+                                    .get(&module)
+                                    .map(|entry| entry.$reg_entry)
+                                    .ok_or_else(|| serde::de::Error::custom("module not found in registry"))
+                            };
                             while let Some(key) = map.next_key()? {
                                 match key {
                                     ModuleField::Module => {
@@ -264,27 +256,31 @@ macro_rules! define_type_erased {
                                         module = Some(map.next_value::<ModuleId>()?);
                                     }
                                     ModuleField::Data => {
-                                        if data.is_some() {
+                                        if data.is_some() || early_data.is_some() {
                                             return Err(serde::de::Error::duplicate_field("data"));
                                         }
-                                        let module = module.ok_or_else(|| {
-                                            serde::de::Error::custom("module must precede data")
-                                        })?;
-                                        let d = self.registry.0.get(&module).ok_or_else(|| {
-                                            serde::de::Error::custom("module not found in registry")
-                                        })?.$reg_entry;
-
-                                        data = Some(map.next_value_seed(ErasedDeserializeSeed(d))?);
+                                        match module {
+                                            Some(module) => {
+                                                let d = deserialize_fn(module)?;
+                                                data = Some(map.next_value_seed(ErasedDeserializeSeed(d))?);
+                                            }
+                                            None => early_data = Some(map.next_value::<serde_json::Value>()?),
+                                        }
                                     }
                                     ModuleField::Ignore => {
                                         let _: serde::de::IgnoredAny = map.next_value()?;
                                     }
                                 }
                             }
-                            Ok([<Erased $d>] {
-                                module: module.ok_or_else(|| serde::de::Error::missing_field("module"))?,
-                                data: data.ok_or_else(|| serde::de::Error::missing_field("data"))?,
-                            })
+                            let module = module.ok_or_else(|| serde::de::Error::missing_field("module"))?;
+                            let data = match (data, early_data) {
+                                (Some(data), _) => data,
+                                (None, Some(value)) => ErasedDeserializeSeed(deserialize_fn(module)?)
+                                    .deserialize(value)
+                                    .map_err(serde::de::Error::custom)?,
+                                (None, None) => return Err(serde::de::Error::missing_field("data")),
+                            };
+                            Ok([<Erased $d>] { module, data })
                         }
                     }
 
@@ -425,6 +421,10 @@ pub enum ModuleRegistryError {
 /// This is effectively a v-table for runtime polymorphism.
 #[derive(Clone, Debug)]
 pub struct ModuleRegistryEntry {
+    pub(crate) version: u32,
+    pub(crate) migrate_args: MigrateFn,
+    pub(crate) migrate_user_args: MigrateFn,
+    pub(crate) migrate_draft: MigrateFn,
     pub(crate) deserialize_data: ErasedDeserializeFn<Box<dyn DataTrait>>,
     pub(crate) deserialize_transaction_args: ErasedDeserializeFn<Box<dyn DataTransactionArgsTrait>>,
     pub(crate) deserialize_user_transaction_args:
@@ -463,6 +463,8 @@ pub struct ModuleRegistryEntry {
         &mut ErasedSharedData,
         &ErasedSharedDataTransactionArgs,
     ) -> Result<(), ModuleRegistryError>,
+    /// The data the persistent data reads, `None` for modules registered without references.
+    pub(crate) references: Option<crate::references::ReferencesFn>,
 }
 
 thread_local! {
@@ -481,13 +483,77 @@ thread_local! {
     pub static MODULE_REGISTRY: RefCell<Option<*const ModuleRegistry>> = const { RefCell::new(None) };
 }
 
+/// One step of a [`Module`] migration, like [`Module::migrate_args`].
+pub type MigrateFn = fn(u32, &mut serde_json::Value);
+
 /// A registry containing all supported modules necessary for working with a [`crate::Project`].
 ///
 /// By default, the [`ModuleRegistry`] is empty. You must first register [`Module`]s with [`ModuleRegistry::register`].
 #[derive(Clone, Debug, Default)]
 pub struct ModuleRegistry(pub(crate) HashMap<ModuleId, ModuleRegistryEntry>);
 
+/// Version of each module a saved body uses.
+pub type ModuleVersions = BTreeMap<ModuleId, u32>;
+
+/// Error of [`ModuleRegistry::check_versions`].
+#[derive(Debug, Error)]
+pub enum VersionError {
+    #[error("This project was saved by a newer CADara. Update CADara to open it.")]
+    Newer(ModuleId),
+    #[error("The project uses a module this version does not know.")]
+    Unknown(ModuleId),
+}
+
 impl ModuleRegistry {
+    #[must_use]
+    pub fn version(&self, module: ModuleId) -> Option<u32> {
+        self.0.get(&module).map(|entry| entry.version)
+    }
+
+    /// Checks that every module of a saved body is registered at its version or a newer one.
+    ///
+    /// # Errors
+    /// Returns [`VersionError`] for the first module that is unknown or newer than the registered one.
+    pub fn check_versions(&self, modules: &ModuleVersions) -> Result<(), VersionError> {
+        for (&module, &saved) in modules {
+            match self.version(module) {
+                None => return Err(VersionError::Unknown(module)),
+                Some(known) if saved > known => return Err(VersionError::Newer(module)),
+                Some(_) => {}
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether every module of a saved body is registered at the version it was saved in.
+    pub(crate) fn is_current(&self, modules: &ModuleVersions) -> bool {
+        modules
+            .iter()
+            .all(|(&module, &saved)| self.version(module) == Some(saved))
+    }
+
+    /// Upgrades `value` of `module`, saved at version `from`, to the registered version, one step at a time.
+    pub(crate) fn migrate(
+        &self,
+        module: ModuleId,
+        from: u32,
+        step: impl Fn(&ModuleRegistryEntry) -> MigrateFn,
+        value: &mut serde_json::Value,
+    ) {
+        let Some(entry) = self.0.get(&module) else {
+            return;
+        };
+        let step = step(entry);
+        for version in from..entry.version {
+            step(version, value);
+        }
+    }
+
+    /// Upgrades a kept draft of `module`, saved at version `from`, to the registered version.
+    pub fn migrate_draft(&self, module: ModuleId, from: u32, draft: &mut serde_json::Value) {
+        self.migrate(module, from, |entry| entry.migrate_draft, draft);
+    }
+
     /// Create a new, empty [`ModuleRegistry`].
     ///
     /// Use [`ModuleRegistry::register`] to add [`Module`]s to it.
@@ -505,9 +571,17 @@ impl ModuleRegistry {
     {
         // TODO: these are a lot of functions, replace_session_data and replace_shared_data should
         // probably be replaced with a better system
+        let references = self
+            .0
+            .get(&ModuleId::from_module::<M>())
+            .and_then(|entry| entry.references);
         self.0.insert(
             ModuleId::from_module::<M>(),
             ModuleRegistryEntry {
+                version: M::version(),
+                migrate_args: M::migrate_args,
+                migrate_user_args: M::migrate_user_args,
+                migrate_draft: M::migrate_draft,
                 deserialize_data: |d| Ok(Box::new(erased_serde::deserialize::<Data<M>>(d)?)),
                 deserialize_transaction_args: |d| {
                     Ok(Box::new(
@@ -607,6 +681,7 @@ impl ModuleRegistry {
                     DataSection::apply(&mut data.0, args.0.clone());
                     Ok(())
                 },
+                references,
             },
         );
     }

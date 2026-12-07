@@ -372,6 +372,13 @@ fn node_impl(args: TokenStream, input: TokenStream) -> TokenStream {
         }
     }
 
+    // A single `Background<T>` output computes in the background and gives its port the type `T`.
+    let background = match output_args.as_mut_slice() {
+        [output] => background_inner(&output.base_type).map(|inner| output.base_type = inner),
+        _ => None,
+    }
+    .is_some();
+
     let inputs_type_definitions: Vec<_> = input_args
         .iter()
         .map(|a| {
@@ -458,6 +465,12 @@ fn node_impl(args: TokenStream, input: TokenStream) -> TokenStream {
 
     let run_result_to_boxed = match handle_output_ports.len() {
         0 => quote!(),
+        1 if background => {
+            let output_type = output_args[0].cache_policy.into_ts();
+            quote!(::computegraph::NodeOutput::Background(res.into_job(
+                |value| #output_type(::std::boxed::Box::new(value))
+            )))
+        }
         1 => {
             let output_type = output_args[0].cache_policy.into_ts();
             quote!(#output_type(::std::boxed::Box::new(
@@ -536,4 +549,22 @@ fn node_impl(args: TokenStream, input: TokenStream) -> TokenStream {
         }
     }
     .into()
+}
+
+/// The `T` of a `Background<T>` type.
+fn background_inner(ty: &Type) -> Option<Type> {
+    let Type::Path(path) = ty else {
+        return None;
+    };
+    let segment = path.path.segments.last()?;
+    if segment.ident != "Background" {
+        return None;
+    }
+    let syn::PathArguments::AngleBracketed(arguments) = &segment.arguments else {
+        return None;
+    };
+    match arguments.args.iter().collect::<Vec<_>>().as_slice() {
+        [syn::GenericArgument::Type(inner)] => Some(inner.clone()),
+        _ => None,
+    }
 }

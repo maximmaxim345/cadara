@@ -43,6 +43,12 @@ impl Project {
             }
         }
 
+        for (id, attachment) in other.attachments() {
+            if !self.attachments.contains_key(&id) {
+                std::sync::Arc::make_mut(&mut self.attachments).insert(id, attachment.clone());
+            }
+        }
+
         if let Some(m) = other.log.iter().map(|e| e.lamport).max() {
             self.lamport_clock = self.lamport_clock.max(m + 1);
         }
@@ -51,7 +57,7 @@ impl Project {
 }
 
 fn check_entry_modules(entry: &LogEntry, reg: &ModuleRegistry) -> Result<(), MergeError> {
-    if let LogPayload::Changes(changes) = &entry.payload {
+    if let LogPayload::Changes(changes) | LogPayload::UserState(changes) = &entry.payload {
         for c in changes {
             match c {
                 Change::CreateData { module, .. } if !reg.0.contains_key(module) => {

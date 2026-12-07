@@ -2,9 +2,8 @@
 <html lang="en" style="height: 100%">
 <head>
   <meta charset="utf-8" content="text/html; charset=utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>CADara</title>
-  <base href="/" />
   <script type="importmap">
     {
       "imports": {
@@ -14,12 +13,72 @@
   </script>
 </head>
   <body style="height: 100%; margin: 0">
+    <div id="loading" style="position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; padding: 24px; box-sizing: border-box; text-align: center; background: #efeeeb; color: #6b6b6b; font: 17px/1.5 system-ui, sans-serif">Loading CADara</div>
 
+    <script>
+      const loading = document.getElementById("loading");
+      new MutationObserver(function (_, observer) {
+        if (document.querySelector("canvas")) {
+          loading.remove();
+          observer.disconnect();
+        }
+      }).observe(document.body, { childList: true, subtree: true });
+      let failed = false;
+      function fail() {
+        failed = true;
+        loading.textContent = "CADara could not start. Reload the page to try again, or open it in another browser.";
+      }
+      // Capturing also catches a script that fails to load, whose error event doesn't bubble.
+      window.addEventListener("error", fail, true);
+      window.addEventListener("unhandledrejection", fail);
+      // The line still goes once the app draws, so a slow connection only reads it early.
+      setTimeout(function () {
+        if (!failed) {
+          loading.textContent = "CADara is taking long to start. Check the connection and reload the page, or open it in another browser.";
+        }
+      }, 120000);
+      function unsupported(runs) {
+        loading.remove();
+        const page = document.createElement("div");
+        page.style.cssText = "position: fixed; inset: 0; z-index: 2147483647; overflow: auto; background: #efeeeb; color: #141414; font: 17px/1.5 system-ui, sans-serif; display: flex; align-items: center; justify-content: center; padding: 24px; box-sizing: border-box";
+        const text = document.createElement("div");
+        text.style.maxWidth = "34em";
+        const title = document.createElement("h1");
+        title.style.cssText = "font: 600 28px/1.25 Georgia, serif; margin: 0 0 12px";
+        title.textContent = runs ? "CADara can't draw in this browser" : "CADara needs a newer browser";
+        const why = document.createElement("p");
+        why.textContent = runs
+          ? "This browser has 3D graphics (WebGL 2 and WebGPU) turned off or unavailable. Turning on hardware acceleration in its settings may help."
+          : "This browser is too old to run CADara.";
+        const versions = document.createElement("p");
+        versions.textContent = "CADara runs in Chrome or Edge 137, Firefox 131 and Safari 18.4 (iOS and iPadOS 18.4 on iPhone and iPad) or newer.";
+        text.appendChild(title);
+        text.appendChild(why);
+        text.appendChild(versions);
+        page.appendChild(text);
+        document.body.appendChild(page);
+        return false;
+      }
+      // A function body using try_table validates only where WebAssembly exception handling with exnref runs.
+      const exnref = new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 4, 1, 96, 0, 0, 3, 2, 1, 0, 10, 8, 1, 6, 0, 31, 64, 0, 11, 11]);
+      const runs = typeof WebAssembly === "object" && WebAssembly.validate(exnref);
+      const webgl2 = !!document.createElement("canvas").getContext("webgl2");
+      const adapter = runs && !webgl2 && navigator.gpu
+        ? navigator.gpu.requestAdapter().catch(function () { return null; })
+        : Promise.resolve(null);
+      window.cadaraSupported = !runs
+        ? Promise.resolve(unsupported(false))
+        : adapter.then(function (found) { return webgl2 || !!found || unsupported(true); });
+    </script>
     <script type="module">
       import init from "./pkg/cadara_lib.js";
 
+      globalThis.cadaraGlue = new URL("./pkg/cadara_lib.js", document.baseURI).href;
+
       (async () => {
-        await init();
+        if (await window.cadaraSupported) {
+          await init();
+        }
       })();
     </script>
   </body>

@@ -1,0 +1,144 @@
+use assembly_module::assembly::{Assembly, AssemblyTransaction, InstanceChange};
+use assembly_module::session::{
+    AssemblyDraft, AssemblySession, DraftItem, DraftOrigin, SessionChange,
+};
+use module::DataSection;
+use uuid::Uuid;
+
+mod common;
+use common::{assembly_of, at, data_id, instance};
+
+const LEG: u128 = 1;
+
+fn moved(x: f64) -> AssemblyTransaction {
+    AssemblyTransaction::EditInstance {
+        id: Uuid::from_u128(LEG),
+        change: InstanceChange::SetPlacement(at(x)),
+    }
+}
+
+/// An assembly with one instance, and a session editing that instance in a Move draft.
+fn move_draft() -> (Assembly, AssemblySession) {
+    let assembly = assembly_of(data_id(), &[(LEG, 0.0, true)]);
+    let mut session = AssemblySession::default();
+    session.apply(SessionChange::OpenDraft(AssemblyDraft {
+        item: DraftItem::Instance(assembly.instances()[0].clone()),
+        origin: DraftOrigin::Edit { edits: vec![] },
+        preview: true,
+        history: vec![],
+        redo: vec![],
+    }));
+    (assembly, session)
+}
+
+fn draft(session: &AssemblySession) -> &AssemblyDraft {
+    session.draft.as_ref().expect("the draft is open")
+}
+
+#[test]
+fn a_new_draft_accepts_as_one_added_instance() {
+    let source = data_id();
+    let assembly = assembly_of(source, &[(2, 0.0, true)]);
+    let new = instance(LEG, source, 4.0, false);
+    let draft = AssemblyDraft {
+        item: DraftItem::Instance(new.clone()),
+        origin: DraftOrigin::New,
+        preview: true,
+        history: vec![],
+        redo: vec![],
+    };
+    assert_eq!(
+        draft.accept(&assembly),
+        [AssemblyTransaction::AddInstance(new)]
+    );
+}
+
+#[test]
+fn a_drag_stores_only_its_last_placement() {
+    let (assembly, mut session) = move_draft();
+    for x in [1.0, 2.0, 3.0] {
+        session.apply(SessionChange::EditDraft(moved(x)));
+    }
+    assert_eq!(draft(&session).accept(&assembly), [moved(3.0)]);
+}
+
+#[test]
+fn moving_back_to_where_it_was_stores_nothing() {
+    let (assembly, mut session) = move_draft();
+    session.apply(SessionChange::EditDraft(moved(5.0)));
+    session.apply(SessionChange::EditDraft(moved(0.0)));
+    assert!(draft(&session).accept(&assembly).is_empty());
+}
+
+#[test]
+fn rebasing_keeps_a_concurrent_change_of_another_field() {
+    let (mut assembly, mut session) = move_draft();
+    session.apply(SessionChange::EditDraft(moved(5.0)));
+    assembly.apply(AssemblyTransaction::EditInstance {
+        id: Uuid::from_u128(LEG),
+        change: InstanceChange::SetGrounded(false),
+    });
+    let (rebased, kept) = draft(&session).clone().rebased(&assembly);
+    assert!(kept);
+    let DraftItem::Instance(instance) = rebased.item else {
+        panic!("the draft holds an instance");
+    };
+    assert_eq!(instance.placement, at(5.0));
+    assert!(!instance.grounded);
+}
+
+#[test]
+fn an_edit_draft_of_a_removed_instance_becomes_a_new_one() {
+    let (mut assembly, session) = move_draft();
+    assembly.apply(AssemblyTransaction::RemoveInstance(Uuid::from_u128(LEG)));
+    let (rebased, kept) = draft(&session).clone().rebased(&assembly);
+    assert!(!kept);
+    assert!(matches!(
+        rebased.accept(&assembly).as_slice(),
+        [AssemblyTransaction::AddInstance(_)]
+    ));
+}
+
+#[test]
+fn undo_in_a_draft_restores_the_item_and_its_edits() {
+    let (assembly, mut session) = move_draft();
+    session.apply(SessionChange::EditDraft(moved(1.0)));
+    session.apply(SessionChange::CheckpointDraft);
+    session.apply(SessionChange::EditDraft(moved(2.0)));
+    session.apply(SessionChange::UndoDraft);
+    assert_eq!(draft(&session).accept(&assembly), [moved(1.0)]);
+    session.apply(SessionChange::RedoDraft);
+    assert_eq!(draft(&session).accept(&assembly), [moved(2.0)]);
+}
+
+#[test]
+fn an_edit_draft_replaces_its_instance_in_place() {
+    let source = data_id();
+    let assembly = assembly_of(source, &[(LEG, 0.0, true), (2, 3.0, false)]);
+    let mut edited = assembly.instances()[0].clone();
+    edited.placement = at(7.0);
+    let draft = AssemblyDraft {
+        item: DraftItem::Instance(edited.clone()),
+        origin: DraftOrigin::Edit { edits: vec![] },
+        preview: true,
+        history: vec![],
+        redo: vec![],
+    };
+    let (mut instances, mut joints) = (assembly.instances().to_vec(), vec![]);
+    draft.splice_into(&mut instances, &mut joints);
+    assert_eq!(instances, [edited, assembly.instances()[1].clone()]);
+}
+
+#[test]
+fn a_draft_without_preview_leaves_the_assembly_as_committed() {
+    let draft = AssemblyDraft {
+        item: DraftItem::Instance(instance(LEG, data_id(), 0.0, false)),
+        origin: DraftOrigin::New,
+        preview: false,
+        history: vec![],
+        redo: vec![],
+    };
+    let (mut instances, mut joints) = (vec![], vec![]);
+    draft.splice_into(&mut instances, &mut joints);
+    assert!(instances.is_empty());
+}

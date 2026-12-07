@@ -1,0 +1,84 @@
+{
+  "assemblies": [],
+  "parts": [
+    {
+      "data": "0fba8025-14cf-4833-9a38-aa6882d94ce9",
+      "name": "Untitled 1 0",
+      "steps": [
+        {
+          "bodies": 0,
+          "bounds": null,
+          "edges": 0,
+          "error": null,
+          "faces": 0,
+          "name": "Sketch 1",
+          "solids": 0,
+          "vertices": 0,
+          "volume": 0.0,
+          "warnings": []
+        },
+        {
+          "bodies": 2,
+          "bounds": [
+            -78.68621826171875,
+            16.249988555908203,
+            0.0,
+            5.500020980834961,
+            51.2499885559082,
+            20.0
+          ],
+          "edges": 30,
+          "error": null,
+          "faces": 14,
+          "name": "Extrude 1",
+          "solids": 2,
+          "vertices": 20,
+          "volume": 25202.841569512577,
+          "warnings": [
+            "This makes 2 separate parts, since its pieces don't touch. Pick New body if that is intended."
+          ]
+        },
+        {
+          "bodies": 2,
+          "bounds": [
+            -78.68621826171875,
+            16.249988555908203,
+            0.0,
+            5.500020980834961,
+            51.2499885559082,
+            20.0
+          ],
+          "edges": 30,
+          "error": null,
+          "faces": 14,
+          "name": "Sketch 2",
+          "solids": 2,
+          "vertices": 20,
+          "volume": 25202.841569512577,
+          "warnings": []
+        },
+        {
+          "bodies": 3,
+          "bounds": [
+            -94.40988063812256,
+            -20.0,
+            0.0,
+            5.500020980834961,
+            51.2499885559082,
+            28.46207904815674
+          ],
+          "edges": 54,
+          "error": null,
+          "faces": 24,
+          "name": "Extrude 2",
+          "solids": 3,
+          "vertices": 36,
+          "volume": 31309.386794324313,
+          "warnings": [
+            "This doesn't touch the body, so it makes a separate part."
+          ]
+        }
+      ]
+    }
+  ]
+}

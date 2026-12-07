@@ -1,0 +1,412 @@
+//! Which steps build on which: the references between steps of the timeline.
+
+use crate::operation::chamfer::ChamferTarget;
+use crate::operation::extrude::{ExtrudeExtent, ExtrudeMode};
+use crate::operation::fillet::FilletTarget;
+use crate::operation::pattern::{AxisRef, Pattern, PatternSource};
+use crate::operation::sketch::{SketchEntity, SketchPlane};
+use crate::operation::ModelingOperation;
+use crate::persistent_data::{PersistentData, Step};
+use crate::step_error::{
+    AxisError, ChamferError, ExtentError, FilletError, HoleError, PatternError, PlaneError,
+    ProfileError, ShellError, SketchError, WalkError,
+};
+use crate::topo::name::TopoRef;
+use uuid::Uuid;
+
+impl ModelingOperation {
+    /// Steps this operation references directly, possibly with repeats.
+    #[must_use]
+    pub fn referenced_steps(&self) -> Vec<Uuid> {
+        let refs = self.references();
+        refs.steps
+            .into_iter()
+            .chain(refs.topo.iter().map(|r| r.name.step))
+            .collect()
+    }
+
+    /// Sketches whose regions or curves this operation builds geometry from.
+    #[must_use]
+    pub fn consumed_sketches(&self) -> Vec<Uuid> {
+        match self {
+            Self::Extrude(extrude) if extrude.faces.is_empty() => vec![extrude.sketch_id],
+            Self::Revolve(revolve) => vec![revolve.sketch_id],
+            Self::Sweep(sweep) => vec![sweep.profile_sketch, sweep.path_sketch],
+            Self::Loft(loft) => loft.sections.clone(),
+            Self::Hole(hole) => hole.points.iter().map(|p| p.sketch).collect(),
+            _ => vec![],
+        }
+    }
+
+    /// Sketches this operation reads: the ones it builds from and the sketch of a line it turns about or moves along.
+    #[must_use]
+    pub fn read_sketches(&self) -> Vec<Uuid> {
+        let axis = match self {
+            Self::Revolve(revolve) => revolve.axis.as_ref(),
+            Self::Pattern(
+                Pattern::Linear {
+                    direction: axis, ..
+                }
+                | Pattern::Circular { axis, .. },
+            ) => Some(axis),
+            _ => None,
+        };
+        let mut sketches = self.consumed_sketches();
+        if let Some(AxisRef::SketchLine { sketch, .. }) = axis.map(|axis| &axis.reference) {
+            sketches.push(*sketch);
+        }
+        sketches
+    }
+
+    /// The references to this document's topology.
+    pub(crate) fn topo_references(&self) -> Vec<&TopoRef> {
+        self.references().topo
+    }
+
+    fn references(&self) -> Refs<'_> {
+        let mut refs = Refs::default();
+        match self {
+            Self::Sketch(sketch) => {
+                plane_refs(&sketch.plane, &mut refs);
+                for (_, entity) in &sketch.entities {
+                    if let SketchEntity::Projected { reference } = entity {
+                        topo_refs(reference, &mut refs);
+                    }
+                }
+            }
+            Self::Extrude(extrude) => {
+                refs.steps.push(extrude.sketch_id);
+                extent_refs(&extrude.extent, &mut refs);
+                for face in &extrude.faces {
+                    topo_refs(face, &mut refs);
+                }
+            }
+            Self::Fillet(fillet) => match &fillet.target {
+                FilletTarget::WholeBody => {}
+                FilletTarget::Face(face) => topo_refs(face, &mut refs),
+                FilletTarget::Edges(edges) => {
+                    for edge in edges {
+                        topo_refs(edge, &mut refs);
+                    }
+                }
+            },
+            Self::Chamfer(chamfer) => {
+                let ChamferTarget::Edges(edges) = &chamfer.target;
+                for edge in edges {
+                    topo_refs(edge, &mut refs);
+                }
+            }
+            Self::Datum(datum) => plane_refs(&datum.base, &mut refs),
+            Self::ReferenceImage(image) => plane_refs(&image.plane, &mut refs),
+            Self::Hole(hole) => {
+                match &hole.points {
+                    None => plane_refs(&hole.plane, &mut refs),
+                    Some(points) => refs.steps.push(points.sketch),
+                }
+                for reference in &hole.references {
+                    topo_refs(&reference.edge, &mut refs);
+                }
+                extent_refs(&hole.extent, &mut refs);
+            }
+            Self::Shell(shell) => {
+                for face in &shell.faces {
+                    topo_refs(face, &mut refs);
+                }
+            }
+            Self::Revolve(revolve) => {
+                refs.steps.push(revolve.sketch_id);
+                if let Some(axis) = &revolve.axis {
+                    axis_refs(&axis.reference, &mut refs);
+                }
+            }
+            Self::Sweep(sweep) => refs.steps.extend([sweep.profile_sketch, sweep.path_sketch]),
+            Self::Loft(loft) => refs.steps.extend(&loft.sections),
+            Self::Pattern(pattern) => {
+                match pattern.source() {
+                    PatternSource::Features(steps) => refs.steps.extend(steps),
+                    PatternSource::Bodies { bodies, .. } => {
+                        refs.steps.extend(bodies.iter().map(|body| body.step));
+                    }
+                }
+                match pattern {
+                    Pattern::Mirror { plane, .. } => plane_refs(plane, &mut refs),
+                    Pattern::Linear {
+                        direction: axis, ..
+                    }
+                    | Pattern::Circular { axis, .. } => axis_refs(&axis.reference, &mut refs),
+                }
+            }
+            Self::Import(_) => {}
+            Self::Move(m) => refs.steps.extend(m.body.as_ref().map(|body| body.step)),
+        }
+        refs
+    }
+}
+
+impl ModelingOperation {
+    /// The failure naming the input that holds `reference`, which picking again repairs.
+    #[must_use]
+    pub fn pick_again(&self, reference: &TopoRef) -> Option<WalkError> {
+        let on = |plane: &SketchPlane| {
+            let mut refs = Refs::default();
+            plane_refs(plane, &mut refs);
+            refs.topo.contains(&reference)
+        };
+        Some(match self {
+            Self::Fillet(_) => FilletError::MissingTarget.into(),
+            Self::Chamfer(_) => ChamferError::MissingTarget.into(),
+            Self::Shell(_) => ShellError::MissingFace.into(),
+            Self::Extrude(extrude) if extrude.faces.contains(reference) => {
+                ProfileError::MissingFace.into()
+            }
+            Self::Extrude(_) => ProfileError::Extent(ExtentError::MissingEndFace).into(),
+            Self::Sketch(sketch) if on(&sketch.plane) => {
+                SketchError::Plane(PlaneError::MissingFace).into()
+            }
+            Self::Datum(_) | Self::ReferenceImage(_) => PlaneError::MissingFace.into(),
+            Self::Hole(hole) if on(&hole.plane) => HoleError::Plane(PlaneError::MissingFace).into(),
+            Self::Hole(hole) if hole.references.iter().any(|r| r.edge == *reference) => {
+                HoleError::MissingEdge.into()
+            }
+            Self::Hole(hole) if hole.drill.is_some() => HoleError::MissingEndFace.into(),
+            Self::Revolve(_) => ProfileError::Axis(AxisError::MissingEdge).into(),
+            Self::Pattern(Pattern::Mirror { .. }) => {
+                PatternError::Plane(PlaneError::MissingFace).into()
+            }
+            Self::Pattern(_) => PatternError::Axis(AxisError::MissingEdge).into(),
+            _ => return None,
+        })
+    }
+
+    /// Puts `to` in place of every reference equal to `from`.
+    pub(crate) fn replace_reference(&mut self, from: &TopoRef, to: &TopoRef) {
+        for reference in self.topo_references_mut() {
+            if reference == from {
+                reference.clone_from(to);
+            }
+        }
+    }
+
+    /// The same references as [`ModelingOperation::topo_references`], mutable.
+    fn topo_references_mut(&mut self) -> Vec<&mut TopoRef> {
+        let mut refs = Vec::new();
+        match self {
+            Self::Sketch(sketch) => {
+                plane_refs_mut(&mut sketch.plane, &mut refs);
+                for (_, entity) in &mut sketch.entities {
+                    if let SketchEntity::Projected { reference } = entity {
+                        refs.push(reference);
+                    }
+                }
+            }
+            Self::Extrude(extrude) => {
+                if let ExtrudeExtent::UpToFace(face) = &mut extrude.extent {
+                    refs.push(face);
+                }
+                refs.extend(&mut extrude.faces);
+            }
+            Self::Fillet(fillet) => match &mut fillet.target {
+                FilletTarget::WholeBody => {}
+                FilletTarget::Face(face) => refs.push(face),
+                FilletTarget::Edges(edges) => refs.extend(edges),
+            },
+            Self::Chamfer(chamfer) => {
+                let ChamferTarget::Edges(edges) = &mut chamfer.target;
+                refs.extend(edges);
+            }
+            Self::Datum(datum) => plane_refs_mut(&mut datum.base, &mut refs),
+            Self::ReferenceImage(image) => plane_refs_mut(&mut image.plane, &mut refs),
+            Self::Hole(hole) => {
+                if hole.points.is_none() {
+                    plane_refs_mut(&mut hole.plane, &mut refs);
+                }
+                refs.extend(hole.references.iter_mut().map(|r| &mut r.edge));
+                if let ExtrudeExtent::UpToFace(face) = &mut hole.extent {
+                    refs.push(face);
+                }
+            }
+            Self::Shell(shell) => refs.extend(&mut shell.faces),
+            Self::Revolve(revolve) => {
+                if let Some(axis) = &mut revolve.axis {
+                    axis_refs_mut(&mut axis.reference, &mut refs);
+                }
+            }
+            Self::Pattern(pattern) => match pattern {
+                Pattern::Mirror { plane, .. } => plane_refs_mut(plane, &mut refs),
+                Pattern::Linear {
+                    direction: axis, ..
+                }
+                | Pattern::Circular { axis, .. } => axis_refs_mut(&mut axis.reference, &mut refs),
+            },
+            Self::Sweep(_) | Self::Loft(_) | Self::Import(_) | Self::Move(_) => {}
+        }
+        refs
+    }
+
+    /// Whether this operation changes the body built so far without referencing it.
+    fn acts_on_body(&self) -> bool {
+        match self {
+            Self::Fillet(fillet) => matches!(fillet.target, FilletTarget::WholeBody),
+            Self::Shell(_) | Self::Hole(_) => true,
+            _ => self.material_mode() == Some(ExtrudeMode::Subtract),
+        }
+    }
+
+    const fn material_mode(&self) -> Option<ExtrudeMode> {
+        match self {
+            Self::Extrude(extrude) => Some(extrude.mode()),
+            Self::Revolve(revolve) => Some(revolve.mode),
+            Self::Sweep(sweep) => Some(sweep.mode),
+            Self::Loft(loft) => Some(loft.mode),
+            _ => None,
+        }
+    }
+}
+
+/// Whether a step before `step` in `steps` puts material into the own body.
+pub fn body_before(steps: &[Step], step: Uuid) -> bool {
+    steps.iter().take_while(|s| s.id != step).any(|s| {
+        matches!(s.operation, ModelingOperation::Import(_))
+            || matches!(
+                s.operation.material_mode(),
+                Some(ExtrudeMode::Add | ExtrudeMode::NewBody)
+            )
+    })
+}
+
+/// Whether the step at `index` creates a body: the first one adding material,
+/// a New body step, or a pattern of bodies or of steps adding material.
+fn creates_body(steps: &[Step], index: usize) -> bool {
+    let adds = |step: &Step| {
+        matches!(
+            step.operation.material_mode(),
+            Some(ExtrudeMode::Add | ExtrudeMode::NewBody)
+        )
+    };
+    if let ModelingOperation::Pattern(pattern) = &steps[index].operation {
+        return match pattern.source() {
+            PatternSource::Features(sources) => steps
+                .iter()
+                .any(|step| sources.contains(&step.id) && adds(step)),
+            PatternSource::Bodies { bodies, .. } => !bodies.is_empty(),
+        };
+    }
+    match steps[index].operation.material_mode() {
+        Some(ExtrudeMode::NewBody) => true,
+        Some(ExtrudeMode::Add) => !steps[..index].iter().any(adds),
+        _ => false,
+    }
+}
+
+/// The step before `index` that created the body, `None` with no body or several.
+fn sole_creator(steps: &[Step], index: usize) -> Option<usize> {
+    let mut creators = (0..index).filter(|i| creates_body(steps, *i));
+    let first = creators.next()?;
+    creators.next().is_none().then_some(first)
+}
+
+/// Whether the step at `later` builds on the step at `earlier`, by reference
+/// or by acting on the only body, which `earlier` created.
+fn uses(steps: &[Step], later: usize, earlier: usize) -> bool {
+    steps[later]
+        .operation
+        .referenced_steps()
+        .contains(&steps[earlier].id)
+        || (steps[later].operation.acts_on_body() && sole_creator(steps, later) == Some(earlier))
+}
+
+impl PersistentData {
+    /// The steps, later then earlier, whose order moving the step at `from`
+    /// into the gap `to` would reverse although the later one uses the earlier.
+    #[must_use]
+    pub fn order_blocker(&self, from: usize, to: usize) -> Option<(usize, usize)> {
+        let steps = self.steps();
+        if from >= steps.len() {
+            return None;
+        }
+        if to < from {
+            (to..from)
+                .rev()
+                .find(|i| uses(steps, from, *i))
+                .map(|earlier| (from, earlier))
+        } else {
+            (from + 1..to.min(steps.len()))
+                .find(|i| uses(steps, *i, from))
+                .map(|later| (later, from))
+        }
+    }
+
+    /// Unsuppressed steps that build on `id` directly or through other steps, in timeline order.
+    #[must_use]
+    pub fn dependents(&self, id: Uuid) -> Vec<Uuid> {
+        let steps = self.steps();
+        let mut affected = vec![id];
+        for (index, step) in steps.iter().enumerate() {
+            if step.id != id
+                && !step.suppressed
+                && (step
+                    .operation
+                    .referenced_steps()
+                    .iter()
+                    .any(|r| affected.contains(r))
+                    || (step.operation.acts_on_body()
+                        && sole_creator(steps, index)
+                            .is_some_and(|creator| affected.contains(&steps[creator].id))))
+            {
+                affected.push(step.id);
+            }
+        }
+        affected.remove(0);
+        affected
+    }
+}
+
+fn axis_refs<'a>(axis: &'a AxisRef, refs: &mut Refs<'a>) {
+    match axis {
+        AxisRef::World(_) => {}
+        AxisRef::Datum(id) => refs.steps.push(*id),
+        AxisRef::SketchLine { sketch, .. } => refs.steps.push(*sketch),
+        AxisRef::Edge(reference) | AxisRef::Face(reference) => topo_refs(reference, refs),
+    }
+}
+
+fn plane_refs<'a>(plane: &'a SketchPlane, refs: &mut Refs<'a>) {
+    match plane {
+        SketchPlane::World(_) => {}
+        SketchPlane::Offset { base, .. } => plane_refs(base, refs),
+        SketchPlane::Datum(id) => refs.steps.push(*id),
+        SketchPlane::Face { reference, .. } => topo_refs(reference, refs),
+    }
+}
+
+fn extent_refs<'a>(extent: &'a ExtrudeExtent, refs: &mut Refs<'a>) {
+    if let ExtrudeExtent::UpToFace(face) = extent {
+        topo_refs(face, refs);
+    }
+}
+
+fn axis_refs_mut<'a>(axis: &'a mut AxisRef, refs: &mut Vec<&'a mut TopoRef>) {
+    match axis {
+        AxisRef::Edge(reference) | AxisRef::Face(reference) => refs.push(reference),
+        AxisRef::World(_) | AxisRef::Datum(_) | AxisRef::SketchLine { .. } => {}
+    }
+}
+
+fn plane_refs_mut<'a>(plane: &'a mut SketchPlane, refs: &mut Vec<&'a mut TopoRef>) {
+    match plane {
+        SketchPlane::Face { reference, .. } => refs.push(reference),
+        SketchPlane::Offset { base, .. } => plane_refs_mut(base, refs),
+        SketchPlane::World(_) | SketchPlane::Datum(_) => {}
+    }
+}
+
+fn topo_refs<'a>(reference: &'a TopoRef, refs: &mut Refs<'a>) {
+    refs.topo.push(reference);
+}
+
+/// The steps an operation references besides its references to topology.
+#[derive(Default)]
+struct Refs<'a> {
+    steps: Vec<Uuid>,
+    topo: Vec<&'a TopoRef>,
+}

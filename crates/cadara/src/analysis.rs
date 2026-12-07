@@ -1,0 +1,331 @@
+//! The analysis tools and view controls every workspace showing a built model offers:
+//! Section, Measure, and the `View` menu under the view cube.
+
+mod measure;
+mod section;
+
+pub use section::{SectionEscape, SectionMessage};
+
+use modeling_module::expression::Units;
+use modeling_module::section_view::{SectionChange, SectionView};
+use modeling_workspace::viewport::camera::StandardView;
+use modeling_workspace::viewport::gesture::ScrollInput;
+use modeling_workspace::viewport::navigation::view_cube::VIEW_CUBE_MARGIN;
+use modeling_workspace::viewport::state::ModelingViewportState;
+
+/// The Section and Measure tools of one tab.
+#[derive(Debug, Clone, Default)]
+pub struct Analysis {
+    section: Option<section::SectionPanel>,
+    /// Section changes waiting to be saved for the user.
+    section_changes: Vec<SectionChange>,
+    /// The section whose row menu is open, and where.
+    section_menu: Option<(uuid::Uuid, iced::Point)>,
+    /// Saved or drafted sections whose datum or face the built model lacks.
+    sections_lost: Vec<uuid::Uuid>,
+    /// Shown sections past the ones that cut the view.
+    sections_uncut: Vec<uuid::Uuid>,
+    measure: Option<measure::MeasureTool>,
+    /// The `View` menu is open.
+    view_menu: bool,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub enum AnalysisMessage {
+    Section(SectionMessage),
+    /// Opens or closes the Measure panel.
+    ToggleMeasure,
+    FitView,
+    /// Looks straight onto the active sketch's plane.
+    LookAt,
+    SetView(StandardView),
+    ToggleProjection,
+    /// Chooses and shows the orthographic projection, else the perspective one.
+    SetOrthographic(bool),
+    /// Chooses what pixel scrolls come from, for every tab.
+    SetScrollInput(ScrollInput),
+    /// Turns the touch density setting on or off, handled by the shell.
+    ForceTouchDensity(bool),
+    ToggleViewMenu,
+    /// The pointer moved over the `View` menu.
+    HoverViewMenu,
+    /// The next drag in the view draws a box from wherever it starts.
+    BoxSelect,
+}
+
+impl Analysis {
+    /// Handles `message`, `sections` being the saved sections shown in `units`.
+    pub fn update(
+        &mut self,
+        viewport: &viewport::Viewport,
+        sections: &[SectionView],
+        units: Units,
+        message: AnalysisMessage,
+    ) {
+        let state = |change: fn(&mut ModelingViewportState)| {
+            viewport.state.with_plugin_state_mut(change);
+        };
+        if self.opens(message) {
+            state(|s| s.box_next = false);
+        }
+        self.view_menu = match message {
+            AnalysisMessage::ToggleViewMenu => !self.view_menu,
+            AnalysisMessage::HoverViewMenu => self.view_menu,
+            _ => false,
+        };
+        match message {
+            AnalysisMessage::ToggleViewMenu
+            | AnalysisMessage::HoverViewMenu
+            | AnalysisMessage::ForceTouchDensity(_) => {}
+            AnalysisMessage::SetOrthographic(orthographic) => {
+                viewport
+                    .state
+                    .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                        s.choose_projection(orthographic);
+                    });
+            }
+            AnalysisMessage::SetScrollInput(input) => {
+                viewport
+                    .state
+                    .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                        s.scroll_input_chosen = Some(input);
+                    });
+            }
+            AnalysisMessage::Section(message) => {
+                self.update_section(viewport, sections, units, message);
+            }
+            AnalysisMessage::ToggleMeasure => self.toggle_measure(viewport),
+            AnalysisMessage::FitView => state(ModelingViewportState::fit_all),
+            AnalysisMessage::LookAt => state(ModelingViewportState::look_at_sketch),
+            AnalysisMessage::BoxSelect => state(|s| s.box_next = true),
+            AnalysisMessage::ToggleProjection => state(ModelingViewportState::toggle_projection),
+            AnalysisMessage::SetView(view) => {
+                viewport
+                    .state
+                    .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                        s.orient(view.yaw_pitch(), view.is_face());
+                    });
+            }
+        }
+    }
+
+    /// Whether `message` opens the Section or Measure panel.
+    pub const fn opens(&self, message: AnalysisMessage) -> bool {
+        match message {
+            AnalysisMessage::Section(SectionMessage::Toggle | SectionMessage::Edit(_)) => {
+                !self.section_shown()
+            }
+            AnalysisMessage::Section(SectionMessage::OnPlane(_)) => !self.section_shown(),
+            AnalysisMessage::ToggleMeasure => !self.measuring(),
+            _ => false,
+        }
+    }
+
+    /// Whether Measure or the Section panel is open.
+    pub const fn armed(&self) -> bool {
+        self.measuring() || self.section_shown()
+    }
+
+    /// The Inspect group's tools, greyed while `locked`.
+    pub fn tools(&self, locked: bool) -> Vec<icara::Tool<AnalysisMessage>> {
+        vec![
+            icara::Tool::new(
+                icara::Icon::Section,
+                "Section",
+                self.section_shown(),
+                (!locked).then_some(AnalysisMessage::Section(SectionMessage::Toggle)),
+            )
+            .key("V")
+            .fit(icara::Fit::Partial),
+            icara::Tool::new(
+                icara::Icon::Measure,
+                "Measure",
+                self.measuring(),
+                (!locked).then_some(AnalysisMessage::ToggleMeasure),
+            )
+            .key("U")
+            .fit(icara::Fit::Partial),
+        ]
+    }
+
+    /// The `View` button centered under the view cube.
+    pub fn view_controls<'a>(layout: &workspace::Layout) -> iced::Element<'a, AnalysisMessage> {
+        let button = icara::menu_button("View", Some(AnalysisMessage::ToggleViewMenu));
+        let group = iced::widget::container(icara::shield(icara::toolbar_group(button)))
+            .center_x(layout.cube);
+        iced::widget::container(group)
+            .width(iced::Length::Fill)
+            .align_x(iced::alignment::Horizontal::Right)
+            .padding(iced::Padding {
+                top: view_menu_top(layout),
+                right: VIEW_CUBE_MARGIN,
+                bottom: 0.0,
+                left: 0.0,
+            })
+            .into()
+    }
+
+    /// Closes the open `View` menu.
+    pub const fn close_view_menu(&mut self) -> bool {
+        std::mem::replace(&mut self.view_menu, false)
+    }
+
+    /// The open `View` menu under its button, offering Look at sketch in place of Home view
+    /// while `sketching`, and keeping the projection then.
+    pub fn view_menu<'a>(
+        &self,
+        viewport: &viewport::Viewport,
+        layout: &workspace::Layout,
+        sketching: bool,
+    ) -> Option<iced::Element<'a, AnalysisMessage>> {
+        use icara::{menu_item, menu_separator, Icon};
+        if !self.view_menu {
+            return None;
+        }
+        let (orthographic, scroll_input) = viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                (s.camera.is_orthographic(), s.recognizer.scroll_input())
+            })
+            .unwrap_or_default();
+        let touch_forced = crate::layout::touch_forced();
+        let view = |name, view| menu_item(name, Some(AnalysisMessage::SetView(view)));
+        let scroll = |name: &str, input| {
+            menu_item(name, Some(AnalysisMessage::SetScrollInput(input)))
+                .checked(scroll_input == input)
+        };
+        let mut items = vec![
+            if sketching {
+                menu_item("Look at sketch", Some(AnalysisMessage::LookAt)).icon(Icon::LookAt)
+            } else {
+                view("Home view", StandardView::Iso).icon(Icon::Home)
+            },
+            menu_item("Fit", Some(AnalysisMessage::FitView))
+                .icon(Icon::Fit)
+                .shortcut("F"),
+            menu_separator(),
+        ];
+        if !sketching {
+            items.extend([
+                menu_item("Perspective", Some(AnalysisMessage::SetOrthographic(false)))
+                    .icon(Icon::Perspective)
+                    .checked(!orthographic)
+                    .shortcut("O"),
+                menu_item("Orthographic", Some(AnalysisMessage::SetOrthographic(true)))
+                    .icon(Icon::Orthographic)
+                    .checked(orthographic)
+                    .shortcut("O"),
+                menu_separator(),
+            ]);
+        }
+        items.extend([
+            view("Top", StandardView::Top),
+            view("Front", StandardView::Front),
+            view("Right", StandardView::Right),
+            view("Iso", StandardView::Iso),
+            menu_separator(),
+            menu_item("Scroll input", None),
+            scroll("Automatic", ScrollInput::Automatic),
+            scroll("Mouse wheel", ScrollInput::MouseWheel),
+            scroll("Touchpad", ScrollInput::Touchpad),
+            menu_separator(),
+            menu_item(
+                "Touch-sized controls",
+                Some(AnalysisMessage::ForceTouchDensity(!touch_forced)),
+            )
+            .checked(touch_forced),
+        ]);
+        let window = viewport.bounds();
+        let safe = layout.safe_area;
+        let position = iced::Point::new(
+            (window.width - safe.right - VIEW_CUBE_MARGIN - icara::menu::MENU_WIDTH).max(0.0),
+            safe.top
+                + view_menu_top(layout)
+                + icara::density::height(VIEW_BUTTON_HEIGHT)
+                + 8.0
+                + 4.0,
+        );
+        Some(icara::bounded_context_menu(
+            position,
+            window.height - position.y - 4.0,
+            &items,
+            None,
+            |_| AnalysisMessage::HoverViewMenu,
+            AnalysisMessage::ToggleViewMenu,
+        ))
+    }
+}
+
+/// Top of the `View` button under the view cube.
+fn view_menu_top(layout: &workspace::Layout) -> f32 {
+    layout.top + layout.cube + 4.0
+}
+/// Height of the `View` button inside its outlined group, which adds 8 px.
+pub const VIEW_BUTTON_HEIGHT: f32 = 26.0;
+
+/// The analysis message of a key press no widget captured: V, U and O.
+pub fn shortcut(
+    key: &iced::keyboard::Key,
+    modifiers: iced::keyboard::Modifiers,
+) -> Option<AnalysisMessage> {
+    use iced::keyboard::Key;
+    let plain = !crate::keys::primary_held(modifiers) && !modifiers.alt() && !modifiers.shift();
+    match key.as_ref() {
+        Key::Character("v") if plain => Some(AnalysisMessage::Section(SectionMessage::Toggle)),
+        Key::Character("u") if plain => Some(AnalysisMessage::ToggleMeasure),
+        Key::Character("o") if plain => Some(AnalysisMessage::ToggleProjection),
+        _ => None,
+    }
+}
+
+/// The analysis message a debug driver message names, shared by every workspace.
+/// Sections are counted from 0 in the order of `sections`.
+#[cfg(debug_driver)]
+pub fn debug_message(name: &str, arg: &str, sections: &[SectionView]) -> Option<AnalysisMessage> {
+    use modeling_module::operation::sketch::Plane;
+    Some(match name {
+        "measure" => AnalysisMessage::ToggleMeasure,
+        "fit" => AnalysisMessage::FitView,
+        "projection" => AnalysisMessage::ToggleProjection,
+        "lookat" => AnalysisMessage::LookAt,
+        "boxselect" => AnalysisMessage::BoxSelect,
+        "viewmenu" => AnalysisMessage::ToggleViewMenu,
+        "perspective" => AnalysisMessage::SetOrthographic(false),
+        "orthographic" => AnalysisMessage::SetOrthographic(true),
+        "scrollinput" => AnalysisMessage::SetScrollInput(match arg {
+            "auto" => ScrollInput::Automatic,
+            "wheel" => ScrollInput::MouseWheel,
+            "touchpad" => ScrollInput::Touchpad,
+            _ => return None,
+        }),
+        "view" => AnalysisMessage::SetView(match arg {
+            "front" => StandardView::Front,
+            "back" => StandardView::Back,
+            "top" => StandardView::Top,
+            "bottom" => StandardView::Bottom,
+            "left" => StandardView::Left,
+            "right" => StandardView::Right,
+            "iso" => StandardView::Iso,
+            _ => return None,
+        }),
+        "section" => {
+            let nth = |n: &str| Some(sections.get(n.parse::<usize>().ok()?)?.id);
+            let (action, n) = arg.split_once(':').unwrap_or((arg, ""));
+            AnalysisMessage::Section(match action {
+                "" => SectionMessage::Toggle,
+                "pick" => SectionMessage::PickPlane,
+                "ok" => SectionMessage::Close,
+                "cancel" => SectionMessage::Cancel,
+                "xy" => SectionMessage::OnPlane(Plane::XY),
+                "yz" => SectionMessage::OnPlane(Plane::YZ),
+                "xz" => SectionMessage::OnPlane(Plane::XZ),
+                "edit" => SectionMessage::Edit(nth(n)?),
+                "eye" => SectionMessage::ToggleShown(nth(n)?),
+                "delete" => SectionMessage::Remove(nth(n)?),
+                "menu" => SectionMessage::OpenMenu(nth(n)?, iced::Point::new(200.0, 400.0)),
+                _ => return None,
+            })
+        }
+        _ => return None,
+    })
+}

@@ -1,24 +1,165 @@
-use crate::operation::extrude::{Extrude, ExtrudeChange, ExtrudeDirection, ExtrudeMode};
-use crate::operation::fillet::{Fillet, FilletChange, FilletTarget};
-use crate::operation::sketch::{Plane, Point2D, Sketch, SketchChange, SketchPrimitive};
-use crate::operation::{ModelingOperation, Operation};
+use crate::body::BodyId;
+use crate::expression::{Expression, Parameter, Units};
+use crate::number::{Input, Number};
+use crate::operation::{
+    chamfer::ChamferTarget, fillet::FilletTarget, hole::HoleChange, ModelingOperation, Operation,
+};
+use crate::topo::name::TopoName;
 use module::DataSection;
-use occara::geom::{Direction, Point, Vector};
-use occara::shape::{Compound, Edge, Face, Shape, Wire};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
 use uuid::Uuid;
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+mod expressions;
+mod transaction;
+
+pub use crate::built_model::{
+    BuiltModel, Derive, Derived, HandleAnchor, ModelProjection, PlacedImage, ToolPreview,
+};
+pub use crate::step_error::{StepError, StepWarning};
+pub use crate::walk::{WalkCache, Walking};
+pub use transaction::{Create, Delete, ModelingTransaction, Rename, RenameBody, Reorder};
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Step {
     pub id: Uuid,
     pub name: String,
     pub operation: ModelingOperation,
+    /// Number of the first `Part N` this step creates, later ones count up from it.
+    pub part_number: Option<u32>,
+    /// Inputs typed as expressions, which the walk evaluates over the operation's values.
+    pub expressions: Vec<(Input, Expression)>,
+    /// Whether the walk skips this step.
+    pub suppressed: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PersistentData {
-    steps: Vec<Step>,
+    pub(crate) steps: Vec<Step>,
+    /// Names given to bodies, which otherwise show a default name.
+    body_names: Vec<(BodyId, String)>,
+    parameters: Vec<Parameter>,
+    units: Units,
+}
+
+impl Step {
+    /// The picked edge `error` names, when the step picks edges.
+    #[must_use]
+    pub fn named_edge(&self, error: &crate::step_error::WalkError) -> Option<&TopoName> {
+        let edges = match &self.operation {
+            ModelingOperation::Fillet(f) => match &f.target {
+                FilletTarget::Edges(edges) => edges,
+                FilletTarget::WholeBody | FilletTarget::Face(_) => return None,
+            },
+            ModelingOperation::Chamfer(c) => {
+                let ChamferTarget::Edges(edges) = &c.target;
+                edges
+            }
+            _ => return None,
+        };
+        Some(&edges.get(error.named_edge()?)?.name)
+    }
+
+    /// Applies an edit or expression transaction, ignoring every other transaction.
+    pub(crate) fn apply_edit(&mut self, edit: ModelingTransaction) {
+        match edit {
+            ModelingTransaction::Edit { change, .. } => {
+                let renamed = match change {
+                    crate::operation::ModelingChange::ToChamfer => {
+                        Some((Number::Radius, Number::Distance))
+                    }
+                    crate::operation::ModelingChange::ToFillet => {
+                        Some((Number::Distance, Number::Radius))
+                    }
+                    crate::operation::ModelingChange::Hole(HoleChange::SetDrill(Some(_))) => {
+                        Some((Number::Depth, Number::HoleDepth))
+                    }
+                    _ => None,
+                };
+                // An old blind hole stored its depth signed along the normal, a drilled one along the drill.
+                let negated = matches!(
+                    (&change, &self.operation),
+                    (
+                        crate::operation::ModelingChange::Hole(HoleChange::SetDrill(Some(drill))),
+                        ModelingOperation::Hole(hole),
+                    ) if hole.drill.is_none() && !drill.flipped
+                );
+                let edges = self.hole_edges();
+                self.operation.apply_change(change);
+                self.follow_hole_edges(&edges);
+                // The converted size keeps the expression it was typed as.
+                if let Some((from, to)) =
+                    renamed.filter(|(_, to)| to.get(&self.operation).is_some())
+                {
+                    for (input, expression) in &mut self.expressions {
+                        if *input == Input::Number(from) {
+                            *input = Input::Number(to);
+                            if negated {
+                                *expression = expression.negated();
+                            }
+                        }
+                    }
+                }
+            }
+            ModelingTransaction::ReplaceReferences { replacements, .. } => {
+                for (from, to) in &replacements {
+                    self.operation.replace_reference(from, to);
+                }
+            }
+            ModelingTransaction::SetExpression {
+                input, expression, ..
+            } => {
+                self.expressions.retain(|(i, _)| *i != input);
+                // Parameter changes never switch the mode, so a depth reading them keeps today's.
+                if let (
+                    Input::Number(Number::Depth),
+                    ModelingOperation::Extrude(extrude),
+                    Some(typed),
+                ) = (input, &mut self.operation, &expression)
+                {
+                    if !typed.is_plain() {
+                        extrude.pin_mode();
+                    }
+                }
+                if let Some(expression) = expression {
+                    self.expressions.push((input, expression));
+                    self.settle_plain_expressions();
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+impl Step {
+    fn hole_edges(&self) -> Vec<TopoName> {
+        match &self.operation {
+            ModelingOperation::Hole(hole) => hole
+                .references
+                .iter()
+                .map(|r| r.edge.name.clone())
+                .collect(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// Moves the From edge expressions with the edges they were typed for, dropping those of edges gone.
+    fn follow_hole_edges(&mut self, before: &[TopoName]) {
+        let after = self.hole_edges();
+        let slots = [Number::FromEdge1, Number::FromEdge2];
+        self.expressions.retain_mut(|(input, _)| {
+            let Some(old) = slots.iter().position(|n| *input == Input::Number(*n)) else {
+                return true;
+            };
+            let Some(new) = before
+                .get(old)
+                .and_then(|edge| after.iter().position(|a| a == edge))
+            else {
+                return false;
+            };
+            *input = Input::Number(slots[new]);
+            true
+        });
+    }
 }
 
 impl PersistentData {
@@ -26,51 +167,24 @@ impl PersistentData {
     pub fn steps(&self) -> &[Step] {
         &self.steps
     }
-}
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum ModelingTransaction {
-    Create(Create),
-    Delete(Delete),
-    Rename(Rename),
-    Reorder(Reorder),
-    EditSketch {
-        step_id: Uuid,
-        change: SketchChange,
-    },
-    EditExtrude {
-        step_id: Uuid,
-        change: ExtrudeChange,
-    },
-    EditFillet {
-        step_id: Uuid,
-        change: FilletChange,
-    },
-}
+    #[must_use]
+    pub fn body_name(&self, id: &BodyId) -> Option<&str> {
+        self.body_names
+            .iter()
+            .find(|(named, _)| named == id)
+            .map(|(_, name)| name.as_str())
+    }
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub struct Create {
-    pub id: Uuid,
-    pub before: Option<Uuid>,
-    pub name: String,
-    pub operation: ModelingOperation,
-}
+    #[must_use]
+    pub fn parameters(&self) -> &[Parameter] {
+        &self.parameters
+    }
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub struct Delete {
-    pub id: Uuid,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub struct Rename {
-    pub id: Uuid,
-    pub new_name: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub struct Reorder {
-    pub id: Uuid,
-    pub before: Option<Uuid>,
+    #[must_use]
+    pub const fn units(&self) -> Units {
+        self.units
+    }
 }
 
 impl DataSection for PersistentData {
@@ -92,16 +206,31 @@ impl DataSection for PersistentData {
                         id: c.id,
                         name: c.name,
                         operation: c.operation,
+                        part_number: c.part_number,
+                        expressions: vec![],
+                        suppressed: false,
                     },
                 );
             }
-            ModelingTransaction::Delete(Delete { id }) => {
+            ModelingTransaction::Delete(Delete { id, .. }) => {
                 self.steps.retain(|s| s.id != id);
             }
             ModelingTransaction::Rename(Rename { id, new_name }) => {
                 if let Some(s) = self.steps.iter_mut().find(|s| s.id == id) {
                     s.name = new_name;
                 }
+            }
+            ModelingTransaction::Suppress {
+                step_id,
+                suppressed,
+            } => {
+                if let Some(s) = self.steps.iter_mut().find(|s| s.id == step_id) {
+                    s.suppressed = suppressed;
+                }
+            }
+            ModelingTransaction::RenameBody(RenameBody { id, new_name }) => {
+                self.body_names.retain(|(named, _)| *named != id);
+                self.body_names.push((id, new_name));
             }
             ModelingTransaction::Reorder(Reorder { id, before }) => {
                 let Some(from) = self.steps.iter().position(|s| s.id == id) else {
@@ -113,228 +242,54 @@ impl DataSection for PersistentData {
                     .unwrap_or(self.steps.len());
                 self.steps.insert(to, item);
             }
-            ModelingTransaction::EditSketch { step_id, change } => {
-                if let Some(s) = self.steps.iter_mut().find(|s| s.id == step_id) {
-                    if let ModelingOperation::Sketch(ref mut op) = s.operation {
-                        op.apply_change(change);
+            ModelingTransaction::SetParameter(parameter) => {
+                if let Some(slot) = self
+                    .parameters
+                    .iter_mut()
+                    .find(|p| p.name == parameter.name)
+                {
+                    *slot = parameter;
+                } else {
+                    self.parameters.push(parameter);
+                }
+            }
+            ModelingTransaction::RenameParameter { from, to } => {
+                if !crate::expression::valid_name(&to)
+                    || self.parameters.iter().any(|p| p.name == to)
+                {
+                    return;
+                }
+                for parameter in &mut self.parameters {
+                    if parameter.name == from {
+                        parameter.name.clone_from(&to);
+                    }
+                }
+                for expression in self.expressions_mut() {
+                    expression.text = crate::expression::replace_name(&expression.text, &from, &to);
+                }
+            }
+            ModelingTransaction::DeleteParameter { name, value } => {
+                self.parameters.retain(|p| p.name != name);
+                if let Some(value) = value {
+                    for expression in self.expressions_mut() {
+                        expression.text =
+                            crate::expression::replace_name(&expression.text, &name, &value);
+                    }
+                    for step in &mut self.steps {
+                        step.settle_plain_expressions();
                     }
                 }
             }
-            ModelingTransaction::EditExtrude { step_id, change } => {
-                if let Some(s) = self.steps.iter_mut().find(|s| s.id == step_id) {
-                    if let ModelingOperation::Extrude(ref mut op) = s.operation {
-                        op.apply_change(change);
-                    }
-                }
-            }
-            ModelingTransaction::EditFillet { step_id, change } => {
-                if let Some(s) = self.steps.iter_mut().find(|s| s.id == step_id) {
-                    if let ModelingOperation::Fillet(ref mut op) = s.operation {
-                        op.apply_change(change);
-                    }
+            ModelingTransaction::SetUnits(units) => self.units = units,
+            edit => {
+                if let Some(step) = self.steps.iter_mut().find(|s| Some(s.id) == edit.step_id()) {
+                    step.apply_edit(edit);
                 }
             }
         }
     }
 
     fn undo_history_name(args: &Self::Args) -> String {
-        match args {
-            ModelingTransaction::Create(_) => "Create".into(),
-            ModelingTransaction::Delete(_) => "Delete".into(),
-            ModelingTransaction::Rename(_) => "Rename".into(),
-            ModelingTransaction::Reorder(_) => "Reorder".into(),
-            ModelingTransaction::EditSketch { change, .. } => sketch_undo_name(change),
-            ModelingTransaction::EditExtrude { change, .. } => extrude_undo_name(change),
-            ModelingTransaction::EditFillet { change, .. } => fillet_undo_name(change),
-        }
+        args.undo_name()
     }
-}
-
-impl PersistentData {
-    #[must_use]
-    pub fn shape(&self) -> Shape {
-        let mut state = WalkState::new();
-        for step in &self.steps {
-            state.apply(step);
-        }
-        state.body
-    }
-}
-
-struct WalkState {
-    body: Shape,
-    sketch_outputs: HashMap<Uuid, (Face, Plane)>,
-}
-
-impl WalkState {
-    fn new() -> Self {
-        Self {
-            body: Compound::builder().build(),
-            sketch_outputs: HashMap::new(),
-        }
-    }
-
-    fn apply(&mut self, step: &Step) {
-        match &step.operation {
-            ModelingOperation::Sketch(s) => self.apply_sketch(step.id, s),
-            ModelingOperation::Extrude(e) => self.apply_extrude(e),
-            ModelingOperation::Fillet(f) => self.apply_fillet(f),
-        }
-    }
-
-    fn apply_sketch(&mut self, step_id: Uuid, sketch: &Sketch) {
-        let edges: Vec<Edge> = sketch
-            .primitives
-            .iter()
-            .map(|(_, p)| build_edge(p, sketch.plane))
-            .collect();
-        if edges.is_empty() {
-            return;
-        }
-        let edge_refs: Vec<&Edge> = edges.iter().collect();
-        let trait_refs: Vec<&dyn occara::shape::AddableToWire> = edge_refs
-            .iter()
-            .map(|e| *e as &dyn occara::shape::AddableToWire)
-            .collect();
-        let wire = Wire::new(&trait_refs);
-        let face = wire.face();
-        self.sketch_outputs.insert(step_id, (face, sketch.plane));
-    }
-
-    fn apply_extrude(&mut self, e: &Extrude) {
-        let Some((face, plane)) = self.sketch_outputs.get(&e.sketch_id) else {
-            return;
-        };
-        let normal = plane_normal(*plane);
-        let extrusion = match e.direction {
-            ExtrudeDirection::Normal => face.extrude(&scaled_vector(&normal, e.depth)),
-            ExtrudeDirection::Reversed => face.extrude(&scaled_vector(&normal, -e.depth)),
-            ExtrudeDirection::Symmetric => {
-                let half = e.depth / 2.0;
-                let up = face.extrude(&scaled_vector(&normal, half));
-                let down = face.extrude(&scaled_vector(&normal, -half));
-                up.fuse(&down)
-            }
-        };
-        self.body = match e.mode {
-            ExtrudeMode::Add => {
-                if body_is_empty(&self.body) {
-                    extrusion
-                } else {
-                    self.body.fuse(&extrusion)
-                }
-            }
-            ExtrudeMode::Subtract => {
-                if body_is_empty(&self.body) {
-                    return;
-                }
-                self.body.subtract(&extrusion)
-            }
-        };
-    }
-
-    fn apply_fillet(&mut self, f: &Fillet) {
-        let edges: Vec<Edge> = self.body.edges().collect();
-        let chosen: Vec<Edge> = match &f.target {
-            FilletTarget::WholeBody => edges,
-            FilletTarget::Face(face_ref) => {
-                let Some(face) = self.body.faces().nth(face_ref.index) else {
-                    return;
-                };
-                face.edges().collect()
-            }
-            FilletTarget::Edges(refs) => refs
-                .iter()
-                .filter_map(|er| edges.get(er.index).cloned())
-                .collect(),
-        };
-        if chosen.is_empty() {
-            return;
-        }
-        let mut builder = self.body.fillet();
-        for edge in &chosen {
-            builder.add(f.radius, edge);
-        }
-        if let Ok(filleted) = builder.build() {
-            self.body = filleted;
-        }
-    }
-}
-
-fn body_is_empty(shape: &Shape) -> bool {
-    shape.faces().next().is_none()
-}
-
-fn plane_normal(plane: Plane) -> Direction {
-    match plane {
-        Plane::XY => Direction::z(),
-        Plane::YZ => Direction::x(),
-        Plane::XZ => Direction::y(),
-    }
-}
-
-fn scaled_vector(d: &Direction, s: f64) -> Vector {
-    let (dx, dy, dz) = d.get_components();
-    Vector::new(dx * s, dy * s, dz * s)
-}
-
-fn lift(plane: Plane, p: Point2D) -> Point {
-    match plane {
-        Plane::XY => Point::new(p.x, p.y, 0.0),
-        Plane::YZ => Point::new(0.0, p.x, p.y),
-        Plane::XZ => Point::new(p.x, 0.0, p.y),
-    }
-}
-
-fn build_edge(prim: &SketchPrimitive, plane: Plane) -> Edge {
-    match prim {
-        SketchPrimitive::Line(l) => {
-            let a = lift(plane, l.from);
-            let b = lift(plane, l.to);
-            Edge::line(&a, &b)
-        }
-        SketchPrimitive::Circle(c) => {
-            let center = lift(plane, c.center);
-            let normal = plane_normal(plane);
-            Edge::circle(&center, &normal, c.radius)
-        }
-        SketchPrimitive::Arc(a) => {
-            let p1 = lift(plane, a.from);
-            let p2 = lift(plane, a.through);
-            let p3 = lift(plane, a.to);
-            Edge::arc_of_circle(&p1, &p2, &p3)
-        }
-    }
-}
-
-fn sketch_undo_name(c: &SketchChange) -> String {
-    match c {
-        SketchChange::SetPlane(_) => "Set plane",
-        SketchChange::AddPrimitive { primitive, .. } => match primitive {
-            SketchPrimitive::Line(_) => "Add line",
-            SketchPrimitive::Circle(_) => "Add circle",
-            SketchPrimitive::Arc(_) => "Add arc",
-        },
-        SketchChange::DeletePrimitive { .. } => "Del primitive",
-        SketchChange::EditPrimitive { .. } => "Edit primitive",
-    }
-    .into()
-}
-
-fn extrude_undo_name(c: &ExtrudeChange) -> String {
-    match c {
-        ExtrudeChange::SetSketchId(_) => "Set sketch",
-        ExtrudeChange::SetDepth(_) => "Set depth",
-        ExtrudeChange::SetDirection(_) => "Set direction",
-        ExtrudeChange::SetMode(_) => "Set mode",
-    }
-    .into()
-}
-
-fn fillet_undo_name(c: &FilletChange) -> String {
-    match c {
-        FilletChange::SetRadius(_) => "Set radius",
-        FilletChange::SetTarget(_) => "Set target",
-    }
-    .into()
 }

@@ -1,42 +1,206 @@
 use computegraph::{node, ComputeGraph};
 use viewport::{ProjectState, RenderNodePorts, SceneGraphBuilder, UpdateNodePorts};
 
-mod camera;
+pub mod axis_pick;
+pub mod box_select;
+pub mod calibration;
+pub mod camera;
+pub mod constrain;
+pub mod curve_drag;
+pub mod dimension_layout;
+pub mod gesture;
+pub mod inference;
+pub mod joint_handle;
+pub mod manipulator;
+pub mod mesh_cache;
+mod model_picks;
+pub mod navigation;
+pub mod part_drag;
+pub mod pick_list;
+pub mod picking;
+pub mod plane_pick;
+pub mod point_drag;
+pub mod reference_images;
 mod rendering;
-mod scene_nodes;
-mod state;
+pub use rendering::AXIS_COLORS;
+pub mod rich_mesh;
+pub mod ruler;
+pub mod scene_nodes;
+pub mod section;
+pub mod selection_handle;
+pub mod sketch_follow;
+mod sketch_input;
+pub mod sketch_mode;
+pub mod sketch_overlay;
+pub mod sketch_picks;
+pub mod state;
+mod strokes;
+pub mod value_handle;
 
 #[derive(Clone, Debug)]
 pub struct ModelingViewportPluginOutput {}
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// The model cache of the plugin's project, equal only to itself.
+#[derive(Clone, Debug)]
+pub struct SharedCache(pub std::sync::Arc<model_cache::ModelCache>);
+
+impl PartialEq for SharedCache {
+    fn eq(&self, other: &Self) -> bool {
+        std::sync::Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl Eq for SharedCache {}
+
+#[derive(Clone, Debug, PartialEq)]
 pub struct ModelingViewportPlugin {
     pub data_uuid: project::DataId,
+    pub cache: SharedCache,
+    /// Ignored until a host draws this plugin's model inside its own.
+    pub embedding: workspace::Embedding,
 }
 
 #[node(ModelingViewportPlugin -> (scene, output))]
+#[expect(
+    clippy::too_many_lines,
+    reason = "wires every node of the scene graph in one place"
+)]
 fn run(&self, _project: &ProjectState) -> (viewport::SceneGraph, ModelingViewportPluginOutput) {
     let mut graph = ComputeGraph::new();
     let model_node = graph
         .add_node(
             scene_nodes::ModelNode {
                 data_uuid: self.data_uuid,
+                cache: self.cache.clone(),
             },
             "model".to_string(),
         )
         .unwrap();
     let meshing_node = graph
-        .add_node(scene_nodes::MeshingNode {}, "meshing".to_string())
+        .add_node(
+            scene_nodes::MeshingNode {
+                cache: self.cache.clone(),
+            },
+            "meshing".to_string(),
+        )
         .unwrap();
+    let before_draft_node = graph
+        .add_node(
+            scene_nodes::BeforeDraftNode {
+                data_uuid: self.data_uuid,
+                cache: self.cache.clone(),
+            },
+            "before_draft".to_string(),
+        )
+        .unwrap();
+    let before_draft_meshing_node = graph
+        .add_node(
+            scene_nodes::BeforeDraftMeshingNode {
+                cache: self.cache.clone(),
+            },
+            "before_draft_meshing".to_string(),
+        )
+        .unwrap();
+    let before_draft_mesh_node = graph
+        .add_node(
+            scene_nodes::BeforeDraftMeshNode {},
+            "before_draft_mesh".to_string(),
+        )
+        .unwrap();
+    graph
+        .connect(
+            before_draft_node.output(),
+            before_draft_meshing_node.input_model(),
+        )
+        .expect("just created the nodes");
+    graph
+        .connect(
+            before_draft_node.output(),
+            before_draft_mesh_node.input_model(),
+        )
+        .expect("just created the nodes");
+    graph
+        .connect(
+            before_draft_meshing_node.output(),
+            before_draft_mesh_node.input_mesh(),
+        )
+        .expect("just created the nodes");
     let render_node = graph
         .add_node(scene_nodes::RenderNode {}, "render".to_string())
         .unwrap();
+    let sketch_overlay_node = graph
+        .add_node(
+            sketch_overlay::SketchOverlayNode {
+                data_uuid: self.data_uuid,
+            },
+            "sketch_overlay".to_string(),
+        )
+        .unwrap();
 
+    let active_sketch_node = graph
+        .add_node(
+            sketch_overlay::ActiveSketchNode {
+                data_uuid: self.data_uuid,
+            },
+            "active_sketch".to_string(),
+        )
+        .unwrap();
+    let sketch_definition_node = graph
+        .add_node(
+            sketch_overlay::SketchDefinitionNode,
+            "sketch_definition".to_string(),
+        )
+        .unwrap();
+
+    let images_node = graph
+        .add_node(
+            reference_images::ReferenceImagesNode {
+                data_uuid: self.data_uuid,
+            },
+            "reference_images".to_string(),
+        )
+        .unwrap();
     graph
-        .connect(model_node.output(), meshing_node.input_shape())
+        .connect(model_node.output(), meshing_node.input_model())
+        .expect("just created the nodes");
+    graph
+        .connect(model_node.output(), images_node.input_model())
+        .expect("just created the nodes");
+    graph
+        .connect(images_node.output(), render_node.input_images())
         .expect("just created the nodes");
     graph
         .connect(meshing_node.output(), render_node.input_mesh())
+        .expect("just created the nodes");
+    graph
+        .connect(
+            before_draft_mesh_node.output(),
+            render_node.input_before_draft(),
+        )
+        .expect("just created the nodes");
+    graph
+        .connect(sketch_overlay_node.output(), render_node.input_sketch())
+        .expect("just created the nodes");
+    graph
+        .connect(meshing_node.output(), sketch_overlay_node.input_mesh())
+        .expect("just created the nodes");
+    graph
+        .connect(model_node.output(), sketch_overlay_node.input_model())
+        .expect("just created the nodes");
+    graph
+        .connect(model_node.output(), active_sketch_node.input_model())
+        .expect("just created the nodes");
+    graph
+        .connect(
+            active_sketch_node.output(),
+            sketch_definition_node.input_sketch(),
+        )
+        .expect("just created the nodes");
+    graph
+        .connect(
+            sketch_definition_node.output(),
+            sketch_overlay_node.input_definition(),
+        )
         .expect("just created the nodes");
 
     let update_node = graph
@@ -47,6 +211,36 @@ fn run(&self, _project: &ProjectState) -> (viewport::SceneGraph, ModelingViewpor
             "update".to_string(),
         )
         .unwrap();
+    graph
+        .connect(meshing_node.output(), update_node.input_mesh())
+        .expect("just created the nodes");
+    graph
+        .connect(
+            before_draft_mesh_node.output(),
+            update_node.input_before_draft(),
+        )
+        .expect("just created the nodes");
+    graph
+        .connect(model_node.output(), update_node.input_model())
+        .expect("just created the nodes");
+    let bounds_node = graph
+        .add_node(scene_nodes::SceneBoundsNode {}, "scene_bounds".to_string())
+        .unwrap();
+    graph
+        .connect(meshing_node.output(), bounds_node.input_mesh())
+        .expect("just created the nodes");
+    graph
+        .connect(sketch_overlay_node.output(), bounds_node.input_sketch())
+        .expect("just created the nodes");
+    graph
+        .connect(images_node.output(), bounds_node.input_images())
+        .expect("just created the nodes");
+    graph
+        .connect(bounds_node.output(), update_node.input_scene())
+        .expect("just created the nodes");
+    graph
+        .connect(sketch_overlay_node.output(), update_node.input_sketch())
+        .expect("just created the nodes");
     let init_node = graph
         .add_node(scene_nodes::InitStateNode {}, "init".to_string())
         .unwrap();

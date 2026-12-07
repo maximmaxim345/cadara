@@ -1,0 +1,411 @@
+use model_cache::{Background, ModelCache};
+use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
+use modeling_module::operation::ModelingOperation;
+use modeling_module::persistent_data::{BuiltModel, Step};
+use modeling_module::session_data::{Draft, DraftOrigin, Rollback, SessionChange, SketchTool};
+use modeling_module::ModelingModule;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Condvar, Mutex};
+
+mod common;
+use common::Fixture;
+
+/// Holds the builds it is given until the test runs them.
+#[derive(Default)]
+struct Queue {
+    builds: Mutex<Vec<Box<dyn FnOnce() + Send>>>,
+    prepared: AtomicUsize,
+    landed: AtomicUsize,
+    /// Makes every build panic while set.
+    panics: AtomicBool,
+}
+
+impl std::fmt::Debug for Queue {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Queue").finish_non_exhaustive()
+    }
+}
+
+impl Background for Queue {
+    fn spawn(&self, build: Box<dyn FnOnce() + Send>) {
+        self.builds.lock().unwrap().push(build);
+    }
+
+    fn prepare(&self, _model: &BuiltModel) {
+        assert!(
+            !self.panics.load(Ordering::SeqCst),
+            "the test asked for a panic"
+        );
+        self.prepared.fetch_add(1, Ordering::SeqCst);
+    }
+
+    fn landed(&self) {
+        self.landed.fetch_add(1, Ordering::SeqCst);
+    }
+}
+
+impl Queue {
+    fn run(&self) {
+        while let Some(build) = self.builds.lock().unwrap().pop() {
+            build();
+        }
+    }
+}
+
+fn queued() -> (Arc<Queue>, Arc<ModelCache>) {
+    let queue = Arc::new(Queue::default());
+    let cache = Arc::new(ModelCache::in_background(queue.clone()));
+    (queue, cache)
+}
+
+#[test]
+fn a_build_left_running_shows_the_last_model_until_it_lands() {
+    let mut f = Fixture::new();
+    let part = f.part(0.0).1;
+    let (queue, cache) = queued();
+    let first = cache.shown_ready(&f.view(), part).unwrap();
+    f.cube(part, 3.0, 3);
+    let view = f.view();
+    let stand_in = cache.shown_ready(&view, part).unwrap();
+    assert!(Arc::ptr_eq(first.model(), stand_in.model()));
+    assert!(cache.building(part));
+    queue.run();
+    assert_eq!(queue.landed.load(Ordering::SeqCst), 1);
+    assert!(!cache.building(part));
+    assert_eq!(
+        cache.shown_ready(&view, part).unwrap().model().bodies.len(),
+        2
+    );
+}
+
+#[test]
+fn an_undo_while_a_build_runs_keeps_the_model_from_before_the_edit() {
+    let mut f = Fixture::new();
+    let part = f.part(0.0).1;
+    let (queue, cache) = queued();
+    let before = f.view();
+    let _ = cache.shown_ready(&before, part).unwrap();
+    f.cube(part, 3.0, 3);
+    let _ = cache.shown_ready(&f.view(), part).unwrap();
+    let undone = Arc::new((*before).clone());
+    let _ = cache.shown_ready(&undone, part).unwrap();
+
+    queue.run();
+
+    let shown = cache.shown_ready(&undone, part).unwrap();
+    assert_eq!(shown.model().bodies.len(), 1);
+    assert!(!cache.building(part));
+}
+
+#[test]
+fn a_stand_in_keeps_no_tracked_cache_valid() {
+    let mut f = Fixture::new();
+    let part = f.part(0.0).1;
+    let (_queue, cache) = queued();
+    let _ = cache.shown_ready(&f.view(), part);
+    f.cube(part, 3.0, 3);
+    let view = f.view();
+    let (tracked, recorder) = project::TrackedProjectView::new(Arc::clone(&view));
+    let _ = cache.shown_tracked(&tracked, part);
+    assert!(!recorder.freeze().is_cache_valid(&view, &view));
+}
+
+#[test]
+fn changes_while_a_build_runs_build_only_the_newest_state() {
+    let mut f = Fixture::new();
+    let part = f.part(0.0).1;
+    let (queue, cache) = queued();
+    let _ = cache.shown_ready(&f.view(), part);
+    for (x0, step) in [(3.0, 3), (6.0, 5), (9.0, 7)] {
+        f.cube(part, x0, step);
+        let _ = cache.shown_ready(&f.view(), part);
+    }
+    queue.run();
+    assert_eq!(queue.prepared.load(Ordering::SeqCst), 3);
+    assert_eq!(
+        cache
+            .shown_ready(&f.view(), part)
+            .unwrap()
+            .model()
+            .bodies
+            .len(),
+        4
+    );
+}
+
+#[test]
+fn a_session_back_at_the_end_stands_in_with_the_model_built_to_the_end() {
+    let mut f = Fixture::new();
+    let part = f.part(0.0).1;
+    f.cube(part, 3.0, 3);
+    let (queue, cache) = queued();
+    let built = cache.shown_ready(&f.view(), part).unwrap();
+    let after_first = Rollback::After(uuid::Uuid::from_u128(2));
+    f.session::<ModelingModule>(part, SessionChange::SetRollback(after_first));
+    let _ = cache.shown_ready(&f.view(), part);
+    queue.run();
+    f.cube(part, 6.0, 5);
+    f.session::<ModelingModule>(part, SessionChange::SetRollback(Rollback::End));
+    let stand_in = cache.shown_ready(&f.view(), part).unwrap();
+    assert!(Arc::ptr_eq(built.model(), stand_in.model()));
+}
+
+#[test]
+fn a_panicking_build_keeps_the_last_model_and_builds_the_next_change() {
+    let mut f = Fixture::new();
+    let part = f.part(0.0).1;
+    let (queue, cache) = queued();
+    let first = cache.shown_ready(&f.view(), part).unwrap();
+    f.cube(part, 3.0, 3);
+    queue.panics.store(true, Ordering::SeqCst);
+    let _ = cache.shown_ready(&f.view(), part);
+    queue.run();
+    queue.panics.store(false, Ordering::SeqCst);
+    assert!(!cache.building(part));
+    f.session::<ModelingModule>(part, SessionChange::SetTool(SketchTool::Line));
+    let same_state = f.view();
+    let shown = cache.shown_ready(&same_state, part).unwrap();
+    assert!(Arc::ptr_eq(first.model(), shown.model()));
+    assert!(!cache.building(part));
+    assert!(cache.take_failure(&same_state, part));
+    f.session::<ModelingModule>(part, SessionChange::SetTool(SketchTool::Select));
+    assert!(!cache.take_failure(&f.view(), part));
+    f.cube(part, 6.0, 5);
+    let _ = cache.shown_ready(&f.view(), part);
+    assert!(cache.building(part));
+}
+
+fn extrude_of_sketch_3() -> ModelingOperation {
+    ModelingOperation::Extrude(Extrude {
+        sketch_id: uuid::Uuid::from_u128(3),
+        extent: ExtrudeExtent::Blind { depth: 2.0 },
+        picked_mode: Some(ExtrudeMode::Add),
+        regions: RegionSelection::All,
+        faces: Vec::new(),
+        faces_oriented: true,
+    })
+}
+
+#[test]
+fn a_closed_draft_stands_in_without_its_preview() {
+    let mut f = Fixture::new();
+    let part = f.part(0.0).1;
+    f.cube(part, 3.0, 3);
+    let last = Rollback::After(uuid::Uuid::from_u128(4));
+    f.session::<ModelingModule>(part, SessionChange::SetRollback(last));
+    let (queue, cache) = queued();
+    let _ = cache.shown_ready(&f.view(), part);
+    let draft = Draft {
+        step: Step {
+            id: uuid::Uuid::from_u128(7),
+            name: "Step 7".into(),
+            operation: extrude_of_sketch_3(),
+            part_number: None,
+            expressions: Vec::new(),
+            suppressed: false,
+        },
+        origin: DraftOrigin::New { before: None },
+        preview: true,
+        history: Vec::new(),
+        redo: Vec::new(),
+    };
+    f.session::<ModelingModule>(part, SessionChange::OpenDraft(draft));
+    let _ = cache.shown_ready(&f.view(), part);
+    queue.run();
+    let drafted = cache.shown_ready(&f.view(), part).unwrap();
+    assert!(drafted.model().preview.is_some());
+    f.step(part, 7, extrude_of_sketch_3());
+    f.session::<ModelingModule>(part, SessionChange::CloseDraft);
+    let stand_in = cache.shown_ready(&f.view(), part).unwrap();
+    assert!(cache.building(part));
+    assert!(stand_in.model().preview.is_none());
+}
+
+#[test]
+fn a_dropped_shown_build_lets_the_next_session_build_at_once() {
+    let mut f = Fixture::new();
+    let part = f.part(0.0).1;
+    let last = Rollback::After(uuid::Uuid::from_u128(2));
+    f.session::<ModelingModule>(part, SessionChange::SetRollback(last));
+    let (queue, cache) = queued();
+    let _ = cache.shown_ready(&f.view(), part);
+    f.cube(part, 3.0, 3);
+    let _ = cache.shown_ready(&f.view(), part);
+    assert_eq!(queue.builds.lock().unwrap().len(), 1);
+
+    cache.drop_shown(part);
+    assert!(!cache.building(part));
+    f.cube(part, 6.0, 5);
+    let _ = cache.shown_ready(&f.view(), part);
+
+    assert_eq!(queue.builds.lock().unwrap().len(), 2);
+    queue.run();
+    assert!(!cache.building(part));
+}
+
+/// Runs each build on a thread of its own, holding it in `prepare` while stuck.
+#[derive(Debug, Default)]
+struct Stuck {
+    /// Whether builds are held, and whether one waits.
+    state: Mutex<(bool, bool)>,
+    changed: Condvar,
+    threads: Mutex<Vec<std::thread::JoinHandle<()>>>,
+}
+
+impl Background for Stuck {
+    fn spawn(&self, build: Box<dyn FnOnce() + Send>) {
+        self.threads.lock().unwrap().push(std::thread::spawn(build));
+    }
+
+    fn prepare(&self, _model: &BuiltModel) {
+        let mut state = self.state.lock().unwrap();
+        state.1 = state.0;
+        self.changed.notify_all();
+        while state.0 {
+            state = self.changed.wait(state).unwrap();
+        }
+    }
+
+    fn landed(&self) {}
+}
+
+impl Stuck {
+    fn hold(&self, held: bool) {
+        self.state.lock().unwrap().0 = held;
+        self.changed.notify_all();
+    }
+
+    fn wait_for_a_held_build(&self) {
+        let mut state = self.state.lock().unwrap();
+        while !state.1 {
+            state = self.changed.wait(state).unwrap();
+        }
+    }
+}
+
+#[test]
+fn a_build_stopped_while_it_runs_keeps_nothing_it_built() {
+    let mut f = Fixture::new();
+    let part = f.part(0.0).1;
+    let stuck = Arc::new(Stuck::default());
+    let cache = Arc::new(ModelCache::in_background(stuck.clone()));
+    let _ = cache.shown_ready(&f.view(), part).unwrap();
+    stuck.hold(true);
+    f.cube(part, 3.0, 3);
+    let view = f.view();
+    let _ = cache.shown_ready(&view, part).unwrap();
+    stuck.wait_for_a_held_build();
+
+    cache.stop(part);
+    assert!(!cache.building(part));
+    stuck.hold(false);
+    for thread in std::mem::take(&mut *stuck.threads.lock().unwrap()) {
+        thread.join().unwrap();
+    }
+
+    assert!(cache.take_failure(&view, part));
+    let shown = cache.shown_ready(&view, part).unwrap();
+    assert_eq!(shown.model().bodies.len(), 1);
+}
+
+#[test]
+fn a_thread_that_must_stay_responsive_reads_the_stand_in_and_never_waits() {
+    let mut f = Fixture::new();
+    let part = f.part(0.0).1;
+    let (_queue, cache) = queued();
+    let _ = cache.built_ready(&f.view(), part);
+    f.cube(part, 3.0, 3);
+    let view = f.view();
+    let _responsive = model_cache::NoBuildsHere::enter();
+    assert_eq!(cache.built_ready(&view, part).unwrap().bodies.len(), 1);
+    let waited =
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| cache.built(&view, part)));
+    assert_eq!(waited.is_err(), cfg!(debug_assertions));
+}
+
+#[test]
+fn the_build_before_a_draft_starts_once_the_shown_build_landed() {
+    let mut f = Fixture::new();
+    let part = f.part(0.0).1;
+    f.cube(part, 3.0, 3);
+    let (queue, cache) = queued();
+    let _ = cache.shown_ready(&f.view(), part);
+    let extrude = f
+        .view()
+        .open_data_by_id::<ModelingModule>(part)
+        .unwrap()
+        .persistent
+        .steps()[3]
+        .clone();
+    f.session::<ModelingModule>(
+        part,
+        SessionChange::OpenDraft(Draft {
+            step: extrude,
+            origin: DraftOrigin::Edit { edits: vec![] },
+            preview: true,
+            history: vec![],
+            redo: vec![],
+        }),
+    );
+    let (tracked, _) = project::TrackedProjectView::new(f.view());
+    let responsive = model_cache::NoBuildsHere::enter();
+    let _ = cache.shown_ready(tracked.untracked(), part);
+    assert!(cache.before_draft_tracked(&tracked, part).is_none());
+    drop(responsive);
+    queue.run();
+    assert!(cache.before_draft_tracked(&tracked, part).is_none());
+    queue.run();
+    let before = cache.before_draft_tracked(&tracked, part).unwrap();
+    assert_eq!(before.bodies.len(), 1);
+}
+
+#[test]
+fn a_stop_drops_the_build_before_a_draft_and_builds_it_again() {
+    let mut f = Fixture::new();
+    let part = f.part(0.0).1;
+    f.cube(part, 3.0, 3);
+    let extrude = f
+        .view()
+        .open_data_by_id::<ModelingModule>(part)
+        .unwrap()
+        .persistent
+        .steps()[3]
+        .clone();
+    f.session::<ModelingModule>(
+        part,
+        SessionChange::OpenDraft(Draft {
+            step: extrude,
+            origin: DraftOrigin::Edit { edits: vec![] },
+            preview: true,
+            history: vec![],
+            redo: vec![],
+        }),
+    );
+    let stuck = Arc::new(Stuck::default());
+    let cache = Arc::new(ModelCache::in_background(stuck.clone()));
+    let (tracked, _) = project::TrackedProjectView::new(f.view());
+    let landed = |cache: &ModelCache| {
+        while cache.building(part) {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    };
+    let _ = cache.shown_ready(tracked.untracked(), part);
+    landed(&cache);
+    stuck.hold(true);
+    assert!(cache.before_draft_tracked(&tracked, part).is_none());
+    stuck.wait_for_a_held_build();
+
+    cache.stop(part);
+    stuck.hold(false);
+    for thread in std::mem::take(&mut *stuck.threads.lock().unwrap()) {
+        thread.join().unwrap();
+    }
+
+    let before = (0..100)
+        .find_map(|_| {
+            landed(&cache);
+            cache.before_draft_tracked(&tracked, part)
+        })
+        .expect("the build before the draft builds again");
+    assert_eq!(before.bodies.len(), 1);
+}

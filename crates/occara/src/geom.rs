@@ -7,8 +7,29 @@
 #![allow(clippy::missing_panics_doc)]
 #![allow(clippy::fallible_impl_from)]
 
-use crate::ffi;
+use crate::error::logged;
+use crate::{ffi, KernelError};
 use std::fmt;
+
+/// Error returned when components give no direction, because they have no length.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("The kernel can't make a direction of these components: {0}")]
+pub struct DirectionError(#[from] KernelError);
+
+/// Error returned when the kernel can't build a curve from these points or values.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("The kernel can't build this curve: {0}")]
+pub struct CurveError(#[from] pub(crate) KernelError);
+
+/// Error returned when the kernel can't build a surface from these values.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("The kernel can't build this surface: {0}")]
+pub struct SurfaceError(#[from] KernelError);
+
+/// Error returned when the kernel can't transform an object.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("The kernel can't transform this: {0}")]
+pub struct TransformError(#[from] KernelError);
 
 pub struct Point(pub(crate) cxx::UniquePtr<ffi::Point>);
 
@@ -91,24 +112,29 @@ unsafe impl Sync for Point {}
 pub struct Direction(pub(crate) cxx::UniquePtr<ffi::Direction>);
 
 impl Direction {
-    #[must_use]
-    pub fn new(x: f64, y: f64, z: f64) -> Self {
-        Self(ffi::Direction_create(x, y, z))
+    /// The unit vector along `(x, y, z)`.
+    ///
+    /// # Errors
+    /// Returns [`DirectionError`] when the vector is too short to have a direction.
+    pub fn new(x: f64, y: f64, z: f64) -> Result<Self, DirectionError> {
+        Ok(Self(
+            ffi::Direction_create(x, y, z).map_err(KernelError::from)?,
+        ))
     }
 
     #[must_use]
     pub fn x() -> Self {
-        Self::new(1.0, 0.0, 0.0)
+        Self::new(1.0, 0.0, 0.0).expect("a unit vector has a direction")
     }
 
     #[must_use]
     pub fn y() -> Self {
-        Self::new(0.0, 1.0, 0.0)
+        Self::new(0.0, 1.0, 0.0).expect("a unit vector has a direction")
     }
 
     #[must_use]
     pub fn z() -> Self {
-        Self::new(0.0, 0.0, 1.0)
+        Self::new(0.0, 0.0, 1.0).expect("a unit vector has a direction")
     }
     // TODO: maybe rename x/y/z to new_x/new_y/new_z and add x() -> f64
 
@@ -276,19 +302,24 @@ unsafe impl Sync for Point2D {}
 pub struct Direction2D(pub(crate) cxx::UniquePtr<ffi::Direction2D>);
 
 impl Direction2D {
-    #[must_use]
-    pub fn new(x: f64, y: f64) -> Self {
-        Self(ffi::Direction2D_create(x, y))
+    /// The unit vector along `(x, y)`.
+    ///
+    /// # Errors
+    /// Returns [`DirectionError`] when the vector is too short to have a direction.
+    pub fn new(x: f64, y: f64) -> Result<Self, DirectionError> {
+        Ok(Self(
+            ffi::Direction2D_create(x, y).map_err(KernelError::from)?,
+        ))
     }
 
     #[must_use]
     pub fn x() -> Self {
-        Self::new(1.0, 0.0)
+        Self::new(1.0, 0.0).expect("a unit vector has a direction")
     }
 
     #[must_use]
     pub fn y() -> Self {
-        Self::new(0.0, 1.0)
+        Self::new(0.0, 1.0).expect("a unit vector has a direction")
     }
 
     #[must_use]
@@ -495,14 +526,20 @@ unsafe impl Sync for SpaceAxis {}
 pub struct TrimmedCurve(pub(crate) cxx::UniquePtr<ffi::TrimmedCurve>);
 
 impl TrimmedCurve {
-    #[must_use]
-    pub fn arc_of_circle(p1: &Point, p2: &Point, p3: &Point) -> Self {
-        Self(ffi::TrimmedCurve_arc_of_circle(&p1.0, &p2.0, &p3.0))
+    /// # Errors
+    /// Returns [`CurveError`] when the points lie on one line or coincide.
+    pub fn arc_of_circle(p1: &Point, p2: &Point, p3: &Point) -> Result<Self, CurveError> {
+        Ok(Self(
+            ffi::TrimmedCurve_arc_of_circle(&p1.0, &p2.0, &p3.0).map_err(KernelError::from)?,
+        ))
     }
 
-    #[must_use]
-    pub fn line(p1: &Point, p2: &Point) -> Self {
-        Self(ffi::TrimmedCurve_line(&p1.0, &p2.0))
+    /// # Errors
+    /// Returns [`CurveError`] when the points coincide.
+    pub fn line(p1: &Point, p2: &Point) -> Result<Self, CurveError> {
+        Ok(Self(
+            ffi::TrimmedCurve_line(&p1.0, &p2.0).map_err(KernelError::from)?,
+        ))
     }
 }
 
@@ -515,9 +552,12 @@ impl Clone for TrimmedCurve {
 pub struct TrimmedCurve2D(pub(crate) cxx::UniquePtr<ffi::TrimmedCurve2D>);
 
 impl TrimmedCurve2D {
-    #[must_use]
-    pub fn line(p1: &Point2D, p2: &Point2D) -> Self {
-        Self(ffi::TrimmedCurve2D_line(&p1.0, &p2.0))
+    /// # Errors
+    /// Returns [`CurveError`] when the points coincide.
+    pub fn line(p1: &Point2D, p2: &Point2D) -> Result<Self, CurveError> {
+        Ok(Self(
+            ffi::TrimmedCurve2D_line(&p1.0, &p2.0).map_err(KernelError::from)?,
+        ))
     }
 }
 
@@ -545,9 +585,12 @@ unsafe impl Sync for TrimmedCurve2D {}
 pub struct Curve2D(pub(crate) cxx::UniquePtr<ffi::Curve2D>);
 
 impl Curve2D {
-    #[must_use]
-    pub fn trim(&self, u1: f64, u2: f64) -> TrimmedCurve2D {
-        TrimmedCurve2D(ffi::Curve2D_trim(&self.0, u1, u2))
+    /// # Errors
+    /// Returns [`CurveError`] when the parameters are equal.
+    pub fn trim(&self, u1: f64, u2: f64) -> Result<TrimmedCurve2D, CurveError> {
+        Ok(TrimmedCurve2D(
+            ffi::Curve2D_trim(&self.0, u1, u2).map_err(KernelError::from)?,
+        ))
     }
 }
 
@@ -581,9 +624,13 @@ unsafe impl Sync for Curve2D {}
 pub struct Ellipse2D(pub(crate) cxx::UniquePtr<ffi::Ellipse2D>);
 
 impl Ellipse2D {
-    #[must_use]
-    pub fn new(axis: &Axis2D, major_radius: f64, minor_radius: f64) -> Self {
-        Self(ffi::Ellipse2D_create(&axis.0, major_radius, minor_radius))
+    /// # Errors
+    /// Returns [`CurveError`] when the minor radius is negative or exceeds the major one.
+    pub fn new(axis: &Axis2D, major_radius: f64, minor_radius: f64) -> Result<Self, CurveError> {
+        Ok(Self(
+            ffi::Ellipse2D_create(&axis.0, major_radius, minor_radius)
+                .map_err(KernelError::from)?,
+        ))
     }
 
     #[must_use]
@@ -625,6 +672,18 @@ impl Plane {
     pub fn location(&self) -> Point {
         Point(ffi::Plane_location(&self.0))
     }
+
+    /// The plane's main axis, against the face normal on a left-handed plane.
+    #[must_use]
+    pub fn axis(&self) -> Direction {
+        Direction(ffi::Plane_axis(&self.0))
+    }
+
+    /// The normal a face's orientation is relative to, X cross Y of the plane's frame.
+    #[must_use]
+    pub fn surface_normal(&self) -> Direction {
+        Direction(ffi::Plane_surface_normal(&self.0))
+    }
 }
 
 impl Clone for Plane {
@@ -662,7 +721,7 @@ impl Surface {
     #[must_use]
     pub fn as_plane(&self) -> Option<Plane> {
         if ffi::Surface_is_plane(&self.0) {
-            Some(Plane(ffi::Surface_as_plane(&self.0)))
+            logged(ffi::Surface_as_plane(&self.0)).map(Plane)
         } else {
             None
         }
@@ -690,9 +749,10 @@ unsafe impl Send for Surface {}
 // C++ type is designed for thread-safe read operations.
 unsafe impl Sync for Surface {}
 
-pub trait Transformable {
-    #[must_use]
-    fn transform(&self, transformation: &Transformation) -> Self;
+pub trait Transformable: Sized {
+    /// # Errors
+    /// Returns [`TransformError`] when the kernel can't transform the object.
+    fn transform(&self, transformation: &Transformation) -> Result<Self, TransformError>;
 }
 
 pub struct Transformation(pub(crate) cxx::UniquePtr<ffi::Transformation>);
@@ -705,8 +765,32 @@ impl Transformation {
         Self(transformation)
     }
 
+    /// Reflection across the plane.
     #[must_use]
-    pub fn apply<T: Transformable>(&self, object: &T) -> T {
+    pub fn plane_mirror(plane: &PlaneAxis) -> Self {
+        let mut transformation = ffi::Transformation_new();
+        ffi::Transformation_mirror_plane(transformation.pin_mut(), &plane.0);
+        Self(transformation)
+    }
+
+    #[must_use]
+    pub fn translation(vector: &Vector) -> Self {
+        let mut transformation = ffi::Transformation_new();
+        ffi::Transformation_translate(transformation.pin_mut(), &vector.0);
+        Self(transformation)
+    }
+
+    /// Rotation around `axis` by `angle` radians.
+    #[must_use]
+    pub fn rotation(axis: &Axis, angle: f64) -> Self {
+        let mut transformation = ffi::Transformation_new();
+        ffi::Transformation_rotate(transformation.pin_mut(), &axis.0, angle);
+        Self(transformation)
+    }
+
+    /// # Errors
+    /// Returns [`TransformError`] when the kernel can't transform the object.
+    pub fn apply<T: Transformable>(&self, object: &T) -> Result<T, TransformError> {
         object.transform(self)
     }
 }
@@ -765,9 +849,12 @@ unsafe impl Sync for Vector {}
 pub struct CylindricalSurface(pub(crate) cxx::UniquePtr<ffi::CylindricalSurface>);
 
 impl CylindricalSurface {
-    #[must_use]
-    pub fn new(plane: &PlaneAxis, radius: f64) -> Self {
-        Self(ffi::CylindricalSurface_create(&plane.0, radius))
+    /// # Errors
+    /// Returns [`SurfaceError`] when the radius is negative.
+    pub fn new(plane: &PlaneAxis, radius: f64) -> Result<Self, SurfaceError> {
+        Ok(Self(
+            ffi::CylindricalSurface_create(&plane.0, radius).map_err(KernelError::from)?,
+        ))
     }
 }
 

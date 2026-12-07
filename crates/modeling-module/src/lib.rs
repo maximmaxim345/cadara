@@ -3,11 +3,26 @@
 #![allow(clippy::module_name_repetitions)]
 #![allow(clippy::cognitive_complexity)]
 
+pub mod body;
+mod built_model;
+mod dependencies;
+pub mod expression;
+pub mod inputs;
+pub mod number;
+pub mod occurrence;
 pub mod operation;
 pub mod persistent_data;
-mod persistent_user_data;
-mod session_data;
+pub mod persistent_user_data;
+pub mod placement;
+pub mod profile;
+pub mod section_view;
+pub mod session_data;
 mod shared_data;
+pub mod snap;
+pub mod step_error;
+pub mod topo;
+pub mod transfer;
+mod walk;
 
 #[derive(Debug, Clone, Default)]
 pub struct ModelingModule {}
@@ -24,5 +39,9 @@ impl module::Module for ModelingModule {
 
     fn uuid() -> uuid::Uuid {
         uuid::Uuid::parse_str("04d338d9-b7a9-4f5a-b04d-724466f4058f").expect("static UUID")
+    }
+
+    fn version() -> u32 {
+        1
     }
 }

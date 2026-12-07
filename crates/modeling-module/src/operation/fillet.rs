@@ -1,3 +1,4 @@
+use crate::topo::name::TopoRef;
 use serde::{Deserialize, Serialize};
 use std::hash::{Hash, Hasher};
 
@@ -16,11 +17,27 @@ impl Hash for Fillet {
     }
 }
 
+impl Fillet {
+    /// A chamfer of the same edges with the radius as its distance, `None` for a target a chamfer can't hold.
+    #[must_use]
+    pub fn to_chamfer(&self) -> Option<crate::operation::chamfer::Chamfer> {
+        let FilletTarget::Edges(edges) = &self.target else {
+            return None;
+        };
+        Some(crate::operation::chamfer::Chamfer {
+            distance: self.radius,
+            target: crate::operation::chamfer::ChamferTarget::Edges(edges.clone()),
+        })
+    }
+}
+
 impl Default for Fillet {
     fn default() -> Self {
+        // No target yet: a freshly added fillet stays inert until the user
+        // picks edges, so the pickable edges remain the upstream ones.
         Self {
             radius: 0.1,
-            target: FilletTarget::WholeBody,
+            target: FilletTarget::Edges(Vec::new()),
         }
     }
 }
@@ -28,18 +45,9 @@ impl Default for Fillet {
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum FilletTarget {
     WholeBody,
-    Face(FaceRef),
-    Edges(Vec<EdgeRef>),
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub struct FaceRef {
-    pub index: usize,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub struct EdgeRef {
-    pub index: usize,
+    /// All edges of the referenced face. Boxed: a face reference dwarfs the other variants.
+    Face(Box<TopoRef>),
+    Edges(Vec<TopoRef>),
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -72,6 +80,27 @@ impl crate::operation::Operation for Fillet {
         match change {
             FilletChange::SetRadius(r) => self.radius = r,
             FilletChange::SetTarget(t) => self.target = t,
+        }
+    }
+
+    fn changes_to(&self, target: &Self) -> Vec<FilletChange> {
+        let mut changes = vec![];
+        if self.radius.to_bits() != target.radius.to_bits() {
+            changes.push(FilletChange::SetRadius(target.radius));
+        }
+        if self.target != target.target {
+            changes.push(FilletChange::SetTarget(target.target.clone()));
+        }
+        changes
+    }
+}
+
+impl FilletChange {
+    #[must_use]
+    pub const fn undo_name(&self) -> &'static str {
+        match self {
+            Self::SetRadius(_) => "Set radius",
+            Self::SetTarget(_) => "Set target",
         }
     }
 }

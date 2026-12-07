@@ -1,0 +1,195 @@
+{
+  "assemblies": [
+    {
+      "data": "4cc47085-e2eb-4f7a-86c5-b2d5fb2c5cd5",
+      "instances": [
+        {
+          "error": null,
+          "id": "e774fc41-76f9-4287-a042-54b350ffd4c1",
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ],
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        {
+          "error": null,
+          "id": "096fd6e5-e848-4ee8-98bc-f420c526b8fc",
+          "rotation": [
+            0.8660254037844387,
+            -0.49999999999999994,
+            0.0,
+            0.49999999999999994,
+            0.8660254037844387,
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ],
+          "translation": [
+            32.86542258142027,
+            25.762488125819925,
+            -20.0
+          ]
+        },
+        {
+          "error": null,
+          "id": "ca25373a-ada1-4cc3-90a0-88059ad39215",
+          "rotation": [
+            0.8660254037844387,
+            -0.49999999999999994,
+            0.0,
+            0.49999999999999994,
+            0.8660254037844387,
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ],
+          "translation": [
+            32.86542258142027,
+            25.76248812581992,
+            -20.0
+          ]
+        }
+      ],
+      "joints": [
+        {
+          "error": null,
+          "name": "Revolute 1",
+          "warnings": []
+        },
+        {
+          "error": null,
+          "name": "Rigid 1",
+          "warnings": []
+        }
+      ],
+      "name": "Pinned 0"
+    }
+  ],
+  "parts": [
+    {
+      "data": "3b74ba5b-2dfc-4a50-9370-50b911e50178",
+      "name": "Bushing 0",
+      "steps": [
+        {
+          "bodies": 0,
+          "bounds": null,
+          "edges": 0,
+          "error": null,
+          "faces": 0,
+          "name": "Sketch 1",
+          "solids": 0,
+          "vertices": 0,
+          "volume": 0.0,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            -12.761907577514648,
+            -3.5782389640808097,
+            0.0,
+            3.2380924224853507,
+            12.42176103591919,
+            10.0
+          ],
+          "edges": 6,
+          "error": null,
+          "faces": 4,
+          "name": "Extrude 1",
+          "solids": 1,
+          "vertices": 4,
+          "volume": 1225.2211349000188,
+          "warnings": []
+        }
+      ]
+    },
+    {
+      "data": "eb1837ec-4a94-4387-9784-c9a06685cc09",
+      "name": "Pin 0",
+      "steps": [
+        {
+          "bodies": 0,
+          "bounds": null,
+          "edges": 0,
+          "error": null,
+          "faces": 0,
+          "name": "Sketch 1",
+          "solids": 0,
+          "vertices": 0,
+          "volume": 0.0,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            -9.761907577514648,
+            -0.5782389640808114,
+            0.0,
+            0.23809242248535245,
+            9.42176103591919,
+            30.0
+          ],
+          "edges": 3,
+          "error": null,
+          "faces": 3,
+          "name": "Extrude 1",
+          "solids": 1,
+          "vertices": 2,
+          "volume": 2356.1944901923453,
+          "warnings": []
+        }
+      ]
+    },
+    {
+      "data": "66aa7041-22d2-4719-8ddb-7116fe2bbc85",
+      "name": "Plate 0",
+      "steps": [
+        {
+          "bodies": 0,
+          "bounds": null,
+          "edges": 0,
+          "error": null,
+          "faces": 0,
+          "name": "Sketch 1",
+          "solids": 0,
+          "vertices": 0,
+          "volume": 0.0,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            0.0,
+            0.0,
+            0.0,
+            40.0,
+            40.0,
+            10.0
+          ],
+          "edges": 15,
+          "error": null,
+          "faces": 7,
+          "name": "Extrude 1",
+          "solids": 1,
+          "vertices": 10,
+          "volume": 15214.60183660255,
+          "warnings": []
+        }
+      ]
+    }
+  ]
+}

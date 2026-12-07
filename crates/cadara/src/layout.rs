@@ -1,0 +1,549 @@
+//! The window's size class and whether the shell builds its widgets at
+//! touch density.
+
+use crate::{App, Message};
+use modeling_workspace::viewport::navigation::view_cube::{PHONE_VIEW_CUBE_SIZE, VIEW_CUBE_SIZE};
+use std::sync::atomic::{AtomicBool, Ordering};
+
+/// A window shorter than this counts as one size class smaller.
+const SHORT_WINDOW: f32 = 560.0;
+
+/// Window widths, from the widest class down (`docs/specs/ux-core.md` section 5).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum SizeClass {
+    Phone,
+    Compact,
+    Medium,
+    Wide,
+}
+
+impl SizeClass {
+    pub fn of(size: iced::Size) -> Self {
+        let class = if size.width >= 1280.0 {
+            Self::Wide
+        } else if size.width >= 900.0 {
+            Self::Medium
+        } else if size.width >= 600.0 {
+            Self::Compact
+        } else {
+            Self::Phone
+        };
+        if size.height < SHORT_WINDOW {
+            class.smaller()
+        } else {
+            class
+        }
+    }
+
+    const fn smaller(self) -> Self {
+        match self {
+            Self::Wide => Self::Medium,
+            Self::Medium => Self::Compact,
+            Self::Compact | Self::Phone => Self::Phone,
+        }
+    }
+
+    #[cfg(debug_driver)]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Wide => "wide",
+            Self::Medium => "medium",
+            Self::Compact => "compact",
+            Self::Phone => "phone",
+        }
+    }
+}
+
+/// Gap between floating buttons and the window edges.
+pub const FLOAT_MARGIN: f32 = 12.0;
+/// Most width of the floating `Finish` button with its gap.
+pub const FINISH_WIDTH: f32 = 90.0;
+/// Gap between the tool strip and the suggestion bar under it.
+pub const STRIP_GAP: f32 = 8.0;
+/// Width of the panel button with its gap, which a dialog moves right of while the panels hide.
+pub const PANEL_BUTTON_SPACE: f32 = 44.0;
+/// Most width of the drawer on a phone held sideways.
+const LANDSCAPE_DRAWER: f32 = 340.0;
+
+/// Most width of a side sheet.
+const SIDE_SHEET: f32 = 320.0;
+/// Part of the window a bottom sheet takes at most.
+const FULL_SHEET: f32 = 0.6;
+/// Height of a bottom sheet's grab bar, title and footer around its inputs.
+const SHEET_FRAME: f32 = 120.0;
+/// Travel of a drag on the grab bar below which it counts as a tap.
+const SHEET_TAP: f32 = 4.0;
+
+/// What the open tool gallery hangs from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Gallery {
+    /// `All tools` in the toolbar.
+    Toolbar,
+    /// The suggestion bar's `More`.
+    Suggestions,
+}
+
+/// Bottom sheet messages.
+#[derive(Debug, Clone, Copy)]
+pub enum SheetMessage {
+    /// Switches between the short and the full height, or opens a collapsed sheet short.
+    Toggle,
+    /// Collapses the sheet to its title row and footer.
+    Collapse,
+    /// The grab bar moved this far down since its press.
+    Drag(f32),
+    /// The grab bar lifted this far below its press.
+    Release(f32),
+    /// Opens the sheet at the full height, or the short one.
+    Set(bool),
+    /// The inputs measured this tall without a cap, and this tall down to the first number field.
+    Measured { full: f32, short: f32 },
+    /// Opens or closes the popover of a dialog shown as a chip.
+    Chip(bool),
+}
+
+/// The height of the bottom sheet, which opens short.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Sheet {
+    pub full: bool,
+    /// The sheet shows only its title row and footer.
+    pub collapsed: bool,
+    /// How far the grab bar moved down while held.
+    drag: Option<f32>,
+    /// Height of every input of the open dialog and of those down to its first number field.
+    content: Option<(f32, f32)>,
+    /// A dialog shown as a chip shows its popover.
+    pub chip_open: bool,
+}
+
+impl Sheet {
+    pub fn update(&mut self, page: Page, message: SheetMessage) {
+        match message {
+            SheetMessage::Toggle if self.collapsed => self.set(false),
+            SheetMessage::Toggle => self.full = !self.full,
+            SheetMessage::Collapse => self.collapsed = true,
+            SheetMessage::Set(full) => self.set(full),
+            SheetMessage::Drag(dy) => self.drag = Some(dy),
+            SheetMessage::Measured { full, short } => self.content = Some((full, short)),
+            SheetMessage::Chip(open) => self.chip_open = open,
+            SheetMessage::Release(dy) => {
+                self.drag = None;
+                let (short, full) = self.heights(page);
+                let height = self.base(page) - dy;
+                if dy.abs() < SHEET_TAP {
+                    self.update(page, SheetMessage::Toggle);
+                } else if height < short / 2.0 {
+                    self.collapsed = true;
+                } else {
+                    let height = height.clamp(short, full);
+                    self.set(height - short > full - height);
+                }
+            }
+        }
+    }
+
+    const fn set(&mut self, full: bool) {
+        self.full = full;
+        self.collapsed = false;
+    }
+
+    /// Most height of the inputs, following the grab bar while it drags.
+    pub fn inputs(&self, page: Page) -> f32 {
+        let (_, full) = self.heights(page);
+        (self.base(page) - self.drag.unwrap_or_default()).clamp(0.0, full)
+    }
+
+    /// The dialog has inputs below its short height.
+    pub fn more(&self, page: Page) -> bool {
+        let (short, full) = self.heights(page);
+        full > short
+    }
+
+    fn base(&self, page: Page) -> f32 {
+        let (short, full) = self.heights(page);
+        if self.collapsed {
+            0.0
+        } else if self.full {
+            full
+        } else {
+            short
+        }
+    }
+
+    /// The inputs' height at the short and the full height of the sheet.
+    fn heights(&self, page: Page) -> (f32, f32) {
+        let cap = page.window.height.mul_add(FULL_SHEET, -SHEET_FRAME);
+        let (content, short) = self.content.unwrap_or((cap, cap));
+        let short = short.min(cap);
+        (short, content.min(cap).max(short))
+    }
+
+    /// Opens short for a new dialog.
+    pub const fn reset(&mut self) {
+        self.full = false;
+        self.collapsed = false;
+        self.chip_open = false;
+        self.drag = None;
+    }
+}
+
+/// How the document and Projects pages lay out in the window.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[allow(clippy::struct_excessive_bools)]
+pub struct Page {
+    pub class: SizeClass,
+    /// The window is wider than tall.
+    pub landscape: bool,
+    pub window: iced::Size,
+    /// The side panels show, as the left column or an open drawer.
+    pub panels: bool,
+    /// Measured height of the toolbar header without tabs, 0 until known.
+    pub toolbar: f32,
+    /// A dialog's sheet shows only its title row and footer.
+    pub sheet_collapsed: bool,
+    /// A dialog's bottom sheet shows every input.
+    pub sheet_full: bool,
+    /// The edges of the window the pages keep clear, `window` being the size inside them.
+    pub safe_area: iced::Padding,
+}
+
+impl Page {
+    /// The tab strip heads the window, on Wide and Medium.
+    pub fn tabs(self) -> bool {
+        self.class >= SizeClass::Medium
+    }
+
+    /// The toolbar heads the view, on every size but Phone.
+    pub fn header(self) -> bool {
+        self.class >= SizeClass::Compact
+    }
+
+    /// The side panels open as a drawer that dims the view, and buttons float at the bottom.
+    pub fn small(self) -> bool {
+        self.class <= SizeClass::Compact
+    }
+
+    /// The open drawer dims the view behind it.
+    pub fn dims(self) -> bool {
+        self.small() && self.panels
+    }
+
+    /// Top of the side panels, a floating dialog and the view cube, below the header.
+    pub fn top(self) -> f32 {
+        match self.class {
+            SizeClass::Wide | SizeClass::Medium => crate::PANEL_TOP,
+            SizeClass::Compact if self.toolbar > 0.0 => self.toolbar + FLOAT_MARGIN,
+            SizeClass::Compact => crate::PANEL_TOP - crate::tabs::STRIP_HEIGHT - 6.0,
+            SizeClass::Phone => FLOAT_MARGIN,
+        }
+    }
+
+    /// Columns of the Projects page's cards.
+    pub const fn card_columns(self) -> usize {
+        match self.class {
+            SizeClass::Wide => 3,
+            SizeClass::Medium | SizeClass::Compact => 2,
+            SizeClass::Phone => 1,
+        }
+    }
+
+    /// Width of the drawer on Compact and Phone.
+    pub fn drawer_width(self) -> f32 {
+        match (self.class, self.landscape) {
+            (SizeClass::Phone, false) => (self.window.width * 0.85)
+                .min(2.0f32.mul_add(
+                    -FLOAT_MARGIN,
+                    self.window.width - icara::floating::FLOATING_HEIGHT,
+                ))
+                .round(),
+            (SizeClass::Phone, true) => (self.window.width * 0.85).min(LANDSCAPE_DRAWER).round(),
+            _ => 2.0f32.mul_add(FLOAT_MARGIN, crate::SIDE_PANEL_WIDTH),
+        }
+    }
+
+    /// Where the floating panels lie, for the workspace framing the view between them.
+    pub fn layout(self) -> workspace::Layout {
+        let dialog = if !self.small() {
+            let left = if self.panels {
+                crate::DIALOG_LEFT
+            } else {
+                crate::COLUMN_MARGIN + PANEL_BUTTON_SPACE
+            };
+            workspace::DialogPlace::Float {
+                at: iced::Point::new(left, crate::PANEL_TOP),
+                width: crate::DIALOG_WIDTH,
+            }
+        } else if self.landscape {
+            workspace::DialogPlace::Side {
+                width: (self.window.width * 0.42).min(SIDE_SHEET).round(),
+                collapsed: self.sheet_collapsed,
+            }
+        } else {
+            workspace::DialogPlace::Bottom {
+                collapsed: self.sheet_collapsed,
+                full: self.sheet_full,
+            }
+        };
+        let bar_size = |sheet| {
+            let shape = self.bar_place(sheet, false).0;
+            iced::Size::new(shape.width(), shape.height())
+        };
+        let between = |sheet, finish| self.small() && !self.bar_place(sheet, finish).1;
+        let sheet = match dialog {
+            workspace::DialogPlace::Side { width, .. } => width,
+            _ => 0.0,
+        };
+        workspace::Layout {
+            safe_area: self.safe_area,
+            top: self.top(),
+            column: (self.panels && !self.small()).then_some(workspace::Column {
+                left: crate::COLUMN_MARGIN,
+                width: crate::SIDE_PANEL_WIDTH,
+            }),
+            dialog,
+            chip: (self.class == SizeClass::Phone)
+                .then(|| iced::Point::new(FLOAT_MARGIN, self.top())),
+            bottom: if self.small() {
+                2.0f32.mul_add(FLOAT_MARGIN, icara::floating::FLOATING_HEIGHT)
+            } else {
+                0.0
+            },
+            cube: if self.class == SizeClass::Phone {
+                PHONE_VIEW_CUBE_SIZE
+            } else {
+                VIEW_CUBE_SIZE
+            },
+            bar: bar_size(0.0),
+            bar_beside_sheet: bar_size(sheet),
+            strip: if self.class == SizeClass::Phone {
+                icara::TOOL_STRIP_HEIGHT + STRIP_GAP
+            } else {
+                0.0
+            },
+            bar_between: between(0.0, false),
+            bar_between_beside_sheet: between(sheet, false),
+            strip_between: between(0.0, true),
+        }
+    }
+
+    /// The suggestion bar's shape, and whether on Compact and Phone it sits
+    /// above the floating buttons, where it doesn't fit between them beside a
+    /// side sheet `sheet` px wide and, on Phone, the `finish` button.
+    pub fn bar_place(self, sheet: f32, finish: bool) -> (icara::suggestion_bar::Shape, bool) {
+        use icara::suggestion_bar::Shape;
+        match self.class {
+            SizeClass::Wide => return (Shape::WIDE, false),
+            SizeClass::Medium => return (Shape::MEDIUM, false),
+            SizeClass::Compact | SizeClass::Phone => {}
+        }
+        let phone = self.class == SizeClass::Phone;
+        let history = match (phone, finish) {
+            (true, true) => 2.0f32.mul_add(icara::floating::FLOATING_HEIGHT, 16.0) + FINISH_WIDTH,
+            (true, false) => 2.0f32.mul_add(icara::floating::FLOATING_HEIGHT, 16.0),
+            (false, _) => 0.0,
+        };
+        let room = 2.0f32.mul_add(-FLOAT_MARGIN, self.window.width)
+            - sheet
+            - crate::document_page::FLOATING_LEFT
+            - 8.0
+            - history;
+        let shape = if phone || room < Shape::COMPACT.width() {
+            Shape::PHONE
+        } else {
+            Shape::COMPACT
+        };
+        let above = (phone && !self.landscape) || room < Shape::PHONE.width();
+        (shape, above)
+    }
+}
+
+/// How the shell decides touch density.
+#[derive(Debug, Clone, Default)]
+pub struct Density {
+    /// The window's logical size, zero until the window reports it.
+    pub window: iced::Size,
+    /// A finger touched the window this session.
+    pub touched: bool,
+    /// The user's setting forces touch density.
+    pub forced: bool,
+}
+
+impl Density {
+    pub fn touch(&self) -> bool {
+        self.forced
+            || self.touched
+            || (self.window.width > 0.0 && SizeClass::of(self.window) <= SizeClass::Compact)
+    }
+}
+
+static TOUCHED: AtomicBool = AtomicBool::new(false);
+static FORCED: AtomicBool = AtomicBool::new(false);
+
+/// Whether the touch density setting is on, for the menus showing it.
+pub fn touch_forced() -> bool {
+    FORCED.load(Ordering::Relaxed)
+}
+
+/// The shell's message for the end of the first touch of the session and for window sizes.
+///
+/// Touch density waits for the finger to lift, so the first tap lands on the control it
+/// pressed before the layout grows.
+pub fn layout_event(event: &iced::Event) -> Option<Message> {
+    use iced::touch::Event::{FingerLifted, FingerLost};
+    match event {
+        iced::Event::Touch(FingerLifted { .. } | FingerLost { .. })
+            if !TOUCHED.swap(true, Ordering::Relaxed) =>
+        {
+            Some(Message::Touched)
+        }
+        iced::Event::Window(
+            iced::window::Event::Opened { size, .. } | iced::window::Event::Resized(size),
+        ) => Some(Message::WindowResized(*size)),
+        _ => None,
+    }
+}
+
+impl App {
+    /// The layout of the pages at the window's size.
+    pub(crate) fn page(&self) -> Page {
+        let window = self.density.window;
+        Page {
+            class: SizeClass::of(window),
+            landscape: window.width > window.height,
+            window,
+            panels: self.panels_shown,
+            toolbar: self.toolbar_height,
+            sheet_collapsed: self.sheet.collapsed,
+            sheet_full: self.sheet.full,
+            safe_area: self.safe_area,
+        }
+    }
+
+    /// Opens a new dialog's sheet short and closes the gallery, and the drawer on Compact and Phone.
+    pub(crate) fn dialog_shown(&mut self) {
+        self.gallery = None;
+        self.sheet.reset();
+        if self.page().small() {
+            self.panels_shown = false;
+        }
+    }
+
+    /// Keeps the pages clear of `safe_area`, which the debug driver sets in place of a notch.
+    #[cfg(debug_driver)]
+    pub(crate) fn set_safe_area(&mut self, safe_area: iced::Padding) {
+        let old = self.safe_area;
+        let window = self.density.window;
+        self.safe_area = safe_area;
+        self.resize_window(iced::Size::new(
+            window.width + old.left + old.right,
+            window.height + old.top + old.bottom,
+        ));
+    }
+
+    /// `layer` laid out inside the safe area, for the layers placed in the flow of a page.
+    pub(crate) fn in_safe_area<'a>(
+        &self,
+        layer: impl Into<iced::Element<'a, Message>>,
+    ) -> iced::Element<'a, Message> {
+        iced::widget::container(layer)
+            .padding(self.safe_area)
+            .into()
+    }
+
+    /// Takes the window's new size, showing the panels by default once it changes between
+    /// the classes with a column and those with a drawer. The pages lay out in its safe area.
+    pub(crate) fn resize_window(&mut self, size: iced::Size) {
+        #[cfg(target_arch = "wasm32")]
+        {
+            crate::web::fit_canvas();
+            self.safe_area = crate::web::safe_area();
+        }
+        let safe = self.safe_area;
+        let size = iced::Size::new(
+            (size.width - safe.left - safe.right).max(0.0),
+            (size.height - safe.top - safe.bottom).max(0.0),
+        );
+        let was_small = (self.density.window != iced::Size::ZERO).then(|| self.page().small());
+        self.set_density(|d| d.window = size);
+        let small = self.page().small();
+        if was_small != Some(small) {
+            self.panels_shown = !small;
+            self.tab_strip.switcher &= small;
+        }
+    }
+
+    pub(crate) fn set_density(&mut self, change: impl FnOnce(&mut Density)) {
+        change(&mut self.density);
+        FORCED.store(self.density.forced, Ordering::Relaxed);
+        icara::density::set_touch(self.density.touch());
+    }
+
+    /// Turns the touch density setting on or off and saves it.
+    pub(crate) fn force_touch_density(&mut self, forced: bool) {
+        self.set_density(|d| d.forced = forced);
+        let root = crate::ui::library::projects_root();
+        if let Err(e) = crate::ui::library::set_touch_density(&root, forced) {
+            self.report_file_error(format!("Saving the touch density setting failed. {e}"));
+        }
+    }
+
+    /// Forgets the touch of this session, as if no finger touched the window yet.
+    #[cfg(debug_driver)]
+    pub(crate) fn forget_touch(&mut self) {
+        TOUCHED.store(false, Ordering::Relaxed);
+        self.set_density(|d| d.touched = false);
+    }
+
+    #[cfg(debug_driver)]
+    pub(crate) fn debug_dump_layout(&self) {
+        let window = self.density.window;
+        let orientation = if window.width > window.height {
+            "landscape"
+        } else {
+            "portrait"
+        };
+        let page = self.page();
+        let panels = match (page.small(), page.panels) {
+            (false, true) => "column",
+            (false, false) => "hidden",
+            (true, true) => "drawer open",
+            (true, false) => "drawer closed",
+        };
+        let place = self
+            .shown_workspace()
+            .and_then(|(workspace, show)| workspace.panels(show).dialog)
+            .map_or_else(
+                || page.layout().dialog,
+                |dialog| crate::document_page::dialog_place(page, &dialog),
+            );
+        let dialog = match place {
+            workspace::DialogPlace::Float { .. } => "dialog",
+            workspace::DialogPlace::Bottom {
+                collapsed: false, ..
+            } => "bottom sheet",
+            workspace::DialogPlace::Bottom {
+                collapsed: true, ..
+            } => "collapsed bottom sheet",
+            workspace::DialogPlace::Side {
+                collapsed: false, ..
+            } => "side sheet",
+            workspace::DialogPlace::Side {
+                collapsed: true, ..
+            } => "collapsed side sheet",
+            workspace::DialogPlace::Chip { .. } if self.sheet.chip_open => "chip open",
+            workspace::DialogPlace::Chip { .. } => "chip closed",
+        };
+        let gallery = match self.gallery {
+            None => "closed",
+            Some(Gallery::Toolbar) => "open from All tools",
+            Some(Gallery::Suggestions) => "open from More",
+        };
+        log::error!(
+            "debug dump layout: {} {orientation} {}x{} touch density {} panels {panels} dialogs as {dialog} gallery {gallery}",
+            SizeClass::of(window).label(),
+            window.width,
+            window.height,
+            if self.density.touch() { "on" } else { "off" },
+        );
+    }
+}

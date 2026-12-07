@@ -1,0 +1,476 @@
+//! Hole steps: drilled holes without manual sketch + cut-extrude pairs.
+
+use super::extrude::ExtrudeExtent;
+use super::sketch::{Point2D, ResolvedFrame, SketchPlane};
+use crate::step_error::HoleError;
+use crate::topo::name::{GeometryKey, TopoRef};
+use nalgebra::{Point3, Vector2, Vector3};
+use serde::{Deserialize, Serialize};
+use std::hash::{Hash, Hasher};
+use uuid::Uuid;
+
+/// Round holes drilled at `centers` on `plane`, or at sketch `points`.
+///
+/// A hole with a `drill` reads `extent` from the plane along its drilling direction:
+/// `Blind` to the depth where the tip starts, `ThroughAll` through every body that way and
+/// `UpToFace` to where each axis meets the face's plane. Without a `drill` it reads `extent`
+/// like an extrude's from the plane, with a flat end, and opens its counterbore or
+/// countersink toward the side it reaches.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Hole {
+    pub plane: SketchPlane,
+    /// The centers in the frame of `plane`.
+    pub centers: Vec<Point2D>,
+    pub kind: HoleKind,
+    pub extent: ExtrudeExtent,
+    /// The sketch points the hole drills at, followed when the sketch changes, in place of
+    /// `plane` and `centers`.
+    #[serde(default)]
+    pub points: Option<SketchPoints>,
+    /// Straight edges the first center keeps its distances to, across the plane.
+    #[serde(default)]
+    pub references: Vec<EdgeDistance>,
+    #[serde(default)]
+    pub drill: Option<Drill>,
+}
+
+impl Default for Hole {
+    /// Fusion's first hole, 5 mm across.
+    fn default() -> Self {
+        Self::new(5.0)
+    }
+}
+
+impl Hole {
+    /// The tip angle a new angled tip starts at, in radians, a twist drill's 118 degrees.
+    pub const DRILL_TIP_ANGLE: f64 = 118.0_f64.to_radians();
+    /// The countersink angle a new countersink starts at, in radians.
+    pub const SINK_ANGLE: f64 = std::f64::consts::FRAC_PI_2;
+    /// How much wider than the hole a new counterbore or countersink starts.
+    const WIDER: f64 = 1.8;
+
+    /// A simple hole of `diameter` twice as deep as wide with a drill tip, placed nowhere yet.
+    #[must_use]
+    pub fn new(diameter: f64) -> Self {
+        Self {
+            plane: SketchPlane::default(),
+            centers: Vec::new(),
+            kind: HoleKind::Simple { diameter },
+            extent: ExtrudeExtent::Blind {
+                depth: 2.0 * diameter,
+            },
+            points: None,
+            references: Vec::new(),
+            drill: Some(Drill {
+                tip: HoleTip::Angle {
+                    angle: Self::DRILL_TIP_ANGLE,
+                },
+                flipped: false,
+                oriented: true,
+            }),
+        }
+    }
+
+    #[must_use]
+    pub const fn diameter(&self) -> f64 {
+        match self.kind {
+            HoleKind::Simple { diameter }
+            | HoleKind::Counterbore { diameter, .. }
+            | HoleKind::Countersink { diameter, .. } => diameter,
+        }
+    }
+
+    pub const fn set_diameter(&mut self, value: f64) {
+        match &mut self.kind {
+            HoleKind::Simple { diameter }
+            | HoleKind::Counterbore { diameter, .. }
+            | HoleKind::Countersink { diameter, .. } => *diameter = value,
+        }
+    }
+
+    /// A counterbore sized from the hole: as deep as the hole is wide, at most half its depth.
+    #[must_use]
+    pub fn counterbore(&self) -> HoleKind {
+        let diameter = self.diameter();
+        let bore_depth = match self.extent {
+            ExtrudeExtent::Blind { depth } => diameter.min(depth.abs() / 2.0),
+            _ => diameter,
+        };
+        HoleKind::Counterbore {
+            diameter,
+            bore_diameter: diameter * Self::WIDER,
+            bore_depth,
+        }
+    }
+
+    /// A countersink sized from the hole's diameter.
+    #[must_use]
+    pub fn countersink(&self) -> HoleKind {
+        let diameter = self.diameter();
+        HoleKind::Countersink {
+            diameter,
+            sink_diameter: diameter * Self::WIDER,
+            angle: Self::SINK_ANGLE,
+        }
+    }
+
+    /// The hole as it drills today, building like this one where the old reading of its
+    /// extent and this one agree. `datums` holds the frames of the datum planes it may sit on.
+    #[must_use]
+    pub fn drilled(&self, datums: &[(Uuid, ResolvedFrame)]) -> Self {
+        if self.drill.is_some() {
+            return self.clone();
+        }
+        let (extent, flipped) = match &self.extent {
+            ExtrudeExtent::Blind { depth } => {
+                (ExtrudeExtent::Blind { depth: depth.abs() }, *depth > 0.0)
+            }
+            ExtrudeExtent::UpToFace(face) => {
+                let along = picked_frame(&self.plane, datums)
+                    .zip(face_plane(face))
+                    .is_some_and(|((origin, normal), (on, face_normal))| {
+                        (on - origin).dot(&face_normal) * normal.dot(&face_normal) > 0.0
+                    });
+                (ExtrudeExtent::UpToFace(face.clone()), along)
+            }
+            ExtrudeExtent::ThroughAll
+            | ExtrudeExtent::Symmetric { .. }
+            | ExtrudeExtent::TwoSides { .. }
+            | ExtrudeExtent::UpToNext => (ExtrudeExtent::ThroughAll, false),
+        };
+        Self {
+            extent,
+            drill: Some(Drill {
+                tip: HoleTip::Flat,
+                flipped,
+                oriented: false,
+            }),
+            ..self.clone()
+        }
+    }
+
+    /// Makes a hole saved before [`Drill::oriented`] drill into the body once its face, framed
+    /// `from` as saved, is picked again and framed `to` by its face normal.
+    pub fn orient(&mut self, from: &ResolvedFrame, to: &ResolvedFrame) {
+        if let Some(drill) = &mut self.drill {
+            if !drill.oriented && from.normal.dot(&to.normal) < 0.0 {
+                drill.flipped = false;
+            }
+            drill.oriented = true;
+        }
+    }
+
+    /// Whether the hole has a center to drill at.
+    #[must_use]
+    pub fn is_placed(&self) -> bool {
+        self.points
+            .as_ref()
+            .map_or(!self.centers.is_empty(), |p| !p.points.is_empty())
+    }
+
+    /// The plane a hole placed by clicks sits on.
+    #[must_use]
+    pub const fn face_plane(&self) -> Option<&SketchPlane> {
+        match self.points {
+            None => Some(&self.plane),
+            Some(_) => None,
+        }
+    }
+
+    /// Whether the hole drills along its plane's normal instead of against it.
+    #[must_use]
+    pub fn flipped(&self) -> bool {
+        self.drill.is_some_and(|d| d.flipped)
+    }
+
+    /// The tip of a drilled hole, flat for a hole without a drill.
+    #[must_use]
+    pub fn tip(&self) -> HoleTip {
+        self.drill.map_or(HoleTip::Flat, |d| d.tip)
+    }
+}
+
+/// The origin and normal `plane` had when it was picked.
+fn picked_frame(
+    plane: &SketchPlane,
+    datums: &[(Uuid, ResolvedFrame)],
+) -> Option<(Point3<f64>, Vector3<f64>)> {
+    match plane {
+        SketchPlane::World(p) => {
+            let frame = ResolvedFrame::world(*p);
+            Some((frame.origin, frame.normal))
+        }
+        SketchPlane::Offset { base, distance } => {
+            picked_frame(base, datums).map(|(origin, normal)| (origin + normal * *distance, normal))
+        }
+        SketchPlane::Datum(id) => datums
+            .iter()
+            .find(|(datum, _)| datum == id)
+            .map(|(_, frame)| (frame.origin, frame.normal)),
+        SketchPlane::Face {
+            reference,
+            frame_hint,
+        } => {
+            let (on, normal) = face_plane(reference)?;
+            let hint = Point3::from(frame_hint.origin_hint);
+            Some((hint - normal * (hint - on).dot(&normal), normal))
+        }
+    }
+}
+
+/// A point on the flat face `face` and its outward normal, as picked.
+fn face_plane(face: &TopoRef) -> Option<(Point3<f64>, Vector3<f64>)> {
+    match face.fingerprint.geometry {
+        GeometryKey::Plane { normal } => Some((
+            Point3::from(face.fingerprint.centroid),
+            Vector3::from(normal),
+        )),
+        _ => None,
+    }
+}
+
+/// The points of a sketch a hole drills at.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct SketchPoints {
+    pub sketch: Uuid,
+    pub points: Vec<Uuid>,
+}
+
+/// A straight edge the hole center keeps `distance` from, across the plane.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct EdgeDistance {
+    pub edge: TopoRef,
+    pub distance: f64,
+}
+
+impl Eq for EdgeDistance {}
+
+impl Hash for EdgeDistance {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.edge.hash(state);
+        self.distance.to_bits().hash(state);
+    }
+}
+
+/// Every diameter is a full diameter in mm, every angle a full cone angle in radians.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub enum HoleKind {
+    Simple {
+        diameter: f64,
+    },
+    /// A wider bore at the top, `bore_depth` deep from the plane.
+    Counterbore {
+        diameter: f64,
+        bore_diameter: f64,
+        bore_depth: f64,
+    },
+    /// A cone at the top, `sink_diameter` across at the plane.
+    Countersink {
+        diameter: f64,
+        sink_diameter: f64,
+        /// Full cone angle in radians.
+        angle: f64,
+    },
+}
+
+impl Eq for HoleKind {}
+
+impl Hash for HoleKind {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        match self {
+            Self::Simple { diameter } => {
+                0u8.hash(state);
+                diameter.to_bits().hash(state);
+            }
+            Self::Counterbore {
+                diameter,
+                bore_diameter,
+                bore_depth,
+            } => {
+                1u8.hash(state);
+                diameter.to_bits().hash(state);
+                bore_diameter.to_bits().hash(state);
+                bore_depth.to_bits().hash(state);
+            }
+            Self::Countersink {
+                diameter,
+                sink_diameter,
+                angle,
+            } => {
+                2u8.hash(state);
+                diameter.to_bits().hash(state);
+                sink_diameter.to_bits().hash(state);
+                angle.to_bits().hash(state);
+            }
+        }
+    }
+}
+
+/// How a hole drills: the end of a hole to a depth and the side of its plane it drills into.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Drill {
+    pub tip: HoleTip,
+    /// Drills along the plane's normal instead of against it.
+    pub flipped: bool,
+    /// Takes the plane's normal from the orientation of the face under it, which holes saved
+    /// before it read from the face's plane axis, the other way on some revolved and mirrored faces.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub oriented: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub enum HoleTip {
+    Flat,
+    Angle {
+        /// Full cone angle in radians.
+        angle: f64,
+    },
+}
+
+impl Eq for HoleTip {}
+
+impl Hash for HoleTip {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        match self {
+            Self::Flat => 0u8.hash(state),
+            Self::Angle { angle } => {
+                1u8.hash(state);
+                angle.to_bits().hash(state);
+            }
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum HoleChange {
+    SetPlane(SketchPlane),
+    SetCenters(Vec<Point2D>),
+    SetKind(HoleKind),
+    SetExtent(ExtrudeExtent),
+    SetPoints(Option<SketchPoints>),
+    SetReferences(Vec<EdgeDistance>),
+    SetDrill(Option<Drill>),
+}
+
+impl crate::operation::Operation for Hole {
+    type Change = HoleChange;
+
+    fn apply_change(&mut self, change: HoleChange) {
+        match change {
+            HoleChange::SetPlane(p) => self.plane = p,
+            HoleChange::SetCenters(c) => self.centers = c,
+            HoleChange::SetKind(k) => self.kind = k,
+            HoleChange::SetExtent(e) => self.extent = e,
+            HoleChange::SetPoints(p) => self.points = p,
+            HoleChange::SetReferences(r) => self.references = r,
+            HoleChange::SetDrill(d) => self.drill = d,
+        }
+    }
+
+    fn changes_to(&self, target: &Self) -> Vec<HoleChange> {
+        let mut changes = vec![];
+        if self.plane != target.plane {
+            changes.push(HoleChange::SetPlane(target.plane.clone()));
+        }
+        if self.centers != target.centers {
+            changes.push(HoleChange::SetCenters(target.centers.clone()));
+        }
+        if self.kind != target.kind {
+            changes.push(HoleChange::SetKind(target.kind));
+        }
+        if self.extent != target.extent {
+            changes.push(HoleChange::SetExtent(target.extent.clone()));
+        }
+        if self.points != target.points {
+            changes.push(HoleChange::SetPoints(target.points.clone()));
+        }
+        if self.references != target.references {
+            changes.push(HoleChange::SetReferences(target.references.clone()));
+        }
+        if self.drill != target.drill {
+            changes.push(HoleChange::SetDrill(target.drill));
+        }
+        changes
+    }
+}
+
+impl HoleChange {
+    #[must_use]
+    pub const fn undo_name(&self) -> &'static str {
+        match self {
+            Self::SetPlane(_) => "Set plane",
+            Self::SetCenters(_) => "Set centers",
+            Self::SetKind(_) => "Set hole kind",
+            Self::SetExtent(_) => "Set extent",
+            Self::SetPoints(_) => "Place hole",
+            Self::SetReferences(_) => "Set references",
+            Self::SetDrill(_) => "Set drill",
+        }
+    }
+}
+
+/// A straight edge flattened onto a hole's plane: a point on it and its unit direction.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct EdgeLine {
+    pub on: Vector2<f64>,
+    pub along: Vector2<f64>,
+}
+
+impl EdgeLine {
+    #[must_use]
+    pub fn distance(&self, p: Point2D) -> f64 {
+        let from = Vector2::new(p.x, p.y) - self.on;
+        self.along.perp(&from).abs()
+    }
+
+    /// The point of the line nearest `p`.
+    #[must_use]
+    pub fn foot(&self, p: Point2D) -> Point2D {
+        let from = Vector2::new(p.x, p.y) - self.on;
+        let foot = self.on + self.along * from.dot(&self.along);
+        Point2D::new(foot.x, foot.y)
+    }
+}
+
+/// The center the reference edges hold at their distances, on the side of each edge `at` lies on.
+///
+/// # Errors
+///
+/// Two parallel edges hold no single center.
+pub fn held_center(
+    at: Point2D,
+    references: &[EdgeDistance],
+    lines: &[EdgeLine],
+) -> Result<Point2D, HoleError> {
+    let at = Vector2::new(at.x, at.y);
+    // The unit normal of `line` toward `at`, and where the line offset by `distance` crosses it.
+    let offset = |line: &EdgeLine, distance: f64| {
+        let normal = Vector2::new(-line.along.y, line.along.x);
+        let side = if (at - line.on).dot(&normal) < 0.0 {
+            -normal
+        } else {
+            normal
+        };
+        (side, line.on.dot(&side) + distance)
+    };
+    let center = match (references, lines) {
+        ([first], [line]) => {
+            let (normal, reach) = offset(line, first.distance);
+            at + normal * (reach - at.dot(&normal))
+        }
+        ([first, second], [a, b]) => {
+            let (na, ra) = offset(a, first.distance);
+            let (nb, rb) = offset(b, second.distance);
+            let det = na.perp(&nb);
+            if det.abs() < 1e-6 {
+                return Err(HoleError::ParallelEdges);
+            }
+            Vector2::new(
+                ra.mul_add(nb.y, -(rb * na.y)) / det,
+                na.x.mul_add(rb, -(nb.x * ra)) / det,
+            )
+        }
+        _ => at,
+    };
+    Ok(Point2D::new(center.x, center.y))
+}

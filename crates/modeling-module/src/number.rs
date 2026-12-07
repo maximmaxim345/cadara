@@ -1,0 +1,580 @@
+//! Labelled numeric inputs of the steps, with their units.
+
+use crate::operation::sketch::SketchConstraint;
+use crate::operation::sketch_pattern::PatternValue;
+use crate::operation::{
+    extrude::ExtrudeExtent,
+    hole::{Drill, Hole, HoleKind, HoleTip},
+    move_body::MoveBody,
+    pattern::Pattern,
+    ModelingOperation,
+};
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+/// One numeric input of a step dialog.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub enum Number {
+    Depth,
+    Radius,
+    Distance,
+    Thickness,
+    Diameter,
+    Angle,
+    Offset,
+    Count,
+    Spacing,
+    X,
+    Y,
+    Z,
+    RotateX,
+    RotateY,
+    RotateZ,
+    /// A reference image's size across.
+    Width,
+    /// A reference image's turn in its plane.
+    Rotation,
+    Opacity,
+    /// A hole's depth to where its tip starts, above 0.
+    HoleDepth,
+    CounterboreDiameter,
+    CounterboreDepth,
+    CountersinkDiameter,
+    CountersinkAngle,
+    /// A hole's drill tip cone angle.
+    TipAngle,
+    /// A face hole center's distance to its first reference edge.
+    FromEdge1,
+    FromEdge2,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Unit {
+    Millimeter,
+    Degree,
+    /// A plain number of instances.
+    Count,
+    /// A plain share from 0 to 100.
+    Percent,
+}
+
+impl Number {
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Depth | Self::HoleDepth => "Depth",
+            Self::Radius => "Radius",
+            Self::Distance => "Distance",
+            Self::Thickness => "Thickness",
+            Self::Diameter => "Diameter",
+            Self::Angle => "Angle",
+            Self::Offset => "Offset",
+            Self::Count => "Count",
+            Self::Spacing => "Spacing",
+            Self::X => "X",
+            Self::Y => "Y",
+            Self::Z => "Z",
+            Self::RotateX => "Rotate X",
+            Self::RotateY => "Rotate Y",
+            Self::RotateZ => "Rotate Z",
+            Self::Width => "Width",
+            Self::Rotation => "Rotation",
+            Self::Opacity => "Opacity",
+            Self::CounterboreDiameter => "Counterbore diameter",
+            Self::CounterboreDepth => "Counterbore depth",
+            Self::CountersinkDiameter => "Countersink diameter",
+            Self::CountersinkAngle => "Countersink angle",
+            Self::TipAngle => "Tip angle",
+            Self::FromEdge1 => "From edge 1",
+            Self::FromEdge2 => "From edge 2",
+        }
+    }
+
+    /// The label in the value box beside the number's handle, shorter where the box has no room.
+    #[must_use]
+    pub const fn box_label(self) -> &'static str {
+        match self {
+            Self::CounterboreDiameter => "Bore",
+            Self::CounterboreDepth => "Bore depth",
+            Self::CountersinkDiameter => "Sink",
+            _ => self.label(),
+        }
+    }
+
+    #[must_use]
+    pub const fn unit(self) -> Unit {
+        match self {
+            Self::Angle
+            | Self::RotateX
+            | Self::RotateY
+            | Self::RotateZ
+            | Self::Rotation
+            | Self::CountersinkAngle
+            | Self::TipAngle => Unit::Degree,
+            Self::Count => Unit::Count,
+            Self::Opacity => Unit::Percent,
+            Self::Spacing
+            | Self::Depth
+            | Self::Radius
+            | Self::Distance
+            | Self::Thickness
+            | Self::Diameter
+            | Self::Offset
+            | Self::X
+            | Self::Y
+            | Self::Z
+            | Self::Width
+            | Self::HoleDepth
+            | Self::CounterboreDiameter
+            | Self::CounterboreDepth
+            | Self::CountersinkDiameter
+            | Self::FromEdge1
+            | Self::FromEdge2 => Unit::Millimeter,
+        }
+    }
+
+    /// The inputs a step dialog shows, in order.
+    #[must_use]
+    pub const fn of(operation: &ModelingOperation) -> &'static [Self] {
+        match operation {
+            ModelingOperation::Extrude(e) => match e.extent {
+                ExtrudeExtent::Blind { .. } | ExtrudeExtent::Symmetric { .. } => &[Self::Depth],
+                _ => &[],
+            },
+            ModelingOperation::Fillet(_) => &[Self::Radius],
+            ModelingOperation::Chamfer(_) => &[Self::Distance],
+            ModelingOperation::Shell(_) => &[Self::Thickness],
+            ModelingOperation::Hole(h) => Self::of_hole(h),
+            ModelingOperation::Revolve(_) => &[Self::Angle],
+            ModelingOperation::Datum(_) => &[Self::Offset],
+            ModelingOperation::Pattern(Pattern::Linear { .. }) => &[Self::Count, Self::Spacing],
+            ModelingOperation::Pattern(Pattern::Circular { .. }) => &[Self::Count, Self::Angle],
+            ModelingOperation::Move(_) => &[
+                Self::X,
+                Self::Y,
+                Self::Z,
+                Self::RotateX,
+                Self::RotateY,
+                Self::RotateZ,
+            ],
+            ModelingOperation::ReferenceImage(_) => {
+                &[Self::X, Self::Y, Self::Rotation, Self::Width, Self::Opacity]
+            }
+            _ => &[],
+        }
+    }
+
+    /// The value this input shows for the operation.
+    #[must_use]
+    pub const fn get(self, operation: &ModelingOperation) -> Option<f64> {
+        match (self, operation) {
+            (Self::Depth, ModelingOperation::Extrude(e)) => match e.extent {
+                ExtrudeExtent::Blind { depth } | ExtrudeExtent::Symmetric { depth } => Some(depth),
+                _ => None,
+            },
+            (Self::Radius, ModelingOperation::Fillet(f)) => Some(f.radius),
+            (Self::Distance, ModelingOperation::Chamfer(c)) => Some(c.distance),
+            (Self::Thickness, ModelingOperation::Shell(s)) => Some(s.thickness.abs()),
+            (_, ModelingOperation::Hole(h)) => self.get_hole(h),
+            (Self::Angle, ModelingOperation::Revolve(r)) => Some(r.angle.to_degrees()),
+            (Self::Offset, ModelingOperation::Datum(d)) => Some(d.offset),
+            (
+                Self::Count,
+                ModelingOperation::Pattern(
+                    Pattern::Linear { count, .. } | Pattern::Circular { count, .. },
+                ),
+            ) => Some(*count as f64),
+            (Self::Spacing, ModelingOperation::Pattern(Pattern::Linear { spacing, .. })) => {
+                Some(*spacing)
+            }
+            (Self::Angle, ModelingOperation::Pattern(Pattern::Circular { angle, .. })) => {
+                Some(angle.to_degrees())
+            }
+            (Self::X, ModelingOperation::ReferenceImage(i)) => Some(i.center[0]),
+            (Self::Y, ModelingOperation::ReferenceImage(i)) => Some(i.center[1]),
+            (Self::Rotation, ModelingOperation::ReferenceImage(i)) => Some(i.rotation_deg),
+            (Self::Width, ModelingOperation::ReferenceImage(i)) => Some(i.width),
+            (Self::Opacity, ModelingOperation::ReferenceImage(i)) => Some(i.opacity),
+            (_, ModelingOperation::Move(MoveBody { placement, .. })) => {
+                match self.placement_index() {
+                    Some(i) if i < 3 => Some(placement.translation[i]),
+                    Some(i) => Some(placement.rotation_deg[i - 3]),
+                    None => None,
+                }
+            }
+            _ => None,
+        }
+    }
+
+    /// Writes a parsed value into the operation.
+    pub const fn set(self, operation: &mut ModelingOperation, value: f64) {
+        match (self, operation) {
+            (Self::Depth, ModelingOperation::Extrude(e)) => match &mut e.extent {
+                ExtrudeExtent::Blind { depth } | ExtrudeExtent::Symmetric { depth } => {
+                    *depth = value;
+                }
+                _ => {}
+            },
+            (Self::Radius, ModelingOperation::Fillet(f)) => f.radius = value,
+            (Self::Distance, ModelingOperation::Chamfer(c)) => c.distance = value,
+            // The field shows the wall size, the sign keeps the direction.
+            (Self::Thickness, ModelingOperation::Shell(s)) => {
+                s.thickness = value.copysign(s.thickness);
+            }
+            (_, ModelingOperation::Hole(h)) => self.set_hole(h, value),
+            (Self::Angle, ModelingOperation::Revolve(r)) => r.angle = value.to_radians(),
+            (Self::Offset, ModelingOperation::Datum(d)) => d.offset = value,
+            // Parsing only accepts whole counts from 2 up.
+            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+            (
+                Self::Count,
+                ModelingOperation::Pattern(
+                    Pattern::Linear { count, .. } | Pattern::Circular { count, .. },
+                ),
+            ) => *count = value as u32,
+            (Self::Spacing, ModelingOperation::Pattern(Pattern::Linear { spacing, .. })) => {
+                *spacing = value;
+            }
+            (Self::Angle, ModelingOperation::Pattern(Pattern::Circular { angle, .. })) => {
+                *angle = value.to_radians();
+            }
+            (Self::X, ModelingOperation::ReferenceImage(i)) => i.center[0] = value,
+            (Self::Y, ModelingOperation::ReferenceImage(i)) => i.center[1] = value,
+            (Self::Rotation, ModelingOperation::ReferenceImage(i)) => i.rotation_deg = value,
+            (Self::Width, ModelingOperation::ReferenceImage(i)) => i.width = value,
+            (Self::Opacity, ModelingOperation::ReferenceImage(i)) => i.opacity = value,
+            (_, ModelingOperation::Move(MoveBody { placement, .. })) => {
+                match self.placement_index() {
+                    Some(i) if i < 3 => placement.translation[i] = value,
+                    Some(i) => placement.rotation_deg[i - 3] = value,
+                    None => {}
+                }
+            }
+            _ => {}
+        }
+    }
+
+    const fn of_hole(hole: &Hole) -> &'static [Self] {
+        use ExtrudeExtent::Blind;
+        use HoleKind::{Counterbore, Countersink, Simple};
+        use HoleTip::{Angle, Flat};
+        let Some(drill) = hole.drill else {
+            return match hole.extent {
+                Blind { .. } => &[Self::Diameter, Self::Depth],
+                _ => &[Self::Diameter],
+            };
+        };
+        let edges = match hole.points {
+            None => hole.references.len(),
+            Some(_) => 0,
+        };
+        macro_rules! with_edges {
+            ($($n:expr),*) => {
+                match edges {
+                    0 => &[$($n),*],
+                    1 => &[$($n,)* Self::FromEdge1],
+                    _ => &[$($n,)* Self::FromEdge1, Self::FromEdge2],
+                }
+            };
+        }
+        match (hole.kind, &hole.extent, drill.tip) {
+            (Simple { .. }, Blind { .. }, Flat) => with_edges!(Self::Diameter, Self::HoleDepth),
+            (Simple { .. }, Blind { .. }, Angle { .. }) => {
+                with_edges!(Self::Diameter, Self::HoleDepth, Self::TipAngle)
+            }
+            (Simple { .. }, _, _) => with_edges!(Self::Diameter),
+            (Counterbore { .. }, Blind { .. }, Flat) => with_edges!(
+                Self::Diameter,
+                Self::HoleDepth,
+                Self::CounterboreDiameter,
+                Self::CounterboreDepth
+            ),
+            (Counterbore { .. }, Blind { .. }, Angle { .. }) => with_edges!(
+                Self::Diameter,
+                Self::HoleDepth,
+                Self::TipAngle,
+                Self::CounterboreDiameter,
+                Self::CounterboreDepth
+            ),
+            (Counterbore { .. }, _, _) => with_edges!(
+                Self::Diameter,
+                Self::CounterboreDiameter,
+                Self::CounterboreDepth
+            ),
+            (Countersink { .. }, Blind { .. }, Flat) => with_edges!(
+                Self::Diameter,
+                Self::HoleDepth,
+                Self::CountersinkDiameter,
+                Self::CountersinkAngle
+            ),
+            (Countersink { .. }, Blind { .. }, Angle { .. }) => with_edges!(
+                Self::Diameter,
+                Self::HoleDepth,
+                Self::TipAngle,
+                Self::CountersinkDiameter,
+                Self::CountersinkAngle
+            ),
+            (Countersink { .. }, _, _) => with_edges!(
+                Self::Diameter,
+                Self::CountersinkDiameter,
+                Self::CountersinkAngle
+            ),
+        }
+    }
+
+    const fn get_hole(self, hole: &Hole) -> Option<f64> {
+        let drilled = hole.drill.is_some();
+        match (self, &hole.extent, hole.kind) {
+            (Self::Diameter, ..) => Some(hole.diameter()),
+            (Self::Depth, &ExtrudeExtent::Blind { depth }, _) if !drilled => Some(depth),
+            (Self::HoleDepth, &ExtrudeExtent::Blind { depth }, _) if drilled => Some(depth),
+            (Self::CounterboreDepth, _, HoleKind::Counterbore { bore_depth, .. }) if drilled => {
+                Some(bore_depth)
+            }
+            (Self::TipAngle, ..) => match hole.drill {
+                Some(Drill {
+                    tip: HoleTip::Angle { angle },
+                    ..
+                }) => Some(angle.to_degrees()),
+                _ => None,
+            },
+            (
+                Self::CounterboreDiameter,
+                _,
+                HoleKind::Counterbore {
+                    bore_diameter: diameter,
+                    ..
+                },
+            )
+            | (
+                Self::CountersinkDiameter,
+                _,
+                HoleKind::Countersink {
+                    sink_diameter: diameter,
+                    ..
+                },
+            ) if drilled => Some(diameter),
+            (Self::CountersinkAngle, _, HoleKind::Countersink { angle, .. }) if drilled => {
+                Some(angle.to_degrees())
+            }
+            (Self::FromEdge1, ..) => Self::edge_distance(hole, 0),
+            (Self::FromEdge2, ..) => Self::edge_distance(hole, 1),
+            _ => None,
+        }
+    }
+
+    const fn edge_distance(hole: &Hole, index: usize) -> Option<f64> {
+        if hole.drill.is_none() || hole.points.is_some() {
+            return None;
+        }
+        match (index, hole.references.as_slice()) {
+            (0, [first, ..]) => Some(first.distance),
+            (1, [_, second, ..]) => Some(second.distance),
+            _ => None,
+        }
+    }
+
+    const fn set_hole(self, hole: &mut Hole, value: f64) {
+        if self.get_hole(hole).is_none() {
+            return;
+        }
+        match (self, &mut hole.extent, &mut hole.kind, &mut hole.drill) {
+            (Self::Diameter, ..) => hole.set_diameter(value),
+            (Self::Depth | Self::HoleDepth, ExtrudeExtent::Blind { depth: length }, ..)
+            | (
+                Self::CounterboreDepth,
+                _,
+                HoleKind::Counterbore {
+                    bore_depth: length, ..
+                },
+                _,
+            )
+            | (
+                Self::CounterboreDiameter,
+                _,
+                HoleKind::Counterbore {
+                    bore_diameter: length,
+                    ..
+                },
+                _,
+            )
+            | (
+                Self::CountersinkDiameter,
+                _,
+                HoleKind::Countersink {
+                    sink_diameter: length,
+                    ..
+                },
+                _,
+            ) => {
+                *length = value;
+            }
+            (
+                Self::TipAngle,
+                _,
+                _,
+                Some(Drill {
+                    tip: HoleTip::Angle { angle },
+                    ..
+                }),
+            )
+            | (Self::CountersinkAngle, _, HoleKind::Countersink { angle, .. }, _) => {
+                *angle = value.to_radians();
+            }
+            (Self::FromEdge1, ..) => {
+                if let [first, ..] = hole.references.as_mut_slice() {
+                    first.distance = value;
+                }
+            }
+            (Self::FromEdge2, ..) => {
+                if let [_, second, ..] = hole.references.as_mut_slice() {
+                    second.distance = value;
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Position in a move's placement: X, Y, Z, then the rotations.
+    const fn placement_index(self) -> Option<usize> {
+        match self {
+            Self::X => Some(0),
+            Self::Y => Some(1),
+            Self::Z => Some(2),
+            Self::RotateX => Some(3),
+            Self::RotateY => Some(4),
+            Self::RotateZ => Some(5),
+            _ => None,
+        }
+    }
+
+    /// Whether the input takes `value`, in its [`Unit`].
+    #[must_use]
+    pub fn accepts(self, value: f64) -> bool {
+        match self {
+            Self::Depth | Self::Spacing => value.abs() > 1e-12,
+            Self::Radius
+            | Self::Distance
+            | Self::Thickness
+            | Self::Diameter
+            | Self::Width
+            | Self::HoleDepth
+            | Self::CounterboreDiameter
+            | Self::CounterboreDepth
+            | Self::CountersinkDiameter
+            | Self::FromEdge1
+            | Self::FromEdge2 => value > 1e-12,
+            Self::CountersinkAngle | Self::TipAngle => (30.0..=170.0).contains(&value),
+            Self::Opacity => (0.0..=100.0).contains(&value),
+            Self::Angle => value.abs() > 1e-12 && value.abs() <= 360.0,
+            Self::Offset
+            | Self::X
+            | Self::Y
+            | Self::Z
+            | Self::RotateX
+            | Self::RotateY
+            | Self::RotateZ
+            | Self::Rotation => true,
+            Self::Count => value >= 2.0 && value.fract() == 0.0,
+        }
+    }
+
+    /// One line telling what the field accepts.
+    #[must_use]
+    pub const fn hint(self) -> &'static str {
+        match self {
+            Self::Depth | Self::Spacing => "Enter a length other than 0, like 10 or 5 mm.",
+            Self::Radius
+            | Self::Distance
+            | Self::Thickness
+            | Self::Diameter
+            | Self::Width
+            | Self::HoleDepth
+            | Self::CounterboreDiameter
+            | Self::CounterboreDepth
+            | Self::CountersinkDiameter
+            | Self::FromEdge1
+            | Self::FromEdge2 => "Enter a length above 0, like 2 or 0.5 mm.",
+            Self::CountersinkAngle | Self::TipAngle => {
+                "Enter an angle from 30 to 170, like 90 or 118 deg."
+            }
+            Self::Opacity => "Enter a share from 0 to 100, like 50.",
+            Self::Angle => "Enter an angle up to 360, like 90 or 180 deg.",
+            Self::Offset | Self::X | Self::Y | Self::Z => "Enter a length, like 10 or -5 mm.",
+            Self::RotateX | Self::RotateY | Self::RotateZ | Self::Rotation => {
+                "Enter an angle, like 90 or -45 deg."
+            }
+            Self::Count => "Enter a whole number from 2 up, like 3.",
+        }
+    }
+}
+
+/// A number of a step that can be typed as an expression.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Input {
+    Number(Number),
+    /// The value of a sketch dimension.
+    Dimension(Uuid),
+    /// How far a sketch sits from its plane.
+    SketchOffset,
+    /// A value of a sketch pattern.
+    SketchPattern {
+        pattern: Uuid,
+        value: PatternValue,
+    },
+}
+
+impl Input {
+    /// The unit of the input in `operation`, lengths for missing dimensions.
+    #[must_use]
+    pub fn unit(self, operation: &ModelingOperation) -> Unit {
+        match (self, operation) {
+            (Self::Number(number), _) => number.unit(),
+            (Self::Dimension(id), ModelingOperation::Sketch(sketch))
+                if sketch
+                    .constraints
+                    .iter()
+                    .any(|(i, c)| *i == id && matches!(c, SketchConstraint::Angle { .. })) =>
+            {
+                Unit::Degree
+            }
+            (Self::SketchPattern { value, .. }, _) => value.number().unit(),
+            (Self::Dimension(_) | Self::SketchOffset, _) => Unit::Millimeter,
+        }
+    }
+
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Number(number) => number.label(),
+            Self::Dimension(_) => "Dimension",
+            Self::SketchOffset => "Offset",
+            Self::SketchPattern { value, .. } => value.label(),
+        }
+    }
+
+    /// Whether `operation` has this input, which a change of its kind or extent can remove.
+    #[must_use]
+    pub fn is_in(self, operation: &ModelingOperation) -> bool {
+        match (self, operation) {
+            (Self::Number(number), operation) => Number::of(operation).contains(&number),
+            (Self::Dimension(id), ModelingOperation::Sketch(sketch)) => {
+                sketch.constraints.iter().any(|(i, c)| {
+                    *i == id
+                        && matches!(
+                            c,
+                            SketchConstraint::Distance { .. }
+                                | SketchConstraint::PointLineDistance { .. }
+                                | SketchConstraint::Radius { .. }
+                                | SketchConstraint::Angle { .. }
+                        )
+                })
+            }
+            (Self::SketchOffset, ModelingOperation::Sketch(_)) => true,
+            (Self::SketchPattern { pattern, value }, ModelingOperation::Sketch(sketch)) => sketch
+                .pattern(pattern)
+                .is_some_and(|p| PatternValue::of(&p.kind).contains(&value)),
+            _ => false,
+        }
+    }
+}

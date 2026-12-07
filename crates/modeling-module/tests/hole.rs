@@ -1,0 +1,275 @@
+use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
+use modeling_module::operation::hole::{Hole, HoleKind};
+use modeling_module::operation::sketch::{
+    Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
+};
+use modeling_module::operation::{ModelingChange, ModelingOperation};
+use modeling_module::persistent_data::{ModelingTransaction, PersistentData};
+use modeling_module::topo::name::NameTag;
+use module::DataSection;
+use std::f64::consts::PI;
+use uuid::Uuid;
+
+mod common;
+use common::add;
+
+const SKETCH: u128 = 100;
+const EXTRUDE: u128 = 200;
+const HOLE: u128 = 500;
+
+fn box_model() -> PersistentData {
+    let corners = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)];
+    let sketch = Sketch {
+        plane: SketchPlane::World(Plane::XY),
+        points: corners
+            .iter()
+            .enumerate()
+            .map(|(i, (x, y))| {
+                (
+                    Uuid::from_u128(10 + i as u128),
+                    SketchPoint {
+                        pos: Point2D::new(*x, *y),
+                        fixed: false,
+                    },
+                )
+            })
+            .collect(),
+        entities: (0..4u128)
+            .map(|i| {
+                (
+                    Uuid::from_u128(20 + i),
+                    SketchEntity::Line {
+                        start: Uuid::from_u128(10 + i),
+                        end: Uuid::from_u128(10 + (i + 1) % 4),
+                    },
+                )
+            })
+            .collect(),
+        constraints: vec![],
+        construction: vec![],
+        dimension_labels: vec![],
+        automatic: vec![],
+        driven: vec![],
+        patterns: vec![],
+        polygons: vec![],
+        fillets: vec![],
+    };
+    let mut pd = PersistentData::default();
+    add(&mut pd, SKETCH, ModelingOperation::Sketch(sketch));
+    add(
+        &mut pd,
+        EXTRUDE,
+        ModelingOperation::Extrude(Extrude {
+            sketch_id: Uuid::from_u128(SKETCH),
+            extent: ExtrudeExtent::Blind { depth: 0.5 },
+            picked_mode: Some(ExtrudeMode::Add),
+            regions: RegionSelection::All,
+            faces: Vec::new(),
+            faces_oriented: true,
+        }),
+    );
+    pd
+}
+
+fn hole_step(kind: HoleKind, extent: ExtrudeExtent) -> ModelingOperation {
+    ModelingOperation::Hole(Hole {
+        plane: SketchPlane::World(Plane::XY),
+        centers: vec![Point2D::new(0.5, 0.5)],
+        kind,
+        extent,
+        points: None,
+        references: Vec::new(),
+        drill: None,
+    })
+}
+
+#[test]
+fn simple_through_hole_removes_cylinder_volume() {
+    let mut pd = box_model();
+    add(
+        &mut pd,
+        HOLE,
+        hole_step(
+            HoleKind::Simple { diameter: 0.2 },
+            ExtrudeExtent::ThroughAll,
+        ),
+    );
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    let expected = PI.mul_add(-(0.1 * 0.1 * 0.5), 0.5);
+    assert!(
+        (pd.shape().mass() - expected).abs() < 1e-3,
+        "mass: {}",
+        pd.shape().mass()
+    );
+    // The drilled wall is semantically named.
+    assert!(built
+        .shape
+        .faces()
+        .filter_map(|f| built
+            .names
+            .name_of(&occara::shape::Shape::from_face(&f))
+            .cloned())
+        .any(|n| matches!(n.tag, NameTag::HoleWall { .. })));
+}
+
+#[test]
+fn blind_hole_stops_at_depth() {
+    let mut pd = box_model();
+    add(
+        &mut pd,
+        HOLE,
+        hole_step(
+            HoleKind::Simple { diameter: 0.2 },
+            ExtrudeExtent::Blind { depth: 0.3 },
+        ),
+    );
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    let expected = PI.mul_add(-(0.1 * 0.1 * 0.3), 0.5);
+    assert!(
+        (pd.shape().mass() - expected).abs() < 1e-3,
+        "mass: {}",
+        pd.shape().mass()
+    );
+}
+
+#[test]
+fn counterbore_removes_both_bores() {
+    let mut pd = box_model();
+    add(
+        &mut pd,
+        HOLE,
+        hole_step(
+            HoleKind::Counterbore {
+                diameter: 0.1,
+                bore_diameter: 0.2,
+                bore_depth: 0.1,
+            },
+            ExtrudeExtent::ThroughAll,
+        ),
+    );
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    let through = PI * 0.05 * 0.05 * 0.5;
+    let bore_extra = PI * (0.1 * 0.1 - 0.05 * 0.05) * 0.1;
+    let expected = 0.5 - through - bore_extra;
+    assert!(
+        (pd.shape().mass() - expected).abs() < 1e-3,
+        "mass: {} vs {expected}",
+        pd.shape().mass()
+    );
+}
+
+#[test]
+fn countersink_removes_cone_volume() {
+    let mut pd = box_model();
+    add(
+        &mut pd,
+        HOLE,
+        hole_step(
+            HoleKind::Countersink {
+                diameter: 0.1,
+                sink_diameter: 0.2,
+                angle: std::f64::consts::FRAC_PI_2,
+            },
+            ExtrudeExtent::ThroughAll,
+        ),
+    );
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    assert!(
+        pd.shape().mass() < 0.5 - PI * 0.05 * 0.05 * 0.5 + 1e-6,
+        "the countersink removes more than the plain bore"
+    );
+}
+
+#[test]
+fn hole_follows_upstream_plane_edit() {
+    let mut pd = box_model();
+    add(
+        &mut pd,
+        HOLE,
+        hole_step(
+            HoleKind::Simple { diameter: 0.2 },
+            ExtrudeExtent::ThroughAll,
+        ),
+    );
+    // Growing the box: a through hole still passes through everything.
+    pd.apply(ModelingTransaction::Edit {
+        step_id: Uuid::from_u128(EXTRUDE),
+        change: ModelingChange::Extrude(
+            modeling_module::operation::extrude::ExtrudeChange::SetExtent(ExtrudeExtent::Blind {
+                depth: 1.0,
+            }),
+        ),
+    });
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    let expected = PI.mul_add(-(0.1 * 0.1), 1.0);
+    assert!(
+        (pd.shape().mass() - expected).abs() < 1e-3,
+        "mass: {}",
+        pd.shape().mass()
+    );
+}
+
+#[test]
+fn hole_on_dead_face_plane_reports_error() {
+    let mut pd = box_model();
+    let hole = Hole {
+        plane: SketchPlane::Face {
+            reference: Box::new(modeling_module::topo::name::TopoRef {
+                name: modeling_module::topo::name::TopoName {
+                    step: Uuid::from_u128(999),
+                    kind: modeling_module::topo::name::SubshapeKind::Face,
+                    tag: NameTag::FilletFace,
+                    parents: vec![],
+                },
+                selector: modeling_module::topo::name::RefSelector::Single,
+                fingerprint: modeling_module::topo::name::Fingerprint {
+                    centroid: [99.0, 99.0, 99.0],
+                    size: 1.0,
+                    geometry: modeling_module::topo::name::GeometryKey::Unknown,
+                },
+                adjacency: vec![],
+            }),
+            frame_hint: modeling_module::operation::sketch::PlaneFrame::new(
+                [0.0; 3],
+                [1.0, 0.0, 0.0],
+            ),
+        },
+        centers: vec![Point2D::new(0.5, 0.5)],
+        kind: HoleKind::Simple { diameter: 0.2 },
+        extent: ExtrudeExtent::ThroughAll,
+        points: None,
+        references: Vec::new(),
+        drill: None,
+    };
+    add(&mut pd, HOLE, ModelingOperation::Hole(hole));
+    let built = pd.build();
+    assert!(
+        built.errors.iter().any(|e| e.step == Uuid::from_u128(HOLE)),
+        "{:?}",
+        built.errors
+    );
+}
+
+#[test]
+fn counterbore_and_countersink_start_from_the_hole_not_from_each_other() {
+    let plain = Hole::new(2.0);
+    let mut bored = plain.clone();
+    bored.kind = HoleKind::Counterbore {
+        diameter: 2.0,
+        bore_diameter: 7.0,
+        bore_depth: 1.0,
+    };
+    assert_eq!(bored.countersink(), plain.countersink());
+    let mut sunk = plain.clone();
+    sunk.kind = HoleKind::Countersink {
+        diameter: 2.0,
+        sink_diameter: 7.0,
+        angle: Hole::SINK_ANGLE,
+    };
+    assert_eq!(sunk.counterbore(), plain.counterbore());
+}

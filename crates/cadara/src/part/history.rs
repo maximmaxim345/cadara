@@ -1,0 +1,212 @@
+//! Undo and redo of the part on screen and of its open draft.
+
+use crate::part::{Cx, PartWorkspace, ViewCx};
+use workspace::Read;
+
+use crate::part::selection::PickField;
+use modeling_module::persistent_data::Step;
+use modeling_module::session_data::{SessionChange, SketchTool};
+use modeling_workspace::viewport::state::ModelingViewportState;
+
+/// Why Undo does nothing in a sketch without edits of its own.
+pub const SKETCH_UNDO_TIP: &str =
+    "Nothing to undo in this sketch. Finish it to undo earlier changes.";
+
+impl PartWorkspace {
+    /// Steps the change log one entry back or forward, naming what changed.
+    #[allow(clippy::too_many_lines)]
+    pub(crate) fn undo_redo(&mut self, cx: &mut Cx<'_>, undo: bool) -> Option<String> {
+        Self::hover_named(&cx.read(), None);
+        if Self::draft(&cx.read()).is_some() {
+            if undo && Self::sketch_undo_empty(&cx.read()) {
+                self.notify(SKETCH_UNDO_TIP.into());
+                return None;
+            }
+            self.drop_ruler_edit(&cx.read());
+            if Self::armed_constraint(&cx.read()).is_some() {
+                Self::commit_session(cx, SessionChange::SetTool(SketchTool::Select));
+            }
+            let before = Self::draft(&cx.read()).map(|d| d.step.clone());
+            Self::commit_session(
+                cx,
+                if undo {
+                    SessionChange::UndoDraft
+                } else {
+                    SessionChange::RedoDraft
+                },
+            );
+            self.draft_batch = None;
+            if let Some((_, sketch)) = Self::active_sketch(&cx.read()) {
+                cx.viewport
+                    .state
+                    .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                        s.tool_state.forget_missing(&sketch);
+                    });
+            }
+            let changed = Self::draft(&cx.read()).map(|d| &d.step) != before.as_ref();
+            if changed
+                && Self::end_preview_hold(cx)
+                && !self.active_field.is_some_and(PickField::hides_preview)
+            {
+                Self::commit_session(cx, SessionChange::SetDraftPreview(true));
+            }
+            let name = Self::draft(&cx.read()).map(|d| d.step.name.clone());
+            if let Some(name) = name.clone() {
+                self.rename_draft = name;
+            }
+            self.load_numbers();
+            self.sync_offset_input(&cx.read());
+            let after = Self::draft(&cx.read()).map(|d| d.step.clone());
+            let held = |field: PickField, step: Option<&Step>| {
+                step.and_then(|s| field.summary(&s.operation))
+            };
+            let one_pick = after.as_ref().and_then(|s| {
+                PickField::fields(&s.operation)
+                    .into_iter()
+                    .chain(self.end_face_pending.then_some(PickField::EndFace))
+                    .find(|f| f.takes_one())
+            });
+            // An undo or redo that empties a one-pick field picks into it again, one that fills it ends picking.
+            match one_pick.filter(|&f| held(f, before.as_ref()) != held(f, after.as_ref())) {
+                Some(field) if held(field, after.as_ref()).is_none() => {
+                    self.activate_field(cx, field);
+                }
+                Some(field) if self.active_field == Some(field) => self.deactivate_field(cx),
+                _ => {
+                    if let Some(field) = self.active_field {
+                        self.activate_field(cx, field);
+                    }
+                }
+            }
+            return name
+                .filter(|_| changed)
+                .map(|name| crate::history::draft_notice(undo, &name));
+        }
+        let before = Self::steps(&cx.read());
+        let data_before = Self::persistent(&cx.read()).clone();
+        let view_before = std::sync::Arc::clone(cx.view);
+        let reached = Self::history_name(&cx.read(), !undo);
+        cx.step_history(!undo);
+        let after = Self::steps(&cx.read());
+        let named = |steps: &[modeling_module::persistent_data::Step]| -> Vec<_> {
+            steps
+                .iter()
+                .map(|s| (s.id, s.name.clone(), s.clone()))
+                .collect()
+        };
+        let (was, now) = (named(&before), named(&after));
+        let suppressed = before.iter().any(|b| {
+            after
+                .iter()
+                .any(|a| a.id == b.id && a.suppressed != b.suppressed)
+        });
+        let notice = reached
+            .clone()
+            .filter(|_| suppressed)
+            .map(|name| crate::history::reached_notice(undo, &name))
+            .or_else(|| crate::history::change_notice(undo, &was, &now))
+            .or_else(|| crate::history::rename_notice(undo, &view_before, cx.view, cx.data))
+            .or_else(|| crate::history::moved_notice(undo, &was, &now, reached))
+            .or_else(|| {
+                (*Self::persistent(&cx.read()) != data_before)
+                    .then(|| crate::history::last_change_notice(undo))
+            });
+        Self::carry_rollback_over(cx, &before);
+        // Undo can remove the sketch being edited: leave sketch mode
+        // instead of editing a step that no longer exists.
+        if let Some(active) = Self::session(&cx.read()).active_sketch {
+            if !Self::steps(&cx.read()).iter().any(|s| s.id == active) {
+                Self::commit_session(cx, SessionChange::LeaveSketch);
+            }
+        }
+        // The selected step can vanish the same way, taking its dialog.
+        if let Some(selected) = self.selected_step {
+            if !Self::steps(&cx.read()).iter().any(|s| s.id == selected) {
+                self.selected_step = None;
+                self.pending_step = None;
+            }
+        }
+        self.drop_vanished_picks(&cx.read());
+        notice
+    }
+
+    /// The step or change Undo, or Redo for `redo`, would reach, as its tip names it.
+    pub(crate) fn history_name(cx: &ViewCx<'_>, redo: bool) -> Option<String> {
+        use modeling_module::persistent_data::{
+            Delete, ModelingTransaction as T, PersistentData, Rename, RenameBody, Reorder,
+        };
+        use module::DataSection;
+        let changes = cx.project.history_changes_in(cx.data, redo);
+        let steps = Self::steps(cx);
+        changes
+            .iter()
+            .filter_map(|c| c.transaction::<modeling_module::ModelingModule>())
+            .find(|(data, _)| *data == cx.data)
+            .map(|(_, transaction)| {
+                let step = match transaction {
+                    T::Create(create) => return create.name.clone(),
+                    T::Rename(Rename { new_name, .. })
+                    | T::RenameBody(RenameBody { new_name, .. })
+                    | T::RenameParameter { to: new_name, .. } => {
+                        return crate::history::renaming(new_name)
+                    }
+                    T::Delete(Delete { name, .. }) | T::DeleteParameter { name, .. } => {
+                        return crate::history::deleting(name)
+                    }
+                    T::SetParameter(parameter) => return parameter.name.clone(),
+                    T::Reorder(Reorder { id, .. }) => {
+                        if let Some(moved) = steps.iter().find(|s| s.id == *id) {
+                            return crate::history::moving(&moved.name);
+                        }
+                        Some(*id)
+                    }
+                    T::Suppress {
+                        step_id: id,
+                        suppressed,
+                    } => {
+                        if let Some(step) = steps.iter().find(|s| s.id == *id) {
+                            return crate::history::suppressing(&step.name, *suppressed);
+                        }
+                        Some(*id)
+                    }
+                    T::Edit { step_id: id, .. }
+                    | T::SetExpression { step_id: id, .. }
+                    | T::ReplaceReferences { step_id: id, .. } => Some(*id),
+                    T::SetUnits(_) => None,
+                };
+                step.and_then(|id| steps.iter().find(|s| s.id == id))
+                    .map_or_else(
+                        || {
+                            crate::history::change_name(&PersistentData::undo_history_name(
+                                transaction,
+                            ))
+                        },
+                        |s| s.name.clone(),
+                    )
+            })
+            .or_else(|| crate::history::rename_name(changes, cx.data))
+    }
+
+    /// Whether the sketch being edited has no edits of its own to undo.
+    pub(crate) fn sketch_undo_empty(cx: &ViewCx<'_>) -> bool {
+        Self::session(cx)
+            .active_sketch
+            .is_some_and(|id| Self::drafting(cx, id))
+            && Self::draft(cx).is_some_and(|d| d.history.is_empty())
+    }
+
+    /// Keeps the steps the bar rolled back rolled back after the steps changed from `before`.
+    pub(crate) fn carry_rollback_over(
+        cx: &mut Cx<'_>,
+        before: &[modeling_module::persistent_data::Step],
+    ) {
+        let (rollback, removed) =
+            Self::session(&cx.read()).carried_over(before, &Self::steps(&cx.read()));
+        if rollback != Self::session(&cx.read()).rollback {
+            Self::commit_session(cx, SessionChange::SetRollback(rollback));
+        }
+        if removed != Self::session(&cx.read()).removed_rolled_back {
+            Self::commit_session(cx, SessionChange::SetRemovedRolledBack(removed));
+        }
+    }
+}

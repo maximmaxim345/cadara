@@ -1,0 +1,280 @@
+//! Document tabs: rounded-top outlined tabs.
+
+use crate::theme::{
+    ghost_button_style, ACCENT, ACTIVE_FILL, INK, OUTLINE, PANEL, RADIUS_LG, STRIP, TEXT_ROW,
+};
+use iced::border::Radius;
+use iced::widget::{button, container, text};
+use iced::{Background, Border, Element, Shadow, Theme};
+
+/// Height of a tab above the edge of the content below it.
+pub const TAB_HEIGHT: f32 = 32.0;
+/// How far the active tab reaches down, covering the outline of the content below.
+const SEAM: f32 = 2.0;
+const TAB_BORDER: f32 = 1.5;
+
+/// Sits a tab on the content below, the active one painting out its own bottom edge.
+fn seated<'a, Message: 'a>(
+    tab: impl Into<Element<'a, Message>>,
+    active: bool,
+) -> Element<'a, Message> {
+    use iced::widget::{column, space, stack};
+    if !active {
+        return container(tab).height(TAB_HEIGHT).into();
+    }
+    let patch = container(space().width(iced::Length::Fill).height(SEAM)).style(|_theme| {
+        container::Style {
+            background: Some(Background::Color(PANEL)),
+            ..container::Style::default()
+        }
+    });
+    let patch = container(patch).padding(iced::Padding {
+        left: TAB_BORDER,
+        right: TAB_BORDER,
+        ..iced::Padding::ZERO
+    });
+    container(stack![
+        tab.into(),
+        column![space().height(iced::Length::Fill), patch]
+    ])
+    .height(TAB_HEIGHT + SEAM)
+    .into()
+}
+
+/// A document tab. The active tab reads as raised (lighter fill).
+pub fn tab<'a, Message: Clone + 'a>(
+    label: impl text::IntoFragment<'a>,
+    active: bool,
+    on_press: Option<Message>,
+) -> Element<'a, Message> {
+    let label = container(text(label).size(TEXT_ROW).color(INK)).center_y(TAB_HEIGHT);
+    let button = button(label)
+        .style(move |_theme, status| button::Style {
+            background: Some(Background::Color(match status {
+                _ if active => PANEL,
+                button::Status::Hovered | button::Status::Pressed => PANEL,
+                _ => ACTIVE_FILL,
+            })),
+            text_color: INK,
+            border: Border {
+                color: OUTLINE,
+                width: TAB_BORDER,
+                radius: Radius::default().top_left(RADIUS_LG).top_right(RADIUS_LG),
+            },
+            shadow: Shadow::default(),
+            snap: false,
+        })
+        .padding([0, 16])
+        .height(iced::Length::Fill)
+        .on_press_maybe(on_press);
+    seated(crate::hit_area(button), active)
+}
+
+/// Narrowest a [`document_tab`] shrinks to before the strip scrolls.
+pub const TAB_MIN_WIDTH: f32 = 120.0;
+/// Widest a [`document_tab`] grows to.
+pub const TAB_MAX_WIDTH: f32 = 240.0;
+
+/// `label` shortened to about `max` characters by eliding its middle.
+#[must_use]
+pub(crate) fn ellipsize_middle(label: &str, max: usize) -> String {
+    let count = label.chars().count();
+    if count <= max || max < 5 {
+        return label.to_string();
+    }
+    let keep = max - 3;
+    let head: String = label.chars().take(keep - keep / 2).collect();
+    let tail: String = label.chars().skip(count - keep / 2).collect();
+    format!("{head}...{tail}")
+}
+
+/// A closable document tab, built with [`document_tab`].
+pub struct DocumentTab<'a, Message> {
+    label: String,
+    lead: Option<Element<'a, Message>>,
+    kept: bool,
+    active: bool,
+    width: f32,
+    drop_target: bool,
+    on_press: Message,
+    on_enter: Option<Message>,
+    on_exit: Option<Message>,
+    on_close: Message,
+}
+
+/// A document tab that sends `on_press` on mouse down so a drag can start, on a finger tap,
+/// and when a finger drags it, and `on_close` from its close button or a middle click.
+#[must_use]
+pub fn document_tab<'a, Message>(
+    label: impl Into<String>,
+    on_press: Message,
+    on_close: Message,
+) -> DocumentTab<'a, Message> {
+    DocumentTab {
+        label: label.into(),
+        lead: None,
+        kept: false,
+        active: false,
+        width: TAB_MAX_WIDTH,
+        drop_target: false,
+        on_press,
+        on_enter: None,
+        on_exit: None,
+        on_close,
+    }
+}
+
+impl<'a, Message> DocumentTab<'a, Message> {
+    /// Shows `lead` before the label, like a document preview.
+    #[must_use]
+    pub fn lead(mut self, lead: impl Into<Element<'a, Message>>) -> Self {
+        self.lead = Some(lead.into());
+        self
+    }
+
+    /// Marks the label with a pencil while the document keeps an open draft.
+    #[must_use]
+    pub const fn kept(mut self, kept: bool) -> Self {
+        self.kept = kept;
+        self
+    }
+
+    /// Raises the tab with a lighter fill.
+    #[must_use]
+    pub const fn active(mut self, active: bool) -> Self {
+        self.active = active;
+        self
+    }
+
+    /// Sets the tab width, eliding the middle of labels that do not fit.
+    #[must_use]
+    pub const fn width(mut self, width: f32) -> Self {
+        self.width = width;
+        self
+    }
+
+    /// Outlines the tab as the place a dragged item drops into.
+    #[must_use]
+    pub const fn drop_target(mut self, drop_target: bool) -> Self {
+        self.drop_target = drop_target;
+        self
+    }
+
+    /// Sends `message` when the cursor enters the tab.
+    #[must_use]
+    pub fn on_enter(mut self, message: Message) -> Self {
+        self.on_enter = Some(message);
+        self
+    }
+
+    /// Sends `message` when the cursor leaves the tab.
+    #[must_use]
+    pub fn on_exit(mut self, message: Message) -> Self {
+        self.on_exit = Some(message);
+        self
+    }
+}
+
+impl<'a, Message: Clone + 'a> From<DocumentTab<'a, Message>> for Element<'a, Message> {
+    fn from(tab: DocumentTab<'a, Message>) -> Self {
+        let DocumentTab {
+            label,
+            lead,
+            kept,
+            active,
+            width,
+            drop_target,
+            on_press,
+            on_enter,
+            on_exit,
+            on_close,
+        } = tab;
+        #[allow(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "tab widths are small positive pixel counts"
+        )]
+        let max_chars = ((width - 70.0) / 7.5).max(4.0) as usize;
+        let close = button(crate::icon(crate::Icon::Close, 14.0, INK))
+            .style(|theme, status| button::Style {
+                background: matches!(status, button::Status::Hovered | button::Status::Pressed)
+                    .then_some(Background::Color(ACTIVE_FILL)),
+                ..ghost_button_style(theme, status)
+            })
+            .padding([1, 5])
+            .on_press(on_close.clone());
+        let content = iced::widget::row![]
+            .push(lead)
+            .push(kept.then(|| crate::icon(crate::Icon::Draft, 14.0, INK)))
+            .push(
+                text(ellipsize_middle(&label, max_chars))
+                    .size(TEXT_ROW)
+                    .color(INK),
+            )
+            .push(iced::widget::space().width(iced::Length::Fill))
+            .push(close)
+            .spacing(6)
+            .align_y(iced::Alignment::Center);
+        let body = container(container(content).center_y(TAB_HEIGHT))
+            .padding([0, 8])
+            .width(width)
+            .height(iced::Length::Fill)
+            .style(move |_theme| container::Style {
+                background: Some(Background::Color(if active { PANEL } else { ACTIVE_FILL })),
+                text_color: Some(INK),
+                border: Border {
+                    color: if drop_target { ACCENT } else { OUTLINE },
+                    width: TAB_BORDER,
+                    radius: Radius::default().top_left(RADIUS_LG).top_right(RADIUS_LG),
+                },
+                shadow: Shadow::default(),
+                snap: false,
+            });
+        let body = crate::tap_area(body)
+            .on_press(on_press.clone())
+            .on_finger_drag(on_press);
+        let mut area = iced::widget::mouse_area(body).on_middle_press(on_close);
+        if let Some(message) = on_enter {
+            area = area.on_enter(message);
+        }
+        if let Some(message) = on_exit {
+            area = area.on_exit(message);
+        }
+        seated(crate::hit_area(area), active)
+    }
+}
+
+/// Space above the tabs inside a [`tab_strip`].
+pub const STRIP_TOP_PADDING: f32 = 6.0;
+
+/// Style of the window-top strip the tabs sit on.
+#[must_use]
+pub(crate) fn tab_strip_style(_theme: &Theme) -> container::Style {
+    container::Style {
+        background: Some(Background::Color(STRIP)),
+        border: Border::default(),
+        shadow: Shadow::default(),
+        text_color: Some(INK),
+        snap: false,
+    }
+}
+
+/// Full-width strip of `tabs` along the window top, above `content`.
+///
+/// Tabs sit flush on the top outline of `content`, which the active tab
+/// covers so it merges into the content below.
+pub fn tab_strip<'a, Message: 'a>(
+    tabs: impl Into<Element<'a, Message>>,
+    content: impl Into<Element<'a, Message>>,
+) -> Element<'a, Message> {
+    let strip = container(iced::widget::space().width(iced::Length::Fill))
+        .height(STRIP_TOP_PADDING + TAB_HEIGHT)
+        .style(tab_strip_style);
+    let tabs = container(tabs).padding(iced::Padding {
+        top: STRIP_TOP_PADDING,
+        left: 8.0,
+        right: 8.0,
+        bottom: 0.0,
+    });
+    iced::widget::stack![iced::widget::column![strip, content.into()], tabs].into()
+}

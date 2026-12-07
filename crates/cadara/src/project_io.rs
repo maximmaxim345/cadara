@@ -1,0 +1,739 @@
+//! Autosaving, opening, and importing projects.
+
+use crate::ui;
+use crate::workspaces::WorkspaceState;
+use crate::{App, Message};
+use std::sync::Arc;
+
+/// Where a file error shows and what ends it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ErrorOn {
+    /// Every page, until a write succeeds.
+    Saving,
+    /// Every page, until dismissed or replaced.
+    Shell,
+    /// The tab of this data, until its next notice or its closing.
+    Tab(project::DataId),
+}
+
+/// Error editing an open project.
+#[derive(Debug, thiserror::Error)]
+pub enum EditProjectError<E> {
+    #[error("The project is not open.")]
+    NotOpen,
+    #[error(transparent)]
+    Edit(E),
+}
+
+/// What an export archives: the project file, the attachments the open
+/// project holds, and those it lacks.
+struct ExportContents {
+    project_file: Vec<u8>,
+    loaded: Vec<(project::AttachmentId, Arc<project::Attachment>)>,
+    missing: std::collections::BTreeSet<project::AttachmentId>,
+}
+
+/// A project loaded besides the one the App fields edit: shown on the
+/// Projects tab or by a tab in the background.
+pub struct OpenProject {
+    pub project: project::Project,
+    pub view: Arc<project::ProjectView>,
+    pub cache: Arc<model_cache::ModelCache>,
+    pub autosave: ui::files::Autosave,
+}
+
+/// File messages, see `App::update_files`.
+#[derive(Debug, Clone)]
+pub enum FileMessage {
+    FlushProject,
+    DismissFileError,
+}
+
+impl App {
+    pub(crate) fn project_path(&self) -> Option<&std::path::Path> {
+        self.autosave.as_ref().map(ui::files::Autosave::path)
+    }
+
+    /// Rescans the projects root for the Projects tab.
+    pub(crate) fn rescan(&mut self) {
+        let open: Vec<_> = self
+            .project_path()
+            .map(|path| (path, &self.project, &*self.project_view))
+            .into_iter()
+            .chain(
+                self.open_projects
+                    .iter()
+                    .map(|open| (open.autosave.path(), &open.project, &*open.view)),
+            )
+            .collect();
+        self.home_listing = ui::library::scan(
+            &ui::library::projects_root(),
+            &self.reg,
+            &self.home_listing,
+            &open,
+        );
+        let latest: Vec<project::DocumentId> = self
+            .home_listing
+            .projects
+            .iter()
+            .filter_map(|p| p.last_edited().map(|d| d.id))
+            .collect();
+        self.load_thumbnails(latest);
+    }
+
+    /// Moves the project at `path` to the front of the recents.
+    pub(crate) fn note_opened(&mut self, path: &std::path::Path) {
+        let now = ui::library::now_secs();
+        if let Err(e) = ui::library::record_opened(&ui::library::projects_root(), path, now) {
+            log::error!("recording the opened project failed: {e}");
+        }
+        self.rescan();
+    }
+
+    /// Moves `data` of `document` to the front of the recent documents, recorded as the document when it is its primary data.
+    pub(crate) fn note_document_opened(
+        &mut self,
+        path: &std::path::Path,
+        document: project::DocumentId,
+        data: project::DataId,
+    ) {
+        let now = ui::library::now_secs();
+        let root = ui::library::projects_root();
+        let primary = self
+            .project_view_of(path)
+            .and_then(|view| view.open_document(document))
+            .is_some_and(|d| d.primary() == data);
+        let data = (!primary).then_some(data);
+        if let Err(e) = ui::library::record_document_opened(&root, path, document, data, now) {
+            log::error!("recording the opened document failed: {e}");
+        }
+        self.rescan();
+    }
+
+    /// Writes pending changes, then closes the window. A failed write keeps
+    /// it open with the error showing, and closing again closes anyway.
+    pub(crate) fn close_window(&mut self, window: iced::window::Id) -> iced::Task<Message> {
+        self.with_workspace(WorkspaceState::leave);
+        let error_showing = matches!(self.file_error, Some((_, false, ErrorOn::Saving)));
+        if self.flush_autosave().is_err() && !error_showing {
+            if let Some((_, dismissed, _)) = &mut self.file_error {
+                *dismissed = false;
+            }
+            self.with_workspace(WorkspaceState::enter);
+            return iced::Task::none();
+        }
+        iced::window::close(window)
+    }
+
+    /// Writes pending changes and the camera of the shown document right away.
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn save_now(&mut self) {
+        self.with_workspace(WorkspaceState::leave);
+        let _ = self.flush_autosave();
+        self.with_workspace(WorkspaceState::enter);
+    }
+
+    /// Autosaves every open project once its changes settle.
+    pub(crate) fn poll_autosave(&mut self) {
+        let now = iced::time::Instant::now();
+        let mut results: Vec<Result<(), ui::files::SaveError>> = Vec::new();
+        if let Some(autosave) = &mut self.autosave {
+            results.extend(autosave.poll(&self.project, &self.project_view, &self.reg, now));
+        }
+        for open in &mut self.open_projects {
+            results.extend(
+                open.autosave
+                    .poll(&open.project, &open.view, &self.reg, now),
+            );
+        }
+        self.receive_attachments();
+        for result in results {
+            match result {
+                Ok(()) => self.end_save_error(),
+                Err(e) => {
+                    log::error!("autosave failed: {e}");
+                    self.report_error_on(
+                        format!("Autosave failed, retrying. {e}"),
+                        ErrorOn::Saving,
+                    );
+                }
+            }
+        }
+        match ui::storage::poll_writes() {
+            Some(Ok(())) => self.end_save_error(),
+            Some(Err(message)) => self.report_error_on(message, ErrorOn::Saving),
+            None => {}
+        }
+    }
+
+    /// Writes pending changes of every open project right away.
+    pub(crate) fn flush_autosave(&mut self) -> Result<(), ui::files::SaveError> {
+        let mut result = self.autosave.as_mut().map_or(Ok(()), |a| {
+            a.flush(&self.project, &self.project_view, &self.reg)
+        });
+        for open in &mut self.open_projects {
+            let flushed = open.autosave.flush(&open.project, &open.view, &self.reg);
+            if result.is_ok() {
+                result = flushed;
+            }
+        }
+        if let Err(e) = result {
+            log::error!("autosave failed: {e}");
+            self.report_error_on(format!("Autosave failed. {e}"), ErrorOn::Saving);
+            return Err(e);
+        }
+        self.end_save_error();
+        Ok(())
+    }
+
+    fn end_save_error(&mut self) {
+        if matches!(self.file_error, Some((_, _, ErrorOn::Saving))) {
+            self.file_error = None;
+        }
+    }
+
+    /// View of the open project at `path`.
+    pub(crate) fn project_view_of(
+        &self,
+        path: &std::path::Path,
+    ) -> Option<&Arc<project::ProjectView>> {
+        if self.project_path() == Some(path) {
+            return Some(&self.project_view);
+        }
+        self.open_projects
+            .iter()
+            .find(|p| p.autosave.path() == path)
+            .map(|p| &p.view)
+    }
+
+    /// The model cache of the open project at `path`.
+    pub(crate) fn model_cache_of(
+        &self,
+        path: &std::path::Path,
+    ) -> Option<&Arc<model_cache::ModelCache>> {
+        if self.project_path() == Some(path) {
+            return Some(&self.model_cache);
+        }
+        self.open_projects
+            .iter()
+            .find(|p| p.autosave.path() == path)
+            .map(|p| &p.cache)
+    }
+
+    /// The open project at `path` with its view.
+    pub(crate) fn project_of(
+        &self,
+        path: &std::path::Path,
+    ) -> Option<(&project::Project, &Arc<project::ProjectView>)> {
+        if self.project_path() == Some(path) {
+            return Some((&self.project, &self.project_view));
+        }
+        self.open_projects
+            .iter()
+            .find(|p| p.autosave.path() == path)
+            .map(|p| (&p.project, &p.view))
+    }
+
+    /// Whether `document` of the project at `path` keeps an open draft, live when the project is open.
+    pub(crate) fn keeps_draft(
+        &self,
+        path: &std::path::Path,
+        document: project::DocumentId,
+    ) -> bool {
+        if let Some(view) = self.project_view_of(path) {
+            return view.open_document(document).is_some_and(|d| {
+                d.data().iter().any(|&data| {
+                    view.module_of(data)
+                        .is_some_and(|module| WorkspaceState::has_draft(module, view, data))
+                })
+            });
+        }
+        self.home_listing
+            .project(path)
+            .is_some_and(|p| p.kept.contains(&document))
+    }
+
+    /// Loads the project at `path` unless it is open already. Shows the
+    /// error and returns `false` when it can not be read.
+    pub(crate) fn ensure_open(&mut self, path: &std::path::Path) -> bool {
+        if self.project_view_of(path).is_some() {
+            return true;
+        }
+        match self.read_project(path) {
+            Ok((mut project, mut view)) => {
+                // Undo must not unwind the load itself.
+                project.reset_session();
+                let mut kept = Vec::new();
+                match ui::recovery::read(path, &self.reg) {
+                    Ok(read) => {
+                        kept.clone_from(&read);
+                        let reopened = ui::recovery::reopen(
+                            path,
+                            &mut project,
+                            &self.reg,
+                            read,
+                            &mut self.part_session.preview_guards,
+                        );
+                        if let Err(e) = reopened {
+                            self.report_file_error(e.to_string());
+                        }
+                        view = Arc::new(
+                            project
+                                .create_view(&self.reg)
+                                .expect("modules of a loaded project are registered"),
+                        );
+                    }
+                    Err(e) => {
+                        log::error!("reading the kept drafts failed: {e}");
+                        self.report_file_error(format!("Reopening a step dialog failed. {e}"));
+                    }
+                }
+                // Only later edits write back: opening alone leaves the file as is.
+                let mut autosave = ui::files::Autosave::new(path.to_path_buf(), &project);
+                autosave.note_kept(kept);
+                let root = ui::library::projects_root();
+                for id in project.missing_attachments() {
+                    if self.loading_attachments.insert(id) {
+                        ui::storage::request_blob(&ui::library::attachment_path(&root, id));
+                    }
+                }
+                self.open_projects.push(OpenProject {
+                    project,
+                    view,
+                    cache: crate::builds::model_cache(),
+                    autosave,
+                });
+                self.receive_attachments();
+                true
+            }
+            Err(e) => {
+                log::error!("loading failed: {e}");
+                self.report_file_error(format!("Opening failed. {e}"));
+                false
+            }
+        }
+    }
+
+    /// Hands the attachments storage read since the last call to the open projects missing them.
+    fn receive_attachments(&mut self) {
+        let mut arrived: Vec<(project::AttachmentId, Vec<u8>)> = Vec::new();
+        for (path, read) in ui::storage::take_blobs() {
+            let Some(id) = path
+                .file_name()
+                .and_then(|name| name.to_str()?.parse::<project::AttachmentId>().ok())
+            else {
+                continue;
+            };
+            self.loading_attachments.remove(&id);
+            match read.and_then(|stored| ui::library::stored_attachment(&stored)) {
+                Ok(bytes) => arrived.push((id, bytes)),
+                Err(e) => log::error!("reading the attachment {id} failed: {e}"),
+            }
+        }
+        if arrived.is_empty() {
+            return;
+        }
+        let projects = std::iter::once((
+            &mut self.project,
+            &mut self.project_view,
+            self.autosave.as_mut(),
+        ))
+        .chain(
+            self.open_projects
+                .iter_mut()
+                .map(|open| (&mut open.project, &mut open.view, Some(&mut open.autosave))),
+        );
+        let mut received = Vec::new();
+        for (project, view, mut autosave) in projects {
+            let missing = project.missing_attachments();
+            let mut inserted = std::collections::BTreeSet::new();
+            for (id, bytes) in arrived.iter().filter(|(id, _)| missing.contains(id)) {
+                match project.insert_attachment(*id, bytes.clone()) {
+                    Ok(()) => {
+                        inserted.insert(*id);
+                        if let Some(autosave) = autosave.as_deref_mut() {
+                            autosave.note_stored(*id);
+                        }
+                    }
+                    Err(e) => log::error!("the stored attachment {id} is unusable: {e}"),
+                }
+            }
+            if !inserted.is_empty() {
+                *view = Arc::new(
+                    project
+                        .create_view(&self.reg)
+                        .expect("modules of a loaded project are registered"),
+                );
+                received.extend(autosave.map(|a| (a.path().to_path_buf(), inserted)));
+            }
+        }
+        for (path, attachments) in received {
+            self.refresh_importers(&path, &attachments);
+        }
+    }
+
+    /// Applies the changes `record` plans against the open project at `path`,
+    /// into the undo history of the data `scope`, or the project's own for `None`.
+    ///
+    /// # Errors
+    /// Returns [`EditProjectError`] when the project is not open or `record` fails.
+    pub(crate) fn edit_project<E: std::error::Error>(
+        &mut self,
+        path: &std::path::Path,
+        scope: Option<project::DataId>,
+        record: impl FnOnce(&project::ProjectView, &mut project::ChangeBuilder) -> Result<(), E>,
+    ) -> Result<(), EditProjectError<E>> {
+        let (project, view) = if self.project_path() == Some(path) {
+            (&mut self.project, &mut self.project_view)
+        } else if let Some(open) = self
+            .open_projects
+            .iter_mut()
+            .find(|p| p.autosave.path() == path)
+        {
+            (&mut open.project, &mut open.view)
+        } else {
+            return Err(EditProjectError::NotOpen);
+        };
+        let mut cb = project::ChangeBuilder::from(view.as_ref());
+        record(view, &mut cb).map_err(EditProjectError::Edit)?;
+        match scope {
+            Some(scope) => project.apply_changes_in(cb, scope, &self.reg),
+            None => project.apply_changes(cb, &self.reg),
+        }
+        .expect("changes planned against the current view apply");
+        *view = Arc::new(
+            project
+                .create_view(&self.reg)
+                .expect("modules of an applied change are registered"),
+        );
+        Ok(())
+    }
+
+    /// Steps the project-level undo history of the open project at `path`.
+    pub(crate) fn undo_redo_project(&mut self, path: &std::path::Path, undo: bool) {
+        let (project, view) = if self.project_path() == Some(path) {
+            (&mut self.project, &mut self.project_view)
+        } else if let Some(open) = self
+            .open_projects
+            .iter_mut()
+            .find(|p| p.autosave.path() == path)
+        {
+            (&mut open.project, &mut open.view)
+        } else {
+            return;
+        };
+        if undo {
+            project.undo();
+        } else {
+            project.redo();
+        }
+        *view = Arc::new(
+            project
+                .create_view(&self.reg)
+                .expect("modules of an applied change are registered"),
+        );
+        self.close_vanished_tabs();
+    }
+
+    /// Writes and drops open projects that no tab and no page shows.
+    pub(crate) fn release_unused_projects(&mut self) {
+        let shown = self
+            .home_view
+            .project_path()
+            .map(std::path::Path::to_path_buf);
+        let mut index = 0;
+        while index < self.open_projects.len() {
+            let path = self.open_projects[index].autosave.path().to_path_buf();
+            let used = shown.as_ref() == Some(&path) || self.tabs.iter().any(|t| t.path == path);
+            if used {
+                index += 1;
+                continue;
+            }
+            let open = &mut self.open_projects[index];
+            if let Err(e) = open.autosave.flush(&open.project, &open.view, &self.reg) {
+                self.report_error_on(format!("Autosave failed. {e}"), ErrorOn::Saving);
+                index += 1;
+                continue;
+            }
+            self.open_projects.remove(index);
+        }
+    }
+
+    /// Shows `message` in the file error banner, unless that same error is
+    /// already showing or was dismissed.
+    pub(crate) fn report_file_error(&mut self, message: String) {
+        self.report_error_on(message, ErrorOn::Shell);
+    }
+
+    /// Shows `message` where `on` says.
+    pub(crate) fn report_error_on(&mut self, message: String, on: ErrorOn) {
+        if self
+            .file_error
+            .as_ref()
+            .is_some_and(|(shown, _, shown_on)| *shown == message && *shown_on == on)
+        {
+            return;
+        }
+        self.file_error = Some((message, false, on));
+    }
+
+    /// Shows the project page of a project folder.
+    pub(crate) fn open_project_file(&mut self, path: &std::path::Path) {
+        if self.ensure_open(path) {
+            self.note_opened(path);
+            self.navigate(crate::home::HomeView::Project {
+                path: path.to_path_buf(),
+                folder: None,
+            });
+        }
+    }
+
+    /// Unpacks a picked `.cadara` archive into the projects root and opens it.
+    pub(crate) fn import_project(&mut self) -> iced::Task<Message> {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let Some(source) = rfd::FileDialog::new()
+                .add_filter("CADara project", &["cadara"])
+                .pick_file()
+            else {
+                return iced::Task::none();
+            };
+            match ui::storage::read(&source) {
+                Ok(bytes) => self.import_project_bytes(&source, &bytes),
+                Err(e) => {
+                    self.report_file_error(format!(
+                        "Import failed. {}",
+                        ui::files::LoadError::from(e)
+                    ));
+                }
+            }
+            iced::Task::none()
+        }
+        #[cfg(target_arch = "wasm32")]
+        iced::Task::perform(ui::upload::pick(None), Message::ProjectPicked)
+    }
+
+    /// Offers the archive of the project at `path`: a save dialog natively, a download in the browser.
+    pub(crate) fn export_project(&mut self, path: &std::path::Path) -> iced::Task<Message> {
+        self.home.menu = None;
+        let file_name = format!("{}.cadara", crate::home::project_name(path));
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            if let Some(target) = rfd::FileDialog::new()
+                .add_filter("CADara project", &["cadara"])
+                .set_file_name(&file_name)
+                .save_file()
+            {
+                self.export_project_to(path, &target);
+            }
+            iced::Task::none()
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            let Some(contents) = self.export_contents(path) else {
+                return iced::Task::none();
+            };
+            let root = ui::library::projects_root();
+            iced::Task::perform(
+                async move {
+                    let mut read = Vec::new();
+                    let mut missing = 0;
+                    for id in contents.missing {
+                        let path = ui::library::attachment_path(&root, id);
+                        let blob = ui::storage::read_blob(&path).await;
+                        match blob.and_then(|stored| ui::library::stored_attachment(&stored)) {
+                            Ok(bytes) if project::AttachmentId::of(&bytes) == id => {
+                                read.push((id, bytes));
+                            }
+                            Ok(_) => missing += 1,
+                            Err(e) => {
+                                log::error!("reading the attachment {id} failed: {e}");
+                                missing += 1;
+                            }
+                        }
+                    }
+                    let attachments = contents.loaded.iter().map(|(id, a)| (*id, &a[..]));
+                    let archived = ui::files::archive_project(
+                        &contents.project_file,
+                        attachments.chain(read.iter().map(|(id, bytes)| (*id, &bytes[..]))),
+                    );
+                    (archived.map_err(|e| e.to_string()), missing)
+                },
+                move |(archived, missing)| Message::ProjectArchived(file_name, archived, missing),
+            )
+        }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn export_project_to(&mut self, path: &std::path::Path, target: &std::path::Path) {
+        let Some(contents) = self.export_contents(path) else {
+            return;
+        };
+        let archived = ui::files::archive_project(
+            &contents.project_file,
+            contents.loaded.iter().map(|(id, a)| (*id, &a[..])),
+        );
+        let Some(bytes) =
+            self.finish_export(archived.map_err(|e| e.to_string()), contents.missing.len())
+        else {
+            return;
+        };
+        if let Err(e) = std::fs::write(target, bytes) {
+            self.report_file_error(format!("Export failed. {}", ui::files::SaveError::from(e)));
+        }
+    }
+
+    /// What the project at `path` exports, with every pending change written, reporting failures.
+    fn export_contents(&mut self, path: &std::path::Path) -> Option<ExportContents> {
+        self.flush_autosave().ok()?;
+        if !self.ensure_open(path) {
+            return None;
+        }
+        let project_file = match ui::storage::read(&ui::library::log_path(path)) {
+            Ok(bytes) => bytes,
+            Err(e) => {
+                self.report_file_error(format!("Export failed. {}", ui::files::LoadError::from(e)));
+                return None;
+            }
+        };
+        let (project, _) = self.project_of(path)?;
+        Some(ExportContents {
+            project_file,
+            loaded: project
+                .attachments()
+                .map(|(id, a)| (id, a.clone()))
+                .collect(),
+            missing: project.missing_attachments(),
+        })
+    }
+
+    /// The finished archive, reporting a failure or attachments it lacks.
+    pub(crate) fn finish_export(
+        &mut self,
+        archived: Result<Vec<u8>, String>,
+        missing: usize,
+    ) -> Option<Vec<u8>> {
+        match archived {
+            Ok(bytes) => {
+                if missing > 0 {
+                    self.report_file_error(if missing == 1 {
+                        "Exported, but 1 attached file missing from this project is left out."
+                            .to_string()
+                    } else {
+                        format!(
+                            "Exported, but {missing} attached files missing from this project are left out."
+                        )
+                    });
+                }
+                Some(bytes)
+            }
+            Err(e) => {
+                self.report_file_error(format!("Export failed. {e}"));
+                None
+            }
+        }
+    }
+
+    /// Stores the picked `.cadara` archive `name` as a new project and opens it.
+    pub(crate) fn import_project_bytes(&mut self, name: &std::path::Path, bytes: &[u8]) {
+        let parsed = ui::files::unarchive_project(bytes).and_then(|archive| {
+            Ok((
+                self.parse_project(&archive.project_file)?.0,
+                archive.attachments,
+            ))
+        });
+        let (project, attachments) = match parsed {
+            Ok(parsed) => parsed,
+            Err(e) => {
+                self.report_file_error(format!("Import failed. {e}"));
+                return;
+            }
+        };
+        let stem = name
+            .file_stem()
+            .map_or_else(|| "Imported".into(), |s| s.to_string_lossy().into_owned());
+        let root = ui::library::projects_root();
+        let target = ui::library::free_project_path(&root, &stem);
+        let stored = attachments
+            .iter()
+            .try_for_each(|(id, bytes)| ui::library::store_attachment(&root, *id, bytes));
+        if let Err(e) = stored
+            .map_err(ui::files::SaveError::from)
+            .and_then(|()| ui::files::create_project_folder(&target, &project, &self.reg))
+        {
+            self.report_file_error(format!("Import failed. {e}"));
+            return;
+        }
+        self.rescan();
+        self.open_project_file(&target);
+    }
+
+    /// Reads the log of a project folder and its view.
+    fn read_project(
+        &self,
+        path: &std::path::Path,
+    ) -> Result<(project::Project, Arc<project::ProjectView>), ui::files::LoadError> {
+        self.parse_project(&ui::storage::read(&ui::library::log_path(path))?)
+    }
+
+    fn parse_project(
+        &self,
+        bytes: &[u8],
+    ) -> Result<(project::Project, Arc<project::ProjectView>), ui::files::LoadError> {
+        let project = ui::files::deserialize_project(bytes, &self.reg)?;
+        let view = Arc::new(project.create_view(&self.reg)?);
+        Ok((project, view))
+    }
+
+    /// File actions and Projects-tab navigation.
+    pub(crate) fn update_files(&mut self, message: &FileMessage) {
+        match message {
+            FileMessage::FlushProject => {
+                let _ = self.flush_autosave();
+            }
+            FileMessage::DismissFileError => {
+                if let Some((_, dismissed, _)) = &mut self.file_error {
+                    *dismissed = true;
+                }
+            }
+        }
+    }
+
+    /// Bottom-centered notice of the last failed file operation, on the page it belongs to, below `above`.
+    pub(crate) fn file_error_banner<'a>(
+        &'a self,
+        above: Option<iced::Element<'a, Message>>,
+    ) -> Option<iced::Element<'a, Message>> {
+        let Some((error, false, tab)) = &self.file_error else {
+            return None;
+        };
+        let shown = self
+            .tab()
+            .filter(|_| self.active_tab == crate::home::ActiveTab::Document)
+            .map(|shown| shown.data);
+        if matches!(tab, ErrorOn::Tab(on) if Some(*on) != shown) {
+            return None;
+        }
+        let banner = iced::widget::row![
+            icara::error_banner(error.as_str()),
+            icara::icon_pill_button(
+                icara::Icon::Close,
+                Some(Message::File(FileMessage::DismissFileError))
+            ),
+        ]
+        .spacing(6)
+        .align_y(iced::Alignment::Center);
+        let banner = iced::widget::column![above, icara::shield(banner)]
+            .spacing(8)
+            .align_x(iced::Alignment::Center);
+        Some(
+            iced::widget::container(banner)
+                .width(iced::Length::Fill)
+                .height(iced::Length::Fill)
+                .align_x(iced::alignment::Horizontal::Center)
+                .align_y(iced::alignment::Vertical::Bottom)
+                .padding(16)
+                .into(),
+        )
+    }
+}

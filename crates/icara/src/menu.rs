@@ -1,0 +1,341 @@
+//! Context menus: a floating list of actions opened at the cursor.
+
+use crate::icon::{icon, Icon};
+use crate::theme::{
+    ghost_button_style, panel_style, DISABLED_INK, HOVER_FILL, INK, SEPARATOR, TEXT_BODY,
+    TEXT_SMALL,
+};
+use iced::widget::{button, column, container, mouse_area, row, space, text};
+use iced::{Element, Length, Point};
+
+/// Height of one menu row, fixed so submenus line up with their parent.
+pub const ROW_HEIGHT: f32 = 28.0;
+/// Width of a menu and of each of its submenus.
+pub const MENU_WIDTH: f32 = 210.0;
+/// Height of a separator between groups of rows.
+const SEPARATOR_HEIGHT: f32 = 9.0;
+/// Size of an entry's icon.
+const MENU_ICON: f32 = 16.0;
+/// Height of a row with a detail line under its label.
+const DETAIL_ROW_HEIGHT: f32 = 44.0;
+
+/// One entry of a [`context_menu`].
+#[derive(Debug, Clone)]
+pub struct MenuItem<Message> {
+    pub(crate) label: String,
+    detail: Option<String>,
+    shortcut: Option<String>,
+    pub(crate) on_press: Option<Message>,
+    submenu: Vec<Self>,
+    separator: bool,
+    highlighted: bool,
+    pub(crate) checked: Option<bool>,
+    pub(crate) icon: Option<Icon>,
+    on_enter: Option<Message>,
+}
+
+/// A menu entry running `on_press`, disabled when `None`.
+pub fn menu_item<Message>(
+    label: impl Into<String>,
+    on_press: Option<Message>,
+) -> MenuItem<Message> {
+    MenuItem {
+        label: label.into(),
+        detail: None,
+        shortcut: None,
+        on_press,
+        submenu: Vec::new(),
+        separator: false,
+        highlighted: false,
+        checked: None,
+        icon: None,
+        on_enter: None,
+    }
+}
+
+/// A hairline between groups of menu entries.
+#[must_use]
+pub fn menu_separator<Message>() -> MenuItem<Message> {
+    MenuItem {
+        separator: true,
+        ..menu_item("", None)
+    }
+}
+
+impl<Message> MenuItem<Message> {
+    /// Shows a keyboard shortcut hint at the right edge.
+    #[must_use]
+    pub fn shortcut(mut self, hint: impl Into<String>) -> Self {
+        self.shortcut = Some(hint.into());
+        self
+    }
+
+    /// Shows `detail` in small grey text under the label.
+    #[must_use]
+    pub fn detail(mut self, detail: impl Into<String>) -> Self {
+        self.detail = Some(detail.into());
+        self
+    }
+
+    /// Fills the entry as the one Enter picks.
+    #[must_use]
+    pub const fn highlighted(mut self) -> Self {
+        self.highlighted = true;
+        self
+    }
+
+    /// Leads the entry with a check mark while `checked`. Every entry of its menu keeps the room
+    /// for one.
+    #[must_use]
+    pub const fn checked(mut self, checked: bool) -> Self {
+        self.checked = Some(checked);
+        self
+    }
+
+    /// Shows `glyph` before the label. The labels of a menu with icons line up.
+    #[must_use]
+    pub const fn icon(mut self, glyph: Icon) -> Self {
+        self.icon = Some(glyph);
+        self
+    }
+
+    /// Sends `message` when the pointer enters this entry.
+    #[must_use]
+    pub fn on_enter(mut self, message: Message) -> Self {
+        self.on_enter = Some(message);
+        self
+    }
+
+    /// Opens `items` next to this entry while it is hovered.
+    #[must_use]
+    pub fn submenu(mut self, items: Vec<Self>) -> Self {
+        self.submenu = items;
+        self
+    }
+
+    /// The same entry sending `f` of its message.
+    pub fn map<B>(self, f: &impl Fn(Message) -> B) -> MenuItem<B> {
+        MenuItem {
+            label: self.label,
+            detail: self.detail,
+            shortcut: self.shortcut,
+            on_press: self.on_press.map(f),
+            submenu: self.submenu.into_iter().map(|item| item.map(f)).collect(),
+            separator: self.separator,
+            highlighted: self.highlighted,
+            checked: self.checked,
+            icon: self.icon,
+            on_enter: self.on_enter.map(f),
+        }
+    }
+
+    fn height(&self) -> f32 {
+        if self.separator {
+            SEPARATOR_HEIGHT
+        } else if self.detail.is_some() {
+            DETAIL_ROW_HEIGHT
+        } else {
+            crate::density::height(ROW_HEIGHT)
+        }
+    }
+}
+
+/// Height of a menu listing `items`, for keeping it inside the window.
+#[must_use]
+pub fn menu_height<Message>(items: &[MenuItem<Message>]) -> f32 {
+    items.iter().map(MenuItem::height).sum::<f32>() + 8.0
+}
+
+fn row_style(
+    enabled: bool,
+    highlighted: bool,
+) -> impl Fn(&iced::Theme, button::Status) -> button::Style {
+    move |theme, status| {
+        let style = ghost_button_style(theme, status);
+        button::Style {
+            text_color: if enabled { INK } else { DISABLED_INK },
+            background: style
+                .background
+                .or_else(|| highlighted.then_some(iced::Background::Color(HOVER_FILL))),
+            ..style
+        }
+    }
+}
+
+/// The entries of a menu, its highlighted entry filled only while the cursor is elsewhere.
+fn list<'a, Message: Clone + 'a>(
+    items: &[MenuItem<Message>],
+    on_hover: &dyn Fn(Option<usize>) -> Message,
+    max_height: f32,
+) -> Element<'a, Message> {
+    if items.iter().any(|item| item.highlighted) {
+        iced::widget::hover(
+            rows(items, on_hover, true, max_height),
+            rows(items, on_hover, false, max_height),
+        )
+    } else {
+        rows(items, on_hover, false, max_height)
+    }
+}
+
+fn rows<'a, Message: Clone + 'a>(
+    items: &[MenuItem<Message>],
+    on_hover: &dyn Fn(Option<usize>) -> Message,
+    fill_highlighted: bool,
+    max_height: f32,
+) -> Element<'a, Message> {
+    let checks = items.iter().any(|item| item.checked.is_some());
+    let icons = items.iter().any(|item| item.icon.is_some());
+    let rows = items.iter().enumerate().map(|(index, item)| {
+        if item.separator {
+            return container(crate::hairline(SEPARATOR))
+                .padding([4, 6])
+                .height(SEPARATOR_HEIGHT)
+                .into();
+        }
+        let enabled = item.on_press.is_some() || !item.submenu.is_empty();
+        let ink = if enabled { INK } else { DISABLED_INK };
+        let trailing: Element<'a, Message> = if item.submenu.is_empty() {
+            text(item.shortcut.clone().unwrap_or_default())
+                .size(TEXT_SMALL)
+                .color(DISABLED_INK)
+                .into()
+        } else {
+            icon(Icon::ChevronRight, 14.0, DISABLED_INK)
+        };
+        let label = text(item.label.clone()).size(TEXT_BODY).color(ink);
+        let label: Element<'a, Message> = match &item.detail {
+            Some(detail) => column![
+                label,
+                text(detail.clone()).size(TEXT_SMALL).color(DISABLED_INK)
+            ]
+            .spacing(2)
+            .into(),
+            None => label.into(),
+        };
+        let check = checks.then(|| {
+            let mark: Element<'a, Message> = if item.checked == Some(true) {
+                icon(Icon::Check, 14.0, ink)
+            } else {
+                space().width(14).into()
+            };
+            row![mark, space().width(6)]
+        });
+        let glyph = icons.then(|| {
+            let glyph: Element<'a, Message> = item.icon.map_or_else(
+                || space().width(MENU_ICON).into(),
+                |glyph| icon(glyph, MENU_ICON, ink),
+            );
+            row![glyph, space().width(8)]
+        });
+        let content = row![]
+            .push(check)
+            .push(glyph)
+            .push(label)
+            .push(space().width(Length::Fill))
+            .push(trailing)
+            .align_y(iced::Alignment::Center);
+        let entry = button(content)
+            .style(row_style(enabled, fill_highlighted && item.highlighted))
+            .padding([
+                if item.detail.is_some() {
+                    4.0
+                } else {
+                    crate::density::padding(4.0, crate::density::line(TEXT_BODY))
+                },
+                10.0,
+            ])
+            .width(Length::Fill)
+            .height(item.height());
+        let hovered = if item.submenu.is_empty() {
+            None
+        } else {
+            Some(index)
+        };
+        let entry = entry.on_press_maybe(
+            item.on_press
+                .clone()
+                .or_else(|| hovered.map(|_| on_hover(hovered))),
+        );
+        mouse_area(entry)
+            .on_enter(item.on_enter.clone().unwrap_or_else(|| on_hover(hovered)))
+            .into()
+    });
+    let rows: Element<'a, Message> = if menu_height(items) > max_height {
+        iced::widget::scrollable(crate::finger_tap(column(rows)))
+            .direction(iced::widget::scrollable::Direction::Vertical(
+                iced::widget::scrollable::Scrollbar::new()
+                    .width(4)
+                    .scroller_width(4),
+            ))
+            .height((max_height - 8.0).max(0.0))
+            .into()
+    } else {
+        column(rows).into()
+    };
+    container(rows)
+        .style(panel_style)
+        .padding(4)
+        .width(MENU_WIDTH)
+        .into()
+}
+
+/// A context menu at `position` in window coordinates, dismissed by a press outside it.
+pub fn context_menu<'a, Message: Clone + 'a>(
+    position: Point,
+    items: &[MenuItem<Message>],
+    open_submenu: Option<usize>,
+    on_hover: impl Fn(Option<usize>) -> Message + 'a,
+    on_dismiss: Message,
+) -> Element<'a, Message> {
+    bounded_context_menu(
+        position,
+        f32::INFINITY,
+        items,
+        open_submenu,
+        on_hover,
+        on_dismiss,
+    )
+}
+
+/// A [`context_menu`] at most `max_height` tall, scrolling its rows when they don't fit.
+pub fn bounded_context_menu<'a, Message: Clone + 'a>(
+    position: Point,
+    max_height: f32,
+    items: &[MenuItem<Message>],
+    open_submenu: Option<usize>,
+    on_hover: impl Fn(Option<usize>) -> Message + 'a,
+    on_dismiss: Message,
+) -> Element<'a, Message> {
+    // Claiming the pointer outside the menu hides it from the layers below, so their tips and hovers end.
+    let mut layers = iced::widget::stack![mouse_area(
+        container(space()).width(Length::Fill).height(Length::Fill)
+    )
+    .interaction(iced::mouse::Interaction::Idle)
+    .on_press(on_dismiss.clone())
+    .on_right_press(on_dismiss)];
+    // Leaving the menu ends the hover of its entries, unless the pointer moves on into the open submenu.
+    let mut menu = mouse_area(list(items, &on_hover, max_height));
+    if open_submenu.is_none() {
+        menu = menu.on_exit(on_hover(None));
+    }
+    layers = layers.push(iced::widget::pin(menu).x(position.x).y(position.y));
+    if let Some(index) = open_submenu {
+        let above: f32 = items[..index.min(items.len())]
+            .iter()
+            .map(MenuItem::height)
+            .sum();
+        if let Some(parent) = items.get(index).filter(|i| !i.submenu.is_empty()) {
+            layers = layers.push(
+                iced::widget::pin(list(
+                    &parent.submenu,
+                    &|_| on_hover(Some(index)),
+                    f32::INFINITY,
+                ))
+                .x(position.x + MENU_WIDTH - 6.0)
+                .y(position.y + above),
+            );
+        }
+    }
+    layers.into()
+}

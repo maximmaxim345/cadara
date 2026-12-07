@@ -4,6 +4,7 @@
 
 use crate::branch::BranchId;
 use crate::oplog::{LogEntry, LogPayload};
+use crate::DataId;
 use std::collections::{BTreeSet, HashMap, VecDeque};
 
 /// Walk a session's entries (already lamport-sorted) and return the indices
@@ -16,32 +17,68 @@ use std::collections::{BTreeSet, HashMap, VecDeque};
 ///
 /// Only `Changes` and `MergeBranch` payloads occupy the active/redo
 /// bookkeeping. `Undo` and `Redo` mutate that bookkeeping. Other payloads
-/// (`NewSession`, `Checkpoint`) are ignored at this layer.
+/// (`NewSession`, `Checkpoint`, `UserState`) are ignored at this layer.
+///
+/// `Undo` and `Redo` only reach entries with the same `scope` as themselves.
+/// A new entry clears the redo buffer of its `scope`.
 pub fn per_session_active_set(entries: &[&LogEntry]) -> BTreeSet<usize> {
+    per_session_walk(entries).0
+}
+
+/// The entries an `Undo` and a `Redo` of each scope after `entries` would reach.
+pub fn per_session_history(entries: &[&LogEntry]) -> ScopeHistory {
+    let (active, redo_bufs) = per_session_walk(entries);
+    ScopeHistory {
+        undo: active.iter().map(|&i| (entries[i].scope, i)).collect(),
+        redo: redo_bufs
+            .into_iter()
+            .filter_map(|(scope, buffer)| Some((scope, *buffer.last()?)))
+            .collect(),
+    }
+}
+
+/// The index of the entry each scope of one session would undo or redo next.
+#[derive(Debug, Default)]
+pub struct ScopeHistory {
+    pub undo: HashMap<Option<DataId>, usize>,
+    pub redo: HashMap<Option<DataId>, usize>,
+}
+
+/// The active set of [`per_session_active_set`] and the redo buffer of each scope.
+fn per_session_walk(
+    entries: &[&LogEntry],
+) -> (BTreeSet<usize>, HashMap<Option<DataId>, Vec<usize>>) {
     let mut active: BTreeSet<usize> = BTreeSet::new();
-    let mut redo_buf: Vec<usize> = Vec::new();
+    let mut redo_bufs: HashMap<Option<DataId>, Vec<usize>> = HashMap::new();
 
     for (i, entry) in entries.iter().enumerate() {
         match entry.payload {
             LogPayload::Changes(_) | LogPayload::MergeBranch { .. } => {
                 active.insert(i);
+                redo_bufs.remove(&entry.scope);
             }
             LogPayload::Undo => {
-                if let Some(&j) = active.iter().next_back() {
+                if let Some(&j) = active
+                    .iter()
+                    .rev()
+                    .find(|&&j| entries[j].scope == entry.scope)
+                {
                     active.remove(&j);
-                    redo_buf.push(j);
+                    redo_bufs.entry(entry.scope).or_default().push(j);
                 }
             }
             LogPayload::Redo => {
-                if let Some(j) = redo_buf.pop() {
+                if let Some(j) = redo_bufs.get_mut(&entry.scope).and_then(Vec::pop) {
                     active.insert(j);
                 }
             }
-            LogPayload::NewSession { .. } | LogPayload::Checkpoint(_) => {}
+            LogPayload::NewSession { .. }
+            | LogPayload::Checkpoint(_)
+            | LogPayload::UserState(_) => {}
         }
     }
 
-    active
+    (active, redo_bufs)
 }
 
 /// Returns true if op `(op_lamport, op_branch)` is visible from `view_branch`

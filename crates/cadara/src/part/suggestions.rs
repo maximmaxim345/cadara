@@ -1,0 +1,1208 @@
+//! The suggestion bar: the first actions of a fixed list per kind of selection that the selection fills.
+
+use crate::part::constraint_tool::constraint_icon;
+use crate::part::design_panel::{has_eye, StepMessage};
+use crate::part::glyphs::element_name;
+use crate::part::params::DraftMessage;
+use crate::part::parts_panel::PanelMessage;
+use crate::part::selection::{describe, pick_snapshot, PickSnapshot, Preselection};
+use crate::part::sketch::SketchMessage;
+use crate::part::sketch_fillets::FilletMessage;
+use crate::part::sketch_patterns::{pattern_symbol, type_of, PatternMessage};
+use crate::part::sketch_polygons::PolygonMessage;
+use crate::part::step_kind::{step_icon, step_kind, StepKind};
+use crate::part::tool_fit::ToolFit;
+use crate::part::{Cx, Message, PartWorkspace, ViewCx};
+use icara::suggestion_bar::{PickChip, PickState};
+use icara::Icon;
+use modeling_module::body::{BodyId, PartId};
+use modeling_module::operation::extrude::RegionSelection;
+use modeling_module::operation::pattern::{Axis, AxisRef};
+use modeling_module::operation::sketch::{
+    axis_line, Plane, Sketch, SketchChange, SketchConstraint, SketchEntity, SketchPlane, ORIGIN,
+    X_AXIS, Y_AXIS,
+};
+use modeling_module::operation::sketch_fillet::CornerShape;
+use modeling_module::operation::sketch_pattern::PatternKind;
+use modeling_module::operation::sketch_polygon::PolygonPart;
+use modeling_module::operation::sketch_solve::{self, solve_sketch};
+use modeling_module::operation::ModelingOperation;
+use modeling_module::persistent_data::BuiltModel;
+use modeling_module::profile::RegionRef;
+use modeling_module::session_data::SketchTool;
+use modeling_module::session_data::{ConstraintKind, Rollback};
+use modeling_module::topo::name::SubshapeKind;
+use modeling_workspace::viewport::constrain::{self, Fit};
+use modeling_workspace::viewport::plane_pick::PlaneCandidate;
+use modeling_workspace::viewport::sketch_mode::SketchPick;
+use modeling_workspace::viewport::state::{ModelingViewportState, PointPick, SelectedPick};
+use occara::shape::Shape;
+use sketch_solver::{ConstraintState, SolveStatus};
+use std::sync::{Arc, Weak};
+use uuid::Uuid;
+use workspace::{Read, Suggestion, SuggestionBar};
+
+/// The bar's label in a part without steps.
+const EMPTY_PART: &str = "Empty part";
+
+/// Degrees from parallel or perpendicular within which two lines suggest that constraint first.
+const NEAR_DEGREES: f64 = 10.0;
+
+/// What a new step takes besides the selection, applied before the selection fills it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Preset {
+    /// A circular pattern, so a circular edge becomes its axis.
+    Circular,
+    /// A revolve of `sketch` about its `line`.
+    RevolveAbout { sketch: Uuid, line: Uuid },
+    /// An extrude of `regions` of `sketch`.
+    Regions {
+        sketch: Uuid,
+        regions: Vec<RegionRef>,
+    },
+}
+
+impl Preset {
+    pub fn apply(&self, operation: &mut ModelingOperation) {
+        match (self, operation) {
+            (Self::Circular, ModelingOperation::Pattern(pattern)) => {
+                *pattern = PartWorkspace::default_circular(pattern.source().clone());
+            }
+            (Self::RevolveAbout { sketch, line }, ModelingOperation::Revolve(revolve)) => {
+                revolve.sketch_id = *sketch;
+                revolve.axis = Some(Axis {
+                    reference: AxisRef::SketchLine {
+                        sketch: *sketch,
+                        entity: *line,
+                    },
+                    flip: false,
+                });
+            }
+            (Self::Regions { sketch, regions }, ModelingOperation::Extrude(extrude)) => {
+                extrude.sketch_id = *sketch;
+                extrude.regions = RegionSelection::Regions(regions.clone());
+            }
+            _ => {}
+        }
+    }
+}
+
+/// A suggestion that is more than an existing message.
+#[derive(Debug, Clone)]
+pub enum Suggest {
+    /// A new sketch on an origin plane or a datum.
+    SketchOn(SketchPlane),
+    /// A new step of the kind with the preset.
+    Step(StepKind, Preset),
+    /// Finishes the sketch and extrudes all its regions.
+    FinishAndExtrude,
+    /// Edits the step and picks its failed input again.
+    Repair(Uuid),
+    /// Measures the selected faces and edges.
+    Measure,
+    /// Ends the armed tool the way Esc does.
+    Done,
+    /// A new datum plane on an origin plane.
+    DatumOn(Plane),
+    /// Applies the constraint to the sketch selection with one more pick.
+    Constrain(ConstraintKind, SketchPick),
+}
+
+/// One entry of a selection's list, shown when the selection fills it.
+enum Candidate {
+    Tool(StepKind, &'static str),
+    /// A tool that opens with its inputs to pick, shown unless the document lacks what it needs.
+    Start(StepKind, &'static str),
+    /// A plain action, always shown.
+    Action(String, Icon, Message),
+    /// An action the selection can't take now, greyed in its place.
+    Greyed(String, Icon),
+    /// A constraint on the selection and one more pick.
+    ConstraintWith(ConstraintKind, &'static str, SketchPick),
+    Preset(StepKind, Preset, &'static str, Icon),
+    Measure,
+    Hide(BodyId),
+    Edit(Uuid, &'static str, Icon),
+    Repair(Uuid),
+    Finish,
+    FinishAndExtrude,
+    Constraint(ConstraintKind, String),
+}
+
+/// The bar of one document and selection, kept while neither changes.
+#[derive(Debug, Default)]
+pub struct SuggestionCache {
+    view: Weak<project::ProjectView>,
+    model: Option<Weak<BuiltModel>>,
+    key: Option<SuggestionKey>,
+    bar: Option<SuggestionBar<Message>>,
+}
+
+type SuggestionKey = (
+    PickSnapshot,
+    Vec<SketchPick>,
+    Option<BodyId>,
+    Option<Uuid>,
+    Option<PlaneCandidate>,
+);
+
+impl PartWorkspace {
+    /// The selection's name and the actions the suggestion bar offers, no bar while a dialog or Measure is open.
+    pub(crate) fn suggestion_bar(&self, cx: &ViewCx<'_>) -> Option<SuggestionBar<Message>> {
+        let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
+        if !self.bar_shown(cx) {
+            return None;
+        }
+        let model = Self::shown_model(cx).map(|m| Arc::downgrade(&m));
+        let key = (
+            pick_snapshot(&state),
+            state.sketch_selection.clone(),
+            self.body_selected.clone(),
+            self.tree_selected,
+            state.held_plane.clone(),
+        );
+        let mut cache = self.suggestion_cache.borrow_mut();
+        let current = cache.view.ptr_eq(&Arc::downgrade(cx.view))
+            && match (&cache.model, &model) {
+                (Some(a), Some(b)) => a.ptr_eq(b),
+                (None, None) => true,
+                _ => false,
+            }
+            && cache.key.as_ref() == Some(&key);
+        if !current {
+            *cache = SuggestionCache {
+                view: Arc::downgrade(cx.view),
+                model,
+                key: Some(key),
+                bar: Some(self.bar(cx, &state)),
+            };
+        }
+        let mut bar = cache.bar.clone()?;
+        if let Some((label, detail, done, picks)) = self.armed(cx, &state) {
+            bar.label = label;
+            bar.detail = detail;
+            bar.done = Some(done);
+            bar.picks = picks;
+            bar.suggestions.clear();
+        }
+        bar.busy = state.dragging
+            || state.tool_drag
+            || state.value_drag.is_some()
+            || state.manipulator_drag.is_some()
+            || state.point_drag.is_some()
+            || state.curve_drag.is_some()
+            || state.dimension_drag.is_some();
+        Some(bar)
+    }
+
+    /// Whether the bar shows: no step dialog, sketch pattern dialog, Section or Measure is open.
+    pub(crate) fn bar_shown(&self, cx: &ViewCx<'_>) -> bool {
+        let dialog = if Self::session(cx).active_sketch.is_some() {
+            Self::pattern_draft(cx).is_some()
+                || Self::polygon_draft(cx).is_some()
+                || Self::fillet_draft(cx).is_some()
+        } else {
+            Self::draft(cx)
+                .is_some_and(|d| !matches!(d.step.operation, ModelingOperation::Sketch(_)))
+        };
+        !dialog && !self.analysis.measuring() && !self.analysis.section_shown()
+    }
+
+    /// The armed tool's name, its prompt, the message that ends it and its picks.
+    fn armed(
+        &self,
+        cx: &ViewCx<'_>,
+        state: &ModelingViewportState,
+    ) -> Option<(String, Option<String>, Message, Vec<PickChip>)> {
+        if self.plane_pick.is_some() {
+            return Some((
+                "Sketch".into(),
+                Some(tap("Click a plane or a flat face")),
+                Message::Suggest(Suggest::Done),
+                Vec::new(),
+            ));
+        }
+        let (_, sketch) = Self::active_sketch(cx)?;
+        let done = Message::Suggest(Suggest::Done);
+        match Self::session(cx).active_tool {
+            SketchTool::Select => None,
+            SketchTool::Constrain(kind) => {
+                let sketch = Self::model_picks(cx).onto(&sketch);
+                let picks = &state.constraint_picks;
+                let prompt = constrain::prompt(kind, &sketch, picks);
+                let prompt = prompt.split_once(": ").map_or(prompt.as_str(), |(_, p)| p);
+                let picked = picks.iter().map(|pick| PickChip {
+                    label: constrain::pick_noun(&sketch, *pick).into(),
+                    state: PickState::Picked,
+                });
+                let next = constrain::next_picks(kind, &sketch, picks)
+                    .iter()
+                    .enumerate()
+                    .map(|(i, noun)| PickChip {
+                        label: (*noun).into(),
+                        state: if i == 0 {
+                            PickState::Next
+                        } else {
+                            PickState::Later
+                        },
+                    });
+                Some((
+                    constrain::name(kind).into(),
+                    Some(tap(&capitalized(prompt))),
+                    done,
+                    picked.chain(next).collect(),
+                ))
+            }
+            tool => Some((
+                tool_name(tool).into(),
+                modeling_workspace::viewport::sketch_mode::next_click(
+                    tool,
+                    state.tool_state.pending.len(),
+                )
+                .map(tap),
+                done,
+                Vec::new(),
+            )),
+        }
+    }
+
+    fn bar(&self, cx: &ViewCx<'_>, state: &ModelingViewportState) -> SuggestionBar<Message> {
+        let (label, candidates) = self.candidates(cx, state).unwrap_or_else(|| {
+            (
+                describe(state, false).unwrap_or_else(|| "Nothing selected".into()),
+                Vec::new(),
+            )
+        });
+        let sketch = Self::draft(cx)
+            .filter(|d| Some(d.step.id) == Self::session(cx).active_sketch)
+            .filter(|_| state.sketch_selection.is_empty());
+        let (label, detail) = match sketch {
+            Some(draft) => (draft.step.name.clone(), Some(label)),
+            None if label == EMPTY_PART => (label, Some(tap("Click a plane, then Sketch"))),
+            None => (label, None),
+        };
+        let preselection = Preselection::of(state, self.body_selected.clone());
+        let fits = self.tool_fits(cx);
+        let suggestions: Vec<_> = candidates
+            .into_iter()
+            .filter_map(|candidate| Self::suggestion(cx, candidate, &preselection, &fits))
+            .collect();
+        SuggestionBar {
+            label,
+            detail,
+            suggestions,
+            done: None,
+            picks: Vec::new(),
+            busy: false,
+        }
+    }
+
+    /// The name and candidates while no face, edge or region is picked.
+    fn unpicked_candidates(
+        &self,
+        cx: &ViewCx<'_>,
+        state: &ModelingViewportState,
+    ) -> (String, Vec<Candidate>) {
+        if let Some(body) = &self.body_selected {
+            let label = Self::part_title(cx, &PartId::Body(body.clone()));
+            return (
+                label,
+                vec![
+                    Candidate::Tool(StepKind::Move, "Move"),
+                    Candidate::Tool(StepKind::Pattern, "Pattern"),
+                    Candidate::Hide(body.clone()),
+                ],
+            );
+        }
+        if let Some(row) = self
+            .tree_selected
+            .and_then(|id| self.step_row_candidates(cx, state, id))
+        {
+            return row;
+        }
+        if let Some(plane) = self.selected_plane(cx, state) {
+            return (
+                format!("{} plane", plane_name(plane)),
+                vec![
+                    Candidate::Action(
+                        "Sketch on it".into(),
+                        Icon::Sketch,
+                        Message::Suggest(Suggest::SketchOn(SketchPlane::World(plane))),
+                    ),
+                    Candidate::Action(
+                        "Datum".into(),
+                        Icon::Datum,
+                        Message::Suggest(Suggest::DatumOn(plane)),
+                    ),
+                ],
+            );
+        }
+        let label = if Self::steps(cx).is_empty() {
+            EMPTY_PART
+        } else {
+            "Nothing selected"
+        };
+        (
+            label.into(),
+            vec![Candidate::Start(StepKind::Sketch, "Sketch")],
+        )
+    }
+
+    /// The selection's name and its list of candidates in order.
+    fn candidates(
+        &self,
+        cx: &ViewCx<'_>,
+        state: &ModelingViewportState,
+    ) -> Option<(String, Vec<Candidate>)> {
+        if let Some((id, sketch)) = Self::active_sketch(cx) {
+            let used = Self::steps(cx).iter().any(|s| {
+                (s.id == id && s.suppressed)
+                    || (!s.suppressed && s.operation.referenced_steps().contains(&id))
+            });
+            let (label, candidates) = sketch_candidates(&sketch, &state.sketch_selection, used);
+            return Some((label, candidates));
+        }
+        let sketch_picks = !state.picked_curves.is_empty() || !state.picked_points.is_empty();
+        let picked = !state.selected.is_empty() || !state.picked_regions.is_empty() || sketch_picks;
+        if !picked {
+            return Some(self.unpicked_candidates(cx, state));
+        }
+        let label = describe(state, false)?;
+        if !state.picked_regions.is_empty() {
+            return Some((label, region_candidates(cx, state)));
+        }
+        if state.selected.is_empty() {
+            return Some((label, curve_candidates(state)));
+        }
+        let faces: Vec<&SelectedPick> = state
+            .selected
+            .iter()
+            .filter(|p| p.kind == SubshapeKind::Face)
+            .collect();
+        let edges = state.selected.len() - faces.len();
+        let measure = |n: usize| (n <= 2).then_some(Candidate::Measure);
+        let candidates: Vec<Option<Candidate>> = match (faces.len(), edges) {
+            (1, 0) if faces[0].planar => vec![
+                Some(Candidate::Tool(StepKind::Extrude, "Extrude")),
+                Some(Candidate::Tool(StepKind::Sketch, "Sketch on face")),
+                Some(Candidate::Tool(StepKind::Shell, "Shell, face open")),
+                Some(Candidate::Measure),
+            ],
+            (n, 0) if faces.iter().all(|f| f.planar) => vec![
+                Some(Candidate::Tool(StepKind::Extrude, "Extrude")),
+                Some(Candidate::Tool(StepKind::Shell, "Shell, faces open")),
+                (n == 2).then_some(Candidate::Measure),
+            ],
+            (n, 0) => vec![
+                Some(Candidate::Tool(StepKind::Fillet, "Fillet edges")),
+                Some(Candidate::Tool(
+                    StepKind::Shell,
+                    if n == 1 {
+                        "Shell, face open"
+                    } else {
+                        "Shell, faces open"
+                    },
+                )),
+                measure(n),
+            ],
+            (0, 1) if Self::circular_edge(cx, state) => vec![
+                Some(Candidate::Tool(StepKind::Fillet, "Fillet")),
+                Some(Candidate::Tool(StepKind::Chamfer, "Chamfer")),
+                Some(Candidate::Preset(
+                    StepKind::Pattern,
+                    Preset::Circular,
+                    "Circular pattern",
+                    Icon::CircularPattern,
+                )),
+                Some(Candidate::Tool(StepKind::Hole, "Hole at center")),
+                Some(Candidate::Measure),
+            ],
+            (f, e) => vec![
+                Some(Candidate::Tool(StepKind::Fillet, "Fillet")),
+                Some(Candidate::Tool(StepKind::Chamfer, "Chamfer")),
+                measure(f + e),
+            ],
+        };
+        Some((label, candidates.into_iter().flatten().collect()))
+    }
+
+    /// A step row offers its actions in fixed places, then the repair of its error.
+    fn step_row_candidates(
+        &self,
+        cx: &ViewCx<'_>,
+        state: &ModelingViewportState,
+        id: Uuid,
+    ) -> Option<(String, Vec<Candidate>)> {
+        let step = Self::step(cx, id)?;
+        let repair = state
+            .step_errors
+            .iter()
+            .find(|e| e.step == id)
+            .is_some_and(|error| self.failed_input(cx, &error.error, &step).is_some());
+        let kind = step_kind(&step.operation);
+        let steps = Self::steps(cx);
+        let rollback = Self::session(cx).rollback;
+        let cursor_below = rollback == Rollback::After(id)
+            || (rollback == Rollback::End && steps.last().is_some_and(|s| s.id == id));
+        let hidden = Self::session(cx).step_hidden(Self::persistent(cx).steps(), id);
+        let action =
+            |label: &str, icon, message| Some(Candidate::Action(label.into(), icon, message));
+        let eye = (
+            if hidden { "Show" } else { "Hide" },
+            if hidden { Icon::Eye } else { Icon::EyeHidden },
+        );
+        let sketch_on = self
+            .selected_datum(cx)
+            .filter(|datum| *datum == id)
+            .map(|datum| {
+                Candidate::Action(
+                    "Sketch on it".into(),
+                    Icon::Sketch,
+                    Message::Suggest(Suggest::SketchOn(SketchPlane::Datum(datum))),
+                )
+            });
+        Some((
+            step.name,
+            [
+                sketch_on,
+                Some(Candidate::Edit(id, "Edit", step_icon(kind))),
+                if !has_eye(kind) {
+                    None
+                } else if step.suppressed {
+                    Some(Candidate::Greyed(eye.0.into(), eye.1))
+                } else {
+                    action(
+                        eye.0,
+                        eye.1,
+                        Message::Panel(PanelMessage::ToggleStepVisibility(id)),
+                    )
+                },
+                action(
+                    if step.suppressed {
+                        "Unsuppress"
+                    } else {
+                        "Suppress"
+                    },
+                    if step.suppressed {
+                        Icon::Check
+                    } else {
+                        Icon::Close
+                    },
+                    Message::Step(StepMessage::Suppress(id, !step.suppressed)),
+                ),
+                if !cursor_below {
+                    action(
+                        "Roll back to here",
+                        Icon::Back,
+                        Message::Step(StepMessage::SetRollback(Rollback::After(id))),
+                    )
+                } else if rollback == Rollback::End {
+                    Some(Candidate::Greyed("Roll back to here".into(), Icon::Back))
+                } else {
+                    action(
+                        "Roll to end",
+                        Icon::Forward,
+                        Message::Step(StepMessage::SetRollback(Rollback::End)),
+                    )
+                },
+                action(
+                    "Delete",
+                    Icon::Delete,
+                    Message::Step(StepMessage::DeleteStep),
+                ),
+                repair.then_some(Candidate::Repair(id)),
+            ]
+            .into_iter()
+            .flatten()
+            .collect(),
+        ))
+    }
+
+    /// The origin plane picked in the view of an empty part.
+    pub(crate) fn selected_plane(
+        &self,
+        cx: &ViewCx<'_>,
+        state: &ModelingViewportState,
+    ) -> Option<Plane> {
+        match &state.held_plane {
+            Some(PlaneCandidate::World(plane))
+                if self.origin_planes && self.plane_pick.is_none() && Self::draft(cx).is_none() =>
+            {
+                Some(*plane)
+            }
+            _ => None,
+        }
+    }
+
+    /// Whether the only selected pick is a circular edge.
+    fn circular_edge(cx: &ViewCx<'_>, state: &ModelingViewportState) -> bool {
+        let (Some(model), Some(pick), 1) = (
+            Self::shown_model(cx),
+            state.selected.first(),
+            state.selected.len(),
+        ) else {
+            return false;
+        };
+        model
+            .shape
+            .edges()
+            .find(|edge| {
+                model.names.live_of(&Shape::from_edge(edge)) == Some((&pick.name, pick.fingerprint))
+            })
+            .is_some_and(|edge| edge.circle_radius().is_some())
+    }
+
+    /// `Some` when `kind` on the sketch selection, with `extra` picked after it, takes freedom.
+    fn takes_freedom(
+        cx: &ViewCx<'_>,
+        kind: ConstraintKind,
+        extra: Option<SketchPick>,
+    ) -> Option<()> {
+        let (_, sketch) = Self::active_sketch(cx)?;
+        let (mut selection, _) = Self::sketch_picks(cx);
+        selection.extend(extra);
+        takes_freedom(kind, &sketch, &selection).then_some(())
+    }
+
+    fn suggestion(
+        cx: &ViewCx<'_>,
+        candidate: Candidate,
+        preselection: &Preselection,
+        fits: &[(StepKind, ToolFit)],
+    ) -> Option<Suggestion<Message>> {
+        let fit = |kind| fits.iter().find(|(k, _)| *k == kind).map(|(_, fit)| fit);
+        let needs_complete = matches!(candidate, Candidate::Tool(..));
+        let (label, icon, message) = match candidate {
+            Candidate::Tool(kind, label) | Candidate::Start(kind, label) => {
+                let fits = if needs_complete {
+                    matches!(fit(kind), Some(ToolFit::Complete { .. }))
+                } else {
+                    !matches!(fit(kind), Some(ToolFit::Invalid(_)))
+                };
+                if !fits {
+                    return None;
+                }
+                (
+                    label.to_string(),
+                    step_icon(kind),
+                    Message::Draft(DraftMessage::AddStep(kind)),
+                )
+            }
+            Candidate::Action(label, icon, message) => (label, icon, message),
+            Candidate::Greyed(label, icon) => {
+                return Some(Suggestion {
+                    label,
+                    icon,
+                    message: None,
+                })
+            }
+            Candidate::ConstraintWith(kind, label, extra) => {
+                Self::takes_freedom(cx, kind, Some(extra))?;
+                (
+                    label.to_string(),
+                    constraint_icon(kind),
+                    Message::Suggest(Suggest::Constrain(kind, extra)),
+                )
+            }
+            Candidate::Preset(kind, preset, label, icon) => {
+                let fit = Self::judge_with(cx, kind, preselection, Some(&preset));
+                // A preset that takes every pick opens with the rest of its inputs to pick.
+                if !matches!(
+                    fit,
+                    ToolFit::Complete { .. } | ToolFit::Partial { dropped: None }
+                ) {
+                    return None;
+                }
+                (
+                    label.to_string(),
+                    icon,
+                    Message::Suggest(Suggest::Step(kind, preset)),
+                )
+            }
+            Candidate::Measure => (
+                "Measure".into(),
+                Icon::Measure,
+                Message::Suggest(Suggest::Measure),
+            ),
+            Candidate::Hide(body) => {
+                let part = PartId::Body(body);
+                let hidden = Self::session(cx).hidden_parts.contains(&part);
+                (
+                    if hidden { "Show" } else { "Hide" }.into(),
+                    if hidden { Icon::Eye } else { Icon::EyeHidden },
+                    Message::Panel(PanelMessage::TogglePartVisibility(part)),
+                )
+            }
+            Candidate::Edit(id, label, icon) => (
+                label.to_string(),
+                icon,
+                Message::Step(StepMessage::EditStep(id)),
+            ),
+            Candidate::Repair(id) => (
+                "Pick again".into(),
+                Icon::Error,
+                Message::Suggest(Suggest::Repair(id)),
+            ),
+            Candidate::Finish => (
+                "Finish".into(),
+                Icon::Check,
+                Message::Step(StepMessage::AcceptStep),
+            ),
+            Candidate::FinishAndExtrude => (
+                "Finish and extrude".into(),
+                Icon::Extrude,
+                Message::Suggest(Suggest::FinishAndExtrude),
+            ),
+            Candidate::Constraint(kind, label) => {
+                Self::takes_freedom(cx, kind, None)?;
+                (
+                    label,
+                    constraint_icon(kind),
+                    Message::Constraint(
+                        crate::part::constraint_tool::ConstraintMessage::ConstraintButton(kind),
+                    ),
+                )
+            }
+        };
+        Some(Suggestion {
+            label,
+            icon,
+            message: Some(message),
+        })
+    }
+
+    /// Runs a suggestion of the bar.
+    pub(crate) fn suggest(&mut self, cx: &mut Cx<'_>, suggest: Suggest) -> iced::Task<Message> {
+        match suggest {
+            Suggest::SketchOn(plane) => {
+                self.update_params(cx, &DraftMessage::AddStep(StepKind::Sketch));
+                self.update_params(cx, &DraftMessage::SetPlane(plane));
+            }
+            Suggest::Step(kind, preset) => self.add_step(cx, kind, Some(&preset)),
+            Suggest::Done => self.escape_key(cx),
+            Suggest::DatumOn(plane) => {
+                self.update_params(cx, &DraftMessage::AddStep(StepKind::Datum));
+                self.set_plane_field(cx, SketchPlane::World(plane));
+            }
+            Suggest::Constrain(kind, extra) => {
+                cx.viewport
+                    .state
+                    .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                        s.sketch_selection.push(extra);
+                    });
+                self.press_constraint(cx, kind);
+            }
+            Suggest::Measure => {
+                self.update_analysis(&cx.read(), crate::analysis::AnalysisMessage::ToggleMeasure);
+            }
+            Suggest::FinishAndExtrude => {
+                let Some((sketch, shown)) = Self::active_sketch(&cx.read()) else {
+                    return iced::Task::none();
+                };
+                let regions = closed_regions(sketch, &shown);
+                let task = self.handle(cx, Message::Step(StepMessage::AcceptStep));
+                if Self::session(&cx.read()).active_sketch.is_none() && !regions.is_empty() {
+                    self.add_step(
+                        cx,
+                        StepKind::Extrude,
+                        Some(&Preset::Regions { sketch, regions }),
+                    );
+                }
+                return task;
+            }
+            Suggest::Repair(id) => {
+                let task = self.update_tree(cx, &StepMessage::EditStep(id));
+                let read = cx.read();
+                let repair = Self::step(&read, id).and_then(|step| {
+                    let state = read
+                        .viewport
+                        .state
+                        .plugin_state::<ModelingViewportState>()?;
+                    let error = state.step_errors.iter().find(|e| e.step == id)?;
+                    self.failed_input(&read, &error.error, &step)?.1
+                });
+                if let Some(repair) = repair {
+                    return iced::Task::batch([task, self.handle(cx, repair)]);
+                }
+                return task;
+            }
+        }
+        iced::Task::none()
+    }
+}
+
+/// Whether `kind` on `selection` takes freedom, or for a dimension can still take more picks.
+fn takes_freedom(kind: ConstraintKind, sketch: &Sketch, selection: &[SketchPick]) -> bool {
+    match constrain::evaluate(kind, sketch, selection) {
+        Fit::Complete(constraints) => constrains(sketch, constraints),
+        Fit::Prefix => kind == ConstraintKind::Dimension,
+        Fit::Invalid(_) => false,
+    }
+}
+
+/// Whether adding `constraints` takes freedom from `sketch` without contradicting it.
+fn constrains(sketch: &Sketch, constraints: Vec<SketchConstraint>) -> bool {
+    let changes: Vec<SketchChange> = constraints
+        .into_iter()
+        .filter(|c| !sketch.has_equivalent(c))
+        .map(|constraint| SketchChange::AddConstraint {
+            id: Uuid::nil(),
+            constraint,
+        })
+        .collect();
+    !changes.is_empty() && sketch_solve::constrains(sketch, &changes)
+}
+
+/// Extrude, Revolve about a line of the sketch and Edit sketch for picked sketch regions.
+fn region_candidates(cx: &ViewCx<'_>, state: &ModelingViewportState) -> Vec<Candidate> {
+    let sketch = state.picked_regions.last().map(|(sketch, _)| *sketch);
+    let one_sketch = state
+        .picked_regions
+        .iter()
+        .all(|(id, _)| Some(*id) == sketch);
+    let mut candidates = vec![Candidate::Tool(StepKind::Extrude, "Extrude")];
+    if let (Some(sketch), true) = (sketch, one_sketch) {
+        let line = PartWorkspace::step(cx, sketch).and_then(|step| match &step.operation {
+            ModelingOperation::Sketch(shown) => revolve_line(shown),
+            _ => None,
+        });
+        if let Some(line) = line {
+            candidates.push(Candidate::Preset(
+                StepKind::Revolve,
+                Preset::RevolveAbout { sketch, line },
+                "Revolve",
+                Icon::Revolve,
+            ));
+        }
+        candidates.push(Candidate::Edit(sketch, "Edit sketch", Icon::Sketch));
+    }
+    candidates
+}
+
+/// Hole and Edit sketch for picked sketch curves and points.
+fn curve_candidates(state: &ModelingViewportState) -> Vec<Candidate> {
+    let mut sketches = state
+        .picked_curves
+        .iter()
+        .map(|(sketch, _)| Some(*sketch))
+        .chain(state.picked_points.iter().map(|p| match p {
+            PointPick::Sketch { sketch, .. } => Some(*sketch),
+            PointPick::Face { .. } => None,
+        }));
+    let first = sketches.next().flatten();
+    let mut candidates = vec![Candidate::Tool(StepKind::Hole, "Hole")];
+    if let Some(sketch) = first.filter(|first| sketches.all(|s| s == Some(*first))) {
+        candidates.push(Candidate::Edit(sketch, "Edit sketch", Icon::Sketch));
+    }
+    candidates
+}
+
+/// The first construction line of `sketch`, else its first line with the whole sketch on one side.
+fn revolve_line(sketch: &Sketch) -> Option<Uuid> {
+    let lines: Vec<(Uuid, [f64; 2], [f64; 2])> = sketch
+        .entities
+        .iter()
+        .filter_map(|(id, entity)| match entity {
+            SketchEntity::Line { start, end } => {
+                let at = |p| sketch.point_position(p).map(|p| [p.x, p.y]);
+                Some((*id, at(*start)?, at(*end)?))
+            }
+            _ => None,
+        })
+        .collect();
+    if let Some((id, ..)) = lines
+        .iter()
+        .find(|(id, ..)| sketch.construction.contains(id))
+    {
+        return Some(*id);
+    }
+    lines
+        .iter()
+        .find(|(_, a, b)| one_side(sketch, *a, *b))
+        .map(|(id, ..)| *id)
+}
+
+/// Whether every point and circle of `sketch` lies on one side of the line through `a` and `b`.
+fn one_side(sketch: &Sketch, a: [f64; 2], b: [f64; 2]) -> bool {
+    let along = [b[0] - a[0], b[1] - a[1]];
+    let length = along[0].hypot(along[1]);
+    if length <= 1e-9 {
+        return false;
+    }
+    let side = |p: [f64; 2]| along[0].mul_add(p[1] - a[1], -along[1] * (p[0] - a[0])) / length;
+    let mut extents: Vec<(f64, f64)> = sketch
+        .points
+        .iter()
+        .map(|(_, p)| {
+            let s = side([p.pos.x, p.pos.y]);
+            (s, s)
+        })
+        .collect();
+    for (_, entity) in &sketch.entities {
+        let (center, radius) = match entity {
+            SketchEntity::Circle { center, radius } => (*center, *radius),
+            SketchEntity::Arc { center, start, .. } => {
+                let (Some(c), Some(s)) = (
+                    sketch.point_position(*center),
+                    sketch.point_position(*start),
+                ) else {
+                    continue;
+                };
+                (*center, (s.x - c.x).hypot(s.y - c.y))
+            }
+            _ => continue,
+        };
+        if let Some(c) = sketch.point_position(center) {
+            let s = side([c.x, c.y]);
+            extents.push((s - radius, s + radius));
+        }
+    }
+    let tolerance = 1e-6 * length.max(1.0);
+    extents.iter().all(|(low, _)| *low >= -tolerance)
+        || extents.iter().all(|(_, high)| *high <= tolerance)
+}
+
+/// The filled regions of `sketch`, for an extrude of all of it that keeps its holes.
+fn closed_regions(id: Uuid, sketch: &Sketch) -> Vec<RegionRef> {
+    modeling_module::profile::build_profile(id, sketch)
+        .drawn_filled_regions(sketch)
+        .into_iter()
+        .map(|region| RegionRef {
+            key: region.key.clone(),
+            probe: region.probe,
+            boundary: region.key.boundary.clone(),
+            pattern: None,
+            accepted: Vec::new(),
+        })
+        .collect()
+}
+
+/// `prompt` naming the touch word for a finger.
+fn tap(prompt: &str) -> String {
+    icara::pointer::tap_word(prompt).into_owned()
+}
+
+fn capitalized(text: &str) -> String {
+    let mut chars = text.chars();
+    chars.next().map_or_else(String::new, |first| {
+        first.to_uppercase().chain(chars).collect()
+    })
+}
+
+/// The name of an armed sketch tool, as its button or variant reads.
+fn tool_name(tool: SketchTool) -> &'static str {
+    crate::part::draw_tools::FAMILIES
+        .iter()
+        .flat_map(|family| family.iter())
+        .find(|variant| variant.tool == tool)
+        .map_or(
+            match tool {
+                SketchTool::Line => "Line",
+                SketchTool::Slot => "Slot",
+                SketchTool::Trim => "Trim",
+                SketchTool::Extend => "Extend",
+                SketchTool::Project => "Project",
+                _ => "Select",
+            },
+            |variant| variant.name,
+        )
+}
+
+const fn plane_name(plane: Plane) -> &'static str {
+    match plane {
+        Plane::XY => "XY",
+        Plane::XZ => "XZ",
+        Plane::YZ => "YZ",
+    }
+}
+
+/// The name of a sketch's selection and its candidates, Finish and extrude only while no step is `used` to build from it.
+#[allow(clippy::too_many_lines)]
+fn sketch_candidates(
+    sketch: &Sketch,
+    selection: &[SketchPick],
+    used: bool,
+) -> (String, Vec<Candidate>) {
+    use ConstraintKind as K;
+    if selection.is_empty() {
+        let solved = solve_sketch(sketch, None);
+        let label = match (solved.status, solved.state) {
+            _ if sketch.points.is_empty() && sketch.entities.is_empty() => {
+                "Draw a shape with Line, Rect or Circle".into()
+            }
+            (SolveStatus::Converged, Some(ConstraintState::UnderConstrained { dof })) => {
+                crate::part::sketch_dialog::not_fully_defined(dof)
+            }
+            (SolveStatus::Converged, Some(ConstraintState::FullyConstrained)) => {
+                "Fully defined".into()
+            }
+            _ => "Over defined".into(),
+        };
+        let closed = !used
+            && !modeling_module::profile::build_profile(Uuid::nil(), sketch)
+                .regions
+                .is_empty();
+        let candidates = [
+            closed.then_some(Candidate::FinishAndExtrude),
+            Some(Candidate::Finish),
+        ];
+        return (label, candidates.into_iter().flatten().collect());
+    }
+    let mut lines = Vec::new();
+    let (mut circles, mut arcs, mut points, mut axes) = (0, 0, 0, 0);
+    for pick in selection {
+        match *pick {
+            SketchPick::Point(_) => points += 1,
+            SketchPick::Entity(id) => match sketch.entity(id) {
+                Some(SketchEntity::Line { start, end }) => {
+                    axes += usize::from(axis_line(id).is_some());
+                    lines.push((start, end));
+                }
+                Some(SketchEntity::Circle { .. }) => circles += 1,
+                Some(SketchEntity::Arc { .. }) => arcs += 1,
+                _ => {}
+            },
+        }
+    }
+    let count = |n: usize, one: &str, many: &str| {
+        (n > 0).then(|| format!("{n} {}", if n == 1 { one } else { many }))
+    };
+    let parts: Vec<String> = [
+        count(points, "point", "points"),
+        count(lines.len() - axes, "line", "lines"),
+        count(axes, "axis", "axes"),
+        count(circles, "circle", "circles"),
+        count(arcs, "arc", "arcs"),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    let label = match parts.as_slice() {
+        [] => format!("{} selected", selection.len()),
+        [one] => one.clone(),
+        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+    };
+    let copy_of = |pick: &SketchPick| {
+        let (SketchPick::Point(id) | SketchPick::Entity(id)) = *pick;
+        sketch.pattern_copy(id).map(|copy| copy.pattern)
+    };
+    let curves = selection.iter().any(|pick| {
+        matches!(pick, SketchPick::Entity(id) if axis_line(*id).is_none() && sketch.entity(*id).is_some())
+            && copy_of(pick).is_none()
+    });
+    let construction = curves.then(|| {
+        Candidate::Action(
+            "Construction".into(),
+            Icon::Construction,
+            Message::Sketch(SketchMessage::ToggleConstruction),
+        )
+    });
+    let deletable = selection.iter().any(|pick| {
+        copy_of(pick).is_none()
+            && match *pick {
+                SketchPick::Point(id) => id != ORIGIN,
+                SketchPick::Entity(id) => axis_line(id).is_none(),
+            }
+    });
+    let delete = deletable.then(|| {
+        Candidate::Action(
+            "Delete".into(),
+            Icon::Delete,
+            Message::Sketch(SketchMessage::DeleteSelection),
+        )
+    });
+    let constraint = |kind, label: &str| Some(Candidate::Constraint(kind, label.into()));
+    let rounds = circles + arcs;
+    let candidates: Vec<Option<Candidate>> = match (points, lines.len(), rounds) {
+        (0, 1, 0) => {
+            // A line already held horizontal or vertical would only collapse under the other.
+            let free = [K::Horizontal, K::Vertical]
+                .into_iter()
+                .all(|kind| takes_freedom(kind, sketch, selection));
+            vec![
+                constraint(K::Dimension, "Dimension"),
+                free.then_some(Candidate::Constraint(K::Horizontal, "Horizontal".into())),
+                free.then_some(Candidate::Constraint(K::Vertical, "Vertical".into())),
+                construction,
+                delete,
+            ]
+        }
+        (0, 0, 1) => vec![constraint(K::Dimension, "Dimension"), construction, delete],
+        (1, 0, 0) => vec![
+            Some(Candidate::ConstraintWith(
+                K::Coincident,
+                "Coincident with origin",
+                SketchPick::Point(ORIGIN),
+            )),
+            constraint(K::Dimension, "Dimension"),
+            delete,
+        ],
+        (2, 0, 0) => vec![
+            constraint(K::Coincident, "Coincident"),
+            constraint(K::Horizontal, "Horizontal"),
+            constraint(K::Vertical, "Vertical"),
+            constraint(K::Dimension, "Distance"),
+            Some(Candidate::ConstraintWith(
+                K::Symmetric,
+                "Symmetric about Y",
+                SketchPick::Entity(Y_AXIS),
+            )),
+            Some(Candidate::ConstraintWith(
+                K::Symmetric,
+                "Symmetric about X",
+                SketchPick::Entity(X_AXIS),
+            )),
+            delete,
+        ],
+        (3, 0, 0) => {
+            let between = selection
+                .last()
+                .map_or_else(String::new, |pick| match *pick {
+                    SketchPick::Point(id) if id == ORIGIN => "origin".into(),
+                    pick => element_name(sketch, pick),
+                });
+            vec![
+                constraint(K::Midpoint, &format!("Midpoint at {between}")),
+                delete,
+            ]
+        }
+        (2, 1, 0) => vec![constraint(K::Symmetric, "Symmetric"), construction, delete],
+        (0, 2, 0) => {
+            let [a, b] = [lines[0], lines[1]];
+            let direction = |(start, end): (Uuid, Uuid)| {
+                let (p, q) = (sketch.point_position(start)?, sketch.point_position(end)?);
+                Some((q.x - p.x, q.y - p.y))
+            };
+            let angle = direction(a).zip(direction(b)).map_or(45.0, |(u, v)| {
+                let degrees =
+                    u.0.mul_add(v.1, -u.1 * v.0)
+                        .abs()
+                        .atan2(u.0.mul_add(v.0, u.1 * v.1))
+                        .to_degrees();
+                degrees.min(180.0 - degrees)
+            });
+            let (first, last) = if angle >= 90.0 - NEAR_DEGREES {
+                (
+                    Candidate::Constraint(K::Perpendicular, "Perpendicular".into()),
+                    K::Parallel,
+                )
+            } else if angle <= NEAR_DEGREES {
+                (
+                    Candidate::Constraint(K::Parallel, "Parallel".into()),
+                    K::Perpendicular,
+                )
+            } else if angle >= 45.0 {
+                (
+                    Candidate::Constraint(K::Dimension, "Angle".into()),
+                    K::Perpendicular,
+                )
+            } else {
+                (
+                    Candidate::Constraint(K::Dimension, "Angle".into()),
+                    K::Parallel,
+                )
+            };
+            vec![
+                Some(first),
+                constraint(K::Equal, "Equal"),
+                constraint(last, constrain::name(last)),
+                construction,
+                delete,
+            ]
+        }
+        (0, n, 0) if n >= 3 => vec![
+            (n == 3).then_some(Candidate::Constraint(K::Symmetric, "Symmetric".into())),
+            constraint(K::Equal, "Equal"),
+            construction,
+            constraint(K::Dimension, "Dimension"),
+            delete,
+        ],
+        (0, 1, 1) => vec![
+            constraint(K::Tangent, "Tangent"),
+            constraint(K::Dimension, "Distance"),
+            construction,
+            delete,
+        ],
+        (0, 0, 2) => vec![
+            constraint(K::Concentric, "Concentric"),
+            constraint(K::Equal, "Equal"),
+            constraint(K::Dimension, "Distance"),
+            construction,
+            delete,
+        ],
+        (1, 1, 0) => vec![
+            constraint(K::Coincident, "Coincident"),
+            constraint(K::Midpoint, "Midpoint"),
+            constraint(K::Dimension, "Distance"),
+            construction,
+            delete,
+        ],
+        _ => vec![construction, delete],
+    };
+    let mut polygons = selection.iter().filter_map(|pick| {
+        let id = match *pick {
+            SketchPick::Point(id) | SketchPick::Entity(id) => id,
+        };
+        match sketch.polygon_of(id)? {
+            (_, PolygonPart::Center) => None,
+            (polygon, _) => Some(polygon),
+        }
+    });
+    let edit = polygons
+        .next()
+        .filter(|first| polygons.all(|p| p == *first))
+        .map(|polygon| {
+            Candidate::Action(
+                "Edit polygon".into(),
+                Icon::Polygon,
+                Message::SketchPolygon(PolygonMessage::Edit(polygon)),
+            )
+        });
+    let mut fillets = selection.iter().map(|pick| {
+        let (SketchPick::Point(id) | SketchPick::Entity(id)) = *pick;
+        sketch.fillet_owning(id).or_else(|| sketch.sharp_fillet(id))
+    });
+    let edit_fillet = fillets
+        .next()
+        .flatten()
+        .filter(|first| fillets.all(|f| f == Some(*first)))
+        .and_then(|id| {
+            let (label, icon) = match sketch.fillet(id)?.shape {
+                CornerShape::Fillet => ("Edit fillet", Icon::Fillet),
+                CornerShape::Chamfer(_) => ("Edit chamfer", Icon::Chamfer),
+            };
+            Some(Candidate::Action(
+                label.into(),
+                icon,
+                Message::SketchFillet(FilletMessage::Edit(id)),
+            ))
+        });
+    let mut copies = selection.iter().map(|pick| {
+        let (SketchPick::Point(id) | SketchPick::Entity(id)) = *pick;
+        sketch.pattern_owning(id)
+    });
+    let edit_pattern = copies
+        .next()
+        .flatten()
+        .filter(|first| copies.all(|p| p == Some(*first)))
+        .and_then(|id| {
+            let kind = &sketch.pattern(id)?.kind;
+            let (icon, _) = pattern_symbol(type_of(kind));
+            let label = if matches!(kind, PatternKind::Offset { .. }) {
+                "Edit offset"
+            } else {
+                "Edit pattern"
+            };
+            Some(Candidate::Action(
+                label.into(),
+                icon,
+                Message::SketchPattern(PatternMessage::Edit(id)),
+            ))
+        });
+    let candidates = edit
+        .into_iter()
+        .chain(edit_fillet)
+        .chain(edit_pattern)
+        .chain(candidates.into_iter().flatten());
+    (label, candidates.collect())
+}

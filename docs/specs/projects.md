@@ -1,0 +1,365 @@
+# Projects browser and document tabs
+
+Scope: the Projects tab as a file explorer (home, collections, projects,
+folders, search, thumbnails, Learning Center), real document tabs, and the UX
+of one document type that holds part features and assembly content.
+
+Visual direction: `docs/mockups/projects.png` (home), `collection.png`,
+`project.png`, and the tab strip of `modeling.png`. Builds on work in
+progress: autosave with no Save button, and the app opening on the Projects
+tab. Stays at the UX level, no data model.
+
+Replaces from the prototype (`a1.png`, `g2.png`): the hard-coded part and
+assembly lists, `New part` / `New assembly`, the page-local search that only
+filters, documents without thumbnails, a single document slot behind a
+decorative tab, and the missing collection and folder UI.
+
+## Navigation model
+
+Hierarchy shown by breadcrumbs: `CADara / Collection / Project / Folder /
+Folder`. Home is `CADara`. Collections hold projects. Projects hold folders and
+documents, folders nest. Documents open in tabs.
+
+Header on every Projects page (`collection.png`):
+
+```
+ ‹  ›   CADara / Personal / 6 cylinder inline engine / Parts     ⟲   [🔍 Search          ]
+```
+
+- `‹` `›`: history back and forward within the Projects tab (Alt+Left,
+  Alt+Right, mouse buttons 4 and 5). Greyed at the ends.
+- Breadcrumb segments are clickable, the last one is the current page and is
+  plain text. `CADara` uses the logo wordmark (serif CAD + small ara).
+- `⟲` Recent: dropdown of the 10 most recently opened documents across all
+  projects, with thumbnail, name and `in Project` secondary text.
+- Search: see below.
+
+## Home page
+
+Layout as `projects.png`, three sections with serif headings, cards in a
+responsive grid (3 columns on Wide, 2 on Medium and Compact, 1 on Phone,
+`ux-core.md` section 5.6).
+
+```
+ Recent projects                                         
+ ┌─────────────────┐ ┌─────────────────┐ ┌─────────────────┐
+ │▣ 6 Cylinder ... │ │▣ Smartphone ... │ │▣ Drone Frame .. │   ▣ = thumbnail of the
+ │ description     │ │ description     │ │ description     │       last edited doc
+ │      in Personal│ │      in Personal│ │   in Experiments│
+ └─────────────────┘ └─────────────────┘ └─────────────────┘
+ Collections                                   [ + New collection ]
+ ┌ Personal  (icon) ┐ ┌ Experiments (icon)┐ ┌ Education (icon) ┐
+```
+
+- Recent projects: while there are none, a line says what a project holds
+  above a `New project` button, which starts the New project flow below
+  for Personal in its place. Up to 6 most recently opened projects. Card: small
+  thumbnail (the most recently edited document, 72x48 px, top right), name,
+  description (2 lines, ellipsis), `in <Collection>` bottom right. Click opens
+  the project page. Right-click: `Open`, `Rename`, `Move to collection ▸`,
+  `Remove from recents`, `Delete`. Delete asks first, naming the project
+  and how many documents it holds, moves its folder to the Trash (on the
+  web it removes it, and the confirm says it can't be undone), closes its
+  tabs and drops it from the recents and the page history. A project that
+  can't be opened deletes the same way.
+- Collections: one card per collection with its line icon (`projects.png`
+  person, bulb, graduate). Click opens the collection page. The last card is a
+  `+ New collection` card: click turns its title into a text field, Enter
+  creates (see "New names" below). Right-click or long press on a
+  collection card: `Open`, `Rename`, `Delete`. Rename turns its title into a
+  text field like a project's, a taken name is refused with an error. Delete
+  asks first, naming the collection and how many projects it holds, and
+  moves its folder with the projects to the Trash (on the web it removes it,
+  and the confirm says it can't be undone), closing their tabs and dropping
+  them from the recents. Personal is the projects folder itself, so its
+  `Rename` and `Delete` are greyed and say so.
+- Learning Center: hidden until it has tutorials to show.
+
+## Example project
+
+A new user finds a finished part to open, orbit and edit before drawing
+their own, like the sample data Fusion 360 ships.
+
+- On the first launch of a fresh library (a projects root holding nothing
+  but hidden files, such as `.DS_Store`), the Personal collection gets a
+  project `Examples` holding one Part document `Mounting plate`. It lists
+  under Recent Projects and on the Personal page like any project.
+- It ships with the app as a project log, made through the project and
+  module APIs as the tools would make it, so every step opens and edits
+  normally, Undo can't take it back, and it saves in the project's log like
+  any other. Adding it builds nothing: its first build runs when it opens or
+  its thumbnail renders, like any project's. It is written under a new
+  project id, so each library's example is a project of its own.
+- Its thumbnail renders right after the first launch, so the cards show the
+  plate before it was ever opened.
+- `Mounting plate`, in mm, with the parameters `length` 120 mm, `width`
+  80 mm and `thickness` 8 mm:
+  1. `Plate outline`: a sketch on XY, a rectangle from the origin with
+     horizontal and vertical sides and two dimensions reading `length` and
+     `width`, fully defined.
+  2. `Plate`: extrudes it by `thickness` into the body `Mounting plate`.
+  3. `Corner rounds`: a 10 mm fillet of the four vertical edges.
+  4. `Mounting hole`: a 6.6 mm (M6 clearance) through hole on the top
+     face, 15 mm in from a corner.
+  5. `Hole row`: a linear pattern of the hole along X, 2 copies spaced
+     `length - 30 mm`.
+  6. `Hole grid`: a linear pattern of the hole and the row along Y, 2 copies
+     spaced `width - 30 mm`.
+  7. `Cutout sketch`: a sketch on XY, a circle of 15 mm radius whose center
+     sits `length / 2` and `width / 2` from the origin.
+  8. `Cutout`: cuts the circle through the plate.
+  Changing a parameter resizes the plate and keeps the holes 15 mm in from
+  the corners and the cutout centered.
+- Only the first launch adds it. Deleting or renaming the project or its
+  document never brings it back, and a projects root holding anything else
+  (a folder, its `.library` folder, a file that is not hidden) never gets
+  one, nor one that can't be listed. Nothing extra is stored: the
+  `.library` folder the first launch writes is what tells later launches
+  apart.
+- The same on desktop and on the web (its browser storage counts as the
+  projects root).
+
+Left out: an example Assembly (it needs joints on picked faces, kept for
+a later version), more examples, a way to add the example again, and
+marking it as an example in the UI.
+
+## Collection page
+
+Layout as `collection.png`: left column of panels, right content area.
+
+- Left `Collection` panel: collection card (name, description, icon) and
+  `✎ Edit description` (inline multi-line edit, Enter or click away saves,
+  Esc reverts). `Collection Members` is hidden for local collections in
+  phase 1 (no accounts yet), not shown greyed.
+- Left `Filter` panel: tag pills of all tags used in this collection. Click
+  toggles a tag filter (active pill uses `ACTIVE_FILL`). Multiple tags are
+  AND. Hidden when no project has tags.
+- Right: `Personal · 2 Projects` serif heading (a click on the name renames
+  the collection, a right-click or long press on it or on its breadcrumb
+  segment opens its menu, as on its card), `Filter projects` field right
+  aligned (filters cards in place as you type), project card grid, a trailing
+  `+ New project` card.
+
+New project flow:
+1. Click `+ New project`. The card shows a focused name field with "New
+   project" selected.
+2. Enter creates the project and opens its project page (empty state below).
+   See "New names" below for Esc and a press outside.
+
+## Project page (the file explorer)
+
+Layout as `project.png`: left `Project` panel (name, description, tags,
+`✎ Edit description`, add tag `+`), right the document explorer.
+
+```
+ 6 cylinder inline engine                 [+ New document] [+ New folder]  🔍 Filter documents
+ ─────────────────────────────────────────────────────────────────────────
+ ⌄ 📁 Parts                                            3 items
+     ▣  Crankshaft                          edited 2 h ago
+     ▣  Engine block                        edited yesterday
+   ▸ 📁 Fasteners                                      12 items
+   ▣  Engine assembly                       edited 5 min ago
+```
+
+- A tree list (Finder list view, VS Code explorer): folders first, then
+  documents, each group sorted by name. Row 44 px for documents (thumbnail
+  64x40 px, `project.png`), 36 px for folders. Hairline separators, no boxes.
+- Folder row: disclosure chevron, folder glyph, name, item count. Click the
+  chevron or double-click the row toggles it inline. Expanded state is
+  remembered per user.
+- Document row: thumbnail, name, `edited <relative time>` right aligned.
+  Double-click or Enter opens it in a tab (focuses the tab if already open).
+  Single click selects.
+- A name too long for its row ends in an ellipsis, so the item count or
+  edited time stays in view.
+- Multi-select: Ctrl/Cmd+click, Shift+click.
+- Dragging a document or folder row (more than 4 px) shows it faded beside
+  the cursor and outlines the folder it drops into: the folder row under
+  the cursor, or the folder holding the row under it, open or collapsed, or
+  the whole listing for the page's own folder. The folder it is already in
+  never lights up. A thin line marks where a dragged document lands among
+  that folder's documents, which stay sorted by name ignoring case, like
+  every listing of documents and folders. Hovering a collapsed folder for
+  0.5 s opens it, Esc cancels the drag. A document or folder dropped
+  where its name is taken stays where it was, and the page says "Moving
+  failed. A document or folder with this name already exists here."
+  Moving is undoable with Ctrl/Cmd+Z
+  while on the page (phase 2, see decision 3).
+- Each tree level draws a faint guide line under its parent's chevron,
+  inline parts included.
+- A finger drag on a row or card scrolls the page, a long press opens its
+  menu and moving on from there drags it.
+- Project cards drag onto the collection cards of the home page, and the
+  project menu's `Move to collection` does the same. A taken name gets a
+  numeric suffix, and a free one drops it.
+- A click or tap on the project page's title renames the project, and a
+  right press on it or on the project's breadcrumb segment (a long press on
+  the title) opens the project's menu, as on its card.
+- Context menu on documents: `Open`, `Rename` (F2), `Duplicate`, `Move to ▸`,
+  `Delete`. On folders: `New document here`, `New folder here`, `Rename`,
+  `Delete`. On empty space: `New document`, `New folder`.
+- Rename: inline, same rules as the design tree (Enter commits, Esc reverts).
+- Delete: confirm dialog "Delete Crankshaft? Engine assembly uses it." (the
+  second sentence only if referenced, `ProjectView::users`), `Cancel` /
+  `Delete`. Deleting a folder lists how many documents it contains and
+  names the documents that use them.
+- A document whose primary data is gone shows greyed and its menu offers
+  only Delete.
+- `+ New document`: opens a menu of the document kinds, Part first and
+  picked by Enter (`document-kinds.md` section 5), creates `Untitled N` in
+  the selected folder (or root) and opens it in a new tab immediately
+  without focusing the title.
+- `+ New folder`: inserts a folder row with an inline name field. Enter
+  creates it. A new folder's name gets a numeric suffix when taken.
+- Empty project: centered empty state "This project has no documents yet.
+  Start with a part." with `New part` and `New assembly` pills.
+
+New names: the name of a new collection, project or folder is kept by
+Enter or a press or tap outside its field, Esc drops it, and so does a
+press outside while the name can't name it.
+
+## Thumbnails
+
+- Rendered from the document's viewport: isometric standard view, fit to all
+  visible parts, transparent background, no grid, triad or panels.
+- Refreshed when a document tab is closed, when switching away from its tab,
+  and at most once every 60 s after an autosave while it stays open.
+- Documents with no geometry show an outline cube placeholder in
+  `DISABLED_OUTLINE`. A document that fails to build shows its last good
+  thumbnail.
+
+## Search
+
+Two search surfaces, as the mockups draw both:
+
+- `Filter ...` field on a page: narrows the visible list or cards in place,
+  case-insensitive substring on name, description and tags. Esc clears.
+- Header `Search`: finds projects, folders and documents across everything,
+  scoped. When on a collection or project page, the field shows a scope chip
+  (`in 6 cylinder inline engine ✕`, macOS Finder convention). Removing the chip
+  searches all collections. On Home there is no chip.
+- Typing shows a results dropdown under the field, grouped `Projects`,
+  `Folders`, `Documents`, max 5 per group, each with thumbnail and its
+  breadcrumb path in `DISABLED_INK`. Up/Down move, Enter opens the highlighted
+  result (documents open in a tab, others navigate), Esc clears the text and
+  closes the dropdown, leaving the page clears it too. Ctrl/Cmd+F focuses the
+  field when the Projects tab is active.
+
+## Document tabs
+
+```
+ ┌ Projects ┐┌ ▣ Engine block   ✕ ┐┌ ▣ Crankshaft  ✕ ┐┌ ▣ Engine assembly ✕ ┐  ⌄
+```
+
+- `Projects` is always the first tab, not closable, not movable.
+- Each document gets one tab: small thumbnail or document glyph, name
+  truncated in the middle ("6 cylinder inline...grabcad", as in the mockup),
+  close `✕` always visible (mockup), tooltip with full name and
+  `Project / Folder` path.
+- Click: switch to that document. Its camera, selection, open draft and
+  cursor position are kept per tab.
+- Close: `✕`, middle-click, or Ctrl/Cmd+W. Autosave means no save prompt. If
+  the document has an open draft, a dialog asks "Discard the open Extrude 4?"
+  with `Cancel` and `Discard and close`. After closing, the tab to the right
+  becomes active (the left one if it was last, `Projects` if none).
+- Ctrl/Cmd+Shift+T reopens the last closed document.
+- Ctrl/Cmd+Tab and Ctrl/Cmd+Shift+Tab cycle tabs, Ctrl/Cmd+1..9 jump.
+- Drag a document tab horizontally to reorder (4 px threshold, insertion gap
+  animates). Esc cancels.
+- Overflow: tabs shrink from 240 px to a minimum of 120 px (Chrome). Beyond
+  that the strip scrolls horizontally with the wheel, and a `⌄` button at the
+  right end lists all open tabs with thumbnails (VS Code "open editors"
+  menu).
+- Documents from different projects may be open at once.
+- A renamed document updates its tab label live.
+
+## Unified documents
+
+Replaced by `document-kinds.md` sections 1 and 5: a document has a kind,
+Part or Assembly, set by the module of its primary data.
+
+## icara mapping
+
+Existing: `card`, `card_row`, `display_heading` (page headings),
+`panel` (Collection, Project panels), `tab`, `tab_strip`,
+`pill_button` (tag pills, New buttons), `icon_button` (back, forward, recent,
+chevrons), `panel` and `dialog_footer` (confirm dialogs), theme colors.
+
+NEW:
+- `breadcrumb`: clickable path segments with `/` separators and a logo first
+  segment.
+- `search_field`: outlined field with a magnifier, optional removable scope
+  chip, and a results dropdown slot.
+- `results_dropdown`: grouped list of results with thumbnails and paths,
+  keyboard navigation.
+- `file_row`: explorer row (chevron, glyph or thumbnail, name, trailing meta),
+  selection and drop-target states.
+- `thumbnail`: image widget with placeholder cube and fixed aspect ratio.
+- `document_tab`: close button, middle-click, drag reorder, min and max width,
+  middle ellipsis. Plus a `tab_overflow_menu` (not built yet).
+- `tag_pill`: toggleable pill for tag filters (not built yet).
+- `empty_state`: centered message over a row of pill actions.
+- Reuse `inline_text`, `context_menu`, `tooltip` from design-panel.md.
+
+## Phasing
+
+Phase 1: breadcrumbs and history, Home with recents, collections and greyed
+Learning Center, collection page with project grid and New project,
+project page tree with folders, thumbnails, open, rename, new document, new
+folder, delete with confirm, header search with scope chip, real multi-tab
+documents with close, reorder, overflow shrink, unified `New document`, Parts
+panel link badges.
+
+Phase 2: drag to move in the explorer, tags and tag filter, descriptions
+editing everywhere, `Move to collection`, reopen closed tab, overflow menu,
+per-user expanded folder state, recent dropdown `⟲`.
+
+Out of scope: collection members and roles (needs accounts), sharing, version
+history UI, trash and restore, custom window chrome.
+
+## Acceptance criteria
+
+New debug messages needed: `msg newdoc` (replaces `newpart` and
+`newassembly`), `msg newfolder:<name>`, `msg closetab:<n>`, `msg tab:<n>`,
+`msg nav:<breadcrumb index>`.
+
+1. App start, `shot`: the Projects tab is active and shows Recent projects
+   and Collections, without a Learning Center.
+2. Open a project page, `shot`: a breadcrumb `CADara / <collection> /
+   <project>` is visible, and no `New part` or `New assembly` button exists.
+3. `msg newfolder:Parts`, then move or create a document inside it: the tree
+   shows `Parts` with a chevron and the document indented under it.
+4. After editing a document and switching to the Projects tab, `shot`: its row
+   shows a thumbnail of the model (non-placeholder pixels in the thumbnail
+   rect).
+5. Open two documents: the tab strip shows three tabs. `msg tab:1` and
+   `msg tab:2` switch the viewport content. `msg closetab:2` leaves two tabs
+   and the remaining document tab is active.
+6. With a draft open, `msg closetab:1` shows the discard dialog, and the tab
+   stays open until `Discard and close`.
+7. Open 12 documents in a 1280 px window: no tab is narrower than 120 px and
+   the strip does not overflow the window (scrolls).
+8. Type a document name into the header search on Home: the dropdown lists
+   it under `Documents` with its path, Enter opens it in a tab.
+9. `msg newdoc`: the new document opens as a Part, without the Assemble
+    group.
+
+## Decisions
+
+Every recommendation below was accepted.
+
+1. Keep both the page filter and the header search? Recommendation: yes for
+   now, as drawn, since they answer different needs (narrow this list vs find
+   anything). Revisit after users try it.
+2. Folders expand inline (tree, as `project.png` indents) or navigate into
+   (breadcrumb grows)? Recommendation: inline tree, plus `Open folder` in the
+   context menu that navigates into it for deep projects.
+3. Should explorer operations (move, rename, delete) be undoable? They live
+   outside a document's history. Recommendation: rename and move undoable
+   within the Projects tab session, delete confirmed instead of undoable until
+   a trash exists.
+4. Should the tab or explorer row mark documents that contain inserted parts
+   (a small assembly badge), even though there is one type? Recommendation:
+   no badge in phase 1, the thumbnail already shows it. Add a filter
+   "Contains inserts" to `Filter documents` later if users ask. Replaced
+   by the kind glyph of `document-kinds.md` section 5.

@@ -1,0 +1,687 @@
+//! The Parts and Joints panels: one row per instance and per joint, their
+//! menus, inline rename, grounding, hiding and deleting.
+
+use crate::assembly::boundary::{Message, RowMessage};
+use crate::assembly::document::{and_list, delete_part_question};
+use crate::assembly::joints::SnapField;
+use crate::assembly::{AssemblyWorkspace, Cx, ViewCx};
+use crate::workspaces::Kind;
+use workspace::Read;
+
+use assembly_module::assembly::{AssemblyTransaction, InstanceChange};
+use assembly_module::build::SourceError;
+use assembly_module::freedom::Freedom;
+use assembly_module::joint::{JointChange, JointKind};
+use assembly_module::session::DraftItem;
+use icara::menu_item;
+use modeling_workspace::viewport::state::{ModelingViewportState, PickMode};
+use uuid::Uuid;
+
+/// Note of rows placing or listing one of the assembly's own parts.
+const IN_THIS_ASSEMBLY: &str = "in this assembly";
+
+/// Widget id of the inline rename field, focused when a rename starts.
+const RENAME_FIELD: &str = "assembly-rename";
+
+/// What a row menu or an inline rename is about.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RowTarget {
+    Instance(Uuid),
+    Joint(Uuid),
+    /// An inline part of the assembly that no instance places.
+    Part(project::DataId),
+}
+
+pub const fn joint_icon(kind: JointKind) -> icara::Icon {
+    match kind {
+        JointKind::Rigid => icara::Icon::Rigid,
+        JointKind::Revolute => icara::Icon::Revolute,
+        JointKind::Slider => icara::Icon::Slider,
+        JointKind::Cylindrical => icara::Icon::Joint,
+    }
+}
+
+impl AssemblyWorkspace {
+    pub(crate) fn several_selected(cx: &ViewCx<'_>) -> bool {
+        cx.viewport
+            .state
+            .plugin_state::<ModelingViewportState>()
+            .is_some_and(|s| s.selected_parts.len() > 1)
+    }
+
+    /// The one instance selected as a whole part in the view or in its row.
+    pub(crate) fn selected_instance(cx: &ViewCx<'_>) -> Option<Uuid> {
+        let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
+        let instances = Self::assembly(cx).instances();
+        let part = match state.selected_parts[..] {
+            [part] => Some(part),
+            [] => state
+                .selected
+                .iter()
+                .find(|p| p.name.tag == modeling_module::topo::name::NameTag::Inserted)
+                .map(|p| p.name.step),
+            _ => None,
+        };
+        part.filter(|id| instances.iter().any(|i| i.id == *id))
+    }
+
+    /// The joint whose row a press selected, until a press outside the rows, a view selection or its deletion.
+    pub(crate) fn selected_joint(&self, cx: &ViewCx<'_>) -> Option<Uuid> {
+        let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
+        let view_selects = !state.selected_parts.is_empty() || !state.selected.is_empty();
+        self.selected_joint.filter(|id| {
+            !view_selects && Self::draft(cx).is_none() && Self::assembly(cx).joint(*id).is_some()
+        })
+    }
+
+    /// Selects `instance` as a whole part, or nothing.
+    pub(crate) fn select_instance(cx: &ViewCx<'_>, instance: Option<Uuid>) {
+        cx.viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                if s.pick_mode == PickMode::Normal {
+                    s.selected.clear();
+                    s.selected_parts = instance.into_iter().collect();
+                }
+            });
+    }
+
+    /// Why the instance or a joint on it failed to build, one line each. A part with nothing modeled yet has not failed.
+    fn instance_error(&self, cx: &ViewCx<'_>, id: Uuid) -> Option<String> {
+        let built = self.built(cx)?;
+        let joints = Self::assembly(cx).joints();
+        let own = built
+            .instance_errors
+            .iter()
+            .filter(|(i, e)| *i == id && !matches!(e, SourceError::Empty))
+            .map(|(_, e)| e.to_string());
+        let of_joints = built.joint_errors.iter().filter_map(|(j, e)| {
+            let joint = joints
+                .iter()
+                .find(|joint| joint.id == *j && joint.uses(id))?;
+            Some(format!("{} failed: {e}", joint.name))
+        });
+        let lines: Vec<String> = own.chain(of_joints).collect();
+        (!lines.is_empty()).then(|| lines.join("\n"))
+    }
+
+    fn joint_error(&self, cx: &ViewCx<'_>, id: Uuid) -> Option<String> {
+        self.built(cx)?
+            .joint_errors
+            .iter()
+            .find(|(j, _)| *j == id)
+            .map(|(_, e)| e.to_string())
+    }
+
+    /// Which snaps of the joint were found by their position, one line each.
+    fn joint_warning(&self, cx: &ViewCx<'_>, id: Uuid) -> Option<String> {
+        let lines: Vec<String> = self
+            .built(cx)?
+            .joint_warnings
+            .iter()
+            .filter(|(j, _)| *j == id)
+            .map(|(_, snap)| SnapField::at(*snap).found_by_position())
+            .collect();
+        (!lines.is_empty()).then(|| lines.join("\n"))
+    }
+
+    fn name_cell(
+        &self,
+        target: RowTarget,
+        name: String,
+        note: Option<String>,
+    ) -> icara::NameCell<'_, Message> {
+        match &self.renaming {
+            Some((renaming, text)) if *renaming == target => {
+                icara::NameCell::Editor(icara::commit_outside(
+                    icara::system_keyboard(
+                        icara::inline_text(
+                            RENAME_FIELD,
+                            text,
+                            |text| Message::Row(RowMessage::RenameInput(text)),
+                            Message::Row(RowMessage::CommitRename),
+                        ),
+                        text,
+                    ),
+                    Message::Row(RowMessage::CommitRename),
+                    Message::Escape,
+                ))
+            }
+            _ => note.map_or(icara::NameCell::Label(name.clone()), |note| {
+                icara::NameCell::Noted(name, note)
+            }),
+        }
+    }
+
+    pub(crate) fn parts_panel<'a>(&'a self, cx: &ViewCx<'a>) -> iced::Element<'a, Message> {
+        use iced::widget::{column, container, row, scrollable, text};
+        let hidden = &Self::session(cx).hidden;
+        let selected = cx
+            .viewport
+            .state
+            .plugin_state::<ModelingViewportState>()
+            .map_or_default(|s| s.selected_parts.clone());
+        let mut rows = column![];
+        let instances = Self::instances(cx);
+        if instances.is_empty() && Self::assembly(cx).parts().is_empty() {
+            rows = rows.push(
+                container(
+                    text("No parts yet")
+                        .size(icara::theme::TEXT_ROW)
+                        .color(icara::theme::DISABLED_INK),
+                )
+                .padding([6, 6]),
+            );
+        }
+        for instance in instances {
+            let id = instance.id;
+            let target = RowTarget::Instance(id);
+            let kind = cx.view.module_of(instance.source).and_then(Kind::of);
+            let inline = Self::is_inline(cx, instance.source);
+            let note = if inline {
+                IN_THIS_ASSEMBLY.to_string()
+            } else {
+                format!("from {}", Self::source_name(cx, instance.source))
+            };
+            let glyph = Kind::placeholder(kind);
+            let name = self.name_cell(target, Self::instance_name(cx, id), Some(note));
+            let eye = icara::eye_toggle(
+                hidden.contains(&id),
+                Some(Message::Row(RowMessage::ToggleHidden(id))),
+            );
+            let mark: Option<iced::Element<'_, Message>> = if instance.grounded {
+                Some(icara::icon(icara::Icon::Ground, 14.0, icara::theme::INK))
+            } else if self.move_blocker(cx, id).is_none() {
+                let free = text("free").size(icara::theme::TEXT_SMALL);
+                Some(free.color(icara::theme::DISABLED_INK).into())
+            } else {
+                None
+            };
+            let trailing: iced::Element<'_, Message> = match mark {
+                Some(mark) => row![mark, eye]
+                    .spacing(6)
+                    .align_y(iced::Alignment::Center)
+                    .into(),
+                None => eye,
+            };
+            let error = self.instance_error(cx, id);
+            let row = icara::tree_row(
+                if inline {
+                    icara::RowIcon::Icon(glyph)
+                } else {
+                    icara::RowIcon::Linked(glyph)
+                },
+                name,
+            )
+            .trailing(trailing)
+            .error(error.is_some())
+            .selected(selected.contains(&id))
+            .on_press(Message::Row(RowMessage::Select(id)))
+            .on_double_click(Message::Row(RowMessage::Open(id)))
+            .on_right_press(move |at| Message::OpenMenu(target, at));
+            rows = rows.push(with_tip(row, error));
+        }
+        for row in self.unplaced_part_rows(cx) {
+            rows = rows.push(row);
+        }
+        rows = rows.push(icara::link_button(
+            "+ Insert",
+            Self::draft(cx)
+                .is_none()
+                .then_some(Message::Picker(super::boundary::PickerMessage::Open(None))),
+        ));
+        if Self::assembly(cx).instances().len() == 1 && Self::draft(cx).is_none() {
+            rows = rows.push(
+                container(
+                    text("Insert a second part to join them")
+                        .size(icara::theme::TEXT_SMALL)
+                        .color(icara::theme::DISABLED_INK),
+                )
+                .padding([2, 6]),
+            );
+        }
+        let body = scrollable(container(rows).padding(iced::Padding {
+            left: icara::timeline::GUTTER,
+            ..iced::Padding::ZERO
+        }));
+        icara::collapsible_panel(
+            "Parts",
+            cx.shared.parts_collapsed,
+            Message::TogglePartsPanel,
+            None,
+            body,
+        )
+        .style(icara::theme::panel_translucent_style)
+        .width(iced::Length::Fill)
+        .into()
+    }
+
+    /// Greyed rows of the inline parts no instance places, each offering Place.
+    fn unplaced_part_rows<'a>(&'a self, cx: &ViewCx<'a>) -> Vec<iced::Element<'a, Message>> {
+        let mut rows = Vec::new();
+        let free = Self::draft(cx).is_none();
+        for part in Self::assembly(cx).parts() {
+            if Self::instances(cx).iter().any(|i| i.source == part.data) {
+                continue;
+            }
+            let data = part.data;
+            let target = RowTarget::Part(data);
+            rows.push(
+                icara::tree_row(
+                    icara::RowIcon::Icon(icara::Icon::Part),
+                    self.name_cell(
+                        target,
+                        part.name.clone(),
+                        Some(IN_THIS_ASSEMBLY.to_string()),
+                    ),
+                )
+                .state(icara::RowState::RolledBack)
+                .trailing(iced::Element::from(icara::link_button(
+                    "Place",
+                    free.then_some(Message::Row(RowMessage::Place(data))),
+                )))
+                .on_double_click(Message::Row(RowMessage::OpenPart(data)))
+                .on_right_press(move |at| Message::OpenMenu(target, at))
+                .into(),
+            );
+        }
+        rows
+    }
+
+    pub(crate) fn joints_panel<'a>(&'a self, cx: &ViewCx<'a>) -> iced::Element<'a, Message> {
+        use iced::widget::{column, container, mouse_area, scrollable, text};
+        let mut rows = column![];
+        let joints = Self::joints(cx);
+        let drafted = Self::draft_joint(cx).map(|j| j.id);
+        let selected = self.selected_joint(cx);
+        if joints.is_empty() {
+            rows = rows.push(
+                container(
+                    text("No joints yet")
+                        .size(icara::theme::TEXT_ROW)
+                        .color(icara::theme::DISABLED_INK),
+                )
+                .padding([6, 6]),
+            );
+        }
+        for joint in joints {
+            let id = joint.id;
+            let target = RowTarget::Joint(id);
+            let error = self.joint_error(cx, id);
+            let warning = self.joint_warning(cx, id);
+            let name = self.name_cell(target, joint.name.clone(), None);
+            let row = icara::tree_row(icara::RowIcon::Icon(joint_icon(joint.kind)), name)
+                .error(error.is_some())
+                .warning(error.is_none() && warning.is_some())
+                .state(if drafted == Some(id) {
+                    icara::RowState::Draft
+                } else {
+                    icara::RowState::Normal
+                })
+                .selected(selected == Some(id))
+                .on_press(Message::Row(RowMessage::SelectJoint(id)))
+                .on_double_click(Message::Row(RowMessage::EditJoint(id)))
+                .on_right_press(move |at| Message::OpenMenu(target, at));
+            rows = rows.push(
+                mouse_area(with_tip(
+                    row,
+                    error
+                        .or(warning)
+                        .or_else(|| self.seat_note(cx, &joint).map(String::from)),
+                ))
+                .on_enter(Message::Row(RowMessage::HoverJoint(Some(id))))
+                .on_exit(Message::Row(RowMessage::HoverJoint(None))),
+            );
+        }
+        let rows: iced::Element<'_, Message> = if selected.is_some() {
+            icara::press_outside(rows, Message::Row(RowMessage::EndJointSelection))
+        } else {
+            rows.into()
+        };
+        let body = scrollable(container(rows).padding(iced::Padding {
+            left: icara::timeline::GUTTER,
+            ..iced::Padding::ZERO
+        }));
+        icara::collapsible_panel(
+            "Joints",
+            cx.shared.joints_collapsed,
+            Message::ToggleJointsPanel,
+            None,
+            body,
+        )
+        .style(icara::theme::panel_translucent_style)
+        .width(iced::Length::Fill)
+        .into()
+    }
+
+    /// Entries of a row's menu.
+    fn menu_items(&self, cx: &ViewCx<'_>, target: RowTarget) -> Vec<icara::MenuItem<Message>> {
+        let free = Self::draft(cx).is_none();
+        let when = |message| free.then_some(Message::Row(message));
+        match target {
+            RowTarget::Instance(id) => {
+                let grounded = Self::assembly(cx).instance(id).is_some_and(|i| i.grounded);
+                let inline = Self::assembly(cx)
+                    .instance(id)
+                    .is_some_and(|i| Self::is_inline(cx, i.source));
+                let mut items = vec![
+                    menu_item("Rename", when(RowMessage::StartRename(target))),
+                    self.move_blocker(cx, id).map_or_else(
+                        || menu_item("Move", when(RowMessage::Move(id))).shortcut("M"),
+                        |reason| menu_item("Move", None).detail(reason),
+                    ),
+                    menu_item(
+                        if grounded { "Unground" } else { "Ground" },
+                        when(RowMessage::ToggleGround(id)),
+                    )
+                    .shortcut("G"),
+                    menu_item("Open", Some(Message::Row(RowMessage::Open(id)))),
+                ];
+                if inline {
+                    items.push(menu_item(
+                        "Move to own document",
+                        when(RowMessage::OwnDocument(id)),
+                    ));
+                }
+                items.push(menu_item("Delete", when(RowMessage::Delete(id))));
+                items
+            }
+            RowTarget::Joint(id) => vec![
+                menu_item("Edit", when(RowMessage::EditJoint(id))),
+                menu_item("Rename", when(RowMessage::StartRename(target))),
+                menu_item("Delete", when(RowMessage::DeleteJoint(id))),
+            ],
+            RowTarget::Part(data) => vec![
+                menu_item("Open", Some(Message::Row(RowMessage::OpenPart(data)))),
+                menu_item("Rename", when(RowMessage::StartRename(target))),
+                menu_item("Place", when(RowMessage::Place(data))),
+                menu_item(
+                    "Move to own document",
+                    when(RowMessage::PartOwnDocument(data)),
+                ),
+                menu_item("Delete", when(RowMessage::DeletePart(data))),
+            ],
+        }
+    }
+
+    pub(crate) fn menu_layer<'a>(&'a self, cx: &ViewCx<'a>) -> Option<iced::Element<'a, Message>> {
+        let (target, position) = self.menu?;
+        let items = self.menu_items(cx, target);
+        let window = cx.viewport.bounds();
+        let height = icara::menu::menu_height(&items);
+        let position = iced::Point::new(
+            position
+                .x
+                .clamp(0.0, (window.width - icara::menu::MENU_WIDTH).max(0.0)),
+            position.y.clamp(0.0, (window.height - height).max(0.0)),
+        );
+        Some(icara::context_menu(
+            position,
+            &items,
+            None,
+            |_| Message::Poll,
+            Message::CloseMenu,
+        ))
+    }
+
+    /// The confirm before an instance goes with the joints on it, or an inline part with its instances.
+    pub(crate) fn delete_dialog<'a>(
+        &'a self,
+        cx: &ViewCx<'a>,
+    ) -> Option<iced::Element<'a, Message>> {
+        let question = match self.confirm_delete? {
+            RowTarget::Instance(id) => {
+                let joints: Vec<String> = Self::assembly(cx)
+                    .joints()
+                    .iter()
+                    .filter(|j| j.uses(id))
+                    .map(|j| j.name.clone())
+                    .collect();
+                format!(
+                    "Delete {}? {} {} it and will be deleted with it.",
+                    Self::instance_name(cx, id),
+                    and_list(&joints),
+                    if joints.len() == 1 { "joins" } else { "join" },
+                )
+            }
+            RowTarget::Part(part) => delete_part_question(cx.view, cx.data, part),
+            RowTarget::Joint(_) => return None,
+        };
+        let body = iced::widget::column![
+            iced::widget::text(question).size(icara::theme::TEXT_BODY),
+            icara::dialog_footer(
+                ("Cancel", Some(Message::Row(RowMessage::CancelDelete))),
+                ("Delete", Some(Message::Row(RowMessage::ConfirmDelete))),
+            ),
+        ]
+        .spacing(12);
+        Some(iced::widget::opaque(
+            iced::widget::container(
+                icara::panel("Delete", body)
+                    .style(icara::theme::panel_translucent_style)
+                    .width(420),
+            )
+            .center(iced::Length::Fill),
+        ))
+    }
+
+    /// Row actions of the Parts and Joints panels.
+    pub(crate) fn update_rows(
+        &mut self,
+        cx: &mut Cx<'_>,
+        message: RowMessage,
+    ) -> iced::Task<Message> {
+        // The pointer leaves a Joints row on its way into the row's menu.
+        if !matches!(message, RowMessage::HoverJoint(_)) {
+            self.menu = None;
+        }
+        let editable = Self::draft(&cx.read()).is_none();
+        match message {
+            RowMessage::Select(id) => {
+                self.selected_joint = None;
+                Self::select_instance(&cx.read(), Some(id));
+            }
+            RowMessage::Open(id) => {
+                if let Some(source) = Self::assembly(&cx.read()).instance(id).map(|i| i.source) {
+                    if let Some(document) = cx.view.owner_of(source) {
+                        cx.request(workspace::Request::OpenTab {
+                            document,
+                            data: source,
+                        });
+                    }
+                }
+            }
+            RowMessage::Move(id) if editable => self.move_instance(cx, id),
+            RowMessage::ToggleGround(id) if editable => self.toggle_ground(cx, id),
+            RowMessage::ToggleHidden(id) => Self::toggle_hidden(cx, id),
+            RowMessage::Delete(id) if editable => {
+                if Self::assembly(&cx.read())
+                    .joints()
+                    .iter()
+                    .any(|j| j.uses(id))
+                {
+                    self.confirm_delete = Some(RowTarget::Instance(id));
+                } else {
+                    Self::commit_tx(cx, AssemblyTransaction::RemoveInstance(id));
+                }
+            }
+            RowMessage::OwnDocument(id) if editable => {
+                if let Some(source) = Self::assembly(&cx.read()).instance(id).map(|i| i.source) {
+                    Self::move_to_own_document(cx, source);
+                }
+            }
+            RowMessage::ConfirmDelete => match self.confirm_delete.take() {
+                Some(RowTarget::Instance(id)) => {
+                    Self::commit_tx(cx, AssemblyTransaction::RemoveInstance(id));
+                }
+                Some(RowTarget::Part(part)) => Self::delete_part(cx, part),
+                Some(RowTarget::Joint(_)) | None => {}
+            },
+            RowMessage::Place(part) if editable => self.insert(cx, part),
+            RowMessage::OpenPart(part) => cx.request(workspace::Request::OpenTab {
+                document: cx.document,
+                data: part,
+            }),
+            RowMessage::PartOwnDocument(part) if editable => Self::move_to_own_document(cx, part),
+            RowMessage::DeletePart(part) if editable => {
+                self.confirm_delete = Some(RowTarget::Part(part));
+            }
+            RowMessage::CancelDelete => self.confirm_delete = None,
+            RowMessage::EditJoint(id) => self.edit_joint(cx, id),
+            RowMessage::SelectJoint(id) => {
+                self.hovered_joint = Some(id);
+                self.selected_joint = Some(id);
+                Self::select_instance(&cx.read(), None);
+            }
+            RowMessage::EndJointSelection => self.selected_joint = None,
+            RowMessage::DeleteJoint(id) if editable => {
+                if self.selected_joint == Some(id) {
+                    self.selected_joint = None;
+                }
+                Self::commit_tx(cx, AssemblyTransaction::RemoveJoint(id));
+            }
+            RowMessage::HoverJoint(id) => self.hovered_joint = id,
+            RowMessage::StartRename(target) if editable => {
+                let text = match target {
+                    RowTarget::Instance(id) => Self::instance_name(&cx.read(), id),
+                    RowTarget::Joint(id) => Self::assembly(&cx.read())
+                        .joint(id)
+                        .map_or_default(|j| j.name.clone()),
+                    RowTarget::Part(part) => Self::source_name(&cx.read(), part),
+                };
+                self.renaming = Some((target, text));
+                return icara::system_keyboard::focus(RENAME_FIELD)
+                    .chain(iced::widget::operation::select_all(RENAME_FIELD));
+            }
+            RowMessage::RenameInput(text) => {
+                if let Some((_, renaming)) = &mut self.renaming {
+                    *renaming = text;
+                }
+            }
+            RowMessage::CommitRename => self.commit_rename(cx),
+            RowMessage::Move(_)
+            | RowMessage::ToggleGround(_)
+            | RowMessage::Delete(_)
+            | RowMessage::OwnDocument(_)
+            | RowMessage::Place(_)
+            | RowMessage::PartOwnDocument(_)
+            | RowMessage::DeletePart(_)
+            | RowMessage::DeleteJoint(_)
+            | RowMessage::StartRename(_) => {}
+        }
+        iced::Task::none()
+    }
+
+    /// Commits the inline rename. Empty and unchanged names revert.
+    fn commit_rename(&mut self, cx: &mut Cx<'_>) {
+        let Some((target, text)) = self.renaming.take() else {
+            return;
+        };
+        let name = text.trim().to_string();
+        if name.is_empty() {
+            return;
+        }
+        let tx = match target {
+            RowTarget::Instance(id) if Self::instance_name(&cx.read(), id) != name => {
+                AssemblyTransaction::EditInstance {
+                    id,
+                    change: InstanceChange::Rename(name),
+                }
+            }
+            RowTarget::Joint(id)
+                if Self::assembly(&cx.read())
+                    .joint(id)
+                    .is_some_and(|j| j.name != name) =>
+            {
+                AssemblyTransaction::EditJoint {
+                    id,
+                    change: JointChange::Rename(name),
+                }
+            }
+            RowTarget::Part(data) if Self::source_name(&cx.read(), data) != name => {
+                AssemblyTransaction::RenameInlinePart { data, name }
+            }
+            _ => return,
+        };
+        Self::commit_tx(cx, tx);
+    }
+
+    /// Grounds or ungrounds `id` as one undo step, grounding it where it shows.
+    pub(crate) fn toggle_ground(&self, cx: &mut Cx<'_>, id: Uuid) {
+        Self::cancel_part_drag(cx);
+        let Some(built) = self.built(&cx.read()) else {
+            return;
+        };
+        let txs = Self::assembly(&cx.read()).toggle_ground(id, &built);
+        if txs.is_empty() {
+            return;
+        }
+        Self::commit(cx, |data, cb| {
+            for tx in txs {
+                data.apply_persistent(tx, cb);
+            }
+        });
+    }
+
+    /// Why Move can't place `id`, `None` while it is free to move.
+    pub(crate) fn move_blocker(&self, cx: &ViewCx<'_>, id: Uuid) -> Option<String> {
+        let built = self.built(cx)?;
+        if built.freedom(id) == (Freedom::Free { root: id }) {
+            return None;
+        }
+        if let Some((_, error)) = built.instance_errors.iter().find(|(i, _)| *i == id) {
+            return Some(match error {
+                SourceError::Empty => "The part has no design yet".into(),
+                error => error.to_string(),
+            });
+        }
+        let assembly = Self::assembly(cx);
+        if assembly.instance(id).is_some_and(|i| i.grounded) {
+            return Some("Grounded, unground it first".into());
+        }
+        let joint = self
+            .holding_joint(cx, id)
+            .and_then(|joint| assembly.joint(joint));
+        Some(joint.map_or_else(
+            || "Held by its joints".into(),
+            |joint| format!("Placed by {}", joint.name),
+        ))
+    }
+
+    /// The joint that places `id`, else one that uses it.
+    pub(crate) fn holding_joint(&self, cx: &ViewCx<'_>, id: Uuid) -> Option<Uuid> {
+        let built = self.built(cx)?;
+        let assembly = Self::assembly(cx);
+        built
+            .joint_moves
+            .iter()
+            .find(|(_, moved)| *moved == Some(id))
+            .map(|(joint, _)| *joint)
+            .filter(|joint| assembly.joint(*joint).is_some())
+            .or_else(|| assembly.joints().iter().find(|j| j.uses(id)).map(|j| j.id))
+    }
+
+    /// Opens the Move dialog of `id`'s placement, else says what holds it.
+    pub(crate) fn move_instance(&mut self, cx: &mut Cx<'_>, id: Uuid) {
+        if Self::draft(&cx.read()).is_some() {
+            return;
+        }
+        if let Some(reason) = self.move_blocker(&cx.read(), id) {
+            cx.request(workspace::Request::Notice(reason));
+            return;
+        }
+        let Some(instance) = Self::assembly(&cx.read()).instance(id).cloned() else {
+            return;
+        };
+        self.picker = None;
+        self.close_analysis(&cx.read());
+        self.open_draft(cx, DraftItem::Instance(instance), false);
+    }
+}
+
+fn with_tip(row: icara::TreeRow<'_, Message>, tip: Option<String>) -> iced::Element<'_, Message> {
+    match tip {
+        Some(tip) => icara::tooltip(row, tip),
+        None => row.into(),
+    }
+}

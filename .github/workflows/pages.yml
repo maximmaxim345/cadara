@@ -1,0 +1,137 @@
+name: Deploy Web App
+
+on:
+  workflow_run:
+    workflows: [Build and Test]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  tip:
+    name: Check that the commit is the tip of main
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push')
+    runs-on: ubuntu-latest
+    outputs:
+      current: ${{ steps.tip.outputs.current }}
+    steps:
+      - name: Compare with the tip of main
+        id: tip
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          tip=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+          if [ -z "$HEAD_SHA" ] || [ "$HEAD_SHA" = "$tip" ]; then
+            echo "current=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::$HEAD_SHA is no longer the tip of main ($tip), so it deploys nothing."
+          fi
+
+  build:
+    name: Build the web app
+    needs: tip
+    if: needs.tip.outputs.current == 'true'
+    runs-on: ubuntu-latest
+    env:
+      CC_wasm32_unknown_unknown: clang-22
+      CXX_wasm32_unknown_unknown: clang++-22
+      AR_wasm32_unknown_unknown: llvm-ar-22
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+      - name: Install cargo-make and wasm-pack
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-make,wasm-pack
+      - name: Name the OpenCASCADE build
+        id: occt
+        run: |
+          name=$(ci/occt-key.sh wasm32-unknown-unknown)
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+      - name: Cache Cargo
+        uses: actions/cache@v5
+        with:
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            target/release/deps/
+            target/release/build/
+            target/release/.fingerprint/
+            target/wasm32-unknown-unknown/release/deps/
+            target/wasm32-unknown-unknown/release/build/
+            target/wasm32-unknown-unknown/release/.fingerprint/
+          key: cargo-pages-v1-${{ runner.os }}-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: |
+            cargo-pages-v1-${{ runner.os }}-
+      - name: Restore OpenCASCADE
+        id: occt-cache
+        uses: actions/cache/restore@v5
+        with:
+          path: |
+            target/opencascade-sys/
+          key: occt-src-${{ runner.os }}-clang22-release-${{ steps.occt.outputs.name }}
+      - name: Install LLVM 22
+        run: |
+          wget https://apt.llvm.org/llvm.sh
+          chmod +x llvm.sh
+          sudo ./llvm.sh 22 all
+      - name: Build the web app
+        run: cargo make build-wasm-release
+      - name: Check for a finished OpenCASCADE build
+        id: occt-built
+        if: always()
+        run: if ls target/opencascade-sys/build-*/.built > /dev/null 2>&1; then echo built=true >> "$GITHUB_OUTPUT"; fi
+      - name: Save OpenCASCADE
+        if: always() && steps.occt-built.outputs.built == 'true' && steps.occt-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: |
+            target/opencascade-sys/
+          key: occt-src-${{ runner.os }}-clang22-release-${{ steps.occt.outputs.name }}
+      - name: Assemble the site
+        run: |
+          mkdir _site
+          cp crates/cadara/index.html crates/cadara/env.js _site/
+          mkdir _site/pkg
+          cp crates/cadara/pkg/cadara_lib.js crates/cadara/pkg/cadara_lib_bg.wasm _site/pkg/
+      - name: Upload the site
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+      - name: Prune the cargo cache
+        run: ci/prune-target.sh
+
+  deploy:
+    name: Deploy to GitHub Pages
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy
+        id: deployment
+        uses: actions/deploy-pages@v5

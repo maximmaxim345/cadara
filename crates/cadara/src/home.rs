@@ -1,0 +1,1843 @@
+//! The Projects tab: home with recent projects and collections,
+//! collection pages, and project pages, per
+//! `docs/mockups/projects.png`, `collection.png` and `project.png`.
+
+use crate::explorer::Item;
+use crate::layout::{Page, SizeClass};
+use crate::ui::library::{self, Collection, CollectionIcon, ProjectCard};
+use crate::{ui, App, Message};
+use std::path::{Path, PathBuf};
+
+/// Which top-level tab is showing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ActiveTab {
+    /// The modeling workspace of the opened document.
+    #[default]
+    Document,
+    /// The projects browser.
+    Projects,
+}
+
+/// Page shown inside the Projects tab.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum HomeView {
+    /// Recent projects and collections.
+    #[default]
+    Overview,
+    /// Projects of one collection.
+    Collection(String),
+    /// Documents of a project, optionally inside one of its folders.
+    Project {
+        path: PathBuf,
+        folder: Option<project::Path>,
+    },
+}
+
+impl HomeView {
+    /// Project folder this page shows.
+    pub fn project_path(&self) -> Option<&Path> {
+        match self {
+            Self::Project { path, .. } => Some(path),
+            _ => None,
+        }
+    }
+}
+
+/// A name being typed in place.
+#[derive(Debug, Clone)]
+pub enum Draft {
+    NewCollection(String),
+    NewProject {
+        collection: String,
+        name: String,
+    },
+    NewFolder {
+        parent: project::FolderPath,
+        name: String,
+    },
+    Rename {
+        item: Item,
+        name: String,
+    },
+    RenameProject {
+        path: PathBuf,
+        name: String,
+    },
+    RenameCollection {
+        from: String,
+        name: String,
+    },
+}
+
+impl Draft {
+    const fn name_mut(&mut self) -> &mut String {
+        match self {
+            Self::NewCollection(name)
+            | Self::NewProject { name, .. }
+            | Self::NewFolder { name, .. }
+            | Self::Rename { name, .. }
+            | Self::RenameProject { name, .. }
+            | Self::RenameCollection { name, .. } => name,
+        }
+    }
+
+    /// Whether a press outside the field creates the item, else it drops the draft.
+    fn usable(&self) -> bool {
+        match self {
+            Self::NewCollection(name)
+            | Self::NewProject { name, .. }
+            | Self::RenameCollection { name, .. } => library::valid_name(name.trim()),
+            Self::NewFolder { name, .. }
+            | Self::Rename { name, .. }
+            | Self::RenameProject { name, .. } => !name.trim().is_empty(),
+        }
+    }
+}
+
+/// What a context menu acts on.
+#[derive(Debug, Clone)]
+pub enum MenuTarget {
+    Item(Item),
+    /// Empty space of the project page.
+    Page,
+    Project(PathBuf),
+    Collection(String),
+    /// The kinds `+ New document` creates in this folder.
+    NewDocument(project::FolderPath),
+}
+
+/// An open context menu.
+#[derive(Debug, Clone)]
+pub struct Menu {
+    pub position: iced::Point,
+    pub target: MenuTarget,
+    pub submenu: Option<usize>,
+    /// When the open submenu closes, delayed so a diagonal path into it keeps it open.
+    pub submenu_closes: Option<iced::time::Instant>,
+}
+
+/// How long an open submenu waits before closing, as on Windows.
+const SUBMENU_CLOSE_DELAY: iced::time::Duration = iced::time::Duration::from_millis(400);
+
+/// A press on a project card that becomes a drag once the cursor travels.
+#[derive(Debug, Clone)]
+pub struct ProjectDrag {
+    pub path: PathBuf,
+    pub from: iced::Point,
+    pub moved: bool,
+    /// Collection card under the cursor.
+    pub over: Option<String>,
+    /// A finger's long press picked the card up, so its menu closes once it moves.
+    pub touch: bool,
+}
+
+/// State of the Projects tab besides the page itself.
+#[derive(Debug, Default)]
+pub struct HomeState {
+    /// Pages visited, for back and forward.
+    pub history: Vec<HomeView>,
+    /// Index of the current page in `history`.
+    position: usize,
+    /// Contents of the page's filter field.
+    pub filter: String,
+    pub draft: Option<Draft>,
+    pub menu: Option<Menu>,
+    /// Item waiting for its delete confirmation.
+    pub confirm_delete: Option<Item>,
+    /// Project waiting for its delete confirmation.
+    pub confirm_delete_project: Option<PathBuf>,
+    /// Collection waiting for its delete confirmation.
+    pub confirm_delete_collection: Option<String>,
+    pub selected: Option<Item>,
+    /// Expanded folders per project.
+    pub expanded: std::collections::BTreeSet<(PathBuf, project::Path)>,
+    /// Assemblies per project whose inline parts show under them.
+    pub open_assemblies: std::collections::BTreeSet<(PathBuf, project::DocumentId)>,
+    /// Cursor position over the Projects tab, where context menus open.
+    pub cursor: iced::Point,
+    pub search: crate::search::HeaderSearch,
+    /// The recent documents dropdown is open.
+    pub recent_open: bool,
+    /// The search field shows above the floating buttons on Phone.
+    pub search_open: bool,
+    pub drag: Option<crate::explorer::ItemDrag>,
+    /// Project card under the cursor, where a press starts a [`ProjectDrag`].
+    pub hovered_project: Option<PathBuf>,
+    pub project_drag: Option<ProjectDrag>,
+    /// Size of the window, for keeping context menus inside it.
+    pub window: iced::Size,
+}
+
+/// Interactions of the Projects tab.
+#[derive(Debug, Clone)]
+pub enum HomeMessage {
+    Show,
+    Back,
+    Forward,
+    Navigate(HomeView),
+    OpenProject(PathBuf),
+    Filter(String),
+    StartNewCollection,
+    StartNewProject(String),
+    /// Creates `New project` in the collection right away.
+    #[cfg_attr(not(debug_driver), allow(dead_code))]
+    CreateProject(String),
+    DraftInput(String),
+    SubmitDraft,
+    CancelDraft,
+    /// A press outside the name field: creates the item when the name can name it.
+    LeaveDraft,
+    CursorMoved(iced::Point),
+    Resized(iced::Size),
+    OpenMenu(MenuTarget),
+    /// Opens the menu with its top left corner at the point.
+    OpenMenuAt(MenuTarget, iced::Point),
+    HoverMenu(Option<usize>),
+    DismissMenu,
+    StartRenameProject(PathBuf),
+    MoveToCollection(PathBuf, String),
+    ForgetRecent(PathBuf),
+    AskDeleteProject(PathBuf),
+    CancelDeleteProject,
+    DeleteProject,
+    StartRenameCollection(String),
+    AskDeleteCollection(String),
+    CancelDeleteCollection,
+    DeleteCollection,
+    Explorer(crate::explorer::ExplorerMessage),
+    Search(crate::search::SearchMessage),
+    ToggleRecent,
+    /// Shows or hides the search field of Phone.
+    ToggleSearch,
+    /// A drag entered an explorer row that drops into the folder.
+    DragEnter(Item, project::FolderPath),
+    DragExit(Item),
+    DragOverPage(bool),
+    /// A dragged row entered or left the free view of the document on screen.
+    DragOverView(bool),
+    DragRelease,
+    /// The platform took away the finger of a drag.
+    DragCancel,
+    /// A finger's long press on a row or card: opens its menu and picks it up to move.
+    LongPress(MenuTarget),
+    /// The left mouse button went down.
+    Press,
+    /// The cursor entered or left a project card.
+    HoverProject(PathBuf, bool),
+    /// A dragged project entered or left a collection card.
+    DragOverCollection(String, bool),
+    OpenDocument(PathBuf, project::DocumentId),
+    /// Opens a data of a document, such as an inline part.
+    OpenData(PathBuf, project::DocumentId, project::DataId),
+    Key(Key),
+    Escape,
+}
+
+/// Keys the Projects tab reacts to when no field takes them.
+#[derive(Debug, Clone, Copy)]
+pub enum Key {
+    Enter,
+    Rename,
+    Delete,
+}
+
+/// Height of the navigation header of the Projects tab.
+pub const HEADER_HEIGHT: f32 = 64.0;
+/// Padding of the navigation header, sideways as width and up and down as height.
+pub const HEADER_PADDING: iced::Size = iced::Size::new(16.0, 10.0);
+/// Gap between the controls of the navigation header.
+pub const HEADER_SPACING: f32 = 10.0;
+
+/// Where dropdowns under the navigation header start, below the tab strip on Wide and Medium.
+pub fn header_bottom(page: Page) -> f32 {
+    let strip = if page.tabs() {
+        icara::tab::STRIP_TOP_PADDING + crate::tabs::STRIP_HEIGHT
+    } else {
+        0.0
+    };
+    strip + HEADER_HEIGHT - HEADER_PADDING.height
+}
+
+/// Id of the in-place name field, focused when a draft starts.
+pub const DRAFT_ID: &str = "home-draft";
+
+impl App {
+    /// Shows `view` on the Projects tab and records it in the history.
+    pub(crate) fn navigate(&mut self, view: HomeView) {
+        if self.home.history.is_empty() {
+            self.home.history.push(self.home_view.clone());
+        }
+        let history = &mut self.home.history;
+        if history.get(self.home.position) != Some(&view) {
+            history.truncate(self.home.position + 1);
+            history.push(view.clone());
+            self.home.position = history.len() - 1;
+        }
+        self.show_page(view);
+    }
+
+    fn show_page(&mut self, view: HomeView) {
+        if let HomeView::Project { path, .. } = &view {
+            if !self.ensure_open(path) {
+                return;
+            }
+        }
+        self.home_view = view;
+        self.refresh_missing_thumbnails();
+        self.home.filter.clear();
+        self.home.draft = None;
+        self.home.menu = None;
+        self.home.selected = None;
+        self.home.search = crate::search::HeaderSearch::default();
+        self.home.recent_open = false;
+        self.home.drag = None;
+        self.home.project_drag = None;
+        self.home.hovered_project = None;
+        self.active_tab = ActiveTab::Projects;
+        self.release_unused_projects();
+    }
+
+    fn step_history(&mut self, forward: bool) {
+        if self.active_tab != ActiveTab::Projects {
+            return;
+        }
+        let target = if forward {
+            self.home.position + 1
+        } else {
+            let Some(target) = self.home.position.checked_sub(1) else {
+                return;
+            };
+            target
+        };
+        if let Some(view) = self.home.history.get(target).cloned() {
+            self.home.position = target;
+            self.show_page(view);
+        }
+    }
+
+    pub(crate) fn start_draft(&mut self, draft: Draft) -> iced::Task<Message> {
+        self.home.draft = Some(draft);
+        icara::system_keyboard::focus(DRAFT_ID).chain(iced::widget::operation::select_all(DRAFT_ID))
+    }
+
+    #[allow(clippy::too_many_lines)]
+    pub(crate) fn update_home(&mut self, message: HomeMessage) -> iced::Task<Message> {
+        match message {
+            HomeMessage::Show => {
+                if self.active_tab == ActiveTab::Document {
+                    self.refresh_shown_thumbnail();
+                }
+                self.active_tab = ActiveTab::Projects;
+                self.rescan();
+            }
+            HomeMessage::Back => self.step_history(false),
+            HomeMessage::Forward => self.step_history(true),
+            HomeMessage::Navigate(view) => self.navigate(view),
+            HomeMessage::OpenProject(path) => {
+                self.home.menu = None;
+                self.open_project_file(&path);
+            }
+            HomeMessage::Filter(text) => self.home.filter = text,
+            HomeMessage::StartNewCollection => {
+                return self.start_draft(Draft::NewCollection(String::new()));
+            }
+            HomeMessage::StartNewProject(collection) => {
+                return self.start_draft(Draft::NewProject {
+                    collection,
+                    name: "New project".into(),
+                });
+            }
+            HomeMessage::CreateProject(collection) => self.new_project(&collection, "New project"),
+            HomeMessage::DraftInput(text) => {
+                if let Some(draft) = &mut self.home.draft {
+                    *draft.name_mut() = text;
+                }
+            }
+            HomeMessage::SubmitDraft => self.submit_draft(),
+            HomeMessage::CancelDraft => self.home.draft = None,
+            HomeMessage::LeaveDraft => {
+                if self.home.draft.as_ref().is_some_and(Draft::usable) {
+                    self.submit_draft();
+                } else {
+                    self.home.draft = None;
+                }
+            }
+            HomeMessage::CursorMoved(position) => {
+                self.home.cursor = position;
+                self.drag_to(position);
+                if let Some(drag) = &mut self.home.project_drag {
+                    let threshold = if drag.touch {
+                        icara::pointer::TAP_SLOP
+                    } else {
+                        crate::explorer::DRAG_THRESHOLD
+                    };
+                    if !drag.moved && drag.from.distance(position) > threshold {
+                        drag.moved = true;
+                        if drag.touch {
+                            self.home.menu = None;
+                        }
+                    }
+                }
+            }
+            HomeMessage::Resized(size) => self.home.window = size,
+            HomeMessage::OpenMenu(target) => {
+                return self.update_home(HomeMessage::OpenMenuAt(target, self.home.cursor));
+            }
+            HomeMessage::OpenMenuAt(target, position) => {
+                if let MenuTarget::Item(item) = &target {
+                    self.home.selected = Some(item.clone());
+                }
+                self.home.menu = Some(Menu {
+                    position,
+                    target,
+                    submenu: None,
+                    submenu_closes: None,
+                });
+            }
+            HomeMessage::HoverMenu(index) => {
+                if let Some(menu) = &mut self.home.menu {
+                    if index.is_none() && menu.submenu.is_some() {
+                        menu.submenu_closes.get_or_insert_with(|| {
+                            iced::time::Instant::now() + SUBMENU_CLOSE_DELAY
+                        });
+                    } else {
+                        menu.submenu = index;
+                        menu.submenu_closes = None;
+                    }
+                }
+            }
+            HomeMessage::DismissMenu => self.home.menu = None,
+            HomeMessage::StartRenameProject(path) => {
+                self.home.menu = None;
+                let name = project_name(&path);
+                return self.start_draft(Draft::RenameProject { path, name });
+            }
+            HomeMessage::MoveToCollection(path, collection) => {
+                self.home.menu = None;
+                self.move_to_collection(&path, &collection);
+            }
+            HomeMessage::ForgetRecent(path) => {
+                self.home.menu = None;
+                if let Err(e) = library::forget_opened(&library::projects_root(), &path) {
+                    self.report_file_error(format!("Updating the recents failed. {e}"));
+                }
+                self.rescan();
+            }
+            HomeMessage::AskDeleteProject(path) => {
+                self.home.menu = None;
+                self.home.confirm_delete_project = Some(path);
+            }
+            HomeMessage::CancelDeleteProject => self.home.confirm_delete_project = None,
+            HomeMessage::DeleteProject => {
+                if let Some(path) = self.home.confirm_delete_project.take() {
+                    self.delete_project(&path);
+                }
+            }
+            HomeMessage::StartRenameCollection(from) => {
+                self.home.menu = None;
+                let name = from.clone();
+                return self.start_draft(Draft::RenameCollection { from, name });
+            }
+            HomeMessage::AskDeleteCollection(name) => {
+                self.home.menu = None;
+                self.home.confirm_delete_collection = Some(name);
+            }
+            HomeMessage::CancelDeleteCollection => self.home.confirm_delete_collection = None,
+            HomeMessage::DeleteCollection => {
+                if let Some(name) = self.home.confirm_delete_collection.take() {
+                    self.delete_collection(&name);
+                }
+            }
+            HomeMessage::Explorer(message) => {
+                self.home.menu = None;
+                return self.update_explorer(message);
+            }
+            HomeMessage::Search(message) => return self.update_search(message),
+            HomeMessage::ToggleSearch => {
+                self.home.search_open = !self.home.search_open;
+                if self.home.search_open {
+                    return icara::system_keyboard::focus(crate::search::SEARCH_ID);
+                }
+                self.home.search = crate::search::HeaderSearch::default();
+            }
+            HomeMessage::ToggleRecent => {
+                self.home.recent_open = !self.home.recent_open;
+                if self.home.recent_open {
+                    let recent = self.home_listing.recent_documents.clone();
+                    self.load_thumbnails(recent.iter().map(|(_, document, _)| *document));
+                    self.load_data_thumbnails(recent.iter().filter_map(|(_, _, data)| *data));
+                }
+            }
+            HomeMessage::DragEnter(item, folder) => {
+                if let Some(drag) = &mut self.home.drag {
+                    drag.over = Some((item, folder));
+                    drag.over_since = iced::time::Instant::now();
+                }
+            }
+            HomeMessage::DragExit(item) => {
+                if let Some(drag) = &mut self.home.drag {
+                    if drag.over.as_ref().is_some_and(|(over, _)| *over == item) {
+                        drag.over = None;
+                    }
+                }
+            }
+            HomeMessage::DragOverPage(over) => {
+                if let Some(drag) = &mut self.home.drag {
+                    drag.over_page = over;
+                }
+            }
+            HomeMessage::DragOverView(over) => {
+                if let Some(drag) = &mut self.home.drag {
+                    drag.over_view = over;
+                }
+            }
+            HomeMessage::DragRelease => {
+                let placed = self.drop_on_assembly();
+                if placed.is_none() {
+                    self.drop_item();
+                }
+                self.drop_project();
+                return placed.unwrap_or_else(iced::Task::none);
+            }
+            HomeMessage::DragCancel => {
+                self.home.drag = None;
+                self.home.project_drag = None;
+            }
+            HomeMessage::LongPress(target) => {
+                let from = self.home.cursor;
+                match &target {
+                    MenuTarget::Item(item) => self.pick_up(item.clone(), from),
+                    MenuTarget::Project(path) => {
+                        self.home.project_drag = Some(ProjectDrag {
+                            path: path.clone(),
+                            from,
+                            moved: false,
+                            over: None,
+                            touch: true,
+                        });
+                    }
+                    MenuTarget::Page | MenuTarget::Collection(_) | MenuTarget::NewDocument(_) => {}
+                }
+                return self.update_home(HomeMessage::OpenMenuAt(target, from));
+            }
+            HomeMessage::Press => {
+                let on_cards = self.active_tab == ActiveTab::Projects
+                    && !matches!(self.home_view, HomeView::Project { .. });
+                let renaming = |p: &PathBuf| matches!(&self.home.draft, Some(Draft::RenameProject { path, .. }) if path == p);
+                self.home.project_drag = self
+                    .home
+                    .hovered_project
+                    .clone()
+                    .filter(|p| on_cards && !renaming(p))
+                    .map(|path| ProjectDrag {
+                        path,
+                        from: self.home.cursor,
+                        moved: false,
+                        over: None,
+                        touch: false,
+                    });
+            }
+            HomeMessage::HoverProject(path, entered) => {
+                if entered {
+                    self.home.hovered_project = Some(path);
+                } else if self.home.hovered_project.as_ref() == Some(&path) {
+                    self.home.hovered_project = None;
+                }
+            }
+            HomeMessage::DragOverCollection(name, entered) => {
+                if let Some(drag) = &mut self.home.project_drag {
+                    if entered {
+                        drag.over = Some(name);
+                    } else if drag.over.as_ref() == Some(&name) {
+                        drag.over = None;
+                    }
+                }
+            }
+            HomeMessage::OpenDocument(path, document) => {
+                self.home.recent_open = false;
+                self.open_tab(&path, document);
+            }
+            HomeMessage::OpenData(path, document, data) => self.open_data(&path, document, data),
+            HomeMessage::Key(key) => return self.home_key(key),
+            HomeMessage::Escape => self.home_escape(),
+        }
+        iced::Task::none()
+    }
+
+    /// Closes a submenu whose close delay ran out.
+    pub(crate) fn close_stale_submenu(&mut self) {
+        if let Some(menu) = &mut self.home.menu {
+            if menu
+                .submenu_closes
+                .is_some_and(|at| iced::time::Instant::now() >= at)
+            {
+                menu.submenu = None;
+                menu.submenu_closes = None;
+            }
+        }
+    }
+
+    /// Esc closes the menu, recents, search results, dialog or name field, else clears the filter.
+    fn home_escape(&mut self) {
+        if self.active_tab == ActiveTab::Projects && std::mem::take(&mut self.tab_strip.switcher) {
+            return;
+        }
+        if self.active_tab == ActiveTab::Projects && self.page().dims() {
+            self.panels_shown = false;
+            return;
+        }
+        if self.active_tab == ActiveTab::Projects
+            && self.home.drag.take().is_none_or(|d| !d.moved)
+            && self.home.project_drag.take().is_none_or(|d| !d.moved)
+            && self.home.menu.take().is_none()
+            && !std::mem::take(&mut self.home.recent_open)
+            && !self.escape_search()
+            && self.home.confirm_delete.take().is_none()
+            && self.home.confirm_delete_project.take().is_none()
+            && self.home.confirm_delete_collection.take().is_none()
+            && self.home.draft.take().is_none()
+        {
+            self.home.filter.clear();
+        }
+    }
+
+    fn home_key(&mut self, key: Key) -> iced::Task<Message> {
+        use crate::explorer::ExplorerMessage as E;
+
+        if self.active_tab != ActiveTab::Projects {
+            return iced::Task::none();
+        }
+        if let (
+            Key::Enter,
+            Some(Menu {
+                target: MenuTarget::NewDocument(folder),
+                ..
+            }),
+        ) = (key, &self.home.menu)
+        {
+            let folder = folder.clone();
+            return self.update_home(HomeMessage::Explorer(E::NewDocument(
+                folder,
+                crate::workspaces::Kind::Part,
+            )));
+        }
+        if self.home.draft.is_some() || self.home.menu.is_some() {
+            return iced::Task::none();
+        }
+        let Some(item) = self.home.selected.clone() else {
+            return iced::Task::none();
+        };
+        self.update_explorer(match key {
+            Key::Enter => E::Activate(item),
+            Key::Rename => E::StartRename(item),
+            Key::Delete => E::AskDelete(item),
+        })
+    }
+
+    fn submit_draft(&mut self) {
+        let Some(draft) = self.home.draft.take() else {
+            return;
+        };
+        let root = library::projects_root();
+        match draft {
+            Draft::NewCollection(name) => match library::create_collection(&root, &name) {
+                Ok(()) => {
+                    self.rescan();
+                    self.navigate(HomeView::Collection(name.trim().to_string()));
+                }
+                Err(e) => self.report_file_error(format!("Creating the collection failed. {e}")),
+            },
+            Draft::NewProject { collection, name } => {
+                let name = name.trim();
+                if !name.is_empty() {
+                    self.new_project(&collection, name);
+                }
+            }
+            Draft::RenameProject { path, name } => self.rename_project(&path, name.trim()),
+            Draft::RenameCollection { from, name } => self.rename_collection(&from, name.trim()),
+            Draft::NewFolder { parent, name } => self.create_folder(&parent, name.trim()),
+            Draft::Rename { item, name } => self.rename_item(&item, name.trim()),
+        }
+    }
+
+    /// Creates an empty project in the collection and shows its page.
+    fn new_project(&mut self, collection: &str, name: &str) {
+        if !library::valid_name(name) {
+            self.report_file_error(
+                "Project names can't be empty, start with a dot or contain slashes.".to_string(),
+            );
+            return;
+        }
+        let root = library::projects_root();
+        let dir = library::collection_dir(&root, collection);
+        let path = library::free_project_path(&dir, name);
+        let written = ui::files::create_project_folder(&path, &project::Project::new(), &self.reg);
+        if let Err(e) = written {
+            log::error!("saving new project failed: {e}");
+            self.report_file_error(format!("Creating the project failed. {e}"));
+            return;
+        }
+        self.open_project_file(&path);
+    }
+
+    /// Renames a project folder, moving open tabs and recents along.
+    fn rename_project(&mut self, from: &Path, name: &str) {
+        if !library::valid_name(name) {
+            self.report_file_error(
+                "Project names can't be empty, start with a dot or contain slashes.".to_string(),
+            );
+            return;
+        }
+        let Some(dir) = from.parent() else {
+            return;
+        };
+        let to = dir.join(name);
+        if to == from {
+            return;
+        }
+        // A case-only rename finds the project itself on case-insensitive file systems, listed in its old spelling.
+        let case_only =
+            to.to_string_lossy().to_lowercase() == from.to_string_lossy().to_lowercase();
+        let spelled_exactly = ui::storage::list(dir)
+            .is_ok_and(|entries| entries.iter().any(|entry| entry.path == to));
+        if ui::storage::exists(&to) && (!case_only || spelled_exactly) {
+            self.report_file_error(format!("A project named {name} already exists here."));
+            return;
+        }
+        if self.flush_autosave().is_err() {
+            return;
+        }
+        if let Err(e) = ui::storage::rename(from, &to) {
+            self.report_file_error(format!("Renaming the project failed: {e}."));
+            return;
+        }
+        let _ = library::rename_opened(&library::projects_root(), from, &to);
+        self.follow_project_move(from, &to);
+    }
+
+    /// Moves a project folder to the Trash, or removes it where there is none, then closes its tabs and drops it from the recents and the page history.
+    fn delete_project(&mut self, path: &Path) {
+        if let Err(e) = ui::storage::discard_dir(path) {
+            self.report_file_error(format!("Deleting the project failed: {e}."));
+            return;
+        }
+        self.drop_deleted_project(path);
+        self.home.hovered_project = None;
+        self.forget_project_pages(path);
+        let root = library::projects_root();
+        let documents: Vec<project::DocumentId> = self
+            .home_listing
+            .project(path)
+            .map_or_default(|p| p.documents.iter().map(|d| d.id).collect());
+        let forgotten = library::forget_opened(&root, path)
+            .and_then(|()| library::forget_documents(&root, path, &documents));
+        if let Err(e) = forgotten {
+            self.report_file_error(format!("Updating the recents failed. {e}"));
+        }
+        self.rescan();
+    }
+
+    /// Drops the pages of the project at `path` from the back and forward history.
+    fn forget_project_pages(&mut self, path: &Path) {
+        self.forget_pages(|view| matches!(view, HomeView::Project { path: p, .. } if p == path));
+    }
+
+    /// Drops the `gone` pages from the back and forward history, leaving a shown one for the page before it.
+    fn forget_pages(&mut self, gone: impl Fn(&HomeView) -> bool) {
+        let position = self.home.position;
+        let mut kept: Vec<HomeView> = Vec::new();
+        for (index, view) in std::mem::take(&mut self.home.history)
+            .into_iter()
+            .enumerate()
+        {
+            if !gone(&view) && kept.last() != Some(&view) {
+                kept.push(view);
+            }
+            if index == position {
+                self.home.position = kept.len().saturating_sub(1);
+            }
+        }
+        self.home.history = kept;
+        if gone(&self.home_view) {
+            let shown = self.home.history.get(self.home.position).cloned();
+            self.show_page(shown.unwrap_or_default());
+        }
+    }
+
+    /// The Delete confirm of a project, naming how many documents go with it.
+    fn delete_project_dialog(&self) -> Option<iced::Element<'_, Message>> {
+        let path = self.home.confirm_delete_project.as_ref()?;
+        let name = project_name(path);
+        let documents = self
+            .home_listing
+            .project(path)
+            .map_or(0, |p| p.documents.len());
+        let question = match documents {
+            0 => format!("Delete the project {name}?"),
+            1 => format!("Delete the project {name} and the document inside it?"),
+            n => format!("Delete the project {name} and the {n} documents inside it?"),
+        };
+        let consequence = if cfg!(target_arch = "wasm32") {
+            "This can't be undone."
+        } else {
+            "It moves to the Trash."
+        };
+        let question = format!("{question} {consequence}");
+        Some(crate::explorer::delete_confirm(
+            question,
+            Message::Home(HomeMessage::CancelDeleteProject),
+            Message::Home(HomeMessage::DeleteProject),
+        ))
+    }
+
+    /// Projects of the collection `name`.
+    fn collection_projects(&self, name: &str) -> Vec<PathBuf> {
+        self.home_listing
+            .projects
+            .iter()
+            .filter(|p| p.collection == name)
+            .map(|p| p.path.clone())
+            .collect()
+    }
+
+    /// Renames a collection folder, moving open tabs, recents and pages of its projects along.
+    fn rename_collection(&mut self, from: &str, name: &str) {
+        if name == from || self.flush_autosave().is_err() {
+            return;
+        }
+        let root = library::projects_root();
+        if let Err(e) = library::rename_collection(&root, from, name) {
+            self.report_file_error(format!("Renaming the collection failed. {e}"));
+            return;
+        }
+        for path in self.collection_projects(from) {
+            let to = root.join(name).join(project_name(&path));
+            self.follow_project_paths(&path, &to);
+        }
+        let views = self
+            .home
+            .history
+            .iter_mut()
+            .chain(std::iter::once(&mut self.home_view));
+        for view in views {
+            if matches!(view, HomeView::Collection(shown) if shown == from) {
+                *view = HomeView::Collection(name.to_string());
+            }
+        }
+        self.rescan();
+    }
+
+    /// Moves a collection folder with its projects to the Trash, or removes it where there is none, closing the tabs of its projects.
+    fn delete_collection(&mut self, name: &str) {
+        let projects = self.collection_projects(name);
+        if let Err(e) = library::delete_collection(&library::projects_root(), name) {
+            self.report_file_error(format!("Deleting the collection failed. {e}"));
+            return;
+        }
+        for path in &projects {
+            self.drop_deleted_project(path);
+        }
+        self.home.hovered_project = None;
+        self.forget_pages(|view| match view {
+            HomeView::Collection(shown) => shown == name,
+            HomeView::Project { path, .. } => projects.contains(path),
+            HomeView::Overview => false,
+        });
+        self.rescan();
+    }
+
+    /// The Delete confirm of a collection, naming how many projects go with it.
+    fn delete_collection_dialog(&self) -> Option<iced::Element<'_, Message>> {
+        let name = self.home.confirm_delete_collection.as_ref()?;
+        let projects = self.collection_projects(name).len();
+        let question = match projects {
+            0 => format!("Delete the collection {name}?"),
+            1 => format!("Delete the collection {name} and the project inside it?"),
+            n => format!("Delete the collection {name} and the {n} projects inside it?"),
+        };
+        let consequence = match (cfg!(target_arch = "wasm32"), projects) {
+            (true, _) => "This can't be undone.",
+            (false, 0) => "It moves to the Trash.",
+            (false, _) => "The collection and its projects move to the Trash.",
+        };
+        Some(crate::explorer::delete_confirm(
+            format!("{question} {consequence}"),
+            Message::Home(HomeMessage::CancelDeleteCollection),
+            Message::Home(HomeMessage::DeleteCollection),
+        ))
+    }
+
+    /// Collection a dragged project would move into, never the one it is in.
+    fn collection_drop_target(&self) -> Option<&str> {
+        let drag = self.home.project_drag.as_ref().filter(|d| d.moved)?;
+        let over = drag.over.as_deref()?;
+        let current = self.home_listing.project(&drag.path)?;
+        (current.collection != over).then_some(over)
+    }
+
+    /// Moves a dragged project into the collection under the cursor.
+    fn drop_project(&mut self) {
+        let target = self.collection_drop_target().map(str::to_string);
+        if let (Some(drag), Some(collection)) = (self.home.project_drag.take(), target) {
+            self.move_to_collection(&drag.path, &collection);
+        }
+    }
+
+    fn move_to_collection(&mut self, from: &Path, collection: &str) {
+        if self.flush_autosave().is_err() {
+            return;
+        }
+        match library::move_project(&library::projects_root(), from, collection) {
+            Ok(to) => self.follow_project_move(from, &to),
+            Err(e) => self.report_file_error(format!("Moving the project failed. {e}")),
+        }
+    }
+
+    /// Moves open tabs, autosaves and pages of the project at `from` along to `to`.
+    fn follow_project_move(&mut self, from: &Path, to: &Path) {
+        self.follow_project_paths(from, to);
+        self.rescan();
+    }
+
+    fn follow_project_paths(&mut self, from: &Path, to: &Path) {
+        let to = to.to_path_buf();
+        self.home.hovered_project = None;
+        if self.project_path() == Some(from) {
+            self.autosave = Some(ui::files::Autosave::new(to.clone(), &self.project));
+        }
+        for open in &mut self.open_projects {
+            if open.autosave.path() == from {
+                open.autosave = ui::files::Autosave::new(to.clone(), &open.project);
+            }
+        }
+        for tab in &mut self.tabs {
+            if tab.path == from {
+                tab.path.clone_from(&to);
+            }
+        }
+        self.part_session.preview_guards.rename(from, &to);
+        self.home.expanded = std::mem::take(&mut self.home.expanded)
+            .into_iter()
+            .map(|(path, folder)| (if path == from { to.clone() } else { path }, folder))
+            .collect();
+        let views = self
+            .home
+            .history
+            .iter_mut()
+            .chain(std::iter::once(&mut self.home_view));
+        for view in views {
+            if let HomeView::Project { path, .. } = view {
+                if path == from {
+                    path.clone_from(&to);
+                }
+            }
+        }
+    }
+
+    /// The Projects tab: tab strip, navigation header, and the page.
+    pub(crate) fn home_page(&self) -> iced::Element<'_, Message> {
+        use iced::widget::{column, row};
+
+        let page = self.page();
+        let phone = page.class == SizeClass::Phone;
+        let (side, body): (
+            Option<iced::Element<'_, Message>>,
+            iced::Element<'_, Message>,
+        ) = match &self.home_view {
+            HomeView::Overview => (None, self.overview()),
+            HomeView::Collection(name) => {
+                let (side, body) = self.collection_page(name);
+                (Some(side), body)
+            }
+            HomeView::Project { path, folder } => {
+                let (side, body) = self.project_page(path, folder.as_ref());
+                (Some(side), body)
+            }
+        };
+        let (side, body) = match side {
+            Some(side) if !page.small() => (None, row![side, body].spacing(28).into()),
+            side => (side, body),
+        };
+        let body = column![]
+            .push(phone.then(|| self.parent_link()).flatten())
+            .push(body)
+            .spacing(8);
+        let page_column = self.home_column(page, body.into());
+        let framed = self.in_safe_area(if page.tabs() {
+            icara::tab_strip(
+                self.tab_bar(),
+                column![icara::hairline(icara::theme::OUTLINE), page_column],
+            )
+        } else {
+            page_column.into()
+        });
+        let content = iced::widget::sensor(
+            iced::widget::mouse_area(framed)
+                .on_move(|p| Message::Home(HomeMessage::CursorMoved(p))),
+        )
+        .on_show(|size| Message::Home(HomeMessage::Resized(size)))
+        .on_resize(|size| Message::Home(HomeMessage::Resized(size)));
+        let mut layers = iced::widget::stack![content];
+        if page.small() {
+            layers = layers.push(self.in_safe_area(self.home_floating(page, side)));
+        }
+        if let Some(dropdown) = self.search_dropdown() {
+            layers = layers.push(self.in_safe_area(dropdown));
+        }
+        if let Some(dropdown) = self.recent_dropdown() {
+            layers = layers.push(self.in_safe_area(dropdown));
+        }
+        if let Some(ghost) = self.drag_ghost() {
+            layers = layers.push(ghost);
+        }
+        if let Some(drag) = self.home.project_drag.as_ref().filter(|d| d.moved) {
+            layers = layers.push(icara::explorer::drag_ghost(
+                self.home.cursor,
+                icara::Icon::Part,
+                project_name(&drag.path),
+                None,
+            ));
+        }
+        if let Some(menu) = self.home_menu() {
+            layers = layers.push(menu);
+        }
+        if let Some(dialog) = self.delete_dialog() {
+            layers = layers.push(self.in_safe_area(dialog));
+        }
+        if let Some(dialog) = self
+            .delete_project_dialog()
+            .or_else(|| self.delete_collection_dialog())
+        {
+            layers = layers.push(dialog);
+        }
+        if let Some(banner) = self.file_error_banner(None) {
+            layers = layers.push(self.in_safe_area(banner));
+        }
+        if let Some(list) = self.switcher_list(
+            crate::layout::FLOAT_MARGIN,
+            crate::layout::FLOAT_MARGIN + icara::floating::FLOATING_HEIGHT + 8.0,
+        ) {
+            layers = layers.push(self.in_safe_area(list));
+        }
+        if let Some(dialog) = self.close_tab_dialog() {
+            layers = layers.push(self.in_safe_area(dialog));
+        }
+        layers.into()
+    }
+
+    /// The navigation header, but on Phone, over the scrolling `body`.
+    fn home_column<'a>(
+        &'a self,
+        page: Page,
+        body: iced::Element<'a, Message>,
+    ) -> iced::widget::Container<'a, Message> {
+        use iced::widget::{column, container, scrollable};
+
+        let phone = page.class == SizeClass::Phone;
+        let sides = if page.small() { 16.0 } else { 32.0 };
+        container(
+            column![]
+                .push(
+                    (!phone).then(|| {
+                        column![self.home_header(), icara::hairline(icara::theme::OUTLINE)]
+                    }),
+                )
+                .push(
+                    scrollable(icara::scroll_lock(
+                        container(body)
+                            .padding(iced::Padding {
+                                top: if phone { 12.0 } else { 18.0 },
+                                left: sides,
+                                right: sides,
+                                bottom: if page.small() { 96.0 } else { 24.0 },
+                            })
+                            .width(iced::Length::Fill),
+                        self.home.drag.as_ref().is_some_and(|d| d.touch)
+                            || self.home.project_drag.as_ref().is_some_and(|d| d.touch),
+                    ))
+                    .height(iced::Length::Fill),
+                ),
+        )
+        .style(|_theme| container::Style {
+            background: Some(iced::Background::Color(icara::theme::PANEL)),
+            text_color: Some(icara::theme::INK),
+            ..container::Style::default()
+        })
+        .width(iced::Length::Fill)
+        .height(iced::Length::Fill)
+    }
+
+    /// On Phone the page above this one, heading the content in place of the breadcrumb.
+    fn parent_link(&self) -> Option<iced::Element<'_, Message>> {
+        let mut segments = self.breadcrumb();
+        segments.pop()?;
+        let (name, open) = segments.pop()?;
+        Some(icara::link_button(format!("\u{2039} {name}"), Some(open)).into())
+    }
+
+    /// The panel button, the document switcher and on Phone the search
+    /// button floating at the bottom, over the drawer of `side` while it is open.
+    fn home_floating<'a>(
+        &'a self,
+        page: Page,
+        side: Option<iced::Element<'a, Message>>,
+    ) -> iced::Element<'a, Message> {
+        use iced::widget::{column, container, row, space};
+        use iced::Length::Fill;
+
+        let phone = page.class == SizeClass::Phone;
+        let open = page.panels && side.is_some();
+        let upright_drawer = open && phone && !page.landscape;
+        let left = row![]
+            .push(side.is_some().then(|| {
+                icara::shield(icara::panel_button(
+                    page.panels,
+                    icara::PanelButton::Round,
+                    Message::TogglePanels,
+                ))
+            }))
+            .push((!upright_drawer).then(|| icara::shield(self.switcher_button(0.0))))
+            .spacing(8);
+        let search = (phone && !upright_drawer).then(|| {
+            icara::tooltip(
+                icara::shield(icara::floating_button(
+                    icara::icon(icara::Icon::Search, 20.0, icara::theme::INK),
+                    self.home.search_open,
+                    Some(Message::Home(HomeMessage::ToggleSearch)),
+                )),
+                "Search",
+            )
+        });
+        let field = (phone && self.home.search_open && !open).then(|| {
+            icara::shield(icara::system_keyboard(
+                self.search_field(Fill),
+                &self.home.search.text,
+            ))
+        });
+        let buttons: iced::Element<'a, Message> = container(
+            column![]
+                .push(field)
+                .push(row![left, space().width(Fill)].push(search))
+                .spacing(8),
+        )
+        .align_bottom(Fill)
+        .padding(crate::layout::FLOAT_MARGIN)
+        .into();
+        match side.filter(|_| open) {
+            Some(side) => {
+                let top = if phone { 0.0 } else { HEADER_HEIGHT + 1.0 };
+                crate::document_page::drawer(page, top, side, buttons)
+            }
+            None => buttons,
+        }
+    }
+
+    /// Breadcrumb segments of the current page.
+    pub(crate) fn breadcrumb(&self) -> Vec<(String, Message)> {
+        let nav = |view: HomeView| Message::Home(HomeMessage::Navigate(view));
+        let mut segments = vec![("CADara".to_string(), nav(HomeView::Overview))];
+        let collection = match &self.home_view {
+            HomeView::Overview => None,
+            HomeView::Collection(name) => Some(name.clone()),
+            HomeView::Project { path, .. } => self
+                .home_listing
+                .project(path)
+                .map(|p| p.collection.clone()),
+        };
+        if let Some(collection) = collection {
+            segments.push((collection.clone(), nav(HomeView::Collection(collection))));
+        }
+        if let HomeView::Project { path, folder } = &self.home_view {
+            segments.push((
+                project_name(path),
+                nav(HomeView::Project {
+                    path: path.clone(),
+                    folder: None,
+                }),
+            ));
+            if let Some(folder) = folder {
+                let mut current = project::FolderPath::Root;
+                for name in library::folder_names(&project::FolderPath::Path(folder.clone())) {
+                    let Ok(next) = project::Path::in_folder(&current, &name) else {
+                        break;
+                    };
+                    segments.push((
+                        name,
+                        nav(HomeView::Project {
+                            path: path.clone(),
+                            folder: Some(next.clone()),
+                        }),
+                    ));
+                    current = project::FolderPath::Path(next);
+                }
+            }
+        }
+        segments
+    }
+
+    /// Back and forward, the breadcrumb, and Import.
+    fn home_header(&self) -> iced::Element<'_, Message> {
+        use iced::widget::row;
+
+        let back = self.home.position > 0;
+        let forward = self.home.position + 1 < self.home.history.len();
+        let mut segments = self.breadcrumb();
+        let (_, home) = segments.remove(0);
+        let menu = match &self.home_view {
+            HomeView::Collection(name) => Some((
+                0,
+                Message::Home(HomeMessage::OpenMenu(MenuTarget::Collection(name.clone()))),
+            )),
+            HomeView::Project { path, .. } => Some((
+                usize::from(self.home_listing.project(path).is_some()),
+                Message::Home(HomeMessage::OpenMenu(MenuTarget::Project(path.clone()))),
+            )),
+            HomeView::Overview => None,
+        };
+        row![
+            icara::icon_button(
+                icara::Icon::Back,
+                back.then_some(Message::Home(HomeMessage::Back))
+            ),
+            icara::icon_button(
+                icara::Icon::Forward,
+                forward.then_some(Message::Home(HomeMessage::Forward))
+            ),
+            icara::breadcrumb((wordmark(), home), segments, menu),
+            iced::widget::space().width(iced::Length::Fill),
+            icara::pill_button("Import", Some(Message::ImportProject)),
+            self.recent_button(),
+            self.search_field(iced::Length::Fixed(crate::search::SEARCH_WIDTH)),
+        ]
+        .spacing(HEADER_SPACING)
+        .padding([HEADER_PADDING.height, HEADER_PADDING.width])
+        .height(HEADER_HEIGHT)
+        .align_y(iced::Alignment::Center)
+        .into()
+    }
+
+    /// Recent projects and collections.
+    fn overview(&self) -> iced::Element<'_, Message> {
+        use iced::widget::column;
+
+        let columns = self.page().card_columns();
+        let recent: Vec<iced::Element<'_, Message>> = self
+            .home_listing
+            .projects
+            .iter()
+            .take(6)
+            .map(|p| self.project_card(p))
+            .collect();
+        let mut collections: Vec<iced::Element<'_, Message>> = self
+            .home_listing
+            .collections
+            .iter()
+            .map(|c| self.collection_drop_card(c))
+            .collect();
+        collections.push(self.new_card(
+            "New collection",
+            "Group projects by topic.",
+            matches!(self.home.draft, Some(Draft::NewCollection(_))),
+            HomeMessage::StartNewCollection,
+        ));
+        let phone = self.page().class == SizeClass::Phone;
+        let heading = iced::widget::row![icara::display_heading("Recent projects")]
+            .push(phone.then(|| iced::widget::space().width(iced::Length::Fill)))
+            .push(phone.then(|| icara::pill_button("Import", Some(Message::ImportProject))))
+            .align_y(iced::Alignment::Center);
+        let mut sections = column![heading].spacing(16);
+        let naming = matches!(
+            &self.home.draft,
+            Some(Draft::NewProject { collection, .. }) if collection == library::PERSONAL
+        );
+        sections = if recent.is_empty() && naming {
+            sections.push(card_grid(
+                vec![self.new_card(
+                    "New project",
+                    "",
+                    true,
+                    HomeMessage::StartNewProject(library::PERSONAL.into()),
+                )],
+                columns,
+            ))
+        } else if recent.is_empty() {
+            sections.push(
+                iced::widget::container(icara::empty_state(
+                    "No projects yet. A project holds your parts and assemblies.",
+                    [(
+                        "New project",
+                        Message::Home(HomeMessage::StartNewProject(library::PERSONAL.into())),
+                    )],
+                ))
+                .padding([24, 0])
+                .center_x(iced::Length::Fill),
+            )
+        } else {
+            sections.push(card_grid(recent, columns))
+        };
+        sections
+            .push(icara::display_heading("Collections"))
+            .push(card_grid(collections, columns))
+            .into()
+    }
+
+    /// A collection card with its menu, its name field while `renames` and it is being renamed.
+    fn collection_card<'a>(&self, c: Collection, renames: bool) -> iced::Element<'a, Message> {
+        let icon = icara::icon(collection_icon(c.icon), 64.0, icara::theme::INK);
+        match &self.home.draft {
+            Some(Draft::RenameCollection { from, name }) if renames && *from == c.name => {
+                icara::card(
+                    collection_name_field(name, icara::theme::TEXT_TITLE),
+                    c.description,
+                    iced::widget::space(),
+                    icon,
+                    None,
+                )
+                .into()
+            }
+            _ => {
+                let menu = MenuTarget::Collection(c.name.clone());
+                icara::card(
+                    icara::card_title(c.name.clone()),
+                    c.description,
+                    iced::widget::space(),
+                    icon,
+                    Some(Message::Home(HomeMessage::Navigate(HomeView::Collection(
+                        c.name,
+                    )))),
+                )
+                .on_right_press(Message::Home(HomeMessage::OpenMenu(menu.clone())))
+                .on_long_press(Message::Home(HomeMessage::LongPress(menu)))
+                .into()
+            }
+        }
+    }
+
+    /// A collection card that takes dragged projects, outlined while one would drop into it.
+    fn collection_drop_card<'a>(&self, c: &'a Collection) -> iced::Element<'a, Message> {
+        let mut card =
+            iced::widget::stack![self.collection_card(c.clone(), true)].width(iced::Length::Fill);
+        if self.collection_drop_target() == Some(c.name.as_str()) {
+            card = card.push(
+                iced::widget::container(iced::widget::space())
+                    .width(iced::Length::Fill)
+                    .height(iced::Length::Fill)
+                    .style(icara::theme::drop_card_style),
+            );
+        }
+        iced::widget::mouse_area(card)
+            .on_enter(Message::Home(HomeMessage::DragOverCollection(
+                c.name.clone(),
+                true,
+            )))
+            .on_exit(Message::Home(HomeMessage::DragOverCollection(
+                c.name.clone(),
+                false,
+            )))
+            .into()
+    }
+
+    /// A trailing "+ New" card, or its name field while typing.
+    fn new_card(
+        &self,
+        title: &'static str,
+        body: &'static str,
+        editing: bool,
+        start: HomeMessage,
+    ) -> iced::Element<'_, Message> {
+        if editing {
+            let name = self
+                .home
+                .draft
+                .clone()
+                .map_or_else(String::new, |mut d| std::mem::take(d.name_mut()));
+            return icara::card(
+                icara::commit_outside(
+                    icara::system_keyboard(
+                        icara::inline_text(
+                            DRAFT_ID,
+                            &name,
+                            draft_input,
+                            Message::Home(HomeMessage::SubmitDraft),
+                        )
+                        .size(icara::theme::TEXT_TITLE),
+                        &name,
+                    ),
+                    Message::Home(HomeMessage::LeaveDraft),
+                    Message::Home(HomeMessage::DismissMenu),
+                ),
+                "Enter creates it, Esc cancels.",
+                iced::widget::space(),
+                iced::widget::space(),
+                None,
+            )
+            .into();
+        }
+        icara::card(
+            icara::card_title(format!("+ {title}")),
+            body,
+            iced::widget::space(),
+            iced::widget::space(),
+            Some(Message::Home(start)),
+        )
+        .into()
+    }
+
+    /// One project card: name, document count, collection, and the
+    /// thumbnail of its most recently edited document, with a pencil while a document keeps a draft.
+    pub(crate) fn project_card<'a>(&'a self, p: &'a ProjectCard) -> iced::Element<'a, Message> {
+        let renaming = match &self.home.draft {
+            Some(Draft::RenameProject { path, name }) if *path == p.path => Some(name.as_str()),
+            _ => None,
+        };
+        let body = match (&p.error, p.documents.len()) {
+            (Some(error), _) => format!("Can't be opened. {error}"),
+            (None, 0) => "No documents yet".to_string(),
+            (None, 1) => "1 document".to_string(),
+            (None, n) => format!("{n} documents"),
+        };
+        let aside = p.last_edited().map_or_else(
+            || icara::thumbnail(None, icara::Icon::Part, 72.0, 48.0),
+            |d| self.document_preview(d.id, 72.0, 48.0),
+        );
+        let footer =
+            iced::widget::text(format!("in {}", p.collection)).size(icara::theme::TEXT_SMALL);
+        let card = if let Some(name) = renaming {
+            icara::card(
+                icara::system_keyboard(
+                    icara::inline_text(
+                        DRAFT_ID,
+                        name,
+                        draft_input,
+                        Message::Home(HomeMessage::SubmitDraft),
+                    )
+                    .size(icara::theme::TEXT_TITLE),
+                    name,
+                ),
+                body,
+                footer,
+                aside,
+                None,
+            )
+        } else {
+            let kept = if self.project_view_of(&p.path).is_some() {
+                p.documents.iter().any(|d| self.keeps_draft(&p.path, d.id))
+            } else {
+                !p.kept.is_empty()
+            };
+            icara::card(
+                iced::widget::row![]
+                    .push(crate::explorer::kept_mark(kept))
+                    .push(icara::card_title(p.name.clone()))
+                    .spacing(8)
+                    .align_y(iced::Alignment::Center),
+                body,
+                footer,
+                aside,
+                Some(Message::Home(HomeMessage::OpenProject(p.path.clone()))),
+            )
+        };
+        let card = card
+            .on_right_press(Message::Home(HomeMessage::OpenMenu(MenuTarget::Project(
+                p.path.clone(),
+            ))))
+            .on_long_press(Message::Home(HomeMessage::LongPress(MenuTarget::Project(
+                p.path.clone(),
+            ))));
+        iced::widget::mouse_area(card)
+            .on_enter(Message::Home(HomeMessage::HoverProject(
+                p.path.clone(),
+                true,
+            )))
+            .on_exit(Message::Home(HomeMessage::HoverProject(
+                p.path.clone(),
+                false,
+            )))
+            .into()
+    }
+
+    /// The projects of one collection plus a new-project card.
+    /// The collection's panel and its project cards, the filter field in the panel on Compact and Phone.
+    fn collection_page(
+        &self,
+        name: &str,
+    ) -> (iced::Element<'_, Message>, iced::Element<'_, Message>) {
+        use iced::widget::{column, row, text};
+
+        let page = self.page();
+        let filter = self.home.filter.to_lowercase();
+        let in_collection = || {
+            self.home_listing
+                .projects
+                .iter()
+                .filter(move |p| p.collection == name)
+        };
+        let mut cards: Vec<iced::Element<'_, Message>> = in_collection()
+            .filter(|p| p.name.to_lowercase().contains(&filter))
+            .map(|p| self.project_card(p))
+            .collect();
+        let count = in_collection().count();
+        let editing = matches!(
+            &self.home.draft,
+            Some(Draft::NewProject { collection, .. }) if collection == name
+        );
+        cards.push(self.new_card(
+            "New project",
+            "Start an empty project in this collection.",
+            editing,
+            HomeMessage::StartNewProject(name.to_string()),
+        ));
+        let collection = self
+            .home_listing
+            .collections
+            .iter()
+            .find(|c| c.name == name)
+            .cloned()
+            .unwrap_or_else(|| Collection {
+                name: name.to_string(),
+                icon: CollectionIcon::Person,
+                description: String::new(),
+            });
+        let side = icara::panel("Collection", self.collection_card(collection, false)).width(280);
+        let filter = filter_field("Filter projects", &self.home.filter);
+        let (side, filter): (iced::Element<'_, Message>, _) = if page.small() {
+            (column![side, filter].spacing(10).into(), None)
+        } else {
+            (side.into(), Some(filter))
+        };
+        let heading = row![
+            self.collection_heading(name),
+            text(if count == 1 {
+                "\u{b7}  1 project".to_string()
+            } else {
+                format!("\u{b7}  {count} projects")
+            })
+            .size(icara::theme::TEXT_LARGE),
+            iced::widget::space().width(iced::Length::Fill),
+        ]
+        .push(filter)
+        .spacing(12)
+        .align_y(iced::Alignment::Center);
+        (
+            side,
+            column![heading, card_grid(cards, page.card_columns())]
+                .spacing(18)
+                .width(iced::Length::Fill)
+                .into(),
+        )
+    }
+
+    /// The collection page's title: the name being renamed, or the name that renames on a click, but Personal's.
+    fn collection_heading<'a>(&self, name: &str) -> iced::Element<'a, Message> {
+        if let Some(Draft::RenameCollection { from, name: typed }) = &self.home.draft {
+            if from == name {
+                return collection_name_field(typed, icara::theme::TEXT_DISPLAY);
+            }
+        }
+        let menu = MenuTarget::Collection(name.to_string());
+        let mut heading = icara::tap_area(icara::display_heading(name.to_string()))
+            .on_right_press(Message::Home(HomeMessage::OpenMenu(menu.clone())))
+            .on_long_press(Message::Home(HomeMessage::LongPress(menu)));
+        if name != library::PERSONAL {
+            heading = heading.on_click(Message::Home(HomeMessage::StartRenameCollection(
+                name.to_string(),
+            )));
+        }
+        heading.into()
+    }
+
+    /// Entries moving the project at `path` into each collection it is not in.
+    fn collection_targets(&self, path: &Path) -> Vec<icara::MenuItem<Message>> {
+        let current = self
+            .home_listing
+            .project(path)
+            .map(|p| p.collection.as_str());
+        self.home_listing
+            .collections
+            .iter()
+            .filter(|c| Some(c.name.as_str()) != current)
+            .map(|c| {
+                icara::menu_item(
+                    c.name.clone(),
+                    Some(Message::Home(HomeMessage::MoveToCollection(
+                        path.to_path_buf(),
+                        c.name.clone(),
+                    ))),
+                )
+            })
+            .collect()
+    }
+
+    /// The context menu of the Projects tab, when open.
+    fn home_menu(&self) -> Option<iced::Element<'_, Message>> {
+        use crate::explorer::ExplorerMessage as E;
+        use icara::menu_item;
+
+        let menu = self.home.menu.as_ref()?;
+        let home = |m: HomeMessage| Some(Message::Home(m));
+        let explorer = |m: E| Some(Message::Home(HomeMessage::Explorer(m)));
+        let items = match &menu.target {
+            MenuTarget::Project(path) => vec![
+                menu_item("Open", home(HomeMessage::OpenProject(path.clone()))),
+                menu_item(
+                    "Rename",
+                    home(HomeMessage::StartRenameProject(path.clone())),
+                ),
+                menu_item("Move to collection", None).submenu(self.collection_targets(path)),
+                menu_item(
+                    "Export project\u{2026}",
+                    Some(Message::ExportProject(path.clone())),
+                ),
+                menu_item(
+                    "Remove from recents",
+                    home(HomeMessage::ForgetRecent(path.clone())),
+                ),
+                menu_item("Delete", home(HomeMessage::AskDeleteProject(path.clone()))),
+            ],
+            MenuTarget::Collection(name) => collection_menu(name),
+            MenuTarget::NewDocument(folder) => {
+                let [part, assembly] = new_document_items(folder, false);
+                vec![
+                    part.detail("One part, modeled step by step").highlighted(),
+                    assembly.detail("Parts placed and joined together"),
+                ]
+            }
+            MenuTarget::Page => {
+                let here = match &self.home_view {
+                    HomeView::Project {
+                        folder: Some(folder),
+                        ..
+                    } => project::FolderPath::Path(folder.clone()),
+                    _ => project::FolderPath::Root,
+                };
+                let mut items = new_document_items(&here, true).to_vec();
+                items.extend([
+                    menu_item("New folder here", explorer(E::StartNewFolder(here.clone()))),
+                    menu_item("Import STEP here\u{2026}", explorer(E::ImportStep(here))),
+                ]);
+                items
+            }
+            MenuTarget::Item(Item::Folder(folder)) => {
+                let here = project::FolderPath::Path(folder.clone());
+                let item = Item::Folder(folder.clone());
+                let mut items = new_document_items(&here, true).to_vec();
+                items.extend([
+                    menu_item("New folder here", explorer(E::StartNewFolder(here.clone()))),
+                    menu_item("Import STEP here\u{2026}", explorer(E::ImportStep(here))),
+                    menu_item("Open folder", explorer(E::OpenFolder(folder.clone()))),
+                    menu_item("Rename", explorer(E::StartRename(item.clone()))).shortcut("F2"),
+                    menu_item("Delete", explorer(E::AskDelete(item))).shortcut("Del"),
+                ]);
+                items
+            }
+            MenuTarget::Item(item @ Item::Part(part)) => vec![
+                menu_item("Open", explorer(E::Activate(item.clone()))).shortcut("Enter"),
+                menu_item("Rename", explorer(E::StartRename(item.clone()))).shortcut("F2"),
+                menu_item("Move to own document", explorer(E::OwnDocument(*part))),
+                menu_item("Delete", explorer(E::AskDelete(item.clone()))).shortcut("Del"),
+            ],
+            MenuTarget::Item(item @ Item::Document(document)) if self.lost_content(*document) => {
+                vec![menu_item("Delete", explorer(E::AskDelete(item.clone()))).shortcut("Del")]
+            }
+            MenuTarget::Item(item @ Item::Document(document)) => {
+                let targets = self
+                    .move_targets(*document)
+                    .into_iter()
+                    .map(|(label, folder)| menu_item(label, explorer(E::MoveTo(*document, folder))))
+                    .collect();
+                vec![
+                    menu_item("Open", explorer(E::Activate(item.clone()))).shortcut("Enter"),
+                    menu_item("Rename", explorer(E::StartRename(item.clone()))).shortcut("F2"),
+                    menu_item("Move to", None).submenu(targets),
+                    menu_item("Delete", explorer(E::AskDelete(item.clone()))).shortcut("Del"),
+                ]
+            }
+        };
+        let height = icara::menu::menu_height(&items);
+        let window = self.home.window;
+        let position = iced::Point::new(
+            menu.position.x.clamp(
+                0.0,
+                (window.width - icara::menu::MENU_WIDTH - icara::menu::MENU_WIDTH).max(0.0),
+            ),
+            menu.position
+                .y
+                .clamp(0.0, (window.height - height).max(0.0)),
+        );
+        Some(icara::context_menu(
+            position,
+            &items,
+            menu.submenu,
+            |index| Message::Home(HomeMessage::HoverMenu(index)),
+            Message::Home(HomeMessage::DismissMenu),
+        ))
+    }
+}
+
+/// The menu of a collection, greying what Personal, the projects folder itself, can't do.
+fn collection_menu(name: &str) -> Vec<icara::MenuItem<Message>> {
+    let home = |m: HomeMessage| Some(Message::Home(m));
+    let personal = (name == library::PERSONAL).then_some("The projects folder itself");
+    let entry = |label: &str, message: HomeMessage| {
+        personal.map_or_else(
+            || icara::menu_item(label, home(message.clone())),
+            |reason| icara::menu_item(label, None).detail(reason),
+        )
+    };
+    vec![
+        icara::menu_item(
+            "Open",
+            home(HomeMessage::Navigate(HomeView::Collection(
+                name.to_string(),
+            ))),
+        ),
+        entry(
+            "Rename",
+            HomeMessage::StartRenameCollection(name.to_string()),
+        ),
+        entry("Delete", HomeMessage::AskDeleteCollection(name.to_string())),
+    ]
+}
+
+/// Entries creating a Part and an Assembly in `folder`, labelled `New part here` while `here`.
+fn new_document_items(folder: &project::FolderPath, here: bool) -> [icara::MenuItem<Message>; 2] {
+    use crate::workspaces::Kind;
+    [Kind::Part, Kind::Assembly].map(|kind| {
+        let label = if here {
+            format!("New {} here", kind.label().to_lowercase())
+        } else {
+            kind.label().to_string()
+        };
+        icara::menu_item(
+            label,
+            Some(Message::Home(HomeMessage::Explorer(
+                crate::explorer::ExplorerMessage::NewDocument(folder.clone(), kind),
+            ))),
+        )
+    })
+}
+
+const fn draft_input(text: String) -> Message {
+    Message::Home(HomeMessage::DraftInput(text))
+}
+
+/// Folder name of a project path.
+pub fn project_name(path: &Path) -> String {
+    path.file_name()
+        .map_or_else(String::new, |s| s.to_string_lossy().into_owned())
+}
+
+/// A page filter field: magnifier and inline text, Esc clears it.
+pub fn filter_field<'a>(placeholder: &'a str, value: &'a str) -> iced::Element<'a, Message> {
+    iced::widget::container(
+        icara::search_field(placeholder, value)
+            .id("home-filter")
+            .on_input(|t| Message::Home(HomeMessage::Filter(t)))
+            .on_submit(Message::Home(HomeMessage::Filter(value.to_string()))),
+    )
+    .width(240)
+    .into()
+}
+
+/// Lays cards out in rows of `columns`, keeping column widths for a short
+/// last row.
+pub fn card_grid(
+    mut cards: Vec<iced::Element<'_, Message>>,
+    columns: usize,
+) -> iced::Element<'_, Message> {
+    let mut rows = iced::widget::column![].spacing(18);
+    while !cards.is_empty() {
+        let take = cards.len().min(columns);
+        let chunk: Vec<_> = cards.drain(..take).collect();
+        rows = rows.push(icara::card_row(chunk, columns));
+    }
+    rows.into()
+}
+
+const fn collection_icon(icon: CollectionIcon) -> icara::Icon {
+    match icon {
+        CollectionIcon::Person => icara::Icon::Person,
+        CollectionIcon::Bulb => icara::Icon::Bulb,
+        CollectionIcon::Graduate => icara::Icon::Graduate,
+    }
+}
+
+/// The inline field renaming a collection, sized `size`.
+fn collection_name_field<'a>(name: &str, size: f32) -> iced::Element<'a, Message> {
+    icara::commit_outside(
+        icara::system_keyboard(
+            icara::inline_text(
+                DRAFT_ID,
+                name,
+                draft_input,
+                Message::Home(HomeMessage::SubmitDraft),
+            )
+            .size(size),
+            name,
+        ),
+        Message::Home(HomeMessage::LeaveDraft),
+        Message::Home(HomeMessage::DismissMenu),
+    )
+}
+
+/// Keys of the Projects tab, the mouse back and forward buttons, and the
+/// presses, moves and releases that drive its drags.
+pub fn subscription() -> iced::Subscription<Message> {
+    iced::event::listen_with(|event, status, _window| event_message(&event, status))
+}
+
+/// The Projects tab message bound to an event, also for captured keys.
+pub fn event_message(event: &iced::Event, status: iced::event::Status) -> Option<Message> {
+    use crate::search::SearchMessage;
+    use iced::keyboard::{key::Named, Event as KeyEvent, Key as K};
+    let message = match event {
+        iced::Event::Mouse(iced::mouse::Event::ButtonPressed(iced::mouse::Button::Back)) => {
+            HomeMessage::Back
+        }
+        iced::Event::Mouse(iced::mouse::Event::ButtonPressed(iced::mouse::Button::Forward)) => {
+            HomeMessage::Forward
+        }
+        iced::Event::Mouse(iced::mouse::Event::ButtonReleased(iced::mouse::Button::Left)) => {
+            HomeMessage::DragRelease
+        }
+        iced::Event::Mouse(iced::mouse::Event::ButtonPressed(iced::mouse::Button::Left)) => {
+            HomeMessage::Press
+        }
+        iced::Event::Touch(
+            iced::touch::Event::FingerPressed { position, .. }
+            | iced::touch::Event::FingerMoved { position, .. },
+        ) => HomeMessage::CursorMoved(*position),
+        iced::Event::Touch(iced::touch::Event::FingerLifted { .. }) => HomeMessage::DragRelease,
+        iced::Event::Touch(iced::touch::Event::FingerLost { .. }) => HomeMessage::DragCancel,
+        iced::Event::Keyboard(KeyEvent::KeyPressed { key, modifiers, .. }) => match key.as_ref() {
+            K::Named(Named::Escape) => HomeMessage::Escape,
+            K::Named(Named::ArrowDown) => HomeMessage::Search(SearchMessage::Move(1)),
+            K::Named(Named::ArrowUp) => HomeMessage::Search(SearchMessage::Move(-1)),
+            K::Character("f") if crate::keys::primary_held(*modifiers) => {
+                HomeMessage::Search(SearchMessage::Focus)
+            }
+            _ if status == iced::event::Status::Captured => return None,
+            K::Named(Named::ArrowLeft) if modifiers.alt() => HomeMessage::Back,
+            K::Named(Named::ArrowRight) if modifiers.alt() => HomeMessage::Forward,
+            K::Named(Named::Enter) => HomeMessage::Key(Key::Enter),
+            K::Named(Named::F2) => HomeMessage::Key(Key::Rename),
+            K::Named(Named::Delete | Named::Backspace) => HomeMessage::Key(Key::Delete),
+            _ => return None,
+        },
+        _ => return None,
+    };
+    Some(Message::Home(message))
+}
+
+/// The `CADara` wordmark: serif CAD with a small ara.
+fn wordmark<'a>() -> iced::Element<'a, Message> {
+    iced::widget::row![
+        iced::widget::text("CAD").size(30).font(iced::Font {
+            family: icara::theme::SERIF,
+            ..iced::Font::DEFAULT
+        }),
+        iced::widget::text("ara").size(icara::theme::TEXT_GLYPH),
+    ]
+    .align_y(iced::Alignment::End)
+    .into()
+}

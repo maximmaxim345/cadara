@@ -4,27 +4,112 @@
 #![allow(clippy::cognitive_complexity)]
 
 use iced::{time, Subscription};
-use modeling_module::operation::{
-    extrude::{Extrude, ExtrudeChange, ExtrudeDirection, ExtrudeMode},
-    fillet::{Fillet, FilletTarget},
-    sketch::{Line, Plane, Point2D, Sketch, SketchPrimitive},
-    ModelingOperation,
-};
-use modeling_module::persistent_data::{Create, ModelingTransaction};
 use modeling_module::ModelingModule;
 use std::sync::Arc;
-use uuid::Uuid;
-use workspace::Workspace;
+
+mod analysis;
+mod assembly;
+mod box_select;
+mod build_notice;
+mod builds;
+#[cfg(debug_driver)]
+mod debug_commands;
+#[cfg(debug_driver)]
+mod debug_driver;
+mod document_page;
+mod explorer;
+pub mod export;
+mod gallery;
+mod history;
+mod home;
+mod keys;
+mod layout;
+#[cfg(target_os = "macos")]
+mod native_pinch;
+#[cfg(target_os = "macos")]
+mod native_quit;
+mod part;
+mod place_drop;
+mod project_io;
+mod recent;
+mod refresh;
+mod search;
+mod step_import;
+mod tabs;
+mod thumbnails;
+mod title;
+mod toolbar;
+pub mod ui;
+mod view_frame;
+#[cfg(target_arch = "wasm32")]
+mod web;
+#[cfg(target_arch = "wasm32")]
+mod worker;
+mod workspaces;
+
+use keys::app_event;
 
 struct App {
-    viewport: viewport::Viewport,
     project: project::Project,
     project_view: Arc<project::ProjectView>,
+    /// The built parts and assemblies of the project the App fields edit.
+    model_cache: Arc<model_cache::ModelCache>,
     reg: project::ModuleRegistry,
-    data_uuid: project::DataId,
-    extrude_id: Uuid,
-    depth: f64,
-    tick: u32,
+    /// The part workspace's state shared by all its tabs.
+    part_session: part::PartSession,
+    /// The assembly workspace's state shared by all its tabs.
+    assembly_shared: assembly::Shared,
+    /// Entry of the open title or toolbar menu whose submenu shows.
+    menu_submenu: Option<usize>,
+    /// What pixel scrolls come from, for every tab.
+    scroll_input: modeling_workspace::viewport::gesture::ScrollInput,
+    /// A plain pixel scroll moved along both axes in this session, so Automatic reads a touchpad.
+    touchpad_seen: bool,
+    /// Physical pixels per logical pixel of the window, once known.
+    scale_factor: Option<f32>,
+    /// The shell's own notice at the bottom of the document page, shown on the tab of this data until the time it goes.
+    shell_notice: Option<(String, iced::time::Instant, Option<project::DataId>)>,
+    /// Measured height of the title box, to open its menu below it.
+    title_height: f32,
+    /// Measured height of the toolbar header without tabs, on Compact.
+    toolbar_height: f32,
+    /// Which top-level tab is showing.
+    active_tab: home::ActiveTab,
+    /// Page inside the Projects tab.
+    home_view: home::HomeView,
+    /// History, drafts, menus and selection of the Projects tab.
+    home: home::HomeState,
+    /// Cached scan of the projects folder.
+    home_listing: ui::library::Listing,
+    /// Writes the project the App fields edit back to its file, `None`
+    /// while no document tab shows.
+    autosave: Option<ui::files::Autosave>,
+    /// Other loaded projects, shown on the Projects tab or by background
+    /// tabs.
+    open_projects: Vec<project_io::OpenProject>,
+    /// Attachments requested from storage that have not arrived yet.
+    loading_attachments: std::collections::BTreeSet<project::AttachmentId>,
+    /// Open document tabs in strip order.
+    tabs: Vec<tabs::Tab>,
+    /// Tab on screen, or behind the Projects page.
+    active_doc: Option<usize>,
+    /// Tab drag and close confirmation.
+    tab_strip: tabs::TabStrip,
+    /// Document previews for tabs and the Projects tab.
+    thumbnails: thumbnails::Thumbnails,
+    /// Last failed file operation, whether its banner was dismissed and where it shows.
+    file_error: Option<(String, bool, project_io::ErrorOn)>,
+    density: layout::Density,
+    /// The edges of the window the notch and the home indicator cover, which the pages keep clear.
+    safe_area: iced::Padding,
+    /// The side panels show, as the left column or an open drawer.
+    panels_shown: bool,
+    /// The height of the bottom sheet of the open dialog.
+    sheet: layout::Sheet,
+    gallery: Option<layout::Gallery>,
+    /// File-driven UI automation, `None` outside debug sessions.
+    #[cfg(debug_driver)]
+    debug: Option<debug_driver::DebugDriver>,
 }
 
 impl Default for App {
@@ -33,133 +118,402 @@ impl Default for App {
     }
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 enum Message {
-    Tick,
-}
-
-fn square_xy() -> Sketch {
-    let mk = |from, to| (Uuid::new_v4(), SketchPrimitive::Line(Line { from, to }));
-    Sketch {
-        plane: Plane::XY,
-        primitives: vec![
-            mk(Point2D::new(0.0, 0.0), Point2D::new(1.0, 0.0)),
-            mk(Point2D::new(1.0, 0.0), Point2D::new(1.0, 1.0)),
-            mk(Point2D::new(1.0, 1.0), Point2D::new(0.0, 1.0)),
-            mk(Point2D::new(0.0, 1.0), Point2D::new(0.0, 0.0)),
-        ],
-    }
+    /// The window has this many physical pixels per logical pixel.
+    ScaleFactor(f32),
+    /// A touchpad pinch on macOS changed the magnification by this much.
+    #[cfg(target_os = "macos")]
+    Pinch(f32),
+    /// Quit in the app menu, Cmd+Q or the Dock asked the app to quit.
+    #[cfg(target_os = "macos")]
+    Quit,
+    /// Reads the debug driver's command file.
+    #[cfg(debug_driver)]
+    DebugTick,
+    /// Time passed or a frame was drawn for work waiting on it.
+    Poll,
+    /// An event changed the viewport's plugin state.
+    ViewportChanged,
+    /// A model built in the background landed, so what stood in for it can go.
+    ModelLanded,
+    /// Stops the build of the tab on screen.
+    StopBuild,
+    /// The header of the document tab on screen got this size.
+    HeaderResized(iced::Size),
+    /// The left column of the document tab on screen got this size.
+    ColumnResized(iced::Size),
+    Workspace(workspaces::WorkspaceMessage),
+    /// A key press no widget captured.
+    Key(iced::keyboard::Key, iced::keyboard::Modifiers),
+    OpenMenu(tabs::ShellMenu, iced::Point),
+    CloseMenu,
+    /// An entry of the title menu or a collapsed toolbar group's dropdown was chosen.
+    MenuPick(Box<Self>),
+    /// Opens the tool gallery, or closes it.
+    Gallery(Option<layout::Gallery>),
+    /// A tool of the gallery was chosen.
+    GalleryPick(Box<Self>),
+    /// The pointer entered a row of the open menu.
+    HoverMenu(Option<usize>),
+    Escape,
+    Title(title::TitleMessage),
+    Home(home::HomeMessage),
+    Tab(tabs::TabMessage),
+    File(project_io::FileMessage),
+    CloseRequested(iced::window::Id),
+    ImportProject,
+    /// Saves the archive of the project at this path, or downloads it in the browser.
+    ExportProject(std::path::PathBuf),
+    /// Writes the archive of the project at the first path to the second without asking.
+    #[cfg(debug_driver)]
+    ExportProjectTo(std::path::PathBuf, std::path::PathBuf),
+    /// Name and bytes of the `.cadara` archive picked in the browser.
+    #[cfg(target_arch = "wasm32")]
+    ProjectPicked(Option<(String, Vec<u8>)>),
+    /// The archive of an export to download under this name, and how many attachments it lacks.
+    #[cfg(target_arch = "wasm32")]
+    ProjectArchived(String, Result<Vec<u8>, String>, usize),
+    /// Name and bytes of the STEP file picked in the browser for a project folder.
+    #[cfg(target_arch = "wasm32")]
+    StepPicked(
+        std::path::PathBuf,
+        project::FolderPath,
+        Option<(String, Vec<u8>)>,
+    ),
+    Thumbnails(thumbnails::Event),
+    /// The first finger of the session lifted from the window.
+    Touched,
+    /// Shows or hides the side panels.
+    TogglePanels,
+    /// A press on the dimmed view closed the drawer.
+    CloseDrawer,
+    /// A dialog came on screen.
+    DialogShown,
+    Sheet(layout::SheetMessage),
+    WindowResized(iced::Size),
+    /// Keeps the pages clear of these edges as if a notch covered them, from the debug driver.
+    #[cfg(debug_driver)]
+    SafeArea(iced::Padding),
+    /// The system keyboard edited a text field.
+    #[cfg(target_arch = "wasm32")]
+    KeyboardEdited,
+    /// The browser hid the page or is about to end it.
+    #[cfg(target_arch = "wasm32")]
+    PageHidden,
+    Undo,
+    Redo,
+    #[cfg(debug_driver)]
+    DebugWriteShot(iced::window::Screenshot, String),
 }
 
 impl App {
     fn new() -> Self {
-        let mut reg = project::ModuleRegistry::new();
-        reg.register::<ModelingModule>();
-        let mut project = project::Project::new();
-        let project_view = project.create_view(&reg).unwrap();
-        let mut cb = project::ChangeBuilder::from(&project_view);
-
-        let mut doc = project_view.create_document(&mut cb, "/doc".try_into().unwrap());
-        let mut data = doc.create_data::<ModelingModule>();
-        let data_uuid = *data;
-
-        let sketch_id = Uuid::new_v4();
-        data.apply_persistent(ModelingTransaction::Create(Create {
-            id: sketch_id,
-            before: None,
-            name: "sketch".into(),
-            operation: ModelingOperation::Sketch(square_xy()),
-        }));
-        let extrude_id = Uuid::new_v4();
-        data.apply_persistent(ModelingTransaction::Create(Create {
-            id: extrude_id,
-            before: None,
-            name: "extrude".into(),
-            operation: ModelingOperation::Extrude(Extrude {
-                sketch_id,
-                depth: 0.3,
-                direction: ExtrudeDirection::Normal,
-                mode: ExtrudeMode::Add,
-            }),
-        }));
-        data.apply_persistent(ModelingTransaction::Create(Create {
-            id: Uuid::new_v4(),
-            before: None,
-            name: "fillet".into(),
-            operation: ModelingOperation::Fillet(Fillet {
-                radius: 0.1,
-                target: FilletTarget::WholeBody,
-            }),
-        }));
-        project.apply_changes(cb, &reg).unwrap();
-
-        let project_view = Arc::new(project.create_view(&reg).unwrap());
-
-        let mut viewport = viewport::Viewport::new(project_view.clone());
-        let workspace = modeling_workspace::ModelingWorkspace { data_uuid };
-        // TODO: this should dynamically select the first fitting plugin
-        let plugin = workspace.viewport_plugins()[0].clone();
-        viewport.pipeline.add_dynamic_plugin(plugin).unwrap();
-        Self {
-            viewport,
+        #[cfg(target_os = "macos")]
+        native_pinch::install();
+        #[cfg(target_os = "macos")]
+        native_quit::install();
+        let reg = registry();
+        let (project, project_view) = Self::blank_project(&reg);
+        let model_cache = builds::model_cache();
+        let root = ui::library::projects_root();
+        let example = ui::example::add_to_fresh(&root, &reg).unwrap_or_else(|e| {
+            log::error!("adding the example project failed: {e}");
+            None
+        });
+        let (library_state, state_reset) = ui::library::open_state(&root);
+        let preview_guards = ui::recovery::PreviewGuards::default();
+        let mut app = Self {
             project,
             project_view,
+            model_cache,
             reg,
-            data_uuid,
-            extrude_id,
-            depth: 0.3,
-            tick: 0,
+            part_session: part::PartSession {
+                design_collapsed: false,
+                sections_collapsed: false,
+                parts_collapsed: false,
+                params_collapsed: false,
+                params_opened: false,
+                dialog_height: 0.0,
+                last_sizes: crate::part::draft::LastSizes::default(),
+                show_constraints: library_state.show_constraints,
+                draw_variants: library_state.draw_variants,
+                polygon_sides: library_state.polygon_sides.filter(|sides| {
+                    (modeling_module::operation::sketch_polygon::MIN_SIDES
+                        ..=modeling_module::operation::sketch_polygon::MAX_SIDES)
+                        .contains(sides)
+                }),
+                sketch_slice: true,
+                snap_off: false,
+                preview_guards: preview_guards.clone(),
+            },
+            assembly_shared: assembly::Shared {
+                joint_intro_dismissed: library_state.joint_intro_dismissed,
+                preview_guards,
+                ..assembly::Shared::default()
+            },
+            menu_submenu: None,
+            scroll_input: library_state.scroll_input,
+            touchpad_seen: false,
+            scale_factor: None,
+            shell_notice: None,
+            title_height: 40.0,
+            toolbar_height: 0.0,
+            active_tab: home::ActiveTab::Projects,
+            home_view: home::HomeView::default(),
+            home: home::HomeState::default(),
+            home_listing: ui::library::Listing::default(),
+            autosave: None,
+            open_projects: Vec::new(),
+            loading_attachments: std::collections::BTreeSet::new(),
+            tabs: Vec::new(),
+            active_doc: None,
+            tab_strip: tabs::TabStrip::default(),
+            thumbnails: thumbnails::Thumbnails::default(),
+            file_error: None,
+            density: layout::Density::default(),
+            safe_area: iced::Padding::ZERO,
+            panels_shown: true,
+            sheet: layout::Sheet::default(),
+            gallery: None,
+            #[cfg(debug_driver)]
+            debug: debug_driver::DebugDriver::from_env(),
+        };
+        app.set_density(|d| d.forced = library_state.touch_density);
+        if let Some(reset) = state_reset {
+            app.report_file_error(reset.to_string());
         }
-    }
-
-    fn update(&mut self, message: Message) {
-        match message {
-            Message::Tick => {
-                self.tick += 1;
-                // Periodically grow the extrude depth so the demo applies real
-                // changes through the project, not just redraws.
-                if self.tick >= 100 {
-                    self.tick = 0;
-                    self.depth = if self.depth >= 0.6 {
-                        0.3
-                    } else {
-                        self.depth + 0.1
-                    };
-                    let data = self
-                        .project_view
-                        .open_data_by_id::<ModelingModule>(self.data_uuid)
-                        .unwrap();
-                    let mut cb = project::ChangeBuilder::from(&data);
-                    data.apply_persistent(
-                        ModelingTransaction::EditExtrude {
-                            step_id: self.extrude_id,
-                            change: ExtrudeChange::SetDepth(self.depth),
-                        },
-                        &mut cb,
-                    );
-                    self.project.apply_changes(cb, &self.reg).unwrap();
-                    self.project_view = Arc::new(self.project.create_view(&self.reg).unwrap());
-                }
-                // Ticks also drive redraws: Program::update mutates camera state
-                // through a Mutex but does not request a redraw on its own, so
-                // without them rotation, panning and resize never reach the screen.
-                self.viewport.update(self.project_view.clone());
+        app.rescan();
+        if let Some(path) = example {
+            if app.ensure_open(&path) {
+                app.refresh_missing_thumbnails_in(&path);
             }
         }
+        app
+    }
+
+    fn boot() -> (Self, iced::Task<Message>) {
+        let scale_factor = iced::window::oldest()
+            .and_then(iced::window::scale_factor)
+            .map(Message::ScaleFactor);
+        (Self::new(), scale_factor)
+    }
+
+    /// An empty project for the App fields while no tab shows one.
+    fn blank_project(
+        reg: &project::ModuleRegistry,
+    ) -> (project::Project, Arc<project::ProjectView>) {
+        let project = project::Project::new();
+        let project_view = Arc::new(
+            project
+                .create_view(reg)
+                .expect("an empty project uses no modules"),
+        );
+        (project, project_view)
+    }
+
+    fn update(&mut self, message: Message) -> iced::Task<Message> {
+        #[cfg(target_arch = "wasm32")]
+        let _builds = model_cache::NoBuildsHere::enter();
+        let task = self.handle(message);
+        iced::Task::batch([task, self.refresh()])
+    }
+
+    #[allow(clippy::too_many_lines)]
+    fn handle(&mut self, message: Message) -> iced::Task<Message> {
+        match message {
+            #[cfg(debug_driver)]
+            Message::DebugTick => return self.run_debug_commands(),
+            Message::Poll | Message::ViewportChanged | Message::ModelLanded => {}
+            Message::StopBuild => self.stop_build(),
+            Message::Touched => self.set_density(|d| d.touched = true),
+            Message::TogglePanels => self.panels_shown = !self.panels_shown,
+            Message::CloseDrawer => self.panels_shown = false,
+            Message::Gallery(gallery) => self.gallery = gallery,
+            Message::GalleryPick(message) => {
+                self.gallery = None;
+                return self.handle(*message);
+            }
+            Message::DialogShown => self.dialog_shown(),
+            Message::Sheet(message) => self.sheet.update(self.page(), message),
+            Message::WindowResized(size) => self.resize_window(size),
+            #[cfg(debug_driver)]
+            Message::SafeArea(safe_area) => self.set_safe_area(safe_area),
+            #[cfg(target_arch = "wasm32")]
+            Message::KeyboardEdited => {}
+            #[cfg(target_arch = "wasm32")]
+            Message::PageHidden => self.save_now(),
+            Message::HeaderResized(size) | Message::ColumnResized(size) => {
+                use modeling_workspace::viewport::state::ModelingViewportState;
+                let header = matches!(message, Message::HeaderResized(_));
+                if header && !self.page().tabs() {
+                    self.toolbar_height = size.height;
+                }
+                if let Some(tab) = self.tab() {
+                    tab.viewport
+                        .state
+                        .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                            if header {
+                                s.header_height = size.height;
+                            } else {
+                                s.column_height = size.height;
+                            }
+                        });
+                }
+            }
+            #[cfg(target_os = "macos")]
+            Message::Pinch(magnification) => self.pinch(magnification),
+            #[cfg(target_os = "macos")]
+            Message::Quit => {
+                return iced::window::latest()
+                    .and_then(|id| iced::Task::done(Message::CloseRequested(id)));
+            }
+            Message::ScaleFactor(scale_factor) => self.scale_factor = Some(scale_factor),
+            Message::CloseRequested(window) => return self.close_window(window),
+            Message::HoverMenu(submenu) => self.menu_submenu = submenu,
+            Message::MenuPick(message) => {
+                if let Some(tab) = self.tab_mut() {
+                    tab.menu = None;
+                }
+                return self.handle(*message);
+            }
+            Message::Workspace(message) => return self.update_workspace(message),
+            Message::Key(key, modifiers) => return self.key(&key, modifiers),
+            Message::Escape => return self.escape_key(),
+            Message::OpenMenu(target, position) => {
+                if let Some(tab) = self.tab_mut() {
+                    tab.menu = Some((target, position));
+                }
+                self.menu_submenu = None;
+            }
+            Message::CloseMenu => {
+                if let Some(tab) = self.tab_mut() {
+                    tab.menu = None;
+                }
+            }
+            Message::Title(message) => return self.update_title(message),
+            Message::Home(message) => return self.update_home(message),
+            Message::Tab(message) => self.update_tabs(message),
+            Message::ImportProject => return self.import_project(),
+            Message::ExportProject(path) => return self.export_project(&path),
+            #[cfg(target_arch = "wasm32")]
+            Message::ProjectArchived(file_name, archived, missing) => {
+                if let Some(bytes) = self.finish_export(archived, missing) {
+                    if let Err(e) = ui::download::offer(&file_name, &bytes) {
+                        self.report_file_error(format!("Export failed. {e}"));
+                    }
+                }
+            }
+            #[cfg(debug_driver)]
+            Message::ExportProjectTo(path, target) => self.export_project_to(&path, &target),
+            #[cfg(target_arch = "wasm32")]
+            Message::StepPicked(path, folder, Some((name, bytes))) => {
+                self.import_step(&path, &folder, std::path::Path::new(&name), bytes);
+            }
+            #[cfg(target_arch = "wasm32")]
+            Message::StepPicked(_, _, None) => {}
+            #[cfg(target_arch = "wasm32")]
+            Message::ProjectPicked(picked) => {
+                if let Some((name, bytes)) = picked {
+                    self.import_project_bytes(std::path::Path::new(&name), &bytes);
+                }
+            }
+            Message::File(message) => self.update_files(&message),
+            Message::Thumbnails(event) => self.update_thumbnails(event),
+            Message::Undo | Message::Redo => {
+                self.route_undo_redo(matches!(message, Message::Undo));
+            }
+            #[cfg(debug_driver)]
+            Message::DebugWriteShot(shot, path) => {
+                debug_driver::write_raw_screenshot(&shot, &path);
+            }
+        }
+        iced::Task::none()
     }
 
     fn view(&self) -> iced::Element<'_, Message> {
-        let viewport_shader = iced::widget::shader(&self.viewport)
-            .width(iced::Length::Fill)
-            .height(iced::Length::Fill);
-
-        iced::widget::column!(iced::widget::text("Viewport:"), viewport_shader).into()
+        let _builds = model_cache::NoBuildsHere::enter();
+        let content = icara::touch_hover(match self.active_tab {
+            home::ActiveTab::Projects => self.home_page(),
+            home::ActiveTab::Document => self.document_page(),
+        });
+        #[cfg(debug_driver)]
+        if let Some(debug) = &self.debug {
+            return debug_driver::inject(
+                content,
+                debug.ui.clone(),
+                &[
+                    app_event,
+                    home::event_message,
+                    tabs::event_message,
+                    workspaces::event,
+                ],
+            );
+        }
+        content
     }
 
-    #[expect(clippy::unused_self, reason = "iced subscription takes &self")]
     fn subscription(&self) -> Subscription<Message> {
-        time::every(time::Duration::from_millis(20)).map(|_| Message::Tick)
+        let keys = iced::event::listen_with(|event, status, _window| app_event(&event, status));
+        let close = iced::window::close_requests().map(Message::CloseRequested);
+        let mut subscriptions = vec![
+            keys,
+            close,
+            tabs::subscription(),
+            home::subscription(),
+            thumbnails::subscription(),
+        ];
+        #[cfg(target_arch = "wasm32")]
+        subscriptions.extend([web::keyboard_edits(), web::hides()]);
+        subscriptions.push(builds::subscription());
+        if self.waits_on_time() || self.shell_notice.is_some() {
+            subscriptions.push(time::every(time::Duration::from_millis(20)).map(|_| Message::Poll));
+        } else if !self.model_cache.idle() {
+            // Counts the seconds of the build notice.
+            subscriptions
+                .push(time::every(time::Duration::from_millis(250)).map(|_| Message::Poll));
+        }
+        if let Some((workspace, show)) = self.shown_workspace() {
+            subscriptions.push(workspace.subscription(show).map(Message::Workspace));
+        }
+        // The Projects page labels edit times relative to the clock it reads in `view`.
+        if self.active_tab == home::ActiveTab::Projects {
+            subscriptions.push(time::every(time::Duration::from_secs(30)).map(|_| Message::Poll));
+        }
+        if self.thumbnail_outdated() {
+            subscriptions.push(time::every(time::Duration::from_secs(1)).map(|_| Message::Poll));
+        }
+        #[cfg(target_os = "macos")]
+        subscriptions.push(native_pinch::subscription().map(Message::Pinch));
+        #[cfg(target_os = "macos")]
+        subscriptions.push(native_quit::subscription().map(|()| Message::Quit));
+        #[cfg(debug_driver)]
+        subscriptions.extend(
+            self.debug
+                .as_ref()
+                .map(debug_driver::DebugDriver::subscription),
+        );
+        Subscription::batch(subscriptions)
     }
+}
+
+/// Top edge of the floating panels below the header.
+const PANEL_TOP: f32 = 140.0;
+/// Gap between the left column and the window edge.
+const COLUMN_MARGIN: f32 = 16.0;
+/// Width of the left column: the title box and the panels under it.
+const SIDE_PANEL_WIDTH: f32 = 300.0;
+/// Width of the floating dialogs beside the left column.
+const DIALOG_WIDTH: f32 = 360.0;
+/// Left edge of the dialogs, right of the left column.
+const DIALOG_LEFT: f32 = COLUMN_MARGIN + SIDE_PANEL_WIDTH + 12.0;
+
+/// The modules of every project the app opens.
+fn registry() -> project::ModuleRegistry {
+    let mut reg = project::ModuleRegistry::new();
+    reg.register::<ModelingModule>();
+    reg.register_references::<assembly_module::AssemblyModule>();
+    reg
 }
 
 /// Initializes and runs `CADara`.
@@ -176,14 +530,46 @@ pub fn run_cadara() {
         console_log::init().expect("Initialize logger");
         std::panic::set_hook(Box::new(console_error_panic_hook::hook));
         wasm_libc::init();
+        // A build worker runs this program without a window, only to build.
+        if web_sys::window().is_none() {
+            return;
+        }
+        web::install();
+        wasm_bindgen_futures::spawn_local(async {
+            ui::storage::load().await;
+            run_app();
+        });
     }
 
     #[cfg(not(target_arch = "wasm32"))]
-    tracing_subscriber::fmt::init();
+    {
+        tracing_subscriber::fmt::init();
+        run_app();
+        builds::exit();
+    }
+}
 
-    iced::application(App::new, App::update, App::view)
-        .title("CADara")
+fn run_app() {
+    let app = iced::application(App::boot, App::update, App::view).default_font(iced::Font {
+        family: icara::theme::SANS,
+        ..iced::Font::DEFAULT
+    });
+    let app = icara::theme::SERIF_FONTS
+        .into_iter()
+        .chain(icara::theme::SANS_FONTS)
+        .chain([icara::theme::SYMBOL_FONT])
+        .fold(app, iced::Application::font);
+    let background = cfg!(debug_driver)
+        && std::env::var_os("CADARA_DEBUG_DRIVER").is_some()
+        && std::env::var_os("CADARA_BACKGROUND").is_some();
+    app.title("CADara")
+        .window(iced::window::Settings {
+            visible: !background,
+            ..iced::window::Settings::default()
+        })
+        .theme(|_app: &App| icara::theme())
         .subscription(App::subscription)
+        .exit_on_close_request(false)
         .run()
         .unwrap();
 }

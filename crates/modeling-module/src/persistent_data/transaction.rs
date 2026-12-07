@@ -1,0 +1,153 @@
+use crate::body::BodyId;
+use crate::expression::{Expression, Parameter, Units};
+use crate::number::Input;
+use crate::operation::{ModelingChange, ModelingOperation};
+use crate::topo::name::TopoRef;
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum ModelingTransaction {
+    Create(Create),
+    Delete(Delete),
+    Rename(Rename),
+    Reorder(Reorder),
+    /// Makes the walk skip a step, or build it again.
+    Suppress {
+        step_id: Uuid,
+        suppressed: bool,
+    },
+    RenameBody(RenameBody),
+    Edit {
+        step_id: Uuid,
+        change: ModelingChange,
+    },
+    /// Types an input of a step as an expression, `None` keeps only its value.
+    SetExpression {
+        step_id: Uuid,
+        input: Input,
+        expression: Option<Expression>,
+    },
+    /// Adds a parameter, or changes the expression of the one with its name.
+    SetParameter(Parameter),
+    /// Renames a parameter and every use of it.
+    RenameParameter {
+        from: String,
+        to: String,
+    },
+    /// Removes a parameter, putting `value` where it was used.
+    DeleteParameter {
+        name: String,
+        /// Text of the parameter's value when deleted, `None` leaves its uses unresolved.
+        value: Option<String>,
+    },
+    SetUnits(Units),
+    /// Puts each second reference in place of the first wherever the step holds it.
+    ReplaceReferences {
+        step_id: Uuid,
+        replacements: Vec<(TopoRef, TopoRef)>,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Create {
+    pub id: Uuid,
+    pub before: Option<Uuid>,
+    pub name: String,
+    pub operation: ModelingOperation,
+    pub part_number: Option<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Delete {
+    pub id: Uuid,
+    /// The step's name when deleted, for naming the change in undo history.
+    pub name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Rename {
+    pub id: Uuid,
+    pub new_name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct RenameBody {
+    pub id: BodyId,
+    pub new_name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Reorder {
+    pub id: Uuid,
+    pub before: Option<Uuid>,
+}
+
+impl ModelingTransaction {
+    /// The step an edit or expression transaction targets.
+    #[must_use]
+    pub(crate) const fn step_id(&self) -> Option<Uuid> {
+        match self {
+            Self::Edit { step_id, .. }
+            | Self::SetExpression { step_id, .. }
+            | Self::ReplaceReferences { step_id, .. } => Some(*step_id),
+            Self::Create(_)
+            | Self::Delete(_)
+            | Self::Rename(_)
+            | Self::Reorder(_)
+            | Self::Suppress { .. }
+            | Self::RenameBody(_)
+            | Self::SetParameter(_)
+            | Self::RenameParameter { .. }
+            | Self::DeleteParameter { .. }
+            | Self::SetUnits(_) => None,
+        }
+    }
+
+    /// Whether this transaction makes `earlier` redundant: both set the same field of the same step.
+    #[must_use]
+    pub fn supersedes(&self, earlier: &Self) -> bool {
+        match (self, earlier) {
+            (
+                Self::Edit { step_id, change },
+                Self::Edit {
+                    step_id: earlier_step,
+                    change: earlier_change,
+                },
+            ) => step_id == earlier_step && change.sets_same_field(earlier_change),
+            (
+                Self::SetExpression { step_id, input, .. },
+                Self::SetExpression {
+                    step_id: earlier_step,
+                    input: earlier_input,
+                    ..
+                },
+            ) => step_id == earlier_step && input == earlier_input,
+            _ => false,
+        }
+    }
+
+    pub(super) fn undo_name(&self) -> String {
+        match self {
+            Self::Create(_) => "Create",
+            Self::Delete(_) => "Delete",
+            Self::Rename(_) => "Rename",
+            Self::RenameBody(_) => "Rename part",
+            Self::Reorder(_) => "Reorder",
+            Self::Suppress {
+                suppressed: true, ..
+            } => "Suppress",
+            Self::Suppress {
+                suppressed: false, ..
+            } => "Unsuppress",
+            Self::Edit { change, .. } => change.undo_name(),
+            Self::SetExpression { .. } => "Set expression",
+            Self::SetParameter(_) => "Set parameter",
+            Self::RenameParameter { .. } => "Rename parameter",
+            Self::DeleteParameter { .. } => "Delete parameter",
+            Self::SetUnits(_) => "Set units",
+            Self::ReplaceReferences { .. } => "Accept repair",
+        }
+        .into()
+    }
+}

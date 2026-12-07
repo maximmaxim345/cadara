@@ -1,0 +1,103 @@
+//! The placement manipulator of drafted moves and reference images.
+
+use crate::part::{Cx, Message, PartWorkspace, ViewCx};
+use workspace::Read;
+
+use crate::part::draft::DraftBatch;
+use crate::part::numbers::{Input, Number};
+
+use modeling_module::operation::ModelingOperation;
+use modeling_workspace::viewport::manipulator::Manipulator;
+use modeling_workspace::viewport::state::ModelingViewportState;
+
+impl PartWorkspace {
+    /// Shows the manipulator on the drafted move's body or image.
+    pub(crate) fn sync_manipulator(cx: &ViewCx<'_>) {
+        let resolved = Self::draft(cx).and_then(|d| Self::persistent(cx).resolve(&d.step).ok());
+        let drafted = resolved.and_then(|step| match step.operation {
+            ModelingOperation::Move(m) if m.body.is_some() => Some(Manipulator {
+                step: step.id,
+                placement: m.placement,
+                pivot: m.pivot,
+                plane: None,
+                touch_sized: false,
+            }),
+            ModelingOperation::ReferenceImage(image) => {
+                Self::image_manipulator(cx, step.id, &image)
+            }
+            _ => None,
+        });
+        let appeared = cx
+            .viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                if drafted.is_none() {
+                    s.manipulator_drag = None;
+                    s.manipulator_hover = None;
+                }
+                let appeared = drafted
+                    .filter(|m| {
+                        m.plane.is_some() && s.manipulator.is_none_or(|old| old.step != m.step)
+                    })
+                    .map(|m| m.step);
+                s.manipulator = drafted;
+                appeared
+            })
+            .flatten();
+        // An image appears once its plane is picked, so it is framed then.
+        // A dialog still waiting for its height frames once it has it.
+        if let Some(step) = appeared.filter(|_| cx.shared.dialog_height > 0.0) {
+            crate::view_frame::request_fit(
+                cx.viewport,
+                &cx.layout,
+                Some(step),
+                cx.shared.dialog_height,
+            );
+        }
+    }
+
+    /// Moves the drafted body or image where the manipulator was dragged, one draft undo step per drag.
+    pub(crate) fn apply_manipulator_moves(&mut self, cx: &mut Cx<'_>) {
+        let Some(moved) = cx
+            .viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.manipulator_moved.take())
+            .flatten()
+        else {
+            return;
+        };
+        if Self::draft(&cx.read()).map(|d| d.step.id) != Some(moved.step) {
+            return;
+        }
+        if moved.first {
+            self.draft_batch = None;
+            self.load_numbers();
+        }
+        let before = Self::draft(&cx.read())
+            .and_then(|d| Self::persistent(&cx.read()).resolve(&d.step).ok())
+            .map(|step| step.operation);
+        self.edit_draft_in(cx, Some(DraftBatch::Placement), |op| match op {
+            ModelingOperation::Move(m) => m.placement = moved.placement,
+            ModelingOperation::ReferenceImage(image) => {
+                let [x, y, _] = moved.placement.translation;
+                image.center = [x, y];
+                image.rotation_deg = moved.placement.rotation_deg[2];
+            }
+            _ => {}
+        });
+        // The dragged value replaces the expression of each placement number it changes.
+        let after = Self::draft(&cx.read()).map(|d| d.step.operation.clone());
+        if let (Some(before), Some(after)) = (before, after) {
+            for number in Number::of(&after) {
+                if number.get(&before) != number.get(&after) {
+                    Self::set_step_expression(cx, moved.step, Input::Number(*number), None);
+                }
+            }
+        }
+    }
+
+    /// The value of the manipulator or value handle drag next to the cursor.
+    pub(crate) fn drag_label<'a>(cx: &ViewCx<'a>) -> Option<iced::Element<'a, Message>> {
+        crate::view_frame::drag_label(cx.viewport, Self::units(cx))
+    }
+}

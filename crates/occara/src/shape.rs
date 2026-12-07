@@ -3,11 +3,15 @@
 //! # Panics
 //! Functions in this module may panic if the underlying C++ FFI layer returns null pointers,
 //! which would indicate a bug in the C++ bindings. In normal operation, these panics should never occur.
+//!
+//! Kernel failures come back as errors carrying the OCCT exception, and queries that answer
+//! `None` or `false` for shapes they don't apply to answer the same when the kernel fails.
 
 #![allow(clippy::missing_panics_doc)]
 #![allow(clippy::fallible_impl_from)]
 
-use crate::{ffi, geom};
+use crate::error::logged;
+use crate::{ffi, geom, KernelError};
 use std::fmt;
 use std::io::Write;
 use std::{fs::File, path::Path, pin::Pin};
@@ -20,9 +24,12 @@ impl Vertex {
         Self(ffi::Vertex_create(&point.0))
     }
 
+    /// # Panics
+    ///
+    /// Never for a vertex from occara, since none of them is null.
     #[must_use]
     pub fn point(&self) -> geom::Point {
-        geom::Point(ffi::Vertex_point(&self.0))
+        geom::Point(ffi::Vertex_point(&self.0).expect("occara hands out no null vertex"))
     }
 
     #[must_use]
@@ -100,9 +107,20 @@ impl ShapeType {
 }
 
 impl Shape {
-    #[must_use]
-    pub fn fillet(&self) -> FilletBuilder {
-        FilletBuilder(ffi::Shape_fillet(&self.0))
+    /// # Errors
+    /// Returns [`FilletError`] when the kernel can't start a fillet on this shape.
+    pub fn fillet(&self) -> Result<FilletBuilder, FilletError> {
+        Ok(FilletBuilder(
+            ffi::Shape_fillet(&self.0).map_err(KernelError::from)?,
+        ))
+    }
+
+    /// # Errors
+    /// Returns [`ChamferError`] when the kernel can't start a chamfer on this shape.
+    pub fn chamfer(&self) -> Result<ChamferBuilder, ChamferError> {
+        Ok(ChamferBuilder(
+            ffi::Shape_chamfer(&self.0).map_err(KernelError::from)?,
+        ))
     }
 
     #[must_use]
@@ -115,19 +133,28 @@ impl Shape {
         FaceIterator(ffi::FaceIterator_create(&self.0))
     }
 
-    #[must_use]
-    pub fn fuse(&self, other: &Self) -> Self {
-        Self(ffi::Shape_fuse(&self.0, &other.0))
+    /// # Errors
+    /// Returns [`OperationError`] when the kernel can't fuse them.
+    pub fn fuse(&self, other: &Self) -> Result<Self, OperationError> {
+        Ok(Self(
+            ffi::Shape_fuse(&self.0, &other.0).map_err(KernelError::from)?,
+        ))
     }
 
-    #[must_use]
-    pub fn subtract(&self, other: &Self) -> Self {
-        Self(ffi::Shape_subtract(&self.0, &other.0))
+    /// # Errors
+    /// Returns [`OperationError`] when the kernel can't subtract `other`.
+    pub fn subtract(&self, other: &Self) -> Result<Self, OperationError> {
+        Ok(Self(
+            ffi::Shape_subtract(&self.0, &other.0).map_err(KernelError::from)?,
+        ))
     }
 
-    #[must_use]
-    pub fn intersect(&self, other: &Self) -> Self {
-        Self(ffi::Shape_intersect(&self.0, &other.0))
+    /// # Errors
+    /// Returns [`OperationError`] when the kernel can't intersect them.
+    pub fn intersect(&self, other: &Self) -> Result<Self, OperationError> {
+        Ok(Self(
+            ffi::Shape_intersect(&self.0, &other.0).map_err(KernelError::from)?,
+        ))
     }
 
     #[must_use]
@@ -135,14 +162,77 @@ impl Shape {
         ShellBuilder(ffi::ShellBuilder_create(&self.0))
     }
 
-    #[must_use]
-    pub fn cylinder(axis: &geom::PlaneAxis, radius: f64, height: f64) -> Self {
-        Self(ffi::Shape_cylinder(&axis.0, radius, height))
+    /// # Errors
+    /// Returns [`OperationError`] when the radius or height is not positive.
+    pub fn cylinder(
+        axis: &geom::PlaneAxis,
+        radius: f64,
+        height: f64,
+    ) -> Result<Self, OperationError> {
+        Ok(Self(
+            ffi::Shape_cylinder(&axis.0, radius, height).map_err(KernelError::from)?,
+        ))
     }
 
-    #[must_use]
-    pub fn mesh(&self) -> Mesh {
-        Mesh(ffi::Shape_mesh(&self.0))
+    /// A cone frustum from `radius1` at the base to `radius2` at the top.
+    ///
+    /// # Errors
+    /// Returns [`OperationError`] when the sizes make no cone, like a height of zero.
+    pub fn cone(
+        axis: &geom::PlaneAxis,
+        radius1: f64,
+        radius2: f64,
+        height: f64,
+    ) -> Result<Self, OperationError> {
+        Ok(Self(
+            ffi::Shape_cone(&axis.0, radius1, radius2, height).map_err(KernelError::from)?,
+        ))
+    }
+
+    /// A copy with its own geometry and no triangulation, unlike `clone` which shares both.
+    ///
+    /// # Errors
+    /// Returns [`OperationError`] when the kernel can't copy the shape.
+    pub fn deep_copy(&self) -> Result<Self, OperationError> {
+        Ok(Self(
+            ffi::Shape_deep_copy(&self.0).map_err(KernelError::from)?,
+        ))
+    }
+
+    /// The shape in OCCT's binary format with its triangulation, which
+    /// [`Self::read_binary`] reads back with every shared subshape shared.
+    ///
+    /// # Errors
+    /// Returns [`OperationError`] when the kernel can't write the shape.
+    pub fn write_binary(&self) -> Result<Vec<u8>, OperationError> {
+        Ok(ffi::Shape_write_binary(&self.0).map_err(KernelError::from)?)
+    }
+
+    /// Reads what [`Self::write_binary`] of the same build wrote.
+    ///
+    /// # Errors
+    /// Returns [`OperationError`] when the kernel can't read `bytes`.
+    pub fn read_binary(bytes: &[u8]) -> Result<Self, OperationError> {
+        Ok(Self(
+            ffi::Shape_read_binary(bytes).map_err(KernelError::from)?,
+        ))
+    }
+
+    /// # Errors
+    /// Returns [`MeshError`] when the kernel can't triangulate the shape.
+    pub fn mesh(&self) -> Result<Mesh, MeshError> {
+        Ok(Mesh(ffi::Shape_mesh(&self.0).map_err(KernelError::from)?))
+    }
+
+    /// Mesh with per-face and per-edge mapping. Spans are index-aligned with
+    /// [`Shape::faces`] and [`Shape::edges`].
+    ///
+    /// # Errors
+    /// Returns [`MeshError`] when the kernel can't triangulate the shape.
+    pub fn mesh_mapped(&self, deflection: f64) -> Result<MappedMesh, MeshError> {
+        Ok(MappedMesh(
+            ffi::Shape_mesh_mapped(&self.0, deflection).map_err(KernelError::from)?,
+        ))
     }
 
     #[must_use]
@@ -160,9 +250,224 @@ impl Shape {
         ffi::Shape_is_closed(&self.0)
     }
 
+    /// The volume of the shape, 0 when the kernel can't compute it.
     #[must_use]
     pub fn mass(&self) -> f64 {
-        ffi::Shape_mass(&self.0)
+        logged(ffi::Shape_mass(&self.0)).unwrap_or(0.0)
+    }
+
+    /// Whether the kernel's topology and geometry checks pass, `false` when they cannot run.
+    #[must_use]
+    pub fn is_valid(&self) -> bool {
+        logged(ffi::Shape_is_valid(&self.0)).unwrap_or(false)
+    }
+
+    /// Whether every shell of the shape is closed, without free edges, `false` when the kernel cannot tell.
+    #[must_use]
+    pub fn shells_are_closed(&self) -> bool {
+        logged(ffi::Shape_shells_are_closed(&self.0)).unwrap_or(false)
+    }
+
+    /// Whether faces or edges of the shape cross each other, `false` when the kernel cannot tell.
+    #[must_use]
+    pub fn self_intersects(&self) -> bool {
+        logged(ffi::Shape_self_intersects(&self.0)).unwrap_or(false)
+    }
+
+    /// Minimum and maximum corner of the box around the shape, `None` for an empty shape.
+    #[must_use]
+    pub fn bounding_box(&self) -> Option<([f64; 3], [f64; 3])> {
+        let mut out = [0.0; 6];
+        logged(ffi::Shape_bounding_box(&self.0, &mut out))?
+            .then(|| ([out[0], out[1], out[2]], [out[3], out[4], out[5]]))
+    }
+
+    /// A box around the shape like [`Self::bounding_box`], looser but much cheaper on curved faces.
+    #[must_use]
+    pub fn enclosing_box(&self) -> Option<([f64; 3], [f64; 3])> {
+        let mut out = [0.0; 6];
+        logged(ffi::Shape_enclosing_box(&self.0, &mut out))?
+            .then(|| ([out[0], out[1], out[2]], [out[3], out[4], out[5]]))
+    }
+
+    /// The closest points between this shape and `other`, or `None` without a solution.
+    #[must_use]
+    pub fn distance(&self, other: &Self) -> Option<Distance> {
+        let mut out = [0.0; 7];
+        logged(ffi::Shape_distance(&self.0, &other.0, &mut out))?.then(|| Distance {
+            value: out[0],
+            on_self: [out[1], out[2], out[3]],
+            on_other: [out[4], out[5], out[6]],
+        })
+    }
+
+    /// The solids of this shape in explorer order.
+    #[must_use]
+    pub fn solids(&self) -> Vec<Self> {
+        to_shapes(&ffi::Shape_solids(&self.0))
+    }
+
+    /// The shapes this one directly holds, such as the shapes added to a compound, in order.
+    #[must_use]
+    pub fn children(&self) -> Vec<Self> {
+        to_shapes(&ffi::Shape_children(&self.0))
+    }
+
+    /// Returns whether both shapes share the same underlying `TShape` and
+    /// location, ignoring orientation.
+    #[must_use]
+    pub fn is_same(&self, other: &Self) -> bool {
+        ffi::Shape_is_same(&self.0, &other.0)
+    }
+
+    /// Whether both shapes are [`Shape::is_same`] and oriented alike.
+    #[must_use]
+    pub fn is_equal(&self, other: &Self) -> bool {
+        ffi::Shape_is_equal(&self.0, &other.0)
+    }
+
+    /// Whether the faces of this shape meeting at `edge` join tangentially, so a fillet or chamfer has no corner to cut.
+    #[must_use]
+    pub fn is_smooth_edge(&self, edge: &Edge) -> bool {
+        logged(ffi::Shape_is_smooth_edge(&self.0, &edge.0)).unwrap_or(false)
+    }
+
+    /// The edges [`Shape::is_smooth_edge`] holds smooth, judged in one pass over the shape.
+    #[must_use]
+    pub fn smooth_edges(&self) -> Vec<Self> {
+        logged(ffi::Shape_smooth_edges(&self.0)).map_or_else(Vec::new, |list| to_shapes(&list))
+    }
+
+    /// A hash that is equal for shapes [`Shape::is_same`] calls the same.
+    #[must_use]
+    pub fn identity_hash(&self) -> u64 {
+        ffi::Shape_identity_hash(&self.0)
+    }
+
+    #[must_use]
+    pub fn vertices(&self) -> VertexIterator {
+        VertexIterator(ffi::VertexIterator_create(&self.0))
+    }
+
+    #[must_use]
+    pub fn from_face(face: &Face) -> Self {
+        Self(ffi::Shape_from_face(&face.0))
+    }
+
+    #[must_use]
+    pub fn from_edge(edge: &Edge) -> Self {
+        Self(ffi::Shape_from_edge(&edge.0))
+    }
+
+    #[must_use]
+    pub fn from_wire(wire: &Wire) -> Self {
+        Self(ffi::Shape_from_wire(&wire.0))
+    }
+
+    #[must_use]
+    pub fn from_vertex(vertex: &Vertex) -> Self {
+        Self(ffi::Shape_from_vertex(&vertex.0))
+    }
+
+    /// Returns `None` if [`Self::shape_type`] is not [`ShapeType::Face`].
+    #[must_use]
+    pub fn as_face(&self) -> Option<Face> {
+        if self.shape_type() == ShapeType::Face {
+            logged(ffi::Shape_as_face(&self.0)).map(Face)
+        } else {
+            None
+        }
+    }
+
+    /// Returns `None` if [`Self::shape_type`] is not [`ShapeType::Edge`].
+    #[must_use]
+    pub fn as_edge(&self) -> Option<Edge> {
+        if self.shape_type() == ShapeType::Edge {
+            logged(ffi::Shape_as_edge(&self.0)).map(Edge)
+        } else {
+            None
+        }
+    }
+
+    /// Returns `None` if [`Self::shape_type`] is not [`ShapeType::Wire`].
+    #[must_use]
+    pub fn as_wire(&self) -> Option<Wire> {
+        if self.shape_type() == ShapeType::Wire {
+            logged(ffi::Shape_as_wire(&self.0)).map(Wire)
+        } else {
+            None
+        }
+    }
+
+    /// Returns `None` if [`Self::shape_type`] is not [`ShapeType::Vertex`].
+    #[must_use]
+    pub fn as_vertex(&self) -> Option<Vertex> {
+        if self.shape_type() == ShapeType::Vertex {
+            logged(ffi::Shape_as_vertex(&self.0)).map(Vertex)
+        } else {
+            None
+        }
+    }
+
+    /// This shape with neighboring faces and edges on one surface or curve merged.
+    #[must_use]
+    pub fn unify_same_domain(&self) -> SameDomainUnion {
+        SameDomainUnion(ffi::Shape_unify_same_domain(&self.0).map_err(KernelError::from))
+    }
+
+    /// A copy with its own geometry and no triangulation, which finds the copy of each subshape.
+    #[must_use]
+    pub fn copy_op(&self) -> ShapeCopy {
+        ShapeCopy(ShapeOperation::from(ffi::Shape_copy_op(&self.0)))
+    }
+
+    #[must_use]
+    pub fn fuse_op(&self, other: &Self) -> ShapeOperation {
+        ShapeOperation::from(ffi::Shape_fuse_op(&self.0, &other.0))
+    }
+
+    /// Transformed copy of this shape, with per-subshape history.
+    #[must_use]
+    pub fn transform_op(&self, transformation: &geom::Transformation) -> ShapeOperation {
+        ShapeOperation::from(ffi::Shape_transform_op(&self.0, &transformation.0))
+    }
+
+    /// This shape moved by a rigid `transformation`, sharing its geometry and
+    /// triangulation unlike [`Shape::transform_op`], with per-subshape history.
+    #[must_use]
+    pub fn moved_op(&self, transformation: &geom::Transformation) -> ShapeOperation {
+        ShapeOperation::from(ffi::Shape_moved_op(&self.0, &transformation.0))
+    }
+
+    #[must_use]
+    pub fn subtract_op(&self, other: &Self) -> ShapeOperation {
+        ShapeOperation::from(ffi::Shape_subtract_op(&self.0, &other.0))
+    }
+
+    #[must_use]
+    pub fn intersect_op(&self, other: &Self) -> ShapeOperation {
+        ShapeOperation::from(ffi::Shape_intersect_op(&self.0, &other.0))
+    }
+
+    /// This shape without every one of `tools`, which may overlap each other, in one boolean.
+    #[must_use]
+    pub fn subtract_all_op(&self, tools: &[Self]) -> ShapeOperation {
+        ShapeOperation::from(ffi::Shape_subtract_all_op(&self.0, &shape_list(tools)))
+    }
+
+    /// What this shape shares with any of `tools`, which may overlap each other, in one boolean.
+    #[must_use]
+    pub fn intersect_all_op(&self, tools: &[Self]) -> ShapeOperation {
+        ShapeOperation::from(ffi::Shape_intersect_all_op(&self.0, &shape_list(tools)))
+    }
+
+    /// This shape without `other` and `other` without this shape, cut from one
+    /// intersection, `None` when either cut fails.
+    #[must_use]
+    pub fn differences(&self, other: &Self) -> Option<(Self, Self)> {
+        let cuts = logged(ffi::Shape_differences(&self.0, &other.0))?;
+        let mut cuts = to_shapes(&cuts).into_iter();
+        Some((cuts.next()?, cuts.next()?))
     }
 }
 
@@ -195,6 +500,14 @@ unsafe impl Send for Shape {}
 // SAFETY: Safe because this type provides no shared mutable access, and the underlying
 // C++ type is designed for thread-safe read operations.
 unsafe impl Sync for Shape {}
+
+/// The minimum distance between two shapes and where it is reached.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Distance {
+    pub value: f64,
+    pub on_self: [f64; 3],
+    pub on_other: [f64; 3],
+}
 
 pub struct Mesh(pub(crate) cxx::UniquePtr<ffi::Mesh>);
 
@@ -352,24 +665,374 @@ unsafe impl Send for FaceIterator {}
 // C++ type is designed for thread-safe read operations.
 unsafe impl Sync for FaceIterator {}
 
+pub struct MappedMesh(pub(crate) cxx::UniquePtr<ffi::MappedMesh>);
+
+/// Triangle span of one face inside a [`MappedMesh`], in [`Shape::faces`] iterator order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FaceSpan {
+    pub start: usize,
+    pub count: usize,
+}
+
+impl MappedMesh {
+    #[must_use]
+    pub fn vertices(&self) -> &[[f64; 3]] {
+        ffi::MappedMesh_vertices(&self.0).as_slice().as_chunks().0
+    }
+
+    #[must_use]
+    pub fn indices(&self) -> &[usize] {
+        ffi::MappedMesh_indices(&self.0).as_slice()
+    }
+
+    #[must_use]
+    pub fn face_spans(&self) -> Vec<FaceSpan> {
+        let starts = ffi::MappedMesh_face_starts(&self.0).as_slice();
+        let counts = ffi::MappedMesh_face_counts(&self.0).as_slice();
+        starts
+            .iter()
+            .zip(counts)
+            .map(|(&start, &count)| FaceSpan { start, count })
+            .collect()
+    }
+
+    /// Polylines in [`Shape::edges`] iterator order.
+    #[must_use]
+    pub fn edge_polylines(&self) -> Vec<&[[f64; 3]]> {
+        let points: &[[f64; 3]] = ffi::MappedMesh_edge_points(&self.0)
+            .as_slice()
+            .as_chunks()
+            .0;
+        let starts = ffi::MappedMesh_edge_starts(&self.0).as_slice();
+        let counts = ffi::MappedMesh_edge_counts(&self.0).as_slice();
+        starts
+            .iter()
+            .zip(counts)
+            .map(|(&start, &count)| &points[start..start + count])
+            .collect()
+    }
+}
+
+impl fmt::Debug for MappedMesh {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("MappedMesh")
+            .field("vertices", &self.vertices().len())
+            .field("indices", &self.indices().len())
+            .field("faces", &ffi::MappedMesh_face_starts(&self.0).len())
+            .field("edges", &ffi::MappedMesh_edge_starts(&self.0).len())
+            .finish()
+    }
+}
+
+// SAFETY: Safe because the underlying C++ type contains no thread-local state
+// and all internal data is properly encapsulated.
+unsafe impl Send for MappedMesh {}
+
+// SAFETY: Safe because this type provides no shared mutable access, and the underlying
+// C++ type is designed for thread-safe read operations.
+unsafe impl Sync for MappedMesh {}
+
+fn shape_list(shapes: &[Shape]) -> cxx::UniquePtr<ffi::ShapeList> {
+    let mut list = ffi::ShapeList_new();
+    for shape in shapes {
+        ffi::ShapeList_push_shape(list.pin_mut(), &shape.0);
+    }
+    list
+}
+
+fn to_shapes(list: &ffi::ShapeList) -> Vec<Shape> {
+    ffi::ShapeList_shapes(list)
+        .iter()
+        .map(|shape| Shape(ffi::Shape_clone(shape)))
+        .collect()
+}
+
+/// Error returned when a modeling operation fails to produce a result.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum OperationError {
+    #[error("The kernel operation failed: {0}")]
+    Kernel(#[from] KernelError),
+    #[error("The kernel operation did not produce a valid result.")]
+    Invalid,
+}
+
+/// Error returned when the kernel can't triangulate a shape.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("The kernel can't triangulate the shape: {0}")]
+pub struct MeshError(#[from] KernelError);
+
+/// The shapes `list` holds, none when the kernel failed to list them.
+fn listed(list: Result<cxx::UniquePtr<ffi::ShapeList>, cxx::Exception>) -> Vec<Shape> {
+    logged(list).map_or_else(Vec::new, |list| to_shapes(&list))
+}
+
+/// What a modeling operation did to each input subshape, nothing until it succeeded.
+pub trait ShapeHistory {
+    /// Result subshapes modified from `sub`.
+    fn modified(&self, sub: &Shape) -> Vec<Shape>;
+    /// Result subshapes generated by `sub`.
+    fn generated(&self, sub: &Shape) -> Vec<Shape>;
+    /// Whether `sub` was removed by the operation.
+    fn is_deleted(&self, sub: &Shape) -> bool;
+}
+
+impl ShapeHistory for ShapeOperation {
+    fn modified(&self, sub: &Shape) -> Vec<Shape> {
+        self.0.as_ref().map_or_else(
+            |_| Vec::new(),
+            |operation| listed(ffi::ShapeOperation_modified(operation, &sub.0)),
+        )
+    }
+
+    fn generated(&self, sub: &Shape) -> Vec<Shape> {
+        self.0.as_ref().map_or_else(
+            |_| Vec::new(),
+            |operation| listed(ffi::ShapeOperation_generated(operation, &sub.0)),
+        )
+    }
+
+    fn is_deleted(&self, sub: &Shape) -> bool {
+        self.0.as_ref().is_ok_and(|operation| {
+            logged(ffi::ShapeOperation_is_deleted(operation, &sub.0)).unwrap_or(false)
+        })
+    }
+}
+
+impl ShapeHistory for FilletBuilder {
+    fn modified(&self, sub: &Shape) -> Vec<Shape> {
+        listed(ffi::FilletBuilder_modified(&self.0, &sub.0))
+    }
+
+    fn generated(&self, sub: &Shape) -> Vec<Shape> {
+        listed(ffi::FilletBuilder_generated(&self.0, &sub.0))
+    }
+
+    fn is_deleted(&self, sub: &Shape) -> bool {
+        logged(ffi::FilletBuilder_is_deleted(&self.0, &sub.0)).unwrap_or(false)
+    }
+}
+
+/// A modeling operation with its [`ShapeHistory`], or why the kernel could not start it.
+pub struct ShapeOperation(Result<cxx::UniquePtr<ffi::ShapeOperation>, KernelError>);
+
+impl From<Result<cxx::UniquePtr<ffi::ShapeOperation>, cxx::Exception>> for ShapeOperation {
+    fn from(operation: Result<cxx::UniquePtr<ffi::ShapeOperation>, cxx::Exception>) -> Self {
+        Self(operation.map_err(KernelError::from))
+    }
+}
+
+impl ShapeOperation {
+    /// # Errors
+    /// Returns [`OperationError`] when the underlying algorithm reports failure or gives no shape.
+    pub fn shape(&self) -> Result<Shape, OperationError> {
+        let operation = self.0.as_ref().map_err(Clone::clone)?;
+        let shape = Shape(ffi::ShapeOperation_shape(operation).map_err(KernelError::from)?);
+        if shape.is_null() {
+            return Err(OperationError::Invalid);
+        }
+        Ok(shape)
+    }
+
+    /// Faces swept from `profile_sub` along `spine_sub`. Empty for
+    /// non-pipe operations.
+    #[must_use]
+    pub fn generated_pipe(&self, spine_sub: &Shape, profile_sub: &Shape) -> Vec<Shape> {
+        let Ok(operation) = &self.0 else {
+            return Vec::new();
+        };
+        listed(ffi::ShapeOperation_generated_pipe(
+            operation,
+            &spine_sub.0,
+            &profile_sub.0,
+        ))
+    }
+
+    /// Start cap of an extrude, revolve or sweep. `None` when the operation has none.
+    #[must_use]
+    pub fn first_shape(&self) -> Option<Shape> {
+        let shape = Shape(logged(ffi::ShapeOperation_first_shape(
+            self.0.as_ref().ok()?,
+        ))?);
+        (!shape.is_null()).then_some(shape)
+    }
+
+    /// End cap of an extrude, revolve or sweep. `None` when the operation has none.
+    #[must_use]
+    pub fn last_shape(&self) -> Option<Shape> {
+        let shape = Shape(logged(ffi::ShapeOperation_last_shape(
+            self.0.as_ref().ok()?,
+        ))?);
+        (!shape.is_null()).then_some(shape)
+    }
+}
+
+impl fmt::Debug for ShapeOperation {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let is_done = self
+            .0
+            .as_ref()
+            .is_ok_and(|operation| ffi::ShapeOperation_is_done(operation));
+        f.debug_struct("ShapeOperation")
+            .field("is_done", &is_done)
+            .finish()
+    }
+}
+
+// SAFETY: Safe because the underlying C++ type contains no thread-local state
+// and all internal data is properly encapsulated.
+// Not `Sync`: the `&self` history queries mutate the OCCT algorithm's result lists.
+unsafe impl Send for ShapeOperation {}
+
+/// A copy of a shape, whose history modifies each subshape into its copy.
+#[derive(Debug)]
+pub struct ShapeCopy(ShapeOperation);
+
+impl ShapeCopy {
+    /// # Errors
+    /// Returns [`OperationError`] when the copy failed.
+    pub fn shape(&self) -> Result<Shape, OperationError> {
+        self.0.shape()
+    }
+
+    /// The copy of `sub`, oriented like it. `None` when `sub` is no subshape of the copied shape.
+    #[must_use]
+    pub fn image(&self, sub: &Shape) -> Option<Shape> {
+        let operation = self.0 .0.as_ref().ok()?;
+        let image = Shape(logged(ffi::ShapeOperation_copied(operation, &sub.0))?);
+        (!image.is_null()).then_some(image)
+    }
+}
+
+impl ShapeHistory for ShapeCopy {
+    fn modified(&self, sub: &Shape) -> Vec<Shape> {
+        self.image(sub).into_iter().collect()
+    }
+
+    fn generated(&self, _sub: &Shape) -> Vec<Shape> {
+        Vec::new()
+    }
+
+    fn is_deleted(&self, sub: &Shape) -> bool {
+        self.image(sub).is_none()
+    }
+}
+
+/// A shape with same-domain faces and edges merged, with its [`ShapeHistory`], or why the
+/// merge failed.
+pub struct SameDomainUnion(Result<cxx::UniquePtr<ffi::SameDomainUnion>, KernelError>);
+
+impl SameDomainUnion {
+    /// # Errors
+    /// Returns [`OperationError`] when the merge failed.
+    pub fn shape(&self) -> Result<Shape, OperationError> {
+        let unified = self.0.as_ref().map_err(Clone::clone)?;
+        Ok(Shape(ffi::SameDomainUnion_shape(unified)))
+    }
+}
+
+impl ShapeHistory for SameDomainUnion {
+    fn modified(&self, sub: &Shape) -> Vec<Shape> {
+        self.0.as_ref().map_or_else(
+            |_| Vec::new(),
+            |unified| listed(ffi::SameDomainUnion_modified(unified, &sub.0)),
+        )
+    }
+
+    fn generated(&self, sub: &Shape) -> Vec<Shape> {
+        self.0.as_ref().map_or_else(
+            |_| Vec::new(),
+            |unified| listed(ffi::SameDomainUnion_generated(unified, &sub.0)),
+        )
+    }
+
+    fn is_deleted(&self, sub: &Shape) -> bool {
+        self.0.as_ref().is_ok_and(|unified| {
+            logged(ffi::SameDomainUnion_is_deleted(unified, &sub.0)).unwrap_or(false)
+        })
+    }
+}
+
+impl fmt::Debug for SameDomainUnion {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SameDomainUnion").finish()
+    }
+}
+
+// SAFETY: Safe because the underlying C++ type contains no thread-local state
+// and all internal data is properly encapsulated.
+unsafe impl Send for SameDomainUnion {}
+
+pub struct VertexIterator(pub(crate) cxx::UniquePtr<ffi::VertexIterator>);
+
+impl Iterator for VertexIterator {
+    type Item = Vertex;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        if ffi::VertexIterator_more(&self.0) {
+            Some(Vertex(ffi::VertexIterator_next(self.0.pin_mut())))
+        } else {
+            None
+        }
+    }
+}
+
+impl Clone for VertexIterator {
+    fn clone(&self) -> Self {
+        Self(ffi::VertexIterator_clone(&self.0))
+    }
+}
+
+impl fmt::Debug for VertexIterator {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("VertexIterator").finish()
+    }
+}
+
+// SAFETY: Safe because the underlying C++ type contains no thread-local state
+// and all internal data is properly encapsulated.
+unsafe impl Send for VertexIterator {}
+
+// SAFETY: Safe because this type provides no shared mutable access, and the underlying
+// C++ type is designed for thread-safe read operations.
+unsafe impl Sync for VertexIterator {}
+
 pub struct FilletBuilder(pub(crate) cxx::UniquePtr<ffi::FilletBuilder>);
 
 /// Error returned when OCCT cannot build a fillet, `OpenCASCADE`s fillet algorithm is highly complex
 /// and doesn't handle all cases. Usually the radius is too large for the geometry.
-#[derive(Debug, thiserror::Error)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error("Failed to build fillet: {0}")]
-pub struct FilletError(String);
+pub struct FilletError(#[from] KernelError);
 
 impl FilletBuilder {
-    pub fn add(&mut self, radius: f64, edge: &Edge) {
-        ffi::FilletBuilder_add_edge(self.0.pin_mut(), radius, &edge.0);
+    /// # Errors
+    /// Returns [`FilletError`] when the edge does not bound the shape.
+    pub fn add(&mut self, radius: f64, edge: &Edge) -> Result<(), FilletError> {
+        ffi::FilletBuilder_add_edge(self.0.pin_mut(), radius, &edge.0)
+            .map_err(KernelError::from)?;
+        Ok(())
     }
+
     /// # Errors
     /// Returns [`FilletError`] when OCCT cannot build the fillet, usually because the radius is too large for the geometry.
     pub fn build(&mut self) -> Result<Shape, FilletError> {
-        ffi::FilletBuilder_build(self.0.pin_mut())
-            .map(Shape)
-            .map_err(|e| FilletError(e.what().to_string()))
+        Ok(Shape(
+            ffi::FilletBuilder_build(self.0.pin_mut()).map_err(KernelError::from)?,
+        ))
+    }
+
+    /// The vertices where the last build could not end a fillet.
+    #[must_use]
+    pub fn faulty_vertices(&self) -> Vec<Shape> {
+        listed(ffi::FilletBuilder_faulty_vertices(&self.0))
+    }
+
+    /// The edges of each contour: every picked edge with the edges tangent to it the kernel adds.
+    #[must_use]
+    pub fn contours(&self) -> Vec<Vec<Shape>> {
+        (1..=logged(ffi::FilletBuilder_contour_count(&self.0)).unwrap_or(0))
+            .map(|ic| listed(ffi::FilletBuilder_contour(&self.0, ic)))
+            .collect()
     }
 }
 
@@ -388,11 +1051,73 @@ impl fmt::Debug for FilletBuilder {
 
 // SAFETY: Safe because the underlying C++ type contains no thread-local state
 // and all internal data is properly encapsulated.
+// Not `Sync`: the `&self` history queries mutate the OCCT algorithm's result lists.
 unsafe impl Send for FilletBuilder {}
 
-// SAFETY: Safe because this type provides no shared mutable access, and the underlying
-// C++ type is designed for thread-safe read operations.
-unsafe impl Sync for FilletBuilder {}
+pub struct ChamferBuilder(pub(crate) cxx::UniquePtr<ffi::ChamferBuilder>);
+
+/// Error returned when OCCT cannot build a chamfer, usually because the
+/// distance is too large for the geometry.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("Failed to build chamfer: {0}")]
+pub struct ChamferError(#[from] KernelError);
+
+impl ChamferBuilder {
+    /// # Errors
+    /// Returns [`ChamferError`] when the edge does not bound the shape.
+    pub fn add(&mut self, distance: f64, edge: &Edge) -> Result<(), ChamferError> {
+        ffi::ChamferBuilder_add_edge(self.0.pin_mut(), distance, &edge.0)
+            .map_err(KernelError::from)?;
+        Ok(())
+    }
+
+    /// # Errors
+    /// Returns [`ChamferError`] when OCCT cannot build the chamfer.
+    pub fn build(&mut self) -> Result<Shape, ChamferError> {
+        Ok(Shape(
+            ffi::ChamferBuilder_build(self.0.pin_mut()).map_err(KernelError::from)?,
+        ))
+    }
+
+    /// The edges of each contour: every picked edge with the edges tangent to it the kernel adds.
+    #[must_use]
+    pub fn contours(&self) -> Vec<Vec<Shape>> {
+        (1..=logged(ffi::ChamferBuilder_contour_count(&self.0)).unwrap_or(0))
+            .map(|ic| listed(ffi::ChamferBuilder_contour(&self.0, ic)))
+            .collect()
+    }
+}
+
+impl Clone for ChamferBuilder {
+    fn clone(&self) -> Self {
+        Self(ffi::ChamferBuilder_clone(&self.0))
+    }
+}
+
+impl fmt::Debug for ChamferBuilder {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ChamferBuilder").finish()
+    }
+}
+
+// SAFETY: Safe because the underlying C++ type contains no thread-local state
+// and all internal data is properly encapsulated.
+// Not `Sync`: the `&self` history queries mutate the OCCT algorithm's result lists.
+unsafe impl Send for ChamferBuilder {}
+
+impl ShapeHistory for ChamferBuilder {
+    fn modified(&self, sub: &Shape) -> Vec<Shape> {
+        listed(ffi::ChamferBuilder_modified(&self.0, &sub.0))
+    }
+
+    fn generated(&self, sub: &Shape) -> Vec<Shape> {
+        listed(ffi::ChamferBuilder_generated(&self.0, &sub.0))
+    }
+
+    fn is_deleted(&self, sub: &Shape) -> bool {
+        logged(ffi::ChamferBuilder_is_deleted(&self.0, &sub.0)).unwrap_or(false)
+    }
+}
 
 pub struct ShellBuilder(pub(crate) cxx::UniquePtr<ffi::ShellBuilder>);
 
@@ -414,8 +1139,31 @@ impl ShellBuilder {
         self
     }
 
-    pub fn build(&mut self) -> Shape {
-        Shape(ffi::ShellBuilder_build(self.0.pin_mut()))
+    /// # Errors
+    /// Returns [`ShellError`] when OCCT cannot hollow the solid.
+    pub fn build(&mut self) -> Result<Shape, ShellError> {
+        Ok(Shape(
+            ffi::ShellBuilder_build(self.0.pin_mut()).map_err(KernelError::from)?,
+        ))
+    }
+}
+
+/// Error returned when OCCT cannot hollow a solid.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("Failed to shell the solid: {0}")]
+pub struct ShellError(#[from] KernelError);
+
+impl ShapeHistory for ShellBuilder {
+    fn modified(&self, sub: &Shape) -> Vec<Shape> {
+        listed(ffi::ShellBuilder_modified(&self.0, &sub.0))
+    }
+
+    fn generated(&self, sub: &Shape) -> Vec<Shape> {
+        listed(ffi::ShellBuilder_generated(&self.0, &sub.0))
+    }
+
+    fn is_deleted(&self, sub: &Shape) -> bool {
+        logged(ffi::ShellBuilder_is_deleted(&self.0, &sub.0)).unwrap_or(false)
     }
 }
 
@@ -434,33 +1182,155 @@ impl fmt::Debug for ShellBuilder {
 
 // SAFETY: Safe because the underlying C++ type contains no thread-local state
 // and all internal data is properly encapsulated.
+// Not `Sync`: the `&self` history queries mutate the OCCT algorithm's result lists.
 unsafe impl Send for ShellBuilder {}
-
-// SAFETY: Safe because this type provides no shared mutable access, and the underlying
-// C++ type is designed for thread-safe read operations.
-unsafe impl Sync for ShellBuilder {}
 
 pub struct Edge(pub(crate) cxx::UniquePtr<ffi::Edge>);
 
+/// Error returned when the kernel can't build an edge from these points or values.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("The kernel can't build this edge: {0}")]
+pub struct EdgeError(#[from] KernelError);
+
+impl From<geom::CurveError> for EdgeError {
+    fn from(error: geom::CurveError) -> Self {
+        Self(error.0)
+    }
+}
+
 impl Edge {
+    /// # Errors
+    /// Returns [`EdgeError`] when the points lie on one line or coincide.
+    pub fn arc_of_circle(
+        p1: &geom::Point,
+        p2: &geom::Point,
+        p3: &geom::Point,
+    ) -> Result<Self, EdgeError> {
+        Self::try_from(geom::TrimmedCurve::arc_of_circle(p1, p2, p3)?)
+    }
+
+    /// # Errors
+    /// Returns [`EdgeError`] when the radius is not positive.
+    pub fn circle(
+        center: &geom::Point,
+        normal: &geom::Direction,
+        radius: f64,
+    ) -> Result<Self, EdgeError> {
+        Ok(Self(
+            ffi::Edge_circle(&center.0, &normal.0, radius).map_err(KernelError::from)?,
+        ))
+    }
+
+    /// A full circle counterclockwise around `normal` whose edge starts and ends at `start`,
+    /// `None` when `start` lies on the axis.
     #[must_use]
-    pub fn arc_of_circle(p1: &geom::Point, p2: &geom::Point, p3: &geom::Point) -> Self {
-        geom::TrimmedCurve::arc_of_circle(p1, p2, p3).into()
+    pub fn circle_from(
+        center: &geom::Point,
+        normal: &geom::Direction,
+        start: &geom::Point,
+    ) -> Option<Self> {
+        let edge = logged(ffi::Edge_circle_from(&center.0, &normal.0, &start.0))?;
+        (!edge.is_null()).then(|| Self(edge))
+    }
+
+    /// # Errors
+    /// Returns [`EdgeError`] when the points coincide.
+    pub fn line(p1: &geom::Point, p2: &geom::Point) -> Result<Self, EdgeError> {
+        Self::try_from(geom::TrimmedCurve::line(p1, p2)?)
+    }
+
+    /// # Errors
+    /// Returns [`EdgeError`] when the kernel can't put the curve on the surface.
+    pub fn new_with_surface(
+        curve: &geom::Curve2D,
+        surface: &geom::Surface,
+    ) -> Result<Self, EdgeError> {
+        Ok(Self(
+            ffi::Edge_from_2d_curve(&curve.0, &surface.0).map_err(KernelError::from)?,
+        ))
+    }
+
+    /// The center of mass, `None` when the kernel can't compute it (a degenerate edge).
+    #[must_use]
+    pub fn centroid(&self) -> Option<geom::Point> {
+        let point = logged(ffi::Edge_centroid(&self.0))?;
+        (!point.is_null()).then(|| geom::Point(point))
+    }
+
+    /// `None` when the kernel can't compute it.
+    #[must_use]
+    pub fn length(&self) -> Option<f64> {
+        let mut length = 0.0;
+        logged(ffi::Edge_length(&self.0, &mut length))?;
+        Some(length)
+    }
+
+    /// [`Self::centroid`] and [`Self::length`] from one integration.
+    #[must_use]
+    pub fn centroid_and_length(&self) -> Option<([f64; 3], f64)> {
+        let mut out = [0.0; 4];
+        logged(ffi::Edge_centroid_and_length(&self.0, &mut out))?;
+        Some(([out[0], out[1], out[2]], out[3]))
     }
 
     #[must_use]
-    pub fn circle(center: &geom::Point, normal: &geom::Direction, radius: f64) -> Self {
-        Self(ffi::Edge_circle(&center.0, &normal.0, radius))
+    pub fn is_line(&self) -> bool {
+        logged(ffi::Edge_is_line(&self.0)).unwrap_or(false)
     }
 
+    /// The circle's center and normal, `None` when the edge is not a circle or arc.
     #[must_use]
-    pub fn line(p1: &geom::Point, p2: &geom::Point) -> Self {
-        geom::TrimmedCurve::line(p1, p2).into()
+    pub fn circle_axis(&self) -> Option<geom::Axis> {
+        let axis = logged(ffi::Edge_circle_axis(&self.0))?;
+        (!axis.is_null()).then(|| geom::Axis(axis))
     }
 
+    /// The radius of a circle or arc, `None` for other curves.
     #[must_use]
-    pub fn new_with_surface(curve: &geom::Curve2D, surface: &geom::Surface) -> Self {
-        Self(ffi::Edge_from_2d_curve(&curve.0, &surface.0))
+    pub fn circle_radius(&self) -> Option<f64> {
+        let mut radius = 0.0;
+        logged(ffi::Edge_circle_radius(&self.0, &mut radius))?.then_some(radius)
+    }
+
+    /// The kind of curve the edge lies on, `None` when the kernel can't tell.
+    #[must_use]
+    pub fn curve_type(&self) -> Option<CurveType> {
+        let mut out = [0.0; 4];
+        let direction = |o: &[f64; 4]| [o[0], o[1], o[2]];
+        match logged(ffi::Edge_curve_type(&self.0, &mut out))? {
+            0 => Some(CurveType::Other),
+            1 => Some(CurveType::Line {
+                direction: direction(&out),
+            }),
+            2 => Some(CurveType::Circle {
+                axis: direction(&out),
+                radius: out[3],
+            }),
+            _ => None,
+        }
+    }
+
+    /// `count` points evenly spaced in the curve's parameter from its first to its last, `None`
+    /// when the kernel can't sample it.
+    #[must_use]
+    pub fn sample(&self, count: usize) -> Option<Vec<geom::Point>> {
+        let mut out = vec![0.0; 3 * count];
+        logged(ffi::Edge_sample(&self.0, &mut out))?.then(|| {
+            out.as_chunks::<3>()
+                .0
+                .iter()
+                .map(|&[x, y, z]| geom::Point::new(x, y, z))
+                .collect()
+        })
+    }
+
+    /// `None` when the edge has no vertex at an end, like an unbounded edge.
+    #[must_use]
+    pub fn endpoints(&self) -> Option<(Vertex, Vertex)> {
+        Some((
+            Vertex(logged(ffi::Edge_first_vertex(&self.0))?),
+            Vertex(logged(ffi::Edge_last_vertex(&self.0))?),
+        ))
     }
 }
 
@@ -470,9 +1340,13 @@ impl Clone for Edge {
     }
 }
 
-impl From<geom::TrimmedCurve> for Edge {
-    fn from(curve: geom::TrimmedCurve) -> Self {
-        Self(ffi::Edge_from_curve(&curve.0))
+impl TryFrom<geom::TrimmedCurve> for Edge {
+    type Error = EdgeError;
+
+    fn try_from(curve: geom::TrimmedCurve) -> Result<Self, EdgeError> {
+        Ok(Self(
+            ffi::Edge_from_curve(&curve.0).map_err(KernelError::from)?,
+        ))
     }
 }
 
@@ -491,12 +1365,26 @@ unsafe impl Send for Edge {}
 // C++ type is designed for thread-safe read operations.
 unsafe impl Sync for Edge {}
 
+/// Where a cylindrical face lies along its axis.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CylinderSpan {
+    /// The axis point at the start of the face's extent, in the surface's direction.
+    pub start: [f64; 3],
+    /// The axis point at the end of the face's extent.
+    pub end: [f64; 3],
+    /// Whether the material lies inside the cylinder, like a pin and unlike a hole.
+    pub boss: bool,
+}
+
 pub struct Face(pub(crate) cxx::UniquePtr<ffi::Face>);
 
 impl Face {
-    #[must_use]
-    pub fn extrude(&self, vec: &geom::Vector) -> Shape {
-        Shape(ffi::Face_extrude(&self.0, &vec.0))
+    /// # Errors
+    /// Returns [`OperationError`] when the kernel can't sweep the face along `vec`.
+    pub fn extrude(&self, vec: &geom::Vector) -> Result<Shape, OperationError> {
+        Ok(Shape(
+            ffi::Face_extrude(&self.0, &vec.0).map_err(KernelError::from)?,
+        ))
     }
 
     #[must_use]
@@ -508,7 +1396,229 @@ impl Face {
     pub fn surface(&self) -> geom::Surface {
         geom::Surface(ffi::Face_surface(&self.0))
     }
+
+    /// The center of mass, `None` when the kernel can't compute it (a degenerate face).
+    #[must_use]
+    pub fn centroid(&self) -> Option<geom::Point> {
+        let point = logged(ffi::Face_centroid(&self.0))?;
+        (!point.is_null()).then(|| geom::Point(point))
+    }
+
+    /// `None` when the kernel can't compute it.
+    #[must_use]
+    pub fn area(&self) -> Option<f64> {
+        let mut area = 0.0;
+        logged(ffi::Face_area(&self.0, &mut area))?;
+        Some(area)
+    }
+
+    /// [`Self::centroid`] and [`Self::area`] from one integration.
+    #[must_use]
+    pub fn centroid_and_area(&self) -> Option<([f64; 3], f64)> {
+        let mut out = [0.0; 4];
+        logged(ffi::Face_centroid_and_area(&self.0, &mut out))?;
+        Some(([out[0], out[1], out[2]], out[3]))
+    }
+
+    #[must_use]
+    pub fn extrude_op(&self, vec: &geom::Vector) -> ShapeOperation {
+        ShapeOperation::from(ffi::Face_extrude_op(&self.0, &vec.0))
+    }
+
+    /// Revolution of this face around `axis` by `angle` radians, with history.
+    #[must_use]
+    pub fn revolve_op(&self, axis: &geom::Axis, angle: f64) -> ShapeOperation {
+        ShapeOperation::from(ffi::Face_revolve_op(&self.0, &axis.0, angle))
+    }
+
+    /// Sweep of this face along `spine`, with history.
+    #[must_use]
+    pub fn pipe_op(&self, spine: &Wire) -> ShapeOperation {
+        ShapeOperation::from(ffi::Face_pipe_op(&self.0, &spine.0))
+    }
+
+    /// Planar face from one outer loop wire and its hole wires, each hole in either direction.
+    ///
+    /// # Errors
+    /// Returns [`FromWiresError`] when the loops do not bound a valid planar face.
+    pub fn from_wires(outer: &Wire, holes: &[&Wire]) -> Result<Self, FromWiresError> {
+        let mut list = ffi::ShapeList_new();
+        for hole in holes {
+            ffi::ShapeList_push_wire(list.pin_mut(), &hole.0);
+        }
+        Ok(Self(
+            ffi::Face_from_wires(&outer.0, &list).map_err(KernelError::from)?,
+        ))
+    }
+
+    /// True when the point lies inside or on the boundary of the face.
+    #[must_use]
+    pub fn contains_point(&self, point: &geom::Point) -> bool {
+        logged(ffi::Face_contains_point(&self.0, &point.0)).unwrap_or(false)
+    }
+
+    /// Whether the face's outward side is opposite to its surface's normal.
+    #[must_use]
+    pub fn is_reversed(&self) -> bool {
+        ffi::Face_is_reversed(&self.0)
+    }
+
+    /// The radius of a cylindrical face, `None` for other surfaces.
+    #[must_use]
+    pub fn cylinder_radius(&self) -> Option<f64> {
+        let mut radius = 0.0;
+        logged(ffi::Face_cylinder_radius(&self.0, &mut radius))?.then_some(radius)
+    }
+
+    /// The axis of a cylindrical or conical face through the middle of the face's extent along it, `None` for other surfaces.
+    #[must_use]
+    pub fn revolution_axis(&self) -> Option<geom::Axis> {
+        let axis = logged(ffi::Face_revolution_axis(&self.0))?;
+        (!axis.is_null()).then(|| geom::Axis(axis))
+    }
+
+    /// The axis points at both ends of a cylindrical face's extent along the axis, `None` for
+    /// other surfaces or when the kernel can't tell.
+    #[must_use]
+    pub fn cylinder_span(&self) -> Option<CylinderSpan> {
+        let mut out = [0.0; 7];
+        logged(ffi::Face_cylinder_span(&self.0, &mut out))?.then(|| CylinderSpan {
+            start: [out[0], out[1], out[2]],
+            end: [out[3], out[4], out[5]],
+            boss: out[6] > 0.5,
+        })
+    }
+
+    /// The loop bounding the face from outside, `None` for a face without wires.
+    #[must_use]
+    pub fn outer_wire(&self) -> Option<Wire> {
+        let wire = logged(ffi::Face_outer_wire(&self.0))?;
+        (!wire.is_null()).then(|| Wire(wire))
+    }
+
+    /// Whether the face has loops inside its outer one, like a face a hole was cut into.
+    #[must_use]
+    pub fn has_holes(&self) -> bool {
+        let Some(outer) = self.outer_wire() else {
+            return false;
+        };
+        let outer: Vec<Shape> = Shape::from_wire(&outer)
+            .edges()
+            .map(|e| Shape::from_edge(&e))
+            .collect();
+        self.edges().any(|edge| {
+            let edge = Shape::from_edge(&edge);
+            outer.iter().all(|o| !o.is_same(&edge))
+        })
+    }
+
+    /// The outward normal at the point of the face closest to `point`, `None` where it is undefined.
+    #[must_use]
+    pub fn normal_at(&self, point: &geom::Point) -> Option<geom::Direction> {
+        let normal = logged(ffi::Face_normal_at(&self.0, &point.0))?;
+        (!normal.is_null()).then(|| geom::Direction(normal))
+    }
+
+    /// The ends of `edge` in the order the face's boundary runs through it,
+    /// `None` when the edge does not bound the face. Looking at the face
+    /// from outside, its inside lies to the left of that direction.
+    #[must_use]
+    pub fn edge_ends(&self, edge: &Edge) -> Option<([f64; 3], [f64; 3])> {
+        let mut out = [0.0; 6];
+        ffi::Face_edge_ends(&self.0, &edge.0, &mut out)
+            .then(|| ([out[0], out[1], out[2]], [out[3], out[4], out[5]]))
+    }
+
+    /// The direction the face's boundary runs along `edge` at its vertex `vertex`, `None` when
+    /// the edge does not bound the face, `vertex` is not one of its ends or the kernel can't tell.
+    #[must_use]
+    pub fn edge_tangent(&self, edge: &Edge, vertex: &Vertex) -> Option<[f64; 3]> {
+        let mut out = [0.0; 3];
+        logged(ffi::Face_edge_tangent(
+            &self.0, &edge.0, &vertex.0, &mut out,
+        ))?
+        .then_some(out)
+    }
+
+    /// Whether the face lies on both sides of `edge`, like a cylinder along its seam.
+    #[must_use]
+    pub fn is_seam(&self, edge: &Edge) -> bool {
+        ffi::Face_is_seam(&self.0, &edge.0)
+    }
+
+    /// Whether the face lies on a B-spline or Bezier surface, `false` when the kernel can't tell.
+    #[must_use]
+    pub fn is_spline(&self) -> bool {
+        logged(ffi::Face_is_spline(&self.0)).unwrap_or(false)
+    }
+
+    /// The kind of surface the face lies on, `None` when the kernel can't tell.
+    #[must_use]
+    pub fn surface_type(&self) -> Option<SurfaceType> {
+        let mut out = [0.0; 5];
+        let code = logged(ffi::Face_surface_type(&self.0, &mut out))?;
+        let axis = [out[0], out[1], out[2]];
+        match code {
+            0 => Some(SurfaceType::Other),
+            1 => Some(SurfaceType::Plane { normal: axis }),
+            2 => Some(SurfaceType::Cylinder {
+                axis,
+                radius: out[3],
+            }),
+            3 => Some(SurfaceType::Cone {
+                axis,
+                half_angle: out[3],
+            }),
+            4 => Some(SurfaceType::Sphere { radius: out[3] }),
+            5 => Some(SurfaceType::Torus {
+                axis,
+                major: out[3],
+                minor: out[4],
+            }),
+            _ => None,
+        }
+    }
 }
+
+/// The kind of curve an edge lies on, with its direction or axis as unit vectors.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum CurveType {
+    Line { direction: [f64; 3] },
+    Circle { axis: [f64; 3], radius: f64 },
+    Other,
+}
+
+/// The kind of surface a face lies on. A plane's normal is its axis turned by
+/// the face's orientation, out of the material on a right-handed plane, axes
+/// have no meaningful sign.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum SurfaceType {
+    Plane {
+        normal: [f64; 3],
+    },
+    Cylinder {
+        axis: [f64; 3],
+        radius: f64,
+    },
+    Cone {
+        axis: [f64; 3],
+        half_angle: f64,
+    },
+    Sphere {
+        radius: f64,
+    },
+    Torus {
+        axis: [f64; 3],
+        major: f64,
+        minor: f64,
+    },
+    Other,
+}
+
+/// Error returned when loops cannot be turned into a planar face.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("Failed to build face from wires: {0}")]
+pub struct FromWiresError(#[from] KernelError);
 
 impl Clone for Face {
     fn clone(&self) -> Self {
@@ -533,25 +1643,36 @@ unsafe impl Sync for Face {}
 
 pub struct Wire(pub(crate) cxx::UniquePtr<ffi::Wire>);
 
+/// Error returned when edges cannot be assembled into a wire, usually because
+/// they do not connect end to end.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("Failed to build wire: {0}")]
+pub struct WireError(#[from] KernelError);
+
 impl Wire {
-    #[must_use]
-    pub fn new(edges: &[&dyn AddableToWire]) -> Self {
+    /// # Errors
+    /// Returns [`WireError`] when the edges do not connect into a single wire.
+    pub fn new(edges: &[&dyn AddableToWire]) -> Result<Self, WireError> {
         let mut w = ffi::WireBuilder_new();
         for edge in edges {
-            edge.add_to_wire(w.pin_mut());
+            edge.add_to_wire(w.pin_mut())?;
         }
-        Self(ffi::Wire_create(w.pin_mut()))
+        Ok(Self(
+            ffi::Wire_create(w.pin_mut()).map_err(KernelError::from)?,
+        ))
     }
 
-    #[must_use]
-    pub fn face(&self) -> Face {
-        Face(ffi::Wire_face(&self.0))
+    /// # Errors
+    /// Returns [`FromWiresError`] when the wire does not bound a valid planar face.
+    pub fn face(&self) -> Result<Face, FromWiresError> {
+        Face::from_wires(self, &[])
     }
 
-    #[must_use]
-    pub fn build_curves_3d(mut self) -> Self {
-        ffi::Wire_build_curves_3d(self.0.pin_mut());
-        self
+    /// # Errors
+    /// Returns [`WireError`] when the kernel can't compute the 3D curves of the edges.
+    pub fn build_curves_3d(mut self) -> Result<Self, WireError> {
+        ffi::Wire_build_curves_3d(self.0.pin_mut()).map_err(KernelError::from)?;
+        Ok(self)
     }
 }
 
@@ -577,24 +1698,33 @@ unsafe impl Send for Wire {}
 unsafe impl Sync for Wire {}
 
 impl geom::Transformable for Wire {
-    fn transform(&self, transformation: &geom::Transformation) -> Self {
-        Self(ffi::Wire_transform(&self.0, &transformation.0))
+    fn transform(
+        &self,
+        transformation: &geom::Transformation,
+    ) -> Result<Self, geom::TransformError> {
+        Ok(Self(
+            ffi::Wire_transform(&self.0, &transformation.0).map_err(KernelError::from)?,
+        ))
     }
 }
 
 pub trait AddableToWire {
-    fn add_to_wire(&self, maker: Pin<&mut ffi::WireBuilder>);
+    /// # Errors
+    /// Returns [`WireError`] when the kernel can't add this to the wire.
+    fn add_to_wire(&self, maker: Pin<&mut ffi::WireBuilder>) -> Result<(), WireError>;
 }
 
 impl AddableToWire for Edge {
-    fn add_to_wire(&self, mut maker: Pin<&mut ffi::WireBuilder>) {
-        ffi::WireBuilder_add_edge(maker.as_mut(), &self.0);
+    fn add_to_wire(&self, mut maker: Pin<&mut ffi::WireBuilder>) -> Result<(), WireError> {
+        ffi::WireBuilder_add_edge(maker.as_mut(), &self.0).map_err(KernelError::from)?;
+        Ok(())
     }
 }
 
 impl AddableToWire for Wire {
-    fn add_to_wire(&self, mut maker: Pin<&mut ffi::WireBuilder>) {
-        ffi::WireBuilder_add_wire(maker.as_mut(), &self.0);
+    fn add_to_wire(&self, mut maker: Pin<&mut ffi::WireBuilder>) -> Result<(), WireError> {
+        ffi::WireBuilder_add_wire(maker.as_mut(), &self.0).map_err(KernelError::from)?;
+        Ok(())
     }
 }
 
@@ -618,8 +1748,45 @@ impl Loft {
         self
     }
 
-    pub fn build(&mut self) -> Shape {
-        Shape(ffi::Loft_build(self.0.pin_mut()))
+    /// # Errors
+    /// Returns [`LoftError`] when OCCT cannot loft through the sections.
+    pub fn build(&mut self) -> Result<Shape, LoftError> {
+        Ok(Shape(
+            ffi::Loft_build(self.0.pin_mut()).map_err(KernelError::from)?,
+        ))
+    }
+
+    /// Cap face on the first section. `None` for open or unbuilt lofts.
+    #[must_use]
+    pub fn first_shape(&self) -> Option<Shape> {
+        let shape = Shape(ffi::Loft_first_shape(&self.0));
+        (!shape.is_null()).then_some(shape)
+    }
+
+    /// Cap face on the last section. `None` for open or unbuilt lofts.
+    #[must_use]
+    pub fn last_shape(&self) -> Option<Shape> {
+        let shape = Shape(ffi::Loft_last_shape(&self.0));
+        (!shape.is_null()).then_some(shape)
+    }
+}
+
+/// Error returned when OCCT cannot loft through the sections.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("Failed to loft through the sections: {0}")]
+pub struct LoftError(#[from] KernelError);
+
+impl ShapeHistory for Loft {
+    fn modified(&self, sub: &Shape) -> Vec<Shape> {
+        listed(ffi::Loft_modified(&self.0, &sub.0))
+    }
+
+    fn generated(&self, sub: &Shape) -> Vec<Shape> {
+        listed(ffi::Loft_generated(&self.0, &sub.0))
+    }
+
+    fn is_deleted(&self, sub: &Shape) -> bool {
+        logged(ffi::Loft_is_deleted(&self.0, &sub.0)).unwrap_or(false)
     }
 }
 
@@ -638,11 +1805,8 @@ impl fmt::Debug for Loft {
 
 // SAFETY: Safe because the underlying C++ type contains no thread-local state
 // and all internal data is properly encapsulated.
+// Not `Sync`: the `&self` history queries mutate the OCCT algorithm's result lists.
 unsafe impl Send for Loft {}
-
-// SAFETY: Safe because this type provides no shared mutable access, and the underlying
-// C++ type is designed for thread-safe read operations.
-unsafe impl Sync for Loft {}
 
 pub struct Compound(pub(crate) cxx::UniquePtr<ffi::Compound>);
 
@@ -660,8 +1824,11 @@ impl Compound {
         Self(a)
     }
 
+    /// Adds `shape`, leaving a null one out.
     pub fn add(&mut self, shape: &Shape) -> &mut Self {
-        ffi::Compound_add_shape(self.0.pin_mut(), &shape.0);
+        if let Err(exception) = ffi::Compound_add_shape(self.0.pin_mut(), &shape.0) {
+            log::warn!("A shape could not join a compound: {}", exception.what());
+        }
         self
     }
 

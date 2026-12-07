@@ -1,0 +1,411 @@
+//! Keys the part workspace takes and how Escape backs out of it.
+
+use crate::analysis::SectionEscape;
+use crate::keys::KEEPS_CHANGES;
+use crate::part::{Cx, Message, PartWorkspace};
+use workspace::Read;
+
+use crate::part::design_panel::StepMessage;
+use crate::part::numbers::NumberMessage;
+use crate::part::params::DraftMessage;
+use crate::part::sketch::SketchMessage;
+use crate::part::sketch_fillets::FilletMessage;
+use crate::part::sketch_patterns::PatternMessage;
+use crate::part::sketch_polygons::PolygonMessage;
+use crate::part::{design_panel, parameters};
+use modeling_module::operation::ModelingOperation;
+use modeling_module::session_data::{Draft, SessionChange, SketchTool};
+use modeling_workspace::viewport::state::ModelingViewportState;
+
+impl PartWorkspace {
+    /// Handles the keys the delete confirm, the pattern dialog or a focused panel takes, `None` for the rest.
+    pub(crate) fn gate(
+        &mut self,
+        cx: &mut Cx<'_>,
+        message: &Message,
+    ) -> Option<iced::Task<Message>> {
+        let confirming_delete = self.confirm_delete_step.is_some();
+        let pattern_open = Self::pattern_draft(&cx.read()).is_some();
+        let polygon_open = Self::polygon_draft(&cx.read()).is_some();
+        let fillet_open = Self::fillet_draft(&cx.read()).is_some();
+        match message {
+            Message::Confirm | Message::Step(StepMessage::AcceptStep) if polygon_open => {
+                self.update_sketch_polygon(cx, PolygonMessage::Accept);
+                Some(iced::Task::none())
+            }
+            Message::Step(StepMessage::CancelStep) if polygon_open => {
+                self.update_sketch_polygon(cx, PolygonMessage::Cancel);
+                Some(iced::Task::none())
+            }
+            Message::Draft(DraftMessage::AddStep(_)) if polygon_open => Some(iced::Task::none()),
+            Message::Confirm if fillet_open => Some(self.submit_fillet(cx)),
+            Message::Step(StepMessage::AcceptStep) if fillet_open => {
+                self.update_sketch_fillet(cx, FilletMessage::Accept);
+                Some(iced::Task::none())
+            }
+            Message::Step(StepMessage::CancelStep) if fillet_open => {
+                self.update_sketch_fillet(cx, FilletMessage::Cancel);
+                Some(iced::Task::none())
+            }
+            Message::Draft(DraftMessage::AddStep(_)) if fillet_open => Some(iced::Task::none()),
+            // The pattern dialog takes the sketch dialog's keys and footer while it is open.
+            Message::Confirm | Message::Step(StepMessage::AcceptStep) if pattern_open => {
+                self.update_sketch_pattern(cx, PatternMessage::Accept);
+                Some(iced::Task::none())
+            }
+            Message::Step(StepMessage::CancelStep) if pattern_open => {
+                self.update_sketch_pattern(cx, PatternMessage::Cancel);
+                Some(iced::Task::none())
+            }
+            Message::Draft(DraftMessage::AddStep(_)) if pattern_open => Some(iced::Task::none()),
+            // The delete confirm is modal: Enter confirms, Esc cancels, other keys wait.
+            Message::Confirm if confirming_delete => {
+                Some(self.update_tree(cx, &StepMessage::ConfirmDeleteStep))
+            }
+            Message::Confirm | Message::Number(NumberMessage::TypeKey(_))
+                if self.params.confirm_delete.is_some() =>
+            {
+                Some(iced::Task::none())
+            }
+            Message::Draft(DraftMessage::AddStep(_))
+            | Message::Number(NumberMessage::TypeKey(_))
+            | Message::Sketch(
+                SketchMessage::ToolKey(_)
+                | SketchMessage::DeleteSelection
+                | SketchMessage::ToggleConstruction
+                | SketchMessage::ToggleShowConstraints,
+            )
+            | Message::DimensionKey
+            | Message::Step(StepMessage::TreeKey(_))
+            | Message::Analysis(
+                crate::analysis::AnalysisMessage::Section(_)
+                | crate::analysis::AnalysisMessage::ToggleMeasure,
+            ) if confirming_delete => Some(iced::Task::none()),
+            Message::Step(StepMessage::TreeKey(_))
+                if !self.tree_focused || self.renaming.is_some() =>
+            {
+                Some(iced::Task::none())
+            }
+            Message::Confirm | Message::Sketch(SketchMessage::DeleteSelection)
+                if self.tree_focused
+                    && self.tree_selected.is_some()
+                    && Self::session(&cx.read()).active_sketch.is_none()
+                    && Self::draft(&cx.read()).is_none() =>
+            {
+                let key = if matches!(message, Message::Confirm) {
+                    design_panel::TreeKey::Edit
+                } else {
+                    design_panel::TreeKey::Delete
+                };
+                Some(self.update_tree(cx, &StepMessage::TreeKey(key)))
+            }
+            Message::Step(StepMessage::TreeKey(design_panel::TreeKey::Rename))
+                if self.params.selected.is_some() =>
+            {
+                let name = self.params.selected.clone().unwrap_or_default();
+                Some(self.update_parameters(cx, parameters::ParamMessage::Edit(name)))
+            }
+            _ => None,
+        }
+    }
+
+    /// Typing in sketch mode that no value takes: says what to do.
+    pub(crate) fn drop_sketch_typing(&mut self, cx: &crate::part::ViewCx<'_>) {
+        let sketching = Self::session(cx)
+            .active_sketch
+            .is_some_and(|id| Self::drafting(cx, id));
+        if !sketching
+            || self.dimension_edit.is_some()
+            || self.plane_pick.is_some()
+            || self.calibration.is_some()
+            || Self::pattern_draft(cx).is_some()
+            || Self::polygon_draft(cx).is_some()
+            || Self::fillet_draft(cx).is_some()
+        {
+            return;
+        }
+        let hint = if Self::ruler(cx).is_some() {
+            "Press D to dimension the selection"
+        } else if Self::armed_constraint(cx)
+            == Some(modeling_module::session_data::ConstraintKind::Dimension)
+        {
+            "Pick what to dimension first"
+        } else {
+            "Press D, then pick what to dimension"
+        };
+        self.notify(hint.into());
+    }
+
+    /// Enter: commits the typed dimension, converts the ruler, else accepts the step dialog, never the sketch.
+    pub(crate) fn confirm(&mut self, cx: &mut Cx<'_>) -> iced::Task<Message> {
+        // A value box that grew out of the view no longer takes the Enter that keeps its number.
+        if self.number_edit.is_some() {
+            return self.submit_number(cx);
+        }
+        if let Some(task) = self.place_drawn(&cx.read()) {
+            return task;
+        }
+        if Self::end_line_chain(&cx.read()) {
+            return iced::Task::none();
+        }
+        if self.dimension_edit.is_some() {
+            self.commit_ruler(cx, true);
+        } else if Self::ruler(&cx.read()).is_some() {
+            return self.convert_ruler(cx);
+        } else if self
+            .calibration
+            .as_ref()
+            .is_some_and(|c| c.distance.is_some())
+        {
+            self.apply_calibration(cx);
+        } else if self.calibration.is_none()
+            && Self::draft(&cx.read())
+                .is_some_and(|d| !matches!(d.step.operation, ModelingOperation::Sketch(_)))
+            && !self.overlay_open(&cx.read())
+        {
+            self.accept_draft(cx);
+        }
+        iced::Task::none()
+    }
+
+    /// Whether a menu or the pick list is open over the draft.
+    pub(crate) fn overlay_open(&self, cx: &crate::part::ViewCx<'_>) -> bool {
+        self.menu.is_some()
+            || cx
+                .viewport
+                .state
+                .plugin_state::<ModelingViewportState>()
+                .is_some_and(|s| s.pick_list.is_some())
+    }
+
+    /// D: converts the ruler, else arms the Dimension constraint, ignored while a dimension is typed.
+    pub(crate) fn dimension_key(&mut self, cx: &mut Cx<'_>) -> iced::Task<Message> {
+        if self.dimension_edit.is_none() {
+            if Self::ruler(&cx.read()).is_some() {
+                return self.convert_ruler(cx);
+            }
+            self.press_constraint(cx, modeling_module::session_data::ConstraintKind::Dimension);
+        }
+        iced::Task::none()
+    }
+
+    /// Esc: the pick list, a point or curve drag, the pattern dialog and the delete confirm take it, then it ends a parameter edit, Section, a menu or a rename, else [`Self::back_out`].
+    pub(crate) fn escape_key(&mut self, cx: &mut Cx<'_>) {
+        if Self::close_pick_list(cx.viewport) {
+            return;
+        }
+        if crate::box_select::cancel_box(cx.viewport) {
+            return;
+        }
+        if self.number_edit.is_some() || self.pattern_edit.is_some() || self.fillet_typing.is_some()
+        {
+            self.cancel_typing(cx);
+            return;
+        }
+        if self.cancel_draw_size(&cx.read()) {
+            return;
+        }
+        if self.cancel_value_drag(cx) {
+            return;
+        }
+        let cancelled = cx
+            .viewport
+            .state
+            .with_plugin_state_mut(ModelingViewportState::cancel_sketch_drag)
+            .unwrap_or(false);
+        if cancelled {
+            return;
+        }
+        if Self::fillet_draft(&cx.read()).is_some() {
+            if self.fillet_picking {
+                self.update_sketch_fillet(cx, FilletMessage::Activate);
+            } else if Self::fillet_changed(&cx.read()) {
+                self.notify(KEEPS_CHANGES.into());
+            } else {
+                self.update_sketch_fillet(cx, FilletMessage::Cancel);
+            }
+        } else if Self::pattern_draft(&cx.read()).is_some() {
+            if let Some(field) = self.pattern_field {
+                self.update_sketch_pattern(cx, PatternMessage::Activate(field));
+            } else if Self::pattern_changed(&cx.read()) {
+                self.notify(KEEPS_CHANGES.into());
+            } else {
+                self.update_sketch_pattern(cx, PatternMessage::Cancel);
+            }
+        } else if Self::polygon_draft(&cx.read()).is_some() {
+            if !Self::polygon_changed(&cx.read()) {
+                self.update_sketch_polygon(cx, PolygonMessage::Cancel);
+            }
+        } else if self.confirm_delete_step.is_some() {
+            let _ = self.update_tree(cx, &StepMessage::CancelDeleteStep);
+        } else if self.params.edit.is_some() {
+            self.params.edit = None;
+        } else if self.params.selected.is_some() {
+            self.clear_parameter_selection();
+        } else if !self.analysis.close_section_menu() && !self.analysis.close_view_menu() {
+            match self.analysis.escape_section(cx.viewport) {
+                SectionEscape::KeptChanges => self.notify(KEEPS_CHANGES.into()),
+                SectionEscape::BackedOut => {}
+                SectionEscape::NotOpen => {
+                    if self.menu.take().is_none() && self.renaming.take().is_none() {
+                        self.back_out(cx);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Escape backs out one level per press: the Export dialog or Measure
+    /// panel closes (its picks first), a running line chain ends, a drawing
+    /// tool ends, then selections clear, then an active pick field stops,
+    /// then an unchanged draft or the open dialog closes. Only Cancel
+    /// discards a changed draft, which Esc says.
+    pub(crate) fn back_out(&mut self, cx: &mut Cx<'_>) {
+        if self.export.take().is_some() {
+            return;
+        }
+        if self.analysis.escape_measure(cx.viewport) {
+            if !self.analysis.measuring() {
+                self.release_fields(&cx.read());
+            }
+            return;
+        }
+        if self.calibration.is_some() {
+            self.end_calibration(&cx.read());
+            return;
+        }
+        if self.drop_ruler_edit(&cx.read()) {
+            return;
+        }
+        if self.plane_pick.is_some() {
+            self.leave_plane_pick(cx);
+            return;
+        }
+        if Self::clear_constraint_picks(&cx.read()) {
+            return;
+        }
+        if Self::end_line_chain(&cx.read()) {
+            return;
+        }
+        let session = Self::session(&cx.read());
+        let sketching = session.active_sketch.is_some();
+        if sketching && session.active_tool != SketchTool::Select {
+            Self::commit_session(cx, SessionChange::SetTool(SketchTool::Select));
+            return;
+        }
+        if crate::box_select::end_box_next(cx.viewport) {
+            return;
+        }
+        let drafting = session.draft.is_some();
+        let changed = session.draft.as_ref().is_some_and(Draft::has_changes);
+        // The picks of an active field or a dialog are the draft's inputs, not a selection.
+        let model_picks = !drafting && self.active_field.is_none();
+        let has_selection = cx
+            .viewport
+            .state
+            .plugin_state::<ModelingViewportState>()
+            .is_some_and(|s| {
+                (sketching && !s.sketch_selection.is_empty())
+                    || (model_picks
+                        && (!s.selected.is_empty()
+                            || s.selected_sketch.is_some()
+                            || (self.origin_planes && s.held_plane.is_some())
+                            || !s.picked_regions.is_empty()
+                            || !s.picked_curves.is_empty()))
+            });
+        let row_selected = model_picks && self.tree_selected.is_some();
+        if has_selection
+            || row_selected
+            || self.selected_constraint.is_some()
+            || self.body_selected.is_some()
+        {
+            if model_picks {
+                self.release_fields(&cx.read());
+                self.tree_selected = None;
+            }
+            self.body_selected = None;
+            cx.viewport
+                .state
+                .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                    s.sketch_selection.clear();
+                });
+            self.selected_constraint = None;
+            return;
+        }
+        if self.active_field.is_some() {
+            self.deactivate_field(cx);
+        } else if changed {
+            let chipped = matches!(
+                Self::dialog_layout(&cx.read()).dialog,
+                workspace::DialogPlace::Chip { .. }
+            );
+            self.notify(if chipped {
+                format!(
+                    "Open {} and press Cancel sketch to discard the changes",
+                    self.rename_draft
+                )
+            } else {
+                KEEPS_CHANGES.into()
+            });
+        } else if drafting {
+            self.cancel_draft(cx);
+        } else {
+            self.pending_step = None;
+            self.selected_step = None;
+        }
+    }
+}
+
+/// Whether a key typing `text` starts typing a number: a digit, `.` or `-`.
+pub fn starts_number(text: &str) -> bool {
+    let mut chars = text.chars();
+    matches!((chars.next(), chars.next()), (Some(c), None) if c.is_ascii_digit() || c == '.' || c == '-')
+}
+
+/// The part's message bound to a key press no widget captured.
+pub fn shortcut(
+    key: &iced::keyboard::Key,
+    modifiers: iced::keyboard::Modifiers,
+) -> Option<Message> {
+    use iced::keyboard::{key::Named, Key};
+    let primary = crate::keys::primary_held(modifiers);
+    let plain = !primary && !modifiers.alt() && !modifiers.shift();
+    match key.as_ref() {
+        Key::Named(Named::Enter) => Some(Message::Confirm),
+        Key::Named(Named::Tab) if !modifiers.shift() => {
+            Some(Message::Number(NumberMessage::TabKey))
+        }
+        Key::Character(c) if !primary && !modifiers.alt() && starts_number(c) => {
+            Some(Message::Number(NumberMessage::TypeKey(c.to_string())))
+        }
+        Key::Character(c) if modifiers.shift() && !primary && c.eq_ignore_ascii_case("c") => {
+            Some(Message::Sketch(SketchMessage::ToggleShowConstraints))
+        }
+        Key::Named(Named::Delete | Named::Backspace) if plain => {
+            Some(Message::Sketch(SketchMessage::DeleteSelection))
+        }
+        _ if design_panel::tree_key(key, modifiers).is_some() => {
+            design_panel::tree_key(key, modifiers)
+                .map(|key| Message::Step(StepMessage::TreeKey(key)))
+        }
+        _ if crate::analysis::shortcut(key, modifiers).is_some() => {
+            crate::analysis::shortcut(key, modifiers).map(Message::Analysis)
+        }
+        Key::Character(c) if plain => {
+            let tool = match c.to_ascii_lowercase().as_str() {
+                "l" => SketchTool::Line,
+                "r" => SketchTool::Rectangle,
+                "c" => SketchTool::Circle,
+                "a" => SketchTool::Arc,
+                "t" => SketchTool::Trim,
+                "e" => SketchTool::Extend,
+                "p" => SketchTool::Project,
+                "x" => return Some(Message::Sketch(SketchMessage::ToggleConstruction)),
+                "d" => return Some(Message::DimensionKey),
+                _ => return None,
+            };
+            Some(Message::Sketch(SketchMessage::ToolKey(tool)))
+        }
+        _ => None,
+    }
+}

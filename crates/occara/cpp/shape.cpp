@@ -1,13 +1,202 @@
 #include "shape.hpp"
+#include "failure.hpp"
 #include "BRepAlgoAPI_Common.hxx"
+#include "BRepBuilderAPI_Copy.hxx"
 #include "BRepAlgoAPI_Cut.hxx"
 #include "BRepAlgoAPI_Fuse.hxx"
+#include <BOPAlgo_PaveFiller.hxx>
+#include <BRepAlgoAPI_Algo.hxx>
+#include "BRepPrimAPI_MakeCone.hxx"
 #include "BRepPrimAPI_MakeCylinder.hxx"
+#include <BRepBndLib.hxx>
 #include <BRepGProp.hxx>
+#include <BRepTools.hxx>
+#include <GeomAPI_ProjectPointOnSurf.hxx>
+#include <GeomLProp_SLProps.hxx>
+#include <Precision.hxx>
+#include <Bnd_Box.hxx>
 #include <BRepLib.hxx>
+#include <BRepAdaptor_Curve.hxx>
+#include <BRepAdaptor_Surface.hxx>
+#include <BRepExtrema_DistShapeShape.hxx>
+#include <BRepClass_FaceClassifier.hxx>
+#include <ChFi3d.hxx>
+#include <GCPnts_TangentialDeflection.hxx>
 #include <GProp_GProps.hxx>
+#include <Extrema_ExtCC.hxx>
+#include <Extrema_POnCurv.hxx>
+#include <GeomAdaptor_Curve.hxx>
+#include <Geom_Curve.hxx>
+#include <Geom_Line.hxx>
+#include <Geom_TrimmedCurve.hxx>
+#include <BRep_Tool.hxx>
+#include <gp_Lin.hxx>
+#include <Poly_PolygonOnTriangulation.hxx>
+#include <TopExp.hxx>
+#include <Standard_ConstructionError.hxx>
+#include <Standard_NullObject.hxx>
+#include <StdFail_NotDone.hxx>
+#include <TopoDS_Iterator.hxx>
+#include <TopTools_IndexedDataMapOfShapeListOfShape.hxx>
+#include <cmath>
+#include <memory>
+#include <sstream>
+#include <string>
 
 namespace occara::shape {
+
+namespace {
+// Advance past subshapes already returned by this iterator.
+void skip_seen(TopExp_Explorer &explorer, const TopTools_MapOfShape &seen) {
+  while (explorer.More() && seen.Contains(explorer.Current())) {
+    explorer.Next();
+  }
+}
+
+void push_point(std::vector<double> &points, const gp_Pnt &point) {
+  points.push_back(point.X());
+  points.push_back(point.Y());
+  points.push_back(point.Z());
+}
+
+Shape built_shape(BRepBuilderAPI_MakeShape &maker) {
+  maker.Build();
+  if (!maker.IsDone()) {
+    throw_not_done(maker);
+  }
+  if (maker.Shape().IsNull()) {
+    throw StdFail_NotDone((type_name(typeid(maker)) + " built no shape").c_str());
+  }
+  return Shape{maker.Shape()};
+}
+
+const char *edge_error(BRepBuilderAPI_EdgeError error) {
+  switch (error) {
+  case BRepBuilderAPI_PointProjectionFailed:
+    return "an end point does not lie on the curve";
+  case BRepBuilderAPI_ParameterOutOfRange:
+    return "an end parameter lies outside the curve";
+  case BRepBuilderAPI_DifferentPointsOnClosedCurve:
+    return "a closed curve got two different end points";
+  case BRepBuilderAPI_PointWithInfiniteParameter:
+    return "an end point lies at an infinite parameter";
+  case BRepBuilderAPI_DifferentsPointAndParameter:
+    return "an end point does not match its parameter";
+  case BRepBuilderAPI_LineThroughIdenticPoints:
+    return "the curve is shorter than the tolerance";
+  default:
+    return "it reported no reason";
+  }
+}
+
+const char *wire_error(BRepBuilderAPI_WireError error) {
+  switch (error) {
+  case BRepBuilderAPI_EmptyWire:
+    return "it has no edges";
+  case BRepBuilderAPI_DisconnectedWire:
+    return "its edges do not connect";
+  case BRepBuilderAPI_NonManifoldWire:
+    return "more than two of its edges meet at a vertex";
+  default:
+    return "it reported no reason";
+  }
+}
+
+// Repeats BRepPrimAPI_MakeRevol::CheckValidity step by step. Its IsIntersect reads extremum points that
+// Extrema_ExtCC stores none of for a curve parallel to the axis, through a range check OCCT's Release
+// build drops, so this throws where it would read them and stops where it finds an edge crossing the axis.
+void check_revolvable(const TopoDS_Face &face, const gp_Ax1 &axis) {
+  BRepLib::BuildCurves3d(face);
+  const gp_Lin along(axis);
+  const GeomAdaptor_Curve line(new Geom_Line(along));
+  for (TopExp_Explorer it(face, TopAbs_EDGE); it.More(); it.Next()) {
+    const TopoDS_Edge &edge = TopoDS::Edge(it.Current());
+    if (BRep_Tool::Degenerated(edge)) {
+      continue;
+    }
+    TopLoc_Location location;
+    Standard_Real first = 0.0;
+    Standard_Real last = 0.0;
+    Handle(Geom_Curve) curve = BRep_Tool::Curve(edge, location, first, last);
+    if (curve.IsNull()) {
+      throw Standard_NullObject("BRepPrimAPI_MakeRevol: a profile edge has no 3D curve");
+    }
+    curve = new Geom_TrimmedCurve(Handle(Geom_Curve)::DownCast(curve->Copy()), first, last);
+    curve->Transform(location.Transformation());
+    const GeomAdaptor_Curve adaptor(curve, first, last);
+    int ratio = 1;
+    Standard_Real distance = 0.0;
+    do {
+      distance = along.Distance(adaptor.Value(first + (last - first) / ratio));
+      ratio++;
+    } while (distance < Precision::Confusion() && ratio < 100);
+    if (ratio >= 100) {
+      continue;
+    }
+    if (adaptor.GetType() == GeomAbs_Circle) {
+      const gp_Circ circle = adaptor.Circle();
+      const Standard_Real reach = circle.Radius() - Precision::Confusion();
+      if (along.SquareDistance(circle.Location()) > reach * reach) {
+        continue;
+      }
+    }
+    const Standard_Real tolerance = adaptor.Resolution(Precision::Confusion());
+    Extrema_ExtCC extrema(adaptor, line);
+    extrema.Perform();
+    if (!extrema.IsDone()) {
+      continue;
+    }
+    for (int i = 1; i <= extrema.NbExt(); i++) {
+      if (extrema.SquareDistance(i) > Precision::SquareConfusion()) {
+        continue;
+      }
+      if (extrema.IsParallel()) {
+        throw Standard_ConstructionError(
+            "BRepPrimAPI_MakeRevol: a profile edge runs along the axis at the tolerance distance");
+      }
+      Extrema_POnCurv on_edge;
+      Extrema_POnCurv on_axis;
+      extrema.Points(i, on_edge, on_axis);
+      if (first + tolerance < on_edge.Parameter() && on_edge.Parameter() < last - tolerance) {
+        return;
+      }
+    }
+  }
+}
+
+ShapeList list_of(const TopTools_ListOfShape &shapes) {
+  ShapeList list;
+  for (const TopoDS_Shape &shape : shapes) {
+    list.shapes.push_back(Shape{shape});
+  }
+  return list;
+}
+} // namespace
+
+void throw_not_done(const BRepBuilderAPI_MakeShape &maker) {
+  std::string message = type_name(typeid(maker)) + " did not finish";
+  const auto *algorithm = dynamic_cast<const BRepAlgoAPI_Algo *>(&maker);
+  if (algorithm != nullptr && algorithm->HasErrors()) {
+    std::ostringstream errors;
+    algorithm->DumpErrors(errors);
+    std::string dumped = errors.str();
+    for (char &c : dumped) {
+      if (c == '\n') {
+        c = ' ';
+      }
+    }
+    message += ": " + dumped;
+  }
+  throw StdFail_NotDone(message.c_str());
+}
+
+Edge edge_of(BRepBuilderAPI_MakeEdge &maker) {
+  if (!maker.IsDone()) {
+    throw StdFail_NotDone(
+        (std::string("BRepBuilderAPI_MakeEdge failed: ") + edge_error(maker.Error())).c_str());
+  }
+  return Edge{maker.Edge()};
+}
 
 // Vertex
 
@@ -29,12 +218,24 @@ void FilletBuilder::add_edge(Standard_Real radius, const Edge &edge) {
   make_fillet.Add(radius, edge.edge);
 }
 
-Shape FilletBuilder::build() { return Shape{make_fillet.Shape()}; }
+Shape FilletBuilder::build() { return built_shape(make_fillet); }
+
+// ChamferBuilder
+
+ChamferBuilder ChamferBuilder::clone() const { return *this; }
+
+void ChamferBuilder::add_edge(Standard_Real distance, const Edge &edge) {
+  make_chamfer.Add(distance, edge.edge);
+}
+
+Shape ChamferBuilder::build() { return built_shape(make_chamfer); }
 
 // ShellBuilder
 
 ShellBuilder ShellBuilder::create(const Shape &shape) {
-  return ShellBuilder{shape.shape};
+  ShellBuilder builder;
+  builder.shape = shape.shape;
+  return builder;
 }
 
 ShellBuilder ShellBuilder::clone() const { return *this; }
@@ -50,36 +251,50 @@ void ShellBuilder::set_tolerance(Standard_Real tolerance) {
 }
 
 Shape ShellBuilder::build() {
-  BRepOffsetAPI_MakeThickSolid make_thick_solid;
-  make_thick_solid.MakeThickSolidByJoin(shape, faces_to_remove, offset,
-                                        tolerance);
-  return Shape{make_thick_solid.Shape()};
+  maker = std::make_shared<BRepOffsetAPI_MakeThickSolid>();
+  maker->MakeThickSolidByJoin(shape, faces_to_remove, offset, tolerance);
+  return built_shape(*maker);
 }
 
 // Shape
 
 Shape Shape::clone() const { return *this; }
 
+Shape Shape::deep_copy() const {
+  BRepBuilderAPI_Copy copy(shape, Standard_True, Standard_False);
+  return built_shape(copy);
+}
+
 FilletBuilder Shape::fillet() const {
   return FilletBuilder{BRepFilletAPI_MakeFillet(shape)};
 }
 
+ChamferBuilder Shape::chamfer() const {
+  return ChamferBuilder{BRepFilletAPI_MakeChamfer(shape)};
+}
+
 Shape Shape::fuse(const Shape &other) const {
-  return Shape{BRepAlgoAPI_Fuse(shape, other.shape).Shape()};
+  return ShapeOperation::fuse(*this, other).shape();
 }
 
 Shape Shape::subtract(const Shape &other) const {
-  return Shape{BRepAlgoAPI_Cut(shape, other.shape).Shape()};
+  return ShapeOperation::subtract(*this, other).shape();
 }
 
 Shape Shape::intersect(const Shape &other) const {
-  return Shape{BRepAlgoAPI_Common(shape, other.shape).Shape()};
+  return ShapeOperation::intersect(*this, other).shape();
 }
 
 Shape Shape::cylinder(const occara::geom::PlaneAxis &axis, Standard_Real radius,
                       Standard_Real height) {
   BRepPrimAPI_MakeCylinder cylinder(axis.axis, radius, height);
-  return Shape{cylinder.Shape()};
+  return built_shape(cylinder);
+}
+
+Shape Shape::cone(const occara::geom::PlaneAxis &axis, Standard_Real radius1,
+                  Standard_Real radius2, Standard_Real height) {
+  BRepPrimAPI_MakeCone cone(axis.axis, radius1, radius2, height);
+  return built_shape(cone);
 }
 
 Mesh Shape::mesh() const {
@@ -136,13 +351,106 @@ Mesh Shape::mesh() const {
   };
 }
 
+MappedMesh Shape::mesh_mapped(Standard_Real deflection) const {
+  IMeshTools_Parameters meshParams;
+  meshParams.Deflection = deflection;
+  meshParams.Angle = 0.5;
+  meshParams.Relative = Standard_False;
+  meshParams.InParallel = Standard_True;
+  meshParams.MinSize = Precision::Confusion();
+  meshParams.InternalVerticesMode = Standard_True;
+  meshParams.ControlSurfaceDeflection = Standard_True;
+
+  BRepMesh_IncrementalMesh mesher(shape, meshParams);
+
+  MappedMesh result;
+
+  // Reuse the iterator structs so span order matches faces()/edges() exactly.
+  for (FaceIterator it = FaceIterator::create(*this); it.more();) {
+    const Face face = it.next();
+    const size_t start = result.indices.size();
+    TopLoc_Location loc;
+    Handle(Poly_Triangulation) triangulation =
+        BRep_Tool::Triangulation(face.face, loc);
+    if (!triangulation.IsNull()) {
+      const size_t base = result.vertices.size() / 3;
+      const gp_Trsf &transform = loc.Transformation();
+      for (Standard_Integer i = 1; i <= triangulation->NbNodes(); ++i) {
+        push_point(result.vertices,
+                   triangulation->Node(i).Transformed(transform));
+      }
+      const bool reversed = face.face.Orientation() == TopAbs_REVERSED;
+      for (Standard_Integer i = 1; i <= triangulation->NbTriangles(); ++i) {
+        Standard_Integer n1, n2, n3;
+        triangulation->Triangle(i).Get(n1, n2, n3);
+        if (reversed) {
+          std::swap(n2, n3);
+        }
+        result.indices.push_back(base + static_cast<size_t>(n1) - 1);
+        result.indices.push_back(base + static_cast<size_t>(n2) - 1);
+        result.indices.push_back(base + static_cast<size_t>(n3) - 1);
+      }
+    }
+    result.face_starts.push_back(start);
+    result.face_counts.push_back(result.indices.size() - start);
+  }
+
+  TopTools_IndexedDataMapOfShapeListOfShape edge_face_map;
+  TopExp::MapShapesAndAncestors(shape, TopAbs_EDGE, TopAbs_FACE, edge_face_map);
+
+  for (EdgeIterator it = EdgeIterator::create(*this); it.more();) {
+    const Edge edge = it.next();
+    const size_t start = result.edge_points.size() / 3;
+    bool done = false;
+    if (edge_face_map.Contains(edge.edge)) {
+      const TopTools_ListOfShape &adjacent =
+          edge_face_map.FindFromKey(edge.edge);
+      if (!adjacent.IsEmpty()) {
+        const TopoDS_Face &face = TopoDS::Face(adjacent.First());
+        TopLoc_Location loc;
+        Handle(Poly_Triangulation) triangulation =
+            BRep_Tool::Triangulation(face, loc);
+        Handle(Poly_PolygonOnTriangulation) polygon =
+            BRep_Tool::PolygonOnTriangulation(edge.edge, triangulation, loc);
+        if (!triangulation.IsNull() && !polygon.IsNull()) {
+          const gp_Trsf &transform = loc.Transformation();
+          const TColStd_Array1OfInteger &nodes = polygon->Nodes();
+          for (Standard_Integer i = nodes.Lower(); i <= nodes.Upper(); ++i) {
+            push_point(result.edge_points,
+                       triangulation->Node(nodes(i)).Transformed(transform));
+          }
+          done = true;
+        }
+      }
+    }
+    if (!done) {
+      // Fall back to sampling the 3D curve. A degenerate edge without a
+      // curve keeps an empty span.
+      Standard_Real first, last;
+      Handle(Geom_Curve) curve = BRep_Tool::Curve(edge.edge, first, last);
+      if (!curve.IsNull()) {
+        const BRepAdaptor_Curve adaptor(edge.edge);
+        const GCPnts_TangentialDeflection discretizer(adaptor, 0.35,
+                                                      deflection);
+        for (Standard_Integer i = 1; i <= discretizer.NbPoints(); ++i) {
+          push_point(result.edge_points, discretizer.Value(i));
+        }
+      }
+    }
+    result.edge_starts.push_back(start);
+    result.edge_counts.push_back(result.edge_points.size() / 3 - start);
+  }
+
+  return result;
+}
+
 ShapeType Shape::shape_type() const {
-  return static_cast<ShapeType>(shape.ShapeType());
+  return shape.IsNull() ? ShapeType::Shape : static_cast<ShapeType>(shape.ShapeType());
 }
 
 Standard_Boolean Shape::is_null() const { return shape.IsNull(); }
 
-Standard_Boolean Shape::is_closed() const { return shape.Closed(); }
+Standard_Boolean Shape::is_closed() const { return !shape.IsNull() && shape.Closed(); }
 
 Standard_Real Shape::mass() const {
   GProp_GProps props;
@@ -150,39 +458,421 @@ Standard_Real Shape::mass() const {
   return props.Mass();
 }
 
+bool Shape::bounding_box(double *out) const {
+  Bnd_Box box;
+  BRepBndLib::AddOptimal(shape, box, Standard_True, Standard_False);
+  if (box.IsVoid()) {
+    return false;
+  }
+  box.Get(out[0], out[1], out[2], out[3], out[4], out[5]);
+  return true;
+}
+
+bool Shape::enclosing_box(double *out) const {
+  Bnd_Box box;
+  BRepBndLib::Add(shape, box, Standard_True);
+  if (box.IsVoid()) {
+    return false;
+  }
+  box.Get(out[0], out[1], out[2], out[3], out[4], out[5]);
+  return true;
+}
+
+bool Shape::distance(const Shape &other, double *out) const {
+  BRepExtrema_DistShapeShape extrema(shape, other.shape);
+  if (!extrema.IsDone() || extrema.NbSolution() < 1) {
+    return false;
+  }
+  const gp_Pnt a = extrema.PointOnShape1(1);
+  const gp_Pnt b = extrema.PointOnShape2(1);
+  out[0] = extrema.Value();
+  out[1] = a.X();
+  out[2] = a.Y();
+  out[3] = a.Z();
+  out[4] = b.X();
+  out[5] = b.Y();
+  out[6] = b.Z();
+  return true;
+}
+
+ShapeList Shape::differences(const Shape &other) const {
+  ShapeList list;
+  TopTools_ListOfShape arguments;
+  arguments.Append(shape);
+  arguments.Append(other.shape);
+  BOPAlgo_PaveFiller intersection;
+  intersection.SetArguments(arguments);
+  intersection.Perform();
+  if (intersection.HasErrors()) {
+    return list;
+  }
+  BRepAlgoAPI_Cut forward(shape, other.shape, intersection, Standard_True);
+  BRepAlgoAPI_Cut backward(shape, other.shape, intersection, Standard_False);
+  if (forward.IsDone() && backward.IsDone()) {
+    list.shapes.push_back(Shape{forward.Shape()});
+    list.shapes.push_back(Shape{backward.Shape()});
+  }
+  return list;
+}
+
+ShapeList Shape::solids() const {
+  ShapeList list;
+  for (TopExp_Explorer explorer(shape, TopAbs_SOLID); explorer.More();
+       explorer.Next()) {
+    list.shapes.push_back(Shape{explorer.Current()});
+  }
+  return list;
+}
+
+ShapeList Shape::children() const {
+  ShapeList list;
+  for (TopoDS_Iterator it(shape); it.More(); it.Next()) {
+    list.shapes.push_back(Shape{it.Value()});
+  }
+  return list;
+}
+
+bool Shape::is_same(const Shape &other) const {
+  return shape.IsSame(other.shape);
+}
+
+bool Shape::is_equal(const Shape &other) const {
+  return shape.IsEqual(other.shape);
+}
+
+bool Shape::is_smooth_edge(const Edge &edge) const {
+  TopTools_IndexedDataMapOfShapeListOfShape faces;
+  TopExp::MapShapesAndAncestors(shape, TopAbs_EDGE, TopAbs_FACE, faces);
+  const TopTools_ListOfShape *owners = faces.Seek(edge.edge);
+  if (owners == nullptr || owners->IsEmpty()) {
+    return false;
+  }
+  return ChFi3d::IsTangentFaces(edge.edge, TopoDS::Face(owners->First()),
+                                TopoDS::Face(owners->Last()));
+}
+
+ShapeList Shape::smooth_edges() const {
+  TopTools_IndexedDataMapOfShapeListOfShape faces;
+  TopExp::MapShapesAndAncestors(shape, TopAbs_EDGE, TopAbs_FACE, faces);
+  ShapeList list;
+  for (int i = 1; i <= faces.Extent(); ++i) {
+    const TopTools_ListOfShape &owners = faces(i);
+    if (owners.IsEmpty()) {
+      continue;
+    }
+    const TopoDS_Edge &edge = TopoDS::Edge(faces.FindKey(i));
+    if (ChFi3d::IsTangentFaces(edge, TopoDS::Face(owners.First()),
+                               TopoDS::Face(owners.Last()))) {
+      list.shapes.push_back(Shape{edge});
+    }
+  }
+  return list;
+}
+
+Shape Shape::from_face(const Face &face) { return Shape{face.face}; }
+
+Shape Shape::from_edge(const Edge &edge) { return Shape{edge.edge}; }
+
+Shape Shape::from_vertex(const Vertex &vertex) { return Shape{vertex.vertex}; }
+
+Face Shape::as_face() const { return Face{TopoDS::Face(shape)}; }
+
+Edge Shape::as_edge() const { return Edge{TopoDS::Edge(shape)}; }
+
+Wire Shape::as_wire() const { return Wire{TopoDS::Wire(shape)}; }
+
+Vertex Shape::as_vertex() const { return Vertex{TopoDS::Vertex(shape)}; }
+
+// ShapeOperation
+
+ShapeOperation ShapeOperation::fuse(const Shape &a, const Shape &b) {
+  ShapeOperation op;
+  op.maker = std::make_unique<BRepAlgoAPI_Fuse>(a.shape, b.shape);
+  return op;
+}
+
+ShapeOperation ShapeOperation::subtract(const Shape &a, const Shape &b) {
+  ShapeOperation op;
+  op.maker = std::make_unique<BRepAlgoAPI_Cut>(a.shape, b.shape);
+  return op;
+}
+
+ShapeOperation ShapeOperation::intersect(const Shape &a, const Shape &b) {
+  ShapeOperation op;
+  op.maker = std::make_unique<BRepAlgoAPI_Common>(a.shape, b.shape);
+  return op;
+}
+
+template <typename Algo>
+static ShapeOperation with_tools(const Shape &a, const ShapeList &tools) {
+  TopTools_ListOfShape arguments;
+  arguments.Append(a.shape);
+  TopTools_ListOfShape list;
+  for (const Shape &tool : tools.shapes) {
+    list.Append(tool.shape);
+  }
+  auto algo = std::make_unique<Algo>();
+  algo->SetArguments(arguments);
+  algo->SetTools(list);
+  algo->Build();
+  ShapeOperation op;
+  op.maker = std::move(algo);
+  return op;
+}
+
+ShapeOperation ShapeOperation::subtract_all(const Shape &a,
+                                            const ShapeList &tools) {
+  return with_tools<BRepAlgoAPI_Cut>(a, tools);
+}
+
+ShapeOperation ShapeOperation::intersect_all(const Shape &a,
+                                             const ShapeList &tools) {
+  return with_tools<BRepAlgoAPI_Common>(a, tools);
+}
+
+ShapeOperation ShapeOperation::extrude(const Face &face,
+                                       const occara::geom::Vector &vector) {
+  ShapeOperation op;
+  op.maker = std::make_unique<BRepPrimAPI_MakePrism>(face.face, vector.vector);
+  return op;
+}
+
+ShapeOperation ShapeOperation::revolve(const Face &face,
+                                       const occara::geom::Axis &axis,
+                                       Standard_Real angle) {
+  check_revolvable(face.face, axis.axis);
+  ShapeOperation op;
+  op.maker = std::make_unique<BRepPrimAPI_MakeRevol>(face.face, axis.axis, angle);
+  return op;
+}
+
+ShapeOperation ShapeOperation::pipe(const Face &profile, const Wire &spine) {
+  ShapeOperation op;
+  op.maker = std::make_unique<BRepOffsetAPI_MakePipe>(spine.wire, profile.face);
+  return op;
+}
+
+ShapeList ShapeOperation::generated_pipe(const Shape &spine_sub,
+                                         const Shape &profile_sub) const {
+  ShapeList list;
+  if (spine_sub.shape.IsNull() || profile_sub.shape.IsNull()) {
+    return list;
+  }
+  if (auto *pipe = dynamic_cast<BRepOffsetAPI_MakePipe *>(maker.get()); pipe && pipe->IsDone()) {
+    list.shapes.push_back(
+        Shape{pipe->Generated(spine_sub.shape, profile_sub.shape)});
+  }
+  return list;
+}
+
+ShapeOperation ShapeOperation::copy(const Shape &shape) {
+  ShapeOperation op;
+  op.maker =
+      std::make_unique<BRepBuilderAPI_Copy>(shape.shape, Standard_True, Standard_False);
+  op.copied_subshapes = std::make_shared<TopTools_IndexedMapOfShape>();
+  TopExp::MapShapes(shape.shape, *op.copied_subshapes);
+  return op;
+}
+
+Shape ShapeOperation::copied(const Shape &sub) const {
+  const auto *copy = dynamic_cast<const BRepBuilderAPI_ModifyShape *>(maker.get());
+  if (!copy || !copy->IsDone() || !copied_subshapes ||
+      !copied_subshapes->Contains(sub.shape)) {
+    return Shape{TopoDS_Shape()};
+  }
+  return Shape{copy->ModifiedShape(sub.shape).Oriented(sub.shape.Orientation())};
+}
+
+ShapeOperation
+ShapeOperation::transform(const Shape &shape,
+                          const occara::geom::Transformation &transformation) {
+  ShapeOperation op;
+  op.maker = std::make_unique<BRepBuilderAPI_Transform>(
+      shape.shape, transformation.transformation, Standard_True);
+  return op;
+}
+
+ShapeOperation
+ShapeOperation::moved(const Shape &shape,
+                      const occara::geom::Transformation &transformation) {
+  ShapeOperation op;
+  op.maker = std::make_unique<BRepBuilderAPI_Transform>(
+      shape.shape, transformation.transformation, Standard_False);
+  return op;
+}
+
+Shape ShapeOperation::shape() const {
+  if (!maker) {
+    throw StdFail_NotDone("The operation has no algorithm");
+  }
+  if (!maker->IsDone()) {
+    throw_not_done(*maker);
+  }
+  return Shape{maker->Shape()};
+}
+
+bool ShapeOperation::is_done() const { return maker && maker->IsDone(); }
+
+Shape ShapeOperation::first_shape() const {
+  if (auto *prism = dynamic_cast<BRepPrimAPI_MakePrism *>(maker.get())) {
+    return Shape{prism->FirstShape()};
+  }
+  if (auto *revol = dynamic_cast<BRepPrimAPI_MakeRevol *>(maker.get())) {
+    return Shape{revol->FirstShape()};
+  }
+  if (auto *pipe = dynamic_cast<BRepOffsetAPI_MakePipe *>(maker.get())) {
+    return Shape{pipe->FirstShape()};
+  }
+  return Shape{TopoDS_Shape()};
+}
+
+Shape ShapeOperation::last_shape() const {
+  if (auto *prism = dynamic_cast<BRepPrimAPI_MakePrism *>(maker.get())) {
+    return Shape{prism->LastShape()};
+  }
+  if (auto *revol = dynamic_cast<BRepPrimAPI_MakeRevol *>(maker.get())) {
+    return Shape{revol->LastShape()};
+  }
+  if (auto *pipe = dynamic_cast<BRepOffsetAPI_MakePipe *>(maker.get())) {
+    return Shape{pipe->LastShape()};
+  }
+  return Shape{TopoDS_Shape()};
+}
+
 // Edge
 
 Edge Edge::from_curve(const occara::geom::TrimmedCurve &curve) {
-  return Edge{BRepBuilderAPI_MakeEdge(curve.curve)};
+  BRepBuilderAPI_MakeEdge maker(curve.curve);
+  return edge_of(maker);
 }
 
 Edge Edge::from_2d_curve(const occara::geom::Curve2D &curve,
                          const occara::geom::Surface &surface) {
-  return Edge{BRepBuilderAPI_MakeEdge(curve.curve, surface.surface)};
+  if (curve.curve.IsNull() || surface.surface.IsNull()) {
+    throw Standard_NullObject("BRepBuilderAPI_MakeEdge got no curve or no surface");
+  }
+  BRepBuilderAPI_MakeEdge maker(curve.curve, surface.surface);
+  return edge_of(maker);
 }
 
 Edge Edge::clone() const { return *this; }
+
+geom::Point Edge::centroid() const {
+  GProp_GProps props;
+  BRepGProp::LinearProperties(edge, props);
+  return geom::Point{props.CentreOfMass()};
+}
+
+Standard_Real Edge::length() const {
+  GProp_GProps props;
+  BRepGProp::LinearProperties(edge, props);
+  return props.Mass();
+}
+
+void Edge::centroid_and_length(double *out) const {
+  GProp_GProps props;
+  BRepGProp::LinearProperties(edge, props);
+  const gp_Pnt centroid = props.CentreOfMass();
+  out[0] = centroid.X();
+  out[1] = centroid.Y();
+  out[2] = centroid.Z();
+  out[3] = props.Mass();
+}
+
+bool Edge::is_line() const {
+  Standard_Real first, last;
+  if (BRep_Tool::Curve(edge, first, last).IsNull()) {
+    return false;
+  }
+  return BRepAdaptor_Curve(edge).GetType() == GeomAbs_Line;
+}
+
+bool Edge::circle_axis(geom::Axis &axis) const {
+  Standard_Real first, last;
+  if (BRep_Tool::Curve(edge, first, last).IsNull()) {
+    return false;
+  }
+  const BRepAdaptor_Curve curve(edge);
+  if (curve.GetType() != GeomAbs_Circle) {
+    return false;
+  }
+  axis = geom::Axis{curve.Circle().Axis()};
+  return true;
+}
+
+bool Edge::circle_radius(Standard_Real &radius) const {
+  Standard_Real first, last;
+  if (BRep_Tool::Curve(edge, first, last).IsNull()) {
+    return false;
+  }
+  const BRepAdaptor_Curve curve(edge);
+  if (curve.GetType() != GeomAbs_Circle) {
+    return false;
+  }
+  radius = curve.Circle().Radius();
+  return true;
+}
+
+bool Edge::sample(double *out, size_t count) const {
+  if (count < 2 || BRep_Tool::Degenerated(edge)) {
+    return false;
+  }
+  const BRepAdaptor_Curve curve(edge);
+  const Standard_Real start = curve.FirstParameter();
+  const Standard_Real step = (curve.LastParameter() - start) / (count - 1);
+  for (size_t i = 0; i < count; ++i) {
+    const gp_Pnt point = curve.Value(start + step * i);
+    out[3 * i] = point.X();
+    out[3 * i + 1] = point.Y();
+    out[3 * i + 2] = point.Z();
+  }
+  return true;
+}
+
+void Edge::endpoints(Vertex &first, Vertex &last) const {
+  TopoDS_Vertex v1, v2;
+  TopExp::Vertices(edge, v1, v2);
+  if (v1.IsNull() || v2.IsNull()) {
+    throw Standard_NullObject("The edge has no vertex at an end");
+  }
+  first.vertex = v1;
+  last.vertex = v2;
+}
 
 // EdgeIterator
 
 EdgeIterator EdgeIterator::create(const Shape &shape) {
   EdgeIterator it;
   it.explorer = std::make_shared<TopExp_Explorer>(shape.shape, TopAbs_EDGE);
+  it.seen = std::make_shared<TopTools_MapOfShape>();
+  return it;
+}
+
+EdgeIterator EdgeIterator::create_from_face(const Face &face) {
+  EdgeIterator it;
+  it.explorer = std::make_shared<TopExp_Explorer>(face.face, TopAbs_EDGE);
+  it.seen = std::make_shared<TopTools_MapOfShape>();
   return it;
 }
 
 EdgeIterator EdgeIterator::clone() const {
   EdgeIterator it;
   it.explorer = std::make_shared<TopExp_Explorer>(*explorer);
+  it.seen = std::make_shared<TopTools_MapOfShape>();
+  it.seen->Assign(*seen);
   return it;
 }
 
 bool EdgeIterator::more() const { return explorer->More(); }
 
 Edge EdgeIterator::next() {
+  if (!explorer->More()) {
+    return Edge{};
+  }
   Edge edge{TopoDS::Edge(explorer->Current())};
-  // We ensure in rust that the next element exists before calling next
+  seen->Add(explorer->Current());
   explorer->Next();
+  skip_seen(*explorer, *seen);
   return edge;
 }
 
@@ -191,11 +881,259 @@ Edge EdgeIterator::next() {
 Face Face::clone() const { return *this; }
 
 Shape Face::extrude(const occara::geom::Vector &vector) const {
-  return Shape{BRepPrimAPI_MakePrism(face, vector.vector).Shape()};
+  BRepPrimAPI_MakePrism prism(face, vector.vector);
+  return built_shape(prism);
 }
 
 geom::Surface Face::surface() const {
+  if (face.IsNull()) {
+    return geom::Surface{};
+  }
   return geom::Surface{BRep_Tool::Surface(face)};
+}
+
+geom::Point Face::centroid() const {
+  GProp_GProps props;
+  BRepGProp::SurfaceProperties(face, props);
+  return geom::Point{props.CentreOfMass()};
+}
+
+Standard_Real Face::area() const {
+  GProp_GProps props;
+  BRepGProp::SurfaceProperties(face, props);
+  return props.Mass();
+}
+
+void Face::centroid_and_area(double *out) const {
+  GProp_GProps props;
+  BRepGProp::SurfaceProperties(face, props);
+  const gp_Pnt centroid = props.CentreOfMass();
+  out[0] = centroid.X();
+  out[1] = centroid.Y();
+  out[2] = centroid.Z();
+  out[3] = props.Mass();
+}
+
+bool Face::is_reversed() const {
+  return face.Orientation() == TopAbs_REVERSED;
+}
+
+namespace {
+void put_direction(double *out, const gp_Dir &direction) {
+  out[0] = direction.X();
+  out[1] = direction.Y();
+  out[2] = direction.Z();
+}
+} // namespace
+
+int32_t Edge::curve_type(double *out) const {
+  const BRepAdaptor_Curve curve(edge);
+  switch (curve.GetType()) {
+  case GeomAbs_Line:
+    put_direction(out, curve.Line().Direction());
+    return 1;
+  case GeomAbs_Circle:
+    put_direction(out, curve.Circle().Axis().Direction());
+    out[3] = curve.Circle().Radius();
+    return 2;
+  default:
+    return 0;
+  }
+}
+
+int32_t Face::surface_type(double *out) const {
+  const BRepAdaptor_Surface surface(face);
+  switch (surface.GetType()) {
+  case GeomAbs_Plane: {
+    gp_Dir normal = surface.Plane().Axis().Direction();
+    if (face.Orientation() == TopAbs_REVERSED) {
+      normal.Reverse();
+    }
+    put_direction(out, normal);
+    return 1;
+  }
+  case GeomAbs_Cylinder:
+    put_direction(out, surface.Cylinder().Axis().Direction());
+    out[3] = surface.Cylinder().Radius();
+    return 2;
+  case GeomAbs_Cone:
+    put_direction(out, surface.Cone().Axis().Direction());
+    out[3] = surface.Cone().SemiAngle();
+    return 3;
+  case GeomAbs_Sphere:
+    out[3] = surface.Sphere().Radius();
+    return 4;
+  case GeomAbs_Torus:
+    put_direction(out, surface.Torus().Axis().Direction());
+    out[3] = surface.Torus().MajorRadius();
+    out[4] = surface.Torus().MinorRadius();
+    return 5;
+  default:
+    return 0;
+  }
+}
+
+bool Face::is_spline() const {
+  const GeomAbs_SurfaceType type = BRepAdaptor_Surface(face).GetType();
+  return type == GeomAbs_BSplineSurface || type == GeomAbs_BezierSurface;
+}
+
+bool Face::cylinder_radius(Standard_Real &radius) const {
+  const BRepAdaptor_Surface surface(face);
+  if (surface.GetType() != GeomAbs_Cylinder) {
+    return false;
+  }
+  radius = surface.Cylinder().Radius();
+  return true;
+}
+
+bool Face::revolution_axis(geom::Axis &axis) const {
+  const BRepAdaptor_Surface surface(face);
+  const Standard_Real middle =
+      (surface.FirstVParameter() + surface.LastVParameter()) / 2.0;
+  gp_Ax3 position;
+  Standard_Real along = middle;
+  switch (surface.GetType()) {
+  case GeomAbs_Cylinder:
+    position = surface.Cylinder().Position();
+    break;
+  case GeomAbs_Cone:
+    position = surface.Cone().Position();
+    along = middle * std::cos(surface.Cone().SemiAngle());
+    break;
+  default:
+    return false;
+  }
+  const gp_Pnt center =
+      position.Location().Translated(gp_Vec(position.Direction()) * along);
+  axis = geom::Axis{gp_Ax1(center, position.Direction())};
+  return true;
+}
+
+bool Face::cylinder_span(double *out) const {
+  const BRepAdaptor_Surface surface(face);
+  if (surface.GetType() != GeomAbs_Cylinder) {
+    return false;
+  }
+  const gp_Ax1 axis = surface.Cylinder().Axis();
+  const gp_Vec along(axis.Direction());
+  const gp_Pnt ends[2] = {
+      axis.Location().Translated(along * surface.FirstVParameter()),
+      axis.Location().Translated(along * surface.LastVParameter())};
+  for (int i = 0; i < 2; ++i) {
+    out[3 * i] = ends[i].X();
+    out[3 * i + 1] = ends[i].Y();
+    out[3 * i + 2] = ends[i].Z();
+  }
+  gp_Pnt point;
+  gp_Vec du, dv;
+  surface.D1((surface.FirstUParameter() + surface.LastUParameter()) / 2.0,
+             (surface.FirstVParameter() + surface.LastVParameter()) / 2.0,
+             point, du, dv);
+  gp_Vec normal = du.Crossed(dv);
+  if (face.Orientation() == TopAbs_REVERSED) {
+    normal.Reverse();
+  }
+  const gp_Vec offset(axis.Location(), point);
+  const gp_Vec radial = offset - along * offset.Dot(along);
+  out[6] = normal.Dot(radial) > 0.0 ? 1.0 : 0.0;
+  return true;
+}
+
+bool Face::outer_wire(Wire &wire) const {
+  const TopoDS_Wire outer = BRepTools::OuterWire(face);
+  if (outer.IsNull()) {
+    return false;
+  }
+  wire = Wire{outer};
+  return true;
+}
+
+bool Face::normal_at(const geom::Point &point, geom::Direction &normal) const {
+  const Handle(Geom_Surface) surface = BRep_Tool::Surface(face);
+  if (surface.IsNull()) {
+    return false;
+  }
+  const GeomAPI_ProjectPointOnSurf projection(point.point, surface);
+  if (!projection.IsDone() || projection.NbPoints() == 0) {
+    return false;
+  }
+  Standard_Real u, v;
+  projection.LowerDistanceParameters(u, v);
+  GeomLProp_SLProps props(surface, u, v, 1, Precision::Confusion());
+  if (!props.IsNormalDefined()) {
+    return false;
+  }
+  gp_Dir direction = props.Normal();
+  if (face.Orientation() == TopAbs_REVERSED) {
+    direction.Reverse();
+  }
+  normal = geom::Direction{direction};
+  return true;
+}
+
+bool Face::edge_ends(const Edge &edge, double *out) const {
+  for (TopExp_Explorer it(face, TopAbs_EDGE); it.More(); it.Next()) {
+    if (!it.Current().IsSame(edge.edge)) {
+      continue;
+    }
+    TopoDS_Vertex start, end;
+    TopExp::Vertices(TopoDS::Edge(it.Current()), start, end, Standard_True);
+    if (start.IsNull() || end.IsNull()) {
+      return false;
+    }
+    const gp_Pnt points[2] = {BRep_Tool::Pnt(start), BRep_Tool::Pnt(end)};
+    for (int i = 0; i < 2; ++i) {
+      out[3 * i] = points[i].X();
+      out[3 * i + 1] = points[i].Y();
+      out[3 * i + 2] = points[i].Z();
+    }
+    return true;
+  }
+  return false;
+}
+
+bool Face::edge_tangent(const Edge &edge, const Vertex &vertex,
+                        double *out) const {
+  for (TopExp_Explorer it(face, TopAbs_EDGE); it.More(); it.Next()) {
+    if (!it.Current().IsSame(edge.edge)) {
+      continue;
+    }
+    const TopoDS_Edge oriented = TopoDS::Edge(it.Current());
+    const BRepAdaptor_Curve curve(oriented);
+    Standard_Real parameter;
+    if (TopExp::FirstVertex(oriented).IsSame(vertex.vertex)) {
+      parameter = curve.FirstParameter();
+    } else if (TopExp::LastVertex(oriented).IsSame(vertex.vertex)) {
+      parameter = curve.LastParameter();
+    } else {
+      return false;
+    }
+    gp_Pnt point;
+    gp_Vec tangent;
+    curve.D1(parameter, point, tangent);
+    if (tangent.Magnitude() < Precision::Confusion()) {
+      return false;
+    }
+    if (oriented.Orientation() == TopAbs_REVERSED) {
+      tangent.Reverse();
+    }
+    tangent.Normalize();
+    out[0] = tangent.X();
+    out[1] = tangent.Y();
+    out[2] = tangent.Z();
+    return true;
+  }
+  return false;
+}
+
+bool Face::is_seam(const Edge &edge) const {
+  return !face.IsNull() && !edge.edge.IsNull() && BRep_Tool::IsClosed(edge.edge, face);
+}
+
+bool Face::contains_point(const geom::Point &point) const {
+  BRepClass_FaceClassifier classifier(face, point.point, 1e-9);
+  return classifier.State() == TopAbs_IN || classifier.State() == TopAbs_ON;
 }
 
 // FaceIterator
@@ -203,27 +1141,69 @@ geom::Surface Face::surface() const {
 FaceIterator FaceIterator::create(const Shape &shape) {
   FaceIterator it;
   it.explorer = std::make_shared<TopExp_Explorer>(shape.shape, TopAbs_FACE);
+  it.seen = std::make_shared<TopTools_MapOfShape>();
   return it;
 }
 
 FaceIterator FaceIterator::clone() const {
   FaceIterator it;
   it.explorer = std::make_shared<TopExp_Explorer>(*explorer);
+  it.seen = std::make_shared<TopTools_MapOfShape>();
+  it.seen->Assign(*seen);
   return it;
 }
 
 bool FaceIterator::more() const { return explorer->More(); }
 
 Face FaceIterator::next() {
+  if (!explorer->More()) {
+    return Face{};
+  }
   Face face{TopoDS::Face(explorer->Current())};
-  // We ensure in rust that the next element exists before calling next
+  seen->Add(explorer->Current());
   explorer->Next();
+  skip_seen(*explorer, *seen);
   return face;
+}
+
+// VertexIterator
+
+VertexIterator VertexIterator::create(const Shape &shape) {
+  VertexIterator it;
+  it.explorer = std::make_shared<TopExp_Explorer>(shape.shape, TopAbs_VERTEX);
+  it.seen = std::make_shared<TopTools_MapOfShape>();
+  return it;
+}
+
+VertexIterator VertexIterator::clone() const {
+  VertexIterator it;
+  it.explorer = std::make_shared<TopExp_Explorer>(*explorer);
+  it.seen = std::make_shared<TopTools_MapOfShape>();
+  it.seen->Assign(*seen);
+  return it;
+}
+
+bool VertexIterator::more() const { return explorer->More(); }
+
+Vertex VertexIterator::next() {
+  if (!explorer->More()) {
+    return Vertex{};
+  }
+  Vertex vertex{TopoDS::Vertex(explorer->Current())};
+  seen->Add(explorer->Current());
+  explorer->Next();
+  skip_seen(*explorer, *seen);
+  return vertex;
 }
 
 // Wire
 
 Wire Wire::create(WireBuilder &make_wire) {
+  if (!make_wire.make_wire.IsDone()) {
+    throw StdFail_NotDone((std::string("BRepBuilderAPI_MakeWire failed: ") +
+                           wire_error(make_wire.make_wire.Error()))
+                              .c_str());
+  }
   return Wire{make_wire.make_wire.Wire()};
 }
 
@@ -231,10 +1211,8 @@ Wire Wire::clone() const { return *this; }
 
 Wire Wire::transform(const occara::geom::Transformation &transformation) const {
   BRepBuilderAPI_Transform transform(wire, transformation.transformation);
-  return Wire{TopoDS::Wire(transform.Shape())};
+  return Wire{TopoDS::Wire(built_shape(transform).shape)};
 }
-
-Face Wire::face() const { return Face{BRepBuilderAPI_MakeFace(wire)}; }
 
 void Wire::build_curves_3d() { BRepLib::BuildCurves3d(wire); }
 
@@ -258,22 +1236,105 @@ Loft Loft::create_solid() {
 
 Loft Loft::clone() const { return *this; }
 
-void Loft::add_wire(const Wire &wire) { loft.AddWire(wire.wire); }
+void Loft::add_wire(const Wire &wire) {
+  loft.AddWire(wire.wire);
+  sections++;
+}
 
 void Loft::ensure_wire_compatibility(Standard_Boolean check) {
   loft.CheckCompatibility(check);
 }
 
-Shape Loft::build() { return Shape{loft.Shape()}; }
+Shape Loft::build() {
+  // BRepOffsetAPI_ThruSections reads past its sections for fewer than two.
+  if (sections < 2) {
+    throw StdFail_NotDone("BRepOffsetAPI_ThruSections needs at least two sections");
+  }
+  return built_shape(loft);
+}
+
+Shape Loft::first_shape() const {
+  return Shape{const_cast<BRepOffsetAPI_ThruSections &>(loft).FirstShape()};
+}
+
+Shape Loft::last_shape() const {
+  return Shape{const_cast<BRepOffsetAPI_ThruSections &>(loft).LastShape()};
+}
+
+// SameDomainUnion
+
+SameDomainUnion SameDomainUnion::create(const Shape &shape) {
+  ShapeUpgrade_UnifySameDomain unify(shape.shape, Standard_True, Standard_True,
+                                     Standard_False);
+  unify.Build();
+  if (unify.Shape().IsNull()) {
+    throw StdFail_NotDone("ShapeUpgrade_UnifySameDomain gave no shape");
+  }
+  return SameDomainUnion{unify.Shape(), unify.History()};
+}
+
+ShapeList SameDomainUnion::modified(const Shape &sub) const {
+  if (history.IsNull()) {
+    return {};
+  }
+  return list_of(history->Modified(sub.shape));
+}
+
+ShapeList SameDomainUnion::generated(const Shape &sub) const {
+  if (history.IsNull()) {
+    return {};
+  }
+  return list_of(history->Generated(sub.shape));
+}
+
+bool SameDomainUnion::is_deleted(const Shape &sub) const {
+  return !history.IsNull() && history->IsRemoved(sub.shape);
+}
+
+// History
+
+// History queries are non-const in OCCT because they fill the maker's result
+// lists. A subshape the maker never saw has no history, where some makers throw.
+ShapeList modified(const BRepBuilderAPI_MakeShape *maker, const Shape &sub) {
+  if (!maker || !maker->IsDone()) {
+    return {};
+  }
+  return list_of(const_cast<BRepBuilderAPI_MakeShape *>(maker)->Modified(sub.shape));
+}
+
+ShapeList generated(const BRepBuilderAPI_MakeShape *maker, const Shape &sub) {
+  if (!maker || !maker->IsDone()) {
+    return {};
+  }
+  return list_of(const_cast<BRepBuilderAPI_MakeShape *>(maker)->Generated(sub.shape));
+}
+
+bool is_deleted(const BRepBuilderAPI_MakeShape *maker, const Shape &sub) {
+  if (!maker || !maker->IsDone()) {
+    return false;
+  }
+  return const_cast<BRepBuilderAPI_MakeShape *>(maker)->IsDeleted(sub.shape);
+}
 
 // Compound
 
 // Since Compound is self-referential, we require a separate initialization
 // step.
-// TODO: use constructors instead when supported with autocxx on wasm
 void Compound::init() { builder.MakeCompound(compound); }
 
 void Compound::add_shape(const Shape &shape) {
+  if (shape.shape.IsNull()) {
+    return;
+  }
+  if (!compound.Free()) {
+    // Builds on a new compound, since one already placed in another shape is frozen.
+    TopoDS_Compound unfrozen;
+    builder.MakeCompound(unfrozen);
+    for (TopoDS_Iterator it(compound, Standard_False, Standard_False); it.More(); it.Next()) {
+      builder.Add(unfrozen, it.Value());
+    }
+    compound = unfrozen;
+  }
   builder.Add(compound, shape.shape);
 }
 

@@ -30,7 +30,7 @@ fn edits_on_unmerged_branch_invisible_from_main() {
 
     let mut cb = ChangeBuilder::from(&project);
     let view = project.create_view(&reg).unwrap();
-    let doc = *view.create_document(&mut cb, "/d".try_into().unwrap());
+    let doc = *view.create_document::<MinimalTestModule>(&mut cb, "/d".try_into().unwrap());
     project.apply_changes(cb, &reg).unwrap();
 
     let mut cb = ChangeBuilder::from(&project);
@@ -67,7 +67,7 @@ fn merge_branch_imports_snapshot() {
 
     let mut cb = ChangeBuilder::from(&project);
     let view = project.create_view(&reg).unwrap();
-    let doc = *view.create_document(&mut cb, "/d".try_into().unwrap());
+    let doc = *view.create_document::<MinimalTestModule>(&mut cb, "/d".try_into().unwrap());
     project.apply_changes(cb, &reg).unwrap();
 
     let mut cb = ChangeBuilder::from(&project);
@@ -103,7 +103,7 @@ fn edits_after_merge_not_visible_until_re_merge() {
 
     let mut cb = ChangeBuilder::from(&project);
     let view = project.create_view(&reg).unwrap();
-    let doc = *view.create_document(&mut cb, "/d".try_into().unwrap());
+    let doc = *view.create_document::<MinimalTestModule>(&mut cb, "/d".try_into().unwrap());
     project.apply_changes(cb, &reg).unwrap();
     let mut cb = ChangeBuilder::from(&project);
     let view = project.create_view(&reg).unwrap();
@@ -150,7 +150,7 @@ fn undo_of_merge_branch_hides_imported_ops() {
 
     let mut cb = ChangeBuilder::from(&project);
     let view = project.create_view(&reg).unwrap();
-    let doc = *view.create_document(&mut cb, "/d".try_into().unwrap());
+    let doc = *view.create_document::<MinimalTestModule>(&mut cb, "/d".try_into().unwrap());
     project.apply_changes(cb, &reg).unwrap();
     let mut cb = ChangeBuilder::from(&project);
     let view = project.create_view(&reg).unwrap();
@@ -194,7 +194,7 @@ fn multi_hop_merge_respects_per_hop_snapshot_order() {
     // Setup: one document with one data on main.
     let mut cb = ChangeBuilder::from(&project);
     let view = project.create_view(&reg).unwrap();
-    let doc = *view.create_document(&mut cb, "/d".try_into().unwrap());
+    let doc = *view.create_document::<MinimalTestModule>(&mut cb, "/d".try_into().unwrap());
     project.apply_changes(cb, &reg).unwrap();
 
     let mut cb = ChangeBuilder::from(&project);

@@ -1,15 +1,36 @@
 use serde::{Deserialize, Serialize};
 use std::{fmt::Debug, hash::Hash};
 
+pub mod chamfer;
+pub mod datum;
 pub mod extrude;
 pub mod fillet;
+pub mod hole;
+pub mod import;
+pub mod loft;
+pub mod move_body;
+pub mod pattern;
+pub mod reference_image;
+pub mod revolve;
+pub mod shell;
 pub mod sketch;
+mod sketch_chain;
+pub mod sketch_collapse;
+pub mod sketch_edit;
+pub mod sketch_fillet;
+mod sketch_offset;
+pub mod sketch_pattern;
+pub mod sketch_polygon;
+pub mod sketch_solve;
+pub mod sweep;
 
 pub trait Operation:
     Clone + Debug + Eq + Hash + Serialize + for<'de> Deserialize<'de> + Send + Sync
 {
     type Change: Clone + Debug + Eq + Hash + Serialize + for<'de> Deserialize<'de> + Send + Sync;
     fn apply_change(&mut self, change: Self::Change);
+    /// The changes that turn `self` into `target`, empty for operations only edited change by change.
+    fn changes_to(&self, target: &Self) -> Vec<Self::Change>;
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Hash)]
@@ -17,4 +38,166 @@ pub enum ModelingOperation {
     Sketch(sketch::Sketch),
     Extrude(extrude::Extrude),
     Fillet(fillet::Fillet),
+    Chamfer(chamfer::Chamfer),
+    Datum(datum::DatumPlane),
+    Hole(hole::Hole),
+    Shell(shell::Shell),
+    Revolve(revolve::Revolve),
+    Sweep(sweep::Sweep),
+    Loft(loft::Loft),
+    Pattern(pattern::Pattern),
+    Move(move_body::MoveBody),
+    ReferenceImage(reference_image::ReferenceImage),
+    Import(import::Import),
+}
+
+/// A change to the operation of one step.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum ModelingChange {
+    Sketch(sketch::SketchChange),
+    Extrude(extrude::ExtrudeChange),
+    Fillet(fillet::FilletChange),
+    Chamfer(chamfer::ChamferChange),
+    Datum(datum::DatumChange),
+    Hole(hole::HoleChange),
+    Shell(shell::ShellChange),
+    Revolve(revolve::RevolveChange),
+    Sweep(sweep::SweepChange),
+    Loft(loft::LoftChange),
+    Pattern(pattern::PatternChange),
+    Move(move_body::MoveBodyChange),
+    ReferenceImage(reference_image::ReferenceImageChange),
+    /// Turns a fillet into a chamfer of the same edges and size.
+    ToChamfer,
+    /// Turns a chamfer into a fillet of the same edges and size.
+    ToFillet,
+}
+
+impl ModelingChange {
+    #[must_use]
+    pub const fn undo_name(&self) -> &'static str {
+        match self {
+            Self::Sketch(c) => c.undo_name(),
+            Self::Extrude(c) => c.undo_name(),
+            Self::Fillet(c) => c.undo_name(),
+            Self::Chamfer(c) => c.undo_name(),
+            Self::Datum(c) => c.undo_name(),
+            Self::Hole(c) => c.undo_name(),
+            Self::Shell(c) => c.undo_name(),
+            Self::Revolve(c) => c.undo_name(),
+            Self::Sweep(c) => c.undo_name(),
+            Self::Loft(c) => c.undo_name(),
+            Self::Pattern(c) => c.undo_name(),
+            Self::Move(c) => c.undo_name(),
+            Self::ReferenceImage(c) => c.undo_name(),
+            Self::ToChamfer => "Make chamfer",
+            Self::ToFillet => "Make fillet",
+        }
+    }
+
+    /// Whether this change sets the same whole field as `earlier`, so applying both equals applying this one.
+    ///
+    /// Every variant of every change enum sets one whole field, except sketch
+    /// changes, which edit parts of the sketch and can read earlier positions.
+    #[must_use]
+    pub fn sets_same_field(&self, earlier: &Self) -> bool {
+        use std::mem::discriminant as kind;
+        match (self, earlier) {
+            (Self::Extrude(a), Self::Extrude(b)) => kind(a) == kind(b),
+            (Self::Fillet(a), Self::Fillet(b)) => kind(a) == kind(b),
+            (Self::Chamfer(a), Self::Chamfer(b)) => kind(a) == kind(b),
+            (Self::Datum(a), Self::Datum(b)) => kind(a) == kind(b),
+            (Self::Hole(a), Self::Hole(b)) => kind(a) == kind(b),
+            (Self::Shell(a), Self::Shell(b)) => kind(a) == kind(b),
+            (Self::Revolve(a), Self::Revolve(b)) => kind(a) == kind(b),
+            (Self::Sweep(a), Self::Sweep(b)) => kind(a) == kind(b),
+            (Self::Loft(a), Self::Loft(b)) => kind(a) == kind(b),
+            (Self::Pattern(a), Self::Pattern(b)) => kind(a) == kind(b),
+            (Self::Move(a), Self::Move(b)) => kind(a) == kind(b),
+            (Self::ReferenceImage(a), Self::ReferenceImage(b)) => kind(a) == kind(b),
+            _ => false,
+        }
+    }
+}
+
+impl Operation for ModelingOperation {
+    type Change = ModelingChange;
+
+    fn apply_change(&mut self, change: ModelingChange) {
+        match (self, change) {
+            (Self::Sketch(op), ModelingChange::Sketch(c)) => op.apply_change(c),
+            (Self::Extrude(op), ModelingChange::Extrude(c)) => op.apply_change(c),
+            (Self::Fillet(op), ModelingChange::Fillet(c)) => op.apply_change(c),
+            (Self::Chamfer(op), ModelingChange::Chamfer(c)) => op.apply_change(c),
+            (Self::Datum(op), ModelingChange::Datum(c)) => op.apply_change(c),
+            (Self::Hole(op), ModelingChange::Hole(c)) => op.apply_change(c),
+            (Self::Shell(op), ModelingChange::Shell(c)) => op.apply_change(c),
+            (Self::Revolve(op), ModelingChange::Revolve(c)) => op.apply_change(c),
+            (Self::Sweep(op), ModelingChange::Sweep(c)) => op.apply_change(c),
+            (Self::Loft(op), ModelingChange::Loft(c)) => op.apply_change(c),
+            (Self::Pattern(op), ModelingChange::Pattern(c)) => op.apply_change(c),
+            (Self::Move(op), ModelingChange::Move(c)) => op.apply_change(c),
+            (Self::ReferenceImage(op), ModelingChange::ReferenceImage(c)) => op.apply_change(c),
+            (operation @ Self::Fillet(_), ModelingChange::ToChamfer) => {
+                if let Self::Fillet(fillet) = &*operation {
+                    if let Some(chamfer) = fillet.to_chamfer() {
+                        *operation = Self::Chamfer(chamfer);
+                    }
+                }
+            }
+            (operation @ Self::Chamfer(_), ModelingChange::ToFillet) => {
+                if let Self::Chamfer(chamfer) = &*operation {
+                    *operation = Self::Fillet(chamfer.to_fillet());
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Empty when the kinds differ, except a fillet and a chamfer that convert into each other.
+    fn changes_to(&self, target: &Self) -> Vec<ModelingChange> {
+        fn wrap<C>(changes: Vec<C>, kind: fn(C) -> ModelingChange) -> Vec<ModelingChange> {
+            changes.into_iter().map(kind).collect()
+        }
+        match (self, target) {
+            (Self::Sketch(a), Self::Sketch(b)) => wrap(a.changes_to(b), ModelingChange::Sketch),
+            (Self::Extrude(a), Self::Extrude(b)) => wrap(a.changes_to(b), ModelingChange::Extrude),
+            (Self::Fillet(a), Self::Fillet(b)) => wrap(a.changes_to(b), ModelingChange::Fillet),
+            (Self::Chamfer(a), Self::Chamfer(b)) => wrap(a.changes_to(b), ModelingChange::Chamfer),
+            (Self::Datum(a), Self::Datum(b)) => wrap(a.changes_to(b), ModelingChange::Datum),
+            (Self::Hole(a), Self::Hole(b)) => wrap(a.changes_to(b), ModelingChange::Hole),
+            (Self::Shell(a), Self::Shell(b)) => wrap(a.changes_to(b), ModelingChange::Shell),
+            (Self::Revolve(a), Self::Revolve(b)) => wrap(a.changes_to(b), ModelingChange::Revolve),
+            (Self::Sweep(a), Self::Sweep(b)) => wrap(a.changes_to(b), ModelingChange::Sweep),
+            (Self::Loft(a), Self::Loft(b)) => wrap(a.changes_to(b), ModelingChange::Loft),
+            (Self::Pattern(a), Self::Pattern(b)) => wrap(a.changes_to(b), ModelingChange::Pattern),
+            (Self::Move(a), Self::Move(b)) => wrap(a.changes_to(b), ModelingChange::Move),
+            (Self::ReferenceImage(a), Self::ReferenceImage(b)) => {
+                wrap(a.changes_to(b), ModelingChange::ReferenceImage)
+            }
+            (Self::Fillet(a), Self::Chamfer(b)) => a.to_chamfer().map_or_else(Vec::new, |a| {
+                std::iter::once(ModelingChange::ToChamfer)
+                    .chain(wrap(a.changes_to(b), ModelingChange::Chamfer))
+                    .collect()
+            }),
+            (Self::Chamfer(a), Self::Fillet(b)) => std::iter::once(ModelingChange::ToFillet)
+                .chain(wrap(a.to_fillet().changes_to(b), ModelingChange::Fillet))
+                .collect(),
+            _ => vec![],
+        }
+    }
+}
+
+impl ModelingOperation {
+    /// How the operation combines with the part, for operations that offer a choice.
+    #[must_use]
+    pub const fn mode(&self) -> Option<extrude::ExtrudeMode> {
+        match self {
+            Self::Extrude(e) => Some(e.mode()),
+            Self::Revolve(r) => Some(r.mode),
+            Self::Sweep(s) => Some(s.mode),
+            Self::Loft(l) => Some(l.mode),
+            _ => None,
+        }
+    }
 }

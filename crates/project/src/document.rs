@@ -19,6 +19,11 @@ impl DocumentId {
     pub(crate) fn new_v4() -> Self {
         Self(Uuid::new_v4())
     }
+
+    #[must_use]
+    pub const fn uuid(self) -> Uuid {
+        self.0
+    }
 }
 
 impl fmt::Display for DocumentId {
@@ -30,9 +35,15 @@ impl fmt::Display for DocumentId {
 /// Document in a [`crate::Project`]
 ///
 /// Defines the metadata and the identifiers of containing data sections.
-#[derive(Debug, Serialize, Deserialize, Default, Clone, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Document {
+    /// The data whose module is the document's kind.
+    pub primary: DataId,
     pub data: Vec<DataId>,
+    /// Location and name of the document, `None` for documents created
+    /// before paths were recorded.
+    #[serde(default)]
+    pub path: Option<Path>,
 }
 
 /// A read-only view to a `Document` within a [`ProjectView`].
@@ -62,6 +73,95 @@ impl From<DocumentView<'_>> for DocumentId {
 }
 
 impl DocumentView<'_> {
+    /// The name of this document, the last component of its [`Path`].
+    #[must_use]
+    pub fn name(&self) -> Cow<'_, str> {
+        self.document
+            .path
+            .as_ref()
+            .map_or(Cow::Borrowed("Untitled"), Path::get_name)
+    }
+
+    /// The location and name of this document, `None` for documents created
+    /// before paths were recorded.
+    #[must_use]
+    pub const fn path(&self) -> Option<&Path> {
+        self.document.path.as_ref()
+    }
+
+    /// The data whose module is this document's kind.
+    #[must_use]
+    pub const fn primary(&self) -> DataId {
+        self.document.primary
+    }
+
+    /// The data this document holds, its primary data among them.
+    #[must_use]
+    pub fn data(&self) -> &[DataId] {
+        &self.document.data
+    }
+
+    /// The module of the primary data, `None` while this document does not hold it.
+    #[must_use]
+    pub fn kind(&self) -> Option<crate::ModuleId> {
+        self.document
+            .data
+            .contains(&self.document.primary)
+            .then(|| self.project.module_of(self.document.primary))
+            .flatten()
+    }
+
+    /// Plans moving this document into `folder`, keeping its name.
+    ///
+    /// This will not modify the [`crate::Project`], just record this change to `cb`.
+    ///
+    /// # Errors
+    /// If `folder` already holds a document or folder with this name.
+    ///
+    /// # Panics
+    /// If a [`ChangeBuilder`] of a different [`crate::Project`] was passed.
+    pub fn move_to_folder(
+        &self,
+        cb: &mut ChangeBuilder,
+        folder: crate::FolderPath,
+    ) -> Result<(), crate::MoveDocumentError> {
+        assert!(
+            cb.is_same_source_as(self),
+            "ChangeBuilder must stem from the same project"
+        );
+        let target = Path::in_folder(&folder, &self.name())
+            .map_err(|_| crate::MoveDocumentError::NameTaken)?;
+        if self.path() == Some(&target) {
+            return Ok(());
+        }
+        if self.project.path_taken(&target) {
+            return Err(crate::MoveDocumentError::NameTaken);
+        }
+        cb.changes.push(PendingChange::Change(Change::MoveDocument {
+            id: self.id,
+            new_folder: folder,
+        }));
+        Ok(())
+    }
+
+    /// Plans renaming this document, keeping its folder.
+    ///
+    /// This will not modify the [`crate::Project`], just record this change to `cb`.
+    ///
+    /// # Panics
+    /// If a [`ChangeBuilder`] of a different [`crate::Project`] was passed.
+    pub fn rename(&self, cb: &mut ChangeBuilder, new_name: &str) {
+        assert!(
+            cb.is_same_source_as(self),
+            "ChangeBuilder must stem from the same project"
+        );
+        cb.changes
+            .push(PendingChange::Change(Change::RenameDocument {
+                id: self.id,
+                new_name: new_name.to_string(),
+            }));
+    }
+
     /// Opens a read only [`DataView`] to data contained in this document.
     ///
     /// # Arguments
@@ -149,6 +249,9 @@ impl DocumentView<'_> {
 #[derive(Debug)]
 pub struct PlannedDocument<'a, 'b> {
     pub id: DocumentId,
+    /// The data created with the document, whose module is its kind.
+    pub primary: DataId,
+    pub(crate) primary_module: crate::ModuleId,
     pub project: &'a ProjectView,
     pub(crate) cb: &'b mut ChangeBuilder,
 }
@@ -168,6 +271,25 @@ impl Deref for PlannedDocument<'_, '_> {
 }
 
 impl PlannedDocument<'_, '_> {
+    /// The primary data, to plan transactions on it with the same [`ChangeBuilder`].
+    ///
+    /// # Panics
+    /// If `M` is not the module the document was created with.
+    #[must_use]
+    pub fn primary_data<M: Module>(&mut self) -> PlannedData<'_, '_, M> {
+        assert_eq!(
+            self.primary_module,
+            crate::ModuleId::from_module::<M>(),
+            "the primary data is of the module the document was created with"
+        );
+        PlannedData {
+            id: self.primary,
+            project: self.project,
+            phantomdata: PhantomData::<M>,
+            cb: self.cb,
+        }
+    }
+
     /// Plans the creation of a new empty data section with type `M`
     ///
     /// The new data section will be contained in this document
@@ -198,7 +320,7 @@ impl PlannedDocument<'_, '_> {
 
 #[derive(thiserror::Error, Debug)]
 pub enum PathCreationError {
-    #[error("'{0} is not a valid Path")]
+    #[error("{0} is not a valid document path.")]
     InvalidPath(String),
 }
 
@@ -455,6 +577,57 @@ impl Path {
             }
 
             Cow::Owned(unescaped)
+        }
+    }
+
+    /// Returns this path with its name component replaced, escaping `name`.
+    #[must_use]
+    pub fn with_name(&self, name: &str) -> Self {
+        let stem_len = self.0.len() - self.get_name_escaped().len();
+        Self(format!("{}{}", &self.0[..stem_len], Self::escape(name)))
+    }
+
+    /// The folder containing this document or folder.
+    #[must_use]
+    pub fn parent(&self) -> crate::FolderPath {
+        let stem_len = self.0.len() - self.get_name_escaped().len() - 1;
+        if stem_len == 0 {
+            crate::FolderPath::Root
+        } else {
+            crate::FolderPath::Path(Self(self.0[..stem_len].to_string()))
+        }
+    }
+
+    /// The path of `name` inside `folder`, escaping `name`.
+    ///
+    /// # Errors
+    /// If `name` is empty.
+    pub fn in_folder(folder: &crate::FolderPath, name: &str) -> Result<Self, PathCreationError> {
+        let parent = match folder {
+            crate::FolderPath::Root => "",
+            crate::FolderPath::Path(path) => path.as_str(),
+        };
+        Self::new(format!("{parent}/{}", Self::escape(name)))
+    }
+
+    /// Whether this path lies somewhere below `folder`.
+    #[must_use]
+    pub fn is_inside(&self, folder: &Self) -> bool {
+        self.0
+            .strip_prefix(folder.as_str())
+            .is_some_and(|rest| rest.starts_with('/'))
+    }
+
+    /// This path with the `from` folder prefix replaced by `to`, `None`
+    /// when it is neither `from` nor inside it.
+    #[must_use]
+    pub fn rebased(&self, from: &Self, to: &Self) -> Option<Self> {
+        if self == from {
+            Some(to.clone())
+        } else if self.is_inside(from) {
+            Some(Self(format!("{}{}", to.0, &self.0[from.0.len()..])))
+        } else {
+            None
         }
     }
 

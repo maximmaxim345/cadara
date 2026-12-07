@@ -1,0 +1,202 @@
+# Joint snaps: arc ends, hole centers and cylinder ends
+
+Scope: three snaps the Joint dialog adds to those of `joint-alignment.md`
+(snap frames, section 1) and the picking rule of `model_picks::snap_at`,
+and how a pin seats in its hole.
+
+Input: "joint edge endpoint and cylindrical face snaps" and a test
+report: "A Revolute joint from a hole's top center to a pin's end
+center seats the pin on the plate, not in the hole, only an Offset found
+by trial puts it in. A hint or a snap along the hole axis would help
+newcomers."
+
+## What the user does and sees
+
+The Joint dialog picks Snap 1 and Snap 2 as before: the face under the
+cursor is tinted, its candidates show as hollow markers and the one a
+click takes as a triad with its name beside it.
+
+- Arc ends: an edge that isn't closed and isn't straight (an arc, a
+  spline) offers both its ends as corners ("Corner"), an arc next to its
+  center. A full circle has no ends. At an end Z is the normal of the face
+  the snap is picked from and X runs across the edge into that face, along
+  the edge's direction at that end, like a straight edge's ends. A flat
+  face offers them within 16 px like its other edge snaps, a fillet or
+  another curved face without an axis as the nearest of its edges' snaps.
+- Hole centers on a flat face: a flat face offers the center of a circular
+  edge of its own (a hole's, a rounded corner's arc) while the cursor lies
+  within the edge pick radius (12 px, 20 px under touch density) of that
+  edge, after the snaps within 16 px of the cursor and before the face's
+  center. So a large hole's center needs no aim at the center, also in a
+  view straight down the hole. A face center off the face's material, in
+  a hole, gives way to the circle centers, so a hole wins over the ring
+  around it, like Fusion.
+- Cylinder ends: where a cone offers the center of its rim (the rim
+  nearest the cursor within 16 px, or in the third of the face next to
+  it), a cylinder offers its end at that rim when the rim is closed
+  ("Cylinder end"), and elsewhere its axis middle like a cone. A flat face
+  offers a hole's cylinder end in place of the hole's center, both beside
+  the rim and within 16 px of the center, so aiming at a hole from the
+  plate or from its wall gives the same snap. A center within 16 px stays
+  a circle center while another circle of the face shares it (the ring at
+  a tube's end), since it can't tell which cylinder is meant. A pin's end
+  face offers its rim center and face center as before, never the pin's
+  cylinder end, which only its wall offers.
+
+So a click on a hole from the plate, which used to store the plate's face
+center or the rim's circle center, now stores the hole's cylinder end, and
+a pin picked by its wall can seat in it where a joint picked as before
+faced the plate.
+
+A cylinder end has the frame of the rim center at the same spot: Z is the
+outward normal of the flat face across the rim, so it points out of the
+material (up at the top end of a pin and of a through hole, down at their
+bottom ends, back into a blind hole at its floor), and along the axis away
+from the cylinder where no flat face lies across the rim. A chamfered or
+filleted pin ends where its cylinder ends, at the start of the chamfer,
+like Fusion's snap on the cylinder's own rim.
+
+An end is open when its Z points away from the cylinder (the material or
+the hole goes on past it) and closed when Z points back along it (a blind
+hole's floor, the plate under a standoff, a bolt head's underside over its
+shank, a counterbore's floor over its large bore). The cylinder is a boss
+when the material lies inside it (a pin, a shaft, a tube's outside) and a
+hole otherwise (a bore, a tube's inside).
+
+The joint turns the first part so the two Z axes face each other, like two
+faces touching (`Joint::facing`). A joint has one exception: when both snaps are open
+cylinder ends, one a boss and the other a hole at least as wide, it seats
+the boss inside the hole, both Z axes pointing the same way, so the two
+picked ends are flush. A boss up to a millionth of the hole's radius wider
+still fits (`joint::FIT_TOLERANCE`), so a pin modeled at the hole's radius
+seats. Only the picked cylinders count, never another one ending at the
+same spot. A face center or circle center never seats, so a part picked by
+its end face stands on the hole like two faces touching, as in the build
+of 2026-11-30. Flip turns the result round. A joint with no cylinder end
+keeps the facing it had, so joints saved before cylinder ends place their
+parts as before.
+
+The fit is judged at every build, so a parameter that grows the pin past
+the hole turns a seated joint into one facing the hole. The Joint dialog
+says beside Flip, and the Joints row's tip when it has no error or
+warning, "Seated in the hole" or "Not seated in a hole" once both snaps
+are picked and one is a cylinder end. There is no warning when that
+changes.
+
+So with no Flip and Offset 0, for a plate 1 thick with a hole of radius 2,
+a pin of radius 2 (fits) and 30 long, and a knob of radius 5 (too wide):
+
+| Snap 1 on the moving part | Snap 2 | Result |
+|---|---|---|
+| pin, cylinder end, bottom | hole, cylinder end, bottom | pin upright in the hole, bottoms flush |
+| pin, cylinder end, top | hole, cylinder end, top | pin upright in the hole, tops flush |
+| pin, cylinder end, bottom | hole, cylinder end, top (picked from the plate) | pin upside down in the hole, its bottom flush with the plate top, sticking out below |
+| pin bottom face or its rim center | hole, cylinder end, top (picked from the plate) | pin standing on the plate over the hole |
+| pin bottom face | hole, cylinder end, bottom | pin upside down under the plate, its bottom against the plate's bottom |
+| knob, cylinder end, bottom, or its bottom face or rim center | hole, cylinder end, top (picked from the plate) | knob standing on the plate over the hole (too wide) |
+| pin, cylinder end, bottom | hole, cylinder middle | pin upright, its bottom at the hole's middle |
+| bolt head underside | hole, cylinder end, top | bolt on the plate, its shank down through the hole (the face ends two cylinders) |
+| pin bottom face | hole, rim center, bottom | pin upside down under the plate, as before |
+| plate A, hole's cylinder end, bottom | plate B, hole's cylinder end, top | plate A on plate B, the holes lined up (two holes) |
+| shaft, cylinder end, bottom | shaft, cylinder end, top | shafts end to end (two bosses) |
+| pin, cylinder end, bottom | blind hole, cylinder end at its entrance | pin in the hole, its bottom flush with the entrance, through the floor when longer than the hole: the snaps put that end at the entrance |
+| pin bottom face, or knob bottom face | blind hole, cylinder end at its entrance | standing against the plate at the entrance, outside the hole |
+| pin top face, or cylinder end, top | blind hole, cylinder end at its floor | pin in the hole, its top on the floor (closed end) |
+| tube outside, cylinder end, bottom | hole, cylinder end, bottom | tube upside down under the plate (wider than the hole) |
+| tube end face | hole, cylinder end, bottom | tube upside down under the plate (the face ends two cylinders) |
+| tube bore, cylinder end, bottom | pin, cylinder end, top | tube over the pin's top, ends flush |
+| pin, cylinder end, bottom | tube bore, cylinder end, top | pin in the tube from its top |
+| pin, cylinder end, bottom | counterbore, small bore's end at the counterbore floor | pin up through the small bore from the floor |
+| pin, cylinder end, top | counterbore, large bore's end at its floor | pin under the floor (closed end) |
+| tube bore, cylinder end, bottom | standoff outside, cylinder end, top | tube over the standoff, ends flush |
+| pin, cylinder end, bottom | standoff bore narrower than the pin, cylinder end, top | pin standing on the standoff (too wide) |
+| pin, cylinder end, top | standoff outside, cylinder end at the plate | pin upside down on the plate (closed end) |
+| chamfered pin, cylinder end where the chamfer starts | hole, cylinder end, bottom | pin in the hole, the chamfer below the plate |
+
+A Revolute or Cylindrical joint on these snaps turns the pin about the
+hole axis, a Slider or Cylindrical slides it along, and the limits of
+`assembly.md` read along the same axis.
+
+Each build judges each joint's seating once (`Joint::seats_inside`) and
+keeps the joints it seated in `BuiltAssembly::seated`, which the joint
+overlay, the dialog and the Joints row read while drawing.
+
+## What is stored
+
+```rust
+// modeling-module/src/snap.rs
+pub enum SnapGeometry {
+    ...
+    /// The end of a cylindrical face at its closed circular edge `rim`.
+    CylinderEnd { face: Box<TopoRef>, rim: TopoRef },
+    ...
+}
+```
+
+- `CylinderEnd` is a new variant, so saved joints read as before. It
+  stores the cylinder face and the rim edge like `EdgeMidpoint` stores its
+  edge, and the snap's `on` stays empty, so `Use the other face` doesn't
+  show for it. The end follows the rim's name: turning the extrude that
+  made the pin round keeps the end at the same rim. A fillet or chamfer
+  added over the rim later takes the rim's name away, and the build
+  repairs the snap to the nearest rim by its neighbors or fingerprint and
+  warns ("Snap 1 was found by its position, check it." with Pick again),
+  like every snap reference repaired after its name went. When no rim is
+  near enough (a small fillet on a large pin) the snap fails like other
+  snaps ("The edge this joint used is no longer in the part. Pick the
+  snap again."). A face that isn't a cylinder fails with "A cylinder end
+  needs a cylindrical face. Pick another snap." (`SnapError::NotCylinder`).
+- The joint stores no facing: whether a boss end meets a hole end it fits
+  is read from the two parts at every build, and `flip` turns the result
+  round.
+- `Vertex` already stored the vertex and edge. It now also resolves on a
+  curved edge instead of failing with "An edge snap needs a straight edge".
+- The other snaps keep their frames.
+- Measure picks the same points as before: the ends of curved edges stay
+  out of it.
+
+## Kernel (`occara`)
+
+- `Face::cylinder_span`: the axis points at both ends of a cylindrical
+  face's extent along its axis, and whether the face is a boss (its
+  outward normal points away from the axis).
+- `Face::edge_tangent`: the direction the face's boundary runs along an
+  edge at one of its vertices.
+
+Both reach Rust as `Result` like their neighbors.
+
+## Left out
+
+- Ends on cones, spheres and tori (a countersink offers its rim centers),
+  and an axis point at a picked height (Fusion's "between two faces"
+  origin).
+- Ends of a cylinder whose rims aren't circles (a hole through a curved
+  wall): it offers its axis middle as before.
+- Middle points of curved edges.
+
+## Debug driver
+
+No new messages: snaps are picked with `move`, `press` and `release` as
+before, and `dump` names the hovered candidate's kind
+(`CylinderEnd`, `EdgeEnd(0)`) like the others.
+
+## Acceptance
+
+1. A plate with a through hole and a blind hole (grounded), a pin that
+   fits and is longer than the plate, and a knob wider than the hole: each
+   row of the table places the part as it says, and a joint with no
+   cylinder end places it as before.
+2. A `Vertex` snap at the end of an arc has Z along the picked face's
+   normal and X across the arc's tangent there, into the face.
+3. Hovering a cylinder's side near its bottom offers its bottom end, in
+   the middle the cylinder middle. Hovering a flat face within 12 px of a
+   large hole's rim, or within 16 px of a small hole's center, offers the
+   hole's cylinder end, and a pin's end face offers no cylinder end.
+4. In the app: a pin in a through hole picked from the plate seats and
+   the dialog says "Seated in the hole", a knob wider than the hole picked
+   the same way stands on the plate and says "Not seated in a hole",
+   screenshots.
+5. Turning the pin's extrude round after the joint keeps the pin's seated
+   end at the same rim. A fillet over that rim repairs the snap and warns
+   on the Joints row and in the dialog, and a small fillet on a large pin
+   fails with the edge gone error.

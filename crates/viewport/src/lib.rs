@@ -96,6 +96,47 @@ pub struct ViewportEvent {
 #[derive(Clone, Debug, Default)]
 pub struct ViewportState {
     state: Arc<Mutex<pipeline::ViewportPipelineState>>,
+    /// Widget bounds of the last real event, for synthetic event injection.
+    bounds: Arc<Mutex<iced::Rectangle>>,
+}
+
+impl ViewportState {
+    /// Returns the plugin state as it is now, `None` before the first update or
+    /// on a type mismatch. Reads share one copy until the state changes.
+    ///
+    /// # Panics
+    /// Panics when the state mutex is poisoned.
+    #[must_use]
+    pub fn plugin_state<T: Clone + Send + Sync + 'static>(&self) -> Option<Arc<T>> {
+        self.state.lock().unwrap().plugin_state()
+    }
+
+    /// Runs `f` on the plugin state. `None` before the first update or on a
+    /// type mismatch.
+    ///
+    /// # Panics
+    /// Panics when the state mutex is poisoned.
+    pub fn with_plugin_state_mut<T: 'static, R>(&self, f: impl FnOnce(&mut T) -> R) -> Option<R> {
+        let mut guard = self.state.lock().unwrap();
+        guard.with_plugin_state_mut(f)
+    }
+
+    /// Runs the work of background outputs through `spawner`.
+    ///
+    /// # Panics
+    /// Panics when the state mutex is poisoned.
+    pub fn set_spawner(&self, spawner: Arc<dyn computegraph::Spawn>) {
+        self.state.lock().unwrap().spawner = Some(spawner);
+    }
+
+    /// Whether a background output is still being computed, so the view draws its last value.
+    ///
+    /// # Panics
+    /// Panics when the state mutex is poisoned.
+    #[must_use]
+    pub fn pending(&self) -> bool {
+        self.state.lock().unwrap().pending()
+    }
 }
 
 #[derive(Clone)]
@@ -104,6 +145,9 @@ pub struct Viewport {
     pub project_view: Arc<ProjectView>,
     pub prev_project_view: Option<Arc<ProjectView>>,
     pub project_view_version: u64,
+    /// Interior-mutable pipeline state, readable by the application through
+    /// [`ViewportState::plugin_state`].
+    pub state: ViewportState,
 }
 
 impl Viewport {
@@ -114,6 +158,7 @@ impl Viewport {
             project_view,
             prev_project_view: None,
             project_view_version: 1,
+            state: ViewportState::default(),
         }
     }
 
@@ -122,58 +167,100 @@ impl Viewport {
         self.prev_project_view = Some(std::mem::replace(&mut self.project_view, project_view));
         self.project_view_version += 1;
     }
-}
 
-impl<Message> shader::Program<Message> for Viewport {
-    type State = ViewportState;
+    /// Widget bounds of the last real event this viewport processed.
+    ///
+    /// # Panics
+    /// Panics when the bounds mutex is poisoned.
+    #[must_use]
+    pub fn bounds(&self) -> iced::Rectangle {
+        *self.state.bounds.lock().unwrap()
+    }
 
-    type Primitive = ShaderPrimitive;
-
-    fn update(
-        &self,
-        state: &mut Self::State,
-        event: &iced::Event,
-        bounds: iced::Rectangle,
-        cursor: iced::advanced::mouse::Cursor,
-    ) -> Option<shader::Action<Message>> {
+    /// Feeds a synthetic event through the same path as real shader events,
+    /// using the last observed widget bounds. Debug automation only.
+    ///
+    /// # Panics
+    /// Panics when the pipeline update fails or a state mutex is poisoned.
+    pub fn inject_event(&self, event: iced::Event, cursor: iced::Point) {
         let event = ViewportEvent {
-            event: event.clone(),
-            bounds,
-            cursor,
+            event,
+            bounds: self.bounds(),
+            cursor: iced::advanced::mouse::Cursor::Available(cursor),
         };
         self.pipeline
             .update(
-                &mut state.state.lock().unwrap(),
+                &mut self.state.state.lock().unwrap(),
                 event,
                 self.project_view.clone(),
                 self.project_view_version,
             )
             .unwrap();
-        None
+    }
+
+    /// The shader program drawing this viewport, publishing `on_change`
+    /// whenever an event changes the plugin state.
+    #[must_use]
+    pub const fn program<Message>(&self, on_change: Message) -> ViewportProgram<'_, Message> {
+        ViewportProgram {
+            viewport: self,
+            on_change,
+        }
+    }
+}
+
+/// The [`shader::Program`] of a [`Viewport`], see [`Viewport::program`].
+pub struct ViewportProgram<'a, Message> {
+    viewport: &'a Viewport,
+    on_change: Message,
+}
+
+impl<Message: Clone> shader::Program<Message> for ViewportProgram<'_, Message> {
+    type State = ();
+
+    type Primitive = ShaderPrimitive;
+
+    fn update(
+        &self,
+        _state: &mut Self::State,
+        event: &iced::Event,
+        bounds: iced::Rectangle,
+        cursor: iced::advanced::mouse::Cursor,
+    ) -> Option<shader::Action<Message>> {
+        let viewport = self.viewport;
+        *viewport.state.bounds.lock().unwrap() = bounds;
+        let event = ViewportEvent {
+            event: event.clone(),
+            bounds,
+            cursor,
+        };
+        let changed = viewport
+            .pipeline
+            .update(
+                &mut viewport.state.state.lock().unwrap(),
+                event,
+                viewport.project_view.clone(),
+                viewport.project_view_version,
+            )
+            .unwrap();
+        changed.then(|| shader::Action::publish(self.on_change.clone()))
     }
 
     fn draw(
         &self,
-        state: &Self::State,
+        _state: &Self::State,
         _cursor: iced::advanced::mouse::Cursor,
         _bounds: iced::Rectangle,
     ) -> Self::Primitive {
+        let viewport = self.viewport;
         ShaderPrimitive {
-            pipeline: self.pipeline.clone(),
-            state: state.clone(),
-            project_view: self.project_view.clone(),
-            prev_project_view: self.prev_project_view.clone(),
-            project_view_version: self.project_view_version,
+            pipeline: viewport.pipeline.clone(),
+            state: viewport.state.clone(),
+            project_view: viewport.project_view.clone(),
+            prev_project_view: viewport.prev_project_view.clone(),
+            project_view_version: viewport.project_view_version,
+            primitive: std::sync::OnceLock::new(),
         }
-    }
-
-    fn mouse_interaction(
-        &self,
-        _state: &Self::State,
-        _bounds: iced::Rectangle,
-        _cursor: iced::advanced::mouse::Cursor,
-    ) -> iced::advanced::mouse::Interaction {
-        iced::advanced::mouse::Interaction::default()
     }
 }
 
@@ -184,6 +271,24 @@ pub struct ShaderPrimitive {
     pub project_view: Arc<ProjectView>,
     pub prev_project_view: Option<Arc<ProjectView>>,
     pub project_view_version: u64,
+    /// Computed in `prepare` and drawn again in `render`.
+    primitive: std::sync::OnceLock<Box<dyn ErasedPrimitive>>,
+}
+
+impl ShaderPrimitive {
+    fn primitive(&self) -> &dyn ErasedPrimitive {
+        self.primitive
+            .get_or_init(|| {
+                self.pipeline
+                    .compute_primitive(
+                        &mut self.state.state.lock().unwrap(),
+                        self.project_view.clone(),
+                        self.project_view_version,
+                    )
+                    .unwrap()
+            })
+            .as_ref()
+    }
 }
 
 /// Holds the format and per-primitive [`shader::Storage`] for [`ShaderPrimitive`].
@@ -228,15 +333,7 @@ impl shader::Primitive for ShaderPrimitive {
         bounds: &iced::Rectangle,
         viewport: &shader::Viewport,
     ) {
-        let a = self
-            .pipeline
-            .compute_primitive(
-                &mut self.state.state.lock().unwrap(),
-                self.project_view.clone(),
-                self.project_view_version,
-            )
-            .unwrap();
-        a.prepare(
+        self.primitive().prepare(
             device,
             queue,
             pipeline.format,
@@ -253,14 +350,7 @@ impl shader::Primitive for ShaderPrimitive {
         target: &wgpu::TextureView,
         clip_bounds: &iced::Rectangle<u32>,
     ) {
-        let a = self
-            .pipeline
-            .compute_primitive(
-                &mut self.state.state.lock().unwrap(),
-                self.project_view.clone(),
-                self.project_view_version,
-            )
-            .unwrap();
-        a.render(encoder, &pipeline.storage, target, clip_bounds);
+        self.primitive()
+            .render(encoder, &pipeline.storage, target, clip_bounds);
     }
 }

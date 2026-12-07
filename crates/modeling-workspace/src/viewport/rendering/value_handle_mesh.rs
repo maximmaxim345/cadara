@@ -1,0 +1,84 @@
+use super::colors::{HALO_COLOR, MANIPULATOR_ACTIVE_COLOR, VALUE_HANDLE_COLOR};
+use super::manipulator_mesh::HandleTriangles;
+use super::ColorVertex;
+use crate::viewport::value_handle::{HandleShape, KNOB_PX};
+use crate::viewport::{camera::Camera, state::ModelingViewportState};
+use glam::Vec3;
+
+/// Width of the white halo around a handle, in logical pixels.
+const HALO_PX: f32 = 2.0;
+
+/// Triangles of the draft's value handle, in the highlight color while hovered or dragged.
+pub(super) fn value_handle_triangles(
+    camera: &Camera,
+    bounds: iced::Rectangle,
+    state: &ModelingViewportState,
+) -> Vec<ColorVertex> {
+    // A drag draws where the cursor put the value, ahead of the rebuilt model.
+    let Some((handle, value)) = state
+        .value_drag
+        .as_ref()
+        .map(|drag| (drag.handle, drag.value))
+        .or_else(|| state.value_handle.map(|h| (h, h.value)))
+    else {
+        return Vec::new();
+    };
+    let Some(line) = handle.outline(value, camera, bounds) else {
+        return Vec::new();
+    };
+    let highlighted = state.value_handle_hover || state.value_drag.is_some();
+    let color = if highlighted {
+        MANIPULATOR_ACTIVE_COLOR
+    } else {
+        VALUE_HANDLE_COLOR
+    };
+    let at = handle.at(value);
+    let scale = if state.touch_density { 1.5 } else { 1.0 };
+    let unit = camera.world_per_pixel_at(at, bounds.height) * scale;
+    let width = if highlighted { 5.0 } else { 3.0 } * unit;
+    let mut shapes = HandleTriangles::new(camera.front());
+    for (grow, color) in [(HALO_PX * unit, HALO_COLOR), (0.0, color)] {
+        match handle.shape {
+            HandleShape::Arrow { .. } => {
+                shapes.strip(
+                    &reach_back(&line[..2], grow),
+                    2.0f32.mul_add(grow, width),
+                    color,
+                );
+                if let [_, base, tip] = line.as_slice() {
+                    let (base, tip) = widen_head(*base, *tip, grow);
+                    shapes.arrowhead(base, tip, 5.0f32.mul_add(unit, 2.0 * grow), color);
+                }
+            }
+            HandleShape::Arc { .. } => {
+                shapes.strip(&line, 0.6f32.mul_add(width, 2.0 * grow), color);
+                let knob = KNOB_PX.mul_add(unit, grow);
+                shapes.square(at, camera.right() * knob, camera.up() * knob, color);
+            }
+            HandleShape::Knob { .. } => {
+                shapes.strip(&line[..2], 0.6f32.mul_add(width, 2.0 * grow), color);
+                if let [_, base, tip] = line.as_slice() {
+                    let (base, tip) = widen_head(*base, *tip, grow);
+                    shapes.arrowhead(base, tip, 4.0f32.mul_add(unit, 2.0 * grow), color);
+                }
+                shapes.disc(at, KNOB_PX.mul_add(unit, grow), color);
+            }
+        }
+    }
+    shapes.triangles
+}
+
+/// `line` reaching `grow` further back at its start, so a halo wraps its end.
+fn reach_back(line: &[Vec3], grow: f32) -> Vec<Vec3> {
+    let mut line = line.to_vec();
+    if let [start, next, ..] = line.as_mut_slice() {
+        *start -= (*next - *start).normalize_or_zero() * grow;
+    }
+    line
+}
+
+/// The base and tip of an arrowhead grown by `grow` all round, for its halo.
+fn widen_head(base: Vec3, tip: Vec3, grow: f32) -> (Vec3, Vec3) {
+    let along = (tip - base).normalize_or_zero();
+    (base - along * grow, tip + along * 2.0 * grow)
+}

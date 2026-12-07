@@ -187,8 +187,9 @@ fn test_pending_document_data() {
     let v = p.view();
     let mut cb = ChangeBuilder::from(&v);
 
-    let mut doc = v.create_document(&mut cb, "/new document".try_into().unwrap());
-    let mut data = doc.create_data::<MinimalTestModule>();
+    let mut doc =
+        v.create_document::<MinimalTestModule>(&mut cb, "/new document".try_into().unwrap());
+    let mut data = doc.primary_data::<MinimalTestModule>();
     data.apply_persistent(11);
     data.apply_persistent_user(12);
     data.apply_session(13);
@@ -207,4 +208,25 @@ fn test_pending_document_data() {
     assert_eq!(data.persistent_user.num, 12);
     assert_eq!(data.session_data.num, 13);
     assert_eq!(data.shared_data.num, 14);
+}
+
+#[test]
+fn data_created_in_a_document_deleted_meanwhile_does_not_bring_it_back() {
+    let p = setup_project();
+    let mut project = p.project;
+    let before = project.create_view(&p.reg).unwrap();
+
+    let mut cb = ChangeBuilder::from(&before);
+    before.open_document(p.doc1).unwrap().delete(&mut cb);
+    project.apply_changes(cb, &p.reg).unwrap();
+    let mut cb = ChangeBuilder::from(&before);
+    let data = *before
+        .open_document(p.doc1)
+        .unwrap()
+        .create_data::<MinimalTestModule>(&mut cb);
+    project.apply_changes(cb, &p.reg).unwrap();
+
+    let view = project.create_view(&p.reg).unwrap();
+    assert!(view.open_document(p.doc1).is_none());
+    assert!(view.open_data_by_id::<MinimalTestModule>(data).is_some());
 }

@@ -1,0 +1,113 @@
+use occara::{
+    geom::{Axis, Curve2D, Direction, Point, Point2D, TrimmedCurve2D},
+    shape::{AddableToWire, Compound, Edge, Loft, OperationError, Shape, Wire},
+};
+use std::f64::consts::TAU;
+use wasm_bindgen_test::*;
+
+/// The rectangle from `x0` to `x1` along X and up to 1 along Z, in the XZ plane.
+fn rectangle(x0: f64, x1: f64) -> Wire {
+    let corners = [
+        Point::new(x0, 0.0, 0.0),
+        Point::new(x1, 0.0, 0.0),
+        Point::new(x1, 0.0, 1.0),
+        Point::new(x0, 0.0, 1.0),
+    ];
+    let edges: Vec<Edge> = (0..4)
+        .map(|i| Edge::line(&corners[i], &corners[(i + 1) % 4]).unwrap())
+        .collect();
+    let edges: Vec<&dyn AddableToWire> = edges.iter().map(|e| e as _).collect();
+    Wire::new(&edges).unwrap()
+}
+
+#[wasm_bindgen_test(unsupported = test)]
+fn occt_exception_is_an_error_naming_it() {
+    wasm_libc::init();
+    let axis = Point::origin().plane_axis_with(&Direction::z());
+    let Err(OperationError::Kernel(error)) = Shape::cone(&axis, 1.0, 0.5, 0.0) else {
+        panic!("a cone without height is a kernel error");
+    };
+    assert!(error.message().starts_with("Standard_"), "{error}");
+}
+
+#[wasm_bindgen_test(unsupported = test)]
+fn unfinished_algorithm_is_an_error_naming_it() {
+    wasm_libc::init();
+    let a = Edge::line(&Point::origin(), &Point::new(1.0, 0.0, 0.0)).unwrap();
+    let b = Edge::line(&Point::new(5.0, 5.0, 0.0), &Point::new(6.0, 5.0, 0.0)).unwrap();
+    let error = Wire::new(&[&a, &b]).unwrap_err();
+    assert!(
+        error.to_string().contains("BRepBuilderAPI_MakeWire"),
+        "{error}"
+    );
+}
+
+#[wasm_bindgen_test(unsupported = test)]
+fn curve_through_degenerate_points_is_an_error() {
+    wasm_libc::init();
+    let p = Point::new(1.0, 2.0, 3.0);
+    assert!(Edge::line(&p, &p).is_err());
+    let q = Point::new(2.0, 2.0, 3.0);
+    let r = Point::new(3.0, 2.0, 3.0);
+    assert!(Edge::arc_of_circle(&p, &q, &r).is_err());
+}
+
+#[wasm_bindgen_test(unsupported = test)]
+fn revolve_beside_axis_at_tolerance_is_an_error() {
+    wasm_libc::init();
+    let z = Axis::new(&Point::origin(), &Direction::z());
+    let revolve = |x0: f64| {
+        rectangle(x0, 1.0)
+            .face()
+            .unwrap()
+            .revolve_op(&z, TAU)
+            .shape()
+    };
+    for x0 in [1e-7, -1e-7] {
+        assert!(revolve(x0).is_err(), "{x0}");
+    }
+    for x0 in [
+        0.0,
+        1e-9,
+        6e-8,
+        1e-7 - 1e-16,
+        1e-7 + 1e-16,
+        1.5e-7,
+        2.5e-7,
+        1e-6,
+    ] {
+        assert!(revolve(x0).is_ok(), "{x0}");
+    }
+}
+
+#[wasm_bindgen_test(unsupported = test)]
+fn adding_to_a_compound_placed_in_another_keeps_the_placed_one() {
+    wasm_libc::init();
+    let line = |x: f64| {
+        Shape::from_edge(&Edge::line(&Point::new(x, 0.0, 0.0), &Point::new(x, 1.0, 0.0)).unwrap())
+    };
+    let mut inner = Compound::builder();
+    inner.add(&line(0.0));
+    let placed = inner.build();
+    let outer = Compound::builder().add(&placed).build();
+    let grown = inner.add(&line(1.0)).build();
+    assert_eq!(grown.edges().count(), 2);
+    assert_eq!(outer.edges().count(), 1);
+    assert_eq!(placed.edges().count(), 1);
+}
+
+#[wasm_bindgen_test(unsupported = test)]
+fn curve_through_a_point_not_finite_is_an_error() {
+    wasm_libc::init();
+    assert!(Edge::line(&Point::origin(), &Point::new(f64::NAN, 0.0, 0.0)).is_err());
+    let segment = TrimmedCurve2D::line(&Point2D::new(0.0, 0.0), &Point2D::new(1.0, 0.0)).unwrap();
+    let curve: Curve2D = (&segment).into();
+    assert!(curve.trim(f64::NAN, 1.0).is_err());
+}
+
+#[wasm_bindgen_test(unsupported = test)]
+fn loft_of_one_section_is_an_error() {
+    wasm_libc::init();
+    let section = rectangle(0.0, 1.0);
+    assert!(Loft::new_solid().add_wires(&[&section]).build().is_err());
+}

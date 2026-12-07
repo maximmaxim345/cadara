@@ -1,0 +1,201 @@
+//! How the document and the selection fit each model tool, judged from the tool's pick fields.
+
+use crate::part::{PartWorkspace, ViewCx};
+
+use crate::part::selection::{PickField, PickSnapshot, Preselection};
+use crate::part::step_kind::StepKind;
+use crate::part::suggestions::Preset;
+use crate::part::toolbar::CREATE_TOOLS;
+use modeling_module::body::BodyId;
+use modeling_module::operation::reference_image::ReferenceImage;
+use modeling_module::operation::sketch::SketchPlane;
+use modeling_module::operation::ModelingOperation;
+use modeling_module::persistent_data::BuiltModel;
+use modeling_workspace::viewport::state::ModelingViewportState;
+use std::sync::Weak;
+
+/// How the document and the selection fit a tool.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ToolFit {
+    /// The selection fills every input the tool needs, leaving out `dropped`.
+    Complete { dropped: Option<String> },
+    /// The tool opens with some inputs or none filled, leaving out `dropped`.
+    Partial { dropped: Option<String> },
+    /// The document lacks what the tool needs.
+    Invalid(&'static str),
+}
+
+impl ToolFit {
+    /// The tip of the tool's button: why it is greyed, or what of the selection it leaves out.
+    pub fn tip(&self, kind: StepKind) -> Option<String> {
+        match self {
+            Self::Invalid(why) => Some((*why).into()),
+            Self::Complete { dropped } | Self::Partial { dropped } => dropped
+                .as_ref()
+                .map(|dropped| format!("{}, drops {dropped} of the selection", takes(kind))),
+        }
+    }
+}
+
+/// What a tool takes from the selection.
+const fn takes(kind: StepKind) -> &'static str {
+    match kind {
+        StepKind::Sketch => "Sketch takes one flat face",
+        StepKind::Extrude => "Extrude takes sketch regions or flat faces",
+        StepKind::Revolve => "Revolve takes sketch regions and an axis",
+        StepKind::Sweep => "Sweep takes sketch regions and a sketch curve",
+        StepKind::Loft => "Loft takes sketch regions",
+        StepKind::Fillet => "Fillet takes edges or faces",
+        StepKind::Chamfer => "Chamfer takes edges or faces",
+        StepKind::Shell => "Shell takes faces",
+        StepKind::Pattern => "Pattern takes faces, edges or a body",
+        StepKind::Move => "Move takes a face of a body",
+        StepKind::Datum => "Datum takes a flat face",
+        StepKind::Image => "Image takes a flat face",
+        StepKind::Hole => "Hole takes a click on a face or sketch points",
+        StepKind::Import => "Import picks a file",
+    }
+}
+
+/// The fits computed for one document and selection, kept while neither changes.
+#[derive(Debug, Default)]
+pub struct FitCache {
+    view: Weak<project::ProjectView>,
+    model: Option<Weak<BuiltModel>>,
+    picks: Option<PickSnapshot>,
+    body: Option<BodyId>,
+    fits: Vec<(StepKind, ToolFit)>,
+}
+
+impl PartWorkspace {
+    /// How the shown document and the current selection fit each tool of the toolbar.
+    pub(crate) fn tool_fits(&self, cx: &ViewCx<'_>) -> Vec<(StepKind, ToolFit)> {
+        let state = cx.viewport.state.plugin_state::<ModelingViewportState>();
+        let picks = state.as_deref().map(crate::part::selection::pick_snapshot);
+        let model = Self::shown_model(cx).map(|m| std::sync::Arc::downgrade(&m));
+        let mut cache = self.tool_fits.borrow_mut();
+        let current = cache.view.ptr_eq(&std::sync::Arc::downgrade(cx.view))
+            && match (&cache.model, &model) {
+                (Some(a), Some(b)) => a.ptr_eq(b),
+                (None, None) => true,
+                _ => false,
+            }
+            && cache.picks == picks
+            && cache.body == self.body_selected;
+        if !current {
+            let preselection = state
+                .as_ref()
+                .map_or_default(|s| Preselection::of(s, self.body_selected.clone()));
+            *cache = FitCache {
+                view: std::sync::Arc::downgrade(cx.view),
+                model,
+                picks,
+                body: self.body_selected.clone(),
+                fits: CREATE_TOOLS
+                    .iter()
+                    .map(|(_, kind)| *kind)
+                    .map(|kind| (kind, Self::judge(cx, kind, &preselection)))
+                    .collect(),
+            };
+        }
+        cache.fits.clone()
+    }
+
+    fn judge(cx: &ViewCx<'_>, kind: StepKind, preselection: &Preselection) -> ToolFit {
+        Self::judge_with(cx, kind, preselection, None)
+    }
+
+    /// How the selection fits a new step of `kind` with `preset` applied.
+    pub(crate) fn judge_with(
+        cx: &ViewCx<'_>,
+        kind: StepKind,
+        preselection: &Preselection,
+        preset: Option<&Preset>,
+    ) -> ToolFit {
+        if let Some(missing) = Self::missing(cx, kind) {
+            return ToolFit::Invalid(missing);
+        }
+        if preselection.no_picks() && preselection.body().is_none() {
+            return ToolFit::Partial { dropped: None };
+        }
+        let operation = match kind {
+            StepKind::Sketch => {
+                let face = Self::picked_face_ref(cx);
+                let dropped = preselection.dropped_besides(face.as_ref().map(|f| &f.name));
+                return if face.is_some() {
+                    ToolFit::Complete { dropped }
+                } else {
+                    ToolFit::Partial { dropped }
+                };
+            }
+            StepKind::Image => Some(ModelingOperation::ReferenceImage(ReferenceImage {
+                image: project::AttachmentId::of(&[]),
+                pixels: [1, 1],
+                plane: SketchPlane::default(),
+                center: [0.0; 2],
+                rotation_deg: 0.0,
+                width: 1.0,
+                flipped: false,
+                opacity: ReferenceImage::DEFAULT_OPACITY,
+            })),
+            _ => Self::new_step_operation(cx, kind).map(|(operation, _)| operation),
+        };
+        let Some(mut operation) = operation else {
+            return ToolFit::Partial {
+                dropped: preselection.dropped_besides(None),
+            };
+        };
+        Self::pick_bodies(preselection, &mut operation);
+        let filled =
+            Self::fill_new_step(cx, &mut operation, preselection, uuid::Uuid::nil(), preset);
+        let complete = filled.took
+            && PickField::fields(&operation)
+                .into_iter()
+                .all(|f| f.optional() || f.summary(&operation).is_some());
+        if complete {
+            ToolFit::Complete {
+                dropped: filled.dropped,
+            }
+        } else {
+            ToolFit::Partial {
+                dropped: filled.dropped,
+            }
+        }
+    }
+
+    /// What the document lacks for a new step of `kind`.
+    fn missing(cx: &ViewCx<'_>, kind: StepKind) -> Option<&'static str> {
+        let steps = Self::steps(cx);
+        let has = |f: fn(&ModelingOperation) -> bool| steps.iter().any(|s| f(&s.operation));
+        let has_sketch = || has(|op| matches!(op, ModelingOperation::Sketch(_)));
+        let has_solid = || {
+            has(|op| {
+                matches!(
+                    op,
+                    ModelingOperation::Extrude(_)
+                        | ModelingOperation::Revolve(_)
+                        | ModelingOperation::Sweep(_)
+                        | ModelingOperation::Loft(_)
+                        | ModelingOperation::Import(_)
+                )
+            })
+        };
+        match kind {
+            StepKind::Extrude if !has_sketch() && !has_solid() => Some("Draw a sketch first"),
+            StepKind::Revolve | StepKind::Sweep | StepKind::Loft if !has_sketch() => {
+                Some("Draw a sketch first")
+            }
+            StepKind::Fillet
+            | StepKind::Chamfer
+            | StepKind::Shell
+            | StepKind::Hole
+            | StepKind::Pattern
+            | StepKind::Move
+                if !has_solid() =>
+            {
+                Some("Make a body first")
+            }
+            _ => None,
+        }
+    }
+}

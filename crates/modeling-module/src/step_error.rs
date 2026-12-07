@@ -1,0 +1,535 @@
+use crate::expression::ExpressionError;
+use crate::operation::sketch::ComputeRegionsError;
+use crate::persistent_data::ModelingTransaction;
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+/// A step that could not be applied. The walk skips it and continues.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StepError {
+    pub step: Uuid,
+    pub error: WalkError,
+    /// Name of a suppressed step the failed step reads, which the message names instead.
+    pub suppressed: Option<String>,
+}
+
+impl std::fmt::Display for StepError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match &self.suppressed {
+            Some(name) => write!(f, "{name} is suppressed."),
+            None => self.error.fmt(f),
+        }
+    }
+}
+
+/// A step that applied but likely not as meant.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StepWarning {
+    pub step: Uuid,
+    pub message: String,
+    /// Keeps what the walk did so it no longer warns, when that is possible.
+    pub accept: Option<ModelingTransaction>,
+    /// A failure naming the input that picking again repairs.
+    pub pick_again: Option<WalkError>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
+pub enum WalkError {
+    #[error(transparent)]
+    Input(#[from] InputError),
+    #[error(transparent)]
+    Sketch(#[from] SketchError),
+    /// A datum plane's base plane.
+    #[error(transparent)]
+    Plane(#[from] PlaneError),
+    #[error(transparent)]
+    Profile(#[from] ProfileError),
+    #[error(transparent)]
+    Fillet(#[from] FilletError),
+    #[error(transparent)]
+    Chamfer(#[from] ChamferError),
+    #[error(transparent)]
+    Shell(#[from] ShellError),
+    #[error(transparent)]
+    Hole(#[from] HoleError),
+    #[error(transparent)]
+    Pattern(#[from] PatternError),
+    #[error(transparent)]
+    Move(#[from] MoveError),
+    #[error(transparent)]
+    Import(#[from] ImportError),
+    #[error(transparent)]
+    Halted(#[from] crate::inputs::Halt),
+    /// A sketch the step builds from failed, so it gave nothing to build from.
+    #[error("{input} failed, so {step} can't build.")]
+    InputFailed {
+        input: String,
+        step: String,
+        /// The error the step would show if the sketch were missing, naming the field it fills.
+        missing: ProfileError,
+    },
+}
+
+impl WalkError {
+    /// The place among the step's picked edges of the edge the error names.
+    #[must_use]
+    pub const fn named_edge(&self) -> Option<usize> {
+        match self {
+            Self::Fillet(
+                FilletError::TooLarge { edge, .. }
+                | FilletError::Meets { edge, .. }
+                | FilletError::NarrowFace { edge, .. }
+                | FilletError::Corner(Corner { edge, .. }),
+            )
+            | Self::Chamfer(
+                ChamferError::TooLarge { edge, .. }
+                | ChamferError::Meets { edge, .. }
+                | ChamferError::NarrowFace { edge, .. }
+                | ChamferError::Corner(Corner { edge, .. }),
+            ) => edge.0,
+            _ => None,
+        }
+    }
+}
+
+/// Why a typed input does not evaluate.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
+pub enum InputError {
+    #[error("{label}: {error}")]
+    Expression {
+        #[serde(deserialize_with = "crate::transfer::label")]
+        label: crate::transfer::Label,
+        error: ExpressionError,
+    },
+    #[error("{label}: {hint}")]
+    OutOfRange {
+        #[serde(deserialize_with = "crate::transfer::label")]
+        label: crate::transfer::Label,
+        #[serde(deserialize_with = "crate::transfer::label")]
+        hint: crate::transfer::Label,
+    },
+}
+
+/// Why a sketch plane does not resolve.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
+pub enum PlaneError {
+    #[error("The datum plane this step uses is no longer in the model. Pick another plane.")]
+    MissingDatum,
+    #[error("The face this step uses is no longer in the model. Pick another plane or face.")]
+    MissingFace,
+}
+
+/// Why a rotation or direction axis does not resolve.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
+pub enum AxisError {
+    #[error("The datum plane of the axis is no longer in the model. Pick another axis.")]
+    MissingDatum,
+    #[error("The sketch holding the axis line is gone, pick another axis.")]
+    MissingSketch,
+    #[error("The axis line is no longer in its sketch. Pick another axis.")]
+    MissingLine,
+    #[error("The axis line has no length. Pick another axis.")]
+    DegenerateLine,
+    #[error("The axis edge is no longer in the model. Pick another axis.")]
+    MissingEdge,
+    #[error("The axis edge is not straight or circular. Pick another axis.")]
+    CurvedEdge,
+    #[error("The axis face is no longer in the model. Pick another axis.")]
+    MissingFace,
+    #[error("The axis face is not flat, cylindrical or conical. Pick another axis.")]
+    NoFaceAxis,
+}
+
+/// Why an extent does not resolve to distances.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
+pub enum ExtentError {
+    #[error("The depth is 0. Enter another depth.")]
+    Zero,
+    #[error("All needs a body to cut through. Make a body first, or pick Distance.")]
+    NoBodyToPass,
+    #[error("The body could not be measured for All. Pick Distance instead.")]
+    Unmeasured,
+    #[error("The end face is no longer in the model. Pick another face.")]
+    MissingEndFace,
+    #[error("The end face lies on the sketch plane. Pick a face away from it.")]
+    EndFaceOnSketchPlane,
+    #[error("There is no body to extrude up to. Make a body first, or pick Distance.")]
+    NoBodyToReach,
+    #[error("The extrude doesn't reach the body. Pick Distance instead.")]
+    NoHit,
+}
+
+/// Why the regions of a sketch could not be built or projected into.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
+pub enum SketchError {
+    #[error(transparent)]
+    Plane(#[from] PlaneError),
+    #[error(transparent)]
+    Regions(#[from] ComputeRegionsError),
+    #[error("A projected edge or point is no longer in the model. Delete it from the sketch, or project another one.")]
+    MissingProjection {
+        /// The projected entity whose edge or vertex is gone.
+        entity: Uuid,
+    },
+    #[error(transparent)]
+    Projection(#[from] ProjectionError),
+    #[error("The constraints no longer solve since the projected edges moved. Edit the sketch and change a constraint.")]
+    ProjectionsUnsolved,
+    #[error("The constraints don't solve with these dimension values. Change a value or remove a constraint.")]
+    Unsolved,
+}
+
+/// Why a model edge can't be projected into a sketch.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
+pub enum ProjectionError {
+    #[error("This edge projects to a curve that is not a line, circle or arc, which a sketch can't hold.")]
+    Unsupported,
+}
+
+/// A feature that turns sketch profiles into a tool solid.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ProfileFeature {
+    Extrude,
+    Revolve,
+    Sweep,
+    Loft,
+}
+
+impl std::fmt::Display for ProfileFeature {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Extrude => "extrude",
+            Self::Revolve => "revolve",
+            Self::Sweep => "sweep",
+            Self::Loft => "loft",
+        })
+    }
+}
+
+/// Why picked curves do not form one sweep path.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
+pub enum PathError {
+    #[error("The path curves don't join end to end into one path. Pick curves that form one chain without branches.")]
+    Gap,
+    #[error("The path turns at a corner. Round the corner with an arc, or pick curves that join without one.")]
+    Corner,
+}
+
+fn missing_sketch(feature: ProfileFeature) -> String {
+    match feature {
+        ProfileFeature::Loft => {
+            "A sketch of this loft was deleted. Pick the sections again.".into()
+        }
+        feature => format!("The sketch of this {feature} was deleted. Pick other regions."),
+    }
+}
+
+/// Why an extrude, revolve, sweep or loft could not be applied.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
+pub enum ProfileError {
+    #[error("{}", missing_sketch(*.0))]
+    MissingSketch(ProfileFeature),
+    #[error("A picked region is no longer in its sketch. Pick the regions again.")]
+    MissingRegion(ProfileFeature),
+    #[error("The sketch has no closed regions to {0}. Draw a closed shape in it.")]
+    NoRegions(ProfileFeature),
+    #[error("A picked face is no longer in the model. Pick the faces again.")]
+    MissingFace,
+    #[error("Extruding up to the next body needs sketch regions. Pick regions instead of faces.")]
+    UpToNextOnFaces,
+    #[error(transparent)]
+    Extent(#[from] ExtentError),
+    #[error("The angle is 0. Enter another angle.")]
+    ZeroAngle,
+    #[error(transparent)]
+    Axis(#[from] AxisError),
+    #[error("The axis must run parallel to the plane of the regions. Pick another axis.")]
+    AxisAcrossPlane,
+    #[error("The profile crosses the axis. Pick an axis beside the profile, or a profile on one side of it.")]
+    CrossesAxis,
+    #[error("The {0} has no volume. Check its picks and values.")]
+    NoVolume(ProfileFeature),
+    #[error("The sketch of the path was deleted. Pick another path.")]
+    MissingPathSketch,
+    #[error("The path curve is no longer in its sketch. Pick the path again.")]
+    MissingPath,
+    #[error(transparent)]
+    Path(#[from] PathError),
+    #[error("The path curves don't join end to end. Pick curves that form one chain.")]
+    PathWire,
+    #[error("The sweep has no volume. The profile must sit on the start of the path, across it.")]
+    SweepFlat,
+    #[error(
+        "The sweep has no volume. Its path stops at a corner, so round the corner with an arc or pick the curves that start at the profile."
+    )]
+    SweepPathCorner,
+    #[error(
+        "The sweep intersects itself. Bend the path less tightly than the profile's size, or keep its turns apart."
+    )]
+    SweepSelfIntersects,
+    #[error("Each section must be one region of its own sketch. Pick one region per sketch.")]
+    LoftSection,
+    #[error(
+        "The loft could not be built through these sections. Try sections that are more alike."
+    )]
+    LoftSections,
+    #[error(
+        "The {0} could not be built from these profiles. Try other profiles, or fewer at once."
+    )]
+    Kernel(ProfileFeature),
+    #[error(
+        "The {0} could not be combined with the body. Try a slightly different size or position."
+    )]
+    Boolean(ProfileFeature),
+    #[error("Subtract needs a body to cut from. Pick Add or New body.")]
+    NoBody(ProfileFeature),
+    #[error("This cut would remove the whole body. Make it smaller, or delete the body instead.")]
+    RemovesBody,
+}
+
+/// A length the user can type, held in whole nanometres and shown rounded to two significant digits.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Length(u64);
+
+impl Length {
+    #[must_use]
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    pub fn mm(value: f64) -> Self {
+        Self((value.max(0.0) * 1e6).round() as u64)
+    }
+
+    #[must_use]
+    #[allow(clippy::cast_precision_loss)]
+    pub fn to_mm(self) -> f64 {
+        self.0 as f64 / 1e6
+    }
+}
+
+impl std::fmt::Display for Length {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let mm = self.to_mm();
+        let digits = (1.0 - mm.log10().floor()).clamp(0.0, 6.0);
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let digits = digits as usize;
+        let value = format!("{mm:.digits$}");
+        let value = if value.contains('.') {
+            value.trim_end_matches('0').trim_end_matches('.')
+        } else {
+            &value
+        };
+        write!(f, "{value} mm")
+    }
+}
+
+/// The picked edge a failure names, `None` when the edges were not picked one by one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PickedEdge(pub Option<usize>);
+
+impl std::fmt::Display for PickedEdge {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self.0 {
+            Some(index) => write!(f, "Edge {}", index + 1),
+            None => f.write_str("a picked edge"),
+        }
+    }
+}
+
+/// Where a fillet or chamfer that reaches a corner it can't end at runs into it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Corner {
+    pub edge: PickedEdge,
+    /// The corner lies on the edges running smoothly on from the picked edge, which the feature follows.
+    pub on_chain: bool,
+}
+
+impl Corner {
+    fn describe(&self, feature: &str) -> String {
+        let place = if self.on_chain {
+            format!("the chain of edges running smoothly on from {}", self.edge)
+        } else {
+            self.edge.to_string()
+        };
+        format!(
+            "The {feature} can't end at the corner where {place} meets other edges. Pick the edges that meet it there too."
+        )
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
+pub enum FilletError {
+    #[error("The picked edges are no longer in the model. Pick the edges again.")]
+    MissingTarget,
+    #[error(
+        "Every picked edge joins its faces smoothly, so there is no corner to round. Pick a sharp edge instead."
+    )]
+    SmoothEdge,
+    #[error(
+        "The fillet is larger than the face beside {edge} allows. Try a radius of {builds} or less."
+    )]
+    TooLarge { edge: PickedEdge, builds: Length },
+    #[error(
+        "The face beside {edge} is only {width} wide, too narrow to round. Change the steps that made that face so it goes away, or pick other edges."
+    )]
+    NarrowFace { edge: PickedEdge, width: Length },
+    #[error("{}", .0.describe("fillet"))]
+    Corner(Corner),
+    #[error(
+        "The fillets on {edge} and {other} meet across the face between them. Try a radius of {builds} or less."
+    )]
+    Meets {
+        edge: PickedEdge,
+        other: PickedEdge,
+        builds: Length,
+    },
+    #[error("The fillet could not be built with this radius. Try a radius of {builds} or less.")]
+    Smaller { builds: Length },
+    #[error("The fillet could not be built on these edges. Try a smaller radius, or fewer edges at once.")]
+    Kernel,
+    #[error("The fillet could not be built on this edge. Try a smaller radius.")]
+    KernelOnEdge,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
+pub enum ChamferError {
+    #[error("The picked edges are no longer in the model. Pick the edges again.")]
+    MissingTarget,
+    #[error(
+        "Every picked edge joins its faces smoothly, so there is no corner to cut. Pick a sharp edge instead."
+    )]
+    SmoothEdge,
+    #[error(
+        "The chamfer is larger than the face beside {edge} allows. Try a distance of {builds} or less."
+    )]
+    TooLarge { edge: PickedEdge, builds: Length },
+    #[error(
+        "The face beside {edge} is only {width} wide, too narrow to cut. Change the steps that made that face so it goes away, or pick other edges."
+    )]
+    NarrowFace { edge: PickedEdge, width: Length },
+    #[error("{}", .0.describe("chamfer"))]
+    Corner(Corner),
+    #[error(
+        "The chamfers on {edge} and {other} meet across the face between them. Try a distance of {builds} or less."
+    )]
+    Meets {
+        edge: PickedEdge,
+        other: PickedEdge,
+        builds: Length,
+    },
+    #[error(
+        "The chamfer could not be built with this distance. Try a distance of {builds} or less."
+    )]
+    Smaller { builds: Length },
+    #[error(
+        "The chamfer could not be built on these edges. Try a smaller distance, or fewer edges at once."
+    )]
+    Kernel,
+    #[error("The chamfer could not be built on this edge. Try a smaller distance.")]
+    KernelOnEdge,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
+pub enum ShellError {
+    #[error("Shell needs a body to hollow. Make a body first.")]
+    NoBody,
+    #[error("A picked face is no longer in the model. Pick the faces again.")]
+    MissingFace,
+    #[error("The walls are too thick for this body. Try a smaller thickness.")]
+    TooThick,
+    #[error(
+        "The shell can't wall around a blind hole or boss in the opened face. Cut the hole through the body, or open other faces."
+    )]
+    FaceWithHoles,
+    #[error(
+        "The shell can't open a face that runs smoothly into a curved face, like a fillet. Open other faces, or add the fillet after the shell with a radius under the thickness."
+    )]
+    SmoothOpening,
+    #[error("The shell failed for this body. Try a smaller thickness or other faces.")]
+    Kernel,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
+pub enum HoleError {
+    #[error("Hole needs a body to cut into. Make a body first.")]
+    NoBody,
+    #[error(transparent)]
+    Plane(#[from] PlaneError),
+    #[error(transparent)]
+    Extent(#[from] ExtentError),
+    #[error("The hole could not be cut into the body. Try another size or position.")]
+    Kernel,
+    #[error("The hole's sketch is gone. Pick a face or other sketch points.")]
+    MissingSketch,
+    #[error("The hole's sketch points are gone. Pick the points again.")]
+    MissingPoint,
+    #[error("A reference edge is no longer in the model. Pick it again.")]
+    MissingEdge,
+    #[error("A reference edge is not straight. Pick a straight edge.")]
+    CurvedEdge,
+    #[error("A reference edge points into the face. Pick an edge along it.")]
+    EdgeIntoFace,
+    #[error("The reference edges are parallel. Pick edges that cross.")]
+    ParallelEdges,
+    #[error("The hole depth must be above 0.")]
+    Depth,
+    #[error("A hole drills to a depth, to a face or through all. Pick one of them.")]
+    DrillExtent,
+    #[error("The end face is no longer in the model. Pick it again.")]
+    MissingEndFace,
+    #[error("The end face is not flat. Pick a flat face.")]
+    CurvedEndFace,
+    #[error("The end face is not ahead of the hole. Pick a face it drills toward, or press Flip.")]
+    EndFaceBehind,
+    #[error("The counterbore must be wider than the hole. Enter a larger counterbore diameter.")]
+    BoreTooNarrow,
+    #[error("The counterbore must be shallower than the hole. Enter a smaller counterbore depth.")]
+    BoreTooDeep,
+    #[error("The countersink must be wider than the hole. Enter a larger countersink diameter.")]
+    SinkTooNarrow,
+    #[error("The hole would remove the whole body. Enter a smaller diameter or move the hole.")]
+    RemovesBody,
+    #[error("The countersink must be shallower than the hole. Enter a smaller countersink diameter or a larger angle.")]
+    SinkTooDeep,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
+pub enum PatternError {
+    #[error("A picked feature is no longer before the pattern. Pick the features again.")]
+    MissingSource,
+    #[error("A picked body is no longer in the model. Pick the bodies again.")]
+    MissingBody,
+    #[error("The picked features add or remove nothing to copy. Pick other features.")]
+    NoMaterial,
+    #[error("Enter a count of 2 or more.")]
+    Count,
+    #[error(transparent)]
+    Plane(#[from] PlaneError),
+    #[error(transparent)]
+    Axis(#[from] AxisError),
+    #[error("The pattern copies could not be placed. Try another axis or spacing.")]
+    Transform,
+    #[error(
+        "The pattern copies could not be combined with the body. Try another spacing or count."
+    )]
+    Boolean,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
+pub enum MoveError {
+    #[error("The body to move is no longer in the model. Pick the body again.")]
+    MissingBody,
+    #[error("The body could not be moved there. Try another placement.")]
+    Kernel,
+}
+
+/// Why an import step brings in no solids.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
+pub enum ImportError {
+    #[error("The imported file is missing from this project.")]
+    MissingFile,
+    #[error("The imported file is not a readable STEP file.")]
+    Unreadable,
+    #[error("The imported file holds no solids. Import another STEP file.")]
+    NoSolids,
+    #[error("The imported solids could not be copied. Import the file again.")]
+    Kernel,
+}

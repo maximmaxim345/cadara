@@ -1,0 +1,181 @@
+//! The header: tab bar, the history group and the workspace's toolbar groups.
+
+use crate::layout::{Gallery, SizeClass, FLOAT_MARGIN, STRIP_GAP};
+use crate::tabs::ShellMenu;
+use crate::{App, Message};
+use icara::{Tool, ToolGroup};
+
+/// The `Select` button leading a workspace's first group, pressed while no tool is armed, its
+/// menu holding `Box select`, checked while the next drag draws a box.
+pub fn select_tool<M: Clone>(
+    idle: bool,
+    on_press: Option<M>,
+    box_select: Option<M>,
+    boxing: bool,
+) -> Tool<M> {
+    Tool::new(icara::Icon::Select, "Select", false, on_press.clone())
+        .pressed(idle)
+        .key("Esc")
+        .variants(vec![
+            icara::menu_item("Select", on_press)
+                .icon(icara::Icon::Select)
+                .checked(!boxing),
+            icara::menu_item("Box select", box_select)
+                .icon(icara::Icon::BoxSelect)
+                .checked(boxing),
+        ])
+}
+
+impl App {
+    /// The tab bar over the toolbar groups along the top edge, the groups alone without tabs.
+    pub(crate) fn header(&self) -> iced::Element<'_, Message> {
+        let page = self.page();
+        let on_open = |dropdown, at| Message::OpenMenu(ShellMenu::Toolbar(dropdown), at);
+        let groups = self.toolbar_groups(false);
+        let band = if page.class == SizeClass::Wide {
+            icara::toolbar_band(&groups, on_open)
+        } else {
+            let open = self.gallery == Some(Gallery::Toolbar);
+            icara::scrolling_toolbar(
+                &groups,
+                icara::all_tools_button(
+                    open,
+                    Message::Gallery((!open).then_some(Gallery::Toolbar)),
+                ),
+                on_open,
+            )
+        };
+        let band = iced::widget::container(band)
+            .width(iced::Length::Fill)
+            .padding(8)
+            .style(icara::theme::header_band_style);
+        if page.tabs() {
+            icara::tab_strip(self.tab_bar(), band)
+        } else {
+            band.into()
+        }
+    }
+
+    /// The history group, then the groups of the workspace on screen.
+    pub(crate) fn toolbar_groups(&self, gallery: bool) -> Vec<ToolGroup<Message>> {
+        let Some((workspace, show)) = self.shown_workspace() else {
+            return Vec::new();
+        };
+        let history = workspace.history(show);
+        let tool = |glyph, label, shortcut: String, message, enabled: bool, tip: Option<&str>| {
+            Tool::new(glyph, label, false, enabled.then_some(message)).tip(if gallery {
+                tip.filter(|_| !enabled).map(String::from)
+            } else {
+                Some(tip.filter(|_| !enabled).map_or(shortcut, String::from))
+            })
+        };
+        let primary = crate::keys::primary_name();
+        let named = |verb: &str, name: Option<&String>| {
+            name.map_or_else(|| verb.into(), |name| format!("{verb} {name}"))
+        };
+        let mut tools = vec![
+            tool(
+                icara::Icon::Undo,
+                "Undo",
+                format!(
+                    "{} ({primary}+Z)",
+                    named("Undo", history.undo_name.as_ref())
+                ),
+                Message::Undo,
+                history.can_undo,
+                history.undo_tip,
+            ),
+            tool(
+                icara::Icon::Redo,
+                "Redo",
+                format!(
+                    "{} ({primary}+Y)",
+                    named("Redo", history.redo_name.as_ref())
+                ),
+                Message::Redo,
+                history.can_redo,
+                history.redo_tip,
+            ),
+        ];
+        if let Some(export) = history.export.filter(|_| gallery || !self.page().small()) {
+            tools.push(
+                Tool::new(
+                    icara::Icon::Export,
+                    "Export",
+                    false,
+                    history
+                        .export_tip
+                        .is_none()
+                        .then_some(Message::Workspace(export)),
+                )
+                .tip(history.export_tip),
+            );
+        }
+        std::iter::once(ToolGroup::new(history.label, tools).pinned())
+            .chain(
+                workspace
+                    .toolbar(show)
+                    .into_iter()
+                    .map(|group| group.map(Message::Workspace)),
+            )
+            .collect()
+    }
+
+    /// The open title, toolbar or tool `strip` menu as a full-window layer, the title menu with
+    /// the workspace's `title_entries`, the strip's opening upward.
+    pub(crate) fn menu_layer(
+        &self,
+        title_entries: Vec<icara::MenuItem<Message>>,
+        strip: &[Tool<Message>],
+    ) -> Option<iced::Element<'_, Message>> {
+        let tab = self.tab()?;
+        let (target, position) = tab.menu?;
+        let items = match target {
+            ShellMenu::Title => self.title_menu_items(title_entries),
+            ShellMenu::Toolbar(icara::Dropdown::Group(group)) => self
+                .toolbar_groups(false)
+                .get(group)?
+                .menu_items(|m| Message::MenuPick(Box::new(m))),
+            ShellMenu::Toolbar(icara::Dropdown::Variants { group, tool }) => self
+                .toolbar_groups(false)
+                .get(group)?
+                .tools
+                .get(tool)?
+                .variants
+                .iter()
+                .map(|item| item.clone().map(&|m| Message::MenuPick(Box::new(m))))
+                .collect(),
+            ShellMenu::Strip(tool) => strip
+                .get(tool)?
+                .variants
+                .iter()
+                .map(|item| item.clone().map(&|m| Message::MenuPick(Box::new(m))))
+                .collect(),
+        };
+        let window = tab.viewport.bounds();
+        let height = icara::menu::menu_height(&items);
+        let (position, margin) = match target {
+            ShellMenu::Strip(_) => (
+                iced::Point::new(position.x, position.y - STRIP_GAP - height),
+                FLOAT_MARGIN,
+            ),
+            _ => (position, 0.0),
+        };
+        let position = iced::Point::new(
+            position.x.clamp(
+                margin,
+                (window.width - icara::menu::MENU_WIDTH - margin).max(margin),
+            ),
+            position
+                .y
+                .clamp(margin, (window.height - height - margin).max(margin)),
+        );
+        Some(icara::context_menu(
+            position,
+            &items,
+            self.menu_submenu,
+            Message::HoverMenu,
+            Message::CloseMenu,
+        ))
+    }
+}

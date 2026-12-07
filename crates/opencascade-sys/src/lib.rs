@@ -98,7 +98,11 @@ impl OpenCascadeSource {
         // TODO: we split opencascade-sys and their bindings into two crates
         // The complex logic here was necessary to avoid rebuilding the library on every build, when rebuilding
         // bindings. this is not necessary anymore, so simplify this build script
-        if is_rebuild_required(source_path, &build_marker) {
+        // STEP import and export need TKDESTEP and its dependency closure.
+        let additional_toolkits = "TKDESTEP";
+        let build_config = format!("BUILD_ADDITIONAL_TOOLKITS={additional_toolkits}\n");
+
+        if is_rebuild_required(source_path, &build_marker, &build_config) {
             // More or less minimal configuration for our use case
             config
                 .define("BUILD_MODULE_Draw", "OFF")
@@ -116,6 +120,8 @@ impl OpenCascadeSource {
                 .define("USE_TK", "OFF")
                 .define("USE_TBB", "OFF")
                 .define("USE_VTK", "OFF");
+
+            config.define("BUILD_ADDITIONAL_TOOLKITS", additional_toolkits);
 
             // Set the installation directories
             config
@@ -155,16 +161,15 @@ impl OpenCascadeSource {
                     .define("CMAKE_C_COMPILER_WORKS", "TRUE")
                     .define("CMAKE_CXX_COMPILER_WORKS", "TRUE")
                     .define("CMAKE_SIZEOF_VOID_P", "4");
-
-                // Enable the WASM build path: -fwasm-exceptions and no OCC_CONVERT_SIGNALS
-                // (setjmp/longjmp signal handling is unsupported in WASM and conflicts with EH).
-                config.define("CADARA_WASM", "ON");
             }
+
+            // OCCT turns Xlib on for Linux and wasm, which would need the X11 headers.
+            config.define("USE_XLIB", "OFF");
 
             config.build();
 
             // Update/Touch the build marker to indicate that the build was successful
-            fs::write(&build_marker, "").expect("Failed to update build marker");
+            fs::write(&build_marker, &build_config).expect("Failed to update build marker");
         }
 
         // // Opencascade is now successfully built, export environment variables,
@@ -199,7 +204,18 @@ impl OpenCascadeBuild {
     pub fn link(&self) {
         println!("cargo:rustc-link-search=native={}", self.lib_dir.display());
         // I don't know why this order works, but it does, so I'm not going to mess with it for now
-        let lib_linking_order = vec![
+        let lib_linking_order = [
+            // STEP toolkits, dependents before dependencies.
+            "TKDESTEP",
+            "TKXCAF",
+            "TKVCAF",
+            "TKV3d",
+            "TKService",
+            "TKCAF",
+            "TKLCAF",
+            "TKCDF",
+            "TKXSBase",
+            "TKDE",
             "TKBO",
             "TKBool",
             "TKBRep",
@@ -341,7 +357,7 @@ fn download_source(source_path: &Path, build_subdirs: &Path, occt_version_lock_p
             .expect("Failed to read last commit ID");
         if !is_git_repo_at_commit(source_path, &occt_version).expect("Failed to check commit ID") {
             // If the commit is different, we should fetch and checkout the commit
-            fetch_origin(source_path, BRANCH).expect("Failed to fetch latest commit");
+            fetch_origin(source_path, &occt_version).expect("Failed to fetch locked commit");
             checkout_commit(source_path, &occt_version).expect("Failed to checkout latest commit");
         }
     }
@@ -351,6 +367,8 @@ fn execute_git_command(args: &[&str], source_dir: &Path) -> Result<String, Strin
     let output = Command::new("git")
         .args(args)
         .current_dir(source_dir)
+        .env_remove("GIT_DIR")
+        .env_remove("GIT_WORK_TREE")
         .output()
         .map_err(|e| format!("Failed to execute git command: {e}"))?;
 
@@ -378,8 +396,8 @@ fn clone_repository(repository: &str, branch: &str, target_dir: &Path) -> Result
     .map(|_| ())
 }
 
-fn fetch_origin(source_dir: &Path, branch: &str) -> Result<(), String> {
-    execute_git_command(&["fetch", "origin", branch], source_dir).map(|_| ())
+fn fetch_origin(source_dir: &Path, refspec: &str) -> Result<(), String> {
+    execute_git_command(&["fetch", "origin", refspec], source_dir).map(|_| ())
 }
 
 fn get_remote_url(source_dir: &Path) -> Result<String, String> {
@@ -432,15 +450,20 @@ fn find_latest_modification_time(dir_path: &Path) -> Option<SystemTime> {
         .max()
 }
 
-/// Check if a rebuild is required, that means if the source files or the build.rs file were modified after the last build
+/// Check if a rebuild is required, that means if the source files or the build.rs file were modified after the last build,
+/// or the last build used a different configuration than `build_config`
 /// This does not check if the source is at the expected commit hash
-fn is_rebuild_required(source_path: &Path, build_marker: &Path) -> bool {
+fn is_rebuild_required(source_path: &Path, build_marker: &Path, build_config: &str) -> bool {
     if !source_path.exists() {
         // Always build if the source directory doesn't exist.
         return true;
     }
     if !build_marker.exists() {
         // We did not build yet, so we should build
+        return true;
+    }
+    if fs::read_to_string(build_marker).ok().as_deref() != Some(build_config) {
+        // The last build used another configuration, e.g. a different toolkit set
         return true;
     }
     // The commit is the same, but the user might have modified some source files

@@ -1,0 +1,425 @@
+//! The Insert picker: the assembly's own parts, and the project's Part and
+//! Assembly documents as on the Projects page, with the ones that would
+//! close a loop greyed.
+
+use crate::assembly::boundary::{Message, PickerMessage};
+use crate::assembly::{AssemblyWorkspace, Cx, ViewCx};
+use crate::workspaces::Kind;
+use workspace::Read;
+
+use assembly_module::assembly::{Instance, InstanceTarget};
+use assembly_module::build::SourceError;
+use assembly_module::session::DraftItem;
+use modeling_module::placement::Placement;
+use modeling_workspace::viewport::camera::Camera;
+use modeling_workspace::viewport::picking::screen_ray;
+use modeling_workspace::viewport::state::ModelingViewportState;
+use project::{DataId, FolderPath, Path as DocPath, ProjectView};
+use std::collections::BTreeSet;
+use uuid::Uuid;
+
+const INSERT_FILTER_ID: &str = "insert-filter";
+
+/// Why `source` can't be placed in the assembly `host`.
+pub fn placeable(view: &ProjectView, host: DataId, source: DataId) -> Result<(), String> {
+    if source == host {
+        return Err("An assembly can't be placed in itself".into());
+    }
+    let owner_name = || {
+        view.owner_of(source)
+            .and_then(|d| view.open_document(d))
+            .map_or_default(|d| d.name().into_owned())
+    };
+    assembly_module::references::insertable(view, host, source).map_err(|e| match e {
+        SourceError::Loop => format!("{} already uses this assembly", owner_name()),
+        SourceError::NotInsertable => crate::assembly::inline_host(view, source).map_or_else(
+            || "Only parts and assemblies can be placed".into(),
+            |(_, part)| format!("{part} belongs to {}", owner_name()),
+        ),
+        SourceError::Missing => "There is nothing to place".into(),
+        e => e.to_string(),
+    })
+}
+
+/// Where the ray through `at` meets the ground plane, else the plane through the view's center.
+fn ground_point(camera: &Camera, at: iced::Point, bounds: iced::Rectangle) -> [f64; 3] {
+    let ray = screen_ray(camera, at, bounds);
+    let on_ground = -ray.origin.z / ray.dir.z;
+    let t = if ray.dir.z.abs() > GRAZING && on_ground > 0.0 {
+        on_ground
+    } else {
+        (camera.target - ray.origin).dot(camera.front()) / ray.dir.dot(camera.front())
+    };
+    (ray.origin + ray.dir * t).as_dvec3().to_array()
+}
+
+/// Least share of the view direction along Z for a ray to meet the ground plane.
+const GRAZING: f32 = 0.05;
+
+/// The open Insert picker.
+#[derive(Debug, Clone, Default)]
+pub struct InsertPicker {
+    pub selected: Option<DataId>,
+    pub filter: String,
+    pub expanded: BTreeSet<DocPath>,
+}
+
+impl AssemblyWorkspace {
+    /// Why `source` can't be placed in the assembly on screen.
+    pub(crate) fn insertable(cx: &ViewCx<'_>, source: DataId) -> Result<(), String> {
+        placeable(cx.view, cx.data, source)
+    }
+
+    pub(crate) fn open_picker(&mut self, cx: &mut Cx<'_>, selected: Option<DataId>) {
+        if Self::draft(&cx.read()).is_some() {
+            return;
+        }
+        self.close_analysis(&cx.read());
+        crate::box_select::end_box_next(cx.viewport);
+        self.picker = Some(InsertPicker {
+            selected: selected.filter(|d| Self::insertable(&cx.read(), *d).is_ok()),
+            ..InsertPicker::default()
+        });
+        cx.request(workspace::Request::Thumbnails);
+    }
+
+    /// Opens the Insert draft of `source` beside the parts already placed.
+    pub(crate) fn insert(&mut self, cx: &mut Cx<'_>, source: DataId) {
+        self.insert_at(cx, source, None);
+    }
+
+    /// Opens the Insert draft of `source` with its origin on the ground plane under the window point `at`, else beside the parts.
+    pub(crate) fn insert_at(&mut self, cx: &mut Cx<'_>, source: DataId, at: Option<iced::Point>) {
+        if Self::draft(&cx.read()).is_some() || Self::insertable(&cx.read(), source).is_err() {
+            return;
+        }
+        self.picker = None;
+        self.close_analysis(&cx.read());
+        crate::box_select::end_box_next(cx.viewport);
+        let ground = at.and_then(|at| {
+            let camera = &cx
+                .viewport
+                .state
+                .plugin_state::<ModelingViewportState>()?
+                .camera;
+            Some(ground_point(camera, at, cx.viewport.bounds()))
+        });
+        let placement = if let Some(point) = ground {
+            Placement {
+                translation: point.map(|v| (v * 100.0).round() / 100.0),
+                rotation_deg: [0.0; 3],
+            }
+        } else if let (Some(scene), Some(source)) = (
+            self.cache.built_ready(cx.view, self.data),
+            self.cache.built_ready(cx.view, source),
+        ) {
+            assembly_module::build::placement_beside(&scene, Some(&source))
+        } else {
+            Placement::default()
+        };
+        let instance = Instance {
+            id: Uuid::new_v4(),
+            source,
+            target: InstanceTarget::Whole,
+            name: String::new(),
+            number: Self::assembly(&cx.read()).next_number(source),
+            placement,
+            grounded: Self::assembly(&cx.read()).instances().is_empty(),
+        };
+        self.open_draft(cx, DraftItem::Instance(instance), true);
+    }
+
+    pub(crate) fn update_picker(&mut self, cx: &mut Cx<'_>, message: PickerMessage) {
+        match message {
+            PickerMessage::Open(selected) => self.open_picker(cx, selected),
+            PickerMessage::Select(source) if Self::insertable(&cx.read(), source).is_err() => {}
+            PickerMessage::Select(source) => {
+                if let Some(picker) = &mut self.picker {
+                    picker.selected = Some(source);
+                }
+            }
+            PickerMessage::Insert(source) => self.insert(cx, source),
+            PickerMessage::InsertAt(source, at) => self.insert_at(cx, source, Some(at)),
+            PickerMessage::Filter(filter) => {
+                if let Some(picker) = &mut self.picker {
+                    picker.filter = filter;
+                }
+            }
+            PickerMessage::ToggleFolder(folder) => {
+                if let Some(picker) = &mut self.picker {
+                    if !picker.expanded.remove(&folder) {
+                        picker.expanded.insert(folder);
+                    }
+                }
+            }
+            PickerMessage::Close => self.picker = None,
+        }
+    }
+
+    /// The documents the picker lists, Parts and Assemblies by name, with their folder.
+    fn placeable_documents(cx: &ViewCx<'_>) -> Vec<(String, DataId, FolderPath, Kind)> {
+        let mut docs: Vec<_> = cx
+            .view
+            .documents()
+            .filter_map(|d| {
+                let kind = Kind::of(d.kind()?)?;
+                let folder = d.path().map_or(FolderPath::Root, DocPath::parent);
+                Some((d.name().into_owned(), d.primary(), folder, kind))
+            })
+            .collect();
+        docs.sort_by(|a, b| crate::ui::library::name_order(&a.0, &b.0));
+        docs
+    }
+
+    /// Wide dialog showing the project's tree of documents to insert, with a preview.
+    pub(crate) fn insert_picker<'a>(
+        &'a self,
+        cx: &ViewCx<'a>,
+    ) -> Option<iced::Element<'a, Message>> {
+        use iced::widget::{column, container, row, scrollable, space, text};
+        let picker = self.picker.as_ref()?;
+        // Windows that show dialogs as sheets drop the preview.
+        let narrow = !matches!(cx.layout.dialog, workspace::DialogPlace::Float { .. });
+        let project = crate::home::project_name(cx.path);
+        let mut rows = Vec::new();
+        let filter = picker.filter.to_lowercase();
+        let grouped = Self::own_part_rows(cx, picker, &filter, &project, &mut rows);
+        if filter.is_empty() {
+            Self::picker_children(cx, picker, &FolderPath::Root, 0, &mut rows);
+        } else {
+            for (name, data, folder, kind) in Self::placeable_documents(cx)
+                .into_iter()
+                .filter(|d| d.0.to_lowercase().contains(&filter))
+            {
+                let location = crate::ui::library::folder_names(&folder).join(" / ");
+                rows.push(Self::picker_row(cx, picker, data, name, kind, 0, location));
+            }
+        }
+        let preview: iced::Element<'_, Message> = picker.selected.map_or_else(
+            || {
+                text("Select a document to see it here.")
+                    .size(icara::theme::TEXT_SMALL)
+                    .color(icara::theme::DISABLED_INK)
+                    .into()
+            },
+            |data| {
+                let kind = cx.view.module_of(data).and_then(Kind::of);
+                column![
+                    icara::thumbnail(
+                        cx.thumbnails.get(&data),
+                        Kind::placeholder(kind),
+                        220.0,
+                        150.0
+                    ),
+                    text(Self::source_name(cx, data)).size(icara::theme::TEXT_ROW)
+                ]
+                .spacing(8)
+                .align_x(iced::Alignment::Center)
+                .into()
+            },
+        );
+        let submit = picker.selected.map_or_else(
+            || Message::Picker(PickerMessage::Filter(picker.filter.clone())),
+            |d| Message::Picker(PickerMessage::Insert(d)),
+        );
+        let filter = container(
+            icara::search_field("Filter documents", &picker.filter)
+                .id(INSERT_FILTER_ID)
+                .on_input(|t| Message::Picker(PickerMessage::Filter(t)))
+                .on_submit(submit),
+        )
+        .width(if narrow {
+            iced::Length::Fill
+        } else {
+            iced::Length::Fixed(220.0)
+        });
+        let mut head = row![].spacing(12).align_y(iced::Alignment::Center);
+        let mut list = row![scrollable(column(rows).spacing(2))
+            .height(320)
+            .width(iced::Length::Fill)]
+        .spacing(12);
+        if !grouped {
+            head = head.push(text(project).size(icara::theme::TEXT_BODY));
+        }
+        if !narrow {
+            head = head.push(space().width(iced::Length::Fill));
+            list = list.push(container(preview).width(240).center_x(240));
+        }
+        let head = head.push(filter);
+        let footer = icara::dialog_footer(
+            ("Cancel", Some(Message::Picker(PickerMessage::Close))),
+            (
+                "Insert",
+                picker
+                    .selected
+                    .map(|d| Message::Picker(PickerMessage::Insert(d))),
+            ),
+        );
+        // The list gives up height down to 48 px so the footer stays in a short window.
+        let body = icara::share_column(vec![head.into(), list.into(), footer], 1, 0.0, 48.0, 10.0);
+        Some(
+            container(icara::shield(
+                icara::panel("Insert", body)
+                    .width(iced::Length::Fill)
+                    .max_width(720),
+            ))
+            .center(iced::Length::Fill)
+            .padding(16)
+            .into(),
+        )
+    }
+
+    /// The "In this assembly" group of the assembly's own parts whose name contains `filter`, above the project's documents, `false` when none match.
+    fn own_part_rows(
+        cx: &ViewCx<'_>,
+        picker: &InsertPicker,
+        filter: &str,
+        project: &str,
+        rows: &mut Vec<iced::Element<'static, Message>>,
+    ) -> bool {
+        use iced::widget::{container, text};
+        let own: Vec<_> = Self::assembly(cx)
+            .parts()
+            .iter()
+            .filter(|p| p.name.to_lowercase().contains(filter))
+            .collect();
+        if own.is_empty() {
+            return false;
+        }
+        let heading = |label: String| -> iced::Element<'static, Message> {
+            container(
+                text(label)
+                    .size(icara::theme::TEXT_SMALL)
+                    .color(icara::theme::DISABLED_INK),
+            )
+            .padding([4, 8])
+            .into()
+        };
+        rows.push(heading("In this assembly".into()));
+        for part in own {
+            rows.push(Self::picker_row(
+                cx,
+                picker,
+                part.data,
+                part.name.clone(),
+                Kind::Part,
+                0,
+                String::new(),
+            ));
+        }
+        rows.push(heading(project.to_string()));
+        true
+    }
+
+    /// Rows of the folders and documents directly in `parent`, and of every expanded folder below it.
+    fn picker_children(
+        cx: &ViewCx<'_>,
+        picker: &InsertPicker,
+        parent: &FolderPath,
+        depth: usize,
+        rows: &mut Vec<iced::Element<'static, Message>>,
+    ) {
+        let mut folders: Vec<_> = cx
+            .view
+            .folders()
+            .into_iter()
+            .filter(|f| f.parent() == *parent)
+            .collect();
+        folders.sort_by(|a, b| crate::ui::library::name_order(&a.get_name(), &b.get_name()));
+        for folder in folders {
+            let expanded = picker.expanded.contains(&folder);
+            let toggle = Message::Picker(PickerMessage::ToggleFolder(folder.clone()));
+            rows.push(icara::file_row(icara::FileRow {
+                depth,
+                lead: icara::RowLead::Folder {
+                    expanded,
+                    on_toggle: toggle.clone(),
+                },
+                name: icara::ellipsized(
+                    folder.get_name().into_owned(),
+                    icara::theme::TEXT_ROW,
+                    f32::INFINITY,
+                ),
+                meta: String::new(),
+                selected: false,
+                highlighted: false,
+                drop_target: false,
+                landing: None,
+                on_press: toggle.clone(),
+                // A double click also sends two presses, so a third toggle nets one.
+                on_double_click: toggle.clone(),
+                on_right_press: toggle,
+                on_tap: None,
+                on_long_press: None,
+            }));
+            if expanded {
+                Self::picker_children(cx, picker, &FolderPath::Path(folder), depth + 1, rows);
+            }
+        }
+        for (name, data, _, kind) in Self::placeable_documents(cx)
+            .into_iter()
+            .filter(|d| d.2 == *parent)
+        {
+            rows.push(Self::picker_row(
+                cx,
+                picker,
+                data,
+                name,
+                kind,
+                depth,
+                String::new(),
+            ));
+        }
+    }
+
+    /// The row of one document, greyed with the reason when it can't be placed.
+    fn picker_row(
+        cx: &ViewCx<'_>,
+        picker: &InsertPicker,
+        data: DataId,
+        name: String,
+        kind: Kind,
+        depth: usize,
+        meta: String,
+    ) -> iced::Element<'static, Message> {
+        let blocked = Self::insertable(cx, data).err();
+        let color = if blocked.is_some() {
+            icara::theme::DISABLED_INK
+        } else {
+            icara::theme::INK
+        };
+        let name = iced::widget::container(icara::ellipsized(
+            name,
+            icara::theme::TEXT_ROW,
+            f32::INFINITY,
+        ))
+        .style(move |_| iced::widget::container::Style {
+            text_color: Some(color),
+            ..iced::widget::container::Style::default()
+        });
+        let row = icara::file_row(icara::FileRow {
+            depth,
+            lead: icara::RowLead::Document(icara::thumbnail(
+                cx.thumbnails.get(&data),
+                kind.icon(),
+                64.0,
+                40.0,
+            )),
+            name: name.into(),
+            meta,
+            selected: picker.selected == Some(data),
+            highlighted: false,
+            drop_target: false,
+            landing: None,
+            on_press: Message::Picker(PickerMessage::Select(data)),
+            on_double_click: Message::Picker(PickerMessage::Insert(data)),
+            on_right_press: Message::Picker(PickerMessage::Select(data)),
+            on_tap: None,
+            on_long_press: None,
+        });
+        match blocked {
+            Some(reason) => icara::tooltip(row, reason),
+            None => row,
+        }
+    }
+}

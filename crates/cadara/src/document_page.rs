@@ -1,0 +1,631 @@
+//! The document tab: the viewport with the shell's header and title box and
+//! the workspace's panels and dialogs floating above it.
+
+use crate::layout::{Gallery, Page, SheetMessage, SizeClass, FLOAT_MARGIN, STRIP_GAP};
+use crate::tabs::ShellMenu;
+use crate::workspaces::WorkspaceMessage;
+use crate::{App, Message, PANEL_TOP};
+use icara::floating::FLOATING_HEIGHT;
+use icara::shield;
+use iced::widget::{column, container, row, space};
+use iced::Length::Fill;
+
+/// Inset of the panel button inside the title box, which the floating one keeps.
+const TITLE_INSET: f32 = 4.0;
+/// Share of the left column the first side panel keeps when the panels don't fit.
+const SIDE_MAIN_SHARE: f32 = 0.4;
+/// Least height the side panels after the first keep when the panels don't fit.
+const SIDE_PANEL_FLOOR: f32 = 120.0;
+/// Most width of the panel button and the document switcher at the bottom left.
+pub const FLOATING_LEFT: f32 = 264.0;
+/// Gap between a dialog's chip and its popover or note.
+const CHIP_GAP: f32 = 6.0;
+
+/// Gap between the suggestion bar and the row of floating buttons under it.
+const FLOATING_GAP: f32 = 8.0;
+/// Gap between the suggestion bar and the bottom of the viewport.
+pub const SUGGESTION_BAR_GAP: f32 = 16.0;
+
+impl App {
+    /// The document tab: the viewport under the shell's and the workspace's layers.
+    #[allow(clippy::too_many_lines)]
+    pub(crate) fn document_page(&self) -> iced::Element<'_, Message> {
+        use iced::widget::stack;
+
+        let (Some(tab), Some((workspace, show))) = (self.tab(), self.shown_workspace()) else {
+            return iced::widget::space().into();
+        };
+        let page = self.page();
+        let viewport_shader = self.row_drop_view(tab);
+        let panels = workspace.panels(show);
+        let history = workspace.history(show);
+        let title_entries = panels
+            .title_menu
+            .into_iter()
+            .map(|item| item.map(&|m| Message::MenuPick(Box::new(Message::Workspace(m)))))
+            .collect();
+        // Every floating layer is shielded: presses and wheel scrolls on
+        // panels, headers, and disabled buttons never reach the viewport.
+        let empty = panels
+            .empty_state
+            .map(|empty| container(map(empty)).center(Fill));
+        let below = panels
+            .annotations
+            .into_iter()
+            .map(map)
+            .chain([self.in_safe_area(empty)]);
+        // The covers of a dialog framing the scene beside it take the measured sizes.
+        let measured = |element, resized: fn(iced::Size) -> Message| {
+            iced::widget::sensor(element)
+                .key(tab.data)
+                .on_show(resized)
+                .on_resize(resized)
+        };
+        let place = panels
+            .dialog
+            .as_ref()
+            .map(|dialog| dialog_place(page, dialog));
+        let sheet = match place {
+            Some(workspace::DialogPlace::Side { width, .. }) => width,
+            _ => 0.0,
+        };
+        let strip: Vec<icara::Tool<Message>> = panels
+            .strip
+            .into_iter()
+            .filter(|_| page.class == SizeClass::Phone && panels.bar.is_some())
+            .map(|tool| tool.map(Message::Workspace))
+            .collect();
+        let layout = if strip.is_empty() {
+            page.layout()
+        } else {
+            page.layout().with_strip()
+        };
+        let notice_bottom = if panels.bar.is_some() {
+            crate::view_frame::bar_above_buttons(&layout, sheet > 0.0)
+        } else {
+            SUGGESTION_BAR_GAP
+        } + layout.bottom;
+        let candidates = self.gallery_candidates(panels.bar.as_ref());
+        let menu = self.menu_layer(title_entries, &strip);
+        let (suggestions, bar) =
+            self.suggestion_bar(page, sheet, panels.bar, strip, panels.dialog.is_some());
+        let (column_layer, drawer) = self.side_layers(
+            page,
+            tab.data,
+            panels.side.into_iter().map(map).collect(),
+            panels.side_folded.map(map),
+            &history,
+        );
+        let sheet_shown = place.is_some_and(workspace::DialogPlace::is_sheet);
+        let notice = self.notice(panels.notice);
+        let (notice, sheet_notice) = if sheet_shown {
+            (None, notice)
+        } else {
+            (notice, None)
+        };
+        let shell: [Option<iced::Element<'_, Message>>; 4] = [
+            page.header()
+                .then(|| measured(shield(self.header()), Message::HeaderResized).into()),
+            column_layer,
+            suggestions,
+            self.file_error_banner(if sheet_shown {
+                None
+            } else {
+                self.build_notice()
+            })
+            .or_else(|| {
+                notice.map(|notice| {
+                    container(notice)
+                        .center_x(Fill)
+                        .align_bottom(Fill)
+                        .padding(iced::Padding {
+                            bottom: notice_bottom,
+                            ..iced::Padding::new(16.0)
+                        })
+                        .into()
+                })
+            }),
+        ];
+        let mut middle = Some(bar_among_buttons(
+            page,
+            sheet,
+            history.finish.is_some(),
+            bar,
+        ));
+        let floating = (page.small() && !page.panels && !sheet_shown)
+            .then(|| self.floating_buttons(page, &history, middle.take()));
+        let dialog = panels.dialog.map(|dialog| {
+            self.dialog_layer(page, layout, dialog, &history, middle.take(), sheet_notice)
+        });
+        let switcher_left = if page.dims() {
+            page.drawer_width() + FLOAT_MARGIN
+        } else {
+            FLOAT_MARGIN
+        };
+        let above: [Option<iced::Element<'_, Message>>; 4] = [
+            self.gallery_layer(page, notice_bottom, candidates),
+            menu,
+            self.switcher_list(switcher_left, FLOAT_MARGIN + FLOATING_HEIGHT + 8.0),
+            self.close_tab_dialog(),
+        ];
+        // A hidden layer keeps its slot, so showing or hiding it never resets the layers above.
+        // The workspace's annotations and overlays place themselves in window coordinates.
+        below
+            .chain(shell.into_iter().map(|layer| self.in_safe_area(layer)))
+            .chain(
+                [panels.view_controls.map(map), dialog, floating, drawer]
+                    .map(|layer| self.in_safe_area(layer)),
+            )
+            .chain(panels.overlays.into_iter().map(map))
+            .chain(above.into_iter().map(|layer| self.in_safe_area(layer)))
+            .chain([self.row_drag_layer()])
+            .fold(stack![viewport_shader], iced::widget::Stack::push)
+            .into()
+    }
+}
+
+impl App {
+    /// The suggestion bar as its own layer at the bottom of the free area,
+    /// else for the floating buttons on Compact and Phone.
+    fn suggestion_bar(
+        &self,
+        page: Page,
+        sheet: f32,
+        bar: Option<workspace::SuggestionBar<WorkspaceMessage>>,
+        strip: Vec<icara::Tool<Message>>,
+        dialog: bool,
+    ) -> (
+        Option<iced::Element<'_, Message>>,
+        Option<iced::Element<'_, Message>>,
+    ) {
+        let Some(bar) = bar else {
+            return (None, None);
+        };
+        let more = Message::Gallery(
+            (self.gallery != Some(Gallery::Suggestions)).then_some(Gallery::Suggestions),
+        );
+        let shape = page.bar_place(sheet, false).0;
+        let bar = shield(icara::suggestion_bar(
+            icara::SuggestionBar {
+                label: bar.label,
+                detail: bar.detail,
+                done: bar.done.map(Message::Workspace),
+                picks: bar.picks,
+                tiles: bar
+                    .suggestions
+                    .into_iter()
+                    .map(|suggestion| {
+                        (
+                            suggestion.icon,
+                            suggestion.label,
+                            suggestion.message.map(Message::Workspace),
+                        )
+                    })
+                    .collect(),
+                more,
+                busy: bar.busy,
+            },
+            shape,
+        ));
+        if page.small() {
+            let strip = (!strip.is_empty()).then(|| {
+                shield(icara::tool_strip(strip, shape.width(), |tool, at| {
+                    Message::OpenMenu(ShellMenu::Strip(tool), at)
+                }))
+            });
+            return (
+                None,
+                Some(column![].push(strip).push(bar).spacing(STRIP_GAP).into()),
+            );
+        }
+        let place = crate::view_frame::suggestion_bar_place(page.window, &page.layout(), dialog);
+        let layer = container(bar).align_bottom(Fill).padding(iced::Padding {
+            bottom: SUGGESTION_BAR_GAP,
+            left: place.x,
+            ..iced::Padding::ZERO
+        });
+        (Some(layer.into()), None)
+    }
+
+    /// The side panels under the title box as the left column, or the
+    /// floating panel button while they hide, else as a drawer on Compact and Phone.
+    fn side_layers<'a>(
+        &'a self,
+        page: Page,
+        data: project::DataId,
+        side: Vec<iced::Element<'a, Message>>,
+        folded: Option<iced::Element<'a, Message>>,
+        history: &workspace::History<WorkspaceMessage>,
+    ) -> (
+        Option<iced::Element<'a, Message>>,
+        Option<iced::Element<'a, Message>>,
+    ) {
+        let side = icara::share_column(
+            std::iter::once(self.doc_title()).chain(side).collect(),
+            1,
+            SIDE_MAIN_SHARE,
+            SIDE_PANEL_FLOOR,
+            10.0,
+        )
+        .fold_last(folded);
+        if page.small() {
+            let top = if page.header() {
+                page.top() - FLOAT_MARGIN
+            } else {
+                0.0
+            };
+            let side = side.max_height(2.0f32.mul_add(-FLOAT_MARGIN, page.window.height - top));
+            let drawer = page.panels.then(|| {
+                drawer(
+                    page,
+                    top,
+                    side.into(),
+                    self.floating_buttons(page, history, None),
+                )
+            });
+            return (None, drawer);
+        }
+        let layer = if page.panels {
+            let side = side.max_height(page.window.height - PANEL_TOP - crate::COLUMN_MARGIN);
+            container(
+                iced::widget::sensor(shield(
+                    iced::widget::scrollable(container(side).width(crate::SIDE_PANEL_WIDTH))
+                        .spacing(0.0),
+                ))
+                .key(data)
+                .on_show(Message::ColumnResized)
+                .on_resize(Message::ColumnResized),
+            )
+            .padding(iced::Padding {
+                top: PANEL_TOP,
+                left: crate::COLUMN_MARGIN,
+                right: 0.0,
+                bottom: crate::COLUMN_MARGIN,
+            })
+        } else {
+            container(shield(icara::panel_button(
+                false,
+                icara::PanelButton::Floating,
+                Message::TogglePanels,
+            )))
+            .padding(iced::Padding {
+                top: PANEL_TOP + TITLE_INSET,
+                left: crate::COLUMN_MARGIN + TITLE_INSET,
+                right: 0.0,
+                bottom: 0.0,
+            })
+        };
+        (Some(layer.into()), None)
+    }
+}
+
+/// What sits among the floating buttons.
+enum Middle<'a> {
+    /// Between or right of the left buttons.
+    Between(iced::Element<'a, Message>),
+    /// Above the row, centered across the width.
+    Above(iced::Element<'a, Message>),
+}
+
+/// The suggestion bar where it fits among the floating buttons.
+fn bar_among_buttons(
+    page: Page,
+    sheet: f32,
+    finish: bool,
+    bar: Option<iced::Element<'_, Message>>,
+) -> Middle<'_> {
+    match bar {
+        Some(bar) if page.bar_place(sheet, finish).1 => Middle::Above(bar),
+        Some(bar) => Middle::Between(bar),
+        None => Middle::Between(space().into()),
+    }
+}
+
+fn map(element: iced::Element<'_, WorkspaceMessage>) -> iced::Element<'_, Message> {
+    element.map(Message::Workspace)
+}
+
+/// The side panels as a drawer over the dimmed view `top` px down.
+pub fn drawer<'a>(
+    page: Page,
+    top: f32,
+    side: iced::Element<'a, Message>,
+    buttons: iced::Element<'a, Message>,
+) -> iced::Element<'a, Message> {
+    let below_header = iced::Padding {
+        top,
+        ..iced::Padding::ZERO
+    };
+    let scrim = shield(
+        iced::widget::mouse_area(
+            container(space())
+                .width(Fill)
+                .height(Fill)
+                .style(icara::floating::scrim_style),
+        )
+        .on_press(Message::CloseDrawer),
+    );
+    let panels = shield(icara::swipe_left(
+        container(iced::widget::scrollable(
+            container(side).padding(FLOAT_MARGIN),
+        ))
+        .style(icara::floating::drawer_style)
+        .width(page.drawer_width())
+        .height(Fill),
+        Message::CloseDrawer,
+    ));
+    iced::widget::stack![
+        container(scrim).padding(below_header),
+        container(panels).padding(below_header),
+        container(buttons).padding(iced::Padding {
+            left: page.drawer_width() - FLOAT_MARGIN / 2.0,
+            ..below_header
+        }),
+    ]
+    .into()
+}
+
+impl App {
+    /// The floating buttons along the bottom of the window.
+    fn floating_buttons<'a>(
+        &'a self,
+        page: Page,
+        history: &workspace::History<WorkspaceMessage>,
+        middle: Option<Middle<'a>>,
+    ) -> iced::Element<'a, Message> {
+        container(self.floating_column(page, history, middle))
+            .align_bottom(Fill)
+            .padding(FLOAT_MARGIN)
+            .into()
+    }
+
+    fn floating_column<'a>(
+        &'a self,
+        page: Page,
+        history: &workspace::History<WorkspaceMessage>,
+        middle: Option<Middle<'a>>,
+    ) -> iced::widget::Column<'a, Message> {
+        let (middle, above) = match middle {
+            Some(Middle::Above(bar)) => (None, Some(container(bar).center_x(Fill))),
+            Some(Middle::Between(element)) => (Some(element), None),
+            None => (None, None),
+        };
+        column![]
+            .push(above)
+            .push(self.floating_row(page, history, middle))
+            .spacing(FLOATING_GAP)
+    }
+
+    /// The row of [`App::floating_buttons`] spanning the width it gets, with
+    /// `middle` right of the left buttons, on Phone centered between them.
+    fn floating_row<'a>(
+        &'a self,
+        page: Page,
+        history: &workspace::History<WorkspaceMessage>,
+        middle: Option<iced::Element<'a, Message>>,
+    ) -> iced::widget::Row<'a, Message> {
+        let upright_drawer = page.class == SizeClass::Phone && !page.landscape && page.panels;
+        let left = row![shield(icara::panel_button(
+            page.panels,
+            icara::PanelButton::Round,
+            Message::TogglePanels,
+        ))]
+        .push((!upright_drawer).then(|| {
+            shield(self.switcher_button(if history.finish.is_some() {
+                crate::layout::FINISH_WIDTH
+            } else {
+                0.0
+            }))
+        }))
+        .spacing(8);
+        let history = (page.class == SizeClass::Phone && !upright_drawer).then(|| {
+            let button = |glyph, enabled: bool, message| {
+                shield(icara::floating_button(
+                    icara::icon(glyph, 20.0, icara::theme::INK),
+                    false,
+                    enabled.then_some(message),
+                ))
+            };
+            let finish = history.finish.clone().map(|finish| {
+                let label = row![
+                    icara::inline_icon(icara::Icon::Check, 16.0),
+                    iced::widget::text("Finish").size(icara::theme::TEXT_BODY),
+                ]
+                .spacing(6)
+                .align_y(iced::Alignment::Center);
+                shield(icara::floating_ink_button(
+                    label,
+                    Message::Workspace(finish),
+                ))
+            });
+            row![]
+                .push(finish)
+                .push(button(icara::Icon::Undo, history.can_undo, Message::Undo))
+                .push(button(icara::Icon::Redo, history.can_redo, Message::Redo))
+                .spacing(8)
+        });
+        let row = row![left].spacing(8).align_y(iced::Alignment::End);
+        match middle {
+            Some(middle) if page.class == SizeClass::Phone => {
+                row.push(container(middle).center_x(Fill)).push(history)
+            }
+            Some(middle) => row.push(container(middle).width(Fill)).push(history),
+            None => row.push(container(history).align_right(Fill)),
+        }
+    }
+
+    /// The open dialog where the layout puts it, measured for the workspace
+    /// that asked for its size. A sheet carries the floating buttons on its edge.
+    fn dialog_layer<'a>(
+        &'a self,
+        page: Page,
+        layout: workspace::Layout,
+        dialog: workspace::Dialog<'a, WorkspaceMessage>,
+        history: &workspace::History<WorkspaceMessage>,
+        middle: Option<Middle<'a>>,
+        notice: Option<iced::Element<'a, Message>>,
+    ) -> iced::Element<'a, Message> {
+        let place = dialog_place(page, &dialog);
+        let mut content = dialog.content.map(Message::Workspace);
+        let placed = match place {
+            workspace::DialogPlace::Float { width, .. } => content.floating(width),
+            workspace::DialogPlace::Bottom { collapsed, .. } => content.bottom_sheet(
+                icara::SheetHeight {
+                    inputs: self.sheet.inputs(page),
+                    full: self.sheet.full,
+                    more: self.sheet.more(page),
+                    collapsed,
+                    on_toggle: Message::Sheet(SheetMessage::Toggle),
+                },
+                |full, short| Message::Sheet(SheetMessage::Measured { full, short }),
+                |dy| Message::Sheet(SheetMessage::Drag(dy)),
+                |dy| Message::Sheet(SheetMessage::Release(dy)),
+            ),
+            workspace::DialogPlace::Side { width, collapsed } => content.side_sheet(
+                width,
+                collapsed,
+                Message::Sheet(if collapsed {
+                    SheetMessage::Toggle
+                } else {
+                    SheetMessage::Collapse
+                }),
+            ),
+            workspace::DialogPlace::Chip { at } => {
+                let chip = content
+                    .chip
+                    .take()
+                    .expect("dialog_place shows only dialogs with a chip as one");
+                let above = page.bar_place(0.0, history.finish.is_some()).1;
+                let floating_row = if above {
+                    FLOATING_HEIGHT + FLOATING_GAP
+                } else {
+                    0.0
+                };
+                let bar_top = page.window.height - FLOAT_MARGIN - floating_row - layout.bar.height;
+                return self.chip_layer(
+                    page,
+                    bar_top,
+                    at,
+                    content,
+                    chip,
+                    dialog.key,
+                    dialog.resized,
+                );
+            }
+        };
+        let placed = measured_dialog(shield(placed), dialog.key, dialog.resized);
+        let floating = column![]
+            .push(notice.map(|notice| container(notice).center_x(Fill)))
+            .push(self.floating_column(page, history, middle))
+            .spacing(8);
+        match place {
+            workspace::DialogPlace::Float { at, .. } | workspace::DialogPlace::Chip { at } => {
+                container(placed)
+                    .padding(iced::Padding {
+                        top: at.y,
+                        left: at.x,
+                        right: 0.0,
+                        bottom: crate::COLUMN_MARGIN,
+                    })
+                    .into()
+            }
+            workspace::DialogPlace::Bottom { .. } => column![
+                space().height(Fill),
+                container(floating).padding(FLOAT_MARGIN),
+                placed,
+            ]
+            .into(),
+            workspace::DialogPlace::Side { .. } => container(row![
+                placed,
+                container(floating).align_bottom(Fill).padding(FLOAT_MARGIN),
+            ])
+            .padding(iced::Padding {
+                top: if page.header() {
+                    page.top() - FLOAT_MARGIN
+                } else {
+                    0.0
+                },
+                ..iced::Padding::ZERO
+            })
+            .into(),
+        }
+    }
+
+    /// A dialog shown as a chip at `at`, its popover under it closing on a press outside it and
+    /// above `bar_top`, the top of the suggestion bar.
+    #[allow(clippy::too_many_arguments)]
+    fn chip_layer<'a>(
+        &self,
+        page: Page,
+        bar_top: f32,
+        at: iced::Point,
+        content: icara::Dialog<'a, Message>,
+        chip: icara::DialogChip<'a, Message>,
+        key: u64,
+        resized: Option<Box<dyn Fn(iced::Size) -> WorkspaceMessage + 'a>>,
+    ) -> iced::Element<'a, Message> {
+        let (chip, below) = content.chipped(
+            chip,
+            self.sheet.chip_open,
+            |open| Message::Sheet(SheetMessage::Chip(open)),
+            2.0f32
+                .mul_add(-FLOAT_MARGIN, page.window.width)
+                .min(crate::DIALOG_WIDTH),
+            2.0f32.mul_add(-CHIP_GAP, bar_top - at.y - FLOATING_HEIGHT),
+        );
+        let chip = column![measured_dialog(shield(chip), key, resized)]
+            .push(below.map(shield))
+            .spacing(CHIP_GAP);
+        let chip = container(chip).padding(iced::Padding {
+            top: at.y,
+            left: at.x,
+            ..iced::Padding::ZERO
+        });
+        // The chip keeps its place in the tree, so opening the popover never shows the dialog anew.
+        let outside = container(space()).width(Fill).height(Fill);
+        let outside: iced::Element<'a, Message> = if self.sheet.chip_open {
+            iced::widget::mouse_area(outside)
+                .on_press(Message::Sheet(SheetMessage::Chip(false)))
+                .into()
+        } else {
+            outside.into()
+        };
+        iced::widget::stack![outside, chip].into()
+    }
+}
+
+/// Where `dialog` shows: as its chip where the window shows chips, else where the page puts dialogs.
+pub fn dialog_place(
+    page: Page,
+    dialog: &workspace::Dialog<'_, WorkspaceMessage>,
+) -> workspace::DialogPlace {
+    if dialog.content.chip.is_some() {
+        page.layout().chipped().dialog
+    } else {
+        page.layout().dialog
+    }
+}
+
+/// `placed` sending the workspace's `resized` of its size and telling the shell once it shows.
+fn measured_dialog<'a>(
+    placed: iced::Element<'a, Message>,
+    key: u64,
+    resized: Option<Box<dyn Fn(iced::Size) -> WorkspaceMessage + 'a>>,
+) -> iced::Element<'a, Message> {
+    let placed: iced::Element<'_, Message> = match resized {
+        Some(resized) => {
+            let resized = std::rc::Rc::new(resized);
+            let shown = std::rc::Rc::clone(&resized);
+            iced::widget::sensor(placed)
+                .key(key)
+                .on_show(move |size| Message::Workspace(shown(size)))
+                .on_resize(move |size| Message::Workspace(resized(size)))
+                .into()
+        }
+        None => placed,
+    };
+    iced::widget::sensor(placed)
+        .key(key)
+        .on_show(|_| Message::DialogShown)
+        .into()
+}

@@ -1,0 +1,254 @@
+//! Pattern steps: mirror, linear, and circular copies of earlier steps.
+
+use super::sketch::SketchPlane;
+use crate::body::BodyId;
+use crate::topo::name::TopoRef;
+use nalgebra::Vector3;
+use serde::{Deserialize, Serialize};
+use std::hash::{Hash, Hasher};
+use uuid::Uuid;
+
+/// A world coordinate axis through the origin.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum WorldAxis {
+    X,
+    Y,
+    Z,
+}
+
+impl WorldAxis {
+    #[must_use]
+    pub fn direction(self) -> Vector3<f64> {
+        match self {
+            Self::X => Vector3::x(),
+            Self::Y => Vector3::y(),
+            Self::Z => Vector3::z(),
+        }
+    }
+}
+
+/// An axis resolved against the model walked so far.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum AxisRef {
+    World(WorldAxis),
+    /// Normal of a datum plane step, through its origin.
+    Datum(Uuid),
+    SketchLine {
+        sketch: Uuid,
+        entity: Uuid,
+    },
+    /// A straight edge, or the axis of a circular one.
+    Edge(Box<TopoRef>),
+    /// The outward normal of a flat face through its center, or the axis of a
+    /// cylindrical or conical face.
+    Face(Box<TopoRef>),
+}
+
+/// An axis a step turns about or moves along.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Axis {
+    pub reference: AxisRef,
+    /// Runs the axis the other way.
+    pub flip: bool,
+}
+
+impl Axis {
+    #[must_use]
+    pub const fn world(axis: WorldAxis) -> Self {
+        Self {
+            reference: AxisRef::World(axis),
+            flip: false,
+        }
+    }
+}
+
+/// What a pattern copies.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum PatternSource {
+    /// The material these steps added and removed.
+    Features(Vec<Uuid>),
+    /// Whole bodies, whose copies stay bodies of their own when `new_body`
+    /// and are fused into the model otherwise.
+    Bodies { bodies: Vec<BodyId>, new_body: bool },
+}
+
+impl Default for PatternSource {
+    fn default() -> Self {
+        Self::Features(Vec::new())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum Pattern {
+    Mirror {
+        source: PatternSource,
+        plane: SketchPlane,
+    },
+    Linear {
+        source: PatternSource,
+        direction: Axis,
+        count: u32,
+        spacing: f64,
+    },
+    Circular {
+        source: PatternSource,
+        axis: Axis,
+        count: u32,
+        /// Total sweep in radians, divided evenly over `count` instances, the last on its end below a full turn.
+        angle: f64,
+    },
+}
+
+impl Eq for Pattern {}
+
+impl Hash for Pattern {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        match self {
+            Self::Mirror { source, plane } => {
+                0u8.hash(state);
+                source.hash(state);
+                plane.hash(state);
+            }
+            Self::Linear {
+                source,
+                direction,
+                count,
+                spacing,
+            } => {
+                1u8.hash(state);
+                source.hash(state);
+                direction.hash(state);
+                count.hash(state);
+                spacing.to_bits().hash(state);
+            }
+            Self::Circular {
+                source,
+                axis,
+                count,
+                angle,
+            } => {
+                2u8.hash(state);
+                source.hash(state);
+                axis.hash(state);
+                count.hash(state);
+                angle.to_bits().hash(state);
+            }
+        }
+    }
+}
+
+impl Default for Pattern {
+    fn default() -> Self {
+        Self::Mirror {
+            source: PatternSource::default(),
+            plane: SketchPlane::default(),
+        }
+    }
+}
+
+impl Pattern {
+    #[must_use]
+    pub const fn source(&self) -> &PatternSource {
+        match self {
+            Self::Mirror { source, .. }
+            | Self::Linear { source, .. }
+            | Self::Circular { source, .. } => source,
+        }
+    }
+
+    pub const fn source_mut(&mut self) -> &mut PatternSource {
+        match self {
+            Self::Mirror { source, .. }
+            | Self::Linear { source, .. }
+            | Self::Circular { source, .. } => source,
+        }
+    }
+
+    /// The steps whose features the pattern copies.
+    #[must_use]
+    pub fn source_steps(&self) -> &[Uuid] {
+        match self.source() {
+            PatternSource::Features(steps) => steps,
+            PatternSource::Bodies { .. } => &[],
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum PatternChange {
+    Set(Pattern),
+}
+
+impl crate::operation::Operation for Pattern {
+    type Change = PatternChange;
+
+    fn apply_change(&mut self, change: PatternChange) {
+        match change {
+            PatternChange::Set(p) => *self = p,
+        }
+    }
+
+    fn changes_to(&self, target: &Self) -> Vec<PatternChange> {
+        if self == target {
+            vec![]
+        } else {
+            vec![PatternChange::Set(target.clone())]
+        }
+    }
+}
+
+impl PatternChange {
+    #[must_use]
+    pub const fn undo_name(&self) -> &'static str {
+        match self {
+            Self::Set(_) => "Set pattern",
+        }
+    }
+}
+
+/// Spreads `count` copies of a feature to the body's far margin, within the plane of `normal`.
+#[must_use]
+pub fn fitted_linear(
+    body: ([f64; 3], [f64; 3]),
+    feature: ([f64; 3], [f64; 3]),
+    normal: Option<[f64; 3]>,
+    count: u32,
+) -> (Axis, f64) {
+    let (body_min, body_max) = body;
+    let (feature_min, feature_max) = feature;
+    let gaps = f64::from(count.max(2) - 1);
+    let depth_axis = normal.and_then(|n| (0..3).max_by(|a, b| n[*a].abs().total_cmp(&n[*b].abs())));
+    let (usable, axis, sign, size) = (0..3)
+        .filter(|axis| Some(*axis) != depth_axis)
+        .flat_map(|axis| {
+            let ahead = body_max[axis] - feature_max[axis];
+            let behind = feature_min[axis] - body_min[axis];
+            let size = feature_max[axis] - feature_min[axis];
+            [
+                (ahead - behind, axis, 1.0, size),
+                (behind - ahead, axis, -1.0, size),
+            ]
+        })
+        .fold((f64::NEG_INFINITY, 0, 1.0, 0.0), |best, candidate| {
+            if candidate.0 > best.0 + 1e-9 {
+                candidate
+            } else {
+                best
+            }
+        });
+    let spacing = (usable / gaps).max(size * 1.5).max(1e-3);
+    // Whole millimetres, with slack for bounding boxes padded by tolerance.
+    let spacing = if spacing >= 1.0 {
+        (spacing + 1e-3).floor()
+    } else {
+        spacing
+    };
+    let world = [WorldAxis::X, WorldAxis::Y, WorldAxis::Z][axis];
+    (
+        Axis {
+            reference: AxisRef::World(world),
+            flip: sign < 0.0,
+        },
+        spacing,
+    )
+}

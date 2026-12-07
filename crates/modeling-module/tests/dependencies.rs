@@ -1,0 +1,220 @@
+use modeling_module::operation::extrude::{Extrude, ExtrudeMode};
+use modeling_module::operation::fillet::{Fillet, FilletTarget};
+use modeling_module::operation::hole::Hole;
+use modeling_module::operation::pattern::{Axis, Pattern, PatternSource, WorldAxis};
+use modeling_module::operation::sketch::Sketch;
+use modeling_module::operation::ModelingOperation;
+use modeling_module::persistent_data::{Create, ModelingTransaction, PersistentData};
+use modeling_module::topo::name::{
+    Fingerprint, GeometryKey, NameTag, RefSelector, SubshapeKind, TopoName, TopoRef,
+};
+use module::DataSection;
+use uuid::Uuid;
+
+mod common;
+
+fn add(pd: &mut PersistentData, id: Uuid, operation: ModelingOperation) {
+    pd.apply(ModelingTransaction::Create(Create {
+        id,
+        before: None,
+        name: String::new(),
+        operation,
+        part_number: None,
+    }));
+}
+
+#[test]
+fn dependents_follow_references_through_later_steps() {
+    let (sketch, other, extrude, fillet) = (
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+    );
+    let mut pd = PersistentData::default();
+    add(
+        &mut pd,
+        sketch,
+        ModelingOperation::Sketch(Sketch::default()),
+    );
+    add(&mut pd, other, ModelingOperation::Sketch(Sketch::default()));
+    add(
+        &mut pd,
+        extrude,
+        ModelingOperation::Extrude(Extrude {
+            sketch_id: sketch,
+            ..Extrude::default()
+        }),
+    );
+    let edge = TopoRef {
+        name: TopoName {
+            step: extrude,
+            kind: SubshapeKind::Edge,
+            tag: NameTag::EdgeBetween { index: 0 },
+            parents: vec![],
+        },
+        selector: RefSelector::Single,
+        fingerprint: Fingerprint {
+            centroid: [0.0; 3],
+            size: 1.0,
+            geometry: GeometryKey::Unknown,
+        },
+        adjacency: vec![],
+    };
+    add(
+        &mut pd,
+        fillet,
+        ModelingOperation::Fillet(Fillet {
+            target: FilletTarget::Edges(vec![edge]),
+            ..Fillet::default()
+        }),
+    );
+
+    assert_eq!(pd.dependents(sketch), vec![extrude, fillet]);
+    assert!(pd.dependents(other).is_empty());
+}
+
+#[test]
+fn features_acting_on_the_body_depend_on_the_step_that_created_it() {
+    let (sketch, base, joined, cut, fillet) = (
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+    );
+    let mut pd = PersistentData::default();
+    add(
+        &mut pd,
+        sketch,
+        ModelingOperation::Sketch(Sketch::default()),
+    );
+    let extrude = |mode| {
+        ModelingOperation::Extrude(Extrude {
+            sketch_id: sketch,
+            picked_mode: Some(mode),
+            ..Extrude::default()
+        })
+    };
+    add(&mut pd, base, extrude(ExtrudeMode::Add));
+    add(&mut pd, joined, extrude(ExtrudeMode::Add));
+    add(&mut pd, cut, extrude(ExtrudeMode::Subtract));
+    add(
+        &mut pd,
+        fillet,
+        ModelingOperation::Fillet(Fillet {
+            target: FilletTarget::WholeBody,
+            ..Fillet::default()
+        }),
+    );
+
+    assert_eq!(pd.dependents(base), vec![cut, fillet]);
+    assert!(pd.dependents(joined).is_empty());
+}
+
+fn extrude(sketch_id: Uuid, mode: ExtrudeMode) -> ModelingOperation {
+    ModelingOperation::Extrude(Extrude {
+        sketch_id,
+        picked_mode: Some(mode),
+        ..Extrude::default()
+    })
+}
+
+#[test]
+fn a_feature_after_a_second_body_can_move_above_it() {
+    let (sketch, hole) = (Uuid::new_v4(), Uuid::new_v4());
+    let mut pd = PersistentData::default();
+    add(
+        &mut pd,
+        sketch,
+        ModelingOperation::Sketch(Sketch::default()),
+    );
+    add(&mut pd, Uuid::new_v4(), extrude(sketch, ExtrudeMode::Add));
+    add(
+        &mut pd,
+        Uuid::new_v4(),
+        extrude(sketch, ExtrudeMode::NewBody),
+    );
+    add(&mut pd, hole, ModelingOperation::Hole(Hole::default()));
+
+    assert_eq!(pd.order_blocker(3, 2), None);
+}
+
+#[test]
+fn a_pattern_of_added_material_counts_as_another_body() {
+    let (sketch, base, pattern) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+    let mut pd = PersistentData::default();
+    add(
+        &mut pd,
+        sketch,
+        ModelingOperation::Sketch(Sketch::default()),
+    );
+    add(&mut pd, base, extrude(sketch, ExtrudeMode::Add));
+    add(
+        &mut pd,
+        pattern,
+        ModelingOperation::Pattern(Pattern::Linear {
+            source: PatternSource::Features(vec![base]),
+            direction: Axis::world(WorldAxis::X),
+            count: 2,
+            spacing: 2.0,
+        }),
+    );
+    add(
+        &mut pd,
+        Uuid::new_v4(),
+        ModelingOperation::Hole(Hole::default()),
+    );
+
+    assert_eq!(pd.dependents(base), vec![pattern]);
+}
+
+#[test]
+fn neighbor_names_of_a_pick_are_no_dependency() {
+    let (sketch, other, extrude, fillet) = (
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+    );
+    let mut pd = PersistentData::default();
+    add(
+        &mut pd,
+        sketch,
+        ModelingOperation::Sketch(Sketch::default()),
+    );
+    add(&mut pd, other, ModelingOperation::Sketch(Sketch::default()));
+    add(
+        &mut pd,
+        extrude,
+        ModelingOperation::Extrude(Extrude {
+            sketch_id: sketch,
+            ..Extrude::default()
+        }),
+    );
+    let name = |step| TopoName {
+        step,
+        kind: SubshapeKind::Edge,
+        tag: NameTag::EdgeBetween { index: 0 },
+        parents: vec![],
+    };
+    let edge = TopoRef {
+        name: name(extrude),
+        selector: RefSelector::Single,
+        fingerprint: Fingerprint {
+            centroid: [0.0; 3],
+            size: 1.0,
+            geometry: GeometryKey::Unknown,
+        },
+        adjacency: vec![name(other)],
+    };
+    add(
+        &mut pd,
+        fillet,
+        ModelingOperation::Fillet(Fillet {
+            target: FilletTarget::Edges(vec![edge]),
+            ..Fillet::default()
+        }),
+    );
+    assert!(pd.dependents(other).is_empty());
+}

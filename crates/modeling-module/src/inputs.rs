@@ -1,0 +1,76 @@
+//! What a walk reads from the rest of its project.
+
+use crate::persistent_data::Step;
+use serde::{Deserialize, Serialize};
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::sync::Arc;
+use uuid::Uuid;
+
+/// A step with the values one walk resolved for it and for the steps it
+/// applied before it, the same in every walk and every instance of the same
+/// build that resolves the same values.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct WalkedStep {
+    pub step: Uuid,
+    /// The hash of the resolved operation and expressions of this step and
+    /// of the steps applied before it.
+    pub values: u64,
+}
+
+impl WalkedStep {
+    /// `step` applied after the steps whose last `values` are `before`, 0 when none.
+    pub(crate) fn after(before: u64, step: &Step) -> Self {
+        let mut hasher = DefaultHasher::new();
+        before.hash(&mut hasher);
+        step.operation.hash(&mut hasher);
+        step.expressions.hash(&mut hasher);
+        Self {
+            step: step.id,
+            values: hasher.finish(),
+        }
+    }
+}
+
+/// Why a walk leaves a step out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, thiserror::Error)]
+pub enum Halt {
+    #[error(
+        "Building this step took too long, so it was stopped. It builds again once it or a step before it changes."
+    )]
+    Stopped,
+    #[error("This step crashed the modeling kernel, so it was stopped. It builds again once it or a step before it changes.")]
+    Crashed,
+}
+
+/// Reads the files attached to the project and the time.
+pub trait ProjectInputs {
+    /// The bytes of a file attached to the project, `None` when the project lacks them.
+    fn attachment(&self, _id: project::AttachmentId) -> Option<Arc<project::Attachment>> {
+        None
+    }
+
+    /// The time now, which bounds how long the walk spends explaining a failed step.
+    fn now(&self) -> web_time::Instant {
+        web_time::Instant::now()
+    }
+
+    /// Notes that the walk starts building `step`, so a build that never ends can name it.
+    fn walking(&self, _step: WalkedStep) {}
+
+    /// Why the walk leaves `step` out, `None` to build it.
+    fn halted(&self, _step: WalkedStep) -> Option<Halt> {
+        None
+    }
+}
+
+/// [`ProjectInputs`] without a project, for building a model alone.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct NoProject;
+
+impl ProjectInputs for NoProject {}
+
+impl ProjectInputs for project::ProjectView {
+    fn attachment(&self, id: project::AttachmentId) -> Option<Arc<project::Attachment>> {
+        Self::attachment(self, id).cloned()
+    }
+}

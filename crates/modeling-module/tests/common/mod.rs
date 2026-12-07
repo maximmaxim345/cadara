@@ -1,0 +1,230 @@
+//! Steps and sketched unit cubes shared by the tests.
+#![allow(dead_code)]
+
+use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
+use modeling_module::operation::pattern::{Axis, AxisRef};
+use modeling_module::operation::revolve::Revolve;
+use modeling_module::operation::sketch::{
+    Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
+};
+use modeling_module::operation::ModelingOperation;
+use modeling_module::persistent_data::{BuiltModel, Create, ModelingTransaction, PersistentData};
+use modeling_module::topo::name::{NameTag, TopoName};
+use module::DataSection;
+use occara::shape::Shape;
+use std::collections::HashMap;
+use uuid::Uuid;
+
+pub mod twin_cases;
+
+/// The part data of a saved project log.
+pub fn saved_part(log: &[u8]) -> PersistentData {
+    let mut reg = project::ModuleRegistry::new();
+    reg.register::<modeling_module::ModelingModule>();
+    let project = project::Project::from_bytes(log, &reg).expect("the test file loads");
+    let view = project.create_view(&reg).expect("the test file replays");
+    let data = view
+        .open_data_by_type::<modeling_module::ModelingModule>()
+        .next()
+        .expect("the test file holds a part");
+    data.persistent.clone()
+}
+
+/// The part data of document `name` in a saved project log, as it was after the change at Lamport time `as_of`.
+pub fn saved_part_at(log: &[u8], name: &str, as_of: u64) -> PersistentData {
+    let mut reg = project::ModuleRegistry::new();
+    reg.register::<modeling_module::ModelingModule>();
+    let project = project::Project::from_bytes(log, &reg).expect("the test file loads");
+    let view = project
+        .create_view_at(&reg, project::BranchId::default(), as_of)
+        .expect("the test file replays");
+    let document = view
+        .documents()
+        .find(|d| d.name() == name)
+        .expect("the test file holds the document");
+    let data = document
+        .open_data_by_type::<modeling_module::ModelingModule>()
+        .next()
+        .expect("the document holds a part");
+    data.persistent.clone()
+}
+
+pub fn add(pd: &mut PersistentData, id: u128, operation: ModelingOperation) {
+    pd.apply(ModelingTransaction::Create(Create {
+        id: Uuid::from_u128(id),
+        before: None,
+        name: format!("Step {id}"),
+        operation,
+        part_number: None,
+    }));
+}
+
+pub fn square_sketch(x0: f64, id_base: u128) -> Sketch {
+    rect_sketch(
+        SketchPlane::World(Plane::XY),
+        id_base,
+        (x0, 0.0),
+        (x0 + 1.0, 1.0),
+    )
+}
+
+/// An axis-aligned rectangle from `min` to `max` on `plane`, point ids from
+/// `id_base`, line ids from `id_base + 10`, counterclockwise from `min`.
+pub fn rect_sketch(plane: SketchPlane, id_base: u128, min: (f64, f64), max: (f64, f64)) -> Sketch {
+    let corners = [min, (max.0, min.1), max, (min.0, max.1)];
+    Sketch {
+        plane,
+        points: corners
+            .iter()
+            .enumerate()
+            .map(|(i, (x, y))| {
+                (
+                    Uuid::from_u128(id_base + i as u128),
+                    SketchPoint {
+                        pos: Point2D::new(*x, *y),
+                        fixed: false,
+                    },
+                )
+            })
+            .collect(),
+        entities: (0..4u128)
+            .map(|i| {
+                (
+                    Uuid::from_u128(id_base + 10 + i),
+                    SketchEntity::Line {
+                        start: Uuid::from_u128(id_base + i),
+                        end: Uuid::from_u128(id_base + (i + 1) % 4),
+                    },
+                )
+            })
+            .collect(),
+        constraints: vec![],
+        construction: vec![],
+        dimension_labels: vec![],
+        automatic: vec![],
+        driven: vec![],
+        patterns: vec![],
+        polygons: vec![],
+        fillets: vec![],
+    }
+}
+
+/// A unit cube with its corner at (`x0`, 0, 0), built from steps `base` and `base + 1`.
+pub fn cube(pd: &mut PersistentData, x0: f64, base: u128) {
+    add(
+        pd,
+        base,
+        ModelingOperation::Sketch(square_sketch(x0, base * 100)),
+    );
+    add(
+        pd,
+        base + 1,
+        ModelingOperation::Extrude(Extrude {
+            sketch_id: Uuid::from_u128(base),
+            extent: ExtrudeExtent::Blind { depth: 1.0 },
+            picked_mode: Some(ExtrudeMode::Add),
+            regions: RegionSelection::All,
+            faces: Vec::new(),
+            faces_oriented: true,
+        }),
+    );
+}
+
+/// A bottle revolved from its half section on XZ about the Z axis, 80 tall, its bottom on XY,
+/// whose bottom lies on a plane with a left-handed axis.
+pub fn bottle(sketch_id: u128, revolve_id: u128) -> PersistentData {
+    let corners = [
+        (0.0, 0.0),
+        (20.0, 0.0),
+        (20.0, 50.0),
+        (8.0, 65.0),
+        (8.0, 80.0),
+        (0.0, 80.0),
+    ];
+    let count = corners.len() as u128;
+    let point = |i: u128| Uuid::from_u128(100 + i % count);
+    let sketch = Sketch {
+        plane: SketchPlane::World(Plane::XZ),
+        points: (0..count)
+            .map(|i| {
+                let (x, y) = corners[i as usize];
+                (
+                    point(i),
+                    SketchPoint {
+                        pos: Point2D::new(x, y),
+                        fixed: false,
+                    },
+                )
+            })
+            .collect(),
+        entities: (0..count)
+            .map(|i| {
+                (
+                    Uuid::from_u128(200 + i),
+                    SketchEntity::Line {
+                        start: point(i),
+                        end: point(i + 1),
+                    },
+                )
+            })
+            .collect(),
+        ..Sketch::default()
+    };
+    let mut pd = PersistentData::default();
+    add(&mut pd, sketch_id, ModelingOperation::Sketch(sketch));
+    add(
+        &mut pd,
+        revolve_id,
+        ModelingOperation::Revolve(Revolve {
+            sketch_id: Uuid::from_u128(sketch_id),
+            axis: Some(Axis {
+                reference: AxisRef::SketchLine {
+                    sketch: Uuid::from_u128(sketch_id),
+                    entity: Uuid::from_u128(200 + count - 1),
+                },
+                flip: false,
+            }),
+            angle: std::f64::consts::TAU,
+            mode: ExtrudeMode::Add,
+            regions: RegionSelection::All,
+        }),
+    );
+    pd
+}
+
+/// Asserts that no two names numbered among equal parents, also as a parent
+/// of another name, untwin alike, so a name a build gave before twins had
+/// names of their own still names one subshape.
+pub fn assert_numbered_apart(built: &BuiltModel) {
+    fn visit<'a>(name: &'a TopoName, seen: &mut HashMap<TopoName, &'a TopoName>) {
+        if matches!(
+            name.tag,
+            NameTag::EdgeBetween { .. }
+                | NameTag::VertexOf { .. }
+                | NameTag::FaceAmong { .. }
+                | NameTag::FaceExtrudeSide { .. }
+                | NameTag::FaceExtrudeCapEdge { .. }
+                | NameTag::FaceExtrudeSpineEdge { .. }
+        ) {
+            if let Some(other) = seen.insert(name.untwined(), name) {
+                assert_eq!(other, name, "two names untwin alike");
+            }
+        }
+        for parent in &name.parents {
+            visit(parent, seen);
+        }
+    }
+    let mut seen = HashMap::new();
+    let subshapes: Vec<Shape> = built
+        .shape
+        .faces()
+        .map(|f| Shape::from_face(&f))
+        .chain(built.shape.edges().map(|e| Shape::from_edge(&e)))
+        .chain(built.shape.vertices().map(|v| Shape::from_vertex(&v)))
+        .collect();
+    for sub in &subshapes {
+        if let Some(name) = built.names.name_of(sub) {
+            visit(name, &mut seen);
+        }
+    }
+}

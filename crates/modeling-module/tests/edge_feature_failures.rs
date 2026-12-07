@@ -1,0 +1,512 @@
+use modeling_module::inputs::ProjectInputs;
+use modeling_module::operation::chamfer::{Chamfer, ChamferTarget};
+use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
+use modeling_module::operation::fillet::{Fillet, FilletTarget};
+use modeling_module::operation::sketch::{
+    Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
+};
+use modeling_module::operation::ModelingOperation;
+use modeling_module::persistent_data::PersistentData;
+use modeling_module::session_data::Rollback;
+use modeling_module::step_error::{
+    ChamferError, Corner, FilletError, Length, PickedEdge, WalkError,
+};
+use modeling_module::topo::name::TopoRef;
+use occara::shape::{CurveType, Shape};
+use std::cell::Cell;
+use uuid::Uuid;
+use web_time::{Duration, Instant};
+
+mod common;
+use common::{add, rect_sketch, saved_part, saved_part_at};
+
+const PROBE: u128 = 900;
+
+fn circle_sketch(center: (f64, f64), radius: f64, id_base: u128) -> Sketch {
+    Sketch {
+        plane: SketchPlane::World(Plane::XY),
+        points: vec![(
+            Uuid::from_u128(id_base),
+            SketchPoint {
+                pos: Point2D::new(center.0, center.1),
+                fixed: false,
+            },
+        )],
+        entities: vec![(
+            Uuid::from_u128(id_base + 1),
+            SketchEntity::Circle {
+                center: Uuid::from_u128(id_base),
+                radius,
+            },
+        )],
+        ..Sketch::default()
+    }
+}
+
+fn extrude(pd: &mut PersistentData, id: u128, sketch: u128, depth: f64) {
+    add(
+        pd,
+        id,
+        ModelingOperation::Extrude(Extrude {
+            sketch_id: Uuid::from_u128(sketch),
+            extent: ExtrudeExtent::Blind { depth },
+            picked_mode: Some(ExtrudeMode::Add),
+            regions: RegionSelection::All,
+            faces: Vec::new(),
+            faces_oriented: true,
+        }),
+    );
+}
+
+/// A 2 x 2 x 2 box standing on the XY plane.
+fn cube() -> PersistentData {
+    let mut pd = PersistentData::default();
+    add(
+        &mut pd,
+        1,
+        ModelingOperation::Sketch(rect_sketch(
+            SketchPlane::World(Plane::XY),
+            100,
+            (0.0, 0.0),
+            (2.0, 2.0),
+        )),
+    );
+    extrude(&mut pd, 2, 1, 2.0);
+    pd
+}
+
+/// References to the edges of the built model that `pick` takes, in model order.
+fn edges_where(pd: &PersistentData, pick: impl Fn(&occara::shape::Edge) -> bool) -> Vec<TopoRef> {
+    let built = pd.build();
+    built
+        .shape
+        .edges()
+        .filter(|e| pick(e))
+        .map(|e| {
+            built
+                .names
+                .reference(&Shape::from_edge(&e), &built.shape)
+                .expect("the edge is named")
+        })
+        .collect()
+}
+
+fn edge_at(pd: &PersistentData, at: [f64; 3]) -> TopoRef {
+    edges_where(pd, |e| {
+        e.centroid().is_some_and(|c| {
+            (c.x() - at[0]).abs() + (c.y() - at[1]).abs() + (c.z() - at[2]).abs() < 0.05
+        })
+    })
+    .pop()
+    .expect("an edge sits there")
+}
+
+/// A clock that stands still, so the trial builds explaining a failure never run out of time.
+struct Stopped(Instant);
+
+impl ProjectInputs for Stopped {
+    fn now(&self) -> Instant {
+        self.0
+    }
+}
+
+fn probe_errors(mut pd: PersistentData, operation: ModelingOperation) -> Vec<WalkError> {
+    add(&mut pd, PROBE, operation);
+    pd.build_with(&Stopped(Instant::now()))
+        .errors
+        .into_iter()
+        .filter(|e| e.step == Uuid::from_u128(PROBE))
+        .map(|e| e.error)
+        .collect()
+}
+
+fn fillet(edges: Vec<TopoRef>, radius: f64) -> ModelingOperation {
+    ModelingOperation::Fillet(Fillet {
+        radius,
+        target: FilletTarget::Edges(edges),
+    })
+}
+
+fn chamfer(edges: Vec<TopoRef>, distance: f64) -> ModelingOperation {
+    ModelingOperation::Chamfer(Chamfer {
+        distance,
+        target: ChamferTarget::Edges(edges),
+    })
+}
+
+#[test]
+fn a_fillet_wider_than_the_faces_names_the_edge_and_a_radius_that_builds() {
+    let pd = cube();
+    let edges = vec![edge_at(&pd, [1.0, 0.0, 2.0]), edge_at(&pd, [1.0, 2.0, 0.0])];
+    let errors = probe_errors(pd.clone(), fillet(edges.clone(), 5.0));
+    let [WalkError::Fillet(FilletError::TooLarge { edge, builds })] = errors.as_slice() else {
+        panic!("{errors:?}");
+    };
+    assert_eq!(*edge, PickedEdge(Some(0)));
+    assert!(builds.to_mm() < 2.0, "{builds}");
+    assert_eq!(probe_errors(pd, fillet(edges, builds.to_mm())), []);
+}
+
+/// A 60 degree wedge, 1 mm thick at its back, standing 2 mm tall.
+fn wedge() -> PersistentData {
+    let tip = 3f64.sqrt() / 2.0;
+    let corners = [(0.0, 0.0), (tip, 0.5), (0.0, 1.0)];
+    let mut pd = PersistentData::default();
+    add(
+        &mut pd,
+        1,
+        ModelingOperation::Sketch(Sketch {
+            plane: SketchPlane::World(Plane::XY),
+            points: corners
+                .iter()
+                .enumerate()
+                .map(|(i, (x, y))| {
+                    (
+                        Uuid::from_u128(10 + i as u128),
+                        SketchPoint {
+                            pos: Point2D::new(*x, *y),
+                            fixed: false,
+                        },
+                    )
+                })
+                .collect(),
+            entities: (0..3u128)
+                .map(|i| {
+                    (
+                        Uuid::from_u128(20 + i),
+                        SketchEntity::Line {
+                            start: Uuid::from_u128(10 + i),
+                            end: Uuid::from_u128(10 + (i + 1) % 3),
+                        },
+                    )
+                })
+                .collect(),
+            ..Sketch::default()
+        }),
+    );
+    extrude(&mut pd, 2, 1, 2.0);
+    pd
+}
+
+#[test]
+fn a_fillet_on_a_sharp_wedge_needs_more_room_than_its_radius() {
+    let pd = wedge();
+    let tip = edge_at(&pd, [3f64.sqrt() / 2.0, 0.5, 1.0]);
+    // The faces beside the tip are 1 mm wide, a 60 degree corner rounds back sqrt(3) times its radius.
+    let errors = probe_errors(pd.clone(), fillet(vec![tip.clone()], 0.8));
+    let [WalkError::Fillet(FilletError::TooLarge { edge, builds })] = errors.as_slice() else {
+        panic!("{errors:?}");
+    };
+    assert_eq!(*edge, PickedEdge(Some(0)));
+    assert!(builds.to_mm() < 0.8 && builds.to_mm() > 0.4, "{builds}");
+    assert_eq!(probe_errors(pd, fillet(vec![tip], builds.to_mm())), []);
+}
+
+/// A disc of radius 105 with a pillar of radius 7.5 standing out of its rim, both 51 tall.
+fn disc_with_pillar() -> PersistentData {
+    let mut pd = PersistentData::default();
+    add(
+        &mut pd,
+        1,
+        ModelingOperation::Sketch(circle_sketch((0.0, 0.0), 105.0, 100)),
+    );
+    extrude(&mut pd, 2, 1, 51.0);
+    add(
+        &mut pd,
+        3,
+        ModelingOperation::Sketch(circle_sketch((50.0, 97.5), 7.5, 200)),
+    );
+    extrude(&mut pd, 4, 3, 51.0);
+    pd
+}
+
+/// The top arc of the pillar, which ends at corners where the disc's rim and a hollow edge meet it.
+fn pillar_top(pd: &PersistentData) -> TopoRef {
+    edges_where(pd, |e| {
+        e.circle_radius().is_some_and(|r| (r - 7.5).abs() < 1e-6)
+            && e.centroid().is_some_and(|c| (c.z() - 51.0).abs() < 1e-6)
+    })
+    .pop()
+    .expect("the pillar has a top arc")
+}
+
+/// The edges where the pillar meets the disc, which run up to the corners of its top arc.
+fn pillar_corners(pd: &PersistentData) -> Vec<TopoRef> {
+    edges_where(pd, |e| {
+        e.curve_type()
+            .is_some_and(|c| matches!(c, CurveType::Line { .. }))
+            && e.centroid()
+                .is_some_and(|c| ((c.x() - 50.0).hypot(c.y() - 97.5) - 7.5).abs() < 1e-6)
+    })
+}
+
+#[test]
+fn a_fillet_ending_at_a_corner_it_cannot_round_says_to_pick_the_edges_there() {
+    let pd = disc_with_pillar();
+    let errors = probe_errors(pd.clone(), fillet(vec![pillar_top(&pd)], 1.0));
+    assert_eq!(
+        errors,
+        [WalkError::Fillet(FilletError::Corner(Corner {
+            edge: PickedEdge(Some(0)),
+            on_chain: false,
+        }))]
+    );
+    let mut edges = vec![pillar_top(&pd)];
+    edges.extend(pillar_corners(&pd));
+    assert_eq!(probe_errors(pd, fillet(edges, 1.0)), []);
+}
+
+#[test]
+fn a_chamfer_names_a_corner_only_when_picking_the_edges_there_builds() {
+    let pd = disc_with_pillar();
+    let top = pillar_top(&pd);
+    let errors = probe_errors(pd, chamfer(vec![top], 1.0));
+    assert_eq!(
+        errors,
+        [WalkError::Chamfer(ChamferError::Corner(Corner {
+            edge: PickedEdge(Some(0)),
+            on_chain: false,
+        }))]
+    );
+}
+
+#[test]
+fn a_fillet_the_kernel_refuses_from_the_picked_edge_starts_from_another_edge_of_its_chain() {
+    let pd = saved_part(include_bytes!("data/drybox-1.log"));
+    // The shorter of the two arcs around the lid's lower ledge, which the kernel fails to start from.
+    let arc = edges_where(&pd, |e| {
+        e.circle_radius().is_some_and(|r| (r - 103.8).abs() < 1e-6)
+            && e.length().is_some_and(|l| (l - 163.05).abs() < 0.01)
+    })
+    .pop()
+    .expect("the ledge has the short arc");
+    let mut pd = pd;
+    add(&mut pd, PROBE, fillet(vec![arc], 0.2));
+    let built = pd.build();
+    assert_eq!(built.errors, []);
+    let rounded = built
+        .shape
+        .faces()
+        .filter(|f| {
+            built
+                .names
+                .name_of(&Shape::from_face(f))
+                .is_some_and(|n| n.step == Uuid::from_u128(PROBE))
+        })
+        .count();
+    assert!(rounded > 0);
+}
+
+#[test]
+fn a_fillet_beside_a_sliver_face_names_its_width() {
+    let mut pd = cube();
+    add(
+        &mut pd,
+        3,
+        ModelingOperation::Sketch(rect_sketch(
+            SketchPlane::World(Plane::XY).with_offset(2.0),
+            300,
+            (0.0, 0.0),
+            (2.0, 1.95),
+        )),
+    );
+    extrude(&mut pd, 4, 3, 1.0);
+    let ledge = edge_at(&pd, [1.0, 2.0, 2.0]);
+    assert_eq!(
+        probe_errors(pd, fillet(vec![ledge], 0.5)),
+        [WalkError::Fillet(FilletError::NarrowFace {
+            edge: PickedEdge(Some(0)),
+            width: Length::mm(0.05),
+        })]
+    );
+}
+
+/// The size a too large fillet or chamfer names, `None` when it names none.
+fn advised(errors: &[WalkError]) -> Option<f64> {
+    match errors {
+        [WalkError::Fillet(
+            FilletError::TooLarge { builds, .. } | FilletError::Smaller { builds },
+        )
+        | WalkError::Chamfer(
+            ChamferError::TooLarge { builds, .. }
+            | ChamferError::Meets { builds, .. }
+            | ChamferError::Smaller { builds },
+        )] => Some(builds.to_mm()),
+        _ => None,
+    }
+}
+
+#[test]
+fn a_chamfer_too_large_for_the_dry_box_lid_names_a_distance_that_builds() {
+    let pd = saved_part(include_bytes!("data/drybox.log"));
+    let lid_edge = edge_at(&pd, [0.0, -14.5, 100.5]);
+    let errors = probe_errors(pd.clone(), chamfer(vec![lid_edge.clone()], 3.0));
+    assert!(
+        matches!(
+            errors.as_slice(),
+            [WalkError::Chamfer(ChamferError::TooLarge { .. })]
+        ),
+        "{errors:?}"
+    );
+    let distance = advised(&errors).expect("the error names a distance");
+    assert_eq!(probe_errors(pd, chamfer(vec![lid_edge], distance)), []);
+}
+
+#[test]
+fn a_fillet_whose_faces_leave_room_for_more_names_a_radius_that_builds_without_blaming_them() {
+    let pd = saved_part(include_bytes!("data/drybox-1.log"));
+    // The pillar's top arc runs on along the rim, where the wall below has an edge 0.5 mm down, yet a 0.85 mm fillet builds.
+    let arc = edge_at(&pd, [-50.5238, 101.1205, 51.0]);
+    let errors = probe_errors(pd.clone(), fillet(vec![arc.clone()], 2.0));
+    assert!(
+        matches!(
+            errors.as_slice(),
+            [WalkError::Fillet(FilletError::Smaller { .. })]
+        ),
+        "{errors:?}"
+    );
+    let radius = advised(&errors).expect("the error names a radius");
+    assert_eq!(probe_errors(pd, fillet(vec![arc], radius)), []);
+}
+
+/// A clock that runs an hour on each time it is read.
+struct HourPerRead(Cell<u32>, Instant);
+
+impl ProjectInputs for HourPerRead {
+    fn now(&self) -> Instant {
+        self.0.set(self.0.get() + 1);
+        self.1 + Duration::from_secs(3600 * u64::from(self.0.get()))
+    }
+}
+
+#[test]
+fn a_failed_fillet_out_of_time_for_trial_builds_says_only_that_it_failed() {
+    let mut pd = cube();
+    let edges = vec![edge_at(&pd, [1.0, 0.0, 2.0]), edge_at(&pd, [1.0, 2.0, 0.0])];
+    add(&mut pd, PROBE, fillet(edges, 5.0));
+    let errors: Vec<WalkError> = pd
+        .build_with(&HourPerRead(Cell::new(0), Instant::now()))
+        .errors
+        .into_iter()
+        .map(|e| e.error)
+        .collect();
+    assert_eq!(errors, [WalkError::Fillet(FilletError::Kernel)]);
+}
+
+/// A clock that jumps an hour on its second read and then stands still.
+struct JumpOnce(Cell<u32>, Instant);
+
+impl ProjectInputs for JumpOnce {
+    fn now(&self) -> Instant {
+        self.0.set(self.0.get() + 1);
+        if self.0.get() == 1 {
+            self.1
+        } else {
+            self.1 + Duration::from_secs(3600)
+        }
+    }
+}
+
+#[test]
+fn failing_fillets_share_one_diagnosis_time_per_walk() {
+    let mut pd = cube();
+    let edges = vec![edge_at(&pd, [1.0, 0.0, 2.0]), edge_at(&pd, [1.0, 2.0, 0.0])];
+    add(&mut pd, PROBE, fillet(edges.clone(), 5.0));
+    add(&mut pd, PROBE + 1, fillet(edges, 5.0));
+    let errors: Vec<WalkError> = pd
+        .build_with(&JumpOnce(Cell::new(0), Instant::now()))
+        .errors
+        .into_iter()
+        .map(|e| e.error)
+        .collect();
+    assert_eq!(
+        errors,
+        [
+            WalkError::Fillet(FilletError::Kernel),
+            WalkError::Fillet(FilletError::Kernel)
+        ]
+    );
+}
+
+/// The Enclosure of `bench-tester-d.log` with Fillet 3 on the cutout and the rib Extrude 5 after it.
+#[test]
+fn a_fillet_the_kernel_builds_broken_fails_and_later_adds_keep_the_model() {
+    let pd = saved_part_at(include_bytes!("data/bench-tester-d.log"), "Enclosure", 28);
+    let step = |name: &str| {
+        pd.steps()
+            .iter()
+            .find(|s| s.name == name)
+            .unwrap_or_else(|| panic!("the enclosure has {name}"))
+            .id
+    };
+    let built = pd.build_until(Rollback::After(step("Fillet 3")));
+    let error = built
+        .errors
+        .iter()
+        .find(|e| e.step == step("Fillet 3"))
+        .expect("the broken fillet fails");
+    assert!(
+        error.error.to_string().contains("or less"),
+        "it names a size that builds: {}",
+        error.error
+    );
+    let built = pd.build();
+    assert!(built.shape.is_valid());
+    assert_eq!(built.shape.solids().len(), 1, "{:?}", built.errors);
+    assert!(
+        built.errors.iter().all(|e| e.step == step("Fillet 3")),
+        "{:?}",
+        built.errors
+    );
+}
+
+/// A ring 10 mm high with a 0.6 mm wall, and its two top rims.
+fn thin_ring() -> (PersistentData, Vec<TopoRef>) {
+    let mut pd = PersistentData::default();
+    add(
+        &mut pd,
+        1,
+        ModelingOperation::Sketch(circle_sketch((0.0, 0.0), 10.0, 100)),
+    );
+    extrude(&mut pd, 2, 1, 10.0);
+    add(
+        &mut pd,
+        3,
+        ModelingOperation::Sketch(circle_sketch((0.0, 0.0), 9.4, 110)),
+    );
+    add(
+        &mut pd,
+        4,
+        ModelingOperation::Extrude(Extrude {
+            sketch_id: Uuid::from_u128(3),
+            extent: ExtrudeExtent::Blind { depth: 10.0 },
+            picked_mode: Some(ExtrudeMode::Subtract),
+            regions: RegionSelection::All,
+            faces: Vec::new(),
+            faces_oriented: true,
+        }),
+    );
+    let rims = edges_where(&pd, |e| {
+        e.circle_radius().is_some() && e.centroid().is_some_and(|c| (c.z() - 10.0).abs() < 1e-6)
+    });
+    (pd, rims)
+}
+
+#[test]
+fn a_chamfer_as_large_as_the_room_of_a_thin_wall_names_a_distance_that_builds() {
+    let (pd, rims) = thin_ring();
+    let errors = probe_errors(pd.clone(), chamfer(rims.clone(), 0.3));
+    let distance = advised(&errors).expect("the error names a distance");
+    assert_eq!(probe_errors(pd, chamfer(rims, distance)), []);
+}
+
+#[test]
+fn chamfers_meeting_across_a_thin_face_name_both_edges() {
+    let (pd, rims) = thin_ring();
+    let errors = probe_errors(pd, chamfer(rims, 0.3));
+    let [WalkError::Chamfer(ChamferError::Meets { edge, other, .. })] = errors.as_slice() else {
+        panic!("{errors:?}");
+    };
+    assert_eq!([edge.0, other.0].map(|p| p.is_some()), [true, true]);
+    assert_ne!(edge, other);
+}

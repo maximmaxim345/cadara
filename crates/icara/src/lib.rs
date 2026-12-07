@@ -1,0 +1,115 @@
+#![warn(clippy::nursery)]
+#![warn(clippy::pedantic)]
+#![allow(clippy::module_name_repetitions)]
+#![allow(clippy::cognitive_complexity)]
+
+//! Widget library and design language for the `CADara` user interface.
+//!
+//! The visual language follows `docs/mockups`: a light paper-gray canvas,
+//! floating panels with rounded corners and thin dark outlines, serif
+//! panel headings, and grouped pill-shaped tool buttons.
+
+pub mod button;
+pub mod card;
+pub mod card_row;
+pub mod density;
+pub mod dialog;
+pub mod dimension_line;
+pub mod drag_bar;
+mod ellipsized;
+pub mod explorer;
+pub mod field;
+pub mod finger_tap;
+mod first_input;
+pub mod floating;
+pub mod gallery;
+pub mod grab;
+pub mod hit_area;
+pub mod icon;
+pub mod inline_text;
+pub mod menu;
+mod note_line;
+pub mod overflow;
+pub mod panel;
+pub mod pointer;
+mod press_tip;
+pub mod scroll_lock;
+pub mod search;
+mod select_on_focus;
+pub mod selection_field;
+pub mod share_column;
+pub mod share_row;
+pub mod shield;
+pub mod side_scroll;
+pub mod status;
+pub mod suggestion_bar;
+pub mod swipe;
+pub mod system_keyboard;
+pub mod tab;
+pub mod tab_to;
+pub mod tap_area;
+pub mod theme;
+pub mod tile_grid;
+pub mod timeline;
+pub mod toolbar;
+pub mod tooltip;
+pub mod touch_hover;
+mod touch_tip;
+pub mod tree_row;
+pub mod value_box;
+
+pub use button::{
+    alert_pill_button, colored_segment_button, glyph_button, icon_button, icon_pill_button,
+    joined_pill, joined_value, labeled_button, link_button, menu_button, pill_button,
+    quiet_pill_button, segment_button, GlyphButton,
+};
+pub use card::{card, card_title, display_heading};
+pub use card_row::card_row;
+pub use dialog::{Dialog, DialogChip, SheetHeight};
+pub use dimension_line::dimension_line;
+pub use ellipsized::{ellipsized, ellipsized_middle, text_width};
+pub use explorer::{empty_state, empty_state_with, file_row, thumbnail, FileRow, Landing, RowLead};
+pub use field::{checkbox, prompt_line, value_field};
+pub use finger_tap::finger_tap;
+pub use first_input::short_end;
+pub use floating::{
+    floating_button, floating_ink_button, floating_menu_button, panel_button, PanelButton,
+};
+pub use gallery::{all_tools_button, tool_gallery};
+pub use grab::{grab, under_grabs};
+pub use hit_area::hit_area;
+pub use icon::{eye_toggle, icon, icon_mark, icon_toggle, inline_icon, Icon};
+pub use inline_text::{commit_outside, inline_text, inline_text_hint, press_outside};
+pub use menu::{bounded_context_menu, context_menu, menu_item, menu_separator, MenuItem};
+pub use overflow::{anchored, overflow};
+pub use panel::{
+    alert_caption, caption, collapsible_panel, dialog_footer, error_banner, folded_panel, hairline,
+    heading, panel,
+};
+pub use scroll_lock::scroll_lock;
+pub use search::{breadcrumb, results_dropdown, search_field, SearchField, SearchResult};
+pub use select_on_focus::select_on_focus;
+pub use selection_field::{selection_field, SelectionField};
+pub use share_column::share_column;
+pub use shield::shield;
+pub use status::{status_block, StatusLine};
+pub use suggestion_bar::{suggestion_bar, SuggestionBar};
+pub use swipe::{swipe, swipe_left};
+pub use system_keyboard::system_keyboard;
+pub use tab::{document_tab, tab, tab_strip, DocumentTab};
+pub use tab_to::tab_to;
+pub use tap_area::{tap_area, TapArea};
+pub use theme::theme;
+pub use timeline::{timeline, RailMark};
+pub use toolbar::{
+    captioned_group, scrolling_toolbar, tool_strip, toolbar_band, toolbar_group, Dropdown, Fit,
+    Tool, ToolGroup, TOOL_STRIP_HEIGHT,
+};
+pub use tooltip::{accent_icon_tip, icon_tip, side_tooltip, tip, tooltip};
+pub use touch_hover::touch_hover;
+pub(crate) use tree_row::{error_badge, warning_badge};
+pub use tree_row::{tree_row, NameCell, RowIcon, RowState, TreeRow};
+pub use value_box::{
+    value_box, value_box_editor, value_box_editor_width, value_box_width, VALUE_BOX_HEIGHT,
+    VALUE_BOX_WIDTH,
+};

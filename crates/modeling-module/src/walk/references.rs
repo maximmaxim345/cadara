@@ -1,0 +1,287 @@
+use super::{kernel_direction, kernel_point, point3, WalkState};
+use crate::operation::extrude::RegionSelection;
+use crate::operation::pattern::{Axis, AxisRef};
+use crate::operation::sketch::{PlaneFrame, ResolvedFrame, Sketch, SketchPlane, SketchRegion};
+use crate::operation::sketch_pattern::PatternRegion;
+use crate::profile::{build_profile, Profile, RegionRef};
+use crate::snap::FaceNormal;
+use crate::step_error::{AxisError, PlaneError, ProfileError, WalkError};
+use crate::topo::name::{RegionKey, TopoRef};
+use crate::topo::registry::NameRegistry;
+use nalgebra::{Point3, Vector3};
+use occara::geom;
+use occara::shape::Shape;
+use uuid::Uuid;
+
+impl WalkState<'_> {
+    /// Resolves a sketch plane against the model walked so far.
+    pub(super) fn resolve_sketch_plane(
+        &self,
+        plane: &SketchPlane,
+    ) -> Result<ResolvedFrame, PlaneError> {
+        match plane {
+            SketchPlane::World(p) => Ok(ResolvedFrame::world(*p)),
+            SketchPlane::Offset { base, distance } => {
+                Ok(self.resolve_sketch_plane(base)?.offset(*distance))
+            }
+            SketchPlane::Datum(id) => self
+                .datum_frames
+                .get(id)
+                .cloned()
+                .ok_or(PlaneError::MissingDatum),
+            SketchPlane::Face {
+                reference,
+                frame_hint,
+            } => face_frame(&self.names, reference, frame_hint).ok_or(PlaneError::MissingFace),
+        }
+    }
+
+    /// Fails `step` whose `axis` gave `error`, naming the sketch holding the axis line when that sketch failed.
+    pub(super) fn fail_axis(
+        &mut self,
+        step: Uuid,
+        axis: &Axis,
+        error: AxisError,
+        wrap: impl FnOnce(AxisError) -> WalkError,
+    ) {
+        match axis.reference {
+            AxisRef::SketchLine { sketch, .. }
+                if error == AxisError::MissingSketch
+                    && self.errors.iter().any(|e| e.step == sketch) =>
+            {
+                self.fail_without(step, sketch, ProfileError::Axis(error));
+            }
+            _ => self.fail(step, wrap(error)),
+        }
+    }
+
+    /// Resolves an [`Axis`] against the model walked so far.
+    pub(super) fn resolve_axis(&self, axis: &Axis) -> Result<geom::Axis, AxisError> {
+        let sketch_line = |sketch: &Uuid, entity: &Uuid| {
+            let output = self
+                .sketch_outputs
+                .get(sketch)
+                .ok_or(AxisError::MissingSketch)?;
+            let (a, b) = output
+                .lines
+                .get(entity)
+                .copied()
+                .ok_or(AxisError::MissingLine)?;
+            Ok((point3(&output.frame.lift(a)), point3(&output.frame.lift(b))))
+        };
+        let (origin, direction) = axis_line(
+            &axis.reference,
+            &self.names,
+            |id| self.datum_frames.get(id).cloned(),
+            sketch_line,
+        )?;
+        let direction = if axis.flip { -direction } else { direction };
+        Ok(geom::Axis::new(
+            &kernel_point(&origin),
+            &kernel_direction(&direction).map_err(|_| AxisError::DegenerateLine)?,
+        ))
+    }
+}
+
+/// A point on the line `reference` names and the line's direction.
+///
+/// # Errors
+/// Returns [`AxisError`] when the referenced geometry is gone or gives no line.
+pub fn axis_line(
+    reference: &AxisRef,
+    names: &NameRegistry,
+    datum: impl Fn(&Uuid) -> Option<ResolvedFrame>,
+    sketch_line: impl Fn(&Uuid, &Uuid) -> Result<(Point3<f64>, Point3<f64>), AxisError>,
+) -> Result<(Point3<f64>, Vector3<f64>), AxisError> {
+    match reference {
+        AxisRef::World(axis) => Ok((Point3::origin(), axis.direction())),
+        AxisRef::Datum(id) => {
+            let frame = datum(id).ok_or(AxisError::MissingDatum)?;
+            Ok((frame.origin, frame.normal))
+        }
+        AxisRef::SketchLine { sketch, entity } => {
+            let (a, b) = sketch_line(sketch, entity)?;
+            if (b - a).norm() <= 1e-12 {
+                return Err(AxisError::DegenerateLine);
+            }
+            Ok((a, b - a))
+        }
+        AxisRef::Edge(reference) => {
+            let edge = names
+                .resolve_single(reference)
+                .and_then(Shape::as_edge)
+                .ok_or(AxisError::MissingEdge)?;
+            if let Some(axis) = edge.circle_axis() {
+                return Ok((point3(&axis.location()), upward(&axis.direction())));
+            }
+            if !edge.is_line() {
+                return Err(AxisError::CurvedEdge);
+            }
+            let (a, b) = edge.endpoints().ok_or(AxisError::MissingEdge)?;
+            let (a, b) = (point3(&a.point()), point3(&b.point()));
+            if (b - a).norm() <= 1e-12 {
+                return Err(AxisError::MissingEdge);
+            }
+            Ok((a, crate::snap::upward(b - a)))
+        }
+        AxisRef::Face(reference) => {
+            let face = names
+                .resolve_single(reference)
+                .and_then(Shape::as_face)
+                .ok_or(AxisError::MissingFace)?;
+            // An axis keeps the plane axis saved axes read, and Flip turns it.
+            if let Some(normal) = FaceNormal::Axis.of(&face) {
+                let center = crate::snap::face_center(&face).ok_or(AxisError::MissingFace)?;
+                return Ok((center, normal));
+            }
+            let axis = face.revolution_axis().ok_or(AxisError::NoFaceAxis)?;
+            Ok((point3(&axis.location()), upward(&axis.direction())))
+        }
+    }
+}
+
+fn upward(direction: &geom::Direction) -> Vector3<f64> {
+    let (x, y, z) = direction.get_components();
+    crate::snap::upward(Vector3::new(x, y, z))
+}
+
+/// The regions a [`RegionSelection`] picks in the sketch as built.
+pub(super) struct ChosenRegions {
+    /// Each region with the key its caps are named by, deduplicated.
+    pub chosen: Vec<(SketchRegion, RegionKey)>,
+    /// Whether some picked region is gone.
+    pub missing: bool,
+    /// The picks with the regions they cover now accepted, when some was found again by its curves or position.
+    pub found_again: Option<Vec<RegionRef>>,
+}
+
+/// The regions `selection` picks.
+pub(super) fn choose_regions(
+    sketch_id: Uuid,
+    regions: &[SketchRegion],
+    selection: &RegionSelection,
+    sketch: &Sketch,
+) -> ChosenRegions {
+    let RegionSelection::Regions(refs) = selection else {
+        let chosen = regions.iter().map(|r| (r.clone(), r.key.clone())).collect();
+        return ChosenRegions {
+            chosen,
+            missing: false,
+            found_again: None,
+        };
+    };
+    let mut chosen: Vec<(SketchRegion, RegionKey)> = Vec::new();
+    let mut profile: Option<Profile> = None;
+    let mut missing = false;
+    let mut now: Vec<RegionRef> = Vec::new();
+    let mut found_again = false;
+    for r in refs {
+        if let Some(PatternRegion { pattern, follows }) = r.pattern {
+            // A following reference picks its region in every current instance.
+            if let Some(family) = follows
+                .then(|| sketch.pattern_family(pattern, &r.key.boundary))
+                .flatten()
+            {
+                now.push(r.clone());
+                for boundary in family {
+                    match regions.iter().find(|reg| reg.key.boundary == boundary) {
+                        Some(hit) if chosen.iter().all(|(c, _)| c.key != hit.key) => {
+                            chosen.push((hit.clone(), hit.key.clone()));
+                        }
+                        Some(_) => {}
+                        None => missing = true,
+                    }
+                }
+                continue;
+            }
+            // A removed copy is gone, never repaired onto the region that now covers its probe.
+            let lost = r
+                .key
+                .boundary
+                .iter()
+                .any(|k| sketch.entities.iter().all(|(id, _)| *id != k.entity));
+            if lost {
+                // An instance a followed pattern no longer makes: the rest of its family covers it.
+                let dropped = follows
+                    && r.key
+                        .boundary
+                        .iter()
+                        .any(|k| sketch.removed_copy_of(k.entity) == Some(pattern));
+                missing |= !dropped;
+                now.push(r.clone());
+                continue;
+            }
+        }
+        let covered: Vec<RegionKey> = if regions.iter().any(|reg| reg.key == r.key) {
+            now.push(r.clone());
+            vec![r.key.clone()]
+        } else if let Some(key) =
+            sketch.following_polygon(&r.key, regions.iter().map(|reg| &reg.key))
+        {
+            now.push(r.clone());
+            vec![key.clone()]
+        } else if let Some(traced) = profile
+            .get_or_insert_with(|| build_profile(sketch_id, sketch))
+            .traced_region(sketch, r)
+        {
+            now.push(r.clone());
+            vec![traced.key.clone()]
+        } else {
+            let covered: Vec<RegionKey> = profile
+                .get_or_insert_with(|| build_profile(sketch_id, sketch))
+                .covered_by(r)
+                .into_iter()
+                .map(|c| c.key.clone())
+                .collect();
+            let accepted =
+                covered.len() == r.accepted.len() && covered.iter().all(|k| r.accepted.contains(k));
+            let outlined = matches!(covered.as_slice(), [only] if only_split(&r.key, only));
+            found_again |= !covered.is_empty() && !accepted && !outlined;
+            now.push(RegionRef {
+                accepted: covered.clone(),
+                ..r.clone()
+            });
+            covered
+        };
+        if covered.is_empty() {
+            missing = true;
+        }
+        for key in covered {
+            let Some(hit) = regions.iter().find(|reg| reg.key == key) else {
+                missing = true;
+                continue;
+            };
+            if chosen.iter().all(|(c, _)| c.key != hit.key) {
+                chosen.push((hit.clone(), r.key.clone()));
+            }
+        }
+    }
+    ChosenRegions {
+        chosen,
+        missing,
+        found_again: found_again.then_some(now),
+    }
+}
+
+/// Whether `now` is `stored` with its outline cut at more points, such as where another curve touches it, which keeps its shape.
+fn only_split(stored: &RegionKey, now: &RegionKey) -> bool {
+    stored.boundary.iter().all(|k| now.boundary.contains(k))
+        && now
+            .boundary
+            .iter()
+            .all(|k| stored.boundary.iter().any(|s| s.entity == k.entity))
+}
+
+pub fn face_frame(
+    names: &NameRegistry,
+    reference: &TopoRef,
+    hint: &PlaneFrame,
+) -> Option<ResolvedFrame> {
+    let face = names.resolve_single(reference)?.as_face()?;
+    let location = face.surface().as_plane()?.location();
+    Some(ResolvedFrame::on_plane(
+        Point3::new(location.x(), location.y(), location.z()),
+        FaceNormal::new(hint.oriented).of(&face)?,
+        hint,
+    ))
+}

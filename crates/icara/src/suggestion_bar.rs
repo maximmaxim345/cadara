@@ -1,0 +1,301 @@
+//! The floating bar naming the selection and the actions it suggests.
+
+use crate::icon::{icon, inline_icon, Icon};
+use crate::theme::{
+    button_style, panel_style, ACCENT, ACTIVE_FILL, DIMMED_INK, DISABLED_INK, DISABLED_OUTLINE,
+    INK, OUTLINE, RADIUS_MD, TEXT_CAPTION, TEXT_SMALL, TOOL_ICON,
+};
+use iced::widget::canvas::{self, Frame, Geometry, LineDash, Path, Stroke};
+use iced::widget::{button, column, container, row, text};
+use iced::{mouse, Alignment, Element, Length, Point, Rectangle, Renderer, Size, Theme};
+
+/// Height of one suggestion tile, room for a label on two lines.
+const TILE_HEIGHT: f32 = 60.0;
+/// Width of the selection's name before the tiles.
+const LABEL_WIDTH: f32 = 96.0;
+/// Space between the name and the tiles and between two tiles.
+const SPACING: f32 = 6.0;
+/// Space around the name and the tiles inside the bar.
+const PADDING: f32 = 5.0;
+/// Height of the label line above the tiles of a bar with its label on top.
+const LABEL_LINE: f32 = 18.0;
+
+/// The bar's slots and tile size, fixed per size class so it keeps its place and size whatever it shows.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Shape {
+    /// Tiles before `More`.
+    pub slots: usize,
+    pub tile: f32,
+    /// The label is a line above the tiles instead of left of them.
+    pub label_above: bool,
+}
+
+impl Shape {
+    pub const WIDE: Self = Self {
+        slots: 5,
+        tile: 88.0,
+        label_above: false,
+    };
+    /// Five slots narrow enough to fit beside the left column of a Medium window.
+    pub const MEDIUM: Self = Self {
+        slots: 5,
+        tile: 70.0,
+        label_above: false,
+    };
+    pub const COMPACT: Self = Self {
+        slots: 3,
+        tile: 88.0,
+        label_above: false,
+    };
+    pub const PHONE: Self = Self {
+        slots: 3,
+        tile: 72.0,
+        label_above: true,
+    };
+
+    /// Width of the tiles with `More`.
+    #[allow(clippy::cast_precision_loss)]
+    fn tiles_width(self) -> f32 {
+        let tiles = (self.slots + 1) as f32;
+        tiles.mul_add(self.tile + SPACING, -SPACING)
+    }
+
+    #[must_use]
+    pub fn width(self) -> f32 {
+        let label = if self.label_above {
+            0.0
+        } else {
+            LABEL_WIDTH + SPACING
+        };
+        2.0f32.mul_add(PADDING, label + self.tiles_width())
+    }
+
+    #[must_use]
+    pub fn height(self) -> f32 {
+        let label = if self.label_above {
+            LABEL_LINE + 4.0
+        } else {
+            0.0
+        };
+        2.0f32.mul_add(PADDING, TILE_HEIGHT + label)
+    }
+}
+
+/// One pick of the armed tool, as a numbered chip.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PickChip {
+    /// What the pick is, or what it takes.
+    pub label: String,
+    pub state: PickState,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PickState {
+    Picked,
+    /// The pick the next click makes.
+    Next,
+    /// A pick after the next one.
+    Later,
+}
+
+/// What the bar shows.
+pub struct SuggestionBar<Message> {
+    /// The name of the selection, or of the armed tool.
+    pub label: String,
+    /// Under the label: the armed tool's prompt or the state of what is shown.
+    pub detail: Option<String>,
+    /// A tile per `(icon, label, message)`, as many as the shape has slots for, greyed without a message.
+    pub tiles: Vec<(Icon, String, Option<Message>)>,
+    /// Ends the armed tool, the first tile.
+    pub done: Option<Message>,
+    /// The armed tool's picks in pick order, in place of the tiles after `Done`.
+    pub picks: Vec<PickChip>,
+    pub more: Message,
+    /// A drag runs: everything greyed and taking no presses.
+    pub busy: bool,
+}
+
+/// `bar` laid out as `shape`.
+pub fn suggestion_bar<'a, Message: Clone + 'a>(
+    bar: SuggestionBar<Message>,
+    shape: Shape,
+) -> Element<'a, Message> {
+    let busy = bar.busy;
+    let width = shape.tile;
+    let tile = move |glyph, label: String, message: Option<Message>| -> Element<'a, Message> {
+        let greyed = busy || message.is_none();
+        let glyph = if greyed {
+            icon(glyph, TOOL_ICON, DISABLED_INK)
+        } else {
+            inline_icon(glyph, TOOL_ICON)
+        };
+        let content = column![
+            glyph,
+            text(label)
+                .size(TEXT_CAPTION)
+                .color_maybe(greyed.then_some(DISABLED_INK))
+                .align_x(iced::alignment::Horizontal::Center)
+        ]
+        .align_x(Alignment::Center)
+        .spacing(2);
+        button(container(content).center(Length::Fill))
+            .style(|_theme, status| button_style(status, false, 1.2, RADIUS_MD))
+            .padding([4, 2])
+            .width(width)
+            .height(TILE_HEIGHT)
+            .on_press_maybe(message.filter(|_| !busy))
+            .into()
+    };
+    let done = bar
+        .done
+        .map(|message| tile(Icon::Check, "Done".to_owned(), Some(message)));
+    let used = usize::from(done.is_some());
+    let rest = shape.slots.saturating_sub(used);
+    let middle: Vec<Element<'a, Message>> = if bar.picks.is_empty() {
+        let empty = std::iter::repeat_with(|| empty_slot(width));
+        bar.tiles
+            .into_iter()
+            .map(|(glyph, label, message)| tile(glyph, label, message))
+            .chain(empty)
+            .take(rest)
+            .collect()
+    } else {
+        #[allow(clippy::cast_precision_loss)]
+        let room = (rest as f32).mul_add(width + SPACING, -SPACING).max(0.0);
+        let chips = row(bar
+            .picks
+            .into_iter()
+            .enumerate()
+            .map(|(i, pick)| chip(i + 1, pick, busy)))
+        .spacing(4)
+        .wrap()
+        .vertical_spacing(4);
+        vec![container(chips)
+            .width(room)
+            .height(TILE_HEIGHT)
+            .align_y(Alignment::Center)
+            .into()]
+    };
+    let more = tile(Icon::Tools, "More".to_owned(), Some(bar.more));
+    let tiles = row(done.into_iter().chain(middle).chain([more])).spacing(SPACING);
+    let ink = if busy { DISABLED_INK } else { INK };
+    let dim = if busy { DISABLED_INK } else { DIMMED_INK };
+    let content: Element<'a, Message> = if shape.label_above {
+        let line = match bar.detail {
+            Some(detail) => format!("{}: {detail}", bar.label),
+            None => bar.label,
+        };
+        column![
+            container(text(line).size(TEXT_SMALL).color(dim))
+                .padding([0, 4])
+                .height(LABEL_LINE)
+                .clip(true),
+            tiles
+        ]
+        .spacing(4)
+        .into()
+    } else {
+        let label = column![text(bar.label)
+            .size(TEXT_SMALL)
+            .color(ink)
+            .wrapping(text::Wrapping::WordOrGlyph)]
+        .push(bar.detail.map(|detail| {
+            text(detail)
+                .size(TEXT_CAPTION)
+                .color(dim)
+                .wrapping(text::Wrapping::WordOrGlyph)
+        }))
+        .spacing(2);
+        row![container(label).padding([0, 6]).width(LABEL_WIDTH), tiles]
+            .spacing(SPACING)
+            .align_y(Alignment::Center)
+            .into()
+    };
+    container(content)
+        .style(panel_style)
+        .padding(PADDING)
+        .width(shape.width())
+        .height(shape.height())
+        .into()
+}
+
+/// The `number`th pick: ticked once picked, outlined in `ACCENT` when it is next.
+fn chip<'a, Message: 'a>(number: usize, pick: PickChip, busy: bool) -> Element<'a, Message> {
+    let state = pick.state;
+    let ink = match state {
+        PickState::Later => DISABLED_INK,
+        _ if busy => DISABLED_INK,
+        PickState::Picked | PickState::Next => INK,
+    };
+    let badge: Element<'a, Message> = if state == PickState::Picked {
+        icon(Icon::Check, TEXT_SMALL, ink)
+    } else {
+        text(number.to_string())
+            .size(TEXT_CAPTION)
+            .color(ink)
+            .into()
+    };
+    container(
+        row![badge, text(pick.label).size(TEXT_CAPTION).color(ink)]
+            .spacing(4)
+            .align_y(Alignment::Center),
+    )
+    .padding([3, 8])
+    .style(move |_theme| container::Style {
+        background: (state == PickState::Picked).then(|| ACTIVE_FILL.into()),
+        border: iced::Border {
+            color: match state {
+                PickState::Next if !busy => ACCENT,
+                PickState::Picked => OUTLINE,
+                PickState::Next | PickState::Later => DISABLED_OUTLINE,
+            },
+            width: if state == PickState::Next { 2.0 } else { 1.0 },
+            radius: 12.0.into(),
+        },
+        ..container::Style::default()
+    })
+    .into()
+}
+
+/// Where a tile can land, drawn as a dashed outline.
+struct EmptySlot;
+
+impl<Message> canvas::Program<Message> for EmptySlot {
+    type State = ();
+
+    fn draw(
+        &self,
+        _state: &(),
+        renderer: &Renderer,
+        _theme: &Theme,
+        bounds: Rectangle,
+        _cursor: mouse::Cursor,
+    ) -> Vec<Geometry> {
+        let mut frame = Frame::new(renderer, bounds.size());
+        let path = Path::rounded_rectangle(
+            Point::new(0.5, 0.5),
+            Size::new(bounds.width - 1.0, bounds.height - 1.0),
+            RADIUS_MD.into(),
+        );
+        frame.stroke(
+            &path,
+            Stroke {
+                line_dash: LineDash {
+                    segments: &[4.0, 3.0],
+                    offset: 0,
+                },
+                ..Stroke::default()
+                    .with_color(DISABLED_OUTLINE)
+                    .with_width(1.0)
+            },
+        );
+        vec![frame.into_geometry()]
+    }
+}
+
+fn empty_slot<'a, Message: 'a>(width: f32) -> Element<'a, Message> {
+    canvas::Canvas::new(EmptySlot)
+        .width(width)
+        .height(TILE_HEIGHT)
+        .into()
+}

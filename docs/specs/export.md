@@ -1,0 +1,33 @@
+# Export
+
+Scope: exporting a Part or an Assembly as STEP, STL or 3MF from the
+document's Export dialog (`crates/cadara/src/export.rs`). Where Export sits
+on each screen size is in `ux-core.md` section 5, the `.cadara` project
+export in `attachments-and-step-import.md`.
+
+## The dialog and its notices
+
+- The web exports STEP, STL and 3MF like the desktop, and the dialog opens
+  on STEP.
+- A notice at the bottom names the file an export made ("Exported
+  Untitled 1.stl", "Downloading Untitled 1.stl" on the web) and replaces
+  the error banner, which says why an export made none.
+- Both show only on the tab that made them, while errors of the project (a
+  failed autosave) show on every page. A tab's error ends with its next
+  notice or its closing, a failed autosave's once a write succeeds.
+- A model not built yet is refused ("The model is still building. Export
+  again once it shows.", `background-rebuild.md`).
+
+## Assemblies
+
+- An Assembly exports its shown instances where they are placed, each
+  instance's solids separate and sub-assemblies flattened in STL and 3MF,
+  nested in STEP.
+- A placed sub-assembly exports as it shows, with every instance, since
+  what its own tab hides stays in that tab.
+- Exports carry the names the Parts panel shows
+  (`export::assembly_product`): in STEP every body and instance is a
+  product of its own named after it, the assembly, a Part with several
+  bodies and the body of a one-body Part a product named after the
+  document, an instance of a Part with several bodies one holding them,
+  and each 3MF object takes the name of its body or single-body instance.

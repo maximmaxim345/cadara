@@ -1,0 +1,824 @@
+# Sketching, constraints, dimensions, and selection for features
+
+Scope: entering a sketch, the sketch toolbar and dialog, the constraint model
+(geometry first and constraint first), the inline ruler and dimensions,
+constraint glyphs, number labels and units, and face and region selection in
+model mode feeding Extrude.
+
+Builds on work in progress, not redesigned here: sketches and features are
+drafts (Cancel leaves no history, one undo entry on Accept), no active tool
+means Select, drawing tools deactivate after one shape, idle geometry is more
+visible, sketch keyboard shortcuts, camera fit and standard views.
+
+Replaces from the prototype (`b2.png`, `d2.png`, `h_all.png`): the `XY` `YZ`
+`XZ` buttons and `Use picked face`, the unlabeled `offset distance` field,
+`Finish sketch` + `Sketch 1` in the header, the always-greyed constraint row
+with "Select geometry to add constraints", always-on `H`/`V` letters, the
+"Click the areas to extrude: none picked yet (all regions extrude)" banner,
+and value fields that show `{ depth: 30.0 }` debug text.
+
+## 1. Entering a sketch
+
+Flow A, pick after invoking (Fusion 360, Onshape):
+1. User clicks `Sketch` in the Create group (or presses S in model mode).
+2. A sketch draft is created at the timeline cursor. The Sketch dialog opens
+   in "choose plane" state. Nothing is drawn yet, no camera change.
+3. The viewport shows the origin frame: three translucent square planes
+   (XY, XZ, YZ, 60% of the fit-view size, `ACCENT` at 15% alpha, 1 px outline,
+   reaching a quarter past the model where it covers a plane's middle, so
+   the plane's rim shows and picks beside the model) and the axis triad, even if origin planes are hidden. Existing datum planes
+   and every planar face of visible parts are pickable. A datum competes by
+   depth with an origin plane parallel to it (the datum on a tie) and wins
+   over one crossing it. A click on a datum's Design tree row picks it too,
+   also when the datum is hidden.
+4. Hover over a plane or planar face: it fills with `ACCENT` at 30% and its
+   name shows as a cursor tooltip ("XY plane", "Face of Extrude 1", "Plane 1").
+   Non-planar faces show the not-allowed cursor and no highlight.
+5. Click: the plane is chosen, origin planes fade out, the camera animates
+   orthographically onto it (existing behavior), the dialog switches to the
+   "sketching" state, the header shows the sketch toolbar. A sketch with
+   nothing to frame opens at 4 px per mm, held between 100 mm and 200 mm
+   across the shorter side of the free view (`framing.md`, "Sketches").
+6. Esc or `Cancel` in step 2 to 4 cancels the whole sketch draft.
+
+Flow B, preselect (Notes.md "selection prior to invocation is the default"):
+a planar face, plane or Datum row is selected, then `Sketch` enters step 5 directly.
+
+Changing the plane later: the dialog's `Plane` row shows the chosen plane as a
+selection chip (`selection_field`), clicking it re-enters "choose plane".
+Geometry keeps its 2D coordinates on the new plane. Origin planes pick in
+the view like datums and faces: the dialog has no XY, XZ and YZ buttons.
+
+Sketch frames follow the standard views: X is the screen right and Y the
+screen up of the view facing the sketch (XY opens as TOP, XZ as FRONT, YZ
+and a +X face as RIGHT). Faces facing straight up or down keep world X as
+the sketch X. Plane normals point at that view, so the XZ normal is -Y.
+Only exactly horizontal faces keep world X, nearly horizontal ones follow
+the side face rule and jump like the camera does (accepted for 0.1). A
+plane, face extrude or joint snap picked on a flat face reads its normal
+out of the material, also on revolved, mirrored and chamfered faces whose
+plane axis points in. One saved before keeps the axis it read until the
+face is picked again (`PlaneFrame::oriented`, `Extrude::faces_oriented`,
+`Snap::oriented`, `saved-format.md` section 11). A
+sketch on a model face has its origin at the world origin projected onto
+the face (datums and images on a face center on the face, a hole on the
+click that places it).
+
+Offset: the dialog has one `Offset` field (0 mm by default) under `Plane`,
+for every plane the sketch sits on: an origin
+plane, a datum plane or a flat face. Positive moves the sketch along the
+plane's normal (out of the solid for a face). It takes expressions and
+parameters like every number field, and is stored as `SketchPlane::Offset`
+around the plane. The offset belongs to the sketch, not to
+the picked plane: picking another plane keeps it, and a face plane keeps it
+when a rebuild moves the face. Setting it is one step of the sketch's own
+undo history. It has no drag handle, since sketch mode looks straight onto
+the plane and a handle along the normal would point at the camera.
+
+```
+choose plane                            sketching
+┌ Sketch 2 ───────────────────┐        ┌ Sketch 2 ───────────────────┐
+│ Pick a plane or a flat face │        │ Plane   [ XY plane      ✕ ] │
+│ in the view.                │        │ Offset            [ 0 mm  ] │
+│ Plane   [ nothing picked  ] │        │ 7 degrees of freedom left   │
+│                             │        │ ☐ Show all constraints      │
+├──────────────┬──────────────┤        ├──────────────┬──────────────┤
+│   Cancel     │   Finish     │        │   Cancel     │   Finish     │
+└──────────────┴──────────────┘        └──────────────┴──────────────┘
+(Finish disabled until a plane is picked)
+```
+
+The dialog uses the `extrude.png` layout: serif title, content, full-width
+split `Cancel` | `Finish` footer. It sits right of the Design column, top
+aligned (see design-panel.md).
+
+## 2. Toolbar and naming
+
+In sketch mode the header replaces the Document and Create groups with:
+
+```
+ Draw                                Modify                      Constrain
+┌─────────────────────────────────┐  ┌───────────────────────┐   ┌────────────────────────────────────────┐
+│ Select Line Rect Circle Arc Slot│  │ Trim Extend Constr.   │   │ Dim Coinc Conc Horiz Vert Para Perp    │
+│ Esc     L    R     C    A       │  │  T     E    X   Proj  │   │  D   ...  Tan Equal Mid Sym            │
+└─────────────────────────────────┘  └───────────────────────┘   └────────────────────────────────────────┘
+```
+
+- `Select` (`toolbar::select_tool`) is the first button of the Draw group, and of the Create group in a Part and the Assemble group in an Assembly. It draws pressed while no tool is armed (outside a sketch: no Measure, Section panel or Insert picker open). A press on it disarms the armed tool: the sketch tool, else Measure, the Section panel (one holding changes stays open and says so like Esc) and the Insert picker. An open dialog greys it like the other tools. Its menu holds `Select` and `Box select` (checked while the next drag draws a box), which the tool gallery shows as two tiles.
+- An armed tool's button (and gallery tile) draws with an `ACCENT` fill and a white glyph and label, a pressed one (Select, the Construction and Ground toggles) grey. Constrain buttons carry no mark for the selection.
+- `Line` draws a chain, each click starting the next line where the last
+  ended. A click on the chain's first point, or on a free end of curves
+  joined to the line (drawn with other tools too), closes the loop
+  (`sketch_mode::closes_loop`): the chain ends and Line stays armed for a
+  new one, like Fusion.
+- The last point of a running Line chain draws a check dot
+  (`ToolState::chain_end`, a widget that lets clicks through). A click or tap that would snap onto that point (or lands on the dot with snapping off), so also a double click, or Enter ends the chain and leaves Line armed, while a nearer point or a click closing the loop draws (`on_check_dot`). Its hover shows no line. Done (`SketchMessage::Done`) or Esc ends a running chain first, and the tool on the next press.
+- `Constr` becomes `Construction` (toggle, X): converts selected curves to
+  construction (dashed) or back. With nothing selected it arms the next drawn
+  shape as construction.
+- `Project` keeps its name with tooltip "Project model edges into this sketch".
+- `Dim` is `Dimension` (D), the first and largest button in Constrain, as in
+  every industry tool (SolidWorks Smart Dimension, Fusion Sketch Dimension).
+- No `Finish sketch` button and no loose sketch name in the header. The name
+  lives in the dialog title ("Sketch 2"), finishing is the dialog's `Finish`
+  (Enter with nothing typed stays in the sketch), abandoning is `Cancel`.
+  Onshape uses the same dialog with check and cross. This follows the
+  extrude.png mockup's pattern instead of Fusion's "Finish Sketch" toolbar
+  button.
+- Constrain buttons are never greyed just because nothing is selected. They
+  are greyed only when the current selection cannot start that constraint
+  (section 3).
+- Degrees of freedom: dialog line `7 degrees of freedom left` (tooltip "The
+  sketch can still move or resize in 7 ways. Add dimensions or constraints
+  until it is fully defined"), `Fully defined` with a check, or `Over
+  defined` in `DANGER` with the conflicting constraints highlighted
+  (section 3, "Over defined sketches"). The suggestion bar reads the same
+  line while nothing is selected.
+- A closed profile (curves joined end to end without a branch) that
+  crosses or touches itself warns in the dialog's status block and on its
+  Design tree row: "The profile crosses itself, check its dimensions." Its
+  regions still build.
+
+## 3. Constraint model: both directions, one state machine
+
+Terms: the selection S (sketch points, curves, projected edges, the origin
+point and origin axes), an armed constraint A (at most one), and its pick list P.
+
+### Constraint table
+
+`Roles` are filled by type, so pick order matters only for Midpoint on three points.
+
+| Constraint | Valid complete inputs | Valid partial (prefix) inputs |
+|---|---|---|
+| Coincident | 2 points, point + curve (becomes point on curve), or 2 circles/arcs (becomes Concentric) | 1 point, 1 curve |
+| Concentric | 2 circles/arcs | 1 circle/arc |
+| Horizontal / Vertical | 1..n lines (applied to each), or 2 points (the line when they are its ends) | 1 point |
+| Parallel / Perpendicular | 2 lines | 1 line |
+| Tangent | line + circle/arc, or 2 circles/arcs | 1 line, 1 circle/arc |
+| Equal | 2..n lines, or 2..n circles/arcs (one type per use) | 1 line, 1 circle/arc |
+| Midpoint | point + line, or 2 points + the point between them | 1 point, 1 line, 2 points |
+| Symmetric | 2 points + 1 line (mirror), or 3 lines (2 mirrored about the third) | 1 point, 2 points, 1 line, point + line, 2 lines |
+| Dimension | 1 line, 1 circle/arc, 2 points, point + line, 2 lines, 2 circles/arcs, line + circle/arc (to its center) (section 4) | 1 point |
+
+Tangent between two circles or arcs of different size touches from inside
+when one lies inside the other, or, when they share a point, when both
+centers lie on the same side of it. Otherwise, and always for equal circles,
+it touches from outside. The side is stored with the constraint and kept
+while the geometry moves. A line tangent to a circle or arc at a point they
+share keeps the side of the radius there that it runs to.
+
+Of three lines for Symmetric the mirror is the one axis or construction
+line among them, else the last pick, as in Fusion. The ends of the other two
+mirror onto the nearer ends of each other, and two lines sharing an end keep
+that end on the mirror line. A mirror line through a picked point (its end,
+or a point held on it) is refused, naming the point: "Point 2 is on the
+mirror line and can only mirror onto itself".
+
+With three points for Midpoint the point picked last is the point between
+(`SketchConstraint::MidpointBetween`, the line's Midpoint when the two end
+one line), so two opposite corners of a rectangle and the origin center it
+on the origin.
+From a selection it is the point selected last, and the bar's tile names it
+(`Midpoint at origin`).
+
+Horizontal and Vertical need 1 line or 2 points, Midpoint 2 or 3, Symmetric 3, all others 2. Equal and
+Horizontal/Vertical accept more than the minimum when geometry comes first
+(Fusion applies Horizontal to every selected line).
+
+### Rules
+
+Geometry first (S non-empty, no tool armed):
+1. Each Constrain button is evaluated against S: complete or prefix means
+   enabled, anything else means
+   disabled with a tooltip naming what it needs ("Perpendicular needs two
+   lines"). A selection with more or other entities than the table allows is
+   invalid, never silently trimmed.
+2. Click an enabled button with complete S: the constraint is created
+   immediately (one undo entry), S is cleared, no tool stays armed.
+   Dimension with a complete S goes straight to placement (section 4).
+3. Click with prefix S: A is armed, P starts as S, S is cleared, and the
+   prompt shows what is left ("Perpendicular: pick a second line").
+   Continue as in constraint first.
+
+Constraint first (S empty):
+4. Click a Constrain button: A is armed (button shows pressed), P is empty,
+   prompt shows the first need ("Perpendicular: pick a line").
+5. While armed, hover only highlights entities that keep P a valid prefix or
+   complete it. Others get no highlight and the not-allowed cursor.
+6. Click a valid entity: it joins P (shown in `ACCENT` with a small index badge
+   1, 2, 3). Click an entity already in P: removes it from P.
+7. Click an invalid entity: ignored, the prompt blinks once.
+8. Click empty canvas: no change (P is kept), so a sloppy click never loses
+   picks. The one exception is placing a Dimension (section 4).
+9. When P becomes complete, the constraint is created (one undo entry), P is
+   cleared and A disarms. It does not stay armed. Sticky tools feel
+   janky, and this matches the drawing tools deactivating after one shape.
+   Dimension armed with S empty is the exception and stays armed (section 4).
+10. Horizontal/Vertical/Equal with constraint first complete at the minimum
+    (1 line or 2 points, 2 entities). Multi-entity use is a geometry-first feature.
+
+Both directions:
+11. Esc: if P is non-empty, clears P and keeps A armed. A second Esc disarms A.
+    With nothing armed, Esc clears S. (Onshape two-step Esc.)
+12. Clicking another Constrain button while armed re-evaluates P against the
+    new constraint: if P is a valid prefix or complete for it, it carries over
+    (and applies immediately if complete), otherwise P clears.
+13. Clicking a Draw tool while armed disarms A and clears P.
+14. Undo while armed: disarms A, clears P, then undoes the last draft step.
+15. No state creates a partial constraint in the document. Only complete
+    inputs write anything. Therefore geometry first and constraint first
+    produce identical results for the same entities, in any order.
+16. If a new constraint would over define the sketch, nothing is written,
+    the conflicting constraints flash in `DANGER` for 1.5 s and the prompt says
+    "This would over define the sketch (conflicts with Perpendicular 2)".
+17. Redundant constraints (already implied, like Horizontal on a line that is
+    already Horizontal) are not added. The prompt says "Already horizontal",
+    unless automatic constraints imply it: they become user constraints and
+    the prompt names what it kept, "Horizontal kept" (also after Parallel on
+    two lines held by automatic Horizontals). Of several constraints added at once
+    (Horizontal on several lines, Symmetric of two lines), those already
+    implied are left out (`sketch_solve::taking_freedom`).
+18. A constraint or dimension value whose solved sketch shrinks a line to
+    zero length, a circle or arc to zero radius, or a closed loop of drawn
+    lines to zero area is refused, and the prompt names it: "That would
+    collapse Line 3", or "That would collapse the region inside Line 1,
+    Line 2 and Line 3" (`Sketch::new_collapse`). Only collapses the sketch
+    did not have before count, so Horizontal then Vertical on one line or
+    equal distances of both rectangle sides to an axis change nothing.
+
+### Over defined sketches
+
+Rule 16 keeps new constraints from over defining a sketch, but a typed
+value, a parameter or the model under a projected edge can still leave
+constraints that contradict each other (the sketch no longer solves) or
+repeat each other (one follows from the others). The sketch then names
+the constraints that cause it, so nobody searches the whole sketch.
+
+18. The conflicting constraints are the constraints whose removal alone
+    makes the sketch solve without repeats, like SolidWorks' conflicting
+    relations. A rectangle whose top side repeats its width names both
+    widths and the two verticals between them, a triangle dimensioned on
+    all three sides with a 30 degree angle its lengths don't allow names
+    the angle and the lengths, not the Horizontal or the Coincident that
+    place it. Only the constraints the failed solve leaves its gap on, or
+    whose equations repeat each other, are tried first, so one the failed
+    solve still meets may go unnamed: a Horizontal that helps only by
+    letting the longer side tilt, or one of that triangle's lengths at
+    some sizes. When no single
+    removal is enough (two separate conflicts), every conflict names a
+    smallest set of its own, each of whose constraints resolves that
+    conflict. Such a set keeps user constraints over automatic ones and
+    newer over older ones. Driven dimensions never conflict. Each group
+    of geometry sharing no free variable is searched on its own, from
+    where the solve stalled. The search has a fixed amount of solver work
+    (`WORK_BUDGET` in `conflicts.rs`), so a large sketch may name only
+    some of its conflicting constraints, or none. A Tangent touching
+    through a Coincident, Point on curve or Midpoint the search leaves out
+    takes the form it has without it (`sketch_solver::Swap`). The search
+    (`SketchDefinition::conflicts`, `System::conflicts`) runs once per
+    sketch state, in the viewport's `SketchDefinitionNode`.
+19. Their glyphs show in `DANGER` without hover and with `Show all
+    constraints` off, their dimension values draw as pills outlined and
+    lettered in `DANGER`, and the curves they hold draw in `DANGER`.
+20. The sketch dialog's status block says "These constraints over define
+    the sketch. Remove or change one:" with one `DANGER` pill per
+    conflicting constraint, named "Vertical 2" or, for a dimension, by its
+    kind and value as its pill shows it ("Distance 20 mm"). Hovering a pill
+    highlights its geometry like hovering its glyph. Clicking a constraint
+    selects it like a click on its glyph, with its Remove beside the glyph,
+    clicking a dimension opens its value like a click on its pill. The line
+    replaces the walk's "do not solve with these dimension values" error
+    and its error for projected geometry, which say the same.
+21. Rule 16 names the constraints a refused one conflicts with by the same
+    rule 18 and the same names: "This would over define the sketch
+    (conflicts with Distance 20 mm, Vertical 2)". Their glyphs and pills
+    flash in `DANGER` with the notice, which shows for 4 s, and each glyph
+    carries its name from the notice beside it.
+
+## 4. The ruler and dimensions
+
+Goal: selecting anything dimensionable shows a measurement you
+can turn into a dimension in one step. Closest conventions: Shapr3D shows the
+measurement on selection, Fusion and SolidWorks infer the dimension type from
+the picked entities.
+
+Ruler (measurement, not yet a constraint):
+- Appears whenever S in select mode is dimensionable, next to the geometry:
+  1 line: length. 1 circle: diameter. 1 arc: radius. 2 points or point + line:
+  distance. 2 parallel lines: distance. 2 non-parallel lines: the angle of
+  the corner they show, between the rays from where they meet toward each
+  line. Point + circle: center distance. 2 circles or arcs: center distance.
+  Line + circle or arc: distance from the line to the center.
+- Drawn as a dimension in `DISABLED_INK`, dashed extension lines, value with
+  unit ("42.50 mm", "30°", "⌀ 20.00 mm"), and a `+` affordance right of the
+  value. No ruler for other selections (3+ entities, a constraint glyph).
+- Driven entities that already have a dimension of that kind show no ruler.
+
+Converting:
+1. Click the ruler value, or press D or Enter with the ruler shown.
+2. The ruler becomes a dimension in `INK` with an inline `value_field` over the
+   value, prefilled with the measured value, text selected, unit shown.
+3. Type a value (unit optional, `mm` default, `in` converts) and press Enter
+   or click away: the dimension drives the geometry (one undo entry).
+4. Esc during step 2 or 3: no dimension is created, the ruler returns.
+5. A distance between two points that are not the ends of one line
+   measures the way its value is placed (`DistanceAxis::placed`), live
+   while placing and dragging: above or below both points horizontally,
+   beside both vertically, elsewhere straight. Turning a plain value keeps
+   the geometry and takes the value it measures along the new axis. A value
+   bound to a parameter keeps its expression, so the geometry follows the
+   parameter along the new axis.
+
+Dimension tool (constraint first): D with S empty arms Dimension. Picks follow
+section 3 rules, except that completion happens at placement: after the first
+complete input the ruler attaches to the cursor (SolidWorks and Fusion
+placement). Clicking another valid entity instead upgrades it (line length
+becomes line to point distance), clicking empty canvas places it and opens the
+field (step 2). The tool stays armed with P empty after each placement, like
+Fusion's Sketch Dimension and SolidWorks' Smart Dimension, so the next pick
+starts the next dimension and a click on it commits the open field. Esc while
+a dimension waits for its placement or its value cancels that dimension and
+keeps Dimension armed, the next Esc disarms it. Another tool, D again or
+Finish end it too. A Dimension started from a complete S (rule 2: D, the
+Dimension button or the suggestion bar's dimension tiles) returns to Select
+once placed, like the other geometry first constraints.
+
+Existing dimensions: always visible while in sketch mode. Dragging the
+value moves it and stores where it was dropped, as one undo step, and from
+then on it stays there. A press and release in place opens its value.
+Delete removes a selected one. Over-defining dimensions follow
+rule 16. A typed value, also one typed while the dimension is created or read
+from a parameter, moves the geometry to the nearest shape, unless that fails
+to solve or turns a line more than 45 degrees: then lines keep their direction
+and length and circles and arcs their radius as far as the constraints allow,
+when that turns fewer lines, like in Fusion (`solve_typed`), so a typed
+radius resizes a tangent chain and its lines follow. A dimension an
+expression sets (a parameter, `d/2`) reads "fx: 20 mm", like Fusion, and a
+driven one shows its measured value in parentheses (`drag-constrain.md`
+section 6). When the curves a typed value
+moved leave the free part of the view, the view zooms out until they fit,
+holding the point that moved least still on screen, or zooming about the
+free part's center when that point lies so near its edge that holding it
+would zoom out more than 1.5 times as far. It never zooms in and
+never moves for a change that stays in view. A parameter never moves the
+view.
+
+Placing values (`dimension_layout::layout`), the dimension values first
+and then the distance values of the sketch's offsets:
+- Each value takes the first of a few spots, in constraint order, whose
+  pill overlaps no other value and no curve, and never one under a
+  floating panel, the suggestion bar or outside the view when another spot
+  is clear of them. Without a clear spot it crosses a curve before it
+  covers another value, and values left on another value take their spots
+  first in a second try.
+- The value of a length's ruler or of a new length being typed takes the
+  other side of its span when its usual spot lies there, and moves out
+  until its pill, at the size it draws, clears the span by a curve's pick
+  distance, so the second click of a double click on a steep line never
+  lands on it (`dimension_layout::ruler_spot`).
+- A value keeps its spot while the view moves, until a panel, another
+  value or a curve covers it or it reaches the view's edge
+  (`ModelingViewportState::dimension_spots`).
+- The creation click of a length only picks the side and distance of its
+  line, and its value slides along that line, at least three pill widths,
+  so a short length's value moves clear of its neighbours with its line
+  run on to it.
+- Constraint glyphs and the tip of what the next drawing click adds step
+  away from the pills.
+- A length's line runs through its value and a radial line points at it,
+  so a value past an end of the line or outside the circle has the line
+  run on to it (`Ruler::run_on`). An angle's value sits on the middle of
+  its arc. A new angle against a sketch axis takes the corner on the
+  line's side of where they meet, its arc as far out as the line's middle
+  (`ruler::angle_lines`).
+
+## 5. Constraint glyphs
+
+Complaint: glyphs are always visible and not connected to what they
+constrain. Convention chosen: Onshape (glyphs appear with the geometry they
+belong to) plus Fusion's "Show constraints" toggle.
+
+Visibility:
+- Default: a glyph is drawn only when one of its entities is hovered or
+  selected, or the glyph itself is hovered or selected.
+- `Show all constraints` checkbox in the Sketch dialog (shortcut Shift+C)
+  shows every glyph at all times. Remembered per user.
+- Dimensions are always visible (they are design intent, not decoration).
+- Coincident points never show a glyph. They render as a filled dot, free
+  endpoints as hollow dots.
+
+Placement: 16 px glyph plates near the entity midpoint, offset 10 px from the
+curve, grouped per entity in a row (`⊥ ∥ =`). Pair glyphs (Parallel,
+Perpendicular, Equal, Tangent, Concentric, Symmetric) appear on each of their entities.
+
+Glyphs: Horizontal `⎯`, Vertical `|`, Parallel `∥`, Perpendicular `⊥`,
+Tangent `⌒`, Concentric `◎`, Equal `=`, Midpoint `△` over a dot, Symmetric `⇹`, Point on curve
+`•` on the curve. Existing `glyph_button` look (no chrome until hovered).
+
+Interaction:
+- Hover a glyph: its constrained entities highlight in `ACCENT`, the partner
+  glyph on the other entity highlights too, and a tooltip names it
+  ("Perpendicular: Line 3, Line 7").
+- Click a glyph: selects the constraint (plate gets `ACTIVE_FILL` and outline).
+  It does not select geometry. Ctrl/Cmd+click adds to the selection.
+- Delete or Backspace deletes selected constraints and geometry together (one
+  undo entry).
+- Right-click glyph: `Delete`, later `Suppress`.
+- Selected constraints do not stay selected after the next click elsewhere
+  (fixes "it stays selected").
+
+Geometry state colors (SolidWorks and Fusion convention): under-defined curves
+`ACCENT`-blue, fully defined curves `INK`, over-defined curves `DANGER`,
+construction curves dashed, also where a finished sketch shows outside
+sketch mode. Line widths and point sizes come from the
+in-progress visibility work.
+
+## 6. Labels and units for every number
+
+Rule: no number appears without a label and a unit, before, during and after
+editing.
+
+- Every numeric input is a `value_field`: label left ("Depth", "Offset",
+  "Angle", "Thickness", "Diameter"), field right, unit shown as a grey
+  suffix inside the field ("10 mm", "360 °"). The placeholder never replaces
+  the label.
+- After commit the field keeps showing the value with its unit. No
+  "Extent: Blind { depth: 30.0 }" style text anywhere.
+- Accepted input: a number, a number with a unit (`10`, `10mm`, `1 in`,
+  `45deg`), later expressions. Invalid input gives the field a `DANGER`
+  outline and a one-line hint below it. Accept is disabled while invalid.
+- Document length unit is millimeters in phase 1, angles in degrees. Values
+  show 2 decimals, trailing zeros trimmed ("10 mm", "12.5 mm").
+- Viewport: when a feature has a drag handle (extrude arrow), the value label
+  rides next to the handle with its unit (Fusion).
+- A sketch dimension's value field reads what it measures while it is typed
+  into: `Length`, `Diameter`, `Radius` or `Angle`, like the pill's mark.
+- Hole and Pattern fields in `h_all.png` split into separate labeled fields:
+  `Diameter`, `Count`, `Spacing`, never "diameter or x,y;x,y".
+
+## 7. Selection in model mode, feeding Extrude
+
+Pickable outside sketch mode with no tool armed: faces (ray pick), edges
+(12 px band, existing), and closed sketch regions of visible sketches.
+
+- Hover: face tints `ACCENT` at 25%. A sketch region tints its
+  interior. Edges thicken. A cursor tooltip names the owner after 600 ms
+  ("Face of Extrude 1", "Region of Sketch 2").
+- Click selects (replaces), Ctrl/Cmd+click toggles, click empty canvas clears.
+  Esc clears.
+- Regions win over faces when coplanar and the sketch is visible (Fusion
+  "profile" priority).
+
+Extrude flow A, selection first:
+1. Select one or more regions and/or planar faces, click `Extrude` (E).
+2. Draft opens with `Profiles: 2 selected` filled, preview visible
+   immediately at the default depth, depth arrow handle shown.
+
+Extrude flow B, tool first:
+1. Click `Extrude` with nothing selected. The dialog opens with the
+   `Profiles` selection field active (outlined in `ACCENT`, prompt "Pick
+   regions or flat faces"). No preview, Accept disabled. There is no "all
+   regions" default.
+2. Each click on a region or planar face toggles it in the field. Preview
+   updates live.
+3. Clicking another field (for example `Up to face` for that extent) makes it
+   the active field. Picks go to the active field only, and a field that
+   holds several picks adds to them when it becomes active again. A field
+   that holds one pick (`End face`) ends picking once a click fills it, so
+   the preview shows.
+
+```
+┌ Extrude ─────────────────────────┐
+│ Profiles  [ 2 selected       ✕ ] │  active field outlined
+│ Extent    [Distance|Symmetric|All|To face] [Flip]
+│ Depth     [ 10 mm              ] │
+│ Operation [Add|Subtract|New body]│
+├────────────────┬─────────────────┤
+│    Cancel      │     Accept      │
+└────────────────┴─────────────────┘
+```
+
+- An extrude's depth is signed along the profile normal: outward for
+  faces, the sketch plane's normal for sketches. Until Add, Subtract or New
+  body is picked, a negative depth subtracts and a positive one adds
+  (`Extrude::mode`). A picked mode stays. A negative depth adds while the
+  part has no body yet, and a depth that leaves Distance or Symmetric or
+  reads a parameter keeps the mode it has then.
+- Flip (Distance only, pressed while the depth is negative) negates the
+  depth, or the expression it reads. Until a mode is picked, the mode
+  follows the new sign like in Fusion, so a Flip into the body cuts and a
+  Flip out of it adds. Picking Add or Subtract keeps the depth's direction.
+- An extrude that changes nothing says so in its dialog: "This cut removes
+  nothing." and "This adds nothing.", for Distance followed by a pointer to
+  Flip once a mode is picked. While the depth's sign sets the mode, an add
+  points to Subtract and a Distance cut to Flip and Subtract.
+- A cut that would remove the whole body fails with "This cut would remove
+  the whole body. Make it smaller, or delete the body instead." and the
+  body stays.
+- An added Extrude, Revolve, Sweep or Loft fuses only with the bodies it
+  touches, and one that touches no body warns that it makes a separate
+  part, in its dialog and on its Design row, as does a first one whose
+  pieces don't touch (a picked island in a hole, "This makes 2 separate
+  parts, since its pieces don't touch. Pick New body if that is
+  intended."), with Pick again on its profiles, until New body is picked,
+  which builds the same parts.
+
+- Picking a planar face of a body extrudes that face (press-pull).
+- Sketch dropdown buttons (`Sketch 1` pills) go away: the sketch is implied by
+  the picked regions.
+- Selection fields replace every "Use picked face", "Use selected faces" and
+  `pick_edges`/`done` banner: Fillet and Chamfer use an `Edges` field, Shell an
+  `Faces to remove` field, all with the same rules.
+- In sketch mode, model faces and edges are pickable for Project and as
+  dimension references, shown with the same hover tint.
+- A model edge projects as the line, circle or arc its projection onto the
+  sketch plane is, whatever curve the kernel stores: a fillet's spline rim
+  as an arc, a circle seen side on as its diameter, like Fusion. An edge
+  that projects to another curve (a circle seen at a slant, a free-form
+  spline) neither projects nor snaps, and the Project tool says why in a
+  notice. The curve is recognized from points sampled along the edge
+  (`walk::sketch::recognize`). Sketches hold no splines.
+- Drawing and point drags snap onto model vertices and edges as projected
+  onto the sketch plane (Fusion's auto project on reference). A click or
+  release that commits Coincident onto a model vertex or Point on curve
+  onto a model edge projects just that vertex or edge with it, as one undo
+  step, linked to the model like a Project tool projection. A straight
+  model edge also snaps at its midpoint (Midpoint onto the projected edge),
+  like Fusion. Model snaps rank after the sketch's own points, midpoints and
+  curves, in the same zones, the midpoints right after the vertices, and
+  where projections overlap the one nearest the plane wins. Projections
+  meeting at a model vertex share one point, so a Coincident on a corner
+  holds both edges' ends, unless a constraint or pattern already holds an
+  edge's own end there. Deleting that point deletes only the projection it
+  came with (`delete_changes`).
+- A projection whose model edge or vertex an earlier step no longer makes
+  draws nothing. The sketch dialog's status block names how many are lost,
+  and its Delete removes them with their constraints as one undo step.
+  Projections lost because their step is suppressed show one line naming
+  that step, without Delete, since unsuppressing brings them back.
+- Dimension and the Constrain tools pick model vertices and edges the same
+  way, like Fusion: after the sketch's own points, curves and origin and
+  before its axes, only what the armed constraint can take, and while a
+  dimension waits for its placement only as close as an axis. The added
+  constraint projects just the picked vertex or edge with it as one undo
+  step, and a pick dropped before that projects nothing.
+- With Select, dragging a line's body moves the line and dragging a circle's
+  or arc's rim changes its radius around its center, through the sketch's
+  constraints like a point drag (`drag-constrain.md` section 1). A press
+  without travel still selects the curve.
+
+## 8. Drawing tool variants
+
+Rect, Circle and Arc each draw one of several variants, Fusion 360's set,
+and the Draw group gains Slot after Arc:
+
+| Button | Variants, the first one the default |
+|---|---|
+| Rect (R) | 2-point rectangle, Center rectangle, 3-point rectangle |
+| Circle (C) | Center circle, 2-point circle, 3-point circle |
+| Arc (A) | 3-point arc, Center arc, Tangent arc |
+| Slot | Center-to-center slot (no key) |
+| Polygon | Inscribed polygon, Circumscribed polygon (no key, after Slot) |
+
+Dropdown: a button with variants is a split button (`part/draw_tools.rs`,
+the variants drawn in `sketch_mode/variants.rs`), the tool on the left
+and a narrow `▾` on the right. The `▾` opens a menu of the variants, each
+with its icon, the current one checked. Picking one arms it and makes it
+the button's variant: the button shows its icon and its tip names it
+("Center rectangle (R)"). A press on the button, or its key, arms that
+variant. The choice is remembered per user in the library state, like
+`Show all constraints`, so it survives a relaunch and holds in every
+document. The Draw group never collapses, and on Compact and Phone
+windows the `▾` sits in the scrolling toolbar too, acting on a tap while a
+finger drag along the toolbar scrolls it. The tool gallery (`All tools`)
+shows a tile per variant in place of the button, whose label wraps onto
+the line a greyed tile keeps for its reason.
+
+Every click places its point the way the plain tools do: it snaps and
+infers what the plain tools infer, and the preview shows the whole shape
+under the cursor once the last click would complete it. Each variant draws
+one shape and hands back to Select, and a drag from the press to the
+release is its first two clicks. The constraints a variant adds are the
+shape's own (user constraints), like a plain Rectangle's sides, inferred
+ones stay automatic.
+
+- 2-point rectangle: opposite corners, as before. Horizontal and Vertical
+  on its sides.
+- Center rectangle: the center, then a corner. Horizontal and Vertical on
+  its sides, two construction diagonals, and the center point is the
+  Midpoint of the first diagonal, so it stays the center when a corner is
+  dragged or a side is dimensioned.
+- 3-point rectangle: the two ends of one side (that side infers Horizontal,
+  Vertical, Parallel or Perpendicular like a line), then a third click whose
+  distance from that side sets the depth, on the side the cursor is. The
+  side is Perpendicular to the next one and both are Parallel to their
+  opposite sides, so the rectangle keeps any angle. The third click only
+  sets the depth, it never snaps.
+- Center circle: the center, then a point on the rim, as before.
+- 2-point circle: the two ends of a diameter.
+- 3-point circle: three points on the rim.
+  The clicks of both are positions on the rim: a click on a stored point
+  or the origin puts that point on the circle (Point on curve). Neither
+  adds points of its own, only the circle and its center. The last click
+  on a line, circle or arc where the circle touches it adds Tangent with
+  it, like the Center circle's rim click and the 3-point arc's third
+  click (`drag-constrain.md` section 1).
+- 3-point arc: start, end, then a point on the arc, as before. A start or
+  end on another arc's end, leaving along that arc, adds Tangent with it,
+  as does a center arc's start.
+- Center arc: the center, then the start (setting the radius), then the
+  end, which only sets the angle and lands on the circle. The arc runs the
+  way the cursor turned around the center after the start click,
+  counterclockwise when it has not moved. Taps alone give no turn, so a
+  tapped end takes the shorter way. Holding the finger and moving it
+  around before lifting turns it the long way.
+- Tangent arc: the first click must land on the end of a line or arc (where
+  several end, the last drawn one), else it does nothing. Projected curves
+  and the origin don't count, and with snapping off it never starts. The arc starts there along that curve's
+  direction and the second click sets its end. It adds Tangent with that
+  curve, touching from inside when the old arc's center lies on the same
+  side as the new one's. A second click straight ahead draws nothing.
+- Slot (center to center): the first center, then the second (a
+  construction line joins them and infers Horizontal or Vertical like a
+  line), then a third click whose distance from that line sets the width,
+  never snapping. Two lines and two arcs, each line Tangent to both arcs,
+  and Equal radius on the arcs.
+- Inscribed and circumscribed polygon: the center, then a corner or the
+  middle of a side. The sketch stores an editable polygon that owns its
+  lines (`sketch-polygons.md`).
+
+Debug driver: `msg tool:<rect|rect-center|rect-3pt|circle|circle-2pt|circle-3pt|arc|arc-center|arc-tangent|slot|polygon|polygon-out>`
+arms a variant and remembers it like the menu, `msg toolmenu:<label>` opens
+the `▾` menu of the toolbar button with that label (`rect`, `circle`,
+`arc`, `polygon`).
+
+## 9. Live size while drawing
+
+The 2-point rectangle, the center rectangle, the center circle and both
+polygons show their size while the shape follows the cursor
+(`ToolState::sizes`), and take a typed size, like Fusion 360. Other tools
+show no size yet.
+
+- Values: a rectangle shows its width and height, a circle its diameter,
+  a polygon its circle's diameter and its side count (`Sides 6`, below the
+  center, without a unit or ruler, `sketch-polygons.md`), as grey rulers with value pills placed like a new dimension's (section
+  4), clear of each other and of the panels where a side allows. A
+  rectangle measures on the sides away from the cursor, so moving toward
+  a pill never pushes it away. Each length's pill takes the first spot
+  along and across its side clear of the other pill, the panels, the
+  suggestion bar and the view's edge, inside the shape only when every
+  distance outside it is covered (`dimension_layout::ruler_spots`, sized
+  for touch density). While both sides of a
+  rectangle are shorter on screen than a pill
+  (`dimension_layout::joined`), one joined pill "3 x 2 mm" shows both
+  sizes diagonally beside the first point, away from the cursor and clear
+  of the panels (`dimension_layout::joined_spot`), each number typed into on its
+  own, and the rulers hide. A pill never wraps its text, one reaching
+  past the right edge sits against it. A circle's diameter sits outside its rim
+  on the side away from the cursor and keeps that side once the radius
+  reaches 10 px, for the same reason (`ToolState::size_side`). It takes another side only while a
+  panel covers it. Right after the first click, before the
+  cursor moves, they read 0 x 0 beside that point.
+- Typing (`part/draw_size.rs`): a digit, `.` or `-` that no field takes
+  types into the first value (width, diameter), which is outlined in
+  `ACCENT` while it takes typing. Tab keeps what was typed and moves typing to the next value
+  (height, then back to width). A click or tap on a pill types into it,
+  with the on-screen keyboard on touch (`icara::system_keyboard`). The
+  shape holds still while the mouse is over a pill or a panel
+  (`pointer_free`). A value reads units and parameters
+  like a dimension's field and keeps the number they give.
+- A typed value holds that size on the side of the first point the cursor
+  is on, and the cursor sets the rest. While a size is held the second
+  click snaps nothing (`ToolState::typed`), and a polygon's side count
+  holds no size, so a typed Sides pill leaves the second click snapping. The camera stays still while the shape follows the
+  cursor, and the value being typed stays inside the view.
+- Enter or a click places the shape. Each typed value becomes a driving
+  dimension in the same undo step: the width on a horizontal side, the
+  height on a vertical one, the circle's diameter, the polygon circle's
+  diameter (its side count only sets the count). Untyped sizes stay
+  free. When the placed shape reaches outside the free part of the
+  view, the view zooms out until it fits, its first point held still on
+  screen (unless it lies near the edge), like after a typed dimension
+  (section 4). While a size reads 0 a click places nothing and Enter moves typing
+  to that size. Text a value does not take holds it at 0, and shows its
+  hint on Enter or a click and places nothing.
+- Esc puts the value being typed back to live, else every held size, and
+  with none held ends the tool as before. Enter with no size held stays
+  in the sketch, and a digit while no shape follows the cursor still says
+  what to do.
+
+Debug driver: `msg drawsize:<n>` types into value `n` (0 for the width or
+diameter, 1 for the height or a polygon's sides) like a click on its pill.
+
+## icara mapping
+
+Existing: `panel` (Sketch, Extrude), `captioned_group` + `labeled_button`
+(Draw, Modify, Constrain, `active` for the armed tool), `segment_button`
+(Extent, Operation), `glyph_button` (constraint glyphs), `pill_button`,
+`shield`, theme colors.
+
+NEW:
+- `dialog_footer`: full-width split `Cancel` | `Accept` bar as in extrude.png,
+  Accept can be disabled.
+- `value_field`: label, text input, unit suffix, validation outline and hint.
+- `selection_field`: label, chip with count or name, clear `✕`, active outline;
+  clicking makes it the pick target.
+- `prompt_line`: one-line instruction in the dialog under the title, can blink.
+- `checkbox` styled for the paper theme (`Show all constraints`).
+- Viewport side (not icara, `modeling-workspace` render nodes): origin plane
+  quads, ruler/dimension annotations, glyph plates anchored to geometry, hover
+  tints, pick index badges.
+
+## Phasing
+
+Phase 1:
+- Pick-to-choose plane with origin planes, faces and datums, preselection,
+  labeled Offset field, Sketch dialog with footer, toolbar regrouping and
+  renames.
+- Constraint state machine rules 1 to 17 for all existing constraint types.
+- Ruler for line length, circle diameter, arc radius, point-point distance,
+  converting to a dimension, Dimension tool with placement.
+- Glyph visibility on hover/selection, Show all toggle, glyph hover highlight,
+  select and delete.
+- `value_field` everywhere with mm and degrees.
+- Face and region picking in model mode, Extrude with a `Profiles` field and no
+  all-regions default.
+
+Phase 2: point-line and line-line distances and angles in the ruler, auto
+constraints review, geometry-first multi-entity Horizontal/Equal, unit
+switching per document, expressions and named parameters, driven (reference)
+dimensions in parentheses (SolidWorks), a context mini toolbar of valid
+constraints next to the selection.
+
+Out of scope: splines, text, 3D sketches.
+
+## Acceptance criteria
+
+Plane picking is tested through the viewport (`move`/`press`/`release`), not a
+new `msg`. `dump` must additionally log the armed constraint, pick list,
+selection and DOF count.
+
+1. `msg add:sketch`, `shot`: three translucent origin planes visible, the
+   dialog shows "Pick a plane or a flat face", no XY/YZ/XZ buttons, Finish
+   greyed.
+2. Hover the XZ plane center, `shot`: only that plane is highlighted. `press`,
+   `release`: camera faces XZ, dialog shows `Plane [ XZ plane ]` and the
+   header shows Draw, Modify, Constrain groups and no "Finish sketch" text.
+3. Esc right after `msg add:sketch`: the timeline has no new row and
+   `msg undo` does not change the step count.
+4. Draw a rectangle, `dump` shows nothing armed. Header Perpendicular button
+   is enabled in the screenshot with an empty selection.
+5. Constraint first: click Perpendicular, click line 1, click empty canvas,
+   click line 2: `dump` shows one new Perpendicular constraint and nothing
+   armed.
+6. Geometry first: select line 1 and line 2, click Perpendicular: identical
+   `dump` result as test 5 on a fresh sketch.
+7. Select one line, click Perpendicular: `dump` shows Perpendicular armed with
+   P = [line 1]. Press Esc: P empty, still armed. Esc again: nothing armed.
+8. Symmetric with picks line, point, point in that order equals points first,
+   line last (compare `dump`).
+9. Select one line, `shot`: a grey ruler with a length in mm is next to it.
+   Press D, type `25`, Enter: the line length is 25 mm (`dump`), the dimension
+   shows "25 mm" in `INK`.
+10. With no selection or hover, `shot` shows no H/V/⊥ glyphs. Hover a
+    constrained line: its glyphs appear. Check `Show all constraints`: all
+    glyphs appear.
+11. Click a Perpendicular glyph, press Delete: the constraint count drops by
+    one, geometry count unchanged.
+12. Every numeric field in Sketch, Extrude, Hole, Shell, Revolve and Pattern
+    dialogs shows a label to its left and a unit in the field after commit
+    (visual check on `shot`).
+13. Model mode: `msg add:extrude` with nothing selected, `shot`: no preview,
+    Accept greyed, `Profiles` field outlined. Click one region: preview of that
+    region only.
+
+## Decisions
+
+Every recommendation below was accepted.
+
+1. Sketch dialog footer: `Accept` or `Finish`? Recommendation: `Accept`, the
+   same words as every feature dialog, since the sketch is a draft like any
+   other feature. Changed later for the sketch only: a sketch reads
+   `Finish` (the suggestion bar's tile, the phone's bottom row and the sketch
+   dialog's footer), every other dialog keeps `Cancel` and `Accept`.
+2. Undo inside an open sketch draft: step back one sketch edit, or cancel the
+   whole draft? Recommendation: Ctrl/Cmd+Z undoes the last edit inside the
+   draft (Fusion, Onshape), the draft still becomes one entry on Accept.
+3. Sticky constraint tools for repeated use? Recommendation: not sticky by
+   default. Later, double-clicking a Constrain button locks it (Fusion
+   convention for repeated sketch tools).
+4. Allow `Extrude` from sketch mode (finish and extrude in one step, as Fusion
+   does)? Recommendation: phase 2, as `Accept and extrude` in the dialog, to
+   keep "Create tools disabled while a draft is open" intact.
+5. Glyphs default hidden conflicts with Fusion, where they show by default.
+   Recommendation: hover-driven, the toggle serves Fusion
+   users.
+
+### Locking a tool
+
+Builds the "later" of decision 3, rule 9 stays.
+
+- Tools act once as today: a drawing tool draws one shape, a Constrain tool applies once, Line chains, and Dimension armed without a selection stays armed.
+- A double click or double tap on a tool's button, a second press within 300 ms (`gesture::DOUBLE_TAP`), locks the tool (`PartWorkspace::press_tool`). Its button draws armed with a lock mark, and a tool that acts once (a drawing tool, a Constrain tool) stays armed after each shape or constraint until Done, Esc, Select or another tool.
+
+Not chosen: every tool stays armed until Done, Esc or Select.

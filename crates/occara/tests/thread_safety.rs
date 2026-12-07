@@ -2,8 +2,16 @@ use std::{sync::Arc, thread};
 
 use occara::{
     geom::{Direction, Point},
-    shape::Shape,
+    shape::{SameDomainUnion, Shape, ShapeOperation},
 };
+
+fn assert_send<T: Send>() {}
+
+#[test]
+fn shape_history_types_are_send() {
+    assert_send::<ShapeOperation>();
+    assert_send::<SameDomainUnion>();
+}
 
 #[test]
 fn test_thread_safety() {
@@ -13,7 +21,7 @@ fn test_thread_safety() {
     // This test passes while using valgrind.
     // It may still be possible that (form a type system) independent objects cause a race condition.
     let plane = Point::new(0.0, 0.0, 0.0).plane_axis_with(&Direction::z());
-    let mesh = Shape::cylinder(&plane, 1.0, 1.0).mesh();
+    let mesh = Shape::cylinder(&plane, 1.0, 1.0).unwrap().mesh().unwrap();
 
     let mesh = Arc::new(mesh);
     let handles: Vec<_> = (0..200)

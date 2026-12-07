@@ -1,0 +1,489 @@
+//! The browser around the canvas: the canvas covers the visible part of the
+//! page, so the layout follows the window and the on-screen keyboard, and a
+//! hidden input opens the system keyboard for text fields.
+
+use crate::Message;
+use icara::system_keyboard::{Edit, Keyboard};
+use iced::futures::StreamExt;
+use std::cell::{Cell, RefCell};
+use std::ops::Range;
+use std::rc::Rc;
+use wasm_bindgen::prelude::Closure;
+use wasm_bindgen::JsCast;
+
+thread_local! {
+    static WAKE: RefCell<Option<iced::futures::channel::mpsc::UnboundedSender<()>>> =
+        const { RefCell::new(None) };
+    static HIDE: RefCell<Option<iced::futures::channel::mpsc::UnboundedSender<()>>> =
+        const { RefCell::new(None) };
+}
+
+const SAFE_AREA_PROBE: &str = "cadara-safe-area";
+/// How much shorter the visual viewport is than the window while the on-screen keyboard shows.
+const KEYBOARD: f64 = 120.0;
+
+/// Listens to the browser's resizes and installs the system keyboard.
+pub fn install() {
+    let Some(window) = web_sys::window() else {
+        return;
+    };
+    add_safe_area_probe(&window);
+    listen(&window, "resize", |_| fit_canvas());
+    if let Some(viewport) = window.visual_viewport() {
+        listen(&viewport, "resize", |_| fit_canvas());
+        listen(&viewport, "scroll", |_| fit_canvas());
+    }
+    if let Some(keyboard) = WebKeyboard::new() {
+        icara::system_keyboard::install(keyboard);
+    }
+    listen(&window, "pagehide", |_| send(&HIDE));
+    if let Some(document) = window.document() {
+        let hidden = document.clone();
+        listen(&document, "visibilitychange", move |_| {
+            if hidden.hidden() {
+                send(&HIDE);
+            }
+        });
+    }
+}
+
+/// Wakes the app after the system keyboard edited a field, so the field takes the edit.
+pub fn keyboard_edits() -> iced::Subscription<Message> {
+    iced::Subscription::run(|| {
+        let (sender, receiver) = iced::futures::channel::mpsc::unbounded();
+        WAKE.with(|wake| *wake.borrow_mut() = Some(sender));
+        receiver.map(|()| Message::KeyboardEdited)
+    })
+}
+
+/// Tells the app when the page hides or goes away, so it writes what waits to be saved.
+pub fn hides() -> iced::Subscription<Message> {
+    iced::Subscription::run(|| {
+        let (sender, receiver) = iced::futures::channel::mpsc::unbounded();
+        HIDE.with(|hide| *hide.borrow_mut() = Some(sender));
+        receiver.map(|()| Message::PageHidden)
+    })
+}
+
+/// Whether the browser runs on a Mac, where Cmd takes the place of Ctrl.
+pub fn on_mac() -> bool {
+    web_sys::window()
+        .and_then(|w| w.navigator().platform().ok())
+        .is_some_and(|p| p.starts_with("Mac"))
+}
+
+fn wake() {
+    send(&WAKE);
+}
+
+fn send(
+    to: &'static std::thread::LocalKey<
+        RefCell<Option<iced::futures::channel::mpsc::UnboundedSender<()>>>,
+    >,
+) {
+    to.with(|sender| {
+        if let Some(sender) = &*sender.borrow() {
+            let _ = sender.unbounded_send(());
+        }
+    });
+}
+
+fn listen(
+    target: &web_sys::EventTarget,
+    kind: &str,
+    mut handler: impl FnMut(web_sys::Event) + 'static,
+) {
+    let closure = Closure::<dyn FnMut(web_sys::Event)>::new(move |event| handler(event));
+    let _ = target.add_event_listener_with_callback(kind, closure.as_ref().unchecked_ref());
+    closure.forget();
+}
+
+fn canvas() -> Option<web_sys::Element> {
+    web_sys::window()?
+        .document()?
+        .query_selector("canvas")
+        .ok()
+        .flatten()
+}
+
+/// Sizes the canvas to the part of the page the user sees, which shrinks
+/// while the on-screen keyboard is open.
+pub fn fit_canvas() {
+    let (Some(window), Some(canvas)) = (web_sys::window(), canvas()) else {
+        return;
+    };
+    let size = |value: Result<wasm_bindgen::JsValue, _>| {
+        value.ok().and_then(|v| v.as_f64()).unwrap_or_default()
+    };
+    let (left, top, width, height) = match window.visual_viewport() {
+        Some(viewport) if (viewport.scale() - 1.0).abs() < 0.01 => (
+            viewport.offset_left(),
+            viewport.offset_top(),
+            viewport.width(),
+            viewport.height(),
+        ),
+        _ => (
+            0.0,
+            0.0,
+            size(window.inner_width()),
+            size(window.inner_height()),
+        ),
+    };
+    // The page takes no finger gestures of its own, so fingers reach the app.
+    let _ = canvas.set_attribute(
+        "style",
+        &format!(
+            "display: block; position: fixed; left: {left}px; top: {top}px; \
+             width: {width}px; height: {height}px; touch-action: none"
+        ),
+    );
+}
+
+/// Adds an invisible element padded by the safe area insets, which [`safe_area`] reads.
+fn add_safe_area_probe(window: &web_sys::Window) -> Option<()> {
+    let document = window.document()?;
+    let probe = document.create_element("div").ok()?;
+    probe.set_id(SAFE_AREA_PROBE);
+    probe
+        .set_attribute(
+            "style",
+            "position: fixed; visibility: hidden; pointer-events: none; \
+             padding: env(safe-area-inset-top) env(safe-area-inset-right) \
+             env(safe-area-inset-bottom) env(safe-area-inset-left)",
+        )
+        .ok()?;
+    document.body()?.append_child(&probe).ok()?;
+    Some(())
+}
+
+/// The edges of the page the notch, rounded corners and home indicator cover.
+pub fn safe_area() -> iced::Padding {
+    let read = || {
+        let window = web_sys::window()?;
+        let probe = window.document()?.get_element_by_id(SAFE_AREA_PROBE)?;
+        let style = window.get_computed_style(&probe).ok()??;
+        let inset = |side: &str| {
+            style
+                .get_property_value(&format!("padding-{side}"))
+                .ok()
+                .and_then(|value| value.trim_end_matches("px").parse::<f32>().ok())
+                .unwrap_or_default()
+        };
+        // The on-screen keyboard covers the home indicator, which keeps its inset.
+        let keyboard = window.visual_viewport().is_some_and(|viewport| {
+            let height = window.inner_height().ok().and_then(|h| h.as_f64());
+            height.is_some_and(|height| viewport.height() * viewport.scale() < height - KEYBOARD)
+        });
+        Some(iced::Padding {
+            top: inset("top"),
+            right: inset("right"),
+            bottom: if keyboard { 0.0 } else { inset("bottom") },
+            left: inset("left"),
+        })
+    };
+    read().unwrap_or(iced::Padding::ZERO)
+}
+
+fn utf16_offset(value: &str, byte: usize) -> u32 {
+    let units = value[..byte.min(value.len())].encode_utf16().count();
+    u32::try_from(units).unwrap_or(u32::MAX)
+}
+
+fn byte_offset(value: &str, utf16: u32) -> usize {
+    let mut units = 0;
+    for (byte, c) in value.char_indices() {
+        if units >= utf16 as usize {
+            return byte;
+        }
+        units += c.len_utf16();
+    }
+    value.len()
+}
+
+const INPUT_STYLE: &str = "position: fixed; opacity: 0; pointer-events: none; \
+    font-size: 16px; border: 0; padding: 0; margin: 0; background: transparent; \
+    color: transparent; caret-color: transparent";
+
+/// The keys a text field acts on that the hidden input passes on to the app.
+const FORWARDED: [&str; 3] = ["Enter", "Escape", "Tab"];
+
+#[derive(Default)]
+struct Shared {
+    edit: RefCell<Option<Edit>>,
+    /// A field has focus and wants the keyboard.
+    wanted: Cell<bool>,
+    /// A finger is down on a field, which takes the keyboard if it lifts in place.
+    prepared: Cell<bool>,
+    /// The app focuses a field for the finger lifting now.
+    expected: Cell<bool>,
+    /// Where the field the input stands in for lies, in the canvas's coordinates.
+    field: Cell<Option<iced::Rectangle>>,
+    /// The app blurs the input itself, so the blur dismisses nothing.
+    hiding: Cell<bool>,
+    /// A field showed the keyboard since the last [`Shared::settle`].
+    shown: Cell<bool>,
+    /// A field gave up the keyboard since the last [`Shared::settle`].
+    hidden: Cell<bool>,
+    /// A [`Shared::settle`] waits to run.
+    settling: Cell<bool>,
+    /// The text and selection the field holds, as far as the input knows.
+    known: RefCell<(String, Range<usize>)>,
+}
+
+impl Shared {
+    /// Hands the input's text and selection to the field that wants the keyboard, when the
+    /// user `typed` or they changed.
+    fn read(&self, input: &web_sys::HtmlInputElement, typed: bool) {
+        if !self.wanted.get() {
+            return;
+        }
+        let value = input.value();
+        let at = |offset: Option<u32>| offset.map_or(value.len(), |o| byte_offset(&value, o));
+        let start = at(input.selection_start().ok().flatten());
+        let end = at(input.selection_end().ok().flatten());
+        let read = (value, start..end);
+        if !typed && *self.known.borrow() == read {
+            return;
+        }
+        let typed = typed || matches!(*self.edit.borrow(), Some(Edit::Text { typed: true, .. }));
+        *self.known.borrow_mut() = read.clone();
+        *self.edit.borrow_mut() = Some(Edit::Text {
+            value: read.0,
+            selection: read.1,
+            typed,
+        });
+        wake();
+    }
+
+    /// Runs [`Self::settle`] once the app finished handling the current event.
+    fn settle_later(self: &Rc<Self>, input: &web_sys::HtmlInputElement) {
+        if self.settling.replace(true) {
+            return;
+        }
+        let (shared, input) = (self.clone(), input.clone());
+        let settle = Closure::once_into_js(move || shared.settle(&input));
+        if let Some(window) = web_sys::window() {
+            let _ = window.set_timeout_with_callback(settle.unchecked_ref());
+        }
+    }
+
+    /// Hides the keyboard a field gave up unless another field took it in the same event, so
+    /// moving between fields keeps it open.
+    fn settle(&self, input: &web_sys::HtmlInputElement) {
+        self.settling.set(false);
+        let shown = self.shown.replace(false);
+        if self.hidden.replace(false) && !shown {
+            self.edit.borrow_mut().take();
+            self.wanted.set(false);
+            self.prepared.set(false);
+            self.field.set(None);
+            self.blur(input);
+        }
+    }
+
+    /// Blurs `input` without dismissing the keyboard.
+    fn blur(&self, input: &web_sys::HtmlInputElement) {
+        self.hiding.set(true);
+        let _ = input.blur();
+        self.hiding.set(false);
+    }
+}
+
+/// A transparent `<input>` the browser opens its keyboard for.
+struct WebKeyboard {
+    input: web_sys::HtmlInputElement,
+    shared: Rc<Shared>,
+}
+
+impl WebKeyboard {
+    fn new() -> Option<Self> {
+        let document = web_sys::window()?.document()?;
+        let input: web_sys::HtmlInputElement =
+            document.create_element("input").ok()?.dyn_into().ok()?;
+        for (name, value) in [
+            ("style", INPUT_STYLE),
+            ("inputmode", "text"),
+            ("enterkeyhint", "done"),
+            ("autocomplete", "off"),
+            ("aria-hidden", "true"),
+        ] {
+            input.set_attribute(name, value).ok()?;
+        }
+        document.body()?.append_child(&input).ok()?;
+        let shared = Rc::new(Shared::default());
+        {
+            let (input_ref, shared) = (input.clone(), shared.clone());
+            listen(&input, "input", move |_| shared.read(&input_ref, true));
+        }
+        {
+            // Caret moves from a hardware keyboard change no text.
+            let (input_ref, shared) = (input.clone(), shared.clone());
+            listen(&document, "selectionchange", move |_| {
+                if is_focused(&input_ref) {
+                    shared.read(&input_ref, false);
+                }
+            });
+        }
+        for kind in ["keydown", "keyup"] {
+            listen(&input, kind, move |event| {
+                let Some(event) = event.dyn_ref::<web_sys::KeyboardEvent>() else {
+                    return;
+                };
+                // An input method confirms its candidate with Enter.
+                if !FORWARDED.contains(&event.key().as_str()) || event.is_composing() {
+                    return;
+                }
+                event.prevent_default();
+                let init = web_sys::KeyboardEventInit::new();
+                init.set_key(&event.key());
+                init.set_code(&event.code());
+                init.set_shift_key(event.shift_key());
+                init.set_bubbles(true);
+                init.set_cancelable(true);
+                let forwarded = web_sys::KeyboardEvent::new_with_keyboard_event_init_dict(
+                    &event.type_(),
+                    &init,
+                );
+                if let (Ok(forwarded), Some(canvas)) = (forwarded, canvas()) {
+                    let _ = canvas.dispatch_event(&forwarded);
+                }
+            });
+        }
+        {
+            let shared = shared.clone();
+            listen(&input, "blur", move |event| {
+                // A press on the canvas focuses it, and the app decides what that tap does.
+                let to_canvas = event
+                    .dyn_ref::<web_sys::FocusEvent>()
+                    .and_then(web_sys::FocusEvent::related_target)
+                    .zip(canvas())
+                    .is_some_and(|(target, canvas)| {
+                        target
+                            .dyn_ref::<web_sys::Node>()
+                            .is_some_and(|n| n.is_same_node(Some(&canvas)))
+                    });
+                if !shared.hiding.get() && !to_canvas && shared.wanted.replace(false) {
+                    *shared.edit.borrow_mut() = Some(Edit::Dismissed);
+                    wake();
+                }
+            });
+        }
+        {
+            let shared = shared.clone();
+            listen(&document, "touchstart", move |_| shared.expected.set(false));
+        }
+        {
+            // Browsers open the keyboard only for a focus inside the handler of a tap, and an
+            // input focused before the tap may hold no keyboard.
+            let (input_ref, shared) = (input.clone(), shared.clone());
+            listen(&document, "touchend", move |event| {
+                let prepared = shared.prepared.replace(false);
+                let on_field = lifted_at(&event)
+                    .zip(shared.field.get())
+                    .is_some_and(|(at, field)| reach(field).contains(at));
+                if shared.expected.replace(false) || ((shared.wanted.get() || prepared) && on_field)
+                {
+                    shared.blur(&input_ref);
+                    focus(&input_ref);
+                }
+            });
+        }
+        Some(Self { input, shared })
+    }
+}
+
+/// Where the finger of a `touchend` lifted, in the canvas's coordinates.
+fn lifted_at(event: &web_sys::Event) -> Option<iced::Point> {
+    let touch = event
+        .dyn_ref::<web_sys::TouchEvent>()?
+        .changed_touches()
+        .get(0)?;
+    let canvas = canvas()?.get_bounding_client_rect();
+    #[allow(clippy::cast_possible_truncation)]
+    Some(iced::Point::new(
+        (f64::from(touch.client_x()) - canvas.left()) as f32,
+        (f64::from(touch.client_y()) - canvas.top()) as f32,
+    ))
+}
+
+/// The area around a field a finger takes it in, as `icara::hit_area` grows it.
+fn reach(field: iced::Rectangle) -> iced::Rectangle {
+    let grow = |size: f32| (icara::density::TOUCH_TARGET - size).max(0.0) / 2.0;
+    field.expand(iced::Padding {
+        top: grow(field.height),
+        bottom: grow(field.height),
+        left: grow(field.width),
+        right: grow(field.width),
+    })
+}
+
+fn is_focused(input: &web_sys::HtmlInputElement) -> bool {
+    web_sys::window()
+        .and_then(|w| w.document())
+        .and_then(|d| d.active_element())
+        .is_some_and(|e| e.is_same_node(Some(input)))
+}
+
+fn focus(input: &web_sys::HtmlInputElement) {
+    let options = web_sys::FocusOptions::new();
+    options.set_prevent_scroll(true);
+    let _ = input.focus_with_options(&options);
+}
+
+impl WebKeyboard {
+    fn place(&self, bounds: iced::Rectangle) {
+        self.shared.field.set(Some(bounds));
+        let _ = self.input.set_attribute(
+            "style",
+            &format!(
+                "{INPUT_STYLE}; left: {}px; top: {}px; width: {}px; height: {}px",
+                bounds.x, bounds.y, bounds.width, bounds.height
+            ),
+        );
+    }
+}
+
+impl Keyboard for WebKeyboard {
+    fn expect(&self) {
+        self.shared.expected.set(true);
+    }
+
+    fn prepare(&self, bounds: Option<iced::Rectangle>) {
+        self.shared.prepared.set(bounds.is_some());
+        match bounds {
+            Some(bounds) => self.place(bounds),
+            None if !self.shared.wanted.get() => self.shared.blur(&self.input),
+            None => {}
+        }
+    }
+
+    fn show(&self, bounds: iced::Rectangle) {
+        self.shared.shown.set(true);
+        self.shared.settle_later(&self.input);
+        self.place(bounds);
+        self.shared.edit.borrow_mut().take();
+        self.shared.prepared.set(false);
+        self.shared.wanted.set(true);
+        if !is_focused(&self.input) {
+            focus(&self.input);
+        }
+    }
+
+    fn sync(&self, value: &str, selection: Range<usize>) {
+        *self.shared.known.borrow_mut() = (value.to_owned(), selection.clone());
+        self.input.set_value(value);
+        let _ = self.input.set_selection_range(
+            utf16_offset(value, selection.start),
+            utf16_offset(value, selection.end),
+        );
+    }
+
+    fn hide(&self) {
+        self.shared.hidden.set(true);
+        self.shared.settle_later(&self.input);
+    }
+
+    fn take(&self) -> Option<Edit> {
+        self.shared.edit.borrow_mut().take()
+    }
+}

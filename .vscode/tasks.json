@@ -62,6 +62,21 @@
       }
     },
     {
+      "label": "Test WASM",
+      "command": "cargo",
+      "args": [
+        "make",
+        "test-wasm"
+      ],
+      "problemMatcher": [
+        "$rustc"
+      ],
+      "group": {
+        "kind": "test",
+        "isDefault": false
+      }
+    },
+    {
       "label": "Run cadara (dev)",
       "command": "cargo",
       "args": [

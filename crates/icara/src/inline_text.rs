@@ -1,0 +1,192 @@
+//! In-place text editing.
+
+use crate::theme::{OUTLINE, PANEL, RADIUS_SM, TEXT_ROW};
+use iced::advanced::layout::{self, Layout};
+use iced::advanced::widget::{tree, Operation, Tree};
+use iced::advanced::{mouse, overlay, renderer, Clipboard, Shell, Widget};
+use iced::widget::text_input;
+use iced::{Background, Border, Element, Event, Length, Rectangle, Size, Vector};
+
+/// A borderless text field for renaming in place.
+pub fn inline_text<'a, Message: Clone + 'a>(
+    id: impl Into<iced::widget::Id>,
+    value: &str,
+    on_input: impl Fn(String) -> Message + 'a,
+    on_submit: Message,
+) -> text_input::TextInput<'a, Message> {
+    inline_text_hint("", id, value, on_input, on_submit)
+}
+
+/// An [`inline_text`] showing `placeholder` while it is empty.
+pub fn inline_text_hint<'a, Message: Clone + 'a>(
+    placeholder: &str,
+    id: impl Into<iced::widget::Id>,
+    value: &str,
+    on_input: impl Fn(String) -> Message + 'a,
+    on_submit: Message,
+) -> text_input::TextInput<'a, Message> {
+    text_input(placeholder, value)
+        .id(id)
+        .on_input(on_input)
+        .on_submit(on_submit)
+        .size(TEXT_ROW)
+        .padding([2, 6])
+        .style(|theme, status| {
+            let mut style = text_input::default(theme, status);
+            style.background = Background::Color(PANEL);
+            style.border = Border {
+                color: OUTLINE,
+                width: 1.0,
+                radius: RADIUS_SM.into(),
+            };
+            style
+        })
+}
+
+/// Wraps an inline editor so a press or finger press outside it sends `on_commit` and Esc sends `on_cancel`.
+pub fn commit_outside<'a, Message: Clone + 'a>(
+    content: impl Into<Element<'a, Message>>,
+    on_commit: Message,
+    on_cancel: Message,
+) -> Element<'a, Message> {
+    Element::new(CommitOutside {
+        content: content.into(),
+        on_commit,
+        on_cancel: Some(on_cancel),
+    })
+}
+
+/// Wraps `content` so a press or finger press outside it sends `on_press`.
+pub fn press_outside<'a, Message: Clone + 'a>(
+    content: impl Into<Element<'a, Message>>,
+    on_press: Message,
+) -> Element<'a, Message> {
+    Element::new(CommitOutside {
+        content: content.into(),
+        on_commit: on_press,
+        on_cancel: None,
+    })
+}
+
+struct CommitOutside<'a, Message> {
+    content: Element<'a, Message>,
+    on_commit: Message,
+    on_cancel: Option<Message>,
+}
+
+impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for CommitOutside<'_, Message> {
+    fn tag(&self) -> tree::Tag {
+        self.content.as_widget().tag()
+    }
+
+    fn state(&self) -> tree::State {
+        self.content.as_widget().state()
+    }
+
+    fn children(&self) -> Vec<Tree> {
+        self.content.as_widget().children()
+    }
+
+    fn diff(&self, tree: &mut Tree) {
+        self.content.as_widget().diff(tree);
+    }
+
+    fn size(&self) -> Size<Length> {
+        self.content.as_widget().size()
+    }
+
+    fn layout(
+        &mut self,
+        tree: &mut Tree,
+        renderer: &iced::Renderer,
+        limits: &layout::Limits,
+    ) -> layout::Node {
+        self.content.as_widget_mut().layout(tree, renderer, limits)
+    }
+
+    fn draw(
+        &self,
+        tree: &Tree,
+        renderer: &mut iced::Renderer,
+        theme: &iced::Theme,
+        style: &renderer::Style,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+    ) {
+        self.content
+            .as_widget()
+            .draw(tree, renderer, theme, style, layout, cursor, viewport);
+    }
+
+    fn operate(
+        &mut self,
+        tree: &mut Tree,
+        layout: Layout<'_>,
+        renderer: &iced::Renderer,
+        operation: &mut dyn Operation,
+    ) {
+        self.content
+            .as_widget_mut()
+            .operate(tree, layout, renderer, operation);
+    }
+
+    fn update(
+        &mut self,
+        tree: &mut Tree,
+        event: &Event,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        renderer: &iced::Renderer,
+        clipboard: &mut dyn Clipboard,
+        shell: &mut Shell<'_, Message>,
+        viewport: &Rectangle,
+    ) {
+        if let (
+            Some(on_cancel),
+            Event::Keyboard(iced::keyboard::Event::KeyPressed {
+                key: iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape),
+                ..
+            }),
+        ) = (&self.on_cancel, event)
+        {
+            shell.publish(on_cancel.clone());
+            shell.capture_event();
+            return;
+        }
+        let press = crate::pointer::Pointer::from_event(event, cursor)
+            .is_some_and(|p| p.phase == crate::pointer::Phase::Press);
+        if press && !cursor.is_over(layout.bounds()) {
+            shell.publish(self.on_commit.clone());
+        }
+        self.content.as_widget_mut().update(
+            tree, event, layout, cursor, renderer, clipboard, shell, viewport,
+        );
+    }
+
+    fn mouse_interaction(
+        &self,
+        tree: &Tree,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+        renderer: &iced::Renderer,
+    ) -> mouse::Interaction {
+        self.content
+            .as_widget()
+            .mouse_interaction(tree, layout, cursor, viewport, renderer)
+    }
+
+    fn overlay<'b>(
+        &'b mut self,
+        tree: &'b mut Tree,
+        layout: Layout<'b>,
+        renderer: &iced::Renderer,
+        viewport: &Rectangle,
+        translation: Vector,
+    ) -> Option<overlay::Element<'b, Message, iced::Theme, iced::Renderer>> {
+        self.content
+            .as_widget_mut()
+            .overlay(tree, layout, renderer, viewport, translation)
+    }
+}

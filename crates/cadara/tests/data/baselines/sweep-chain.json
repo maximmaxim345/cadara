@@ -1,0 +1,54 @@
+{
+  "assemblies": [],
+  "parts": [
+    {
+      "data": "435e834d-c588-430b-9b57-2138dd19c770",
+      "name": "Untitled 1 0",
+      "steps": [
+        {
+          "bodies": 0,
+          "bounds": null,
+          "edges": 0,
+          "error": null,
+          "faces": 0,
+          "name": "Sketch 1",
+          "solids": 0,
+          "vertices": 0,
+          "volume": 0.0,
+          "warnings": []
+        },
+        {
+          "bodies": 0,
+          "bounds": null,
+          "edges": 0,
+          "error": null,
+          "faces": 0,
+          "name": "Sketch 2",
+          "solids": 0,
+          "vertices": 0,
+          "volume": 0.0,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            -0.9503797696662938,
+            0.0,
+            -0.9503797696662902,
+            37.414963408077114,
+            51.97079221473444,
+            0.9503797696662902
+          ],
+          "edges": 7,
+          "error": null,
+          "faces": 5,
+          "name": "Sweep 1",
+          "solids": 1,
+          "vertices": 4,
+          "volume": 230.22776015415616,
+          "warnings": []
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,465 @@
+use super::{body_is_empty, kernel_point, WalkState};
+use crate::body::BodyId;
+use crate::operation::pattern::{Pattern, PatternSource};
+use crate::step_error::{PatternError, StepWarning};
+use crate::topo::name::{NameTag, SubshapeKind, TopoName};
+use crate::topo::registry::NameRegistry;
+use nalgebra::Vector3;
+use occara::geom::{self, Vector};
+use occara::shape::{Compound, Shape, ShapeHistory, ShapeOperation};
+use uuid::Uuid;
+
+/// What a pattern step adds and removes per copy.
+struct PatternDeltas {
+    add: Shape,
+    sub: Shape,
+    sub_mass: f64,
+}
+
+/// Measures of the body kept between pattern copies, `None` once stale.
+#[derive(Default)]
+struct BodyMeasure {
+    mass: Option<f64>,
+    solids: Option<usize>,
+}
+
+struct InstanceFit {
+    cuts_fully: bool,
+    touches: bool,
+}
+
+/// Whether a pattern copy lands on its original, as a mirror through the feature does.
+fn coincides(copy: &Shape, original: &Shape) -> bool {
+    if let (Some((a_min, a_max)), Some((b_min, b_max))) =
+        (copy.enclosing_box(), original.enclosing_box())
+    {
+        // Copies whose enclosing boxes lie apart differ in their tight boxes too, so those are skipped.
+        if (0..3).any(|i| a_min[i] - b_max[i] > 1e-3 || b_min[i] - a_max[i] > 1e-3) {
+            return false;
+        }
+    }
+    match (copy.bounding_box(), original.bounding_box()) {
+        (Some((a_min, a_max)), Some((b_min, b_max))) => {
+            (0..3).all(|i| (a_min[i] - b_min[i]).abs() < 1e-6 && (a_max[i] - b_max[i]).abs() < 1e-6)
+        }
+        _ => false,
+    }
+}
+
+/// Whether a body copy is the same solid as its source, as a mirror through a symmetric body gives.
+fn same_solid(copy: &Shape, source: &Shape) -> bool {
+    let left = |a: &Shape, b: &Shape| {
+        a.subtract_op(b)
+            .shape()
+            .map_or(f64::INFINITY, |rest| rest.mass())
+    };
+    coincides(copy, source)
+        && left(copy, source) + left(source, copy) <= 1e-9f64.mul_add(source.mass(), 1e-12)
+}
+
+/// The solids of `shape` that `other` doesn't hold, so bodies the sources left alone stay out of the deltas.
+fn changed_solids(shape: &Shape, other: &Shape) -> Shape {
+    let kept = other.solids();
+    let mut changed = Compound::builder();
+    for solid in shape.solids() {
+        if !kept.iter().any(|k| k.is_same(&solid)) {
+            changed.add(&solid);
+        }
+    }
+    changed.build()
+}
+
+impl WalkState<'_> {
+    pub(super) fn apply_pattern(&mut self, step: Uuid, p: &Pattern) {
+        match p.source() {
+            PatternSource::Features(sources) => self.apply_feature_pattern(step, sources, p),
+            PatternSource::Bodies { bodies, new_body } => {
+                self.apply_body_pattern(step, bodies, *new_body, p);
+            }
+        }
+    }
+
+    /// Copies whole bodies, as bodies of their own when `new_body`, else fused into the model.
+    fn apply_body_pattern(&mut self, step: Uuid, ids: &[BodyId], new_body: bool, p: &Pattern) {
+        if ids.is_empty() {
+            return;
+        }
+        let mut sources = Vec::new();
+        for id in ids {
+            let Some(body) = self.bodies.body(id) else {
+                self.fail(step, PatternError::MissingBody);
+                return;
+            };
+            sources.push(body.shape.clone());
+        }
+        let Some(transforms) = self.pattern_transforms(step, p) else {
+            return;
+        };
+        for (index, transformation) in (1..).zip(&transforms) {
+            for source in &sources {
+                let op = source.transform_op(transformation);
+                let Ok(copy) = op.shape() else {
+                    self.fail(step, PatternError::Transform);
+                    return;
+                };
+                if same_solid(&copy, source) {
+                    continue;
+                }
+                let names = self.instance_names(step, index, source, &op);
+                let placed = if new_body {
+                    self.add_bodies(step, copy, names)
+                } else {
+                    self.fuse_into_body(step, copy, names).map(drop)
+                };
+                if placed.is_err() {
+                    self.fail(step, PatternError::Boolean);
+                    return;
+                }
+            }
+        }
+    }
+
+    /// Names the faces, edges and vertices `op` moved out of `source` as copy `index` of their source names.
+    fn instance_names(
+        &self,
+        step: Uuid,
+        index: u32,
+        source: &Shape,
+        op: &ShapeOperation,
+    ) -> NameRegistry {
+        let mut names = NameRegistry::default();
+        let subshapes = source
+            .faces()
+            .map(|f| (SubshapeKind::Face, Shape::from_face(&f)))
+            .chain(
+                source
+                    .edges()
+                    .map(|e| (SubshapeKind::Edge, Shape::from_edge(&e))),
+            )
+            .chain(
+                source
+                    .vertices()
+                    .map(|v| (SubshapeKind::Vertex, Shape::from_vertex(&v))),
+            );
+        for (kind, sub) in subshapes {
+            let Some(parent) = self.names.name_of(&sub).cloned() else {
+                continue;
+            };
+            for moved in op.modified(&sub) {
+                names.insert(
+                    TopoName {
+                        step,
+                        kind,
+                        tag: NameTag::PatternInstance { index },
+                        parents: vec![parent.clone()],
+                    },
+                    moved,
+                );
+            }
+        }
+        names
+    }
+
+    fn apply_feature_pattern(&mut self, step: Uuid, sources: &[Uuid], p: &Pattern) {
+        if sources.is_empty() {
+            return;
+        }
+        let mut indices: Vec<usize> = Vec::new();
+        for id in sources {
+            let Some(i) = self.snapshots.iter().position(|(s, _)| s == id) else {
+                self.fail(step, PatternError::MissingSource);
+                return;
+            };
+            indices.push(i);
+        }
+        let first = *indices.iter().min().expect("sources checked non-empty");
+        let last = *indices.iter().max().expect("sources checked non-empty");
+        let before = if first == 0 {
+            Compound::builder().build()
+        } else {
+            self.snapshots[first - 1].1.clone()
+        };
+        let after = self.snapshots[last].1.clone();
+        let (before, after) = (
+            changed_solids(&before, &after),
+            changed_solids(&after, &before),
+        );
+        let empty = || Compound::builder().build();
+        let delta_add = if body_is_empty(&before) {
+            after.clone()
+        } else {
+            let op = after.subtract_op(&before);
+            let Ok(delta) = op.shape() else {
+                self.fail(step, PatternError::Boolean);
+                return;
+            };
+            delta
+        };
+        let delta_sub = if body_is_empty(&before) || body_is_empty(&after) {
+            empty()
+        } else {
+            let op = before.subtract_op(&after);
+            let Ok(delta) = op.shape() else {
+                self.fail(step, PatternError::Boolean);
+                return;
+            };
+            delta
+        };
+        if body_is_empty(&delta_add) && body_is_empty(&delta_sub) {
+            self.fail(step, PatternError::NoMaterial);
+            return;
+        }
+        let Some(transforms) = self.pattern_transforms(step, p) else {
+            return;
+        };
+        let deltas = PatternDeltas {
+            sub_mass: delta_sub.mass(),
+            add: delta_add,
+            sub: delta_sub,
+        };
+        let (mut short_cuts, mut loose_joins) = (Vec::new(), Vec::new());
+        // One boolean slows down sharply with each tool on a spline surface the body shares, as a cut through a fillet has.
+        let on_spline = deltas.sub.faces().any(|face| face.is_spline());
+        if body_is_empty(&deltas.add) && !on_spline {
+            let Some(short) = self.cut_pattern_copies(step, &transforms, &deltas) else {
+                return;
+            };
+            short_cuts = short;
+        } else {
+            let mut body = BodyMeasure::default();
+            for (index, transformation) in (1..).zip(&transforms) {
+                let Some(fit) =
+                    self.apply_pattern_instance(step, index, transformation, &deltas, &mut body)
+                else {
+                    return;
+                };
+                if !fit.cuts_fully {
+                    short_cuts.push((index + 1).to_string());
+                }
+                if !fit.touches {
+                    loose_joins.push((index + 1).to_string());
+                }
+            }
+        }
+        let plural = |list: &[String]| list.len() > 1;
+        if !short_cuts.is_empty() {
+            let verb = if plural(&short_cuts) { "cut" } else { "cuts" };
+            self.warn_instances(step, &short_cuts, &format!("{verb} less than the original"));
+        }
+        if !loose_joins.is_empty() {
+            let verb = if plural(&loose_joins) {
+                "don't"
+            } else {
+                "doesn't"
+            };
+            self.warn_instances(step, &loose_joins, &format!("{verb} touch the body"));
+        }
+    }
+
+    fn warn_instances(&mut self, step: Uuid, instances: &[String], what: &str) {
+        let noun = if instances.len() > 1 {
+            "Instances"
+        } else {
+            "Instance"
+        };
+        self.warnings.push(StepWarning {
+            step,
+            message: format!("{noun} {} {what}.", instances.join(", ")),
+            accept: None,
+            pick_again: None,
+        });
+    }
+
+    /// Cuts every copy of a pattern that only removes material in one boolean,
+    /// returning the instances that cut less than the original, `None` when a kernel call failed.
+    fn cut_pattern_copies(
+        &mut self,
+        step: Uuid,
+        transforms: &[geom::Transformation],
+        deltas: &PatternDeltas,
+    ) -> Option<Vec<String>> {
+        let (mut indices, mut copies, mut names) =
+            (Vec::new(), Vec::new(), NameRegistry::default());
+        for (index, transformation) in (1..).zip(transforms) {
+            let op = deltas.sub.transform_op(transformation);
+            let Ok(copy) = op.shape() else {
+                self.fail(step, PatternError::Transform);
+                return None;
+            };
+            if coincides(&copy, &deltas.sub) {
+                continue;
+            }
+            names.merge(self.instance_names(step, index, &deltas.sub, &op));
+            indices.push(index);
+            copies.push(copy);
+        }
+        if copies.is_empty() || body_is_empty(&self.body) {
+            return Some(Vec::new());
+        }
+        let before = self.body.clone();
+        let mass_before = before.mass();
+        if self.subtract_from_body(step, &copies, names).is_err() {
+            self.fail(step, PatternError::Boolean);
+            return None;
+        }
+        #[allow(clippy::cast_precision_loss)]
+        if mass_before - self.body.mass() >= deltas.sub_mass * (copies.len() as f64 - 1e-3) {
+            return Some(Vec::new());
+        }
+        let full = deltas.sub_mass * (1.0 - 1e-3);
+        Some(
+            indices
+                .iter()
+                .zip(&copies)
+                .filter(|(_, copy)| {
+                    before
+                        .intersect_op(copy)
+                        .shape()
+                        .is_ok_and(|cut| cut.mass() < full)
+                })
+                .map(|(index, _)| (index + 1).to_string())
+                .collect(),
+        )
+    }
+
+    /// Applies one transformed copy of the pattern deltas to the body,
+    /// `None` when a kernel boolean failed.
+    fn apply_pattern_instance(
+        &mut self,
+        step: Uuid,
+        index: u32,
+        transformation: &geom::Transformation,
+        deltas: &PatternDeltas,
+        body: &mut BodyMeasure,
+    ) -> Option<InstanceFit> {
+        let mut fit = InstanceFit {
+            cuts_fully: true,
+            touches: true,
+        };
+        for (delta, subtract) in [(&deltas.add, false), (&deltas.sub, true)] {
+            if body_is_empty(delta) {
+                continue;
+            }
+            let op = delta.transform_op(transformation);
+            let Ok(copy) = op.shape() else {
+                self.fail(step, PatternError::Transform);
+                return None;
+            };
+            if coincides(&copy, delta) {
+                continue;
+            }
+            let names = self.instance_names(step, index, delta, &op);
+            if subtract {
+                if body_is_empty(&self.body) {
+                    continue;
+                }
+                let before = body.mass.unwrap_or_else(|| self.body.mass());
+                if self
+                    .subtract_from_body(step, std::slice::from_ref(&copy), names)
+                    .is_err()
+                {
+                    self.fail(step, PatternError::Boolean);
+                    return None;
+                }
+                let after = self.body.mass();
+                fit.cuts_fully &= before - after >= deltas.sub_mass * (1.0 - 1e-3);
+                *body = BodyMeasure {
+                    mass: Some(after),
+                    solids: None,
+                };
+            } else {
+                let before = (!body_is_empty(&self.body))
+                    .then(|| body.solids.unwrap_or_else(|| self.body.solids().len()));
+                let Ok(fused) = self.fuse_into_body(step, copy, names) else {
+                    self.fail(step, PatternError::Boolean);
+                    return None;
+                };
+                let after = before.map(|before| {
+                    let after = fused.solids().len();
+                    fit.touches &= after <= before;
+                    after
+                });
+                // A previewed draft keeps the copy out of the body, so its measures still hold.
+                if self.preview_step != Some(step) {
+                    *body = BodyMeasure {
+                        mass: None,
+                        solids: after,
+                    };
+                }
+            }
+        }
+        Some(fit)
+    }
+
+    /// Instance transforms of a pattern, without the identity instance.
+    fn pattern_transforms(&mut self, step: Uuid, p: &Pattern) -> Option<Vec<geom::Transformation>> {
+        match p {
+            Pattern::Mirror { plane, .. } => match self.resolve_sketch_plane(plane) {
+                Ok(frame) => {
+                    let mirror_plane =
+                        kernel_point(&frame.origin).plane_axis_with(&frame.normal_dir());
+                    Some(vec![geom::Transformation::plane_mirror(&mirror_plane)])
+                }
+                Err(e) => {
+                    self.fail(step, PatternError::Plane(e));
+                    None
+                }
+            },
+            Pattern::Linear {
+                direction,
+                count,
+                spacing,
+                ..
+            } => {
+                if *count < 2 {
+                    self.fail(step, PatternError::Count);
+                    return None;
+                }
+                let direction = match self.resolve_axis(direction) {
+                    Ok(axis) => {
+                        let (x, y, z) = axis.direction().get_components();
+                        Vector3::new(x, y, z)
+                    }
+                    Err(e) => {
+                        self.fail_axis(step, direction, e, |e| PatternError::Axis(e).into());
+                        return None;
+                    }
+                };
+                Some(
+                    (1..*count)
+                        .map(|i| {
+                            let d = direction * (f64::from(i) * spacing);
+                            geom::Transformation::translation(&Vector::new(d.x, d.y, d.z))
+                        })
+                        .collect(),
+                )
+            }
+            Pattern::Circular {
+                axis, count, angle, ..
+            } => {
+                if *count < 2 {
+                    self.fail(step, PatternError::Count);
+                    return None;
+                }
+                let axis = match self.resolve_axis(axis) {
+                    Ok(resolved) => resolved,
+                    Err(e) => {
+                        self.fail_axis(step, axis, e, |e| PatternError::Axis(e).into());
+                        return None;
+                    }
+                };
+                let gaps = if angle.abs() < std::f64::consts::TAU - 1e-9 {
+                    *count - 1
+                } else {
+                    *count
+                };
+                let per_instance = angle / f64::from(gaps);
+                Some(
+                    (1..*count)
+                        .map(|i| geom::Transformation::rotation(&axis, per_instance * f64::from(i)))
+                        .collect(),
+                )
+            }
+        }
+    }
+}

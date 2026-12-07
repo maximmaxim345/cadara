@@ -1,0 +1,215 @@
+use cadara_lib::ui::files::{deserialize_project, write_project, Autosave};
+use cadara_lib::ui::library::{log_path, stored_attachment};
+use modeling_module::operation::sketch::Sketch;
+use modeling_module::operation::ModelingOperation;
+use modeling_module::persistent_data::{Create, ModelingTransaction};
+use modeling_module::ModelingModule;
+use std::path::{Path, PathBuf};
+use std::time::Instant;
+use uuid::Uuid;
+
+struct Fixture {
+    reg: project::ModuleRegistry,
+    project: project::Project,
+    data_id: project::DataId,
+    dir: PathBuf,
+    path: PathBuf,
+}
+
+impl Fixture {
+    /// A project with one empty part, already written to a fresh directory.
+    fn new() -> Self {
+        let mut reg = project::ModuleRegistry::new();
+        reg.register::<ModelingModule>();
+        let mut project = project::Project::new();
+        let view = project.create_view(&reg).unwrap();
+        let mut cb = project::ChangeBuilder::from(&view);
+        let data_id = view
+            .create_document::<ModelingModule>(&mut cb, "/Part 1".try_into().unwrap())
+            .primary;
+        project.apply_changes(cb, &reg).unwrap();
+        let dir = std::env::temp_dir().join(format!("cadara-autosave-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("Project");
+        std::fs::create_dir_all(&path).unwrap();
+        write_project(&log_path(&path), &project, &reg).unwrap();
+        Self {
+            reg,
+            project,
+            data_id,
+            dir,
+            path,
+        }
+    }
+
+    fn add_sketch(&mut self) {
+        let view = self.project.create_view(&self.reg).unwrap();
+        let data = view
+            .open_data_by_id::<ModelingModule>(self.data_id)
+            .unwrap();
+        let mut cb = project::ChangeBuilder::from(&view);
+        data.apply_persistent(
+            ModelingTransaction::Create(Create {
+                id: Uuid::new_v4(),
+                before: None,
+                name: "Sketch".into(),
+                operation: ModelingOperation::Sketch(Sketch::default()),
+                part_number: None,
+            }),
+            &mut cb,
+        );
+        self.project.apply_changes(cb, &self.reg).unwrap();
+    }
+
+    fn view(&self) -> std::sync::Arc<project::ProjectView> {
+        std::sync::Arc::new(self.project.create_view(&self.reg).unwrap())
+    }
+
+    fn steps_on_disk(&self, path: &Path) -> usize {
+        let bytes = std::fs::read(log_path(path)).unwrap();
+        let project = deserialize_project(&bytes, &self.reg).unwrap();
+        let view = project.create_view(&self.reg).unwrap();
+        let steps = view
+            .open_data_by_id::<ModelingModule>(self.data_id)
+            .unwrap()
+            .persistent
+            .steps()
+            .len();
+        steps
+    }
+}
+
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+#[test]
+fn flush_writes_committed_changes() {
+    let mut f = Fixture::new();
+    let mut autosave = Autosave::new(f.path.clone(), &f.project);
+    f.add_sketch();
+    autosave.flush(&f.project, &f.view(), &f.reg).unwrap();
+    assert_eq!(f.steps_on_disk(&f.path), 1);
+    f.project.undo();
+    autosave.flush(&f.project, &f.view(), &f.reg).unwrap();
+    assert_eq!(f.steps_on_disk(&f.path), 0);
+}
+
+#[test]
+fn poll_writes_once_changes_settle() {
+    let mut f = Fixture::new();
+    let mut autosave = Autosave::new(f.path.clone(), &f.project);
+    let start = Instant::now();
+    f.add_sketch();
+    let view = f.view();
+    assert!(autosave.poll(&f.project, &view, &f.reg, start).is_none());
+    assert_eq!(f.steps_on_disk(&f.path), 0);
+    assert!(matches!(
+        autosave.poll(&f.project, &view, &f.reg, start + Autosave::QUIET),
+        Some(Ok(()))
+    ));
+    assert_eq!(f.steps_on_disk(&f.path), 1);
+}
+
+#[test]
+fn poll_writes_during_continuous_changes() {
+    let mut f = Fixture::new();
+    let mut autosave = Autosave::new(f.path.clone(), &f.project);
+    let start = Instant::now();
+    let step = Autosave::QUIET / 2;
+    let mut now = start;
+    let mut added = 0;
+    while now - start < Autosave::MAX_DELAY {
+        f.add_sketch();
+        added += 1;
+        assert!(autosave.poll(&f.project, &f.view(), &f.reg, now).is_none());
+        now += step;
+    }
+    f.add_sketch();
+    assert!(matches!(
+        autosave.poll(&f.project, &f.view(), &f.reg, now),
+        Some(Ok(()))
+    ));
+    assert_eq!(f.steps_on_disk(&f.path), added + 1);
+}
+
+#[test]
+fn flush_stores_new_attachments_once() {
+    let mut f = Fixture::new();
+    std::env::set_var("CADARA_PROJECTS_DIR", &f.dir);
+    let mut autosave = Autosave::new(f.path.clone(), &f.project);
+    let mut cb = project::ChangeBuilder::from(&f.project);
+    let id = cb.add_attachment(b"blob".to_vec());
+    f.project.apply_changes(cb, &f.reg).unwrap();
+    autosave.flush(&f.project, &f.view(), &f.reg).unwrap();
+
+    let stored = cadara_lib::ui::library::attachment_path(&f.dir, id);
+    assert_eq!(
+        stored_attachment(&std::fs::read(&stored).unwrap()).unwrap(),
+        b"blob"
+    );
+    std::fs::remove_file(&stored).unwrap();
+    f.add_sketch();
+    autosave.flush(&f.project, &f.view(), &f.reg).unwrap();
+    assert!(!stored.exists());
+}
+
+#[test]
+fn flush_stores_an_attachment_added_again_after_its_bytes_went_missing() {
+    let mut f = Fixture::new();
+    std::env::set_var("CADARA_PROJECTS_DIR", &f.dir);
+    let mut cb = project::ChangeBuilder::from(&f.project);
+    let id = cb.add_attachment(b"blob".to_vec());
+    f.project.apply_changes(cb, &f.reg).unwrap();
+    let bytes = cadara_lib::ui::files::serialize_project(&f.project, &f.reg).unwrap();
+    f.project = deserialize_project(&bytes, &f.reg).unwrap();
+    assert!(f.project.missing_attachments().contains(&id));
+
+    let mut autosave = Autosave::new(f.path.clone(), &f.project);
+    let mut cb = project::ChangeBuilder::from(&f.project);
+    cb.add_attachment(b"blob".to_vec());
+    f.project.apply_changes(cb, &f.reg).unwrap();
+    autosave.flush(&f.project, &f.view(), &f.reg).unwrap();
+
+    let stored = cadara_lib::ui::library::attachment_path(&f.dir, id);
+    assert_eq!(
+        stored_attachment(&std::fs::read(&stored).unwrap()).unwrap(),
+        b"blob"
+    );
+}
+
+#[test]
+fn failed_attachment_write_keeps_the_saved_project() {
+    let mut f = Fixture::new();
+    std::env::set_var("CADARA_PROJECTS_DIR", &f.dir);
+    let mut autosave = Autosave::new(f.path.clone(), &f.project);
+    let mut cb = project::ChangeBuilder::from(&f.project);
+    let id = cb.add_attachment(b"blob".to_vec());
+    f.project.apply_changes(cb, &f.reg).unwrap();
+    f.add_sketch();
+    let stored = cadara_lib::ui::library::attachment_path(&f.dir, id);
+    let store = stored.parent().unwrap();
+    std::fs::create_dir_all(store.parent().unwrap()).unwrap();
+    std::fs::write(store, b"not a folder").unwrap();
+
+    assert!(autosave.flush(&f.project, &f.view(), &f.reg).is_err());
+    assert_eq!(f.steps_on_disk(&f.path), 0);
+    std::fs::remove_file(store).unwrap();
+    autosave.flush(&f.project, &f.view(), &f.reg).unwrap();
+    assert_eq!(f.steps_on_disk(&f.path), 1);
+    assert_eq!(
+        stored_attachment(&std::fs::read(&stored).unwrap()).unwrap(),
+        b"blob"
+    );
+}
+
+#[test]
+fn writing_a_blob_replaces_a_corrupt_one() {
+    let f = Fixture::new();
+    let path = f.dir.join("blob");
+    std::fs::write(&path, b"junk").unwrap();
+    cadara_lib::ui::storage::write_blob(&path, b"blob").unwrap();
+    assert_eq!(std::fs::read(&path).unwrap(), b"blob");
+}

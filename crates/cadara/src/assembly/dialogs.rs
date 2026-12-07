@@ -1,0 +1,733 @@
+//! The dialogs of an open draft: Insert and Move with the placement fields,
+//! and Joint with its snaps, motion and axis.
+
+use crate::assembly::boundary::{turned_about, DraftMessage, Message};
+use crate::assembly::joints::SnapField;
+use crate::assembly::{AssemblyWorkspace, Cx, ViewCx};
+use workspace::Read;
+
+use assembly_module::assembly::{AssemblyTransaction, InstanceChange};
+use assembly_module::joint::{Joint, JointAxis, JointChange, JointKind, JointLimits};
+use assembly_module::session::{DraftItem, DraftOrigin};
+use modeling_module::expression::{Expression, ExpressionError, Units};
+use modeling_module::number::Unit;
+use nalgebra::Vector3;
+
+/// A number field of the open dialog.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Number {
+    /// Shift of the placement along a world axis.
+    Position(usize),
+    /// Turn of the placement about a world axis.
+    Rotation(usize),
+    /// Shift along the joint axis.
+    Offset,
+    /// Turn about the joint axis.
+    Angle,
+    MinAngle,
+    MaxAngle,
+    MinOffset,
+    MaxOffset,
+}
+
+/// What one draft undo step groups.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Batch {
+    Typing(Number),
+    /// One drag of the manipulator.
+    Drag,
+}
+
+/// The joint limits in dialog order.
+pub const LIMITS: [Number; 4] = [
+    Number::MinAngle,
+    Number::MaxAngle,
+    Number::MinOffset,
+    Number::MaxOffset,
+];
+
+const PLACEMENT: [Number; 6] = [
+    Number::Position(0),
+    Number::Position(1),
+    Number::Position(2),
+    Number::Rotation(0),
+    Number::Rotation(1),
+    Number::Rotation(2),
+];
+
+/// Assembly values are plain millimeters and degrees.
+pub const UNITS: Units = Units {
+    length: modeling_module::expression::LengthUnit::Millimeter,
+    angle: modeling_module::expression::AngleUnit::Degree,
+};
+
+impl Number {
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Position(0) => "X",
+            Self::Position(1) => "Y",
+            Self::Position(_) => "Z",
+            Self::Rotation(0) => "Rotate X",
+            Self::Rotation(1) => "Rotate Y",
+            Self::Rotation(_) => "Rotate Z",
+            Self::Offset => "Offset",
+            Self::Angle => "Angle",
+            Self::MinAngle => "Minimum angle",
+            Self::MaxAngle => "Maximum angle",
+            Self::MinOffset => "Minimum offset",
+            Self::MaxOffset => "Maximum offset",
+        }
+    }
+
+    const fn unit(self) -> Unit {
+        match self {
+            Self::Position(_) | Self::Offset | Self::MinOffset | Self::MaxOffset => {
+                Unit::Millimeter
+            }
+            Self::Rotation(_) | Self::Angle | Self::MinAngle | Self::MaxAngle => Unit::Degree,
+        }
+    }
+
+    /// The numbers the dialog of `item` shows.
+    pub fn of(item: &DraftItem) -> Vec<Self> {
+        match item {
+            DraftItem::Instance(_) => PLACEMENT.to_vec(),
+            DraftItem::Joint(joint) => [Self::Offset, Self::Angle]
+                .into_iter()
+                .chain(
+                    LIMITS
+                        .into_iter()
+                        .filter(|n| n.limits(joint.kind) && n.get(item).is_some()),
+                )
+                .collect(),
+        }
+    }
+
+    /// Whether this is a limit the motion `kind` has.
+    pub const fn limits(self, kind: JointKind) -> bool {
+        match self {
+            Self::MinAngle | Self::MaxAngle => kind.turns(),
+            Self::MinOffset | Self::MaxOffset => kind.slides(),
+            _ => false,
+        }
+    }
+
+    /// The bound of `limits` this limit sets, `None` for other numbers.
+    pub const fn limit(self, limits: &mut JointLimits) -> Option<&mut Option<f64>> {
+        Some(match self {
+            Self::MinAngle => &mut limits.angle.min,
+            Self::MaxAngle => &mut limits.angle.max,
+            Self::MinOffset => &mut limits.offset.min,
+            Self::MaxOffset => &mut limits.offset.max,
+            _ => return None,
+        })
+    }
+
+    /// The joint value this limit holds.
+    pub const fn limited(self) -> Self {
+        match self {
+            Self::MinOffset | Self::MaxOffset => Self::Offset,
+            _ => Self::Angle,
+        }
+    }
+
+    /// Why `value` can't be this limit of `joint`: it would pass the opposite limit.
+    fn order_error(self, joint: &Joint, value: f64) -> Option<String> {
+        let limits = joint.limits;
+        let (opposite, minimum) = match self {
+            Self::MinAngle => (limits.angle.max, true),
+            Self::MaxAngle => (limits.angle.min, false),
+            Self::MinOffset => (limits.offset.max, true),
+            Self::MaxOffset => (limits.offset.min, false),
+            _ => return None,
+        };
+        let opposite = opposite?;
+        let shown = value_with_unit(self.unit(), opposite);
+        if minimum && value > opposite {
+            Some(format!("Enter at most the maximum, {shown}."))
+        } else if !minimum && value < opposite {
+            Some(format!("Enter at least the minimum, {shown}."))
+        } else {
+            None
+        }
+    }
+
+    pub const fn get(self, item: &DraftItem) -> Option<f64> {
+        match (self, item) {
+            (Self::Position(i), DraftItem::Instance(instance)) => {
+                Some(instance.placement.translation[i])
+            }
+            (Self::Rotation(i), DraftItem::Instance(instance)) => {
+                Some(instance.placement.rotation_deg[i])
+            }
+            (Self::Offset, DraftItem::Joint(joint)) => Some(joint.offset[axis_index(joint.axis)]),
+            (Self::Angle, DraftItem::Joint(joint)) => Some(joint.angle_deg),
+            (Self::MinAngle, DraftItem::Joint(joint)) => joint.limits.angle.min,
+            (Self::MaxAngle, DraftItem::Joint(joint)) => joint.limits.angle.max,
+            (Self::MinOffset, DraftItem::Joint(joint)) => joint.limits.offset.min,
+            (Self::MaxOffset, DraftItem::Joint(joint)) => joint.limits.offset.max,
+            _ => None,
+        }
+    }
+
+    /// The draft edit setting this number of `item` to `value`, turning an instance about `middle` in its own coordinates.
+    fn edit(
+        self,
+        item: &DraftItem,
+        value: f64,
+        middle: Vector3<f64>,
+    ) -> Option<AssemblyTransaction> {
+        match (self, item) {
+            (Self::Position(i) | Self::Rotation(i), DraftItem::Instance(instance)) => {
+                let mut placement = instance.placement;
+                if matches!(self, Self::Position(_)) {
+                    placement.translation[i] = value;
+                } else {
+                    placement.rotation_deg[i] = value;
+                    placement = turned_about(middle, &instance.placement, placement);
+                }
+                Some(AssemblyTransaction::EditInstance {
+                    id: instance.id,
+                    change: InstanceChange::SetPlacement(placement),
+                })
+            }
+            (Self::Offset, DraftItem::Joint(joint)) => {
+                let mut offset = joint.offset;
+                offset[axis_index(joint.axis)] = value;
+                Some(edit_joint(joint, JointChange::SetOffset(offset)))
+            }
+            (Self::Angle, DraftItem::Joint(joint)) => {
+                Some(edit_joint(joint, JointChange::SetAngle(value)))
+            }
+            (_, DraftItem::Joint(joint)) => {
+                let mut limits = joint.limits;
+                *self.limit(&mut limits)? = Some(value);
+                Some(edit_joint(joint, JointChange::SetLimits(limits)))
+            }
+            _ => None,
+        }
+    }
+}
+
+/// The id of `number`'s dialog field.
+fn field_id(number: Number) -> iced::widget::Id {
+    iced::widget::Id::from(format!("assembly-number-{}", number.label()))
+}
+
+pub const fn axis_index(axis: JointAxis) -> usize {
+    match axis {
+        JointAxis::X => 0,
+        JointAxis::Y => 1,
+        JointAxis::Z => 2,
+    }
+}
+
+pub const fn edit_joint(joint: &Joint, change: JointChange) -> AssemblyTransaction {
+    AssemblyTransaction::EditJoint {
+        id: joint.id,
+        change,
+    }
+}
+
+/// The value `text` stands for in `number`, in mm or degrees.
+pub fn evaluate(number: Number, text: &str) -> Result<f64, String> {
+    Expression::new(text, UNITS)
+        .evaluate(number.unit(), &[])
+        .map_err(|e| match e {
+            ExpressionError::Invalid if number.unit() == Unit::Degree => {
+                "Enter an angle, like 30.".to_string()
+            }
+            ExpressionError::Invalid => "Enter a length, like 5 or 5 mm.".to_string(),
+            e => e.to_string(),
+        })
+}
+
+/// `value` in `unit` as the dialog shows it, with its unit: "110°", "5 mm".
+fn value_with_unit(unit: Unit, value: f64) -> String {
+    let text = crate::ui::numbers::value_text(UNITS, unit, value);
+    match unit {
+        Unit::Degree => format!("{text}\u{b0}"),
+        _ => format!("{text} {}", UNITS.suffix(unit)),
+    }
+}
+
+/// The value `text` stands for in `number` of `item`, refused when it would pass the opposite limit.
+pub fn value(item: &DraftItem, number: Number, text: &str) -> Result<f64, String> {
+    let value = evaluate(number, text)?;
+    match item {
+        DraftItem::Joint(joint) => number.order_error(joint, value).map_or(Ok(value), Err),
+        DraftItem::Instance(_) => Ok(value),
+    }
+}
+
+/// The color of axis `index` of a triad, as the viewport draws the axes.
+pub const fn axis_color(index: usize) -> iced::Color {
+    let [r, g, b, _] = modeling_workspace::viewport::AXIS_COLORS[index];
+    iced::Color::from_rgb(r, g, b)
+}
+
+impl AssemblyWorkspace {
+    /// The text a number field shows: what was typed, else the draft's value.
+    pub(crate) fn number_text(&self, cx: &ViewCx<'_>, number: Number) -> String {
+        self.numbers.get(&number).cloned().unwrap_or_else(|| {
+            Self::draft(cx)
+                .and_then(|d| number.get(&d.item))
+                .map_or_default(|v| crate::ui::numbers::value_text(UNITS, number.unit(), v))
+        })
+    }
+
+    pub(crate) fn has_invalid_number(&self, cx: &ViewCx<'_>) -> bool {
+        let Some(draft) = Self::draft(cx) else {
+            return false;
+        };
+        Number::of(&draft.item).iter().any(|n| {
+            self.numbers
+                .get(n)
+                .is_some_and(|text| value(&draft.item, *n, text).is_err())
+        })
+    }
+
+    /// Types `text` into `number`, editing the draft when it reads as a value, a limit holding the values from before its typing.
+    pub(crate) fn type_number(&mut self, cx: &mut Cx<'_>, number: Number, text: String) {
+        let Some(item) = Self::draft(&cx.read()).map(|d| d.item.clone()) else {
+            return;
+        };
+        let typed = value(&item, number, &text).ok();
+        if LIMITS.contains(&number) {
+            self.numbers.remove(&number.limited());
+        }
+        self.numbers.insert(number, text);
+        let Some(typed) = typed else {
+            return;
+        };
+        let middle = match &item {
+            DraftItem::Instance(instance) => self.part_middle(&cx.read(), instance.id),
+            DraftItem::Joint(_) => Vector3::zeros(),
+        };
+        let Some(edit) = number.edit(&item, typed, middle) else {
+            return;
+        };
+        if number.get(&item) == Some(typed) {
+            return;
+        }
+        let mut edits = vec![edit];
+        if let DraftItem::Joint(joint) = &item {
+            if LIMITS.contains(&number) {
+                if self.batch != Some(Batch::Typing(number)) {
+                    self.limit_start = Some((joint.angle_deg, joint.offset));
+                }
+                if let Some((angle, offset)) = self.limit_start {
+                    edits.push(edit_joint(joint, JointChange::SetAngle(angle)));
+                    edits.push(edit_joint(joint, JointChange::SetOffset(offset)));
+                }
+            }
+        }
+        self.edit_draft(cx, Some(Batch::Typing(number)), edits);
+    }
+
+    fn number_field<'a>(&'a self, cx: &ViewCx<'a>, number: Number) -> iced::Element<'a, Message> {
+        let typed = self.number_text(cx, number);
+        let (error, held) = self.number_hints(cx, number, &typed);
+        // A kept value a limit holds shows as held, while the typed text keeps its note.
+        let text = if held.is_some() && self.typed_number != Some(number) {
+            Self::draft(cx)
+                .and_then(|d| number.get(&d.item))
+                .map_or(typed, |v| {
+                    crate::ui::numbers::value_text(UNITS, number.unit(), v)
+                })
+        } else {
+            typed
+        };
+        let field = icara::value_field(number.label(), text, UNITS.suffix(number.unit()));
+        if let Some(reason) = self.idle_reason(cx, number) {
+            return icara::side_tooltip(field, reason);
+        }
+        field
+            .id(field_id(number))
+            .on_input(move |text| Message::Draft(DraftMessage::Number(number, text)))
+            .on_focus(Message::Draft(DraftMessage::NumberFocused(number)))
+            .on_blur(Message::Draft(DraftMessage::NumberBlurred(number)))
+            .on_submit(Message::Draft(DraftMessage::Submit))
+            .ready(
+                self.focused_number.is_none()
+                    && self.typing_target(cx) == Some(number)
+                    && (number != Number::Offset || self.offset_box_at(cx).is_none()),
+            )
+            .invalid(error.is_some())
+            .into()
+    }
+
+    /// Why the text typed into `number` is no value, and where a limit held the value it reads.
+    fn number_hints(
+        &self,
+        cx: &ViewCx<'_>,
+        number: Number,
+        text: &str,
+    ) -> (Option<String>, Option<String>) {
+        let typed = self
+            .numbers
+            .contains_key(&number)
+            .then(|| Self::draft(cx).map(|d| value(&d.item, number, text)))
+            .flatten();
+        let error = typed.clone().and_then(Result::err);
+        let held = typed
+            .filter(|_| matches!(number, Number::Angle | Number::Offset))
+            .and_then(Result::ok)
+            .zip(Self::draft(cx).and_then(|d| number.get(&d.item)))
+            .filter(|(typed, held)| (typed - held).abs() > 1e-9)
+            .map(|(typed, held)| {
+                let side = if typed > held { "maximum" } else { "minimum" };
+                format!(
+                    "Held at the {side}, {}.",
+                    value_with_unit(number.unit(), held)
+                )
+            });
+        (error, held)
+    }
+
+    /// Why `number` of the open joint does nothing: the free motion of a joint closing a loop, and its limits, follow the other joints.
+    pub(crate) fn idle_reason(&self, cx: &ViewCx<'_>, number: Number) -> Option<&'static str> {
+        let joint = Self::draft_joint(cx)?;
+        let closes = self
+            .built(cx)?
+            .joint_moves
+            .iter()
+            .any(|(id, moved)| *id == joint.id && moved.is_none());
+        match number {
+            Number::Angle if closes && joint.kind.turns() => {
+                Some("This joint closes a loop, so the other joints set its angle.")
+            }
+            Number::Offset if closes && joint.kind.slides() => {
+                Some("This joint closes a loop, so the other joints set its offset.")
+            }
+            number if closes && number.limits(joint.kind) => {
+                Some("This joint closes a loop, so the other joints set where it stops.")
+            }
+            _ => None,
+        }
+    }
+
+    /// The numbers of the open dialog that take a value.
+    fn live_numbers(&self, cx: &ViewCx<'_>) -> Vec<Number> {
+        Self::draft(cx).map_or_default(|draft| {
+            Number::of(&draft.item)
+                .iter()
+                .copied()
+                .filter(|n| self.idle_reason(cx, *n).is_none())
+                .collect()
+        })
+    }
+
+    /// The number of the open dialog that typing goes to: the one Tab moved to, else the first.
+    pub(crate) fn typing_target(&self, cx: &ViewCx<'_>) -> Option<Number> {
+        let numbers = self.live_numbers(cx);
+        self.number_target
+            .filter(|n| numbers.contains(n))
+            .or_else(|| numbers.first().copied())
+    }
+
+    /// Tab: keeps what was typed and moves typing to the dialog's next number, after its last to its first.
+    pub(crate) fn next_number(&mut self, cx: &ViewCx<'_>) -> iced::Task<Message> {
+        let numbers = self.live_numbers(cx);
+        if numbers.is_empty() {
+            return iced::Task::none();
+        }
+        let next = self
+            .focused_number
+            .or_else(|| self.typing_target(cx))
+            .and_then(|current| numbers.iter().position(|n| *n == current))
+            .map_or(0, |i| (i + 1) % numbers.len());
+        self.number_target = numbers.get(next).copied();
+        if self.focused_number.take().is_some() {
+            return iced::advanced::widget::operate(
+                iced::advanced::widget::operation::focusable::unfocus(),
+            );
+        }
+        iced::Task::none()
+    }
+
+    /// A digit, `.` or `-` typed outside text fields: replaces the number typing goes to and opens it for more, keys that follow before its field has the focus append.
+    pub(crate) fn type_key(&mut self, cx: &mut Cx<'_>, text: String) -> iced::Task<Message> {
+        let Some(number) = self.typing_target(&cx.read()) else {
+            return iced::Task::none();
+        };
+        if number == Number::Offset && self.offset_box_at(&cx.read()).is_some() {
+            let text = match (&self.offset_box, self.numbers.get(&number)) {
+                (Some(_), Some(typed)) => format!("{typed}{text}"),
+                _ => text,
+            };
+            return self.edit_offset_box(cx, Some(text));
+        }
+        let text = match self.numbers.get(&number) {
+            Some(typed) if self.focused_number == Some(number) => format!("{typed}{text}"),
+            _ => text,
+        };
+        self.focused_number = Some(number);
+        self.typed_number = Some(number);
+        self.type_number(cx, number, text);
+        cx.request(workspace::Request::ShowDialogInputs);
+        let id = field_id(number);
+        icara::system_keyboard::focus(id.clone())
+            .chain(iced::widget::operation::move_cursor_to_end(id))
+    }
+
+    /// The open draft's dialog.
+    pub(crate) fn draft_dialog<'a>(
+        &'a self,
+        cx: &ViewCx<'a>,
+    ) -> Option<icara::Dialog<'a, Message>> {
+        use iced::widget::{column, text};
+        let draft = Self::draft(cx)?;
+        let new = matches!(draft.origin, DraftOrigin::New);
+        let (title, body) = match &draft.item {
+            DraftItem::Instance(instance) => {
+                let name = Self::instance_name(cx, instance.id);
+                let title = if new {
+                    format!("Insert {name}")
+                } else {
+                    format!("Move {name}")
+                };
+                (title, self.placement_fields(cx, instance, new))
+            }
+            DraftItem::Joint(joint) => (joint.name.clone(), self.joint_fields(cx, joint)),
+        };
+        let blocker = self.accept_blocker(cx);
+        // Above the footer, so the inputs stay in place when a status line or the reason comes or goes.
+        let lines = self.status_lines(cx);
+        let prompt = matches!(draft.item, DraftItem::Joint(_))
+            .then_some(self.field)
+            .flatten()
+            .map(|field| icara::prompt_line(icara::pointer::tap_word(field.prompt()), false));
+        let reason = blocker.clone().filter(|r| !r.is_empty());
+        let below = (!lines.is_empty() || prompt.is_some() || reason.is_some()).then(|| {
+            column![icara::status_block(lines)].push(prompt.or_else(|| {
+                reason.map(|reason| {
+                    text(reason)
+                        .size(icara::theme::TEXT_SMALL)
+                        .color(icara::theme::DISABLED_INK)
+                })
+            }))
+        });
+        let footer = icara::dialog_footer(
+            ("Cancel", Some(Message::Draft(DraftMessage::Cancel))),
+            (
+                "Accept",
+                blocker
+                    .is_none()
+                    .then_some(Message::Draft(DraftMessage::Accept)),
+            ),
+        );
+        Some(icara::Dialog::new(title, body).hint(below).footer(footer))
+    }
+
+    /// The errors of the drafted item, the hints of its typed numbers and the draft's notice.
+    fn status_lines(&self, cx: &ViewCx<'_>) -> Vec<icara::StatusLine<'static, Message>> {
+        let mut lines = Vec::new();
+        if let (Some(draft), Some(built)) = (Self::draft(cx), self.built(cx)) {
+            let id = draft.item.id();
+            for (_, error) in built.instance_errors.iter().filter(|(i, _)| *i == id) {
+                lines.push(icara::StatusLine::error(error.to_string()));
+            }
+            for (_, error) in built.joint_errors.iter().filter(|(j, _)| *j == id) {
+                lines.push(icara::StatusLine::error(error.to_string()));
+            }
+            for (_, snap) in built.joint_warnings.iter().filter(|(j, _)| *j == id) {
+                let field = SnapField::at(*snap);
+                let pick = (self.field != Some(field))
+                    .then_some(Message::Draft(DraftMessage::Activate(field)));
+                lines.push(
+                    icara::StatusLine::warning(field.found_by_position())
+                        .action("Pick again", pick),
+                );
+            }
+        }
+        for number in self.live_numbers(cx) {
+            let (error, held) = self.number_hints(cx, number, &self.number_text(cx, number));
+            let label = number.label();
+            lines.extend(error.map(|e| icara::StatusLine::error(format!("{label}: {e}"))));
+            lines.extend(held.map(|h| icara::StatusLine::warning(format!("{label}: {h}"))));
+        }
+        if let Some(notice) = Self::session(cx)
+            .draft_notice
+            .clone()
+            .filter(|_| Self::draft(cx).is_some())
+        {
+            lines.push(icara::StatusLine::warning(notice));
+        }
+        lines
+    }
+
+    fn placement_fields<'a>(
+        &'a self,
+        cx: &ViewCx<'a>,
+        instance: &assembly_module::assembly::Instance,
+        new: bool,
+    ) -> iced::Element<'a, Message> {
+        use iced::widget::{column, row, text};
+        let small = |line: String| {
+            text(line)
+                .size(icara::theme::TEXT_SMALL)
+                .color(icara::theme::DISABLED_INK)
+        };
+        let mut fields = column![].spacing(4);
+        if new && instance.grounded {
+            fields = fields.push(small(format!(
+                "{} is grounded, so it won't move.",
+                Self::instance_name(cx, instance.id)
+            )));
+        }
+        fields = fields.push(
+            text(format!("From {}", Self::source_name(cx, instance.source)))
+                .size(icara::theme::TEXT_SMALL),
+        );
+        for number in PLACEMENT {
+            fields = fields.push(self.number_field(cx, number));
+        }
+        fields
+            .push(row![icara::segment_button(
+                "Grounded",
+                instance.grounded,
+                Some(Message::Draft(DraftMessage::ToggleGrounded))
+            )])
+            .into()
+    }
+
+    fn joint_fields<'a>(&'a self, cx: &ViewCx<'a>, joint: &Joint) -> iced::Element<'a, Message> {
+        use iced::widget::{column, row, text};
+        let mut fields = column![].spacing(6);
+        if !cx.shared.joint_intro_dismissed {
+            fields = fields.push(
+                row![
+                    text("A joint snaps two parts together and sets how they can move.")
+                        .size(icara::theme::TEXT_SMALL)
+                        .width(iced::Length::Fill),
+                    icara::icon_pill_button(icara::Icon::Close, Some(Message::DismissJointIntro)),
+                ]
+                .spacing(6)
+                .align_y(iced::Alignment::Center),
+            );
+        }
+        let mut snaps = column![].spacing(6);
+        for field in [SnapField::First, SnapField::Second] {
+            snaps = snaps.push(
+                icara::selection_field(
+                    field.label(),
+                    self.snap_summary(cx, joint, field),
+                    "Pick a face, edge or circle",
+                )
+                .active(self.field == Some(field))
+                .on_activate(Message::Draft(DraftMessage::Activate(field)))
+                .on_clear(Message::Draft(DraftMessage::Clear(field))),
+            );
+            if let Some(face) = Self::snap_face_name(cx, joint, field) {
+                snaps = snaps.push(
+                    row![
+                        text(format!("On {face}"))
+                            .size(icara::theme::TEXT_SMALL)
+                            .color(icara::theme::DISABLED_INK)
+                            .width(iced::Length::Fill),
+                        icara::link_button(
+                            "Use the other face",
+                            Some(Message::Draft(DraftMessage::OtherFace(field)))
+                        ),
+                    ]
+                    .align_y(iced::Alignment::Center),
+                );
+            }
+        }
+        fields = fields.push(icara::short_end(snaps));
+        let kind = |label, kind| {
+            icara::segment_button(
+                label,
+                joint.kind == kind,
+                Some(Message::Draft(DraftMessage::SetKind(kind))),
+            )
+        };
+        fields = fields.push(icara::caption(
+            "Motion",
+            row![
+                kind("Rigid", JointKind::Rigid),
+                kind("Revolute", JointKind::Revolute),
+                kind("Slider", JointKind::Slider),
+                kind("Cylindrical", JointKind::Cylindrical),
+            ],
+        ));
+        let axis = |label, axis: JointAxis| {
+            icara::colored_segment_button(
+                label,
+                axis_color(axis_index(axis)),
+                joint.axis == axis,
+                Some(Message::Draft(DraftMessage::SetAxis(axis))),
+            )
+        };
+        fields = fields.push(icara::caption(
+            "Axis",
+            row![
+                axis("X", JointAxis::X),
+                axis("Y", JointAxis::Y),
+                axis("Z", JointAxis::Z)
+            ],
+        ));
+        fields = fields
+            .push(self.number_field(cx, Number::Offset))
+            .push(self.number_field(cx, Number::Angle));
+        fields
+            .push(self.limit_fields(cx, joint))
+            .push(self.flip_row(cx, joint))
+            .into()
+    }
+
+    /// Flip, and beside it whether the joint seats a boss in a hole.
+    fn flip_row<'a>(&'a self, cx: &ViewCx<'a>, joint: &Joint) -> iced::Element<'a, Message> {
+        iced::widget::row![icara::segment_button(
+            "Flip",
+            joint.flip,
+            Some(Message::Draft(DraftMessage::ToggleFlip))
+        )]
+        .push(self.seat_note(cx, joint).map(|note| {
+            iced::widget::text(note)
+                .size(icara::theme::TEXT_ROW)
+                .color(icara::theme::DIMMED_INK)
+        }))
+        .spacing(12)
+        .align_y(iced::Alignment::Center)
+        .into()
+    }
+
+    /// A checkbox per limit of the joint's motion, with its number once checked.
+    fn limit_fields<'a>(
+        &'a self,
+        cx: &ViewCx<'a>,
+        joint: &Joint,
+    ) -> Option<iced::Element<'a, Message>> {
+        use iced::widget::{column, row};
+        if self
+            .built(cx)
+            .is_some_and(|b| b.joint_moves.contains(&(joint.id, None)))
+        {
+            return None;
+        }
+        let item = DraftItem::Joint(joint.clone());
+        let mut rows = column![].spacing(4);
+        let mut any = false;
+        for number in LIMITS.into_iter().filter(|n| n.limits(joint.kind)) {
+            any = true;
+            let toggle = move |_| Message::Draft(DraftMessage::ToggleLimit(number));
+            rows = rows.push(if number.get(&item).is_some() {
+                row![
+                    icara::checkbox("", true, toggle),
+                    self.number_field(cx, number)
+                ]
+                .align_y(iced::Alignment::Center)
+            } else {
+                // A greyed field holds the place of the number checking it adds.
+                row![
+                    icara::checkbox(number.label(), false, toggle),
+                    icara::value_field::<Message>("", "", UNITS.suffix(number.unit()))
+                ]
+                .align_y(iced::Alignment::Center)
+            });
+        }
+        any.then(|| icara::caption("Limits", rows))
+    }
+}

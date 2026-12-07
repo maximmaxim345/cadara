@@ -1,0 +1,578 @@
+//! The value box beside the open draft's drag handle, and typing into the
+//! draft's numbers: a click opens the box, a digit typed anywhere opens the
+//! number that takes typing in the box or in its dialog field.
+
+use crate::part::numbers::{Field, Number, NumberMessage, Unit};
+use crate::part::selection::PickField;
+use crate::part::{Cx, Message, PartWorkspace, ViewCx};
+#[cfg(debug_driver)]
+use modeling_module::operation::sketch_pattern::PatternValue;
+use modeling_workspace::viewport::state::ModelingViewportState;
+use modeling_workspace::viewport::value_handle::ValueHandle;
+use workspace::Read;
+
+/// The text field of the value box while it is typed into.
+const VALUE_BOX_FIELD: &str = "value-box";
+/// Gap between the handle's tip and the box.
+const TIP_GAP_PX: f32 = 16.0;
+/// How far the box sits along the handle past its tip.
+const ALONG_PX: f32 = 14.0;
+/// How far above a dragging finger the box sits.
+const ABOVE_FINGER_PX: f32 = 76.0;
+
+#[derive(Debug, Clone)]
+pub enum ValueBoxMessage {
+    /// Turns the box into a text field holding the number.
+    Edit,
+    /// Enter or a press outside the field keeps what was typed.
+    Commit,
+}
+
+/// A number of the draft being typed into, in the value box or in its dialog field.
+#[derive(Debug, Clone)]
+pub struct NumberEdit {
+    number: Number,
+    /// The field's text when typing started.
+    original: String,
+    /// How many undo steps the draft had when typing started.
+    history: usize,
+    in_box: bool,
+}
+
+/// The id of the dialog field of a step's `number`.
+pub fn step_field_id(number: Number) -> iced::widget::Id {
+    iced::widget::Id::from(format!("step-number-{}", number.label()))
+}
+
+/// What the box reads and how wide it is.
+struct Reading {
+    number: Number,
+    text: String,
+    unit: &'static str,
+    editing: bool,
+    width: f32,
+}
+
+/// What the box shows: the handle, the value and whether a finger drags.
+pub struct Shown {
+    pub handle: ValueHandle,
+    pub value: f64,
+    finger: Option<iced::Point>,
+}
+
+impl Shown {
+    /// The handle being dragged, else the handle that shows.
+    pub fn of(state: &ModelingViewportState) -> Option<Self> {
+        if let Some(drag) = &state.value_drag {
+            return Some(Self {
+                handle: drag.handle,
+                value: drag.value,
+                finger: drag.touch.then_some(state.cursor_position),
+            });
+        }
+        let handle = state.value_handle?;
+        Some(Self {
+            handle,
+            value: handle.value,
+            finger: None,
+        })
+    }
+}
+
+impl PartWorkspace {
+    fn value_box_shown(cx: &ViewCx<'_>, state: &ModelingViewportState) -> Option<Shown> {
+        if Self::session(cx).active_sketch.is_some() || Self::draft(cx).is_none() {
+            return None;
+        }
+        Shown::of(state)
+    }
+
+    /// What the box reads for `shown`: the number shown, its value or the text typed into it, the unit and the box's width.
+    fn value_box_reading(&self, cx: &ViewCx<'_>, shown: &Shown) -> Reading {
+        let (number, value) = shown.handle.shown(shown.value);
+        let units = Self::units(cx);
+        let unit = match number.unit() {
+            Unit::Millimeter => units.length.suffix(),
+            Unit::Degree => units.angle.suffix(),
+            other => units.suffix(other),
+        };
+        let editing = self
+            .number_edit
+            .as_ref()
+            .is_some_and(|e| e.in_box && e.number == number);
+        if editing {
+            let text = self.numbers.get(&number).cloned().unwrap_or_default();
+            let width = icara::value_box_editor_width(number.box_label(), &text, unit);
+            return Reading {
+                number,
+                text,
+                unit,
+                editing,
+                width,
+            };
+        }
+        let value = Self::value_text(cx, number.unit(), value);
+        // A degree sign joins its number, other units stand apart.
+        let (text, unit) = if unit == "\u{b0}" {
+            (format!("{value}{unit}"), "")
+        } else {
+            (value, unit)
+        };
+        let width = icara::value_box_width(number.box_label(), &text, unit);
+        Reading {
+            number,
+            text,
+            unit,
+            editing,
+            width,
+        }
+    }
+
+    /// Where the box's center sits in the view: beside the handle's tip clear of the panels, or above a dragging finger.
+    pub(crate) fn value_box_center(
+        cx: &ViewCx<'_>,
+        state: &ModelingViewportState,
+        shown: &Shown,
+        width: f32,
+    ) -> Option<glam::Vec2> {
+        let bounds = cx.viewport.bounds();
+        let (tip, direction) =
+            shown
+                .handle
+                .tip_on_screen(shown.value, &state.camera, local(bounds))?;
+        let half = glam::Vec2::new(width, icara::VALUE_BOX_HEIGHT) / 2.0;
+        let low = half + glam::Vec2::new(0.0, state.top_inset);
+        let high = (glam::Vec2::new(bounds.width, bounds.height) - half).max(low);
+        if let Some(finger) = shown.finger {
+            return Some(glam::Vec2::new(finger.x, finger.y - ABOVE_FINGER_PX).clamp(low, high));
+        }
+        let side = glam::Vec2::new(-direction.y, direction.x);
+        let beside = side * (TIP_GAP_PX + side.abs().dot(half));
+        let spots = [1.0, -1.0].map(|s| (tip + direction * ALONG_PX + beside * s).clamp(low, high));
+        let origin = glam::Vec2::new(bounds.x, bounds.y);
+        let covers: Vec<_> =
+            crate::view_frame::box_covers(cx.viewport, &cx.layout, cx.shared.dialog_height)
+                .into_iter()
+                .map(|(min, max)| (min - origin, max - origin))
+                .collect();
+        Some(crate::view_frame::clear_spot(
+            spots, half, &covers, low, high,
+        ))
+    }
+
+    /// The box's center in the view and whether it is typed into, for the debug driver.
+    #[cfg(debug_driver)]
+    pub(crate) fn value_box_at(&self, cx: &ViewCx<'_>) -> Option<(glam::Vec2, bool)> {
+        let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
+        let shown = Self::value_box_shown(cx, &state)?;
+        let width = self.value_box_reading(cx, &shown).width;
+        Some((
+            Self::value_box_center(cx, &state, &shown, width)?,
+            self.number_edit.as_ref().is_some_and(|e| e.in_box),
+        ))
+    }
+
+    /// The number that takes typing, where it shows ready and what is typed into, for the debug driver.
+    #[cfg(debug_driver)]
+    pub(crate) fn typing_dump(&self, cx: &ViewCx<'_>) -> String {
+        let ready = match self.ready_number(cx) {
+            Some(number) if Self::box_number(cx) == Some(number) => "box",
+            Some(_) => "field",
+            None => "none",
+        };
+        let edit = self.number_edit.as_ref().map(|e| {
+            format!(
+                "{} in {} from {:?}",
+                e.number.label(),
+                if e.in_box { "box" } else { "field" },
+                e.original
+            )
+        });
+        format!(
+            "target={:?} ready={ready} edit={edit:?} pattern={:?} pattern_focused={:?} pattern_edit={:?}",
+            self.typing_target(cx).map(Number::label),
+            self.pattern_typing_target(cx).map(PatternValue::label),
+            self.focused_pattern.map(PatternValue::label),
+            self.pattern_edit.as_ref().map(|e| e.value.label()),
+        )
+    }
+
+    /// The number the value box shows, while it shows.
+    fn box_number(cx: &ViewCx<'_>) -> Option<Number> {
+        let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
+        let shown = Self::value_box_shown(cx, &state)?;
+        Self::value_box_center(cx, &state, &shown, icara::VALUE_BOX_WIDTH)?;
+        Some(shown.handle.shown(shown.value).0)
+    }
+
+    /// The number of the open step dialog that typing goes to: the one Tab moved to, else the first.
+    pub(crate) fn typing_target(&self, cx: &ViewCx<'_>) -> Option<Number> {
+        let operation = &Self::draft(cx)?.step.operation;
+        if Self::session(cx).active_sketch.is_some()
+            || Self::pattern_draft(cx).is_some()
+            || Self::polygon_draft(cx).is_some()
+            || Self::fillet_draft(cx).is_some()
+            || self.calibration.is_some()
+            || (self.end_face_pending && PickField::EndFace.summary(operation).is_none())
+        {
+            return None;
+        }
+        let numbers = Number::of(operation);
+        self.number_target
+            .filter(|n| numbers.contains(n))
+            .or_else(|| numbers.first().copied())
+    }
+
+    /// The number shown ready for typing, `None` while one is typed into or its field has the focus.
+    fn ready_number(&self, cx: &ViewCx<'_>) -> Option<Number> {
+        (self.number_edit.is_none() && self.focused_number.is_none())
+            .then(|| self.typing_target(cx))
+            .flatten()
+    }
+
+    /// Whether the dialog field of `number` shows that typing goes into it.
+    pub(crate) fn field_ready(&self, cx: &ViewCx<'_>, number: Number) -> bool {
+        self.ready_number(cx) == Some(number) && Self::box_number(cx) != Some(number)
+    }
+
+    /// The dialog field of `number` lost the focus, which ends typing into it and keeps what was typed.
+    pub(crate) fn number_blurred(&mut self, number: Number) {
+        if self.focused_number == Some(number) {
+            self.focused_number = None;
+        }
+        if self
+            .number_edit
+            .as_ref()
+            .is_some_and(|e| !e.in_box && e.number == number)
+        {
+            self.end_number_edit();
+        }
+    }
+
+    /// Remembers what `number` held before typing into it, unless typing into it already started.
+    pub(crate) fn note_number_edit(&mut self, cx: &ViewCx<'_>, number: Number, in_box: bool) {
+        if self
+            .number_edit
+            .as_ref()
+            .is_some_and(|e| e.number == number)
+        {
+            return;
+        }
+        let Some(draft) = Self::draft(cx) else {
+            return;
+        };
+        let original = self
+            .numbers
+            .get(&number)
+            .cloned()
+            .unwrap_or_else(|| Self::step_field_text(cx, &draft.step, number));
+        self.number_edit = Some(NumberEdit {
+            number,
+            original,
+            history: draft.history.len(),
+            in_box,
+        });
+        self.draft_batch = None;
+    }
+
+    /// A digit, `.` or `-` typed outside text fields: replaces the number that takes typing with `text`,
+    /// or adds it to the number already typed into, and opens it for more.
+    pub(crate) fn type_key(&mut self, cx: &mut Cx<'_>, text: &str) -> iced::Task<Message> {
+        let dragging = cx
+            .viewport
+            .state
+            .plugin_state::<ModelingViewportState>()
+            .is_some_and(|s| s.value_drag.is_some());
+        if dragging || self.overlay_open(&cx.read()) {
+            return iced::Task::none();
+        }
+        let (number, in_box, typed) = if let Some(edit) = &self.number_edit {
+            let typed = self.numbers.get(&edit.number).cloned().unwrap_or_default();
+            (edit.number, edit.in_box, format!("{typed}{text}"))
+        } else {
+            let Some(number) = self.typing_target(&cx.read()) else {
+                if let Some(task) = self.type_polygon_key(cx, text) {
+                    return task;
+                }
+                if let Some(task) = self.type_pattern_key(cx, text) {
+                    return task;
+                }
+                if let Some(task) = self.type_fillet(cx, text) {
+                    return task;
+                }
+                if let Some(task) = self.type_draw_size(&cx.read(), text) {
+                    return task;
+                }
+                self.drop_sketch_typing(&cx.read());
+                return iced::Task::none();
+            };
+            let in_box = Self::box_number(&cx.read()) == Some(number);
+            self.note_number_edit(&cx.read(), number, in_box);
+            (number, in_box, text.to_string())
+        };
+        self.update_number_text(cx, Field::Step(number), typed);
+        let id = if in_box {
+            iced::widget::Id::new(VALUE_BOX_FIELD)
+        } else {
+            cx.request(workspace::Request::ShowDialogInputs);
+            step_field_id(number)
+        };
+        icara::system_keyboard::focus(id.clone())
+            .chain(iced::widget::operation::move_cursor_to_end(id))
+    }
+
+    /// Enter in a dialog number field: keeps what was typed, or finishes the dialog when nothing was.
+    pub(crate) fn submit_number(&mut self, cx: &mut Cx<'_>) -> iced::Task<Message> {
+        if Self::fillet_draft(&cx.read()).is_some() {
+            return self.submit_fillet(cx);
+        }
+        if Self::polygon_draft(&cx.read()).is_some() {
+            if self.polygon_typing.take().is_some() {
+                self.params.typing = None;
+                return unfocus();
+            }
+            self.update_sketch_polygon(cx, crate::part::sketch_polygons::PolygonMessage::Accept);
+            return iced::Task::none();
+        }
+        if Self::pattern_draft(&cx.read()).is_some() {
+            if self.pattern_edit.take().is_some() {
+                self.params.typing = None;
+                return unfocus();
+            }
+            self.update_sketch_pattern(cx, crate::part::sketch_patterns::PatternMessage::Accept);
+            return iced::Task::none();
+        }
+        if self.end_number_edit() {
+            self.params.typing = None;
+            return unfocus();
+        }
+        self.update_tree(cx, &crate::part::design_panel::StepMessage::AcceptStep)
+    }
+
+    /// Keeps what was typed, framing the scene when it changed the number.
+    fn end_number_edit(&mut self) -> bool {
+        let Some(edit) = self.number_edit.take() else {
+            return false;
+        };
+        self.typed_fit_pending |= self.numbers.get(&edit.number) != Some(&edit.original);
+        true
+    }
+
+    /// Esc while typing: puts the number back, reverting the draft to where typing started
+    /// without an undo step when nothing else changed since.
+    pub(crate) fn cancel_typing(&mut self, cx: &mut Cx<'_>) {
+        if self.cancel_fillet_typing(cx) {
+            self.params.typing = None;
+            return;
+        }
+        if self.cancel_polygon_typing(cx) {
+            self.params.typing = None;
+            return;
+        }
+        if self.cancel_pattern_typing(cx) {
+            self.params.typing = None;
+            return;
+        }
+        let Some(edit) = self.number_edit.take() else {
+            return;
+        };
+        let typed_steps =
+            Self::draft(&cx.read()).map_or(0, |d| d.history.len().saturating_sub(edit.history));
+        let only_typed = typed_steps == 0
+            || (typed_steps == 1
+                && self.draft_batch == Some(crate::part::draft::DraftBatch::Number(edit.number)));
+        if only_typed {
+            Self::commit_session(
+                cx,
+                modeling_module::session_data::SessionChange::RevertDraft(edit.history),
+            );
+            self.draft_batch = None;
+            self.numbers.insert(edit.number, edit.original);
+        } else {
+            self.update_number_text(cx, Field::Step(edit.number), edit.original);
+        }
+        self.params.typing = None;
+    }
+
+    /// Tab: keeps what was typed and moves typing to the step's next number, after its last to its first.
+    pub(crate) fn next_number(&mut self, cx: &ViewCx<'_>) -> iced::Task<Message> {
+        if let Some(task) = self.tab_fillet(cx) {
+            return task;
+        }
+        if let Some(task) = self.next_pattern_number(cx) {
+            self.params.typing = None;
+            return task;
+        }
+        let Some(draft) = Self::draft(cx) else {
+            return iced::Task::none();
+        };
+        let numbers = Number::of(&draft.step.operation);
+        let Some(current) = self
+            .number_edit
+            .as_ref()
+            .map(|e| e.number)
+            .or(self.focused_number)
+            .or_else(|| self.typing_target(cx))
+        else {
+            return iced::Task::none();
+        };
+        let Some(index) = numbers.iter().position(|n| *n == current) else {
+            return iced::Task::none();
+        };
+        self.number_target = Some(numbers[(index + 1) % numbers.len()]);
+        self.params.typing = None;
+        let typing = self.end_number_edit() || self.focused_number.take().is_some();
+        if typing {
+            return unfocus();
+        }
+        iced::Task::none()
+    }
+
+    /// The box beside the tip of the draft's handle, while the handle shows.
+    pub(crate) fn value_box<'a>(&'a self, cx: &ViewCx<'a>) -> Option<iced::Element<'a, Message>> {
+        let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
+        let shown = Self::value_box_shown(cx, &state)?;
+        let Reading {
+            number,
+            text,
+            unit,
+            editing,
+            width,
+        } = self.value_box_reading(cx, &shown);
+        let center = Self::value_box_center(cx, &state, &shown, width)?;
+        let content = if editing {
+            let field = icara::system_keyboard(
+                icara::inline_text(
+                    VALUE_BOX_FIELD,
+                    &text,
+                    move |text| {
+                        Message::Number(NumberMessage::NumberText(Field::Step(number), text))
+                    },
+                    Message::ValueBox(ValueBoxMessage::Commit),
+                ),
+                &text,
+            );
+            icara::commit_outside(
+                icara::value_box_editor(
+                    number.box_label(),
+                    iced::widget::row![
+                        field,
+                        iced::widget::text(unit).size(icara::theme::TEXT_SMALL)
+                    ]
+                    .spacing(4)
+                    .align_y(iced::Alignment::Center),
+                    width,
+                ),
+                Message::ValueBox(ValueBoxMessage::Commit),
+                Message::Number(NumberMessage::CancelTyping),
+            )
+        } else {
+            icara::value_box(
+                number.box_label(),
+                text,
+                unit,
+                self.ready_number(cx) == Some(number),
+                Message::ValueBox(ValueBoxMessage::Edit),
+            )
+        };
+        Some(placed(cx, center, width, content))
+    }
+
+    /// Ends typing once the draft closes or its number reloads, like after an undo.
+    pub(crate) fn sync_value_box(&mut self, cx: &ViewCx<'_>) {
+        if Self::draft(cx).is_none() {
+            self.number_target = None;
+            self.number_edit = None;
+        } else if self
+            .number_edit
+            .as_ref()
+            .is_some_and(|edit| !self.numbers.contains_key(&edit.number))
+        {
+            self.number_edit = None;
+        }
+        let number = self
+            .number_edit
+            .as_ref()
+            .map(|edit| edit.number)
+            .or(self.focused_number)
+            .or_else(|| self.typing_target(cx));
+        if let Some(state) = cx.viewport.state.plugin_state::<ModelingViewportState>() {
+            if state.handle_number != number {
+                cx.viewport
+                    .state
+                    .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                        s.handle_number = number;
+                    });
+            }
+        }
+    }
+
+    pub(crate) fn update_value_box(
+        &mut self,
+        cx: &Cx<'_>,
+        message: &ValueBoxMessage,
+    ) -> iced::Task<Message> {
+        match message {
+            ValueBoxMessage::Edit => {
+                let Some(state) = cx.viewport.state.plugin_state::<ModelingViewportState>() else {
+                    return iced::Task::none();
+                };
+                let Some(shown) = Self::value_box_shown(&cx.read(), &state) else {
+                    return iced::Task::none();
+                };
+                let (number, _) = shown.handle.shown(shown.value);
+                let Some(draft) = Self::draft(&cx.read()).cloned() else {
+                    return iced::Task::none();
+                };
+                self.number_edit = None;
+                self.note_number_edit(&cx.read(), number, true);
+                let text = self
+                    .numbers
+                    .get(&number)
+                    .cloned()
+                    .unwrap_or_else(|| Self::step_field_text(&cx.read(), &draft.step, number));
+                self.numbers.insert(number, text);
+                return icara::system_keyboard::focus(VALUE_BOX_FIELD)
+                    .chain(iced::widget::operation::select_all(VALUE_BOX_FIELD));
+            }
+            ValueBoxMessage::Commit => {
+                self.end_number_edit();
+                self.params.typing = None;
+            }
+        }
+        iced::Task::none()
+    }
+}
+
+/// A value box `content` `width` wide centered on `center` in the view.
+pub fn placed<'a>(
+    cx: &ViewCx<'_>,
+    center: glam::Vec2,
+    width: f32,
+    content: iced::Element<'a, Message>,
+) -> iced::Element<'a, Message> {
+    let bounds = cx.viewport.bounds();
+    let half = glam::Vec2::new(width, icara::VALUE_BOX_HEIGHT) / 2.0;
+    iced::widget::container(icara::shield(content))
+        .padding(iced::Padding {
+            top: bounds.y + center.y - half.y,
+            left: bounds.x + center.x - half.x,
+            right: 0.0,
+            bottom: 0.0,
+        })
+        .into()
+}
+
+/// Takes the focus from the focused text field.
+pub fn unfocus() -> iced::Task<Message> {
+    iced::advanced::widget::operate(iced::advanced::widget::operation::focusable::unfocus())
+}
+
+/// `bounds` moved to the origin, as the view's camera projects onto it.
+pub const fn local(bounds: iced::Rectangle) -> iced::Rectangle {
+    iced::Rectangle {
+        x: 0.0,
+        y: 0.0,
+        ..bounds
+    }
+}

@@ -1,0 +1,487 @@
+use modeling_module::expression::{
+    self, AngleUnit, Expression, ExpressionError, LengthUnit, Parameter, Units,
+};
+use modeling_module::number::{Input, Number, Unit};
+use modeling_module::operation::extrude::{ExtrudeChange, ExtrudeExtent};
+use modeling_module::operation::sketch::{
+    DistanceAxis, Point2D, Sketch, SketchConstraint, SketchEntity, SketchPoint,
+};
+use modeling_module::operation::{ModelingChange, ModelingOperation};
+use modeling_module::persistent_data::{ModelingTransaction, PersistentData};
+use module::DataSection;
+use uuid::Uuid;
+
+mod common;
+use common::{add, cube};
+
+const EXTRUDE: u128 = 2;
+
+fn height(pd: &PersistentData) -> f64 {
+    pd.shape()
+        .mesh()
+        .unwrap()
+        .vertices()
+        .iter()
+        .map(occara::geom::Point::z)
+        .fold(f64::NEG_INFINITY, f64::max)
+}
+
+fn with_depth(pd: &mut PersistentData, text: &str) {
+    pd.apply(ModelingTransaction::SetExpression {
+        step_id: Uuid::from_u128(EXTRUDE),
+        input: Input::Number(Number::Depth),
+        expression: Some(Expression::new(text, Units::default())),
+    });
+}
+
+#[test]
+fn negating_an_expression_twice_gives_back_its_text() {
+    let parameters = [Parameter::new("depth", "5 mm")];
+    for text in ["depth", "-depth", "-(depth) + (1)"] {
+        let expression = Expression::new(text, Units::default());
+        let negated = expression.negated();
+        assert_eq!(
+            negated.evaluate(Unit::Millimeter, &parameters),
+            expression
+                .evaluate(Unit::Millimeter, &parameters)
+                .map(|v| -v)
+        );
+        assert_eq!(negated.negated(), expression);
+    }
+}
+
+#[test]
+fn expressions_read_units_parameters_and_the_typed_default_unit() {
+    let parameters = [Parameter::new("width", "40 mm"), Parameter::new("n", "4")];
+    let eval = |text: &str, unit, units| Expression::new(text, units).evaluate(unit, &parameters);
+    let mm = Units::default();
+    let inch = Units {
+        length: LengthUnit::Inch,
+        angle: AngleUnit::Radian,
+    };
+    assert_eq!(eval("(width - 1 cm) / n", Unit::Millimeter, mm), Ok(7.5));
+    assert_eq!(eval("2", Unit::Millimeter, inch), Ok(50.8));
+    assert_eq!(eval("1 + 2 mm", Unit::Millimeter, inch), Ok(27.4));
+    assert_eq!(eval("n * 2", Unit::Count, inch), Ok(8.0));
+    assert_eq!(eval("90 deg / 2", Unit::Degree, inch), Ok(45.0));
+    assert_eq!(eval("1e3 + 2.5E-1", Unit::Count, mm), Ok(1000.25));
+    assert_eq!(
+        eval("width * width", Unit::Millimeter, mm),
+        Err(ExpressionError::WrongKind("a length"))
+    );
+    assert_eq!(
+        eval("10 / 2 mm", Unit::Millimeter, mm),
+        Err(ExpressionError::UnitInDivisor)
+    );
+    assert_eq!(
+        eval("depth", Unit::Millimeter, mm),
+        Err(ExpressionError::UnknownName("depth".into()))
+    );
+}
+
+#[test]
+fn changing_a_parameter_rebuilds_the_extrude_using_it() {
+    let mut pd = PersistentData::default();
+    cube(&mut pd, 0.0, 1);
+    pd.apply(ModelingTransaction::SetParameter(Parameter::new(
+        "depth", "3",
+    )));
+    with_depth(&mut pd, "depth * 2");
+    assert!((height(&pd) - 6.0).abs() < 1e-6);
+
+    pd.apply(ModelingTransaction::SetParameter(Parameter::new(
+        "depth", "4",
+    )));
+    assert!((height(&pd) - 8.0).abs() < 1e-6);
+}
+
+#[test]
+fn parameter_units_follow_readers_through_other_parameters() {
+    let mut pd = PersistentData::default();
+    cube(&mut pd, 0.0, 1);
+    pd.apply(ModelingTransaction::SetParameter(Parameter::new("a", "3")));
+    pd.apply(ModelingTransaction::SetParameter(Parameter::new(
+        "b", "a * 2",
+    )));
+    with_depth(&mut pd, "b");
+    pd.apply(ModelingTransaction::SetParameter(Parameter::new("c", "4")));
+    assert_eq!(pd.parameter_units("a", None), vec![Unit::Millimeter]);
+    assert!(pd.parameter_units("c", None).is_empty());
+}
+
+#[test]
+fn parameter_uses_follow_parameters_and_skip_inputs_the_step_lost() {
+    let mut pd = PersistentData::default();
+    cube(&mut pd, 0.0, 1);
+    pd.apply(ModelingTransaction::SetParameter(Parameter::new("a", "3")));
+    pd.apply(ModelingTransaction::SetParameter(Parameter::new(
+        "b", "a * 2",
+    )));
+    with_depth(&mut pd, "b");
+    assert_eq!(pd.parameter_uses("a", None), vec![Uuid::from_u128(EXTRUDE)]);
+
+    pd.apply(ModelingTransaction::DeleteParameter {
+        name: "a".into(),
+        value: None,
+    });
+    pd.apply(ModelingTransaction::Edit {
+        step_id: Uuid::from_u128(EXTRUDE),
+        change: ModelingChange::Extrude(ExtrudeChange::SetExtent(ExtrudeExtent::ThroughAll)),
+    });
+    assert!(pd.parameter_uses("b", None).is_empty());
+    assert!(pd.resolve(&pd.steps()[1]).is_ok());
+}
+
+#[test]
+fn spacing_units_spaces_only_units_written_against_a_number() {
+    assert_eq!(
+        expression::spaced_units("18mm + 2*h_mm - 3 in"),
+        "18 mm + 2*h_mm - 3 in"
+    );
+    assert_eq!(expression::spaced_units("2e3deg"), "2e3 deg");
+}
+
+#[test]
+fn renaming_a_parameter_replaces_whole_names_only() {
+    let mut pd = PersistentData::default();
+    cube(&mut pd, 0.0, 1);
+    for name in ["w", "ww", "w_2"] {
+        pd.apply(ModelingTransaction::SetParameter(Parameter::new(name, "1")));
+    }
+    with_depth(&mut pd, "w + ww * w_2 + 2e1 - (w)");
+    pd.apply(ModelingTransaction::RenameParameter {
+        from: "w".into(),
+        to: "width".into(),
+    });
+    let step = &pd.steps()[1];
+    assert_eq!(
+        step.expressions[0].1.text,
+        "width + ww * w_2 + 2e1 - (width)"
+    );
+}
+
+#[test]
+fn a_parameter_cycle_fails_the_step_using_it() {
+    let mut pd = PersistentData::default();
+    cube(&mut pd, 0.0, 1);
+    pd.apply(ModelingTransaction::SetParameter(Parameter::new("a", "b")));
+    pd.apply(ModelingTransaction::SetParameter(Parameter::new(
+        "b", "a + 1",
+    )));
+    with_depth(&mut pd, "a");
+    let built = pd.build();
+    assert_eq!(built.errors.len(), 1);
+    assert_eq!(built.errors[0].step, Uuid::from_u128(EXTRUDE));
+    assert!(built.errors[0]
+        .error
+        .to_string()
+        .contains("depends on itself"));
+}
+
+#[test]
+fn deleting_a_used_parameter_keeps_its_value_where_it_was_used() {
+    let mut pd = PersistentData::default();
+    cube(&mut pd, 0.0, 1);
+    pd.apply(ModelingTransaction::SetParameter(Parameter::new(
+        "d",
+        "0.1 mm + 0.2 mm",
+    )));
+    with_depth(&mut pd, "d + 1");
+    let value = modeling_module::expression::parameter_literal("d", pd.parameters());
+    assert_eq!(value.as_deref(), Some("(0.3 mm)"));
+    pd.apply(ModelingTransaction::DeleteParameter {
+        name: "d".into(),
+        value,
+    });
+    assert!(pd.steps().iter().all(|s| s.expressions.is_empty()));
+    assert!(pd.build().errors.is_empty());
+    assert!((height(&pd) - 1.3).abs() < 1e-6);
+}
+
+#[test]
+fn writing_out_units_keeps_the_value_of_plain_numbers() {
+    let parameters = [Parameter::new("w", "40 mm")];
+    let inch = Units {
+        length: LengthUnit::Inch,
+        angle: AngleUnit::Radian,
+    };
+    for (text, unit, explicit) in [
+        ("w / 2 + 1", Unit::Millimeter, "w / 2 + 1 in"),
+        ("2 * 3 + w", Unit::Millimeter, "(2 * 3) in + w"),
+        ("-1 + w", Unit::Millimeter, "(-1) in + w"),
+        ("w / (1 + w)", Unit::Millimeter, "(w / (1 in + w)) in"),
+        ("(1 + 2)", Unit::Degree, "(1 + 2) rad"),
+        ("3", Unit::Count, "3"),
+    ] {
+        let typed = Expression::new(text, inch);
+        let written = typed.explicit(Some(unit), &parameters).unwrap();
+        assert_eq!(written, explicit);
+        assert_eq!(
+            Expression::new(written, Units::default()).evaluate(unit, &parameters),
+            typed.evaluate(unit, &parameters)
+        );
+    }
+}
+
+const SKETCH: u128 = 1;
+
+fn point(n: u128, x: f64, y: f64, fixed: bool) -> (Uuid, SketchPoint) {
+    (
+        Uuid::from_u128(n),
+        SketchPoint {
+            pos: Point2D::new(x, y),
+            fixed,
+        },
+    )
+}
+
+/// A document with one sketch whose dimension 100 is typed as `text`.
+fn dimensioned(sketch: Sketch, text: &str, parameters: &[(&str, &str)]) -> PersistentData {
+    let mut pd = PersistentData::default();
+    add(&mut pd, SKETCH, ModelingOperation::Sketch(sketch));
+    for (name, value) in parameters {
+        pd.apply(ModelingTransaction::SetParameter(Parameter::new(
+            *name, *value,
+        )));
+    }
+    pd.apply(ModelingTransaction::SetExpression {
+        step_id: Uuid::from_u128(SKETCH),
+        input: Input::Dimension(Uuid::from_u128(100)),
+        expression: Some(Expression::new(text, Units::default())),
+    });
+    pd
+}
+
+fn walked(pd: &PersistentData) -> Sketch {
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    built
+        .sketches
+        .into_iter()
+        .find(|(id, _)| *id == Uuid::from_u128(SKETCH))
+        .map(|(_, sketch)| sketch)
+        .unwrap()
+}
+
+#[test]
+fn a_diameter_expression_sizes_the_circle_on_every_parameter_change() {
+    let sketch = Sketch {
+        points: vec![point(1, 0.0, 0.0, true)],
+        entities: vec![(
+            Uuid::from_u128(10),
+            SketchEntity::Circle {
+                center: Uuid::from_u128(1),
+                radius: 1.0,
+            },
+        )],
+        constraints: vec![(
+            Uuid::from_u128(100),
+            SketchConstraint::Radius {
+                entity: Uuid::from_u128(10),
+                value: 1.0,
+            },
+        )],
+        ..Sketch::default()
+    };
+    let radius = |sketch: &Sketch| match sketch.entities[0].1 {
+        SketchEntity::Circle { radius, .. } => radius,
+        _ => unreachable!("the sketch holds one circle"),
+    };
+    let mut pd = dimensioned(sketch.clone(), "d", &[("d", "10")]);
+    assert!((radius(&walked(&pd)) - 5.0).abs() < 1e-6);
+
+    pd.apply(ModelingTransaction::SetParameter(Parameter::new("d", "20")));
+    assert!((radius(&walked(&pd)) - 10.0).abs() < 1e-6);
+    assert_eq!(pd.steps()[0].operation, ModelingOperation::Sketch(sketch));
+}
+
+#[test]
+fn a_sketch_whose_expression_fails_is_still_walked_with_the_stored_value() {
+    let sketch = Sketch {
+        points: vec![point(1, 0.0, 0.0, true)],
+        entities: vec![(
+            Uuid::from_u128(10),
+            SketchEntity::Circle {
+                center: Uuid::from_u128(1),
+                radius: 1.0,
+            },
+        )],
+        constraints: vec![(
+            Uuid::from_u128(100),
+            SketchConstraint::Radius {
+                entity: Uuid::from_u128(10),
+                value: 1.0,
+            },
+        )],
+        ..Sketch::default()
+    };
+    let pd = dimensioned(sketch.clone(), "missing", &[]);
+    let built = pd.build();
+    assert_eq!(built.errors.len(), 1);
+    assert_eq!(built.errors[0].step, Uuid::from_u128(SKETCH));
+    assert!(built.errors[0].error.to_string().contains("missing"));
+    assert!(built.sketches.contains(&(Uuid::from_u128(SKETCH), sketch)));
+}
+
+#[test]
+fn an_angle_expression_keeps_the_direction_of_the_angle() {
+    let sketch = Sketch {
+        points: vec![
+            point(1, 0.0, 0.0, true),
+            point(2, 1.0, 0.0, true),
+            point(3, 1.0, -0.5, false),
+        ],
+        entities: vec![
+            (
+                Uuid::from_u128(10),
+                SketchEntity::Line {
+                    start: Uuid::from_u128(1),
+                    end: Uuid::from_u128(2),
+                },
+            ),
+            (
+                Uuid::from_u128(11),
+                SketchEntity::Line {
+                    start: Uuid::from_u128(1),
+                    end: Uuid::from_u128(3),
+                },
+            ),
+        ],
+        constraints: vec![(
+            Uuid::from_u128(100),
+            SketchConstraint::Angle {
+                a: Uuid::from_u128(10),
+                b: Uuid::from_u128(11),
+                radians: -0.5,
+                reversed: false,
+            },
+        )],
+        ..Sketch::default()
+    };
+    let pd = dimensioned(sketch, "a", &[("a", "45 deg")]);
+    let walked = walked(&pd);
+    assert_eq!(
+        walked.constraints[0].1,
+        SketchConstraint::Angle {
+            a: Uuid::from_u128(10),
+            b: Uuid::from_u128(11),
+            radians: -45f64.to_radians(),
+            reversed: false,
+        }
+    );
+}
+
+#[test]
+fn a_dimension_value_the_sketch_cannot_reach_fails_the_sketch() {
+    let sketch = Sketch {
+        points: vec![
+            point(1, 0.0, 0.0, true),
+            point(2, 1.0, 0.0, true),
+            point(3, 1.0, 0.1, false),
+        ],
+        constraints: vec![
+            (
+                Uuid::from_u128(100),
+                SketchConstraint::Distance {
+                    a: Uuid::from_u128(1),
+                    b: Uuid::from_u128(3),
+                    value: 1.0,
+                    axis: DistanceAxis::Aligned,
+                },
+            ),
+            (
+                Uuid::from_u128(101),
+                SketchConstraint::Distance {
+                    a: Uuid::from_u128(2),
+                    b: Uuid::from_u128(3),
+                    value: 0.1,
+                    axis: DistanceAxis::Aligned,
+                },
+            ),
+        ],
+        ..Sketch::default()
+    };
+    let pd = dimensioned(sketch, "2 * l", &[("l", "3")]);
+    let built = pd.build();
+    assert_eq!(built.errors.len(), 1);
+    assert_eq!(built.errors[0].step, Uuid::from_u128(SKETCH));
+}
+
+#[test]
+fn a_parameter_resizes_a_tangent_chain_and_its_lines_follow() {
+    let line = |id, start, end| {
+        (
+            Uuid::from_u128(id),
+            SketchEntity::Line {
+                start: Uuid::from_u128(start),
+                end: Uuid::from_u128(end),
+            },
+        )
+    };
+    let tangent = |a, b| SketchConstraint::Tangent {
+        a: Uuid::from_u128(a),
+        b: Uuid::from_u128(b),
+        internal: false,
+    };
+    let (sin, cos) = 2.5_f64.sin_cos();
+    let end = (7.0f64.mul_add(sin, 6.0), 7.0f64.mul_add(-cos, 7.0));
+    let far = (3.0f64.mul_add(cos, end.0), 3.0f64.mul_add(sin, end.1));
+    let sketch = Sketch {
+        points: vec![
+            point(1, 0.0, 0.0, true),
+            point(2, 6.0, 0.0, false),
+            point(3, 6.0, 7.0, false),
+            point(4, end.0, end.1, false),
+            point(5, far.0, far.1, false),
+        ],
+        entities: vec![
+            line(11, 1, 2),
+            (
+                Uuid::from_u128(12),
+                SketchEntity::Arc {
+                    center: Uuid::from_u128(3),
+                    start: Uuid::from_u128(2),
+                    end: Uuid::from_u128(4),
+                },
+            ),
+            line(13, 4, 5),
+        ],
+        constraints: vec![
+            (
+                Uuid::from_u128(21),
+                SketchConstraint::Horizontal {
+                    line: Uuid::from_u128(11),
+                },
+            ),
+            (Uuid::from_u128(22), tangent(11, 12)),
+            (Uuid::from_u128(23), tangent(13, 12)),
+            (
+                Uuid::from_u128(100),
+                SketchConstraint::Radius {
+                    entity: Uuid::from_u128(12),
+                    value: 7.0,
+                },
+            ),
+        ],
+        ..Sketch::default()
+    };
+    let walked = walked(&dimensioned(sketch.clone(), "r", &[("r", "40")]));
+    let offset = |sketch: &Sketch, a: u128, b: u128| {
+        let at = |id| {
+            let id = Uuid::from_u128(id);
+            sketch.points.iter().find(|(i, _)| *i == id).unwrap().1.pos
+        };
+        (at(b).x - at(a).x, at(b).y - at(a).y)
+    };
+    for (a, b) in [(1, 2), (4, 5)] {
+        let (before, after) = (offset(&sketch, a, b), offset(&walked, a, b));
+        let turn = before
+            .0
+            .mul_add(after.1, -before.1 * after.0)
+            .atan2(before.0.mul_add(after.0, before.1 * after.1));
+        assert!(
+            turn.abs() < std::f64::consts::FRAC_PI_4,
+            "the line from {a} to {b} turned {turn}"
+        );
+    }
+}

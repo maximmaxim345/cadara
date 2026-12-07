@@ -1,0 +1,857 @@
+use modeling_module::operation::datum::DatumPlane;
+use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
+use modeling_module::operation::hole::{Hole, HoleKind};
+use modeling_module::operation::pattern::{Axis, AxisRef, Pattern, PatternSource, WorldAxis};
+use modeling_module::operation::sketch::{
+    Plane, Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity, SketchPlane, SketchPoint,
+};
+use modeling_module::operation::{ModelingChange, ModelingOperation};
+use modeling_module::persistent_data::{ModelingTransaction, PersistentData};
+use modeling_module::session_data::Rollback;
+use modeling_module::topo::name::{NameTag, RefSelector, TopoRef};
+use modeling_module::topo::registry::NameRegistry;
+use module::DataSection;
+use occara::shape::Shape;
+use std::f64::consts::{PI, TAU};
+use uuid::Uuid;
+
+mod common;
+use common::{add, saved_part_at};
+
+const BASE_SKETCH: u128 = 100;
+const BASE_EXTRUDE: u128 = 200;
+const BUMP_SKETCH: u128 = 300;
+const BUMP_EXTRUDE: u128 = 400;
+const HOLE: u128 = 500;
+const DATUM: u128 = 600;
+const PATTERN: u128 = 700;
+
+fn rectangle_sketch(plane: SketchPlane, id_base: u128, corners: [(f64, f64); 4]) -> Sketch {
+    Sketch {
+        plane,
+        points: corners
+            .iter()
+            .enumerate()
+            .map(|(i, (x, y))| {
+                (
+                    Uuid::from_u128(id_base + i as u128),
+                    SketchPoint {
+                        pos: Point2D::new(*x, *y),
+                        fixed: false,
+                    },
+                )
+            })
+            .collect(),
+        entities: (0..4u128)
+            .map(|i| {
+                (
+                    Uuid::from_u128(id_base + 10 + i),
+                    SketchEntity::Line {
+                        start: Uuid::from_u128(id_base + i),
+                        end: Uuid::from_u128(id_base + (i + 1) % 4),
+                    },
+                )
+            })
+            .collect(),
+        constraints: vec![],
+        construction: vec![],
+        dimension_labels: vec![],
+        automatic: vec![],
+        driven: vec![],
+        patterns: vec![],
+        polygons: vec![],
+        fillets: vec![],
+    }
+}
+
+fn extrude_of(sketch: u128, depth: f64) -> ModelingOperation {
+    ModelingOperation::Extrude(Extrude {
+        sketch_id: Uuid::from_u128(sketch),
+        extent: ExtrudeExtent::Blind { depth },
+        picked_mode: Some(ExtrudeMode::Add),
+        regions: RegionSelection::All,
+        faces: Vec::new(),
+        faces_oriented: true,
+    })
+}
+
+/// 3 x 1 x 0.2 plate with one through hole at (0.5, 0.5).
+fn plate_with_hole(corners: [(f64, f64); 4]) -> PersistentData {
+    let mut pd = PersistentData::default();
+    add(
+        &mut pd,
+        BASE_SKETCH,
+        ModelingOperation::Sketch(rectangle_sketch(SketchPlane::World(Plane::XY), 10, corners)),
+    );
+    add(&mut pd, BASE_EXTRUDE, extrude_of(BASE_SKETCH, 0.2));
+    add(
+        &mut pd,
+        HOLE,
+        ModelingOperation::Hole(Hole {
+            plane: SketchPlane::World(Plane::XY),
+            centers: vec![Point2D::new(0.5, 0.5)],
+            kind: HoleKind::Simple { diameter: 0.2 },
+            extent: ExtrudeExtent::ThroughAll,
+            points: None,
+            references: Vec::new(),
+            drill: None,
+        }),
+    );
+    pd
+}
+
+fn hole_volume() -> f64 {
+    PI * 0.1 * 0.1 * 0.2
+}
+
+#[test]
+fn linear_pattern_repeats_holes() {
+    let mut pd = plate_with_hole([(0.0, 0.0), (3.0, 0.0), (3.0, 1.0), (0.0, 1.0)]);
+    add(
+        &mut pd,
+        PATTERN,
+        ModelingOperation::Pattern(Pattern::Linear {
+            source: PatternSource::Features(vec![Uuid::from_u128(HOLE)]),
+            direction: Axis::world(WorldAxis::X),
+            count: 3,
+            spacing: 1.0,
+        }),
+    );
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    let expected = 3.0f64.mul_add(0.2, -(3.0 * hole_volume()));
+    assert!(
+        (built.shape.mass() - expected).abs() < 1e-6,
+        "mass: {} vs {expected}",
+        built.shape.mass()
+    );
+    // Copied hole walls carry instance names with the source wall as parent.
+    let instances: Vec<u32> = built
+        .shape
+        .faces()
+        .filter_map(|f| built.names.name_of(&Shape::from_face(&f)).cloned())
+        .filter(|n| n.step == Uuid::from_u128(PATTERN))
+        .filter_map(|n| match n.tag {
+            NameTag::PatternInstance { index } => {
+                assert!(
+                    n.parents
+                        .iter()
+                        .any(|p| matches!(p.tag, NameTag::HoleWall { .. })),
+                    "instance face missing its source parent: {n:?}"
+                );
+                Some(index)
+            }
+            _ => None,
+        })
+        .collect();
+    assert!(instances.contains(&1), "{instances:?}");
+    assert!(instances.contains(&2), "{instances:?}");
+}
+
+#[test]
+fn circular_pattern_repeats_holes_around_datum() {
+    let mut pd = plate_with_hole([(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)]);
+    add(
+        &mut pd,
+        DATUM,
+        ModelingOperation::Datum(DatumPlane {
+            base: SketchPlane::World(Plane::XY),
+            offset: 0.0,
+        }),
+    );
+    add(
+        &mut pd,
+        PATTERN,
+        ModelingOperation::Pattern(Pattern::Circular {
+            source: PatternSource::Features(vec![Uuid::from_u128(HOLE)]),
+            axis: Axis {
+                reference: AxisRef::Datum(Uuid::from_u128(DATUM)),
+                flip: false,
+            },
+            count: 4,
+            angle: TAU,
+        }),
+    );
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    let expected = 4.0f64.mul_add(-hole_volume(), 2.0 * 2.0 * 0.2);
+    assert!(
+        (built.shape.mass() - expected).abs() < 1e-6,
+        "mass: {} vs {expected}",
+        built.shape.mass()
+    );
+}
+
+#[test]
+fn circular_pattern_below_full_turn_ends_on_angle() {
+    let mut pd = plate_with_hole([(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)]);
+    add(
+        &mut pd,
+        DATUM,
+        ModelingOperation::Datum(DatumPlane {
+            base: SketchPlane::World(Plane::XY),
+            offset: 0.0,
+        }),
+    );
+    add(
+        &mut pd,
+        PATTERN,
+        ModelingOperation::Pattern(Pattern::Circular {
+            source: PatternSource::Features(vec![Uuid::from_u128(HOLE)]),
+            axis: Axis {
+                reference: AxisRef::Datum(Uuid::from_u128(DATUM)),
+                flip: false,
+            },
+            count: 3,
+            angle: PI,
+        }),
+    );
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    let (min, max) = built
+        .shape
+        .faces()
+        .filter(|f| {
+            built
+                .names
+                .name_of(&Shape::from_face(f))
+                .is_some_and(|n| n.tag == NameTag::PatternInstance { index: 2 })
+        })
+        .filter_map(|f| Shape::from_face(&f).bounding_box())
+        .reduce(|(a_min, a_max), (b_min, b_max)| {
+            (
+                std::array::from_fn(|i| a_min[i].min(b_min[i])),
+                std::array::from_fn(|i| a_max[i].max(b_max[i])),
+            )
+        })
+        .expect("the last instance has faces");
+    let center = [(min[0] + max[0]) / 2.0, (min[1] + max[1]) / 2.0];
+    assert!(
+        (center[0] + 0.5).abs() < 1e-3 && (center[1] + 0.5).abs() < 1e-3,
+        "last hole center: {center:?}"
+    );
+}
+
+/// Unit plate with a bump on top near its +X edge, mirrored across x = 1.
+fn mirrored_bump() -> PersistentData {
+    let mut pd = PersistentData::default();
+    add(
+        &mut pd,
+        BASE_SKETCH,
+        ModelingOperation::Sketch(rectangle_sketch(
+            SketchPlane::World(Plane::XY),
+            10,
+            [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)],
+        )),
+    );
+    add(&mut pd, BASE_EXTRUDE, extrude_of(BASE_SKETCH, 0.3));
+    add(
+        &mut pd,
+        BUMP_SKETCH,
+        ModelingOperation::Sketch(rectangle_sketch(
+            SketchPlane::World(Plane::XY).with_offset(0.3),
+            40,
+            [(0.5, 0.25), (1.0, 0.25), (1.0, 0.75), (0.5, 0.75)],
+        )),
+    );
+    add(&mut pd, BUMP_EXTRUDE, extrude_of(BUMP_SKETCH, 0.3));
+    add(
+        &mut pd,
+        PATTERN,
+        ModelingOperation::Pattern(Pattern::Mirror {
+            source: PatternSource::Features(vec![
+                Uuid::from_u128(BUMP_SKETCH),
+                Uuid::from_u128(BUMP_EXTRUDE),
+            ]),
+            plane: SketchPlane::World(Plane::YZ).with_offset(1.0),
+        }),
+    );
+    pd
+}
+
+#[test]
+fn mirror_copies_protrusion() {
+    let pd = mirrored_bump();
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    let bump = 0.5 * 0.5 * 0.3;
+    let expected = 2.0f64.mul_add(bump, 0.3);
+    assert!(
+        (built.shape.mass() - expected).abs() < 1e-6,
+        "mass: {} vs {expected}",
+        built.shape.mass()
+    );
+    assert!(
+        built
+            .shape
+            .faces()
+            .filter_map(|f| built.names.name_of(&Shape::from_face(&f)).cloned())
+            .any(|n| n.step == Uuid::from_u128(PATTERN)
+                && matches!(n.tag, NameTag::PatternInstance { index: 1 })),
+        "the mirrored protrusion has instance names"
+    );
+}
+
+#[test]
+fn pattern_instances_follow_source_sketch_edit() {
+    let mut pd = mirrored_bump();
+    // Deepen the bump profile from 0.5 to 0.75 along y.
+    for (id, (x, y)) in [(42, (1.0, 1.0)), (43, (0.5, 1.0))] {
+        pd.apply(ModelingTransaction::Edit {
+            step_id: Uuid::from_u128(BUMP_SKETCH),
+            change: ModelingChange::Sketch(SketchChange::MovePoint {
+                id: Uuid::from_u128(id),
+                pos: Point2D::new(x, y),
+            }),
+        });
+    }
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    let bump = 0.5 * 0.75 * 0.3;
+    let expected = 2.0f64.mul_add(bump, 0.3);
+    assert!(
+        (built.shape.mass() - expected).abs() < 1e-6,
+        "mass: {} vs {expected}",
+        built.shape.mass()
+    );
+}
+
+#[test]
+fn pattern_with_missing_source_reports_error() {
+    let mut pd = plate_with_hole([(0.0, 0.0), (3.0, 0.0), (3.0, 1.0), (0.0, 1.0)]);
+    add(
+        &mut pd,
+        PATTERN,
+        ModelingOperation::Pattern(Pattern::Linear {
+            source: PatternSource::Features(vec![Uuid::from_u128(999)]),
+            direction: Axis::world(WorldAxis::X),
+            count: 3,
+            spacing: 1.0,
+        }),
+    );
+    let built = pd.build();
+    assert!(
+        built
+            .errors
+            .iter()
+            .any(|e| e.step == Uuid::from_u128(PATTERN)),
+        "{:?}",
+        built.errors
+    );
+}
+
+#[test]
+fn linear_pattern_warns_about_an_instance_off_the_body() {
+    let mut pd = plate_with_hole([(0.0, 0.0), (3.0, 0.0), (3.0, 1.0), (0.0, 1.0)]);
+    add(
+        &mut pd,
+        PATTERN,
+        ModelingOperation::Pattern(Pattern::Linear {
+            source: PatternSource::Features(vec![Uuid::from_u128(HOLE)]),
+            direction: Axis::world(WorldAxis::X),
+            count: 3,
+            spacing: 1.25,
+        }),
+    );
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    let warnings: Vec<_> = built.warnings.iter().map(|w| w.message.as_str()).collect();
+    assert_eq!(warnings, ["Instance 3 cuts less than the original."]);
+}
+
+#[test]
+fn linear_pattern_cuts_copies_that_overlap_each_other() {
+    let mut pd = plate_with_hole([(0.0, 0.0), (3.0, 0.0), (3.0, 1.0), (0.0, 1.0)]);
+    add(
+        &mut pd,
+        PATTERN,
+        ModelingOperation::Pattern(Pattern::Linear {
+            source: PatternSource::Features(vec![Uuid::from_u128(HOLE)]),
+            direction: Axis::world(WorldAxis::X),
+            count: 3,
+            spacing: 0.1,
+        }),
+    );
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    let (r, d) = (0.1f64, 0.1f64);
+    let lens = (2.0 * r * r).mul_add(
+        (d / (2.0 * r)).acos(),
+        -(d / 2.0) * r.mul_add(4.0 * r, -d * d).sqrt(),
+    );
+    let expected = 3.0f64.mul_add(0.2, -(3.0 * hole_volume() - 2.0 * lens * 0.2));
+    assert!(
+        (built.shape.mass() - expected).abs() < 1e-6,
+        "mass: {} vs {expected}",
+        built.shape.mass()
+    );
+    let warnings: Vec<_> = built.warnings.iter().map(|w| w.message.as_str()).collect();
+    assert_eq!(warnings, ["Instance 2 cuts less than the original."]);
+}
+
+#[test]
+fn a_long_pattern_warns_about_one_copy_cut_slightly_short() {
+    let mut pd = plate_with_hole([(0.0, 0.0), (5.59, 0.0), (5.59, 1.0), (0.0, 1.0)]);
+    add(
+        &mut pd,
+        PATTERN,
+        ModelingOperation::Pattern(Pattern::Linear {
+            source: PatternSource::Features(vec![Uuid::from_u128(HOLE)]),
+            direction: Axis::world(WorldAxis::X),
+            count: 21,
+            spacing: 0.25,
+        }),
+    );
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    let warnings: Vec<_> = built.warnings.iter().map(|w| w.message.as_str()).collect();
+    assert_eq!(warnings, ["Instance 21 cuts less than the original."]);
+}
+
+#[test]
+fn mirror_through_the_feature_does_not_warn() {
+    let mut pd = plate_with_hole([(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)]);
+    add(
+        &mut pd,
+        PATTERN,
+        ModelingOperation::Pattern(Pattern::Mirror {
+            source: PatternSource::Features(vec![Uuid::from_u128(HOLE)]),
+            plane: SketchPlane::World(Plane::YZ).with_offset(0.5),
+        }),
+    );
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    assert!(built.warnings.is_empty(), "{:?}", built.warnings);
+}
+
+#[test]
+fn linear_pattern_warns_about_a_join_off_the_body() {
+    let mut pd = plate_with_hole([(0.0, 0.0), (3.0, 0.0), (3.0, 1.0), (0.0, 1.0)]);
+    add(
+        &mut pd,
+        BUMP_SKETCH,
+        ModelingOperation::Sketch(rectangle_sketch(
+            SketchPlane::World(Plane::XY),
+            30,
+            [(3.0, 0.0), (3.5, 0.0), (3.5, 1.0), (3.0, 1.0)],
+        )),
+    );
+    add(&mut pd, BUMP_EXTRUDE, extrude_of(BUMP_SKETCH, 0.2));
+    add(
+        &mut pd,
+        PATTERN,
+        ModelingOperation::Pattern(Pattern::Linear {
+            source: PatternSource::Features(vec![Uuid::from_u128(BUMP_EXTRUDE)]),
+            direction: Axis::world(WorldAxis::X),
+            count: 2,
+            spacing: 1.0,
+        }),
+    );
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    let warnings: Vec<_> = built.warnings.iter().map(|w| w.message.as_str()).collect();
+    assert_eq!(warnings, ["Instance 2 doesn't touch the body."]);
+}
+
+#[test]
+fn fitted_linear_spreads_copies_to_the_far_margin() {
+    let mut pd = PersistentData::default();
+    add(
+        &mut pd,
+        BASE_SKETCH,
+        ModelingOperation::Sketch(rectangle_sketch(
+            SketchPlane::World(Plane::XY),
+            10,
+            [(0.0, 0.0), (30.0, 0.0), (30.0, 10.0), (0.0, 10.0)],
+        )),
+    );
+    add(&mut pd, BASE_EXTRUDE, extrude_of(BASE_SKETCH, 2.0));
+    add(
+        &mut pd,
+        HOLE,
+        ModelingOperation::Hole(Hole {
+            plane: SketchPlane::World(Plane::XY),
+            centers: vec![Point2D::new(5.0, 5.0)],
+            kind: HoleKind::Simple { diameter: 2.0 },
+            extent: ExtrudeExtent::ThroughAll,
+            points: None,
+            references: Vec::new(),
+            drill: None,
+        }),
+    );
+    let built = pd.build();
+    let body = built.shape.bounding_box().unwrap();
+    let hole = built.steps_bounds(&[Uuid::from_u128(HOLE)]).unwrap();
+    assert_eq!(
+        modeling_module::operation::pattern::fitted_linear(body, hole, Some([0.0, 0.0, 1.0]), 3),
+        (Axis::world(WorldAxis::X), 10.0)
+    );
+}
+
+#[test]
+fn fitted_linear_keeps_copies_on_the_placement_plane() {
+    let body = ([0.0, 0.0, 0.0], [30.0, 10.0, 100.0]);
+    let pocket = ([4.0, 4.0, 95.0], [6.0, 6.0, 100.0]);
+    assert_eq!(
+        modeling_module::operation::pattern::fitted_linear(body, pocket, Some([0.0, 0.0, 1.0]), 3),
+        (Axis::world(WorldAxis::X), 10.0)
+    );
+}
+
+/// The plate face whose centroid sits at `y` across the plate.
+fn side_face(pd: &PersistentData, y: f64) -> TopoRef {
+    let built = pd.build();
+    let face = built
+        .shape
+        .faces()
+        .find(|f| f.centroid().is_some_and(|c| (c.y() - y).abs() < 1e-9))
+        .map(|f| Shape::from_face(&f))
+        .expect("the plate has the side face");
+    TopoRef {
+        name: built.names.name_of(&face).unwrap().clone(),
+        selector: RefSelector::Single,
+        fingerprint: NameRegistry::fingerprint(&face),
+        adjacency: vec![],
+    }
+}
+
+#[test]
+fn linear_pattern_follows_a_flat_face_normal() {
+    let mut pd = plate_with_hole([(0.0, -2.0), (1.0, -2.0), (1.0, 1.0), (0.0, 1.0)]);
+    let face = side_face(&pd, -2.0);
+    add(
+        &mut pd,
+        PATTERN,
+        ModelingOperation::Pattern(Pattern::Linear {
+            source: PatternSource::Features(vec![Uuid::from_u128(HOLE)]),
+            // Copies along X would leave the plate, so they only fit along the normal.
+            direction: Axis {
+                reference: AxisRef::Face(Box::new(face)),
+                flip: false,
+            },
+            count: 3,
+            spacing: 1.0,
+        }),
+    );
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    assert!(built.warnings.is_empty(), "{:?}", built.warnings);
+    let expected = 3.0f64.mul_add(0.2, -(3.0 * hole_volume()));
+    assert!((built.shape.mass() - expected).abs() < 1e-6);
+}
+
+#[test]
+fn linear_pattern_flips_a_picked_direction() {
+    let mut pd = plate_with_hole([(0.0, 0.0), (1.0, 0.0), (1.0, 3.0), (0.0, 3.0)]);
+    let face = side_face(&pd, 0.0);
+    add(
+        &mut pd,
+        PATTERN,
+        ModelingOperation::Pattern(Pattern::Linear {
+            source: PatternSource::Features(vec![Uuid::from_u128(HOLE)]),
+            direction: Axis {
+                reference: AxisRef::Face(Box::new(face)),
+                flip: true,
+            },
+            count: 3,
+            spacing: 1.0,
+        }),
+    );
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    assert!(built.warnings.is_empty(), "{:?}", built.warnings);
+    let expected = 3.0f64.mul_add(0.2, -(3.0 * hole_volume()));
+    assert!((built.shape.mass() - expected).abs() < 1e-6);
+}
+
+#[test]
+fn circular_pattern_turns_about_a_cylindrical_face() {
+    const CENTER_HOLE: u128 = 800;
+    let mut pd = plate_with_hole([(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)]);
+    add(
+        &mut pd,
+        CENTER_HOLE,
+        ModelingOperation::Hole(Hole {
+            plane: SketchPlane::World(Plane::XY),
+            centers: vec![Point2D::new(0.0, 0.0)],
+            kind: HoleKind::Simple { diameter: 0.2 },
+            extent: ExtrudeExtent::ThroughAll,
+            points: None,
+            references: Vec::new(),
+            drill: None,
+        }),
+    );
+    let built = pd.build();
+    let wall = built
+        .shape
+        .faces()
+        .map(|f| Shape::from_face(&f))
+        .find(|f| {
+            built
+                .names
+                .name_of(f)
+                .is_some_and(|n| n.step == Uuid::from_u128(CENTER_HOLE))
+                && f.as_face().is_some_and(|f| f.revolution_axis().is_some())
+        })
+        .expect("the center hole has a wall");
+    add(
+        &mut pd,
+        PATTERN,
+        ModelingOperation::Pattern(Pattern::Circular {
+            source: PatternSource::Features(vec![Uuid::from_u128(HOLE)]),
+            axis: Axis {
+                reference: AxisRef::Face(Box::new(TopoRef {
+                    name: built.names.name_of(&wall).unwrap().clone(),
+                    selector: RefSelector::Single,
+                    fingerprint: NameRegistry::fingerprint(&wall),
+                    adjacency: vec![],
+                })),
+                flip: false,
+            },
+            count: 4,
+            angle: TAU,
+        }),
+    );
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    let expected = 5.0f64.mul_add(-hole_volume(), 2.0 * 2.0 * 0.2);
+    assert!(
+        (built.shape.mass() - expected).abs() < 1e-6,
+        "mass: {} vs {expected}",
+        built.shape.mass()
+    );
+}
+
+#[test]
+fn linear_pattern_follows_the_axis_of_a_circular_edge() {
+    let mut pd = plate_with_hole([(0.0, 0.0), (3.0, 0.0), (3.0, 1.0), (0.0, 1.0)]);
+    let before = pd.build();
+    let rim = before
+        .shape
+        .edges()
+        .find(|e| e.circle_axis().is_some())
+        .map(|e| Shape::from_edge(&e))
+        .expect("the hole has a rim");
+    add(
+        &mut pd,
+        BUMP_SKETCH,
+        ModelingOperation::Sketch(rectangle_sketch(
+            SketchPlane::World(Plane::XY),
+            30,
+            [(3.0, 0.0), (3.5, 0.0), (3.5, 1.0), (3.0, 1.0)],
+        )),
+    );
+    add(&mut pd, BUMP_EXTRUDE, extrude_of(BUMP_SKETCH, 0.2));
+    add(
+        &mut pd,
+        PATTERN,
+        ModelingOperation::Pattern(Pattern::Linear {
+            source: PatternSource::Features(vec![Uuid::from_u128(BUMP_EXTRUDE)]),
+            direction: Axis {
+                reference: AxisRef::Edge(Box::new(TopoRef {
+                    name: before.names.name_of(&rim).unwrap().clone(),
+                    selector: RefSelector::Single,
+                    fingerprint: NameRegistry::fingerprint(&rim),
+                    adjacency: vec![],
+                })),
+                flip: false,
+            },
+            count: 2,
+            spacing: 0.2,
+        }),
+    );
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    let (min, max) = built.shape.bounding_box().unwrap();
+    assert!((max[2] - min[2] - 0.4).abs() < 1e-3, "{min:?} {max:?}");
+}
+
+#[test]
+fn body_of_steps_is_the_body_holding_the_feature() {
+    let mut pd = plate_with_hole([(0.0, 0.0), (3.0, 0.0), (3.0, 1.0), (0.0, 1.0)]);
+    add(
+        &mut pd,
+        BUMP_SKETCH,
+        ModelingOperation::Sketch(rectangle_sketch(
+            SketchPlane::World(Plane::XY),
+            30,
+            [(5.0, 0.0), (8.0, 0.0), (8.0, 1.0), (5.0, 1.0)],
+        )),
+    );
+    add(&mut pd, BUMP_EXTRUDE, extrude_of(BUMP_SKETCH, 0.2));
+    let built = pd.build();
+    let (_, max) = built
+        .body_of_steps(&[Uuid::from_u128(HOLE)])
+        .and_then(Shape::bounding_box)
+        .unwrap();
+    assert!((max[0] - 3.0).abs() < 1e-3, "{max:?}");
+}
+
+const PIN_SKETCH: u128 = 800;
+const PIN_EXTRUDE: u128 = 900;
+
+/// 3 x 3 x 0.2 plate around the origin with a separate 0.4 x 0.4 x 0.3 pin body standing on its center.
+fn plate_with_pin() -> PersistentData {
+    let mut pd = PersistentData::default();
+    add(
+        &mut pd,
+        BASE_SKETCH,
+        ModelingOperation::Sketch(rectangle_sketch(
+            SketchPlane::World(Plane::XY),
+            10,
+            [(-1.5, -1.5), (1.5, -1.5), (1.5, 1.5), (-1.5, 1.5)],
+        )),
+    );
+    add(&mut pd, BASE_EXTRUDE, extrude_of(BASE_SKETCH, 0.2));
+    add(
+        &mut pd,
+        PIN_SKETCH,
+        ModelingOperation::Sketch(rectangle_sketch(
+            SketchPlane::World(Plane::XY).with_offset(0.2),
+            80,
+            [(-0.2, -0.2), (0.2, -0.2), (0.2, 0.2), (-0.2, 0.2)],
+        )),
+    );
+    add(
+        &mut pd,
+        PIN_EXTRUDE,
+        ModelingOperation::Extrude(Extrude {
+            sketch_id: Uuid::from_u128(PIN_SKETCH),
+            extent: ExtrudeExtent::Blind { depth: 0.3 },
+            picked_mode: Some(ExtrudeMode::NewBody),
+            regions: RegionSelection::All,
+            faces: Vec::new(),
+            faces_oriented: true,
+        }),
+    );
+    pd
+}
+
+const PLATE_AND_PIN_VOLUME: f64 = 3.0 * 3.0 * 0.2 + 0.4 * 0.4 * 0.3;
+
+#[test]
+fn linear_pattern_of_a_hole_leaves_a_touching_body_alone() {
+    let mut pd = plate_with_pin();
+    add(
+        &mut pd,
+        HOLE,
+        ModelingOperation::Hole(Hole {
+            plane: SketchPlane::World(Plane::XY),
+            centers: vec![Point2D::new(-1.0, 1.0)],
+            kind: HoleKind::Simple { diameter: 0.2 },
+            extent: ExtrudeExtent::ThroughAll,
+            points: None,
+            references: Vec::new(),
+            drill: None,
+        }),
+    );
+    add(
+        &mut pd,
+        PATTERN,
+        ModelingOperation::Pattern(Pattern::Linear {
+            source: PatternSource::Features(vec![Uuid::from_u128(HOLE)]),
+            direction: Axis::world(WorldAxis::X),
+            count: 3,
+            spacing: 1.0,
+        }),
+    );
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    assert_eq!(built.bodies.len(), 2);
+    let expected = 3.0f64.mul_add(-hole_volume(), PLATE_AND_PIN_VOLUME);
+    assert!(
+        (built.shape.mass() - expected).abs() < 1e-6,
+        "mass: {} vs {expected}",
+        built.shape.mass()
+    );
+}
+
+#[test]
+fn circular_pattern_of_a_boss_leaves_a_touching_body_alone() {
+    let mut pd = plate_with_pin();
+    add(
+        &mut pd,
+        BUMP_SKETCH,
+        ModelingOperation::Sketch(rectangle_sketch(
+            SketchPlane::World(Plane::XY).with_offset(0.2),
+            40,
+            [(0.6, -0.1), (0.8, -0.1), (0.8, 0.1), (0.6, 0.1)],
+        )),
+    );
+    add(&mut pd, BUMP_EXTRUDE, extrude_of(BUMP_SKETCH, 0.2));
+    add(
+        &mut pd,
+        DATUM,
+        ModelingOperation::Datum(DatumPlane {
+            base: SketchPlane::World(Plane::XY),
+            offset: 0.0,
+        }),
+    );
+    add(
+        &mut pd,
+        PATTERN,
+        ModelingOperation::Pattern(Pattern::Circular {
+            source: PatternSource::Features(vec![
+                Uuid::from_u128(BUMP_SKETCH),
+                Uuid::from_u128(BUMP_EXTRUDE),
+            ]),
+            axis: Axis {
+                reference: AxisRef::Datum(Uuid::from_u128(DATUM)),
+                flip: false,
+            },
+            count: 4,
+            angle: TAU,
+        }),
+    );
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    assert_eq!(built.bodies.len(), 2);
+    let expected = 4.0f64.mul_add(0.2 * 0.2 * 0.2, PLATE_AND_PIN_VOLUME);
+    assert!(
+        (built.shape.mass() - expected).abs() < 1e-6,
+        "mass: {} vs {expected}",
+        built.shape.mass()
+    );
+}
+
+/// The Knob of `bench-tester-d.log` with its side 9 mm high, so its 24 flute cuts reach into the dome fillet.
+#[test]
+fn a_cut_pattern_through_a_spline_fillet_builds_in_time() {
+    let mut pd = saved_part_at(include_bytes!("data/bench-tester-d.log"), "Knob", u64::MAX);
+    let step = |pd: &PersistentData, name: &str| {
+        pd.steps()
+            .iter()
+            .find(|s| s.name == name)
+            .unwrap_or_else(|| panic!("the knob has {name}"))
+            .clone()
+    };
+    let ModelingOperation::Sketch(sketch) = step(&pd, "Sketch 1").operation else {
+        panic!("Sketch 1 is a sketch");
+    };
+    let side = sketch
+        .constraints
+        .iter()
+        .find(|(_, c)| matches!(c, SketchConstraint::Distance { value, .. } if (value - 11.0).abs() < 1e-9))
+        .expect("the side is 11 mm high")
+        .0;
+    pd.apply(ModelingTransaction::Edit {
+        step_id: step(&pd, "Sketch 1").id,
+        change: ModelingChange::Sketch(SketchChange::SetConstraintValue {
+            id: side,
+            value: 9.0,
+        }),
+    });
+    let pattern = step(&pd, "Pattern 1").id;
+    let (sender, receiver) = std::sync::mpsc::channel();
+    std::thread::spawn(move || sender.send(pd.build_until(Rollback::After(pattern))).ok());
+    // The 120 s limit holds only while `CADARA_TEST_TIME_LIMITS` is set.
+    let built = if std::env::var_os("CADARA_TEST_TIME_LIMITS").is_some() {
+        receiver
+            .recv_timeout(std::time::Duration::from_secs(120))
+            .expect("the pattern builds in time")
+    } else {
+        receiver.recv().expect("the pattern builds")
+    };
+    assert_eq!(built.errors, []);
+    assert_eq!(built.shape.solids().len(), 1);
+}

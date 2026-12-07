@@ -32,8 +32,7 @@ This Application is written using Rust, iced-rs, and OpenCascade. If the need ar
 ## Document
 Each Document is inside a single project and contains data managed by modules. The complete state of an open document is represented by all storage sections of all included modules.
 
-TODO: Data is saved in a project; a project consists of documents
-TODO: A document has only one corresponding module
+Data is saved in a project, and a project consists of documents. A document holds one or more data, each managed by one module, and the module of its primary data sets the document's kind.
 
 A module can use the following storage sections:
 - Persistent Data
@@ -103,7 +102,6 @@ This function adapts existing designs to new versions of the tool, ensuring lega
 #### Conflict Resolver
 
 A Feature can optionally define a conflict-resolving strategy if two users simultaneously edit the same feature.
-TODO: Rewrite to: can define custom modify transient
 
 ## Workspaces
 Changing into a workspace can require arguments. These arguments are passed down to all tools contained in it. This is especially useful for complex workspaces like Sketch, where the argument is the specific sketch being edited. Activation of workspaces is saved in a stack; leaving it returns the user to the previous one. A workspace can define a Viewport Plugin, as described in the Viewport section.

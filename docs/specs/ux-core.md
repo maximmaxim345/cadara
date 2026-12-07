@@ -1,0 +1,1137 @@
+# UX core: gestures, handles, suggestions and small screens
+
+Status: reviewed. The answers are recorded under Decisions, the changes
+asked for are worked in, and no questions remain open.
+
+Scope: one gesture scheme for mouse, touchpad and touch, handles on
+the selection with their value box and snap steps, the suggestion bar, the
+view cube menu, the layout at each screen size, touch in the custom
+widgets and the on-screen keyboard on the web. It covers the four phase 6
+branches `feat/gestures`, `feat/selection-handles`, `feat/touch-widgets`
+and `feat/responsive-layout`.
+
+Builds on: the tool fits of `refactor/pick-fields`
+(`crates/cadara/src/part/tool_fit.rs`) and the preselection
+(`selection::Preselection`), the draft handles of `feat/preview-diff`
+(`ToolPreview::handle`, `value_handle.rs`), the pick list of
+`feat/pick-polish`, the `Workspace` boundary (`crates/workspace`) and the
+camera work (view cube clicks go orthographic, the first orbit returns to
+the chosen projection).
+
+Input: "first impressions decide, clunky is worse than missing
+features". From the notes: orbit around
+the model point under the cursor at drag start with a pivot dot, view cube
+faces go orthographic, snap steps that get smaller for small values. Then:
+steps follow the value, 1 mm up to 10 mm, then 10 mm. From the vision for
+the app: handles on the
+selection, a suggestion bar in a fixed place, unfit tools grey out and
+hide on small screens, one gesture scheme everywhere, drawers and sheets.
+From the review: the drawer's close button feels wrong, a
+phone held sideways wastes its top bars and needs a square view with the
+dialog at the side, the `⋯` menu should go, the reason under greyed tools
+belongs on the desktop too, the pivot must not confuse when nothing or
+something far away lies under the cursor, and the sheet's grab bar
+misleads. From a second look: a grab bar may stay when it
+really drags and keeps its label, a phone held upright needs no top bar
+either, the drawer button belongs to the view, a group that doesn't fit
+scrolls sideways inside its border and fades out the tool cut at its edge, the tool gallery's look carries over to the suggestions, and
+navigation is one pattern on Wide and Medium and another on Compact and
+Phone, the Projects page included. From the answers of the same day: a
+ring at the middle reads like a bug, so only a grabbed pivot shows a mark,
+and desktop users need to hide the side panels too, with one panel button
+on every size.
+
+## Today
+
+- Viewport input (`modeling-workspace/src/viewport/navigation.rs` and the
+  update node) reads `mouse::Event` only. Plain left drag pans, right drag
+  or shift drag orbits around `camera.target`, the wheel zooms toward the
+  point under the cursor (`wheel_zoom`, line deltas 0.15 per line, pixel
+  deltas 0.005 per pixel). A press that travels less than 4 px is a click.
+  Nothing handles `iced::Event::Touch`, so on a phone the viewport and the
+  view cube ignore fingers.
+- A touchpad two-finger swipe arrives as pixel scroll deltas and zooms like
+  a wheel. Pinch does nothing on native builds. In the browser a pinch
+  arrives as a wheel event with ctrl held, which zooms by accident.
+- Handles exist only inside an open step dialog: `value_handle.rs` draws an
+  arrow (extrude depth, fillet or chamfer size, shell thickness) or a knob
+  on an arc (revolve angle) where the walk anchored it. Steps are fixed at
+  1 mm and 15 degrees, shift drags without snapping. No value is shown at
+  the handle, only in the dialog field.
+- The toolbar asks `tool_fits` for every create tool. `ToolFit::Invalid`
+  greys a tool with the reason as its tip, `Complete` and `Partial` leave it
+  enabled and the tip names what the selection drops. Nothing uses
+  `Complete` yet.
+- Under the view cube sit Home, Fit and the projection toggle, Look at and
+  Fit in sketch mode (`part/view_controls.rs`).
+- The layout has one size. Side panels sit in a left column, dialogs float
+  next to them, the header holds tabs and the toolbar groups, and groups
+  that don't fit collapse into a `Tools` menu (`icara::toolbar_band`).
+- Built-in iced buttons respond to taps. The custom widgets in `icara`
+  (`tree_row`, `timeline`, `explorer`, `inline_text`, `selection_field`,
+  `menu`, `overflow`, `tab`, `search`) match mouse events only, so taps on
+  Design tree rows do nothing and lists don't scroll by dragging.
+- iced draws text fields into the canvas, so a browser on a phone never
+  opens its keyboard.
+- The web build doesn't relayout when the browser window changes size: the
+  collection side panel stayed on a phone until a reload.
+
+## 1. Gestures
+
+One recognizer (`viewport/gesture.rs`) turns mouse, touch and touchpad
+input into gestures, and the viewport, the view cube and the handles read
+gestures, never raw events. The same physical
+idea maps to every input: the primary pointer pans and picks, the secondary
+one (right button, a second finger) rotates, and pinch or the wheel zooms.
+A touchpad's two-finger swipe pans, as in most macOS apps, and rotates with
+Shift.
+
+### 1.1 Shared rules
+
+- A press becomes a drag once it travels 4 px with a mouse, 10 px with a
+  finger. Shorter presses are clicks or taps.
+- Rotating orbits around the pivot, taken when the orbit starts from what
+  lies under the pointer (for two fingers, under their midpoint,
+  `navigation::pivot_at`). "The middle" below is the center of the box
+  around the model vertices inside the view.
+  - Something under the pointer that is not deeper than the middle: the
+    pivot is that point, so the user turns what they grabbed.
+  - Something under the pointer deeper than the middle (through a hole,
+    past a near part onto a far one): the pivot is the middle.
+  - Nothing under the pointer: the pivot is the middle, so turning from
+    empty space turns the model in view in place, never around a point
+    beside it or far off.
+  - Nothing in view: `camera.target`.
+- A pivot on what was grabbed shows as a filled dot from the moment the
+  orbit starts until 300 ms after it ends. The middle and `camera.target`
+  show no mark, since turning the model in view in place needs no
+  explanation and a mark in empty space reads like a bug. The orbit puts
+  `camera.target` on the view axis at the pivot's depth, so zoom and the
+  next orbit start from there.
+- Dragging vertically rotates about the screen horizontal axis through the
+  pivot, horizontally about the world up axis through it, as if grabbing
+  the model ("dragging down shows more of the top", like the view cube).
+  An orbit turns as the view looked before its roll (1.4).
+- Sketch mode orbits too, and `Look at` (`msg lookat`) looks straight onto
+  the sketch plane again.
+- When the camera moves under a resting mouse (a framing, Fit, a view cube
+  turn, a sketch aligning, a wheel zoom) the hover is computed again where
+  the pointer rests, once per camera change and not while a button is down
+  (`hover_camera`), and so it is when a menu or panel over the resting
+  mouse goes away.
+- Zoom keeps the point under the pointer (or the pinch midpoint) fixed, as
+  `wheel_zoom` does today.
+- A press on a handle (section 2) drags the handle instead of the camera.
+  A press on a handle that never travels passes through as a click on what
+  lies under it, so a handle never takes a pick.
+- Long press: 500 ms without travelling past the drag threshold opens the
+  pick list of `feat/pick-polish` at the press point (everything under it:
+  face, edge, body, sketch region, sketch curve). With a mouse the same
+  press and hold works, and so does a right click that doesn't travel.
+- Double click or double tap within 300 ms and 10 px: on empty space it
+  fits the scene, on a sketch region or curve it opens that sketch, on a
+  face it opens the step that made the face, like a double click on its
+  Design tree row (`ModelingViewportState::open_step`). The second click
+  leaves the selection as the first made it. In sketch mode and while a
+  field picks it is two clicks, except that with Select a double click on a
+  polygon, a fillet or chamfer, or a pattern's or offset's copies or the
+  sources only it copies opens its dialog
+  (`ModelingViewportState::open_shape`).
+
+### 1.2 Mouse
+
+| Input | Gesture |
+|---|---|
+| Left click | Select (toggle, as today) |
+| Left drag on a handle, a sketch point or a sketch curve | Drag it |
+| Left drag elsewhere | Pan |
+| Right drag | Orbit around the pivot under the cursor, also from a sketch curve |
+| Shift + left drag | Orbit (one-button mice, touchpad click and drag), also from a sketch curve |
+| Middle drag | Pan |
+| Wheel (line deltas) | Zoom at the cursor |
+| Right click without travel, or press and hold | Pick list |
+| Double click | Fit on empty space, edit on a sketch or face |
+| Shift while dragging a handle | Fine, no snap steps |
+
+### 1.3 Touchpad
+
+Touchpads send pixel scroll deltas, wheels send line deltas. That is a
+heuristic: some mice send pixel deltas (high resolution wheels on macOS,
+every wheel in some browsers). A setting `Scroll input: Automatic, Mouse
+wheel, Touchpad` overrides it. Automatic reads pixel deltas as a wheel
+and switches to Touchpad on the first one without modifiers that moves
+along both axes at once, which a shifted or tilted wheel never sends.
+
+| Input | Gesture |
+|---|---|
+| Tap or click | Select |
+| Two-finger swipe | Pan |
+| Shift + two-finger swipe | Orbit around the pivot under the cursor (pivot taken when the swipe starts, a new swipe after 200 ms without scroll events takes a new one) |
+| Pinch | Zoom at the cursor |
+| Click and drag | Pan, on a handle drags it |
+| Shift + click and drag, two-finger click and drag | Orbit |
+| Two-finger tap (right click) | Pick list |
+
+- There is no setting to swap pan and orbit in 0.1.
+- Pixel deltas arrive in physical pixels and move the view by logical
+  ones.
+- A wheel pixel scroll (not a pinch) that would zoom past a wheel line
+  zooms by whole lines instead, one per 100 px, since a browser sends a
+  wheel notch, or several merged, as one large pixel scroll.
+
+- Pinch on native macOS: winit reports pinch as its own window event. To
+  check in the branch whether iced 0.14 forwards it. If it doesn't, the
+  branch adds the smallest patch that forwards it as an iced event and
+  notes it as a framework workaround.
+- Pinch in the browser arrives as a wheel event with ctrl held. With ctrl
+  held and pixel deltas the recognizer reads it as pinch (zoom, never the
+  browser's page zoom, which the web build already prevents).
+
+### 1.4 Touch
+
+| Input | Gesture |
+|---|---|
+| Tap | Select (toggle) |
+| One finger drag on a handle | Drag the handle (touch grab radius 22 px) |
+| One finger drag elsewhere | Pan |
+| Two fingers moving together | Orbit around the pivot under their midpoint |
+| Two fingers pinching | Zoom at the midpoint |
+| Two fingers twisting | Roll the view about their midpoint |
+| Long press | Pick list |
+| Double tap | Fit on empty space, edit on a sketch or face |
+| Two-finger tap | Undo, with a notice naming what was undone (`Workspace::undo` names it) |
+
+- Two fingers orbit, zoom and roll at once, like a map: the change of
+  their distance zooms, the move of their midpoint orbits and their twist
+  rolls the view about their midpoint. Each has a dead zone (8 px of
+  midpoint travel, 4 % of distance change, 7 degrees of twist) so a pure
+  pinch doesn't tilt the view and a pure swipe doesn't zoom. Half the
+  view's shorter side of midpoint travel turns half a turn
+  (`navigation::touch_orbit_rate`), so a phone and a tablet feel the same.
+- An orbit turns as the view looked before its roll. A view cube click,
+  `msg view:` and a sketch aligning end the roll.
+- A two-finger tap is two fingers lifting within 0.5 s without orbit, zoom
+  or roll.
+- A second finger during a one-finger drag drops what the drag drew or
+  moved (`GestureKind::DragCancel`) and the two fingers take over.
+- A third finger cancels the gesture in progress and restores the camera
+  from its start, as an escape hatch.
+- In sketch mode with a drawing tool active, one finger draws (tap places a
+  point, a drag draws from press to release like the rectangle drag
+  today), two fingers pan and pinch zooms, and orbiting needs the view
+  cube. With the Select tool one finger pans like in the model.
+- Touch has no hover. Highlights that hover gives (the face under the
+  cursor, a tool tip, the inferred constraint glyphs) show while the finger
+  is down instead, and a tool's tip shows on a long press of its button.
+- While a finger draws or drags a handle, the point being placed shows
+  40 px above the finger with a thin line down to it, so the finger never
+  hides the snap. The press that starts a drawn shape places its first
+  point where the finger lands, like a tap, so a drag from the origin
+  starts on it. The value box (2.4) also sits above the finger. The points
+  a shape placed so far show as dots until it is drawn
+  (`ToolState::pending`).
+- A finger down grabs a handle within 22 px, and a tap on a handle clicks
+  what lies under it.
+- Floating panels take finger presses like mouse presses (`icara::shield`).
+
+### 1.5 Pen
+
+Out of 0.1. A pen acts as whatever the platform reports it as (a finger
+or a mouse), with no pen rules of its own: no palm rejection, no "fingers
+only navigate once a pen was seen".
+
+### 1.6 Recognizer
+
+- `modeling-workspace` gets `gesture.rs` with a `Recognizer` that eats
+  `mouse::Event`, `touch::Event` and the keyboard modifiers and emits
+  `Gesture { Tap, DoubleTap, LongPress, DragStart, Drag, DragEnd, Orbit,
+  Pan, Zoom, Cancel }`, each with position, pointer kind (mouse or touch)
+  and modifiers.
+  The view cube, the handles and the sketch tools read gestures. The
+  camera functions in `navigation.rs` take gestures instead of raw events.
+- The timers (long press, the double tap window) run through the
+  conditional timers of `refactor/viewport-messages`, never a 20 ms poll.
+- The debug driver gets `touch ID down X Y`, `touch ID move X Y`,
+  `touch ID up` (several IDs make two-finger gestures), and
+  `pixelscroll DX DY [ctrl|shift]` for touchpad swipes and browser
+  pinches.
+
+### 1.7 Box selection
+
+- Box selection lives in `viewport/box_select.rs`. A press on empty space
+  (nothing a click picks, no handle, not the view cube) held in place for
+  0.4 s (`gesture::BOX_HOLD`) starts a box. During the hold a dashed square
+  shows at the pointer with a ring that fills, from 0.1 s in so a click
+  shows none. Travel past the drag slop before the ring is full pans as
+  before.
+- A drag from there draws the box. Dragged to the right it has a solid
+  `ACCENT` outline and takes what lies fully inside it. Dragged to the left
+  it has a dashed `SUCCESS` outline and also takes what it crosses. Faces
+  and edges count only where the view shows them (a depth grid of the view
+  taken when the box starts), and what the box takes draws hovered while
+  it drags.
+- The release selects what the box takes and replaces the selection. With
+  Shift held it adds. A release within the slop selects nothing and keeps
+  the selection.
+- The box takes what the pick mode takes: in sketch mode points and curves
+  (never the origin or the axes) and only with Select armed, in a Part
+  faces and edges, in an Assembly whole parts (`selected_parts`). While a
+  field picks, the box always adds its picks to that field, the picks of a
+  field taking several (edges, faces, regions, curves, sketch points, for
+  Profiles planar faces and regions), and the sketch pattern dialog's
+  Curves field passes over what it can't copy. No box takes anything while
+  Plane, Axis, Snaps, Measure or Calibrate pick.
+- Cmd drag (Ctrl off macOS) from empty space draws a box without the hold.
+  While a field taking several picks picks, it draws one from anywhere but
+  a handle or the view cube, so a Cmd drag starting on a face boxes there
+  while a plain press on it picks. A field taking one pick
+  (`PickField::takes_one`, `single_pick`) draws no box.
+- The Select button's menu has `Box select` (`AnalysisMessage::BoxSelect`,
+  `msg boxselect`, `ModelingViewportState::box_next`). Like Select it
+  disarms the armed tool. Once chosen, the next drag draws a box from
+  wherever it starts, also on a curve, a handle or a part, and Select
+  returns after it. Arming a sketch tool or opening Measure, Section, the
+  Insert picker or a dialog drops it.
+- Esc or a second finger cancels a box. Two fingers then take over as for
+  any drag. A box counts as a drag (`dragging`).
+- A drawing tool armed in sketch mode draws no box.
+
+## 2. Handles on the selection
+
+### 2.1 When they show
+
+Handles show on the selection (`viewport/selection_handle.rs`) while no
+dialog, sketch, Measure or Section is open, and only when the matching
+tool's fit is `Complete` with nothing dropped. The fit
+already knows whether the selection fills the tool, so the handle and the
+suggestion bar can never disagree with the toolbar.
+
+| Selection | Handle | Tool it opens |
+|---|---|---|
+| One or more flat faces | Extrude arrow on the last picked face | Extrude |
+| One or more sketch regions (outside sketch mode) | Extrude arrow on the last picked region | Extrude |
+| One or more edges | Edge handle on the last picked edge | Fillet or Chamfer |
+| An inserted part (assembly) | The placement manipulator (`feat/joint-alignment`) | Placement edit, no step |
+| A body, curved faces, mixed selections | none | the suggestion bar only |
+
+- One arrow for several faces: the depth applies to all of them, each along
+  its own normal, as the Extrude dialog does with several faces.
+- A handle hides while its arrow projects shorter than 24 px on screen (the
+  face is seen edge on). The suggestion bar still offers the tool.
+- A handle sits at the face's center, moved onto the face if the center
+  falls outside it (an L shaped face), and for a region at its pole of
+  inaccessibility (the point inside farthest from the outline), so it never
+  sits on a hole.
+- Dragging opens the draft on the first value away from zero. The dialog
+  stays open after the release until Accept or Cancel, and the drag's
+  values are the draft's opening state, so Undo never shows the defaults.
+- A drag released at zero drops the draft and keeps the selection. A press
+  and release in place is a plain click. A draft's own knob released at
+  zero keeps the size it had last.
+
+### 2.2 Extrude arrow
+
+- The arrow starts on the face and points along the outward normal (for a
+  sketch region, along the sketch plane's normal), 48 px long on screen.
+- Dragging past the threshold creates an Extrude draft holding the
+  selection, with the depth following the drag. Pulling out gives a
+  positive depth (Add), pushing in a negative one (Subtract), the rule of
+  `Extrude::mode` today. The preview draws green and red as every draft
+  does.
+- The Extrude dialog (or sheet) opens as the drag starts, so the depth also
+  shows in its field. Release keeps the draft open with the dialog, and
+  Accept takes it. A drag released at 0 cancels the
+  draft, so a drag that changed its mind leaves nothing behind.
+- After release the draft's own handle takes over (the arrow from
+  `ToolPreview::handle`), so the user can keep dragging the same arrow.
+
+### 2.3 Edge handle
+
+- A round knob at the edge's middle with a short arrow pointing into the
+  material along the bisector of the two faces' inward normals. At a
+  concave edge the arrow points into the empty corner, so along the arrow
+  is a fillet everywhere.
+- Dragging along the arrow sets a fillet radius, dragging against it a
+  chamfer distance. The draft is one step whose kind follows the sign:
+  crossing zero switches between Fillet and Chamfer, and the dialog title
+  and its `Fillet | Chamfer` switch follow. Once the user taps the switch,
+  the kind stays and the drag only sets the size, the same way a picked
+  Extrude mode stays.
+- Several edges get one knob on the last picked edge, the size applies to
+  all of them.
+- The switch needs Fillet and Chamfer to convert into each other inside a
+  draft (same picks, size copied). That is new in `modeling-module`.
+
+### 2.4 Value box
+
+- Every dragged handle (selection handles and the draft handles of
+  `value_handle.rs`) shows a value box next to its tip: the field's label,
+  the value and the unit, `Depth 12 mm`, `Radius 2.5 mm`, `Angle 90°`.
+  The snap step is not shown, it shows in how the value moves.
+- The box (`part/value_box.rs`) sits 16 px beside the tip, on the side
+  away from the arrow's screen direction, and stays inside the viewport,
+  clear of the panels and floating buttons like the Joint's Offset box
+  (`view_frame::box_covers`). On touch it sits above the finger.
+- Clicking or tapping the box makes it a text field holding the number with
+  the dialog field's rules (expressions, parameters, units). Enter commits,
+  Esc restores the value it had. The dialog field and the box show the
+  same value at all times.
+- The box stays after release while the draft is open, and hides once the
+  dialog closes.
+
+### 2.4.1 Typing a value
+
+- A step dialog with numbers has one number that takes typing: the
+  step's first number (Extrude depth, Fillet radius, Chamfer distance,
+  Revolve angle, Shell thickness, Hole diameter, Pattern count) when it
+  opens (`PartWorkspace::typing_target`). It takes typing while a pick
+  field picks, so Extrude opens with
+  Profiles picking and its Depth ready. While an Image calibrates no number
+  takes typing, and Enter waits for the measured distance.
+- That number shows it: its value box is outlined in the accent color, or
+  its dialog field when no box shows for it (no handle on screen yet, like
+  before a profile is picked, or a number without a handle).
+- A digit, `.` or `-` typed while no text field has the focus
+  (`keys::shortcut`) replaces the
+  number with what was typed and keeps typing in the box, or in the dialog
+  field when no box shows for it. Keys that follow add to it, also before
+  the field has the focus. The preview follows each key. Letters
+  stay shortcuts. A click on the box or the field still opens it with its
+  text selected, for an expression.
+- Enter keeps what was typed and ends the typing. Enter with nothing
+  typed finishes the dialog like Accept, so Enter twice types and
+  finishes. The sketch is the exception: Enter with nothing typed stays in it.
+- Tab keeps what was typed and moves typing to the step's next number,
+  from the last back to the first. The ready outline moves along.
+- Esc while typing puts back the value the number had, one rung of the
+  Esc ladder before the others, and leaves no undo step, so an unchanged
+  dialog still closes on the next Esc. When the draft changed otherwise
+  since typing started (a pick), Esc puts back only the number, as its own
+  undo step. A click inside the field being typed into keeps the typing.
+- The typing is one undo step of the draft, like a drag.
+- A kept value (Enter, Tab or leaving the field, also in the value box)
+  moves the view only when what the draft adds or removes
+  (`DrawnPoints::changed`) reaches under a panel or out of the view. It
+  pans the scene into the free area first, keeping the zoom, else frames
+  like an opening dialog (`framing.md`). After a zoom the user chose it
+  zooms out only when the change can't fit at that zoom, unless a press in
+  the view kept it, so a close-up on a small edge stays while its fillet
+  changes.
+- While a menu, the pick list or a confirm question (the Delete parameter
+  confirm) is open, digits and Enter do nothing to the dialog behind it.
+- In sketch mode a digit nothing takes shows what to do ("Pick what to
+  dimension first", `PartWorkspace::drop_sketch_typing`). Sketch notices
+  like this float above the suggestion bar (`Panels::notice`), so the
+  dialog never moves, and a notice past six words shows longer the more
+  words it has (`history::notice_time`).
+- The sketch pattern dialog's numbers take typing the same way while no
+  field has the focus (`PartWorkspace::pattern_typing_target`): a digit
+  replaces the number and focuses its field, Esc puts it back, Tab moves
+  typing to the next number and Enter keeps the typed value, or with
+  nothing typed accepts the pattern.
+
+### 2.5 Snap steps
+
+- A length snaps to a round step that follows the distance dragged from
+  the value the drag started at: the largest of 0.01, 0.02, 0.05, 0.1,
+  0.2, 0.5, 1, 2, 5, 10, 20, 50, 100 mm that is at most a fifth of that
+  distance and at most a tenth of the value. A 20 mm extrude dragged a
+  little snaps to the zoom's floor (21, 22 mm where 1 mm spans 4 to 8 px),
+  dragged 5 mm out 1 mm steps, dragged 10 mm out 2 mm steps (30, 32 ...),
+  dragged 30 mm out 5 mm steps (50, 55 ...). Pulling back toward zero gets
+  finer steps again, so small values stay reachable. The value is the
+  dragged value rounded to a multiple of the step, so snapped values stay
+  round and the arrow tip stays under the pointer.
+- Zoom only sets a floor: a step never spans less than 4 px on screen
+  along the handle with a mouse and 8 px with a finger (the floor is the
+  smallest of the same steps that does). Near the start of a drag the
+  step is that floor, and zoomed out far small values snap coarser, never
+  finer than the hand can hit.
+- A finger drags a length by its travel along the handle's direction on
+  screen, at least at the view's scale and slow enough that a step of a
+  tenth of the value, at least 1 mm, spans 8 px. A fillet knob seen nearly
+  end on, or a 2 mm fillet on a small part seen whole on a tablet, then
+  steps by 1 mm, and the knob lags the finger, which covers it anyway
+  (`value_handle::Travel`).
+- An angle step is 15 degrees while the knob's circle is under 150 px in
+  radius on screen, 5 degrees under 600 px and 1 degree above.
+- Shift (mouse, touchpad) drags without snapping. On touch the user zooms
+  in or types into the value box.
+- With a mouse the floor is computed when the drag starts and kept for
+  the drag, so zooming with the other hand doesn't make the value jump.
+
+## 3. Suggestion bar
+
+### 3.1 Place
+
+- The bar (`Panels::bar`, filled by `part/suggestions.rs` and
+  `assembly/suggestions.rs`) is a floating panel at the bottom of the view,
+  16 px above its bottom edge, centred in the width right of the left
+  column and, while one is open, a floating dialog, whatever their heights
+  (`view_frame::suggestion_bar_place`). It never follows the cursor.
+- Its size is fixed per size class: a label, five tile slots and `More` on
+  Wide and Medium, three tile slots and `More` on Compact and Phone
+  (`icara::suggestion_bar::Shape`, `Layout::bar_size`, beside a side sheet
+  too). Slots without a tile draw dashed. On Phone the label is a line
+  above four equal tiles.
+- It is drawn in every document while no dialog (a step's, the sketch
+  pattern's, Section, Insert, Move, Joint) and no Measure is open. It never
+  hides for a selection, a drag, a menu or the pick list. During a drag it
+  is greyed and takes no presses.
+- The label names the selection (`1 face`, `2 points`, `Extrude 1`), or the
+  state while nothing is selected (`Empty part`, `Nothing selected`, in
+  sketch mode the sketch's name with its free count).
+- While a tool is armed (a sketch tool, or Sketch while it picks a plane)
+  the label is the tool's name with its prompt under it
+  (`sketch_mode::next_click`, `constrain::prompt`), and the first tile is
+  `Done`, which does what Esc does. A tool that takes several picks shows
+  them as numbered chips in pick order in place of the other tiles
+  (`constrain::next_picks`): picked ones ticked, the next one outlined in
+  `ACCENT`.
+- A two-finger undo notice shows above it.
+- `More` opens the tool gallery (5.3), which starts with a group `For this
+  selection` holding every candidate.
+- Framing counts the bar as covered in every mode.
+- When a dialog closes and the bar comes back, the view pans what it draws
+  out from under the bar, the header, the left column and the view cube,
+  at the zoom it has. It zooms out only when the scene is too large for
+  the free area at a zoom framing chose, and never zooms in.
+
+### 3.2 What it shows
+
+Each kind of selection has a fixed list of candidates in order. A candidate
+shows only when its tool's fit is `Complete`, so every suggestion opens
+with its inputs filled. The first five candidates that pass show on Wide
+and Medium, the first three on Compact and Phone, the rest are in the
+gallery behind `More`. Non-step actions (Measure, Hide, Ground,
+constraints) have their own checks.
+
+| Selection | Candidates in order |
+|---|---|
+| Nothing, empty part | Sketch (opens the plane picker) |
+| Nothing, a part with bodies | Sketch |
+| An origin plane | Sketch on it, Datum |
+| One flat face | Extrude, Sketch on face, Shell with this face open, Measure |
+| Several flat faces | Extrude, Shell with these faces open, Measure (two faces) |
+| A curved face | Fillet its edges, Shell with this face open, Measure |
+| One straight edge | Fillet, Chamfer, Measure |
+| A circular edge | Fillet, Chamfer, Circular pattern around its axis, Hole at its center, Measure |
+| Several edges | Fillet, Chamfer |
+| A body (Parts row) | Move, Pattern, Hide |
+| Sketch regions (outside sketch mode) | Extrude, Revolve (when the sketch has a line), Edit sketch |
+| Sketch curves or points (outside sketch mode) | Hole, Edit sketch (when all are in one sketch) |
+| A Datum row | Sketch on it, then as a step row |
+| A step row | Edit, Hide or Show (rows with an eye, greyed while suppressed), Suppress or Unsuppress, Roll back to here (Roll to end on the row rolled back to, greyed on the last row at the end), Delete, then for a step with an error its repair (`Pick again` for the named input) |
+| Sketch mode, nothing selected | Finish and extrude (a closed profile no step uses), Finish |
+| One sketch line | Dimension, Horizontal, Vertical, Construction, Delete |
+| One circle or arc | Dimension, Construction, Delete |
+| One sketch point | Coincident with the origin, Dimension, Delete |
+| Two sketch points | Coincident, Horizontal, Vertical, Distance, Symmetric about the X or the Y axis |
+| Three sketch points | Midpoint (the tile names the point between) |
+| Two points and a line | Symmetric, Construction, Delete |
+| Two lines and a third line or axis | Symmetric, Equal |
+| Two sketch lines | The constraint that fits best first (Perpendicular near 90°, Parallel near 0°, else Angle), then Equal, then the other of the two, then Construction, Delete |
+| A line and a circle or arc | Tangent, Distance (from the line to the center), Construction, Delete |
+| Two circles or arcs | Concentric, Equal, Distance (center to center) |
+| A point and a line | Coincident, Midpoint, Distance |
+| Three or more lines | Equal, Construction, Dimension, Delete |
+| Any other sketch selection | Construction, Delete |
+| Assembly, nothing selected, no parts | Insert, New part |
+| Assembly, nothing selected, parts placed | Insert, New part, Joint |
+| One part | Joint (greyed with one part placed), Move (Edit joint, with its joint's glyph, for a part a joint places, greyed for a grounded or held one), Ground or Unground, Open, Hide or Show |
+| Two parts, or two faces on different parts | Joint (both snaps filled), Measure |
+| A joint row | Edit, Delete |
+
+- A line already held horizontal or vertical gets neither Horizontal nor
+  Vertical. Dimension shows while more picks can still complete it, so one
+  point offers it.
+- Two selected parts open Joint (also from the toolbar or J) with both
+  snaps on the parts' origins, Flip on so the parts keep their turn, and a
+  grounded part as Snap 2 (`AssemblyWorkspace::selected_origins`). Measure
+  takes selected parts as picks and measures their minimum distance.
+- Some candidates send picks to a field the preselection wouldn't choose on
+  its own (the circular edge goes into Pattern's Axis field, not its
+  Features field). A candidate is a tool plus a preset: the pattern type
+  and which picks go into which field. The fit is judged with the preset,
+  and such a candidate also shows when its fit is `Partial` with nothing
+  dropped.
+- Sketch constraint candidates come from `constrain::evaluate`, which
+  already rates every constraint for the picks, plus the angle between the
+  lines for the order.
+- "Finish and extrude" finishes the sketch and opens Extrude with its
+  closed regions picked, those inside an odd number of hole loops left out.
+  When the drawn curves alone close a region (pattern copies count as
+  drawn), it picks only the regions inside the filled regions of the drawn
+  curves alone: ribs drawn on a projected edge or a circle drawn in a
+  projected face extrude alone, and a rectangle drawn around a projected
+  face extrudes whole. An Offset copy draws a wall beside its source,
+  also for a tool opened by hand, judged per region by a point inside
+  it: a region inside an outward copy's closed loop of an outline and
+  outside that outline is filled when it lies inside an even number of
+  the other closed loops of the curves without offset copies, any other
+  region when those curves fill it, and never one inside an inward
+  copy's closed loop of an outline. An outline is a closed loop of
+  sources those curves fill just inside. So outward offsets of an
+  outline add every ring to the plate, an inward one leaves only its
+  wall, holes stay holes wherever they lie, an offset of a hole changes
+  nothing, and copies that close no loop add and remove nothing. A sketch whose drawn curves close
+  nothing picks every filled region.
+- A constraint or dimension shows only when it takes freedom, as today.
+- No candidate is specific to one drawn shape. A rectangle gets what its
+  four lines get.
+- In an empty part the origin planes show and pick without a tool
+  (`origin_planes`): a picked one is the selection, offers Sketch on it and
+  Datum, seeds the Plane of Sketch, Datum and Image, and drops on Esc or a
+  click on nothing (`plane_missed`).
+- Lists are static, never learned from use.
+
+### 3.3 Relation to the toolbar and tool fits
+
+One `tool_fits` answer drives four things, so they never disagree:
+
+| Fit | Toolbar (wide) | Toolbar (small screens) | Handle | Suggestion bar |
+|---|---|---|---|---|
+| `Invalid` | Greyed, tip says why | Greyed, tip says why | none | never |
+| `Partial` | Enabled, tip names dropped picks | Shown, its group scrolls (5.3) | none | in the gallery behind `More` |
+| `Complete` | Enabled, tip names dropped picks | Shown | when listed in 2.1 | candidate |
+
+- On every size a press on a greyed tool shows its reason in a callout
+  under the button for 3 seconds, the same text the tool gallery writes under
+  it (today the press does nothing and only hover shows the tip). On touch
+  a long press shows the same callout for an enabled tool.
+- `ToolFit` stays as it is. The suggestion bar adds a `Suggestion` list to
+  the workspace boundary: `Panels::bar: Option<SuggestionBar<M>>`, whose
+  suggestions have a label, a glyph and the message to send. The
+  shell draws the bar, the workspace decides its content.
+- `icara::Tool` gets `fit: Fit { Invalid, Partial, Complete }`, so the
+  shell's toolbar band can hide tools by size without knowing the
+  workspace.
+
+## 4. View cube and its menu
+
+- The cube stays in the top right corner below the header, with hover
+  highlights on a face, edge or corner, clicks on them that animate the
+  camera to them and frame the scene, and drags that orbit, in sketch mode
+  too. Only the cube's own shape takes the pointer, the rest of its square
+  passes to the view. Clicking a face (or `msg view:` with a face) ends
+  orthographic, and the first orbit afterwards returns to the chosen
+  projection. Edge and corner clicks end in the chosen projection.
+- The three buttons under it become one small button (`View ▾`, a toolbar
+  group of one) that opens a menu:
+  - Home view
+  - Fit (F)
+  - Perspective, Orthographic (radio pair, O toggles)
+  - Look at sketch (only in sketch mode, in place of Home)
+  - Top, Front, Right, Iso (standard views, for touch where the cube's
+    edges and corners are small targets)
+  - the Scroll input choices (Automatic, Mouse wheel, Touchpad, 1.3), saved
+    for the user in the library state and applied to every tab
+- Home view animates back to the iso view.
+- Perspective and Orthographic (or `O`) switch the projection, remembered
+  per document tab for the session. The menu checks the projection on
+  screen, and picking one after a face click makes it the choice. Sketch
+  mode always views its plane orthographically, leaves them out of the menu
+  and restores the choice when it ends.
+- On touch the cube takes taps on its faces, edges and corners like clicks,
+  and one finger dragging on the cube orbits. On phones it is 64 px wide
+  instead of 96 px.
+- F still fits, O still toggles the projection, a double tap on empty space
+  fits.
+
+## 5. Screen sizes
+
+Sizes (`layout::SizeClass`, `layout::Page`) use the window's logical
+width. A window shorter than 560 px counts
+as one class smaller, so a phone held sideways (844 x 390) is Phone, not
+Compact. On Compact and Phone the orientation also counts: a window wider
+than tall is landscape.
+
+| Class | Width | Devices |
+|---|---|---|
+| Wide | 1280 px and more | desktop, laptop |
+| Medium | 900 to 1279 px | tablet landscape (1024), small laptop windows |
+| Compact | 600 to 899 px | tablet portrait (768) |
+| Phone | under 600 px, or a short window | phones (390), phones held sideways |
+
+What changes per class:
+
+| Part | Wide | Medium | Compact | Phone | Phone landscape |
+|---|---|---|---|---|---|
+| Design, Parts, Parameters | Left column as today, the panel button hides it | Drawer, open by default, floats over the viewport | Drawer, closed by default | Drawer, 85 % wide, closed by default | Drawer, at most 340 px, closed by default |
+| Panel button | In the title box, at the view's top left while the panels are hidden | same | Floating at the bottom left of the view | same | same |
+| Step dialogs | Float next to the panels, else right of the panel button | Float next to the open drawer, else right of the panel button | Bottom sheet, side sheet in landscape | Bottom sheet | Side sheet on the left |
+| Toolbar | Every tool, `Invalid` greyed | Every tool, `Invalid` greyed, groups that don't fit scroll sideways, then `All tools` | same | None, `More` in the suggestion bar | same |
+| Document tabs | Tabs | Tabs, scroll sideways | Document switcher floating next to the panel button | same | same |
+| History group | Undo, Redo, Export | same | Undo, Redo | Undo and Redo floating at the bottom right | same |
+| Header | Tab strip and toolbar | same | Toolbar only | None | None |
+| Suggestion bar | Bottom center | same | Bottom, right of the floating buttons | Right above the floating buttons | Between the floating buttons |
+| View cube | 96 px, `View ▾` under it | same | same | 64 px, `View ▾` under it | same |
+| Touch targets | 28 px | 28 px, 44 px after a touch | 44 px | 44 px | 44 px |
+
+Export is in the document menu (5.4) on every size and in the tool
+gallery's Document group (5.3) on Compact and Phone. There is no `⋯` menu.
+While the document has nothing shown to export (no body, no placed part or
+none with a body, or every one hidden) Export is greyed with what to do as
+its tip.
+
+A window moving between Wide or Medium and Compact or Phone shows the
+panels by its default. The shell places the workspace's dialog
+(`Panels::dialog`): floating on Wide and Medium, else a bottom sheet in
+portrait and a side sheet on the left in landscape, with the floating
+buttons and the suggestion bar on its edge.
+
+Navigation follows two patterns. Wide and Medium keep the tab strip and
+the header. Compact and Phone have no tab strip and float the document
+switcher next to the panel button, on the Projects page too (5.6).
+
+### 5.1 Panels and drawer
+
+- The side panels (the title box, Design, Parts and Parameters) scroll as
+  one list. On Wide they are today's column, on the smaller sizes a drawer
+  over the view. Neither has a close button.
+- One panel button shows and hides them on every size: a sidebar glyph (a
+  frame with a left column), not `☰`, since it hides a panel rather than
+  opening a menu. It shows pressed while the panels are shown.
+- On Wide and Medium the button sits at the left of the title box while
+  the panels are shown, and stays in that same spot at the view's top left,
+  floating with a shadow, while they are hidden. So a second press is
+  always where the first one was. Wide and Medium show the panels by
+  default, and an open dialog moves left beside the button while they are
+  hidden. The camera frames the wider free area then.
+- On Compact and Phone the button floats at the bottom left of the view,
+  in reach of the thumb. While the drawer is open it moves to the drawer's
+  right edge, so the button that opened it stays under the thumb. On a
+  phone held upright the switcher and Undo and Redo hide while the drawer
+  is open, the dimmed view takes the rest.
+- On Compact and Phone the open drawer dims the view behind it. A tap on
+  the dimmed view, a swipe toward the edge, Esc (with the title menu and a
+  title rename in it) and opening a dialog close it. Esc closes a row
+  menu open in the drawer first, on its own. The tap only
+  closes, it never picks.
+- Selecting a row in the drawer selects in the view as on desktop. Editing
+  a step from the drawer (double tap on its row) closes the drawer on
+  Compact and Phone.
+- When the panels don't fit the left column or the drawer, a Part's
+  Parameters folds to its title row, which then shows its count (none
+  while it has no parameters), before any panel gives up height
+  (`ShareColumn::fold_last`). A press on that row, adding a parameter or
+  editing one opens it for the session, and the panels share the height
+  as before.
+- When they still don't fit, the first panel (Design, an Assembly's Parts)
+  keeps at least the lower of its content and 40 % of the column, and the
+  others give up height in proportion to their content down to 120 px
+  each (`icara::share_column`). When that doesn't fit either, the first
+  gives up its 40 % down to 120 px, no panel goes below the lower of its
+  content and 120 px, and a column still too short scrolls like the
+  drawer. A panel that gives up height scrolls inside itself.
+
+### 5.2 Sheets
+
+- On Compact and Phone a step dialog becomes a sheet. In a portrait window
+  it lies across the bottom, in a landscape window down the left side, so
+  the view keeps a square working area.
+- A bottom sheet has two heights: short (title, the inputs down to the
+  first number field, else the first pick field or checkbox, the status
+  block and the footer, `icara::first_input`, `icara::short_end`) and full
+  (every input). Both take at most 60 %
+  of the window. It opens short, so the preview stays visible. A labelled
+  button in its header
+  (`All inputs ⌃`, `Fewer ⌄`) switches, and so does a tap on the title.
+  A grab bar above the title drags between the two heights and snaps to
+  the nearer one, a tap on it switches. A drag down past half the short
+  height collapses it to its title row, status block and footer, and a
+  tap on the title, `Inputs` or the grab bar opens it short again, as does
+  typing into a dialog number. The draft stays open, since it closes only with Cancel or
+  Accept.
+- A side sheet runs from under the header (the window's top on Phone) to
+  the bottom and is at most 320 px or 42 % of the width wide. It shows
+  every input and scrolls, so it needs no heights. It collapses from
+  `Hide` in its title row to a box at the top left and opens from
+  `Inputs`. Collapsing, opening, growing or shrinking a sheet frames the
+  scene like a dialog moving place.
+- The footer (Cancel, Accept) stays at the bottom of the sheet. The status
+  block, then what the step still needs before Accept, sit right above the
+  footer, in the dialog and the sheet (also in an Assembly's Insert, Move
+  and Joint dialogs), so a press on an option never moves
+  the rows above it in a dialog or a side sheet (a bottom sheet grows upward by that line). Options that drop
+  an input keep its row in place (Extrude's All shows a greyed Depth
+  reading "Through all", and a short sheet ends at an Extrude or Hole To face's End face as
+  at Depth).
+- The camera frames the free area beside or above the sheet
+  (`feat/camera-free-area` reports the sheet as covering that side), and
+  above the floating buttons riding on it, again when a bottom sheet grows
+  or shrinks between its short and full height. Of the area beside the view
+  cube and the area below it and its `View` button, framing takes the one
+  where the scene, by the shape of its box seen from the camera's
+  direction, shows largest next to the open dialog, also
+  beside or below a floating dialog. A window moving between floating
+  dialogs and sheets while no dialog shows pans the scene out from under
+  the panels and the suggestion bar, like a dialog closing.
+- The Joint sheet opens short down to Snap 2, so both snap fields show.
+  Once both snaps are picked, the view moves only when the moved part
+  reaches under a panel or out of the view: it pans the scene into the
+  free area when it fits there, frames it at a zoom framing chose, else
+  pans the moved part in, and keeps a close-up the moved part doesn't fit.
+- The sketch dialog and the sketch pattern dialog become sheets too.
+  Workspace dialogs that aren't steps (Export, Section, Insert) become full
+  height bottom sheets in portrait and side sheets in landscape.
+- On Phone a sketch has no sheet. A chip at the top left names it
+  (`Sketch 1 on XY`, `workspace::Layout::chip`), shows the pick prompt
+  under it and opens a popover with Plane, Offset, the three checkboxes,
+  the status block and `Cancel sketch` (`icara::Dialog::chipped`). The
+  chip carries a warning mark while the status block holds an error or a
+  warning or the Offset holds no value. A press outside the popover, Esc or
+  the Plane field picking closes it, and framing counts only the chip.
+- To make this possible, `Panels` gets `dialog: Option<Element>` as its own
+  slot beside `overlays`, so the shell decides where the dialog goes.
+
+### 5.3 Hidden tools
+
+- Medium and Compact show every tool in toolbar order and grey the ones
+  that can't run with their reason, as on Wide. Only width hides tools.
+  The History group stays put at the left and `All tools`, a button
+  of its own, at the right, since it opens every group, not more of one.
+  It shows on Medium and Compact even when every tool fits. Phone shows no
+  toolbar.
+- A group that doesn't fit scrolls its own tools sideways inside its
+  border (`icara::side_scroll`): a swipe on touch, a sideways swipe on a
+  touchpad, the wheel with a mouse. Groups give up width in proportion to
+  their size (`icara::share_row`), and none narrows below three tools, so a short group like Inspect stays whole.
+  When even three tools of each don't fit, the groups after the history
+  group scroll sideways as a whole the same ways (`side_scroll_fill`), a
+  group's own tools first, while Undo and Redo stay at the left and `All
+  tools` stays whole at the right. A tool armed while less than half of it
+  shows, by its key, the gallery or the suggestion bar, scrolls into view
+  (`side_scroll::armed`), in the Phone tool strip too.
+  The tool cut at an edge with more fades out, the border stays solid, so
+  it shows there is more without a label. The order never changes, with
+  the selection or the width.
+- `All tools` in the toolbar and the suggestion bar's `More` open the
+  tool gallery: every toolbar group with every tool in toolbar order, starting with the Document group
+  (Undo, Redo, Export), so a desktop user finds Export where the toolbar
+  has it. Every tile has one size.
+  `Invalid` tools are greyed with one clipped line of their reason under
+  them and the whole reason on a press, the armed tool's tile draws armed
+  and a pressed one pressed (Select while no tool is armed), a tap on the
+  armed one disarms the tool like its toolbar button, and
+  `Complete` ones are marked with a dot. On Compact and Phone the gallery
+  is a bottom sheet, on Wide and Medium a panel under `All tools` or above
+  the suggestion bar.
+- Sketch mode follows the same rule with the sketch tools (Line,
+  Rectangle, Circle, Arc first, the rest scrolled to) and the
+  constraint tools greyed by `constrain::evaluate` as today.
+
+### 5.4 Document menu and switcher
+
+- The title box keeps its document menu on every size (Rename, the
+  workspace's entries, Show in project) and gets Export. On small screens
+  the title box sits at the top of the drawer, so the menu is where a
+  desktop user finds it, above Design.
+- On Compact and Phone the tab strip gives way to one button with the
+  current document's name and kind glyph (`P Bracket ▾`), floating next to
+  the panel button. It opens a list of open
+  documents (with the draft pencil mark), each with a close button, plus
+  Projects at the top.
+- A swipe sideways on the switcher switches to the neighbour document.
+
+### 5.5 Floating buttons
+
+- Compact and Phone have no tab strip. The panel button and the document switcher float
+  at the bottom left of the view, each a separate button with a shadow.
+  The switcher's list names a document that shares its name with another
+  open tab with its project and folder below in grey, the collection
+  first where two projects share the name too, cut in the middle where it
+  doesn't fit.
+  Compact keeps its toolbar header.
+- Phone has no bar at all, held upright or sideways. Undo and Redo float at
+  the bottom right, the view cube stays at the top right.
+- In sketch mode a tool strip sits above the suggestion bar: one row that
+  scrolls sideways, with Select, Line, Rect, Circle, Arc and Dimension
+  first, then Slot, Trim, Extend, Offset, Construction, Project, Fillet,
+  Chamfer, Mirror, Linear and Circular (`Panels::strip`,
+  `icara::tool_strip`). Select draws pressed while no tool is armed, the
+  armed tool draws armed, and a press on it or on Select disarms it. Each
+  tool locks by a double tap and has its `▾` like its toolbar button, and
+  framing counts the strip with the bar (`Layout::with_strip`).
+- In sketch mode the bottom row holds `Finish` between the document
+  switcher and Undo (`History::finish`, filled in ink), the switcher's name
+  cut short with an ellipsis to make room.
+- Phone has no `All tools` button. `More` in the suggestion bar opens the
+  tool gallery.
+- The suggestion bar sits between the floating buttons when it fits there
+  (sideways), else right above them across the width.
+- While a bottom sheet is open the floating buttons ride on its top edge,
+  while a side sheet or the drawer is open they move to its right edge.
+
+### 5.6 Projects page
+
+- Cards: three columns on Wide, two on Medium and Compact, one on Phone.
+  Card text wraps and ends with an ellipsis after three lines, titles after
+  two.
+- The left panel (Collection or Project, Filter) becomes a drawer on
+  Compact and Phone, opened by the floating panel button as in a document.
+- On Compact and Phone the document switcher floats at the bottom left as
+  in a document. Phone has no top bar: the breadcrumb, collapsed to the
+  parent (`‹ Personal`), heads the content, `Import` sits beside Recent
+  projects, and Search is a round button at the bottom right that opens its
+  field above the keyboard.
+- Document rows in the explorer get 44 px height on touch, drag to move
+  starts after a long press (a plain drag scrolls).
+
+### 5.7 Relayout on resize
+
+- Every class decision reads the window size from the latest `Resized`
+  event. The web build listens to the browser's resize (and
+  `visualViewport` resize, for the on-screen keyboard) and resizes the
+  canvas and the iced window, fixing the stale layout on phones.
+- A class change keeps state: an open dialog becomes a sheet with the same
+  draft, an open drawer stays open if the new class allows it. Turning a
+  phone moves an open sheet between the bottom and the side with the same
+  draft.
+
+## 6. Touch in custom widgets and the keyboard
+
+### 6.1 Pointer events in `icara`
+
+- `icara` gets `pointer.rs`: one `Pointer` event (Press, Move, Release,
+  Cancel, with position, pointer kind and finger id) made from
+  `mouse::Event` and `touch::Event`. Every custom widget matches on it in
+  place of mouse events.
+- A tap is a press and release within 10 px and 500 ms. Rows act on tap,
+  never on press, so a finger that starts a scroll on a row doesn't select
+  it.
+- Rows don't capture a finger press until it becomes a tap or a long press.
+  A drag on a row scrolls the panel, so lists scroll by dragging. To check
+  in the branch whether iced 0.14's `scrollable` scrolls on finger drags
+  once the rows stop capturing them, else the panel's scrollable is wrapped
+  in a small drag-scroll widget.
+- Long press on a row opens its menu (today a right click). Reordering the
+  timeline marker and moving explorer rows starts with a long press, then
+  a drag. A mouse drag of a row or the marker held near the top or bottom
+  of the visible rows scrolls them (`Timeline::on_edge_scroll`). The mouse
+  keeps acting on press.
+- Once every finger lifts the widgets show no hover (`icara::touch_hover`).
+- Document tabs and value pills act on a tap too, and a finger drag past
+  the slop moves them until it lifts.
+- A long press on a toolbar button with a tip shows the tip until the
+  finger lifts, without running the tool.
+- Prompts and hints say click after a mouse and tap after a finger, by the
+  last pointer event (`icara::pointer::tap_word`), and change word as soon
+  as the other device moves.
+- Hover-only parts (the eye on a Design row appears on hover today, tips)
+  are always shown on touch density.
+
+### 6.2 Touch density
+
+- Touch density (`icara::density`) turns on once the first finger of the
+  session lifts, so that tap lands where it pressed, and stays on. It also
+  turns on for Compact and Phone windows, and the `Touch-sized controls`
+  setting of the `View` menu, saved in the library state, forces it.
+- It raises rows, buttons, menu rows and pick chips to 44 px, the edge
+  pick radius to 20 px and the handle grab radius to 22 px. Eye toggles,
+  glyph buttons, tabs and text fields take fingers within 44 px
+  (`icara::hit_area`) while they draw smaller. The `View` menu then opens
+  below its taller button and scrolls when the window is short.
+- Toolbar buttons draw at 48 x 52 px with 11 px labels, and the tool
+  strip's at 54 x 54 px.
+
+### 6.3 Keyboard on the web
+
+- While an iced text field has focus, the web build focuses a hidden HTML
+  `<input>` placed over the field (transparent, font size 16 px so iOS
+  doesn't zoom), so the browser opens its keyboard.
+- Each `input` event replaces the iced field's text and caret with the
+  hidden input's value and selection. That carries autocorrect, IME
+  composition and backspace without translating key events. Enter and Esc
+  arrive as key events and work as today. When the iced field loses focus
+  the hidden input blurs, and a blur from the browser (the keyboard's
+  dismiss key) unfocuses the iced field.
+- Number fields use the system keyboard with `inputmode="text"`, since
+  they take expressions and parameter names. An own keypad with digits,
+  operators and units may come after 0.1. `enterkeyhint="done"` labels the
+  return key.
+- When the keyboard opens, `visualViewport` shrinks, and the shell moves an
+  open sheet above the keyboard.
+- The bridge works around the framework (iced has no on-screen keyboard
+  support on the web), which is fine inside the app. It lives in the
+  `cadara` wasm entry, behind one function the text fields call through
+  `icara`.
+
+## 7. Debug driver
+
+- New commands listed in 1.6, plus `msg layout` in `dump`: the size class,
+  the orientation, touch density, whether the drawer is open and whether
+  the dialog shows as a dialog, a bottom sheet or a side sheet.
+- `dump` lists the suggestions on screen and the handle on the selection
+  (kind, anchor, value, step).
+- `msg suggest:<n>` presses the n-th suggestion, `msg drawer` shows or
+  hides the panels on every size, `msg sheet:full` and `msg sheet:short` set the height of a
+  bottom sheet. `dump` also names the pivot of the last orbit and whether
+  it lay on the model or in the air.
+
+## Acceptance criteria
+
+Each step in its own command file with a short sleep, as the other specs.
+
+1. Box from a 40 x 30 rectangle extruded 20 mm. Click the top face: `dump`
+   shows an extrude arrow on it and the suggestions Extrude, Sketch on
+   face, Shell. Drag the arrow 60 px up: an Extrude draft opens with a
+   positive depth, Add. Release: the dialog stays, the depth is a multiple
+   of the shown step.
+2. Same face, drag the arrow down: the depth is negative, the preview red,
+   the mode Subtract. Drag back to 0 and release: no draft, the undo depth
+   is unchanged.
+3. Press on the arrow and release without moving: the face is deselected
+   (a plain click on it), no draft.
+4. Click a top edge: a knob at its middle. Drag along its arrow: a Fillet
+   draft. Drag past the start against the arrow: the title says Chamfer.
+   Tap the switch back to Fillet, drag against the arrow again: it stays
+   Fillet.
+5. Drag the arrow to about 7 mm: the depth is 7 mm and the step `dump`
+   logs (`debug dump value handle: ... step=`) is 1 mm. On to about 34 mm:
+   the depth is 30 mm, the step 10 mm. Back to about 4 mm: 4 mm, step
+   1 mm. Zoom out until the box is 30 px wide and drag again: the step
+   near 0 is coarser than 1 mm.
+6. Click the value box during a draft, type `12.5`, Enter: the depth field
+   shows 12.5 mm. Open Extrude on a region and type `12` without a click:
+   the depth is 12 mm, Enter keeps it, Enter again finishes. With Hole or a
+   linear Pattern, Tab moves the outline to the second number.
+7. Select an edge: the Shell tip names the dropped edge, and Shell is not
+   in the suggestions.
+8. Empty part: the suggestion bar shows Sketch, and a click on an origin
+   plane shows Sketch on it and Datum. Extrude is greyed with "Draw a
+   sketch first".
+9. `touch 1 down`, `touch 2 down`, both moved 80 px right: the camera
+   orbits around the point under the midpoint, `shot` shows the pivot dot.
+   Moving them apart zooms at the midpoint.
+10. `touch 1 down` then up after 600 ms on a face: the pick list opens.
+11. After `pixelscroll 4 2` (the touchpad signature Automatic waits for),
+    `pixelscroll 0 40` pans, `pixelscroll 0 40 shift` orbits,
+    `pixelscroll 0 40 ctrl` zooms.
+12. `resize 1024 768`: the drawer is open over the viewport with the panel
+    button in its title box, Invalid tools are greyed. `resize 768 1024`: the
+    drawer is closed, no tab strip, the panel button and the switcher at the bottom
+    left, Create fades out at its right edge inside its border, Inspect
+    shows whole, then `All tools`. The wheel over Create scrolls it
+    sideways. Opening Extrude shows a bottom
+    sheet at its short height with `All inputs` and a grab bar. Dragging
+    the grab bar up 100 px shows every input, down again the short height.
+13. `resize 390 844`: no header, the panel button and the switcher at the bottom left,
+    Undo and Redo at the bottom right, the suggestion bar above them. Tap the Design tree row of
+    a step in the drawer (touch commands): it selects. Long press on it:
+    its menu opens. A tap on the dimmed view closes the drawer and selects
+    nothing.
+14. Web build in a phone browser: tapping the depth field opens the
+    keyboard, typing 15 changes the preview.
+15. Web build: rotating the phone relayouts without a reload.
+16. `resize 844 390`: no header, the panel button and the switcher at the bottom left,
+    Undo and Redo at the bottom right. Opening Extrude shows a side sheet
+    on the left with every input, and the view left of it is at least as
+    wide as tall.
+17. Right drag starting on empty space beside the box: `dump` names the
+    box's center as the pivot, `shot` shows no mark. Starting on the top
+    face: a pivot on the face and a filled dot.
+18. Empty part on Wide: clicking the greyed Fillet shows "Make a body
+    first" under the button.
+19. On every size Export is in the title box menu, on Compact and Phone
+    also in the tool gallery's Document group. No `⋯` button exists.
+20. Wide, top face selected: the suggestions are tiles ending in `More`,
+    which opens the tool gallery above them with dots on the tools the face
+    fills.
+21. `resize 390 844` on the Projects page: no top bar, the switcher at the
+    bottom left and Search at the bottom right.
+22. Wide: the panel button in the title box hides the panels and stays at
+    the same spot, a second press shows them. With the panels hidden an
+    Extrude dialog opens right of the button.
+
+## Branch cut
+
+- `feat/gestures` (M, `modeling-workspace`, `cadara`): the recognizer,
+  the pivot rules with the dot, touchpad detection and its
+  setting, pinch (native check, ctrl wheel in the browser), touch on the
+  viewport and the view cube, long press and double tap hooks, the
+  `View ▾` menu, driver commands. Commits:
+  1. `refactor(modeling-workspace)`: camera functions take gestures, mouse
+     only, no behavior change.
+  2. `feat(modeling-workspace)`: the recognizer with touch and touchpad.
+  3. `feat(modeling-workspace)`: the orbit pivot and its dot.
+  4. `feat(cadara)`: the `View ▾` menu, scroll input setting, driver
+     commands.
+- `feat/touch-widgets` (M, `icara`, `cadara`), parallel to gestures since
+  it stays out of the viewport: `icara::pointer`, every custom widget on it,
+  tap, long press, drag scroll, touch density, relayout on resize on the
+  web, the hidden input keyboard.
+- `feat/selection-handles` (L, `modeling-module`, `modeling-workspace`,
+  `cadara`, after gestures): handles on the selection, drafts from a drag,
+  the Fillet and Chamfer switch, the value box on every handle, value based
+  snap steps, the suggestion bar with presets, `Panels::suggestions`
+  and `Tool::fit`. Commits:
+  1. `feat(modeling-module)`: Fillet and Chamfer convert in a draft.
+  2. `feat(modeling-workspace)`: snap steps from the value with a zoom
+     floor, the value box.
+  3. `feat(modeling-workspace,cadara)`: selection handles, drafts from a
+     drag.
+  4. `feat(workspace,cadara)`: suggestion bar, candidates, presets.
+  5. `feat(icara,cadara)`: the callout on a press of a greyed tool.
+- `feat/responsive-layout` (L, `cadara`, `icara`, `workspace`, after
+  touch-widgets and selection-handles): size classes, the panel button on
+  every size, drawer, sheets with
+  `Panels::dialog`, bottom and side sheets with the grab bar, the toolbar
+  groups that scroll, the tool gallery with its Document group (also
+  behind the suggestion bar's `More`), Export in the title box menu, the
+  document switcher, the floating buttons of Compact and Phone and the
+  Projects page on small screens.
+
+## Decisions from the review
+
+The first round of questions was answered as follows. The
+numbers stay so older notes still match.
+
+1. A handle drag leaves the dialog open, Finish accepts.
+2. Left drag on empty space pans. Box selection is in 1.7.
+3. A touchpad two-finger swipe pans, Shift swipe orbits. No swap setting.
+4. In a sketch on touch one finger draws, two fingers pan and pinch.
+5. Pens are out of 0.1 (section 1.5).
+6. A double click or double tap on a face opens the step that made it.
+7. A two-finger tap undoes, with a notice naming what was undone.
+8. At a concave edge the arrow points into the empty corner, along the
+   arrow is a fillet everywhere.
+9. Touch density turns on with the first touch, on Compact and Phone, and
+   by a setting.
+10. Suggestions come from static lists.
+11. Phones use the system keyboard first.
+12. Left to the spec: a window under 560 px tall counts one class smaller,
+    and a phone held sideways gets its own layout (5.5).
+13. No missing dimensions are added automatically. An under defined sketch
+    shows its free count and highlights what is free.
+14. Tablet landscape opens the drawer by default, the recommendation, read
+    from the answer "I think I answered it".
+
+The second round:
+
+15. An orbit turns around the grabbed point when it is not deeper than the
+    middle, else around the middle (1.1). Only a grabbed pivot shows its
+    dot.
+16. Export is in the title box menu on every size and in the tool
+    gallery's Document group on Compact and Phone.
+17. The bottom sheet keeps a grab bar that drags between its heights,
+    beside the `All inputs` button.
+18. The side sheet on a phone held sideways sits on the left.
+19. `All tools` stays at the end of the toolbar on Medium and Compact, also
+    when every tool fits.
+20. Angle steps stay 15, 5 or 1 degree by the knob's size on screen.
+
+The third round:
+
+21. A number takes typing right after its tool opens (2.4.1): digits, `.`
+    and `-` start typing it, letters stay shortcuts, Tab moves to the next
+    number, Enter applies and Enter again finishes, Esc drops the typing.
+22. The value box shows no snap step.
+
+## Open questions
+
+None. The answers to the second round are under Decisions.
+
+## Changes to older specs
+
+- `docs/debug-driver.md`: the new commands.

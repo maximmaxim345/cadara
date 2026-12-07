@@ -1,5 +1,12 @@
 #include "geom.hpp"
+#include <gp.hxx>
+#include <gp_Pln.hxx>
 #include "GCE2d_MakeSegment.hxx"
+#include <Standard_DomainError.hxx>
+#include <Standard_TypeMismatch.hxx>
+#include <StdFail_NotDone.hxx>
+#include <cmath>
+#include <string>
 
 namespace occara::geom {
 
@@ -124,13 +131,28 @@ Direction SpaceAxis::direction() const { return Direction{axis.Direction()}; }
 
 // TrimmedCurve
 
+namespace {
+// OCCT's Release build drops the check in Value(), which then returns a null curve.
+template <typename Maker> const auto &value_of(const Maker &maker, const char *name) {
+  if (!maker.IsDone()) {
+    throw StdFail_NotDone((std::string(name) + " found no curve through these points").c_str());
+  }
+  return maker.Value();
+}
+} // namespace
+
 TrimmedCurve TrimmedCurve::arc_of_circle(const Point &p1, const Point &p2,
                                          const Point &p3) {
-  return TrimmedCurve{GC_MakeArcOfCircle(p1.point, p2.point, p3.point)};
+  return TrimmedCurve{value_of(GC_MakeArcOfCircle(p1.point, p2.point, p3.point),
+                               "GC_MakeArcOfCircle")};
 }
 
 TrimmedCurve TrimmedCurve::line(const Point &p1, const Point &p2) {
-  return TrimmedCurve{GC_MakeSegment(p1.point, p2.point)};
+  // GC_MakeSegment trims its line unchecked, which is null for points gce_MakeLin calls confused.
+  if (!(p1.point.Distance(p2.point) > gp::Resolution())) {
+    throw StdFail_NotDone("GC_MakeSegment found no line through these points");
+  }
+  return TrimmedCurve{GC_MakeSegment(p1.point, p2.point).Value()};
 }
 
 TrimmedCurve TrimmedCurve::clone() const { return *this; }
@@ -138,7 +160,7 @@ TrimmedCurve TrimmedCurve::clone() const { return *this; }
 // TrimmedCurve2D
 
 TrimmedCurve2D TrimmedCurve2D::line(const Point2D &p1, const Point2D &p2) {
-  return TrimmedCurve2D{GCE2d_MakeSegment(p1.point, p2.point)};
+  return TrimmedCurve2D{value_of(GCE2d_MakeSegment(p1.point, p2.point), "GCE2d_MakeSegment")};
 }
 
 TrimmedCurve2D TrimmedCurve2D::clone() const { return *this; }
@@ -151,6 +173,10 @@ Curve2D Curve2D::from_trimmed_curve2d(const TrimmedCurve2D &curve) {
 Curve2D Curve2D::clone() const { return *this; }
 
 TrimmedCurve2D Curve2D::trim(Standard_Real u1, Standard_Real u2) const {
+  // Geom2d_TrimmedCurve::SetTrim and Reverse call each other forever on a NaN bound.
+  if (std::isnan(u1) || std::isnan(u2)) {
+    throw Standard_DomainError("Geom2d_TrimmedCurve got a parameter that is not a number");
+  }
   return TrimmedCurve2D{new Geom2d_TrimmedCurve(curve, u1, u2)};
 }
 
@@ -177,6 +203,15 @@ Plane Plane::clone() const { return *this; }
 
 Point Plane::location() const { return Point{plane->Location()}; }
 
+Direction Plane::axis() const {
+  return Direction{plane->Pln().Axis().Direction()};
+}
+
+Direction Plane::surface_normal() const {
+  const gp_Ax3 &position = plane->Position();
+  return Direction{position.XDirection().Crossed(position.YDirection())};
+}
+
 // Surface
 
 Surface Surface::from_cylindrical_surface(const CylindricalSurface &surface) {
@@ -186,11 +221,15 @@ Surface Surface::from_cylindrical_surface(const CylindricalSurface &surface) {
 Surface Surface::clone() const { return *this; }
 
 bool Surface::is_plane() const {
-  return surface->DynamicType() == STANDARD_TYPE(Geom_Plane);
+  return !surface.IsNull() && surface->DynamicType() == STANDARD_TYPE(Geom_Plane);
 }
 
 Plane Surface::as_plane() const {
-  return Plane{Handle(Geom_Plane)::DownCast(surface)};
+  Handle(Geom_Plane) plane = Handle(Geom_Plane)::DownCast(surface);
+  if (plane.IsNull()) {
+    throw Standard_TypeMismatch("The surface is not a Geom_Plane");
+  }
+  return Plane{plane};
 }
 
 // Transformation
@@ -199,6 +238,18 @@ Transformation Transformation::clone() const { return *this; }
 
 void Transformation::mirror(const Axis &axis) {
   transformation.SetMirror(axis.axis);
+}
+
+void Transformation::mirror_plane(const PlaneAxis &plane) {
+  transformation.SetMirror(plane.axis);
+}
+
+void Transformation::translate(const Vector &vector) {
+  transformation.SetTranslation(vector.vector);
+}
+
+void Transformation::rotate(const Axis &axis, Standard_Real angle) {
+  transformation.SetRotation(axis.axis, angle);
 }
 
 // CylindricalSurface

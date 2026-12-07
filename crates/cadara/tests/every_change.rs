@@ -1,0 +1,974 @@
+//! A log holding every kind of change the app writes decodes and replays to
+//! its recorded state, and holds every variant of every enum it reaches.
+//!
+//! `data/every-change/log.jsonl` is a project log, one entry per line, as
+//! the app writes it. Lines are only ever added, never changed, so the log
+//! stays as older builds wrote it and a saved type that gains a field
+//! without a default fails to read it. A new variant of an enum the log
+//! reaches fails the test until a line uses it. An enum that only sits in
+//! fields every line leaves empty goes unchecked.
+//!
+//! With `CADARA_RECORD=1`
+//! (`CADARA_RECORD=1 cargo nextest run -p cadara --test every_change`) the
+//! test adds lines using the variants the log lacks, writes the replayed
+//! state to `state.json` and fails, so a recording run never passes. A commit that changes the state recorded for
+//! existing lines says in its message why it was wrong, since replaying a
+//! saved change differently changes saved projects.
+
+mod common;
+
+use assembly_module::AssemblyModule;
+use modeling_module::ModelingModule;
+use serde::de::value::Error;
+use serde::de::{
+    DeserializeOwned, DeserializeSeed, EnumAccess, IntoDeserializer, MapAccess, SeqAccess,
+    VariantAccess, Visitor,
+};
+use serde::{forward_to_deserialize_any, Deserializer, Serialize};
+use serde_json::{json, Value};
+use std::cell::{Cell, RefCell};
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::PathBuf;
+
+/// Variants the app never writes, which the log leaves out.
+const NEVER_WRITTEN: &[(&str, &str)] =
+    &[("LogPayload", "Checkpoint"), ("LogPayload", "MergeBranch")];
+
+/// The part and the assembly the log's own lines create, which added lines change.
+const PART: &str = "da7a0000-0000-4000-8000-000000000001";
+const ASSEMBLY: &str = "da7a0000-0000-4000-8000-000000000002";
+
+fn path(file: &str) -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/data/every-change")
+        .join(file)
+}
+
+fn read_log() -> Vec<String> {
+    std::fs::read_to_string(path("log.jsonl"))
+        .expect("the log is readable")
+        .lines()
+        .map(str::to_owned)
+        .collect()
+}
+
+fn parsed(log: &[String]) -> Vec<Value> {
+    log.iter()
+        .enumerate()
+        .map(|(n, line)| {
+            serde_json::from_str(line).unwrap_or_else(|e| panic!("line {}: {e}", n + 1))
+        })
+        .collect()
+}
+
+fn registry() -> project::ModuleRegistry {
+    let mut reg = project::ModuleRegistry::new();
+    reg.register::<ModelingModule>();
+    reg.register_references::<AssemblyModule>();
+    reg
+}
+
+fn modeling() -> String {
+    <ModelingModule as module::Module>::uuid().to_string()
+}
+
+fn assembly() -> String {
+    <AssemblyModule as module::Module>::uuid().to_string()
+}
+
+/// The log as a saved project, both modules at the version 1 they had when the log was written.
+fn saved(log: &[String]) -> Vec<u8> {
+    let head = json!({
+        "modules": { modeling(): 1, assembly(): 1 },
+        "uuid": "7e57da7a-0000-4000-8000-000000000001",
+        "branch": "00000000-0000-0000-0000-000000000000",
+        "lamport_clock": log.len(),
+    })
+    .to_string();
+    let body = format!(
+        "{},\"log\":[{}]}}",
+        head.trim_end_matches('}'),
+        log.join(",")
+    );
+    project::format::encode(body.as_bytes())
+}
+
+fn state(view: &project::ProjectView) -> Value {
+    let mut documents: Vec<_> = view.documents().collect();
+    documents.sort_by_key(|d| d.id);
+    let data = |id: project::DataId| {
+        if let Some(part) = view.open_data_by_id::<ModelingModule>(id) {
+            json!({ "id": id, "part": part.persistent, "user": part.persistent_user })
+        } else if let Some(assembly) = view.open_data_by_id::<AssemblyModule>(id) {
+            json!({ "id": id, "assembly": assembly.persistent, "user": assembly.persistent_user })
+        } else {
+            panic!("data {id:?} is neither a part nor an assembly")
+        }
+    };
+    json!({
+        "folders": view.folders(),
+        "documents": documents.iter().map(|d| json!({
+            "id": d.id,
+            "path": d.path(),
+            "primary": d.primary(),
+            "data": d.data().iter().map(|id| data(*id)).collect::<Vec<_>>(),
+        })).collect::<Vec<_>>(),
+    })
+}
+
+/// Per enum reached, by its name and variants, the variants seen.
+#[derive(Default, Clone)]
+struct Seen(RefCell<BTreeMap<Enum, BTreeSet<String>>>);
+
+/// An enum by its name and its variants.
+type Enum = (&'static str, &'static [&'static str]);
+
+impl Seen {
+    fn trace<T: DeserializeOwned>(&self, value: &Value) -> Result<T, Error> {
+        T::deserialize(Tracer { value, seen: self })
+    }
+
+    fn record(&self, name: &'static str, variants: &'static [&'static str], variant: &str) {
+        self.0
+            .borrow_mut()
+            .entry((name, variants))
+            .or_default()
+            .insert(variant.to_owned());
+    }
+
+    /// The variants of an enum not seen yet, by index.
+    fn lacking(&self, name: &'static str, variants: &'static [&'static str]) -> Vec<usize> {
+        let seen = self.0.borrow();
+        let used = seen.get(&(name, variants));
+        (0..variants.len())
+            .filter(|i| {
+                !used.is_some_and(|u| u.contains(variants[*i]))
+                    && !NEVER_WRITTEN.contains(&(name, variants[*i]))
+            })
+            .collect()
+    }
+
+    fn missing(&self) -> Vec<String> {
+        self.0
+            .borrow()
+            .keys()
+            .filter_map(|&(name, variants)| {
+                let left: Vec<&str> = self
+                    .lacking(name, variants)
+                    .into_iter()
+                    .map(|i| variants[i])
+                    .collect();
+                (!left.is_empty()).then(|| format!("{name}: {}", left.join(", ")))
+            })
+            .collect()
+    }
+
+    fn count(&self) -> usize {
+        self.0.borrow().values().map(BTreeSet::len).sum()
+    }
+}
+
+/// Deserializes a JSON value as `serde_json` does, recording every enum variant it passes.
+#[derive(Clone, Copy)]
+struct Tracer<'a> {
+    value: &'a Value,
+    seen: &'a Seen,
+}
+
+impl<'de> Deserializer<'de> for Tracer<'_> {
+    type Error = Error;
+
+    fn deserialize_any<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, Error> {
+        match self.value {
+            Value::Null => visitor.visit_unit(),
+            Value::Bool(b) => visitor.visit_bool(*b),
+            Value::Number(n) => match (n.as_u64(), n.as_i64(), n.as_f64()) {
+                (Some(u), _, _) => visitor.visit_u64(u),
+                (_, Some(i), _) => visitor.visit_i64(i),
+                (_, _, Some(f)) => visitor.visit_f64(f),
+                _ => Err(serde::de::Error::custom("unreadable number")),
+            },
+            Value::String(s) => visitor.visit_str(s),
+            Value::Array(items) => visitor.visit_seq(Items {
+                items: items.iter(),
+                seen: self.seen,
+            }),
+            Value::Object(map) => visitor.visit_map(Entries {
+                entries: map.iter(),
+                value: None,
+                seen: self.seen,
+            }),
+        }
+    }
+
+    fn deserialize_option<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, Error> {
+        match self.value {
+            Value::Null => visitor.visit_none(),
+            _ => visitor.visit_some(self),
+        }
+    }
+
+    fn deserialize_newtype_struct<V: Visitor<'de>>(
+        self,
+        _name: &'static str,
+        visitor: V,
+    ) -> Result<V::Value, Error> {
+        visitor.visit_newtype_struct(self)
+    }
+
+    fn deserialize_enum<V: Visitor<'de>>(
+        self,
+        name: &'static str,
+        variants: &'static [&'static str],
+        visitor: V,
+    ) -> Result<V::Value, Error> {
+        let (variant, content) = match self.value {
+            Value::String(variant) => (variant, None),
+            Value::Object(map) if map.len() == 1 => {
+                let (variant, content) = map.iter().next().expect("the map has one entry");
+                (variant, Some(content))
+            }
+            _ => return Err(serde::de::Error::custom(format!("{name} is not an enum"))),
+        };
+        self.seen.record(name, variants, variant);
+        visitor.visit_enum(Variant {
+            variant,
+            content,
+            seen: self.seen,
+        })
+    }
+
+    forward_to_deserialize_any! {
+        bool i8 i16 i32 i64 i128 u8 u16 u32 u64 u128 f32 f64 char str string
+        bytes byte_buf unit unit_struct seq tuple tuple_struct map struct
+        identifier ignored_any
+    }
+}
+
+struct Items<'a> {
+    items: std::slice::Iter<'a, Value>,
+    seen: &'a Seen,
+}
+
+impl<'de> SeqAccess<'de> for Items<'_> {
+    type Error = Error;
+
+    fn next_element_seed<T: DeserializeSeed<'de>>(
+        &mut self,
+        seed: T,
+    ) -> Result<Option<T::Value>, Error> {
+        self.items
+            .next()
+            .map(|value| {
+                seed.deserialize(Tracer {
+                    value,
+                    seen: self.seen,
+                })
+            })
+            .transpose()
+    }
+}
+
+struct Entries<'a> {
+    entries: serde_json::map::Iter<'a>,
+    value: Option<&'a Value>,
+    seen: &'a Seen,
+}
+
+impl<'de> MapAccess<'de> for Entries<'_> {
+    type Error = Error;
+
+    fn next_key_seed<K: DeserializeSeed<'de>>(
+        &mut self,
+        seed: K,
+    ) -> Result<Option<K::Value>, Error> {
+        let Some((key, value)) = self.entries.next() else {
+            return Ok(None);
+        };
+        self.value = Some(value);
+        seed.deserialize(Tracer {
+            value: &Value::String(key.clone()),
+            seen: self.seen,
+        })
+        .map(Some)
+    }
+
+    fn next_value_seed<V: DeserializeSeed<'de>>(&mut self, seed: V) -> Result<V::Value, Error> {
+        seed.deserialize(Tracer {
+            value: self.value.take().expect("a key comes before its value"),
+            seen: self.seen,
+        })
+    }
+}
+
+struct Variant<'a> {
+    variant: &'a str,
+    content: Option<&'a Value>,
+    seen: &'a Seen,
+}
+
+impl<'de, 'a> EnumAccess<'de> for Variant<'a> {
+    type Error = Error;
+    type Variant = Self;
+
+    fn variant_seed<V: DeserializeSeed<'de>>(self, seed: V) -> Result<(V::Value, Self), Error> {
+        let variant = seed.deserialize(self.variant.into_deserializer())?;
+        Ok((variant, self))
+    }
+}
+
+impl<'de> VariantAccess<'de> for Variant<'_> {
+    type Error = Error;
+
+    fn unit_variant(self) -> Result<(), Error> {
+        match self.content {
+            None | Some(Value::Null) => Ok(()),
+            Some(_) => Err(serde::de::Error::custom("a unit variant holds a value")),
+        }
+    }
+
+    fn newtype_variant_seed<T: DeserializeSeed<'de>>(self, seed: T) -> Result<T::Value, Error> {
+        seed.deserialize(self.inner()?)
+    }
+
+    fn tuple_variant<V: Visitor<'de>>(self, _len: usize, visitor: V) -> Result<V::Value, Error> {
+        self.inner()?.deserialize_any(visitor)
+    }
+
+    fn struct_variant<V: Visitor<'de>>(
+        self,
+        _fields: &'static [&'static str],
+        visitor: V,
+    ) -> Result<V::Value, Error> {
+        self.inner()?.deserialize_any(visitor)
+    }
+}
+
+impl<'a> Variant<'a> {
+    fn inner(&self) -> Result<Tracer<'a>, Error> {
+        let value = self
+            .content
+            .ok_or_else(|| serde::de::Error::custom("the variant holds no value"))?;
+        Ok(Tracer {
+            value,
+            seen: self.seen,
+        })
+    }
+}
+
+/// Traces one log entry: its payload and each change, the transactions as their module's arguments.
+fn trace_entry(seen: &Seen, entry: &Value) -> Result<(), String> {
+    let mut outer = entry.clone();
+    let mut changes = Value::Null;
+    for key in ["Changes", "UserState"] {
+        if let Some(list) = outer["payload"].get_mut(key) {
+            changes = std::mem::replace(list, json!([]));
+        }
+    }
+    let changes = changes.as_array().cloned().unwrap_or_default();
+    seen.trace::<project::LogEntry>(&outer)
+        .map_err(|e| format!("entry: {e}"))?;
+    for change in &changes {
+        let (kind, args) = match change.as_object().and_then(|c| c.iter().next()) {
+            Some((kind, inner)) if kind == "Transaction" || kind == "UserTransaction" => {
+                (kind.as_str(), &inner["args"])
+            }
+            _ => {
+                seen.trace::<project::Change>(change)
+                    .map_err(|e| format!("change: {e}"))?;
+                continue;
+            }
+        };
+        // Records the variant, the arguments need the registry the tracer has no access to.
+        let _ = seen.trace::<project::Change>(change);
+        let module = args["module"].as_str().unwrap_or_default();
+        let data = &args["data"];
+        let traced = match (kind, module) {
+            ("Transaction", m) if m == modeling() => seen
+                .trace::<modeling_module::persistent_data::ModelingTransaction>(data)
+                .map(drop),
+            ("Transaction", m) if m == assembly() => seen
+                .trace::<assembly_module::assembly::AssemblyTransaction>(data)
+                .map(drop),
+            ("UserTransaction", m) if m == modeling() => seen
+                .trace::<modeling_module::persistent_user_data::UserChange>(data)
+                .map(drop),
+            ("UserTransaction", m) if m == assembly() => seen
+                .trace::<assembly_module::user_data::UserChange>(data)
+                .map(drop),
+            _ => return Err(format!("{kind} of unknown module {module}")),
+        };
+        traced.map_err(|e| format!("{kind}: {e}"))?;
+    }
+    Ok(())
+}
+
+macro_rules! small_numbers {
+    ($($method:ident)*) => {
+        $(fn $method<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, Error> {
+            self.deserialize_u64(visitor)
+        })*
+    };
+}
+
+/// Makes values of saved types, choosing the variants `Seen` lacks where it can and others at random.
+#[derive(Clone, Copy)]
+struct Sampler<'a> {
+    seen: &'a Seen,
+    random: &'a Cell<u64>,
+    depth: usize,
+}
+
+impl<'a> Sampler<'a> {
+    fn pick(self, n: usize) -> usize {
+        let mut x = self.random.get();
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        self.random.set(x);
+        usize::try_from(x % n as u64).expect("below n")
+    }
+
+    const fn deeper(self) -> Self {
+        Self {
+            depth: self.depth + 1,
+            ..self
+        }
+    }
+
+    /// Whether lists, maps and options still get an element, so recursive types end.
+    const fn room(self) -> bool {
+        self.depth < 8
+    }
+
+    const fn items(self, left: usize) -> Samples<'a> {
+        Samples {
+            sampler: self,
+            left,
+        }
+    }
+}
+
+struct Samples<'a> {
+    sampler: Sampler<'a>,
+    left: usize,
+}
+
+impl<'de> SeqAccess<'de> for Samples<'_> {
+    type Error = Error;
+
+    fn next_element_seed<T: DeserializeSeed<'de>>(
+        &mut self,
+        seed: T,
+    ) -> Result<Option<T::Value>, Error> {
+        if self.left == 0 {
+            return Ok(None);
+        }
+        self.left -= 1;
+        seed.deserialize(self.sampler.deeper()).map(Some)
+    }
+}
+
+impl<'de> MapAccess<'de> for Samples<'_> {
+    type Error = Error;
+
+    fn next_key_seed<K: DeserializeSeed<'de>>(
+        &mut self,
+        seed: K,
+    ) -> Result<Option<K::Value>, Error> {
+        if self.left == 0 {
+            return Ok(None);
+        }
+        self.left -= 1;
+        seed.deserialize(self.sampler.deeper()).map(Some)
+    }
+
+    fn next_value_seed<V: DeserializeSeed<'de>>(&mut self, seed: V) -> Result<V::Value, Error> {
+        seed.deserialize(self.sampler.deeper())
+    }
+}
+
+impl<'de> Deserializer<'de> for Sampler<'_> {
+    type Error = Error;
+
+    fn deserialize_any<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, Error> {
+        visitor.visit_unit()
+    }
+
+    fn deserialize_bool<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, Error> {
+        visitor.visit_bool(self.pick(2) == 1)
+    }
+
+    fn deserialize_u64<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, Error> {
+        visitor.visit_u64(1 + self.pick(3) as u64)
+    }
+
+    fn deserialize_f64<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, Error> {
+        visitor.visit_f64(0.5 + self.pick(40) as f64 / 4.0)
+    }
+
+    fn deserialize_str<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, Error> {
+        let id = (0..2).fold(0_u128, |id, _| (id << 64) | self.pick(usize::MAX) as u128);
+        visitor.visit_string(uuid::Uuid::from_u128(id).to_string())
+    }
+
+    fn deserialize_string<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, Error> {
+        let hex: String = (0..64)
+            .map(|_| char::from_digit(self.pick(16) as u32, 16).expect("a hex digit"))
+            .collect();
+        visitor.visit_string(hex)
+    }
+
+    fn deserialize_option<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, Error> {
+        if self.room() && self.pick(4) != 0 {
+            visitor.visit_some(self.deeper())
+        } else {
+            visitor.visit_none()
+        }
+    }
+
+    fn deserialize_unit<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, Error> {
+        visitor.visit_unit()
+    }
+
+    fn deserialize_newtype_struct<V: Visitor<'de>>(
+        self,
+        _name: &'static str,
+        visitor: V,
+    ) -> Result<V::Value, Error> {
+        visitor.visit_newtype_struct(self)
+    }
+
+    fn deserialize_seq<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, Error> {
+        visitor.visit_seq(self.items(usize::from(self.room())))
+    }
+
+    fn deserialize_tuple<V: Visitor<'de>>(self, len: usize, visitor: V) -> Result<V::Value, Error> {
+        visitor.visit_seq(self.items(len))
+    }
+
+    fn deserialize_map<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, Error> {
+        visitor.visit_map(self.items(usize::from(self.room())))
+    }
+
+    fn deserialize_struct<V: Visitor<'de>>(
+        self,
+        _name: &'static str,
+        fields: &'static [&'static str],
+        visitor: V,
+    ) -> Result<V::Value, Error> {
+        visitor.visit_seq(self.items(fields.len()))
+    }
+
+    fn deserialize_enum<V: Visitor<'de>>(
+        self,
+        name: &'static str,
+        variants: &'static [&'static str],
+        visitor: V,
+    ) -> Result<V::Value, Error> {
+        if self.depth > 40 {
+            return Err(serde::de::Error::custom(format!("{name} nests too deep")));
+        }
+        let lacking = self.seen.lacking(name, variants);
+        let index = if self.room() && !lacking.is_empty() {
+            lacking[self.pick(lacking.len())]
+        } else {
+            self.pick(variants.len())
+        };
+        self.seen.record(name, variants, variants[index]);
+        visitor.visit_enum(SampledVariant {
+            variant: variants[index],
+            sampler: self.deeper(),
+        })
+    }
+
+    fn deserialize_tuple_struct<V: Visitor<'de>>(
+        self,
+        _name: &'static str,
+        len: usize,
+        visitor: V,
+    ) -> Result<V::Value, Error> {
+        visitor.visit_seq(self.items(len))
+    }
+
+    fn deserialize_char<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, Error> {
+        visitor.visit_char('a')
+    }
+
+    fn deserialize_bytes<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, Error> {
+        visitor.visit_bytes(&[])
+    }
+
+    fn deserialize_byte_buf<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, Error> {
+        visitor.visit_bytes(&[])
+    }
+
+    fn deserialize_unit_struct<V: Visitor<'de>>(
+        self,
+        _name: &'static str,
+        visitor: V,
+    ) -> Result<V::Value, Error> {
+        visitor.visit_unit()
+    }
+
+    fn deserialize_f32<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, Error> {
+        self.deserialize_f64(visitor)
+    }
+
+    small_numbers! {
+        deserialize_i8 deserialize_i16 deserialize_i32 deserialize_i64 deserialize_i128
+        deserialize_u8 deserialize_u16 deserialize_u32 deserialize_u128
+    }
+
+    forward_to_deserialize_any! { identifier ignored_any }
+}
+
+struct SampledVariant<'a> {
+    variant: &'static str,
+    sampler: Sampler<'a>,
+}
+
+impl<'de, 'a> EnumAccess<'de> for SampledVariant<'a> {
+    type Error = Error;
+    type Variant = Self;
+
+    fn variant_seed<V: DeserializeSeed<'de>>(self, seed: V) -> Result<(V::Value, Self), Error> {
+        let variant = seed.deserialize(self.variant.into_deserializer())?;
+        Ok((variant, self))
+    }
+}
+
+impl<'de> VariantAccess<'de> for SampledVariant<'_> {
+    type Error = Error;
+
+    fn unit_variant(self) -> Result<(), Error> {
+        Ok(())
+    }
+
+    fn newtype_variant_seed<T: DeserializeSeed<'de>>(self, seed: T) -> Result<T::Value, Error> {
+        seed.deserialize(self.sampler)
+    }
+
+    fn tuple_variant<V: Visitor<'de>>(self, len: usize, visitor: V) -> Result<V::Value, Error> {
+        visitor.visit_seq(self.sampler.items(len))
+    }
+
+    fn struct_variant<V: Visitor<'de>>(
+        self,
+        fields: &'static [&'static str],
+        visitor: V,
+    ) -> Result<V::Value, Error> {
+        visitor.visit_seq(self.sampler.items(fields.len()))
+    }
+}
+
+/// The data a transaction changes and whether it is per-user state.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Target {
+    Part,
+    PartUser,
+    Assembly,
+    AssemblyUser,
+}
+
+/// A sampled value with what `seen` holds once it counts the variants the value keeps when read back.
+fn sample<T: DeserializeOwned + Serialize>(
+    seen: &Seen,
+    random: &Cell<u64>,
+) -> Result<(Value, Seen), Error> {
+    let trial = seen.clone();
+    let value = T::deserialize(Sampler {
+        seen: &trial,
+        random,
+        depth: 0,
+    })?;
+    let value = serde_json::to_value(&value).map_err(serde::de::Error::custom)?;
+    let kept = seen.clone();
+    kept.trace::<T>(&value)?;
+    Ok((value, kept))
+}
+
+/// Transaction arguments using the variants `seen` lacks, adding them to `seen`.
+fn samples(seen: &mut Seen) -> Vec<(Target, Value)> {
+    let random = Cell::new(0x2545_f491_4f6c_dd1d);
+    let mut found = Vec::new();
+    let mut fruitless = 0;
+    while fruitless < 20_000 {
+        for target in [
+            Target::Part,
+            Target::PartUser,
+            Target::Assembly,
+            Target::AssemblyUser,
+        ] {
+            let value = match target {
+                Target::Part => {
+                    sample::<modeling_module::persistent_data::ModelingTransaction>(seen, &random)
+                }
+                Target::PartUser => {
+                    sample::<modeling_module::persistent_user_data::UserChange>(seen, &random)
+                }
+                Target::Assembly => {
+                    sample::<assembly_module::assembly::AssemblyTransaction>(seen, &random)
+                }
+                Target::AssemblyUser => {
+                    sample::<assembly_module::user_data::UserChange>(seen, &random)
+                }
+            };
+            if let Ok((value, kept)) = value {
+                if kept.count() > seen.count() {
+                    found.push((target, value));
+                    *seen = kept;
+                    fruitless = 0;
+                    continue;
+                }
+            }
+            fruitless += 1;
+        }
+    }
+    found
+}
+
+/// The name of an externally tagged variant.
+fn kind(value: &Value) -> &str {
+    value
+        .as_object()
+        .and_then(|o| o.keys().next())
+        .map_or_else(|| value.as_str().unwrap_or_default(), String::as_str)
+}
+
+/// The transactions of a log entry with what they change.
+fn transactions(entry: &Value) -> Vec<(Target, Value)> {
+    let payload = &entry["payload"];
+    let changes = payload["Changes"]
+        .as_array()
+        .or_else(|| payload["UserState"].as_array());
+    changes
+        .into_iter()
+        .flatten()
+        .filter_map(|change| {
+            let user = change.get("UserTransaction").is_some();
+            let args = &change[kind(change)]["args"];
+            let part = args["module"].as_str() == Some(modeling().as_str());
+            let target = match (part, user) {
+                (true, false) => Target::Part,
+                (true, true) => Target::PartUser,
+                (false, false) => Target::Assembly,
+                (false, true) => Target::AssemblyUser,
+            };
+            args.get("data").map(|data| (target, data.clone()))
+        })
+        .collect()
+}
+
+/// Points the ids the sampled transactions name at what the log creates, so replaying them changes something.
+fn aim(log: &[Value], found: &mut [(Target, Value)]) {
+    let all: Vec<(Target, Value)> = log
+        .iter()
+        .flat_map(transactions)
+        .chain(found.iter().cloned())
+        .collect();
+    let named = |target: Target, variant: &str, field: Option<&str>| -> Vec<Value> {
+        all.iter()
+            .filter(|(t, v)| *t == target && kind(v) == variant)
+            .map(|(_, v)| field.map_or(&v[variant], |f| &v[variant][f]).clone())
+            .collect()
+    };
+    let steps: Vec<(String, Value)> = all
+        .iter()
+        .filter(|(t, v)| *t == Target::Part && kind(v) == "Create")
+        .map(|(_, v)| {
+            (
+                kind(&v["Create"]["operation"]).to_owned(),
+                v["Create"]["id"].clone(),
+            )
+        })
+        .collect();
+    let (Some((_, first)), Some((_, last))) = (steps.first(), steps.last()) else {
+        return;
+    };
+    let step_of = |operation: &str| {
+        steps
+            .iter()
+            .find(|(k, _)| k == operation)
+            .map_or_else(|| first.clone(), |(_, id)| id.clone())
+    };
+    let parameter = named(Target::Part, "SetParameter", Some("name"))
+        .first()
+        .cloned();
+    let renamed = named(Target::Part, "RenameParameter", Some("to"))
+        .first()
+        .cloned();
+    let instance = named(Target::Assembly, "AddInstance", Some("id"))
+        .first()
+        .cloned();
+    let joint = named(Target::Assembly, "AddJoint", Some("id"))
+        .first()
+        .cloned();
+    let inline = named(Target::Assembly, "AddInlinePart", Some("data"))
+        .first()
+        .cloned();
+    for (target, value) in found.iter_mut() {
+        let variant = kind(value).to_owned();
+        let inner = &mut value[&variant];
+        let set = |slot: &mut Value, to: Option<&Value>| {
+            if let Some(to) = to {
+                *slot = to.clone();
+            }
+        };
+        match (*target, variant.as_str()) {
+            (Target::Part, "Create") => inner["before"] = Value::Null,
+            (Target::Part, "Edit") => {
+                let operation = match kind(&inner["change"]) {
+                    "ToChamfer" => "Fillet",
+                    "ToFillet" => "Chamfer",
+                    k => k,
+                };
+                inner["step_id"] = step_of(operation);
+            }
+            (Target::Part, "SetExpression" | "ReplaceReferences" | "Suppress") => {
+                inner["step_id"] = first.clone();
+            }
+            (Target::Part, "Rename") => inner["id"] = first.clone(),
+            (Target::Part, "Reorder") => {
+                inner["id"] = last.clone();
+                inner["before"] = first.clone();
+            }
+            (Target::Part, "Delete") => inner["id"] = last.clone(),
+            (Target::Part, "RenameParameter") => set(&mut inner["from"], parameter.as_ref()),
+            (Target::Part, "DeleteParameter") => {
+                set(&mut inner["name"], renamed.as_ref().or(parameter.as_ref()));
+            }
+            (Target::PartUser, "SetStepVisibility") => inner[0] = first.clone(),
+            (Target::Assembly, "AddInstance") => inner["source"] = json!(PART),
+            (Target::Assembly, "EditInstance") => set(&mut inner["id"], instance.as_ref()),
+            (Target::Assembly, "RemoveInstance") => set(inner, instance.as_ref()),
+            (Target::Assembly, "EditJoint") => set(&mut inner["id"], joint.as_ref()),
+            (Target::Assembly, "RemoveJoint") => set(inner, joint.as_ref()),
+            (Target::Assembly, "RenameInlinePart") => set(&mut inner["data"], inline.as_ref()),
+            (Target::Assembly, "RemoveInlinePart") => set(inner, inline.as_ref()),
+            _ => {}
+        }
+    }
+}
+
+/// A log entry of one transaction, its fields in the order the app writes them.
+#[derive(Serialize)]
+struct Line<'a> {
+    lamport: u64,
+    session: &'a Value,
+    wall_clock: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    scope: Option<&'a str>,
+    payload: BTreeMap<&'static str, [BTreeMap<&'static str, Transaction<'a>>; 1]>,
+}
+
+#[derive(Serialize)]
+struct Transaction<'a> {
+    id: &'a str,
+    args: Args,
+}
+
+/// Type-erased transaction arguments, which read `module` before `data`.
+#[derive(Serialize)]
+struct Args {
+    module: String,
+    data: Value,
+}
+
+/// `found` as log entries after `log`, removals last so the others still find what they change.
+fn lines(log: &[Value], mut found: Vec<(Target, Value)>) -> Vec<String> {
+    aim(log, &mut found);
+    found.sort_by_key(|(_, v)| {
+        matches!(
+            kind(v),
+            "Delete" | "DeleteParameter" | "RemoveInstance" | "RemoveJoint" | "RemoveInlinePart"
+        )
+    });
+    let last = log.last().expect("the log has its own lines");
+    let lamport = last["lamport"].as_u64().expect("entries have a lamport");
+    let wall_clock = last["wall_clock"]
+        .as_u64()
+        .expect("entries have a wall clock");
+    (1..)
+        .zip(found)
+        .map(|(n, (target, args))| {
+            let (data, module) = match target {
+                Target::Part | Target::PartUser => (PART, modeling()),
+                Target::Assembly | Target::AssemblyUser => (ASSEMBLY, assembly()),
+            };
+            let user = matches!(target, Target::PartUser | Target::AssemblyUser);
+            let (payload, change) = if user {
+                ("UserState", "UserTransaction")
+            } else {
+                ("Changes", "Transaction")
+            };
+            let transaction = Transaction {
+                id: data,
+                args: Args { module, data: args },
+            };
+            let line = Line {
+                lamport: lamport + n,
+                session: &log[0]["session"],
+                wall_clock: wall_clock + n * 1000,
+                scope: (!user).then_some(data),
+                payload: BTreeMap::from([(payload, [BTreeMap::from([(change, transaction)])])]),
+            };
+            serde_json::to_string(&line).expect("a line serializes")
+        })
+        .collect()
+}
+
+fn traced(log: &[Value]) -> Seen {
+    let seen = Seen::default();
+    for (n, entry) in log.iter().enumerate() {
+        trace_entry(&seen, entry).unwrap_or_else(|e| panic!("line {}: {e}", n + 1));
+    }
+    seen
+}
+
+#[test]
+fn the_log_holds_every_variant_and_replays_as_recorded() {
+    let record = common::recording();
+    let mut log = read_log();
+    if record {
+        let entries = parsed(&log);
+        let mut seen = traced(&entries);
+        let added = lines(&entries, samples(&mut seen));
+        let text: String = added.iter().map(|line| format!("{line}\n")).collect();
+        let mut file = std::fs::OpenOptions::new()
+            .append(true)
+            .open(path("log.jsonl"))
+            .expect("the log is writable");
+        std::io::Write::write_all(&mut file, text.as_bytes()).expect("the log is writable");
+        log.extend(added);
+    }
+    let missing = traced(&parsed(&log)).missing();
+    assert!(
+        missing.is_empty(),
+        "every-change/log.jsonl lacks these variants, CADARA_RECORD=1 adds lines using them:\n{}",
+        missing.join("\n")
+    );
+
+    let reg = registry();
+    let project = project::Project::from_bytes(&saved(&log), &reg).expect("the log loads");
+    let view = project.create_view(&reg).expect("the log replays");
+    let now = state(&view);
+    let state_path = path("state.json");
+    if record {
+        let text = serde_json::to_string_pretty(&now).expect("the state serializes");
+        std::fs::write(&state_path, text + "\n").expect("the state is writable");
+        common::written("every-change/log.jsonl and state.json");
+    }
+    let recorded: Value = serde_json::from_slice(
+        &std::fs::read(&state_path).expect("the state exists, CADARA_RECORD=1 writes it"),
+    )
+    .expect("the state is JSON");
+    let mut out = Vec::new();
+    common::differences("state", &recorded, &now, 0.0, &mut out);
+    assert!(
+        out.is_empty(),
+        "{} differences:\n{}",
+        out.len(),
+        out.join("\n")
+    );
+}

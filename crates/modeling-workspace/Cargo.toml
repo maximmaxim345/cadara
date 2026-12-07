@@ -16,9 +16,24 @@ workspace.workspace = true
 viewport = { path = "../viewport" }
 computegraph = { path = "../computegraph" }
 modeling-module.workspace = true
+model-cache.workspace = true
+assembly-module.workspace = true
 occara.workspace = true
 project.workspace = true
 iced.workspace = true
 bytemuck.workspace = true
 glam.workspace = true
+nalgebra.workspace = true
 uuid.workspace = true
+sketch-solver.workspace = true
+flate2.workspace = true
+image.workspace = true
+log.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+module.workspace = true
+serde.workspace = true
+serde_json.workspace = true

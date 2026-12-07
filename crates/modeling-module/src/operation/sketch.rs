@@ -1,4 +1,14 @@
+use crate::operation::sketch_fillet::{CornerShape, SketchFillet};
+use crate::operation::sketch_pattern::{PatternKind, SketchPattern};
+use crate::operation::sketch_polygon::{PolygonPart, SketchPolygon};
+use crate::profile::{build_profile, FragmentCurve, Profile, ProfileLoop};
+use crate::topo::name::{CurveFragmentKey, FragmentStart, RegionKey, SubshapeKind, TopoRef};
+use nalgebra::{Point3, Vector3};
+use occara::geom::{Direction, Point};
+use occara::shape::{Edge, Face, Wire};
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
+use std::f64::consts::TAU;
 use std::hash::{Hash, Hasher};
 use uuid::Uuid;
 
@@ -13,6 +23,11 @@ impl Point2D {
     pub const fn new(x: f64, y: f64) -> Self {
         Self { x, y }
     }
+
+    #[must_use]
+    pub fn distance(self, other: Self) -> f64 {
+        (self.x - other.x).hypot(self.y - other.y)
+    }
 }
 
 impl Eq for Point2D {}
@@ -24,10 +39,54 @@ impl Hash for Point2D {
     }
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub struct Sketch {
-    pub plane: Plane,
-    pub primitives: Vec<(Uuid, SketchPrimitive)>,
+/// Where a dimension's value sits relative to its measured span: along it from its middle, and across it.
+/// `along` is `None` while the value slides along its line automatically.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+pub struct DimensionPlacement {
+    pub along: Option<f64>,
+    pub across: f64,
+}
+
+impl Eq for DimensionPlacement {}
+
+impl Hash for DimensionPlacement {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.along.map(f64::to_bits).hash(state);
+        self.across.to_bits().hash(state);
+    }
+}
+
+/// What a distance between two points measures: straight, or along the sketch X or Y axis.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum DistanceAxis {
+    #[default]
+    Aligned,
+    Horizontal,
+    Vertical,
+}
+
+impl DistanceAxis {
+    /// The distance between `a` and `b` this axis measures.
+    #[must_use]
+    pub fn measure(self, a: Point2D, b: Point2D) -> f64 {
+        match self {
+            Self::Aligned => a.distance(b),
+            Self::Horizontal => (b.x - a.x).abs(),
+            Self::Vertical => (b.y - a.y).abs(),
+        }
+    }
+
+    /// The axis a value placed at `at` picks: above or below both points
+    /// measures horizontally, beside both vertically, elsewhere straight.
+    #[must_use]
+    pub fn placed(a: Point2D, b: Point2D, at: Point2D) -> Self {
+        let between = |v: f64, p: f64, q: f64| (p.min(q)..=p.max(q)).contains(&v);
+        match (between(at.x, a.x, b.x), between(at.y, a.y, b.y)) {
+            (true, false) => Self::Horizontal,
+            (false, true) => Self::Vertical,
+            _ => Self::Aligned,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -38,157 +97,1938 @@ pub enum Plane {
     XZ,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum SketchPrimitive {
-    Line(Line),
-    Circle(Circle),
-    Arc(Arc),
-}
-
+/// Where a sketch lives: a world plane, a datum step, a planar face of the
+/// model, or one of those moved along its normal.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct Line {
-    pub from: Point2D,
-    pub to: Point2D,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct Circle {
-    pub center: Point2D,
-    pub radius: f64,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct Arc {
-    pub from: Point2D,
-    pub through: Point2D,
-    pub to: Point2D,
-}
-
-impl Eq for Line {}
-impl Eq for Circle {}
-impl Eq for Arc {}
-
-impl Hash for Line {
-    fn hash<H: Hasher>(&self, state: &mut H) {
-        self.from.hash(state);
-        self.to.hash(state);
-    }
-}
-
-impl Hash for Circle {
-    fn hash<H: Hasher>(&self, state: &mut H) {
-        self.center.hash(state);
-        self.radius.to_bits().hash(state);
-    }
-}
-
-impl Hash for Arc {
-    fn hash<H: Hasher>(&self, state: &mut H) {
-        self.from.hash(state);
-        self.through.hash(state);
-        self.to.hash(state);
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum SketchChange {
-    SetPlane(Plane),
-    AddPrimitive {
-        id: Uuid,
-        primitive: SketchPrimitive,
+pub enum SketchPlane {
+    World(Plane),
+    /// `base` is never an offset itself, [`SketchPlane::with_offset`] keeps it so.
+    Offset {
+        base: Box<Self>,
+        distance: f64,
     },
-    DeletePrimitive {
-        id: Uuid,
-    },
-    EditPrimitive {
-        id: Uuid,
-        change: PrimitiveChange,
+    Datum(Uuid),
+    Face {
+        /// Boxed: a face reference dwarfs the other variants.
+        reference: Box<TopoRef>,
+        frame_hint: PlaneFrame,
     },
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum PrimitiveChange {
-    Line(LineChange),
-    Circle(CircleChange),
-    Arc(ArcChange),
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum LineChange {
-    SetFrom(Point2D),
-    SetTo(Point2D),
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub enum CircleChange {
-    SetCenter(Point2D),
-    SetRadius(f64),
-}
-
-impl Eq for CircleChange {}
-
-impl Hash for CircleChange {
-    fn hash<H: Hasher>(&self, state: &mut H) {
+impl SketchPlane {
+    /// The plane this one is offset from, else itself.
+    #[must_use]
+    pub fn base(&self) -> &Self {
         match self {
-            Self::SetCenter(p) => {
-                0u8.hash(state);
-                p.hash(state);
-            }
-            Self::SetRadius(r) => {
-                1u8.hash(state);
-                r.to_bits().hash(state);
+            Self::Offset { base, .. } => base,
+            other => other,
+        }
+    }
+
+    #[must_use]
+    pub const fn offset(&self) -> f64 {
+        match self {
+            Self::Offset { distance, .. } => *distance,
+            _ => 0.0,
+        }
+    }
+
+    /// The base of this plane moved to `distance` along its normal.
+    #[must_use]
+    pub fn with_offset(&self, distance: f64) -> Self {
+        self.base().clone().offset_by(distance)
+    }
+
+    /// `base` at this plane's offset.
+    #[must_use]
+    pub fn with_base(&self, base: &Self) -> Self {
+        base.base().clone().offset_by(self.offset())
+    }
+
+    fn offset_by(self, distance: f64) -> Self {
+        if distance == 0.0 {
+            self
+        } else {
+            Self::Offset {
+                base: Box::new(self),
+                distance,
             }
         }
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum ArcChange {
-    SetFrom(Point2D),
-    SetThrough(Point2D),
-    SetTo(Point2D),
+impl Default for SketchPlane {
+    fn default() -> Self {
+        Self::World(Plane::XY)
+    }
+}
+
+impl Eq for SketchPlane {}
+
+impl Hash for SketchPlane {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        match self {
+            Self::World(p) => {
+                0u8.hash(state);
+                p.hash(state);
+            }
+            Self::Offset { base, distance } => {
+                1u8.hash(state);
+                base.hash(state);
+                distance.to_bits().hash(state);
+            }
+            Self::Datum(id) => {
+                2u8.hash(state);
+                id.hash(state);
+            }
+            Self::Face {
+                reference,
+                frame_hint,
+            } => {
+                3u8.hash(state);
+                reference.hash(state);
+                frame_hint.hash(state);
+            }
+        }
+    }
+}
+
+/// Frame hints recorded when a face sketch plane is picked, re-projected onto
+/// the resolved face plane on every rebuild.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PlaneFrame {
+    /// Projected onto the face to give the frame origin.
+    pub origin_hint: [f64; 3],
+    /// Sketch X direction on faces facing straight up or down, repaired by projection.
+    pub x_hint: [f64; 3],
+    /// Reads the face's normal out of the material, which planes picked before it read from
+    /// the face's plane axis, into the material on some revolved, mirrored and chamfered faces.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub oriented: bool,
+}
+
+impl PlaneFrame {
+    #[must_use]
+    pub const fn new(origin_hint: [f64; 3], x_hint: [f64; 3]) -> Self {
+        Self {
+            origin_hint,
+            x_hint,
+            oriented: true,
+        }
+    }
+}
+
+impl Eq for PlaneFrame {}
+
+impl Hash for PlaneFrame {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        for v in self.origin_hint.iter().chain(&self.x_hint) {
+            v.to_bits().hash(state);
+        }
+        self.oriented.hash(state);
+    }
+}
+
+/// A resolved world-space sketch coordinate frame.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ResolvedFrame {
+    pub origin: Point3<f64>,
+    pub x_axis: Vector3<f64>,
+    pub y_axis: Vector3<f64>,
+    pub normal: Vector3<f64>,
+}
+
+impl ResolvedFrame {
+    #[must_use]
+    pub fn world(plane: Plane) -> Self {
+        let (x_axis, y_axis, normal) = match plane {
+            Plane::XY => (Vector3::x(), Vector3::y(), Vector3::z()),
+            Plane::YZ => (Vector3::y(), Vector3::z(), Vector3::x()),
+            Plane::XZ => (Vector3::x(), Vector3::z(), -Vector3::y()),
+        };
+        Self {
+            origin: Point3::origin(),
+            x_axis,
+            y_axis,
+            normal,
+        }
+    }
+
+    /// The frame moved along its normal.
+    #[must_use]
+    pub fn offset(&self, distance: f64) -> Self {
+        Self {
+            origin: self.origin + self.normal * distance,
+            ..self.clone()
+        }
+    }
+
+    /// A frame on a planar face, oriented like the standard view facing it.
+    #[must_use]
+    pub fn on_plane(origin_on_plane: Point3<f64>, normal: Vector3<f64>, hint: &PlaneFrame) -> Self {
+        let normal = normal / normal.norm().max(1e-12);
+        let origin_hint = Point3::from(hint.origin_hint);
+        let origin = origin_hint - normal * normal.dot(&(origin_hint - origin_on_plane));
+        let x_hint = Vector3::from(hint.x_hint);
+        let mut x_axis = Vector3::z().cross(&normal);
+        if x_axis.norm() < 1e-6 {
+            x_axis = x_hint - normal * normal.dot(&x_hint);
+        }
+        if x_axis.norm() < 1e-9 {
+            let seed = if normal.x.abs() < 0.9 {
+                Vector3::x()
+            } else {
+                Vector3::y()
+            };
+            x_axis = normal.cross(&seed);
+        }
+        let x_axis = x_axis / x_axis.norm().max(1e-12);
+        Self {
+            origin,
+            x_axis,
+            y_axis: normal.cross(&x_axis),
+            normal,
+        }
+    }
+
+    #[must_use]
+    pub fn lift(&self, p: Point2D) -> Point {
+        let world = self.origin + self.x_axis * p.x + self.y_axis * p.y;
+        Point::new(world.x, world.y, world.z)
+    }
+
+    #[must_use]
+    pub fn project(&self, p: Point3<f64>) -> Point2D {
+        let rel = p - self.origin;
+        Point2D::new(rel.dot(&self.x_axis), rel.dot(&self.y_axis))
+    }
+
+    /// # Panics
+    /// Panics when the frame's normal has no length, which no resolved frame has.
+    #[must_use]
+    pub fn normal_dir(&self) -> Direction {
+        Direction::new(self.normal.x, self.normal.y, self.normal.z)
+            .expect("a resolved frame's normal is a unit vector")
+    }
+}
+
+/// Id of the fixed sketch origin at (0, 0), never stored in [`Sketch::points`].
+pub const ORIGIN: Uuid = Uuid::from_u128(0xbea7_0eaf_e327_4028_bc61_bec3_40af_51f9);
+/// Id of the fixed sketch X axis through [`ORIGIN`], never stored in [`Sketch::entities`].
+pub const X_AXIS: Uuid = Uuid::from_u128(0xe669_2fba_77a2_4146_8a94_bc09_56ee_1db7);
+/// Id of the fixed sketch Y axis through [`ORIGIN`], never stored in [`Sketch::entities`].
+pub const Y_AXIS: Uuid = Uuid::from_u128(0xfe80_e8a1_8c12_4e8b_9049_0efc_0d0e_7045);
+/// Fixed points one unit along the axes, giving the axis lines their direction.
+const X_AXIS_END: Uuid = Uuid::from_u128(0x97e0_1ea3_8599_4f1a_a197_6c11_d5e4_b4cd);
+const Y_AXIS_END: Uuid = Uuid::from_u128(0x80ee_23ae_ccf9_4351_aff7_ff0c_9ca8_36b4);
+
+/// The line [`X_AXIS`] or [`Y_AXIS`] stands for, `None` for other ids.
+#[must_use]
+pub const fn axis_line(id: Uuid) -> Option<SketchEntity> {
+    let end = match id {
+        X_AXIS => X_AXIS_END,
+        Y_AXIS => Y_AXIS_END,
+        _ => return None,
+    };
+    Some(SketchEntity::Line { start: ORIGIN, end })
+}
+
+/// The fixed points of the sketch axes besides [`ORIGIN`], with their positions.
+#[must_use]
+pub const fn axis_ends() -> [(Uuid, Point2D); 2] {
+    [
+        (X_AXIS_END, Point2D::new(1.0, 0.0)),
+        (Y_AXIS_END, Point2D::new(0.0, 1.0)),
+    ]
+}
+
+/// A parametric sketch with solved coordinates, which the walk solves again only for projected edges and expressions.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Sketch {
+    pub plane: SketchPlane,
+    pub points: Vec<(Uuid, SketchPoint)>,
+    pub entities: Vec<(Uuid, SketchEntity)>,
+    pub constraints: Vec<(Uuid, SketchConstraint)>,
+    /// Entities excluded from profile regions. They still constrain and snap.
+    pub construction: Vec<Uuid>,
+    /// Constraints inference added, with what snapped. A drag pulling clearly away from one breaks it.
+    pub automatic: Vec<(Uuid, Uuid)>,
+    /// Where users placed dimension values, by constraint id. Missing ones place automatically.
+    pub dimension_labels: Vec<(Uuid, DimensionPlacement)>,
+    /// Dimensions that only show their measured value and never constrain.
+    pub driven: Vec<Uuid>,
+    /// Patterns, whose copies [`Sketch::points`] and [`Sketch::entities`] hold as well.
+    pub patterns: Vec<(Uuid, SketchPattern)>,
+    /// Regular polygons, whose sides, corners and circles [`Sketch::points`] and [`Sketch::entities`] hold as well.
+    #[serde(
+        default,
+        deserialize_with = "crate::operation::sketch_polygon::valid_polygons"
+    )]
+    pub polygons: Vec<(Uuid, SketchPolygon)>,
+    /// Fillets and chamfers, whose geometry and constraints the other fields hold.
+    #[serde(default)]
+    pub fillets: Vec<(Uuid, SketchFillet)>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct SketchPoint {
+    pub pos: Point2D,
+    /// Anchored points are excluded from solving.
+    pub fixed: bool,
+}
+
+impl Eq for SketchPoint {}
+
+impl Hash for SketchPoint {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.pos.hash(state);
+        self.fixed.hash(state);
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum SketchEntity {
+    /// References two point ids.
+    Line {
+        start: Uuid,
+        end: Uuid,
+    },
+    Circle {
+        center: Uuid,
+        radius: f64,
+    },
+    /// Counterclockwise from start to end around center, with the radius of `start`.
+    Arc {
+        center: Uuid,
+        start: Uuid,
+        end: Uuid,
+    },
+    /// A model edge or vertex projected into the sketch plane. Resolved on
+    /// every rebuild: an edge into a fixed line, circle or arc on
+    /// [`projected_point_ids`], a vertex into the fixed point of the first id.
+    Projected {
+        /// Boxed: a reference dwarfs the other variants.
+        reference: Box<TopoRef>,
+    },
+}
+
+impl Eq for SketchEntity {}
+
+impl Hash for SketchEntity {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        match self {
+            Self::Line { start, end } => {
+                0u8.hash(state);
+                start.hash(state);
+                end.hash(state);
+            }
+            Self::Circle { center, radius } => {
+                1u8.hash(state);
+                center.hash(state);
+                radius.to_bits().hash(state);
+            }
+            Self::Arc { center, start, end } => {
+                2u8.hash(state);
+                center.hash(state);
+                start.hash(state);
+                end.hash(state);
+            }
+            Self::Projected { reference } => {
+                3u8.hash(state);
+                reference.hash(state);
+            }
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum SketchConstraint {
+    /// Two points.
+    Coincident {
+        a: Uuid,
+        b: Uuid,
+    },
+    Horizontal {
+        line: Uuid,
+    },
+    Vertical {
+        line: Uuid,
+    },
+    /// Two points.
+    Distance {
+        a: Uuid,
+        b: Uuid,
+        value: f64,
+        axis: DistanceAxis,
+    },
+    /// A point and a line, measured to the infinite line.
+    PointLineDistance {
+        point: Uuid,
+        line: Uuid,
+        value: f64,
+    },
+    /// Circle or arc.
+    Radius {
+        entity: Uuid,
+        value: f64,
+    },
+    /// Two lines.
+    Parallel {
+        a: Uuid,
+        b: Uuid,
+    },
+    /// Two lines.
+    Perpendicular {
+        a: Uuid,
+        b: Uuid,
+    },
+    /// Two lines, the signed angle from the direction of `a` to that of `b`.
+    Angle {
+        a: Uuid,
+        b: Uuid,
+        radians: f64,
+        /// Measures to `b` running from its end to its start, so `radians` is the corner the lines show.
+        reversed: bool,
+    },
+    /// Two lines.
+    EqualLength {
+        a: Uuid,
+        b: Uuid,
+    },
+    /// Line+circle/arc or two circles/arcs.
+    Tangent {
+        a: Uuid,
+        b: Uuid,
+        /// Two circles or arcs touch from inside, always false with a line.
+        internal: bool,
+    },
+    PointOnEntity {
+        point: Uuid,
+        entity: Uuid,
+    },
+    /// Two points mirrored across a line axis.
+    Symmetric {
+        a: Uuid,
+        b: Uuid,
+        axis: Uuid,
+    },
+    Midpoint {
+        point: Uuid,
+        line: Uuid,
+    },
+    /// `point` halfway between points `a` and `b`.
+    MidpointBetween {
+        point: Uuid,
+        a: Uuid,
+        b: Uuid,
+    },
+    /// Two circles or arcs.
+    EqualRadius {
+        a: Uuid,
+        b: Uuid,
+    },
+    /// Two circles or arcs sharing their center.
+    Concentric {
+        a: Uuid,
+        b: Uuid,
+    },
+    /// Two points at the same height.
+    HorizontalPoints {
+        a: Uuid,
+        b: Uuid,
+    },
+    /// Two points one above the other.
+    VerticalPoints {
+        a: Uuid,
+        b: Uuid,
+    },
+    /// The distance between the points of `a` equals the one between the points of `b`.
+    EqualDistance {
+        a: [Uuid; 2],
+        b: [Uuid; 2],
+    },
+}
+
+impl Eq for SketchConstraint {}
+
+impl Hash for SketchConstraint {
+    #[allow(clippy::too_many_lines, reason = "one arm per constraint kind")]
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        match self {
+            Self::Coincident { a, b } => {
+                0u8.hash(state);
+                a.hash(state);
+                b.hash(state);
+            }
+            Self::Horizontal { line } => {
+                1u8.hash(state);
+                line.hash(state);
+            }
+            Self::Vertical { line } => {
+                2u8.hash(state);
+                line.hash(state);
+            }
+            Self::Distance { a, b, value, axis } => {
+                3u8.hash(state);
+                a.hash(state);
+                b.hash(state);
+                value.to_bits().hash(state);
+                axis.hash(state);
+            }
+            Self::Radius { entity, value } => {
+                4u8.hash(state);
+                entity.hash(state);
+                value.to_bits().hash(state);
+            }
+            Self::Parallel { a, b } => {
+                5u8.hash(state);
+                a.hash(state);
+                b.hash(state);
+            }
+            Self::Perpendicular { a, b } => {
+                6u8.hash(state);
+                a.hash(state);
+                b.hash(state);
+            }
+            Self::Angle {
+                a,
+                b,
+                radians,
+                reversed,
+            } => {
+                7u8.hash(state);
+                a.hash(state);
+                b.hash(state);
+                radians.to_bits().hash(state);
+                reversed.hash(state);
+            }
+            Self::EqualLength { a, b } => {
+                8u8.hash(state);
+                a.hash(state);
+                b.hash(state);
+            }
+            Self::Tangent { a, b, internal } => {
+                9u8.hash(state);
+                a.hash(state);
+                b.hash(state);
+                internal.hash(state);
+            }
+            Self::PointOnEntity { point, entity } => {
+                10u8.hash(state);
+                point.hash(state);
+                entity.hash(state);
+            }
+            Self::Symmetric { a, b, axis } => {
+                11u8.hash(state);
+                a.hash(state);
+                b.hash(state);
+                axis.hash(state);
+            }
+            Self::Midpoint { point, line } => {
+                12u8.hash(state);
+                point.hash(state);
+                line.hash(state);
+            }
+            Self::EqualRadius { a, b } => {
+                13u8.hash(state);
+                a.hash(state);
+                b.hash(state);
+            }
+            Self::PointLineDistance { point, line, value } => {
+                14u8.hash(state);
+                point.hash(state);
+                line.hash(state);
+                value.to_bits().hash(state);
+            }
+            Self::Concentric { a, b } => {
+                15u8.hash(state);
+                a.hash(state);
+                b.hash(state);
+            }
+            Self::HorizontalPoints { a, b } => {
+                16u8.hash(state);
+                a.hash(state);
+                b.hash(state);
+            }
+            Self::VerticalPoints { a, b } => {
+                17u8.hash(state);
+                a.hash(state);
+                b.hash(state);
+            }
+            Self::MidpointBetween { point, a, b } => {
+                18u8.hash(state);
+                point.hash(state);
+                a.hash(state);
+                b.hash(state);
+            }
+            Self::EqualDistance { a, b } => {
+                19u8.hash(state);
+                a.hash(state);
+                b.hash(state);
+            }
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum SketchChange {
+    SetPlane(SketchPlane),
+    AddPoint {
+        id: Uuid,
+        point: SketchPoint,
+    },
+    MovePoint {
+        id: Uuid,
+        pos: Point2D,
+    },
+    SetPointFixed {
+        id: Uuid,
+        fixed: bool,
+    },
+    /// Also deletes entities referencing the point and constraints referencing
+    /// those entities or the point (cascade, in list order).
+    DeletePoint {
+        id: Uuid,
+    },
+    AddEntity {
+        id: Uuid,
+        entity: SketchEntity,
+    },
+    /// Also deletes constraints referencing the entity.
+    DeleteEntity {
+        id: Uuid,
+    },
+    /// Replaces the definition of entity `id`, keeping its id and constraints.
+    SetEntity {
+        id: Uuid,
+        entity: SketchEntity,
+    },
+    SetCircleRadius {
+        id: Uuid,
+        radius: f64,
+    },
+    AddConstraint {
+        id: Uuid,
+        constraint: SketchConstraint,
+    },
+    DeleteConstraint {
+        id: Uuid,
+    },
+    /// Updates the value of Distance/Radius/Angle constraints, ignored for others.
+    SetConstraintValue {
+        id: Uuid,
+        value: f64,
+    },
+    SetConstruction {
+        id: Uuid,
+        construction: bool,
+    },
+    SetDriven {
+        id: Uuid,
+        driven: bool,
+    },
+    /// Marks constraint `id` automatic with its reference that snapped, `None` makes it a user one.
+    SetAutomatic {
+        id: Uuid,
+        snapped: Option<Uuid>,
+    },
+    /// Puts the value of dimension `id` at `at`.
+    PlaceDimension {
+        id: Uuid,
+        at: DimensionPlacement,
+    },
+    /// Makes distance `id` measure along `axis`, at the value its geometry has along it.
+    /// An expression bound to the dimension still sets its value afterwards.
+    SetDistanceAxis {
+        id: Uuid,
+        axis: DistanceAxis,
+    },
+    /// Adds pattern `id` or replaces it.
+    SetPattern {
+        id: Uuid,
+        pattern: SketchPattern,
+    },
+    /// Also deletes the pattern's copies, never its sources.
+    DeletePattern {
+        id: Uuid,
+    },
+    /// Adds polygon `id` or replaces it. A new one needs its corner 0 and own center added first.
+    SetPolygon {
+        id: Uuid,
+        polygon: SketchPolygon,
+    },
+    /// Also deletes everything the polygon owns.
+    DeletePolygon {
+        id: Uuid,
+    },
+    /// Drops the polygon, keeping its geometry as plain geometry.
+    BreakPolygon {
+        id: Uuid,
+    },
+    /// Records fillet `id` over the geometry and constraints the changes before it added.
+    SetFillet {
+        id: Uuid,
+        fillet: SketchFillet,
+    },
+    /// Puts the fillet's corners back, deleting its curves, points and constraints.
+    DeleteFillet {
+        id: Uuid,
+    },
+    /// Drops the fillet, keeping its geometry and constraints as plain ones.
+    ReleaseFillet {
+        id: Uuid,
+    },
+}
+
+impl Eq for SketchChange {}
+
+impl Hash for SketchChange {
+    #[allow(clippy::too_many_lines, reason = "one arm per change kind")]
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        match self {
+            Self::SetPlane(p) => {
+                0u8.hash(state);
+                p.hash(state);
+            }
+            Self::AddPoint { id, point } => {
+                1u8.hash(state);
+                id.hash(state);
+                point.hash(state);
+            }
+            Self::MovePoint { id, pos } => {
+                2u8.hash(state);
+                id.hash(state);
+                pos.hash(state);
+            }
+            Self::SetPointFixed { id, fixed } => {
+                3u8.hash(state);
+                id.hash(state);
+                fixed.hash(state);
+            }
+            Self::DeletePoint { id } => {
+                4u8.hash(state);
+                id.hash(state);
+            }
+            Self::AddEntity { id, entity } => {
+                5u8.hash(state);
+                id.hash(state);
+                entity.hash(state);
+            }
+            Self::DeleteEntity { id } => {
+                6u8.hash(state);
+                id.hash(state);
+            }
+            Self::SetCircleRadius { id, radius } => {
+                7u8.hash(state);
+                id.hash(state);
+                radius.to_bits().hash(state);
+            }
+            Self::AddConstraint { id, constraint } => {
+                8u8.hash(state);
+                id.hash(state);
+                constraint.hash(state);
+            }
+            Self::DeleteConstraint { id } => {
+                9u8.hash(state);
+                id.hash(state);
+            }
+            Self::SetConstraintValue { id, value } => {
+                10u8.hash(state);
+                id.hash(state);
+                value.to_bits().hash(state);
+            }
+            Self::SetConstruction { id, construction } => {
+                11u8.hash(state);
+                id.hash(state);
+                construction.hash(state);
+            }
+            Self::PlaceDimension { id, at } => {
+                12u8.hash(state);
+                id.hash(state);
+                at.hash(state);
+            }
+            Self::SetPattern { id, pattern } => {
+                13u8.hash(state);
+                id.hash(state);
+                pattern.hash(state);
+            }
+            Self::DeletePattern { id } => {
+                14u8.hash(state);
+                id.hash(state);
+            }
+            Self::SetEntity { id, entity } => {
+                15u8.hash(state);
+                id.hash(state);
+                entity.hash(state);
+            }
+            Self::SetDriven { id, driven } => {
+                16u8.hash(state);
+                id.hash(state);
+                driven.hash(state);
+            }
+            Self::SetAutomatic { id, snapped } => {
+                17u8.hash(state);
+                id.hash(state);
+                snapped.hash(state);
+            }
+            Self::SetDistanceAxis { id, axis } => {
+                18u8.hash(state);
+                id.hash(state);
+                axis.hash(state);
+            }
+            Self::SetPolygon { id, polygon } => {
+                19u8.hash(state);
+                id.hash(state);
+                polygon.hash(state);
+            }
+            Self::DeletePolygon { id } => {
+                20u8.hash(state);
+                id.hash(state);
+            }
+            Self::BreakPolygon { id } => {
+                21u8.hash(state);
+                id.hash(state);
+            }
+            Self::SetFillet { id, fillet } => {
+                22u8.hash(state);
+                id.hash(state);
+                fillet.hash(state);
+            }
+            Self::DeleteFillet { id } => {
+                23u8.hash(state);
+                id.hash(state);
+            }
+            Self::ReleaseFillet { id } => {
+                24u8.hash(state);
+                id.hash(state);
+            }
+        }
+    }
+}
+
+/// A shape of a sketch that owns geometry and has a dialog to edit it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OwnedShape {
+    Polygon(Uuid),
+    Fillet(Uuid),
+    /// A pattern or an offset.
+    Pattern(Uuid),
+}
+
+impl Sketch {
+    /// The shape whose dialog edits point or curve `id`: its polygon, else its fillet or chamfer (also by its sharp), else its pattern ([`Self::pattern_owning`]).
+    #[must_use]
+    pub fn shape_owning(&self, id: Uuid) -> Option<OwnedShape> {
+        self.polygon_of(id)
+            .map(|(polygon, _)| OwnedShape::Polygon(polygon))
+            .or_else(|| {
+                self.fillet_owning(id)
+                    .or_else(|| self.sharp_fillet(id))
+                    .map(OwnedShape::Fillet)
+            })
+            .or_else(|| self.pattern_owning(id).map(OwnedShape::Pattern))
+    }
+
+    /// Position of a stored point, of [`ORIGIN`], or of a fixed axis point.
+    #[must_use]
+    pub fn point_position(&self, id: Uuid) -> Option<Point2D> {
+        if id == ORIGIN {
+            return Some(Point2D::default());
+        }
+        if let Some((_, pos)) = axis_ends().into_iter().find(|(i, _)| *i == id) {
+            return Some(pos);
+        }
+        self.points
+            .iter()
+            .find(|(i, _)| *i == id)
+            .map(|(_, p)| p.pos)
+    }
+
+    /// A stored entity or the line of a sketch axis.
+    #[must_use]
+    pub fn entity(&self, id: Uuid) -> Option<SketchEntity> {
+        axis_line(id).or_else(|| {
+            self.entities
+                .iter()
+                .find(|(i, _)| *i == id)
+                .map(|(_, e)| e.clone())
+        })
+    }
+
+    /// Whether `id` is a projected edge or vertex, which the walk resolves onto fixed points.
+    #[must_use]
+    pub fn is_projected(&self, id: Uuid) -> bool {
+        let fixed = |p: &Uuid| self.points.iter().any(|(i, sp)| i == p && sp.fixed);
+        self.entities
+            .iter()
+            .find(|(i, _)| *i == id)
+            .is_some_and(|(_, entity)| match entity {
+                SketchEntity::Projected { .. } => true,
+                drawn => drawn.points().iter().all(fixed),
+            })
+    }
+
+    #[must_use]
+    pub fn is_driven(&self, id: Uuid) -> bool {
+        self.driven.contains(&id)
+    }
+
+    #[must_use]
+    pub fn is_automatic(&self, id: Uuid) -> bool {
+        self.automatic.iter().any(|(i, _)| *i == id)
+    }
+
+    /// The reference of the automatic constraint `id` that snapped onto the others.
+    #[must_use]
+    pub fn snapped(&self, id: Uuid) -> Option<Uuid> {
+        self.automatic
+            .iter()
+            .find(|(i, _)| *i == id)
+            .map(|(_, snapped)| *snapped)
+    }
+
+    /// Where the user put the value of dimension `id`.
+    #[must_use]
+    pub fn dimension_label(&self, id: Uuid) -> Option<DimensionPlacement> {
+        self.dimension_labels
+            .iter()
+            .find(|(i, _)| *i == id)
+            .map(|(_, at)| *at)
+    }
+
+    /// Whether the sketch has a constraint of the same kind on the same geometry.
+    #[must_use]
+    pub fn has_equivalent(&self, candidate: &SketchConstraint) -> bool {
+        self.equivalent(candidate).is_some()
+    }
+
+    /// The constraint of the same kind on the same geometry as `candidate`.
+    #[must_use]
+    pub fn equivalent(&self, candidate: &SketchConstraint) -> Option<Uuid> {
+        use SketchConstraint as C;
+        let pair = |a1: &Uuid, b1: &Uuid, a2: &Uuid, b2: &Uuid| {
+            (a1 == a2 && b1 == b2) || (a1 == b2 && b1 == a2)
+        };
+        let found = self.constraints.iter().find(|(_, e)| match (e, candidate) {
+            (C::Coincident { a, b }, C::Coincident { a: a2, b: b2 })
+            | (C::Parallel { a, b }, C::Parallel { a: a2, b: b2 })
+            | (C::Perpendicular { a, b }, C::Perpendicular { a: a2, b: b2 })
+            | (C::Angle { a, b, .. }, C::Angle { a: a2, b: b2, .. })
+            | (C::EqualLength { a, b }, C::EqualLength { a: a2, b: b2 })
+            | (C::EqualRadius { a, b }, C::EqualRadius { a: a2, b: b2 })
+            | (C::Concentric { a, b }, C::Concentric { a: a2, b: b2 })
+            | (C::HorizontalPoints { a, b }, C::HorizontalPoints { a: a2, b: b2 })
+            | (C::VerticalPoints { a, b }, C::VerticalPoints { a: a2, b: b2 })
+            | (C::Tangent { a, b, .. }, C::Tangent { a: a2, b: b2, .. }) => pair(a, b, a2, b2),
+            (
+                C::Distance { a, b, axis, .. },
+                C::Distance {
+                    a: a2,
+                    b: b2,
+                    axis: axis2,
+                    ..
+                },
+            ) => axis == axis2 && pair(a, b, a2, b2),
+            (C::Horizontal { line }, C::Horizontal { line: l2 })
+            | (C::Vertical { line }, C::Vertical { line: l2 }) => line == l2,
+            (C::Radius { entity, .. }, C::Radius { entity: e2, .. }) => entity == e2,
+            (
+                C::PointOnEntity { point, entity },
+                C::PointOnEntity {
+                    point: p2,
+                    entity: e2,
+                },
+            ) => point == p2 && entity == e2,
+            (
+                C::Midpoint { point, line },
+                C::Midpoint {
+                    point: p2,
+                    line: l2,
+                },
+            )
+            | (
+                C::PointLineDistance { point, line, .. },
+                C::PointLineDistance {
+                    point: p2,
+                    line: l2,
+                    ..
+                },
+            ) => point == p2 && line == l2,
+            (
+                C::Symmetric { a, b, axis },
+                C::Symmetric {
+                    a: a2,
+                    b: b2,
+                    axis: axis2,
+                },
+            ) => axis == axis2 && pair(a, b, a2, b2),
+            (
+                C::MidpointBetween { point, a, b },
+                C::MidpointBetween {
+                    point: p2,
+                    a: a2,
+                    b: b2,
+                },
+            ) => point == p2 && pair(a, b, a2, b2),
+            (C::EqualDistance { a, b }, C::EqualDistance { a: a2, b: b2 }) => {
+                let same = |p: &[Uuid; 2], q: &[Uuid; 2]| pair(&p[0], &p[1], &q[0], &q[1]);
+                (same(a, a2) && same(b, b2)) || (same(a, b2) && same(b, a2))
+            }
+            _ => false,
+        });
+        found.map(|(id, _)| *id)
+    }
+
+    /// Sets dimension `id` to the value it shows, a diameter for circles and degrees for angles.
+    pub fn set_dimension(&mut self, id: Uuid, shown: f64) {
+        let entities = &self.entities;
+        let circle = |entity: &Uuid| {
+            entities
+                .iter()
+                .any(|(i, e)| i == entity && matches!(e, SketchEntity::Circle { .. }))
+        };
+        let Some((_, constraint)) = self.constraints.iter_mut().find(|(i, _)| *i == id) else {
+            return;
+        };
+        match constraint {
+            SketchConstraint::Distance { value, .. }
+            | SketchConstraint::PointLineDistance { value, .. } => *value = shown,
+            SketchConstraint::Radius { entity, value } => {
+                *value = if circle(entity) { shown / 2.0 } else { shown };
+            }
+            SketchConstraint::Angle { radians, .. } => {
+                *radians = radians.signum() * shown.to_radians();
+            }
+            _ => {}
+        }
+    }
+
+    #[must_use]
+    pub fn has_projections(&self) -> bool {
+        self.entities
+            .iter()
+            .any(|(_, e)| matches!(e, SketchEntity::Projected { .. }))
+    }
+
+    /// This sketch with its projected edges replaced by the fixed geometry
+    /// they resolved to in `walked`, the same sketch as the model walk built it.
+    #[must_use]
+    pub fn with_projections(&self, walked: &Self) -> Self {
+        let mut out = self.clone();
+        for (id, entity) in &mut out.entities {
+            if !matches!(entity, SketchEntity::Projected { .. }) {
+                continue;
+            }
+            let Some((_, resolved)) = walked.entities.iter().find(|(i, _)| i == id) else {
+                continue;
+            };
+            let points = projected_point_ids(*id);
+            out.points.extend(
+                walked
+                    .points
+                    .iter()
+                    .filter(|(p, _)| points.contains(p))
+                    .copied(),
+            );
+            *entity = resolved.clone();
+        }
+        out.place_polygons();
+        let patterns: Vec<Uuid> = out.patterns.iter().map(|(id, _)| *id).collect();
+        out.place_copies(&patterns);
+        out
+    }
+
+    /// Whether `change` edits polygon geometry that only follows its polygon.
+    fn polygon_edit_ignored(&self, change: &SketchChange) -> bool {
+        if self.polygons.is_empty() {
+            return false;
+        }
+        match change {
+            SketchChange::DeletePoint { id }
+            | SketchChange::DeleteEntity { id }
+            | SketchChange::SetEntity { id, .. }
+            | SketchChange::SetPointFixed { id, .. } => self.polygon_of(*id).is_some(),
+            SketchChange::MovePoint { id, .. } => matches!(
+                self.polygon_of(*id),
+                Some((_, PolygonPart::Corner(k))) if k > 0
+            ),
+            SketchChange::SetConstruction { id, .. } => {
+                matches!(self.polygon_of(*id), Some((_, PolygonPart::Circle)))
+            }
+            _ => false,
+        }
+    }
+}
+
+/// Ids of the start, end and center point a projected edge resolves to.
+#[must_use]
+pub const fn projected_point_ids(entity: Uuid) -> [Uuid; 3] {
+    const SALTS: [u128; 3] = [
+        0x9e37_79b9_7f4a_7c15_f39c_c060_5ced_c834,
+        0x2545_f491_4f6c_dd1d_8a5c_d9d0_46b9_7bc3,
+        0x6a09_e667_f3bc_c908_b2fb_1366_ea95_7d3e,
+    ];
+    let id = entity.as_u128();
+    [
+        Uuid::from_u128(id ^ SALTS[0]),
+        Uuid::from_u128(id ^ SALTS[1]),
+        Uuid::from_u128(id ^ SALTS[2]),
+    ]
+}
+
+impl SketchEntity {
+    /// Point ids the entity references.
+    #[must_use]
+    pub fn points(&self) -> Vec<Uuid> {
+        match self {
+            Self::Line { start, end } => vec![*start, *end],
+            Self::Circle { center, .. } => vec![*center],
+            Self::Arc { center, start, end } => vec![*center, *start, *end],
+            Self::Projected { .. } => vec![],
+        }
+    }
+
+    /// The fixed point a projected vertex with id `id` resolves to, `None` for other entities.
+    #[must_use]
+    pub fn projected_vertex(&self, id: Uuid) -> Option<Uuid> {
+        match self {
+            Self::Projected { reference } if reference.name.kind == SubshapeKind::Vertex => {
+                Some(projected_point_ids(id)[0])
+            }
+            _ => None,
+        }
+    }
+}
+
+impl SketchConstraint {
+    /// This dimension holding the value its geometry has in `sketch`, `None` for other constraints.
+    #[must_use]
+    pub fn measured(&self, sketch: &Sketch) -> Option<Self> {
+        let pos = |id: Uuid| sketch.point_position(id);
+        let line = |id: Uuid| match sketch.entity(id)? {
+            SketchEntity::Line { start, end } => Some((pos(start)?, pos(end)?)),
+            _ => None,
+        };
+        let mut measured = self.clone();
+        match &mut measured {
+            Self::Distance { a, b, value, axis } => *value = axis.measure(pos(*a)?, pos(*b)?),
+            Self::PointLineDistance {
+                point,
+                line: l,
+                value,
+            } => {
+                let (p, (a, b)) = (pos(*point)?, line(*l)?);
+                let (dx, dy) = (b.x - a.x, b.y - a.y);
+                let length = dx.hypot(dy);
+                if length <= 1e-12 {
+                    return None;
+                }
+                *value = dx.mul_add(p.y - a.y, -(dy * (p.x - a.x))).abs() / length;
+            }
+            Self::Radius { entity, value } => {
+                *value = match sketch.entity(*entity)? {
+                    SketchEntity::Circle { radius, .. } => radius,
+                    SketchEntity::Arc { center, start, .. } => pos(center)?.distance(pos(start)?),
+                    SketchEntity::Line { .. } | SketchEntity::Projected { .. } => return None,
+                };
+            }
+            Self::Angle {
+                a,
+                b,
+                radians,
+                reversed,
+            } => {
+                let ((a0, a1), (b0, b1)) = (line(*a)?, line(*b)?);
+                let (b0, b1) = if *reversed { (b1, b0) } else { (b0, b1) };
+                let (da, db) = ((a1.x - a0.x, a1.y - a0.y), (b1.x - b0.x, b1.y - b0.y));
+                let cross = da.0.mul_add(db.1, -(da.1 * db.0));
+                let dot = da.0.mul_add(db.0, da.1 * db.1);
+                *radians = cross.atan2(dot);
+            }
+            _ => return None,
+        }
+        Some(measured)
+    }
+
+    /// All point and entity ids the constraint references.
+    #[must_use]
+    pub fn refs(&self) -> Vec<Uuid> {
+        match self {
+            Self::Coincident { a, b }
+            | Self::Distance { a, b, .. }
+            | Self::Parallel { a, b }
+            | Self::Perpendicular { a, b }
+            | Self::Angle { a, b, .. }
+            | Self::EqualLength { a, b }
+            | Self::Tangent { a, b, .. }
+            | Self::EqualRadius { a, b }
+            | Self::Concentric { a, b }
+            | Self::HorizontalPoints { a, b }
+            | Self::VerticalPoints { a, b } => vec![*a, *b],
+            Self::Horizontal { line } | Self::Vertical { line } => vec![*line],
+            Self::Radius { entity, .. } => vec![*entity],
+            Self::PointOnEntity { point, entity } => vec![*point, *entity],
+            Self::Symmetric { a, b, axis } => vec![*a, *b, *axis],
+            Self::MidpointBetween { point, a, b } => vec![*point, *a, *b],
+            Self::Midpoint { point, line } | Self::PointLineDistance { point, line, .. } => {
+                vec![*point, *line]
+            }
+            Self::EqualDistance { a, b } => vec![a[0], a[1], b[0], b[1]],
+        }
+    }
+
+    /// This constraint with reference `from` replaced by `to`.
+    #[must_use]
+    pub fn with_ref(&self, from: Uuid, to: Uuid) -> Self {
+        let mut replaced = self.clone();
+        let refs = match &mut replaced {
+            Self::Coincident { a, b }
+            | Self::Distance { a, b, .. }
+            | Self::Parallel { a, b }
+            | Self::Perpendicular { a, b }
+            | Self::Angle { a, b, .. }
+            | Self::EqualLength { a, b }
+            | Self::Tangent { a, b, .. }
+            | Self::EqualRadius { a, b }
+            | Self::Concentric { a, b }
+            | Self::HorizontalPoints { a, b }
+            | Self::VerticalPoints { a, b } => vec![a, b],
+            Self::Horizontal { line } | Self::Vertical { line } => vec![line],
+            Self::Radius { entity, .. } => vec![entity],
+            Self::PointOnEntity { point, entity } => vec![point, entity],
+            Self::Symmetric { a, b, axis } => vec![a, b, axis],
+            Self::MidpointBetween { point, a, b } => vec![point, a, b],
+            Self::Midpoint { point, line } | Self::PointLineDistance { point, line, .. } => {
+                vec![point, line]
+            }
+            Self::EqualDistance {
+                a: [a0, a1],
+                b: [b0, b1],
+            } => vec![a0, a1, b0, b1],
+        };
+        for id in refs.into_iter().filter(|id| **id == from) {
+            *id = to;
+        }
+        replaced
+    }
 }
 
 impl crate::operation::Operation for Sketch {
     type Change = SketchChange;
 
+    #[allow(clippy::too_many_lines, reason = "one arm per change kind")]
     fn apply_change(&mut self, change: SketchChange) {
+        // Copies follow their pattern and are never edited on their own.
+        if let SketchChange::DeletePoint { id }
+        | SketchChange::DeleteEntity { id }
+        | SketchChange::SetEntity { id, .. }
+        | SketchChange::SetPointFixed { id, .. }
+        | SketchChange::SetConstruction { id, .. }
+        | SketchChange::MovePoint { id, .. }
+        | SketchChange::SetCircleRadius { id, .. } = &change
+        {
+            if !self.patterns.is_empty() && self.pattern_copy(*id).is_some() {
+                return;
+            }
+        }
+        if self.polygon_edit_ignored(&change) {
+            return;
+        }
+        let structural = matches!(
+            change,
+            SketchChange::DeletePoint { .. }
+                | SketchChange::AddEntity { .. }
+                | SketchChange::DeleteEntity { .. }
+                | SketchChange::SetEntity { .. }
+                | SketchChange::SetConstruction { .. }
+                | SketchChange::SetPattern { .. }
+                | SketchChange::DeletePattern { .. }
+                | SketchChange::SetPolygon { .. }
+                | SketchChange::DeletePolygon { .. }
+                | SketchChange::BreakPolygon { .. }
+        );
+        let copies: HashSet<Uuid> = if structural {
+            self.pattern_copies()
+                .into_iter()
+                .map(|(id, _)| id)
+                .collect()
+        } else {
+            HashSet::new()
+        };
+        let trimmed = structural
+            || matches!(
+                change,
+                SketchChange::DeleteConstraint { .. } | SketchChange::SetFillet { .. }
+            );
+        let moved = match &change {
+            SketchChange::MovePoint { id, .. } | SketchChange::SetCircleRadius { id, .. } => {
+                Some(*id)
+            }
+            _ => None,
+        };
         match change {
             SketchChange::SetPlane(p) => self.plane = p,
-            SketchChange::AddPrimitive { id, primitive } => {
-                if self.primitives.iter().any(|(i, _)| *i == id) {
-                    return;
+            SketchChange::AddPoint { id, point } => {
+                if self.points.iter().all(|(i, _)| *i != id) {
+                    self.points.push((id, point));
                 }
-                self.primitives.push((id, primitive));
             }
-            SketchChange::DeletePrimitive { id } => {
-                self.primitives.retain(|(i, _)| *i != id);
+            SketchChange::MovePoint { id, pos } => {
+                if let Some((_, p)) = self.points.iter_mut().find(|(i, _)| *i == id) {
+                    p.pos = pos;
+                }
             }
-            SketchChange::EditPrimitive { id, change } => {
-                let Some(slot) = self.primitives.iter_mut().find(|(i, _)| *i == id) else {
-                    return;
-                };
-                apply_primitive_change(&mut slot.1, change);
+            SketchChange::SetPointFixed { id, fixed } => {
+                if let Some((_, p)) = self.points.iter_mut().find(|(i, _)| *i == id) {
+                    p.fixed = fixed;
+                }
             }
+            SketchChange::DeletePoint { id } => {
+                let dead_entities: Vec<Uuid> = self
+                    .entities
+                    .iter()
+                    .filter(|(i, e)| e.points().contains(&id) || e.projected_vertex(*i) == Some(id))
+                    .map(|(i, _)| *i)
+                    .collect();
+                self.constraints.retain(|(_, c)| {
+                    let refs = c.refs();
+                    !refs.contains(&id) && !refs.iter().any(|r| dead_entities.contains(r))
+                });
+                self.entities.retain(|(i, _)| !dead_entities.contains(i));
+                self.points.retain(|(i, _)| *i != id);
+            }
+            SketchChange::AddEntity { id, entity } => {
+                if self.entities.iter().all(|(i, _)| *i != id) {
+                    self.entities.push((id, entity));
+                }
+            }
+            SketchChange::SetEntity { id, entity } => {
+                if let Some((_, stored)) = self.entities.iter_mut().find(|(i, _)| *i == id) {
+                    let to_arc = matches!(
+                        (&*stored, &entity),
+                        (SketchEntity::Circle { .. }, SketchEntity::Arc { .. })
+                    );
+                    *stored = entity;
+                    if to_arc {
+                        self.offset_circle_to_arc(id);
+                    }
+                }
+            }
+            SketchChange::DeleteEntity { id } => {
+                let mut dead = vec![id];
+                if matches!(
+                    self.entities.iter().find(|(i, _)| *i == id),
+                    Some((_, SketchEntity::Projected { .. }))
+                ) {
+                    dead.extend(projected_point_ids(id));
+                }
+                self.constraints
+                    .retain(|(_, c)| !c.refs().iter().any(|r| dead.contains(r)));
+                self.entities.retain(|(i, _)| *i != id);
+            }
+            SketchChange::SetCircleRadius { id, radius } => {
+                if let Some((_, SketchEntity::Circle { radius: r, .. })) =
+                    self.entities.iter_mut().find(|(i, _)| *i == id)
+                {
+                    *r = radius;
+                }
+            }
+            SketchChange::AddConstraint { id, constraint } => {
+                if self.constraints.iter().all(|(i, _)| *i != id) {
+                    self.constraints.push((id, constraint));
+                }
+            }
+            SketchChange::DeleteConstraint { id } => {
+                self.constraints.retain(|(i, _)| *i != id);
+            }
+            SketchChange::SetConstraintValue { id, value } => {
+                if let Some((
+                    _,
+                    SketchConstraint::Distance { value: v, .. }
+                    | SketchConstraint::PointLineDistance { value: v, .. }
+                    | SketchConstraint::Radius { value: v, .. }
+                    | SketchConstraint::Angle { radians: v, .. },
+                )) = self.constraints.iter_mut().find(|(i, _)| *i == id)
+                {
+                    *v = value;
+                }
+            }
+            SketchChange::SetConstruction { id, construction } => {
+                self.construction.retain(|i| *i != id);
+                if construction {
+                    self.construction.push(id);
+                }
+            }
+            SketchChange::SetDriven { id, driven } => {
+                self.driven.retain(|i| *i != id);
+                if driven && self.constraints.iter().any(|(i, _)| *i == id) {
+                    self.driven.push(id);
+                }
+            }
+            SketchChange::SetAutomatic { id, snapped } => {
+                self.automatic.retain(|(i, _)| *i != id);
+                let refs = self
+                    .constraints
+                    .iter()
+                    .find(|(i, _)| *i == id)
+                    .map(|(_, c)| c.refs());
+                if let Some(snapped) = snapped.filter(|s| refs.is_some_and(|refs| refs.contains(s)))
+                {
+                    self.automatic.push((id, snapped));
+                }
+            }
+            SketchChange::PlaceDimension { id, at } => {
+                if self.constraints.iter().any(|(i, _)| *i == id) {
+                    self.dimension_labels.retain(|(i, _)| *i != id);
+                    self.dimension_labels.push((id, at));
+                }
+            }
+            SketchChange::SetDistanceAxis { id, axis } => {
+                let measured =
+                    self.constraints
+                        .iter()
+                        .find(|(i, _)| *i == id)
+                        .and_then(|(_, constraint)| match constraint {
+                            SketchConstraint::Distance { a, b, .. } => SketchConstraint::Distance {
+                                a: *a,
+                                b: *b,
+                                value: 0.0,
+                                axis,
+                            }
+                            .measured(self),
+                            _ => None,
+                        });
+                if let (Some(measured), Some((_, stored))) = (
+                    measured,
+                    self.constraints.iter_mut().find(|(i, _)| *i == id),
+                ) {
+                    *stored = measured;
+                }
+            }
+            SketchChange::SetPattern { id, pattern } => {
+                match self.patterns.iter_mut().find(|(i, _)| *i == id) {
+                    Some((_, stored)) => *stored = pattern,
+                    None => self.patterns.push((id, pattern)),
+                }
+            }
+            SketchChange::DeletePattern { id } => self.patterns.retain(|(i, _)| *i != id),
+            SketchChange::SetPolygon { id, polygon } => self.set_polygon(id, polygon),
+            SketchChange::DeletePolygon { id } => self.delete_polygon(id),
+            SketchChange::BreakPolygon { id } => self.break_polygon(id),
+            SketchChange::SetFillet { id, fillet } => {
+                match self.fillets.iter_mut().find(|(i, _)| *i == id) {
+                    Some((_, stored)) => *stored = fillet,
+                    None => self.fillets.push((id, fillet)),
+                }
+            }
+            SketchChange::DeleteFillet { id } => self.delete_fillet(id),
+            SketchChange::ReleaseFillet { id } => self.release_fillet(id),
+        }
+        if structural && !self.polygons.is_empty() {
+            self.reconcile_polygons();
+        } else if moved.is_some() && !self.polygons.is_empty() {
+            self.place_polygons();
+        }
+        if trimmed {
+            self.reconcile_fillets();
+        }
+        if structural {
+            self.reconcile_patterns(&copies);
+        } else if let Some(id) = moved.filter(|_| !self.patterns.is_empty()) {
+            self.place_copies_from(id);
+        }
+        let constraints = &self.constraints;
+        self.dimension_labels
+            .retain(|(id, _)| constraints.iter().any(|(i, _)| i == id));
+        self.driven
+            .retain(|id| constraints.iter().any(|(i, _)| i == id));
+        self.automatic
+            .retain(|(id, _)| constraints.iter().any(|(i, _)| i == id));
+    }
+
+    /// Sketches are only edited change by change, as they're drawn.
+    fn changes_to(&self, _target: &Self) -> Vec<SketchChange> {
+        vec![]
+    }
+}
+
+impl SketchChange {
+    #[must_use]
+    pub const fn undo_name(&self) -> &'static str {
+        match self {
+            Self::SetPlane(_) => "Set plane",
+            Self::AddPoint { .. } => "Add point",
+            Self::MovePoint { .. } => "Move point",
+            Self::SetPointFixed { .. } => "Anchor point",
+            Self::DeletePoint { .. } => "Del point",
+            Self::AddEntity { entity, .. } => match entity {
+                SketchEntity::Line { .. } => "Add line",
+                SketchEntity::Circle { .. } => "Add circle",
+                SketchEntity::Arc { .. } => "Add arc",
+                SketchEntity::Projected { reference }
+                    if matches!(reference.name.kind, SubshapeKind::Vertex) =>
+                {
+                    "Project point"
+                }
+                SketchEntity::Projected { .. } => "Project edge",
+            },
+            Self::DeleteEntity { .. } => "Del entity",
+            Self::SetEntity { .. } => "Change entity",
+            Self::SetCircleRadius { .. } => "Set radius",
+            Self::AddConstraint { .. }
+            | Self::SetAutomatic {
+                snapped: Some(_), ..
+            } => "Add constraint",
+            Self::DeleteConstraint { .. } => "Del constraint",
+            Self::SetConstraintValue { .. } => "Set dimension",
+            Self::SetConstruction { .. } => "Toggle construction",
+            Self::SetDriven { .. } => "Set driven",
+            Self::SetAutomatic { .. } => "Keep constraint",
+            Self::PlaceDimension { .. } => "Move dimension",
+            Self::SetDistanceAxis { .. } => "Set dimension direction",
+            Self::SetPattern { pattern, .. } => match pattern.kind {
+                PatternKind::Mirror { .. } => "Mirror",
+                PatternKind::Linear { .. } => "Linear pattern",
+                PatternKind::Circular { .. } => "Circular pattern",
+                PatternKind::Offset { .. } => "Offset",
+            },
+            Self::DeletePattern { .. } => "Del pattern",
+            Self::SetPolygon { .. } => "Polygon",
+            Self::DeletePolygon { .. } => "Del polygon",
+            Self::BreakPolygon { .. } | Self::ReleaseFillet { .. } => "Take control",
+            Self::SetFillet { fillet, .. } => match fillet.shape {
+                CornerShape::Fillet => "Fillet",
+                CornerShape::Chamfer(_) => "Chamfer",
+            },
+            Self::DeleteFillet { .. } => "Del fillet",
         }
     }
 }
 
-const fn apply_primitive_change(prim: &mut SketchPrimitive, change: PrimitiveChange) {
-    match (prim, change) {
-        (SketchPrimitive::Line(l), PrimitiveChange::Line(c)) => match c {
-            LineChange::SetFrom(p) => l.from = p,
-            LineChange::SetTo(p) => l.to = p,
-        },
-        (SketchPrimitive::Circle(c), PrimitiveChange::Circle(ch)) => match ch {
-            CircleChange::SetCenter(p) => c.center = p,
-            CircleChange::SetRadius(r) => c.radius = r,
-        },
-        (SketchPrimitive::Arc(a), PrimitiveChange::Arc(ch)) => match ch {
-            ArcChange::SetFrom(p) => a.from = p,
-            ArcChange::SetThrough(p) => a.through = p,
-            ArcChange::SetTo(p) => a.to = p,
-        },
-        _ => {}
+/// One enclosed area of the sketch, in world coordinates on the sketch plane.
+#[derive(Debug, Clone)]
+pub struct SketchRegion {
+    pub key: RegionKey,
+    pub face: Face,
+    /// Outer loop wire of `face`, the loft section boundary.
+    pub outer: Wire,
+    /// Boundary edges of `face` attributed to their profile fragments, the
+    /// source of extrude side-face naming, in the sketch's entity creation order.
+    pub boundary_edges: Vec<BoundaryEdge>,
+}
+
+/// One edge of a region's face and the profile fragment it lies on.
+#[derive(Debug, Clone)]
+pub struct BoundaryEdge {
+    pub key: CurveFragmentKey,
+    /// The key of the first fragment with the edge's centroid, which concentric
+    /// circles share. Names built from it stay those older builds gave.
+    pub shared: CurveFragmentKey,
+    /// The edge's place among the edges with its `shared` key, `None` when it is the only one.
+    pub twin: Option<u32>,
+    pub edge: Edge,
+}
+
+/// Error computing the enclosed regions of a sketch.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
+pub enum ComputeRegionsError {
+    #[error(
+        "A closed loop of curves could not make a region. Check it for gaps or overlapping curves."
+    )]
+    Wire,
+    #[error("A region's curves could not make a flat face. Check them for curves that cross.")]
+    Face,
+}
+
+/// The B-Rep edge of one profile curve fragment on the sketch plane.
+/// `None` for degenerate fragments.
+pub(crate) fn fragment_edge(curve: &FragmentCurve, frame: &ResolvedFrame) -> Option<Edge> {
+    match curve {
+        FragmentCurve::Line { from, to } => {
+            if from.distance(*to) <= 1e-12 {
+                return None;
+            }
+            Edge::line(&frame.lift(*from), &frame.lift(*to)).ok()
+        }
+        FragmentCurve::Arc {
+            center,
+            radius,
+            start,
+            end,
+        } => {
+            if *radius <= 1e-12 {
+                return None;
+            }
+            let sweep = end - start;
+            if sweep <= 1e-9 {
+                return None;
+            }
+            let at = |angle: f64| {
+                Point2D::new(
+                    radius.mul_add(angle.cos(), center.x),
+                    radius.mul_add(angle.sin(), center.y),
+                )
+            };
+            if sweep >= TAU - 1e-9 {
+                return Edge::circle(&frame.lift(*center), &frame.normal_dir(), *radius).ok();
+            }
+            let (a, m, b) = (at(*start), at(start + sweep / 2.0), at(*end));
+            if a.distance(b) < 1e-12 {
+                return None;
+            }
+            Edge::arc_of_circle(&frame.lift(a), &frame.lift(m), &frame.lift(b)).ok()
+        }
     }
+}
+
+/// One boundary curve traversed in loop direction, the unit of joining.
+#[derive(Clone, Copy)]
+enum DirectedCurve {
+    Seg {
+        a: Point2D,
+        b: Point2D,
+    },
+    /// Signed sweep, positive counterclockwise.
+    Arc {
+        center: Point2D,
+        radius: f64,
+        from: f64,
+        sweep: f64,
+    },
+}
+
+fn directed_curve(curve: &FragmentCurve, forward: bool) -> DirectedCurve {
+    match *curve {
+        FragmentCurve::Line { from, to } => {
+            let (a, b) = if forward { (from, to) } else { (to, from) };
+            DirectedCurve::Seg { a, b }
+        }
+        FragmentCurve::Arc {
+            center,
+            radius,
+            start,
+            end,
+        } => DirectedCurve::Arc {
+            center,
+            radius,
+            from: if forward { start } else { end },
+            sweep: if forward { end - start } else { start - end },
+        },
+    }
+}
+
+fn arc_point(center: Point2D, radius: f64, angle: f64) -> Point2D {
+    Point2D::new(
+        radius.mul_add(angle.cos(), center.x),
+        radius.mul_add(angle.sin(), center.y),
+    )
+}
+
+/// Joins two consecutive boundary curves when they continue the same line
+/// or circle, so interior loop vertices do not split the built edge.
+fn join_curves(first: &DirectedCurve, second: &DirectedCurve) -> Option<DirectedCurve> {
+    const TOL: f64 = 1e-7;
+    match (*first, *second) {
+        (DirectedCurve::Seg { a, b }, DirectedCurve::Seg { a: c, b: d }) => {
+            if b.distance(c) >= TOL {
+                return None;
+            }
+            let d1 = (b.x - a.x, b.y - a.y);
+            let d2 = (d.x - c.x, d.y - c.y);
+            let cross = d1.0.mul_add(d2.1, -(d1.1 * d2.0));
+            let dot = d1.0.mul_add(d2.0, d1.1 * d2.1);
+            let len = d1.0.hypot(d1.1) * d2.0.hypot(d2.1);
+            (dot > 0.0 && cross.abs() < 1e-9 * len.max(1e-12))
+                .then_some(DirectedCurve::Seg { a, b: d })
+        }
+        (
+            DirectedCurve::Arc {
+                center,
+                radius,
+                from,
+                sweep,
+            },
+            DirectedCurve::Arc {
+                center: c2,
+                radius: r2,
+                from: f2,
+                sweep: s2,
+            },
+        ) => {
+            let contact = arc_point(center, radius, from + sweep);
+            let onset = arc_point(c2, r2, f2);
+            let same_circle = center.distance(c2) < TOL
+                && (radius - r2).abs() < TOL
+                && contact.distance(onset) < TOL;
+            (same_circle && sweep.signum() == s2.signum() && (sweep + s2).abs() <= TAU + 1e-9)
+                .then_some(DirectedCurve::Arc {
+                    center,
+                    radius,
+                    from,
+                    sweep: sweep + s2,
+                })
+        }
+        _ => None,
+    }
+}
+
+fn directed_edge(c: &DirectedCurve, frame: &ResolvedFrame) -> Option<Edge> {
+    // A full circle starts at the loop's vertex and runs the loop's way, so a loop pinched there stays one wire.
+    if let DirectedCurve::Arc {
+        center,
+        radius,
+        from,
+        sweep,
+    } = *c
+    {
+        if sweep.abs() >= TAU - 1e-9 {
+            let normal = frame.normal * sweep.signum();
+            return Edge::circle_from(
+                &frame.lift(center),
+                &Direction::new(normal.x, normal.y, normal.z)
+                    .expect("a resolved frame's normal is a unit vector"),
+                &frame.lift(arc_point(center, radius, from)),
+            );
+        }
+    }
+    let curve = match *c {
+        DirectedCurve::Seg { a, b } => FragmentCurve::Line { from: a, to: b },
+        DirectedCurve::Arc {
+            center,
+            radius,
+            from,
+            sweep,
+        } => FragmentCurve::Arc {
+            center,
+            radius,
+            start: if sweep >= 0.0 { from } else { from + sweep },
+            end: if sweep >= 0.0 { from + sweep } else { from },
+        },
+    };
+    fragment_edge(&curve, frame)
+}
+
+/// Fragment-attributed edges of one loop, in loop order. Runs of collinear
+/// segments or same-circle arcs become one edge, keyed by [`run_key`].
+fn loop_edges(
+    profile: &Profile,
+    l: &ProfileLoop,
+    frame: &ResolvedFrame,
+) -> Vec<(CurveFragmentKey, Edge)> {
+    let mut runs: Vec<(Vec<(CurveFragmentKey, bool)>, DirectedCurve)> = Vec::new();
+    for &(key, forward) in &l.fragments {
+        let Some(f) = profile.fragments.iter().find(|f| f.key == key) else {
+            continue;
+        };
+        let curve = directed_curve(&f.curve, forward);
+        if let Some((pieces, last)) = runs.last_mut() {
+            if let Some(joined) = join_curves(last, &curve) {
+                *last = joined;
+                pieces.push((key, forward));
+                continue;
+            }
+        }
+        runs.push((vec![(key, forward)], curve));
+    }
+    // The loop is cyclic: the last run may continue into the first.
+    if runs.len() >= 2 {
+        if let Some(joined) = join_curves(&runs[runs.len() - 1].1, &runs[0].1) {
+            let (mut pieces, _) = runs.pop().expect("the loop has at least two runs");
+            pieces.append(&mut runs[0].0);
+            runs[0] = (pieces, joined);
+        }
+    }
+    runs.into_iter()
+        .filter_map(|(pieces, c)| directed_edge(&c, frame).map(|e| (run_key(&pieces, &c), e)))
+        .collect()
+}
+
+/// The key of the fragment a run starts with along its entity, so cuts
+/// inside the run never rename it. `Own` for a whole circle, and the
+/// smallest of those keys for a run over several entities.
+fn run_key(pieces: &[(CurveFragmentKey, bool)], curve: &DirectedCurve) -> CurveFragmentKey {
+    if matches!(curve, DirectedCurve::Arc { sweep, .. } if sweep.abs() >= TAU - 1e-9) {
+        return CurveFragmentKey {
+            entity: pieces[0].0.entity,
+            start: FragmentStart::Own,
+        };
+    }
+    pieces
+        .iter()
+        .map(|(key, _)| key.entity)
+        .filter_map(|entity| {
+            let mut along = pieces.iter().filter(|(k, _)| k.entity == entity);
+            let first = along.next()?;
+            let last = along.next_back().unwrap_or(first);
+            Some(if first.1 { first.0 } else { last.0 })
+        })
+        .min()
+        .expect("a run has a fragment")
+}
+
+fn wire_from_edges(edges: &[(CurveFragmentKey, Edge)]) -> Option<Wire> {
+    if edges.is_empty() {
+        return None;
+    }
+    let refs: Vec<&dyn occara::shape::AddableToWire> = edges
+        .iter()
+        .map(|(_, e)| e as &dyn occara::shape::AddableToWire)
+        .collect();
+    Wire::new(&refs).ok()
+}
+
+/// The regions of the sketch as B-Rep faces, none for a sketch of open curves.
+///
+/// # Errors
+/// Returns [`ComputeRegionsError`] on wire or face conversion failures.
+pub fn compute_regions(
+    sketch_id: Uuid,
+    sketch: &Sketch,
+    frame: &ResolvedFrame,
+) -> Result<Vec<SketchRegion>, ComputeRegionsError> {
+    let profile = build_profile(sketch_id, sketch);
+    profile
+        .regions
+        .iter()
+        .map(|region| build_sketch_region(sketch, &profile, region, frame))
+        .collect()
+}
+
+/// Replaces adjacent selected regions with their union, so a multi-region
+/// feature extrudes one clean profile instead of seamed pieces.
+///
+/// Each result takes the cap key paired with the first selected region it covers.
+///
+/// Falls back to the untouched selection when nothing is adjacent or the
+/// union cannot be rebuilt.
+#[must_use]
+pub fn merge_regions(
+    sketch_id: Uuid,
+    sketch: &Sketch,
+    frame: &ResolvedFrame,
+    selected: Vec<(SketchRegion, RegionKey)>,
+) -> Vec<SketchRegion> {
+    let unmerged = |selected: Vec<(SketchRegion, RegionKey)>| {
+        selected
+            .into_iter()
+            .map(|(region, key)| SketchRegion { key, ..region })
+            .collect()
+    };
+    if selected.len() < 2 {
+        return unmerged(selected);
+    }
+    let profile = build_profile(sketch_id, sketch);
+    let chosen: Option<Vec<&crate::profile::ProfileRegion>> = selected
+        .iter()
+        .map(|(s, _)| profile.regions.iter().find(|r| r.key == s.key))
+        .collect();
+    let Some(chosen) = chosen else {
+        return unmerged(selected);
+    };
+    let merged = crate::profile::merge_profile_regions(sketch_id, &profile, &chosen);
+    if merged.len() == chosen.len() || merged.is_empty() {
+        return unmerged(selected);
+    }
+    let regions: Result<Vec<SketchRegion>, _> = merged
+        .iter()
+        .map(|region| {
+            let built = build_sketch_region(sketch, &profile, region, frame)?;
+            let key = chosen
+                .iter()
+                .zip(&selected)
+                .find(|(c, _)| crate::profile::region_contains(&profile, region, c.probe))
+                .map_or_else(|| built.key.clone(), |(_, (_, key))| key.clone());
+            Ok(SketchRegion { key, ..built })
+        })
+        .collect();
+    regions.unwrap_or_else(|_: ComputeRegionsError| unmerged(selected))
+}
+
+/// Builds the B-Rep face of one profile region with its boundary edges
+/// attributed to their source fragments.
+fn build_sketch_region(
+    sketch: &Sketch,
+    profile: &Profile,
+    region: &crate::profile::ProfileRegion,
+    frame: &ResolvedFrame,
+) -> Result<SketchRegion, ComputeRegionsError> {
+    let outer_edges = loop_edges(profile, &region.outer, frame);
+    let outer = wire_from_edges(&outer_edges).ok_or(ComputeRegionsError::Wire)?;
+    let hole_edges: Vec<Vec<(CurveFragmentKey, Edge)>> = region
+        .holes
+        .iter()
+        .map(|h| loop_edges(profile, h, frame))
+        .collect();
+    let holes: Vec<Wire> = hole_edges
+        .iter()
+        .map(|edges| wire_from_edges(edges))
+        .collect::<Option<_>>()
+        .ok_or(ComputeRegionsError::Wire)?;
+    let hole_refs: Vec<&Wire> = holes.iter().collect();
+    let face = Face::from_wires(&outer, &hole_refs).map_err(|_| ComputeRegionsError::Face)?;
+    // Attribute the built face's own edges (the subshapes extrude history
+    // will report on) to their source fragments by centroid and length.
+    let built: Vec<(CurveFragmentKey, [f64; 3], f64)> = outer_edges
+        .iter()
+        .chain(hole_edges.iter().flatten())
+        .filter_map(|(key, edge)| {
+            let (centroid, length) = edge.centroid_and_length()?;
+            Some((*key, centroid, length))
+        })
+        .collect();
+    let same = |a: f64, b: f64| (a - b).abs() < 1e-9;
+    let mut boundary_edges: Vec<BoundaryEdge> = face
+        .edges()
+        .enumerate()
+        .map(|(index, edge)| {
+            let measured = edge.centroid_and_length();
+            let at: Vec<&(CurveFragmentKey, [f64; 3], f64)> = built
+                .iter()
+                .filter(|(_, c, _)| measured.is_some_and(|(m, _)| (0..3).all(|i| same(m[i], c[i]))))
+                .collect();
+            let shared = at.first().map_or_else(
+                || CurveFragmentKey {
+                    entity: Uuid::nil(),
+                    start: FragmentStart::Cut {
+                        by: Uuid::nil(),
+                        nth: u32::try_from(index).expect("a face has fewer than u32::MAX edges"),
+                    },
+                },
+                |(k, _, _)| *k,
+            );
+            let key = at
+                .iter()
+                .find(|(_, _, l)| measured.is_some_and(|(_, m)| same(m, *l)))
+                .map_or(shared, |(k, _, _)| *k);
+            BoundaryEdge {
+                key,
+                shared,
+                twin: None,
+                edge,
+            }
+        })
+        .collect();
+    let mut twins: Vec<usize> = Vec::new();
+    for i in 0..boundary_edges.len() {
+        let shared = boundary_edges[i].shared;
+        twins.clear();
+        twins.extend((0..boundary_edges.len()).filter(|&j| boundary_edges[j].shared == shared));
+        if twins.len() > 1 {
+            twins.sort_by_key(|&j| (boundary_edges[j].key, j));
+            let rank = twins
+                .iter()
+                .position(|&j| j == i)
+                .expect("the edge is among its twins");
+            boundary_edges[i].twin =
+                Some(u32::try_from(rank).expect("a face has fewer than u32::MAX edges"));
+        }
+    }
+    let created = |entity: Uuid| sketch.entities.iter().position(|(id, _)| *id == entity);
+    boundary_edges.sort_by_key(|b| (created(b.key.entity).unwrap_or(usize::MAX), b.key));
+    Ok(SketchRegion {
+        key: region.key.clone(),
+        face,
+        outer,
+        boundary_edges,
+    })
 }

@@ -1,0 +1,304 @@
+//! The Parts panel: one row per connected solid of the own body.
+
+use crate::part::{Cx, Message, PartWorkspace, ViewCx};
+use workspace::Read;
+
+use crate::part::design_panel::{MenuTarget, RenameTarget, StepMessage, RENAME_FIELD};
+use crate::part::selection::PickField;
+
+use icara::menu_item;
+use modeling_module::body::PartId;
+use modeling_module::operation::{pattern::PatternSource, ModelingOperation};
+use modeling_module::persistent_user_data::UserChange;
+use modeling_module::session_data::SessionChange;
+use modeling_module::topo::name::SubshapeKind;
+use modeling_module::ModelingModule;
+use modeling_workspace::viewport::state::{ModelingViewportState, PickMode};
+use uuid::Uuid;
+
+/// Panel messages, see `PartWorkspace::update_panels`.
+#[derive(Debug, Clone)]
+pub enum PanelMessage {
+    ToggleStepVisibility(Uuid),
+    ToggleDesignPanel,
+    ToggleSectionsPanel,
+    TogglePartsPanel,
+    TogglePartVisibility(modeling_module::body::PartId),
+    SelectPart(modeling_module::body::PartId),
+    ToggleParamsPanel,
+    OpenParamsPanel,
+}
+
+impl PartWorkspace {
+    /// The part's given name, or the default name of its body.
+    pub(crate) fn part_title(cx: &ViewCx<'_>, part: &PartId) -> String {
+        let PartId::Body(id) = part;
+        if let Some(name) = Self::persistent(cx).body_name(id) {
+            return name.to_string();
+        }
+        cx.viewport
+            .state
+            .plugin_state::<ModelingViewportState>()
+            .and_then(|s| s.model.clone())
+            .and_then(|model| {
+                model
+                    .0
+                    .bodies
+                    .iter()
+                    .find(|b| b.id == *id)
+                    .map(modeling_module::body::Body::default_name)
+            })
+            .unwrap_or_default()
+    }
+
+    /// Parts at the cursor with the part number of bodies.
+    pub(crate) fn parts(cx: &ViewCx<'_>) -> Vec<(PartId, u32)> {
+        cx.viewport
+            .state
+            .plugin_state::<ModelingViewportState>()
+            .map_or_default(|s| s.parts.clone())
+    }
+
+    /// Shows or hides a step or part as `change` says, saving the choice for
+    /// this user outside undo, like the camera.
+    pub(crate) fn change_visibility(cx: &mut Cx<'_>, change: SessionChange) {
+        let saved = match &change {
+            SessionChange::SetStepVisibility(id, choice) => {
+                UserChange::SetStepVisibility(*id, *choice)
+            }
+            SessionChange::TogglePartVisibility(part) => UserChange::SetPartHidden(
+                part.clone(),
+                !Self::session(&cx.read()).hidden_parts.contains(part),
+            ),
+            _ => return,
+        };
+        let data = cx
+            .view
+            .open_data_by_id::<ModelingModule>(cx.data)
+            .expect("the part workspace edits part data");
+        let mut cb = project::ChangeBuilder::from(&data);
+        data.apply_session(change, &mut cb);
+        data.apply_persistent_user(saved, &mut cb);
+        cx.commit_user_state(cb);
+    }
+
+    /// Shows and hides what this user chose in the document when last open,
+    /// skipping steps the document no longer has.
+    pub(crate) fn restore_hidden(cx: &mut Cx<'_>) {
+        let read = cx.read();
+        let user = Self::user(&read);
+        let session = Self::session(&read);
+        let steps = Self::steps(&read);
+        let exists = |id: &Uuid| steps.iter().any(|s| s.id == *id);
+        let mut changes: Vec<SessionChange> = user
+            .step_visibility
+            .iter()
+            .filter(|(id, shown)| exists(id) && session.step_visibility.get(id) != Some(shown))
+            .map(|(id, shown)| SessionChange::SetStepVisibility(*id, Some(*shown)))
+            .collect();
+        changes.extend(
+            user.hidden_parts
+                .iter()
+                .filter(|part @ PartId::Body(id)| {
+                    exists(&id.step) && !session.hidden_parts.contains(part)
+                })
+                .map(|part| SessionChange::TogglePartVisibility(part.clone())),
+        );
+        if changes.is_empty() {
+            return;
+        }
+        Self::commit(cx, |data, cb| {
+            for change in changes {
+                data.apply_session(change, cb);
+            }
+        });
+    }
+
+    pub(crate) fn parts_panel<'a>(&'a self, cx: &ViewCx<'a>) -> iced::Element<'a, Message> {
+        use iced::widget::{column, container, scrollable, text};
+
+        let hidden = &Self::session(cx).hidden_parts;
+        let mut rows = column![];
+        let parts = Self::parts(cx);
+        if parts.is_empty() {
+            rows = rows.push(
+                container(
+                    text(if self.cache.first_building(cx.data) {
+                        "The model is building"
+                    } else {
+                        "No parts yet"
+                    })
+                    .size(icara::theme::TEXT_ROW)
+                    .color(icara::theme::DISABLED_INK),
+                )
+                .padding([6, 6]),
+            );
+        }
+        let picked = Self::picked_bodies(cx);
+        for (part, _) in parts {
+            let name: icara::NameCell<'_, Message> = match &self.renaming {
+                Some(renaming) if renaming.target == RenameTarget::Part(part.clone()) => {
+                    icara::NameCell::Editor(icara::commit_outside(
+                        icara::system_keyboard(
+                            icara::inline_text(
+                                RENAME_FIELD,
+                                &renaming.text,
+                                |text| Message::Step(StepMessage::RenameInput(text)),
+                                Message::Step(StepMessage::CommitRename),
+                            ),
+                            &renaming.text,
+                        ),
+                        Message::Step(StepMessage::CommitRename),
+                        Message::Escape,
+                    ))
+                }
+                _ => Self::part_title(cx, &part).into(),
+            };
+            let eye = icara::eye_toggle(
+                hidden.contains(&part),
+                Some(Message::Panel(PanelMessage::TogglePartVisibility(
+                    part.clone(),
+                ))),
+            );
+            rows = rows.push(
+                icara::tree_row(icara::RowIcon::Icon(icara::Icon::Part), name)
+                    .trailing(iced::Element::from(eye))
+                    .selected(self.part_row_selected(cx, &part, &picked))
+                    .on_press(Message::Panel(PanelMessage::SelectPart(part.clone())))
+                    .on_double_click(Message::Step(StepMessage::StartRename(RenameTarget::Part(
+                        part.clone(),
+                    ))))
+                    .on_right_press(move |at| {
+                        Message::OpenMenu(MenuTarget::Part(part.clone()), at)
+                    }),
+            );
+        }
+        let body = scrollable(container(rows).padding(iced::Padding {
+            left: icara::timeline::GUTTER,
+            ..iced::Padding::ZERO
+        }));
+        icara::collapsible_panel(
+            "Parts",
+            cx.shared.parts_collapsed,
+            Message::Panel(PanelMessage::TogglePartsPanel),
+            None,
+            body,
+        )
+        .style(icara::theme::panel_translucent_style)
+        .width(iced::Length::Fill)
+        .into()
+    }
+
+    /// The bodies of the faces and edges selected in the view.
+    fn picked_bodies(cx: &ViewCx<'_>) -> Vec<modeling_module::body::BodyId> {
+        let Some(state) = cx.viewport.state.plugin_state::<ModelingViewportState>() else {
+            return Vec::new();
+        };
+        let Some(model) = state
+            .model
+            .as_ref()
+            .filter(|_| state.pick_mode == PickMode::Normal)
+        else {
+            return Vec::new();
+        };
+        state
+            .selected
+            .iter()
+            .filter_map(|pick| {
+                let face = match pick.kind {
+                    SubshapeKind::Face => &pick.name,
+                    _ => pick.adjacency.first()?,
+                };
+                Some(model.0.body_of_face(face)?.id.clone())
+            })
+            .collect()
+    }
+
+    /// Whether `part` shows selected, `picked` holding the bodies of the faces and edges selected in the view.
+    fn part_row_selected(
+        &self,
+        cx: &ViewCx<'_>,
+        part: &PartId,
+        picked: &[modeling_module::body::BodyId],
+    ) -> bool {
+        match part {
+            PartId::Body(body) if self.active_field == Some(PickField::Bodies) => Self::draft(cx)
+                .is_some_and(|d| match &d.step.operation {
+                    ModelingOperation::Pattern(p) => matches!(
+                        p.source(),
+                        PatternSource::Bodies { bodies, .. } if bodies.contains(body)
+                    ),
+                    _ => false,
+                }),
+            PartId::Body(body) => {
+                self.body_selected.as_ref() == Some(body) || picked.contains(body)
+            }
+        }
+    }
+
+    /// Entries of a part's row menu.
+    pub(crate) fn part_menu_items(cx: &ViewCx<'_>, part: PartId) -> Vec<icara::MenuItem<Message>> {
+        let hidden = Self::session(cx).hidden_parts.contains(&part);
+        vec![
+            menu_item(
+                "Rename",
+                Some(Message::Step(StepMessage::StartRename(RenameTarget::Part(
+                    part.clone(),
+                )))),
+            ),
+            menu_item(
+                if hidden { "Show" } else { "Hide" },
+                Some(Message::Panel(PanelMessage::TogglePartVisibility(
+                    part.clone(),
+                ))),
+            ),
+            menu_item(
+                "Export\u{2026}",
+                Some(Message::Export(crate::part::export::ExportMessage::Open(
+                    Some(part),
+                ))),
+            ),
+        ]
+    }
+
+    /// Side panel messages: collapsing the panels, and hiding or selecting parts and steps.
+    pub(crate) fn update_panels(&mut self, cx: &mut Cx<'_>, message: PanelMessage) {
+        match message {
+            PanelMessage::ToggleDesignPanel => {
+                cx.shared.design_collapsed = !cx.shared.design_collapsed;
+            }
+            PanelMessage::ToggleSectionsPanel => {
+                cx.shared.sections_collapsed = !cx.shared.sections_collapsed;
+            }
+            PanelMessage::TogglePartsPanel => {
+                cx.shared.parts_collapsed = !cx.shared.parts_collapsed;
+            }
+            PanelMessage::ToggleParamsPanel if !cx.shared.params_collapsed => {
+                cx.shared.params_collapsed = true;
+            }
+            PanelMessage::ToggleParamsPanel | PanelMessage::OpenParamsPanel => {
+                cx.shared.params_collapsed = false;
+                cx.shared.params_opened = true;
+            }
+            PanelMessage::TogglePartVisibility(part) => {
+                self.menu = None;
+                Self::change_visibility(cx, SessionChange::TogglePartVisibility(part));
+            }
+            PanelMessage::SelectPart(modeling_module::body::PartId::Body(body))
+                if self.active_field == Some(PickField::Bodies) =>
+            {
+                self.pick_body_row(cx, &body);
+            }
+            PanelMessage::SelectPart(modeling_module::body::PartId::Body(body)) => {
+                self.clear_parameter_selection();
+                self.body_selected = Some(body);
+            }
+            PanelMessage::ToggleStepVisibility(step_id) => {
+                self.menu = None;
+                let change = Self::session(&cx.read())
+                    .toggle_step_visibility(Self::persistent(&cx.read()).steps(), step_id);
+                Self::change_visibility(cx, change);
+            }
+        }
+    }
+}

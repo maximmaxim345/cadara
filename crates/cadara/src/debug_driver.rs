@@ -1,0 +1,393 @@
+//! File-driven UI automation for debugging, active only when the
+//! `CADARA_DEBUG_DRIVER` environment variable names a command file. Native
+//! builds with debug assertions or the `debug-driver` feature compile it.
+//!
+//! Each tick the file is read, deleted, and its lines executed. Viewport
+//! lines inject synthetic mouse events through the real event path, `ui*`
+//! lines replay mouse, wheel and finger events into the widget tree; `msg`
+//! lines dispatch application messages by name; `shot` writes the window
+//! as raw RGBA (`width: u32le, height: u32le, pixels`).
+
+use std::collections::VecDeque;
+use std::path::PathBuf;
+
+pub struct DebugDriver {
+    command_file: PathBuf,
+    /// Lines of the last command file still waiting to run.
+    pub pending: VecDeque<String>,
+    /// Last synthetic cursor position, in window coordinates.
+    pub cursor: iced::Point,
+    /// Queue replayed into the whole widget tree (`ui*` commands).
+    pub ui: UiInjector,
+    /// Where each synthetic finger touches, by id.
+    pub fingers: std::collections::HashMap<u64, iced::Point>,
+    /// When the next line started waiting for background builds to land.
+    pub build_wait: Option<iced::time::Instant>,
+}
+
+impl DebugDriver {
+    pub fn from_env() -> Option<Self> {
+        let path = std::env::var("CADARA_DEBUG_DRIVER").ok()?;
+        icara::system_keyboard::install(DebugKeyboard);
+        #[cfg(target_os = "macos")]
+        keep_awake();
+        Some(Self {
+            command_file: path.into(),
+            pending: VecDeque::new(),
+            cursor: iced::Point::ORIGIN,
+            ui: UiInjector::default(),
+            fingers: std::collections::HashMap::new(),
+            build_wait: None,
+        })
+    }
+
+    /// Ticks every 20 ms while lines wait, else only once the command file exists.
+    pub fn subscription(&self) -> iced::Subscription<crate::Message> {
+        let every = iced::time::every(iced::time::Duration::from_millis(20));
+        if self.pending.is_empty() {
+            every
+                .with(self.command_file.clone())
+                .filter_map(|(file, _)| file.exists().then_some(crate::Message::DebugTick))
+        } else {
+            every.map(|_| crate::Message::DebugTick)
+        }
+    }
+
+    /// Reads and deletes the command file, returning its lines.
+    pub fn poll(&self) -> Vec<String> {
+        let Ok(contents) = std::fs::read_to_string(&self.command_file) else {
+            return Vec::new();
+        };
+        let _ = std::fs::remove_file(&self.command_file);
+        contents
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty())
+            .map(String::from)
+            .collect()
+    }
+}
+
+/// Opts out of App Nap and timer coalescing, which delay the command file polls
+/// and screenshots of an idle app whose window is hidden.
+#[cfg(target_os = "macos")]
+fn keep_awake() {
+    use objc2_foundation::{NSActivityOptions, NSProcessInfo, NSString};
+    let activity = NSProcessInfo::processInfo().beginActivityWithOptions_reason(
+        NSActivityOptions::UserInitiatedAllowingIdleSystemSleep
+            | NSActivityOptions::LatencyCritical,
+        &NSString::from_str("CADARA_DEBUG_DRIVER automation"),
+    );
+    // The activity ends when its token is released, so it is kept for the process lifetime.
+    std::mem::forget(activity);
+}
+
+/// Writes a screenshot as raw RGBA with a tiny dimensions header.
+pub fn write_raw_screenshot(shot: &iced::window::Screenshot, path: &str) {
+    let mut out = Vec::with_capacity(shot.rgba.len() + 8);
+    out.extend_from_slice(&shot.size.width.to_le_bytes());
+    out.extend_from_slice(&shot.size.height.to_le_bytes());
+    out.extend_from_slice(&shot.rgba);
+    if let Err(e) = std::fs::write(path, out) {
+        log::error!("debug screenshot write failed: {e}");
+    }
+}
+
+/// A key press wrapped in modifier changes, since widgets track modifiers from those.
+pub fn key_press<'a>(
+    name: &str,
+    modifier_names: impl Iterator<Item = &'a str>,
+) -> [iced::Event; 3] {
+    use iced::keyboard::{key, Key, Modifiers};
+    let key: Key = match name {
+        "Escape" => Key::Named(key::Named::Escape),
+        "Delete" => Key::Named(key::Named::Delete),
+        "Backspace" => Key::Named(key::Named::Backspace),
+        "Enter" => Key::Named(key::Named::Enter),
+        "Tab" => Key::Named(key::Named::Tab),
+        c => Key::Character(c.into()),
+    };
+    let modifiers = modifier_names.fold(Modifiers::empty(), |m, part| match part {
+        "cmd" => m | Modifiers::LOGO,
+        "ctrl" => m | Modifiers::CTRL,
+        "shift" => m | Modifiers::SHIFT,
+        _ => m,
+    });
+    let text = match &key {
+        Key::Character(c) if !modifiers.command() => Some(c.clone()),
+        _ => None,
+    };
+    [
+        iced::Event::Keyboard(iced::keyboard::Event::ModifiersChanged(modifiers)),
+        iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
+            modified_key: key.clone(),
+            key,
+            physical_key: key::Physical::Unidentified(key::NativeCode::Unidentified),
+            location: iced::keyboard::Location::Standard,
+            modifiers,
+            text,
+            repeat: false,
+        }),
+        iced::Event::Keyboard(iced::keyboard::Event::ModifiersChanged(Modifiers::empty())),
+    ]
+}
+
+use std::sync::{Arc, Mutex};
+
+/// A synthetic event and the UI-level cursor it was queued at.
+pub type Queued = (iced::Event, Option<iced::Point>);
+
+/// Synthetic events waiting to be replayed into the whole widget tree,
+/// each with the UI-level cursor it was queued at. Once set, the synthetic
+/// cursor also stands in for the real one, so hover states and tooltips
+/// show in shots.
+#[derive(Clone, Default)]
+pub struct UiInjector {
+    pub queue: Arc<Mutex<Vec<Queued>>>,
+    pub cursor: Arc<Mutex<Option<iced::Point>>>,
+}
+
+impl UiInjector {
+    pub fn push(&self, event: iced::Event) {
+        let cursor = *self.cursor.lock().unwrap();
+        self.queue.lock().unwrap().push((event, cursor));
+    }
+
+    fn cursor_or(&self, real: iced::advanced::mouse::Cursor) -> iced::advanced::mouse::Cursor {
+        self.cursor
+            .lock()
+            .unwrap()
+            .map_or(real, iced::advanced::mouse::Cursor::Available)
+    }
+}
+
+/// Wraps the application root and replays queued synthetic events into it
+/// with the injector's cursor, so the debug driver can click real widgets.
+/// Each replayed event then goes to every `listeners` entry with its capture
+/// status, like the runtime hands events to subscriptions.
+pub fn inject<'a, Message: 'a>(
+    content: impl Into<iced::Element<'a, Message>>,
+    injector: UiInjector,
+    listeners: &'a [fn(&iced::Event, iced::event::Status) -> Option<Message>],
+) -> iced::Element<'a, Message> {
+    iced::Element::new(Inject {
+        content: content.into(),
+        injector,
+        listeners,
+    })
+}
+
+struct Inject<'a, Message> {
+    content: iced::Element<'a, Message>,
+    injector: UiInjector,
+    listeners: &'a [fn(&iced::Event, iced::event::Status) -> Option<Message>],
+}
+
+impl<Message> iced::advanced::Widget<Message, iced::Theme, iced::Renderer> for Inject<'_, Message> {
+    fn tag(&self) -> iced::advanced::widget::tree::Tag {
+        self.content.as_widget().tag()
+    }
+
+    fn state(&self) -> iced::advanced::widget::tree::State {
+        self.content.as_widget().state()
+    }
+
+    fn children(&self) -> Vec<iced::advanced::widget::Tree> {
+        self.content.as_widget().children()
+    }
+
+    fn diff(&self, tree: &mut iced::advanced::widget::Tree) {
+        self.content.as_widget().diff(tree);
+    }
+
+    fn size(&self) -> iced::Size<iced::Length> {
+        self.content.as_widget().size()
+    }
+
+    fn size_hint(&self) -> iced::Size<iced::Length> {
+        self.content.as_widget().size_hint()
+    }
+
+    fn layout(
+        &mut self,
+        tree: &mut iced::advanced::widget::Tree,
+        renderer: &iced::Renderer,
+        limits: &iced::advanced::layout::Limits,
+    ) -> iced::advanced::layout::Node {
+        self.content.as_widget_mut().layout(tree, renderer, limits)
+    }
+
+    fn draw(
+        &self,
+        tree: &iced::advanced::widget::Tree,
+        renderer: &mut iced::Renderer,
+        theme: &iced::Theme,
+        style: &iced::advanced::renderer::Style,
+        layout: iced::advanced::Layout<'_>,
+        cursor: iced::advanced::mouse::Cursor,
+        viewport: &iced::Rectangle,
+    ) {
+        let cursor = self.injector.cursor_or(cursor);
+        self.content
+            .as_widget()
+            .draw(tree, renderer, theme, style, layout, cursor, viewport);
+    }
+
+    fn operate(
+        &mut self,
+        tree: &mut iced::advanced::widget::Tree,
+        layout: iced::advanced::Layout<'_>,
+        renderer: &iced::Renderer,
+        operation: &mut dyn iced::advanced::widget::Operation,
+    ) {
+        self.content
+            .as_widget_mut()
+            .operate(tree, layout, renderer, operation);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn update(
+        &mut self,
+        tree: &mut iced::advanced::widget::Tree,
+        event: &iced::Event,
+        layout: iced::advanced::Layout<'_>,
+        cursor: iced::advanced::mouse::Cursor,
+        renderer: &iced::Renderer,
+        clipboard: &mut dyn iced::advanced::Clipboard,
+        shell: &mut iced::advanced::Shell<'_, Message>,
+        viewport: &iced::Rectangle,
+    ) {
+        let cursor = self.injector.cursor_or(cursor);
+        self.content.as_widget_mut().update(
+            tree, event, layout, cursor, renderer, clipboard, shell, viewport,
+        );
+        let queued = std::mem::take(&mut *self.injector.queue.lock().unwrap());
+        if queued.is_empty() {
+            return;
+        }
+        for (synthetic, at) in &queued {
+            let synthetic_cursor = at.map_or(
+                iced::advanced::mouse::Cursor::Unavailable,
+                iced::advanced::mouse::Cursor::Available,
+            );
+            // A fresh shell per event: the real event's captured flag (or a
+            // previous synthetic one's) must not swallow the replay.
+            let mut messages = Vec::new();
+            let mut local = iced::advanced::Shell::new(&mut messages);
+            self.content.as_widget_mut().update(
+                tree,
+                synthetic,
+                layout,
+                synthetic_cursor,
+                renderer,
+                clipboard,
+                &mut local,
+                viewport,
+            );
+            let status = local.event_status();
+            for message in self.listeners.iter().filter_map(|l| l(synthetic, status)) {
+                local.publish(message);
+            }
+            shell.merge(local, std::convert::identity);
+        }
+        shell.request_redraw();
+    }
+
+    fn mouse_interaction(
+        &self,
+        tree: &iced::advanced::widget::Tree,
+        layout: iced::advanced::Layout<'_>,
+        cursor: iced::advanced::mouse::Cursor,
+        viewport: &iced::Rectangle,
+        renderer: &iced::Renderer,
+    ) -> iced::advanced::mouse::Interaction {
+        self.content
+            .as_widget()
+            .mouse_interaction(tree, layout, cursor, viewport, renderer)
+    }
+
+    fn overlay<'b>(
+        &'b mut self,
+        tree: &'b mut iced::advanced::widget::Tree,
+        layout: iced::advanced::Layout<'b>,
+        renderer: &iced::Renderer,
+        viewport: &iced::Rectangle,
+        translation: iced::Vector,
+    ) -> Option<iced::advanced::overlay::Element<'b, Message, iced::Theme, iced::Renderer>> {
+        self.content
+            .as_widget_mut()
+            .overlay(tree, layout, renderer, viewport, translation)
+    }
+}
+
+thread_local! {
+    static KEYBOARD_EDIT: std::cell::RefCell<Option<icara::system_keyboard::Edit>> =
+        const { std::cell::RefCell::new(None) };
+    static KEYBOARD_SHOWN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// The system keyboard of debug sessions: it logs what fields ask of it at
+/// ERROR level and makes the edits of `msg kbtype:` and `msg kbdismiss`.
+pub struct DebugKeyboard;
+
+impl DebugKeyboard {
+    /// Types `value` as the field's whole text, with the caret at its end.
+    pub fn type_text(value: String) {
+        if !KEYBOARD_SHOWN.get() {
+            log::error!("debug keyboard: no field has the keyboard");
+            return;
+        }
+        KEYBOARD_EDIT.with(|edit| {
+            *edit.borrow_mut() = Some(icara::system_keyboard::Edit::Text {
+                selection: value.len()..value.len(),
+                value,
+                typed: true,
+            });
+        });
+    }
+
+    pub fn dismiss() {
+        if !KEYBOARD_SHOWN.get() {
+            log::error!("debug keyboard: no field has the keyboard");
+            return;
+        }
+        KEYBOARD_EDIT
+            .with(|edit| *edit.borrow_mut() = Some(icara::system_keyboard::Edit::Dismissed));
+    }
+}
+
+impl icara::system_keyboard::Keyboard for DebugKeyboard {
+    fn prepare(&self, bounds: Option<iced::Rectangle>) {
+        log::error!("debug keyboard: prepare {bounds:?}");
+    }
+
+    fn expect(&self) {
+        log::error!("debug keyboard: expect");
+    }
+
+    fn show(&self, bounds: iced::Rectangle) {
+        KEYBOARD_SHOWN.set(true);
+        KEYBOARD_EDIT.with(|edit| edit.borrow_mut().take());
+        log::error!(
+            "debug keyboard: show {} {} {} {}",
+            bounds.x,
+            bounds.y,
+            bounds.width,
+            bounds.height
+        );
+    }
+
+    fn sync(&self, value: &str, selection: std::ops::Range<usize>) {
+        log::error!("debug keyboard: sync {value:?} {selection:?}");
+    }
+
+    fn hide(&self) {
+        KEYBOARD_SHOWN.set(false);
+        KEYBOARD_EDIT.with(|edit| edit.borrow_mut().take());
+        log::error!("debug keyboard: hide");
+    }
+
+    fn take(&self) -> Option<icara::system_keyboard::Edit> {
+        KEYBOARD_EDIT.with(|edit| edit.borrow_mut().take())
+    }
+}

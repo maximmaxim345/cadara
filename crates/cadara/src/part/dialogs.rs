@@ -1,0 +1,877 @@
+//! The per-step parameter dialog.
+
+use crate::part::{Cx, Message, PartWorkspace, ViewCx};
+use icara::caption;
+use workspace::Read;
+
+use crate::part::design_panel::StepMessage;
+use crate::part::numbers::{Field, Number};
+use crate::part::params::DraftMessage;
+use crate::part::params::{ExtentKind, HoleExtentKind, HoleType, PatternKind};
+use crate::part::selection::PickField;
+use crate::part::sketch::SketchMessage;
+use crate::part::step_kind::StepKind;
+use modeling_module::operation::{
+    chamfer::ChamferTarget,
+    extrude::{ExtrudeExtent, ExtrudeMode, RegionSelection},
+    fillet::FilletTarget,
+    hole::{Hole, HoleKind, HoleTip},
+    pattern::PatternSource,
+    ModelingOperation,
+};
+use modeling_module::persistent_data::Step;
+use modeling_module::session_data::SessionChange;
+use modeling_module::step_error::{SketchError, WalkError};
+use modeling_module::topo::name::TopoName;
+use modeling_workspace::viewport::state::ModelingViewportState;
+
+impl PartWorkspace {
+    /// Keeps the picks of the selected step's `n`-th warning with Looks right, as one undo step.
+    pub(crate) fn accept_repair(&self, cx: &mut Cx<'_>, n: usize) {
+        let Some(step_id) = self.selected_step else {
+            return;
+        };
+        let Some(tx) = cx
+            .viewport
+            .state
+            .plugin_state::<ModelingViewportState>()
+            .and_then(|s| {
+                s.step_warnings
+                    .iter()
+                    .filter_map(|w| w.accept.as_ref().filter(|_| w.step == step_id))
+                    .nth(n)
+                    .cloned()
+            })
+        else {
+            return;
+        };
+        if Self::drafting(&cx.read(), step_id) {
+            Self::commit(cx, |data, cb| {
+                data.apply_session(SessionChange::CheckpointDraft, cb);
+                data.apply_session(SessionChange::EditDraft(tx), cb);
+            });
+        } else if Self::draft(&cx.read()).is_none() {
+            Self::commit_tx(cx, tx);
+        }
+    }
+
+    /// Why the open draft may not show what was drafted.
+    pub(crate) fn draft_notice(cx: &ViewCx<'_>) -> Option<String> {
+        Self::draft(cx)?;
+        Self::session(cx).draft_notice.clone()
+    }
+
+    /// The status block of `step`: its errors, its warnings and the draft's notice.
+    pub(crate) fn step_status(
+        &self,
+        cx: &ViewCx<'_>,
+        step: &Step,
+    ) -> iced::Element<'static, Message> {
+        icara::status_block(self.status_lines(cx, step, |_| false))
+    }
+
+    /// Highlights the edge `name` in the view, the one an error line under the pointer names.
+    pub(crate) fn hover_named(cx: &ViewCx<'_>, name: Option<TopoName>) {
+        cx.viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.named = name);
+    }
+
+    /// The lines of [`Self::step_status`], without the errors `hidden` takes.
+    pub(crate) fn status_lines(
+        &self,
+        cx: &ViewCx<'_>,
+        step: &Step,
+        hidden: impl Fn(&WalkError) -> bool,
+    ) -> Vec<icara::StatusLine<'static, Message>> {
+        let (errors, warnings) = cx
+            .viewport
+            .state
+            .plugin_state::<ModelingViewportState>()
+            .map_or_default(|s| (s.step_errors.clone(), s.step_warnings.clone()));
+        let mut lines = Vec::new();
+        let stale = self.awaits_end_face(cx, step);
+        let (lost, errors): (Vec<_>, Vec<_>) = errors
+            .into_iter()
+            .filter(|e| e.step == step.id && !stale && !hidden(&e.error))
+            .partition(|e| {
+                matches!(
+                    e.error,
+                    WalkError::Sketch(SketchError::MissingProjection { .. })
+                )
+            });
+        let (suppressed, lost): (Vec<_>, Vec<_>) =
+            lost.into_iter().partition(|e| e.suppressed.is_some());
+        if let Some(first) = suppressed.first() {
+            lines.push(icara::StatusLine::error(first.to_string()));
+        }
+        if let Some(first) = lost.first() {
+            let entities: Vec<_> = lost
+                .iter()
+                .filter_map(|e| match e.error {
+                    WalkError::Sketch(SketchError::MissingProjection { entity }) => Some(entity),
+                    _ => None,
+                })
+                .collect();
+            let text = match entities.len() {
+                1 => first.to_string(),
+                n => format!(
+                    "{n} projected edges or points are no longer in the model. Delete them from the sketch, or project others."
+                ),
+            };
+            let editing = Self::active_sketch(cx).is_some_and(|(id, _)| id == step.id);
+            lines.push(icara::StatusLine::error(text).action(
+                "Delete",
+                editing.then_some(Message::Sketch(SketchMessage::DeleteLostProjections(
+                    entities,
+                ))),
+            ));
+        }
+        for error in errors {
+            let line = match self.failed_input(cx, &error.error, step) {
+                Some((label, repair)) => icara::StatusLine::error(format!("{label}: {error}"))
+                    .action("Pick again", repair),
+                None => icara::StatusLine::error(error.to_string()),
+            };
+            let named = step.named_edge(&error.error).cloned();
+            lines.push(match named {
+                Some(name) => {
+                    line.on_hover(Message::HoverNamed(Some(name)), Message::HoverNamed(None))
+                }
+                None => line,
+            });
+        }
+        let mut accepts = 0..;
+        for warning in warnings
+            .into_iter()
+            .filter(|w| w.step == step.id && !stale && !Self::hides_warning(cx, &w.message))
+        {
+            let accept = warning
+                .accept
+                .as_ref()
+                .and_then(|_| accepts.next())
+                .map(Message::AcceptRepair);
+            let line = match warning
+                .pick_again
+                .and_then(|error| self.failed_input(cx, &error, step))
+            {
+                Some((label, repair)) => {
+                    icara::StatusLine::warning(format!("{label}: {}", warning.message))
+                        .action("Pick again", repair)
+                        .action("Looks right", accept)
+                }
+                None => icara::StatusLine::warning(warning.message).action("Looks right", accept),
+            };
+            lines.push(line);
+        }
+        if let Some(notice) = Self::draft_notice(cx) {
+            lines.push(icara::StatusLine::warning(notice));
+        }
+        lines
+    }
+
+    /// The label of the input `error` reports as failed, with the message
+    /// that picks it again while the step is drafted and not already picking it.
+    pub(crate) fn failed_input(
+        &self,
+        cx: &ViewCx<'_>,
+        error: &WalkError,
+        step: &Step,
+    ) -> Option<(&'static str, Option<Message>)> {
+        let drafting = Self::drafting(cx, step.id);
+        if matches!(error, WalkError::Sketch(SketchError::Plane(_))) {
+            let pick = drafting
+                && self.plane_pick.is_none()
+                && Self::pattern_draft(cx).is_none()
+                && Self::polygon_draft(cx).is_none()
+                && Self::fillet_draft(cx).is_none();
+            return Some((
+                "Plane",
+                pick.then_some(Message::Sketch(SketchMessage::ChangeSketchPlane)),
+            ));
+        }
+        let field = PickField::failed(error, &step.operation)?;
+        let pick = drafting && self.active_field != Some(field);
+        Some((
+            field.label(&step.operation),
+            pick.then_some(Message::Draft(DraftMessage::ActivateField(field))),
+        ))
+    }
+
+    /// The dialog with the selected step's parameters.
+    pub(crate) fn param_dialog<'a>(
+        &'a self,
+        cx: &ViewCx<'a>,
+    ) -> Option<icara::Dialog<'a, Message>> {
+        let step = self.selected_step.and_then(|id| Self::step(cx, id))?;
+        if let ModelingOperation::Sketch(sketch) = &step.operation {
+            if Self::pattern_draft(cx).is_some() {
+                return self.pattern_dialog(cx);
+            }
+            if Self::polygon_draft(cx).is_some() {
+                return self.polygon_dialog(cx);
+            }
+            if Self::fillet_draft(cx).is_some() {
+                return self.fillet_dialog(cx);
+            }
+            let sketch = Self::shown_sketch(cx, step.id, sketch.clone());
+            return Self::drafting(cx, step.id).then(|| self.sketch_dialog(cx, step.id, &sketch));
+        }
+        let title = match step.operation {
+            modeling_module::operation::ModelingOperation::Sketch(_) => "Sketch",
+            modeling_module::operation::ModelingOperation::Extrude(_) => "Extrude",
+            modeling_module::operation::ModelingOperation::Fillet(_) => "Fillet",
+            modeling_module::operation::ModelingOperation::Chamfer(_) => "Chamfer",
+            modeling_module::operation::ModelingOperation::Hole(_) => "Hole",
+            modeling_module::operation::ModelingOperation::Datum(_) => "Datum",
+            modeling_module::operation::ModelingOperation::Shell(_) => "Shell",
+            modeling_module::operation::ModelingOperation::Revolve(_) => "Revolve",
+            modeling_module::operation::ModelingOperation::Sweep(_) => "Sweep",
+            modeling_module::operation::ModelingOperation::Loft(_) => "Loft",
+            modeling_module::operation::ModelingOperation::Pattern(_) => "Pattern",
+            modeling_module::operation::ModelingOperation::Move(_) => "Move",
+            modeling_module::operation::ModelingOperation::ReferenceImage(_) => "Image",
+            modeling_module::operation::ModelingOperation::Import(_) => "Import",
+        };
+        let drafting = Self::draft(cx).is_some();
+        let blocker = drafting
+            .then(|| self.accept_blocker(&step.operation))
+            .flatten();
+        let actions: iced::Element<'_, Message> = if drafting
+            || (self.pending_step.is_some() && self.pending_step == self.selected_step)
+        {
+            icara::dialog_footer(
+                ("Cancel", Some(Message::Step(StepMessage::CancelStep))),
+                (
+                    "Accept",
+                    (blocker.is_none() && !self.has_invalid_number(cx, &step.operation))
+                        .then_some(Message::Step(StepMessage::AcceptStep)),
+                ),
+            )
+        } else {
+            icara::pill_button("Close", Some(Message::Step(StepMessage::AcceptStep))).into()
+        };
+        // Above the footer, so the inputs stay in place when a status line or the hint comes or goes.
+        let mut lines = self.status_lines(cx, &step, |_| false);
+        for number in Number::of(&step.operation) {
+            if let Some(Err(hint)) = self
+                .numbers
+                .get(number)
+                .map(|text| self.evaluate_field(cx, Field::Step(*number), text))
+            {
+                lines.push(icara::StatusLine::error(format!(
+                    "{}: {hint}",
+                    number.label()
+                )));
+            }
+        }
+        let hint = drafting.then(|| self.pick_hint(&step.operation)).flatten();
+        let below = (!lines.is_empty() || hint.is_some()).then(|| {
+            iced::widget::column![icara::status_block(lines)].push(hint.map(|reason| {
+                iced::widget::text(reason)
+                    .size(icara::theme::TEXT_SMALL)
+                    .color(icara::theme::DISABLED_INK)
+            }))
+        });
+        Some(
+            icara::Dialog::new(title, self.param_panel(cx))
+                .hint(below)
+                .footer(actions),
+        )
+    }
+
+    /// Parameters of the selected step.
+    #[allow(clippy::too_many_lines)]
+    pub(crate) fn param_panel<'a>(&'a self, cx: &ViewCx<'a>) -> iced::Element<'a, Message> {
+        use iced::widget::{column, row, text};
+
+        let Some(step) = self.selected_step.and_then(|id| Self::step(cx, id)) else {
+            return column![].into();
+        };
+        let mut panel = column![].spacing(3);
+        match &step.operation {
+            ModelingOperation::Sketch(_) => {}
+            ModelingOperation::Import(import) => {
+                let size = cx
+                    .view
+                    .attachment(import.attachment)
+                    .map_or_else(|| "missing".into(), |file| file_size(file.len()));
+                panel = panel.push(
+                    text(format!("File: {} ({size})", import.file_name))
+                        .size(icara::theme::TEXT_SMALL),
+                );
+            }
+            ModelingOperation::Move(_) => {
+                panel = panel.push(self.pick_field(cx, PickField::MoveBody, &step.operation));
+                panel = panel.push(self.number_fields(cx, &step.operation));
+            }
+            ModelingOperation::Chamfer(_) | ModelingOperation::Fillet(_) => {
+                if Self::draft(cx).is_some() {
+                    panel = panel.push(edge_kind_row(&step.operation));
+                    if Self::edge_kind_follows(cx) {
+                        panel = panel.push(
+                            text("Follows the drag until you pick one: along the arrow fillets, against it chamfers.")
+                                .size(icara::theme::TEXT_SMALL)
+                                .color(icara::theme::DISABLED_INK),
+                        );
+                    }
+                }
+                panel = panel.push(self.pick_field(cx, PickField::Edges, &step.operation));
+                panel = panel.push(self.number_fields(cx, &step.operation));
+            }
+            ModelingOperation::Hole(hole) => {
+                panel = panel.push(self.pick_field(cx, PickField::Centers, &step.operation));
+                if hole.face_plane().is_some() {
+                    panel = panel.push(self.pick_field(cx, PickField::References, &step.operation));
+                }
+                let to_face =
+                    self.end_face_pending || matches!(hole.extent, ExtrudeExtent::UpToFace(_));
+                panel = panel.push(hole_rows(hole, to_face));
+                // A hole waiting for its end face shows the numbers it will have once the face is picked.
+                let numbered = if self.end_face_pending
+                    && !matches!(hole.extent, ExtrudeExtent::UpToFace(_))
+                {
+                    ModelingOperation::Hole(Hole {
+                        extent: ExtrudeExtent::ThroughAll,
+                        ..hole.clone()
+                    })
+                } else {
+                    step.operation.clone()
+                };
+                if to_face || hole.extent == ExtrudeExtent::ThroughAll {
+                    panel = panel.push(self.through_hole_fields(cx, &numbered, hole, to_face));
+                } else {
+                    panel = panel.push(self.number_fields(cx, &numbered));
+                }
+            }
+            ModelingOperation::Shell(_) => {
+                panel = panel.push(self.pick_field(cx, PickField::OpenFaces, &step.operation));
+                panel = panel.push(self.number_fields(cx, &step.operation));
+            }
+            ModelingOperation::Revolve(revolve) => {
+                panel = panel.push(self.pick_field(cx, PickField::Profiles, &step.operation));
+                panel = panel.push(self.axis_field(cx, &step.operation));
+                panel = panel.push(self.number_fields(cx, &step.operation));
+                panel = panel.push(caption("Operation", mode_row(revolve.mode)));
+            }
+            ModelingOperation::Sweep(sweep) => {
+                panel = panel.push(self.pick_field(cx, PickField::Profiles, &step.operation));
+                panel = panel.push(self.pick_field(cx, PickField::Path, &step.operation));
+                panel = panel.push(icara::checkbox("Chain selection", sweep.chain, |_| {
+                    Message::Draft(DraftMessage::ToggleSweepChain)
+                }));
+                panel = panel.push(caption("Operation", mode_row(sweep.mode)));
+            }
+            ModelingOperation::Loft(loft) => {
+                panel = panel.push(self.pick_field(cx, PickField::Sections, &step.operation));
+                panel = panel.push(caption("Operation", mode_row(loft.mode)));
+            }
+            ModelingOperation::Pattern(pattern) => {
+                use crate::part::params::PatternObjects;
+                use modeling_module::operation::pattern::Pattern;
+                let kind = |label, kind, active| {
+                    icara::segment_button(
+                        label,
+                        active,
+                        Some(Message::Draft(DraftMessage::SetPatternKind(kind))),
+                    )
+                };
+                panel = panel.push(caption(
+                    "Type",
+                    row![
+                        kind(
+                            "Mirror",
+                            PatternKind::Mirror,
+                            matches!(pattern, Pattern::Mirror { .. })
+                        ),
+                        kind(
+                            "Linear",
+                            PatternKind::Linear,
+                            matches!(pattern, Pattern::Linear { .. })
+                        ),
+                        kind(
+                            "Circular",
+                            PatternKind::Circular,
+                            matches!(pattern, Pattern::Circular { .. })
+                        ),
+                    ],
+                ));
+                let objects = |label, objects, active| {
+                    icara::segment_button(
+                        label,
+                        active,
+                        Some(Message::Draft(DraftMessage::SetPatternObjects(objects))),
+                    )
+                };
+                let bodies = match pattern.source() {
+                    PatternSource::Bodies { new_body, .. } => Some(*new_body),
+                    PatternSource::Features(_) => None,
+                };
+                panel = panel.push(caption(
+                    "Objects",
+                    row![
+                        objects("Features", PatternObjects::Features, bodies.is_none()),
+                        objects("Bodies", PatternObjects::Bodies, bodies.is_some()),
+                    ],
+                ));
+                if let Some(new_body) = bodies {
+                    panel = panel.push(self.pick_field(cx, PickField::Bodies, &step.operation));
+                    panel = panel.push(icara::checkbox("New body", new_body, |_| {
+                        Message::Draft(DraftMessage::TogglePatternNewBody)
+                    }));
+                } else {
+                    panel = panel.push(self.pick_field(cx, PickField::Features, &step.operation));
+                }
+                match pattern {
+                    Pattern::Mirror { .. } => {
+                        panel = panel.push(self.plane_field(cx, &step.operation));
+                    }
+                    Pattern::Linear { .. } | Pattern::Circular { .. } => {
+                        panel = panel.push(self.axis_field(cx, &step.operation));
+                    }
+                }
+                panel = panel.push(self.number_fields(cx, &step.operation));
+            }
+            ModelingOperation::ReferenceImage(image) => {
+                panel = panel.push(self.plane_field(cx, &step.operation));
+                panel = panel.push(self.number_fields(cx, &step.operation));
+                panel = panel.push(self.calibration_controls(cx));
+                panel = panel.push(icara::checkbox("Flip", image.flipped, |_| {
+                    Message::ReferenceImage(crate::part::reference_images::ImageMessage::ToggleFlip)
+                }));
+            }
+            ModelingOperation::Datum(_) => {
+                panel = panel.push(self.plane_field(cx, &step.operation));
+                panel = panel.push(self.number_fields(cx, &step.operation));
+            }
+            ModelingOperation::Extrude(extrude) => {
+                panel = panel.push(self.pick_field(cx, PickField::Profiles, &step.operation));
+                let current = if self.end_face_pending {
+                    Some(ExtentKind::UpToFace)
+                } else {
+                    extent_kind(&extrude.extent)
+                };
+                let extent = |label, kind| {
+                    icara::segment_button(
+                        label,
+                        current == Some(kind),
+                        Some(Message::Draft(DraftMessage::SetExtrudeExtent(kind))),
+                    )
+                };
+                let flipped = match extrude.extent {
+                    ExtrudeExtent::Blind { depth } if current == Some(ExtentKind::Blind) => {
+                        Some(depth < 0.0)
+                    }
+                    _ => None,
+                };
+                panel = panel.push(caption(
+                    "Extent",
+                    row![
+                        row![
+                            extent("Distance", ExtentKind::Blind),
+                            extent("Symmetric", ExtentKind::Symmetric),
+                            extent("All", ExtentKind::ThroughAll),
+                            extent("To face", ExtentKind::UpToFace),
+                        ],
+                        icara::segment_button(
+                            "Flip",
+                            flipped == Some(true),
+                            flipped.map(|_| Message::Draft(DraftMessage::FlipExtrude)),
+                        ),
+                    ]
+                    .spacing(8),
+                ));
+                if current == Some(ExtentKind::UpToFace) {
+                    // A short sheet ends at the End face field as at the Depth row it replaces.
+                    panel = panel.push(icara::short_end(self.pick_field(
+                        cx,
+                        PickField::EndFace,
+                        &step.operation,
+                    )));
+                } else if current == Some(ExtentKind::ThroughAll) {
+                    // Holds the Depth row's place, so Operation stays under the pointer.
+                    panel = panel.push(icara::value_field::<Message>("Depth", "Through all", ""));
+                } else {
+                    panel = panel.push(self.number_fields(cx, &step.operation));
+                }
+                panel = panel.push(caption("Operation", mode_row(extrude.mode())));
+            }
+        }
+        panel.into()
+    }
+
+    /// The selection field of one pick input of the drafted operation.
+    fn pick_field<'a>(
+        &self,
+        cx: &ViewCx<'_>,
+        field: PickField,
+        operation: &ModelingOperation,
+    ) -> iced::Element<'a, Message> {
+        let summary = match field {
+            PickField::Plane => crate::part::selection::plane_of(operation)
+                .map(|plane| Self::sketch_plane_label(cx, plane)),
+            PickField::Axis => crate::part::selection::axis_of(operation)
+                .map(|axis| Self::axis_label(cx, &axis.reference)),
+            PickField::Centers => field.summary(&Self::without_lost_points(cx, operation)),
+            _ => field.summary(operation),
+        };
+        let deleted = field == PickField::Axis
+            && crate::part::selection::axis_of(operation)
+                .is_some_and(|axis| Self::axis_deleted(cx, &axis.reference));
+        let active = self.active_field == Some(field);
+        // Shown also while empty, so the first pick moves no row.
+        let more = (field == PickField::Edges).then(|| {
+            icara::pointer::tap_word(if active {
+                "Click edges or faces to add them"
+            } else {
+                "Click the field, then edges or faces to add them"
+            })
+        });
+        icara::selection_field(
+            field.label(operation),
+            summary,
+            field.placeholder(operation),
+        )
+        .hint(more)
+        .error((deleted && !active).then_some("This axis is no longer in the model."))
+        .active(active)
+        .on_activate(Message::Draft(DraftMessage::ActivateField(field)))
+        .on_clear(Message::Draft(DraftMessage::ClearField(field)))
+        .into()
+    }
+
+    /// The Plane field of the drafted operation, with its origin planes.
+    fn plane_field<'a>(
+        &self,
+        cx: &ViewCx<'_>,
+        operation: &ModelingOperation,
+    ) -> iced::Element<'a, Message> {
+        iced::widget::column![
+            self.pick_field(cx, PickField::Plane, operation),
+            Self::origin_plane_buttons(crate::part::selection::plane_of(operation)),
+        ]
+        .spacing(3)
+        .into()
+    }
+
+    /// The Axis field of the drafted operation, with its origin axes and Flip.
+    fn axis_field<'a>(
+        &self,
+        cx: &ViewCx<'_>,
+        operation: &ModelingOperation,
+    ) -> iced::Element<'a, Message> {
+        use modeling_module::operation::pattern::{AxisRef, WorldAxis};
+        let axis = crate::part::selection::axis_of(operation);
+        let origin = |label, world| {
+            icara::segment_button(
+                label,
+                axis.is_some_and(|axis| axis.reference == AxisRef::World(world)),
+                Some(Message::Draft(DraftMessage::SetAxis(world))),
+            )
+        };
+        iced::widget::column![
+            self.pick_field(cx, PickField::Axis, operation),
+            caption(
+                "Origin axis",
+                iced::widget::row![
+                    iced::widget::row![
+                        origin("X", WorldAxis::X),
+                        origin("Y", WorldAxis::Y),
+                        origin("Z", WorldAxis::Z),
+                    ],
+                    icara::segment_button(
+                        "Flip",
+                        axis.is_some_and(|axis| axis.flip),
+                        axis.is_some()
+                            .then_some(Message::Draft(DraftMessage::FlipAxis)),
+                    ),
+                ]
+                .spacing(8),
+            ),
+        ]
+        .spacing(3)
+        .into()
+    }
+
+    /// Labelled number fields of the drafted operation, with units and hints.
+    fn number_fields<'a>(
+        &'a self,
+        cx: &ViewCx<'a>,
+        operation: &ModelingOperation,
+    ) -> iced::Element<'a, Message> {
+        let mut fields = iced::widget::column![].spacing(4);
+        for number in Number::of(operation) {
+            fields = fields.push(self.step_number_field(cx, operation, *number));
+        }
+        fields.into()
+    }
+
+    /// The number fields of a hole through all or to a face, holding the places of the numbers a hole to a depth shows, the End face field in the Depth row's.
+    fn through_hole_fields<'a>(
+        &'a self,
+        cx: &ViewCx<'a>,
+        operation: &ModelingOperation,
+        hole: &Hole,
+        to_face: bool,
+    ) -> iced::Element<'a, Message> {
+        let shown = Number::of(operation);
+        let blind = ModelingOperation::Hole(Hole {
+            extent: ExtrudeExtent::Blind { depth: 1.0 },
+            ..hole.clone()
+        });
+        let mut fields = iced::widget::column![].spacing(4);
+        for number in Number::of(&blind) {
+            fields = fields.push(if shown.contains(number) {
+                self.step_number_field(cx, operation, *number)
+            } else if *number == Number::TipAngle {
+                icara::value_field::<Message>(number.label(), "No tip", "").into()
+            } else if to_face {
+                // A short sheet shows the End face field the hole needs.
+                icara::short_end(self.pick_field(cx, PickField::EndFace, operation))
+            } else {
+                icara::value_field::<Message>(number.label(), "Through all", "").into()
+            });
+        }
+        fields.into()
+    }
+
+    /// The field of one number of the drafted operation.
+    fn step_number_field<'a>(
+        &'a self,
+        cx: &ViewCx<'a>,
+        operation: &ModelingOperation,
+        number: Number,
+    ) -> iced::Element<'a, Message> {
+        let text = self.numbers.get(&number).cloned().unwrap_or_else(|| {
+            Self::draft(cx).map_or_else(
+                || {
+                    number
+                        .get(operation)
+                        .map_or_default(|v| Self::value_text(cx, number.unit(), v))
+                },
+                |draft| Self::step_field_text(cx, &draft.step, number),
+            )
+        });
+        self.number_field(
+            cx,
+            Field::Step(number),
+            number.label(),
+            text,
+            Some(Message::Number(crate::part::numbers::NumberMessage::Submit)),
+            Some(crate::part::value_box::step_field_id(number)),
+        )
+    }
+
+    /// Whether a number field of the draft holds text that does not parse.
+    pub(crate) fn has_invalid_number(
+        &self,
+        cx: &ViewCx<'_>,
+        operation: &ModelingOperation,
+    ) -> bool {
+        Number::of(operation).iter().any(|n| {
+            self.numbers
+                .get(n)
+                .is_some_and(|t| self.parse_field(cx, Field::Step(*n), t).is_none())
+        })
+    }
+
+    /// Why the draft cannot be accepted yet besides invalid numbers, `None` when nothing blocks it.
+    pub(crate) fn accept_blocker(&self, operation: &ModelingOperation) -> Option<String> {
+        self.missing_field(operation)
+            .map(|field| field.hint(operation).into())
+    }
+
+    /// The first pick field the draft still needs filled before it can be accepted.
+    fn missing_field(&self, operation: &ModelingOperation) -> Option<PickField> {
+        let no_regions = |regions: &RegionSelection| matches!(regions, RegionSelection::Regions(list) if list.is_empty());
+        match operation {
+            ModelingOperation::Extrude(e) => {
+                if e.faces.is_empty() && no_regions(&e.regions) {
+                    Some(PickField::Profiles)
+                } else if self.end_face_pending && !matches!(e.extent, ExtrudeExtent::UpToFace(_)) {
+                    Some(PickField::EndFace)
+                } else {
+                    None
+                }
+            }
+            ModelingOperation::Fillet(f) if matches!(&f.target, FilletTarget::Edges(e) if e.is_empty()) => {
+                Some(PickField::Edges)
+            }
+            ModelingOperation::Chamfer(c) => {
+                let ChamferTarget::Edges(edges) = &c.target;
+                edges.is_empty().then_some(PickField::Edges)
+            }
+            ModelingOperation::Hole(h) if !h.is_placed() => Some(PickField::Centers),
+            ModelingOperation::Hole(h)
+                if self.end_face_pending && !matches!(h.extent, ExtrudeExtent::UpToFace(_)) =>
+            {
+                Some(PickField::EndFace)
+            }
+            ModelingOperation::Sweep(sw) => {
+                if no_regions(&sw.regions) {
+                    Some(PickField::Profiles)
+                } else if sw.path.is_empty() {
+                    Some(PickField::Path)
+                } else {
+                    None
+                }
+            }
+            ModelingOperation::Loft(l) if l.sections.len() < 2 => Some(PickField::Sections),
+            ModelingOperation::Pattern(p) => match p.source() {
+                PatternSource::Features(steps) if steps.is_empty() => Some(PickField::Features),
+                PatternSource::Bodies { bodies, .. } if bodies.is_empty() => {
+                    Some(PickField::Bodies)
+                }
+                _ => None,
+            },
+            ModelingOperation::Revolve(r) => {
+                if no_regions(&r.regions) {
+                    Some(PickField::Profiles)
+                } else if r.axis.is_none() {
+                    Some(PickField::Axis)
+                } else {
+                    None
+                }
+            }
+            _ => None,
+        }
+    }
+
+    /// Whether `step` is the draft waiting for its end face, whose build still has the extent from before.
+    pub(crate) fn awaits_end_face(&self, cx: &ViewCx<'_>, step: &Step) -> bool {
+        Self::drafting(cx, step.id)
+            && self.missing_field(&step.operation) == Some(PickField::EndFace)
+    }
+
+    /// What a click picks now while the draft can't be accepted: the active field's picks, else the missing ones.
+    fn pick_hint(&self, operation: &ModelingOperation) -> Option<&'static str> {
+        let missing = self.missing_field(operation)?;
+        Some(self.active_field.unwrap_or(missing).hint(operation))
+    }
+}
+
+/// The dialog's extent choice an extrude currently uses, if any.
+const fn extent_kind(extent: &ExtrudeExtent) -> Option<ExtentKind> {
+    match extent {
+        ExtrudeExtent::Blind { .. } => Some(ExtentKind::Blind),
+        ExtrudeExtent::Symmetric { .. } => Some(ExtentKind::Symmetric),
+        ExtrudeExtent::ThroughAll => Some(ExtentKind::ThroughAll),
+        ExtrudeExtent::UpToFace(_) => Some(ExtentKind::UpToFace),
+        ExtrudeExtent::TwoSides { .. } | ExtrudeExtent::UpToNext => None,
+    }
+}
+
+/// Fillet / Chamfer segment row of an edge step, Chamfer greyed for a fillet of faces.
+fn edge_kind_row<'a>(operation: &ModelingOperation) -> iced::Element<'a, Message> {
+    let seg = |label, kind, active, enabled: bool| {
+        icara::segment_button(
+            label,
+            active,
+            enabled.then_some(Message::Draft(DraftMessage::SetEdgeKind(kind))),
+        )
+    };
+    let (fillet, convertible) = match operation {
+        ModelingOperation::Fillet(f) => (true, f.to_chamfer().is_some()),
+        _ => (false, true),
+    };
+    caption(
+        "Type",
+        iced::widget::row![
+            seg("Fillet", StepKind::Fillet, fillet, true),
+            seg("Chamfer", StepKind::Chamfer, !fillet, convertible),
+        ],
+    )
+}
+
+/// The Type, Extent and Tip switches of the hole dialog, the tip greyed for a hole through all or to a face.
+fn hole_rows<'a>(hole: &Hole, to_face: bool) -> iced::Element<'a, Message> {
+    use iced::widget::{column, row};
+    let seg = |label, active, message| {
+        icara::segment_button(label, active, Some(Message::Draft(message)))
+    };
+    let current = if to_face {
+        HoleExtentKind::ToFace
+    } else if hole.extent == ExtrudeExtent::ThroughAll {
+        HoleExtentKind::ThroughAll
+    } else {
+        HoleExtentKind::Distance
+    };
+    let extent = |label, kind| seg(label, current == kind, DraftMessage::SetHoleExtent(kind));
+    let angled = matches!(hole.tip(), HoleTip::Angle { .. });
+    let kind = |label, kind: HoleType| {
+        let active = matches!(
+            (kind, hole.kind),
+            (HoleType::Simple, HoleKind::Simple { .. })
+                | (HoleType::Counterbore, HoleKind::Counterbore { .. })
+                | (HoleType::Countersink, HoleKind::Countersink { .. })
+        );
+        seg(label, active, DraftMessage::SetHoleType(kind))
+    };
+    let rows = column![
+        caption(
+            "Type",
+            row![
+                kind("Simple", HoleType::Simple),
+                kind("Counterbore", HoleType::Counterbore),
+                kind("Countersink", HoleType::Countersink),
+            ],
+        ),
+        caption(
+            "Extent",
+            row![
+                row![
+                    extent("Distance", HoleExtentKind::Distance),
+                    extent("To face", HoleExtentKind::ToFace),
+                    extent("All", HoleExtentKind::ThroughAll),
+                ],
+                seg("Flip", hole.flipped(), DraftMessage::FlipHole),
+            ]
+            .spacing(8),
+        ),
+    ]
+    .spacing(3);
+    // A hole through all or to a face greys the Tip row, so the rows under it stay in place.
+    let tip = |label, active, angle| {
+        icara::segment_button(
+            label,
+            active,
+            (current == HoleExtentKind::Distance)
+                .then_some(Message::Draft(DraftMessage::SetHoleAngledTip(angle))),
+        )
+    };
+    rows.push(caption(
+        "Tip",
+        row![tip("Flat", !angled, false), tip("Angle", angled, true)],
+    ))
+    .into()
+}
+
+/// Add / Subtract / New body segment row highlighting the active mode.
+pub fn mode_row<'a>(current: ExtrudeMode) -> iced::Element<'a, Message> {
+    let seg = |label, mode| {
+        icara::segment_button(
+            label,
+            current == mode,
+            Some(Message::Draft(DraftMessage::SetExtrudeMode(mode))),
+        )
+    };
+    iced::widget::row![
+        seg("Add", ExtrudeMode::Add),
+        seg("Subtract", ExtrudeMode::Subtract),
+        seg("New body", ExtrudeMode::NewBody),
+    ]
+    .into()
+}
+
+/// `bytes` in B, KB, MB or GB, whichever stays under 1000.
+fn file_size(bytes: usize) -> String {
+    #[allow(clippy::cast_precision_loss)]
+    let mut size = bytes as f64;
+    for unit in ["B", "KB", "MB"] {
+        if size.round() < 1000.0 {
+            return format!("{size:.0} {unit}");
+        }
+        size /= 1000.0;
+    }
+    format!("{size:.1} GB")
+}

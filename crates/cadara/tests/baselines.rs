@@ -1,0 +1,476 @@
+//! Projects saved since the user test build of 2026-11-30 (8a68e48ac) open
+//! and build as recorded: every step of every part, and the placements and
+//! joints of every assembly. For the Jar of `tester-a` the names numbered by
+//! fingerprint order are recorded too (`tester-a-jar-names.json`), since
+//! rounding noise can swap them between mirrored edges without changing a shape.
+//!
+//! Each `data/baselines/<name>.cadara` has its record `<name>.json`, written
+//! by this test from the current build when run with `CADARA_RECORD=1`
+//! (`CADARA_RECORD=1 cargo nextest run -p cadara --test baselines`), which
+//! then fails so a recording run never passes. A commit that changes a
+//! record says in its message why the recorded result was wrong, since a
+//! saved project that builds differently breaks the promise of
+//! `docs/specs/saved-format.md`.
+
+mod common;
+
+use assembly_module::AssemblyModule;
+use cadara_lib::ui::files::{deserialize_project, unarchive_project};
+use model_cache::{ModelCache, Shown};
+use modeling_module::session_data::Rollback;
+use modeling_module::topo::name::{Fingerprint, TopoName};
+use modeling_module::ModelingModule;
+use occara::shape::Shape;
+use serde::Serialize;
+use serde_json::Value;
+use std::path::PathBuf;
+use std::sync::mpsc::{self, RecvTimeoutError};
+use std::sync::Arc;
+use std::time::Duration;
+use uuid::Uuid;
+
+/// Longest a debug build may take to build one file, checked only while `CADARA_TEST_TIME_LIMITS` is set.
+const LIMIT: Duration = Duration::from_secs(120);
+
+#[derive(Debug, Serialize)]
+struct Record {
+    parts: Vec<PartRecord>,
+    assemblies: Vec<AssemblyRecord>,
+}
+
+#[derive(Debug, Serialize)]
+struct PartRecord {
+    name: String,
+    data: Uuid,
+    steps: Vec<StepRecord>,
+}
+
+/// The model built up to and including a step.
+#[derive(Debug, Serialize)]
+struct StepRecord {
+    name: String,
+    error: Option<String>,
+    warnings: Vec<String>,
+    bodies: usize,
+    solids: usize,
+    faces: usize,
+    edges: usize,
+    vertices: usize,
+    volume: f64,
+    bounds: Option<[f64; 6]>,
+}
+
+#[derive(Debug, Serialize)]
+struct AssemblyRecord {
+    name: String,
+    data: Uuid,
+    instances: Vec<InstanceRecord>,
+    joints: Vec<JointRecord>,
+}
+
+/// Where an instance sits: its translation and its rotation matrix row by row.
+#[derive(Debug, Serialize)]
+struct InstanceRecord {
+    id: Uuid,
+    error: Option<String>,
+    translation: Option<[f64; 3]>,
+    rotation: Option<[f64; 9]>,
+}
+
+/// The subshapes a step numbered by fingerprint order among others of the same parents, which rounding noise must not renumber.
+#[derive(Debug, Serialize)]
+struct StepNames {
+    step: String,
+    numbered: Vec<NumberedName>,
+}
+
+/// A name, see [`label`], and where its subshape lies: its centroid and its area, length or 0.0.
+#[derive(Debug, Serialize)]
+struct NumberedName {
+    name: String,
+    at: [f64; 4],
+}
+
+#[derive(Debug, Serialize)]
+struct JointRecord {
+    name: String,
+    error: Option<String>,
+    /// The snaps found by their position, by index.
+    warnings: Vec<usize>,
+}
+
+fn path(file: &str) -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/data/baselines")
+        .join(file)
+}
+
+fn part_record(view: &project::ProjectView, data: project::DataId, name: String) -> PartRecord {
+    let part = view
+        .open_data_by_id::<ModelingModule>(data)
+        .expect("the data is a part");
+    let pd = part.persistent;
+    let steps = pd
+        .steps()
+        .iter()
+        .map(|step| {
+            let built = pd.build_until_with(Rollback::After(step.id), view);
+            let shape = &built.shape;
+            StepRecord {
+                name: step.name.clone(),
+                error: built
+                    .errors
+                    .iter()
+                    .find(|e| e.step == step.id)
+                    .map(ToString::to_string),
+                warnings: built
+                    .warnings
+                    .iter()
+                    .filter(|w| w.step == step.id)
+                    .map(|w| w.message.clone())
+                    .collect(),
+                bodies: built.bodies.len(),
+                solids: shape.solids().len(),
+                faces: shape.faces().count(),
+                edges: shape.edges().count(),
+                vertices: shape.vertices().count(),
+                volume: shape.mass(),
+                bounds: shape
+                    .bounding_box()
+                    .map(|(min, max)| [min[0], min[1], min[2], max[0], max[1], max[2]]),
+            }
+        })
+        .collect();
+    PartRecord {
+        name,
+        data: data.uuid(),
+        steps,
+    }
+}
+
+fn assembly_record(
+    view: &Arc<project::ProjectView>,
+    data: project::DataId,
+    name: String,
+) -> AssemblyRecord {
+    let assembly = view
+        .open_data_by_id::<AssemblyModule>(data)
+        .expect("the data is an assembly")
+        .persistent;
+    let Some(Shown::Assembly(built)) = ModelCache::new().shown(view, data) else {
+        panic!("{name} builds as an assembly");
+    };
+    let instances = assembly
+        .instances()
+        .iter()
+        .map(|instance| {
+            let placed = built
+                .model
+                .occurrences
+                .iter()
+                .find(|o| o.id == instance.id)
+                .map(|o| o.placement);
+            InstanceRecord {
+                id: instance.id,
+                error: built
+                    .instance_errors
+                    .iter()
+                    .find(|(id, _)| *id == instance.id)
+                    .map(|(_, e)| e.to_string()),
+                translation: placed.map(|p| p.translation.vector.into()),
+                rotation: placed.map(|p| {
+                    let m = p.rotation.to_rotation_matrix();
+                    std::array::from_fn(|i| m[(i / 3, i % 3)])
+                }),
+            }
+        })
+        .collect();
+    let joints = assembly
+        .joints()
+        .iter()
+        .map(|joint| JointRecord {
+            name: joint.name.clone(),
+            error: built
+                .joint_errors
+                .iter()
+                .find(|(id, _)| *id == joint.id)
+                .map(|(_, e)| e.to_string()),
+            warnings: built
+                .joint_warnings
+                .iter()
+                .filter(|(id, _)| *id == joint.id)
+                .map(|(_, snap)| *snap)
+                .collect(),
+        })
+        .collect();
+    AssemblyRecord {
+        name,
+        data: data.uuid(),
+        instances,
+        joints,
+    }
+}
+
+/// Opens `file` as the app imports it.
+fn open(file: &str) -> Arc<project::ProjectView> {
+    let bytes = std::fs::read(path(file)).expect("the baseline is readable");
+    let archive = unarchive_project(&bytes).expect("the baseline unarchives");
+    let mut reg = project::ModuleRegistry::new();
+    reg.register::<ModelingModule>();
+    reg.register_references::<AssemblyModule>();
+    let project = deserialize_project(&archive.project_file, &reg).expect("the baseline loads");
+    Arc::new(project.create_view(&reg).expect("the baseline replays"))
+}
+
+/// Opens `file` and builds every data of every document.
+fn record_of(file: &str) -> Record {
+    let view = open(file);
+    let mut documents: Vec<_> = view.documents().collect();
+    documents.sort_by_key(|d| (d.path().cloned(), d.id));
+    let mut record = Record {
+        parts: Vec::new(),
+        assemblies: Vec::new(),
+    };
+    for document in documents {
+        for (index, data) in document.data().iter().enumerate() {
+            let name = format!("{} {index}", document.name());
+            if view.open_data_by_id::<ModelingModule>(*data).is_some() {
+                record.parts.push(part_record(&view, *data, name));
+            } else if view.open_data_by_id::<AssemblyModule>(*data).is_some() {
+                record.assemblies.push(assembly_record(&view, *data, name));
+            } else {
+                panic!("{name} is neither a part nor an assembly");
+            }
+        }
+    }
+    record
+}
+
+/// Opens `file` and builds the part of `document` step by step, recording the names each step numbered.
+fn names_of(file: &str, document: &str) -> Vec<StepNames> {
+    let view = open(file);
+    let data = view
+        .documents()
+        .find(|d| d.name() == document)
+        .and_then(|d| d.data().first().copied())
+        .expect("the document is in the baseline");
+    let part = view
+        .open_data_by_id::<ModelingModule>(data)
+        .expect("the data is a part");
+    let pd = part.persistent;
+    pd.steps()
+        .iter()
+        .map(|step| {
+            let built = pd.build_until_with(Rollback::After(step.id), &*view);
+            let shape = &built.shape;
+            let subshapes = shape
+                .faces()
+                .map(|f| Shape::from_face(&f))
+                .chain(shape.edges().map(|e| Shape::from_edge(&e)))
+                .chain(shape.vertices().map(|v| Shape::from_vertex(&v)));
+            let named: Vec<(&TopoName, Fingerprint)> = subshapes
+                .filter_map(|sub| built.names.live_of(&sub))
+                .collect();
+            let mut numbered: Vec<NumberedName> = named
+                .iter()
+                .filter(|(name, _)| {
+                    name.step == step.id
+                        && name.holds_order_index()
+                        && named
+                            .iter()
+                            .any(|(other, _)| other != name && other.alike_but_order(name))
+                })
+                .map(|(name, print)| NumberedName {
+                    name: label(name),
+                    at: [
+                        print.centroid[0],
+                        print.centroid[1],
+                        print.centroid[2],
+                        print.size,
+                    ],
+                })
+                .collect();
+            numbered.sort_by(|a, b| {
+                a.name
+                    .cmp(&b.name)
+                    .then(a.at.partial_cmp(&b.at).expect("measured numbers"))
+            });
+            StepNames {
+                step: step.name.clone(),
+                numbered,
+            }
+        })
+        .collect()
+}
+
+/// The tag of `name` and an FNV-1a hash of all of it, short and the same on every build.
+fn label(name: &TopoName) -> String {
+    let hash = serde_json::to_string(name)
+        .expect("a name serializes")
+        .bytes()
+        .fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
+            (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+        });
+    format!("{:?} {hash}", name.tag)
+}
+
+fn check(name: &str) {
+    let file = format!("{name}.cadara");
+    compare(name, name, move || {
+        serde_json::to_value(record_of(&file)).expect("a record serializes")
+    });
+}
+
+/// Builds `now` within [`LIMIT`] and checks it against the record `<record>.json`.
+fn compare(name: &str, record: &str, build: impl FnOnce() -> Value + Send + 'static) {
+    let (send, receive) = mpsc::channel();
+    std::thread::spawn(move || send.send(build()));
+    let now = if std::env::var_os("CADARA_TEST_TIME_LIMITS").is_some() {
+        receive.recv_timeout(LIMIT)
+    } else {
+        receive.recv().map_err(|_| RecvTimeoutError::Disconnected)
+    };
+    let now = match now {
+        Ok(now) => now,
+        Err(RecvTimeoutError::Timeout) => panic!("{name} did not build within {LIMIT:?}."),
+        Err(RecvTimeoutError::Disconnected) => {
+            panic!("{name} failed to open or build, see the panic above.")
+        }
+    };
+    let record_path = path(&format!("{record}.json"));
+    if common::recording() {
+        let text = serde_json::to_string_pretty(&now).expect("a record serializes");
+        std::fs::write(&record_path, text + "\n").expect("the record is writable");
+        common::written(&format!("{record}.json"));
+    }
+    let recorded: Value = serde_json::from_slice(
+        &std::fs::read(&record_path).expect("the record exists, CADARA_RECORD=1 writes it"),
+    )
+    .expect("the record is JSON");
+    let mut out = Vec::new();
+    common::differences(name, &recorded, &now, 1e-6, &mut out);
+    assert!(
+        out.is_empty(),
+        "{} differences:\n{}",
+        out.len(),
+        out.join("\n")
+    );
+}
+
+#[test]
+fn drybox_builds_as_recorded() {
+    check("Drybox");
+}
+
+#[test]
+fn drybox_1_builds_as_recorded() {
+    check("Drybox-1");
+}
+
+#[test]
+fn tester_b_parts_and_hinge_build_as_recorded() {
+    check("tester-b");
+}
+
+#[test]
+fn tester_b_hinge_held_by_its_limits_builds_as_recorded() {
+    check("tester-b-limits");
+}
+
+#[test]
+fn tester_a_parts_build_as_recorded() {
+    check("tester-a");
+}
+
+#[test]
+fn drilled_holes_build_as_recorded() {
+    check("holes");
+}
+
+#[test]
+fn tester_a_jar_keeps_its_numbered_names() {
+    compare("tester-a Jar", "tester-a-jar-names", || {
+        serde_json::to_value(names_of("tester-a.cadara", "Jar")).expect("a record serializes")
+    });
+}
+
+#[test]
+fn example_project_builds_as_recorded() {
+    check("example");
+}
+
+#[test]
+fn sweep_along_single_curves_builds_as_recorded() {
+    check("sweep-chain");
+}
+
+#[test]
+fn pin_seated_by_cylinder_ends_builds_as_recorded() {
+    check("pin-in-hole");
+}
+
+#[test]
+fn polygon_project_builds_as_recorded() {
+    check("polygons");
+}
+
+#[test]
+fn sketch_settled_by_deleting_its_parameter_builds_as_recorded() {
+    check("settled-sketch");
+}
+
+#[test]
+fn sketch_angle_settled_by_deleting_its_parameter_builds_as_recorded() {
+    check("settled-angle");
+}
+
+#[test]
+fn sketch_offsets_build_as_recorded() {
+    check("sketch-offset");
+}
+
+#[test]
+fn sketch_fillet_project_builds_as_recorded() {
+    check("sketch-fillets");
+}
+
+#[test]
+fn baselines_read_alike_through_the_migration_pass() {
+    let mut reg = project::ModuleRegistry::new();
+    reg.register::<ModelingModule>();
+    reg.register_references::<AssemblyModule>();
+    let mut read = 0;
+    for entry in std::fs::read_dir(path("")).expect("the baselines are listed") {
+        let file = entry.expect("the baselines are listed").path();
+        if file
+            .extension()
+            .is_none_or(|extension| extension != "cadara")
+        {
+            continue;
+        }
+        let bytes = std::fs::read(&file).expect("the baseline is readable");
+        let log = unarchive_project(&bytes)
+            .expect("the baseline unarchives")
+            .project_file;
+        let direct = project::Project::from_bytes(&log, &reg).expect("the baseline loads");
+        let json = project::format::decode(&log).expect("the baseline decodes");
+        let mut body: Value = serde_json::from_slice(&json).expect("the body is JSON");
+        // Version 0 is older than every module, so loading migrates the body as JSON.
+        for version in body["modules"]
+            .as_object_mut()
+            .expect("modules")
+            .values_mut()
+        {
+            *version = 0.into();
+        }
+        let older = project::format::encode(&serde_json::to_vec(&body).expect("JSON serializes"));
+        let migrated = project::Project::from_bytes(&older, &reg).expect("the older body loads");
+        assert!(
+            direct.to_bytes(&reg).expect("saves") == migrated.to_bytes(&reg).expect("saves"),
+            "{} reads differently through the migration pass",
+            file.display()
+        );
+        read += 1;
+    }
+    assert!(read > 0);
+}

@@ -1,0 +1,742 @@
+//! Debug driver command handling.
+
+use crate::debug_driver;
+use crate::explorer::ExplorerMessage;
+use crate::home::HomeMessage;
+use crate::project_io::FileMessage;
+use crate::search::SearchMessage;
+use crate::tabs::TabMessage;
+use crate::title::TitleMessage;
+use crate::workspaces::Kind;
+use crate::{App, Message};
+use modeling_workspace::viewport::navigation::{view_cube, PivotKind};
+use modeling_workspace::viewport::state::ModelingViewportState;
+
+/// How long `shot`, `dump` and `meshdump` wait for background builds to land.
+const BUILD_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
+
+impl App {
+    /// Executes pending debug automation, returning its follow-up tasks.
+    pub(crate) fn run_debug_commands(&mut self) -> iced::Task<Message> {
+        let Some(mut driver) = self.debug.take() else {
+            return iced::Task::none();
+        };
+        if driver.pending.is_empty() {
+            driver.pending = driver.poll().into();
+        }
+        let mut tasks = Vec::new();
+        // Widget tree lines replay on the next UI event, so later lines wait for that replay.
+        // Lines that look at the app wait for a tick after others, so the app has drawn their changes.
+        while let Some(line) = driver.pending.front() {
+            let replays = line.starts_with("ui") || line.starts_with("key");
+            let looks = ["shot", "dump", "meshdump"]
+                .contains(&line.split_whitespace().next().unwrap_or_default());
+            if (!replays && !driver.ui.queue.lock().unwrap().is_empty())
+                || (looks && !tasks.is_empty())
+            {
+                break;
+            }
+            let reads_model = ["shot", "dump", "meshdump"]
+                .contains(&line.split_whitespace().next().unwrap_or_default());
+            // The refresh after this tick asks for the builds the lines before it need.
+            if reads_model && (!tasks.is_empty() || !self.builds_landed(&mut driver)) {
+                break;
+            }
+            let line = driver.pending.pop_front().expect("front checked above");
+            tasks.push(self.run_debug_line(&mut driver, &line));
+        }
+        self.debug = Some(driver);
+        iced::Task::batch(tasks)
+    }
+
+    /// Whether no background build runs, the tab draws no stand-in and the
+    /// last one to land had a tick to show, or the line waited [`BUILD_WAIT`] for them.
+    fn builds_landed(&self, driver: &mut debug_driver::DebugDriver) -> bool {
+        if self.model_cache.idle() && self.tab().is_none_or(|tab| !tab.viewport.state.pending()) {
+            return driver.build_wait.take().is_none();
+        }
+        let since = *driver
+            .build_wait
+            .get_or_insert_with(iced::time::Instant::now);
+        if since.elapsed() < BUILD_WAIT {
+            return false;
+        }
+        log::error!("debug: builds still run after {BUILD_WAIT:?}, running the line anyway");
+        driver.build_wait = None;
+        true
+    }
+
+    /// One debug automation line: synthetic viewport input, a screenshot,
+    /// or an application message by name.
+    #[allow(clippy::too_many_lines)]
+    pub(crate) fn run_debug_line(
+        &mut self,
+        driver: &mut debug_driver::DebugDriver,
+        line: &str,
+    ) -> iced::Task<Message> {
+        use iced::mouse::{Button, Event as Mouse};
+        let mut parts = line.split_whitespace();
+        let inject = |app: &Self, event: Mouse, cursor: iced::Point| {
+            icara::pointer::note_kind(icara::pointer::Kind::Mouse);
+            if let Some(tab) = app.tab() {
+                tab.viewport.inject_event(iced::Event::Mouse(event), cursor);
+            }
+        };
+        match parts.next() {
+            Some("move") => {
+                let (Some(x), Some(y)) = (
+                    parts.next().and_then(|v| v.parse().ok()),
+                    parts.next().and_then(|v| v.parse().ok()),
+                ) else {
+                    return iced::Task::none();
+                };
+                driver.cursor = iced::Point::new(x, y);
+                inject(
+                    self,
+                    Mouse::CursorMoved {
+                        position: driver.cursor,
+                    },
+                    driver.cursor,
+                );
+            }
+            // `ui*` commands go into the widget tree instead of the
+            // viewport, so real buttons and inputs are clickable.
+            Some("uimove") => {
+                let (Some(x), Some(y)) = (
+                    parts.next().and_then(|v| v.parse().ok()),
+                    parts.next().and_then(|v| v.parse().ok()),
+                ) else {
+                    return iced::Task::none();
+                };
+                *driver.ui.cursor.lock().unwrap() = Some(iced::Point::new(x, y));
+                driver.ui.push(iced::Event::Mouse(Mouse::CursorMoved {
+                    position: iced::Point::new(x, y),
+                }));
+            }
+            Some("uipress") => {
+                driver
+                    .ui
+                    .push(iced::Event::Mouse(Mouse::ButtonPressed(Button::Left)));
+            }
+            Some("uirelease") => {
+                driver
+                    .ui
+                    .push(iced::Event::Mouse(Mouse::ButtonReleased(Button::Left)));
+            }
+            Some("uirpress") => {
+                driver
+                    .ui
+                    .push(iced::Event::Mouse(Mouse::ButtonPressed(Button::Right)));
+            }
+            Some("uirrelease") => {
+                driver
+                    .ui
+                    .push(iced::Event::Mouse(Mouse::ButtonReleased(Button::Right)));
+            }
+            Some("uiscroll") => {
+                let y = parts.next().and_then(|v| v.parse().ok()).unwrap_or(0.0);
+                driver.ui.push(iced::Event::Mouse(Mouse::WheelScrolled {
+                    delta: iced::mouse::ScrollDelta::Lines { x: 0.0, y },
+                }));
+            }
+            Some("key") => {
+                if let Some(name) = parts.next() {
+                    for event in debug_driver::key_press(name, parts) {
+                        driver.ui.push(event);
+                    }
+                }
+            }
+            Some("press") => inject(self, Mouse::ButtonPressed(Button::Left), driver.cursor),
+            Some("release") => inject(self, Mouse::ButtonReleased(Button::Left), driver.cursor),
+            Some("rpress") => inject(self, Mouse::ButtonPressed(Button::Right), driver.cursor),
+            Some("rrelease") => inject(self, Mouse::ButtonReleased(Button::Right), driver.cursor),
+            Some("scroll") => {
+                let y = parts.next().and_then(|v| v.parse().ok()).unwrap_or(0.0);
+                inject(
+                    self,
+                    Mouse::WheelScrolled {
+                        delta: iced::mouse::ScrollDelta::Lines { x: 0.0, y },
+                    },
+                    driver.cursor,
+                );
+            }
+            Some("pixelscroll") => {
+                let mut values = parts.by_ref().take(2).filter_map(|v| v.parse().ok());
+                let (Some(x), Some(y)) = (values.next(), values.next()) else {
+                    return iced::Task::none();
+                };
+                let modifiers = parts.fold(iced::keyboard::Modifiers::empty(), |m, word| {
+                    m | match word {
+                        "ctrl" => iced::keyboard::Modifiers::CTRL,
+                        "shift" => iced::keyboard::Modifiers::SHIFT,
+                        _ => iced::keyboard::Modifiers::empty(),
+                    }
+                });
+                icara::pointer::note_kind(icara::pointer::Kind::Mouse);
+                if let Some(tab) = self.tab() {
+                    let changed =
+                        |m| iced::Event::Keyboard(iced::keyboard::Event::ModifiersChanged(m));
+                    for event in [
+                        changed(modifiers),
+                        iced::Event::Mouse(Mouse::WheelScrolled {
+                            delta: iced::mouse::ScrollDelta::Pixels { x, y },
+                        }),
+                        changed(iced::keyboard::Modifiers::empty()),
+                    ] {
+                        tab.viewport.inject_event(event, driver.cursor);
+                    }
+                }
+            }
+            Some("hold") => {
+                let modifiers = parts.fold(iced::keyboard::Modifiers::empty(), |m, word| {
+                    m | match word {
+                        "cmd" => iced::keyboard::Modifiers::LOGO,
+                        "ctrl" => iced::keyboard::Modifiers::CTRL,
+                        "shift" => iced::keyboard::Modifiers::SHIFT,
+                        _ => iced::keyboard::Modifiers::empty(),
+                    }
+                });
+                let changed =
+                    iced::Event::Keyboard(iced::keyboard::Event::ModifiersChanged(modifiers));
+                if let Some(tab) = self.tab() {
+                    tab.viewport.inject_event(changed.clone(), driver.cursor);
+                }
+                driver.ui.push(changed);
+            }
+            #[cfg(target_os = "macos")]
+            Some("pinch") => {
+                if let Some(magnification) = parts.next().and_then(|v| v.parse().ok()) {
+                    self.pinch(magnification);
+                }
+            }
+            Some(command @ ("touch" | "uitouch")) => {
+                let Some(id) = parts.next().and_then(|v| v.parse::<u64>().ok()) else {
+                    return iced::Task::none();
+                };
+                let phase = parts.next();
+                let mut coordinates = parts.filter_map(|v| v.parse().ok());
+                let at = match (coordinates.next(), coordinates.next()) {
+                    (Some(x), Some(y)) => iced::Point::new(x, y),
+                    _ => driver.fingers.get(&id).copied().unwrap_or(driver.cursor),
+                };
+                let finger = iced::touch::Finger(id);
+                let event = match phase {
+                    Some("down") => iced::touch::Event::FingerPressed {
+                        id: finger,
+                        position: at,
+                    },
+                    Some("move") => iced::touch::Event::FingerMoved {
+                        id: finger,
+                        position: at,
+                    },
+                    Some("up") => iced::touch::Event::FingerLifted {
+                        id: finger,
+                        position: at,
+                    },
+                    Some("lost") => iced::touch::Event::FingerLost {
+                        id: finger,
+                        position: at,
+                    },
+                    _ => {
+                        log::error!("debug touch: unknown phase {phase:?}");
+                        return iced::Task::none();
+                    }
+                };
+                if matches!(phase, Some("up" | "lost")) {
+                    driver.fingers.remove(&id);
+                } else {
+                    driver.fingers.insert(id, at);
+                }
+                if command == "uitouch" {
+                    *driver.ui.cursor.lock().unwrap() = Some(at);
+                    driver.ui.push(iced::Event::Touch(event));
+                } else if let Some(tab) = self.tab() {
+                    icara::pointer::note_kind(icara::pointer::Kind::Touch);
+                    tab.viewport.inject_event(iced::Event::Touch(event), at);
+                }
+            }
+            Some("shot") => {
+                if let Some(path) = parts.next() {
+                    let path = path.to_string();
+                    return iced::window::latest()
+                        .and_then(iced::window::screenshot)
+                        .map(move |shot| Message::DebugWriteShot(shot, path.clone()));
+                }
+            }
+            Some("resize") => {
+                let mut size = parts.filter_map(|v| v.parse().ok());
+                if let (Some(width), Some(height)) = (size.next(), size.next()) {
+                    return iced::window::latest().and_then(move |id| {
+                        iced::window::resize(id, iced::Size::new(width, height))
+                    });
+                }
+            }
+            Some("meshdump") => self.log_workspace_dump("meshdump"),
+            Some("dump") => {
+                self.debug_dump_attachments();
+                self.debug_dump_data();
+                self.debug_dump_pivot();
+                self.debug_dump_layout();
+                self.debug_dump_row_drag();
+                self.log_workspace_dump("dump");
+            }
+            Some("msg") => {
+                let name = parts.next().unwrap_or_default();
+                if let Some(file) = name.strip_prefix("attach:") {
+                    self.debug_attach(std::path::Path::new(file));
+                } else if let Some(file) = name.strip_prefix("importstep:") {
+                    self.debug_import_step(std::path::Path::new(file));
+                } else if let Some(file) = name.strip_prefix("importproject:") {
+                    match std::fs::read(file) {
+                        Ok(bytes) => self.import_project_bytes(std::path::Path::new(file), &bytes),
+                        Err(e) => log::error!("debug importproject: {e}"),
+                    }
+                } else if let Some(text) = name.strip_prefix("kbtype:") {
+                    debug_driver::DebugKeyboard::type_text(text.replace('_', " "));
+                } else if name == "kbdismiss" {
+                    debug_driver::DebugKeyboard::dismiss();
+                } else if let Some(density) = name.strip_prefix("density:") {
+                    self.force_touch_density(density == "on");
+                    if density == "off" {
+                        self.forget_touch();
+                    }
+                } else if let Some(n) = name.strip_prefix("opendata:") {
+                    self.debug_open_data(n);
+                } else if let Some(region) = name.strip_prefix("cube:") {
+                    self.debug_click_cube(driver, region);
+                } else if name == "quit" {
+                    return iced::window::latest()
+                        .and_then(|id| iced::Task::done(Message::CloseRequested(id)));
+                } else if let Some(message) = self.debug_message(name) {
+                    return self.handle(message);
+                } else {
+                    let (head, arg) = name.split_once(':').unwrap_or((name, ""));
+                    let task = self
+                        .with_workspace(|workspace, lend| workspace.debug_message(lend, head, arg))
+                        .flatten();
+                    if let Some(task) = task {
+                        return task.map(Message::Workspace);
+                    }
+                }
+            }
+            _ => {}
+        }
+        iced::Task::none()
+    }
+
+    /// Logs the workspace's lines for the debug driver's `command`.
+    fn log_workspace_dump(&self, command: &str) {
+        if let Some((workspace, show)) = self.shown_workspace() {
+            for line in workspace.debug_dump(show, command) {
+                log::error!("{line}");
+            }
+        }
+    }
+
+    /// Imports the STEP `file` into the project and folder the Projects tab shows.
+    fn debug_import_step(&mut self, file: &std::path::Path) {
+        let crate::home::HomeView::Project { path, folder } = self.home_view.clone() else {
+            log::error!("debug importstep: no project is shown");
+            return;
+        };
+        let folder = folder.map_or(project::FolderPath::Root, project::FolderPath::Path);
+        match std::fs::read(file) {
+            Ok(bytes) => self.import_step(&path, &folder, file, bytes),
+            Err(e) => log::error!("debug importstep: {e}"),
+        }
+    }
+
+    /// Adds the bytes of `file` as an attachment of the project the Projects tab shows.
+    fn debug_attach(&mut self, file: &std::path::Path) {
+        let Some(path) = self
+            .home_view
+            .project_path()
+            .map(std::path::Path::to_path_buf)
+        else {
+            log::error!("debug attach: no project is shown");
+            return;
+        };
+        let bytes = match std::fs::read(file) {
+            Ok(bytes) => bytes,
+            Err(e) => {
+                log::error!("debug attach: {e}");
+                return;
+            }
+        };
+        let attached = self.edit_project(&path, None, |_, cb| {
+            log::error!("debug attach: {}", cb.add_attachment(bytes));
+            Ok::<(), std::convert::Infallible>(())
+        });
+        if let Err(e) = attached {
+            log::error!("debug attach: {e}");
+        }
+    }
+
+    /// Clicks the view cube region named by face words joined with `-`,
+    /// e.g. `front`, `top-front` or `top-front-right`, through real
+    /// viewport input at a visible point of it.
+    fn debug_click_cube(&self, driver: &mut debug_driver::DebugDriver, name: &str) {
+        use iced::mouse::{Button, Event as Mouse};
+        let mut region = [0i8; 3];
+        for word in name.split('-') {
+            let (axis, sign) = match word {
+                "right" => (0, 1),
+                "left" => (0, -1),
+                "back" => (1, 1),
+                "front" => (1, -1),
+                "top" => (2, 1),
+                "bottom" => (2, -1),
+                _ => {
+                    log::error!("debug cube: unknown face {word:?}");
+                    return;
+                }
+            };
+            region[axis] = sign;
+        }
+        let Some(tab) = self.tab() else {
+            return;
+        };
+        let Some(state) = tab.viewport.state.plugin_state::<ModelingViewportState>() else {
+            return;
+        };
+        let rect = state.view_cube_rect(tab.viewport.bounds());
+        let Some(point) =
+            view_cube::region_point(&state.camera, rect, view_cube::CubeRegion(region))
+        else {
+            log::error!("debug cube: {name} faces away from the camera");
+            return;
+        };
+        driver.cursor = point;
+        icara::pointer::note_kind(icara::pointer::Kind::Mouse);
+        for event in [
+            Mouse::CursorMoved { position: point },
+            Mouse::ButtonPressed(Button::Left),
+            Mouse::ButtonReleased(Button::Left),
+        ] {
+            tab.viewport.inject_event(iced::Event::Mouse(event), point);
+        }
+    }
+
+    /// Opens the `n`-th data of the document on screen in its tab.
+    fn debug_open_data(&mut self, n: &str) {
+        let Some(tab) = self.tab() else {
+            return;
+        };
+        let (path, document) = (tab.path.clone(), tab.document);
+        let data = self
+            .project_view_of(&path)
+            .and_then(|view| view.open_document(document))
+            .and_then(|d| d.data().get(n.parse::<usize>().ok()?).copied());
+        match data {
+            Some(data) => self.open_data(&path, document, data),
+            None => log::error!("debug opendata: no data {n} in the document on screen"),
+        }
+    }
+
+    /// Logs the data of the tab on screen and its kind.
+    fn debug_dump_data(&self) {
+        let Some(tab) = self.tab() else {
+            return;
+        };
+        let kind = self
+            .project_view_of(&tab.path)
+            .and_then(|view| view.module_of(tab.data))
+            .and_then(Kind::of)
+            .map_or("none", Kind::label);
+        let inline = self
+            .inline_of(tab)
+            .map_or_default(|(_, name, host)| format!(" inline {name} in {host}"));
+        log::error!(
+            "debug dump data: {} kind {kind}{inline} tab {}",
+            tab.data.uuid(),
+            self.tab_name(tab)
+        );
+    }
+
+    /// Logs where a row dragged from the Projects page would land.
+    fn debug_dump_row_drag(&self) {
+        if let Some(drag) = self.home.drag.as_ref().filter(|d| d.moved) {
+            log::error!(
+                "debug dump row drag: {:?} landing={:?}",
+                drag.item,
+                self.landing()
+            );
+        }
+    }
+
+    /// Logs where the last orbit of the tab on screen turned.
+    fn debug_dump_pivot(&self) {
+        let Some(state) = self
+            .tab()
+            .and_then(|tab| tab.viewport.state.plugin_state::<ModelingViewportState>())
+        else {
+            return;
+        };
+        let Some(pivot) = state.pivot else {
+            return;
+        };
+        let place = match pivot.kind {
+            PivotKind::Grabbed => "on the model",
+            PivotKind::Middle => "in the air at the middle of the view",
+            PivotKind::Target => "in the air at the camera target",
+        };
+        log::error!(
+            "debug dump pivot: {:.2} {:.2} {:.2} {place} dot={}",
+            pivot.point.x,
+            pivot.point.y,
+            pivot.point.z,
+            state.pivot_dot.is_some()
+        );
+    }
+
+    fn debug_dump_attachments(&self) {
+        let Some((project, _)) = self
+            .home_view
+            .project_path()
+            .and_then(|p| self.project_of(p))
+        else {
+            return;
+        };
+        let missing = project.missing_attachments();
+        for id in project.attachment_ids() {
+            let held = if missing.contains(&id) {
+                "missing"
+            } else {
+                "held"
+            };
+            log::error!("debug dump attachment: {id} {held}");
+        }
+    }
+
+    /// Maps a debug command of the drawer, the tool gallery, a sheet or the phone's search button to its message.
+    fn debug_layout_message(&self, head: &str, arg: &str) -> Option<Message> {
+        use crate::layout::{Gallery, SheetMessage};
+        Some(match (head, arg) {
+            ("drawer", "") => Message::TogglePanels,
+            ("gallery", "") => Message::Gallery(self.gallery.is_none().then_some(Gallery::Toolbar)),
+            ("gallery", "more") => Message::Gallery(Some(Gallery::Suggestions)),
+            ("gallery", "close") => Message::Gallery(None),
+            ("sheet", "full") => Message::Sheet(SheetMessage::Set(true)),
+            ("sheet", "short") => Message::Sheet(SheetMessage::Set(false)),
+            ("sheet", "collapse") => Message::Sheet(SheetMessage::Collapse),
+            ("chip", "open") => Message::Sheet(SheetMessage::Chip(true)),
+            ("chip", "close") => Message::Sheet(SheetMessage::Chip(false)),
+            ("safearea", edges) => {
+                let edges: Vec<f32> = edges
+                    .split(',')
+                    .map(str::parse)
+                    .collect::<Result<_, _>>()
+                    .ok()?;
+                let [left, top, right, bottom] = edges[..] else {
+                    return None;
+                };
+                Message::SafeArea(iced::Padding {
+                    top,
+                    right,
+                    bottom,
+                    left,
+                })
+            }
+            ("searchbutton", "") => Message::Home(HomeMessage::ToggleSearch),
+            _ => return None,
+        })
+    }
+
+    /// Opens the variants menu of the toolbar button labeled `label`.
+    fn debug_tool_menu(&self, label: &str) -> Option<Message> {
+        let (group, tool) =
+            self.toolbar_groups(false)
+                .iter()
+                .enumerate()
+                .find_map(|(group, g)| {
+                    let tool = g.tools.iter().position(|t| {
+                        !t.variants.is_empty() && t.label.eq_ignore_ascii_case(label)
+                    })?;
+                    Some((group, tool))
+                })?;
+        Some(Message::OpenMenu(
+            crate::tabs::ShellMenu::Toolbar(icara::Dropdown::Variants { group, tool }),
+            iced::Point::new(crate::COLUMN_MARGIN, crate::PANEL_TOP),
+        ))
+    }
+
+    /// Maps a debug command name to a message of the shell.
+    pub(crate) fn debug_message(&self, name: &str) -> Option<Message> {
+        let (head, arg) = name.split_once(':').unwrap_or((name, ""));
+        if let Some(message) = self.debug_layout_message(head, arg) {
+            return Some(message);
+        }
+        Some(match head {
+            "title_menu" => Message::OpenMenu(crate::tabs::ShellMenu::Title, self.title_menu_at()),
+            "toolmenu" => self.debug_tool_menu(arg)?,
+            "docrename" => Message::Title(TitleMessage::StartDocRename),
+            "owndoc" if arg.is_empty() => Message::Title(TitleMessage::MoveToOwnDocument),
+            "owndoc" => explorer(ExplorerMessage::OwnDocument(self.debug_inline_part(arg)?)),
+            "docparts" => explorer(ExplorerMessage::ToggleParts(self.debug_document(arg)?)),
+            "deldoc" => explorer(ExplorerMessage::AskDelete(crate::explorer::Item::Document(
+                self.debug_document(arg)?,
+            ))),
+            "delinline" => explorer(ExplorerMessage::AskDelete(crate::explorer::Item::Part(
+                self.debug_inline_part(arg)?,
+            ))),
+            "inlinepart" => explorer(ExplorerMessage::Select(crate::explorer::Item::Part(
+                self.debug_inline_part(arg)?,
+            ))),
+            "inlinepartmenu" => {
+                Message::Home(HomeMessage::OpenMenu(crate::home::MenuTarget::Item(
+                    crate::explorer::Item::Part(self.debug_inline_part(arg)?),
+                )))
+            }
+            "confirmdel" => explorer(ExplorerMessage::ConfirmDelete),
+            "confirmdelproject" => Message::Home(HomeMessage::DeleteProject),
+            "showassembly" => Message::Title(TitleMessage::ShowAssembly),
+            "opendoc" => explorer(ExplorerMessage::Activate(crate::explorer::Item::Document(
+                self.debug_document(arg)?,
+            ))),
+            "tab" => Message::Tab(TabMessage::Jump(arg.parse().ok()?)),
+            "closetab" => Message::Tab(TabMessage::Close(
+                arg.parse::<usize>().ok()?.checked_sub(1)?,
+            )),
+            "save" => Message::File(FileMessage::FlushProject),
+            "build" if arg == "stop" => Message::StopBuild,
+            "docname" => Message::Title(TitleMessage::DocRenameDraft(arg.into())),
+            "doccommit" => Message::Title(TitleMessage::CommitDocRename),
+            "home" => Message::Home(HomeMessage::Show),
+            "newproject" => Message::Home(HomeMessage::CreateProject(arg.into())),
+            "exportproject" => {
+                let (index, target) = arg.split_once(':')?;
+                let path = self
+                    .home_listing
+                    .projects
+                    .get(index.parse::<usize>().ok()?)?;
+                Message::ExportProjectTo(path.path.clone(), target.into())
+            }
+            "renameproject" => Message::Home(HomeMessage::StartRenameProject(
+                self.home_listing
+                    .projects
+                    .get(arg.parse::<usize>().ok()?)?
+                    .path
+                    .clone(),
+            )),
+            "openproject" => Message::Home(HomeMessage::OpenProject(
+                self.home_listing
+                    .projects
+                    .get(arg.parse::<usize>().ok()?)?
+                    .path
+                    .clone(),
+            )),
+            "newdocmenu" => Message::Home(HomeMessage::OpenMenu(
+                crate::home::MenuTarget::NewDocument(debug_folder(arg)?),
+            )),
+            "newdoc" | "newassembly" => {
+                let folder = debug_folder(arg)?;
+                let kind = if head == "newdoc" {
+                    Kind::Part
+                } else {
+                    Kind::Assembly
+                };
+                Message::Home(HomeMessage::Explorer(ExplorerMessage::NewDocument(
+                    folder, kind,
+                )))
+            }
+            "expand" => Message::Home(HomeMessage::Explorer(ExplorerMessage::ToggleFolder(
+                project::Path::try_from(format!("/{arg}")).ok()?,
+            ))),
+            "newfolder" => Message::Home(HomeMessage::Explorer(ExplorerMessage::CreateFolder(
+                project::FolderPath::Root,
+                arg.into(),
+            ))),
+            "draft" => Message::Home(HomeMessage::DraftInput(arg.replace('_', " "))),
+            "submitdraft" => Message::Home(HomeMessage::SubmitDraft),
+            "leavedraft" => Message::Home(HomeMessage::LeaveDraft),
+            "search" => Message::Home(HomeMessage::Search(SearchMessage::Input(
+                arg.replace('_', " "),
+            ))),
+            "searchdown" => Message::Home(HomeMessage::Search(SearchMessage::Move(1))),
+            "searchenter" => Message::Home(HomeMessage::Search(SearchMessage::Submit)),
+            "nav" => self.breadcrumb().get(arg.parse::<usize>().ok()?)?.1.clone(),
+            "escape" => Message::Escape,
+            "undo" => Message::Undo,
+            "redo" => Message::Redo,
+            _ => return self.debug_project_message(head, arg),
+        })
+    }
+}
+
+/// Maps a debug command on the collection named `arg`, `_` typing a space, to its message.
+fn debug_collection_message(head: &str, arg: &str) -> Option<Message> {
+    let name = arg.replace('_', " ");
+    Some(Message::Home(match head {
+        "collectionmenu" => HomeMessage::OpenMenu(crate::home::MenuTarget::Collection(name)),
+        "renamecollection" => HomeMessage::StartRenameCollection(name),
+        "delcollection" => HomeMessage::AskDeleteCollection(name),
+        "confirmdelcollection" => HomeMessage::DeleteCollection,
+        _ => return None,
+    }))
+}
+
+impl App {
+    /// Maps a debug command on a collection, or on the `n`-th listed project as `<command>:<n>[:<arg>]`, to its message.
+    fn debug_project_message(&self, head: &str, arg: &str) -> Option<Message> {
+        if let Some(message) = debug_collection_message(head, arg) {
+            return Some(message);
+        }
+        let (n, rest) = arg.split_once(':').unwrap_or((arg, ""));
+        let path = self
+            .home_listing
+            .projects
+            .get(n.parse::<usize>().ok()?)?
+            .path
+            .clone();
+        Some(Message::Home(match head {
+            "projectmenu" => HomeMessage::OpenMenu(crate::home::MenuTarget::Project(path)),
+            "movetocollection" => HomeMessage::MoveToCollection(path, rest.replace('_', " ")),
+            "delproject" => HomeMessage::AskDeleteProject(path),
+            _ => return None,
+        }))
+    }
+
+    /// The `n`-th document of the shown project by name.
+    fn debug_document(&self, n: &str) -> Option<project::DocumentId> {
+        let path = self.home_view.project_path()?;
+        let mut docs: Vec<(String, project::DocumentId)> = self
+            .project_view_of(path)?
+            .documents()
+            .map(|d| (d.name().into_owned(), d.id))
+            .collect();
+        docs.sort_by(|a, b| crate::ui::library::name_order(&a.0, &b.0).then(a.1.cmp(&b.1)));
+        Some(docs.get(n.parse::<usize>().ok()?)?.1)
+    }
+
+    /// The `n`-th inline part of the shown project, by assembly name and then part name.
+    fn debug_inline_part(&self, n: &str) -> Option<project::DataId> {
+        let view = self.project_view_of(self.home_view.project_path()?)?;
+        let mut parts: Vec<(String, String, project::DataId)> = view
+            .documents()
+            .flat_map(|d| {
+                let host = d.name().into_owned();
+                view.open_data_by_id::<assembly_module::AssemblyModule>(d.primary())
+                    .into_iter()
+                    .flat_map(|a| a.persistent.parts().iter())
+                    .map(move |p| (host.clone(), p.name.clone(), p.data))
+            })
+            .collect();
+        parts.sort();
+        Some(parts.get(n.parse::<usize>().ok()?)?.2)
+    }
+}
+
+const fn explorer(message: ExplorerMessage) -> Message {
+    Message::Home(HomeMessage::Explorer(message))
+}
+
+/// The folder a debug message names, the project root for an empty name.
+fn debug_folder(name: &str) -> Option<project::FolderPath> {
+    if name.is_empty() {
+        Some(project::FolderPath::Root)
+    } else {
+        Some(project::FolderPath::Path(
+            project::Path::try_from(format!("/{name}")).ok()?,
+        ))
+    }
+}

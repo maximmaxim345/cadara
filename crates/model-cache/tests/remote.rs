@@ -1,0 +1,362 @@
+use model_cache::{Halt, ModelCache, PartStep, Remote, Replica, Soon, WalkedStep};
+use modeling_module::inputs::ProjectInputs;
+use modeling_module::persistent_data::BuiltModel;
+use modeling_module::step_error::WalkError;
+use modeling_module::ModelingModule;
+use occara::shape::Shape;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+
+mod common;
+use common::Fixture;
+
+/// Holds the requests it is given until the test serves them.
+#[derive(Debug, Default)]
+struct Wire {
+    sent: Mutex<Vec<(u64, Vec<u8>)>>,
+    restarts: AtomicUsize,
+    first_away: bool,
+}
+
+impl Remote for Wire {
+    fn send(&self, id: u64, request: Vec<u8>) {
+        self.sent.lock().unwrap().push((id, request));
+    }
+
+    fn restart(&self) {
+        self.sent.lock().unwrap().clear();
+        self.restarts.fetch_add(1, Ordering::SeqCst);
+    }
+
+    fn first_away(&self) -> bool {
+        self.first_away
+    }
+}
+
+fn remote() -> (Arc<Wire>, Arc<ModelCache>) {
+    let wire = Arc::new(Wire::default());
+    let cache = Arc::new(ModelCache::remote(wire.clone()));
+    (wire, cache)
+}
+
+/// Notes the steps a walk names to its project.
+#[derive(Default)]
+struct Walked(Mutex<Vec<WalkedStep>>);
+
+impl ProjectInputs for Walked {
+    fn walking(&self, step: WalkedStep) {
+        self.0.lock().unwrap().push(step);
+    }
+}
+
+/// Step `id` of `data` as a walk names it to its project.
+fn walked(f: &Fixture, data: project::DataId, id: u128) -> PartStep {
+    let view = f.view();
+    let part = view.open_data_by_id::<ModelingModule>(data).unwrap();
+    let walked = Walked::default();
+    let _ = part.persistent.build_with(&walked);
+    let step = walked
+        .0
+        .into_inner()
+        .unwrap()
+        .into_iter()
+        .find(|walked| walked.step == uuid::Uuid::from_u128(id))
+        .unwrap();
+    PartStep { part: data, step }
+}
+
+/// The id of the one request waiting.
+fn waiting(wire: &Wire) -> u64 {
+    let sent = wire.sent.lock().unwrap();
+    assert_eq!(sent.len(), 1);
+    sent[0].0
+}
+
+/// Serves every request sent so far and lands the replies, the count served.
+fn serve(f: &Fixture, wire: &Wire, replica: &mut Replica, cache: &ModelCache) -> usize {
+    let sent = std::mem::take(&mut *wire.sent.lock().unwrap());
+    for (id, request) in &sent {
+        let reply = replica.serve(request, f.registry()).unwrap();
+        assert!(cache.land(*id, Some(&reply)));
+    }
+    sent.len()
+}
+
+fn bodies(cache: &Arc<ModelCache>, f: &Fixture, data: project::DataId) -> usize {
+    cache
+        .shown_ready(&f.view(), data)
+        .unwrap()
+        .model()
+        .bodies
+        .len()
+}
+
+#[test]
+fn a_build_a_replica_landed_holds_until_the_part_changes() {
+    let mut f = Fixture::new();
+    let part = f.part(0.0).1;
+    let (wire, cache) = remote();
+    let mut replica = Replica::new(|_| {});
+    assert_eq!(bodies(&cache, &f, part), 1);
+    assert!(wire.sent.lock().unwrap().is_empty());
+
+    for (step, x, before) in [(3, 3.0, 1), (5, 6.0, 2)] {
+        f.cube(part, x, step);
+        assert_eq!(bodies(&cache, &f, part), before);
+        assert_eq!(serve(&f, &wire, &mut replica, &cache), 1);
+    }
+
+    assert_eq!(bodies(&cache, &f, part), 3);
+    assert!(!cache.building(part));
+    f.cube(part, 9.0, 7);
+    assert_eq!(bodies(&cache, &f, part), 3);
+    assert!(cache.building(part));
+}
+
+/// The name of each face and edge of `model` with the fingerprints it holds, in shape order.
+fn names(model: &BuiltModel) -> Vec<String> {
+    let subshapes = model.shape.faces().map(|f| Shape::from_face(&f));
+    let subshapes = subshapes.chain(model.shape.edges().map(|e| Shape::from_edge(&e)));
+    subshapes
+        .map(|sub| {
+            let name = model.names.name_of(&sub).unwrap();
+            let held: Vec<_> = model
+                .names
+                .resolve(name)
+                .iter()
+                .map(|l| l.fingerprint)
+                .collect();
+            format!("{name:?} {held:?}")
+        })
+        .collect()
+}
+
+#[test]
+fn a_model_a_replica_built_names_like_one_built_here() {
+    let mut f = Fixture::new();
+    let part = f.part(0.0).1;
+    let (wire, cache) = remote();
+    let _ = cache.shown_ready(&f.view(), part).unwrap();
+    f.cube(part, 14.829_037_328_432_975, 3);
+    let view = f.view();
+    let _ = cache.shown_ready(&view, part).unwrap();
+
+    serve(&f, &wire, &mut Replica::new(|_| {}), &cache);
+
+    let landed = cache.shown_ready(&view, part).unwrap();
+    let here = ModelCache::new().shown(&view, part).unwrap();
+    assert_eq!(names(landed.model()), names(here.model()));
+}
+
+#[test]
+fn an_undo_while_the_replica_builds_keeps_the_model_from_before_the_edit() {
+    let mut f = Fixture::new();
+    let part = f.part(0.0).1;
+    let (wire, cache) = remote();
+    let before = f.view();
+    let _ = cache.shown_ready(&before, part).unwrap();
+    f.cube(part, 3.0, 3);
+    let _ = cache.shown_ready(&f.view(), part).unwrap();
+    let undone = Arc::new((*before).clone());
+    let _ = cache.shown_ready(&undone, part).unwrap();
+
+    serve(&f, &wire, &mut Replica::new(|_| {}), &cache);
+
+    let shown = cache.shown_ready(&undone, part).unwrap();
+    assert_eq!(shown.model().bodies.len(), 1);
+    assert!(wire.sent.lock().unwrap().is_empty());
+}
+
+#[test]
+fn a_part_never_shown_builds_in_the_replica_when_asked_for_soon() {
+    let mut f = Fixture::new();
+    let part = f.part(0.0).1;
+    let (wire, cache) = remote();
+    let view = f.view();
+
+    assert!(matches!(cache.built_soon(&view, part), Soon::Building));
+    assert!(matches!(cache.built_soon(&view, part), Soon::Building));
+    assert_eq!(serve(&f, &wire, &mut Replica::new(|_| {}), &cache), 1);
+
+    let Soon::Built(Ok(model)) = cache.built_soon(&view, part) else {
+        panic!("the replica's model holds");
+    };
+    assert_eq!(model.bodies.len(), 1);
+}
+
+#[test]
+fn an_abandoned_replica_leaves_the_builds_to_the_page() {
+    let mut f = Fixture::new();
+    let part = f.part(0.0).1;
+    let (wire, cache) = remote();
+    let _ = cache.shown_ready(&f.view(), part).unwrap();
+    f.cube(part, 3.0, 3);
+    let _ = cache.shown_ready(&f.view(), part).unwrap();
+
+    cache.abandon_remote();
+
+    assert!(!cache.building(part));
+    assert_eq!(bodies(&cache, &f, part), 2);
+    assert_eq!(wire.sent.lock().unwrap().len(), 1);
+}
+
+#[test]
+fn an_assembly_a_replica_built_holds_until_its_part_changes() {
+    let mut f = Fixture::new();
+    let part = f.part(0.0).1;
+    let assembly = f.assembly();
+    f.place(assembly, 1, part, 0.0);
+    let (wire, cache) = remote();
+    let mut replica = Replica::new(|_| {});
+    let _ = cache.shown_ready(&f.view(), assembly).unwrap();
+
+    f.place(assembly, 2, part, 5.0);
+    let _ = cache.shown_ready(&f.view(), assembly).unwrap();
+    serve(&f, &wire, &mut replica, &cache);
+    let placed = cache.shown_ready(&f.view(), assembly).unwrap();
+    assert_eq!(placed.model().occurrences.len(), 2);
+    assert!(!cache.building(assembly));
+
+    f.cube(part, 3.0, 3);
+    let _ = cache.shown_ready(&f.view(), assembly).unwrap();
+    assert!(cache.building(assembly));
+}
+
+#[test]
+fn a_failed_build_keeps_the_last_model_until_the_next_change_builds_on_a_new_replica() {
+    let mut f = Fixture::new();
+    let part = f.part(0.0).1;
+    let (wire, cache) = remote();
+    let _ = cache.shown_ready(&f.view(), part).unwrap();
+    f.cube(part, 3.0, 3);
+    let _ = cache.shown_ready(&f.view(), part).unwrap();
+    let (id, _) = wire.sent.lock().unwrap().pop().unwrap();
+
+    assert!(cache.land(id, None));
+
+    assert!(cache.take_failure(&f.view(), part));
+    assert_eq!(bodies(&cache, &f, part), 1);
+    assert!(wire.sent.lock().unwrap().is_empty());
+    f.cube(part, 6.0, 5);
+    let _ = cache.shown_ready(&f.view(), part).unwrap();
+    serve(&f, &wire, &mut Replica::new(|_| {}), &cache);
+    assert_eq!(bodies(&cache, &f, part), 3);
+}
+
+#[test]
+fn a_reply_that_cannot_be_read_fails_the_build_on_a_new_replica() {
+    let mut f = Fixture::new();
+    let part = f.part(0.0).1;
+    let (wire, cache) = remote();
+    let _ = cache.shown_ready(&f.view(), part).unwrap();
+    f.cube(part, 3.0, 3);
+    let _ = cache.shown_ready(&f.view(), part).unwrap();
+    let id = waiting(&wire);
+
+    assert!(cache.land(id, Some(b"not a reply")));
+
+    assert_eq!(wire.restarts.load(Ordering::SeqCst), 1);
+    assert!(cache.take_failure(&f.view(), part));
+}
+
+#[test]
+fn a_stopped_build_builds_again_on_a_new_replica_without_the_step_it_walked() {
+    let mut f = Fixture::new();
+    let part = f.part(0.0).1;
+    let (wire, cache) = remote();
+    let _ = cache.shown_ready(&f.view(), part).unwrap();
+    f.cube(part, 3.0, 3);
+    let _ = cache.shown_ready(&f.view(), part).unwrap();
+    let hanging = walked(&f, part, 4);
+    cache.walking(waiting(&wire), Some(hanging));
+    assert_eq!(cache.progress(&f.view(), part).unwrap().step, Some(hanging));
+
+    cache.stop(part);
+
+    assert_eq!(wire.restarts.load(Ordering::SeqCst), 1);
+    assert_eq!(serve(&f, &wire, &mut Replica::new(|_| {}), &cache), 1);
+    let shown = cache.shown_ready(&f.view(), part).unwrap();
+    assert_eq!(shown.model().bodies.len(), 1);
+    assert_eq!(shown.model().errors.len(), 1);
+    assert_eq!(
+        shown.model().errors[0].error,
+        WalkError::Halted(Halt::Stopped)
+    );
+}
+
+#[test]
+fn a_step_that_crashes_the_replica_is_tried_once_more_then_left_out() {
+    let mut f = Fixture::new();
+    let part = f.part(0.0).1;
+    let (wire, cache) = remote();
+    let _ = cache.shown_ready(&f.view(), part).unwrap();
+    f.cube(part, 3.0, 3);
+    let _ = cache.shown_ready(&f.view(), part).unwrap();
+    let crashing = walked(&f, part, 4);
+
+    for _ in 0..2 {
+        let id = waiting(&wire);
+        wire.sent.lock().unwrap().clear();
+        cache.walking(id, Some(crashing));
+        assert!(cache.land(id, None));
+        assert!(!cache.take_failure(&f.view(), part));
+    }
+
+    serve(&f, &wire, &mut Replica::new(|_| {}), &cache);
+    let shown = cache.shown_ready(&f.view(), part).unwrap();
+    assert_eq!(
+        shown.model().errors[0].error,
+        WalkError::Halted(Halt::Crashed)
+    );
+}
+
+#[test]
+fn a_first_build_away_shows_an_empty_model_until_the_replica_lands() {
+    let mut f = Fixture::new();
+    let part = f.part(0.0).1;
+    let wire = Arc::new(Wire {
+        first_away: true,
+        ..Wire::default()
+    });
+    let cache = Arc::new(ModelCache::remote(wire.clone()));
+
+    assert_eq!(bodies(&cache, &f, part), 0);
+    assert_eq!(serve(&f, &wire, &mut Replica::new(|_| {}), &cache), 1);
+    assert_eq!(bodies(&cache, &f, part), 1);
+}
+
+#[test]
+fn a_stop_while_waiting_behind_another_request_stops_the_one_served() {
+    let mut f = Fixture::new();
+    let first = f.part(0.0).1;
+    let second = f.part(5.0).1;
+    let (wire, cache) = remote();
+    let _ = cache.shown_ready(&f.view(), first).unwrap();
+    let _ = cache.shown_ready(&f.view(), second).unwrap();
+    f.cube(first, 3.0, 3);
+    let _ = cache.shown_ready(&f.view(), first).unwrap();
+    let served = waiting(&wire);
+    f.cube(second, 8.0, 3);
+    let _ = cache.shown_ready(&f.view(), second).unwrap();
+    let hanging = walked(&f, first, 4);
+    cache.walking(served, Some(hanging));
+    assert_eq!(
+        cache.progress(&f.view(), second).unwrap().step,
+        Some(hanging)
+    );
+
+    cache.stop(second);
+
+    assert_eq!(serve(&f, &wire, &mut Replica::new(|_| {}), &cache), 2);
+    let errors = |data| {
+        cache
+            .shown_ready(&f.view(), data)
+            .unwrap()
+            .model()
+            .errors
+            .len()
+    };
+    assert_eq!(errors(first), 1);
+    assert_eq!(errors(second), 0);
+    assert_eq!(bodies(&cache, &f, second), 2);
+}
