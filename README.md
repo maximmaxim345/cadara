@@ -4,6 +4,12 @@
 
 CADara is an open-source parametric CAD application, designed with a focus on simplicity and user experience. Built on the robust [OpenCASCADE](https://dev.opencascade.org/) B-Rep kernel and modern technologies like [Rust](https://www.rust-lang.org/), [iced](https://iced.rs/), and [wgpu](https://wgpu.rs/), CADara aims to be a user-friendly open-source CAD solution while maintaining power and flexibility.
 
+## 🌐 Try It in the Browser
+
+CADara runs in the browser at **[maximmaxim345.github.io/cadara](https://maximmaxim345.github.io/cadara/)**, built from `main` once its tests pass. It needs Chrome or Edge 137, Firefox 131 or Safari 18.4 (also on iPhone and iPad) or newer.
+
+Projects you make there are kept in that browser's storage on that device. Export a project as a `.cadara` file to keep a copy or to open it elsewhere.
+
 ## 🌟 Key Differentiators
 
 - **🦀 Modern Rust Architecture**: Leveraging Rust's type system for performance and reliability
