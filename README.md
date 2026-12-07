@@ -1,12 +1,12 @@
-# CADara (Work In Progress)
-
-🚧 **IMPORTANT: CADara is in early development. You can model parts and assemblies with it, but many features are missing and much will still change.** 🚧
+# CADara
 
 CADara is an open-source parametric CAD application, designed with a focus on simplicity and user experience. Built on the robust [OpenCASCADE](https://dev.opencascade.org/) B-Rep kernel and modern technologies like [Rust](https://www.rust-lang.org/), [iced](https://iced.rs/), and [wgpu](https://wgpu.rs/), CADara aims to be a user-friendly open-source CAD solution while maintaining power and flexibility.
 
+CADara is young, but you can use it today to design parts and simple assemblies and export them for 3D printing (STL, 3MF) or to other CAD tools (STEP). Projects you save now keep opening in later versions. Collaboration, drawings and more are still missing, see Status and Roadmap below.
+
 ## 🌐 Try It in the Browser
 
-CADara runs in the browser at **[maximmaxim345.github.io/cadara](https://maximmaxim345.github.io/cadara/)**, built from `main` once its tests pass. It needs Chrome or Edge 137, Firefox 131 or Safari 18.4 (also on iPhone and iPad) or newer.
+The easiest way to try CADara is in the browser at **[maximmaxim345.github.io/cadara](https://maximmaxim345.github.io/cadara/)**, built from `main` once its tests pass. It works on desktops, tablets and phones, with mouse, touchpad and touch input. It needs Chrome or Edge 137, Firefox 131 or Safari 18.4 (also on iPhone and iPad) or newer.
 
 Projects you make there are kept in that browser's storage on that device. Export a project as a `.cadara` file to keep a copy or to open it elsewhere.
 
@@ -75,7 +75,7 @@ However, they come with significant drawbacks:
 
 ### Core Principles
 
-CADara bridges the gap between proprietary polish and open-source flexibility through:
+CADara aims to bridge the gap between proprietary polish and open-source flexibility through:
 
 1. **Modern Architecture**
 
@@ -153,10 +153,6 @@ cargo make dev                # build the web app and serve it on http://localho
 - [CLAUDE.md](CLAUDE.md): how the code is organized, build commands and conventions
 - [docs/debug-driver.md](docs/debug-driver.md): driving the app from scripts to test it
 - [docs/interface-design.md](docs/interface-design.md): the mockups the interface follows
-
-## 🤝 Contributing
-
-I appreciate your interest in contributing to CADara! However, I am not yet ready to accept contributions. My current focus is on establishing the core architecture.
 
 ## 📝 Additional Information
 
