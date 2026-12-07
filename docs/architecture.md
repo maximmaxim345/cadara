@@ -704,7 +704,11 @@ and `system_keyboard.rs` keep thread locals. Few tests cover it.
 
 `opencascade-sys` (`src/lib.rs`) clones and builds OpenCASCADE from
 `maximmaxim345/cadara-occt` at the commit in
-`crates/occara/occt_commit_hash.lock` with CMake, always optimized.
+`crates/occara/occt_commit_hash.lock` with CMake, always optimized. When
+`CADARA_OCCT_PREBUILT` names a prebuilt archive whose manifest matches the
+build, it links that instead: CI fetches one with `ci/occt-prebuilt.sh`, and
+`cargo make setup` unpacks them into `~/.cache/cadara-occt`, shared by every
+checkout (`ci/occt-fork/README.md`).
 `occara` binds it with `cxx` (`src/ffi.rs`) over hand written C++ wrappers
 (`cpp/*.cpp`, `include/*.hpp`) and wraps that in a safe API (`src/geom.rs`,
 `src/shape.rs`, `src/step.rs`).

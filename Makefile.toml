@@ -3,6 +3,143 @@ CARGO_MAKE_EXTEND_WORKSPACE_MAKEFILE = true
 # wasm-opt for wasm-pack, which takes one on PATH before its own older download.
 BINARYEN_VERSION = "version_133"
 
+[tasks.setup]
+description = "Use the prebuilt OpenCASCADE pinned in ci/occt-prebuilt.sha256 for builds in this checkout"
+workspace = false
+script_runner = "@rust"
+script = '''
+//! ```cargo
+//! [dependencies]
+//! flate2 = "1"
+//! sha2 = "0.10"
+//! tar = "0.4"
+//! ureq = "2"
+//! ```
+use sha2::Digest;
+use std::error::Error;
+use std::path::{Path, PathBuf};
+
+const CONFIG: &str = ".cargo/config.toml";
+const CONFIG_HEADER: &str = "# Written by `cargo make setup`, which replaces this file.";
+const WASM_PATH: &str = ".cargo/occt-prebuilt-wasm";
+
+fn output(program: &str, args: &[&str]) -> Result<String, Box<dyn Error>> {
+    let out = std::process::Command::new(program).args(args).output()?;
+    if !out.status.success() {
+        return Err(format!("{program} {} failed", args.join(" ")).into());
+    }
+    Ok(String::from_utf8(out.stdout)?.trim().to_string())
+}
+
+/// The archive name `ci/occt-key.sh` prints for `target`.
+fn archive_name(target: &str) -> Result<String, Box<dyn Error>> {
+    let commit = std::fs::read_to_string("crates/occara/occt_commit_hash.lock")?;
+    let sources = output("git", &["rev-parse", "HEAD:crates/opencascade-sys"])?;
+    let mut name = format!("occt-{}-{}-{target}", &commit.trim()[..12], &sources[..12]);
+    if target == "wasm32-unknown-unknown" {
+        let release_line = "const RELEASE: &str = \"";
+        let libcxx = std::fs::read_to_string("Makefile.toml")?
+            .lines()
+            .find_map(|line| Some(line.strip_prefix(release_line)?.strip_suffix("\";")?.to_string()))
+            .ok_or("No libc++ release found in Makefile.toml")?;
+        name = format!("{name}-libcxx-{libcxx}");
+    }
+    Ok(name)
+}
+
+/// Unpacks the pinned archive `name` into `cache` unless it is there already.
+fn prebuilt(cache: &Path, name: &str, pins: &str) -> Option<PathBuf> {
+    let file = format!("{name}.tar.gz");
+    let Some(expected) = pins.lines().find_map(|line| {
+        let mut fields = line.split_whitespace();
+        let sha = fields.next()?;
+        (fields.next()? == file).then_some(sha)
+    }) else {
+        println!("No prebuilt OpenCASCADE is pinned for {name}, it builds from source.");
+        return None;
+    };
+    let dir = cache.join(name);
+    if std::fs::read_to_string(dir.join(".sha256")).is_ok_and(|sha| sha == expected) {
+        return Some(dir);
+    }
+    match fetch(cache, name, expected) {
+        Ok(()) => Some(dir),
+        Err(e) => {
+            eprintln!("warning: {e}, OpenCASCADE builds from source.");
+            None
+        }
+    }
+}
+
+fn fetch(cache: &Path, name: &str, expected: &str) -> Result<(), Box<dyn Error>> {
+    let tag = name.split('-').skip(1).take(2).collect::<Vec<_>>().join("-");
+    let url = format!(
+        "https://github.com/maximmaxim345/cadara-occt/releases/download/cadara-occt-{tag}/{name}.tar.gz"
+    );
+    println!("Downloading {url}...");
+    let mut content = Vec::new();
+    ureq::get(&url).call()?.into_reader().read_to_end(&mut content)?;
+    let actual = format!("{:x}", sha2::Sha256::digest(&content));
+    if actual != expected {
+        return Err(format!("{name}.tar.gz has sha256 {actual}, ci/occt-prebuilt.sha256 pins {expected}").into());
+    }
+    let partial = cache.join(format!("{name}.{}.partial", std::process::id()));
+    let _ = std::fs::remove_dir_all(&partial);
+    std::fs::create_dir_all(&partial)?;
+    tar::Archive::new(flate2::read::GzDecoder::new(content.as_slice())).unpack(&partial)?;
+    std::fs::write(partial.join(".sha256"), expected)?;
+    let dir = cache.join(name);
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::rename(&partial, &dir)?;
+    Ok(())
+}
+
+fn main() -> Result<(), Box<dyn Error>> {
+    let pins = std::fs::read_to_string("ci/occt-prebuilt.sha256").unwrap_or_default();
+    let home = std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .ok_or("No home folder found")?;
+    let cache = PathBuf::from(home).join(".cache").join("cadara-occt");
+    let rustc = output("rustc", &["-vV"])?;
+    let host = rustc
+        .lines()
+        .find_map(|line| line.strip_prefix("host: "))
+        .ok_or("rustc -vV names no host")?;
+
+    let native = prebuilt(&cache, &archive_name(host)?, &pins);
+    let wasm = prebuilt(&cache, &archive_name("wasm32-unknown-unknown")?, &pins);
+    if let Some(dir) = &wasm {
+        std::fs::create_dir_all(".cargo")?;
+        std::fs::write(WASM_PATH, dir.display().to_string())?;
+        println!("The web build uses the prebuilt OpenCASCADE in {}.", dir.display());
+    } else {
+        let _ = std::fs::remove_file(WASM_PATH);
+    }
+
+    let ours = std::fs::read_to_string(CONFIG)
+        .map_or(true, |config| config.lines().next() == Some(CONFIG_HEADER));
+    match (native, ours) {
+        (Some(dir), true) => {
+            std::fs::create_dir_all(".cargo")?;
+            std::fs::write(
+                CONFIG,
+                format!("{CONFIG_HEADER}\n[env]\nCADARA_OCCT_PREBUILT = {:?}\n", dir.display().to_string()),
+            )?;
+            println!("Cargo builds in this checkout use the prebuilt OpenCASCADE in {}.", dir.display());
+        }
+        (Some(dir), false) => println!(
+            "{CONFIG} is not written by setup, add CADARA_OCCT_PREBUILT = {:?} to its [env] table.",
+            dir.display().to_string()
+        ),
+        (None, true) => {
+            let _ = std::fs::remove_file(CONFIG);
+        }
+        (None, false) => {}
+    }
+    Ok(())
+}
+'''
+
 [tasks.verify]
 description = "Run most verification tasks"
 workspace = false
@@ -243,6 +380,7 @@ script_runner = "@shell"
 # This works on cmd, bash, zsh and sh
 script = '''
 WASM32_UNKNOWN_UNKNOWN_STDLIB_DIR="$(pwd)/target/wasm-libcxx/wasm32-unknown-unknown-libcxx" # shell2batch:
+export CADARA_OCCT_PREBUILT="${CADARA_OCCT_PREBUILT:-$(cat .cargo/occt-prebuilt-wasm 2> /dev/null)}" # shell2batch: if not defined CADARA_OCCT_PREBUILT if exist .cargo\occt-prebuilt-wasm set /p CADARA_OCCT_PREBUILT=<.cargo\occt-prebuilt-wasm
 . $WASM32_UNKNOWN_UNKNOWN_STDLIB_DIR/env.sh # shell2batch: call target\wasm-libcxx\wasm32-unknown-unknown-libcxx\env.bat
 if [ -z "$CC_wasm32_unknown_unknown" ]; then for cc in "$WASM_CC" /opt/homebrew/opt/llvm/bin/clang /usr/local/opt/llvm/bin/clang clang; do if [ -n "$cc" ] && command -v "$cc" >/dev/null 2>&1 && "$cc" -print-targets 2>/dev/null | grep -q wasm32; then ar_dir="$(dirname "$(command -v "$cc")")"; ar="$ar_dir/llvm-ar"; [ -x "$ar" ] || ar="llvm-ar"; export CC_wasm32_unknown_unknown="$cc" CXX_wasm32_unknown_unknown="${cc}++" AR_wasm32_unknown_unknown="$ar"; echo "Using wasm clang: $cc"; break; fi; done; fi # shell2batch:
 cd crates/cadara
@@ -270,6 +408,7 @@ script_runner = "@shell"
 script = '''
 WASM32_UNKNOWN_UNKNOWN_STDLIB_DIR="$(pwd)/target/wasm-libcxx/wasm32-unknown-unknown-libcxx" # shell2batch:
 export PATH="$(pwd)/target/binaryen/binaryen-$BINARYEN_VERSION/bin:$PATH" # shell2batch: set PATH=%CD%\target\binaryen\binaryen-%BINARYEN_VERSION%\bin;%PATH%
+export CADARA_OCCT_PREBUILT="${CADARA_OCCT_PREBUILT:-$(cat .cargo/occt-prebuilt-wasm 2> /dev/null)}" # shell2batch: if not defined CADARA_OCCT_PREBUILT if exist .cargo\occt-prebuilt-wasm set /p CADARA_OCCT_PREBUILT=<.cargo\occt-prebuilt-wasm
 . $WASM32_UNKNOWN_UNKNOWN_STDLIB_DIR/env.sh # shell2batch: call target\wasm-libcxx\wasm32-unknown-unknown-libcxx\env.bat
 if [ -z "$CC_wasm32_unknown_unknown" ]; then for cc in "$WASM_CC" /opt/homebrew/opt/llvm/bin/clang /usr/local/opt/llvm/bin/clang clang; do if [ -n "$cc" ] && command -v "$cc" >/dev/null 2>&1 && "$cc" -print-targets 2>/dev/null | grep -q wasm32; then ar_dir="$(dirname "$(command -v "$cc")")"; ar="$ar_dir/llvm-ar"; [ -x "$ar" ] || ar="llvm-ar"; export CC_wasm32_unknown_unknown="$cc" CXX_wasm32_unknown_unknown="${cc}++" AR_wasm32_unknown_unknown="$ar"; echo "Using wasm clang: $cc"; break; fi; done; fi # shell2batch:
 cd crates/cadara
@@ -306,6 +445,7 @@ dependencies = ["setup-wasm"]
 script_runner = "@shell"
 script = '''
 WASM32_UNKNOWN_UNKNOWN_STDLIB_DIR="$(pwd)/target/wasm-libcxx/wasm32-unknown-unknown-libcxx" # shell2batch:
+export CADARA_OCCT_PREBUILT="${CADARA_OCCT_PREBUILT:-$(cat .cargo/occt-prebuilt-wasm 2> /dev/null)}" # shell2batch: if not defined CADARA_OCCT_PREBUILT if exist .cargo\occt-prebuilt-wasm set /p CADARA_OCCT_PREBUILT=<.cargo\occt-prebuilt-wasm
 . $WASM32_UNKNOWN_UNKNOWN_STDLIB_DIR/env.sh # shell2batch: call target\wasm-libcxx\wasm32-unknown-unknown-libcxx\env.bat
 if [ -z "$CC_wasm32_unknown_unknown" ]; then for cc in "$WASM_CC" /opt/homebrew/opt/llvm/bin/clang /usr/local/opt/llvm/bin/clang clang; do if [ -n "$cc" ] && command -v "$cc" >/dev/null 2>&1 && "$cc" -print-targets 2>/dev/null | grep -q wasm32; then ar_dir="$(dirname "$(command -v "$cc")")"; ar="$ar_dir/llvm-ar"; [ -x "$ar" ] || ar="llvm-ar"; export CC_wasm32_unknown_unknown="$cc" CXX_wasm32_unknown_unknown="${cc}++" AR_wasm32_unknown_unknown="$ar"; echo "Using wasm clang: $cc"; break; fi; done; fi # shell2batch:
 cd crates/occara
@@ -338,6 +478,7 @@ fn main() {
     println!("  All commands must be executed from the repository root directory\n");
 
     println!("{}", "Primary Commands:".bold().green());
+    println!("  setup       - Use the prebuilt OpenCASCADE for builds in this checkout");
     println!("  verify      - Run standard verification suite");
     println!("  verify-all  - Run extended verification suite (including ignored tests)");
     println!("  dev         - Start WASM server");

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Prints the name of the OpenCASCADE build for a target, the rustc host by default: the locked
 # OCCT commit, the git tree of crates/opencascade-sys, the target and for wasm the libc++ release.
+# `cargo make setup` in Makefile.toml builds the same names.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
