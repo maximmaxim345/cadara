@@ -1,8 +1,20 @@
-# CADara (Work In Progress)
+# CADara
 
-🚧 **IMPORTANT: CADara is in early development. You can model parts and assemblies with it, but many features are missing and much will still change.** 🚧
+CADara is an open-source parametric CAD application, designed with a focus on simplicity and user experience. Built on the robust [OpenCASCADE](https://dev.opencascade.org/) B-Rep kernel and modern technologies like [Rust](https://www.rust-lang.org/), [iced](https://iced.rs/), [wgpu](https://wgpu.rs/) and [WebAssembly](https://webassembly.org/), with a [CRDT](https://crdt.tech/)-based project history, CADara aims to be a user-friendly open-source CAD solution while maintaining power and flexibility.
 
-CADara is an open-source parametric CAD application, designed with a focus on simplicity and user experience. Built on the robust [OpenCASCADE](https://dev.opencascade.org/) B-Rep kernel and modern technologies like [Rust](https://www.rust-lang.org/), [iced](https://iced.rs/), and [wgpu](https://wgpu.rs/), CADara aims to be a user-friendly open-source CAD solution while maintaining power and flexibility.
+CADara is young, but you can use it today to design parts and simple assemblies and export them for 3D printing (STL, 3MF) or to other CAD tools (STEP). Projects you make now keep opening in later versions. Collaboration, drawings and more are still missing (see Status and Roadmap below).
+
+<p align="center">
+  <img src="docs/screenshots/desktop.png" alt="An assembly of a drybox base and its lid, cut open by a section, on a desktop" width="57%">
+  <img src="docs/screenshots/tablet.png" alt="Editing a circular pattern of grip ribs on a tablet" width="24.5%">
+  <img src="docs/screenshots/phone.png" alt="A fully defined sketch on a phone" width="16.3%">
+</p>
+
+## 🌐 Try It in the Browser
+
+The easiest way to try CADara is in your browser at **[maximmaxim345.github.io/cadara](https://maximmaxim345.github.io/cadara/)**. It works on computers, tablets and phones, with a mouse, touchpad or touch, in an up-to-date Chrome, Edge, Firefox or Safari.
+
+Your projects stay private: they are saved in your browser on that device and never uploaded. Export a project as a `.cadara` file to keep a copy or to open it elsewhere.
 
 ## 🌟 Key Differentiators
 
@@ -25,51 +37,17 @@ CADara's vision is both clear and ambitious:
 - **📜 Version History**: Comprehensive tracking of design evolution, allowing precise historical views
 - **🔓 Open-Source**: Your designs remain yours, free from vendor lock-in
 
-## 🆚 Current CAD Landscape
+## 🆚 Other CAD Software
 
-The CAD software landscape is divided between proprietary and open-source solutions, each with distinct advantages and limitations.
+Commercial tools such as SolidWorks, Fusion and Onshape are polished and complete, but they come with subscriptions and proprietary file formats, and most have no Linux version.
 
-### Proprietary Solutions
+FreeCAD is the most complete open-source parametric CAD application, with a large community and several releases a year. Other open-source tools take different approaches: OpenSCAD, CadQuery and build123d build models from code, CAD Sketcher works inside Blender, and Dune3D, SolveSpace, Chili3D, MitCAD and SolidCraft are interactive modelers.
 
-Professional tools like SolidWorks, Fusion 360, and Onshape dominate the market, offering:
+CADara aims for an interface a first-time CAD user can pick up, and runs on the desktop and in the browser.
 
-- Polished, mostly intuitive user interfaces
-- Comprehensive feature sets
-- Professional support and training
-- Regular updates and improvements
+## 🧭 Core Principles
 
-However, they come with significant drawbacks:
-
-- Increasing subscription costs
-- Vendor lock-in through proprietary file formats
-- Limited platform availability (especially on Linux)
-- Risk of feature removal or pricing changes
-- Data accessibility concerns if subscriptions lapse
-
-### Existing Open-Source Alternatives
-
-**FreeCAD**
-
-- By far the most solid open source CAD application
-- Has made significant progress with version 1.0
-- Offers powerful features rivaling commercial solutions
-- Large and active community
-- Despite its capabilities, FreeCAD's underlying architecture can make it prone to bugs and unexpected behavior
-- User experience has been a weak point, but recent initiatives are actively addressing this issue
-- Complex workflows can be challenging to master
-
-**Other Applications**
-
-- BRL-CAD: Focus on solid modeling and ray-tracing
-- CAD Sketcher: Blender-integrated parametric modeling
-- CadQuery: Programming-based approach
-- OpenSCAD: Script-based modeling
-- Dune3D: Modern codebase with unique non-traditional workflow
-- Most rely on CSG or scripting, limiting accessibility
-
-### Core Principles
-
-CADara bridges the gap between proprietary polish and open-source flexibility through:
+CADara aims to bridge the gap between proprietary polish and open-source flexibility through:
 
 1. **Modern Architecture**
 
@@ -101,7 +79,7 @@ CADara's interface is designed with a focus on simplicity and efficiency while m
 - **Clean and Focused**: Minimalist design that reduces cognitive load
 - **Contextual Tools**: Tools and options appear when and where you need them
 - **Consistent Layout and Behavior**: Familiar patterns across all workflows
-- **Discoverability through Context**: Interactive tutorials, contextual tooltips, and a context-aware help system guide users to discover relevant features and tools.
+- **Discoverability through Context**: Contextual tooltips, and later interactive tutorials and a context-aware help system, guide users to discover relevant features and tools.
 
 [View detailed interface mockups](docs/interface-design.md)
 
@@ -150,7 +128,7 @@ cargo make dev                # build the web app and serve it on http://localho
 
 ## 🤝 Contributing
 
-I appreciate your interest in contributing to CADara! However, I am not yet ready to accept contributions. My current focus is on establishing the core architecture.
+If you'd like to help, I'd appreciate it. Feel free to open an issue or a pull request, and I'll try to get back to you.
 
 ## 📝 Additional Information
 
