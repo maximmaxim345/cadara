@@ -112,7 +112,11 @@ impl PartWorkspace {
             s.value_handle_hover,
             s.value_drag.as_ref().map(|d| (handle.shown(d.value).1, d.step)),
         ));
-        if let Some((at, editing)) = self.value_box_at(cx).or_else(|| self.offset_box_at(cx)) {
+        if let Some((at, editing)) = self.value_box_at(cx).or_else(|| {
+            self.pattern_boxes_at(cx)
+                .first()
+                .map(|(_, at, typing)| (*at, *typing))
+        }) {
             let bounds = cx.viewport.bounds();
             lines.push(format!(
                 "debug dump value box: at=({:.0}, {:.0}) editing={editing}",
@@ -646,7 +650,9 @@ impl PartWorkspace {
             })),
             "looksright" => Message::AcceptRepair(arg.parse().unwrap_or(0)),
             "valuebox" if Self::pattern_draft(cx).is_some() => {
-                Message::SketchPattern(crate::part::sketch_patterns::PatternMessage::EditDistance)
+                Message::SketchPattern(crate::part::sketch_patterns::PatternMessage::EditBox(
+                    modeling_module::operation::sketch_pattern::PatternValue::Distance,
+                ))
             }
             "valuebox" => Message::ValueBox(crate::part::value_box::ValueBoxMessage::Edit),
             "suggest" if arg == "done" => self.suggestion_bar(cx)?.done?,
