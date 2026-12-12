@@ -458,6 +458,160 @@ fn lone_circle() -> Sketch {
     sketch
 }
 
+/// Adds points `id` and `id + 1` and the line `id + 2` between them.
+fn push_line(sketch: &mut Sketch, id: u128, from: (f64, f64), to: (f64, f64)) {
+    sketch
+        .points
+        .push((Uuid::from_u128(id), pt(from.0, from.1)));
+    sketch
+        .points
+        .push((Uuid::from_u128(id + 1), pt(to.0, to.1)));
+    sketch.entities.push((
+        Uuid::from_u128(id + 2),
+        SketchEntity::Line {
+            start: Uuid::from_u128(id),
+            end: Uuid::from_u128(id + 1),
+        },
+    ));
+}
+
+#[test]
+fn a_picked_circle_kept_whole_builds_without_a_warning() {
+    // Picked while a line touches the circle.
+    let mut touched = lone_circle();
+    push_line(&mut touched, 6, (-1.0, -1.0), (-1.0, 1.0));
+    let delete_line: fn(&mut PersistentData) = |pd| {
+        edit_sketch(
+            pd,
+            SketchChange::DeleteEntity {
+                id: Uuid::from_u128(8),
+            },
+        )
+    };
+    let two_tangents: fn(&mut PersistentData) = |pd| {
+        draw_line(pd, 6, (-1.0, -1.0), (-1.0, 1.0));
+        draw_line(pd, 20, (1.0, -1.0), (1.0, 1.0));
+    };
+    let chord_in_hole: fn(&mut PersistentData) = |pd| draw_line(pd, 6, (0.25, 0.5), (0.75, 0.5));
+    let cases = [
+        (
+            model_with_selected_region(touched, Point2D::new(0.0, 0.0)),
+            delete_line,
+            PI * DEPTH,
+        ),
+        (
+            model_with_selected_region(lone_circle(), Point2D::new(0.0, 0.0)),
+            two_tangents,
+            PI * DEPTH,
+        ),
+        (
+            model_with_selected_region(square_with_hole(), Point2D::new(0.1, 0.1)),
+            chord_in_hole,
+            PI.mul_add(-(0.25 * 0.25), 1.0) * DEPTH,
+        ),
+    ];
+    for (i, (mut pd, edit, volume)) in cases.into_iter().enumerate() {
+        let before = pd.build().shape.mass();
+        edit(&mut pd);
+        let built = pd.build();
+        assert!(built.errors.is_empty(), "case {i}: {:?}", built.errors);
+        assert!(
+            (before - volume).abs() < 0.02 * volume,
+            "case {i}, the picked region: {before}"
+        );
+        assert!(
+            (built.shape.mass() - before).abs() < 1e-9,
+            "case {i}: {}",
+            built.shape.mass()
+        );
+        assert!(!found_again(&built), "case {i}: {:?}", built.warnings);
+    }
+}
+
+#[test]
+fn a_picked_circle_that_no_longer_bounds_it_whole_warns() {
+    // The crescent becomes a ring around the shrunk circle.
+    let mut crescent = model_with_selected_region(overlapping_circles(), Point2D::new(-0.7, 0.0));
+    edit_sketch(
+        &mut crescent,
+        SketchChange::SetCircleRadius {
+            id: Uuid::from_u128(12),
+            radius: 0.3,
+        },
+    );
+    // The hole of the ring becomes a notch in its edge.
+    let mut ring = model_with_selected_region(square_with_hole(), Point2D::new(0.1, 0.1));
+    edit_sketch(
+        &mut ring,
+        SketchChange::MovePoint {
+            id: Uuid::from_u128(5),
+            pos: Point2D::new(0.5, 0.1),
+        },
+    );
+    // The hole of the ring becomes a construction circle.
+    let mut no_hole = model_with_selected_region(square_with_hole(), Point2D::new(0.1, 0.1));
+    edit_sketch(
+        &mut no_hole,
+        SketchChange::SetConstruction {
+            id: Uuid::from_u128(15),
+            construction: true,
+        },
+    );
+    // Lines from where the circles cross, with ids below theirs, name the pieces starting there.
+    let crossing = 0.91f64.sqrt();
+    let mut one_line = overlapping_circles();
+    push_line(&mut one_line, 3, (0.3, crossing), (0.3, 2.0));
+    let mut two_lines = one_line.clone();
+    push_line(&mut two_lines, 6, (0.3, -crossing), (0.3, -2.0));
+    let shrunk = |sketch: Sketch, probe: Point2D| {
+        let mut pd = model_with_selected_region(sketch, probe);
+        edit_sketch(
+            &mut pd,
+            SketchChange::SetCircleRadius {
+                id: Uuid::from_u128(12),
+                radius: 0.3,
+            },
+        );
+        pd
+    };
+    let crescent_one_line = shrunk(one_line, Point2D::new(-0.7, 0.0));
+    let crescent_two_lines = shrunk(two_lines.clone(), Point2D::new(-0.7, 0.0));
+    let lens = shrunk(two_lines, Point2D::new(0.3, 0.0));
+    // A line from a corner of the notch, below the square's ids, names the circle piece starting there.
+    let mut notched = square();
+    notched.points.push((Uuid::from_u128(41), pt(0.5, 0.0)));
+    notched.entities.push((
+        Uuid::from_u128(40),
+        SketchEntity::Circle {
+            center: Uuid::from_u128(41),
+            radius: 0.25,
+        },
+    ));
+    push_line(&mut notched, 6, (0.75, 0.0), (0.75, -1.0));
+    let mut through_hole = model_with_selected_region(notched, Point2D::new(0.1, 0.9));
+    edit_sketch(
+        &mut through_hole,
+        SketchChange::MovePoint {
+            id: Uuid::from_u128(41),
+            pos: Point2D::new(0.5, 0.5),
+        },
+    );
+    let cases = [
+        crescent,
+        ring,
+        no_hole,
+        crescent_one_line,
+        crescent_two_lines,
+        lens,
+        through_hole,
+    ];
+    for (i, pd) in cases.iter().enumerate() {
+        let built = pd.build();
+        assert!(built.errors.is_empty(), "case {i}: {:?}", built.errors);
+        assert!(found_again(&built), "case {i}: {:?}", built.warnings);
+    }
+}
+
 #[test]
 fn a_bite_grown_over_the_picked_region_warns() {
     let mut sketch = square_with_hole();

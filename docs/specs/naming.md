@@ -324,7 +324,14 @@ is until the user re-picks. The step warns that the pick changed and the shape m
 unless it found one region with the stored outline: the same curves, cut at
 more points, with pieces whose key names another curve crossing where they
 start, or a full circle cut at one point standing for itself uncut, as where a
-line touches the region or is drawn from a crossing on it. Looks right on
+line touches the region or is drawn from a crossing on it. A stored circle
+whose pieces in the key are each uncut or start at a cut by a curve with an id
+above those of all other curves of the region bounded the region whole, since
+a key names the curve with the smallest id cutting where it starts. Its stored
+pieces then also match when the circle still has pieces and every one of them
+bounds the found region, as where the touching line is deleted, two lines
+touch the circle or a chord is drawn inside a hole. Where a curve with a lower
+id named a piece, it still warns. Looks right on
 that warning stores the regions it covers now beside the
 reference (`RegionRef::accepted`, empty in older saves), which ends the
 warning until they change and renames nothing. A probe that moved geometry
