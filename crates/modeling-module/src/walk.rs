@@ -15,6 +15,7 @@ use std::collections::{BTreeSet, HashMap};
 use uuid::Uuid;
 
 mod cache;
+mod combine;
 mod drill;
 mod edge_feature;
 mod extrude;
@@ -350,6 +351,8 @@ struct WalkState<'a> {
     /// Names of all steps, for the errors and warnings of steps reading them.
     step_names: HashMap<Uuid, String>,
     bodies: crate::body::BodyTracker,
+    /// The body whose identity the solids of the step being applied take first, see [`crate::body::BodyTracker::update`].
+    heir: Option<crate::body::Heir>,
     /// The draft step shown as a preview, whose additions stay out of the body.
     preview_step: Option<Uuid>,
     /// Whether a drag handle of the draft is being dragged, which skips the preview's body difference.
@@ -385,6 +388,7 @@ impl<'a> WalkState<'a> {
             bodies: crate::body::BodyTracker::new(
                 steps.iter().filter_map(|s| s.part_number).collect(),
             ),
+            heir: None,
             preview_step: None,
             handle_drag: false,
             preview: ToolPreview::default(),
@@ -716,6 +720,7 @@ impl<'a> WalkState<'a> {
             ModelingOperation::Move(m) => self.apply_move(step.id, m),
             ModelingOperation::ReferenceImage(i) => self.apply_reference_image(step.id, i),
             ModelingOperation::Import(i) => self.apply_import(step.id, i),
+            ModelingOperation::Combine(c) => self.apply_combine(step.id, c),
         }
         if let Some(name) = step
             .operation
@@ -729,6 +734,7 @@ impl<'a> WalkState<'a> {
         }
         self.warn_of_failed_sketches(step);
         self.preview_diff(step.id, &before);
+        let heir = self.heir.take();
         if self
             .snapshots
             .last()
@@ -737,15 +743,20 @@ impl<'a> WalkState<'a> {
             self.names.separate_solids(step.id, &self.body);
             self.names.name_unnamed(step.id, &self.body);
             self.names.orient_faces(&self.body);
-            self.bodies
-                .update(step.id, step.part_number, &self.body, &self.names);
+            self.bodies.update(
+                step.id,
+                step.part_number,
+                &self.body,
+                &self.names,
+                heir.as_ref(),
+            );
         }
         if let PreviewModel::Made(model, mut names) = std::mem::take(&mut self.preview_model) {
             names.separate_solids(step.id, &model);
             names.name_unnamed(step.id, &model);
             names.orient_faces(&model);
             let mut bodies = self.bodies.clone();
-            bodies.update(step.id, step.part_number, &model, &names);
+            bodies.update(step.id, step.part_number, &model, &names, heir.as_ref());
             self.preview_bodies = Some(bodies.bodies());
         }
         self.snapshots.push((step.id, self.body.clone()));

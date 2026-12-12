@@ -13,6 +13,7 @@ pub enum StepKind {
     Datum,
     Hole,
     Shell,
+    Combine,
     Revolve,
     Sweep,
     Loft,
@@ -39,6 +40,7 @@ pub const fn step_kind(operation: &ModelingOperation) -> StepKind {
         ModelingOperation::Move(_) => StepKind::Move,
         ModelingOperation::ReferenceImage(_) => StepKind::Image,
         ModelingOperation::Import(_) => StepKind::Import,
+        ModelingOperation::Combine(_) => StepKind::Combine,
     }
 }
 
@@ -54,6 +56,7 @@ pub const fn step_icon(kind: StepKind) -> Icon {
         StepKind::Chamfer => Icon::Chamfer,
         StepKind::Hole => Icon::Hole,
         StepKind::Shell => Icon::Shell,
+        StepKind::Combine => Icon::Combine,
         StepKind::Pattern => Icon::Pattern,
         StepKind::Datum => Icon::Datum,
         StepKind::Move => Icon::Move,

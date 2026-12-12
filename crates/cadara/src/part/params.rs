@@ -131,6 +131,8 @@ pub enum DraftMessage {
     SetDatumType(DatumType),
     SetPatternObjects(PatternObjects),
     TogglePatternNewBody,
+    SetCombineMode(modeling_module::operation::combine::CombineMode),
+    ToggleKeepTools,
     /// The Chain selection checkbox of the Sweep dialog's Path field.
     ToggleSweepChain,
     /// Puts the sketch being placed, the draft's Plane field or the selected sketch on the plane.
@@ -312,6 +314,16 @@ impl PartWorkspace {
                     if let PatternSource::Bodies { new_body, .. } = p.source_mut() {
                         *new_body = !*new_body;
                     }
+                }
+            }),
+            DraftMessage::SetCombineMode(mode) => self.edit_draft(cx, |op| {
+                if let ModelingOperation::Combine(c) = op {
+                    c.mode = *mode;
+                }
+            }),
+            DraftMessage::ToggleKeepTools => self.edit_draft(cx, |op| {
+                if let ModelingOperation::Combine(c) = op {
+                    c.keep_tools = !c.keep_tools;
                 }
             }),
             DraftMessage::ToggleSweepChain => self.edit_draft(cx, |op| {
@@ -548,6 +560,10 @@ impl PartWorkspace {
                 "Pattern",
             ),
             StepKind::Move => (ModelingOperation::Move(Self::new_move(cx)), "Move"),
+            StepKind::Combine => (
+                ModelingOperation::Combine(modeling_module::operation::combine::Combine::default()),
+                "Combine",
+            ),
             // Images and imports open their file pickers.
             StepKind::Image | StepKind::Import => return None,
         })

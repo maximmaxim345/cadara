@@ -2,6 +2,7 @@ use serde::{Deserialize, Serialize};
 use std::{fmt::Debug, hash::Hash};
 
 pub mod chamfer;
+pub mod combine;
 pub mod datum;
 pub mod extrude;
 pub mod fillet;
@@ -49,6 +50,7 @@ pub enum ModelingOperation {
     Move(move_body::MoveBody),
     ReferenceImage(reference_image::ReferenceImage),
     Import(import::Import),
+    Combine(combine::Combine),
 }
 
 /// A change to the operation of one step.
@@ -71,6 +73,7 @@ pub enum ModelingChange {
     ToChamfer,
     /// Turns a chamfer into a fillet of the same edges and size.
     ToFillet,
+    Combine(combine::CombineChange),
 }
 
 impl ModelingChange {
@@ -92,6 +95,7 @@ impl ModelingChange {
             Self::ReferenceImage(c) => c.undo_name(),
             Self::ToChamfer => "Make chamfer",
             Self::ToFillet => "Make fillet",
+            Self::Combine(c) => c.undo_name(),
         }
     }
 
@@ -115,6 +119,7 @@ impl ModelingChange {
             (Self::Pattern(a), Self::Pattern(b)) => kind(a) == kind(b),
             (Self::Move(a), Self::Move(b)) => kind(a) == kind(b),
             (Self::ReferenceImage(a), Self::ReferenceImage(b)) => kind(a) == kind(b),
+            (Self::Combine(a), Self::Combine(b)) => kind(a) == kind(b),
             _ => false,
         }
     }
@@ -138,6 +143,7 @@ impl Operation for ModelingOperation {
             (Self::Pattern(op), ModelingChange::Pattern(c)) => op.apply_change(c),
             (Self::Move(op), ModelingChange::Move(c)) => op.apply_change(c),
             (Self::ReferenceImage(op), ModelingChange::ReferenceImage(c)) => op.apply_change(c),
+            (Self::Combine(op), ModelingChange::Combine(c)) => op.apply_change(c),
             (operation @ Self::Fillet(_), ModelingChange::ToChamfer) => {
                 if let Self::Fillet(fillet) = &*operation {
                     if let Some(chamfer) = fillet.to_chamfer() {
@@ -175,6 +181,7 @@ impl Operation for ModelingOperation {
             (Self::ReferenceImage(a), Self::ReferenceImage(b)) => {
                 wrap(a.changes_to(b), ModelingChange::ReferenceImage)
             }
+            (Self::Combine(a), Self::Combine(b)) => wrap(a.changes_to(b), ModelingChange::Combine),
             (Self::Fillet(a), Self::Chamfer(b)) => a.to_chamfer().map_or_else(Vec::new, |a| {
                 std::iter::once(ModelingChange::ToChamfer)
                     .chain(wrap(a.changes_to(b), ModelingChange::Chamfer))

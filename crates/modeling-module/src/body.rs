@@ -122,6 +122,15 @@ pub(crate) struct BodyTracker {
     created: Origins,
 }
 
+/// The body whose identity the solids of a step take first.
+#[derive(Debug, Clone)]
+pub(crate) enum Heir {
+    /// Solids sharing a face with the body claim it before older bodies.
+    Sharing(BodyId),
+    /// Every solid that isn't still one of the other bodies claims `id`, also one that is a `consumed` body.
+    Every { id: BodyId, consumed: Vec<BodyId> },
+}
+
 impl BodyTracker {
     pub(crate) const fn new(reserved: BTreeSet<u32>) -> Self {
         Self {
@@ -159,14 +168,46 @@ impl BodyTracker {
         self.labels.push((face, label));
     }
 
+    /// The body `candidate` claims: the body it still is, else the heir or the oldest earlier body it shares a face with.
+    fn claim(&self, candidate: &Candidate, heir: Option<&Heir>) -> Option<usize> {
+        let position = |id: &BodyId| self.bodies.iter().position(|b| b.id == *id);
+        let same = |b: &Body| b.shape.is_same(&candidate.shape);
+        let shares = |b: &Body| {
+            candidate
+                .faces
+                .iter()
+                .any(|f| b.faces.binary_search(f).is_ok())
+        };
+        match heir {
+            Some(Heir::Every { id, consumed }) => self
+                .bodies
+                .iter()
+                .position(|b| same(b) && !consumed.contains(&b.id))
+                .or_else(|| position(id)),
+            Some(Heir::Sharing(id)) => self
+                .bodies
+                .iter()
+                .position(same)
+                .or_else(|| position(id).filter(|&h| shares(&self.bodies[h])))
+                .or_else(|| self.bodies.iter().position(shares)),
+            None => self
+                .bodies
+                .iter()
+                .position(same)
+                .or_else(|| self.bodies.iter().position(shares)),
+        }
+    }
+
     /// Re-identifies the solids of `model` after `step` changed it, numbering
-    /// its new bodies from `part_number`.
+    /// its new bodies from `part_number`. Solids `heir` admits claim it before
+    /// older bodies.
     pub(crate) fn update(
         &mut self,
         step: Uuid,
         part_number: Option<u32>,
         model: &Shape,
         names: &NameRegistry,
+        heir: Option<&Heir>,
     ) {
         let mut kept: Vec<(usize, Candidate)> = Vec::new();
         let mut fresh: Vec<Candidate> = Vec::new();
@@ -187,21 +228,8 @@ impl BodyTracker {
                 shape,
                 faces,
             };
-            // Each solid claims the body it still is, else the oldest earlier body it
-            // shares a face with, which only the claimant with the oldest names keeps.
-            let claim = self
-                .bodies
-                .iter()
-                .position(|b| b.shape.is_same(&candidate.shape))
-                .or_else(|| {
-                    self.bodies.iter().position(|b| {
-                        candidate
-                            .faces
-                            .iter()
-                            .any(|f| b.faces.binary_search(f).is_ok())
-                    })
-                });
-            let Some(owner) = claim else {
+            // Only the claimant with the oldest names keeps a body.
+            let Some(owner) = self.claim(&candidate, heir) else {
                 fresh.push(candidate);
                 continue;
             };
