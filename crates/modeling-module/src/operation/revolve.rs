@@ -15,6 +15,67 @@ pub struct Revolve {
     pub angle: f64,
     pub mode: ExtrudeMode,
     pub regions: RegionSelection,
+    #[serde(default, skip_serializing_if = "RevolveExtent::is_one_side")]
+    pub extent: RevolveExtent,
+}
+
+/// Which ways a revolve turns its profile from the sketch plane.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+pub enum RevolveExtent {
+    /// The whole angle one way.
+    #[default]
+    OneSide,
+    /// Half the angle each way.
+    Symmetric,
+    /// The angle one way and `second_angle` (radians) the other way.
+    TwoSides { second_angle: f64 },
+}
+
+impl RevolveExtent {
+    #[must_use]
+    pub const fn is_one_side(&self) -> bool {
+        matches!(self, Self::OneSide)
+    }
+}
+
+impl Eq for RevolveExtent {}
+
+impl Hash for RevolveExtent {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        match self {
+            Self::OneSide => 0u8.hash(state),
+            Self::Symmetric => 1u8.hash(state),
+            Self::TwoSides { second_angle } => {
+                2u8.hash(state);
+                second_angle.to_bits().hash(state);
+            }
+        }
+    }
+}
+
+impl Revolve {
+    /// The radians the profile turns the other way and the radians it turns the angle's way.
+    #[must_use]
+    pub fn turns(&self) -> (f64, f64) {
+        match self.extent {
+            RevolveExtent::OneSide => (0.0, self.angle),
+            RevolveExtent::Symmetric => (self.angle / 2.0, self.angle / 2.0),
+            RevolveExtent::TwoSides { second_angle } => (second_angle, self.angle),
+        }
+    }
+
+    /// Why the two angles of a two sided revolve don't go together, `None` when they do.
+    #[must_use]
+    pub fn refusal(&self) -> Option<&'static str> {
+        let RevolveExtent::TwoSides { second_angle } = self.extent else {
+            return None;
+        };
+        if self.angle * second_angle < 0.0 {
+            return Some("Enter angles turning the same way, like 90 and 30 deg.");
+        }
+        ((self.angle + second_angle).abs() > std::f64::consts::TAU + 1e-9)
+            .then_some("Enter angles adding up to 360 at most, like 90 and 90 deg.")
+    }
 }
 
 impl Eq for Revolve {}
@@ -26,6 +87,7 @@ impl Hash for Revolve {
         self.angle.to_bits().hash(state);
         self.mode.hash(state);
         self.regions.hash(state);
+        self.extent.hash(state);
     }
 }
 
@@ -37,6 +99,7 @@ impl Default for Revolve {
             angle: std::f64::consts::TAU,
             mode: ExtrudeMode::Add,
             regions: RegionSelection::All,
+            extent: RevolveExtent::OneSide,
         }
     }
 }
@@ -48,6 +111,7 @@ pub enum RevolveChange {
     SetAngle(f64),
     SetMode(ExtrudeMode),
     SetRegions(RegionSelection),
+    SetExtent(RevolveExtent),
 }
 
 impl Eq for RevolveChange {}
@@ -75,6 +139,10 @@ impl Hash for RevolveChange {
                 4u8.hash(state);
                 r.hash(state);
             }
+            Self::SetExtent(e) => {
+                5u8.hash(state);
+                e.hash(state);
+            }
         }
     }
 }
@@ -89,6 +157,7 @@ impl crate::operation::Operation for Revolve {
             RevolveChange::SetAngle(a) => self.angle = a,
             RevolveChange::SetMode(m) => self.mode = m,
             RevolveChange::SetRegions(r) => self.regions = r,
+            RevolveChange::SetExtent(e) => self.extent = e,
         }
     }
 
@@ -109,6 +178,9 @@ impl crate::operation::Operation for Revolve {
         if self.regions != target.regions {
             changes.push(RevolveChange::SetRegions(target.regions.clone()));
         }
+        if self.extent != target.extent {
+            changes.push(RevolveChange::SetExtent(target.extent));
+        }
         changes
     }
 }
@@ -122,6 +194,7 @@ impl RevolveChange {
             Self::SetAngle(_) => "Set angle",
             Self::SetMode(_) => "Set mode",
             Self::SetRegions(_) => "Set regions",
+            Self::SetExtent(_) => "Set extent",
         }
     }
 }

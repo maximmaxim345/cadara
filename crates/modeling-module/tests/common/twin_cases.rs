@@ -5,7 +5,7 @@ use super::add;
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::loft::Loft;
 use modeling_module::operation::pattern::{Axis, WorldAxis};
-use modeling_module::operation::revolve::Revolve;
+use modeling_module::operation::revolve::{Revolve, RevolveExtent};
 use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
 };
@@ -273,6 +273,7 @@ pub fn twin_cases() -> Vec<(&'static str, PersistentData)> {
             angle: TAU,
             mode: ExtrudeMode::Add,
             regions,
+            extent: RevolveExtent::OneSide,
         }),
     );
     add_sketch(
@@ -298,6 +299,7 @@ pub fn twin_cases() -> Vec<(&'static str, PersistentData)> {
             angle: TAU / 4.0,
             mode: ExtrudeMode::Add,
             regions: RegionSelection::All,
+            extent: RevolveExtent::OneSide,
         }),
     );
     add_sketch(

@@ -7,6 +7,7 @@ use crate::operation::{
     hole::{Drill, Hole, HoleKind, HoleTip},
     move_body::MoveBody,
     pattern::Pattern,
+    revolve::{Revolve, RevolveExtent},
     ModelingOperation,
 };
 use serde::{Deserialize, Serialize};
@@ -46,6 +47,8 @@ pub enum Number {
     /// A face hole center's distance to its first reference edge.
     FromEdge1,
     FromEdge2,
+    /// A two sided revolve's turn against its Angle.
+    SecondAngle,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -87,6 +90,7 @@ impl Number {
             Self::TipAngle => "Tip angle",
             Self::FromEdge1 => "From edge 1",
             Self::FromEdge2 => "From edge 2",
+            Self::SecondAngle => "Second angle",
         }
     }
 
@@ -105,6 +109,7 @@ impl Number {
     pub const fn unit(self) -> Unit {
         match self {
             Self::Angle
+            | Self::SecondAngle
             | Self::RotateX
             | Self::RotateY
             | Self::RotateZ
@@ -145,6 +150,10 @@ impl Number {
             ModelingOperation::Chamfer(_) => &[Self::Distance],
             ModelingOperation::Shell(_) => &[Self::Thickness],
             ModelingOperation::Hole(h) => Self::of_hole(h),
+            ModelingOperation::Revolve(Revolve {
+                extent: RevolveExtent::TwoSides { .. },
+                ..
+            }) => &[Self::Angle, Self::SecondAngle],
             ModelingOperation::Revolve(_) => &[Self::Angle],
             ModelingOperation::Datum(_) => &[Self::Offset],
             ModelingOperation::Pattern(Pattern::Linear { .. }) => &[Self::Count, Self::Spacing],
@@ -177,6 +186,13 @@ impl Number {
             (Self::Thickness, ModelingOperation::Shell(s)) => Some(s.thickness.abs()),
             (_, ModelingOperation::Hole(h)) => self.get_hole(h),
             (Self::Angle, ModelingOperation::Revolve(r)) => Some(r.angle.to_degrees()),
+            (
+                Self::SecondAngle,
+                ModelingOperation::Revolve(Revolve {
+                    extent: RevolveExtent::TwoSides { second_angle },
+                    ..
+                }),
+            ) => Some(second_angle.to_degrees()),
             (Self::Offset, ModelingOperation::Datum(d)) => Some(d.offset),
             (
                 Self::Count,
@@ -223,6 +239,13 @@ impl Number {
             }
             (_, ModelingOperation::Hole(h)) => self.set_hole(h, value),
             (Self::Angle, ModelingOperation::Revolve(r)) => r.angle = value.to_radians(),
+            (
+                Self::SecondAngle,
+                ModelingOperation::Revolve(Revolve {
+                    extent: RevolveExtent::TwoSides { second_angle },
+                    ..
+                }),
+            ) => *second_angle = value.to_radians(),
             (Self::Offset, ModelingOperation::Datum(d)) => d.offset = value,
             // Parsing only accepts whole counts from 2 up.
             #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
@@ -467,6 +490,7 @@ impl Number {
             Self::CountersinkAngle | Self::TipAngle => (30.0..=170.0).contains(&value),
             Self::Opacity => (0.0..=100.0).contains(&value),
             Self::Angle => value.abs() > 1e-12 && value.abs() <= 360.0,
+            Self::SecondAngle => value.abs() <= 360.0,
             Self::Offset
             | Self::X
             | Self::Y
@@ -476,6 +500,23 @@ impl Number {
             | Self::RotateZ
             | Self::Rotation => true,
             Self::Count => value >= 2.0 && value.fract() == 0.0,
+        }
+    }
+
+    /// Why the number of `operation` does not take `value`, `None` when it does.
+    #[must_use]
+    pub fn refusal(self, operation: &ModelingOperation, value: f64) -> Option<&'static str> {
+        if !self.accepts(value) {
+            return Some(self.hint());
+        }
+        let ModelingOperation::Revolve(revolve) = operation else {
+            return None;
+        };
+        let mut revolve = ModelingOperation::Revolve(revolve.clone());
+        self.set(&mut revolve, value);
+        match revolve {
+            ModelingOperation::Revolve(r) => r.refusal(),
+            _ => None,
         }
     }
 
@@ -500,6 +541,7 @@ impl Number {
             }
             Self::Opacity => "Enter a share from 0 to 100, like 50.",
             Self::Angle => "Enter an angle up to 360, like 90 or 180 deg.",
+            Self::SecondAngle => "Enter an angle up to 360, like 90 deg.",
             Self::Offset | Self::X | Self::Y | Self::Z => "Enter a length, like 10 or -5 mm.",
             Self::RotateX | Self::RotateY | Self::RotateZ | Self::Rotation => {
                 "Enter an angle, like 90 or -45 deg."

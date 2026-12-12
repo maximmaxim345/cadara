@@ -6,13 +6,14 @@ use crate::step_error::{ProfileError, ProfileFeature};
 use crate::topo::name::{NameTag, SubshapeKind, TopoName};
 use crate::topo::registry::NameRegistry;
 use nalgebra::Vector3;
-use occara::geom;
+use occara::geom::{self, Transformation};
 use occara::shape::{OperationError, Shape, ShapeHistory, ShapeOperation, Vertex};
 use uuid::Uuid;
 
 impl WalkState<'_> {
     pub(super) fn apply_revolve(&mut self, step: Uuid, r: &Revolve) {
-        if r.angle.abs() <= 1e-9 {
+        let (back, forward) = r.turns();
+        if (back + forward).abs() <= 1e-9 {
             self.fail(step, ProfileError::ZeroAngle);
             return;
         }
@@ -49,7 +50,7 @@ impl WalkState<'_> {
                 }
                 selected
                     .iter()
-                    .map(|region| revolve_region(region, step, &axis, r.angle))
+                    .map(|region| revolve_region(region, step, &axis, back, forward))
                     .collect::<Result<_, _>>()
                     .map_err(|_| ProfileError::Kernel(ProfileFeature::Revolve))
             },
@@ -94,17 +95,28 @@ fn crosses_axis(region: &SketchRegion, axis: &geom::Axis, normal: &Vector3<f64>)
 
 const SIDE_TOLERANCE: f64 = 1e-6;
 
+/// Turns `region` from `back` radians behind its plane to `forward` ahead of it.
 /// A full revolution has no caps, so cap naming only happens on partial sweeps.
 fn revolve_region(
     region: &SketchRegion,
     step: Uuid,
     axis: &geom::Axis,
-    angle: f64,
+    back: f64,
+    forward: f64,
 ) -> Result<(Shape, NameRegistry), OperationError> {
+    let angle = back + forward;
+    let full_turn = angle.abs() >= std::f64::consts::TAU - 1e-9;
+    // A full turn sweeps the same ring from any start, so it starts at the sketch plane.
+    let turned;
+    let region = if full_turn || back.abs() <= 1e-12 {
+        region
+    } else {
+        turned = region.transformed(&Transformation::rotation(axis, -back))?;
+        &turned
+    };
     let op = region.face.revolve_op(axis, angle);
     let solid = op.shape()?;
     let mut names = NameRegistry::default();
-    let full_turn = angle.abs() >= std::f64::consts::TAU - 1e-9;
     if !full_turn {
         name_prism_caps(&mut names, &op, step, region);
     }

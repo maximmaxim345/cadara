@@ -4,7 +4,7 @@
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::loft::Loft;
 use modeling_module::operation::pattern::{Axis, Pattern, PatternSource, WorldAxis};
-use modeling_module::operation::revolve::Revolve;
+use modeling_module::operation::revolve::{Revolve, RevolveExtent};
 use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
 };
@@ -276,6 +276,7 @@ fn revolves_name_rings_and_lenses_apart() {
             angle,
             mode: ExtrudeMode::Add,
             regions,
+            extent: RevolveExtent::OneSide,
         })
     };
     let ring = ring(SketchPlane::World(Plane::XY), 5.0, 2.0, 1.0);

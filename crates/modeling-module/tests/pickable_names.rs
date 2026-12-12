@@ -2,7 +2,7 @@ use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, R
 use modeling_module::operation::fillet::{Fillet, FilletTarget};
 use modeling_module::operation::loft::Loft;
 use modeling_module::operation::pattern::{Axis, Pattern, PatternSource, WorldAxis};
-use modeling_module::operation::revolve::Revolve;
+use modeling_module::operation::revolve::{Revolve, RevolveExtent};
 use modeling_module::operation::shell::Shell;
 use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchChange, SketchEntity, SketchPlane, SketchPoint,
@@ -425,6 +425,7 @@ fn full_revolve_names_its_flat_rings_after_their_profile_edges() {
             angle: TAU,
             mode: ExtrudeMode::Add,
             regions: RegionSelection::All,
+            extent: RevolveExtent::OneSide,
         }),
     );
     let built = pd.build();

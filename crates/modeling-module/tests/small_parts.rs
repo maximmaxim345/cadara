@@ -7,7 +7,7 @@ use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, R
 use modeling_module::operation::fillet::{Fillet, FilletTarget};
 use modeling_module::operation::hole::{Hole, HoleKind};
 use modeling_module::operation::pattern::{Axis, AxisRef, Pattern, PatternSource, WorldAxis};
-use modeling_module::operation::revolve::Revolve;
+use modeling_module::operation::revolve::{Revolve, RevolveExtent};
 use modeling_module::operation::shell::Shell;
 use modeling_module::operation::sketch::{
     compute_regions, Plane, PlaneFrame, Point2D, ResolvedFrame, Sketch, SketchChange, SketchEntity,
@@ -433,6 +433,7 @@ fn revolved_shaft() -> PersistentData {
             angle: TAU,
             mode: ExtrudeMode::Add,
             regions: RegionSelection::All,
+            extent: RevolveExtent::OneSide,
         }),
     );
     add(&mut pd, 300, ModelingOperation::Sketch(groove));
@@ -451,6 +452,7 @@ fn revolved_shaft() -> PersistentData {
             angle: TAU,
             mode: ExtrudeMode::Subtract,
             regions: RegionSelection::All,
+            extent: RevolveExtent::OneSide,
         }),
     );
     let built = pd.build();

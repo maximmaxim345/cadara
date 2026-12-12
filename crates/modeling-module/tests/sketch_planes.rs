@@ -3,7 +3,7 @@ use modeling_module::operation::extrude::{
     Extrude, ExtrudeChange, ExtrudeExtent, ExtrudeMode, RegionSelection,
 };
 use modeling_module::operation::pattern::{Axis, AxisRef, Pattern, PatternSource};
-use modeling_module::operation::revolve::Revolve;
+use modeling_module::operation::revolve::{Revolve, RevolveExtent};
 use modeling_module::operation::sketch::{
     Plane, PlaneFrame, Point2D, Sketch, SketchChange, SketchEntity, SketchPlane, SketchPoint,
 };
@@ -355,6 +355,7 @@ fn a_revolve_about_a_line_of_a_failed_sketch_names_it() {
             angle: std::f64::consts::PI,
             mode: ExtrudeMode::Add,
             regions: RegionSelection::All,
+            extent: RevolveExtent::OneSide,
         }),
     );
     pd.apply(ModelingTransaction::Delete(Delete {
