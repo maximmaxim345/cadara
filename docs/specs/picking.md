@@ -96,7 +96,8 @@ mode and the Profiles field are in `sketch.md` section 7, box selection in
   front (in an Edges field standing for its edges) and in plain selection
   and Measure its body, regions and curves of shown sketches and, while a
   Plane field picks, every plane.
-- Hovering an entry shows it in the view, choosing it picks it like a click
+- Hovering an entry shows it in the view (the body entry by all its edges
+  in the hover color), choosing it picks it like a click
   (the body entry selects its Parts row, in Measure it picks the body),
   and the release of the held press picks the entry it lands on, like
   Fusion, else nothing.
