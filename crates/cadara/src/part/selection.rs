@@ -1473,18 +1473,27 @@ fn read_face_plane(
 ) -> Option<SketchPlane> {
     state.selected.retain(|p| p.planar);
     let current = match current {
-        SketchPlane::Face { reference, .. } => Some(reference.name.clone()),
+        SketchPlane::Face { reference, .. } => Some(&reference.name),
         _ => None,
     };
-    if state.selected.len() > 1 {
-        state.selected.retain(|p| Some(&p.name) != current.as_ref());
-    }
-    let pick = state.selected.first()?.clone();
-    state.selected.retain(|p| *p == pick);
+    let pick = read_newest_pick(state, current)?;
     Some(SketchPlane::Face {
         reference: Box::new(pick.reference()),
         frame_hint: PlaneFrame::new(pick.fingerprint.centroid, [1.0, 0.0, 0.0]),
     })
+}
+
+/// The newest pick other than the one named `current`, dropping every other pick.
+fn read_newest_pick(
+    state: &mut ModelingViewportState,
+    current: Option<&TopoName>,
+) -> Option<SelectedPick> {
+    if state.selected.len() > 1 {
+        state.selected.retain(|p| Some(&p.name) != current);
+    }
+    let pick = state.selected.first()?.clone();
+    state.selected.retain(|p| *p == pick);
+    Some(pick)
 }
 
 /// A reference to the first region of a sketch, to show a loft section, without a boundary while the sketch shows no regions.
