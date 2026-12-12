@@ -137,7 +137,7 @@ impl PartWorkspace {
             Self::edit_sketch(cx, sketch_id, changes);
         }
         self.sync_draw_size(&cx.read());
-        self.apply_constraint_picks(cx);
+        let constrained = self.apply_constraint_picks(cx);
         self.expire_notices();
         self.apply_projections(cx);
         self.apply_pattern_picks(cx);
@@ -166,7 +166,7 @@ impl PartWorkspace {
         }
         placement = iced::Task::batch([placement, self.open_double_tapped(cx)]);
         self.select_picked_body(cx);
-        self.hand_back_tool(cx, tool_done);
+        self.hand_back_tool(cx, tool_done || constrained);
         let (slice, snap_off) = (cx.shared.sketch_slice, cx.shared.snap_off);
         cx.viewport
             .state
