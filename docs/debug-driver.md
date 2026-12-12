@@ -74,9 +74,10 @@ those lines drawn):
   pixels`), taken via `iced::window::screenshot`. It holds physical pixels,
   so divide a point read from it by its width over the window width the
   layout dump logs (2 on a Retina screen) before a `move` or `uimove` to it.
-- `dump`: log the data of the tab on screen and its kind, pick and
-  selection state (`active_field`, `pick_mode`, selection count) and the
-  open draft's undo and redo depth at ERROR level. It logs the camera of
+- `dump`: log the build id the Projects page shows (`debug dump build:
+  0.1.0 (b587a80fc, 2026-12-12)`), the data of the tab on screen and its
+  kind, pick and selection state (`active_field`, `pick_mode`, selection
+  count) and the open draft's undo and redo depth at ERROR level. It logs the camera of
   the view (`debug dump camera: pos=(...) target=(...) yaw=... pitch=...
   roll=... projection=...`), in a Part also every step with an error or a
   warning badge, numbered like `msg row:<n>`, with its message
