@@ -1,4 +1,4 @@
-//! The search field S opens over the view, running a tool of the gallery found by its name.
+//! The search field Space opens over the view, running a tool of the gallery found by its name.
 
 use crate::layout::{Page, FLOAT_MARGIN};
 use crate::{home, App, Message};
@@ -12,6 +12,7 @@ const FIELD_ID: &str = "tool-search";
 const WIDTH: f32 = 360.0;
 /// Rows shown at most.
 const MOST_ROWS: usize = 8;
+pub const SEARCH_TIP: &str = "Find a tool (Space)";
 
 /// The open tool search.
 #[derive(Debug)]
@@ -154,30 +155,37 @@ impl App {
     }
 
     /// A key no widget captured while the search is open: Up and Down move the highlight, Enter
-    /// runs it, a letter typed before the field has the focus goes into it, and the rest do
-    /// nothing, so no key acts on the document behind the search.
+    /// runs it, a letter or Space typed before the field has the focus goes into it, and the rest
+    /// do nothing, so no key acts on the document behind the search.
     pub(crate) fn tool_search_key(
         &mut self,
         key: &Key,
         modifiers: Modifiers,
     ) -> iced::Task<Message> {
-        let message = match key.as_ref() {
-            Key::Named(Named::ArrowUp) => ToolSearchMessage::Move(-1),
-            Key::Named(Named::ArrowDown) => ToolSearchMessage::Move(1),
-            Key::Named(Named::Enter) => ToolSearchMessage::Run(None),
-            Key::Character(typed) if !crate::keys::primary_held(modifiers) => {
-                let Some(search) = &self.tool_search else {
-                    return iced::Task::none();
-                };
-                let text = format!("{}{typed}", search.text);
-                return iced::Task::batch([
-                    self.update_tool_search(ToolSearchMessage::Input(text)),
-                    icara::system_keyboard::focus(FIELD_ID),
-                ]);
+        let primary = crate::keys::primary_held(modifiers);
+        let typed = match key.as_ref() {
+            Key::Named(Named::ArrowUp) => {
+                return self.update_tool_search(ToolSearchMessage::Move(-1))
             }
+            Key::Named(Named::ArrowDown) => {
+                return self.update_tool_search(ToolSearchMessage::Move(1))
+            }
+            Key::Named(Named::Enter) => {
+                return self.update_tool_search(ToolSearchMessage::Run(None))
+            }
+            Key::Character(typed) if !primary => typed,
+            Key::Named(Named::Space) if !primary => " ",
             _ => return iced::Task::none(),
         };
-        self.update_tool_search(message)
+        let Some(search) = &self.tool_search else {
+            return iced::Task::none();
+        };
+        // A Space before any text only moves the focus into the field.
+        let text = format!("{}{typed}", search.text).trim_start().to_owned();
+        iced::Task::batch([
+            self.update_tool_search(ToolSearchMessage::Input(text)),
+            icara::system_keyboard::focus(FIELD_ID),
+        ])
     }
 
     /// Logs the open tool search's text and rows, `>` before the highlighted one.

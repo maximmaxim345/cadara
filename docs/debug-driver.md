@@ -36,7 +36,8 @@ those lines drawn):
   tree, so real buttons, pills, text inputs, and context menus are clickable
   (use these to test UI controls end to end).
 - `key NAME [cmd|ctrl|shift]...`: key press (`Escape`, `Delete`,
-  `Backspace`, `Enter`, `Tab`, `ArrowUp`, `ArrowDown`, or a character,
+  `Backspace`, `Enter`, `Tab`, `ArrowUp`, `ArrowDown`, `Space` (which
+  types a space into a focused field), or a character,
   e.g. `key f`) replayed into the
   whole widget tree, then to the app's shortcuts when no widget captured it.
 - `hold [cmd|ctrl|shift]...`: holds these modifiers for the viewport and
@@ -184,9 +185,9 @@ command file lock a tool) and finger drags, and `Finish` in its bottom row
 sends `msg finish`. `msg gallery` opens the tool gallery as `All tools`
 in the toolbar does or closes it, `msg gallery:more` opens it as the suggestion bar's
 `More` does and `msg gallery:close` closes it. `msg toolsearch` opens the tool search
-like a plain S on a document tab, `msg toolsearch:type:TEXT` sets its
+like Space or the toolbar's Search button on a document tab, `msg toolsearch:type:TEXT` sets its
 text (`_` types a space), `msg toolsearch:run` runs its highlighted tool like Enter and
-`msg toolsearch:close` closes it. `key s`, letters, `key ArrowDown`,
+`msg toolsearch:close` closes it. `key Space` (or `key s`), letters, `key ArrowDown`,
 `key Enter` and `key Escape` drive it like a keyboard. `dump` logs its
 text (`debug dump tool search: "fil"`) and each row, `>` before the
 highlighted one and `greyed:` with the reason of a tool that can't run

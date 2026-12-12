@@ -2,8 +2,13 @@
 
 use crate::layout::{Gallery, SizeClass, FLOAT_MARGIN, STRIP_GAP};
 use crate::tabs::ShellMenu;
+use crate::tool_search::ToolSearchMessage;
 use crate::{App, Message};
 use icara::{Tool, ToolGroup};
+use iced::widget::{container, row};
+
+/// Gap between the toolbar and the Search and `All tools` buttons at its end.
+const TOOLBAR_SPACING: f32 = 10.0;
 
 /// The `Select` button leading a workspace's first group, pressed while no tool is armed, its
 /// menu holding `Box select`, checked while the next drag draws a box.
@@ -32,20 +37,35 @@ impl App {
         let page = self.page();
         let on_open = |dropdown, at| Message::OpenMenu(ShellMenu::Toolbar(dropdown), at);
         let groups = self.toolbar_groups(false);
+        let search = icara::search_tools_button(
+            crate::tool_search::SEARCH_TIP,
+            Message::ToolSearch(ToolSearchMessage::Open),
+        );
         let band = if page.class == SizeClass::Wide {
-            icara::toolbar_band(&groups, on_open)
+            row![
+                container(icara::toolbar_band(&groups, on_open)).width(iced::Length::Fill),
+                search
+            ]
+            .spacing(TOOLBAR_SPACING)
+            .align_y(iced::Alignment::End)
+            .into()
         } else {
             let open = self.gallery == Some(Gallery::Toolbar);
             icara::scrolling_toolbar(
                 &groups,
-                icara::all_tools_button(
-                    open,
-                    Message::Gallery((!open).then_some(Gallery::Toolbar)),
-                ),
+                row![
+                    search,
+                    icara::all_tools_button(
+                        open,
+                        Message::Gallery((!open).then_some(Gallery::Toolbar)),
+                    )
+                ]
+                .spacing(TOOLBAR_SPACING)
+                .into(),
                 on_open,
             )
         };
-        let band = iced::widget::container(band)
+        let band = container(band)
             .width(iced::Length::Fill)
             .padding(8)
             .style(icara::theme::header_band_style);

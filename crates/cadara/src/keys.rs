@@ -116,6 +116,9 @@ fn shortcut(key: &Key, modifiers: Modifiers) -> Option<Message> {
         Key::Character("z") if primary => Some(Message::Undo),
         Key::Character("y") if primary => Some(Message::Redo),
         Key::Character("s") if primary => Some(Message::File(FileMessage::FlushProject)),
+        Key::Named(Named::Space) if !primary && !modifiers.alt() && !modifiers.shift() => {
+            Some(Message::ToolSearch(ToolSearchMessage::Open))
+        }
         Key::Character(c)
             if c.eq_ignore_ascii_case("s") && !modifiers.alt() && !modifiers.shift() =>
         {
