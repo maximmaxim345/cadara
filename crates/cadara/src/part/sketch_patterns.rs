@@ -240,8 +240,12 @@ impl PartWorkspace {
             }
             PatternMessage::Cancel => self.cancel_pattern(cx),
             PatternMessage::Activate(field) => {
-                if Self::pattern_draft(&cx.read()).is_some() {
-                    self.pattern_field = (self.pattern_field != Some(field)).then_some(field);
+                if let Some(edit) = Self::pattern_draft(&cx.read()) {
+                    if self.pattern_field != Some(field) {
+                        self.pattern_field = Some(field);
+                    } else if filled(&edit.pattern, field) {
+                        self.pattern_field = None;
+                    }
                 }
             }
             PatternMessage::Clear(field) => Self::change_pattern(cx, |edit| match field {

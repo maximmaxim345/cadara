@@ -285,8 +285,8 @@ impl PartWorkspace {
             FilletMessage::Accept => self.accept_fillet(cx),
             FilletMessage::Cancel => self.cancel_fillet(cx),
             FilletMessage::Activate => {
-                if Self::fillet_draft(&cx.read()).is_some() {
-                    self.fillet_picking = !self.fillet_picking;
+                if let Some(edit) = Self::fillet_draft(&cx.read()) {
+                    self.fillet_picking = !self.fillet_picking || edit.dialog.corners.is_empty();
                     self.fillet_curve = None;
                 }
             }

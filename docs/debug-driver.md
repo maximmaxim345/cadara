@@ -525,7 +525,7 @@ Patterns: `msg spattern:<mirror|linear|circular>` presses a Pattern button
 (opening the pattern dialog, or switching the type of a new pattern), `msg
 spfield:<curves|direction|direction2|center|line>` activates a pick field
 (a new dialog opens with Curves active unless curves were selected before,
-so `spfield:curves` there turns it off), then clicks on sketch geometry go to it, and a click inside a region
+and on the active field it stops picking once the field holds a pick), then clicks on sketch geometry go to it, and a click inside a region
 picks the curves bounding it while Curves is active. `msg value:count=5`,
 `msg value:spacing=8`, `msg value:count_2=3`, `msg value:spacing_2=6` and
 `msg value:angle=90` type into its number fields, `msg flip` presses Flip,
@@ -570,8 +570,8 @@ Fillets and chamfers (`docs/specs/sketch-fillets.md`): `msg
 sfillet:<fillet|chamfer>` presses Fillet or Chamfer in the Modify group,
 `msg sfcorner:<n>` toggles the corner at the sketch's n-th stored point and
 `msg sfcurve:<n>` picks its n-th stored entity (two curves sharing an end
-toggle their corner), like clicks while Corners picks. `msg sfpick` toggles
-the Corners field, `msg sfkind:<equal|two|angle>` sets the chamfer type,
+toggle their corner), like clicks while Corners picks. `msg sfpick` clicks
+the Corners field (it stops picking only once it holds a corner), `msg sfkind:<equal|two|angle>` sets the chamfer type,
 `msg sfvalue:<radius|distance|distance2|angle>=<text>` types into a number
 field, `msg sfflip` presses Flip, `msg sfaccept` and `msg sfcancel` close
 the dialog. While it is open `msg value:` and `msg flip` do the same as
