@@ -616,3 +616,16 @@ fn angles_reading_one_parameter_are_checked_together_after_it_changes() {
         assert!((built.shape.volume() - whole).abs() < 1e-6, "p = {p}");
     }
 }
+
+#[test]
+fn typed_angles_past_a_full_turn_fail_the_step() {
+    let built = revolved_ring_with(
+        300f64.to_radians(),
+        RevolveExtent::TwoSides {
+            second_angle: 100f64.to_radians(),
+        },
+    )
+    .build();
+    assert_eq!(built.errors.len(), 1, "{:?}", built.errors);
+    assert!(built.shape.volume().abs() < 1e-9);
+}

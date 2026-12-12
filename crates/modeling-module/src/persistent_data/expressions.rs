@@ -218,13 +218,11 @@ fn resolve_input(
 impl Step {
     /// The step with the values of the expressions that evaluate, and the first that does not.
     pub(crate) fn resolved(&self, parameters: &[Parameter]) -> (Cow<'_, Self>, Option<InputError>) {
-        if self.expressions.is_empty() {
-            return (Cow::Borrowed(self), None);
-        }
-        let mut resolved = self.clone();
+        let mut resolved = Cow::Borrowed(self);
         let mut error = None;
         for (input, expression) in self.live_expressions() {
-            if let Err(e) = resolve_input(input, expression, &mut resolved.operation, parameters) {
+            let operation = &mut resolved.to_mut().operation;
+            if let Err(e) = resolve_input(input, expression, operation, parameters) {
                 error.get_or_insert(e);
             }
         }
@@ -243,7 +241,7 @@ impl Step {
                 error.get_or_insert(InputError::OutOfRange { label, hint });
             }
         }
-        (Cow::Owned(resolved), error)
+        (resolved, error)
     }
 
     /// Expressions of the inputs the operation has now.
