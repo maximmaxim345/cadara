@@ -82,6 +82,7 @@ impl PickField {
     }
 
     /// The field of the input whose failure `error` reports, if it names one.
+    #[allow(clippy::too_many_lines)]
     pub const fn failed(error: &WalkError, operation: &ModelingOperation) -> Option<Self> {
         use modeling_module::step_error::{
             ChamferError, CombineError, DatumError, ExtentError, FilletError, HoleError, MoveError,
@@ -180,7 +181,12 @@ impl PickField {
             WalkError::Pattern(PatternError::Plane(_)) => Self::Plane,
             WalkError::Move(MoveError::MissingBody) => Self::MoveBody,
             WalkError::Combine(CombineError::MissingTarget) => Self::Target,
-            WalkError::Combine(CombineError::MissingTool) => Self::Tools,
+            WalkError::Combine(
+                CombineError::MissingTool
+                | CombineError::RemovesTarget
+                | CombineError::NothingLeft
+                | CombineError::NoCommonPart,
+            ) => Self::Tools,
             _ => return None,
         })
     }
