@@ -293,7 +293,7 @@ then measure between tangent points and change with the radius.
 `msg sfillet:fillet|chamfer` opens the dialog, `msg sfcorner:<point index>`
 toggles the corner at the sketch's n-th stored point, `msg sfcurve:<entity
 index>` picks a curve like a click (two curves sharing an end toggle their
-corner), `msg sfpick` toggles the Corners field, `msg
+corner), `msg sfpick` clicks the Corners field, `msg
 sfvalue:<radius|distance|distance2|angle>=<text>` types into a field, `msg
 sfkind:<equal|two|angle>` sets the chamfer type, `msg sfflip`, `msg sfaccept`,
 `msg sfcancel`. While the dialog is open `msg value:` and `msg flip` do the

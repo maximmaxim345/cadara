@@ -19,7 +19,8 @@ export in `attachments-and-step-import.md`.
   the header or floating on Phone, and of the keys only theirs act on the
   document, so Enter or H never edits or hides the selection behind it.
   The dialog follows the model: a part an Undo removes leaves it offering
-  the whole document.
+  the whole document, and an Undo that leaves no body to export, shown or
+  hidden, closes it.
 - A notice at the bottom names the file an export made ("Exported
   Untitled 1.stl", "Downloading Untitled 1.stl" on the web) and replaces
   the error banner, which says why an export made none.

@@ -19,7 +19,8 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   chain, then ends the active tool, then Box select chosen for the next
   drag, then clears the selection, then stops showing the free sketch
   geometry, then stops the active pick field, then closes the open dialog.
-- A click on a step's pick field that is already picking stops it once the
+- A click on a pick field that is already picking (a step's, the sketch
+  pattern's or the sketch Fillet and Chamfer's Corners) stops it once the
   field holds a pick, and keeps it picking while the field is empty.
 - A draft with changes (a sketch, a step dialog, the sketch pattern
   dialog, a section or an Assembly draft) never closes on Esc, only Cancel
@@ -56,11 +57,12 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
 - A number reading an expression shows its value ("= 12 mm") left of its
   box where its label and the value fit beside it, else under the box on a
   line the field keeps while empty.
-- Text a number field of a step dialog or of the sketch pattern, sketch
-  Fillet and Chamfer or Polygon dialog refuses (a value past its limits, or
-  a parameter not made yet) applies once another number entered in the
-  dialog (Enter, Tab or leaving its field) or a change in the Parameters
-  panel gives it a value the field takes, with the dialog still open: the
+- Text a number field of a step dialog, of the sketch pattern, sketch
+  Fillet and Chamfer or Polygon dialog or of an Assembly's Insert, Move or
+  Joint dialog refuses (a value past its limits, or a parameter not made yet)
+  applies once another number entered in the dialog (Enter, Tab, leaving
+  its field or leaving the tab) or a change in the Parameters panel gives
+  it a value the field takes, with the dialog still open: the
   preview follows, Accept keeps the expression, and a change that makes no
   refused text valid applies nothing.
 - An Extrude or Hole with All keeps a greyed Depth row reading "Through
@@ -281,6 +283,8 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   `Sketch` with the sketch's own history in sketch mode.
   `History::undo_name` and `redo_name` name what the tips of Undo and Redo
   reach, and the tips read plain while a draft is open.
+- A greyed Redo in an open dialog says to press Accept or Cancel first
+  while the document has a change to redo, else it reads "Nothing to redo".
 - Outside a draft the tips of Undo and Redo name the step or change they
   reach ("Undo Extrude 1 (Cmd+Z)", a rename of a step, part, parameter,
   joint or the document "Undo renaming to Bracket", a deleted step "Undo

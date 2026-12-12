@@ -963,7 +963,8 @@ switcher next to the panel button, on the Projects page too (5.6).
 - The suggestion bar sits between the floating buttons when it fits there
   (sideways), else right above them across the width.
 - While a bottom sheet is open the floating buttons ride on its top edge,
-  while a side sheet or the drawer is open they move to its right edge.
+  while a side sheet or the drawer is open they move to its right edge,
+  and with the drawer open over a sheet they show once, beside the drawer.
 
 ### 5.6 Projects page
 

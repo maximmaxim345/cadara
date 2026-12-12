@@ -45,7 +45,8 @@ the saved view in `saved-format.md` section 6.
   (`view_frame::request_moved_fit`).
 - An Assembly undo or redo that puts parts elsewhere moves the view the
   same way for those parts, the suggestion bar counted, once they build
-  (`AssemblyWorkspace::history_fit`).
+  (`AssemblyWorkspace::history_fit`), also when it brings back the only
+  part (`ModelingViewportState::body_from_history`).
 - A dialog moving between a floating dialog, a bottom sheet and a side
   sheet, and a sheet collapsing, opening, growing or shrinking, frame the
   scene again.
