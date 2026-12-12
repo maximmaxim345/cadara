@@ -176,8 +176,8 @@ mode and the Profiles field are in `sketch.md` section 7, box selection in
 - The selection, the Parts row included, ends once the tool opens.
 - The dialog then picks into its first empty required field, else into its
   first field when picking there keeps the preview (regions, sketch curves
-  and edges). Editing a step opens it the same way, the field showing what
-  it holds.
+  and edges). Editing a step, or Undo opening a cancelled draft again,
+  opens it the same way, the field showing what it holds.
 - Finish and extrude picks the sketch's filled regions
   (`Profile::filled_regions`), and an Extrude, Revolve or Sweep opened
   without regions on a sketch nothing builds from yet picks its filled

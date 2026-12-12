@@ -2,6 +2,8 @@
 //! committing changes and drafts to it.
 
 use crate::assembly::boundary::KeptDraft;
+use crate::assembly::dialogs::Number;
+use crate::assembly::joints::SnapField;
 use crate::assembly::{AssemblyWorkspace, Cx, ViewCx};
 use crate::history::Cancelled;
 use workspace::Read;
@@ -14,6 +16,7 @@ use assembly_module::user_data::UserChange;
 use assembly_module::AssemblyModule;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use project::{DataId, ProjectView};
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use uuid::Uuid;
 
@@ -370,11 +373,14 @@ impl AssemblyWorkspace {
     }
 
     /// The open draft as Undo after Cancel opens it again, when Cancel keeps it.
-    fn keep_cancelled(&self, cx: &ViewCx<'_>) -> Option<Cancelled<KeptDraft>> {
+    fn keep_cancelled(
+        &self,
+        cx: &ViewCx<'_>,
+    ) -> Option<Cancelled<KeptDraft, BTreeMap<Number, String>>> {
         let data = cx.view.open_data_by_id::<AssemblyModule>(cx.data)?;
         let kept = KeptDraft::of(&data)
             .filter(|kept| kept.draft.kept_on_cancel(self.reopened.as_ref()))?;
-        Some(Cancelled::new(cx.project, kept))
+        Some(Cancelled::new(cx.project, kept, self.numbers.clone()))
     }
 
     /// The draft Cancel closed, while Undo opens it again.
@@ -390,10 +396,23 @@ impl AssemblyWorkspace {
     /// Opens the draft Cancel closed again, naming it for a notice.
     fn reopen_cancelled(&mut self, cx: &mut Cx<'_>) -> Option<String> {
         self.reopenable(&cx.read())?;
-        let kept = self.cancelled.take()?.draft;
+        let Cancelled {
+            draft: kept,
+            numbers,
+            ..
+        } = self.cancelled.take()?;
         let name = draft_name(cx.view, &kept.draft);
         Self::commit(cx, |data, cb| kept.reopen(data, false, cb));
         self.reopened = Self::draft(&cx.read()).cloned();
+        self.numbers = numbers;
+        let empty = Self::draft_joint(&cx.read()).and_then(|joint| {
+            [SnapField::First, SnapField::Second]
+                .into_iter()
+                .find(|field| field.snap(joint).is_none())
+        });
+        if let Some(field) = empty {
+            self.activate_field(&cx.read(), field);
+        }
         Some(crate::history::reached_notice(
             true,
             &crate::history::cancelling(&name),

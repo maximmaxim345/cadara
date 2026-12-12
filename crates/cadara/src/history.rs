@@ -250,15 +250,18 @@ const fn verb(undo: bool) -> &'static str {
 
 /// A draft closed with Cancel, which Undo opens again until the project's history moves.
 #[derive(Debug)]
-pub struct Cancelled<D> {
+pub struct Cancelled<D, N> {
     pub draft: D,
+    /// The text of the dialog's number fields, refused values included.
+    pub numbers: N,
     mark: project::HistoryMark,
 }
 
-impl<D> Cancelled<D> {
-    pub fn new(project: &project::Project, draft: D) -> Self {
+impl<D, N> Cancelled<D, N> {
+    pub fn new(project: &project::Project, draft: D, numbers: N) -> Self {
         Self {
             draft,
+            numbers,
             mark: project.history_mark(),
         }
     }

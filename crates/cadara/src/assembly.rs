@@ -91,7 +91,8 @@ pub struct AssemblyWorkspace {
     /// The saved camera of a newly shown assembly still waits to be shown.
     restore_pending: bool,
     /// The draft Cancel closed last, which Undo opens again.
-    cancelled: Option<crate::history::Cancelled<boundary::KeptDraft>>,
+    cancelled:
+        Option<crate::history::Cancelled<boundary::KeptDraft, BTreeMap<dialogs::Number, String>>>,
     /// The draft as Undo last opened it again, which Cancel keeps again only once it changed.
     reopened: Option<assembly_module::session::AssemblyDraft>,
     /// The draft's dialog or the Section panel shown on the last update.
