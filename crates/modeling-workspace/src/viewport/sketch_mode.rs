@@ -435,6 +435,22 @@ pub struct Placed {
     pub inferred: Vec<(Uuid, Uuid)>,
 }
 
+impl Placed {
+    /// The stored point the click landed on: the fixed point a new point is held coincident with, else `point`.
+    fn landed_on(&self) -> Uuid {
+        self.changes
+            .iter()
+            .find_map(|change| match change {
+                SketchChange::AddConstraint {
+                    constraint: SketchConstraint::Coincident { a, b },
+                    ..
+                } if *a == self.point => Some(*b),
+                _ => None,
+            })
+            .unwrap_or(self.point)
+    }
+}
+
 /// How a polyline of what the next click adds draws.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PreviewLine {
@@ -698,9 +714,9 @@ fn materialize(sketch: &Sketch, subject: Uuid, inference: &Inference, ids: &mut 
     }
 }
 
-/// Whether a line from `start` to the stored point `end` closes a loop: `end` is the
-/// free end of the curves joined to `start`, through shared points or Coincident.
-fn closes_loop(sketch: &Sketch, start: Uuid, end: Uuid) -> bool {
+/// Whether a line from `start` to the stored point `end` closes a loop: `end` is the chain's
+/// first point or the free end of the curves joined to `start`, through shared points or Coincident.
+fn closes_loop(sketch: &Sketch, start: Uuid, end: Uuid, chain_start: Uuid) -> bool {
     let ends: Vec<[Uuid; 2]> = sketch
         .entities
         .iter()
@@ -720,6 +736,9 @@ fn closes_loop(sketch: &Sketch, start: Uuid, end: Uuid) -> bool {
         })
         .collect();
     let corner = joined(end, &coincident);
+    if corner.contains(&chain_start) {
+        return true;
+    }
     if ends.iter().flatten().filter(|p| corner.contains(p)).count() != 1 {
         return false;
     }
@@ -921,8 +940,7 @@ fn draw(
                 .filter(|c| !holds_point(c, subject));
             let (changes, inferred) = line_changes(first, &placed, line, on_line, ids);
             let chain_start = state.chain_start.unwrap_or(first.point);
-            let closes =
-                placed.point == chain_start || closes_loop(sketch, first.point, placed.point);
+            let closes = closes_loop(sketch, first.point, placed.landed_on(), chain_start);
             proposal.pending = if closes {
                 vec![]
             } else {
