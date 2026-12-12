@@ -394,6 +394,17 @@ inline Standard_Real Shape_volume(const Shape& s) {
     return s.volume();
 }
 
+inline void Shape_centroid_and_volume(const Shape& s, rust::Slice<double> out) {
+    if (out.size() != 4) {
+        throw std::invalid_argument("Shape_centroid_and_volume takes four numbers");
+    }
+    s.centroid_and_volume(out.data());
+}
+
+inline Standard_Real Shape_area(const Shape& s) {
+    return s.area();
+}
+
 inline bool Shape_is_valid(const Shape& s) {
     return BRepCheck_Analyzer(s.shape).IsValid();
 }
@@ -406,6 +417,14 @@ inline bool Shape_shells_are_closed(const Shape& s) {
         }
     }
     return true;
+}
+
+inline bool Shape_is_closed_solid(const Shape& s) {
+    if (!TopExp_Explorer(s.shape, TopAbs_SOLID).More()
+        || TopExp_Explorer(s.shape, TopAbs_FACE, TopAbs_SOLID).More()) {
+        return false;
+    }
+    return Shape_shells_are_closed(s);
 }
 
 inline bool Face_is_spline(const Face& f) {
