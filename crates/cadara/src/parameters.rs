@@ -279,17 +279,25 @@ pub fn folded_panel<'a, M: Clone + 'a>(count: usize, open: M) -> iced::Element<'
 }
 
 /// One row of a Parameters panel.
-pub struct Row<'d> {
-    pub parameter: &'d Parameter,
+pub struct Row {
+    pub name: String,
     /// The expression as the row shows it.
     pub expression: String,
     /// The value beside the expression.
     pub value: Option<String>,
 }
 
-/// A Parameters panel of editable rows.
+/// Rows a Parameters panel shows from outside its own table, read only.
+pub struct Outer {
+    /// What the rows belong to, like "From Table".
+    pub heading: String,
+    pub rows: Vec<Row>,
+}
+
+/// A Parameters panel: its own editable rows, then the read-only rows of `outer`.
 pub struct Panel<'a, M> {
-    pub rows: Vec<Row<'a>>,
+    pub rows: Vec<Row>,
+    pub outer: Option<Outer>,
     pub edit: Option<&'a ParamEdit>,
     /// Why `edit` can't be saved, `None` when it can.
     pub error: Option<String>,
@@ -354,10 +362,10 @@ impl<'a, M: Clone + 'a> Panel<'a, M> {
     }
 
     /// The name cell, `width` wide, and the expression and value of `row`.
-    fn line(row: &Row<'a>, width: f32, on_value: Option<M>) -> iced::widget::Row<'a, M> {
+    fn line(row: &Row, width: f32, on_value: Option<M>) -> iced::widget::Row<'a, M> {
         use iced::widget::{container, text};
 
-        let name = &row.parameter.name;
+        let name = &row.name;
         let name_cell = container(icara::ellipsized(
             name.clone(),
             icara::theme::TEXT_ROW,
@@ -399,20 +407,17 @@ impl<'a, M: Clone + 'a> Panel<'a, M> {
         let name_column = self
             .rows
             .iter()
-            .map(|row| icara::text_width(&row.parameter.name, icara::theme::TEXT_ROW))
+            .chain(self.outer.iter().flat_map(|outer| &outer.rows))
+            .map(|row| icara::text_width(&row.name, icara::theme::TEXT_ROW))
             .fold(0.0, f32::max)
             .min(NAME_COLUMN_MAX);
         let mut rows = column![].spacing(2);
         for row in &self.rows {
-            let parameter = row.parameter;
-            if let Some(edit) = self
-                .edit
-                .filter(|e| e.original.as_ref() == Some(&parameter.name))
-            {
+            if let Some(edit) = self.edit.filter(|e| e.original.as_ref() == Some(&row.name)) {
                 rows = rows.push(self.editor(edit));
                 continue;
             }
-            let name = parameter.name.clone();
+            let name = row.name.clone();
             let line = Self::line(
                 row,
                 name_column,
@@ -423,7 +428,7 @@ impl<'a, M: Clone + 'a> Panel<'a, M> {
                     icara::RowIcon::Icon(icara::Icon::Parameter),
                     icara::NameCell::Editor(line.into()),
                 )
-                .selected(self.selected == Some(parameter.name.as_str()))
+                .selected(self.selected == Some(row.name.as_str()))
                 .on_press(wrap(ParamMessage::Select(name.clone())))
                 .on_double_click(wrap(ParamMessage::Edit(name.clone())))
                 .on_right_press(move |at| on_menu(name.clone(), at)),
@@ -441,6 +446,22 @@ impl<'a, M: Clone + 'a> Panel<'a, M> {
                 )
                 .padding([6, 6]),
             );
+        }
+        if let Some(outer) = &self.outer {
+            rows = rows.push(
+                container(
+                    text(outer.heading.clone())
+                        .size(icara::theme::TEXT_SMALL)
+                        .color(icara::theme::DISABLED_INK),
+                )
+                .padding([4, 6]),
+            );
+            for row in &outer.rows {
+                rows = rows.push(icara::tree_row(
+                    icara::RowIcon::Icon(icara::Icon::Parameter),
+                    icara::NameCell::Editor(Self::line(row, name_column, None).into()),
+                ));
+            }
         }
         icara::collapsible_panel(
             "Parameters",

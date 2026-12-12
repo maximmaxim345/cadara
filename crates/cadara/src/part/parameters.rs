@@ -126,7 +126,7 @@ impl PartWorkspace {
 
     /// Removes parameter `name`, putting its value where it was used.
     fn delete_parameter(&mut self, cx: &mut Cx<'_>, name: String) {
-        let value = expression::parameter_literal(&name, Self::persistent(&cx.read()).parameters());
+        let value = expression::parameter_literal(&name, &Self::scope_parameters(&cx.read()));
         if let Some(value) = &value {
             self.replace_in_typed(&name, value);
         }
@@ -173,7 +173,7 @@ impl PartWorkspace {
     fn edit_error(cx: &ViewCx<'_>, edit: &ParamEdit) -> Option<String> {
         crate::parameters::edit_error(
             Self::persistent(cx).parameters(),
-            &[],
+            &Self::outer_parameters(cx),
             edit,
             Self::units(cx),
         )
@@ -277,10 +277,9 @@ impl PartWorkspace {
     /// The unit the fields reading a value without a unit take it in: a length while
     /// nothing reads it, `None` for counts or fields of different units.
     fn plain_unit(cx: &ViewCx<'_>, parameter: &Parameter) -> Option<Unit> {
-        let parameters = Self::persistent(cx).parameters();
         parameter
             .expression
-            .evaluate(Unit::Count, parameters)
+            .evaluate(Unit::Count, &Self::scope_parameters(cx))
             .ok()?;
         let units =
             Self::persistent(cx).parameter_units(&parameter.name, Self::draft(cx).map(|d| &d.step));
@@ -307,16 +306,16 @@ impl PartWorkspace {
         if expression::is_literal(&parameter.expression.text) {
             return None;
         }
-        let parameters = Self::persistent(cx).parameters();
+        let parameters = Self::scope_parameters(cx);
         if let Some(unit) = Self::plain_unit(cx, parameter) {
-            let value = parameter.expression.evaluate(unit, parameters).ok()?;
+            let value = parameter.expression.evaluate(unit, &parameters).ok()?;
             return Some(format!(
                 "= {} {}",
                 Self::value_text(cx, unit, value),
                 Self::units(cx).suffix(unit)
             ));
         }
-        crate::parameters::value_text(parameter, parameters, Self::units(cx))
+        crate::parameters::value_text(parameter, &parameters, Self::units(cx))
     }
 
     /// The Parameters panel folded to its title row with the number of parameters.
@@ -332,16 +331,35 @@ impl PartWorkspace {
             return Self::folded_parameters_panel(cx);
         }
         let edit = self.params.edit.as_ref();
+        let own = Self::persistent(cx).parameters();
+        let host = assembly_module::host_parameters(cx.view, cx.data);
+        let outer = host
+            .as_ref()
+            .map(|(assembly, table)| crate::parameters::Outer {
+                heading: format!("From {}", crate::assembly::source_name(cx.view, *assembly)),
+                rows: table
+                    .iter()
+                    .map(|parameter| crate::parameters::Row {
+                        name: parameter.name.clone(),
+                        expression: expression::spaced_units(&parameter.expression.text),
+                        value: if own.iter().any(|p| p.name == parameter.name) {
+                            Some("hidden by own".into())
+                        } else {
+                            crate::parameters::value_text(parameter, table, Self::units(cx))
+                        },
+                    })
+                    .collect(),
+            });
         crate::parameters::Panel {
-            rows: Self::persistent(cx)
-                .parameters()
+            rows: own
                 .iter()
                 .map(|parameter| crate::parameters::Row {
-                    parameter,
+                    name: parameter.name.clone(),
                     expression: Self::parameter_expression_text(cx, parameter),
                     value: Self::parameter_value_text(cx, parameter),
                 })
                 .collect(),
+            outer,
             edit,
             error: edit.and_then(|edit| Self::edit_error(cx, edit)),
             selected: self.params.selected.as_deref(),
