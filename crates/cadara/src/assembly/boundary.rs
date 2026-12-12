@@ -330,6 +330,7 @@ impl AssemblyWorkspace {
                     self.focused_number = None;
                 }
                 self.typed_number = self.typed_number.filter(|n| *n != number);
+                self.apply_typed_numbers(cx);
             }
             DraftMessage::Submit => {
                 if self.typed_number.take().is_some() {
@@ -344,6 +345,7 @@ impl AssemblyWorkspace {
             DraftMessage::CommitOffsetBox => {
                 self.offset_box = None;
                 self.typed_number = None;
+                self.apply_typed_numbers(cx);
             }
             DraftMessage::CancelOffsetBox => self.cancel_offset_box(cx),
             DraftMessage::TabKey => {
@@ -351,6 +353,7 @@ impl AssemblyWorkspace {
                     return task;
                 }
                 if !self.complete_typing(cx) {
+                    self.apply_typed_numbers(cx);
                     return self.next_number(&cx.read());
                 }
             }

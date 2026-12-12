@@ -370,6 +370,7 @@ impl AssemblyWorkspace {
                 }
             });
         }
+        self.apply_typed_numbers(cx);
         self.params.selected = Some(saved.name);
     }
 

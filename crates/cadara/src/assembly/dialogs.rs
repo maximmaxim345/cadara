@@ -334,9 +334,10 @@ fn typed_expression(text: &str) -> Option<Expression> {
     Some(Expression::new(text.trim(), UNITS)).filter(|e| !e.is_plain())
 }
 
-/// Whether `number` of `item` holds the value `typed` with `expression`.
+/// Whether `number` of `item` holds `expression`, or the value `typed` without one.
 fn holds(item: &DraftItem, number: Number, typed: f64, expression: Option<&Expression>) -> bool {
-    number.get(item) == Some(typed) && number.expression(item) == expression
+    number.expression(item) == expression
+        && (expression.is_some() || number.get(item) == Some(typed))
 }
 
 fn is_expression(text: &str) -> bool {
@@ -428,6 +429,40 @@ impl AssemblyWorkspace {
             }
         }
         self.edit_draft(cx, Some(batch), edits);
+    }
+
+    /// Applies, as one undo step, the typed text of the open dialog's numbers that their fields
+    /// take and the draft doesn't hold yet, until none is left.
+    pub(crate) fn apply_typed_numbers(&mut self, cx: &mut Cx<'_>) {
+        let mut batch = None;
+        for _ in 0..self.numbers.len() {
+            let read = cx.read();
+            let Some(item) = Self::draft(&read).map(|d| &d.item) else {
+                break;
+            };
+            let parameters = Self::assembly(&read).parameters();
+            let Some((number, text)) = self
+                .numbers
+                .iter()
+                .find(|(number, text)| {
+                    Number::of(item).contains(number)
+                        && value(item, **number, text, parameters).is_ok_and(|typed| {
+                            !holds(item, **number, typed, typed_expression(text).as_ref())
+                        })
+                })
+                .map(|(number, text)| (*number, text.clone()))
+            else {
+                break;
+            };
+            let batch = *batch.get_or_insert_with(|| {
+                self.batch = None;
+                Batch::Typing(number)
+            });
+            self.type_number_in(cx, batch, number, text);
+        }
+        if batch.is_some() {
+            self.batch = None;
+        }
     }
 
     fn number_field<'a>(&'a self, cx: &ViewCx<'a>, number: Number) -> iced::Element<'a, Message> {
