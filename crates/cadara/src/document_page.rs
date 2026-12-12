@@ -89,12 +89,15 @@ impl App {
         let menu = self.menu_layer(title_entries, &strip);
         let (suggestions, bar) =
             self.suggestion_bar(page, sheet, panels.bar, strip, panels.dialog.is_some());
-        let (column_layer, drawer) = self.side_layers(
+        let lifted = panels.history_above;
+        let floating_lifted = lifted && page.class == SizeClass::Phone;
+        let (column_layer, drawer, lifted_drawer_buttons) = self.side_layers(
             page,
             tab.data,
             panels.side.into_iter().map(map).collect(),
             panels.side_folded.map(map),
             &history,
+            floating_lifted,
         );
         let sheet_shown = place.is_some_and(workspace::DialogPlace::is_sheet);
         let notice = self.notice(panels.notice);
@@ -103,9 +106,10 @@ impl App {
         } else {
             (notice, None)
         };
+        let header =
+            |history_only| measured(shield(self.header(history_only)), Message::HeaderResized);
         let shell: [Option<iced::Element<'_, Message>>; 4] = [
-            page.header()
-                .then(|| measured(shield(self.header()), Message::HeaderResized).into()),
+            (page.header() && !lifted).then(|| header(false).into()),
             column_layer,
             suggestions,
             self.file_error_banner(if sheet_shown {
@@ -132,8 +136,11 @@ impl App {
             history.finish.is_some(),
             bar,
         ));
-        let floating = (page.small() && !page.panels && !sheet_shown)
-            .then(|| self.floating_buttons(page, &history, middle.take()));
+        let floating_shown = page.small() && !page.panels && !sheet_shown;
+        let floating = (floating_shown && !floating_lifted)
+            .then(|| self.floating_buttons(page, &history, middle.take(), false));
+        let lifted_floating = (floating_shown && floating_lifted)
+            .then(|| self.floating_buttons(page, &history, middle.take(), true));
         let dialog = panels.dialog.map(|dialog| {
             self.dialog_layer(page, layout, dialog, &history, middle.take(), sheet_notice)
         });
@@ -149,6 +156,12 @@ impl App {
             self.switcher_list(switcher_left, FLOAT_MARGIN + FLOATING_HEIGHT + 8.0),
             self.close_tab_dialog(),
         ];
+        // Undo and Redo reach above an overlay that takes every other press.
+        let history_above: [Option<iced::Element<'_, Message>>; 3] = [
+            (page.header() && lifted).then(|| header(true).into()),
+            lifted_floating,
+            lifted_drawer_buttons,
+        ];
         // A hidden layer keeps its slot, so showing or hiding it never resets the layers above.
         // The workspace's annotations and overlays place themselves in window coordinates.
         below
@@ -158,6 +171,7 @@ impl App {
                     .map(|layer| self.in_safe_area(layer)),
             )
             .chain(panels.overlays.into_iter().map(map))
+            .chain(history_above.map(|layer| self.in_safe_area(layer)))
             .chain(above.into_iter().map(|layer| self.in_safe_area(layer)))
             .chain([self.row_drag_layer()])
             .fold(stack![viewport_shader], iced::widget::Stack::push)
@@ -229,7 +243,8 @@ impl App {
     }
 
     /// The side panels under the title box as the left column, or the
-    /// floating panel button while they hide, else as a drawer on Compact and Phone.
+    /// floating panel button while they hide, else as a drawer on Compact and Phone,
+    /// its floating buttons as a layer of their own while `lift_buttons`.
     fn side_layers<'a>(
         &'a self,
         page: Page,
@@ -237,10 +252,8 @@ impl App {
         side: Vec<iced::Element<'a, Message>>,
         folded: Option<iced::Element<'a, Message>>,
         history: &workspace::History<WorkspaceMessage>,
-    ) -> (
-        Option<iced::Element<'a, Message>>,
-        Option<iced::Element<'a, Message>>,
-    ) {
+        lift_buttons: bool,
+    ) -> (Layer<'a>, Layer<'a>, Layer<'a>) {
         let side = icara::share_column(
             std::iter::once(self.doc_title()).chain(side).collect(),
             1,
@@ -256,15 +269,18 @@ impl App {
                 0.0
             };
             let side = side.max_height(2.0f32.mul_add(-FLOAT_MARGIN, page.window.height - top));
+            let buttons = |history_only| self.floating_buttons(page, history, None, history_only);
             let drawer = page.panels.then(|| {
-                drawer(
-                    page,
-                    top,
-                    side.into(),
-                    self.floating_buttons(page, history, None),
-                )
+                let kept = if lift_buttons {
+                    space().into()
+                } else {
+                    buttons(false)
+                };
+                drawer(page, top, side.into(), kept)
             });
-            return (None, drawer);
+            let lifted =
+                (page.panels && lift_buttons).then(|| drawer_buttons(page, top, buttons(true)));
+            return (None, drawer, lifted);
         }
         let layer = if page.panels {
             let side = side.max_height(page.window.height - PANEL_TOP - crate::COLUMN_MARGIN);
@@ -296,9 +312,12 @@ impl App {
                 bottom: 0.0,
             })
         };
-        (Some(layer.into()), None)
+        (Some(layer.into()), None, None)
     }
 }
+
+/// A layer of the document page, kept in its slot while `None`.
+type Layer<'a> = Option<iced::Element<'a, Message>>;
 
 /// What sits among the floating buttons.
 enum Middle<'a> {
@@ -358,23 +377,48 @@ pub fn drawer<'a>(
     iced::widget::stack![
         container(scrim).padding(below_header),
         container(panels).padding(below_header),
-        container(buttons).padding(iced::Padding {
-            left: page.drawer_width() - FLOAT_MARGIN / 2.0,
-            ..below_header
-        }),
+        drawer_buttons(page, top, buttons),
     ]
     .into()
 }
 
+/// The floating `buttons` beside a drawer `top` px down.
+fn drawer_buttons(
+    page: Page,
+    top: f32,
+    buttons: iced::Element<'_, Message>,
+) -> iced::Element<'_, Message> {
+    container(buttons)
+        .padding(iced::Padding {
+            top,
+            left: page.drawer_width() - FLOAT_MARGIN / 2.0,
+            ..iced::Padding::ZERO
+        })
+        .into()
+}
+
 impl App {
-    /// The floating buttons along the bottom of the window.
+    /// The floating buttons along the bottom of the window, only Undo and Redo taking presses
+    /// while `history_only`.
     fn floating_buttons<'a>(
         &'a self,
         page: Page,
         history: &workspace::History<WorkspaceMessage>,
         middle: Option<Middle<'a>>,
+        history_only: bool,
     ) -> iced::Element<'a, Message> {
-        container(self.floating_column(page, history, middle))
+        let inert = |element| {
+            if history_only {
+                icara::inert(element)
+            } else {
+                element
+            }
+        };
+        let middle = middle.map(|middle| match middle {
+            Middle::Between(element) => Middle::Between(inert(element)),
+            Middle::Above(element) => Middle::Above(inert(element)),
+        });
+        container(self.floating_column(page, history, middle, history_only))
             .align_bottom(Fill)
             .padding(FLOAT_MARGIN)
             .into()
@@ -385,6 +429,7 @@ impl App {
         page: Page,
         history: &workspace::History<WorkspaceMessage>,
         middle: Option<Middle<'a>>,
+        history_only: bool,
     ) -> iced::widget::Column<'a, Message> {
         let (middle, above) = match middle {
             Some(Middle::Above(bar)) => (None, Some(container(bar).center_x(Fill))),
@@ -393,7 +438,7 @@ impl App {
         };
         column![]
             .push(above)
-            .push(self.floating_row(page, history, middle))
+            .push(self.floating_row(page, history, middle, history_only))
             .spacing(FLOATING_GAP)
     }
 
@@ -404,6 +449,7 @@ impl App {
         page: Page,
         history: &workspace::History<WorkspaceMessage>,
         middle: Option<iced::Element<'a, Message>>,
+        history_only: bool,
     ) -> iced::widget::Row<'a, Message> {
         let upright_drawer = page.class == SizeClass::Phone && !page.landscape && page.panels;
         let left = row![shield(icara::panel_button(
@@ -419,6 +465,11 @@ impl App {
             }))
         }))
         .spacing(8);
+        let left: iced::Element<'a, Message> = if history_only {
+            icara::inert(left)
+        } else {
+            left.into()
+        };
         let history = (page.class == SizeClass::Phone && !upright_drawer).then(|| {
             let button = |glyph, enabled: bool, message| {
                 shield(icara::floating_button(
@@ -517,7 +568,7 @@ impl App {
         let placed = measured_dialog(shield(placed), dialog.key, dialog.resized);
         let floating = column![]
             .push(notice.map(|notice| container(notice).center_x(Fill)))
-            .push(self.floating_column(page, history, middle))
+            .push(self.floating_column(page, history, middle, false))
             .spacing(8);
         match place {
             workspace::DialogPlace::Float { at, .. } | workspace::DialogPlace::Chip { at } => {
