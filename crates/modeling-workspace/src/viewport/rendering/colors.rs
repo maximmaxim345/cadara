@@ -104,7 +104,7 @@ impl Colors {
             Stroke::Sketch | Stroke::Dimension => &self.sketch_line.bind_group,
             Stroke::Free | Stroke::Outline => &self.free_line.bind_group,
             Stroke::Projected => &self.projected_line.bind_group,
-            Stroke::Ruler => &self.ruler_line.bind_group,
+            Stroke::Ruler | Stroke::Faded => &self.ruler_line.bind_group,
             Stroke::Conflict => &self.conflict_line.bind_group,
             Stroke::Idle => &self.idle_sketch.bind_group,
             Stroke::Hovered => &self.hover.bind_group,

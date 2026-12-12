@@ -2,7 +2,9 @@ use iced::wgpu::{self, util::DeviceExt};
 use modeling_module::operation::sketch::{
     Point2D, ResolvedFrame, Sketch, SketchPoint, ORIGIN, X_AXIS, Y_AXIS,
 };
+use modeling_module::operation::sketch_freedom::Slide;
 use modeling_module::session_data::{ConstraintKind, SketchTool};
+use std::collections::{HashMap, HashSet};
 
 use super::Vertex;
 use crate::viewport::{
@@ -52,6 +54,103 @@ fn plane_axes(frame: &ResolvedFrame) -> (glam::Vec3, glam::Vec3) {
 fn lift_vec3(frame: &ResolvedFrame, p: Point2D) -> glam::Vec3 {
     let point = frame.lift(p);
     glam::Vec3::new(point.x() as f32, point.y() as f32, point.z() as f32)
+}
+
+/// Width of free curves while the free geometry shows.
+const SHOWN_FREE_WIDTH: f32 = 3.0;
+/// Size of free points while the free geometry shows.
+const SHOWN_FREE_DOT: f32 = 9.0;
+/// Width of the arrows marking how free geometry moves.
+const MARK_WIDTH: f32 = 1.5;
+
+/// `mark` in `ACCENT` over a wider white outline, so the part lying on a free curve still shows.
+fn haloed(mark: Vec<Segment>) -> [(Stroke, Vec<Segment>); 2] {
+    let halo = mark
+        .iter()
+        .map(|segment| Segment {
+            width: segment.width + 3.0,
+            ..*segment
+        })
+        .collect();
+    [(Stroke::Halo, halo), (Stroke::Free, mark)]
+}
+
+/// Arrows through `center` along where it slides, and an arrow turning around it when it `turns`, a fixed size on screen.
+fn freedom_mark(
+    frame: &ResolvedFrame,
+    center: Point2D,
+    slide: Option<Slide>,
+    turns: bool,
+    world_per_px: f32,
+) -> Vec<Segment> {
+    let px = f64::from(world_per_px);
+    let (gap, length, head, radius) = if turns {
+        (12.0 * px, 10.0 * px, 4.0 * px, 7.0 * px)
+    } else {
+        (7.0 * px, 11.0 * px, 4.0 * px, 0.0)
+    };
+    let at = |(x, y): (f64, f64)| lift_vec3(frame, Point2D::new(center.x + x, center.y + y));
+    let mut segments = Vec::new();
+    let mut line = |a, b| {
+        segments.push(Segment {
+            a: at(a),
+            b: at(b),
+            width: MARK_WIDTH,
+        });
+    };
+    // An arrowhead at `tip` pointing along the unit `(dx, dy)`.
+    let head_at =
+        |line: &mut dyn FnMut((f64, f64), (f64, f64)), tip: (f64, f64), (dx, dy): (f64, f64)| {
+            for side in [-1.0, 1.0] {
+                let (sin, cos) = (side * std::f64::consts::FRAC_PI_6).sin_cos();
+                let back = (dy.mul_add(sin, -dx * cos), (-dx).mul_add(sin, -dy * cos));
+                line(
+                    tip,
+                    (back.0.mul_add(head, tip.0), back.1.mul_add(head, tip.1)),
+                );
+            }
+        };
+    let directions: &[(f64, f64)] = match slide {
+        Some(Slide::Along(d)) => &[(d.x, d.y)],
+        Some(Slide::Anywhere) => &[(1.0, 0.0), (0.0, 1.0)],
+        None => &[],
+    };
+    for &(x, y) in directions {
+        for (dx, dy) in [(x, y), (-x, -y)] {
+            let tip = (dx * (gap + length), dy * (gap + length));
+            line((dx * gap, dy * gap), tip);
+            head_at(&mut line, tip, (dx, dy));
+        }
+    }
+    if turns {
+        let steps = 14;
+        let start = std::f64::consts::FRAC_PI_4;
+        let sweep = 1.5 * std::f64::consts::PI;
+        let angle = |i: i32| sweep.mul_add(f64::from(i) / f64::from(steps), start);
+        let on_arc = |i: i32| (radius * angle(i).cos(), radius * angle(i).sin());
+        for i in 0..steps {
+            line(on_arc(i), on_arc(i + 1));
+        }
+        let end = angle(steps);
+        head_at(&mut line, on_arc(steps), (-end.sin(), end.cos()));
+    }
+    segments
+}
+
+/// Stroke of a sketch curve, from its selection, hover and definition.
+fn entity_stroke(
+    active: &crate::viewport::sketch_overlay::ActiveSketchDraw,
+    state: &ModelingViewportState,
+    id: uuid::Uuid,
+) -> Stroke {
+    match sketch_stroke(state, &crate::viewport::sketch_mode::SketchPick::Entity(id)) {
+        Stroke::Sketch if active.projected.contains(&id) && state.show_free => Stroke::Faded,
+        Stroke::Sketch if active.projected.contains(&id) => Stroke::Projected,
+        Stroke::Sketch if active.definition.conflicting.contains(&id) => Stroke::Conflict,
+        Stroke::Sketch if !active.definition.defined.contains(&id) => Stroke::Free,
+        Stroke::Sketch if state.show_free => Stroke::Faded,
+        stroke => stroke,
+    }
 }
 
 /// Stroke of a sketch element, from its selection and hover state.
@@ -121,20 +220,20 @@ fn overlay_line_list(
         else {
             continue;
         };
-        let stroke = match sketch_stroke(state, &SketchPick::Entity(*id)) {
-            Stroke::Sketch if active.projected.contains(id) => Stroke::Projected,
-            Stroke::Sketch if active.definition.conflicting.contains(id) => Stroke::Conflict,
-            Stroke::Sketch if !active.definition.defined.contains(id) => Stroke::Free,
-            stroke => stroke,
+        let stroke = entity_stroke(active, state, *id);
+        let width = if state.show_free && stroke == Stroke::Free {
+            SHOWN_FREE_WIDTH
+        } else {
+            stroke.width()
         };
         let points: Vec<glam::Vec3> = polyline
             .iter()
             .map(|p| lift_vec3(&active.frame, *p))
             .collect();
         let segments = if active.sketch.construction.contains(id) {
-            Segment::dashed(&points, stroke.width(), CONSTRUCTION_DASH_PX * world_per_px)
+            Segment::dashed(&points, width, CONSTRUCTION_DASH_PX * world_per_px)
         } else {
-            Segment::polyline(&points, stroke.width()).collect()
+            Segment::polyline(&points, width).collect()
         };
         strokes.push((stroke, segments));
     }
@@ -327,7 +426,9 @@ fn dimension_strokes(
             active,
             &placed.ruler,
             placed.at,
-            if sketch.is_driven(placed.id) {
+            if state.show_free {
+                Stroke::Faded
+            } else if sketch.is_driven(placed.id) {
                 Stroke::Ruler
             } else {
                 Stroke::Dimension
@@ -450,6 +551,19 @@ pub(super) fn build_overlay_buffers(
         Projection::Perspective { .. } => 0.02,
     };
     let (axis_x, axis_y) = plane_axes(&active.frame);
+    let (slides, grouped) = if state.show_free {
+        let freedom = active.freedom();
+        (
+            freedom.slides.iter().copied().collect(),
+            freedom
+                .groups
+                .iter()
+                .flat_map(|group| group.points.iter().copied())
+                .collect(),
+        )
+    } else {
+        (HashMap::new(), HashSet::new())
+    };
     let origin = (
         ORIGIN,
         SketchPoint {
@@ -467,6 +581,7 @@ pub(super) fn build_overlay_buffers(
         if active.projected.contains(id) {
             let stroke =
                 match sketch_stroke(state, &crate::viewport::sketch_mode::SketchPick::Point(*id)) {
+                    Stroke::Sketch if state.show_free => Stroke::Faded,
                     Stroke::Sketch => Stroke::Projected,
                     stroke => stroke,
                 };
@@ -494,25 +609,49 @@ pub(super) fn build_overlay_buffers(
             arm((axis_x + axis_y).normalize());
             arm((axis_x - axis_y).normalize());
         }
-        let stroke =
+        let (stroke, width) =
             match sketch_stroke(state, &crate::viewport::sketch_mode::SketchPick::Point(*id)) {
-                Stroke::Sketch if active.definition.conflicting.contains(id) => Stroke::Conflict,
+                Stroke::Sketch if active.definition.conflicting.contains(id) => {
+                    (Stroke::Conflict, Stroke::Conflict.dot_width())
+                }
+                Stroke::Sketch if slides.contains_key(id) => (Stroke::Free, SHOWN_FREE_DOT),
+                Stroke::Sketch if state.show_free => (Stroke::Faded, Stroke::Faded.dot_width()),
                 Stroke::Sketch
                     if active.definition.lone.contains(id)
                         && !active.definition.defined.contains(id) =>
                 {
-                    Stroke::Free
+                    (Stroke::Free, Stroke::Free.dot_width())
                 }
-                stroke => stroke,
+                stroke => (stroke, stroke.dot_width()),
             };
         strokes.push((
             stroke,
             vec![Segment {
                 a: center,
                 b: center,
-                width: stroke.dot_width(),
+                width,
             }],
         ));
+        if let Some(slide) = slides.get(id).filter(|_| !grouped.contains(id)) {
+            strokes.extend(haloed(freedom_mark(
+                &active.frame,
+                pos,
+                Some(*slide),
+                false,
+                world_per_px,
+            )));
+        }
+    }
+    if state.show_free {
+        for group in &active.freedom().groups {
+            strokes.extend(haloed(freedom_mark(
+                &active.frame,
+                group.center,
+                group.slide,
+                group.turns,
+                world_per_px,
+            )));
+        }
     }
     // A finger leaves no hover behind, so the points a shape placed so far mark themselves.
     for placed in &state.tool_state.pending {

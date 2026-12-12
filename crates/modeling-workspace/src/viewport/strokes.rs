@@ -17,6 +17,8 @@ pub enum Stroke {
     Free,
     /// A sketch curve of contradicting constraints.
     Conflict,
+    /// Sketch geometry set back while the free geometry shows, `DISABLED_INK`.
+    Faded,
     /// Model geometry projected into the sketch.
     Projected,
     /// A measurement that is not a dimension yet.
@@ -49,6 +51,7 @@ impl Stroke {
             Self::Sketch
             | Self::Free
             | Self::Conflict
+            | Self::Faded
             | Self::Projected
             | Self::Idle
             | Self::AxisX
@@ -63,7 +66,7 @@ impl Stroke {
     pub const fn dot_width(self) -> f32 {
         if matches!(
             self,
-            Self::Sketch | Self::Free | Self::Conflict | Self::Projected | Self::Idle
+            Self::Sketch | Self::Free | Self::Conflict | Self::Faded | Self::Projected | Self::Idle
         ) {
             6.0
         } else {

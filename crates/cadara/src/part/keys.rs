@@ -257,8 +257,9 @@ impl PartWorkspace {
 
     /// Escape backs out one level per press: the Export dialog or Measure
     /// panel closes (its picks first), a running line chain ends, a drawing
-    /// tool ends, then selections clear, then an active pick field stops,
-    /// then an unchanged draft or the open dialog closes. Only Cancel
+    /// tool ends, then selections clear, then the free sketch geometry stops
+    /// showing, then an active pick field stops, then an unchanged draft or
+    /// the open dialog closes. Only Cancel
     /// discards a changed draft, which Esc says.
     pub(crate) fn back_out(&mut self, cx: &mut Cx<'_>) {
         if self.export.take().is_some() {
@@ -330,6 +331,10 @@ impl PartWorkspace {
                     s.sketch_selection.clear();
                 });
             self.selected_constraint = None;
+            return;
+        }
+        if sketching && Self::showing_free(&cx.read()) {
+            Self::toggle_show_free(&cx.read());
             return;
         }
         if self.active_field.is_some() {

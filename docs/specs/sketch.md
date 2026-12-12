@@ -135,6 +135,44 @@ In sketch mode the header replaces the Document and Create groups with:
   defined` in `DANGER` with the conflicting constraints highlighted
   (section 3, "Over defined sketches"). The suggestion bar reads the same
   line while nothing is selected.
+- Show free: an under defined sketch offers to show what can still move,
+  as a `Show what is still free` checkbox, first in the dialog's list of
+  checkboxes under the degrees of freedom line (ticked while it shows,
+  greyed while nothing is free), and as a `Show free` tile (eye) before
+  `Finish and extrude` in the suggestion bar while nothing is selected. On
+  Phone the box sits in the popover of the dialog's chip. Ticking or
+  pressing it shows it:
+  - The points and curves that can still move draw in `ACCENT`, curves 3 px
+    wide and points as 9 px dots. Every other curve, point, projected curve
+    and dimension line draws in `DISABLED_INK`. Values, glyphs, regions and
+    the selection keep their look.
+  - Each free point carries a mark of thin `ACCENT` arrows outlined in
+    white through it in the ways it can move: one double arrow along the
+    only direction left (horizontal, vertical, or slanted, like the end of a
+    line turning about its other end), or arrows along both sketch axes when
+    it moves freely.
+  - Free points whose distances to each other are all fixed move together
+    as one rigid group, like a dimensioned rectangle that floats. They carry
+    no marks of their own: one mark at the middle of the group shows how the
+    group moves, a circular arrow when it turns and the arrows of a point
+    for where it slides (none for a group that only turns about a point).
+  - The marks have a fixed size on screen, so a free point or a group too
+    small to see at this zoom still shows.
+  - When free geometry or its marks lie under a panel or the suggestion bar
+    or out of the view, the view pans them into the free area, zooming out
+    only when they do not fit at the user's zoom (`framing.md`). It never
+    zooms in.
+  - It stays while the user adds constraints and dimensions, drags, selects
+    and undoes, so the free part shrinks as the sketch gets defined. It ends
+    when the box is unticked, on the bar's `Done` tile (which replaces
+    `Show free` while it shows), on Esc once nothing else takes Esc
+    (section 3 rule 11, after the selection clears), when a drawing or
+    modify tool arms, when the sketch is fully or over defined (the box
+    unticks), and when the sketch closes. It is view state and never saved.
+  - Only while it shows does the sketch work out how its free points move
+    (the solver's null space at the solved sketch, and one more solve that
+    tells real groups from points that only stay apart to first order), so
+    with it off a change costs what it did before.
 - A closed profile (curves joined end to end without a branch) that
   crosses or touches itself warns in the dialog's status block and on its
   Design tree row: "The profile crosses itself, check its dimensions." Its

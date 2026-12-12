@@ -9,12 +9,14 @@ use crate::part::numbers::{Field, Input, Unit};
 use crate::part::sketch::SketchMessage;
 use crate::part::sketch_plane::PlanePick;
 
-use modeling_module::operation::sketch::{Sketch, SketchChange, SketchPlane};
-use modeling_module::operation::sketch_solve::solve_sketch;
+use modeling_module::operation::sketch::{Point2D, Sketch, SketchChange, SketchPlane};
+use modeling_module::operation::sketch_solve::{sketch_definition, solve_sketch};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::Step;
 use modeling_module::step_error::{SketchError, WalkError};
 use modeling_workspace::viewport::ruler;
+use modeling_workspace::viewport::sketch_mode::tessellate_entity;
+use modeling_workspace::viewport::sketch_overlay::FREEDOM_MARK_REACH;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use sketch_solver::{ConstraintState, SolveStatus};
 
@@ -58,6 +60,7 @@ impl PartWorkspace {
             body = body.push(self.dof_line(sketch));
         }
         if self.plane_pick.is_none() {
+            body = body.push(self.show_free_box(cx, sketch));
             body = body.push(icara::checkbox(
                 "Show all constraints",
                 cx.shared.show_constraints,
@@ -265,24 +268,107 @@ impl PartWorkspace {
                 .color(icara::theme::DIMMED_INK)
                 .into()
         } else {
-            self.solved_line(sketch)
+            let (status, state) = self.definition(sketch);
+            dof_line(status, state)
         };
         iced::widget::container(line)
             .center_y(icara::density::line(icara::theme::TEXT_SMALL).max(DOF_ICON))
             .into()
     }
 
-    fn solved_line<'a>(&self, sketch: &Sketch) -> iced::Element<'a, Message> {
+    /// How far the sketch solves and is defined, solving it again only once it changed.
+    fn definition(&self, sketch: &Sketch) -> (SolveStatus, Option<ConstraintState>) {
         let mut solved = self.solved_sketch.borrow_mut();
-        let (status, state) = match &*solved {
+        match &*solved {
             Some((shown, status, state)) if shown == sketch => (*status, *state),
             _ => {
                 let fresh = solve_sketch(sketch, None);
                 *solved = Some((sketch.clone(), fresh.status, fresh.state));
                 (fresh.status, fresh.state)
             }
+        }
+    }
+
+    /// The box that shows the free points and curves, greyed while nothing is free.
+    fn show_free_box<'a>(&self, cx: &ViewCx<'_>, sketch: &Sketch) -> iced::Element<'a, Message> {
+        let free = !(sketch.entities.is_empty() && sketch.points.is_empty())
+            && matches!(
+                self.definition(sketch),
+                (
+                    SolveStatus::Converged,
+                    Some(ConstraintState::UnderConstrained { .. })
+                )
+            );
+        icara::checkbox_maybe(
+            "Show what is still free",
+            Self::showing_free(cx),
+            free.then_some(|_| Message::Sketch(SketchMessage::ToggleShowFree)),
+        )
+    }
+
+    /// Whether the free points and curves of the edited sketch show.
+    pub(crate) fn showing_free(cx: &ViewCx<'_>) -> bool {
+        cx.viewport
+            .state
+            .plugin_state::<ModelingViewportState>()
+            .is_some_and(|s| s.show_free)
+    }
+
+    /// Shows the free points and curves of the edited sketch, panning them into view, or stops showing them.
+    pub(crate) fn toggle_show_free(cx: &ViewCx<'_>) {
+        let shown = Self::showing_free(cx);
+        let focus = if shown {
+            Vec::new()
+        } else {
+            Self::free_focus(cx)
         };
-        dof_line(status, state)
+        if !shown && focus.is_empty() {
+            return;
+        }
+        cx.viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.show_free = !shown);
+        if !focus.is_empty() {
+            Self::request_sketch_focus(cx, focus);
+        }
+    }
+
+    /// Where the free points and curves of the edited sketch lie in the world, the points with room for their marks.
+    fn free_focus(cx: &ViewCx<'_>) -> Vec<glam::Vec3> {
+        let Some((_, sketch)) = Self::active_sketch(cx) else {
+            return Vec::new();
+        };
+        let Some(state) = cx.viewport.state.plugin_state::<ModelingViewportState>() else {
+            return Vec::new();
+        };
+        let Some(frame) = state.last_sketch_frame.clone() else {
+            return Vec::new();
+        };
+        let reach =
+            f64::from(state.camera.world_per_pixel(state.view_size.height) * FREEDOM_MARK_REACH);
+        let definition = sketch_definition(&sketch);
+        let free_points = sketch
+            .points
+            .iter()
+            .filter(|(id, _)| definition.free_points.binary_search(id).is_ok())
+            .flat_map(|(_, p)| {
+                [(reach, 0.0), (-reach, 0.0), (0.0, reach), (0.0, -reach)]
+                    .map(|(x, y)| Point2D::new(p.pos.x + x, p.pos.y + y))
+            });
+        let free_curves = sketch
+            .entities
+            .iter()
+            .filter(|(id, _)| definition.conflicts.is_empty() && !definition.defined.contains(id))
+            .filter_map(|(id, _)| tessellate_entity(&sketch, *id, &[], &[]))
+            .flatten();
+        #[allow(clippy::cast_possible_truncation)]
+        free_points
+            .chain(free_curves)
+            .map(|p| {
+                let world = frame.lift(p);
+                glam::Vec3::new(world.x() as f32, world.y() as f32, world.z() as f32)
+            })
+            .collect()
     }
 }
 

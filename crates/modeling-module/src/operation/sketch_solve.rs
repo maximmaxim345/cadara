@@ -4,6 +4,7 @@ use super::sketch::{
     axis_ends, projected_point_ids, DistanceAxis, Point2D, Sketch, SketchChange, SketchConstraint,
     SketchEntity, SketchPoint, ORIGIN, X_AXIS, Y_AXIS,
 };
+use crate::operation::sketch_freedom::{nudge, rigid_groups, slide, Moving, SketchFreedom};
 use crate::operation::sketch_offset::{OffsetCurve, OffsetPoint};
 use crate::operation::sketch_pattern::{copy_id, linear_instance, row_counts, PatternKind};
 use crate::operation::sketch_polygon::{polygon_part, PolygonFit, PolygonPart};
@@ -2013,6 +2014,8 @@ pub struct SketchDefinition {
     pub lone: Vec<Uuid>,
     /// The constraints that over define the sketch, see [`System::conflicts`].
     pub conflicts: Vec<Uuid>,
+    /// Every point that can still move, sorted.
+    pub free_points: Vec<Uuid>,
 }
 
 /// Whether the sketch solves without contradicting or repeating constraints.
@@ -2021,6 +2024,71 @@ fn consistent(sketch: &Sketch) -> Option<Translated> {
     let status = translated.sys.solve().status;
     (status == SolveStatus::Converged && translated.sys.analyze() != ConstraintState::Redundant)
         .then_some(translated)
+}
+
+/// Where the free points of a consistent sketch slide and which of them only move together, empty for a sketch that does not solve.
+#[must_use]
+pub fn sketch_freedom(sketch: &Sketch) -> SketchFreedom {
+    let Some(Translated { sys, points, .. }) = consistent(sketch) else {
+        return SketchFreedom::default();
+    };
+    let determined = sys.determined();
+    let at: Vec<(Uuid, PointHandle, (f64, f64))> = sketch
+        .points
+        .iter()
+        .filter_map(|(id, _)| {
+            let h = *points.get(id)?;
+            Some((*id, h, sys.point(h)))
+        })
+        .collect();
+    let (low, high) = at.iter().fold(
+        ((f64::MAX, f64::MAX), (f64::MIN, f64::MIN)),
+        |(low, high), &(_, _, (x, y))| {
+            ((low.0.min(x), low.1.min(y)), (high.0.max(x), high.1.max(y)))
+        },
+    );
+    let extent = (high.0 - low.0).hypot(high.1 - low.1);
+    let mut free: Vec<(PointHandle, Moving)> = at
+        .into_iter()
+        .filter(|(_, h, _)| !determined.point(*h))
+        .map(|(id, h, (x, y))| {
+            let at = Point2D::new(x, y);
+            let motions = determined.motions(h);
+            (
+                h,
+                Moving {
+                    id,
+                    at,
+                    nudged: at,
+                    motions,
+                },
+            )
+        })
+        .collect();
+    let slides = free
+        .iter()
+        .filter_map(|(_, m)| Some((m.id, slide(m.motions.iter().copied())?)))
+        .collect();
+    let mix = nudge(
+        free.iter().map(|(_, m)| &m.motions[..]),
+        determined.directions(),
+        extent,
+    );
+    let Some(nudged) = sys.nudged(&determined, &mix) else {
+        return SketchFreedom {
+            slides,
+            groups: Vec::new(),
+        };
+    };
+    for (h, m) in &mut free {
+        let (x, y) = nudged.point(*h);
+        m.nudged = Point2D::new(x, y);
+    }
+    let moving: Vec<Moving> = free.into_iter().map(|(_, m)| m).collect();
+    SketchFreedom {
+        slides,
+        groups: rigid_groups(&moving, extent.max(1.0)),
+    }
 }
 
 /// Classifies every entity and lone point of the sketch as defined, conflicting, or free.
@@ -2057,10 +2125,10 @@ pub fn sketch_definition(sketch: &Sketch) -> SketchDefinition {
         conflicting.sort();
         conflicting.dedup();
         return SketchDefinition {
-            defined: vec![],
             conflicting,
-            conflicts,
             lone,
+            conflicts,
+            ..SketchDefinition::default()
         };
     };
     let determined = sys.determined();
@@ -2080,10 +2148,17 @@ pub fn sketch_definition(sketch: &Sketch) -> SketchDefinition {
         .map(|(id, _)| *id)
         .chain(lone.iter().copied().filter(point))
         .collect();
+    let mut free_points: Vec<Uuid> = sketch
+        .points
+        .iter()
+        .map(|(id, _)| *id)
+        .filter(|id| points.get(id).is_some_and(|h| !determined.point(*h)))
+        .collect();
+    free_points.sort_unstable();
     SketchDefinition {
         defined,
-        conflicting: vec![],
-        conflicts: vec![],
         lone,
+        free_points,
+        ..SketchDefinition::default()
     }
 }

@@ -19,6 +19,7 @@ mod sketch_chain;
 pub mod sketch_collapse;
 pub mod sketch_edit;
 pub mod sketch_fillet;
+pub mod sketch_freedom;
 mod sketch_offset;
 pub mod sketch_pattern;
 pub mod sketch_polygon;

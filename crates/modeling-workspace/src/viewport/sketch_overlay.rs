@@ -2,9 +2,13 @@ use computegraph::node;
 use modeling_module::operation::sketch::{
     compute_regions, projected_point_ids, ResolvedFrame, Sketch, SketchEntity,
 };
-use modeling_module::operation::sketch_solve::{sketch_definition, SketchDefinition};
+use modeling_module::operation::sketch_freedom::SketchFreedom;
+use modeling_module::operation::sketch_solve::{
+    sketch_definition, sketch_freedom, SketchDefinition,
+};
 use modeling_module::persistent_data::BuiltModel;
 use modeling_module::topo::name::CurveFragmentKey;
+use std::sync::{Arc, OnceLock};
 use uuid::Uuid;
 use viewport::ProjectState;
 
@@ -12,6 +16,9 @@ use super::{
     inference::ModelSnaps, plane_pick, rich_mesh::RichMesh, sketch_mode::tessellate_entity,
     state::SharedModel,
 };
+
+/// How far the arrows marking how free geometry moves reach from their point, in logical pixels.
+pub const FREEDOM_MARK_REACH: f32 = 22.0;
 
 /// The sketch being edited as the walk resolved it, empty outside sketch mode.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -82,6 +89,8 @@ pub struct ActiveSketchDraw {
     pub region_time: web_time::Duration,
     /// Which curves the constraints hold, for their colors.
     pub definition: SketchDefinition,
+    /// How the free points move, worked out once per sketch on the first [`ActiveSketchDraw::freedom`].
+    freedom: Arc<OnceLock<SketchFreedom>>,
     /// Projected entities and their points.
     pub projected: Vec<Uuid>,
 }
@@ -231,10 +240,17 @@ impl ActiveSketchDraw {
             region_meshes,
             region_time: started.elapsed(),
             definition: definition.clone(),
+            freedom: Arc::default(),
             frame,
             sketch,
             projected,
         }
+    }
+
+    /// Where the free points slide and which of them move together.
+    #[must_use]
+    pub fn freedom(&self) -> &SketchFreedom {
+        self.freedom.get_or_init(|| sketch_freedom(&self.sketch))
     }
 
     /// This sketch with the projections of `model` resolved in it, drawn like projected geometry.
