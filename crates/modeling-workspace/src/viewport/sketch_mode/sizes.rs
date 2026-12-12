@@ -27,6 +27,7 @@ pub struct LiveSize {
 #[must_use]
 pub const fn size_names(tool: SketchTool) -> &'static [&'static str] {
     match tool {
+        SketchTool::Line => &["Length"],
         SketchTool::Rectangle | SketchTool::CenterRectangle => &["Width", "Height"],
         SketchTool::Circle => &["Diameter"],
         SketchTool::Polygon | SketchTool::CircumscribedPolygon => &["Diameter", "Sides"],
@@ -51,8 +52,11 @@ pub(super) fn sized(tool: SketchTool, state: &ToolState, cursor: Cursor) -> Curs
             (held(state.typed[0], dx), held(state.typed[1], dy))
         }
         (
-            SketchTool::Circle | SketchTool::Polygon | SketchTool::CircumscribedPolygon,
-            Some(diameter),
+            SketchTool::Line
+            | SketchTool::Circle
+            | SketchTool::Polygon
+            | SketchTool::CircumscribedPolygon,
+            Some(size),
         ) => {
             let length = dx.hypot(dy);
             let (ux, uy) = if length > 1e-12 {
@@ -60,7 +64,12 @@ pub(super) fn sized(tool: SketchTool, state: &ToolState, cursor: Cursor) -> Curs
             } else {
                 (1.0, 0.0)
             };
-            (ux * diameter / 2.0, uy * diameter / 2.0)
+            let reach = if tool == SketchTool::Line {
+                size
+            } else {
+                size / 2.0
+            };
+            (ux * reach, uy * reach)
         }
         _ => return cursor,
     };
@@ -113,6 +122,20 @@ pub(super) fn rectangle_sizes(
     ]
 }
 
+/// The length of the line with ends `ends` at `start` and `end`.
+pub(super) fn line_sizes(
+    ends: (Uuid, Uuid),
+    start: Point2D,
+    end: Point2D,
+) -> Vec<SketchConstraint> {
+    vec![SketchConstraint::Distance {
+        a: ends.0,
+        b: ends.1,
+        value: (end.x - start.x).hypot(end.y - start.y),
+        axis: DistanceAxis::Aligned,
+    }]
+}
+
 /// The sizes of the shape whose second point lands at `at`, with the rulers of `measured` on `drawn` once it is drawn.
 pub(super) fn live(
     tool: SketchTool,
@@ -128,6 +151,7 @@ pub(super) fn live(
     let length = Some(Measure::Length);
     let diameter = (2.0 * dx.hypot(dy), Some(Measure::Diameter));
     let values = match tool {
+        SketchTool::Line => vec![(dx.hypot(dy), length)],
         SketchTool::Rectangle => vec![(dx, length), (dy, length)],
         SketchTool::CenterRectangle => vec![(2.0 * dx, length), (2.0 * dy, length)],
         SketchTool::Circle => vec![diameter],

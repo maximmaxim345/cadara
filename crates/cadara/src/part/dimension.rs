@@ -3,7 +3,7 @@
 use crate::part::{Cx, Message, PartWorkspace, ViewCx};
 use workspace::Read;
 
-use crate::part::constraint_tool::{collapse_notice, ConstraintMessage};
+use crate::part::constraint_tool::{collapse_notice, Added, ConstraintMessage};
 use crate::part::numbers::{Field, Input, Unit};
 use crate::part::sketch::SketchMessage;
 
@@ -359,7 +359,7 @@ impl PartWorkspace {
                 .state
                 .with_plugin_state_mut(|s: &mut ModelingViewportState| s.sketch_selection.clear());
         }
-        if let Some(id) = self.add_constraints_placed(
+        if let Added::Constraint(id) = self.add_constraints_placed(
             cx,
             ConstraintKind::Dimension,
             vec![constraint],
@@ -483,7 +483,7 @@ impl PartWorkspace {
             let Some(value) = value else {
                 return;
             };
-            if let Some(id) = self.add_constraints_placed(
+            if let Added::Constraint(id) = self.add_constraints_placed(
                 cx,
                 ConstraintKind::Dimension,
                 vec![edit.ruler.constraint_with(value)],

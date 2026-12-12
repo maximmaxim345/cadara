@@ -234,9 +234,9 @@ impl PartWorkspace {
         self.draw_size.text.clone()
     }
 
-    /// Ends typing once no shape follows the cursor.
-    pub(crate) fn sync_draw_size(&mut self, cx: &ViewCx<'_>) {
-        if Self::live_sizes(cx).is_empty() {
+    /// Ends typing once no shape follows the cursor or a click placed one.
+    pub(crate) fn sync_draw_size(&mut self, cx: &ViewCx<'_>, placed: bool) {
+        if placed || Self::live_sizes(cx).is_empty() {
             self.draw_size = DrawSize::default();
         }
     }

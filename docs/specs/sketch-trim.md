@@ -15,7 +15,8 @@ trimmed line keeps its id and constraints is in `naming.md` section 11.
   deleted.
 - A removed end another curve still uses stays, held on the trimmed curve,
   and a removed end hands its constraints and dimensions to the point it
-  was coincident with, else they go and a notice names the user ones
+  was coincident with, each keeping its place in the list and so its
+  name (`SketchChange::SetConstraint`), else they go and a notice names the user ones
   ("Trim removed Distance 12 mm", `sketch_edit::dropped`), in the same undo
   step.
 - A trimmed line whose removed end held its direction keeps it as

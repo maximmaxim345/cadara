@@ -212,7 +212,7 @@ pub struct ModelingViewportState {
     pub single_pick: bool,
     /// Picks of the armed constraint, in pick order.
     pub constraint_picks: Vec<SketchPick>,
-    /// Constraints completed by picking, drained by the application.
+    /// Constraints completed by picking, drained by the application, which clears `constraint_picks` and disarms once it writes them.
     pub pending_constraints: Vec<SketchConstraint>,
     /// Model edges and faces clicked with the Project tool, drained by the application.
     pub pending_projections: Vec<SelectedPick>,

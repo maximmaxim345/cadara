@@ -631,6 +631,7 @@ fn px_per_world(state: &ModelingViewportState, bounds: iced::Rectangle) -> f64 {
 }
 
 /// Left release: finish a point or curve drag, apply a tool click, or toggle a pick.
+#[allow(clippy::too_many_lines)]
 pub(super) fn handle_left_release(
     state: &mut ModelingViewportState,
     session: &modeling_module::session_data::SessionData,
@@ -690,11 +691,13 @@ pub(super) fn handle_left_release(
                 if let SketchTool::Constrain(kind) = session.active_tool {
                     let pick = sketch_pick_at(state, active_sketch, &hit, mesh, bounds, Some(kind));
                     let sketch = &state.model_picks.onto(sketch);
+                    let before = state.constraint_picks.clone();
                     let click = constrain::click(kind, sketch, &mut state.constraint_picks, pick);
                     match click {
+                        // The earlier picks stay until the constraint is written, so a refused one keeps them.
                         constrain::Click::Complete(constraints) => {
                             state.pending_constraints = constraints;
-                            state.tool_done = true;
+                            state.constraint_picks = before;
                         }
                         constrain::Click::Place(constraints) => {
                             state.dimension_placed = Some((constraints, hit.pos()));

@@ -363,12 +363,16 @@ fn removed_point(sketch: &Sketch, own: &[Uuid], point: Uuid) -> Vec<SketchChange
             if !refs.contains(&point) || refs.contains(&partner) {
                 continue;
             }
-            changes.extend(replaced(
-                sketch,
-                *id,
-                constraint.with_ref(point, partner),
-                |snapped| if snapped == point { partner } else { snapped },
-            ));
+            changes.push(SketchChange::SetConstraint {
+                id: *id,
+                constraint: constraint.with_ref(point, partner),
+            });
+            if sketch.snapped(*id) == Some(point) {
+                changes.push(SketchChange::SetAutomatic {
+                    id: *id,
+                    snapped: Some(partner),
+                });
+            }
         }
     }
     changes.push(SketchChange::DeletePoint { id: point });

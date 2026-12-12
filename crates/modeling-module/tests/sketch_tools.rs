@@ -1067,6 +1067,36 @@ fn a_trimmed_end_hands_its_constraints_to_the_point_it_coincided_with() {
 }
 
 #[test]
+fn a_handed_constraint_keeps_its_place_in_the_list() {
+    let id = Uuid::from_u128;
+    let mut sketch = sketch_of(
+        &[
+            (1, (0.0, 0.0)),
+            (2, (10.0, 0.0)),
+            (3, (10.0, 0.0)),
+            (4, (10.0, 10.0)),
+            (5, (5.0, -1.0)),
+            (6, (5.0, 1.0)),
+            (7, (20.0, 0.0)),
+        ],
+        &[(10, (1, 2)), (11, (3, 4)), (12, (5, 6))],
+    );
+    sketch.constraints = vec![
+        (id(20), SketchConstraint::Coincident { a: id(2), b: id(3) }),
+        (id(21), distance(2, 7, 10.0)),
+        (id(22), distance(3, 4, 10.0)),
+    ];
+    let sketch = applied(sketch.clone(), trimmed(&sketch, 10, (7.0, 0.0)));
+    let order: Vec<Uuid> = sketch
+        .constraints
+        .iter()
+        .map(|(c, _)| *c)
+        .filter(|c| [id(21), id(22)].contains(c))
+        .collect();
+    assert_eq!(order, [id(21), id(22)]);
+}
+
+#[test]
 fn a_dimension_on_a_removed_end_is_named_as_dropped() {
     let id = Uuid::from_u128;
     let mut sketch = sketch_of(

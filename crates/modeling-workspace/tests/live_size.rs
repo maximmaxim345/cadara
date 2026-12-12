@@ -275,3 +275,26 @@ fn a_side_count_typed_at_zero_places_nothing() {
     let out = place_at_cursor(tool, &mut state, &sketch).expect("hovered");
     assert!(out.committed, "the center stays placed");
 }
+
+#[test]
+fn a_typed_line_length_holds_along_the_cursor_and_drives_the_line() {
+    let sketch = draw_typed(SketchTool::Line, (3.0, 4.0), &[(0, 10.0)]);
+    let [(_, start, end)] = lengths(&sketch)[..] else {
+        panic!("one length dimension");
+    };
+    assert!((end.x - start.x - 6.0).abs() < 1e-9 && (end.y - start.y - 8.0).abs() < 1e-9);
+    assert_eq!(dimensions(&sketch), vec![10.0]);
+}
+
+#[test]
+fn a_typed_line_length_keeps_the_horizontal_snap() {
+    let sketch = draw_typed(SketchTool::Line, (30.0, 0.5), &[(0, 30.0)]);
+    let [(_, start, end)] = lengths(&sketch)[..] else {
+        panic!("one length dimension");
+    };
+    assert!((end.x - start.x - 30.0).abs() < 1e-9 && (end.y - start.y).abs() < 1e-9);
+    assert!(sketch
+        .constraints
+        .iter()
+        .any(|(_, c)| matches!(c, SketchConstraint::Horizontal { .. })));
+}
