@@ -5,6 +5,7 @@ use workspace::Read;
 
 use crate::history::Cancelled;
 use crate::part::boundary::KeptDraft;
+use crate::part::numbers::Number;
 use crate::part::selection::{Filled, PickField, Preselection};
 use crate::part::suggestions::Preset;
 use modeling_module::operation::{
@@ -19,6 +20,7 @@ use modeling_module::session_data::{Draft, DraftOrigin, SessionChange};
 use modeling_module::topo::name::{GeometryKey, TopoRef};
 use modeling_module::ModelingModule;
 use modeling_workspace::viewport::state::ModelingViewportState;
+use std::collections::BTreeMap;
 use uuid::Uuid;
 
 /// A run of draft edits that undo as one step.
@@ -488,11 +490,14 @@ impl PartWorkspace {
     }
 
     /// The open draft as Undo after Cancel opens it again, when Cancel keeps it.
-    fn keep_cancelled(&self, cx: &ViewCx<'_>) -> Option<Cancelled<KeptDraft>> {
+    fn keep_cancelled(
+        &self,
+        cx: &ViewCx<'_>,
+    ) -> Option<Cancelled<KeptDraft, BTreeMap<Number, String>>> {
         let data = cx.view.open_data_by_id::<ModelingModule>(cx.data)?;
         let kept = KeptDraft::of(&data)
             .filter(|kept| kept.draft.kept_on_cancel(self.reopened.as_ref()))?;
-        Some(Cancelled::new(cx.project, kept))
+        Some(Cancelled::new(cx.project, kept, self.numbers.clone()))
     }
 
     /// The draft Cancel closed, while Undo opens it again.
@@ -505,11 +510,16 @@ impl PartWorkspace {
     /// Opens the draft Cancel closed again, naming it for a notice.
     pub(crate) fn reopen_cancelled(&mut self, cx: &mut Cx<'_>) -> Option<String> {
         self.reopenable(&cx.read())?;
-        let kept = self.cancelled.take()?.draft;
+        let Cancelled {
+            draft: kept,
+            numbers,
+            ..
+        } = self.cancelled.take()?;
         let name = kept.draft.step.name.clone();
         Self::commit(cx, |data, cb| kept.reopen(data, false, cb));
         self.reopened = Self::draft(&cx.read()).cloned();
         self.show_reopened_draft(cx);
+        self.numbers = numbers;
         if let Some(field) =
             Self::draft(&cx.read()).and_then(|d| PickField::opening(&d.step.operation))
         {

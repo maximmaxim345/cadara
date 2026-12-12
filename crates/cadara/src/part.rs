@@ -145,7 +145,12 @@ pub struct PartWorkspace {
     /// The saved camera and open draft of a newly shown document still wait to be shown.
     restore_pending: bool,
     /// The draft Cancel closed last, which Undo opens again.
-    cancelled: Option<crate::history::Cancelled<boundary::KeptDraft>>,
+    cancelled: Option<
+        crate::history::Cancelled<
+            boundary::KeptDraft,
+            std::collections::BTreeMap<crate::part::numbers::Number, String>,
+        >,
+    >,
     /// The draft as Undo last opened it again, which Cancel keeps again only once it changed.
     reopened: Option<modeling_module::session_data::Draft>,
     /// Picks were last checked against a model standing in for one still building.
