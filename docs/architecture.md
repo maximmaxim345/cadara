@@ -556,7 +556,15 @@ assembly through `ProjectInputs::outer_parameters`, and its entry keeps
 the names and values it read (`OuterRead`, `src/inputs.rs`), so changing
 an assembly parameter rebuilds only the inline parts that read it. Besides the build of each data used last, the eight older
 builds used most recently across the whole cache stay, so undo finds them
-(`OLDER`, `drop_oldest`). `src/background.rs` runs builds through a `Background` (native
+(`OLDER`, `drop_oldest`). Every build claims its data and view while it
+runs (`src/building.rs`), a placed source inside another build too, so a
+second build of the same data, a thumbnail's or another tab's, waits for
+the first and takes its entry. A build inside another waits only for a
+thread that does not wait for it in turn, which a loop of placements would
+cause. Each waiting build is recorded with the build it waits for
+(`waiting`), which that check follows only while the build waited for
+still runs, and a stopped build names and lets go of the builds it waits
+for (`Building::awaited`). `src/background.rs` runs builds through a `Background` (native
 threads), `src/remote.rs` through a `Remote` (the web worker). Both let the
 last model stand in and support Stop (`Halt::Stopped`, `Halt::Crashed`).
 Natively a panicking build is caught (`catch_unwind` in `background.rs`)

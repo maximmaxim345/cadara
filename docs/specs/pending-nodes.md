@@ -220,6 +220,10 @@ How it works:
   finds its build replaced and keeps nothing. Cancel lets go of the claim
   of the draft's build the same way without leaving a step out
   (`ModelCache::drop_shown`).
+- A build waiting for a placed part another build makes, a thumbnail's
+  or another tab's, names the step that build walks, and Stop lets go of
+  that build's claim too, so the fresh build walks the part itself
+  without the step.
 - On the web the worker posts each step it walks to the page under the
   request's id. Stop, a Cancel during a build and a reply that can't be
   read end the worker, start a new one and send every request still
