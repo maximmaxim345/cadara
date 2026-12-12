@@ -1134,6 +1134,7 @@ impl Workspace for AssemblyWorkspace {
             Key::Named(Named::Enter) => Some(Message::Confirm),
             Key::Named(Named::Tab)
                 if !modifiers.shift()
+                    && !modifiers.control()
                     && (Self::draft(cx).is_some() || self.params.edit.is_some()) =>
             {
                 Some(Message::Draft(DraftMessage::TabKey))
@@ -1201,6 +1202,11 @@ impl Workspace for AssemblyWorkspace {
     }
 
     fn leave(&mut self, cx: &mut Cx<'_>) {
+        // No blur reaches a focused field once the tab goes to the background.
+        self.focused_number = None;
+        self.typed_number = None;
+        self.params.typing = None;
+        self.apply_typed_numbers(cx);
         self.stop_animation(cx);
         cx.shared.preview_guards.disarm(cx.path, cx.data);
         Self::save_view(cx);

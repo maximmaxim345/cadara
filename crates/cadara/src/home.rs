@@ -293,7 +293,7 @@ impl App {
         self.home.drag = None;
         self.home.project_drag = None;
         self.home.hovered_project = None;
-        self.active_tab = ActiveTab::Projects;
+        self.show_projects_page();
         self.release_unused_projects();
     }
 
@@ -324,10 +324,7 @@ impl App {
     pub(crate) fn update_home(&mut self, message: HomeMessage) -> iced::Task<Message> {
         match message {
             HomeMessage::Show => {
-                if self.active_tab == ActiveTab::Document {
-                    self.refresh_shown_thumbnail();
-                }
-                self.active_tab = ActiveTab::Projects;
+                self.show_projects_page();
                 self.rescan();
             }
             HomeMessage::Back => self.step_history(false),
