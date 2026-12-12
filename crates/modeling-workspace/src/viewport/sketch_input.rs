@@ -162,7 +162,8 @@ pub(super) fn drag_to(
             state.dragging = true;
             if !state.tool_drag {
                 state.tool_drag = true;
-                if state.tool_state.pending.is_empty() {
+                // A point's drag places it at the release alone.
+                if state.tool_state.pending.is_empty() && active_tool != SketchTool::Point {
                     let press = state
                         .press_position
                         .and_then(|press| plane_cursor(state, active_sketch, press, bounds));

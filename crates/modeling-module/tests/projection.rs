@@ -1327,3 +1327,18 @@ fn a_hole_through_a_cylinder_wall_projects_where_its_rim_is_a_circle() {
         "seen along the hole the rim is its circle"
     );
 }
+
+#[test]
+fn the_point_a_projection_keeps_is_not_a_lone_point() {
+    let pd = prism(unit_square());
+    let mut walked = sketch(vec![], vec![]);
+    walked.entities.push(projected(&pd, 50, 11));
+    walked.points.push((
+        projected_point_ids(id(50))[0],
+        SketchPoint {
+            pos: Point2D::new(1.0, 0.0),
+            fixed: true,
+        },
+    ));
+    assert!(walked.lone_points().is_empty());
+}

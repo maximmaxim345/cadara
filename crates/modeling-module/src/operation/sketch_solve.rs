@@ -2002,13 +2002,15 @@ pub fn defining_driven(sketch: &Sketch, id: Uuid, value: f64) -> Vec<Uuid> {
     })
 }
 
-/// Which curves the constraints hold in place or contradict.
+/// Which curves and lone points the constraints hold in place or contradict.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SketchDefinition {
-    /// Entities whose position and size can no longer move.
+    /// Entities and lone points whose position and size can no longer move.
     pub defined: Vec<Uuid>,
-    /// Entities constrained by constraints that contradict or repeat others.
+    /// Entities and lone points constrained by constraints that contradict or repeat others.
     pub conflicting: Vec<Uuid>,
+    /// The sketch's [`Sketch::lone_points`].
+    pub lone: Vec<Uuid>,
     /// The constraints that over define the sketch, see [`System::conflicts`].
     pub conflicts: Vec<Uuid>,
 }
@@ -2021,9 +2023,10 @@ fn consistent(sketch: &Sketch) -> Option<Translated> {
         .then_some(translated)
 }
 
-/// Classifies every entity of the sketch as defined, conflicting, or free.
+/// Classifies every entity and lone point of the sketch as defined, conflicting, or free.
 #[must_use]
 pub fn sketch_definition(sketch: &Sketch) -> SketchDefinition {
+    let lone = sketch.lone_points();
     let Some(Translated {
         sys,
         points,
@@ -2048,6 +2051,7 @@ pub fn sketch_definition(sketch: &Sketch) -> SketchDefinition {
                         })
                         .map(|(e, _)| *e),
                 );
+                conflicting.extend(lone.iter().filter(|p| **p == reference));
             }
         }
         conflicting.sort();
@@ -2056,6 +2060,7 @@ pub fn sketch_definition(sketch: &Sketch) -> SketchDefinition {
             defined: vec![],
             conflicting,
             conflicts,
+            lone,
         };
     };
     let determined = sys.determined();
@@ -2073,10 +2078,12 @@ pub fn sketch_definition(sketch: &Sketch) -> SketchDefinition {
             SketchEntity::Projected { .. } => true,
         })
         .map(|(id, _)| *id)
+        .chain(lone.iter().copied().filter(point))
         .collect();
     SketchDefinition {
         defined,
         conflicting: vec![],
         conflicts: vec![],
+        lone,
     }
 }

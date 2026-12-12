@@ -259,7 +259,7 @@ pub type SolvedState = Option<(Sketch, SolveStatus, Option<ConstraintState>)>;
 impl PartWorkspace {
     /// How far the sketch is defined, solving it again only once it changed, on a line of the same height in every state.
     fn dof_line<'a>(&self, sketch: &Sketch) -> iced::Element<'a, Message> {
-        let line = if sketch.entities.is_empty() {
+        let line = if sketch.entities.is_empty() && sketch.points.is_empty() {
             iced::widget::text("Nothing drawn yet")
                 .size(icara::theme::TEXT_SMALL)
                 .color(icara::theme::DIMMED_INK)

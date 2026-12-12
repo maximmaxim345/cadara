@@ -929,6 +929,33 @@ impl Sketch {
             .or_else(|| self.pattern_owning(id).map(OwnedShape::Pattern))
     }
 
+    /// Points no curve, projection or fillet corner uses, nor a Midpoint on a construction line.
+    #[must_use]
+    pub fn lone_points(&self) -> Vec<Uuid> {
+        let construction_middles = self.constraints.iter().filter_map(|(_, c)| match c {
+            SketchConstraint::Midpoint { point, line }
+                if self.construction.contains(line) && self.entity(*line).is_some() =>
+            {
+                Some(*point)
+            }
+            _ => None,
+        });
+        let used: HashSet<Uuid> = self
+            .entities
+            .iter()
+            .flat_map(|(id, entity)| match entity {
+                SketchEntity::Projected { .. } => projected_point_ids(*id).to_vec(),
+                _ => entity.points(),
+            })
+            .chain(construction_middles)
+            .collect();
+        self.points
+            .iter()
+            .map(|(id, _)| *id)
+            .filter(|id| !used.contains(id) && !self.is_sharp(*id))
+            .collect()
+    }
+
     /// Position of a stored point, of [`ORIGIN`], or of a fixed axis point.
     #[must_use]
     pub fn point_position(&self, id: Uuid) -> Option<Point2D> {

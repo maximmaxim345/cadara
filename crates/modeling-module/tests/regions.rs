@@ -110,6 +110,31 @@ fn overlapping_circles_expose_three_regions() {
 }
 
 #[test]
+fn lone_points_leave_regions_and_their_keys_unchanged() {
+    let keys = |sketch: &Sketch| {
+        compute_regions(sketch_id(), sketch, &ResolvedFrame::world(Plane::XY))
+            .unwrap()
+            .into_iter()
+            .map(|region| region.key)
+            .collect::<Vec<_>>()
+    };
+    let plain = overlapping_circles();
+    let mut dotted = plain.clone();
+    let crossing = (0.3, 0.91_f64.sqrt());
+    // Listed first, so it comes before the circles' own points wherever they meet.
+    for (i, (x, y)) in [crossing, (0.3, 0.0), (-1.0, 0.0), (0.6, 0.0)]
+        .into_iter()
+        .enumerate()
+    {
+        dotted
+            .points
+            .insert(0, (Uuid::from_u128(100 + i as u128), pt(x, y)));
+    }
+    assert_eq!(dotted.lone_points().len(), 4);
+    assert_eq!(keys(&dotted), keys(&plain));
+}
+
+#[test]
 fn square_with_hole_boundaries_are_attributed() {
     let sketch = square_with_hole();
     let regions = compute_regions(sketch_id(), &sketch, &ResolvedFrame::world(Plane::XY)).unwrap();
