@@ -1,11 +1,66 @@
 //! What a committed sketch edit writes: the solve of its changes, typed and
 //! driven dimension values, and added constraints, or why the sketch refuses it.
 
-use super::sketch::{Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity};
-use super::sketch_scale::first_dimension_scale;
+use super::sketch::{
+    DimensionPlacement, Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity,
+};
+use super::sketch_collapse::Collapse;
+use super::sketch_scale::{first_dimension_scale, scaled};
+use super::sketch_solve::{
+    classify_addition, classify_typed, converged_moves, defining_driven, driving_changes, implied,
+    implying_automatic, polygon_moves, solve_typed, taking_freedom, typed_moves, Addition,
+};
 use super::Operation;
+use crate::session_data::ConstraintKind;
+use sketch_solver::SolveStatus;
 use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
+
+/// Why a sketch edit kept to its shape is refused.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum EditError {
+    #[error("The edit would shrink a curve or a closed loop of the sketch to nothing.")]
+    Collapses(Collapse),
+}
+
+/// Why a dimension does not take a typed value.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum ValueError {
+    #[error("The other constraints cannot reach this value.")]
+    Unreachable,
+}
+
+/// Why a driven dimension does not turn driving.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum DriveError {
+    #[error("Other constraints still define this dimension.")]
+    Defined(Vec<Uuid>),
+}
+
+/// Why the sketch takes none of the constraints added together.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum AddError {
+    #[error("The point lies on the mirror line and can only mirror onto itself.")]
+    OnMirrorLine(Uuid),
+    #[error("The sketch already holds these constraints.")]
+    Already,
+    #[error("The sketch already contradicts itself.")]
+    Inconsistent,
+    #[error("These constraints contradict others of the sketch.")]
+    Conflicts(Vec<Uuid>),
+}
+
+/// What adding constraints writes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Adding {
+    /// The constraints with the scaling of a typed first length and the placed value, and the id of a single added constraint.
+    Constrains {
+        changes: Vec<SketchChange>,
+        added: Option<Uuid>,
+    },
+    /// The automatic constraints that already hold the constraints, kept as user ones.
+    Keeps(Vec<SketchChange>),
+}
 
 /// The value a dimension holds, in millimeters or radians.
 #[must_use]
@@ -17,6 +72,65 @@ pub const fn constraint_value(constraint: &SketchConstraint) -> Option<f64> {
         SketchConstraint::Angle { radians, .. } => Some(*radians),
         _ => None,
     }
+}
+
+/// What committing `changes` to the stored `sketch` writes, the solver's moves included.
+///
+/// `walked` is the stored sketch the walk last built from, with its result.
+///
+/// # Errors
+/// [`EditError::Collapses`] when `keep_shape` is set and the solved sketch has a new collapse.
+pub fn solve_edit(
+    sketch: &Sketch,
+    walked: Option<(&Sketch, &Sketch)>,
+    changes: Vec<SketchChange>,
+    keep_shape: bool,
+) -> Result<Vec<SketchChange>, EditError> {
+    let mut sketch = sketch.clone();
+    let typed = changes.iter().any(|c| match c {
+        SketchChange::SetConstraintValue { .. } => true,
+        SketchChange::AddConstraint { constraint, .. } => constraint_value(constraint).is_some(),
+        _ => false,
+    });
+    // Solve from where the walk moved the geometry to follow the model and parameters, as shown.
+    let followed = walked
+        .filter(|(built_from, _)| **built_from == sketch)
+        .map_or_default(|(_, walked)| followed_changes(&sketch, walked));
+    for change in &followed {
+        sketch.apply_change(change.clone());
+    }
+    let shown = |sketch: &Sketch| {
+        walked.map_or_else(
+            || sketch.clone(),
+            |(_, walked)| sketch.with_projections(walked),
+        )
+    };
+    let before = shown(&sketch);
+    for change in &changes {
+        sketch.apply_change(change.clone());
+    }
+    let changes: Vec<SketchChange> = followed.into_iter().chain(changes).collect();
+    let solving = shown(&sketch);
+    let moves = if typed {
+        typed_moves(&solving)
+    } else if changes
+        .iter()
+        .any(|c| matches!(c, SketchChange::SetPolygon { .. }))
+    {
+        polygon_moves(&solving)
+    } else {
+        converged_moves(&solving)
+    };
+    if keep_shape {
+        let mut solved = solving;
+        for change in &moves {
+            solved.apply_change(change.clone());
+        }
+        if let Some(collapse) = solved.new_collapse(&before) {
+            return Err(EditError::Collapses(collapse));
+        }
+    }
+    Ok(changes.into_iter().chain(moves).collect())
 }
 
 /// Changes taking the stored patterns, points, circles and dimension values of `stored` to where `walked` has them.
@@ -73,6 +187,150 @@ pub fn followed_changes(stored: &Sketch, walked: &Sketch) -> Vec<SketchChange> {
         })
     });
     patterns.chain(moves).chain(radii).chain(values).collect()
+}
+
+/// The changes giving dimension `id` the typed `value`.
+///
+/// # Errors
+/// [`ValueError::Unreachable`] when the sketch does not solve with the value.
+pub fn set_dimension_value(
+    sketch: &Sketch,
+    id: Uuid,
+    value: f64,
+) -> Result<Vec<SketchChange>, ValueError> {
+    let change = SketchChange::SetConstraintValue { id, value };
+    let mut valued = sketch.clone();
+    valued.apply_change(change.clone());
+    if solve_typed(&valued).status == SolveStatus::Converged {
+        Ok(vec![change])
+    } else {
+        Err(ValueError::Unreachable)
+    }
+}
+
+/// The changes making driven dimension `id` drive at `value`.
+///
+/// # Errors
+/// [`DriveError::Defined`] with the constraints that define it, while it takes no freedom or the value is out of reach.
+pub fn drive_dimension(
+    sketch: &Sketch,
+    id: Uuid,
+    value: f64,
+) -> Result<Vec<SketchChange>, DriveError> {
+    driving_changes(sketch, id, value)
+        .ok_or_else(|| DriveError::Defined(defining_driven(sketch, id, value)))
+}
+
+/// The changes adding dimension `constraint` as driven, placed at `placement`, `None` unless the sketch already defines what it measures.
+#[must_use]
+pub fn driven_dimension(
+    sketch: &Sketch,
+    constraint: &SketchConstraint,
+    placement: Option<DimensionPlacement>,
+) -> Option<Vec<SketchChange>> {
+    let id = Uuid::new_v4();
+    let add = SketchChange::AddConstraint {
+        id,
+        constraint: constraint.clone(),
+    };
+    if sketch.has_equivalent(constraint) || !implied(sketch, std::slice::from_ref(&add)) {
+        return None;
+    }
+    let label = placement.map(|at| SketchChange::PlaceDimension { id, at });
+    Some(
+        [add, SketchChange::SetDriven { id, driven: true }]
+            .into_iter()
+            .chain(label)
+            .collect(),
+    )
+}
+
+/// The changes that add the complete `constraints` of `kind`, without those that repeat or contradict the sketch.
+///
+/// A single added dimension gets its value at `placement`, and with `scale` a first length scales the sketch.
+///
+/// # Errors
+/// An [`AddError`] when the sketch takes none of them.
+pub fn add_constraints(
+    sketch: &Sketch,
+    kind: ConstraintKind,
+    constraints: Vec<SketchConstraint>,
+    placement: Option<DimensionPlacement>,
+    scale: bool,
+) -> Result<Adding, AddError> {
+    if let Some(point) = constraints.iter().find_map(|c| on_mirror_line(sketch, c)) {
+        return Err(AddError::OnMirrorLine(point));
+    }
+    let kept = keep_changes(sketch, &constraints);
+    let added: Vec<SketchChange> = constraints
+        .into_iter()
+        .filter(|c| !sketch.has_equivalent(c))
+        .map(|constraint| SketchChange::AddConstraint {
+            id: Uuid::new_v4(),
+            constraint,
+        })
+        .collect();
+    let (changes, settled) = if kind == ConstraintKind::Dimension || added.len() < 2 {
+        (added.clone(), None)
+    } else {
+        let (kept, contradicts) = taking_freedom(sketch, added.clone());
+        (kept, (!contradicts).then_some(Addition::Constrains))
+    };
+    // A repeat of what automatic constraints hold keeps them as user ones, which drags never break.
+    let implying = || {
+        let changes: Vec<SketchChange> = kept
+            .iter()
+            .cloned()
+            .chain(
+                implying_automatic(sketch, &added)
+                    .into_iter()
+                    .map(|id| SketchChange::SetAutomatic { id, snapped: None }),
+            )
+            .collect();
+        if changes.is_empty() {
+            Err(AddError::Already)
+        } else {
+            Ok(Adding::Keeps(changes))
+        }
+    };
+    if changes.is_empty() {
+        return implying();
+    }
+    let classify = if kind == ConstraintKind::Dimension {
+        classify_typed
+    } else {
+        classify_addition
+    };
+    let scale = typed_scale(sketch, &changes, scale);
+    let solved = scale.as_ref().map_or(sketch, |(_, _, scaled)| scaled);
+    match settled.unwrap_or_else(|| classify(solved, &changes)) {
+        Addition::Constrains => {
+            let label = match (&changes[..], placement) {
+                ([SketchChange::AddConstraint { id, .. }], Some(at)) => {
+                    Some(SketchChange::PlaceDimension {
+                        id: *id,
+                        at: scale.as_ref().map_or(at, |(f, ..)| scaled(at, *f)),
+                    })
+                }
+                _ => None,
+            };
+            let added = match &changes[..] {
+                [SketchChange::AddConstraint { id, .. }] => Some(*id),
+                _ => None,
+            };
+            let changes = scale
+                .into_iter()
+                .flat_map(|(_, scaling, _)| scaling)
+                .chain(changes)
+                .chain(label)
+                .chain(kept)
+                .collect();
+            Ok(Adding::Constrains { changes, added })
+        }
+        Addition::Implied => implying(),
+        Addition::Inconsistent => Err(AddError::Inconsistent),
+        Addition::Conflicts(conflicts) => Err(AddError::Conflicts(conflicts)),
+    }
 }
 
 /// How a typed first length, the only change in `changes`, scales `sketch`: the factor, the changes and the scaled sketch.
