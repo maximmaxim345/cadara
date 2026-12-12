@@ -701,7 +701,8 @@ and quantities (`debug dump measure:`) and whether a body still computes.
 Section, Measure, `msg fit`, `msg projection` and `msg view:` work the same
 in Part and Assembly tabs (`crates/cadara/src/analysis.rs`).
 
-`msg export` opens the Export dialog, `msg export:<step|stl|3mf>:<path>`
+`msg export` opens the Export dialog and `msg cancel` closes it like its
+Cancel, `msg export:<step|stl|3mf>:<path>`
 writes that file right away with the open dialog's refinement and part,
 then a notice names the file ("Exported Untitled 1.stl").
 They work the same in an Assembly tab, which exports its shown instances in

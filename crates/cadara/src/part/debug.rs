@@ -1033,6 +1033,9 @@ impl PartWorkspace {
             )),
             "dimcommit" => Message::Sketch(SketchMessage::CommitRuler),
             "accept" | "finish" => Message::Step(StepMessage::AcceptStep),
+            "cancel" if self.export.is_some() => {
+                Message::Export(crate::part::export::ExportMessage::Close)
+            }
             "cancel" => Message::Step(StepMessage::CancelStep),
             "slice" => Message::Sketch(SketchMessage::SketchSlice(arg != "off")),
             "snap" => Message::Sketch(SketchMessage::Snap(arg != "off")),

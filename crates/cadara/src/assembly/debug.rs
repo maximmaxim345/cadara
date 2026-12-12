@@ -140,6 +140,7 @@ impl AssemblyWorkspace {
                 Message::Draft(DraftMessage::Number(number, text.into()))
             }
             "accept" | "finish" => Message::Draft(DraftMessage::Accept),
+            "cancel" if self.export.is_some() => Message::Export(ExportMessage::Close),
             "cancel" => Message::Draft(DraftMessage::Cancel),
             "selecttool" => Message::Select,
             "ground" if arg.is_empty() => Message::Ground,
