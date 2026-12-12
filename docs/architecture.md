@@ -662,7 +662,8 @@ nodes (`sketch_overlay.rs`) and reference images.
 
 **The trait** (`crates/workspace/src/lib.rs`, `Workspace`) is what a tab's
 workspace gives the shell: viewport plugins, toolbar groups, the history
-group, panels and the dialog (`panels.rs`, `Panels`), `update`, `refresh`
+group, panels and the dialog (`panels.rs`, `Panels`, a modal dialog
+letting only Undo and Redo take presses and keys outside it), `update`, `refresh`
 after every message, shortcuts, subscription, undo, one level of the Esc
 ladder, enter and leave, unfinished work, the draft for the recovery file
 (`kept_draft`, `restore_draft`), and debug driver hooks. Each call gets a
@@ -724,7 +725,8 @@ mesh cache. Stopping commits an empty list, which puts the parts back.
   worker. An open draft also survives the closed tab in session data.
 - **Pages and layout.** `home.rs` and `explorer.rs` are the Projects page,
   `document_page.rs` stacks the viewport under the header, panels and
-  dialogs, `layout.rs` has the size classes (`SizeClass`, Wide, Medium,
+  dialogs (a modal one above a blocker, with only Undo and Redo above
+  it), `layout.rs` has the size classes (`SizeClass`, Wide, Medium,
   Compact, Phone), the drawer and the sheet, and `view_frame.rs` decides
   where the free view lies and when to frame. Spec:
   `docs/specs/ux-core.md` section 5.
