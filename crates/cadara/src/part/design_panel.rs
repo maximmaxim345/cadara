@@ -182,6 +182,9 @@ impl PartWorkspace {
             return iced::Task::none();
         }
         if confirmed.is_none() && self.refuses_restructure(&cx.read(), message) {
+            if self.confirm_delete_step.is_some() {
+                cx.request(workspace::Request::ShowView);
+            }
             return iced::Task::none();
         }
         match message {
@@ -189,6 +192,7 @@ impl PartWorkspace {
                 self.reorder_notice = None;
                 self.tree_selected = Some(*id);
                 self.tree_focused = true;
+                self.body_selected = None;
                 self.clear_parameter_selection();
                 self.select_row_sketch(&cx.read());
             }
@@ -554,7 +558,7 @@ impl PartWorkspace {
         Some(iced::widget::opaque(
             iced::widget::container(
                 icara::footed_panel("Delete", body, footer)
-                    .style(icara::theme::panel_translucent_style)
+                    .style(icara::theme::panel_style)
                     .width(420),
             )
             .center(iced::Length::Fill),

@@ -219,6 +219,9 @@ Toolbar: a `Pattern` group between Modify and Constrain with `Mirror`,
   optional `Second direction` that adds `Count 2` and `Spacing 2` once picked;
   `Center` (default Origin), `Count` (6), `Angle` (360°) and `Spread`. Number
   fields take expressions and parameters like every other field.
+- The prompt asks for the active field only while it is empty: a filled
+  one leaves it to what the pattern still needs, or to setting the values
+  and pressing Accept.
 - Picking follows the selection field rules: clicks go to the active field.
   Curves toggle, the line and center fields hold one pick and end picking
   once a click fills them, like a step dialog's `End face`. Invalid picks are

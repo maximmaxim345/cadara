@@ -943,7 +943,11 @@ impl PartWorkspace {
         let (step, sketch) = Self::active_sketch(cx)?;
         let kind = type_of(&edit.pattern.kind);
         let offset = kind == PatternType::Offset;
-        let prompt = match self.pattern_field {
+        let filled = |field| match field {
+            PatternField::Curves => !edit.pattern.sources.is_empty(),
+            _ => reference(&edit.pattern.kind, field).is_some_and(|id| !id.is_nil()),
+        };
+        let prompt = match self.pattern_field.filter(|field| !filled(*field)) {
             Some(PatternField::Curves) if offset => "Pick the curves or regions to offset.",
             Some(PatternField::Curves) => "Pick the curves or regions to copy.",
             Some(PatternField::Direction | PatternField::SecondDirection) => {

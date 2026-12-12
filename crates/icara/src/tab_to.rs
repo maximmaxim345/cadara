@@ -27,9 +27,9 @@ struct TabTo<'a, Message> {
 }
 
 /// Finds whether the focusable widget `target` has the focus.
-struct IsFocused {
-    target: Id,
-    focused: bool,
+pub(crate) struct IsFocused {
+    pub(crate) target: Id,
+    pub(crate) focused: bool,
 }
 
 impl Operation for IsFocused {

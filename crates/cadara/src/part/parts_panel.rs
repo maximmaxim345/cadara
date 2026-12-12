@@ -417,7 +417,7 @@ impl PartWorkspace {
                     });
             }
             PanelMessage::SelectPart(modeling_module::body::PartId::Body(body)) => {
-                self.clear_parameter_selection();
+                self.blur_tree();
                 self.body_selected = Some(body);
             }
             PanelMessage::ToggleStepVisibility(step_id) => {

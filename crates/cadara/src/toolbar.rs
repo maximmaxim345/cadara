@@ -116,7 +116,7 @@ impl App {
                 ),
                 Message::Undo,
                 history.can_undo,
-                history.undo_tip,
+                history.undo_tip.or(Some("Nothing to undo")),
             ),
             tool(
                 icara::Icon::Redo,
@@ -127,7 +127,7 @@ impl App {
                 ),
                 Message::Redo,
                 history.can_redo,
-                history.redo_tip,
+                history.redo_tip.or(Some("Nothing to redo")),
             ),
         ];
         if let Some(export) = history.export.filter(|_| gallery || !self.page().small()) {

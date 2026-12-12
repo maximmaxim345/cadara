@@ -22,6 +22,7 @@ impl AssemblyWorkspace {
                 self.menu = None;
                 self.picker = None;
                 self.export = Some(Choices::default());
+                cx.request(workspace::Request::ShowView);
                 Ok(None)
             }
             ExportMessage::Choose(choices) => {

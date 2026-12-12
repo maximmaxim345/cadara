@@ -28,6 +28,7 @@ mod held_height;
 pub mod hit_area;
 pub mod icon;
 pub mod inline_text;
+pub mod keep_focus;
 pub mod menu;
 mod note_line;
 pub mod overflow;
@@ -81,6 +82,7 @@ pub use grab::{grab, under_grabs};
 pub use hit_area::hit_area;
 pub use icon::{eye_toggle, icon, icon_mark, icon_toggle, inline_icon, Icon};
 pub use inline_text::{commit_outside, inline_text, inline_text_hint, on_escape, press_outside};
+pub use keep_focus::keep_focus;
 pub use menu::{bounded_context_menu, context_menu, menu_item, menu_separator, MenuItem};
 pub use overflow::{anchored, overflow};
 pub use panel::{

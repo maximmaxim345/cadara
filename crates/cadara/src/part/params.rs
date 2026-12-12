@@ -181,10 +181,12 @@ impl PartWorkspace {
                 self.value_input.clone_from(text);
             }
             DraftMessage::ActivateField(field) => {
-                if self.active_field == Some(*field) {
-                    self.deactivate_field(cx);
-                } else {
+                if self.active_field != Some(*field) {
                     self.activate_field(cx, *field);
+                } else if Self::draft(&cx.read())
+                    .is_some_and(|draft| field.summary(&draft.step.operation).is_some())
+                {
+                    self.deactivate_field(cx);
                 }
             }
             DraftMessage::ClearField(field) => {
