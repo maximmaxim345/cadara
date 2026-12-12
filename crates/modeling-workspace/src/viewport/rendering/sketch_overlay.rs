@@ -523,7 +523,7 @@ pub(super) fn build_overlay_buffers(
     // until the drag lands instead of showing stale shapes.
     let region_meshes: &[crate::viewport::sketch_overlay::RegionMesh] =
         if state.drag_preview.is_empty() {
-            &active.region_meshes
+            active.region_meshes.as_deref().unwrap_or_default()
         } else {
             &[]
         };

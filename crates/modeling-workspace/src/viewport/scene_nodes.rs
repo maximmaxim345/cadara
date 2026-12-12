@@ -253,6 +253,7 @@ pub fn run(
         .sketch
         .as_ref()
         .is_some_and(|active| active.region_time > RESPONSIVE_REGIONS);
+    state.regions_hidden.clone_from(&sketch.regions_hidden);
     let conflicts = sketch
         .sketch
         .as_ref()

@@ -7,7 +7,7 @@ use super::sketch_mode::{cursor_on_plane, tessellate_entity};
 use super::sketch_overlay::resolved_sketch;
 use modeling_module::operation::sketch::{ResolvedFrame, Sketch, SketchEntity};
 use modeling_module::persistent_data::BuiltModel;
-use modeling_module::profile::{build_profile, Profile, RegionRef};
+use modeling_module::profile::{shown_profile, Profile, RegionRef};
 use uuid::Uuid;
 
 /// Cursor-to-curve pick radius in logical pixels, while a field picks curves.
@@ -51,7 +51,10 @@ pub(super) fn visible_sketches(
                 let profile = profiles
                     .iter()
                     .find(|(id, cached, _)| *id == s.id && *cached == sketch)
-                    .map_or_else(|| build_profile(s.id, &sketch), |(_, _, p)| p.clone());
+                    .map_or_else(
+                        || shown_profile(s.id, &sketch).unwrap_or_default(),
+                        |(_, _, p)| p.clone(),
+                    );
                 Some(VisibleSketch {
                     step_id: s.id,
                     sketch,

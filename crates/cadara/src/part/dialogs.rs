@@ -169,10 +169,45 @@ impl PartWorkspace {
             };
             lines.push(line);
         }
+        lines.extend(self.hidden_regions(cx, step));
         if let Some(notice) = Self::draft_notice(cx) {
             lines.push(icara::StatusLine::warning(notice));
         }
         lines
+    }
+
+    /// Status lines naming the hidden regions of `step`, or of every shown sketch while a field picks regions.
+    fn hidden_regions(
+        &self,
+        cx: &ViewCx<'_>,
+        step: &Step,
+    ) -> Vec<icara::StatusLine<'static, Message>> {
+        let hidden = cx
+            .viewport
+            .state
+            .plugin_state::<ModelingViewportState>()
+            .map_or_default(|s| s.regions_hidden.clone());
+        if hidden.contains(&step.id) {
+            return vec![icara::StatusLine::warning(
+                "This sketch has too many crossing curves to show its regions.",
+            )];
+        }
+        if !matches!(
+            self.active_field,
+            Some(PickField::Profiles | PickField::Sections)
+        ) {
+            return Vec::new();
+        }
+        hidden
+            .iter()
+            .filter_map(|id| Self::step(cx, *id))
+            .map(|sketch| {
+                icara::StatusLine::warning(format!(
+                    "{} has too many crossing curves to show its regions.",
+                    sketch.name
+                ))
+            })
+            .collect()
     }
 
     /// The label of the input `error` reports as failed, with the message

@@ -1,7 +1,7 @@
 use iced::time::Instant;
 use modeling_module::operation::sketch::{Point2D, ResolvedFrame, Sketch, ORIGIN, X_AXIS, Y_AXIS};
 use modeling_module::persistent_data::ModelProjection;
-use modeling_module::profile::build_profile;
+use modeling_module::profile::shown_profile;
 use modeling_module::session_data::{ConstraintKind, SketchTool};
 use modeling_module::topo::name::CurveFragmentKey;
 use uuid::Uuid;
@@ -408,7 +408,10 @@ fn region_at(
         .as_ref()
         .is_none_or(|(cached, _)| cached != sketch)
     {
-        state.sketch_region_profile = Some((sketch.clone(), build_profile(step_id, sketch)));
+        state.sketch_region_profile = Some((
+            sketch.clone(),
+            shown_profile(step_id, sketch).unwrap_or_default(),
+        ));
     }
     let (_, profile) = state.sketch_region_profile.as_ref()?;
     profile
