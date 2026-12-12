@@ -421,9 +421,9 @@ impl PartWorkspace {
             } else {
                 0.0
             };
-            layers.push(Self::size_layer(
-                cx,
-                content,
+            layers.push(crate::part::dimension::inside_view(
+                cx.viewport.bounds(),
+                icara::shield(content),
                 at + offset,
                 width,
                 pill_height + below,
@@ -513,40 +513,13 @@ impl PartWorkspace {
         };
         let pill_height = icara::density::height(icara::VALUE_BOX_HEIGHT);
         let top_left = center - iced::Vector::new(width / 2.0, pill_height / 2.0);
-        Some(Self::size_layer(cx, content, top_left, width, pill_height))
-    }
-
-    /// `content` at `top_left`, moved inside the view by its `width` and the `height` it needs
-    /// below, against the right edge where its measured width decides, so it never wraps.
-    fn size_layer<'a>(
-        cx: &ViewCx<'a>,
-        content: iced::Element<'a, Message>,
-        top_left: iced::Point,
-        width: f32,
-        height: f32,
-    ) -> iced::Element<'a, Message> {
-        use iced::widget::container;
-        let bounds = cx.viewport.bounds();
-        let top = top_left.y.min(bounds.height - height).max(0.0);
-        let left = top_left.x.max(0.0);
-        let layer = container(icara::shield(content)).padding(iced::Padding {
-            top,
-            left: if left + width > bounds.width {
-                0.0
-            } else {
-                left
-            },
-            right: 0.0,
-            bottom: 0.0,
-        });
-        if left + width > bounds.width {
-            layer
-                .width(iced::Length::Fill)
-                .align_x(iced::alignment::Horizontal::Right)
-                .into()
-        } else {
-            layer.into()
-        }
+        Some(crate::part::dimension::inside_view(
+            cx.viewport.bounds(),
+            icara::shield(content),
+            top_left,
+            width,
+            pill_height,
+        ))
     }
 
     /// The sizes of the shape following the cursor and what is typed, for the debug driver.
