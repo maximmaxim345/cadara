@@ -20,6 +20,8 @@ pub(super) struct MeshBuffers {
 pub(super) struct PieceBuffers {
     key: u64,
     vertex: wgpu::Buffer,
+    /// The body of each vertex, which only the face pipeline reads.
+    body: wgpu::Buffer,
     index: wgpu::Buffer,
     /// Every edge polyline, `None` without edges.
     pub(super) edges: Option<StrokeBuffer>,
@@ -113,6 +115,11 @@ impl PieceBuffers {
             contents: bytemuck::cast_slice(vertices),
             usage: wgpu::BufferUsages::VERTEX,
         });
+        let body = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("Body Buffer"),
+            contents: bytemuck::cast_slice(&mesh.bodies[piece.vertices.clone()]),
+            usage: wgpu::BufferUsages::VERTEX,
+        });
         let index = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("Index Buffer"),
             contents: bytemuck::cast_slice(&indices),
@@ -140,6 +147,7 @@ impl PieceBuffers {
         Self {
             key: piece.key,
             vertex,
+            body,
             index,
             edges,
             edge_segments,
@@ -148,6 +156,7 @@ impl PieceBuffers {
 
     fn bind(&self, render_pass: &mut wgpu::RenderPass<'_>) {
         render_pass.set_vertex_buffer(0, self.vertex.slice(..));
+        render_pass.set_vertex_buffer(1, self.body.slice(..));
         render_pass.set_index_buffer(self.index.slice(..), wgpu::IndexFormat::Uint32);
     }
 }

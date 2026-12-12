@@ -106,3 +106,11 @@ fn a_mesh_sent_with_its_model_reads_back_as_meshed_here() {
     let sent = read.derived.get(RichMesh::from_bytes).unwrap();
     assert_eq!(without_ids(sent), without_ids(here));
 }
+
+#[test]
+fn every_face_of_a_body_an_add_draft_joins_keeps_that_body() {
+    let mesh = rich_mesh(&previewed_block());
+
+    assert!(!mesh.bodies.is_empty());
+    assert!(mesh.bodies.iter().all(|&body| body == 0));
+}

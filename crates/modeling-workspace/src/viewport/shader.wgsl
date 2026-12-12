@@ -52,6 +52,23 @@ fn vs_main(vertex: Vertex) -> VertexOutput {
     return out;
 }
 
+struct FaceVertexOutput {
+    @builtin(position) @invariant clip_position: vec4<f32>,
+    @location(0) world_position: vec3<f32>,
+    // The body of the face, a whole number every vertex of a face shares.
+    @location(1) @interpolate(flat, either) body: u32,
+}
+
+// `vs_main` with the body each face belongs to, which picks the hatch of its cap.
+@vertex
+fn vs_face(vertex: Vertex, @location(1) body: u32) -> FaceVertexOutput {
+    var out: FaceVertexOutput;
+    out.clip_position = camera.view_proj * vec4<f32>(vertex.pos, 1.0);
+    out.world_position = vertex.pos;
+    out.body = body;
+    return out;
+}
+
 // Relative depth offset for line pipelines, about the bias a constant of 2 gives on `Depth32Float`.
 const LINE_DEPTH_OFFSET: f32 = 2.384e-7;
 
@@ -149,7 +166,7 @@ struct FaceOutput {
 const CAP_DEPTH_SLOPES: f32 = 6.0;
 
 @fragment
-fn fs_main(in: VertexOutput, @builtin(front_facing) front: bool) -> FaceOutput {
+fn fs_main(in: FaceVertexOutput, @builtin(front_facing) front: bool) -> FaceOutput {
     // Calculate the normal using dpdx and dpdy on the world position
     let dx = dpdx(in.world_position);
     let dy = dpdy(in.world_position);
