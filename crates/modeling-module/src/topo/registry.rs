@@ -207,6 +207,16 @@ impl NameRegistry {
         self.reindex();
     }
 
+    /// Drops the subshapes that are not part of `model`.
+    pub(crate) fn retain_in(&mut self, model: &Shape) {
+        let in_model = ShapeMap::of([((), model.clone())]);
+        for (_, live) in &mut self.entries {
+            live.retain(|sub| in_model.get(&sub.shape).is_some());
+        }
+        self.entries.retain(|(_, live)| !live.is_empty());
+        self.reindex();
+    }
+
     /// Every live subshape a name resolves to.
     pub(crate) fn shapes(&self) -> impl Iterator<Item = &Shape> {
         self.entries

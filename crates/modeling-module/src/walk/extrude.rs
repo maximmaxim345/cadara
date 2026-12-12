@@ -1,6 +1,6 @@
 use super::naming::{
-    cap_edges_along, edge_touches_vertex, face_has_edge, name_prism_caps,
-    name_prism_sides_and_spines,
+    cap_edges_along, cap_name, edge_touches_vertex, face_has_edge, insert_told_apart,
+    name_prism_caps, name_prism_sides_and_spines,
 };
 use super::references::{choose_regions, ChosenRegions};
 use super::{body_is_empty, overlaps, point3, scaled_vector, CutError, WalkState};
@@ -59,11 +59,19 @@ impl WalkState<'_> {
             return;
         }
         let extrude = |state: &mut Self, frame: &ResolvedFrame, selected: &[SketchRegion]| {
-            let span = state.resolve_extent(&e.extent, frame, selected)?;
+            let reach = state.resolve_reach(&e.extent, frame, selected)?;
             let normal = frame.normal_dir();
             if let Some(center) = selected[0].face.centroid() {
                 state.preview_depth(step, &e.extent, &center, &normal);
             }
+            let span = match reach {
+                Reach::Span(span) => span,
+                Reach::Target(target) => {
+                    return up_to_target(selected, &target, |region, length| {
+                        extrude_region_to(region, step, &normal, length, &target)
+                    });
+                }
+            };
             selected
                 .iter()
                 .map(|region| match span {
@@ -89,10 +97,6 @@ impl WalkState<'_> {
 
     /// Extrudes planar body faces along their outward normals, one prism per face.
     fn apply_face_extrude(&mut self, step: Uuid, e: &Extrude) {
-        if matches!(e.extent, ExtrudeExtent::UpToNext) {
-            self.fail(step, ProfileError::UpToNextOnFaces);
-            return;
-        }
         let mut profiles: Vec<FaceProfile> = Vec::new();
         for reference in &e.faces {
             let Some(profile) = self.face_profile(reference, FaceNormal::new(e.faces_oriented))
@@ -110,8 +114,8 @@ impl WalkState<'_> {
         }
         let mut parts: Vec<(Shape, NameRegistry)> = Vec::new();
         for profile in &profiles {
-            let span = match self.resolve_extent(&e.extent, &profile.frame, &[]) {
-                Ok(span) => span,
+            let reach = match self.resolve_reach(&e.extent, &profile.frame, &[]) {
+                Ok(reach) => reach,
                 Err(error) => {
                     self.fail(step, ProfileError::Extent(error));
                     return;
@@ -121,11 +125,23 @@ impl WalkState<'_> {
             if let Some(center) = profile.face.centroid() {
                 self.preview_depth(step, &e.extent, &center, &normal);
             }
-            let Ok(part) = extrude_face_profile(profile, step, &normal, span) else {
-                self.fail(step, ProfileError::Kernel(ProfileFeature::Extrude));
-                return;
+            let built = match reach {
+                Reach::Span(span) => extrude_face_profile(profile, step, &normal, span)
+                    .map(|part| vec![part])
+                    .map_err(kernel_error),
+                Reach::Target(target) => {
+                    up_to_target(std::slice::from_ref(profile), &target, |profile, length| {
+                        extrude_face_profile_to(profile, step, length, &target)
+                    })
+                }
             };
-            parts.push(part);
+            match built {
+                Ok(built) => parts.extend(built),
+                Err(error) => {
+                    self.fail(step, error);
+                    return;
+                }
+            }
         }
         self.merge_feature_tool(step, parts, e.mode(), ProfileFeature::Extrude, Turn::of(e));
     }
@@ -315,6 +331,53 @@ impl WalkState<'_> {
         };
         if combined.is_err() {
             self.fail(step, ProfileError::Boolean(feature));
+        }
+    }
+
+    /// How far an extent reaches along the normal, or for To next and a curved To face the
+    /// shape the extrude ends on.
+    fn resolve_reach(
+        &self,
+        extent: &ExtrudeExtent,
+        frame: &ResolvedFrame,
+        regions: &[SketchRegion],
+    ) -> Result<Reach, ExtentError> {
+        let target = |shape: Shape, misses: ExtentError, unmet: ExtentError| {
+            let reach = self.body_reach(frame).ok_or(ExtentError::Unmeasured)?;
+            Ok(Reach::Target(Target {
+                shape,
+                reach,
+                misses,
+                unmet,
+            }))
+        };
+        match extent {
+            ExtrudeExtent::UpToNext => {
+                if body_is_empty(&self.body) {
+                    return Err(ExtentError::NoBodyToReach);
+                }
+                target(
+                    self.body.clone(),
+                    ExtentError::MissesBody,
+                    ExtentError::NoHit,
+                )
+            }
+            ExtrudeExtent::UpToFace(reference) => {
+                let face = self
+                    .names
+                    .resolve_single(reference)
+                    .and_then(Shape::as_face)
+                    .ok_or(ExtentError::MissingEndFace)?;
+                if face.surface().as_plane().is_some() {
+                    return Ok(Reach::Span(self.resolve_extent(extent, frame, regions)?));
+                }
+                target(
+                    Shape::from_face(&face),
+                    ExtentError::MissesEndFace,
+                    ExtentError::MissesEndFace,
+                )
+            }
+            _ => Ok(Reach::Span(self.resolve_extent(extent, frame, regions)?)),
         }
     }
 
@@ -519,6 +582,215 @@ fn extrude_region(
     name_prism_caps(&mut names, &op, step, region);
     name_prism_sides_and_spines(&mut names, &op, step, region);
     Ok((solid, names))
+}
+
+/// The shape a To next or curved To face extrude ends on.
+pub(super) struct Target {
+    shape: Shape,
+    /// A length that carries a prism from the profile past the whole body.
+    reach: f64,
+    /// The error of a profile that misses part of `shape`.
+    misses: ExtentError,
+    /// The error of profiles that meet `shape` on neither side.
+    unmet: ExtentError,
+}
+
+/// What an extent resolved to.
+pub(super) enum Reach {
+    Span(ExtentSpan),
+    Target(Target),
+}
+
+/// How a prism from a profile toward one side meets a target.
+enum Meeting {
+    /// The pieces from the profile up to the target, named.
+    Lands((Shape, NameRegistry)),
+    /// Part of the profile passes the target.
+    Partly,
+    /// The target is not on this side.
+    Not,
+}
+
+/// Each profile's piece up to `target`, along the normal when any profile meets `target`
+/// there and else the other way.
+fn up_to_target<P>(
+    profiles: &[P],
+    target: &Target,
+    build: impl Fn(&P, f64) -> Result<Meeting, ProfileError>,
+) -> Result<Vec<(Shape, NameRegistry)>, ProfileError> {
+    let toward = |length: f64| -> Result<Vec<Meeting>, ProfileError> {
+        profiles
+            .iter()
+            .map(|profile| build(profile, length))
+            .collect()
+    };
+    let unmet = |meetings: &[Meeting]| meetings.iter().all(|m| matches!(m, Meeting::Not));
+    let mut meetings = toward(target.reach)?;
+    if unmet(&meetings) {
+        meetings = toward(-target.reach)?;
+        if unmet(&meetings) {
+            return Err(ProfileError::Extent(target.unmet));
+        }
+    }
+    meetings
+        .into_iter()
+        .map(|meeting| match meeting {
+            Meeting::Lands(part) => Ok(part),
+            Meeting::Partly | Meeting::Not => Err(ProfileError::Extent(target.misses)),
+        })
+        .collect()
+}
+
+fn kernel_error(_: OperationError) -> ProfileError {
+    ProfileError::Kernel(ProfileFeature::Extrude)
+}
+
+/// Extrudes one region by `length` along `normal` up to where it meets `target`, named like a prism.
+fn extrude_region_to(
+    region: &SketchRegion,
+    step: Uuid,
+    normal: &Direction,
+    length: f64,
+    target: &Target,
+) -> Result<Meeting, ProfileError> {
+    let op = region.face.extrude_op(&scaled_vector(normal, length));
+    let mut names = NameRegistry::default();
+    name_prism_caps(&mut names, &op, step, region);
+    name_prism_sides_and_spines(&mut names, &op, step, region);
+    cut_at_target(&op, names, target, &cap_name(step, region, CapSide::End))
+}
+
+/// Extrudes one body face by `length` along its normal up to where it meets `target`, named like a prism.
+fn extrude_face_profile_to(
+    profile: &FaceProfile,
+    step: Uuid,
+    length: f64,
+    target: &Target,
+) -> Result<Meeting, ProfileError> {
+    let normal = profile.frame.normal_dir();
+    let op = profile.face.extrude_op(&scaled_vector(&normal, length));
+    let mut names = NameRegistry::default();
+    name_face_sides_and_spines(&mut names, &op, step, profile);
+    let end = TopoName {
+        step,
+        kind: SubshapeKind::Face,
+        tag: NameTag::FaceExtrudeCap { side: CapSide::End },
+        parents: vec![profile.source.clone()],
+    };
+    cut_at_target(&op, names, target, &end)
+}
+
+/// How the prism `op` meets `target`, landing with its pieces from the start cap up to it.
+/// The faces they end on take the name `end`, and their edges on a side face the cap edge
+/// name of that side.
+fn cut_at_target(
+    op: &ShapeOperation,
+    mut names: NameRegistry,
+    target: &Target,
+    end: &TopoName,
+) -> Result<Meeting, ProfileError> {
+    let prism = op.shape().map_err(kernel_error)?;
+    let (Some(start), Some(far)) = (op.first_shape(), op.last_shape()) else {
+        return Err(kernel_error(OperationError::Invalid));
+    };
+    let split = prism.split_op(std::slice::from_ref(&target.shape));
+    let pieces = split.shape().map_err(kernel_error)?;
+    let images = |history: &dyn ShapeHistory, subs: Vec<Shape>| -> Vec<Shape> {
+        subs.into_iter()
+            .flat_map(|sub| {
+                let modified = history.modified(&sub);
+                if modified.is_empty() {
+                    vec![sub]
+                } else {
+                    modified
+                }
+            })
+            .collect()
+    };
+    let holds = |solid: &Shape, faces: &[Shape]| {
+        solid.faces().any(|face| {
+            let face = Shape::from_face(&face);
+            faces.iter().any(|f| f.is_same(&face))
+        })
+    };
+    let mut starts = images(&split, vec![start]);
+    let fars = images(&split, vec![far]);
+    let near: Vec<Shape> = pieces
+        .solids()
+        .into_iter()
+        .filter(|solid| holds(solid, &starts))
+        .collect();
+    if near.iter().any(|solid| holds(solid, &fars)) {
+        return Ok(if pieces.solids().len() > 1 {
+            Meeting::Partly
+        } else {
+            Meeting::Not
+        });
+    }
+    names.apply_history(&split, &pieces);
+    let tool = match near.as_slice() {
+        [] => return Err(kernel_error(OperationError::Invalid)),
+        [solid] => solid.clone(),
+        [first, rest @ ..] => {
+            let fuse = first.fuse_all_op(rest);
+            let fused = fuse.shape().map_err(kernel_error)?;
+            names.apply_history(&fuse, &fused);
+            starts = images(&fuse, starts);
+            fused
+        }
+    };
+    names.retain_in(&tool);
+    let ends: Vec<Face> = tool
+        .faces()
+        .filter(|face| {
+            let face = Shape::from_face(face);
+            names.name_of(&face).is_none() && !starts.iter().any(|s| s.is_same(&face))
+        })
+        .collect();
+    let mut claims: Vec<(TopoName, (), Shape)> = ends
+        .iter()
+        .map(|face| (end.clone(), (), Shape::from_face(face)))
+        .collect();
+    let faces: Vec<Face> = tool.faces().collect();
+    for face in &ends {
+        for edge in face.edges() {
+            let edge = Shape::from_edge(&edge);
+            if names.name_of(&edge).is_some() || claims.iter().any(|(_, (), e)| e.is_same(&edge)) {
+                continue;
+            }
+            let name = faces
+                .iter()
+                .filter(|side| face_has_edge(side, &edge))
+                .find_map(|side| end_edge_name(names.name_of(&Shape::from_face(side))?));
+            if let Some(name) = name {
+                claims.push((name, (), edge));
+            }
+        }
+    }
+    insert_told_apart(&mut names, &claims);
+    Ok(Meeting::Lands((tool, names)))
+}
+
+/// The name of an end edge on the side face named `side`: its cap edge name at the end.
+fn end_edge_name(side: &TopoName) -> Option<TopoName> {
+    let tag = match &side.tag {
+        NameTag::Twin { index } => return Some(end_edge_name(side.parents.first()?)?.twin(*index)),
+        NameTag::ExtrudeSide { boundary } => NameTag::ExtrudeCapEdge {
+            boundary: *boundary,
+            side: CapSide::End,
+        },
+        NameTag::FaceExtrudeSide { index } => NameTag::FaceExtrudeCapEdge {
+            side: CapSide::End,
+            index: *index,
+        },
+        _ => return None,
+    };
+    Some(TopoName {
+        step: side.step,
+        kind: SubshapeKind::Edge,
+        tag,
+        parents: side.parents.clone(),
+    })
 }
 
 /// A planar body face as an extrude profile, its edges and vertices keyed
