@@ -484,7 +484,8 @@ suggestion bar can never disagree with the toolbar.
 - While a tool is armed (a sketch tool, or Sketch while it picks a plane)
   the label is the tool's name with its prompt under it
   (`sketch_mode::next_click`, `constrain::prompt`), and the first tile is
-  `Done`, which does what Esc does. A tool that takes several picks shows
+  `Done`, which does what Esc does, except that it ends a running Line
+  chain and the tool at once. A tool that takes several picks shows
   them as numbered chips in pick order in place of the other tiles
   (`constrain::next_picks`): picked ones ticked, the next one outlined in
   `ACCENT`.
