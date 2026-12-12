@@ -210,6 +210,12 @@ impl PartWorkspace {
             open.is_some_and(|(open, _)| open == kind),
             (!fixed).then_some(Message::SketchPattern(PatternMessage::Open(kind))),
         )
+        .search_names(match kind {
+            PatternType::Mirror => &["pattern"],
+            PatternType::Linear => &["linear pattern", "rectangular pattern", "array"],
+            PatternType::Circular => &["circular pattern", "polar pattern", "array"],
+            PatternType::Offset => &["inset"],
+        })
         .tip(tip)
     }
 

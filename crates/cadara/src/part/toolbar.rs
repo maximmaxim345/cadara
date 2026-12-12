@@ -6,8 +6,9 @@ use crate::part::{Message, PartWorkspace, ViewCx};
 use crate::part::design_panel::StepMessage;
 use crate::part::export;
 use crate::part::history::SKETCH_UNDO_TIP;
-use crate::part::params::DraftMessage;
+use crate::part::params::{DatumType, DraftMessage};
 use crate::part::step_kind::{step_icon, StepKind};
+use crate::part::suggestions::{Preset, Suggest};
 use crate::part::tool_fit::ToolFit;
 use icara::{Tool, ToolGroup};
 use modeling_module::operation::ModelingOperation;
@@ -35,6 +36,41 @@ pub const CREATE_TOOLS: [(&str, StepKind); 14] = [
     ("Datum", StepKind::Datum),
     ("Image", StepKind::Image),
 ];
+
+/// Other names the tool search finds the tool of `kind` by.
+const fn search_names(kind: StepKind) -> &'static [&'static str] {
+    match kind {
+        StepKind::Extrude => &["extrusion", "pad", "boss"],
+        StepKind::Revolve => &["lathe", "revolution"],
+        StepKind::Sweep => &["swept"],
+        StepKind::Hole => &["drill", "counterbore", "countersink"],
+        StepKind::Fillet => &["round"],
+        StepKind::Chamfer => &["bevel"],
+        StepKind::Shell => &["hollow"],
+        StepKind::Combine => &["boolean", "union", "subtract", "intersect"],
+        StepKind::Pattern => &["array", "linear pattern", "rectangular pattern"],
+        StepKind::Move => &["transform", "translate", "rotate"],
+        StepKind::Datum => &["plane", "work plane", "construction plane"],
+        StepKind::Image => &["canvas", "picture", "photo", "reference image"],
+        StepKind::Sketch | StepKind::Loft | StepKind::Import => &[],
+    }
+}
+
+/// The ways the tool search lists to open the tool of `kind` with a preset.
+fn search_entries(kind: StepKind) -> Vec<icara::MenuItem<Message>> {
+    let entry = |label, preset| {
+        icara::menu_item(label, Some(Message::Suggest(Suggest::Step(kind, preset))))
+    };
+    match kind {
+        StepKind::Datum => vec![
+            entry("Offset datum", Preset::Datum(DatumType::Offset)),
+            entry("Angle datum", Preset::Datum(DatumType::Angle)),
+            entry("Midway datum", Preset::Datum(DatumType::Midway)),
+        ],
+        StepKind::Pattern => vec![entry("Circular pattern", Preset::Circular)],
+        _ => Vec::new(),
+    }
+}
 
 impl PartWorkspace {
     /// The history group's label, what Undo, Redo and Export do while a step dialog limits them to
@@ -114,6 +150,8 @@ impl PartWorkspace {
         let add = |label, kind| {
             let Some(fit) = fits.iter().find(|(k, _)| *k == kind).map(|(_, fit)| fit) else {
                 return Tool::new(step_icon(kind), label, false, None)
+                    .search_names(search_names(kind))
+                    .search_entries(search_entries(kind))
                     .tip(open_tip)
                     .fit(icara::Fit::Partial);
             };
@@ -124,6 +162,8 @@ impl PartWorkspace {
                 (!matches!(fit, ToolFit::Invalid(_)))
                     .then_some(Message::Draft(DraftMessage::AddStep(kind))),
             )
+            .search_names(search_names(kind))
+            .search_entries(search_entries(kind))
             .tip(fit.tip(kind))
             .fit(match fit {
                 ToolFit::Invalid(_) => icara::Fit::Invalid,

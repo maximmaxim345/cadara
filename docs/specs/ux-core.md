@@ -857,10 +857,38 @@ switcher next to the panel button, on the Projects page too (5.6).
   Assembly. A tool with variants
   is found by each variant's name, as the gallery shows a tile per
   variant. A tool added to the toolbar is found without more work.
-- It matches the name the gallery shows, ignoring case. A name that starts
-  with the text comes first, then one with a later word starting with it,
-  then one holding it inside a word, each in gallery order. There are no
-  other names to find a tool by.
+- It matches the name the gallery shows and the tool's search names
+  (`Tool::search_names`), the words a Fusion, Onshape or SolidWorks user
+  types, ignoring case. A name that starts with the text comes first, then
+  one with a later word starting with it, then a search name doing the
+  same, then a name and last a search name holding it inside a word, each
+  in gallery order. The search names are:
+  - Part: Extrude by extrusion, pad, boss. Revolve by lathe, revolution.
+    Sweep by swept. Hole by drill, counterbore, countersink. Fillet by
+    round. Chamfer by bevel. Shell by hollow. Combine by boolean, union,
+    subtract, intersect. Pattern by array, linear pattern, rectangular
+    pattern. Move by transform, translate, rotate. Datum by plane, work
+    plane, construction plane. Image by canvas, picture, photo, reference
+    image.
+  - Sketch: Rect by square. Polygon by hexagon. Slot by obround, oblong.
+    Offset by inset. Construction by centerline. Project by include,
+    convert entities, use. Fillet by round. Chamfer by bevel. Mirror by
+    pattern. Linear by linear pattern, rectangular pattern, array.
+    Circular by circular pattern, polar pattern, array. Dimension by
+    distance, length, radius, diameter, angle. Midpoint by middle.
+    Symmetric by symmetry.
+  - Assembly: New part by new component, create part. Insert by insert
+    component, place, add part, instance. Joint by mate, constraint,
+    connect. Move by transform, translate, rotate. Ground by fix, anchor,
+    lock.
+  - Part and Assembly: Section by cross section, clipping. Measure by
+    distance, ruler. Export by step, stl, 3mf, save as, download.
+- Rows only the search lists (`Tool::search_entries`) open a tool another
+  way, found by their own name and the tool's search names, each right
+  after the tool: `Offset datum`, `Angle datum` and `Midway datum` open
+  Datum with that Type, which the selection doesn't change (`steps.md`,
+  Datum planes), and `Circular pattern` opens Pattern as a circular one. Such a row
+  is greyed with the tool's reason while the tool can't run.
 - Field and list are one panel. An empty field lists nothing. The list
   under it shows at most eight tools, each a row with the tool's glyph,
   its name and its group, or, for a tool that can't run, greyed with its

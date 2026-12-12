@@ -428,6 +428,7 @@ impl PartWorkspace {
             Some(Message::Sketch(SketchMessage::ToolButton(SketchTool::Slot))),
         )
         .locked(locked == Some(SketchTool::Slot))
+        .search_names(&["obround", "oblong"])
         .tip(Some("Center-to-center slot"));
         draw.push(slot);
         draw.extend(polygon);
@@ -446,8 +447,10 @@ impl PartWorkspace {
                     Some(Message::Sketch(SketchMessage::ToggleConstruction)),
                 )
                 .pressed(self.construction_armed)
-                .key("X"),
+                .key("X")
+                .search_names(&["centerline"]),
                 tool(Icon::Project, "Project", "P", SketchTool::Project)
+                    .search_names(&["include", "convert entities", "use"])
                     .tip(Some("Project model edges into this sketch")),
             ]
             .into_iter()

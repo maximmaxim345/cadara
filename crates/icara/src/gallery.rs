@@ -232,11 +232,12 @@ pub struct FoundTool<Message> {
     pub on_press: Option<Message>,
 }
 
-/// The tiles [`tool_gallery`] shows for `groups` whose name holds `query`, ignoring case.
+/// The tiles [`tool_gallery`] shows for `groups` and the tools' search entries whose name holds `query`, ignoring case.
 ///
 /// Names starting with `query` come first, then names with a later word
-/// starting with it, then names holding it inside a word, each in gallery
-/// order. An empty `query` finds nothing.
+/// starting with it, then search names doing the same, then names and
+/// last search names holding it inside a word, each in gallery order. An
+/// empty `query` finds nothing.
 #[must_use]
 pub fn find_tools<Message: Clone>(
     groups: &[ToolGroup<Message>],
@@ -250,16 +251,35 @@ pub fn find_tools<Message: Clone>(
         .iter()
         .flat_map(|group| {
             group.tools.iter().flat_map(move |tool| {
-                tiles_of(tool).into_iter().map(move |shown| FoundTool {
+                let reason = || tool.tip.clone().filter(|_| tool.on_press.is_none());
+                let tiles = tiles_of(tool).into_iter().map(move |shown| FoundTool {
                     icon: shown.icon,
                     label: shown.label.to_owned(),
                     group: group.caption.clone(),
                     reason: tool.tip.clone().filter(|_| shown.on_press.is_none()),
                     on_press: shown.on_press,
-                })
+                });
+                let entries = tool.search_entries.iter().map(move |entry| FoundTool {
+                    icon: entry.icon.unwrap_or(tool.icon),
+                    label: entry.label.clone(),
+                    group: group.caption.clone(),
+                    reason: reason(),
+                    on_press: tool.on_press.as_ref().and_then(|_| entry.on_press.clone()),
+                });
+                tiles
+                    .chain(entries)
+                    .map(move |found| (found, tool.search_names))
             })
         })
-        .filter_map(|tool| Some((match_rank(&tool.label, &query)?, tool)))
+        .filter_map(|(tool, others)| {
+            let key =
+                |name: &str, other| match_rank(name, &query).map(|rank| (rank == 2, other, rank));
+            let rank = std::iter::once(key(&tool.label, false))
+                .chain(others.iter().map(|name| key(name, true)))
+                .flatten()
+                .min()?;
+            Some((rank, tool))
+        })
         .collect();
     found.sort_by_key(|(rank, _)| *rank);
     found.into_iter().map(|(_, tool)| tool).collect()
