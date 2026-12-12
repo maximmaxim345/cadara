@@ -9,7 +9,7 @@ pub enum CombineMode {
     #[default]
     Join,
     Cut,
-    /// Keeps the part of the target any tool covers.
+    /// Keeps the part of the target every tool covers.
     Intersect,
 }
 
