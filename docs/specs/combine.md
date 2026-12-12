@@ -40,7 +40,8 @@ and edge names (`naming.md`), the step dialogs (`steps.md`).
 8. The rows keep their place: the mode buttons, fields and checkbox are the
    same for every mode.
 9. Errors and warnings show in the status block. A body that is gone
-   offers Pick again on its field. Esc, Accept, Cancel, undo inside the
+   offers Pick again on its field, and an error that asks for other tools
+   offers it on Tools. Esc, Accept, Cancel, undo inside the
    dialog and the recovery file work as for every step dialog
    (`steps.md`): Accept makes the whole draft one undo step.
 
