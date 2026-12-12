@@ -7,12 +7,15 @@ use workspace::Read;
 use crate::part::design_panel::StepMessage;
 use crate::part::numbers::{Field, Number};
 use crate::part::params::DraftMessage;
-use crate::part::params::{ExtentKind, HoleExtentKind, HoleType, PatternKind, RevolveExtentKind};
+use crate::part::params::{
+    DatumType, ExtentKind, HoleExtentKind, HoleType, PatternKind, RevolveExtentKind,
+};
 use crate::part::selection::PickField;
 use crate::part::sketch::SketchMessage;
 use crate::part::step_kind::StepKind;
 use modeling_module::operation::{
     chamfer::ChamferTarget,
+    datum::DatumKind,
     extrude::{ExtrudeExtent, ExtrudeMode, RegionSelection},
     fillet::FilletTarget,
     hole::{Hole, HoleKind, HoleTip},
@@ -493,8 +496,33 @@ impl PartWorkspace {
                     Message::ReferenceImage(crate::part::reference_images::ImageMessage::ToggleFlip)
                 }));
             }
-            ModelingOperation::Datum(_) => {
+            ModelingOperation::Datum(datum) => {
+                let current = DatumType::of(&datum.kind);
+                let kind = |label, kind| {
+                    icara::segment_button(
+                        label,
+                        current == kind,
+                        Some(Message::Draft(DraftMessage::SetDatumType(kind))),
+                    )
+                };
+                panel = panel.push(caption(
+                    "Type",
+                    row![
+                        kind("Offset", DatumType::Offset),
+                        kind("Angle", DatumType::Angle),
+                        kind("Midway", DatumType::Midway),
+                    ],
+                ));
                 panel = panel.push(self.plane_field(cx, &step.operation));
+                match current {
+                    DatumType::Offset => {}
+                    DatumType::Angle => panel = panel.push(self.axis_field(cx, &step.operation)),
+                    DatumType::Midway => {
+                        panel = panel.push(icara::short_end(
+                            self.second_plane_field(cx, &step.operation),
+                        ));
+                    }
+                }
                 panel = panel.push(self.number_fields(cx, &step.operation));
             }
             ModelingOperation::Extrude(extrude) => {
@@ -561,8 +589,10 @@ impl PartWorkspace {
         operation: &ModelingOperation,
     ) -> iced::Element<'a, Message> {
         let summary = match field {
-            PickField::Plane => crate::part::selection::plane_of(operation)
-                .map(|plane| Self::sketch_plane_label(cx, plane)),
+            PickField::Plane | PickField::SecondPlane => {
+                crate::part::selection::plane_in(field, operation)
+                    .map(|plane| Self::sketch_plane_label(cx, plane))
+            }
             PickField::Axis => crate::part::selection::axis_of(operation)
                 .map(|axis| Self::axis_label(cx, &axis.reference)),
             PickField::Centers => field.summary(&Self::without_lost_points(cx, operation)),
@@ -601,7 +631,27 @@ impl PartWorkspace {
     ) -> iced::Element<'a, Message> {
         iced::widget::column![
             self.pick_field(cx, PickField::Plane, operation),
-            Self::origin_plane_buttons(crate::part::selection::plane_of(operation)),
+            Self::origin_plane_buttons(
+                crate::part::selection::plane_of(operation),
+                DraftMessage::SetPlane
+            ),
+        ]
+        .spacing(3)
+        .into()
+    }
+
+    /// The Second plane field of a Midway datum, with its origin planes.
+    fn second_plane_field<'a>(
+        &self,
+        cx: &ViewCx<'_>,
+        operation: &ModelingOperation,
+    ) -> iced::Element<'a, Message> {
+        iced::widget::column![
+            self.pick_field(cx, PickField::SecondPlane, operation),
+            Self::origin_plane_buttons(
+                crate::part::selection::second_plane_of(operation),
+                DraftMessage::SetSecondPlane
+            ),
         ]
         .spacing(3)
         .into()
@@ -812,6 +862,11 @@ impl PartWorkspace {
                     None
                 }
             }
+            ModelingOperation::Datum(d) => match d.kind {
+                DatumKind::Angle { axis: None, .. } => Some(PickField::Axis),
+                DatumKind::Midway { second: None } => Some(PickField::SecondPlane),
+                _ => None,
+            },
             _ => None,
         }
     }

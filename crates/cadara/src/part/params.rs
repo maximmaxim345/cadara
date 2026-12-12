@@ -13,6 +13,7 @@ use crate::part::step_kind::StepKind;
 use crate::part::suggestions::Preset;
 use modeling_module::operation::pattern::{Axis, AxisRef, Pattern, PatternSource, WorldAxis};
 use modeling_module::operation::{
+    datum::{DatumKind, NEW_ANGLE},
     extrude::{Extrude, ExtrudeExtent, ExtrudeMode},
     fillet::Fillet,
     hole::{Drill, Hole, HoleKind, HoleTip},
@@ -53,6 +54,36 @@ pub enum PatternKind {
     Mirror,
     Linear,
     Circular,
+}
+
+/// Datum types the datum dialog can switch to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DatumType {
+    Offset,
+    Angle,
+    Midway,
+}
+
+impl DatumType {
+    pub const fn of(kind: &DatumKind) -> Self {
+        match kind {
+            DatumKind::Offset => Self::Offset,
+            DatumKind::Angle { .. } => Self::Angle,
+            DatumKind::Midway { .. } => Self::Midway,
+        }
+    }
+
+    /// The kind a datum switched to this type starts with.
+    pub const fn start(self) -> DatumKind {
+        match self {
+            Self::Offset => DatumKind::Offset,
+            Self::Angle => DatumKind::Angle {
+                axis: None,
+                angle: NEW_ANGLE,
+            },
+            Self::Midway => DatumKind::Midway { second: None },
+        }
+    }
 }
 
 /// What the pattern dialog can copy.
@@ -97,12 +128,15 @@ pub enum DraftMessage {
     /// Runs the drafted Distance extrude the other way.
     FlipExtrude,
     SetPatternKind(PatternKind),
+    SetDatumType(DatumType),
     SetPatternObjects(PatternObjects),
     TogglePatternNewBody,
     /// The Chain selection checkbox of the Sweep dialog's Path field.
     ToggleSweepChain,
     /// Puts the sketch being placed, the draft's Plane field or the selected sketch on the plane.
     SetPlane(SketchPlane),
+    /// Puts the plane into the Second plane field of a Midway datum.
+    SetSecondPlane(SketchPlane),
     /// The Fillet or Chamfer switch of an edge step.
     SetEdgeKind(StepKind),
     SetHoleType(HoleType),
@@ -177,6 +211,10 @@ impl PartWorkspace {
             }),
             DraftMessage::FlipExtrude => self.edit_extrude_depth(cx, Extrude::flip),
             DraftMessage::SetPatternKind(kind) => self.set_pattern_kind(cx, *kind),
+            DraftMessage::SetDatumType(kind) => self.set_datum_type(cx, *kind),
+            DraftMessage::SetSecondPlane(plane) => {
+                self.set_plane_field(cx, PickField::SecondPlane, plane.clone());
+            }
             DraftMessage::SetEdgeKind(kind) => self.pick_edge_kind(cx, *kind),
             DraftMessage::SetHoleType(kind) => {
                 let bore = Self::drafted_before(&cx.read(), |hole| match hole.kind {
@@ -289,7 +327,7 @@ impl PartWorkspace {
                     crate::part::selection::plane_of(&d.step.operation).is_some()
                 }) =>
             {
-                self.set_plane_field(cx, plane.clone());
+                self.set_plane_field(cx, PickField::Plane, plane.clone());
             }
             DraftMessage::SetPlane(plane) => {
                 let Some(step_id) = self.selected_step else {
@@ -524,8 +562,12 @@ impl PartWorkspace {
         let held = Self::preview_held(&cx.read());
         // Preview the typed value while the field keeps picking.
         let preview_typed = |app: &Self, cx: &ViewCx<'_>| {
-            app.active_field.is_some_and(PickField::hides_preview)
-                && Self::draft(cx).is_some_and(|d| !d.preview)
+            Self::draft(cx).is_some_and(|d| {
+                !d.preview
+                    && app
+                        .active_field
+                        .is_some_and(|f| f.hides_preview(&d.step.operation))
+            })
         };
         if !held && preview_typed(self, &cx.read()) {
             Self::commit_session(cx, SessionChange::SetDraftPreview(true));
@@ -756,6 +798,27 @@ impl PartWorkspace {
             self.deactivate_field(cx);
         }
         self.load_numbers();
+    }
+
+    /// Switches the drafted datum's type, keeping its base plane, and picks into the new type's first empty field.
+    fn set_datum_type(&mut self, cx: &mut Cx<'_>, kind: DatumType) {
+        let mut switched = None;
+        self.edit_draft(cx, |op| {
+            if let ModelingOperation::Datum(datum) = op {
+                if DatumType::of(&datum.kind) != kind {
+                    datum.kind = kind.start();
+                    switched = Some(op.clone());
+                }
+            }
+        });
+        let Some(operation) = switched else {
+            return;
+        };
+        self.deactivate_field(cx);
+        self.load_numbers();
+        if let Some(field) = PickField::opening(&operation) {
+            self.activate_field(cx, field);
+        }
     }
 
     /// A new circular pattern of `source`: four copies all around the Z axis.

@@ -267,11 +267,13 @@ pub fn run(
         state.named = None;
     }
     let hidden = session.hidden_steps(persistent.steps());
+    // The drafted datum shows while its fields pick but never picks itself.
+    let draft = session.draft.as_ref().map(|d| d.step.id);
     state.hidden_datums = mesh
         .datum_frames
         .iter()
         .map(|(id, _)| *id)
-        .filter(|id| hidden.contains(id))
+        .filter(|id| hidden.contains(id) || Some(*id) == draft)
         .collect();
     mirror_walked_sketches(&mut state, session, persistent.steps(), &model.0);
     state.projectable = match (session.active_sketch, &mesh.model) {

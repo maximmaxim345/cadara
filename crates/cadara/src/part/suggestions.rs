@@ -5,7 +5,7 @@ use crate::part::design_panel::{has_eye, StepMessage};
 use crate::part::glyphs::element_name;
 use crate::part::params::DraftMessage;
 use crate::part::parts_panel::PanelMessage;
-use crate::part::selection::{describe, pick_snapshot, PickSnapshot, Preselection};
+use crate::part::selection::{describe, pick_snapshot, PickField, PickSnapshot, Preselection};
 use crate::part::sketch::SketchMessage;
 use crate::part::sketch_fillets::FilletMessage;
 use crate::part::sketch_patterns::{pattern_symbol, type_of, PatternMessage};
@@ -682,7 +682,7 @@ impl PartWorkspace {
             Suggest::Done => self.escape_key(cx),
             Suggest::DatumOn(plane) => {
                 self.update_params(cx, &DraftMessage::AddStep(StepKind::Datum));
-                self.set_plane_field(cx, SketchPlane::World(plane));
+                self.set_plane_field(cx, PickField::Plane, SketchPlane::World(plane));
             }
             Suggest::Constrain(kind, extra) => {
                 cx.viewport

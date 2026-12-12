@@ -119,8 +119,11 @@ impl PartWorkspace {
             PlaneCandidate::Datum(id) => SketchPlane::Datum(id),
             PlaneCandidate::Face(face) => face_plane(face.reference()),
         };
-        if self.plane_pick.is_none() && self.active_field == Some(PickField::Plane) {
-            self.set_plane_field(cx, plane);
+        if let Some(field) = self
+            .active_field
+            .filter(|f| self.plane_pick.is_none() && f.mode_is_plane())
+        {
+            self.set_plane_field(cx, field, plane);
             return;
         }
         self.choose_sketch_plane(cx, plane);
@@ -138,7 +141,7 @@ impl PartWorkspace {
 
     /// Whether a click on the Design tree row of `step` picks it as the plane being picked.
     pub(crate) fn picks_plane_row(&self, cx: &ViewCx<'_>, step: uuid::Uuid) -> bool {
-        (self.plane_pick.is_some() || self.active_field == Some(PickField::Plane))
+        (self.plane_pick.is_some() || self.active_field.is_some_and(PickField::mode_is_plane))
             && Self::draft(cx).is_some_and(|d| d.step.id != step)
             && Self::model_in_view(cx)
                 .datum_frames
@@ -152,7 +155,8 @@ impl PartWorkspace {
         if self.plane_pick.is_some() {
             self.choose_sketch_plane(cx, plane);
         } else {
-            self.set_plane_field(cx, plane);
+            let field = self.active_field.unwrap_or(PickField::Plane);
+            self.set_plane_field(cx, field, plane);
         }
     }
 
@@ -296,9 +300,10 @@ impl PartWorkspace {
             .into()
     }
 
-    /// The XY, XZ and YZ buttons under a Plane field, the held one pressed.
+    /// The XY, XZ and YZ buttons under a Plane field, the held one pressed, each sending `set` with its plane.
     pub(crate) fn origin_plane_buttons<'a>(
         current: Option<&SketchPlane>,
+        set: fn(SketchPlane) -> crate::part::params::DraftMessage,
     ) -> iced::Element<'a, Message> {
         let button = |label, plane| {
             icara::segment_button(
@@ -307,9 +312,7 @@ impl PartWorkspace {
                     current.map(SketchPlane::base),
                     Some(SketchPlane::World(p)) if *p == plane
                 ),
-                Some(Message::Draft(crate::part::params::DraftMessage::SetPlane(
-                    SketchPlane::World(plane),
-                ))),
+                Some(Message::Draft(set(SketchPlane::World(plane)))),
             )
         };
         icara::caption(
@@ -327,7 +330,7 @@ impl PartWorkspace {
         let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
         let label = if self.plane_pick.is_some()
             || self.analysis.section_picking()
-            || self.active_field == Some(PickField::Plane)
+            || self.active_field.is_some_and(PickField::mode_is_plane)
         {
             Self::plane_candidate_label(cx, state.plane_hover.as_ref()?)
         } else if self.active_field == Some(PickField::Axis) {

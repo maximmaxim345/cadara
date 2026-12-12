@@ -7,6 +7,7 @@ use modeling_module::body::{Body, BodyId};
 use modeling_module::operation::move_body::default_pivot;
 use modeling_module::operation::{
     chamfer::ChamferTarget,
+    datum::{DatumKind, DatumPlane},
     extrude::{ExtrudeExtent, RegionSelection},
     fillet::FilletTarget,
     hole::{held_center, EdgeDistance, EdgeLine, Hole, SketchPoints},
@@ -43,6 +44,8 @@ pub enum PickField {
     References,
     /// The plane of a Datum, Mirror or Image.
     Plane,
+    /// The Second plane of a Midway datum.
+    SecondPlane,
     Features,
     Bodies,
     Path,
@@ -62,7 +65,7 @@ impl PickField {
             Self::EndFace | Self::OpenFaces | Self::Features | Self::Bodies | Self::MoveBody => {
                 PickMode::Faces
             }
-            Self::Plane => PickMode::Plane,
+            Self::Plane | Self::SecondPlane => PickMode::Plane,
             Self::Edges | Self::References => PickMode::Edges,
             Self::Axis => PickMode::Axis,
             Self::Path | Self::GuideRail | Self::Centerline => PickMode::Curves,
@@ -73,7 +76,7 @@ impl PickField {
     /// The field of the input whose failure `error` reports, if it names one.
     pub const fn failed(error: &WalkError, operation: &ModelingOperation) -> Option<Self> {
         use modeling_module::step_error::{
-            ChamferError, ExtentError, FilletError, HoleError, MoveError, PatternError,
+            ChamferError, DatumError, ExtentError, FilletError, HoleError, MoveError, PatternError,
             ProfileError, ProfileFeature, ShellError,
         };
         Some(match error {
@@ -135,6 +138,7 @@ impl PickField {
                 ProfileError::Axis(_) | ProfileError::AxisAcrossPlane | ProfileError::CrossesAxis,
             )
             | WalkError::Pattern(PatternError::Axis(_))
+            | WalkError::Datum(DatumError::Axis(_) | DatumError::AxisAcrossBase)
             | WalkError::InputFailed {
                 missing: ProfileError::Axis(_),
                 ..
@@ -162,6 +166,7 @@ impl PickField {
             {
                 Self::Plane
             }
+            WalkError::Datum(DatumError::SecondPlane(_)) => Self::SecondPlane,
             WalkError::Pattern(PatternError::MissingSource) => Self::Features,
             WalkError::Pattern(PatternError::MissingBody) => Self::Bodies,
             WalkError::Pattern(PatternError::Plane(_)) => Self::Plane,
@@ -178,13 +183,19 @@ impl PickField {
         )
     }
 
-    /// Whether picking into the field turns the preview off, which features and bodies picked whole, edges and hole centers don't.
-    pub const fn hides_preview(self) -> bool {
-        self.picks_model()
+    /// Whether picking into the field turns the preview off. Fields of a datum and fields picking whole features, bodies, edges or hole centers keep it.
+    pub const fn hides_preview(self, operation: &ModelingOperation) -> bool {
+        !matches!(operation, ModelingOperation::Datum(_))
+            && self.picks_model()
             && !matches!(
                 self,
                 Self::Features | Self::Bodies | Self::Edges | Self::References | Self::Centers
             )
+    }
+
+    /// Whether the field picks planes, like the Plane and Second plane fields.
+    pub(crate) const fn mode_is_plane(self) -> bool {
+        matches!(self, Self::Plane | Self::SecondPlane)
     }
 
     /// Whether one pick fills the field and ends picking into it.
@@ -195,10 +206,15 @@ impl PickField {
     pub const fn label(self, operation: &ModelingOperation) -> &'static str {
         match self {
             Self::Plane => match operation {
+                ModelingOperation::Datum(DatumPlane {
+                    kind: DatumKind::Midway { .. },
+                    ..
+                }) => "First plane",
                 ModelingOperation::Datum(_) => "Base plane",
                 ModelingOperation::Pattern(_) => "Mirror plane",
                 _ => "Plane",
             },
+            Self::SecondPlane => "Second plane",
             Self::Profiles => "Profiles",
             Self::EndFace => "End face",
             Self::Edges => "Edges",
@@ -231,7 +247,7 @@ impl PickField {
             }
             Self::Profiles => "Pick regions",
             Self::EndFace => "Pick a flat face",
-            Self::Plane => PLANE_PLACEHOLDER,
+            Self::Plane | Self::SecondPlane => PLANE_PLACEHOLDER,
             Self::Features => "Pick faces of features",
             Self::Bodies => "Pick faces or body rows",
             Self::Path | Self::GuideRail => "Pick a sketch curve",
@@ -277,9 +293,11 @@ impl PickField {
                     "Pick the direction to pattern along."
                 }
                 ModelingOperation::Pattern(_) => "Pick the axis to pattern around.",
+                ModelingOperation::Datum(_) => "Pick the axis the plane turns about.",
                 _ => "Pick the axis to revolve around.",
             },
             Self::Plane => "Pick the plane.",
+            Self::SecondPlane => "Pick the second plane.",
             Self::OpenFaces => "Pick the faces to remove.",
             Self::MoveBody => "Pick a face of the body to move.",
         }
@@ -339,7 +357,12 @@ impl PickField {
             }
             ModelingOperation::Fillet(_) | ModelingOperation::Chamfer(_) => vec![Self::Edges],
             ModelingOperation::Shell(_) => vec![Self::OpenFaces],
-            ModelingOperation::Datum(_) | ModelingOperation::ReferenceImage(_) => vec![Self::Plane],
+            ModelingOperation::Datum(d) => match d.kind {
+                DatumKind::Offset => vec![Self::Plane],
+                DatumKind::Angle { .. } => vec![Self::Plane, Self::Axis],
+                DatumKind::Midway { .. } => vec![Self::Plane, Self::SecondPlane],
+            },
+            ModelingOperation::ReferenceImage(_) => vec![Self::Plane],
             ModelingOperation::Move(_) => vec![Self::MoveBody],
             _ => vec![],
         }
@@ -401,6 +424,7 @@ impl PickField {
                 count(h.references.len(), "edge", "edges")
             }
             (Self::Plane, operation) => plane_of(operation).map(plane_summary),
+            (Self::SecondPlane, operation) => second_plane_of(operation).map(plane_summary),
             (Self::EndFace, ModelingOperation::Extrude(e)) => {
                 matches!(e.extent, ExtrudeExtent::UpToFace(_)).then(|| "1 face".into())
             }
@@ -450,6 +474,20 @@ impl PickField {
                 r.regions = RegionSelection::Regions(vec![]);
             }
             (Self::Axis, ModelingOperation::Revolve(r)) => r.axis = None,
+            (
+                Self::Axis,
+                ModelingOperation::Datum(DatumPlane {
+                    kind: DatumKind::Angle { axis, .. },
+                    ..
+                }),
+            ) => *axis = None,
+            (
+                Self::SecondPlane,
+                ModelingOperation::Datum(DatumPlane {
+                    kind: DatumKind::Midway { second },
+                    ..
+                }),
+            ) => *second = None,
             (Self::Centers, ModelingOperation::Hole(h)) => {
                 h.centers.clear();
                 h.points = None;
@@ -561,7 +599,7 @@ impl PickField {
                 }
                 Some(AxisRef::World(_) | AxisRef::Datum(_)) | None => {}
             },
-            (Self::Plane, operation) => match plane_of(operation) {
+            (Self::Plane | Self::SecondPlane, operation) => match plane_in(self, operation) {
                 Some(SketchPlane::Face { reference, .. }) => {
                     state
                         .selected
@@ -837,6 +875,12 @@ impl PickField {
                     }
                 }
             }
+            (Self::SecondPlane, operation) => {
+                let current = second_plane_of(operation).cloned().unwrap_or_default();
+                if let Some(face) = read_face_plane(state, &current) {
+                    put_plane(Self::SecondPlane, operation, face);
+                }
+            }
             (Self::EndFace, ModelingOperation::Extrude(e)) => {
                 let current = match &e.extent {
                     ExtrudeExtent::UpToFace(face) => SketchPlane::Face {
@@ -966,6 +1010,31 @@ impl Preselection {
         self.body.as_ref()
     }
 
+    /// The Datum kind the picks ask for: Angle when the Axis field takes a picked edge or sketch line, Midway with two flat faces.
+    fn datum_kind(&self, context: &ReadContext) -> Option<DatumKind> {
+        let mut picks = self.picks.clone();
+        picks.selected.retain(|p| p.kind == SubshapeKind::Edge);
+        let mut angle = ModelingOperation::Datum(DatumPlane {
+            kind: crate::part::params::DatumType::Angle.start(),
+            ..DatumPlane::default()
+        });
+        read_axis(&mut angle, &mut picks, context);
+        if axis_of(&angle).is_some() {
+            Some(crate::part::params::DatumType::Angle.start())
+        } else if self
+            .picks
+            .selected
+            .iter()
+            .filter(|p| p.kind == SubshapeKind::Face && p.planar)
+            .count()
+            >= 2
+        {
+            Some(crate::part::params::DatumType::Midway.start())
+        } else {
+            None
+        }
+    }
+
     /// Adds the step of the selected Design tree row, whose feature seeds the Features field.
     #[must_use]
     pub const fn with_row(mut self, row: Option<Uuid>) -> Self {
@@ -975,7 +1044,8 @@ impl Preselection {
 
     /// Fills the pick fields of `operation` in dialog order, each with the picks
     /// it holds that no earlier field took. `row_face` is a face of the selected
-    /// Design tree row's step. `true` when a field took one.
+    /// Design tree row's step. `true` when a field took one. A Datum first
+    /// takes the type its picks ask for.
     fn fill(
         &self,
         operation: &mut ModelingOperation,
@@ -983,6 +1053,11 @@ impl Preselection {
         boundary_edges: &dyn Fn(&[Fingerprint]) -> Vec<TopoRef>,
         mut row_face: Option<&TopoRef>,
     ) -> Filled {
+        if let ModelingOperation::Datum(datum) = operation {
+            if let Some(kind) = self.datum_kind(context) {
+                datum.kind = kind;
+            }
+        }
         let mut left = self.picks.clone();
         let mut body = self.body.clone();
         let mut took = false;
@@ -1148,6 +1223,44 @@ const fn plane_of_mut(operation: &mut ModelingOperation) -> Option<&mut SketchPl
     }
 }
 
+/// The plane of a Midway datum's Second plane field.
+pub const fn second_plane_of(operation: &ModelingOperation) -> Option<&SketchPlane> {
+    match operation {
+        ModelingOperation::Datum(DatumPlane {
+            kind: DatumKind::Midway { second },
+            ..
+        }) => second.as_ref(),
+        _ => None,
+    }
+}
+
+/// The plane `field` holds, for the Plane and Second plane fields.
+pub const fn plane_in(field: PickField, operation: &ModelingOperation) -> Option<&SketchPlane> {
+    match field {
+        PickField::SecondPlane => second_plane_of(operation),
+        _ => plane_of(operation),
+    }
+}
+
+/// Puts `plane` into the Plane or Second plane `field` of `operation`.
+fn put_plane(field: PickField, operation: &mut ModelingOperation, plane: SketchPlane) {
+    match (field, operation) {
+        (
+            PickField::SecondPlane,
+            ModelingOperation::Datum(DatumPlane {
+                kind: DatumKind::Midway { second },
+                ..
+            }),
+        ) => *second = Some(plane),
+        (PickField::SecondPlane, _) => {}
+        (_, operation) => {
+            if let Some(current) = plane_of_mut(operation) {
+                *current = plane;
+            }
+        }
+    }
+}
+
 fn plane_summary(plane: &SketchPlane) -> String {
     match plane {
         SketchPlane::World(plane) => format!("{plane:?} plane"),
@@ -1170,6 +1283,10 @@ fn axis_summary(axis: &AxisRef) -> String {
 pub const fn axis_of(operation: &ModelingOperation) -> Option<&Axis> {
     match operation {
         ModelingOperation::Revolve(r) => r.axis.as_ref(),
+        ModelingOperation::Datum(DatumPlane {
+            kind: DatumKind::Angle { axis, .. },
+            ..
+        }) => axis.as_ref(),
         ModelingOperation::Pattern(
             Pattern::Linear {
                 direction: axis, ..
@@ -1183,6 +1300,10 @@ pub const fn axis_of(operation: &ModelingOperation) -> Option<&Axis> {
 pub const fn axis_of_mut(operation: &mut ModelingOperation) -> Option<&mut Axis> {
     match operation {
         ModelingOperation::Revolve(r) => r.axis.as_mut(),
+        ModelingOperation::Datum(DatumPlane {
+            kind: DatumKind::Angle { axis, .. },
+            ..
+        }) => axis.as_mut(),
         ModelingOperation::Pattern(
             Pattern::Linear {
                 direction: axis, ..
@@ -1204,6 +1325,10 @@ fn put_axis(operation: &mut ModelingOperation, reference: AxisRef) {
     };
     match operation {
         ModelingOperation::Revolve(r) => r.axis = Some(axis),
+        ModelingOperation::Datum(DatumPlane {
+            kind: DatumKind::Angle { axis: current, .. },
+            ..
+        }) => *current = Some(axis),
         ModelingOperation::Pattern(
             Pattern::Linear {
                 direction: current, ..
@@ -1269,7 +1394,8 @@ fn read_face_plane(
     if state.selected.len() > 1 {
         state.selected.retain(|p| Some(&p.name) != current.as_ref());
     }
-    let pick = state.selected.first()?;
+    let pick = state.selected.first()?.clone();
+    state.selected.retain(|p| *p == pick);
     Some(SketchPlane::Face {
         reference: Box::new(pick.reference()),
         frame_hint: PlaneFrame::new(pick.fingerprint.centroid, [1.0, 0.0, 0.0]),
@@ -1753,7 +1879,8 @@ impl PartWorkspace {
         self.active_field = Some(field);
         self.draft_batch = None;
         let steps = Self::steps(&cx.read());
-        let preview = !field.hides_preview() && !Self::preview_held(&cx.read());
+        let preview =
+            !field.hides_preview(&draft.step.operation) && !Self::preview_held(&cx.read());
         if draft.preview != preview {
             Self::commit_session(cx, SessionChange::SetDraftPreview(preview));
         }
@@ -2023,14 +2150,15 @@ impl PartWorkspace {
             });
     }
 
-    /// Puts `plane` into the draft's Plane field, ending picking into it like the sketch plane picker.
-    pub(crate) fn set_plane_field(&mut self, cx: &mut Cx<'_>, plane: SketchPlane) {
-        self.edit_draft(cx, |op| {
-            if let Some(field) = plane_of_mut(op) {
-                *field = plane;
-            }
-        });
-        if self.active_field == Some(PickField::Plane) {
+    /// Puts `plane` into the draft's Plane or Second plane `field`, ending picking into it like the sketch plane picker.
+    pub(crate) fn set_plane_field(
+        &mut self,
+        cx: &mut Cx<'_>,
+        field: PickField,
+        plane: SketchPlane,
+    ) {
+        self.edit_draft(cx, |op| put_plane(field, op, plane));
+        if self.active_field == Some(field) {
             self.deactivate_field(cx);
         }
     }

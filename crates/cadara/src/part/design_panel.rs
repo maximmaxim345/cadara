@@ -751,6 +751,7 @@ impl PartWorkspace {
                 Some(
                     crate::part::selection::PickField::Features
                         | crate::part::selection::PickField::Plane
+                        | crate::part::selection::PickField::SecondPlane
                 )
             );
         let mut rows = Vec::with_capacity(steps.len() + 1);
