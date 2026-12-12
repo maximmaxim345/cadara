@@ -20,10 +20,10 @@ use project::{ChangeBuilder, DataId, DataView, ProjectView};
 use std::sync::Arc;
 use workspace::{Embedding, History, Panels, Read, RestoreError, Workspace};
 
-/// A draft kept in the recovery file.
-#[derive(serde::Serialize, serde::Deserialize)]
-struct KeptDraft {
-    draft: Draft,
+/// A draft kept in the recovery file, or by the tab after Cancel.
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+pub struct KeptDraft {
+    pub draft: Draft,
     /// The draft's sketch was being edited in sketch mode.
     sketching: bool,
     /// The sketch pattern dialog open over the sketch.
@@ -34,7 +34,7 @@ struct KeptDraft {
 
 impl KeptDraft {
     /// The open draft of `data` with its whole undo history.
-    fn of(data: &DataView<ModelingModule>) -> Option<Self> {
+    pub fn of(data: &DataView<ModelingModule>) -> Option<Self> {
         let draft = data.session_data.draft.clone()?;
         Some(Self {
             sketching: data.session_data.active_sketch == Some(draft.step.id),
@@ -62,7 +62,7 @@ impl KeptDraft {
     }
 
     /// Opens the draft in `data` again, with its preview off while `held`.
-    fn reopen(self, data: &DataView<ModelingModule>, held: bool, cb: &mut ChangeBuilder) {
+    pub fn reopen(self, data: &DataView<ModelingModule>, held: bool, cb: &mut ChangeBuilder) {
         let (mut draft, fits) = self.draft.rebased(data.persistent.steps());
         draft.preview = !held;
         let sketch =

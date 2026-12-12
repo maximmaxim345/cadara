@@ -1,7 +1,9 @@
 //! The edited assembly: its instances and joints as built, their names, and
 //! committing changes and drafts to it.
 
+use crate::assembly::boundary::KeptDraft;
 use crate::assembly::{AssemblyWorkspace, Cx, ViewCx};
+use crate::history::Cancelled;
 use workspace::Read;
 
 use assembly_module::assembly::{Assembly, AssemblyTransaction, Instance, InstanceChange};
@@ -213,6 +215,8 @@ impl AssemblyWorkspace {
         new: bool,
         parameters_only: bool,
     ) {
+        self.cancelled = None;
+        self.reopened = None;
         self.close_dialog_state(cx);
         self.export = None;
         crate::box_select::end_box_next(cx.viewport);
@@ -359,6 +363,43 @@ impl AssemblyWorkspace {
         Self::commit_session(cx, SessionChange::CloseDraft);
     }
 
+    /// Closes the dialog like [`Self::cancel_draft`], keeping its draft for Undo.
+    pub(crate) fn cancel_keeping(&mut self, cx: &mut Cx<'_>) {
+        self.cancelled = self.keep_cancelled(&cx.read());
+        self.cancel_draft(cx);
+    }
+
+    /// The open draft as Undo after Cancel opens it again, when Cancel keeps it.
+    fn keep_cancelled(&self, cx: &ViewCx<'_>) -> Option<Cancelled<KeptDraft>> {
+        let data = cx.view.open_data_by_id::<AssemblyModule>(cx.data)?;
+        let kept = KeptDraft::of(&data)
+            .filter(|kept| kept.draft.kept_on_cancel(self.reopened.as_ref()))?;
+        Some(Cancelled::new(cx.project, kept))
+    }
+
+    /// The draft Cancel closed, while Undo opens it again.
+    pub(crate) fn reopenable(&self, cx: &ViewCx<'_>) -> Option<&AssemblyDraft> {
+        let cancelled = self.cancelled.as_ref()?;
+        let moved_on = Self::draft(cx).is_some()
+            || self.analysis.armed()
+            || self.picker.is_some()
+            || self.export.is_some();
+        (!moved_on && cancelled.holds(cx.project)).then_some(&cancelled.draft.draft)
+    }
+
+    /// Opens the draft Cancel closed again, naming it for a notice.
+    fn reopen_cancelled(&mut self, cx: &mut Cx<'_>) -> Option<String> {
+        self.reopenable(&cx.read())?;
+        let kept = self.cancelled.take()?.draft;
+        let name = draft_name(cx.view, &kept.draft);
+        Self::commit(cx, |data, cb| kept.reopen(data, false, cb));
+        self.reopened = Self::draft(&cx.read()).cloned();
+        Some(crate::history::reached_notice(
+            true,
+            &crate::history::cancelling(&name),
+        ))
+    }
+
     /// Forgets the dialog's typed numbers and stops its pick field.
     pub(crate) fn close_dialog_state(&mut self, cx: &Cx<'_>) {
         self.numbers.clear();
@@ -392,13 +433,13 @@ impl AssemblyWorkspace {
                 self.activate_field(&cx.read(), field);
             }
             let after = Self::draft(&cx.read())?;
-            let name = match &after.item {
-                DraftItem::Joint(joint) => joint.name.clone(),
-                DraftItem::Instance(instance) => {
-                    instance_name(cx.view, std::slice::from_ref(instance), instance.id)
-                }
-            };
+            let name = draft_name(cx.view, after);
             return (*after != before).then(|| crate::history::draft_notice(!redo, &name));
+        }
+        if !redo {
+            if let Some(notice) = self.reopen_cancelled(cx) {
+                return Some(notice);
+            }
         }
         let before = Self::assembly(&cx.read()).clone();
         let view_before = cx.view.clone();
@@ -647,5 +688,15 @@ pub fn delete_part_question(view: &ProjectView, assembly: DataId, part: DataId) 
     } else {
         let verb = if going.len() == 1 { "goes" } else { "go" };
         format!("Delete {name}? {} {verb} with it.", and_list(&going))
+    }
+}
+
+/// The name the user sees for the item `draft` adds or edits.
+pub fn draft_name(view: &ProjectView, draft: &AssemblyDraft) -> String {
+    match &draft.item {
+        DraftItem::Joint(joint) => joint.name.clone(),
+        DraftItem::Instance(instance) => {
+            instance_name(view, std::slice::from_ref(instance), instance.id)
+        }
     }
 }

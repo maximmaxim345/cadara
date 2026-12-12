@@ -42,10 +42,13 @@ impl PartWorkspace {
         let session = Self::session(cx);
         let sketching = session.active_sketch.is_some();
         let open_tip = Self::open_step_tip(cx);
+        let reopens = self
+            .reopenable(cx)
+            .map(|d| crate::history::cancelling(&d.step.name));
         History {
             label: if sketching { "Sketch" } else { "Document" },
             can_undo: session.draft.as_ref().map_or_else(
-                || cx.project.can_undo_in(cx.data),
+                || reopens.is_some() || cx.project.can_undo_in(cx.data),
                 |d| !d.history.is_empty(),
             ),
             can_redo: session
@@ -58,11 +61,13 @@ impl PartWorkspace {
                 open_tip
             },
             redo_tip: open_tip.filter(|_| !sketching),
-            undo_name: session
-                .draft
-                .is_none()
-                .then(|| Self::history_name(cx, false))
-                .flatten(),
+            undo_name: reopens.or_else(|| {
+                session
+                    .draft
+                    .is_none()
+                    .then(|| Self::history_name(cx, false))
+                    .flatten()
+            }),
             redo_name: session
                 .draft
                 .is_none()

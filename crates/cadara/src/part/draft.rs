@@ -3,6 +3,8 @@
 use crate::part::{Cx, PartWorkspace, ViewCx};
 use workspace::Read;
 
+use crate::history::Cancelled;
+use crate::part::boundary::KeptDraft;
 use crate::part::selection::{Filled, PickField, Preselection};
 use crate::part::suggestions::Preset;
 use modeling_module::operation::{
@@ -15,6 +17,7 @@ use modeling_module::persistent_data::{ModelingTransaction, Step};
 use modeling_module::profile::RegionRef;
 use modeling_module::session_data::{Draft, DraftOrigin, SessionChange};
 use modeling_module::topo::name::{GeometryKey, TopoRef};
+use modeling_module::ModelingModule;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use uuid::Uuid;
 
@@ -131,6 +134,8 @@ impl PartWorkspace {
     }
 
     pub(crate) fn open_draft(&mut self, cx: &mut Cx<'_>, draft: Draft) {
+        self.cancelled = None;
+        self.reopened = None;
         crate::box_select::end_box_next(cx.viewport);
         Self::commit_session(cx, SessionChange::OpenDraft(draft));
         self.show_draft_dialog(cx);
@@ -456,6 +461,12 @@ impl PartWorkspace {
         self.selected_step = None;
     }
 
+    /// Closes the dialog like [`Self::cancel_draft`], keeping its draft for Undo.
+    pub(crate) fn cancel_keeping(&mut self, cx: &mut Cx<'_>) {
+        self.cancelled = self.keep_cancelled(&cx.read());
+        self.cancel_draft(cx);
+    }
+
     /// Drops the draft without touching the model or its history.
     pub(crate) fn cancel_draft(&mut self, cx: &mut Cx<'_>) {
         self.release_fields(&cx.read());
@@ -473,6 +484,35 @@ impl PartWorkspace {
             Self::commit_session(cx, SessionChange::LeaveSketch);
         }
         self.selected_step = None;
+    }
+
+    /// The open draft as Undo after Cancel opens it again, when Cancel keeps it.
+    fn keep_cancelled(&self, cx: &ViewCx<'_>) -> Option<Cancelled<KeptDraft>> {
+        let data = cx.view.open_data_by_id::<ModelingModule>(cx.data)?;
+        let kept = KeptDraft::of(&data)
+            .filter(|kept| kept.draft.kept_on_cancel(self.reopened.as_ref()))?;
+        Some(Cancelled::new(cx.project, kept))
+    }
+
+    /// The draft Cancel closed, while Undo opens it again.
+    pub(crate) fn reopenable(&self, cx: &ViewCx<'_>) -> Option<&Draft> {
+        let cancelled = self.cancelled.as_ref()?;
+        let moved_on = Self::draft(cx).is_some() || self.analysis.armed() || self.export.is_some();
+        (!moved_on && cancelled.holds(cx.project)).then_some(&cancelled.draft.draft)
+    }
+
+    /// Opens the draft Cancel closed again, naming it for a notice.
+    pub(crate) fn reopen_cancelled(&mut self, cx: &mut Cx<'_>) -> Option<String> {
+        self.reopenable(&cx.read())?;
+        let kept = self.cancelled.take()?.draft;
+        let name = kept.draft.step.name.clone();
+        Self::commit(cx, |data, cb| kept.reopen(data, false, cb));
+        self.reopened = Self::draft(&cx.read()).cloned();
+        self.show_reopened_draft(cx);
+        Some(crate::history::reached_notice(
+            true,
+            &crate::history::cancelling(&name),
+        ))
     }
 }
 

@@ -220,7 +220,7 @@ impl PartWorkspace {
     /// Ends plane picking, cancelling a new sketch and keeping an edited sketch's old plane.
     pub(crate) fn leave_plane_pick(&mut self, cx: &mut Cx<'_>) {
         match self.plane_pick {
-            Some(PlanePick::First) => self.cancel_draft(cx),
+            Some(PlanePick::First) => self.cancel_keeping(cx),
             Some(PlanePick::Change) => self.resume_sketching(cx),
             None => {}
         }

@@ -149,15 +149,15 @@ pub enum RowMessage {
     CommitRename,
 }
 
-/// A draft kept in the recovery file.
-#[derive(serde::Serialize, serde::Deserialize)]
-struct KeptDraft {
-    draft: AssemblyDraft,
+/// A draft kept in the recovery file, or by the tab after Cancel.
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+pub struct KeptDraft {
+    pub draft: AssemblyDraft,
 }
 
 impl KeptDraft {
     /// The open draft of `data` with its whole undo history.
-    fn of(data: &DataView<AssemblyModule>) -> Option<Self> {
+    pub fn of(data: &DataView<AssemblyModule>) -> Option<Self> {
         data.session_data.draft.clone().map(|draft| Self { draft })
     }
 
@@ -170,7 +170,7 @@ impl KeptDraft {
     }
 
     /// Opens the draft in `data` again, with its preview off while `held`.
-    fn reopen(self, data: &DataView<AssemblyModule>, held: bool, cb: &mut ChangeBuilder) {
+    pub fn reopen(self, data: &DataView<AssemblyModule>, held: bool, cb: &mut ChangeBuilder) {
         let (mut draft, fits) = self.draft.rebased(data.persistent);
         draft.preview = !held;
         data.apply_session(SessionChange::OpenDraft(draft), cb);
@@ -309,7 +309,7 @@ impl AssemblyWorkspace {
     fn update_draft(&mut self, cx: &mut Cx<'_>, message: DraftMessage) -> iced::Task<Message> {
         match message {
             DraftMessage::Accept => self.accept_draft(cx),
-            DraftMessage::Cancel => self.cancel_draft(cx),
+            DraftMessage::Cancel => self.cancel_keeping(cx),
             DraftMessage::Number(number, text) => {
                 self.typed_number = Some(number);
                 self.type_number(cx, number, text);
@@ -440,7 +440,7 @@ impl AssemblyWorkspace {
             if draft.has_changes() {
                 cx.request(workspace::Request::Notice(KEEPS_CHANGES.into()));
             } else {
-                self.cancel_draft(cx);
+                self.cancel_keeping(cx);
             }
         }
     }
@@ -894,6 +894,7 @@ impl AssemblyWorkspace {
     }
 
     fn catch_up(&mut self, cx: &mut Cx<'_>) {
+        self.cancelled.take_if(|c| !c.holds(cx.project));
         self.sync_animation(cx);
         self.apply_manipulator_moves(cx);
         self.end_handle_drag(cx);
@@ -1053,19 +1054,24 @@ impl Workspace for AssemblyWorkspace {
 
     fn history(&self, cx: &ViewCx<'_>) -> History<Message> {
         let draft = Self::draft(cx);
+        let reopens = self.reopenable(cx).map(|d| {
+            crate::history::cancelling(&crate::assembly::document::draft_name(cx.view, d))
+        });
         History {
             label: "Document",
             can_undo: draft.map_or_else(
-                || cx.project.can_undo_in(cx.data),
+                || reopens.is_some() || cx.project.can_undo_in(cx.data),
                 |d| !d.history.is_empty(),
             ),
             can_redo: draft.map_or_else(|| cx.project.can_redo_in(cx.data), |d| !d.redo.is_empty()),
             undo_tip: draft.is_some().then_some(OPEN_DIALOG_TIP),
             redo_tip: draft.is_some().then_some(OPEN_DIALOG_TIP),
-            undo_name: draft
-                .is_none()
-                .then(|| Self::history_name(cx, false))
-                .flatten(),
+            undo_name: reopens.or_else(|| {
+                draft
+                    .is_none()
+                    .then(|| Self::history_name(cx, false))
+                    .flatten()
+            }),
             redo_name: draft
                 .is_none()
                 .then(|| Self::history_name(cx, true))

@@ -124,7 +124,7 @@ impl PartWorkspace {
             return;
         }
         if Self::draft(&cx.read()).is_some() {
-            let _ = self.update_tree(cx, &crate::part::design_panel::StepMessage::CancelStep);
+            self.cancel_draft(cx);
         }
         cx.viewport
             .state
