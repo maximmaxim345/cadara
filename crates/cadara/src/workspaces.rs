@@ -486,6 +486,12 @@ impl App {
         Some(result)
     }
 
+    /// Whether an overlay on screen, like Export, lets only Undo and Redo through.
+    pub(crate) fn history_only(&self) -> bool {
+        self.shown_workspace()
+            .is_some_and(|(workspace, show)| workspace.panels(show).history_above)
+    }
+
     /// The workspace of the tab on screen with what the shell lends it to draw, `None` while no tab is open.
     pub(crate) fn shown_workspace(&self) -> Option<(&WorkspaceState, Show<'_>)> {
         self.tab_workspace(self.active_doc?)

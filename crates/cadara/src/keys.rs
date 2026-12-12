@@ -45,13 +45,13 @@ impl App {
         iced::Task::none()
     }
 
-    /// A key no widget captured: the open tool search's, else the workspace's shortcut first, then the shell's own.
+    /// A key no widget captured: the open tool search's, else the workspace's shortcut first while no overlay like Export holds it, then the shell's own.
     pub(crate) fn key(&mut self, key: &Key, modifiers: Modifiers) -> iced::Task<Message> {
         if self.tool_search.is_some() {
             return self.tool_search_key(key, modifiers);
         }
         let renaming = self.tab().is_some_and(|tab| tab.doc_rename.is_some());
-        if self.active_tab == home::ActiveTab::Document && !renaming {
+        if self.active_tab == home::ActiveTab::Document && !renaming && !self.history_only() {
             let message = self
                 .shown_workspace()
                 .and_then(|(workspace, show)| workspace.shortcut(show, key, modifiers));
