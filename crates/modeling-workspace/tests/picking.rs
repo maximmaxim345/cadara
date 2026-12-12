@@ -1230,6 +1230,17 @@ fn a_held_press_on_an_edge_lists_it_with_its_face_and_picks_nothing() {
 }
 
 #[test]
+fn a_held_press_in_measure_opens_the_pick_list_and_measures_nothing() {
+    let state = hold_on_box_edge(modeling_workspace::viewport::state::PickMode::Measure);
+    assert!(state.pick_list.is_some(), "Measure offers the pick list");
+    assert!(
+        state.selected.is_empty(),
+        "the hold measured {:?}",
+        state.selected
+    );
+}
+
+#[test]
 fn hovering_the_body_entry_of_the_pick_list_lights_the_edges_of_every_face() {
     use modeling_workspace::viewport::pick_list::{self, PickCandidate};
     use modeling_workspace::viewport::state::{ModelingViewportState, SharedModel};

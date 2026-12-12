@@ -75,6 +75,7 @@ pub(super) const fn offered(state: &ModelingViewportState) -> bool {
                 | PickMode::Curves
                 | PickMode::Profiles
                 | PickMode::Plane
+                | PickMode::Measure
         )
 }
 
