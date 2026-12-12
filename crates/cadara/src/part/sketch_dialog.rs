@@ -105,10 +105,7 @@ impl PartWorkspace {
             };
             return icara::Dialog::new(&self.rename_draft, body)
                 .hint(hint)
-                .footer(icara::dialog_footer(
-                    ("Cancel", Some(cancel)),
-                    ("Finish", accept),
-                ));
+                .actions(("Cancel", Some(cancel)), ("Finish", accept));
         }
         let warning = offset_error.is_some()
             || step.as_ref().is_some_and(|step| {

@@ -170,16 +170,50 @@ pub fn dialog_footer<'a, Message: Clone + 'a>(
     secondary: (&'a str, Option<Message>),
     primary: (&'a str, Option<Message>),
 ) -> Element<'a, Message> {
-    let corner = RADIUS_XL - PANEL_OUTLINE;
+    footer_bar(secondary, primary, FOOTER_CORNER, FOOTER_CORNER)
+}
+
+/// Radius of a footer's corner that follows a rounded corner of the panel's outline.
+pub(crate) const FOOTER_CORNER: f32 = RADIUS_XL - PANEL_OUTLINE;
+
+/// A [`dialog_footer`] whose bottom corners round by `left` and `right`.
+pub(crate) fn footer_bar<'a, Message: Clone + 'a>(
+    secondary: (&'a str, Option<Message>),
+    primary: (&'a str, Option<Message>),
+    left: f32,
+    right: f32,
+) -> Element<'a, Message> {
     let action = |(label, on_press): (&'a str, Option<Message>), radius: Radius| {
-        button(
+        footer_button(
             text(label)
                 .size(TEXT_BODY)
                 .width(iced::Length::Fill)
                 .height(iced::Length::Fill)
                 .align_x(iced::Alignment::Center)
                 .align_y(iced::Alignment::Center),
+            on_press,
+            radius,
         )
+    };
+    column![
+        rule::horizontal(1).style(heading_rule),
+        iced::widget::row![
+            action(secondary, Radius::new(0).bottom_left(left)),
+            rule::vertical(1).style(heading_rule),
+            action(primary, Radius::new(0).bottom_right(right)),
+        ]
+        .height(crate::density::height(32.0)),
+    ]
+    .into()
+}
+
+/// A footer's button, filled only while hovered or pressed.
+pub(crate) fn footer_button<'a, Message: Clone + 'a>(
+    content: impl Into<Element<'a, Message>>,
+    on_press: Option<Message>,
+    radius: Radius,
+) -> button::Button<'a, Message> {
+    button(content)
         .style(move |_theme, status| {
             let mut style = crate::theme::button_style(status, false, 0.0, 0.0);
             if matches!(status, button::Status::Active | button::Status::Disabled) {
@@ -192,17 +226,6 @@ pub fn dialog_footer<'a, Message: Clone + 'a>(
         .width(iced::Length::Fill)
         .height(iced::Length::Fill)
         .on_press_maybe(on_press)
-    };
-    column![
-        rule::horizontal(1).style(heading_rule),
-        iced::widget::row![
-            action(secondary, Radius::new(0).bottom_left(corner)),
-            rule::vertical(1).style(heading_rule),
-            action(primary, Radius::new(0).bottom_right(corner)),
-        ]
-        .height(crate::density::height(32.0)),
-    ]
-    .into()
 }
 
 /// A [`footed_panel`] footer of one control, such as a lone `Close`, inset like the content.

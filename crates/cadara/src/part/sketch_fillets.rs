@@ -955,13 +955,6 @@ impl PartWorkspace {
                 .on_clear(message(FilletMessage::Clear)),
         );
         let body = body.push(self.fillet_numbers(cx, edit));
-        let footer = icara::dialog_footer(
-            ("Cancel", Some(message(FilletMessage::Cancel))),
-            (
-                "Accept",
-                blocker.is_none().then_some(message(FilletMessage::Accept)),
-            ),
-        );
         let body = column![
             iced::widget::container(icara::prompt_line(prompt, self.prompt_blink.is_some()))
                 .padding(iced::Padding::default().bottom(8)),
@@ -991,7 +984,13 @@ impl PartWorkspace {
         Some(
             icara::Dialog::new(fillet_name(&named, edit.id, edit.dialog.shape), body)
                 .hint(hints)
-                .footer(footer),
+                .actions(
+                    ("Cancel", Some(message(FilletMessage::Cancel))),
+                    (
+                        "Accept",
+                        blocker.is_none().then_some(message(FilletMessage::Accept)),
+                    ),
+                ),
         )
     }
 

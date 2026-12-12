@@ -2,7 +2,7 @@
 
 use crate::floating::{bottom_sheet_style, drawer_style};
 use crate::icon::{inline_icon, Icon};
-use crate::panel::{footed_panel, hairline, heading};
+use crate::panel::{footed_panel, footer_bar, hairline, heading, FOOTER_CORNER};
 use crate::theme::{
     panel_translucent_style, DANGER, DIMMED_INK, OUTLINE, TEXT_BODY, TEXT_SMALL, WARNING_INK,
 };
@@ -50,7 +50,7 @@ pub struct Dialog<'a, Message> {
     /// The status block and the inputs.
     pub body: Element<'a, Message>,
     /// Cancel and Accept, which stay in view in a sheet.
-    pub footer: Option<Element<'a, Message>>,
+    footer: Option<Footer<'a, Message>>,
     /// A line above the footer, such as why Accept is off, which stays in view in a sheet.
     pub hint: Option<Element<'a, Message>>,
     /// The dialog can show as a chip, with its body, hint and discard button in a popover.
@@ -86,7 +86,18 @@ impl<'a, Message: 'a> Dialog<'a, Message> {
 
     #[must_use]
     pub fn footer(mut self, footer: impl Into<Element<'a, Message>>) -> Self {
-        self.footer = Some(footer.into());
+        self.footer = Some(Footer::Custom(footer.into()));
+        self
+    }
+
+    /// A [`crate::dialog_footer`] of `secondary` and `primary` as the footer, shaped to the corners of where the dialog shows.
+    #[must_use]
+    pub fn actions(
+        mut self,
+        secondary: (&'a str, Option<Message>),
+        primary: (&'a str, Option<Message>),
+    ) -> Self {
+        self.footer = Some(Footer::Actions(secondary, primary));
         self
     }
 
@@ -101,7 +112,15 @@ impl<'a, Message: 'a> Dialog<'a, Message> {
         Dialog {
             title: self.title,
             body: self.body.map(f.clone()),
-            footer: self.footer.map(|footer| footer.map(f.clone())),
+            footer: self.footer.map(|footer| match footer {
+                Footer::Actions((secondary, on_secondary), (primary, on_primary)) => {
+                    Footer::Actions(
+                        (secondary, on_secondary.map(f.clone())),
+                        (primary, on_primary.map(f.clone())),
+                    )
+                }
+                Footer::Custom(footer) => Footer::Custom(footer.map(f.clone())),
+            }),
             hint: self.hint.map(|hint| hint.map(f.clone())),
             chip: self.chip.map(|chip| DialogChip {
                 icon: chip.icon,
@@ -177,7 +196,10 @@ impl<'a, Message: 'a> Dialog<'a, Message> {
     }
 
     /// The dialog as a floating panel `width` wide.
-    pub fn floating(self, width: f32) -> Element<'a, Message> {
+    pub fn floating(self, width: f32) -> Element<'a, Message>
+    where
+        Message: Clone,
+    {
         let hint = self
             .hint
             .map(|hint| container(hint).padding(iced::Padding::ZERO.top(8)));
@@ -188,7 +210,10 @@ impl<'a, Message: 'a> Dialog<'a, Message> {
             ],
             None => column![self.body].push(hint),
         };
-        footed_panel(self.title, column, column![].push(self.footer))
+        let footer = self
+            .footer
+            .map(|footer| footer.render(FOOTER_CORNER, FOOTER_CORNER));
+        footed_panel(self.title, column, column![].push(footer))
             .style(panel_translucent_style)
             .width(width)
             .into()
@@ -229,7 +254,7 @@ impl<'a, Message: 'a> Dialog<'a, Message> {
             return container(
                 column![crate::drag_bar::drag_bar(on_drag, on_release), head]
                     .push(self.hint.map(sheet_hint))
-                    .push(self.footer)
+                    .push(self.footer.map(|f| f.render(FOOTER_CORNER, FOOTER_CORNER)))
                     .spacing(4),
             )
             .style(bottom_sheet_style)
@@ -250,7 +275,7 @@ impl<'a, Message: 'a> Dialog<'a, Message> {
                 inputs,
             ]
             .push(self.hint.map(sheet_hint))
-            .push(self.footer),
+            .push(self.footer.map(|f| f.render(FOOTER_CORNER, FOOTER_CORNER))),
         )
         .style(bottom_sheet_style)
         .width(Length::Fill)
@@ -263,7 +288,10 @@ impl<'a, Message: 'a> Dialog<'a, Message> {
         self,
         height: f32,
         pinned: Option<Element<'a, Message>>,
-    ) -> Element<'a, Message> {
+    ) -> Element<'a, Message>
+    where
+        Message: Clone,
+    {
         container(
             column![
                 container(heading(self.title)).padding([10, 12]),
@@ -282,7 +310,7 @@ impl<'a, Message: 'a> Dialog<'a, Message> {
                 .height(height),
             )
             .push(self.hint.map(sheet_hint))
-            .push(self.footer),
+            .push(self.footer.map(|f| f.render(FOOTER_CORNER, FOOTER_CORNER))),
         )
         .style(bottom_sheet_style)
         .width(Length::Fill)
@@ -311,7 +339,7 @@ impl<'a, Message: 'a> Dialog<'a, Message> {
             return container(
                 column![head]
                     .push(self.hint.map(sheet_hint))
-                    .push(self.footer),
+                    .push(self.footer.map(|f| f.render(FOOTER_CORNER, FOOTER_CORNER))),
             )
             .style(drawer_style)
             .width(width)
@@ -325,12 +353,28 @@ impl<'a, Message: 'a> Dialog<'a, Message> {
                     .height(Length::Fill),
             ]
             .push(self.hint.map(sheet_hint))
-            .push(self.footer),
+            .push(self.footer.map(|f| f.render(FOOTER_CORNER, FOOTER_CORNER))),
         )
         .style(drawer_style)
         .width(width)
         .height(Length::Fill)
         .into()
+    }
+}
+
+/// What a dialog shows across its bottom.
+enum Footer<'a, Message> {
+    Actions((&'a str, Option<Message>), (&'a str, Option<Message>)),
+    Custom(Element<'a, Message>),
+}
+
+impl<'a, Message: Clone + 'a> Footer<'a, Message> {
+    /// The footer with its bottom corners rounded by `left` and `right`.
+    fn render(self, left: f32, right: f32) -> Element<'a, Message> {
+        match self {
+            Self::Actions(secondary, primary) => footer_bar(secondary, primary, left, right),
+            Self::Custom(footer) => footer,
+        }
     }
 }
 
