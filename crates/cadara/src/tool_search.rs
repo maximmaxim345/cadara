@@ -1,0 +1,255 @@
+//! The search field S opens over the view, running a tool of the gallery found by its name.
+
+use crate::layout::{Page, FLOAT_MARGIN};
+use crate::{home, App, Message};
+use iced::advanced::widget::operation::{Focusable, Operation, Outcome};
+use iced::keyboard::{key::Named, Key, Modifiers};
+use std::path::PathBuf;
+
+/// Id of the tool search's text field.
+const FIELD_ID: &str = "tool-search";
+/// Width of the tool search and its rows.
+const WIDTH: f32 = 360.0;
+/// Rows shown at most.
+const MOST_ROWS: usize = 8;
+
+/// The open tool search.
+#[derive(Debug)]
+pub struct ToolSearch {
+    /// The project and data of the tab it searches.
+    on: (PathBuf, project::DataId),
+    text: String,
+    /// Highlighted row.
+    highlight: usize,
+}
+
+/// Interactions with the tool search.
+#[derive(Debug, Clone)]
+pub enum ToolSearchMessage {
+    Open,
+    Input(String),
+    Move(isize),
+    /// Runs the tool of this row, else of the highlighted one.
+    Run(Option<usize>),
+    /// Gives the field the focus back after a press beside it in the search.
+    Focus,
+    Close,
+}
+
+/// Finds whether any text field has the focus.
+struct AnyFocused(bool);
+
+impl Operation<bool> for AnyFocused {
+    fn focusable(
+        &mut self,
+        _id: Option<&iced::widget::Id>,
+        _bounds: iced::Rectangle,
+        state: &mut dyn Focusable,
+    ) {
+        self.0 |= state.is_focused();
+    }
+
+    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation<bool>)) {
+        operate(self);
+    }
+
+    fn finish(&self) -> Outcome<bool> {
+        Outcome::Some(self.0)
+    }
+}
+
+impl App {
+    /// The tools the search lists for its text.
+    fn found_tools(&self, text: &str) -> Vec<icara::FoundTool<Message>> {
+        let mut found = icara::find_tools(&self.toolbar_groups(true), text);
+        found.truncate(MOST_ROWS);
+        found
+    }
+
+    pub(crate) fn update_tool_search(&mut self, message: ToolSearchMessage) -> iced::Task<Message> {
+        match message {
+            ToolSearchMessage::Open => {
+                let renaming = self.tab().is_some_and(|tab| tab.doc_rename.is_some());
+                let Some(on) = self.searched_tab().filter(|_| !renaming) else {
+                    return iced::Task::none();
+                };
+                self.gallery = None;
+                if let Some(tab) = self.tab_mut() {
+                    tab.menu = None;
+                }
+                self.tool_search = Some(ToolSearch {
+                    on,
+                    text: String::new(),
+                    highlight: 0,
+                });
+                // The number a digit typed just before starts editing takes the focus only now.
+                return iced::advanced::widget::operate(AnyFocused(false)).then(|typing| {
+                    if typing {
+                        iced::Task::done(Message::ToolSearch(ToolSearchMessage::Close))
+                    } else {
+                        icara::system_keyboard::focus(FIELD_ID)
+                    }
+                });
+            }
+            ToolSearchMessage::Input(text) => {
+                let highlight = self
+                    .found_tools(&text)
+                    .iter()
+                    .position(|tool| tool.on_press.is_some())
+                    .unwrap_or(0);
+                if let Some(search) = &mut self.tool_search {
+                    search.text = text;
+                    search.highlight = highlight;
+                }
+            }
+            ToolSearchMessage::Move(step) => {
+                let count = self
+                    .tool_search
+                    .as_ref()
+                    .map_or(0, |search| self.found_tools(&search.text).len());
+                if let (Some(search), Some(last)) = (&mut self.tool_search, count.checked_sub(1)) {
+                    search.highlight = search.highlight.saturating_add_signed(step).min(last);
+                }
+            }
+            ToolSearchMessage::Run(row) => {
+                let Some(search) = &self.tool_search else {
+                    return iced::Task::none();
+                };
+                let message = self
+                    .found_tools(&search.text)
+                    .into_iter()
+                    .nth(row.unwrap_or(search.highlight))
+                    .and_then(|tool| tool.on_press);
+                if let Some(message) = message {
+                    self.tool_search = None;
+                    return self.handle(message);
+                }
+            }
+            ToolSearchMessage::Focus if self.tool_search.is_some() => {
+                return icara::system_keyboard::focus(FIELD_ID);
+            }
+            ToolSearchMessage::Focus => {}
+            ToolSearchMessage::Close => self.tool_search = None,
+        }
+        iced::Task::none()
+    }
+
+    /// The project and data of the document tab on screen, which the search belongs to.
+    fn searched_tab(&self) -> Option<(PathBuf, project::DataId)> {
+        if self.active_tab != home::ActiveTab::Document {
+            return None;
+        }
+        self.tab().map(|tab| (tab.path.clone(), tab.data))
+    }
+
+    /// Closes the search once its tab is no longer on screen.
+    pub(crate) fn drop_stale_tool_search(&mut self) {
+        if self
+            .tool_search
+            .as_ref()
+            .is_some_and(|search| Some(&search.on) != self.searched_tab().as_ref())
+        {
+            self.tool_search = None;
+        }
+    }
+
+    /// A key no widget captured while the search is open: Up and Down move the highlight, Enter
+    /// runs it, a letter typed before the field has the focus goes into it, and the rest do
+    /// nothing, so no key acts on the document behind the search.
+    pub(crate) fn tool_search_key(
+        &mut self,
+        key: &Key,
+        modifiers: Modifiers,
+    ) -> iced::Task<Message> {
+        let message = match key.as_ref() {
+            Key::Named(Named::ArrowUp) => ToolSearchMessage::Move(-1),
+            Key::Named(Named::ArrowDown) => ToolSearchMessage::Move(1),
+            Key::Named(Named::Enter) => ToolSearchMessage::Run(None),
+            Key::Character(typed) if !crate::keys::primary_held(modifiers) => {
+                let Some(search) = &self.tool_search else {
+                    return iced::Task::none();
+                };
+                let text = format!("{}{typed}", search.text);
+                return iced::Task::batch([
+                    self.update_tool_search(ToolSearchMessage::Input(text)),
+                    icara::system_keyboard::focus(FIELD_ID),
+                ]);
+            }
+            _ => return iced::Task::none(),
+        };
+        self.update_tool_search(message)
+    }
+
+    /// Logs the open tool search's text and rows, `>` before the highlighted one.
+    #[cfg(debug_driver)]
+    pub(crate) fn debug_dump_tool_search(&self) {
+        let Some(search) = &self.tool_search else {
+            return;
+        };
+        log::error!("debug dump tool search: {:?}", search.text);
+        for (row, tool) in self.found_tools(&search.text).into_iter().enumerate() {
+            let mark = if row == search.highlight { ">" } else { " " };
+            let greyed = if tool.on_press.is_none() {
+                format!(" greyed: {}", tool.reason.unwrap_or_default())
+            } else {
+                String::new()
+            };
+            log::error!("debug dump tool search row: {mark} {}{greyed}", tool.label);
+        }
+    }
+
+    /// The open tool search at the top of the view, one panel with its rows under the field.
+    pub(crate) fn tool_search_layer(&self, page: Page) -> Option<iced::Element<'_, Message>> {
+        use iced::widget::{column, container};
+        let search = self.tool_search.as_ref()?;
+        let send = |message| Message::ToolSearch(message);
+        let field = icara::search_field("Find a tool", &search.text)
+            .id(FIELD_ID)
+            .on_input(move |text| send(ToolSearchMessage::Input(text)))
+            .on_submit(send(ToolSearchMessage::Run(None)));
+        let rows = (!search.text.trim().is_empty()).then(|| {
+            let results = self
+                .found_tools(&search.text)
+                .into_iter()
+                .enumerate()
+                .map(|(row, tool)| icara::SearchResult {
+                    preview: if tool.on_press.is_some() {
+                        icara::inline_icon(tool.icon, icara::theme::TOOL_ICON)
+                    } else {
+                        icara::icon(
+                            tool.icon,
+                            icara::theme::TOOL_ICON,
+                            icara::theme::DISABLED_INK,
+                        )
+                    },
+                    name: tool.label,
+                    kept: false,
+                    location: tool.reason.unwrap_or(tool.group),
+                    highlighted: row == search.highlight,
+                    on_press: tool
+                        .on_press
+                        .map(|_| send(ToolSearchMessage::Run(Some(row)))),
+                })
+                .collect();
+            icara::results_list(vec![("", results)], "No tool named like this")
+        });
+        let width = WIDTH.min(2.0f32.mul_add(-FLOAT_MARGIN, page.window.width));
+        let panel = container(column![field].push(rows).spacing(6))
+            .style(icara::theme::panel_style)
+            .padding(6)
+            .width(width);
+        Some(
+            container(icara::shield(icara::commit_outside(
+                iced::widget::mouse_area(panel).on_press(send(ToolSearchMessage::Focus)),
+                send(ToolSearchMessage::Close),
+                send(ToolSearchMessage::Close),
+            )))
+            .center_x(iced::Length::Fill)
+            .padding(iced::Padding {
+                top: page.top() + FLOAT_MARGIN,
+                ..iced::Padding::ZERO
+            })
+            .into(),
+        )
+    }
+}

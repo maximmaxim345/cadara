@@ -142,8 +142,9 @@ impl App {
         } else {
             FLOAT_MARGIN
         };
-        let above: [Option<iced::Element<'_, Message>>; 4] = [
+        let above: [Option<iced::Element<'_, Message>>; 5] = [
             self.gallery_layer(page, notice_bottom, candidates),
+            self.tool_search_layer(page),
             menu,
             self.switcher_list(switcher_left, FLOAT_MARGIN + FLOATING_HEIGHT + 8.0),
             self.close_tab_dialog(),

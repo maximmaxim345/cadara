@@ -1,6 +1,7 @@
 //! Keyboard shortcuts of the shell and how Escape backs out.
 
 use crate::project_io::FileMessage;
+use crate::tool_search::ToolSearchMessage;
 use crate::workspaces::WorkspaceState;
 use crate::{home, App, Message};
 use iced::keyboard::{Key, Modifiers};
@@ -44,8 +45,11 @@ impl App {
         iced::Task::none()
     }
 
-    /// A key no widget captured: the workspace's shortcut first, then the shell's own.
+    /// A key no widget captured: the open tool search's, else the workspace's shortcut first, then the shell's own.
     pub(crate) fn key(&mut self, key: &Key, modifiers: Modifiers) -> iced::Task<Message> {
+        if self.tool_search.is_some() {
+            return self.tool_search_key(key, modifiers);
+        }
         let renaming = self.tab().is_some_and(|tab| tab.doc_rename.is_some());
         if self.active_tab == home::ActiveTab::Document && !renaming {
             let message = self
@@ -112,6 +116,11 @@ fn shortcut(key: &Key, modifiers: Modifiers) -> Option<Message> {
         Key::Character("z") if primary => Some(Message::Undo),
         Key::Character("y") if primary => Some(Message::Redo),
         Key::Character("s") if primary => Some(Message::File(FileMessage::FlushProject)),
+        Key::Character(c)
+            if c.eq_ignore_ascii_case("s") && !modifiers.alt() && !modifiers.shift() =>
+        {
+            Some(Message::ToolSearch(ToolSearchMessage::Open))
+        }
         Key::Named(Named::Escape) => Some(Message::Escape),
         _ => None,
     }

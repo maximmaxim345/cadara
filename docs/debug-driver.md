@@ -36,7 +36,8 @@ those lines drawn):
   tree, so real buttons, pills, text inputs, and context menus are clickable
   (use these to test UI controls end to end).
 - `key NAME [cmd|ctrl|shift]...`: key press (`Escape`, `Delete`,
-  `Backspace`, `Enter`, or a character, e.g. `key f`) replayed into the
+  `Backspace`, `Enter`, `Tab`, `ArrowUp`, `ArrowDown`, or a character,
+  e.g. `key f`) replayed into the
   whole widget tree, then to the app's shortcuts when no widget captured it.
 - `hold [cmd|ctrl|shift]...`: holds these modifiers for the viewport and
   the widget tree until the next `hold` (`hold` alone lets go), so a
@@ -182,7 +183,15 @@ sends `msg toolbutton:<tool>` and takes `uitouch` taps (two taps in one
 command file lock a tool) and finger drags, and `Finish` in its bottom row
 sends `msg finish`. `msg gallery` opens the tool gallery as `All tools`
 in the toolbar does or closes it, `msg gallery:more` opens it as the suggestion bar's
-`More` does and `msg gallery:close` closes it. `msg searchbutton` presses
+`More` does and `msg gallery:close` closes it. `msg toolsearch` opens the tool search
+like a plain S on a document tab, `msg toolsearch:type:TEXT` sets its
+text (`_` types a space), `msg toolsearch:run` runs its highlighted tool like Enter and
+`msg toolsearch:close` closes it. `key s`, letters, `key ArrowDown`,
+`key Enter` and `key Escape` drive it like a keyboard. `dump` logs its
+text (`debug dump tool search: "fil"`) and each row, `>` before the
+highlighted one and `greyed:` with the reason of a tool that can't run
+(`debug dump tool search row: > Fillet greyed: Make a body first`).
+`msg searchbutton` presses
 the search button of the Projects page on Phone. The document switcher at
 the bottom left takes `uitouch` taps and swipes like any widget.
 `msg safearea:L,T,R,B` keeps the pages clear of these edges in logical
