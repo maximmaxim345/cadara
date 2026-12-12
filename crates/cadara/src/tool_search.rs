@@ -198,41 +198,57 @@ impl App {
         }
     }
 
+    fn tool_search_field(text: &str) -> iced::Element<'_, Message> {
+        let send = |message| Message::ToolSearch(message);
+        icara::search_field("Find a tool", text)
+            .id(FIELD_ID)
+            .on_input(move |text| send(ToolSearchMessage::Input(text)))
+            .on_submit(send(ToolSearchMessage::Run(None)))
+            .into()
+    }
+
+    /// The rows `search` finds, `None` while its field is empty.
+    fn tool_search_rows(&self, search: &ToolSearch) -> Option<iced::Element<'_, Message>> {
+        let send = |message| Message::ToolSearch(message);
+        if search.text.trim().is_empty() {
+            return None;
+        }
+        let results = self
+            .found_tools(&search.text)
+            .into_iter()
+            .enumerate()
+            .map(|(row, tool)| icara::SearchResult {
+                preview: if tool.on_press.is_some() {
+                    icara::inline_icon(tool.icon, icara::theme::TOOL_ICON)
+                } else {
+                    icara::icon(
+                        tool.icon,
+                        icara::theme::TOOL_ICON,
+                        icara::theme::DISABLED_INK,
+                    )
+                },
+                name: tool.label,
+                kept: false,
+                location: tool.reason.unwrap_or(tool.group),
+                highlighted: row == search.highlight,
+                on_press: tool
+                    .on_press
+                    .map(|_| send(ToolSearchMessage::Run(Some(row)))),
+            })
+            .collect();
+        Some(icara::results_list(
+            vec![("", results)],
+            "No tool named like this",
+        ))
+    }
+
     /// The open tool search at the top of the view, one panel with its rows under the field.
     pub(crate) fn tool_search_layer(&self, page: Page) -> Option<iced::Element<'_, Message>> {
         use iced::widget::{column, container};
         let search = self.tool_search.as_ref()?;
         let send = |message| Message::ToolSearch(message);
-        let field = icara::search_field("Find a tool", &search.text)
-            .id(FIELD_ID)
-            .on_input(move |text| send(ToolSearchMessage::Input(text)))
-            .on_submit(send(ToolSearchMessage::Run(None)));
-        let rows = (!search.text.trim().is_empty()).then(|| {
-            let results = self
-                .found_tools(&search.text)
-                .into_iter()
-                .enumerate()
-                .map(|(row, tool)| icara::SearchResult {
-                    preview: if tool.on_press.is_some() {
-                        icara::inline_icon(tool.icon, icara::theme::TOOL_ICON)
-                    } else {
-                        icara::icon(
-                            tool.icon,
-                            icara::theme::TOOL_ICON,
-                            icara::theme::DISABLED_INK,
-                        )
-                    },
-                    name: tool.label,
-                    kept: false,
-                    location: tool.reason.unwrap_or(tool.group),
-                    highlighted: row == search.highlight,
-                    on_press: tool
-                        .on_press
-                        .map(|_| send(ToolSearchMessage::Run(Some(row)))),
-                })
-                .collect();
-            icara::results_list(vec![("", results)], "No tool named like this")
-        });
+        let field = Self::tool_search_field(&search.text);
+        let rows = self.tool_search_rows(search);
         let width = WIDTH.min(2.0f32.mul_add(-FLOAT_MARGIN, page.window.width));
         let panel = container(column![field].push(rows).spacing(6))
             .style(icara::theme::panel_style)
