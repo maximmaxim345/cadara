@@ -284,6 +284,10 @@ The complete list found, since it is the part most likely to matter:
   which includes every sketch edit (`SketchOverlayNode`, `region_meshes`,
   `crates/modeling-workspace/src/viewport/sketch_overlay.rs`, using
   `compute_regions` in `crates/modeling-module/src/operation/sketch.rs`).
+  A sketch whose curves cross at more than `REGION_CROSSING_LIMIT` points
+  (`too_busy_for_regions` in `crates/modeling-module/src/profile.rs`)
+  builds none here, nor in the profiles of region picks and the suggestion
+  bar.
 - The conflict search of the active sketch (`SketchDefinitionNode`, bounded
   by `WORK_BUDGET` in `crates/sketch-solver/src/conflicts.rs`).
 - A drag solve on every pointer move of a point or curve drag

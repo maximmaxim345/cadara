@@ -877,7 +877,10 @@ fn one_side(sketch: &Sketch, a: [f64; 2], b: [f64; 2]) -> bool {
 
 /// The filled regions of `sketch`, for an extrude of all of it that keeps its holes.
 fn closed_regions(id: Uuid, sketch: &Sketch) -> Vec<RegionRef> {
-    modeling_module::profile::build_profile(id, sketch)
+    let Some(profile) = modeling_module::profile::shown_profile(id, sketch) else {
+        return Vec::new();
+    };
+    profile
         .drawn_filled_regions(sketch)
         .into_iter()
         .map(|region| RegionRef {
@@ -954,9 +957,8 @@ fn sketch_candidates(
             _ => "Over defined".into(),
         };
         let closed = !used
-            && !modeling_module::profile::build_profile(Uuid::nil(), sketch)
-                .regions
-                .is_empty();
+            && modeling_module::profile::shown_profile(Uuid::nil(), sketch)
+                .is_some_and(|profile| !profile.regions.is_empty());
         let free = !shown
             && solved.status == SolveStatus::Converged
             && matches!(solved.state, Some(ConstraintState::UnderConstrained { .. }));

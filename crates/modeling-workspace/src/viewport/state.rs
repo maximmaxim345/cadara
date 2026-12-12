@@ -393,6 +393,8 @@ pub struct ModelingViewportState {
     pub pattern_handle_hover: Option<super::value_handle::HandleTarget>,
     /// Whether the active sketch's regions built too slowly for a count drag to raise the count further.
     pub regions_slow: bool,
+    /// Sketches whose curves cross too often to show their regions.
+    pub regions_hidden: Vec<Uuid>,
     /// The tool whose handle the selection shows, set by the application from the tool fits.
     pub handle_offer: Option<super::value_handle::SelectionTool>,
     /// The face or edge picked last, where the selection's handle sits.

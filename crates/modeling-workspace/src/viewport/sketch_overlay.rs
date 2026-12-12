@@ -7,6 +7,7 @@ use modeling_module::operation::sketch_solve::{
     sketch_definition, sketch_freedom, SketchDefinition,
 };
 use modeling_module::persistent_data::BuiltModel;
+use modeling_module::profile::too_busy_for_regions;
 use modeling_module::topo::name::CurveFragmentKey;
 use std::sync::{Arc, OnceLock};
 use uuid::Uuid;
@@ -74,6 +75,8 @@ pub struct SketchDrawData {
     pub idle_lone: Vec<(Uuid, Uuid)>,
     /// Corner quads of visible datum planes.
     pub datum_planes: Vec<[glam::Vec3; 4]>,
+    /// Sketches whose curves cross too often to show their regions.
+    pub regions_hidden: Vec<Uuid>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -83,8 +86,8 @@ pub struct ActiveSketchDraw {
     pub frame: ResolvedFrame,
     /// Cloned sketch data for render-time tessellation.
     pub sketch: Sketch,
-    /// Shaded triangles per enclosed region.
-    pub region_meshes: Vec<RegionMesh>,
+    /// Shaded triangles per enclosed region, `None` while its curves cross too often to show them.
+    pub region_meshes: Option<Vec<RegionMesh>>,
     /// How long the regions took to build, which a count drag reads to stay responsive.
     pub region_time: web_time::Duration,
     /// Which curves the constraints hold, for their colors.
@@ -133,6 +136,7 @@ fn run(
     let mut idle_regions: Vec<(Uuid, RegionMesh)> = Vec::new();
     let mut idle_points: Vec<(Uuid, Uuid, glam::Vec3)> = Vec::new();
     let mut idle_lone: Vec<(Uuid, Uuid)> = Vec::new();
+    let mut regions_hidden: Vec<Uuid> = Vec::new();
     for step in persistent.steps() {
         let drafted = session.draft.as_ref().is_some_and(|d| d.step.id == step.id);
         if Some(step.id) == active_id || drafted || hidden.contains(&step.id) {
@@ -145,11 +149,10 @@ fn run(
         let Some(frame) = model.0.sketch_frames.iter().find(|(id, _)| *id == step.id) else {
             continue;
         };
-        idle_regions.extend(
-            region_meshes(step.id, sk, &frame.1)
-                .into_iter()
-                .map(|mesh| (step.id, mesh)),
-        );
+        match region_meshes(step.id, sk, &frame.1) {
+            Some(meshes) => idle_regions.extend(meshes.into_iter().map(|mesh| (step.id, mesh))),
+            None => regions_hidden.push(step.id),
+        }
         for (point_id, point) in &sk.points {
             idle_points.push((step.id, *point_id, lifted(&frame.1, point.pos)));
         }
@@ -181,6 +184,7 @@ fn run(
         idle_points,
         idle_lone,
         datum_planes: datum_for_idle,
+        regions_hidden,
     };
 
     let Some(step_id) = active_id else {
@@ -203,10 +207,15 @@ fn run(
     else {
         return idle(idle_curves);
     };
+    let active = ActiveSketchDraw::new(step, frame, sketch, &model.0, definition);
     SketchDrawData {
-        sketch: Some(ActiveSketchDraw::new(
-            step, frame, sketch, &model.0, definition,
-        )),
+        regions_hidden: active
+            .region_meshes
+            .is_none()
+            .then_some(step_id)
+            .into_iter()
+            .collect(),
+        sketch: Some(active),
         idle_curves,
         idle_curve_ids: Vec::new(),
         idle_construction,
@@ -293,17 +302,20 @@ pub(super) fn resolved_sketch(
         .map_or_else(|| stored.clone(), |(_, walked)| walked.clone())
 }
 
-/// Shaded triangles of every enclosed region, none for a broken sketch.
-fn region_meshes(step_id: Uuid, sketch: &Sketch, frame: &ResolvedFrame) -> Vec<RegionMesh> {
+/// Shaded triangles of every enclosed region, none for a broken sketch, `None` for one [`too_busy_for_regions`].
+fn region_meshes(step_id: Uuid, sketch: &Sketch, frame: &ResolvedFrame) -> Option<Vec<RegionMesh>> {
+    if too_busy_for_regions(sketch) {
+        return None;
+    }
     let regions = compute_regions(step_id, sketch, frame).unwrap_or_default();
     let mut compound = occara::shape::Compound::builder();
     for region in &regions {
         compound.add(&occara::shape::Shape::from_face(&region.face));
     }
     let Ok(mapped) = compound.build().mesh_mapped(0.05) else {
-        return Vec::new();
+        return Some(Vec::new());
     };
-    regions
+    let meshes = regions
         .into_iter()
         .zip(mapped.face_spans())
         .map(|(region, span)| {
@@ -320,5 +332,6 @@ fn region_meshes(step_id: Uuid, sketch: &Sketch, frame: &ResolvedFrame) -> Vec<R
                 boundary: region.key.boundary,
             }
         })
-        .collect()
+        .collect();
+    Some(meshes)
 }

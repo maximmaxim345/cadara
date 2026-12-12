@@ -1487,14 +1487,21 @@ fn read_face_plane(
     })
 }
 
-/// A reference to the first region of a sketch, to show a loft section.
+/// A reference to the first region of a sketch, to show a loft section, without a boundary while the sketch shows no regions.
 fn first_region(steps: &[Step], sketch_id: Uuid) -> Option<RegionRef> {
-    let profile = modeling_module::profile::build_profile(sketch_id, sketch_of(steps, sketch_id)?);
-    let region = profile.regions.first()?;
+    let sketch = sketch_of(steps, sketch_id)?;
+    let key = match modeling_module::profile::shown_profile(sketch_id, sketch) {
+        Some(profile) => profile.regions.first()?.key.clone(),
+        None => RegionKey {
+            sketch: sketch_id,
+            boundary: Vec::new(),
+            ordinal: 0,
+        },
+    };
     Some(RegionRef {
-        key: region.key.clone(),
+        boundary: key.boundary.clone(),
+        key,
         probe: modeling_module::operation::sketch::Point2D::new(0.0, 0.0),
-        boundary: region.key.boundary.clone(),
         pattern: None,
         accepted: Vec::new(),
     })
@@ -1591,10 +1598,12 @@ fn seed_regions(
         .iter()
         .find(|(id, _, _)| *id == sketch_id)
         .map(|(_, _, walked)| walked);
-    let Some(sketch) = walked.or_else(|| sketch_of(steps, sketch_id)) else {
+    let Some(profile) = walked
+        .or_else(|| sketch_of(steps, sketch_id))
+        .and_then(|sketch| modeling_module::profile::shown_profile(sketch_id, sketch))
+    else {
         return list.iter().map(|r| (sketch_id, r.clone())).collect();
     };
-    let profile = modeling_module::profile::build_profile(sketch_id, sketch);
     let mut seeded: Vec<(Uuid, RegionRef)> = Vec::new();
     for r in list {
         let covered = profile.covered_by(r);
@@ -2120,9 +2129,8 @@ impl PartWorkspace {
                 }
                 s.picked_regions.retain(|(id, region)| {
                     sketch(*id).is_some_and(|sketch| {
-                        !modeling_module::profile::build_profile(*id, sketch)
-                            .covered_by(region)
-                            .is_empty()
+                        modeling_module::profile::shown_profile(*id, sketch)
+                            .is_none_or(|profile| !profile.covered_by(region).is_empty())
                     })
                 });
                 s.picked_curves.retain(|(id, curve)| {

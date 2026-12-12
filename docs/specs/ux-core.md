@@ -522,7 +522,7 @@ constraints) have their own checks.
 | Sketch curves or points (outside sketch mode) | Hole, Edit sketch (when all are in one sketch) |
 | A Datum row | Sketch on it, then as a step row |
 | A step row | Edit, Hide or Show (rows with an eye, greyed while suppressed), Suppress or Unsuppress, Roll back to here (Roll to end on the row rolled back to, greyed on the last row at the end), Delete, then for a step with an error its repair (`Pick again` for the named input) |
-| Sketch mode, nothing selected | Finish and extrude (a closed profile no step uses), Finish |
+| Sketch mode, nothing selected | Finish and extrude (a closed profile no step uses, regions shown), Finish |
 | One sketch line | Dimension, Horizontal, Vertical, Construction, Delete |
 | One circle or arc | Dimension, Construction, Delete |
 | One sketch point | Coincident with the origin, Dimension, Delete |
