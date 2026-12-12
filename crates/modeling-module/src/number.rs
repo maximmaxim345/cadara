@@ -8,6 +8,7 @@ use crate::operation::{
     move_body::MoveBody,
     pattern::Pattern,
     revolve::{Revolve, RevolveExtent},
+    sweep::SweepOrientation,
     ModelingOperation,
 };
 use serde::{Deserialize, Serialize};
@@ -49,6 +50,10 @@ pub enum Number {
     FromEdge2,
     /// A two sided revolve's turn against its Angle.
     SecondAngle,
+    /// A sweep's taper angle.
+    Taper,
+    /// A sweep's twist angle.
+    Twist,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -91,6 +96,8 @@ impl Number {
             Self::FromEdge1 => "From edge 1",
             Self::FromEdge2 => "From edge 2",
             Self::SecondAngle => "Second angle",
+            Self::Taper => "Taper angle",
+            Self::Twist => "Twist angle",
         }
     }
 
@@ -115,7 +122,9 @@ impl Number {
             | Self::RotateZ
             | Self::Rotation
             | Self::CountersinkAngle
-            | Self::TipAngle => Unit::Degree,
+            | Self::TipAngle
+            | Self::Taper
+            | Self::Twist => Unit::Degree,
             Self::Count => Unit::Count,
             Self::Opacity => Unit::Percent,
             Self::Spacing
@@ -155,6 +164,11 @@ impl Number {
                 ..
             }) => &[Self::Angle, Self::SecondAngle],
             ModelingOperation::Revolve(_) => &[Self::Angle],
+            ModelingOperation::Sweep(s) => match (&s.guide, s.orientation) {
+                (Some(_), _) => &[],
+                (None, SweepOrientation::Perpendicular) => &[Self::Taper, Self::Twist],
+                (None, SweepOrientation::Parallel) => &[Self::Taper],
+            },
             ModelingOperation::Datum(_) => &[Self::Offset],
             ModelingOperation::Pattern(Pattern::Linear { .. }) => &[Self::Count, Self::Spacing],
             ModelingOperation::Pattern(Pattern::Circular { .. }) => &[Self::Count, Self::Angle],
@@ -193,6 +207,8 @@ impl Number {
                     ..
                 }),
             ) => Some(second_angle.to_degrees()),
+            (Self::Taper, ModelingOperation::Sweep(s)) => Some(s.taper.to_degrees()),
+            (Self::Twist, ModelingOperation::Sweep(s)) => Some(s.twist.to_degrees()),
             (Self::Offset, ModelingOperation::Datum(d)) => Some(d.offset),
             (
                 Self::Count,
@@ -246,6 +262,8 @@ impl Number {
                     ..
                 }),
             ) => *second_angle = value.to_radians(),
+            (Self::Taper, ModelingOperation::Sweep(s)) => s.taper = value.to_radians(),
+            (Self::Twist, ModelingOperation::Sweep(s)) => s.twist = value.to_radians(),
             (Self::Offset, ModelingOperation::Datum(d)) => d.offset = value,
             // Parsing only accepts whole counts from 2 up.
             #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
@@ -491,6 +509,8 @@ impl Number {
             Self::Opacity => (0.0..=100.0).contains(&value),
             Self::Angle => value.abs() > 1e-12 && value.abs() <= 360.0,
             Self::SecondAngle => value.abs() <= 360.0,
+            Self::Taper => value.abs() < 89.0 + 1e-9,
+            Self::Twist => value.abs() <= 36000.0,
             Self::Offset
             | Self::X
             | Self::Y
@@ -542,10 +562,12 @@ impl Number {
             Self::Opacity => "Enter a share from 0 to 100, like 50.",
             Self::Angle => "Enter an angle up to 360, like 90 or 180 deg.",
             Self::SecondAngle => "Enter an angle up to 360, like 90 deg.",
+            Self::Taper => "Enter an angle from -89 to 89, like 5 or -10 deg.",
             Self::Offset | Self::X | Self::Y | Self::Z => "Enter a length, like 10 or -5 mm.",
             Self::RotateX | Self::RotateY | Self::RotateZ | Self::Rotation => {
                 "Enter an angle, like 90 or -45 deg."
             }
+            Self::Twist => "Enter an angle from -36000 to 36000, like 90 or -360 deg.",
             Self::Count => "Enter a whole number from 2 up, like 3.",
         }
     }

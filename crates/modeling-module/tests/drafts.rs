@@ -335,9 +335,10 @@ fn a_previewed_cut_shows_the_material_it_removes() {
 fn changes_to_reproduce_every_changed_field() {
     use modeling_module::operation::extrude::{ExtrudeMode, RegionSelection};
     use modeling_module::operation::hole::{Hole, HoleKind};
+    use modeling_module::operation::loft::Loft;
     use modeling_module::operation::move_body::MoveBody;
     use modeling_module::operation::revolve::{Revolve, RevolveExtent};
-    use modeling_module::operation::sweep::Sweep;
+    use modeling_module::operation::sweep::{CurveChain, Sweep, SweepGuide, SweepOrientation};
     use modeling_module::placement::Placement;
     let pairs = [
         (
@@ -400,6 +401,27 @@ fn changes_to_reproduce_every_changed_field() {
                 chain: false,
                 mode: ExtrudeMode::Subtract,
                 start_on_profile: true,
+                orientation: SweepOrientation::Parallel,
+                twist: 0.5,
+                taper: 0.25,
+                guide: Some(SweepGuide {
+                    rail: CurveChain {
+                        sketch: Uuid::from_u128(8),
+                        curves: vec![Uuid::from_u128(10)],
+                    },
+                    scale: true,
+                }),
+            }),
+        ),
+        (
+            ModelingOperation::Loft(Loft::default()),
+            ModelingOperation::Loft(Loft {
+                sections: vec![Uuid::from_u128(7), Uuid::from_u128(8)],
+                mode: ExtrudeMode::NewBody,
+                centerline: CurveChain {
+                    sketch: Uuid::from_u128(9),
+                    curves: vec![Uuid::from_u128(10)],
+                },
             }),
         ),
         (

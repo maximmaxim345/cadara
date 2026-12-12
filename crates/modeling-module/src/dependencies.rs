@@ -3,8 +3,10 @@
 use crate::operation::chamfer::ChamferTarget;
 use crate::operation::extrude::{ExtrudeExtent, ExtrudeMode};
 use crate::operation::fillet::FilletTarget;
+use crate::operation::loft::Loft;
 use crate::operation::pattern::{AxisRef, Pattern, PatternSource};
 use crate::operation::sketch::{SketchEntity, SketchPlane};
+use crate::operation::sweep::Sweep;
 use crate::operation::ModelingOperation;
 use crate::persistent_data::{PersistentData, Step};
 use crate::step_error::{
@@ -31,8 +33,8 @@ impl ModelingOperation {
         match self {
             Self::Extrude(extrude) if extrude.faces.is_empty() => vec![extrude.sketch_id],
             Self::Revolve(revolve) => vec![revolve.sketch_id],
-            Self::Sweep(sweep) => vec![sweep.profile_sketch, sweep.path_sketch],
-            Self::Loft(loft) => loft.sections.clone(),
+            Self::Sweep(sweep) => sweep_sketches(sweep),
+            Self::Loft(loft) => loft_sketches(loft),
             Self::Hole(hole) => hole.points.iter().map(|p| p.sketch).collect(),
             _ => vec![],
         }
@@ -119,8 +121,8 @@ impl ModelingOperation {
                     axis_refs(&axis.reference, &mut refs);
                 }
             }
-            Self::Sweep(sweep) => refs.steps.extend([sweep.profile_sketch, sweep.path_sketch]),
-            Self::Loft(loft) => refs.steps.extend(&loft.sections),
+            Self::Sweep(sweep) => refs.steps.extend(sweep_sketches(sweep)),
+            Self::Loft(loft) => refs.steps.extend(loft_sketches(loft)),
             Self::Pattern(pattern) => {
                 match pattern.source() {
                     PatternSource::Features(steps) => refs.steps.extend(steps),
@@ -141,6 +143,20 @@ impl ModelingOperation {
         }
         refs
     }
+}
+
+fn sweep_sketches(sweep: &Sweep) -> Vec<Uuid> {
+    let mut sketches = vec![sweep.profile_sketch, sweep.path_sketch];
+    sketches.extend(sweep.guide.as_ref().map(|guide| guide.rail.sketch));
+    sketches
+}
+
+fn loft_sketches(loft: &Loft) -> Vec<Uuid> {
+    let mut sketches = loft.sections.clone();
+    if !loft.centerline.curves.is_empty() {
+        sketches.push(loft.centerline.sketch);
+    }
+    sketches
 }
 
 impl ModelingOperation {

@@ -3,6 +3,7 @@ use modeling_module::operation::loft::Loft;
 use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchChange, SketchEntity, SketchPlane, SketchPoint,
 };
+use modeling_module::operation::sweep::CurveChain;
 use modeling_module::operation::{ModelingChange, ModelingOperation};
 use modeling_module::persistent_data::{ModelingTransaction, PersistentData};
 use modeling_module::topo::name::{CapSide, NameTag, RefSelector, TopoRef};
@@ -80,6 +81,7 @@ fn lofted_frustum() -> PersistentData {
         ModelingOperation::Loft(Loft {
             sections: vec![Uuid::from_u128(BOTTOM), Uuid::from_u128(TOP)],
             mode: ExtrudeMode::Add,
+            centerline: CurveChain::default(),
         }),
     );
     pd
@@ -193,6 +195,7 @@ fn loft_with_missing_sketch_reports_error() {
         ModelingOperation::Loft(Loft {
             sections: vec![Uuid::from_u128(BOTTOM), Uuid::from_u128(999)],
             mode: ExtrudeMode::Add,
+            centerline: CurveChain::default(),
         }),
     );
     let built = pd.build();
@@ -217,6 +220,7 @@ fn loft_with_single_section_builds_nothing_quietly() {
         ModelingOperation::Loft(Loft {
             sections: vec![Uuid::from_u128(BOTTOM)],
             mode: ExtrudeMode::Add,
+            centerline: CurveChain::default(),
         }),
     );
     let built = pd.build();

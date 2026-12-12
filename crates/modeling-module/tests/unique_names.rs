@@ -326,6 +326,7 @@ fn sweeps_and_lofts_name_rings_and_lenses_apart() {
                 chain: true,
                 mode: ExtrudeMode::Add,
                 start_on_profile: true,
+                ..Sweep::default()
             }),
         );
         assert_unique(&pd.build());
@@ -348,6 +349,7 @@ fn sweeps_and_lofts_name_rings_and_lenses_apart() {
         ModelingOperation::Loft(Loft {
             sections: vec![id(SKETCH), id(3)],
             mode: ExtrudeMode::Add,
+            ..Loft::default()
         }),
     );
     assert_unique(&pd.build());
@@ -376,6 +378,7 @@ fn sweeps_and_lofts_name_rings_and_lenses_apart() {
         ModelingOperation::Loft(Loft {
             sections: vec![id(SKETCH), id(3)],
             mode: ExtrudeMode::Add,
+            ..Loft::default()
         }),
     );
     assert_unique(&pd.build());

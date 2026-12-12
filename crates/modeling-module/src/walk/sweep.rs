@@ -3,21 +3,26 @@ use super::sketch::ArcSpan;
 use super::WalkState;
 use crate::operation::extrude::RegionSelection;
 use crate::operation::sketch::{ResolvedFrame, SketchRegion};
-use crate::operation::sweep::Sweep;
+use crate::operation::sweep::{CurveChain, Sweep, SweepOrientation};
 use crate::step_error::{ProfileError, ProfileFeature, StepWarning};
 use crate::topo::name::{
     CapSide, CurveFragmentKey, FragmentStart, NameTag, SubshapeKind, TopoName,
 };
 use crate::topo::registry::NameRegistry;
 use nalgebra::Point3;
+use occara::pipe_shell::{Orientation, PipeShell, PipeShellError};
 use occara::shape::{AddableToWire, Edge, OperationError, Shape, Wire};
 use std::f64::consts::TAU;
 use uuid::Uuid;
 
 impl WalkState<'_> {
+    #[allow(clippy::too_many_lines)]
     pub(super) fn apply_sweep(&mut self, step: Uuid, s: &Sweep) {
-        // A sweep still missing its profiles or path builds nothing.
-        if s.path.is_empty() || matches!(&s.regions, RegionSelection::Regions(r) if r.is_empty()) {
+        // A sweep still missing its profiles, path or guide rail builds nothing.
+        if s.path.is_empty()
+            || matches!(&s.regions, RegionSelection::Regions(r) if r.is_empty())
+            || s.guide.as_ref().is_some_and(|g| g.rail.curves.is_empty())
+        {
             return;
         }
         let Some(path) = self.sketch_outputs.get(&s.path_sketch) else {
@@ -38,6 +43,16 @@ impl WalkState<'_> {
                 return;
             }
         };
+        let guide = match self.sweep_guide(s) {
+            Ok(guide) => guide,
+            Err(error) => {
+                let rail = s.guide.as_ref().map_or(s.path_sketch, |g| g.rail.sketch);
+                self.fail_without(step, rail, error);
+                return;
+            }
+        };
+        let path = &self.sketch_outputs[&s.path_sketch];
+        let options = s.has_options().then_some((s, guide.as_ref()));
         let path_edges: Vec<Edge> = order
             .iter()
             .filter_map(|entity| path.entity_edges.get(entity).cloned())
@@ -80,7 +95,13 @@ impl WalkState<'_> {
                                 .is_some_and(|path| path.sketch.stops_at_corner(&s.path))
                         };
                         let sweep = |edges: &[Edge]| {
-                            checked_sweep(region, step, (edges, &path_keys), profile_plane, corner)
+                            checked_sweep(
+                                region,
+                                step,
+                                (edges, &path_keys),
+                                (profile_plane, options),
+                                corner,
+                            )
                         };
                         match sweep(&edges) {
                             Err(ProfileError::SweepFlat) => {
@@ -109,12 +130,65 @@ impl WalkState<'_> {
     }
 }
 
+/// Why a [`CurveChain`] makes no wire.
+pub(super) enum ChainError {
+    Missing,
+    Wire,
+}
+
+impl WalkState<'_> {
+    /// The guide rail wire of the sweep and whether it scales the profile.
+    fn sweep_guide(&self, sweep: &Sweep) -> Result<Option<(Wire, bool)>, ProfileError> {
+        let Some(guide) = &sweep.guide else {
+            return Ok(None);
+        };
+        let wire = self.chain_wire(&guide.rail).map_err(|error| match error {
+            ChainError::Missing => ProfileError::MissingGuide,
+            ChainError::Wire => ProfileError::GuideWire,
+        })?;
+        Ok(Some((wire, guide.scale)))
+    }
+
+    /// The wire through the chain's curves, joined end to end.
+    pub(super) fn chain_wire(&self, chain: &CurveChain) -> Result<Wire, ChainError> {
+        let sketch = self
+            .sketch_outputs
+            .get(&chain.sketch)
+            .ok_or(ChainError::Missing)?;
+        let edges = chain
+            .curves
+            .iter()
+            .map(|curve| sketch.entity_edges.get(curve).cloned())
+            .collect::<Option<Vec<Edge>>>()
+            .ok_or(ChainError::Missing)?;
+        let order = sketch
+            .sketch
+            .joined_path(&chain.curves)
+            .map_err(|_| ChainError::Wire)?;
+        let ordered: Vec<&Edge> = order
+            .iter()
+            .filter_map(|curve| chain.curves.iter().position(|c| c == curve))
+            .map(|i| &edges[i])
+            .collect();
+        Wire::new(
+            &ordered
+                .iter()
+                .map(|edge| *edge as &dyn AddableToWire)
+                .collect::<Vec<_>>(),
+        )
+        .map_err(|_| ChainError::Wire)
+    }
+}
+
+/// The sweep's options and guide rail, for a sweep that needs more than a plain pipe.
+type Options<'a> = Option<(&'a Sweep, Option<&'a (Wire, bool)>)>;
+
 /// The region swept along `edges`, refused when it has no volume or intersects itself.
 fn checked_sweep(
     region: &SketchRegion,
     step: Uuid,
     (edges, keys): (&[Edge], &[CurveFragmentKey]),
-    profile_plane: Option<&ResolvedFrame>,
+    (profile_plane, options): (Option<&ResolvedFrame>, Options<'_>),
     corner: impl Fn() -> bool,
 ) -> Result<(Shape, NameRegistry), ProfileError> {
     let spine = Wire::new(
@@ -124,8 +198,23 @@ fn checked_sweep(
             .collect::<Vec<_>>(),
     )
     .map_err(|_| ProfileError::PathWire)?;
-    let swept = sweep_region(region, step, (&spine, edges, keys), profile_plane)
-        .map_err(|_| ProfileError::Kernel(ProfileFeature::Sweep))?;
+    let swept = match options {
+        Some((sweep, guide)) => {
+            let pipe = sweep_pipe(region, &spine, sweep, guide);
+            pipe_shell_region(region, step, &pipe, keys, profile_plane).map_err(|e| match e {
+                PipeShellError::TaperVanishes => ProfileError::TaperVanishes,
+                PipeShellError::ClosedSpine => ProfileError::ClosedPath,
+                PipeShellError::Failed | PipeShellError::Kernel(_) if guide.is_some() => {
+                    ProfileError::GuideFailed
+                }
+                PipeShellError::Failed | PipeShellError::Kernel(_) => {
+                    ProfileError::Kernel(ProfileFeature::Sweep)
+                }
+            })?
+        }
+        None => sweep_region(region, step, (&spine, edges, keys), profile_plane)
+            .map_err(|_| ProfileError::Kernel(ProfileFeature::Sweep))?,
+    };
     if swept.0.solids().iter().any(|solid| solid.mass() <= 1e-9) {
         return Err(if corner() {
             ProfileError::SweepPathCorner
@@ -287,29 +376,13 @@ fn sweep_region(
     let op = region.face.pipe_op(spine);
     let solid = op.shape()?;
     let mut names = NameRegistry::default();
-    let mut caps = [op.first_shape(), op.last_shape()];
-    if let Some(plane) = profile_plane {
-        let off_plane = |cap: &Option<Shape>| {
-            cap.as_ref().map(|cap| {
-                let [x, y, z] = NameRegistry::fingerprint(cap).centroid;
-                (Point3::new(x, y, z) - plane.origin)
-                    .dot(&plane.normal)
-                    .abs()
-            })
-        };
-        if let (Some(first), Some(last)) = (off_plane(&caps[0]), off_plane(&caps[1])) {
-            if last < first {
-                caps.swap(0, 1);
-            }
-        }
-    }
-    let [start, end] = caps;
-    if let Some(cap) = start {
-        names.insert(cap_name(step, region, CapSide::Start), cap);
-    }
-    if let Some(cap) = end {
-        names.insert(cap_name(step, region, CapSide::End), cap);
-    }
+    name_caps(
+        &mut names,
+        step,
+        region,
+        [op.first_shape(), op.last_shape()],
+        profile_plane,
+    );
     // The wire holds its own copies of the edges, matched back by their centroids.
     let centroid = |edge: &Edge| edge.centroid().map(|c| Point3::new(c.x(), c.y(), c.z()));
     let sources: Vec<Option<Point3<f64>>> = edges.iter().map(centroid).collect();
@@ -340,6 +413,97 @@ fn sweep_region(
                 });
                 names.insert(name, face);
             }
+        }
+    }
+    Ok((solid, names))
+}
+
+/// Names the caps start and end, the start being the one on `profile_plane`, else the first.
+fn name_caps(
+    names: &mut NameRegistry,
+    step: Uuid,
+    region: &SketchRegion,
+    mut caps: [Option<Shape>; 2],
+    profile_plane: Option<&ResolvedFrame>,
+) {
+    if let Some(plane) = profile_plane {
+        let off_plane = |cap: &Option<Shape>| {
+            cap.as_ref().map(|cap| {
+                let [x, y, z] = NameRegistry::fingerprint(cap).centroid;
+                (Point3::new(x, y, z) - plane.origin)
+                    .dot(&plane.normal)
+                    .abs()
+            })
+        };
+        if let (Some(first), Some(last)) = (off_plane(&caps[0]), off_plane(&caps[1])) {
+            if last < first {
+                caps.swap(0, 1);
+            }
+        }
+    }
+    let [start, end] = caps;
+    if let Some(cap) = start {
+        names.insert(cap_name(step, region, CapSide::Start), cap);
+    }
+    if let Some(cap) = end {
+        names.insert(cap_name(step, region, CapSide::End), cap);
+    }
+}
+
+/// The pipe shell sweep of one region with the sweep's options.
+fn sweep_pipe(
+    region: &SketchRegion,
+    spine: &Wire,
+    sweep: &Sweep,
+    guide: Option<&(Wire, bool)>,
+) -> PipeShell {
+    if let Some((rail, scale)) = guide {
+        return PipeShell::guided(&region.face, spine, rail, *scale);
+    }
+    let (orientation, twist) = match sweep.orientation {
+        SweepOrientation::Perpendicular => (Orientation::Perpendicular, sweep.twist),
+        SweepOrientation::Parallel => (Orientation::Parallel, 0.0),
+    };
+    PipeShell::sweep(&region.face, spine, orientation, twist, sweep.taper)
+}
+
+/// Names a region's pipe shell sweep like [`sweep_region`], a face per profile edge and path curve.
+fn pipe_shell_region(
+    region: &SketchRegion,
+    step: Uuid,
+    pipe: &PipeShell,
+    keys: &[CurveFragmentKey],
+    profile_plane: Option<&ResolvedFrame>,
+) -> Result<(Shape, NameRegistry), PipeShellError> {
+    let solid = pipe.shape()?;
+    let mut names = NameRegistry::default();
+    name_caps(
+        &mut names,
+        step,
+        region,
+        [pipe.first_shape(), pipe.last_shape()],
+        profile_plane,
+    );
+    for boundary in &region.boundary_edges {
+        let faces: Vec<Shape> = pipe
+            .generated(&Shape::from_edge(&boundary.edge))
+            .into_iter()
+            .filter(|face| face.as_face().is_some())
+            .collect();
+        let count = faces.len();
+        for (i, face) in faces.into_iter().enumerate() {
+            let path = if count == keys.len() {
+                keys[i]
+            } else {
+                keys[0]
+            };
+            let name = boundary_name(boundary, |profile| TopoName {
+                step,
+                kind: SubshapeKind::Face,
+                tag: NameTag::SweepSide { profile, path },
+                parents: vec![],
+            });
+            names.insert(name, face);
         }
     }
     Ok((solid, names))

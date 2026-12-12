@@ -7,6 +7,7 @@ use modeling_module::operation::shell::Shell;
 use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchChange, SketchEntity, SketchPlane, SketchPoint,
 };
+use modeling_module::operation::sweep::CurveChain;
 use modeling_module::operation::{ModelingChange, ModelingOperation};
 use modeling_module::persistent_data::{BuiltModel, ModelingTransaction, PersistentData};
 use modeling_module::session_data::{Draft, DraftOrigin, SessionData};
@@ -233,9 +234,103 @@ fn everything_named_after_loft() {
         ModelingOperation::Loft(Loft {
             sections: vec![Uuid::from_u128(1), Uuid::from_u128(2)],
             mode: ExtrudeMode::Add,
+            centerline: CurveChain::default(),
         }),
     );
     assert_all_named(&pd.build());
+}
+
+#[test]
+fn a_loft_along_three_centerline_curves_names_every_side_face() {
+    let mut pd = PersistentData::default();
+    add(
+        &mut pd,
+        1,
+        ModelingOperation::Sketch(rect_sketch(
+            SketchPlane::World(Plane::XY),
+            100,
+            (-0.25, -0.25),
+            (0.25, 0.25),
+        )),
+    );
+    add(
+        &mut pd,
+        2,
+        ModelingOperation::Sketch(rect_sketch(
+            SketchPlane::World(Plane::YZ).with_offset(2.0),
+            200,
+            (-0.2, 1.8),
+            (0.2, 2.2),
+        )),
+    );
+    // Up world Z, a quarter arc over to +X, then along +X to the second section.
+    let point = |id: u128, x: f64, z: f64| {
+        (
+            Uuid::from_u128(id),
+            SketchPoint {
+                pos: Point2D::new(x, z),
+                fixed: false,
+            },
+        )
+    };
+    let line = |start: u128, end: u128| SketchEntity::Line {
+        start: Uuid::from_u128(start),
+        end: Uuid::from_u128(end),
+    };
+    let centerline = Sketch {
+        points: [
+            point(30, 0.0, 0.0),
+            point(31, 0.0, 1.0),
+            point(32, 1.0, 1.0),
+            point(33, 1.0, 2.0),
+            point(34, 2.0, 2.0),
+        ]
+        .into_iter()
+        .collect(),
+        entities: [
+            (Uuid::from_u128(40), line(30, 31)),
+            (
+                Uuid::from_u128(41),
+                SketchEntity::Arc {
+                    center: Uuid::from_u128(32),
+                    start: Uuid::from_u128(33),
+                    end: Uuid::from_u128(31),
+                },
+            ),
+            (Uuid::from_u128(42), line(33, 34)),
+        ]
+        .into_iter()
+        .collect(),
+        ..rect_sketch(SketchPlane::World(Plane::XZ), 300, (0.0, 0.0), (1.0, 1.0))
+    };
+    add(&mut pd, 3, ModelingOperation::Sketch(centerline));
+    add(
+        &mut pd,
+        4,
+        ModelingOperation::Loft(Loft {
+            sections: vec![Uuid::from_u128(1), Uuid::from_u128(2)],
+            mode: ExtrudeMode::Add,
+            centerline: CurveChain {
+                sketch: Uuid::from_u128(3),
+                curves: (40..43).map(Uuid::from_u128).collect(),
+            },
+        }),
+    );
+    let built = pd.build();
+    assert_all_named(&built);
+    let sides = built
+        .shape
+        .faces()
+        .filter_map(|f| built.names.name_of(&Shape::from_face(&f)))
+        .filter(|n| {
+            let shared = n
+                .parents
+                .first()
+                .filter(|_| matches!(n.tag, NameTag::Twin { .. }));
+            matches!(shared.unwrap_or(n).tag, NameTag::LoftSide { .. })
+        })
+        .count();
+    assert_eq!(sides, 12);
 }
 
 #[test]

@@ -257,6 +257,18 @@ pub enum ProfileError {
     Path(#[from] PathError),
     #[error("The path curves don't join end to end. Pick curves that form one chain.")]
     PathWire,
+    #[error("The sketch or a curve of the guide rail was deleted. Pick the guide rail again.")]
+    MissingGuide,
+    #[error("The guide rail curves don't join end to end. Pick curves that form one chain.")]
+    GuideWire,
+    #[error("The sweep could not follow the guide rail. Pick a rail that runs beside the path along its whole length.")]
+    GuideFailed,
+    #[error(
+        "The taper shrinks the profile to nothing before the path ends. Use a smaller taper angle."
+    )]
+    TaperVanishes,
+    #[error("Twist and taper need a path with two ends. Pick an open path, or set both to 0.")]
+    ClosedPath,
     #[error("The sweep has no volume. The profile must sit on the start of the path, across it.")]
     SweepFlat,
     #[error(
@@ -273,6 +285,12 @@ pub enum ProfileError {
         "The loft could not be built through these sections. Try sections that are more alike."
     )]
     LoftSections,
+    #[error("The sketch or a curve of the centerline was deleted. Pick the centerline again.")]
+    MissingCenterline,
+    #[error("The centerline curves don't join end to end. Pick curves that form one chain.")]
+    CenterlineWire,
+    #[error("The sections can't be lofted along the centerline. Pick a centerline that runs through the sections.")]
+    LoftCenterline,
     #[error(
         "The {0} could not be built from these profiles. Try other profiles, or fewer at once."
     )]
