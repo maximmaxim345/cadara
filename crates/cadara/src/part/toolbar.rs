@@ -97,7 +97,7 @@ impl PartWorkspace {
             } else {
                 open_tip
             },
-            redo_tip: open_tip.filter(|_| !sketching),
+            redo_tip: open_tip.filter(|_| !sketching && cx.project.can_redo_in(cx.data)),
             undo_name: reopens.or_else(|| {
                 session
                     .draft
