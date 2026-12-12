@@ -1,5 +1,6 @@
 //! Builds that run away from the thread asking for them, while the model built last stands in.
 
+use crate::building::Building;
 use crate::inputs::Chain;
 use crate::reads::Read;
 use crate::PartStep;
@@ -31,6 +32,9 @@ pub trait Background: Send + Sync + std::fmt::Debug {
     fn prepare(&self, model: &BuiltModel);
     /// Says a build landed, on the thread that built it.
     fn landed(&self);
+
+    /// Readies a thread a build started to build the sources of an assembly at once, on that thread.
+    fn started(&self) {}
 
     /// Whether the first build of a data runs away too, with an empty model
     /// standing in once it takes longer than a second.
@@ -202,16 +206,20 @@ impl ModelCache {
         let running = self.running();
         let run = running.get(&key)?;
         let since = run.since;
-        let step = match run.request() {
-            Some(_) => crate::remote::served_entry(&running)
+        let served = run.request().map(|_| {
+            crate::remote::served_entry(&running)
                 .filter(|(served, _)| served.1 != Build::BeforeDraft)
-                .and_then(|(_, served)| served.walking()),
-            None => run.walking(),
-        };
+                .and_then(|(_, served)| served.walking())
+        });
+        let walking = run.walking();
         let view = Arc::clone(&run.view);
         drop(running);
-        // A build waiting for another build, such as a thumbnail's, names that one's step.
-        let step = step.or_else(|| self.awaited_step(key, &view));
+        // The threads it started and the builds it waits for walk for it too.
+        let step = served.unwrap_or_else(|| {
+            self.named_step(key, &view)
+                .map(|(step, _)| step)
+                .or(walking)
+        });
         Some(Progress { since, step })
     }
 
@@ -239,12 +247,10 @@ impl ModelCache {
         // A walk a stopped build holds keeps every later walk from its cache.
         self.walks().retain(|_, walk| walk.try_walk().is_some());
         for (key, run) in stopped {
-            let step = run.walking().or_else(|| self.awaited_step(key, &run.view));
-            // The builds it waits for walk on its behalf, so they stop with it.
-            for awaited in self.building.awaited(key, &run.view) {
-                self.building.abandon(awaited, &run.view);
-            }
-            self.building.abandon(key, &run.view);
+            let named = self.named_step(key, &run.view);
+            let step = named.map(|(step, _)| step).or_else(|| run.walking());
+            self.building
+                .let_go(key, &run.view, named.and_then(|(_, owner)| owner));
             if key.1 == Build::BeforeDraft {
                 continue;
             }
@@ -260,17 +266,33 @@ impl ModelCache {
         background.landed();
     }
 
-    /// The step walked for the build of `key` at `view` by another build it
-    /// waits for, else by another build of its part.
-    fn awaited_step(&self, key: (DataId, Build), view: &Arc<ProjectView>) -> Option<PartStep> {
-        let awaited = self.building.awaited(key, view);
+    /// The step a stop of the build of `key` at `view` leaves out: the one
+    /// walked longest by the builds the stop ends, else by those it waits
+    /// for, with the outermost claim walking it when the stop does not end it.
+    fn named_step(
+        &self,
+        key: (DataId, Build),
+        view: &Arc<ProjectView>,
+    ) -> Option<(PartStep, Option<u64>)> {
+        let builds = self.building.running_for(key, view);
         let walking_now = self.walking_now();
-        let step = awaited
-            .iter()
-            .rev()
-            .chain([&key])
-            .find_map(|(data, _)| walking_now.get(data).copied());
-        step
+        let longest = |ended: bool| {
+            builds
+                .iter()
+                .filter(|(_, _, ends)| *ends == ended)
+                .filter_map(|((data, _), owner, _)| {
+                    walking_now
+                        .get(data)
+                        .map(|&(step, since)| (step, since, *owner))
+                })
+                .min_by_key(|(_, since, _)| *since)
+        };
+        let named = match longest(true) {
+            Some((step, _, _)) => Some((step, None)),
+            None => longest(false).map(|(step, _, owner)| (step, Some(owner))),
+        };
+        drop(walking_now);
+        named
     }
 
     /// Drops the build of `data` as its session shows it, for a draft closed
@@ -284,7 +306,7 @@ impl ModelCache {
         if run.request().is_some() {
             self.restart_remote();
         } else {
-            self.building.abandon(key, &run.view);
+            self.building.let_go(key, &run.view, None);
             self.walks().retain(|_, walk| walk.try_walk().is_some());
             self.walking_now().remove(&data);
         }
@@ -482,7 +504,9 @@ impl ModelCache {
             }));
             // `entry` notes the failure, the thread only lives on to land it.
             let _ = std::panic::catch_unwind(AssertUnwindSafe(|| {
-                self.entry(&view, key.0, key.1, &ParameterOverrides::new(), &chain)
+                Building::keeping_only(|| {
+                    self.entry(&view, key.0, key.1, &ParameterOverrides::new(), &chain)
+                })
             }));
             let mut running = self.running();
             let Some(run) = running.get_mut(&key).filter(|run| run.run == number) else {

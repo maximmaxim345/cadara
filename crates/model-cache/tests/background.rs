@@ -4,6 +4,7 @@ use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{BuiltModel, Step};
 use modeling_module::session_data::{Draft, DraftOrigin, Rollback, SessionChange, SketchTool};
 use modeling_module::ModelingModule;
+use project::DataId;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 
@@ -251,6 +252,8 @@ struct Stuck {
     changed: Condvar,
     threads: Mutex<Vec<std::thread::JoinHandle<()>>>,
     prepared: AtomicUsize,
+    /// The threads builds started for the sources of an assembly.
+    started: AtomicUsize,
 }
 
 impl Background for Stuck {
@@ -269,6 +272,10 @@ impl Background for Stuck {
     }
 
     fn landed(&self) {}
+
+    fn started(&self) {
+        self.started.fetch_add(1, Ordering::SeqCst);
+    }
 }
 
 impl Stuck {
@@ -294,6 +301,35 @@ impl Stuck {
             })
             .unwrap();
     }
+
+    fn wait_until_prepared(&self, count: usize) {
+        let state = self.state.lock().unwrap();
+        drop(
+            self.changed
+                .wait_while(state, |_| self.prepared.load(Ordering::SeqCst) < count)
+                .unwrap(),
+        );
+    }
+
+    fn join(&self) {
+        for thread in std::mem::take(&mut *self.threads.lock().unwrap()) {
+            thread.join().unwrap();
+        }
+    }
+}
+
+/// An assembly of two parts shown once, then both parts changed, with the cache that showed it.
+fn changed_assembly(stuck: &Arc<Stuck>) -> (Fixture, DataId, [DataId; 2], Arc<ModelCache>) {
+    let mut f = Fixture::new();
+    let parts = [f.part(0.0).1, f.part(2.0).1];
+    let assembly = f.assembly();
+    f.place(assembly, 1, parts[0], 0.0);
+    f.place(assembly, 2, parts[1], 0.0);
+    let cache = Arc::new(ModelCache::in_background(stuck.clone()));
+    let _ = cache.shown_ready(&f.view(), assembly).unwrap();
+    f.cube(parts[0], 3.0, 3);
+    f.cube(parts[1], 5.0, 3);
+    (f, assembly, parts, cache)
 }
 
 #[test]
@@ -447,4 +483,90 @@ fn a_stop_drops_the_build_before_a_draft_and_builds_it_again() {
         })
         .expect("the build before the draft builds again");
     assert_eq!(before.bodies.len(), 1);
+}
+
+#[test]
+fn an_assembly_builds_its_parts_at_once() {
+    let mut f = Fixture::new();
+    let (first, second) = (f.part(0.0).1, f.part(2.0).1);
+    let assembly = f.assembly();
+    f.place(assembly, 1, first, 0.0);
+    f.place(assembly, 2, second, 0.0);
+    let stuck = Arc::new(Stuck::default());
+    let cache = Arc::new(ModelCache::in_background(stuck.clone()));
+
+    let built = cache.built(&f.view(), assembly).unwrap();
+    assert_eq!(built.occurrences.len(), 2);
+    assert_eq!(stuck.started.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn a_stop_lets_go_of_the_part_builds_an_assembly_started() {
+    let stuck = Arc::new(Stuck::default());
+    let (f, assembly, parts, cache) = changed_assembly(&stuck);
+    let view = f.view();
+    let before = stuck.prepared.load(Ordering::SeqCst);
+    stuck.hold(true);
+    let _ = cache.shown_ready(&view, assembly).unwrap();
+    // The first part builds where the assembly builds, the second on a thread it started.
+    stuck.wait_until_prepared(before + 2);
+
+    cache.stop(assembly);
+    stuck.hold(false);
+    stuck.join();
+    let stopped = stuck.prepared.load(Ordering::SeqCst);
+    let _ = cache.built(&view, parts[1]).unwrap();
+
+    // Once stopped, the assembly's build builds no part again, it only readies its own model.
+    assert_eq!(stopped, before + 3);
+    assert_eq!(stuck.prepared.load(Ordering::SeqCst), stopped + 1);
+}
+
+#[test]
+fn a_stop_keeps_the_part_build_another_build_needs() {
+    let stuck = Arc::new(Stuck::default());
+    let (f, assembly, parts, cache) = changed_assembly(&stuck);
+    let view = f.view();
+    let before = stuck.prepared.load(Ordering::SeqCst);
+    stuck.hold(true);
+    let other = {
+        let (cache, view) = (Arc::clone(&cache), Arc::clone(&view));
+        std::thread::spawn(move || cache.built(&view, parts[0]).is_ok())
+    };
+    stuck.wait_until_prepared(before + 1);
+    let _ = cache.shown_ready(&view, assembly).unwrap();
+    // The assembly waits for the first part and builds the second on a thread it started.
+    stuck.wait_until_prepared(before + 2);
+
+    cache.stop(assembly);
+    stuck.hold(false);
+    assert!(other.join().unwrap());
+    stuck.join();
+    let stopped = stuck.prepared.load(Ordering::SeqCst);
+    let _ = cache.built(&view, parts[0]).unwrap();
+
+    assert_eq!(stuck.prepared.load(Ordering::SeqCst), stopped);
+}
+
+#[test]
+fn a_stop_of_a_build_waiting_for_a_thumbnail_leaves_the_thumbnail_whole() {
+    let stuck = Arc::new(Stuck::default());
+    let (f, assembly, _, cache) = changed_assembly(&stuck);
+    let view = f.view();
+    let before = stuck.prepared.load(Ordering::SeqCst);
+    stuck.hold(true);
+    let thumbnail = {
+        let (cache, view) = (Arc::clone(&cache), Arc::clone(&view));
+        std::thread::spawn(move || cache.built(&view, assembly).unwrap())
+    };
+    // The thumbnail builds the first part where it builds, the second on a thread it started.
+    stuck.wait_until_prepared(before + 2);
+    let _ = cache.shown_ready(&view, assembly).unwrap();
+
+    cache.stop(assembly);
+    stuck.hold(false);
+    let thumbnail = thumbnail.join().unwrap();
+    stuck.join();
+
+    assert_eq!(thumbnail.occurrences.len(), 2);
 }

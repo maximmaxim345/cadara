@@ -201,7 +201,9 @@ impl ProjectInputs for Inputs<'_> {
             step,
         };
         if self.named && self.current() {
-            self.cache.walking_now().insert(self.host, step);
+            self.cache
+                .walking_now()
+                .insert(self.host, (step, web_time::Instant::now()));
         }
         self.chain.report(Some(step));
     }

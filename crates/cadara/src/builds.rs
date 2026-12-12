@@ -105,14 +105,19 @@ mod native {
         LIVE.fetch_add(1, Ordering::SeqCst);
         std::thread::spawn(move || {
             let _live = Live;
-            // Gives the work the priority of work the user waits for, which new threads lack on macOS.
-            #[cfg(target_os = "macos")]
-            // SAFETY: the call only changes the class of the calling thread.
-            unsafe {
-                libc::pthread_set_qos_class_self_np(libc::qos_class_t::QOS_CLASS_USER_INITIATED, 0);
-            }
+            user_initiated();
             work();
         });
+    }
+
+    /// Gives the calling thread the priority of work the user waits for, which new threads lack on macOS.
+    #[cfg_attr(not(target_os = "macos"), allow(clippy::missing_const_for_fn))]
+    fn user_initiated() {
+        #[cfg(target_os = "macos")]
+        // SAFETY: the call only changes the class of the calling thread.
+        unsafe {
+            libc::pthread_set_qos_class_self_np(libc::qos_class_t::QOS_CLASS_USER_INITIATED, 0);
+        }
     }
 
     impl model_cache::Background for Threads {
@@ -126,6 +131,10 @@ mod native {
 
         fn landed(&self) {
             wake();
+        }
+
+        fn started(&self) {
+            user_initiated();
         }
 
         fn first_away(&self) -> bool {

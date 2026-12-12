@@ -4,13 +4,17 @@
 use crate::Build;
 use project::{DataId, ProjectView};
 use std::cell::Cell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 
 thread_local! {
     /// The number of the claim this thread holds, so the builds inside it never wait.
     static CLAIMING: Cell<Option<u64>> = const { Cell::new(None) };
+    /// The outermost claim of the build that started this thread, which its claims build for.
+    static STARTED_BY: Cell<Option<u64>> = const { Cell::new(None) };
+    /// Whether this thread only keeps the entries it builds, no caller taking what it returns.
+    static KEEPS_ONLY: Cell<bool> = const { Cell::new(false) };
 }
 
 /// A build running, with its number among every claim made and, for a
@@ -21,6 +25,10 @@ struct Running {
     view: Arc<ProjectView>,
     number: u64,
     inside: Option<u64>,
+    /// For an outermost claim on a thread another build started, that build's outermost claim.
+    parent: Option<u64>,
+    /// For an outermost claim, whether its thread only keeps the entries it builds.
+    keeps_only: bool,
 }
 
 impl Running {
@@ -37,13 +45,17 @@ struct Wait {
     owner: u64,
     key: (DataId, Build),
     view: Arc<ProjectView>,
+    /// The outermost claim of the waiting thread, or the one that started that thread, `None` for neither.
+    by: Option<u64>,
 }
 
 #[derive(Debug, Default)]
 struct State {
     running: Vec<Running>,
-    /// Each thread waiting inside a claim, by its outermost claim.
+    /// Each waiting thread, by its outermost claim, else by the number its wait took.
     waiting: HashMap<u64, Wait>,
+    /// The outermost claims a stop let go of whose threads still run, which nothing takes.
+    stopped: HashSet<u64>,
 }
 
 impl State {
@@ -62,6 +74,14 @@ impl State {
             .find(|owner| Some(*owner) != own && self.holds(*owner))
     }
 
+    /// Whether the thread `wait` waits for still builds what it waits for.
+    fn live(&self, wait: &Wait) -> bool {
+        self.holds(wait.owner)
+            && self.running.iter().any(|r| {
+                r.owner() == wait.owner && r.key == wait.key && Arc::ptr_eq(&r.view, &wait.view)
+            })
+    }
+
     /// Whether waiting for the thread of claim `owner` would end up waiting for the thread of `own`.
     fn waits_for(&self, mut owner: u64, own: u64) -> bool {
         for _ in 0..=self.waiting.len() {
@@ -76,19 +96,130 @@ impl State {
         true
     }
 
-    /// Whether the thread `wait` waits for still builds what it waits for.
-    fn live(&self, wait: &Wait) -> bool {
-        self.holds(wait.owner)
-            && self.running.iter().any(|r| {
-                r.owner() == wait.owner && r.key == wait.key && Arc::ptr_eq(&r.view, &wait.view)
-            })
-    }
-
+    /// Whether the outermost claim `number` is held, and the build that started its thread too.
     fn holds(&self, number: u64) -> bool {
         self.running
             .iter()
-            .any(|r| r.inside.is_none() && r.number == number)
+            .find(|r| r.inside.is_none() && r.number == number)
+            .is_some_and(|r| r.parent.is_none_or(|parent| self.holds(parent)))
     }
+
+    /// The outermost claims on `key` at `view`, those building it inside
+    /// another build a thread waits for, and, in turn, those of the threads
+    /// they started and of the builds they wait for.
+    fn involved(&self, key: (DataId, Build), view: &Arc<ProjectView>) -> Vec<u64> {
+        let mut owners: Vec<u64> = self
+            .running
+            .iter()
+            .filter(|r| r.inside.is_none() && r.key == key && Arc::ptr_eq(&r.view, view))
+            .filter(|r| self.holds(r.number))
+            .map(|r| r.number)
+            .collect();
+        for wait in self.waiting.values() {
+            if wait.key == key
+                && Arc::ptr_eq(&wait.view, view)
+                && self.live(wait)
+                && !owners.contains(&wait.owner)
+            {
+                owners.push(wait.owner);
+            }
+        }
+        let mut next = 0;
+        while let Some(&owner) = owners.get(next) {
+            let started = self
+                .running
+                .iter()
+                .filter(|r| r.inside.is_none() && r.parent == Some(owner))
+                .map(|r| r.number);
+            let awaited = self
+                .waiting
+                .values()
+                .filter(|wait| wait.by == Some(owner) && self.live(wait))
+                .map(|wait| wait.owner);
+            for found in started.chain(awaited) {
+                if !owners.contains(&found) {
+                    owners.push(found);
+                }
+            }
+            next += 1;
+        }
+        owners
+    }
+
+    /// What a stop of the claims on `key` at `view` does: the outermost
+    /// claims on it, those it ends, those started for them that keep building
+    /// for another build waiting for them, and all it involves.
+    fn stopping(&self, key: (DataId, Build), view: &Arc<ProjectView>) -> Stopping {
+        let roots: Vec<u64> = self
+            .running
+            .iter()
+            .filter(|r| r.inside.is_none() && r.key == key && Arc::ptr_eq(&r.view, view))
+            .map(|r| r.number)
+            .collect();
+        let mut kept: Vec<u64> = Vec::new();
+        loop {
+            let ended: Vec<u64> = self
+                .running
+                .iter()
+                .filter(|r| r.inside.is_none() && self.under(r.number, &roots, &kept))
+                .map(|r| r.number)
+                .collect();
+            let mut needed: Vec<u64> = self
+                .waiting
+                .values()
+                .filter(|wait| wait.by.is_none_or(|by| !ended.contains(&by)) && self.live(wait))
+                .map(|wait| wait.owner)
+                .filter(|owner| ended.contains(owner) && !roots.contains(owner))
+                .filter(|owner| !kept.contains(owner))
+                .collect();
+            needed.sort_unstable();
+            needed.dedup();
+            if needed.is_empty() {
+                return Stopping {
+                    involved: self.involved(key, view),
+                    roots,
+                    ended,
+                    kept,
+                };
+            }
+            kept.extend(needed);
+        }
+    }
+
+    /// Whether the thread of the outermost claim `number`, or the build that
+    /// started it, was let go of by a stop.
+    fn stopped(&self, number: u64) -> bool {
+        self.stopped.contains(&number)
+            || self
+                .running
+                .iter()
+                .find(|r| r.inside.is_none() && r.number == number)
+                .and_then(|r| r.parent)
+                .is_some_and(|parent| self.stopped(parent))
+    }
+
+    /// Whether the outermost claim `number` was started for a claim among
+    /// `roots`, through no claim among `kept`.
+    fn under(&self, number: u64, roots: &[u64], kept: &[u64]) -> bool {
+        if kept.contains(&number) {
+            return false;
+        }
+        roots.contains(&number)
+            || self
+                .running
+                .iter()
+                .find(|r| r.inside.is_none() && r.number == number)
+                .and_then(|r| r.parent)
+                .is_some_and(|parent| self.under(parent, roots, kept))
+    }
+}
+
+/// What [`State::stopping`] finds.
+struct Stopping {
+    roots: Vec<u64>,
+    ended: Vec<u64>,
+    kept: Vec<u64>,
+    involved: Vec<u64>,
 }
 
 #[derive(Debug, Default)]
@@ -104,36 +235,36 @@ impl Building {
     /// this thread it waits only for a thread that never waits for this one.
     pub fn claim(&self, key: (DataId, Build), view: &Arc<ProjectView>) -> Option<Claim<'_>> {
         let own = CLAIMING.get();
+        let number = self.claims.fetch_add(1, Ordering::Relaxed);
         let mut state = self.lock();
         if let Some(owner) = state.owner_of(key, view, own) {
             let deadlock = own.is_some_and(|own| state.waits_for(owner, own));
             if !deadlock {
+                let waiter = own.unwrap_or(number);
                 while let Some(owner) = state.owner_of(key, view, own) {
-                    if let Some(own) = own {
-                        let wait = Wait {
-                            owner,
-                            key,
-                            view: Arc::clone(view),
-                        };
-                        state.waiting.insert(own, wait);
-                    }
+                    let wait = Wait {
+                        owner,
+                        key,
+                        view: Arc::clone(view),
+                        by: own.or_else(|| STARTED_BY.get()),
+                    };
+                    state.waiting.insert(waiter, wait);
                     state = self
                         .done
                         .wait(state)
                         .unwrap_or_else(PoisonError::into_inner);
                 }
-                if let Some(own) = own {
-                    state.waiting.remove(&own);
-                }
+                state.waiting.remove(&waiter);
                 return None;
             }
         }
-        let number = self.claims.fetch_add(1, Ordering::Relaxed);
         state.running.push(Running {
             key,
             view: Arc::clone(view),
             number,
             inside: own,
+            parent: own.is_none().then(|| STARTED_BY.get()).flatten(),
+            keeps_only: own.is_none() && KEEPS_ONLY.get(),
         });
         drop(state);
         if own.is_none() {
@@ -146,38 +277,91 @@ impl Building {
         })
     }
 
-    /// Lets go of the claims on `key` at `view`, whose builds then keep nothing they build.
-    pub fn abandon(&self, key: (DataId, Build), view: &Arc<ProjectView>) {
-        self.lock()
+    /// The outermost claim of this thread, which builds it starts on other threads build for.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn outermost() -> Option<u64> {
+        CLAIMING.get()
+    }
+
+    /// Runs `build` with the claims it makes building for the outermost claim `parent`.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn started_by<T>(parent: Option<u64>, build: impl FnOnce() -> T) -> T {
+        let before = STARTED_BY.replace(parent);
+        let value = build();
+        STARTED_BY.set(before);
+        value
+    }
+
+    /// Runs `build` with the claims it makes only keeping their entries, so
+    /// a stop that lets go of them ends their thread too.
+    pub fn keeping_only<T>(build: impl FnOnce() -> T) -> T {
+        let before = KEEPS_ONLY.replace(true);
+        let value = build();
+        KEEPS_ONLY.set(before);
+        value
+    }
+
+    /// Lets go of the claims on `key` at `view`, whose builds then keep
+    /// nothing they build, with the builds started for them, and of the
+    /// outermost claim `also`. A build started for them that another build
+    /// waits for keeps building for that one.
+    pub fn let_go(&self, key: (DataId, Build), view: &Arc<ProjectView>, also: Option<u64>) {
+        let mut state = self.lock();
+        let stopping = state.stopping(key, view);
+        // A build whose caller takes what it returns, such as a thumbnail's, builds on to its end.
+        let untaken: Vec<u64> = state
             .running
-            .retain(|r| !(r.inside.is_none() && r.key == key && Arc::ptr_eq(&r.view, view)));
+            .iter()
+            .filter(|r| r.inside.is_none() && stopping.roots.contains(&r.number))
+            .filter(|r| r.keeps_only || r.parent.is_some())
+            .map(|r| r.number)
+            .collect();
+        for running in &mut state.running {
+            if running.inside.is_none() && stopping.kept.contains(&running.number) {
+                running.parent = None;
+            }
+        }
+        state.running.retain(|r| {
+            !(r.inside.is_none() && (stopping.roots.contains(&r.number) || Some(r.number) == also))
+        });
+        state.stopped.extend(untaken);
+        // A thread started for them that Stop ends for its step stops with them.
+        state
+            .stopped
+            .extend(also.filter(|also| stopping.kept.contains(also)));
+        drop(state);
         self.done.notify_all();
     }
 
-    /// The builds the thread building `key` at `view` waits for, the one it
-    /// waits for itself first, then the one that thread waits for, and so on.
-    pub fn awaited(&self, key: (DataId, Build), view: &Arc<ProjectView>) -> Vec<(DataId, Build)> {
+    /// Each build running for the build of `key` at `view`, its own, those
+    /// of the threads it started and those it waits for, in turn, with the
+    /// outermost claim building it and whether a [`Self::let_go`] ends it.
+    pub fn running_for(
+        &self,
+        key: (DataId, Build),
+        view: &Arc<ProjectView>,
+    ) -> Vec<((DataId, Build), u64, bool)> {
         let state = self.lock();
-        let Some(mut owner) = state
+        let stopping = state.stopping(key, view);
+        let builds = state
             .running
             .iter()
-            .find(|r| r.inside.is_none() && r.key == key && Arc::ptr_eq(&r.view, view))
-            .map(|r| r.number)
-        else {
-            return Vec::new();
-        };
-        let mut awaited = Vec::new();
-        while let Some(wait) = state.waiting.get(&owner).filter(|wait| state.live(wait)) {
-            if awaited.contains(&wait.key) {
-                break;
-            }
-            awaited.push(wait.key);
-            owner = wait.owner;
-        }
-        awaited
+            .filter(|r| stopping.involved.contains(&r.owner()))
+            .map(|r| (r.key, r.owner(), stopping.ended.contains(&r.owner())))
+            .collect();
+        drop(state);
+        builds
     }
 
-    /// Whether the claim numbered `number` is still held, not dropped or abandoned.
+    /// Whether a stop let go of the build this thread builds for.
+    pub fn stopped(&self) -> bool {
+        CLAIMING
+            .get()
+            .or_else(|| STARTED_BY.get())
+            .is_some_and(|number| self.lock().stopped(number))
+    }
+
+    /// Whether the claim numbered `number` is still held, not dropped or let go of.
     pub fn holds(&self, number: u64) -> bool {
         self.lock().holds(number)
     }
@@ -195,9 +379,10 @@ pub struct Claim<'a> {
 }
 
 impl Claim<'_> {
-    /// Whether [`Building::abandon`] let go of this claim.
+    /// Whether [`Building::let_go`] let go of the claim this build runs in.
     pub fn abandoned(&self) -> bool {
-        !self.inside && !self.building.holds(self.number)
+        self.number()
+            .is_some_and(|number| !self.building.holds(number))
     }
 
     /// The number of the claim this build runs in, the outer one for a build inside another.
@@ -215,10 +400,10 @@ impl Drop for Claim<'_> {
         if !self.inside {
             CLAIMING.set(None);
         }
-        self.building
-            .lock()
-            .running
-            .retain(|r| r.number != self.number);
+        let mut state = self.building.lock();
+        state.running.retain(|r| r.number != self.number);
+        state.stopped.remove(&self.number);
+        drop(state);
         self.building.done.notify_all();
     }
 }

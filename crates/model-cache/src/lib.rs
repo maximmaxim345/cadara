@@ -34,6 +34,8 @@ use project::{CacheValidator, DataId, ProjectView, TrackedProjectView};
 use reads::Read;
 use std::any::{Any, TypeId};
 use std::collections::{HashMap, HashSet};
+#[cfg(not(target_arch = "wasm32"))]
+use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use uuid::Uuid;
@@ -165,12 +167,15 @@ pub struct ModelCache {
     closed: Mutex<HashMap<DataId, (Shown, Shown)>>,
     /// The steps walks leave out, since building them was stopped or crashed.
     halts: Mutex<HashMap<PartStep, Halt>>,
-    /// The step each part's walk is on, whichever build walks it.
-    walking_now: Mutex<HashMap<DataId, PartStep>>,
+    /// The step each part's walk is on, whichever build walks it, and since when.
+    walking_now: Mutex<HashMap<DataId, (PartStep, web_time::Instant)>>,
     /// The steps that crashed a replica once, halted when they crash it again.
     crashed: Mutex<HashSet<PartStep>>,
     /// Counts the background builds started, which tells a stopped one from the one replacing it.
     runs: AtomicU64,
+    /// The threads building sources of an assembly before it places them.
+    #[cfg(not(target_arch = "wasm32"))]
+    sources_started: AtomicUsize,
 }
 
 impl ModelCache {
@@ -303,6 +308,14 @@ impl ModelCache {
         if let Some(found) = self.cached(view, key) {
             chain.leave();
             return found;
+        }
+        if self.building.stopped() {
+            chain.leave();
+            return Found {
+                value: Err(SourceError::Missing),
+                looped: false,
+                reads: Arc::from([]),
+            };
         }
         debug_assert!(
             !(NO_BUILDS.get() && self.builds_away()),
@@ -438,12 +451,80 @@ impl ModelCache {
             Some(Session::Assembly(session)) => Some(session),
             _ => None,
         };
-        let assembly = assembly.persistent().build_shown(session, inputs);
+        let persistent = assembly.persistent();
+        let assembly = self.with_sources_started(tracked.untracked(), data, persistent, || {
+            persistent.build_shown(session, inputs)
+        });
         prepare(&assembly.model);
         Ok(Shown::Assembly(Arc::new(assembly)))
     }
 
-    fn walking_now(&self) -> std::sync::MutexGuard<'_, HashMap<DataId, PartStep>> {
+    /// Runs `place` while the sources of `assembly` no entry holds yet, but
+    /// the first, build on threads of their own, so placing them waits for
+    /// those builds instead of building one after another. Only natively
+    /// where builds run away, with at most a thread per core at once.
+    fn with_sources_started<T>(
+        &self,
+        view: &Arc<ProjectView>,
+        host: DataId,
+        assembly: &assembly_module::assembly::Assembly,
+        place: impl FnOnce() -> T,
+    ) -> T {
+        #[cfg(target_arch = "wasm32")]
+        let _ = (view, host, assembly);
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(background) = self
+            .background
+            .as_ref()
+            .filter(|_| !self.building.stopped())
+        {
+            let mut sources: Vec<((DataId, Build), &ParameterOverrides)> = Vec::new();
+            for instance in assembly.instances() {
+                let key = (
+                    instance.source,
+                    source_build(view, instance.source, &instance.overrides),
+                );
+                if assembly_module::references::insertable(&**view, host, instance.source).is_ok()
+                    && sources.iter().all(|(started, _)| *started != key)
+                    && valid(&self.lock(), key, view, &mut HashMap::new()).is_none()
+                {
+                    sources.push((key, &instance.overrides));
+                }
+            }
+            if sources.len() > 1 {
+                let cores = std::thread::available_parallelism().map_or(1, usize::from);
+                let parent = Building::outermost();
+                return std::thread::scope(|scope| {
+                    for (key, overrides) in sources.into_iter().skip(1) {
+                        if self.sources_started.fetch_add(1, Ordering::Relaxed) >= cores {
+                            self.sources_started.fetch_sub(1, Ordering::Relaxed);
+                            break;
+                        }
+                        let started = std::thread::Builder::new().spawn_scoped(scope, move || {
+                            background.started();
+                            // A build that panics notes its failure, and placing it panics again as before.
+                            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                                Building::started_by(parent, || {
+                                    self.entry(view, key.0, key.1, overrides, &Chain::default())
+                                })
+                            }));
+                            self.sources_started.fetch_sub(1, Ordering::Relaxed);
+                        });
+                        if started.is_err() {
+                            self.sources_started.fetch_sub(1, Ordering::Relaxed);
+                            break;
+                        }
+                    }
+                    place()
+                });
+            }
+        }
+        place()
+    }
+
+    fn walking_now(
+        &self,
+    ) -> std::sync::MutexGuard<'_, HashMap<DataId, (PartStep, web_time::Instant)>> {
         self.walking_now
             .lock()
             .expect("no build panics while holding the lock")
