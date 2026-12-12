@@ -164,7 +164,7 @@ How it works:
 
 What the user sees:
 - While the build of the tab on screen runs longer than 0.3 s, a notice at
-  the bottom (`build_notice.rs`) names the step it walks ("Building Shell 1"), or says
+  the bottom (`build_notice.rs`) names the step it walks or waits for ("Building Shell 1"), or says
   "Building the model" outside a walk. From 2 s on it counts the seconds
   ("Building Shell 1, 4 s"), offers Stop (`msg build:stop`,
   `ModelCache::stop`), and says on a second line what
@@ -173,7 +173,7 @@ What the user sees:
   change."
 - Another notice, such as "Press Cancel to discard the changes", shows
   above the build notice for its time (`App::notice`).
-- Stop ends the build and builds again without the step it walked, which
+- Stop ends the build and builds again without the step it walked or waited for, which
   fails with "Building this step took too long, so it was stopped. It
   builds again once it or a step before it changes." The steps after it
   build on the model before it. The document, an open draft and its undo
@@ -188,8 +188,8 @@ What the user sees:
   undo or redo back to that state keep it out. Changing a value of the
   step or of a step before it, a parameter they read, or suppressing,
   adding or deleting a step before it builds it again. A build stopped
-  outside a walk (while it meshes) fails until its data changes, with the
-  notice of a failed build.
+  while neither it nor a build it waits for walks a step (while it meshes)
+  fails until its data changes, with the notice of a failed build.
 - Cancel of a draft whose build runs ends that build too (on the web it
   replaces the worker), so the next change builds at once and the notice
   never names a step of a closed draft.
@@ -220,13 +220,24 @@ How it works:
   finds its build replaced and keeps nothing. Cancel lets go of the claim
   of the draft's build the same way without leaving a step out
   (`ModelCache::drop_shown`).
+- Stop ends the part builds an assembly's build started at once with it,
+  except one another build waits for, which keeps building for that one.
+  It names and leaves out the step walked longest by the builds it ends.
+  When those walk no step, it names and leaves out the one walked longest
+  by a build the stopped one waits for, a thumbnail's, another tab's or a
+  kept one, and ends that build too, as it ends a Part's thumbnail build
+  of the same data: it keeps nothing, a thumbnail made from it shows the
+  step and a tab that showed it builds again without the step. The fresh
+  build waits for the builds Stop did not end.
 - On the web the worker posts each step it walks to the page under the
   request's id. Stop, a Cancel during a build and a reply that can't be
   read end the worker, start a new one and send every request still
   waiting again, with the whole project view.
 - The cost natively: a stopped thread keeps a core busy and holds its
   memory until its kernel call returns, and it runs kernel code next to the
-  new build. The kernel's fillet and offset code keeps a few file statics,
+  new build. A stopped assembly's threads build no part after the ones they
+  are in and start no threads, but another build Stop ends, a thumbnail's
+  or another tab's, builds its remaining parts and keeps none of them. The kernel's fillet and offset code keeps a few file statics,
   counters only written or read for debug names, so builds at once race on
   them with no effect on shapes. A kernel crash (a segfault, an abort)
   still ends the app, which the draft recovery file and `draft.opening`
