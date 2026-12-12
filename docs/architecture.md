@@ -744,6 +744,16 @@ mesh cache. Stopping commits an empty list, which puts the parts back.
   when `build.rs` sets `cfg(debug_driver)`: native builds with debug
   assertions or the `debug-driver` feature, never the web. Commands:
   `docs/debug-driver.md`.
+- **Part workspace harness.** `harness.rs` (`PartHarness`, `#[doc(hidden)]`,
+  compiled with the debug driver) opens an empty Part of a new project
+  without a window and lends its `WorkspaceState` what the shell lends the
+  tab on screen. A test in `crates/cadara/tests/part_workspace.rs` runs
+  debug driver messages with `msg`, clicks sketch points with
+  `click_sketch`, and reads the data through `view`, the history through
+  `project`, the notice through `notice` and the `dump` lines through
+  `dump`. Each action ends with frames that let the camera settle, and the
+  open dialog measures a fixed size. Requests to the shell and returned
+  tasks are dropped.
 
 ### 3.10 `icara` (`crates/icara`)
 
@@ -1001,10 +1011,10 @@ Ranked by how likely they bite a user and what they cost a maintainer.
    the rest with size. The fixed mesh deflection of 0.01 (`rich_mesh.rs`) adds to it on
    large parts.
 2. **The Part workspace is the largest and least tested part of the
-   system.** (maintainer, regressions reach users) No test reaches
-   `crates/cadara/src/part.rs` and `part/`: the tests of
-   `crates/cadara/tests/` cover storage, autosave, recovery, export and the
-   baselines, and `part` is a private module. The rules for committing a
+   system.** (maintainer, regressions reach users) Few tests reach
+   `crates/cadara/src/part.rs` and `part/`, through `PartHarness` (section
+   3.9): the other tests of `crates/cadara/tests/` cover storage, autosave,
+   recovery, export and the baselines, and `part` is a private module. The rules for committing a
    sketch edit (solve, collapse check, typed values, constraint picks) live
    here (`part/sketch.rs` `solve_edit`, `part/dimension.rs`,
    `part/constraint_tool.rs`), not in `modeling-module` where tests could
