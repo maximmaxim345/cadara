@@ -88,7 +88,9 @@ pub use panel::{
     heading, panel,
 };
 pub use scroll_lock::scroll_lock;
-pub use search::{breadcrumb, results_dropdown, search_field, SearchField, SearchResult};
+pub use search::{
+    breadcrumb, results_dropdown, results_list, search_field, SearchField, SearchResult,
+};
 pub use select_on_focus::select_on_focus;
 pub use selection_field::{selection_field, SelectionField};
 pub use share_column::share_column;
