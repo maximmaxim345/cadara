@@ -1150,10 +1150,11 @@ fn rich_mesh_leaves_out_the_seam_of_a_cylinder() {
     assert!(mesh.unnamed_edges.is_empty());
 }
 
-#[test]
-fn a_held_press_on_an_edge_lists_it_with_its_face_and_picks_nothing() {
+/// Holds a press on an edge of the demo box for the long press in `pick_mode`, then releases it.
+fn hold_on_box_edge(
+    pick_mode: modeling_workspace::viewport::state::PickMode,
+) -> modeling_workspace::viewport::state::ModelingViewportState {
     use modeling_workspace::viewport::gesture::LONG_PRESS;
-    use modeling_workspace::viewport::pick_list::PickCandidate;
     use modeling_workspace::viewport::state::ModelingViewportState;
     let mut reg = project::ModuleRegistry::new();
     reg.register::<modeling_module::ModelingModule>();
@@ -1181,6 +1182,7 @@ fn a_held_press_on_an_edge_lists_it_with_its_face_and_picks_nothing() {
     let mut state = ModelingViewportState {
         camera,
         pick_list_offered: true,
+        pick_mode,
         ..ModelingViewportState::default()
     };
     for event in [
@@ -1207,6 +1209,13 @@ fn a_held_press_on_an_edge_lists_it_with_its_face_and_picks_nothing() {
             &modeling_workspace::viewport::sketch_overlay::SketchDrawData::default(),
         );
     }
+    state
+}
+
+#[test]
+fn a_held_press_on_an_edge_lists_it_with_its_face_and_picks_nothing() {
+    use modeling_workspace::viewport::pick_list::PickCandidate;
+    let state = hold_on_box_edge(modeling_workspace::viewport::state::PickMode::Normal);
     let list = state.pick_list.expect("the held press opens the pick list");
     let kinds: Vec<SubshapeKind> = list
         .candidates
