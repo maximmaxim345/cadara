@@ -101,6 +101,6 @@ impl AssemblyWorkspace {
     }
 }
 
-fn has_body(built: &modeling_module::persistent_data::BuiltModel) -> bool {
+pub fn has_body(built: &modeling_module::persistent_data::BuiltModel) -> bool {
     !built.bodies.is_empty() || built.occurrences.iter().any(|o| has_body(&o.source))
 }

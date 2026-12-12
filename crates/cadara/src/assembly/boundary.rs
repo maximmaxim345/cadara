@@ -987,8 +987,14 @@ impl AssemblyWorkspace {
             return;
         }
         let read = cx.read();
+        let keep_view = |keep: bool| {
+            cx.viewport
+                .state
+                .with_plugin_state_mut(|s: &mut ModelingViewportState| s.body_from_history &= keep);
+        };
         if Self::draft(&read).is_some() {
             self.history_fit = None;
+            keep_view(false);
             return;
         }
         let Some(built) = self.built(&read) else {
@@ -1000,6 +1006,13 @@ impl AssemblyWorkspace {
         let Some(placed) = self.history_fit.take() else {
             return;
         };
+        keep_view(
+            built
+                .model
+                .occurrences
+                .iter()
+                .any(|o| o.shown && crate::assembly::export::has_body(&o.source)),
+        );
         let moved: Vec<glam::Vec3> = built
             .model
             .occurrences

@@ -312,6 +312,8 @@ pub struct ModelingViewportState {
     /// Whether the model had a body on the previous update, so the first
     /// body to appear gets framed.
     pub had_body: bool,
+    /// An undo or redo changed the model, so a body it brings into an empty scene keeps the view.
+    pub body_from_history: bool,
     /// Plane or planar face under the cursor while choosing a sketch plane.
     pub plane_hover: Option<PlaneCandidate>,
     /// Datum steps the user hid, which never pick.
