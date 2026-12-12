@@ -6,7 +6,7 @@ use crate::theme::{
     TEXT_SMALL,
 };
 use iced::widget::{button, column, container, mouse_area, row, space, text};
-use iced::{Element, Length, Point};
+use iced::{Color, Element, Length, Point};
 
 /// Height of one menu row, fixed so submenus line up with their parent.
 pub const ROW_HEIGHT: f32 = 28.0;
@@ -18,6 +18,10 @@ const SEPARATOR_HEIGHT: f32 = 9.0;
 const MENU_ICON: f32 = 16.0;
 /// Height of a row with a detail line under its label.
 const DETAIL_ROW_HEIGHT: f32 = 44.0;
+/// Space between a menu's outline and its rows.
+const MENU_PADDING: f32 = 4.0;
+/// Space between a row's sides and its content.
+const ROW_PADDING: f32 = 10.0;
 
 /// One entry of a [`context_menu`].
 #[derive(Debug, Clone)]
@@ -203,16 +207,9 @@ fn rows<'a, Message: Clone + 'a>(
         } else {
             icon(Icon::ChevronRight, 14.0, DISABLED_INK)
         };
-        let label = text(item.label.clone()).size(TEXT_BODY).color(ink);
-        let label: Element<'a, Message> = match &item.detail {
-            Some(detail) => column![
-                label,
-                text(detail.clone()).size(TEXT_SMALL).color(DISABLED_INK)
-            ]
-            .spacing(2)
-            .into(),
-            None => label.into(),
-        };
+        let room = label_room(item, checks, icons);
+        let cut = crate::text_width(&item.label, TEXT_BODY) > room;
+        let label = label(item, ink, room);
         let check = checks.then(|| {
             let mark: Element<'a, Message> = if item.checked == Some(true) {
                 icon(Icon::Check, 14.0, ink)
@@ -243,7 +240,7 @@ fn rows<'a, Message: Clone + 'a>(
                 } else {
                     crate::density::padding(4.0, crate::density::line(TEXT_BODY))
                 },
-                10.0,
+                ROW_PADDING,
             ])
             .width(Length::Fill)
             .height(item.height());
@@ -257,6 +254,11 @@ fn rows<'a, Message: Clone + 'a>(
                 .clone()
                 .or_else(|| hovered.map(|_| on_hover(hovered))),
         );
+        let entry: Element<'a, Message> = if cut {
+            crate::side_tooltip(entry, item.label.clone())
+        } else {
+            entry.into()
+        };
         mouse_area(entry)
             .on_enter(item.on_enter.clone().unwrap_or_else(|| on_hover(hovered)))
             .into()
@@ -275,9 +277,44 @@ fn rows<'a, Message: Clone + 'a>(
     };
     container(rows)
         .style(panel_style)
-        .padding(4)
+        .padding(MENU_PADDING)
         .width(MENU_WIDTH)
         .into()
+}
+
+/// An entry's label on one line in `ink`, cut with an ellipsis past `room`, with its detail line under it.
+fn label<'a, Message: 'a>(item: &MenuItem<Message>, ink: Color, room: f32) -> Element<'a, Message> {
+    let line = container(crate::ellipsized(item.label.clone(), TEXT_BODY, room)).style(move |_| {
+        container::Style {
+            text_color: Some(ink),
+            ..container::Style::default()
+        }
+    });
+    match &item.detail {
+        Some(detail) => column![
+            line,
+            text(detail.clone()).size(TEXT_SMALL).color(DISABLED_INK)
+        ]
+        .spacing(2)
+        .into(),
+        None => line.into(),
+    }
+}
+
+/// Width an entry's label gets in its row.
+fn label_room<Message>(item: &MenuItem<Message>, checks: bool, icons: bool) -> f32 {
+    let trailing = if item.submenu.is_empty() {
+        crate::text_width(item.shortcut.as_deref().unwrap_or_default(), TEXT_SMALL)
+    } else {
+        14.0
+    };
+    let side = MENU_PADDING + ROW_PADDING;
+    MENU_WIDTH
+        - side
+        - side
+        - if checks { 20.0 } else { 0.0 }
+        - if icons { MENU_ICON + 8.0 } else { 0.0 }
+        - trailing
 }
 
 /// A context menu at `position` in window coordinates, dismissed by a press outside it.
