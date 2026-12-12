@@ -98,11 +98,11 @@ aligned (see design-panel.md).
 In sketch mode the header replaces the Document and Create groups with:
 
 ```
- Draw                                Modify                      Constrain
-┌─────────────────────────────────┐  ┌───────────────────────┐   ┌────────────────────────────────────────┐
-│ Select Line Rect Circle Arc Slot│  │ Trim Extend Constr.   │   │ Dim Coinc Conc Horiz Vert Para Perp    │
-│ Esc     L    R     C    A       │  │  T     E    X   Proj  │   │  D   ...  Tan Equal Mid Sym            │
-└─────────────────────────────────┘  └───────────────────────┘   └────────────────────────────────────────┘
+ Draw                                             Modify                      Constrain
+┌──────────────────────────────────────────────┐  ┌───────────────────────┐   ┌────────────────────────────────────────┐
+│ Select Line Rect Circle Arc Slot Poly Point  │  │ Trim Extend Constr.   │   │ Dim Coinc Conc Horiz Vert Para Perp    │
+│ Esc     L    R     C    A               N    │  │  T     E    X   Proj  │   │  D   ...  Tan Equal Mid Sym            │
+└──────────────────────────────────────────────┘  └───────────────────────┘   └────────────────────────────────────────┘
 ```
 
 - `Select` (`toolbar::select_tool`) is the first button of the Draw group, and of the Create group in a Part and the Assemble group in an Assembly. It draws pressed while no tool is armed (outside a sketch: no Measure, Section panel or Insert picker open). A press on it disarms the armed tool: the sketch tool, else Measure, the Section panel (one holding changes stays open and says so like Esc) and the Insert picker. An open dialog greys it like the other tools. Its menu holds `Select` and `Box select` (checked while the next drag draws a box), which the tool gallery shows as two tiles.
@@ -712,6 +712,55 @@ show no size yet.
 
 Debug driver: `msg drawsize:<n>` types into value `n` (0 for the width or
 diameter, 1 for the height or a polygon's sides) like a click on its pill.
+
+## 10. Points
+
+`Point` (N) is the last button of the Draw group, after Polygon, with a dot
+in a crosshair as its glyph. It places lone points: sketch points no curve
+uses, for dimensions and constraints to refer to and for holes to drill at,
+like Fusion's Point.
+
+- Each click places one point, and Point stays armed for the next like a
+  running Line chain, until Esc, Done, Select or another tool. A drag
+  places the point where it is released, so a finger sees the snap above
+  it (`ux-core.md`).
+- A click snaps and infers like the first click of the other drawing tools,
+  with a dot where it lands and the glyphs of what it adds beside the
+  cursor: Coincident on the
+  origin or a projected point, Midpoint on the middle of a line, Point on
+  curve on a curve, and on model vertices, edges and edge middles with
+  their projection (section 7). A click on a point the sketch can move
+  already adds nothing. With snapping off a point lands at the cursor.
+- The suggestion bar reads `Point` and "Click to place a point", its Done
+  ends the tool. Each point is one undo step.
+- A lone point draws as a dot like every sketch point, in the colors of
+  section 5: `ACCENT` while it can still move, `INK` once defined and
+  `DANGER` while a conflicting constraint holds it. Outside sketch mode the
+  lone points of a shown sketch draw as dots in the color of idle sketch
+  curves, since no curve shows them.
+- A point that a Midpoint holds on a construction line counts as used by
+  that line, so it is not a lone point: a center rectangle's center draws
+  only in sketch mode, as before the Point tool. A point placed with Point
+  on the middle of a construction line behaves the same. Once that line is
+  deleted the point is lone again.
+- It picks, drags, dimensions, constrains and deletes like any point, and
+  takes two degrees of freedom. A sketch holding only points reads its
+  degrees of freedom, not "Nothing drawn yet".
+- A Hole picks it as a center like the end of a line (`hole.md`).
+- It never bounds, splits or joins a region and never changes a region's
+  key, also where it lies inside a region, on a curve or where curves
+  cross.
+- Patterns, Mirror and Offset copy curves, so a selected lone point stays
+  out of them. Trim and Extend act on curves, a fillet or chamfer takes a
+  corner of two curves, and Construction (X) marks curves, so none of them
+  takes a lone point.
+- A lone point is stored like every sketch point (`Sketch::points`), so
+  the saved project, the recovery file of an open sketch and the `.cadara`
+  export hold it with no new data. Exports to STEP, STL and 3MF write
+  bodies, never sketch points.
+- Loft to a point is not part of the Point tool yet.
+
+Debug driver: `msg tool:point` arms Point.
 
 ## icara mapping
 
