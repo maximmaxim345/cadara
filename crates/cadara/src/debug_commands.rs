@@ -401,6 +401,7 @@ impl App {
             }
             Some("meshdump") => self.log_workspace_dump("meshdump"),
             Some("dump") => {
+                log::error!("debug dump build: {}", crate::BUILD_ID);
                 self.debug_dump_attachments();
                 self.debug_dump_data();
                 self.debug_dump_pivot();

@@ -1278,6 +1278,11 @@ impl App {
         sections
             .push(icara::display_heading("Collections"))
             .push(card_grid(collections, columns))
+            .push(
+                iced::widget::text(format!("CADara {}", crate::BUILD_ID))
+                    .size(icara::theme::TEXT_CAPTION)
+                    .color(icara::theme::DIMMED_INK),
+            )
             .into()
     }
 
