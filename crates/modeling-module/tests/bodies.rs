@@ -484,8 +484,8 @@ fn a_cut_that_only_touches_a_second_body_leaves_no_extra_body() {
         6.7 * 6.7 * 4.0 + 13.0 * 13.0 * 2.0,
     );
     assert!(
-        (built.shape.mass() - expected).abs() < 1e-3,
+        (built.shape.volume() - expected).abs() < 1e-3,
         "mass: {} vs {expected}",
-        built.shape.mass()
+        built.shape.volume()
     );
 }

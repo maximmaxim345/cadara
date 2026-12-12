@@ -452,7 +452,7 @@ Standard_Boolean Shape::is_null() const { return shape.IsNull(); }
 
 Standard_Boolean Shape::is_closed() const { return !shape.IsNull() && shape.Closed(); }
 
-Standard_Real Shape::mass() const {
+Standard_Real Shape::volume() const {
   GProp_GProps props;
   BRepGProp::VolumeProperties(shape, props);
   return props.Mass();

@@ -51,10 +51,10 @@ fn same_solid(copy: &Shape, source: &Shape) -> bool {
     let left = |a: &Shape, b: &Shape| {
         a.subtract_op(b)
             .shape()
-            .map_or(f64::INFINITY, |rest| rest.mass())
+            .map_or(f64::INFINITY, |rest| rest.volume())
     };
     coincides(copy, source)
-        && left(copy, source) + left(source, copy) <= 1e-9f64.mul_add(source.mass(), 1e-12)
+        && left(copy, source) + left(source, copy) <= 1e-9f64.mul_add(source.volume(), 1e-12)
 }
 
 /// The solids of `shape` that `other` doesn't hold, so bodies the sources left alone stay out of the deltas.
@@ -213,7 +213,7 @@ impl WalkState<'_> {
             return;
         };
         let deltas = PatternDeltas {
-            sub_mass: delta_sub.mass(),
+            sub_mass: delta_sub.volume(),
             add: delta_add,
             sub: delta_sub,
         };
@@ -297,13 +297,13 @@ impl WalkState<'_> {
             return Some(Vec::new());
         }
         let before = self.body.clone();
-        let mass_before = before.mass();
+        let mass_before = before.volume();
         if self.subtract_from_body(step, &copies, names).is_err() {
             self.fail(step, PatternError::Boolean);
             return None;
         }
         #[allow(clippy::cast_precision_loss)]
-        if mass_before - self.body.mass() >= deltas.sub_mass * (copies.len() as f64 - 1e-3) {
+        if mass_before - self.body.volume() >= deltas.sub_mass * (copies.len() as f64 - 1e-3) {
             return Some(Vec::new());
         }
         let full = deltas.sub_mass * (1.0 - 1e-3);
@@ -315,7 +315,7 @@ impl WalkState<'_> {
                     before
                         .intersect_op(copy)
                         .shape()
-                        .is_ok_and(|cut| cut.mass() < full)
+                        .is_ok_and(|cut| cut.volume() < full)
                 })
                 .map(|(index, _)| (index + 1).to_string())
                 .collect(),
@@ -353,7 +353,7 @@ impl WalkState<'_> {
                 if body_is_empty(&self.body) {
                     continue;
                 }
-                let before = body.mass.unwrap_or_else(|| self.body.mass());
+                let before = body.mass.unwrap_or_else(|| self.body.volume());
                 if self
                     .subtract_from_body(step, std::slice::from_ref(&copy), names)
                     .is_err()
@@ -361,7 +361,7 @@ impl WalkState<'_> {
                     self.fail(step, PatternError::Boolean);
                     return None;
                 }
-                let after = self.body.mass();
+                let after = self.body.volume();
                 fit.cuts_fully &= before - after >= deltas.sub_mass * (1.0 - 1e-3);
                 *body = BodyMeasure {
                     mass: Some(after),

@@ -124,9 +124,9 @@ fn move_point(pd: &mut PersistentData, sketch: u128, point: u128, x: f64, y: f64
 fn assert_mass(built: &BuiltModel, expected: f64, tolerance: f64) {
     assert!(built.errors.is_empty(), "{:?}", built.errors);
     assert!(
-        (built.shape.mass() - expected).abs() < tolerance,
+        (built.shape.volume() - expected).abs() < tolerance,
         "mass: {} vs {expected}",
-        built.shape.mass()
+        built.shape.volume()
     );
 }
 

@@ -132,9 +132,9 @@ fn sweep_along_line_builds_prism() {
     assert!(built.errors.is_empty(), "{:?}", built.errors);
     let expected = 0.2 * 0.2 * 2.0;
     assert!(
-        (built.shape.mass() - expected).abs() < 1e-6,
+        (built.shape.volume() - expected).abs() < 1e-6,
         "mass: {} vs {expected}",
-        built.shape.mass()
+        built.shape.volume()
     );
     // Side faces combine the profile fragment with the path fragment.
     let sides: Vec<NameTag> = built
@@ -179,9 +179,9 @@ fn sweep_along_arc_matches_pappus_volume() {
     // Pappus: profile area times the path length of its centroid.
     let expected = 0.2 * 0.2 * FRAC_PI_2;
     assert!(
-        (built.shape.mass() - expected).abs() < 1e-4,
+        (built.shape.volume() - expected).abs() < 1e-4,
         "mass: {} vs {expected}",
-        built.shape.mass()
+        built.shape.volume()
     );
 }
 
@@ -494,9 +494,9 @@ fn sweep_along_curves_picked_out_of_order_follows_every_curve() {
     // Pappus: the disc's area times the length of the path through its center.
     let expected = 25.0 * std::f64::consts::PI * (30.0 + 15.0 * FRAC_PI_2 + 15.0);
     assert!(
-        (built.shape.mass() - expected).abs() < expected * 1e-4,
+        (built.shape.volume() - expected).abs() < expected * 1e-4,
         "mass: {} vs {expected}",
-        built.shape.mass()
+        built.shape.volume()
     );
     let mut swept_along: Vec<Uuid> = built
         .shape
@@ -548,9 +548,9 @@ fn sweep_side_ref_survives_profile_edit() {
     assert!(built.errors.is_empty(), "{:?}", built.errors);
     let expected = 0.3 * 0.2 * 2.0;
     assert!(
-        (built.shape.mass() - expected).abs() < 1e-6,
+        (built.shape.volume() - expected).abs() < 1e-6,
         "mass: {} vs {expected}",
-        built.shape.mass()
+        built.shape.volume()
     );
     assert_eq!(
         built.names.resolve(&side_ref.name).len(),
@@ -612,7 +612,7 @@ fn sweep_without_path_builds_nothing_quietly() {
     );
     let built = pd.build();
     assert!(built.errors.is_empty(), "{:?}", built.errors);
-    assert!(built.shape.mass().abs() < 1e-9);
+    assert!(built.shape.volume().abs() < 1e-9);
 }
 
 /// Mug handle: a circle on the YZ plane moved to x = -23.5, swept along an
@@ -741,9 +741,9 @@ fn a_saved_sweep_keeps_its_cap_names() {
         "{min:?} {max:?}"
     );
     assert!(
-        (built.shape.mass() - 3191.6372).abs() < 1e-3,
+        (built.shape.volume() - 3191.6372).abs() < 1e-3,
         "{}",
-        built.shape.mass()
+        built.shape.volume()
     );
 }
 
@@ -770,9 +770,9 @@ fn sweep_warns_when_its_path_stays_off_the_profile_plane() {
     let off = build((0.0, 1.0), (0.0, 3.0));
     assert!(off.errors.is_empty(), "{:?}", off.errors);
     assert!(
-        (off.shape.mass() - 0.08).abs() < 1e-6,
+        (off.shape.volume() - 0.08).abs() < 1e-6,
         "{}",
-        off.shape.mass()
+        off.shape.volume()
     );
     let [warning] = off.warnings.as_slice() else {
         panic!("one warning, got {:?}", off.warnings);
@@ -862,9 +862,9 @@ fn sweep_along_a_u_handle_ending_short_of_the_profile_plane_builds_the_whole_han
                 * std::f64::consts::PI
                 * 2.0f64.mul_add(40.0 - start_x, 15.0 * std::f64::consts::PI);
             assert!(
-                (built.shape.mass() - expected).abs() < expected * 1e-4,
+                (built.shape.volume() - expected).abs() < expected * 1e-4,
                 "{start_x} {path:?}: mass {} vs {expected}",
-                built.shape.mass()
+                built.shape.volume()
             );
         }
     }

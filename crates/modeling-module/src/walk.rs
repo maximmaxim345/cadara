@@ -402,7 +402,7 @@ impl<'a> WalkState<'a> {
                 return *volume;
             }
         }
-        let volume = shape.mass();
+        let volume = shape.volume();
         self.measured_volume = Some((shape.clone(), volume));
         volume
     }
@@ -814,7 +814,7 @@ fn overlaps(solid: &Shape, tool: &Shape) -> bool {
     solid
         .intersect_op(tool)
         .shape()
-        .map_or(true, |common| common.mass() > 1e-9)
+        .map_or(true, |common| common.volume() > 1e-9)
 }
 
 /// Whether two solids touch or one lies inside the other, which the kernel finds only between solids, not compounds.

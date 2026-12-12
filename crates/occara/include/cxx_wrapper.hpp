@@ -390,8 +390,8 @@ inline Standard_Boolean Shape_is_closed(const Shape& s) {
     return s.is_closed();
 }
 
-inline Standard_Real Shape_mass(const Shape& s) {
-    return s.mass();
+inline Standard_Real Shape_volume(const Shape& s) {
+    return s.volume();
 }
 
 inline bool Shape_is_valid(const Shape& s) {

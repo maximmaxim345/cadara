@@ -117,7 +117,7 @@ fn removed(pd: &mut PersistentData, hole: Hole) -> f64 {
     add(pd, HOLE, ModelingOperation::Hole(hole));
     let built = pd.build();
     assert!(built.errors.is_empty(), "{:?}", built.errors);
-    VOLUME - pd.shape().mass()
+    VOLUME - pd.shape().volume()
 }
 
 fn close(a: f64, b: f64) -> bool {
@@ -323,7 +323,7 @@ fn a_deleted_sketch_point_loses_only_its_hole() {
     }));
     let built = pd.build();
     assert!(built.errors.is_empty(), "{:?}", built.errors);
-    assert!(close(VOLUME - pd.shape().mass(), both / 2.0));
+    assert!(close(VOLUME - pd.shape().volume(), both / 2.0));
     let warning = built
         .warnings
         .iter()
@@ -584,13 +584,13 @@ fn to_face_hole(pd: &PersistentData, on: [f64; 3], to: [f64; 3]) -> Hole {
 #[test]
 fn to_face_hole_ends_flat_on_the_face_plane() {
     let mut pd = stepped_plate();
-    let volume = pd.shape().mass();
+    let volume = pd.shape().volume();
     let hole = to_face_hole(&pd, HIGH_TOP, LOW_TOP);
     add(&mut pd, HOLE, ModelingOperation::Hole(hole));
     let built = pd.build();
     assert!(built.errors.is_empty(), "{:?}", built.errors);
     // From 8 down to the low top's plane at 5, without the new hole's default tip.
-    assert!(close(volume - pd.shape().mass(), PI * 3.0));
+    assert!(close(volume - pd.shape().volume(), PI * 3.0));
     let floor = hole_faces(&built)
         .into_iter()
         .find(|(tag, _)| matches!(tag, NameTag::HoleFloor { .. }))
@@ -735,7 +735,7 @@ fn drilling_an_old_hole_keeps_its_cut_and_walls() {
         };
         let before = pd.build();
         assert!(before.errors.is_empty(), "{old:?}: {:?}", before.errors);
-        let (mass, faces) = (before.shape.mass(), walls(&before));
+        let (mass, faces) = (before.shape.volume(), walls(&before));
         for change in old.changes_to(&old.drilled(&before.datum_frames)) {
             pd.apply(ModelingTransaction::Edit {
                 step_id: Uuid::from_u128(HOLE),
@@ -745,9 +745,9 @@ fn drilling_an_old_hole_keeps_its_cut_and_walls() {
         let built = pd.build();
         assert!(built.errors.is_empty(), "{old:?}: {:?}", built.errors);
         assert!(
-            close(built.shape.mass(), mass),
+            close(built.shape.volume(), mass),
             "{old:?}: {} after {mass}",
-            built.shape.mass()
+            built.shape.volume()
         );
         // The old walk left the bore wall under a counterbore unnamed, the drilled one names it.
         let now = walls(&built);
@@ -829,11 +829,11 @@ const fn flat(flipped: bool, oriented: bool) -> Drill {
 
 /// The volume `hole` removes from the bottle.
 fn removed_from_bottle(mut pd: PersistentData, hole: Hole) -> f64 {
-    let before = pd.build().shape.mass();
+    let before = pd.build().shape.volume();
     add(&mut pd, HOLE, ModelingOperation::Hole(hole));
     let built = pd.build();
     assert!(built.errors.is_empty(), "{:?}", built.errors);
-    before - built.shape.mass()
+    before - built.shape.volume()
 }
 
 fn saved_bottom_frame() -> PlaneFrame {

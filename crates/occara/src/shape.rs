@@ -252,8 +252,8 @@ impl Shape {
 
     /// The volume of the shape, 0 when the kernel can't compute it.
     #[must_use]
-    pub fn mass(&self) -> f64 {
-        logged(ffi::Shape_mass(&self.0)).unwrap_or(0.0)
+    pub fn volume(&self) -> f64 {
+        logged(ffi::Shape_volume(&self.0)).unwrap_or(0.0)
     }
 
     /// Whether the kernel's topology and geometry checks pass, `false` when they cannot run.

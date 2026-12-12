@@ -82,7 +82,7 @@ fn volume_after(mut pd: PersistentData, extrude: Extrude) -> f64 {
     add(&mut pd, EXTRUDE, ModelingOperation::Extrude(extrude));
     let built = pd.build();
     assert!(built.errors.is_empty(), "{:?}", built.errors);
-    built.shape.mass()
+    built.shape.volume()
 }
 
 #[test]
@@ -160,7 +160,7 @@ fn sketch_extrudes_go_along_the_plane_normal_without_flipping() {
         );
         let built = away.build();
         assert!(
-            (built.shape.mass() - 8.0).abs() < 1e-6,
+            (built.shape.volume() - 8.0).abs() < 1e-6,
             "a cut away from the box"
         );
         assert_eq!(built.warnings.len(), 1, "a cut removing nothing warns");
@@ -252,7 +252,7 @@ fn a_parameter_crossing_zero_keeps_the_mode() {
     let built = pd.build();
     assert!(built.errors.is_empty(), "{:?}", built.errors);
     assert!(
-        (built.shape.mass() - 8.0).abs() < 1e-6,
+        (built.shape.volume() - 8.0).abs() < 1e-6,
         "the box grows downward"
     );
 }
@@ -375,7 +375,7 @@ fn a_cut_removing_the_whole_body_fails_and_keeps_it() {
     let built = pd.build();
     let errors: Vec<&WalkError> = built.errors.iter().map(|e| &e.error).collect();
     assert_eq!(errors, [&WalkError::Profile(ProfileError::RemovesBody)]);
-    assert!((built.shape.mass() - 8.0).abs() < 1e-6);
+    assert!((built.shape.volume() - 8.0).abs() < 1e-6);
 }
 
 #[test]
@@ -521,7 +521,7 @@ fn an_add_of_several_regions_takes_in_a_body_it_encloses() {
     );
     let built = pd.build();
     assert!(built.errors.is_empty(), "{:?}", built.errors);
-    let volume: f64 = built.shape.solids().iter().map(Shape::mass).sum();
+    let volume: f64 = built.shape.solids().iter().map(Shape::volume).sum();
     assert!(
         (volume - (8.0 + 27.0 + 3.0)).abs() < 1e-6,
         "the enclosed body leaves no solid of its own, got {volume}"
@@ -550,7 +550,7 @@ fn a_first_add_of_regions_apart_warns_of_its_parts_until_new_body_is_picked() {
     };
     let (added, separate) = (build(None), build(Some(ExtrudeMode::NewBody)));
     assert_eq!((added.bodies.len(), separate.bodies.len()), (2, 2));
-    assert!((added.shape.mass() - separate.shape.mass()).abs() < 1e-9);
+    assert!((added.shape.volume() - separate.shape.volume()).abs() < 1e-9);
     let messages: Vec<&str> = added.warnings.iter().map(|w| w.message.as_str()).collect();
     assert_eq!(
         messages,

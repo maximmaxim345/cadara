@@ -529,7 +529,7 @@ pub mod ffi {
         #[namespace = "occara::shape"]
         fn Shape_is_closed(shape: &Shape) -> bool;
         #[namespace = "occara::shape"]
-        fn Shape_mass(shape: &Shape) -> Result<f64>;
+        fn Shape_volume(shape: &Shape) -> Result<f64>;
         #[namespace = "occara::shape"]
         fn Shape_is_valid(shape: &Shape) -> Result<bool>;
         #[namespace = "occara::shape"]

@@ -208,7 +208,7 @@ fn extrude_lens_of_two_circles_only() {
     assert!(built.errors.is_empty(), "{:?}", built.errors);
 
     let lens_area = 2.0f64.mul_add(0.3f64.acos(), -(0.3 * (4.0f64 - 0.36).sqrt()));
-    let mass = built.shape.mass();
+    let mass = built.shape.volume();
     assert!(
         (mass - lens_area * DEPTH).abs() < 0.02 * lens_area * DEPTH,
         "lens solid mass: {mass}"
@@ -223,7 +223,7 @@ fn extrude_ring_cuts_hole() {
     assert!(built.errors.is_empty(), "{:?}", built.errors);
 
     let ring_area = PI.mul_add(-(0.25 * 0.25), 1.0);
-    let mass = built.shape.mass();
+    let mass = built.shape.volume();
     assert!(
         (mass - ring_area * DEPTH).abs() < 0.02 * ring_area * DEPTH,
         "ring solid mass: {mass}"
@@ -255,7 +255,7 @@ fn extrude_plate_cuts_rectangular_hole() {
     assert!(built.errors.is_empty(), "{:?}", built.errors);
 
     let plate_area = 1.0 - 0.5 * 0.25;
-    let mass = built.shape.mass();
+    let mass = built.shape.volume();
     assert!(
         (mass - plate_area * DEPTH).abs() < 1e-6,
         "plate solid mass: {mass}"
@@ -274,7 +274,7 @@ fn region_reference_survives_resize() {
     });
     let built = pd.build();
     assert!(built.errors.is_empty(), "{:?}", built.errors);
-    let mass = built.shape.mass();
+    let mass = built.shape.volume();
     assert!(mass > 0.0);
     // Still roughly a lens, far below the smaller cylinder's volume.
     assert!(mass < PI * DEPTH, "mass after resize: {mass}");
@@ -340,7 +340,7 @@ fn region_reference_survives_added_intersection() {
     assert!(built.errors.is_empty(), "{:?}", built.errors);
     // Both pieces of the split ring stay picked, the hole stays out.
     let ring = (1.0 - std::f64::consts::PI * 0.25 * 0.25) * DEPTH;
-    let mass = built.shape.mass();
+    let mass = built.shape.volume();
     assert!((mass - ring).abs() < 1e-6, "ring mass: {mass} vs {ring}");
 }
 
@@ -393,7 +393,7 @@ fn a_picked_inner_rectangle_stays_the_block_when_a_line_crosses_it() {
         let mut pd = inner_block();
         draw_line(&mut pd, 500, from, to);
         let built = pd.build();
-        let mass = built.shape.mass();
+        let mass = built.shape.volume();
         assert!(
             (mass - 16.0 * DEPTH).abs() < 1e-6,
             "the inner block, not the frame, after a line from {from:?} to {to:?}: {mass}"
@@ -430,7 +430,7 @@ fn a_line_touching_a_picked_region_keeps_it_without_a_warning() {
         ),
     ];
     for (mut pd, (from, to), volume) in cases {
-        let before = pd.build().shape.mass();
+        let before = pd.build().shape.volume();
         draw_line(&mut pd, 6, from, to);
         let built = pd.build();
         assert!(built.errors.is_empty(), "{:?}", built.errors);
@@ -439,9 +439,9 @@ fn a_line_touching_a_picked_region_keeps_it_without_a_warning() {
             "the picked region: {before}"
         );
         assert!(
-            (built.shape.mass() - before).abs() < 1e-9,
+            (built.shape.volume() - before).abs() < 1e-9,
             "{}",
-            built.shape.mass()
+            built.shape.volume()
         );
         assert!(
             !found_again(&built),
@@ -511,7 +511,7 @@ fn a_picked_circle_kept_whole_builds_without_a_warning() {
         ),
     ];
     for (i, (mut pd, edit, volume)) in cases.into_iter().enumerate() {
-        let before = pd.build().shape.mass();
+        let before = pd.build().shape.volume();
         edit(&mut pd);
         let built = pd.build();
         assert!(built.errors.is_empty(), "case {i}: {:?}", built.errors);
@@ -520,9 +520,9 @@ fn a_picked_circle_kept_whole_builds_without_a_warning() {
             "case {i}, the picked region: {before}"
         );
         assert!(
-            (built.shape.mass() - before).abs() < 1e-9,
+            (built.shape.volume() - before).abs() < 1e-9,
             "case {i}: {}",
-            built.shape.mass()
+            built.shape.volume()
         );
         assert!(!found_again(&built), "case {i}: {:?}", built.warnings);
     }
@@ -733,7 +733,7 @@ fn a_region_kept_as_found_again_names_what_later_steps_pick_as_before() {
     assert!(kept.errors.is_empty(), "{:?}", kept.errors);
     assert!(kept.warnings.is_empty(), "{:?}", kept.warnings);
     assert_eq!(names(&kept), names(&split));
-    assert!((kept.shape.mass() - split.shape.mass()).abs() < 1e-9);
+    assert!((kept.shape.volume() - split.shape.volume()).abs() < 1e-9);
 
     let reopened: PersistentData =
         serde_json::from_str(&serde_json::to_string(&pd).unwrap()).unwrap();
@@ -782,7 +782,7 @@ fn a_circle_drawn_inside_a_picked_region_keeps_it_whole() {
     );
     let built = pd.build();
     assert!(built.errors.is_empty(), "{:?}", built.errors);
-    let mass = built.shape.mass();
+    let mass = built.shape.volume();
     assert!(
         (mass - DEPTH).abs() < 1e-6,
         "no hole until re-picked: {mass}"
@@ -812,7 +812,7 @@ fn both_pieces_of_a_split_region_stay_after_the_line_moves() {
         },
     );
     assert!(
-        (pd.build().shape.mass() - DEPTH).abs() < 1e-6,
+        (pd.build().shape.volume() - DEPTH).abs() < 1e-6,
         "both pieces"
     );
     // Move the line past the old probe, as a dimension change would.
@@ -828,7 +828,7 @@ fn both_pieces_of_a_split_region_stay_after_the_line_moves() {
     let moved = pd.build();
     assert!(moved.errors.is_empty(), "{:?}", moved.errors);
     assert!(
-        (moved.shape.mass() - DEPTH).abs() < 1e-6,
+        (moved.shape.volume() - DEPTH).abs() < 1e-6,
         "both pieces after the move"
     );
 }
@@ -892,7 +892,7 @@ fn a_removed_wall_merges_the_pick_with_that_neighbor_only() {
         }
         let built = pd.build();
         assert!(built.errors.is_empty(), "{:?}", built.errors);
-        let mass = built.shape.mass();
+        let mass = built.shape.volume();
         assert!(
             (mass - 2.0 * DEPTH).abs() < 1e-6,
             "A and B only after {changes:?}: {mass}"
@@ -984,7 +984,7 @@ fn widening_then_splitting_a_picked_region_keeps_both_pieces() {
     add_line(&mut pd, (2.0, -0.5), (2.0, 1.5));
     let built = pd.build();
     assert!(built.errors.is_empty(), "{:?}", built.errors);
-    let mass = built.shape.mass();
+    let mass = built.shape.volume();
     assert!((mass - 3.0 * DEPTH).abs() < 1e-6, "both pieces: {mass}");
 }
 
@@ -1011,7 +1011,7 @@ fn moving_a_split_region_keeps_both_halves() {
     }
     let built = pd.build();
     assert!(built.errors.is_empty(), "{:?}", built.errors);
-    let mass = built.shape.mass();
+    let mass = built.shape.volume();
     assert!((mass - DEPTH).abs() < 1e-6, "both halves: {mass}");
 }
 
@@ -1034,7 +1034,7 @@ fn deleting_a_hole_keeps_the_hole_nested_inside_it() {
     );
     let built = pd.build();
     assert!(built.errors.is_empty(), "{:?}", built.errors);
-    let mass = built.shape.mass();
+    let mass = built.shape.volume();
     assert!(
         (mass - (1.0 - PI * 0.01) * DEPTH).abs() < 1e-3,
         "the inner hole stays: {mass}"

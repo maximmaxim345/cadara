@@ -34,7 +34,7 @@ fn set_depth(pd: &mut PersistentData, extrude: u128, text: &str) {
 }
 
 fn assert_alike(cached: &BuiltModel, fresh: &BuiltModel) {
-    assert!((cached.shape.mass() - fresh.shape.mass()).abs() < 1e-9);
+    assert!((cached.shape.volume() - fresh.shape.volume()).abs() < 1e-9);
     assert_eq!(cached.bodies.len(), fresh.bodies.len());
     assert_eq!(cached.errors, fresh.errors);
 }
@@ -112,7 +112,7 @@ fn a_resumed_walk_resolves_the_edges_its_shared_steps_named() {
     let resumed = pd.build_cached(&NoProject, &cache.walk());
     assert!(resumed.errors.is_empty(), "{:?}", resumed.errors);
     assert_alike(&resumed, &pd.build());
-    assert!(resumed.shape.mass() < 1.0 - 1e-6);
+    assert!(resumed.shape.volume() < 1.0 - 1e-6);
 }
 
 #[test]
@@ -123,7 +123,7 @@ fn editing_a_middle_step_builds_what_a_fresh_walk_builds() {
     set_depth(&mut pd, 4, "2");
     let cached = pd.build_cached(&NoProject, &cache.walk());
     assert_alike(&cached, &pd.build());
-    assert!((cached.shape.mass() - 4.0).abs() < 1e-9);
+    assert!((cached.shape.volume() - 4.0).abs() < 1e-9);
 }
 
 #[test]
@@ -139,7 +139,7 @@ fn a_changed_parameter_rebuilds_the_steps_reading_it() {
         "depth", "5",
     )));
     let cached = pd.build_cached(&NoProject, &cache.walk());
-    assert!((cached.shape.mass() - 7.0).abs() < 1e-9);
+    assert!((cached.shape.volume() - 7.0).abs() < 1e-9);
 }
 
 /// The STEP file of one attachment, held only while `held` is set.

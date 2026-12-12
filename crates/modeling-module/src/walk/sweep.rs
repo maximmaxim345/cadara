@@ -215,7 +215,7 @@ fn checked_sweep(
         None => sweep_region(region, step, (&spine, edges, keys), profile_plane)
             .map_err(|_| ProfileError::Kernel(ProfileFeature::Sweep))?,
     };
-    if swept.0.solids().iter().any(|solid| solid.mass() <= 1e-9) {
+    if swept.0.solids().iter().any(|solid| solid.volume() <= 1e-9) {
         return Err(if corner() {
             ProfileError::SweepPathCorner
         } else {

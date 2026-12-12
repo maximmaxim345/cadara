@@ -121,9 +121,9 @@ fn linear_pattern_repeats_holes() {
     assert!(built.errors.is_empty(), "{:?}", built.errors);
     let expected = 3.0f64.mul_add(0.2, -(3.0 * hole_volume()));
     assert!(
-        (built.shape.mass() - expected).abs() < 1e-6,
+        (built.shape.volume() - expected).abs() < 1e-6,
         "mass: {} vs {expected}",
-        built.shape.mass()
+        built.shape.volume()
     );
     // Copied hole walls carry instance names with the source wall as parent.
     let instances: Vec<u32> = built
@@ -177,9 +177,9 @@ fn circular_pattern_repeats_holes_around_datum() {
     assert!(built.errors.is_empty(), "{:?}", built.errors);
     let expected = 4.0f64.mul_add(-hole_volume(), 2.0 * 2.0 * 0.2);
     assert!(
-        (built.shape.mass() - expected).abs() < 1e-6,
+        (built.shape.volume() - expected).abs() < 1e-6,
         "mass: {} vs {expected}",
-        built.shape.mass()
+        built.shape.volume()
     );
 }
 
@@ -279,9 +279,9 @@ fn mirror_copies_protrusion() {
     let bump = 0.5 * 0.5 * 0.3;
     let expected = 2.0f64.mul_add(bump, 0.3);
     assert!(
-        (built.shape.mass() - expected).abs() < 1e-6,
+        (built.shape.volume() - expected).abs() < 1e-6,
         "mass: {} vs {expected}",
-        built.shape.mass()
+        built.shape.volume()
     );
     assert!(
         built
@@ -312,9 +312,9 @@ fn pattern_instances_follow_source_sketch_edit() {
     let bump = 0.5 * 0.75 * 0.3;
     let expected = 2.0f64.mul_add(bump, 0.3);
     assert!(
-        (built.shape.mass() - expected).abs() < 1e-6,
+        (built.shape.volume() - expected).abs() < 1e-6,
         "mass: {} vs {expected}",
-        built.shape.mass()
+        built.shape.volume()
     );
 }
 
@@ -383,9 +383,9 @@ fn linear_pattern_cuts_copies_that_overlap_each_other() {
     );
     let expected = 3.0f64.mul_add(0.2, -(3.0 * hole_volume() - 2.0 * lens * 0.2));
     assert!(
-        (built.shape.mass() - expected).abs() < 1e-6,
+        (built.shape.volume() - expected).abs() < 1e-6,
         "mass: {} vs {expected}",
-        built.shape.mass()
+        built.shape.volume()
     );
     let warnings: Vec<_> = built.warnings.iter().map(|w| w.message.as_str()).collect();
     assert_eq!(warnings, ["Instance 2 cuts less than the original."]);
@@ -539,7 +539,7 @@ fn linear_pattern_follows_a_flat_face_normal() {
     assert!(built.errors.is_empty(), "{:?}", built.errors);
     assert!(built.warnings.is_empty(), "{:?}", built.warnings);
     let expected = 3.0f64.mul_add(0.2, -(3.0 * hole_volume()));
-    assert!((built.shape.mass() - expected).abs() < 1e-6);
+    assert!((built.shape.volume() - expected).abs() < 1e-6);
 }
 
 #[test]
@@ -563,7 +563,7 @@ fn linear_pattern_flips_a_picked_direction() {
     assert!(built.errors.is_empty(), "{:?}", built.errors);
     assert!(built.warnings.is_empty(), "{:?}", built.warnings);
     let expected = 3.0f64.mul_add(0.2, -(3.0 * hole_volume()));
-    assert!((built.shape.mass() - expected).abs() < 1e-6);
+    assert!((built.shape.volume() - expected).abs() < 1e-6);
 }
 
 #[test]
@@ -618,9 +618,9 @@ fn circular_pattern_turns_about_a_cylindrical_face() {
     assert!(built.errors.is_empty(), "{:?}", built.errors);
     let expected = 5.0f64.mul_add(-hole_volume(), 2.0 * 2.0 * 0.2);
     assert!(
-        (built.shape.mass() - expected).abs() < 1e-6,
+        (built.shape.volume() - expected).abs() < 1e-6,
         "mass: {} vs {expected}",
-        built.shape.mass()
+        built.shape.volume()
     );
 }
 
@@ -762,9 +762,9 @@ fn linear_pattern_of_a_hole_leaves_a_touching_body_alone() {
     assert_eq!(built.bodies.len(), 2);
     let expected = 3.0f64.mul_add(-hole_volume(), PLATE_AND_PIN_VOLUME);
     assert!(
-        (built.shape.mass() - expected).abs() < 1e-6,
+        (built.shape.volume() - expected).abs() < 1e-6,
         "mass: {} vs {expected}",
-        built.shape.mass()
+        built.shape.volume()
     );
 }
 
@@ -811,9 +811,9 @@ fn circular_pattern_of_a_boss_leaves_a_touching_body_alone() {
     assert_eq!(built.bodies.len(), 2);
     let expected = 4.0f64.mul_add(0.2 * 0.2 * 0.2, PLATE_AND_PIN_VOLUME);
     assert!(
-        (built.shape.mass() - expected).abs() < 1e-6,
+        (built.shape.volume() - expected).abs() < 1e-6,
         "mass: {} vs {expected}",
-        built.shape.mass()
+        built.shape.volume()
     );
 }
 

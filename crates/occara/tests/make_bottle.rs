@@ -47,7 +47,7 @@ fn test_make_bottle_cpp_only() {
 
     // Test that the C++ implementation works
     let bottle = make_bottle_cpp(WIDTH, HEIGHT, THICKNESS);
-    let mass = bottle.mass();
+    let mass = bottle.volume();
     println!("C++ Bottle mass: {}", mass);
     assert!(mass > 6900.0 && mass < 7000.0); // Expected ~6960
 }
@@ -148,8 +148,9 @@ fn test_make_bottle() {
     let bottle_cpp = Arc::new(bottle_cpp);
     let bottle_cpp2 = bottle_cpp.clone();
 
-    let error_rust_cpp = thread::spawn(move || bottle_rust.subtract(&bottle_cpp).unwrap().mass());
-    let error_cpp_rust = thread::spawn(move || bottle_cpp2.subtract(&bottle_rust2).unwrap().mass());
+    let error_rust_cpp = thread::spawn(move || bottle_rust.subtract(&bottle_cpp).unwrap().volume());
+    let error_cpp_rust =
+        thread::spawn(move || bottle_cpp2.subtract(&bottle_rust2).unwrap().volume());
 
     assert!(error_rust_cpp.join().unwrap() < EPSILON);
     assert!(error_cpp_rust.join().unwrap() < EPSILON);
@@ -168,8 +169,8 @@ fn test_make_bottle_wasm() {
     let bottle_rust = make_bottle_rust(WIDTH, HEIGHT, THICKNESS);
     let bottle_cpp = make_bottle_cpp(WIDTH, HEIGHT, THICKNESS);
 
-    let error_rust_cpp = bottle_rust.subtract(&bottle_cpp).unwrap().mass();
-    let error_cpp_rust = bottle_cpp.subtract(&bottle_rust).unwrap().mass();
+    let error_rust_cpp = bottle_rust.subtract(&bottle_cpp).unwrap().volume();
+    let error_cpp_rust = bottle_cpp.subtract(&bottle_rust).unwrap().volume();
 
     assert!(error_rust_cpp < EPSILON);
     assert!(error_cpp_rust < EPSILON);

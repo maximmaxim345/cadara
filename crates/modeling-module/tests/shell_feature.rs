@@ -129,9 +129,9 @@ fn shell_hollows_box_and_names_inner_faces() {
     // Open-top box with 0.1 walls: 1.0 minus the 0.8 x 0.8 x 0.9 cavity.
     let expected = 0.8f64.mul_add(-(0.8 * 0.9), 1.0);
     assert!(
-        (built.shape.mass() - expected).abs() < 1e-6,
+        (built.shape.volume() - expected).abs() < 1e-6,
         "mass: {} vs {expected}",
-        built.shape.mass()
+        built.shape.volume()
     );
     // Inner offset faces carry shell names with their source face as parent.
     let inner: Vec<TopoName> = built
@@ -171,9 +171,9 @@ fn shell_reference_survives_sketch_edit() {
     assert!(built.errors.is_empty(), "{:?}", built.errors);
     let expected = 1.3f64.mul_add(-(0.8 * 0.9), 1.5);
     assert!(
-        (built.shape.mass() - expected).abs() < 1e-6,
+        (built.shape.volume() - expected).abs() < 1e-6,
         "mass: {} vs {expected}",
-        built.shape.mass()
+        built.shape.volume()
     );
 }
 
@@ -212,7 +212,7 @@ fn shell_with_dead_reference_reports_error() {
         built.errors
     );
     // The body is left un-shelled rather than half-applied.
-    assert!((built.shape.mass() - 1.0).abs() < 1e-6);
+    assert!((built.shape.volume() - 1.0).abs() < 1e-6);
 }
 
 /// The errors of a shell opening the top cap of `pd` after a fillet on one of the cap's edges.
@@ -385,7 +385,7 @@ fn shell_hollows_the_body_of_the_opened_face_beside_another_body() {
     );
     let built = pd.build();
     assert!(built.errors.is_empty(), "{:?}", built.errors);
-    let masses: Vec<f64> = built.shape.solids().iter().map(Shape::mass).collect();
+    let masses: Vec<f64> = built.shape.solids().iter().map(Shape::volume).collect();
     assert_eq!(masses.len(), 2);
     assert!(masses.iter().any(|m| (m - 1.0).abs() < 1e-6), "{masses:?}");
     assert!(masses.iter().any(|m| *m < 0.5), "{masses:?}");
@@ -395,7 +395,7 @@ fn shell_hollows_the_body_of_the_opened_face_beside_another_body() {
 const PEG_SIDE: [f64; 3] = [19.86, -11.47, 39.0];
 
 fn masses(shape: &Shape) -> Vec<f64> {
-    shape.solids().iter().map(Shape::mass).collect()
+    shape.solids().iter().map(Shape::volume).collect()
 }
 
 /// The masses of the solids of `log` before and after a shell of `thickness` opening the face whose centroid is at `at`.
