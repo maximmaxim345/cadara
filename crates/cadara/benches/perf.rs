@@ -1236,10 +1236,18 @@ fn sketch_case(table: &mut Table, name: &str, kind: SketchKind, curves: u32) {
     table.add(format!("{name}: typed value (commit and redraw)"), rebuilds);
 }
 
+/// The assembly no other data places, else the first one.
 fn assembly_of(view: &ProjectView) -> Option<DataId> {
-    view.documents()
+    let assemblies: Vec<DataId> = view
+        .documents()
         .flat_map(|d| d.data().to_vec())
-        .find(|data| view.open_data_by_id::<AssemblyModule>(*data).is_some())
+        .filter(|data| view.open_data_by_id::<AssemblyModule>(*data).is_some())
+        .collect();
+    assemblies
+        .iter()
+        .copied()
+        .find(|data| view.users(*data).is_empty())
+        .or_else(|| assemblies.first().copied())
 }
 
 /// The Drybox project with an assembly of four dry boxes, the second and third turning on Revolute joints.
