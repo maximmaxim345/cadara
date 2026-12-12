@@ -14,8 +14,8 @@ pub enum Collapse {
     Curve(Uuid),
     /// The drawn lines of a closed loop, all on one straight line, in sketch order.
     Region(Vec<Uuid>),
-    /// A line that fillet `fillet` trims, its kept part no longer running toward the corner it ends at.
-    Folded { line: Uuid, fillet: Uuid },
+    /// A curve that fillet `fillet` trims, its kept part no longer running toward the corner it ends at.
+    Folded { curve: Uuid, fillet: Uuid },
 }
 
 impl Sketch {
@@ -70,7 +70,7 @@ impl Sketch {
                     let t = (to.x - from.x).mul_add(span.0, (to.y - from.y) * span.1) / length;
                     (t <= COLLAPSE_TOLERANCE || t >= 1.0 - COLLAPSE_TOLERANCE).then_some(
                         Collapse::Folded {
-                            line: side.curve,
+                            curve: side.curve,
                             fillet: *fillet,
                         },
                     )

@@ -657,7 +657,7 @@ fn a_line_folded_past_its_chamfer_collapses() {
     assert_eq!(
         after.new_collapse(&before),
         Some(Collapse::Folded {
-            line: Uuid::from_u128(12),
+            curve: Uuid::from_u128(12),
             fillet: FILLET,
         })
     );
