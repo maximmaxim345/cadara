@@ -257,7 +257,7 @@ manipulator or `msg value:x=<mm>` / `msg value:rotate_z=<deg>` place it.
 `msg plane:<xy|yz|xz|face>` puts the sketch being placed, or else the open
 dialog's Plane field (Datum, Mirror, Image), on that origin plane or the
 picked face.
-`msg extent:<blind|symmetric|through|toface>` and
+`msg extent:<blind|symmetric|through|toface|tonext>` and
 `msg emode:<add|subtract|newbody>` set the Extrude options, and `msg flip`
 presses its Flip.
 `msg htype:<simple|counterbore|countersink>`,

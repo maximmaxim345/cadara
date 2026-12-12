@@ -755,7 +755,7 @@ switcher next to the panel button, on the Projects page too (5.6).
   and Joint dialogs), so a press on an option never moves
   the rows above it in a dialog or a side sheet (a bottom sheet grows upward by that line). Options that drop
   an input keep its row in place (Extrude's All shows a greyed Depth
-  reading "Through all", and a short sheet ends at an Extrude or Hole To face's End face as
+  reading "Through all" and its To next one reading "To next", and a short sheet ends at an Extrude or Hole To face's End face as
   at Depth). A short sheet of a Midway Datum, which has no number, ends at
   its Second plane.
 - The camera frames the free area beside or above the sheet

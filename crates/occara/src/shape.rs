@@ -487,6 +487,12 @@ impl Shape {
         ShapeOperation::from(ffi::Shape_intersect_all_op(&self.0, &shape_list(tools)))
     }
 
+    /// This shape cut into pieces by `tools`, which stay out of the result.
+    #[must_use]
+    pub fn split_op(&self, tools: &[Self]) -> ShapeOperation {
+        ShapeOperation::from(ffi::Shape_split_op(&self.0, &shape_list(tools)))
+    }
+
     /// This shape without `other` and `other` without this shape, cut from one
     /// intersection, `None` when either cut fails.
     #[must_use]

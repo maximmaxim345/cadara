@@ -613,8 +613,8 @@ Extrude flow B, tool first:
 ```
 ┌ Extrude ─────────────────────────┐
 │ Profiles  [ 2 selected       ✕ ] │  active field outlined
-│ Extent    [Distance|Symmetric|All|To face] [Flip]
-│ Depth     [ 10 mm              ] │
+│ Extent    [Distance|Symmetric|All|To face|To next]
+│ Depth     [ 10 mm       ] [Flip] │
 │ Operation [Add|Subtract|New body]│
 ├────────────────┬─────────────────┤
 │    Cancel      │     Accept      │
@@ -627,10 +627,30 @@ Extrude flow B, tool first:
   (`Extrude::mode`). A picked mode stays. A negative depth adds while the
   part has no body yet, and a depth that leaves Distance or Symmetric or
   reads a parameter keeps the mode it has then.
-- Flip (Distance only, pressed while the depth is negative) negates the
-  depth, or the expression it reads. Until a mode is picked, the mode
-  follows the new sign like in Fusion, so a Flip into the body cuts and a
-  Flip out of it adds. Picking Add or Subtract keeps the depth's direction.
+- Flip (beside Depth, Distance only, pressed while the depth is negative)
+  negates the depth, or the expression it reads. Until a mode is picked,
+  the mode follows the new sign like in Fusion, so a Flip into the body
+  cuts and a Flip out of it adds. Picking Add or Subtract keeps the
+  depth's direction.
+- To face ends on the plane of a flat End face, and on the face itself
+  when it is curved. To next ends each part of the profile where it first
+  meets the body, on flat and curved faces alike, for sketch regions and
+  picked faces. To next and a curved To face run along the profile normal
+  when the profile meets the body or End face that way, and the other way
+  only when it meets nothing there, so a pillar sketched on a block's top
+  runs up to a plate above rather than down through the block. A profile
+  that misses part of a curved End face or of the body on that side fails
+  with "Part of the profile misses the end face. Pick a face the whole
+  profile meets, or pick Distance." or "Part of the profile misses the
+  body. Move the profile over the body, or pick Distance."
+- A Subtract To next whose profile starts outside the body, beside it or
+  in one of its cavities, cuts through the first stretch of material it
+  meets and ends where the profile leaves the body again, on flat and
+  curved faces alike. A pocket through one wall of a hollow part leaves the
+  opposite wall whole, and a cut from outside a solid cylinder goes through
+  all of it. A profile that starts in the body, like one sketched on a face
+  to cut into it, still ends where it first meets a face, and Add and New
+  body end where the profile first meets the body.
 - An extrude that changes nothing says so in its dialog: "This cut removes
   nothing." and "This adds nothing.", for Distance followed by a pointer to
   Flip once a mode is picked. While the depth's sign sets the mode, an add

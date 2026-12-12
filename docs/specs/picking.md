@@ -145,8 +145,9 @@ mode and the Profiles field are in `sketch.md` section 7, box selection in
 
 ## Fields that take one pick
 
-- The End face field of a To face Extrude takes flat faces only, and a
-  click on a curved face says so in a notice.
+- The End face field of a To face Extrude takes flat and curved faces.
+  A Hole's takes flat faces only, and a click on a curved face says so in
+  a notice.
 - The End face field of a To face Extrude and the Body field of Move
   (`PickField::takes_one`) end picking once a pick fills them, also a pick
   of what they hold, like Plane and Axis, so the preview their picking

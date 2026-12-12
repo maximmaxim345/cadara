@@ -161,6 +161,12 @@ pub enum ExtentError {
     NoBodyToReach,
     #[error("The extrude doesn't reach the body. Pick Distance instead.")]
     NoHit,
+    #[error(
+        "Part of the profile misses the body. Move the profile over the body, or pick Distance."
+    )]
+    MissesBody,
+    #[error("Part of the profile misses the end face. Pick a face the whole profile meets, or pick Distance.")]
+    MissesEndFace,
 }
 
 /// Why the regions of a sketch could not be built or projected into.
@@ -239,8 +245,6 @@ pub enum ProfileError {
     NoRegions(ProfileFeature),
     #[error("A picked face is no longer in the model. Pick the faces again.")]
     MissingFace,
-    #[error("Extruding up to the next body needs sketch regions. Pick regions instead of faces.")]
-    UpToNextOnFaces,
     #[error(transparent)]
     Extent(#[from] ExtentError),
     #[error("The angle is 0. Enter another angle.")]

@@ -4,6 +4,7 @@
 #include "BRepBuilderAPI_Copy.hxx"
 #include "BRepAlgoAPI_Cut.hxx"
 #include "BRepAlgoAPI_Fuse.hxx"
+#include "BRepAlgoAPI_Splitter.hxx"
 #include <BOPAlgo_PaveFiller.hxx>
 #include <BRepAlgoAPI_Algo.hxx>
 #include "BRepPrimAPI_MakeCone.hxx"
@@ -649,6 +650,10 @@ ShapeOperation ShapeOperation::subtract_all(const Shape &a,
 ShapeOperation ShapeOperation::intersect_all(const Shape &a,
                                              const ShapeList &tools) {
   return with_tools<BRepAlgoAPI_Common>(a, tools);
+}
+
+ShapeOperation ShapeOperation::split(const Shape &a, const ShapeList &tools) {
+  return with_tools<BRepAlgoAPI_Splitter>(a, tools);
 }
 
 ShapeOperation ShapeOperation::extrude(const Face &face,

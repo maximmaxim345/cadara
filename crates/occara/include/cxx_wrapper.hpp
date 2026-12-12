@@ -657,6 +657,10 @@ inline std::unique_ptr<ShapeOperation> Shape_intersect_all_op(const Shape& a, co
     return std::make_unique<ShapeOperation>(ShapeOperation::intersect_all(a, tools));
 }
 
+inline std::unique_ptr<ShapeOperation> Shape_split_op(const Shape& a, const ShapeList& tools) {
+    return std::make_unique<ShapeOperation>(ShapeOperation::split(a, tools));
+}
+
 inline std::unique_ptr<ShapeOperation> Shape_transform_op(const Shape& s, const geom::Transformation& t) {
     return std::make_unique<ShapeOperation>(ShapeOperation::transform(s, t));
 }

@@ -38,6 +38,7 @@ pub enum ExtentKind {
     Symmetric,
     ThroughAll,
     UpToFace,
+    UpToNext,
 }
 
 /// Extents the revolve dialog can switch to.
@@ -965,6 +966,7 @@ impl PartWorkspace {
             ExtentKind::Blind => ExtrudeExtent::Blind { depth },
             ExtentKind::Symmetric => ExtrudeExtent::Symmetric { depth },
             ExtentKind::ThroughAll => ExtrudeExtent::ThroughAll,
+            ExtentKind::UpToNext => ExtrudeExtent::UpToNext,
         };
         self.end_face_pending = false;
         let left_end_face = self.active_field == Some(PickField::EndFace);
