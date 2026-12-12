@@ -160,6 +160,9 @@ impl ModelingOperation {
             }
             Self::Import(_) => {}
             Self::Move(m) => refs.steps.extend(m.body.as_ref().map(|body| body.step)),
+            Self::Combine(c) => refs
+                .steps
+                .extend(c.target.iter().chain(&c.tools).map(|body| body.step)),
         }
         refs
     }
@@ -295,7 +298,8 @@ impl ModelingOperation {
                 }
                 | Pattern::Circular { axis, .. } => axis_refs_mut(&mut axis.reference, &mut refs),
             },
-            Self::Sweep(_) | Self::Loft(_) | Self::Import(_) | Self::Move(_) => {}
+            Self::Sweep(_) | Self::Loft(_) | Self::Import(_) | Self::Move(_) | Self::Combine(_) => {
+            }
         }
         refs
     }

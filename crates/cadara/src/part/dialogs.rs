@@ -237,6 +237,7 @@ impl PartWorkspace {
             modeling_module::operation::ModelingOperation::Move(_) => "Move",
             modeling_module::operation::ModelingOperation::ReferenceImage(_) => "Image",
             modeling_module::operation::ModelingOperation::Import(_) => "Import",
+            modeling_module::operation::ModelingOperation::Combine(_) => "Combine",
         };
         let drafting = Self::draft(cx).is_some();
         let blocker = drafting
@@ -302,7 +303,7 @@ impl PartWorkspace {
         };
         let mut panel = column![].spacing(3);
         match &step.operation {
-            ModelingOperation::Sketch(_) => {}
+            ModelingOperation::Sketch(_) | ModelingOperation::Combine(_) => {}
             ModelingOperation::Import(import) => {
                 let size = cx
                     .view

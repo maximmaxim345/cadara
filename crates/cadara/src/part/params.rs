@@ -548,6 +548,10 @@ impl PartWorkspace {
                 "Pattern",
             ),
             StepKind::Move => (ModelingOperation::Move(Self::new_move(cx)), "Move"),
+            StepKind::Combine => (
+                ModelingOperation::Combine(modeling_module::operation::combine::Combine::default()),
+                "Combine",
+            ),
             // Images and imports open their file pickers.
             StepKind::Image | StepKind::Import => return None,
         })

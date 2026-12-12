@@ -1,0 +1,233 @@
+use super::{overlaps, touches, unify_same_domain, WalkState};
+use crate::body::{Body, Heir};
+use crate::operation::combine::{Combine, CombineMode};
+use crate::step_error::{CombineError, StepWarning};
+use crate::topo::name::{NameTag, SubshapeKind, TopoName};
+use crate::topo::registry::NameRegistry;
+use occara::shape::{Compound, Shape};
+use uuid::Uuid;
+
+impl WalkState<'_> {
+    pub(super) fn apply_combine(&mut self, step: Uuid, c: &Combine) {
+        let Some((target, tools)) = self.combined_bodies(step, c) else {
+            return;
+        };
+        let (operands, copy_names) = if c.keep_tools {
+            let Some(copies) = self.tool_copies(step, &tools) else {
+                self.fail(step, CombineError::Boolean);
+                return;
+            };
+            copies
+        } else {
+            (
+                tools.iter().map(|tool| tool.shape.clone()).collect(),
+                NameRegistry::default(),
+            )
+        };
+        let others: Vec<Shape> = self
+            .bodies
+            .bodies()
+            .into_iter()
+            .filter(|body| {
+                body.id != target.id && (c.keep_tools || tools.iter().all(|t| t.id != body.id))
+            })
+            .map(|body| body.shape)
+            .collect();
+        let removes =
+            c.mode != CombineMode::Cut || operands.iter().any(|tool| overlaps(&target.shape, tool));
+        // Intersect keeps what the Target shares with every Tool, so it takes them one at a time.
+        let groups: Vec<&[Shape]> = if c.mode == CombineMode::Intersect {
+            operands.chunks(1).collect()
+        } else {
+            vec![&operands]
+        };
+        let mut names = self.names.clone();
+        names.merge(copy_names);
+        let mut combined = target.shape.clone();
+        let mut pieces = Vec::new();
+        let mut model = self.body.clone();
+        for (i, group) in groups.iter().enumerate() {
+            let op = match c.mode {
+                CombineMode::Join => combined.fuse_all_op(group),
+                CombineMode::Cut => combined.subtract_all_op(group),
+                CombineMode::Intersect => combined.intersect_all_op(group),
+            };
+            let Ok(result) = op.shape() else {
+                self.fail(step, CombineError::Boolean);
+                return;
+            };
+            pieces = result.solids();
+            if c.mode == CombineMode::Join && c.keep_tools {
+                // A copy that fused with nothing would lie on its kept tool.
+                pieces.retain(|piece| touches(piece, &target.shape));
+            }
+            if c.mode == CombineMode::Intersect
+                && pieces.iter().map(Shape::volume).sum::<f64>() <= 1e-9
+            {
+                self.fail(step, CombineError::NothingLeft);
+                return;
+            }
+            let mut builder = Compound::builder();
+            for shape in pieces
+                .iter()
+                .chain(groups[i + 1..].iter().copied().flatten())
+                .chain(&others)
+            {
+                builder.add(shape);
+            }
+            model = builder.build();
+            names.apply_history(&op, &model);
+            combined = result;
+        }
+        match c.mode {
+            CombineMode::Join => {
+                let tools_volume: f64 = operands.iter().map(Shape::volume).sum();
+                let added =
+                    pieces.iter().map(Shape::volume).sum::<f64>() - self.volume_of(&target.shape);
+                let message = if pieces.len() > 1 || combined.solids().len() > pieces.len() {
+                    Some("A tool doesn't touch the target, so it stays a separate part.")
+                } else if added <= tools_volume * 1e-6 {
+                    Some("This adds nothing.")
+                } else {
+                    None
+                };
+                if let Some(message) = message {
+                    self.warn(step, message);
+                }
+            }
+            CombineMode::Cut if pieces.is_empty() => {
+                self.fail(step, CombineError::RemovesTarget);
+                return;
+            }
+            CombineMode::Cut if !removes => self.warn(step, "This cut removes nothing."),
+            CombineMode::Cut | CombineMode::Intersect => {}
+        }
+        self.preview_combine(step, c.mode, &target.shape, &operands, &combined);
+        self.names = names;
+        let before = self.body.clone();
+        self.body = unify_same_domain(&mut self.names, model, &before);
+        self.heir = Some(heir(c, target, &tools));
+    }
+
+    /// The target and the distinct tools of `c` other than it, failing `step` when one is gone.
+    fn combined_bodies(&mut self, step: Uuid, c: &Combine) -> Option<(Body, Vec<Body>)> {
+        let target_id = c.target.as_ref()?;
+        if c.tools.is_empty() {
+            return None;
+        }
+        let Some(target) = self.bodies.body(target_id).cloned() else {
+            self.fail(step, CombineError::MissingTarget);
+            return None;
+        };
+        let mut tools: Vec<Body> = Vec::new();
+        for id in &c.tools {
+            let Some(tool) = self.bodies.body(id) else {
+                self.fail(step, CombineError::MissingTool);
+                return None;
+            };
+            if tool.id != target.id && !tools.iter().any(|t| t.id == tool.id) {
+                tools.push(tool.clone());
+            }
+        }
+        (!tools.is_empty()).then_some((target, tools))
+    }
+
+    fn warn(&mut self, step: Uuid, message: &str) {
+        self.warnings.push(StepWarning {
+            step,
+            message: message.into(),
+            accept: None,
+            pick_again: None,
+        });
+    }
+
+    /// Copies of `tools` with their faces, edges and vertices named as copies of the tools' own.
+    fn tool_copies(&self, step: Uuid, tools: &[Body]) -> Option<(Vec<Shape>, NameRegistry)> {
+        let mut names = NameRegistry::default();
+        let mut copies = Vec::new();
+        for tool in tools {
+            let op = tool.shape.copy_op();
+            copies.push(op.shape().ok()?);
+            let subshapes = tool
+                .shape
+                .faces()
+                .map(|f| (SubshapeKind::Face, Shape::from_face(&f)))
+                .chain(
+                    tool.shape
+                        .edges()
+                        .map(|e| (SubshapeKind::Edge, Shape::from_edge(&e))),
+                )
+                .chain(
+                    tool.shape
+                        .vertices()
+                        .map(|v| (SubshapeKind::Vertex, Shape::from_vertex(&v))),
+                );
+            for (kind, sub) in subshapes {
+                let (Some(parent), Some(copy)) = (self.names.name_of(&sub), op.image(&sub)) else {
+                    continue;
+                };
+                names.insert(
+                    TopoName {
+                        step,
+                        kind,
+                        tag: NameTag::CombineTool,
+                        parents: vec![parent.clone()],
+                    },
+                    copy,
+                );
+            }
+        }
+        Some((copies, names))
+    }
+
+    /// Records what the previewed Combine adds to and removes from `target`, which became `result`.
+    fn preview_combine(
+        &mut self,
+        step: Uuid,
+        mode: CombineMode,
+        target: &Shape,
+        tools: &[Shape],
+        result: &Shape,
+    ) {
+        if self.preview_step != Some(step) || self.handle_drag {
+            return;
+        }
+        let solid = |shape: Option<Shape>| shape.filter(|s| s.volume() > 1e-9);
+        match mode {
+            CombineMode::Join => {
+                for tool in tools {
+                    if let Some(added) = solid(tool.subtract_op(target).shape().ok()) {
+                        self.preview.added.push(added);
+                    }
+                }
+            }
+            CombineMode::Cut => {
+                if let Some(removed) = solid(target.intersect_all_op(tools).shape().ok()) {
+                    self.preview.removed.push(removed);
+                }
+            }
+            CombineMode::Intersect => {
+                if let Some(removed) = solid(target.subtract_op(result).shape().ok()) {
+                    self.preview.removed.push(removed);
+                }
+            }
+        }
+    }
+}
+
+/// The body whose identity the result of `c` takes.
+fn heir(c: &Combine, target: Body, tools: &[Body]) -> Heir {
+    // Every piece a Cut or Intersect leaves lies inside the Target, also one without its faces.
+    if c.mode == CombineMode::Join {
+        return Heir::Sharing(target.id);
+    }
+    let consumed = if c.keep_tools {
+        Vec::new()
+    } else {
+        tools.iter().map(|tool| tool.id.clone()).collect()
+    };
+    Heir::Every {
+        id: target.id,
+        consumed,
+    }
+}
