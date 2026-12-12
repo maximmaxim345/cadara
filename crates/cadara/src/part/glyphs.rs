@@ -553,7 +553,7 @@ impl PartWorkspace {
             }
             if let Some(width) = pill_width {
                 overlays.push(dimension::inside_view(
-                    cx.viewport.bounds(),
+                    cx,
                     row.into(),
                     pos + offset,
                     width,

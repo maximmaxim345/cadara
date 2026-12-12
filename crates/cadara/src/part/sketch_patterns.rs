@@ -580,10 +580,16 @@ impl PartWorkspace {
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| s.sketch_region_clicked.take())
             .flatten();
-        let Some(field) = self
-            .pattern_field
-            .filter(|_| Self::pattern_draft(&cx.read()).is_some())
-        else {
+        if Self::pattern_draft(&cx.read()).is_none() {
+            return;
+        }
+        let Some(field) = self.pattern_field else {
+            cx.viewport
+                .state
+                .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                    s.sketch_selection.clear();
+                    s.sketch_boxed = false;
+                });
             return;
         };
         let Some((step, sketch)) = Self::active_sketch(&cx.read()) else {
