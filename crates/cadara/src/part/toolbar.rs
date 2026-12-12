@@ -191,7 +191,7 @@ impl PartWorkspace {
         let inspect = ToolGroup::new(
             "Inspect",
             self.analysis
-                .tools(!no_draft)
+                .tools(open_tip)
                 .into_iter()
                 .map(|tool| tool.map(Message::Analysis))
                 .collect(),

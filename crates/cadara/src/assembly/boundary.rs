@@ -788,7 +788,7 @@ impl AssemblyWorkspace {
         let inspect = icara::ToolGroup::new(
             "Inspect",
             self.analysis
-                .tools(!free)
+                .tools(busy_tip)
                 .into_iter()
                 .map(|tool| tool.map(Message::Analysis))
                 .collect(),

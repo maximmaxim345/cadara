@@ -129,8 +129,9 @@ impl Analysis {
         self.measuring() || self.section_shown()
     }
 
-    /// The Inspect group's tools, greyed while `locked`.
-    pub fn tools(&self, locked: bool) -> Vec<icara::Tool<AnalysisMessage>> {
+    /// The Inspect group's tools, greyed with `blocker` as their tip while it is set.
+    pub fn tools(&self, blocker: Option<&'static str>) -> Vec<icara::Tool<AnalysisMessage>> {
+        let locked = blocker.is_some();
         vec![
             icara::Tool::new(
                 icara::Icon::Section,
@@ -139,6 +140,7 @@ impl Analysis {
                 (!locked).then_some(AnalysisMessage::Section(SectionMessage::Toggle)),
             )
             .key("V")
+            .tip(blocker)
             .search_names(&["cross section", "clipping"])
             .fit(icara::Fit::Partial),
             icara::Tool::new(
@@ -148,6 +150,7 @@ impl Analysis {
                 (!locked).then_some(AnalysisMessage::ToggleMeasure),
             )
             .key("U")
+            .tip(blocker)
             .search_names(&["distance", "ruler"])
             .fit(icara::Fit::Partial),
         ]
