@@ -136,10 +136,12 @@ In sketch mode the header replaces the Document and Create groups with:
   (section 3, "Over defined sketches"). The suggestion bar reads the same
   line while nothing is selected.
 - Show free: an under defined sketch offers to show what can still move,
-  as a `Show free` pill at the end of the dialog's degrees of freedom line
-  (drawn pressed while it shows) and as a `Show free` tile (eye) before
-  `Finish and extrude` in the suggestion bar while nothing is selected, so
-  it is there on Phone, where the dialog is a chip. A press shows it:
+  as a `Show what is still free` checkbox, first in the dialog's list of
+  checkboxes under the degrees of freedom line (ticked while it shows,
+  greyed while nothing is free), and as a `Show free` tile (eye) before
+  `Finish and extrude` in the suggestion bar while nothing is selected. On
+  Phone the box sits in the popover of the dialog's chip. Ticking or
+  pressing it shows it:
   - The points and curves that can still move draw in `ACCENT`, curves 3 px
     wide and points as 9 px dots. Every other curve, point, projected curve
     and dimension line draws in `DISABLED_INK`. Values, glyphs, regions and
@@ -162,11 +164,11 @@ In sketch mode the header replaces the Document and Create groups with:
     zooms in.
   - It stays while the user adds constraints and dimensions, drags, selects
     and undoes, so the free part shrinks as the sketch gets defined. It ends
-    on a second press (the pill, or the bar's `Done` tile, which replaces
+    when the box is unticked, on the bar's `Done` tile (which replaces
     `Show free` while it shows), on Esc once nothing else takes Esc
     (section 3 rule 11, after the selection clears), when a drawing or
-    modify tool arms, when the sketch is fully or over defined, and when
-    the sketch closes. It is view state and never saved.
+    modify tool arms, when the sketch is fully or over defined (the box
+    unticks), and when the sketch closes. It is view state and never saved.
   - Only while it shows does the sketch work out how its free points move
     (the solver's null space at the solved sketch, and one more solve that
     tells real groups from points that only stay apart to first order), so

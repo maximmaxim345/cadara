@@ -458,8 +458,8 @@ checkbox (`msg snap` / `msg snap:off`, kept for the session) turns snapping
 off for drawing and point drags, like holding Cmd (`hold cmd`, `hold ctrl`
 off macOS).
 
-`msg showfree` presses Show free (`docs/specs/sketch.md` section 2), or
-its pressed pill or the bar's `Done` while the free geometry shows. `dump`
+`msg showfree` ticks Show what is still free (`docs/specs/sketch.md`
+section 2), or unticks it while the free geometry shows. `dump`
 logs `debug dump free:` with `shown=` and every free point of the active
 sketch with where it slides (`along (x, y)` or `anywhere`), then each group
 of points that only move together with where it slides (`still` when it
