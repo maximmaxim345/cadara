@@ -266,7 +266,15 @@ pub fn snap(sketch: &Sketch, cursor: Point2D, px_per_world: f64, touch: bool) ->
             None => Snap::Point(id, pos),
         };
     }
+    curve_snap(sketch, cursor, px_per_world)
+}
 
+/// Snaps a cursor position to the nearest curve within its pixel radius, passing over points.
+///
+/// A drawn curve wins over a projected one as near, and a polygon's side near the cursor over its circle.
+#[must_use]
+pub fn curve_snap(sketch: &Sketch, cursor: Point2D, px_per_world: f64) -> Snap {
+    let px_per_world = px_per_world.max(1e-9);
     let entity_radius = ENTITY_SNAP_PX / px_per_world;
     let mut near: Vec<(Uuid, Point2D, f64)> = sketch
         .entities
