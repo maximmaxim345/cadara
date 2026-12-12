@@ -162,6 +162,8 @@ pub struct ModelingViewportState {
     pub named: Option<TopoName>,
     /// The piece under the pointer, which alone of the pieces of `hovered` draws hovered.
     pub hovered_piece: Option<(TopoName, Fingerprint)>,
+    /// The faces of the body the hovered pick list entry stands for, whose edges draw hovered.
+    pub hovered_body_faces: BTreeSet<TopoName>,
     pub selected: BTreeSet<SelectedPick>,
     /// The instances selected as whole parts, in the order they were selected.
     pub selected_parts: Vec<Uuid>,
