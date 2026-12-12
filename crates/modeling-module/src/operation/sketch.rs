@@ -778,6 +778,11 @@ pub enum SketchChange {
     ReleaseFillet {
         id: Uuid,
     },
+    /// Replaces constraint `id`, keeping its place in the list, its label, driven state and automatic mark.
+    SetConstraint {
+        id: Uuid,
+        constraint: SketchConstraint,
+    },
 }
 
 impl Eq for SketchChange {}
@@ -901,6 +906,11 @@ impl Hash for SketchChange {
             Self::ReleaseFillet { id } => {
                 24u8.hash(state);
                 id.hash(state);
+            }
+            Self::SetConstraint { id, constraint } => {
+                25u8.hash(state);
+                id.hash(state);
+                constraint.hash(state);
             }
         }
     }
@@ -1468,6 +1478,11 @@ impl crate::operation::Operation for Sketch {
             SketchChange::DeleteConstraint { id } => {
                 self.constraints.retain(|(i, _)| *i != id);
             }
+            SketchChange::SetConstraint { id, constraint } => {
+                if let Some((_, stored)) = self.constraints.iter_mut().find(|(i, _)| *i == id) {
+                    *stored = constraint;
+                }
+            }
             SketchChange::SetConstraintValue { id, value } => {
                 if let Some((
                     _,
@@ -1607,6 +1622,7 @@ impl SketchChange {
                 snapped: Some(_), ..
             } => "Add constraint",
             Self::DeleteConstraint { .. } => "Del constraint",
+            Self::SetConstraint { .. } => "Change constraint",
             Self::SetConstraintValue { .. } => "Set dimension",
             Self::SetConstruction { .. } => "Toggle construction",
             Self::SetDriven { .. } => "Set driven",

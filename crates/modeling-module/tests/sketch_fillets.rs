@@ -577,6 +577,28 @@ fn an_edit_keeps_the_stored_side_order_of_a_corner() {
 }
 
 #[test]
+fn a_corner_added_again_leaves_a_circle_on_its_old_center_alone() {
+    let mut sketch = filleted(CornerSize::Radius(3.0), &[1, 2]);
+    let circle = circle_on_first_center(&mut sketch);
+    let Some(SketchEntity::Circle { center: old, .. }) = sketch.entity(circle) else {
+        panic!("the circle was added");
+    };
+    edited(&mut sketch, &[2], CornerSize::Radius(3.0));
+    edited(&mut sketch, &[2, 1], CornerSize::Radius(3.0));
+    let fillet = sketch.fillet(FILLET).cloned().expect("recorded");
+    let again = fillet
+        .corners
+        .iter()
+        .find(|c| c.sharp == Uuid::from_u128(1))
+        .expect("the corner is filleted again");
+    let Some(SketchEntity::Arc { center, .. }) = sketch.entity(again.curve) else {
+        panic!("a fillet corner is an arc");
+    };
+    assert_ne!(center, old);
+    assert!(sketch.point_position(old).is_some());
+}
+
+#[test]
 fn deleting_the_fillet_keeps_geometry_on_its_points_and_hands_on_end_constraints() {
     let mut sketch = filleted(CornerSize::Radius(3.0), &[1, 2]);
     let circle = circle_on_first_center(&mut sketch);
@@ -657,7 +679,7 @@ fn a_line_folded_past_its_chamfer_collapses() {
     assert_eq!(
         after.new_collapse(&before),
         Some(Collapse::Folded {
-            line: Uuid::from_u128(12),
+            curve: Uuid::from_u128(12),
             fillet: FILLET,
         })
     );
@@ -754,4 +776,68 @@ fn a_corner_of_three_drawn_curves_is_refused() {
 fn filleted_sharp_corners_are_not_lone_points() {
     let sketch = filleted(CornerSize::Radius(3.0), &[1, 2, 3, 4]);
     assert!(sketch.lone_points().is_empty());
+}
+
+#[test]
+fn an_arc_folded_past_its_fillet_collapses() {
+    use modeling_module::operation::sketch_collapse::Collapse;
+    let rim = std::f64::consts::FRAC_1_SQRT_2 * 10.0;
+    // A line into the corner and an eighth of a circle around (10, 0) ending at it, then mirrored to start at it.
+    for side in [1.0, -1.0] {
+        let mut before = Sketch::default();
+        for (id, (x, y)) in [
+            (1u128, (-40.0, 0.0)),
+            (2, (0.0, 0.0)),
+            (3, (10.0, 0.0)),
+            (4, (10.0 - rim, side * rim)),
+        ] {
+            before.apply_change(SketchChange::AddPoint {
+                id: Uuid::from_u128(id),
+                point: SketchPoint {
+                    pos: Point2D::new(x, y),
+                    fixed: true,
+                },
+            });
+        }
+        before.apply_change(SketchChange::AddEntity {
+            id: Uuid::from_u128(11),
+            entity: SketchEntity::Line {
+                start: Uuid::from_u128(1),
+                end: Uuid::from_u128(2),
+            },
+        });
+        let (start, end) = if side > 0.0 { (4, 2) } else { (2, 4) };
+        before.apply_change(SketchChange::AddEntity {
+            id: Uuid::from_u128(12),
+            entity: SketchEntity::Arc {
+                center: Uuid::from_u128(3),
+                start: Uuid::from_u128(start),
+                end: Uuid::from_u128(end),
+            },
+        });
+        let corner = before.corner_at(Uuid::from_u128(2)).expect("a corner");
+        let changes =
+            fillet_changes(&before, FILLET, &[corner], CornerSize::Radius(2.0)).expect("fits");
+        apply(&mut before, changes);
+        let radius = before
+            .constraints
+            .iter()
+            .find_map(|(id, c)| matches!(c, SketchConstraint::Radius { .. }).then_some(*id))
+            .expect("the fillet holds its radius");
+        let mut after = before.clone();
+        after.apply_change(SketchChange::SetConstraintValue {
+            id: radius,
+            value: 30.0,
+        });
+        let solved = solve_sketch(&after, None);
+        apply_solution(&mut after, &solved);
+        assert_eq!(
+            after.new_collapse(&before),
+            Some(Collapse::Folded {
+                curve: Uuid::from_u128(12),
+                fillet: FILLET,
+            }),
+            "arc on side {side}"
+        );
+    }
 }

@@ -44,6 +44,16 @@ const CONFLICT_NOTICE_TIME: Duration = Duration::from_millis(4000);
 /// How long the prompt stays highlighted after a rejected pick.
 const BLINK_TIME: Duration = Duration::from_millis(400);
 
+/// What adding constraints wrote.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Added {
+    /// The sketch refused them or already held them.
+    Nothing,
+    /// Several constraints, or automatic ones kept as user ones.
+    Changes,
+    Constraint(Uuid),
+}
+
 /// A message the sketch dialog shows for a while, with the constraints it flashes.
 #[derive(Debug, Clone)]
 pub struct SketchNotice {
@@ -136,9 +146,9 @@ pub fn collapse_notice(sketch: &Sketch, collapse: &Collapse) -> String {
                 names.join(", ")
             )
         }
-        Collapse::Folded { line, fillet } => format!(
+        Collapse::Folded { curve, fillet } => format!(
             "That would fold {} back past {}",
-            element_name(sketch, SketchPick::Entity(*line)),
+            element_name(sketch, SketchPick::Entity(*curve)),
             sketch.fillet(*fillet).map_or_default(|f| {
                 crate::part::sketch_fillets::fillet_name(sketch, *fillet, f.shape)
             })
@@ -280,17 +290,18 @@ impl PartWorkspace {
         }
     }
 
-    /// Adds complete constraints unless they repeat or contradict the sketch.
+    /// Adds complete constraints unless they repeat or contradict the sketch, returning whether it wrote anything.
     pub(crate) fn add_constraints(
         &mut self,
         cx: &mut Cx<'_>,
         kind: ConstraintKind,
         constraints: Vec<SketchConstraint>,
-    ) {
-        self.add_constraints_placed(cx, kind, constraints, None, false);
+    ) -> bool {
+        self.add_constraints_placed(cx, kind, constraints, None, false) != Added::Nothing
     }
 
-    /// Adds constraints, placing a single added dimension at `placed` and returning its id, a `typed` first length scaling the sketch.
+    /// Adds constraints, placing a single added dimension at `placed`, a `typed` first length scaling the sketch.
+    #[allow(clippy::too_many_lines)]
     pub(crate) fn add_constraints_placed(
         &mut self,
         cx: &mut Cx<'_>,
@@ -298,13 +309,16 @@ impl PartWorkspace {
         constraints: Vec<SketchConstraint>,
         placed: Option<Point2D>,
         typed: bool,
-    ) -> Option<Uuid> {
-        let (step_id, sketch) =
-            Self::active_sketch(&cx.read()).filter(|(id, _)| Self::drafting(&cx.read(), *id))?;
+    ) -> Added {
+        let Some((step_id, sketch)) =
+            Self::active_sketch(&cx.read()).filter(|(id, _)| Self::drafting(&cx.read(), *id))
+        else {
+            return Added::Nothing;
+        };
         let model = Self::model_picks(&cx.read());
         let sketch = model.onto(&sketch);
         if self.refuse_own_mirror(&sketch, &constraints) {
-            return None;
+            return Added::Nothing;
         }
         let kept = constrain::keep_changes(&sketch, &constraints);
         let added: Vec<SketchChange> = constraints
@@ -333,8 +347,7 @@ impl PartWorkspace {
                 .collect()
         };
         if changes.is_empty() {
-            self.keep_implied(cx, step_id, kind, &sketch, implying());
-            return None;
+            return self.keep_implied(cx, step_id, kind, &sketch, implying());
         }
         let classify = if kind == ConstraintKind::Dimension {
             classify_typed
@@ -361,8 +374,8 @@ impl PartWorkspace {
                     _ => None,
                 };
                 let added = match &changes[..] {
-                    [SketchChange::AddConstraint { id, .. }] => Some(*id),
-                    _ => None,
+                    [SketchChange::AddConstraint { id, .. }] => Added::Constraint(*id),
+                    _ => Added::Changes,
                 };
                 let changes = scale
                     .into_iter()
@@ -375,11 +388,13 @@ impl PartWorkspace {
                     Self::edit_sketch_keeping_shape(cx, step_id, model.stored_in(changes))
                 {
                     self.notify(collapse_notice(&sketch, &collapse));
-                    return None;
+                    return Added::Nothing;
                 }
                 return added;
             }
-            Addition::Implied => self.keep_implied(cx, step_id, kind, &sketch, implying()),
+            Addition::Implied => {
+                return self.keep_implied(cx, step_id, kind, &sketch, implying());
+            }
             Addition::Inconsistent => self.notify(
                 "The sketch is over defined. Remove a conflicting constraint first.".into(),
             ),
@@ -399,7 +414,7 @@ impl PartWorkspace {
                 self.notify_conflicts(text, conflicts);
             }
         }
-        None
+        Added::Nothing
     }
 
     /// Refuses a Symmetric whose mirror line runs through one of its points, naming it.
@@ -425,7 +440,7 @@ impl PartWorkspace {
         kind: ConstraintKind,
         sketch: &Sketch,
         kept: Vec<SketchChange>,
-    ) {
+    ) -> Added {
         let mut names: Vec<&str> = vec![];
         for change in &kept {
             let label = sketch.constraints.iter().find_map(|(id, constraint)| {
@@ -438,7 +453,7 @@ impl PartWorkspace {
         }
         let Some(last) = names.pop() else {
             self.notify(already(kind));
-            return;
+            return Added::Nothing;
         };
         let names = if names.is_empty() {
             last.to_string()
@@ -447,6 +462,7 @@ impl PartWorkspace {
         };
         self.notify(format!("{names} kept"));
         Self::edit_sketch(cx, step_id, kept);
+        Added::Changes
     }
 
     /// Makes the automatic constraint `id` a user one, as Keep beside its selected glyph does.
@@ -507,8 +523,8 @@ impl PartWorkspace {
         }
     }
 
-    /// Applies constraints completed by picking. Runs after every message.
-    pub(crate) fn apply_constraint_picks(&mut self, cx: &mut Cx<'_>) {
+    /// Applies constraints completed by picking, returning whether it wrote them. Runs after every message.
+    pub(crate) fn apply_constraint_picks(&mut self, cx: &mut Cx<'_>) -> bool {
         let (constraints, rejected) = cx
             .viewport
             .state
@@ -522,9 +538,17 @@ impl PartWorkspace {
         if rejected {
             self.blink_prompt();
         }
-        if let (false, Some(kind)) = (constraints.is_empty(), Self::armed_constraint(&cx.read())) {
-            self.add_constraints(cx, kind, constraints);
+        let Some(kind) = Self::armed_constraint(&cx.read()).filter(|_| !constraints.is_empty())
+        else {
+            return false;
+        };
+        if !self.add_constraints(cx, kind, constraints) {
+            return false;
         }
+        cx.viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.constraint_picks.clear());
+        true
     }
 
     /// The dialog prompt: what the armed constraint needs next.

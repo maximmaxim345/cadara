@@ -229,7 +229,7 @@ pub enum FilletError {
 
 const PART_SALT: u128 = 0x5be0_cd19_137e_2179_1f83_d9ab_fb41_bd6b;
 
-/// Id of one part of the corner at `sharp` of `fillet`, the same every time it is built.
+/// Id of one part of the corner at `sharp` of `fillet`, the same every time it is built while the sketch lacks it.
 fn part_id(fillet: Uuid, sharp: Uuid, role: u32) -> Uuid {
     Uuid::from_u128(
         fillet.as_u128() ^ sharp.as_u128().rotate_left(64) ^ PART_SALT ^ u128::from(role),
@@ -899,6 +899,18 @@ impl Build<'_> {
         part_id(self.id, sharp, role)
     }
 
+    /// [`Self::part`], moved on while the sketch still holds that id from an earlier build of the corner.
+    fn free_part(&self, sharp: Uuid, role: u32) -> Uuid {
+        let base = self.part(sharp, role).as_u128();
+        let mut id = Uuid::from_u128(base);
+        let mut moved = 0u128;
+        while self.work.point_position(id).is_some() || self.work.entity(id).is_some() {
+            moved += 1;
+            id = Uuid::from_u128(base ^ (moved << 32));
+        }
+        id
+    }
+
     /// Where `corner`'s new ends and arc center go in the sharp corner.
     fn place(&self, corner: &Corner) -> Result<Placed, FilletError> {
         let sharp = self
@@ -913,11 +925,11 @@ impl Build<'_> {
     fn new_corner(&mut self, corner: &Corner) -> Result<FilletCorner, FilletError> {
         let placed = self.place(corner)?;
         let ends = [
-            self.part(corner.sharp, FIRST_END),
-            self.part(corner.sharp, FIRST_END + 1),
+            self.free_part(corner.sharp, FIRST_END),
+            self.free_part(corner.sharp, FIRST_END + 1),
         ];
-        let curve = self.part(corner.sharp, CURVE);
-        let center = self.part(corner.sharp, CENTER);
+        let curve = self.free_part(corner.sharp, CURVE);
+        let center = self.free_part(corner.sharp, CENTER);
         let entity = corner_entity(&placed, ends, center);
         let mut points: Vec<(Uuid, Point2D)> = ends.into_iter().zip(placed.ends).collect();
         points.extend(placed.center.map(|(c, _)| (center, c)));
@@ -983,7 +995,7 @@ impl Build<'_> {
         let curve = kept.curve;
         let center = match self.work.entity(curve) {
             Some(SketchEntity::Arc { center, .. }) => center,
-            _ => self.part(corner.sharp, CENTER),
+            _ => self.free_part(corner.sharp, CENTER),
         };
         let mut points: Vec<(Uuid, Point2D)> = ends.into_iter().zip(placed.ends).collect();
         points.extend(placed.center.map(|(c, _)| (center, c)));

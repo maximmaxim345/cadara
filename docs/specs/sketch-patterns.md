@@ -220,7 +220,8 @@ Toolbar: a `Pattern` group between Modify and Constrain with `Mirror`,
   `Center` (default Origin), `Count` (6), `Angle` (360°) and `Spread`. Number
   fields take expressions and parameters like every other field.
 - Picking follows the selection field rules: clicks go to the active field.
-  Curves toggle, the line and center fields hold one pick. Invalid picks are
+  Curves toggle, the line and center fields hold one pick and end picking
+  once a click fills them, like a step dialog's `End face`. Invalid picks are
   ignored and the prompt blinks: copies and projected edges as curves (a
   notice saying to draw curves over a projected edge, and a click on a
   copy says so in a notice too), the pattern's own curves or any copy as
@@ -256,7 +257,9 @@ Toolbar: a `Pattern` group between Modify and Constrain with `Mirror`,
 - Preselection: curves selected before pressing a button fill `Curves`, and
   the next field becomes active. For Mirror a selected construction line
   (the last one picked) fills `Mirror line` instead, and `Curves` stays
-  active.
+  active. Without one, a region click or a box that adds curves to a Mirror
+  with no mirror line yet makes `Mirror line` active, while a click on a
+  single curve keeps `Curves` active for more.
 - Live preview: every field change replaces the dialog's previous preview
   step with a new one built from the sketch as the dialog found it, so copies
   appear and move as real geometry while typing, and a count passed on the
