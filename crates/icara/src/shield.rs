@@ -19,8 +19,8 @@ pub fn shield<'a, Message: 'a>(content: impl Into<Element<'a, Message>>) -> Elem
     })
 }
 
-/// A [`shield`] that also sends `on_press` with where a press or finger press on it landed, in
-/// window coordinates.
+/// A [`shield`] that also sends `on_press` with where a left press or finger press on it landed,
+/// in window coordinates.
 pub fn backdrop<'a, Message: 'a>(
     content: impl Into<Element<'a, Message>>,
     on_press: impl Fn(Point) -> Message + 'a,
@@ -131,7 +131,9 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Shield<'_, Messag
             _ => false,
         };
         let pressed_at = match event {
-            Event::Mouse(mouse::Event::ButtonPressed(_)) => cursor.position_over(layout.bounds()),
+            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
+                cursor.position_over(layout.bounds())
+            }
             Event::Touch(touch::Event::FingerPressed { position, .. })
                 if layout.bounds().contains(*position) =>
             {
