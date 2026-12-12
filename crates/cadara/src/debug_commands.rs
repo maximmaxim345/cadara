@@ -12,7 +12,7 @@ use crate::workspaces::Kind;
 use crate::{App, Message};
 use modeling_module::operation::sketch::Point2D;
 use modeling_workspace::viewport::navigation::{view_cube, PivotKind};
-use modeling_workspace::viewport::state::{DriverSketchPoint, ModelingViewportState};
+use modeling_workspace::viewport::state::ModelingViewportState;
 
 /// How long `shot`, `dump`, `meshdump` and lines at model coordinates wait for background builds to land.
 const BUILD_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
@@ -189,19 +189,7 @@ impl App {
                         }
                         driver.cursor = at;
                         if let Some(tab) = self.tab() {
-                            tab.viewport.state.with_plugin_state_mut(
-                                |s: &mut ModelingViewportState| {
-                                    s.driver_sketch_point =
-                                        exact.zip(s.last_active_sketch).map(|(point, sketch)| {
-                                            DriverSketchPoint {
-                                                at,
-                                                point,
-                                                camera: s.camera.clone(),
-                                                sketch,
-                                            }
-                                        });
-                                },
-                            );
+                            debug_driver::aim(&tab.viewport, at, exact);
                         }
                         inject(self, Mouse::CursorMoved { position: at }, at);
                     }
@@ -504,27 +492,18 @@ impl App {
 
     /// The world point of `point` in the active sketch.
     fn debug_sketch_point(&self, point: Point2D) -> Result<[f64; 3], String> {
-        let frame = self
-            .tab()
-            .and_then(|tab| tab.viewport.state.plugin_state::<ModelingViewportState>())
-            .and_then(|s| s.last_sketch_frame.clone())
-            .ok_or("no sketch is being edited")?;
-        let world = frame.origin + frame.x_axis * point.x + frame.y_axis * point.y;
-        Ok([world.x, world.y, world.z])
+        debug_driver::sketch_world(
+            &self.tab().ok_or("no sketch is being edited")?.viewport,
+            point,
+        )
     }
 
     /// Where the world point `world` lies in the window through the camera of the tab on screen.
     fn debug_on_screen(&self, world: [f64; 3]) -> Result<iced::Point, String> {
-        let tab = self.tab().ok_or("no document tab is on screen")?;
-        let state = tab
-            .viewport
-            .state
-            .plugin_state::<ModelingViewportState>()
-            .ok_or("the view has not drawn yet")?;
-        state
-            .camera
-            .world_to_screen(world, tab.viewport.bounds())
-            .ok_or_else(|| "the point lies outside the camera's depth range".into())
+        debug_driver::on_screen(
+            &self.tab().ok_or("no document tab is on screen")?.viewport,
+            world,
+        )
     }
 
     /// Where a world point (`X Y Z`) or a point of the active sketch (`sketch X Y`) lies in the window.

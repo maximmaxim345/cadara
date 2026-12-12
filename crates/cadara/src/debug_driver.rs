@@ -8,6 +8,8 @@
 //! lines dispatch application messages by name; `shot` writes the window
 //! as raw RGBA (`width: u32le, height: u32le, pixels`).
 
+use modeling_module::operation::sketch::Point2D;
+use modeling_workspace::viewport::state::{DriverSketchPoint, ModelingViewportState};
 use std::collections::VecDeque;
 use std::path::PathBuf;
 
@@ -83,6 +85,46 @@ fn keep_awake() {
     );
     // The activity ends when its token is released, so it is kept for the process lifetime.
     std::mem::forget(activity);
+}
+
+/// The world point of `point` in the sketch `viewport` edits.
+pub fn sketch_world(viewport: &viewport::Viewport, point: Point2D) -> Result<[f64; 3], String> {
+    let frame = viewport
+        .state
+        .plugin_state::<ModelingViewportState>()
+        .and_then(|s| s.last_sketch_frame.clone())
+        .ok_or("no sketch is being edited")?;
+    let world = frame.origin + frame.x_axis * point.x + frame.y_axis * point.y;
+    Ok([world.x, world.y, world.z])
+}
+
+/// Where the world point `world` lies in the window through the camera of `viewport`.
+pub fn on_screen(viewport: &viewport::Viewport, world: [f64; 3]) -> Result<iced::Point, String> {
+    let state = viewport
+        .state
+        .plugin_state::<ModelingViewportState>()
+        .ok_or("the view has not drawn yet")?;
+    state
+        .camera
+        .world_to_screen(world, viewport.bounds())
+        .ok_or_else(|| "the point lies outside the camera's depth range".into())
+}
+
+/// Lets the next pointer event at `at` stand for the exact sketch point `exact`, or for the pixel without it.
+pub fn aim(viewport: &viewport::Viewport, at: iced::Point, exact: Option<Point2D>) {
+    viewport
+        .state
+        .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+            s.driver_sketch_point =
+                exact
+                    .zip(s.last_active_sketch)
+                    .map(|(point, sketch)| DriverSketchPoint {
+                        at,
+                        point,
+                        camera: s.camera.clone(),
+                        sketch,
+                    });
+        });
 }
 
 /// Writes a screenshot as raw RGBA with a tiny dimensions header.
