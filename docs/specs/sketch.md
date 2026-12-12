@@ -110,10 +110,10 @@ In sketch mode the header replaces the Document and Create groups with:
 - `Line` draws a chain, each click starting the next line where the last
   ended. A click on the chain's first point, or on a free end of curves
   joined to the line (drawn with other tools too), closes the loop
-  (`sketch_mode::closes_loop`): the chain ends and Line stays armed for a
-  new one, like Fusion.
+  (`sketch_mode::closes_loop`): the chain ends and the tool hands back to
+  Select.
 - The last point of a running Line chain draws a check dot
-  (`ToolState::chain_end`, a widget that lets clicks through). A click or tap that would snap onto that point (or lands on the dot with snapping off), so also a double click, or Enter ends the chain and leaves Line armed, while a nearer point or a click closing the loop draws (`on_check_dot`). Its hover shows no line. Done (`SketchMessage::Done`) or Esc ends a running chain first, and the tool on the next press.
+  (`ToolState::chain_end`, a widget that lets clicks through). A click or tap that would snap onto that point (or lands on the dot with snapping off), so also a double click, or Enter ends the chain and hands back to Select, while a nearer point or a click closing the loop draws (`on_check_dot`). Its hover shows no line. Enter with only the start point placed drops it and leaves Line armed, like Esc. Done ends a running chain and the tool at once. Esc ends a running chain first and leaves Line armed, and the tool on the next press. A locked Line (section "Locking a tool") stays armed after a chain ends, also on the first Esc, and disarms on Done or the next Esc.
 - `Constr` becomes `Construction` (toggle, X): converts selected curves to
   construction (dashed) or back. With nothing selected it arms the next drawn
   shape as construction.
@@ -1014,7 +1014,7 @@ Every recommendation below was accepted.
 
 Builds the "later" of decision 3, rule 9 stays.
 
-- Tools act once as today: a drawing tool draws one shape, a Constrain tool applies once, Line chains, and Dimension armed without a selection stays armed.
-- A double click or double tap on a tool's button, a second press within 300 ms (`gesture::DOUBLE_TAP`), locks the tool (`PartWorkspace::press_tool`). Its button draws armed with a lock mark, and a tool that acts once (a drawing tool, a Constrain tool) stays armed after each shape or constraint until Done, Esc, Select or another tool.
+- Tools act once as today: a drawing tool draws one shape, a Constrain tool applies once, Line draws one chain, and Dimension armed without a selection stays armed.
+- A double click or double tap on a tool's button, a second press within 300 ms (`gesture::DOUBLE_TAP`), locks the tool (`PartWorkspace::press_tool`). Its button draws armed with a lock mark, and a tool that acts once (a drawing tool, Line, a Constrain tool) stays armed after each shape, chain or constraint until Done, Esc, Select or another tool.
 
 Not chosen: every tool stays armed until Done, Esc or Select.

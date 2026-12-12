@@ -30,7 +30,7 @@ use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::BuiltModel;
 use modeling_module::profile::RegionRef;
 use modeling_module::session_data::SketchTool;
-use modeling_module::session_data::{ConstraintKind, Rollback};
+use modeling_module::session_data::{ConstraintKind, Rollback, SessionChange};
 use modeling_module::topo::name::SubshapeKind;
 use modeling_workspace::viewport::constrain::{self, Fit};
 use modeling_workspace::viewport::plane_pick::PlaneCandidate;
@@ -692,6 +692,9 @@ impl PartWorkspace {
                 self.update_params(cx, &DraftMessage::SetPlane(plane));
             }
             Suggest::Step(kind, preset) => self.add_step(cx, kind, Some(&preset)),
+            Suggest::Done if Self::end_line_chain(&cx.read()) => {
+                Self::commit_session(cx, SessionChange::SetTool(SketchTool::Select));
+            }
             Suggest::Done => self.escape_key(cx),
             Suggest::DatumOn(plane) => {
                 self.update_params(cx, &DraftMessage::AddStep(StepKind::Datum));

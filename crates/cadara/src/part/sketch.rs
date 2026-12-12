@@ -534,7 +534,7 @@ impl PartWorkspace {
         }
     }
 
-    /// Ends a running line chain with Line staying armed, `false` when none runs.
+    /// Ends a running line chain, `false` when none runs.
     pub(crate) fn end_line_chain(cx: &ViewCx<'_>) -> bool {
         Self::session(cx).active_tool == SketchTool::Line
             && cx
@@ -704,9 +704,7 @@ impl PartWorkspace {
             }
             SketchMessage::DeleteSelection => self.delete_selection(cx),
             SketchMessage::Done => {
-                if !Self::end_line_chain(&cx.read()) {
-                    Self::commit_session(cx, SessionChange::SetTool(SketchTool::Select));
-                }
+                Self::commit_session(cx, SessionChange::SetTool(SketchTool::Select));
             }
         }
         iced::Task::none()

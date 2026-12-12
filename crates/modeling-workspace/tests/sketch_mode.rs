@@ -338,11 +338,23 @@ fn closing_click_reuses_snapped_point() {
             .any(|c| matches!(c, SketchChange::AddPoint { .. })),
         "closing click must not add a point"
     );
-    assert!(!close.finished, "closing the chain keeps the tool");
+    assert!(close.finished, "closing the chain hands back to Select");
     assert!(state.pending.is_empty() && state.chain_start.is_none());
     apply_all(&mut sketch, &close.changes);
     assert_eq!(sketch.points.len(), 3);
     assert_eq!(sketch.entities.len(), 3);
+}
+
+#[test]
+fn a_click_on_the_chain_end_hands_back_to_select() {
+    let mut sketch = Sketch::default();
+    let mut state = ToolState::default();
+    line_click(&mut sketch, &mut state, free(0.0, 0.0));
+    line_click(&mut sketch, &mut state, free(2.0, 0.0));
+    let end = at_point(&sketch, 1);
+    let out = tool_click(SketchTool::Line, &mut state, end, &sketch);
+    assert!(out.finished && out.changes.is_empty());
+    assert!(state.chain_end().is_none());
 }
 
 /// Clicks the Line tool at `cursor` and applies what it commits.
