@@ -1,0 +1,77 @@
+use occara::geom::{Direction, Point, Transformation, Vector};
+use occara::shape::{Edge, Shape, Wire};
+use std::f64::consts::PI;
+use wasm_bindgen_test::*;
+
+/// A box from the origin to `(x, y, z)`.
+fn cuboid(x: f64, y: f64, z: f64) -> Shape {
+    let corners = [
+        Point::new(0.0, 0.0, 0.0),
+        Point::new(x, 0.0, 0.0),
+        Point::new(x, y, 0.0),
+        Point::new(0.0, y, 0.0),
+    ];
+    let edge = |i: usize| Edge::line(&corners[i], &corners[(i + 1) % 4]).unwrap();
+    Wire::new(&[&edge(0), &edge(1), &edge(2), &edge(3)])
+        .unwrap()
+        .face()
+        .unwrap()
+        .extrude(&Vector::new(0.0, 0.0, z))
+        .unwrap()
+}
+
+fn assert_close(actual: f64, expected: f64) {
+    assert!(
+        (actual - expected).abs() <= 1e-9 * expected.abs().max(1.0),
+        "{actual} != {expected}"
+    );
+}
+
+fn assert_properties(shape: &Shape, volume: f64, area: f64, centroid: [f64; 3]) {
+    let (measured_centroid, measured_volume) = shape.centroid_and_volume().unwrap();
+    assert_close(measured_volume, volume);
+    assert_close(shape.area().unwrap(), area);
+    for (measured, expected) in measured_centroid.into_iter().zip(centroid) {
+        assert_close(measured, expected);
+    }
+}
+
+#[wasm_bindgen_test(unsupported = test)]
+fn hole_takes_its_volume_and_adds_its_wall() {
+    wasm_libc::init();
+    let (r, depth) = (1.0, 4.0);
+    let axis = Point::new(7.0, 2.0, -1.0).plane_axis_with(&Direction::z());
+    let drilled = cuboid(10.0, 4.0, depth)
+        .subtract(&Shape::cylinder(&axis, r, depth + 2.0).unwrap())
+        .unwrap();
+    let (whole, hole) = (40.0 * depth, PI * r * r * depth);
+    let volume = whole - hole;
+    assert_properties(
+        &drilled,
+        volume,
+        2.0 * (40.0 + 10.0 * depth + 4.0 * depth) - 2.0 * PI * r * r + 2.0 * PI * r * depth,
+        [(whole * 5.0 - hole * 7.0) / volume, 2.0, depth / 2.0],
+    );
+}
+
+#[wasm_bindgen_test(unsupported = test)]
+fn separate_solids_add_up() {
+    wasm_libc::init();
+    let moved = cuboid(2.0, 1.0, 1.0)
+        .moved_op(&Transformation::translation(&Vector::new(10.0, 0.0, 0.0)))
+        .shape()
+        .unwrap();
+    let both = cuboid(1.0, 1.0, 1.0).fuse(&moved).unwrap();
+    assert_eq!(both.solids().len(), 2);
+    assert!(both.is_closed_solid());
+    assert_properties(&both, 3.0, 6.0 + 10.0, [(0.5 + 2.0 * 11.0) / 3.0, 0.5, 0.5]);
+}
+
+#[wasm_bindgen_test(unsupported = test)]
+fn only_closed_solids_enclose_a_volume() {
+    wasm_libc::init();
+    let solid = cuboid(1.0, 1.0, 1.0);
+    let face = Shape::from_face(&solid.faces().next().unwrap());
+    assert!(solid.is_closed_solid());
+    assert!(!face.is_closed_solid());
+}

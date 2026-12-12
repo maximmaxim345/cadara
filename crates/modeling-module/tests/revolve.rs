@@ -121,9 +121,9 @@ fn full_revolution_builds_ring() {
     assert!(built.errors.is_empty(), "{:?}", built.errors);
     let expected = PI * 3.0;
     assert!(
-        (built.shape.mass() - expected).abs() < 1e-6,
+        (built.shape.volume() - expected).abs() < 1e-6,
         "mass: {} vs {expected}",
-        built.shape.mass()
+        built.shape.volume()
     );
     // Side faces carry revolve step names from profile fragments.
     assert!(built
@@ -142,9 +142,9 @@ fn partial_revolution_names_caps() {
     assert!(built.errors.is_empty(), "{:?}", built.errors);
     let expected = PI * 3.0 / 2.0;
     assert!(
-        (built.shape.mass() - expected).abs() < 1e-6,
+        (built.shape.volume() - expected).abs() < 1e-6,
         "mass: {} vs {expected}",
-        built.shape.mass()
+        built.shape.volume()
     );
     let cap_sides: Vec<CapSide> = built
         .shape
@@ -197,9 +197,9 @@ fn revolve_side_ref_survives_sketch_edit() {
     assert!(built.errors.is_empty(), "{:?}", built.errors);
     let expected = PI * (2.5 * 2.5 - 1.0);
     assert!(
-        (built.shape.mass() - expected).abs() < 1e-6,
+        (built.shape.volume() - expected).abs() < 1e-6,
         "mass: {} vs {expected}",
-        built.shape.mass()
+        built.shape.volume()
     );
     assert_eq!(
         built.names.resolve(&side_ref.name).len(),
@@ -258,7 +258,7 @@ fn world_axis_revolves_like_the_matching_sketch_line() {
     );
     let built = pd.build();
     assert!(built.errors.is_empty(), "{:?}", built.errors);
-    assert!((built.shape.mass() - PI * 3.0).abs() < 1e-6);
+    assert!((built.shape.volume() - PI * 3.0).abs() < 1e-6);
 }
 
 #[test]
@@ -276,7 +276,7 @@ fn revolve_without_axis_builds_nothing_quietly() {
     );
     let built = pd.build();
     assert!(built.errors.is_empty(), "{:?}", built.errors);
-    assert!(built.shape.mass().abs() < 1e-9);
+    assert!(built.shape.volume().abs() < 1e-9);
 }
 
 #[test]
@@ -430,7 +430,11 @@ fn axis_parallel_to_the_profile_plane_builds() {
     });
     let built = pd.build();
     assert!(built.errors.is_empty(), "{:?}", built.errors);
-    assert!(built.shape.mass() > 12000.0 + 1.0, "{}", built.shape.mass());
+    assert!(
+        built.shape.volume() > 12000.0 + 1.0,
+        "{}",
+        built.shape.volume()
+    );
 }
 
 #[test]
@@ -462,9 +466,9 @@ fn extrude_after_a_refused_revolve_keeps_the_box() {
     let built = pd.build();
     assert_eq!(built.shape.solids().len(), 1);
     assert!(
-        (built.shape.mass() - 12800.0).abs() < 1e-6,
+        (built.shape.volume() - 12800.0).abs() < 1e-6,
         "{}",
-        built.shape.mass()
+        built.shape.volume()
     );
 }
 
@@ -504,7 +508,7 @@ fn a_profile_with_an_edge_on_the_axis_builds() {
     let square = common::rect_sketch(SketchPlane::World(Plane::XY), 100, (-1.0, 0.0), (1.0, 1.0));
     let built = revolved_about_x(square).build();
     assert!(built.errors.is_empty(), "{:?}", built.errors);
-    assert!((built.shape.mass() - 2.0 * PI).abs() < 1e-6);
+    assert!((built.shape.volume() - 2.0 * PI).abs() < 1e-6);
 }
 
 fn built_ring(angle: f64, extent: RevolveExtent) -> Shape {
@@ -518,7 +522,7 @@ fn built_ring(angle: f64, extent: RevolveExtent) -> Shape {
 fn symmetric_turns_half_the_angle_each_way_from_the_sketch_plane() {
     let one_side = built_ring(PI / 2.0, RevolveExtent::OneSide);
     let symmetric = built_ring(PI / 2.0, RevolveExtent::Symmetric);
-    assert!((symmetric.mass() - one_side.mass()).abs() < 1e-6);
+    assert!((symmetric.volume() - one_side.volume()).abs() < 1e-6);
     let (min, max) = symmetric.bounding_box().expect("the ring has bounds");
     assert!((min[2] + max[2]).abs() < 1e-6, "{min:?} {max:?}");
     assert!(max[2] > 1.0);
@@ -533,7 +537,7 @@ fn two_sides_turn_the_angle_forward_and_the_second_angle_back() {
             second_angle: PI / 6.0,
         },
     );
-    assert!((two_sides.mass() - one_side.mass()).abs() < 1e-6);
+    assert!((two_sides.volume() - one_side.volume()).abs() < 1e-6);
     let (min, max) = two_sides.bounding_box().expect("the ring has bounds");
     assert!((min[2] + 2.0).abs() < 1e-3, "{min:?}");
     assert!((max[2] - 1.0).abs() < 1e-3, "{max:?}");
@@ -552,7 +556,10 @@ fn a_full_turn_builds_the_same_ring_with_every_extent() {
         ),
     ] {
         let ring = built_ring(angle, extent);
-        assert!((ring.mass() - one_side.mass()).abs() < 1e-6, "{extent:?}");
+        assert!(
+            (ring.volume() - one_side.volume()).abs() < 1e-6,
+            "{extent:?}"
+        );
         assert_eq!(ring.faces().count(), one_side.faces().count(), "{extent:?}");
     }
 }
@@ -601,11 +608,11 @@ fn angles_reading_one_parameter_are_checked_together_after_it_changes() {
             expression: Some(Expression::new(text, Units::default())),
         });
     }
-    let whole = built_ring(350f64.to_radians(), RevolveExtent::OneSide).mass();
+    let whole = built_ring(350f64.to_radians(), RevolveExtent::OneSide).volume();
     for p in ["250 deg", "10 deg"] {
         pd.apply(ModelingTransaction::SetParameter(Parameter::new("p", p)));
         let built = pd.build();
         assert!(built.errors.is_empty(), "p = {p}: {:?}", built.errors);
-        assert!((built.shape.mass() - whole).abs() < 1e-6, "p = {p}");
+        assert!((built.shape.volume() - whole).abs() < 1e-6, "p = {p}");
     }
 }

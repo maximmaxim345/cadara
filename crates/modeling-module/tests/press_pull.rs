@@ -128,7 +128,7 @@ fn bottom_face_pulls_away_from_the_body() {
     let bottom = reference_at(&pd, [1.0, 1.0, 0.0], false);
     pull(&mut pd, bottom, 1.0, ExtrudeMode::Add);
     assert_clean(&pd);
-    assert!((pd.shape().mass() - 12.0).abs() < 1e-6);
+    assert!((pd.shape().volume() - 12.0).abs() < 1e-6);
 }
 
 #[test]
@@ -137,7 +137,7 @@ fn negative_subtract_pushes_the_face_into_the_body() {
     let top = reference_at(&pd, [1.0, 1.0, 2.0], false);
     pull(&mut pd, top, -0.5, ExtrudeMode::Subtract);
     assert_clean(&pd);
-    assert!((pd.shape().mass() - 6.0).abs() < 1e-6);
+    assert!((pd.shape().volume() - 6.0).abs() < 1e-6);
 }
 
 #[test]
@@ -155,7 +155,7 @@ fn pulled_face_follows_an_upstream_resize() {
         });
     }
     assert_clean(&pd);
-    assert!((pd.shape().mass() - 27.0).abs() < 1e-6);
+    assert!((pd.shape().volume() - 27.0).abs() < 1e-6);
 }
 
 #[test]
@@ -180,7 +180,7 @@ fn fillet_on_a_pulled_cap_edge_survives_an_upstream_depth_change() {
         })),
     });
     assert_clean(&pd);
-    let volume = pd.shape().mass();
+    let volume = pd.shape().volume();
     assert!(volume < 16.0 - 1e-3 && volume > 15.0, "{volume}");
 }
 
@@ -205,27 +205,27 @@ fn bottle_bottom_pulled(faces_oriented: bool) -> modeling_module::persistent_dat
 
 #[test]
 fn a_revolved_bottom_pulls_away_from_the_body() {
-    let before = common::bottle(SKETCH, BASE).build().shape.mass();
+    let before = common::bottle(SKETCH, BASE).build().shape.volume();
     let built = bottle_bottom_pulled(true);
     assert!(built.errors.is_empty(), "{:?}", built.errors);
     assert!(built.warnings.is_empty(), "{:?}", built.warnings);
-    let added = built.shape.mass() - before;
+    let added = built.shape.volume() - before;
     let expected = std::f64::consts::PI * 20.0 * 20.0 * 5.0;
     assert!((added - expected).abs() < 1e-3 * expected, "{added}");
 }
 
 #[test]
 fn a_saved_pull_of_a_revolved_bottom_builds_as_saved() {
-    let before = common::bottle(SKETCH, BASE).build().shape.mass();
+    let before = common::bottle(SKETCH, BASE).build().shape.volume();
     let built = bottle_bottom_pulled(false);
     assert_eq!(built.warnings.len(), 1, "{:?}", built.warnings);
-    assert!((built.shape.mass() - before).abs() < 1e-6);
+    assert!((built.shape.volume() - before).abs() < 1e-6);
 }
 
 #[test]
 fn a_saved_extrude_given_new_faces_pulls_a_revolved_bottom_away_from_the_body() {
     let mut pd = common::bottle(SKETCH, BASE);
-    let before = pd.build().shape.mass();
+    let before = pd.build().shape.volume();
     let bottom = reference_at(&pd, [0.0; 3], false);
     let saved = Extrude {
         sketch_id: Uuid::nil(),
@@ -249,7 +249,7 @@ fn a_saved_extrude_given_new_faces_pulls_a_revolved_bottom_away_from_the_body() 
     }
     let built = pd.build();
     assert!(built.warnings.is_empty(), "{:?}", built.warnings);
-    let added = built.shape.mass() - before;
+    let added = built.shape.volume() - before;
     let expected = std::f64::consts::PI * 20.0 * 20.0 * 5.0;
     assert!((added - expected).abs() < 1e-3 * expected, "{added}");
 }

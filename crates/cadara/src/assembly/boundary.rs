@@ -798,7 +798,10 @@ impl AssemblyWorkspace {
             })
             .or_else(|| {
                 self.analysis
-                    .measure_panel(UNITS, |id| Self::instance_name(cx, id))
+                    .measure_panel(UNITS, |part| match part {
+                        crate::analysis::MeasuredPart::Instance(id) => Self::instance_name(cx, id),
+                        crate::analysis::MeasuredPart::Body(_) => "Part".into(),
+                    })
                     .map(|panel| workspace::Dialog::unmeasured(panel.map(Message::Analysis)))
             });
         let pill = |label, message| icara::pill_button(label, message);

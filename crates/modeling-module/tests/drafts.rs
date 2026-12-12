@@ -260,19 +260,19 @@ fn session_build_walks_up_to_the_draft() {
         .expect("the session previews its draft")
         .added
         .iter()
-        .map(occara::shape::Shape::mass)
+        .map(occara::shape::Shape::volume)
         .sum();
     assert!(
         (added - 2.0).abs() < 1e-6,
         "edit draft replaces its step and later steps are not built, got {added}"
     );
     assert!(
-        built.shape.mass().abs() < 1e-6,
+        built.shape.volume().abs() < 1e-6,
         "a previewed draft's material stays out of the shape"
     );
 
     edit.draft.as_mut().unwrap().preview = false;
-    let mass = pd.build_session(&edit).shape.mass();
+    let mass = pd.build_session(&edit).shape.volume();
     assert!(
         mass.abs() < 1e-6,
         "a draft outside the preview stops the walk before it, got {mass}"
@@ -322,13 +322,13 @@ fn a_previewed_cut_shows_the_material_it_removes() {
         .expect("the session previews its draft")
         .removed
         .iter()
-        .map(occara::shape::Shape::mass)
+        .map(occara::shape::Shape::volume)
         .sum();
     assert!(
         (removed - 0.5).abs() < 1e-6,
         "only the cut half of the tool overlaps the body, got {removed}"
     );
-    assert!((built.shape.mass() - 0.5).abs() < 1e-6);
+    assert!((built.shape.volume() - 0.5).abs() < 1e-6);
 }
 
 #[test]

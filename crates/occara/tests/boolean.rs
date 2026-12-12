@@ -114,5 +114,5 @@ fn test_plane_parallel_to_cone_axis_cuts_cone() {
 
     let cut = cone.subtract(&block).unwrap();
 
-    assert!(cut.mass() > 0.0 && cut.mass() < cone.mass() - 1.0);
+    assert!(cut.volume() > 0.0 && cut.volume() < cone.volume() - 1.0);
 }

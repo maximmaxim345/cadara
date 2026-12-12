@@ -152,7 +152,7 @@ impl EdgeBuilder {
             Self::Chamfer(builder) => builder.build().ok(),
         }?;
         // The kernel's checks can crash on a solid without volume, so they run only on one with volume.
-        let sized = shape.solids().iter().all(|s| s.mass() > 0.0);
+        let sized = shape.solids().iter().all(|s| s.volume() > 0.0);
         (sized && shape.shells_are_closed()).then_some(shape)
     }
 

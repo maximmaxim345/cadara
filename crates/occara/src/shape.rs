@@ -252,8 +252,22 @@ impl Shape {
 
     /// The volume of the shape, 0 when the kernel can't compute it.
     #[must_use]
-    pub fn mass(&self) -> f64 {
-        logged(ffi::Shape_mass(&self.0)).unwrap_or(0.0)
+    pub fn volume(&self) -> f64 {
+        logged(ffi::Shape_volume(&self.0)).unwrap_or(0.0)
+    }
+
+    /// The centroid of the shape's volume and the volume, `None` when the kernel can't compute them.
+    #[must_use]
+    pub fn centroid_and_volume(&self) -> Option<([f64; 3], f64)> {
+        let mut out = [0.0; 4];
+        logged(ffi::Shape_centroid_and_volume(&self.0, &mut out))?;
+        Some(([out[0], out[1], out[2]], out[3]))
+    }
+
+    /// The summed area of the shape's faces, `None` when the kernel can't compute it.
+    #[must_use]
+    pub fn area(&self) -> Option<f64> {
+        logged(ffi::Shape_area(&self.0))
     }
 
     /// Whether the kernel's topology and geometry checks pass, `false` when they cannot run.
@@ -266,6 +280,12 @@ impl Shape {
     #[must_use]
     pub fn shells_are_closed(&self) -> bool {
         logged(ffi::Shape_shells_are_closed(&self.0)).unwrap_or(false)
+    }
+
+    /// Whether the shape has a solid and every face lies in a solid whose shells are closed, `false` when the kernel cannot tell.
+    #[must_use]
+    pub fn is_closed_solid(&self) -> bool {
+        logged(ffi::Shape_is_closed_solid(&self.0)).unwrap_or(false)
     }
 
     /// Whether faces or edges of the shape cross each other, `false` when the kernel cannot tell.

@@ -79,7 +79,7 @@ impl WalkState<'_> {
             Err(CutError::Kernel) => return self.fail(step, HoleError::Kernel),
         }
         let body = self.body.clone();
-        if before - self.volume_of(&body) > tool.mass() * 1e-6 {
+        if before - self.volume_of(&body) > tool.volume() * 1e-6 {
             return;
         }
         let flipped = Drill {

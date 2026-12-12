@@ -49,10 +49,13 @@ impl App {
         iced::Task::batch(tasks)
     }
 
-    /// Whether no background build runs, the tab draws no stand-in and the
+    /// Whether no background build or measured body computes, the tab draws no stand-in and the
     /// last one to land had a tick to show, or the line waited [`BUILD_WAIT`] for them.
     fn builds_landed(&self, driver: &mut debug_driver::DebugDriver) -> bool {
-        if self.model_cache.idle() && self.tab().is_none_or(|tab| !tab.viewport.state.pending()) {
+        if self.model_cache.idle()
+            && self.tab().is_none_or(|tab| !tab.viewport.state.pending())
+            && !crate::analysis::measure_computing()
+        {
             return driver.build_wait.take().is_none();
         }
         let since = *driver

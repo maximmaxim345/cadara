@@ -305,7 +305,10 @@ The complete list found, since it is the part most likely to matter:
 - Natively, waiting for a build just started before the model built last
   stands in: up to 16 ms (`WAIT`), or up to 1 s for the first build of a
   data (`FIRST_WAIT`, both in `crates/model-cache/src/background.rs`).
-- Measure's kernel queries (`crates/cadara/src/analysis/measure.rs`).
+- Measure's kernel queries (`crates/cadara/src/analysis/measure.rs`),
+  except a body's volume, area and center of mass, which natively run on a
+  thread (`builds::spawner`) and wake the app when done, and are kept while
+  the measured shape stays the same.
 - Export, whole: waiting for the model (`ModelCache::built_soon`), meshing
   a deep copy of each solid for STL and 3MF
   (`crates/modeling-workspace/src/mesh_export.rs`, `Triangles::of`) and

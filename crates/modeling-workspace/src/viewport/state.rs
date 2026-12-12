@@ -165,6 +165,10 @@ pub struct ModelingViewportState {
     pub selected: BTreeSet<SelectedPick>,
     /// The instances selected as whole parts, in the order they were selected.
     pub selected_parts: Vec<Uuid>,
+    /// The bodies of the part Measure picked as a whole, in the order they were picked.
+    pub picked_bodies: Vec<modeling_module::body::BodyId>,
+    /// The faces of `picked_bodies`, whose edges draw selected, set by the application.
+    pub picked_body_faces: BTreeSet<TopoName>,
     /// Instances drawn with their outline in the hover color, set by the application.
     pub outlined_parts: Vec<Uuid>,
     /// The sketch selected as a whole from its Design tree row, set by the application.
@@ -867,6 +871,57 @@ impl ModelingViewportState {
             self.pick_mode,
             PickMode::Regions | PickMode::Curves | PickMode::Points | PickMode::Axis
         ) || self.selected_sketch == Some(sketch)
+    }
+
+    /// Drops Measure's picks.
+    pub fn clear_measure_picks(&mut self) {
+        self.selected.clear();
+        self.picked_snaps.clear();
+        self.selected_parts.clear();
+        self.picked_bodies.clear();
+        self.picked_body_faces.clear();
+    }
+
+    fn measure_picks(&self) -> usize {
+        self.selected.len()
+            + self.picked_snaps.len()
+            + self.selected_parts.len()
+            + self.picked_bodies.len()
+    }
+
+    /// Clears Measure's picks once it holds two, so the next pick starts a new measurement, like Fusion.
+    pub fn start_measurement_after_pair(&mut self) {
+        if self.pick_mode == PickMode::Measure && self.measure_picks() >= 2 {
+            self.clear_measure_picks();
+        }
+    }
+
+    /// Picks `body` into Measure, or drops it when it is picked beside another pick.
+    pub fn toggle_measured_body(&mut self, body: modeling_module::body::BodyId) {
+        match self.picked_bodies.iter().position(|b| *b == body) {
+            Some(index) if self.measure_picks() > 1 => {
+                self.picked_bodies.remove(index);
+            }
+            Some(_) => {}
+            None => {
+                self.start_measurement_after_pair();
+                self.picked_bodies.push(body);
+            }
+        }
+    }
+
+    /// Picks the instance `part` into Measure as a whole, or drops it when it is picked beside another pick.
+    pub fn toggle_measured_part(&mut self, part: Uuid) {
+        match self.selected_parts.iter().position(|p| *p == part) {
+            Some(index) if self.measure_picks() > 1 => {
+                self.selected_parts.remove(index);
+            }
+            Some(_) => {}
+            None => {
+                self.start_measurement_after_pair();
+                self.selected_parts.push(part);
+            }
+        }
     }
 
     /// The instance a plain click on `name` selects as a whole, before its faces and edges.

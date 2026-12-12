@@ -116,9 +116,9 @@ fn assert_mass(pd: &PersistentData, expected: f64) {
     let built = pd.build();
     assert!(built.errors.is_empty(), "{:?}", built.errors);
     assert!(
-        (built.shape.mass() - expected).abs() < 1e-3,
+        (built.shape.volume() - expected).abs() < 1e-3,
         "mass: {} vs {expected}",
-        built.shape.mass()
+        built.shape.volume()
     );
 }
 

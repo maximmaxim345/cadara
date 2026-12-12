@@ -126,7 +126,9 @@ struct Shape {
   ShapeType shape_type() const;
   Standard_Boolean is_null() const;
   Standard_Boolean is_closed() const;
-  Standard_Real mass() const;
+  Standard_Real volume() const;
+  void centroid_and_volume(double *out) const;
+  Standard_Real area() const;
   bool bounding_box(double *out) const;
   bool enclosing_box(double *out) const;
   bool distance(const Shape &other, double *out) const;

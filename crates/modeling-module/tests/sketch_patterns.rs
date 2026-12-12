@@ -336,7 +336,7 @@ fn set_count(pd: &mut PersistentData, count: u32) {
 fn slot_count(pd: &PersistentData) -> f64 {
     let built = pd.build();
     assert!(built.errors.is_empty(), "{:?}", built.errors);
-    built.shape.mass() / (SLOT_AREA * DEPTH)
+    built.shape.volume() / (SLOT_AREA * DEPTH)
 }
 
 #[test]
@@ -363,7 +363,7 @@ fn reference_to_a_removed_copy_is_missing_not_repaired_onto_the_plate() {
         .errors
         .iter()
         .any(|e| matches!(e.error, WalkError::Profile(ProfileError::MissingRegion(_)))));
-    assert!(built.shape.mass() < SLOT_AREA * DEPTH);
+    assert!(built.shape.volume() < SLOT_AREA * DEPTH);
 }
 
 #[test]
@@ -466,7 +466,7 @@ fn reference_to_a_copy_is_missing_after_its_pattern_is_deleted() {
         .errors
         .iter()
         .any(|e| matches!(e.error, WalkError::Profile(ProfileError::MissingRegion(_)))));
-    assert!(built.shape.mass() < SLOT_AREA * DEPTH);
+    assert!(built.shape.volume() < SLOT_AREA * DEPTH);
 }
 
 #[test]
@@ -546,7 +546,7 @@ fn several_sources_each_follow_the_count() {
     });
     let built = pd.build();
     assert!(built.errors.is_empty(), "{:?}", built.errors);
-    assert!((built.shape.mass() - 5.0 * (SLOT_AREA + 16.0) * DEPTH).abs() < 1e-6);
+    assert!((built.shape.volume() - 5.0 * (SLOT_AREA + 16.0) * DEPTH).abs() < 1e-6);
 }
 
 /// Clicks the region of `sketch` around `p` into the pattern's sources.

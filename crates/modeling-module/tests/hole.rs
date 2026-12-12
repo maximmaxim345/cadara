@@ -98,9 +98,9 @@ fn simple_through_hole_removes_cylinder_volume() {
     assert!(built.errors.is_empty(), "{:?}", built.errors);
     let expected = PI.mul_add(-(0.1 * 0.1 * 0.5), 0.5);
     assert!(
-        (pd.shape().mass() - expected).abs() < 1e-3,
+        (pd.shape().volume() - expected).abs() < 1e-3,
         "mass: {}",
-        pd.shape().mass()
+        pd.shape().volume()
     );
     // The drilled wall is semantically named.
     assert!(built
@@ -128,9 +128,9 @@ fn blind_hole_stops_at_depth() {
     assert!(built.errors.is_empty(), "{:?}", built.errors);
     let expected = PI.mul_add(-(0.1 * 0.1 * 0.3), 0.5);
     assert!(
-        (pd.shape().mass() - expected).abs() < 1e-3,
+        (pd.shape().volume() - expected).abs() < 1e-3,
         "mass: {}",
-        pd.shape().mass()
+        pd.shape().volume()
     );
 }
 
@@ -155,9 +155,9 @@ fn counterbore_removes_both_bores() {
     let bore_extra = PI * (0.1 * 0.1 - 0.05 * 0.05) * 0.1;
     let expected = 0.5 - through - bore_extra;
     assert!(
-        (pd.shape().mass() - expected).abs() < 1e-3,
+        (pd.shape().volume() - expected).abs() < 1e-3,
         "mass: {} vs {expected}",
-        pd.shape().mass()
+        pd.shape().volume()
     );
 }
 
@@ -179,7 +179,7 @@ fn countersink_removes_cone_volume() {
     let built = pd.build();
     assert!(built.errors.is_empty(), "{:?}", built.errors);
     assert!(
-        pd.shape().mass() < 0.5 - PI * 0.05 * 0.05 * 0.5 + 1e-6,
+        pd.shape().volume() < 0.5 - PI * 0.05 * 0.05 * 0.5 + 1e-6,
         "the countersink removes more than the plain bore"
     );
 }
@@ -208,9 +208,9 @@ fn hole_follows_upstream_plane_edit() {
     assert!(built.errors.is_empty(), "{:?}", built.errors);
     let expected = PI.mul_add(-(0.1 * 0.1), 1.0);
     assert!(
-        (pd.shape().mass() - expected).abs() < 1e-3,
+        (pd.shape().volume() - expected).abs() < 1e-3,
         "mass: {}",
-        pd.shape().mass()
+        pd.shape().volume()
     );
 }
 

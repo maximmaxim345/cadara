@@ -137,7 +137,7 @@ fn broken_fillet_reference_is_repairable_by_reselecting() {
     let mut pd = filleted_box();
     let healthy = pd.build();
     assert!(healthy.errors.is_empty(), "{:?}", healthy.errors);
-    let filleted_mass = healthy.shape.mass();
+    let filleted_mass = healthy.shape.volume();
     assert!(filleted_mass < 1.0, "the fillet removes material");
 
     break_referenced_corner(&mut pd);
@@ -152,7 +152,7 @@ fn broken_fillet_reference_is_repairable_by_reselecting() {
         broken.errors
     );
     // The walk skipped the fillet, leaving the plain triangle prism.
-    assert!((broken.shape.mass() - 0.5).abs() < 1e-6);
+    assert!((broken.shape.volume() - 0.5).abs() < 1e-6);
 
     // Reselecting another corner edge is a normal feature edit.
     let repaired_ref = spine_ref(&pd, [22, 24]);
@@ -165,9 +165,9 @@ fn broken_fillet_reference_is_repairable_by_reselecting() {
     let repaired = pd.build();
     assert!(repaired.errors.is_empty(), "{:?}", repaired.errors);
     assert!(
-        repaired.shape.mass() < 0.5,
+        repaired.shape.volume() < 0.5,
         "the fillet rebuilds on the reselected edge: {}",
-        repaired.shape.mass()
+        repaired.shape.volume()
     );
 }
 
@@ -208,7 +208,7 @@ fn a_fillet_that_keeps_some_edges_warns_of_the_lost_ones() {
         warning.pick_again,
         Some(WalkError::Fillet(FilletError::MissingTarget))
     );
-    assert!(built.shape.mass() < 0.5, "the kept edge is rounded");
+    assert!(built.shape.volume() < 0.5, "the kept edge is rounded");
 }
 
 #[test]
@@ -234,7 +234,7 @@ fn a_pick_whose_name_is_gone_warns_when_its_position_alone_finds_it() {
     let built = pd.build();
     assert!(built.errors.is_empty(), "{:?}", built.errors);
     assert!(
-        built.shape.mass() < 1.0,
+        built.shape.volume() < 1.0,
         "the edge at (1, 0) is still rounded"
     );
     let warning = built

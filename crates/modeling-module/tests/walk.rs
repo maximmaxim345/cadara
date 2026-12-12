@@ -597,7 +597,7 @@ fn new_body_places_a_disjoint_solid() {
     );
     let built = pd.build();
     assert!(built.errors.is_empty(), "{:?}", built.errors);
-    let mass = built.shape.mass();
+    let mass = built.shape.volume();
     assert!(
         (mass - 3.0).abs() < 1e-6,
         "expected two disjoint bodies totaling 3.0, got {mass}"
@@ -691,9 +691,9 @@ fn adjacent_region_extrude_produces_a_seamless_solid() {
     let built = pd.build();
     assert!(built.errors.is_empty(), "walk errors: {:?}", built.errors);
     assert!(
-        (built.shape.mass() - 1.0).abs() < 1e-6,
+        (built.shape.volume() - 1.0).abs() < 1e-6,
         "expected the full 1x1x1 box, got mass {}",
-        built.shape.mass()
+        built.shape.volume()
     );
     let faces = built.shape.faces().count();
     assert_eq!(
@@ -729,9 +729,9 @@ fn touching_rectangles_extrude_produces_a_seamless_solid() {
     let built = pd.build();
     assert!(built.errors.is_empty(), "walk errors: {:?}", built.errors);
     assert!(
-        (built.shape.mass() - 1.0).abs() < 1e-6,
+        (built.shape.volume() - 1.0).abs() < 1e-6,
         "expected the full 2x1x0.5 slab, got mass {}",
-        built.shape.mass()
+        built.shape.volume()
     );
     let faces = built.shape.faces().count();
     assert_eq!(

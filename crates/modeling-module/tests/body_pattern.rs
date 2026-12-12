@@ -39,9 +39,9 @@ fn unit_cube() -> (PersistentData, BodyId) {
 
 fn assert_mass(built: &BuiltModel, expected: f64) {
     assert!(
-        (built.shape.mass() - expected).abs() < 1e-6,
+        (built.shape.volume() - expected).abs() < 1e-6,
         "mass: {} vs {expected}",
-        built.shape.mass()
+        built.shape.volume()
     );
 }
 

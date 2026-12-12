@@ -94,11 +94,12 @@ mode and the Profiles field are in `sketch.md` section 7, box selection in
   handle, or a right click opens the pick list when more than one thing
   the pick mode takes lies under it: the edges near the cursor, the face in
   front (in an Edges field standing for its edges) and in plain selection
-  its body, regions and curves of shown sketches and, while a Plane field
-  picks, every plane.
+  and Measure its body, regions and curves of shown sketches and, while a
+  Plane field picks, every plane.
 - Hovering an entry shows it in the view, choosing it picks it like a click
-  (the body entry selects its Parts row), and the release of the held
-  press picks the entry it lands on, like Fusion, else nothing.
+  (the body entry selects its Parts row, in Measure it picks the body),
+  and the release of the held press picks the entry it lands on, like
+  Fusion, else nothing.
 - Entries that would read alike are numbered in list order ("Edge 2 of
   Extrude 1").
 - A finger's list opens 56 px above the finger (else below, right or left

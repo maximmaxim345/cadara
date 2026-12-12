@@ -23,6 +23,27 @@ pub fn format_decimals(value: f64, decimals: u8) -> String {
     if text == "-0" { "0" } else { text }.to_string()
 }
 
+/// A value rounded to `digits` significant digits, trailing zeros trimmed, never in exponent notation.
+#[must_use]
+pub fn format_significant(value: f64, digits: u8) -> String {
+    let mut decimals = digits.saturating_sub(1);
+    let mut magnitude = value.abs();
+    if magnitude.is_finite() && magnitude > 0.0 {
+        while magnitude >= 10.0 && decimals > 0 {
+            magnitude /= 10.0;
+            decimals -= 1;
+        }
+        while magnitude < 1.0 && decimals < MAX_DECIMALS {
+            magnitude *= 10.0;
+            decimals += 1;
+        }
+    }
+    format_decimals(value, decimals)
+}
+
+/// Decimals [`format_significant`] shows at most, below which a value reads 0.
+const MAX_DECIMALS: u8 = 15;
+
 /// Decimals a value in `units` shows, about a hundredth of a millimeter or degree.
 #[must_use]
 pub const fn decimals(units: Units, unit: Unit) -> u8 {

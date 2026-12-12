@@ -99,7 +99,7 @@ fn project_round_trips_through_saving() {
         .next()
         .unwrap();
     let original_steps: Vec<_> = original.persistent.steps().to_vec();
-    let original_mass = original.persistent.shape().mass();
+    let original_mass = original.persistent.shape().volume();
 
     let bytes = serialize_project(&project, &reg).unwrap();
     let loaded = deserialize_project(&bytes, &reg).unwrap();
@@ -110,7 +110,7 @@ fn project_round_trips_through_saving() {
         .unwrap();
 
     assert_eq!(loaded_data.persistent.steps(), original_steps.as_slice());
-    assert!((loaded_data.persistent.shape().mass() - original_mass).abs() < 1e-9);
+    assert!((loaded_data.persistent.shape().volume() - original_mass).abs() < 1e-9);
 }
 
 #[test]
@@ -199,7 +199,7 @@ fn small_part_round_trips_through_cadara_format() {
         .unwrap();
 
     assert_eq!(loaded_data.persistent.steps(), original_steps.as_slice());
-    assert!((loaded_data.persistent.shape().mass() - original_built.shape.mass()).abs() < 1e-9);
+    assert!((loaded_data.persistent.shape().volume() - original_built.shape.volume()).abs() < 1e-9);
 }
 
 #[test]

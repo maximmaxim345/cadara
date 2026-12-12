@@ -104,7 +104,11 @@ fn revolve_history_names_caps_and_sides() {
 
     let solid = op.shape().unwrap();
     let expected = std::f64::consts::PI * (4.0 - 1.0) / 2.0;
-    assert!((solid.mass() - expected).abs() < 1e-6, "{}", solid.mass());
+    assert!(
+        (solid.volume() - expected).abs() < 1e-6,
+        "{}",
+        solid.volume()
+    );
 
     let first = op.first_shape().unwrap();
     let last = op.last_shape().unwrap();
@@ -178,7 +182,7 @@ fn loft_reports_caps_and_builds_fallibly() {
     loft.add_wires(&[&bottom_wire, &top_wire])
         .ensure_wire_compatibility(true);
     let solid = loft.build().unwrap();
-    assert!(solid.mass() > 0.0);
+    assert!(solid.volume() > 0.0);
     let first = loft.first_shape().expect("closed loft has a start cap");
     let last = loft.last_shape().expect("closed loft has an end cap");
     assert_eq!(first.shape_type(), ShapeType::Face);

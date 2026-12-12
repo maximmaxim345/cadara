@@ -819,6 +819,10 @@ impl RenderPipeline {
                 Stroke::Hovered
             } else if is_selected(&edge.name, &edge.fingerprint)
                 || in_part(&edge.name, &state.selected_parts)
+                || edge
+                    .adjacency
+                    .iter()
+                    .any(|face| state.picked_body_faces.contains(face))
                 || state.held_edges.contains(&edge.name)
             {
                 Stroke::Selected

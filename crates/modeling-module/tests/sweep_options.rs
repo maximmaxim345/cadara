@@ -142,9 +142,9 @@ fn twist_turns_the_profile_about_the_path() {
     let [x, y, _] = end_cap_size(&built);
     assert!(close(x, 0.2, 1e-3) && close(y, 0.4, 1e-3), "{x} x {y}");
     assert!(
-        close(built.shape.mass(), 0.4 * 0.2 * 2.0, 1e-3),
+        close(built.shape.volume(), 0.4 * 0.2 * 2.0, 1e-3),
         "{}",
-        built.shape.mass()
+        built.shape.volume()
     );
 }
 
@@ -242,11 +242,11 @@ fn twist_follows_a_bend_tighter_than_twice_the_profile() {
         s.twist = 90f64.to_radians();
     });
     assert!(twisted.errors.is_empty(), "{:?}", twisted.errors);
-    let volume = plain.shape.mass();
+    let volume = plain.shape.volume();
     assert!(
-        close(twisted.shape.mass(), volume, volume * 1e-3),
+        close(twisted.shape.volume(), volume, volume * 1e-3),
         "{} vs {volume}",
-        twisted.shape.mass()
+        twisted.shape.volume()
     );
 }
 
@@ -259,9 +259,9 @@ fn taper_sweeps_a_disc_into_a_frustum() {
     assert!(close(x, 2.0 * far, 1e-3), "{x} vs {}", 2.0 * far);
     let frustum = PI * 2.0 / 3.0 * (0.25 + 0.5 * far + far * far);
     assert!(
-        close(built.shape.mass(), frustum, frustum * 1e-3),
+        close(built.shape.volume(), frustum, frustum * 1e-3),
         "{} vs {frustum}",
-        built.shape.mass()
+        built.shape.volume()
     );
 }
 
@@ -366,9 +366,9 @@ fn options_keep_the_holes_of_the_profile() {
     assert!(built.errors.is_empty(), "{:?}", built.errors);
     let ring = PI * (0.25 - 0.04) * 2.0;
     assert!(
-        close(built.shape.mass(), ring, ring * 1e-3),
+        close(built.shape.volume(), ring, ring * 1e-3),
         "{} vs {ring}",
-        built.shape.mass()
+        built.shape.volume()
     );
     let sides = built
         .shape
@@ -463,8 +463,8 @@ fn loft_along_a_centerline_takes_sections_in_either_direction() {
     let down = lofted([2, 1]);
     assert!(up.errors.is_empty(), "{:?}", up.errors);
     assert!(down.errors.is_empty(), "{:?}", down.errors);
-    assert!(up.shape.mass() > 0.5, "{}", up.shape.mass());
-    assert!(close(up.shape.mass(), down.shape.mass(), 1e-6));
+    assert!(up.shape.volume() > 0.5, "{}", up.shape.volume());
+    assert!(close(up.shape.volume(), down.shape.volume(), 1e-6));
     let start_cap = |built: &BuiltModel| {
         built.shape.faces().map(|f| Shape::from_face(&f)).find(|f| {
             built.names.name_of(f).is_some_and(|n| {

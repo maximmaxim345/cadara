@@ -88,7 +88,7 @@ fn drafting(operation: ModelingOperation) -> SessionData {
 }
 
 fn volume(shapes: &[Shape]) -> f64 {
-    shapes.iter().map(Shape::mass).sum()
+    shapes.iter().map(Shape::volume).sum()
 }
 
 #[test]
@@ -108,7 +108,7 @@ fn a_previewed_fillet_shows_the_material_it_rounds_off() {
     let removed = volume(&preview.removed);
     assert!((removed - rounded_off).abs() < 1e-4, "{removed}");
     assert!(preview.added.is_empty());
-    assert!((built.shape.mass() - (8.0 - rounded_off)).abs() < 1e-4);
+    assert!((built.shape.volume() - (8.0 - rounded_off)).abs() < 1e-4);
 }
 
 #[test]
@@ -135,7 +135,7 @@ fn a_fillet_draft_outside_the_preview_still_reports_its_failure() {
         ),
         "{error:?}"
     );
-    assert!((built.shape.mass() - 8.0).abs() < 1e-6);
+    assert!((built.shape.volume() - 8.0).abs() < 1e-6);
 }
 
 #[test]

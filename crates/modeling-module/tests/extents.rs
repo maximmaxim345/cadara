@@ -239,7 +239,10 @@ fn up_to_face_tracks_the_moved_target() {
     let mut pd = up_to_face_model();
     let built = pd.build();
     assert!(built.errors.is_empty(), "{:?}", built.errors);
-    assert!((pd.shape().mass() - 1.0).abs() < 1e-6, "0.5 + 0.5 expected");
+    assert!(
+        (pd.shape().volume() - 1.0).abs() < 1e-6,
+        "0.5 + 0.5 expected"
+    );
 
     pd.apply(ModelingTransaction::Edit {
         step_id: Uuid::from_u128(EXTRUDE1),
@@ -252,9 +255,9 @@ fn up_to_face_tracks_the_moved_target() {
     let built = pd.build();
     assert!(built.errors.is_empty(), "{:?}", built.errors);
     assert!(
-        (pd.shape().mass() - 1.6).abs() < 1e-6,
+        (pd.shape().volume() - 1.6).abs() < 1e-6,
         "both prisms follow to 0.8: {}",
-        pd.shape().mass()
+        pd.shape().volume()
     );
 }
 
@@ -312,7 +315,7 @@ fn up_to_next_stops_at_the_body() {
     let built = pd.build();
     assert!(built.errors.is_empty(), "{:?}", built.errors);
     // 1x1x0.3 wall + 0.5x0.5 column reaching it at z = 1.
-    let mass = pd.shape().mass();
+    let mass = pd.shape().volume();
     assert!(
         (mass - (0.3 + 0.25)).abs() < 0.01,
         "column stops at the wall: {mass}"

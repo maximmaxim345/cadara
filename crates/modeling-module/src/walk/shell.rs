@@ -108,10 +108,10 @@ fn hollow(solid: &Shape, faces: &[&Face], thickness: f64) -> Option<(ShellBuilde
     let result = builder.build().ok()?;
     // OCCT falls back to a zero offset without an error when it cannot offset, keeping the face count.
     let offset = result.faces().count() != solid.faces().count();
-    let volume = result.mass();
-    let sized = result.solids().iter().all(|s| s.mass() > 0.0)
+    let volume = result.volume();
+    let sized = result.solids().iter().all(|s| s.volume() > 0.0)
         && volume > 0.0
-        && (thickness > 0.0 || volume < solid.mass());
+        && (thickness > 0.0 || volume < solid.volume());
     // The kernel's checks can crash on a solid without volume, so they run only on one that passed the others.
     (offset && sized && result.is_valid()).then_some((builder, result))
 }

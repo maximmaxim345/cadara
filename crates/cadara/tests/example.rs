@@ -72,7 +72,7 @@ fn the_bundled_example_builds_without_errors_or_warnings() {
     let holes = 4.0 * std::f64::consts::PI * 3.3f64.powi(2);
     let cutout = std::f64::consts::PI * 15.0f64.powi(2);
     let expected = THICKNESS * (LENGTH.mul_add(WIDTH, -rounds) - holes - cutout);
-    let mass = built.shape.mass();
+    let mass = built.shape.volume();
     assert!(
         (mass - expected).abs() < 1e-3 * expected,
         "{mass} vs {expected}"

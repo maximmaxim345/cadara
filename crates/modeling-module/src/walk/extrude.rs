@@ -235,7 +235,7 @@ impl WalkState<'_> {
         let Some((tool, new_names)) = combined else {
             return;
         };
-        if tool.solids().iter().any(|solid| solid.mass() <= 1e-9) {
+        if tool.solids().iter().any(|solid| solid.volume() <= 1e-9) {
             self.fail(step, ProfileError::NoVolume(feature));
             return;
         }
@@ -251,7 +251,7 @@ impl WalkState<'_> {
             ExtrudeMode::Add => {
                 let before = (!body_is_empty(&self.body)).then(|| {
                     let body = self.body.clone();
-                    (self.volume_of(&body), tool.mass(), body.solids().len())
+                    (self.volume_of(&body), tool.volume(), body.solids().len())
                 });
                 self.fuse_into_body(step, tool, new_names).map(|fused| {
                     let Some((body, added, solids)) = before else {

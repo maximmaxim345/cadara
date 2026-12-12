@@ -105,7 +105,8 @@ minimal IHDR, IDAT, IEND PNG), then read the PNG to inspect the UI state.
 
 `shot`, `dump` and `meshdump` wait for the next tick when a line ran
 before them in this one, then until no model build runs in the background,
-the tab draws no stand-in for a background output such as the mesh, and
+no measured body computes, the tab draws no stand-in for a background
+output such as the mesh, and
 the last one to land had a tick to show, at most 5 s, so they see the
 model of the commands before them, also in the same command file. After
 5 s they run anyway and log `debug: builds still run`, so a shot taken
@@ -616,7 +617,11 @@ its row menu and `msg section:delete:<n>` deletes it.
 `PickMode::Measure`: faces and edges, or a snap point when the cursor is
 within 16 px of it, except an edge's midpoint or a flat face's center,
 which pick the edge or face. A
-pick after two clears them and starts a new measurement.
+pick after two clears them and starts a new measurement. While it is open
+`msg part:<n>` picks the n-th part as a whole or drops it when it is
+picked beside another pick, in a Part also `msg pickchoose:<n>` on the
+pick list's body entry. `dump` logs the picks
+and quantities (`debug dump measure:`) and whether a body still computes.
 
 Section, Measure, `msg fit`, `msg projection` and `msg view:` work the same
 in Part and Assembly tabs (`crates/cadara/src/analysis.rs`).

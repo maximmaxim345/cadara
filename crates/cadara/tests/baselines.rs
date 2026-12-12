@@ -134,7 +134,7 @@ fn part_record(view: &project::ProjectView, data: project::DataId, name: String)
                 faces: shape.faces().count(),
                 edges: shape.edges().count(),
                 vertices: shape.vertices().count(),
-                volume: shape.mass(),
+                volume: shape.volume(),
                 bounds: shape
                     .bounding_box()
                     .map(|(min, max)| [min[0], min[1], min[2], max[0], max[1], max[2]]),

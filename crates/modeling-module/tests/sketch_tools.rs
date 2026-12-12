@@ -196,9 +196,9 @@ fn projected_edges_follow_upstream_resize() {
     let built = pd.build();
     assert!(built.errors.is_empty(), "{:?}", built.errors);
     assert!(
-        (built.shape.mass() - 1.5).abs() < 1e-6,
+        (built.shape.volume() - 1.5).abs() < 1e-6,
         "mass: {}",
-        built.shape.mass()
+        built.shape.volume()
     );
     // Widen the base square; the projected profile must follow.
     pd.apply(ModelingTransaction::Edit {
@@ -219,9 +219,9 @@ fn projected_edges_follow_upstream_resize() {
     assert!(built.errors.is_empty(), "{:?}", built.errors);
     let expected = 1.5f64.mul_add(1.0, 1.5 * 0.5);
     assert!(
-        (built.shape.mass() - expected).abs() < 1e-6,
+        (built.shape.volume() - expected).abs() < 1e-6,
         "mass: {} vs {expected}",
-        built.shape.mass()
+        built.shape.volume()
     );
 }
 
@@ -634,9 +634,9 @@ fn an_extrude_of_a_region_bounded_by_a_trimmed_circle_survives() {
     let bitten = 0.125f64.mul_add(-std::f64::consts::PI, 8.0);
     let first = pd.build();
     assert!(
-        (first.shape.mass() - bitten).abs() < 1e-6,
+        (first.shape.volume() - bitten).abs() < 1e-6,
         "{}",
-        first.shape.mass()
+        first.shape.volume()
     );
     let curved = |built: &modeling_module::persistent_data::BuiltModel| {
         built
@@ -670,9 +670,9 @@ fn an_extrude_of_a_region_bounded_by_a_trimmed_circle_survives() {
     let trimmed = pd.build();
     assert!(trimmed.errors.is_empty(), "{:?}", trimmed.errors);
     assert!(
-        (trimmed.shape.mass() - bitten).abs() < 1e-6,
+        (trimmed.shape.volume() - bitten).abs() < 1e-6,
         "{}",
-        trimmed.shape.mass()
+        trimmed.shape.volume()
     );
     assert!(
         trimmed.names.resolve_single(&bite).is_some(),

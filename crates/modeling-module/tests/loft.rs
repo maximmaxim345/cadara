@@ -99,9 +99,9 @@ fn loft_between_squares_builds_frustum() {
     assert!(built.errors.is_empty(), "{:?}", built.errors);
     let expected = frustum_volume(1.0, 0.25);
     assert!(
-        (built.shape.mass() - expected).abs() < 1e-6,
+        (built.shape.volume() - expected).abs() < 1e-6,
         "mass: {} vs {expected}",
-        built.shape.mass()
+        built.shape.volume()
     );
     let step_names: Vec<NameTag> = built
         .shape
@@ -170,9 +170,9 @@ fn loft_side_ref_survives_section_edit() {
     assert!(built.errors.is_empty(), "{:?}", built.errors);
     let expected = frustum_volume(1.0, 0.36);
     assert!(
-        (built.shape.mass() - expected).abs() < 1e-6,
+        (built.shape.volume() - expected).abs() < 1e-6,
         "mass: {} vs {expected}",
-        built.shape.mass()
+        built.shape.volume()
     );
     assert_eq!(
         built.names.resolve(&side_ref.name).len(),
@@ -225,5 +225,5 @@ fn loft_with_single_section_builds_nothing_quietly() {
     );
     let built = pd.build();
     assert!(built.errors.is_empty(), "{:?}", built.errors);
-    assert!(built.shape.mass().abs() < 1e-9);
+    assert!(built.shape.volume().abs() < 1e-9);
 }

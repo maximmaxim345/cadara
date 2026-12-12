@@ -16,6 +16,34 @@ in `saved-format.md` section 6, how edges behind a cap pick in
 - A pick after two starts a new measurement, like Fusion.
 - Esc drops Measure's picks, the next Esc closes it.
 
+### Bodies
+
+- A whole body is a pick too: its Parts row pressed while Measure is
+  open or selected before it opened, and in a Part the pick list's body
+  entry. Two picks measure a body's minimum distance like a face's.
+- A press on a picked part's row, or its body entry, drops it, unless it
+  is the only pick, which Esc or a click on empty space drops.
+- A picked body draws its edges in the selection color, like a part
+  selected in an Assembly.
+- Hiding a picked body drops its pick.
+- A body measured alone lists Volume, Surface area and Center of mass,
+  and its center of mass draws as a dot in the view, where an Assembly
+  places the part.
+- Measure assumes a uniform density, so the center of mass is the
+  centroid of the body's volume.
+- The volume shows in the cube of the document's length unit (mm³), the
+  surface area in its square (mm²), the center of mass like a point's
+  position. Volumes and areas, a face's too, show six significant
+  digits, so a small one never reads 0 in meters.
+- A body that is not a closed solid (a surface or an open shell from an
+  import) lists its surface area and says "Not a closed solid, so it has
+  no volume." in place of the volume and center of mass. A body the
+  kernel can't measure says "This body can't be measured."
+- A large body takes longer than a frame to measure. Its values compute
+  once when it is picked, natively on a build thread while the panel
+  says "Computing the volume.", and again only when the body's shape
+  changes, not when an Assembly moves the part.
+
 ## Sections
 
 - Sections are saved per user in `PersistentUserData`, outside undo like
@@ -48,3 +76,13 @@ in `saved-format.md` section 6, how edges behind a cap pick in
 - Caps and the slab sit just behind their plane in depth: edges on or in
   front of the plane draw over them, and what lies deeper in the cut solid
   hides behind them.
+
+## Left out
+
+- Density, mass, materials and a mass unit: whether a density comes from
+  a material list or a plain number is open.
+- One summed mass and center of mass of a whole Assembly or of several
+  picked bodies.
+- Moments of inertia.
+- Measuring a body in the web build's Web Worker: on the web it computes
+  on the page, which waits for it.

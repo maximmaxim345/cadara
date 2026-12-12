@@ -364,7 +364,7 @@ fn an_extrude_follows_the_side_count() {
         let built = pd.build();
         assert!(built.errors.is_empty(), "{:?}", built.errors);
         assert!(built.warnings.is_empty(), "{sides}: {:?}", built.warnings);
-        assert!((built.shape.mass() - area(sides)).abs() < 1e-6, "{sides}");
+        assert!((built.shape.volume() - area(sides)).abs() < 1e-6, "{sides}");
     }
 }
 

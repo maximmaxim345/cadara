@@ -227,7 +227,7 @@ fn a_pick_numbered_like_its_sibling_warns_until_it_looks_right() {
     let (_, sibling) = grooved_box(-(3.0_f64.sqrt()));
     assert!(pick.name.holds_order_index() && pick.name.alike_but_order(&sibling.name));
     assert_ne!(pick.name, sibling.name);
-    let volume = pd.build().shape.mass();
+    let volume = pd.build().shape.volume();
     let mut renumbered = pick.clone();
     renumbered.name = sibling.name;
     pd.apply(ModelingTransaction::ReplaceReferences {
@@ -235,7 +235,7 @@ fn a_pick_numbered_like_its_sibling_warns_until_it_looks_right() {
         replacements: vec![(pick.clone(), renumbered)],
     });
     let built = pd.build_until(Rollback::End);
-    assert!((built.shape.mass() - volume).abs() < 1e-9);
+    assert!((built.shape.volume() - volume).abs() < 1e-9);
     let [warning] = built.warnings.as_slice() else {
         panic!("one warning, got {:?}", built.warnings);
     };
@@ -247,7 +247,7 @@ fn a_pick_numbered_like_its_sibling_warns_until_it_looks_right() {
     pd.apply(warning.accept.clone().expect("Looks right keeps the pick"));
     let built = pd.build();
     assert!(built.warnings.is_empty(), "{:?}", built.warnings);
-    assert!((built.shape.mass() - volume).abs() < 1e-9);
+    assert!((built.shape.volume() - volume).abs() < 1e-9);
 }
 
 #[test]

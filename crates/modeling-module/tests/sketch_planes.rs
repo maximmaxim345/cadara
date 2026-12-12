@@ -211,7 +211,7 @@ fn face_sketch_follows_the_moved_face() {
     let built = pd.build();
     assert!(built.errors.is_empty(), "{:?}", built.errors);
     let base_mass = 0.5;
-    assert!(pd.shape().mass() > base_mass, "boss added on the face");
+    assert!(pd.shape().volume() > base_mass, "boss added on the face");
 
     // Growing the base extrude moves the face; the sketch must follow.
     pd.apply(ModelingTransaction::Edit {
@@ -446,7 +446,7 @@ fn boss_on_bottle_bottom(frame_hint: PlaneFrame) -> (PersistentData, TopoRef) {
 
 #[test]
 fn a_sketch_on_a_revolved_bottom_extrudes_out_of_the_part() {
-    let before = common::bottle(1, 2).build().shape.mass();
+    let before = common::bottle(1, 2).build().shape.volume();
     let hint = PlaneFrame::new([0.0; 3], [1.0, 0.0, 0.0]);
     let (pd, bottom) = boss_on_bottle_bottom(hint.clone());
     let built = pd.build();
@@ -456,13 +456,13 @@ fn a_sketch_on_a_revolved_bottom_extrudes_out_of_the_part() {
     assert!((frame.normal.z + 1.0).abs() < 1e-9, "{:?}", frame.normal);
     assert!(built.errors.is_empty(), "{:?}", built.errors);
     assert!(built.warnings.is_empty(), "{:?}", built.warnings);
-    let added = built.shape.mass() - before;
+    let added = built.shape.volume() - before;
     assert!((added - 80.0).abs() < 1e-6, "{added}");
 }
 
 #[test]
 fn a_saved_sketch_on_a_revolved_bottom_builds_as_saved() {
-    let before = common::bottle(1, 2).build().shape.mass();
+    let before = common::bottle(1, 2).build().shape.volume();
     let hint = PlaneFrame {
         oriented: false,
         ..PlaneFrame::new([0.0; 3], [1.0, 0.0, 0.0])
@@ -474,7 +474,7 @@ fn a_saved_sketch_on_a_revolved_bottom_builds_as_saved() {
         .expect("the bottom is flat");
     assert!((frame.normal.z - 1.0).abs() < 1e-9, "{:?}", frame.normal);
     assert_eq!(built.warnings.len(), 1, "{:?}", built.warnings);
-    assert!((built.shape.mass() - before).abs() < 1e-6);
+    assert!((built.shape.volume() - before).abs() < 1e-6);
 }
 
 #[test]
@@ -513,7 +513,7 @@ fn a_sketch_on_a_mirrored_body_copy_extrudes_out_of_the_copy() {
         }),
     );
     let built = pd.build();
-    let before = built.shape.mass();
+    let before = built.shape.volume();
     let top = built
         .shape
         .faces()
@@ -551,6 +551,6 @@ fn a_sketch_on_a_mirrored_body_copy_extrudes_out_of_the_copy() {
     let built = pd.build();
     assert!(built.errors.is_empty(), "{:?}", built.errors);
     assert!(built.warnings.is_empty(), "{:?}", built.warnings);
-    let added = built.shape.mass() - before;
+    let added = built.shape.volume() - before;
     assert!((added - 1.0).abs() < 1e-6, "{added}");
 }
