@@ -551,6 +551,7 @@ impl PartWorkspace {
                 "loft" => StepKind::Loft,
                 "pattern" => StepKind::Pattern,
                 "move" => StepKind::Move,
+                "combine" => StepKind::Combine,
                 _ => return None,
             })),
             "export" => Message::Export(match arg.split_once(':') {
@@ -589,6 +590,13 @@ impl PartWorkspace {
                 _ => return None,
             })),
             "pnewbody" => Message::Draft(DraftMessage::TogglePatternNewBody),
+            "cmode" => Message::Draft(DraftMessage::SetCombineMode(match arg {
+                "join" => modeling_module::operation::combine::CombineMode::Join,
+                "cut" => modeling_module::operation::combine::CombineMode::Cut,
+                "intersect" => modeling_module::operation::combine::CombineMode::Intersect,
+                _ => return None,
+            })),
+            "keeptools" => Message::Draft(DraftMessage::ToggleKeepTools),
             "chain" => Message::Draft(DraftMessage::ToggleSweepChain),
             "flip" if self.analysis.section_shown() => {
                 Message::Analysis(AnalysisMessage::Section(SectionMessage::ToggleFlip))
@@ -837,6 +845,8 @@ impl PartWorkspace {
                     "sections" => PickField::Sections,
                     "centerline" => PickField::Centerline,
                     "body" => PickField::MoveBody,
+                    "target" => PickField::Target,
+                    "tools" => PickField::Tools,
                     _ => return None,
                 };
                 if head == "field" {

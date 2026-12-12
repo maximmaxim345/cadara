@@ -244,6 +244,9 @@ impl PartWorkspace {
         if self.recheck_picks {
             self.drop_vanished_picks(&cx.read());
         }
+        if self.seed_on_land {
+            self.seed_landed_field(&cx.read());
+        }
         let Some((step, operation)) = self.sizes_to_remember.take() else {
             return;
         };

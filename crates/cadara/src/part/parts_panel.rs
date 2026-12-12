@@ -313,14 +313,24 @@ impl PartWorkspace {
         picked: &[modeling_module::body::BodyId],
     ) -> bool {
         match part {
-            PartId::Body(body) if self.active_field == Some(PickField::Bodies) => Self::draft(cx)
-                .is_some_and(|d| match &d.step.operation {
+            PartId::Body(body)
+                if matches!(
+                    self.active_field,
+                    Some(PickField::Bodies | PickField::Target | PickField::Tools)
+                ) =>
+            {
+                Self::draft(cx).is_some_and(|d| match &d.step.operation {
                     ModelingOperation::Pattern(p) => matches!(
                         p.source(),
                         PatternSource::Bodies { bodies, .. } if bodies.contains(body)
                     ),
+                    ModelingOperation::Combine(c) => match self.active_field {
+                        Some(PickField::Target) => c.target.as_ref() == Some(body),
+                        _ => c.tools.contains(body),
+                    },
                     _ => false,
-                }),
+                })
+            }
             PartId::Body(body) => {
                 self.body_selected.as_ref() == Some(body) || picked.contains(body)
             }
@@ -390,7 +400,10 @@ impl PartWorkspace {
                 Self::isolate(cx, &part);
             }
             PanelMessage::SelectPart(modeling_module::body::PartId::Body(body))
-                if self.active_field == Some(PickField::Bodies) =>
+                if matches!(
+                    self.active_field,
+                    Some(PickField::Bodies | PickField::Target | PickField::Tools)
+                ) =>
             {
                 self.pick_body_row(cx, &body);
             }

@@ -89,7 +89,7 @@ CADara's interface is designed with a focus on simplicity and efficiency while m
 
 - Projects with folders, Part and Assembly documents, autosave and undo and redo of every change
 - Sketches with lines, rectangles, circles, arcs, slots and polygons, constraints and dimensions solved as you draw, trim and extend, fillets and chamfers, offsets and mirror, linear and circular patterns
-- Part steps: Extrude, Revolve, Sweep, Loft, Fillet, Chamfer, Hole, Shell, Pattern (mirror, linear, circular), Move, datum planes and reference images, all editable afterwards, with stable references to the faces and edges they use
+- Part steps: Extrude, Revolve, Sweep, Loft, Fillet, Chamfer, Hole, Shell, Combine (join, cut, intersect), Pattern (mirror, linear, circular), Move, datum planes and reference images, all editable afterwards, with stable references to the faces and edges they use
 - Parameters and expressions in step values and sketch dimensions
 - Assemblies that place parts and other assemblies, join them with rigid, revolute, slider and cylindrical joints, ground them and model parts inline
 - Section views and Measure

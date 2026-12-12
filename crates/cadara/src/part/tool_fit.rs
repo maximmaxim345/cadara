@@ -182,6 +182,9 @@ impl PartWorkspace {
             })
         };
         match kind {
+            StepKind::Combine if Self::model_in_view(cx).bodies.len() < 2 => {
+                Some("Make two bodies first")
+            }
             StepKind::Extrude if !has_sketch() && !has_solid() => Some("Draw a sketch first"),
             StepKind::Revolve | StepKind::Sweep | StepKind::Loft if !has_sketch() => {
                 Some("Draw a sketch first")
