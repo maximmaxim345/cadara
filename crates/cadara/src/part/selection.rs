@@ -735,7 +735,9 @@ impl PickField {
                 (s.profile_sketch, s.regions) =
                     read_profiles(state, s.profile_sketch, &s.regions, steps);
             }
-            (Self::Path, ModelingOperation::Sweep(s)) => read_path(s, state, steps),
+            (Self::Path, ModelingOperation::Sweep(s)) => {
+                read_chain((&mut s.path_sketch, &mut s.path), s.chain, state, steps);
+            }
             (Self::Sections, ModelingOperation::Loft(l)) => {
                 // One section per sketch, in pick order.
                 let mut sections: Vec<Uuid> = Vec::new();
@@ -1349,28 +1351,29 @@ fn seed_regions(
     seeded
 }
 
-/// A picked curve takes its tangent chain as the path, unpicking a curve of the path drops it.
-/// Without chain selection the picked curves of the newest pick's sketch are the path.
-fn read_path(
-    sweep: &mut modeling_module::operation::sweep::Sweep,
+/// A picked curve takes its tangent chain into the field, unpicking a curve of the chain drops it.
+/// Without chain selection the picked curves of the newest pick's sketch fill the field.
+fn read_chain(
+    (chain_sketch, curves): (&mut Uuid, &mut Vec<Uuid>),
+    chain: bool,
     state: &mut ModelingViewportState,
     steps: &[Step],
 ) {
-    let held: Vec<(Uuid, Uuid)> = sweep.path.iter().map(|e| (sweep.path_sketch, *e)).collect();
+    let held: Vec<(Uuid, Uuid)> = curves.iter().map(|e| (*chain_sketch, *e)).collect();
     let newest = state
         .picked_curves
         .iter()
         .rev()
         .find(|c| !held.contains(c))
         .copied();
-    if !sweep.chain {
+    if !chain {
         if let Some((sketch, _)) = newest {
-            sweep.path_sketch = sketch;
+            *chain_sketch = sketch;
         }
-        sweep.path = state
+        *curves = state
             .picked_curves
             .iter()
-            .filter(|(sketch, _)| *sketch == sweep.path_sketch)
+            .filter(|(sketch, _)| sketch == chain_sketch)
             .map(|(_, entity)| *entity)
             .collect();
     } else if let Some((sketch, entity)) = newest {
@@ -1379,14 +1382,14 @@ fn read_path(
             .iter()
             .find(|(id, _, _)| *id == sketch)
             .map(|(_, _, walked)| walked);
-        sweep.path_sketch = sketch;
-        sweep.path = walked
+        *chain_sketch = sketch;
+        *curves = walked
             .or_else(|| sketch_of(steps, sketch))
             .map_or_else(|| vec![entity], |s| s.tangent_chain(entity));
     } else if held.iter().any(|c| !state.picked_curves.contains(c)) {
-        sweep.path.clear();
+        curves.clear();
     }
-    state.picked_curves = sweep.path.iter().map(|e| (sweep.path_sketch, *e)).collect();
+    state.picked_curves = curves.iter().map(|e| (*chain_sketch, *e)).collect();
 }
 
 fn sketch_of(steps: &[Step], id: Uuid) -> Option<&modeling_module::operation::sketch::Sketch> {

@@ -287,29 +287,13 @@ fn sweep_region(
     let op = region.face.pipe_op(spine);
     let solid = op.shape()?;
     let mut names = NameRegistry::default();
-    let mut caps = [op.first_shape(), op.last_shape()];
-    if let Some(plane) = profile_plane {
-        let off_plane = |cap: &Option<Shape>| {
-            cap.as_ref().map(|cap| {
-                let [x, y, z] = NameRegistry::fingerprint(cap).centroid;
-                (Point3::new(x, y, z) - plane.origin)
-                    .dot(&plane.normal)
-                    .abs()
-            })
-        };
-        if let (Some(first), Some(last)) = (off_plane(&caps[0]), off_plane(&caps[1])) {
-            if last < first {
-                caps.swap(0, 1);
-            }
-        }
-    }
-    let [start, end] = caps;
-    if let Some(cap) = start {
-        names.insert(cap_name(step, region, CapSide::Start), cap);
-    }
-    if let Some(cap) = end {
-        names.insert(cap_name(step, region, CapSide::End), cap);
-    }
+    name_caps(
+        &mut names,
+        step,
+        region,
+        [op.first_shape(), op.last_shape()],
+        profile_plane,
+    );
     // The wire holds its own copies of the edges, matched back by their centroids.
     let centroid = |edge: &Edge| edge.centroid().map(|c| Point3::new(c.x(), c.y(), c.z()));
     let sources: Vec<Option<Point3<f64>>> = edges.iter().map(centroid).collect();
@@ -343,4 +327,36 @@ fn sweep_region(
         }
     }
     Ok((solid, names))
+}
+
+/// Names the caps start and end, the start being the one on `profile_plane`, else the first.
+fn name_caps(
+    names: &mut NameRegistry,
+    step: Uuid,
+    region: &SketchRegion,
+    mut caps: [Option<Shape>; 2],
+    profile_plane: Option<&ResolvedFrame>,
+) {
+    if let Some(plane) = profile_plane {
+        let off_plane = |cap: &Option<Shape>| {
+            cap.as_ref().map(|cap| {
+                let [x, y, z] = NameRegistry::fingerprint(cap).centroid;
+                (Point3::new(x, y, z) - plane.origin)
+                    .dot(&plane.normal)
+                    .abs()
+            })
+        };
+        if let (Some(first), Some(last)) = (off_plane(&caps[0]), off_plane(&caps[1])) {
+            if last < first {
+                caps.swap(0, 1);
+            }
+        }
+    }
+    let [start, end] = caps;
+    if let Some(cap) = start {
+        names.insert(cap_name(step, region, CapSide::Start), cap);
+    }
+    if let Some(cap) = end {
+        names.insert(cap_name(step, region, CapSide::End), cap);
+    }
 }
