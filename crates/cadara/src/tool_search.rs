@@ -73,7 +73,10 @@ impl App {
         match message {
             ToolSearchMessage::Open => {
                 let renaming = self.tab().is_some_and(|tab| tab.doc_rename.is_some());
-                let Some(on) = self.searched_tab().filter(|_| !renaming) else {
+                let Some(on) = self
+                    .searched_tab()
+                    .filter(|_| !renaming && !self.history_only())
+                else {
                     return iced::Task::none();
                 };
                 if self
