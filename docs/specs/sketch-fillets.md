@@ -189,7 +189,9 @@ between. In order:
    first, the new first corner's size dimensions take the ids of the old
    first corner's, so expressions bound to them stay bound.
 2. Each new corner is built with ids derived from the fillet and its
-   corner point.
+   corner point, moved on to another id while the sketch still holds one,
+   so a corner left out and added again by a later Edit never joins a
+   circle left on its old center.
 3. `SetFillet` with the new record.
 4. Each stored corner the dialog leaves out is put back.
 
