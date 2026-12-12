@@ -215,7 +215,7 @@ impl App {
                         return iced::Task::none();
                     }
                 }
-                let button = if command.starts_with('r') {
+                let button = if matches!(command, "rpress" | "rrelease") {
                     Button::Right
                 } else {
                     Button::Left
