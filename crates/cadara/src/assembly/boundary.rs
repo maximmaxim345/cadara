@@ -796,7 +796,8 @@ impl AssemblyWorkspace {
         let empty = Self::assembly(cx).instances().is_empty()
             && Self::assembly(cx).parts().is_empty()
             && Self::draft(cx).is_none()
-            && self.picker.is_none();
+            && self.picker.is_none()
+            && self.export.is_none();
         let overlays: [Option<iced::Element<'a, Message>>; 4] = [
             self.insert_picker(cx),
             self.export_dialog(),

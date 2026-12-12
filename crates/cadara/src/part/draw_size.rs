@@ -421,7 +421,7 @@ impl PartWorkspace {
                 0.0
             };
             layers.push(crate::part::dimension::inside_view(
-                cx.viewport.bounds(),
+                cx,
                 icara::shield(content),
                 at + offset,
                 width,
@@ -513,7 +513,7 @@ impl PartWorkspace {
         let pill_height = icara::density::height(icara::VALUE_BOX_HEIGHT);
         let top_left = center - iced::Vector::new(width / 2.0, pill_height / 2.0);
         Some(crate::part::dimension::inside_view(
-            cx.viewport.bounds(),
+            cx,
             icara::shield(content),
             top_left,
             width,

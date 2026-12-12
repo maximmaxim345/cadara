@@ -386,7 +386,11 @@ impl PartWorkspace {
             .collect();
         cx.viewport
             .state
-            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.highlighted = picks);
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                s.highlighted = picks;
+                s.sketch_selection.clear();
+                s.sketch_boxed = false;
+            });
     }
 
     /// Polygon messages of the debug driver, `None` for names they don't take.
