@@ -644,6 +644,7 @@ impl PartWorkspace {
                 )
             })
             .unwrap_or_default();
+        let mut filled = false;
         for pick in picks {
             let pick = match Self::pattern_draft(&cx.read())
                 .map(|edit| taken_pick(&sketch, &edit.pattern, field, pick))
@@ -684,11 +685,16 @@ impl PartWorkspace {
                 }
                 (_, SketchPick::Entity(id) | SketchPick::Point(id)) => {
                     set_reference(&mut edit.pattern.kind, field, id);
+                    filled = true;
                 }
             });
             if !taken {
                 self.blink_prompt();
             }
+        }
+        // A field that holds one pick ends picking once a click fills it, like the step dialogs.
+        if filled {
+            self.pattern_field = None;
         }
         let after = Self::pattern_draft(&cx.read()).map(|edit| &edit.pattern);
         if after.is_some_and(|pattern| complete(pattern) && Some(pattern) != before.as_ref()) {
