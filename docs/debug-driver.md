@@ -168,6 +168,12 @@ Mirror or Image), `secondplane` (the Second plane of a Midway datum), `features`
 rail), `sections`, `centerline` (a loft's Centerline), `body`, `target` and
 `tools`.
 
+`dump` logs what each pick field of the open dialog holds as the dialog
+shows it (`debug dump fields: Profiles=Some("2 profiles")`, `None` while
+empty). The counts in the `debug dump:` line are the view's own picks
+(`selected` faces and edges, `picked_regions`, `picked_curves`), which a
+dialog may hold elsewhere.
+
 `dump` logs how the document and the selection fit each tool
 (`debug dump tools:`): `Complete` or `Partial` with what the tool drops of
 the selection, or `Invalid` with why its button is greyed.

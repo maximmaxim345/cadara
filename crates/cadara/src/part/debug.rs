@@ -323,18 +323,27 @@ impl PartWorkspace {
     pub(crate) fn dump_state(&self, cx: &ViewCx<'_>, lines: &mut Vec<String>) {
         let state = cx.viewport.state.plugin_state::<ModelingViewportState>();
         lines.push(format!(
-            "debug dump: active_field={:?} state={:?}",
+            "debug dump: active_field={:?} {}",
             self.active_field,
-            state.as_ref().map(|s| (
+            state.as_ref().map_or_default(|s| format!(
+                "pick_mode={:?} selected={} hovered={} sketch_selection={:?} picked_regions={} pending={} picked_curves={}",
                 s.pick_mode,
                 s.selected.len(),
                 s.hovered.is_some(),
-                s.sketch_selection.clone(),
+                s.sketch_selection,
                 s.picked_regions.len(),
                 s.tool_state.pending.len(),
                 s.picked_curves.len(),
             ))
         ));
+        if let Some(draft) = Self::draft(cx) {
+            let fields: Vec<String> =
+                crate::part::selection::PickField::fields(&draft.step.operation)
+                    .into_iter()
+                    .map(|field| format!("{field:?}={:?}", field.summary(&draft.step.operation)))
+                    .collect();
+            lines.push(format!("debug dump fields: {}", fields.join(" ")));
+        }
         let fits: Vec<String> = self
             .tool_fits(cx)
             .into_iter()
