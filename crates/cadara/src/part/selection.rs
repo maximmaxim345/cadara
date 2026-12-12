@@ -109,7 +109,9 @@ impl PickField {
                 ShellError::MissingFace | ShellError::FaceWithHoles | ShellError::SmoothOpening,
             ) => Self::OpenFaces,
             WalkError::Profile(ProfileError::Extent(
-                ExtentError::MissingEndFace | ExtentError::EndFaceOnSketchPlane,
+                ExtentError::MissingEndFace
+                | ExtentError::EndFaceOnSketchPlane
+                | ExtentError::MissesEndFace,
             ))
             | WalkError::Hole(
                 HoleError::MissingEndFace | HoleError::CurvedEndFace | HoleError::EndFaceBehind,
@@ -272,7 +274,8 @@ impl PickField {
                 "Pick regions or flat faces"
             }
             Self::Profiles => "Pick regions",
-            Self::EndFace => "Pick a flat face",
+            Self::EndFace if matches!(operation, ModelingOperation::Hole(_)) => "Pick a flat face",
+            Self::EndFace => "Pick a face",
             Self::Plane | Self::SecondPlane => PLANE_PLACEHOLDER,
             Self::Features => "Pick faces of features",
             Self::Bodies | Self::Tools => "Pick faces or body rows",
@@ -938,15 +941,11 @@ impl PickField {
             }
             (Self::EndFace, ModelingOperation::Extrude(e)) => {
                 let current = match &e.extent {
-                    ExtrudeExtent::UpToFace(face) => SketchPlane::Face {
-                        reference: face.clone(),
-                        frame_hint: PlaneFrame::new([0.0; 3], [1.0, 0.0, 0.0]),
-                    },
-                    _ => SketchPlane::World(Plane::XY),
+                    ExtrudeExtent::UpToFace(face) => Some(&face.name),
+                    _ => None,
                 };
-                if let Some(SketchPlane::Face { reference, .. }) = read_face_plane(state, &current)
-                {
-                    e.set_extent(ExtrudeExtent::UpToFace(reference));
+                if let Some(pick) = read_newest_pick(state, current) {
+                    e.set_extent(ExtrudeExtent::UpToFace(Box::new(pick.reference())));
                 }
             }
             (Self::EndFace, ModelingOperation::Hole(h)) => {
@@ -2493,6 +2492,7 @@ impl PartWorkspace {
                 .is_some()
         };
         let curved = field == PickField::EndFace
+            && matches!(operation, ModelingOperation::Hole(_))
             && read
                 .selected
                 .iter()
