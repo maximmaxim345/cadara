@@ -940,7 +940,7 @@ fn draw(
                 changes,
                 inferred,
                 committed: true,
-                ..ToolOutput::default()
+                finished: closes,
             };
         }
         SketchTool::Rectangle => {
@@ -1253,7 +1253,10 @@ pub fn tool_click(
     state.classified = classified;
     if tool == SketchTool::Line && on_check_dot(state, &proposal, cursor.px_per_world) {
         state.end_chain();
-        return ToolOutput::default();
+        return ToolOutput {
+            finished: true,
+            ..ToolOutput::default()
+        };
     }
     if state.holds_size() && !proposal.output.committed {
         // A held size keeps the first point until the shape has an area.

@@ -54,7 +54,7 @@ impl PartWorkspace {
     }
 
     /// Drops a lock whose tool ended, then hands a tool that is `done` back to Select unless it is locked.
-    fn hand_back_tool(&mut self, cx: &mut Cx<'_>, done: bool) {
+    pub(crate) fn hand_back_tool(&mut self, cx: &mut Cx<'_>, done: bool) {
         let armed = Self::session(&cx.read()).active_tool;
         self.locked_tool = self.locked_tool.filter(|tool| *tool == armed);
         if done && self.locked_tool.is_none() {
