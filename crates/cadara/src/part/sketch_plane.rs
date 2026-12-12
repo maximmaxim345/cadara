@@ -52,7 +52,9 @@ pub fn for_sketch(plane: SketchPlane) -> SketchPlane {
 impl PartWorkspace {
     /// Offers origin planes, datums, and planar faces for the drafted sketch.
     pub(crate) fn start_plane_pick(&mut self, cx: &mut Cx<'_>, pick: PlanePick) {
-        self.finish_dimension_edit(cx);
+        if !self.finish_dimension_edit(cx) {
+            return;
+        }
         self.plane_pick = Some(pick);
         let current = Self::draft(&cx.read())
             .filter(|_| pick == PlanePick::Change)

@@ -79,8 +79,10 @@ impl PartWorkspace {
                 format!("Hold {key} to draw or drag one shape without snapping."),
             ));
         }
-        let accept = (self.plane_pick != Some(PlanePick::First) && offset_error.is_none())
-            .then_some(Message::Step(StepMessage::AcceptStep));
+        let accept = (self.plane_pick != Some(PlanePick::First)
+            && offset_error.is_none()
+            && !self.dimension_unreadable(cx))
+        .then_some(Message::Step(StepMessage::AcceptStep));
         let step = Self::step(cx, step);
         // An always present status slot keeps the offset field's widget state when it changes.
         let body = column![
