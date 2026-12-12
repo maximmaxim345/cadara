@@ -8,8 +8,8 @@
 namespace occara {
 
 std::string describe(const Standard_Failure &failure) {
-  std::string text = failure.DynamicType()->Name();
-  const char *message = failure.GetMessageString();
+  std::string text = failure.ExceptionType();
+  const char *message = failure.what();
   if (message != nullptr && *message != '\0') {
     text += ": ";
     text += message;

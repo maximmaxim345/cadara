@@ -37,6 +37,7 @@
 #include <Standard_ConstructionError.hxx>
 #include <Standard_NullObject.hxx>
 #include <StdFail_NotDone.hxx>
+#include <TColStd_Array1OfInteger.hxx>
 #include <TopoDS_Iterator.hxx>
 #include <TopTools_IndexedDataMapOfShapeListOfShape.hxx>
 #include <cmath>
@@ -47,7 +48,8 @@
 namespace occara::shape {
 
 namespace {
-// Advance past subshapes already returned by this iterator.
+// Advance past subshapes already returned by this iterator. Since every subshape before the
+// explorer's position was returned or skipped, a fresh explorer skipping them lands where it is.
 void skip_seen(TopExp_Explorer &explorer, const TopTools_MapOfShape &seen) {
   while (explorer.More() && seen.Contains(explorer.Current())) {
     explorer.Next();
@@ -883,9 +885,10 @@ EdgeIterator EdgeIterator::create_from_face(const Face &face) {
 
 EdgeIterator EdgeIterator::clone() const {
   EdgeIterator it;
-  it.explorer = std::make_shared<TopExp_Explorer>(*explorer);
   it.seen = std::make_shared<TopTools_MapOfShape>();
   it.seen->Assign(*seen);
+  it.explorer = std::make_shared<TopExp_Explorer>(explorer->ExploredShape(), TopAbs_EDGE);
+  skip_seen(*it.explorer, *it.seen);
   return it;
 }
 
@@ -1173,9 +1176,10 @@ FaceIterator FaceIterator::create(const Shape &shape) {
 
 FaceIterator FaceIterator::clone() const {
   FaceIterator it;
-  it.explorer = std::make_shared<TopExp_Explorer>(*explorer);
   it.seen = std::make_shared<TopTools_MapOfShape>();
   it.seen->Assign(*seen);
+  it.explorer = std::make_shared<TopExp_Explorer>(explorer->ExploredShape(), TopAbs_FACE);
+  skip_seen(*it.explorer, *it.seen);
   return it;
 }
 
@@ -1203,9 +1207,10 @@ VertexIterator VertexIterator::create(const Shape &shape) {
 
 VertexIterator VertexIterator::clone() const {
   VertexIterator it;
-  it.explorer = std::make_shared<TopExp_Explorer>(*explorer);
   it.seen = std::make_shared<TopTools_MapOfShape>();
   it.seen->Assign(*seen);
+  it.explorer = std::make_shared<TopExp_Explorer>(explorer->ExploredShape(), TopAbs_VERTEX);
+  skip_seen(*it.explorer, *it.seen);
   return it;
 }
 

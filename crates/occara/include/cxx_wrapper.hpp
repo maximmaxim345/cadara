@@ -28,8 +28,8 @@
 // This file provides wrappers that adapt the existing C++ API to work with cxx
 // by returning std::unique_ptr instead of values
 
-// Every bridge function declared `Result` runs inside this, so a Standard_Failure (which is no
-// std::exception) or any other throw reaches Rust as an error naming the exception's type.
+// Every bridge function declared `Result` runs inside this, so a Standard_Failure or any
+// other throw reaches Rust as an error naming the exception's type.
 namespace rust {
 namespace behavior {
 template <typename Try, typename Fail>
