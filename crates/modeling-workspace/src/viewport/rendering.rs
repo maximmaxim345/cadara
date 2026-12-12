@@ -554,7 +554,11 @@ impl RenderPipeline {
         queue.write_buffer(
             &self.section,
             0,
-            bytemuck::cast_slice(&section_uniform(&clip, &camera)),
+            bytemuck::cast_slice(&section_uniform(
+                &clip,
+                &camera,
+                (bounds * scale_factor).snap().unwrap_or_default(),
+            )),
         );
         let traced = (!clip.planes().is_empty()).then_some((mesh_data.id, clip));
         if traced != self.cut_traced {

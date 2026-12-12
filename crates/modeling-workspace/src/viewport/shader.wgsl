@@ -13,6 +13,10 @@ struct SectionUniform {
     style: vec4<f32>,
     // The camera position with w 1, or the direction toward an orthographic camera with w 0.
     eye: vec4<f32>,
+    // The planes in clip space, which give a plane's depth at a pixel from the pixel alone.
+    clip_planes: array<vec4<f32>, 6>,
+    // The viewport in physical pixels: x, y, width and height.
+    viewport: vec4<f32>,
 }
 
 @group(0) @binding(1)
@@ -119,6 +123,14 @@ fn cap_hit(world: vec3<f32>) -> CapHit {
     return hit;
 }
 
+// The depth of `plane` at the framebuffer position `pixel`.
+fn plane_depth(pixel: vec2<f32>, plane: u32) -> f32 {
+    let at = (pixel - section.viewport.xy) / section.viewport.zw;
+    let ndc = vec2<f32>(2.0 * at.x - 1.0, 1.0 - 2.0 * at.y);
+    let p = section.clip_planes[plane];
+    return -(p.x * ndc.x + p.y * ndc.y + p.w) / p.z;
+}
+
 // Bits of the depth of the nearest kept front face and its normal in 10 bits per axis, 1.0 where there is none.
 @group(1) @binding(1)
 var front_depth: texture_2d<u32>;
@@ -207,7 +219,8 @@ fn fs_main(in: FaceVertexOutput, @builtin(front_facing) front: bool) -> FaceOutp
         slope = fwidth(in.clip_position.z);
         cap = cap_hit(in.world_position);
         let cap_clip = camera.view_proj * vec4<f32>(cap.point, 1.0);
-        cap_depth = cap_clip.z / cap_clip.w;
+        // From the pixel rather than this fragment, so overlapping bodies' caps tie exactly and the first drawn wins.
+        cap_depth = select(cap_clip.z / cap_clip.w, plane_depth(in.clip_position.xy, cap.plane), cap.entry);
         cap_slope = fwidth(cap_depth);
     }
     // A removed back face fills the cut in front of it when no other face lies between.

@@ -21,18 +21,27 @@ pub(super) fn create_color_layout(device: &wgpu::Device) -> wgpu::BindGroupLayou
 }
 
 /// The clip planes, unused ones keeping every point, then the cap style:
-/// x is 1 while a plane cuts, y is 1 when it is the sketch plane. Last the
+/// x is 1 while a plane cuts, y is 1 when it is the sketch plane. Then the
 /// camera position with w 1, or for an orthographic camera the direction toward it with w 0.
-pub(super) type SectionUniform = [[f32; 4]; MAX_CLIP_PLANES + 2];
+/// Then the clip planes in clip space, and last the viewport in physical pixels.
+pub(super) type SectionUniform = [[f32; 4]; 2 * MAX_CLIP_PLANES + 3];
 
 /// Section uniform that keeps every point.
 pub(super) const NO_SECTION: SectionUniform = {
-    let mut uniform = [[0.0, 0.0, 0.0, 1.0]; MAX_CLIP_PLANES + 2];
+    let mut uniform = [[0.0, 0.0, 0.0, 1.0]; 2 * MAX_CLIP_PLANES + 3];
     uniform[MAX_CLIP_PLANES] = [0.0; 4];
     uniform
 };
 
-pub(super) fn section_uniform(clip: &Clip, camera: &Camera) -> SectionUniform {
+#[allow(
+    clippy::cast_precision_loss,
+    reason = "viewports are far below 2^24 pixels"
+)]
+pub(super) fn section_uniform(
+    clip: &Clip,
+    camera: &Camera,
+    viewport: iced::Rectangle<u32>,
+) -> SectionUniform {
     let mut uniform = NO_SECTION;
     for (slot, plane) in uniform.iter_mut().zip(clip.planes()) {
         *slot = [
@@ -50,6 +59,22 @@ pub(super) fn section_uniform(clip: &Clip, camera: &Camera) -> SectionUniform {
         Projection::Orthographic { .. } => (-camera.front()).extend(0.0),
     }
     .to_array();
+    // Every cap fragment of a pixel then finds the same depth, whichever body it belongs to.
+    let to_clip = camera
+        .view_projection_matrix()
+        .as_dmat4()
+        .inverse()
+        .transpose();
+    for (slot, plane) in uniform[MAX_CLIP_PLANES + 2..].iter_mut().zip(clip.planes()) {
+        let world = plane.normal.extend(-plane.distance).as_dvec4();
+        *slot = (to_clip * world).as_vec4().to_array();
+    }
+    uniform[2 * MAX_CLIP_PLANES + 2] = [
+        viewport.x as f32,
+        viewport.y as f32,
+        viewport.width as f32,
+        viewport.height as f32,
+    ];
     uniform
 }
 
