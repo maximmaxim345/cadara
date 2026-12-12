@@ -220,7 +220,8 @@ Toolbar: a `Pattern` group between Modify and Constrain with `Mirror`,
   `Center` (default Origin), `Count` (6), `Angle` (360°) and `Spread`. Number
   fields take expressions and parameters like every other field.
 - Picking follows the selection field rules: clicks go to the active field.
-  Curves toggle, the line and center fields hold one pick. Invalid picks are
+  Curves toggle, the line and center fields hold one pick and end picking
+  once a click fills them, like a step dialog's `End face`. Invalid picks are
   ignored and the prompt blinks: copies and projected edges as curves (a
   notice saying to draw curves over a projected edge, and a click on a
   copy says so in a notice too), the pattern's own curves or any copy as
