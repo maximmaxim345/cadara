@@ -2,7 +2,7 @@
 
 use crate::floating::{bottom_sheet_style, drawer_style};
 use crate::icon::{inline_icon, Icon};
-use crate::panel::{hairline, heading, panel};
+use crate::panel::{footed_panel, hairline, heading};
 use crate::theme::{
     panel_translucent_style, DANGER, DIMMED_INK, OUTLINE, TEXT_BODY, TEXT_SMALL, WARNING_INK,
 };
@@ -178,17 +178,17 @@ impl<'a, Message: 'a> Dialog<'a, Message> {
 
     /// The dialog as a floating panel `width` wide.
     pub fn floating(self, width: f32) -> Element<'a, Message> {
+        let hint = self
+            .hint
+            .map(|hint| container(hint).padding(iced::Padding::ZERO.top(8)));
         let column = match self.hold {
             Some(key) => column![
                 self.body,
-                crate::held_height::held_height(
-                    column![].push(self.hint).push(self.footer).spacing(8),
-                    key
-                )
+                crate::held_height::held_height(column![].push(hint), key)
             ],
-            None => column![self.body].push(self.hint).push(self.footer),
+            None => column![self.body].push(hint),
         };
-        panel(self.title, column.spacing(8))
+        footed_panel(self.title, column, column![].push(self.footer))
             .style(panel_translucent_style)
             .width(width)
             .into()
