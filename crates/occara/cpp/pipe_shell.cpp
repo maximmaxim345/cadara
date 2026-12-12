@@ -7,8 +7,9 @@
 #include <Geom2d_Line.hxx>
 #include <Geom_BSplineCurve.hxx>
 #include <Geom_BSplineSurface.hxx>
-#include <TColStd_HArray1OfReal.hxx>
-#include <TColgp_Array2OfPnt.hxx>
+#include <NCollection_Array1.hxx>
+#include <NCollection_HArray1.hxx>
+#include <NCollection_Array2.hxx>
 #include <TopoDS_Compound.hxx>
 #include <BRepAdaptor_Curve.hxx>
 #include <BRepBuilderAPI_MakeEdge.hxx>
@@ -26,11 +27,9 @@
 #include <GeomAPI_IntCS.hxx>
 #include <Law_Interpol.hxx>
 #include <Law_Linear.hxx>
-#include <TColgp_Array1OfPnt2d.hxx>
 #include <Standard_Failure.hxx>
-#include <TColgp_HArray1OfPnt.hxx>
 #include <TopExp.hxx>
-#include <TopTools_ListOfShape.hxx>
+#include <NCollection_List.hxx>
 #include <algorithm>
 #include <cmath>
 
@@ -156,10 +155,10 @@ bool twist_support(const TopoDS_Wire &spine, double twist, TopoDS_Wire &path,
   TopoDS_Vertex joint;
   for (const auto &samples : edges) {
     const int count = static_cast<int>(samples.size());
-    Handle(TColgp_HArray1OfPnt) along = new TColgp_HArray1OfPnt(1, count);
-    Handle(TColgp_HArray1OfPnt) beside = new TColgp_HArray1OfPnt(1, count);
-    Handle(TColStd_HArray1OfReal) parameters =
-        new TColStd_HArray1OfReal(1, count);
+    Handle(NCollection_HArray1<gp_Pnt>) along = new NCollection_HArray1<gp_Pnt>(1, count);
+    Handle(NCollection_HArray1<gp_Pnt>) beside = new NCollection_HArray1<gp_Pnt>(1, count);
+    Handle(NCollection_HArray1<double>) parameters =
+        new NCollection_HArray1<double>(1, count);
     int index = 1;
     for (const SpineSample &sample : samples) {
       if (previous) {
@@ -188,9 +187,9 @@ bool twist_support(const TopoDS_Wire &spine, double twist, TopoDS_Wire &path,
       parameters->SetValue(index, sample.along);
       ++index;
     }
-    GeomAPI_Interpolate on(along, parameters, Standard_False,
+    GeomAPI_Interpolate on(along, parameters, false,
                            Precision::Confusion());
-    GeomAPI_Interpolate off(beside, parameters, Standard_False,
+    GeomAPI_Interpolate off(beside, parameters, false,
                             Precision::Confusion());
     on.Perform();
     off.Perform();
@@ -203,15 +202,15 @@ bool twist_support(const TopoDS_Wire &spine, double twist, TopoDS_Wire &path,
         on_curve->NbKnots() != off_curve->NbKnots()) {
       return false;
     }
-    TColgp_Array2OfPnt poles(1, on_curve->NbPoles(), 1, 2);
+    NCollection_Array2<gp_Pnt> poles(1, on_curve->NbPoles(), 1, 2);
     for (int i = 1; i <= on_curve->NbPoles(); ++i) {
       poles.SetValue(i, 1, on_curve->Pole(i));
       poles.SetValue(i, 2, off_curve->Pole(i));
     }
-    TColStd_Array1OfReal v_knots(1, 2);
+    NCollection_Array1<double> v_knots(1, 2);
     v_knots.SetValue(1, 0.0);
     v_knots.SetValue(2, 1.0);
-    TColStd_Array1OfInteger v_mults(1, 2);
+    NCollection_Array1<int> v_mults(1, 2);
     v_mults.Init(2);
     const Handle(Geom_BSplineSurface) surface = new Geom_BSplineSurface(
         poles, on_curve->Knots(), v_knots, on_curve->Multiplicities(), v_mults,
@@ -283,7 +282,7 @@ Handle(Law_Interpol) rail_law(const TopoDS_Wire &spine, const TopoDS_Wire &rail)
   if (distances.size() < 2 || start <= Precision::Confusion()) {
     return {};
   }
-  TColgp_Array1OfPnt2d points(1, static_cast<int>(distances.size()));
+  NCollection_Array1<gp_Pnt2d> points(1, static_cast<int>(distances.size()));
   int index = 1;
   for (const auto &[along, distance] : distances) {
     if (distance <= Precision::Confusion()) {
@@ -292,7 +291,7 @@ Handle(Law_Interpol) rail_law(const TopoDS_Wire &spine, const TopoDS_Wire &rail)
     points.SetValue(index++, gp_Pnt2d(along / length, distance / start));
   }
   Handle(Law_Interpol) law = new Law_Interpol();
-  law->Set(points, Standard_False);
+  law->Set(points, false);
   return law;
 }
 
@@ -322,8 +321,8 @@ void finish(PipeShell &shell) {
   }
   shell.result = shell.pipes.front()->Shape();
   if (shell.pipes.size() > 1) {
-    TopTools_ListOfShape objects;
-    TopTools_ListOfShape tools;
+    NCollection_List<TopoDS_Shape> objects;
+    NCollection_List<TopoDS_Shape> tools;
     objects.Append(shell.result);
     for (size_t i = 1; i < shell.pipes.size(); ++i) {
       tools.Append(shell.pipes[i]->Shape());
@@ -348,7 +347,7 @@ void carry(const PipeShell &shell, const TopoDS_Shape &sub,
     list.shapes.push_back(Shape{sub});
     return;
   }
-  const TopTools_ListOfShape &modified = shell.cut->Modified(sub);
+  const NCollection_List<TopoDS_Shape> &modified = shell.cut->Modified(sub);
   if (!modified.IsEmpty()) {
     for (const TopoDS_Shape &shape : modified) {
       list.shapes.push_back(Shape{shape});
@@ -379,8 +378,8 @@ Shape cap(const PipeShell &shell, bool last) {
 } // namespace
 
 PipeShell PipeShell::sweep(const Face &profile, const Wire &spine,
-                           bool parallel, Standard_Real twist,
-                           Standard_Real taper) {
+                           bool parallel, double twist,
+                           double taper) {
   PipeShell shell;
   try {
     if ((std::abs(twist) > Precision::Angular() ||
@@ -428,7 +427,7 @@ PipeShell PipeShell::sweep(const Face &profile, const Wire &spine,
           return shell;
         }
       } else {
-        pipe->SetMode(Standard_False);
+        pipe->SetMode(false);
       }
       if (law.IsNull()) {
         pipe->Add(wire);
@@ -457,7 +456,7 @@ PipeShell PipeShell::guided(const Face &profile, const Wire &spine,
     }
     for (const TopoDS_Wire &wire : face_wires(profile.face)) {
       auto pipe = std::make_shared<BRepOffsetAPI_MakePipeShell>(spine.wire);
-      pipe->SetMode(guide.wire, Standard_False, BRepFill_NoContact);
+      pipe->SetMode(guide.wire, false, BRepFill_NoContact);
       if (law.IsNull()) {
         pipe->Add(wire);
       } else {
@@ -479,7 +478,7 @@ PipeShell PipeShell::loft(const ShapeList &sections, const Wire &spine) {
   }
   try {
     auto pipe = std::make_shared<BRepOffsetAPI_MakePipeShell>(spine.wire);
-    pipe->SetMode(Standard_False);
+    pipe->SetMode(false);
     shell.reversed = at_spine_end(sections.shapes.front().shape, spine.wire);
     std::vector<TopoDS_Shape> ordered;
     for (const Shape &section : sections.shapes) {

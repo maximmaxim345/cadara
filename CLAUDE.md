@@ -188,6 +188,14 @@ A C++ wrapper layer (a parse-able subset of C++) for performance-critical code, 
 
 ### Important Build Details
 
+**OpenCASCADE fork:**
+- `opencascade-sys` builds OpenCASCADE 8.0.2 from the
+  `maximmaxim345/cadara-occt` fork at the commit in
+  `crates/occara/occt_commit_hash.lock`, on branch `cadara/8.0.2` (V8_0_2
+  plus CADara's commits for `wasm32-unknown-unknown` and kernel fixes).
+  Older CADara commits pin commits on older fork branches, so those
+  branches are never rewritten
+
 **Patched wgpu-hal:**
 - `[patch.crates-io]` takes `wgpu-hal`, `naga` and `wgpu-types` from the
   `maximmaxim345/wgpu` fork (wgpu v27.0.4 plus one commit on branch

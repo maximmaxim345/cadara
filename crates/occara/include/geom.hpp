@@ -37,51 +37,51 @@ struct CylindricalSurface;
 struct Point {
   gp_Pnt point;
 
-  static Point create(Standard_Real x, Standard_Real y, Standard_Real z);
+  static Point create(double x, double y, double z);
   Point clone() const;
 
-  void get_coordinates(Standard_Real &x, Standard_Real &y,
-                       Standard_Real &z) const;
-  Standard_Real x() const;
-  Standard_Real y() const;
-  Standard_Real z() const;
+  void get_coordinates(double &x, double &y,
+                       double &z) const;
+  double x() const;
+  double y() const;
+  double z() const;
 };
 
 struct Point2D {
   gp_Pnt2d point;
 
-  static Point2D create(Standard_Real x, Standard_Real y);
+  static Point2D create(double x, double y);
   Point2D clone() const;
 
-  void get_coordinates(Standard_Real &x, Standard_Real &y) const;
-  Standard_Real x() const;
-  Standard_Real y() const;
+  void get_coordinates(double &x, double &y) const;
+  double x() const;
+  double y() const;
 };
 
 struct Vector {
   gp_Vec vector;
 
-  static Vector create(Standard_Real x, Standard_Real y, Standard_Real z);
+  static Vector create(double x, double y, double z);
   Vector clone() const;
 };
 
 struct Direction {
   gp_Dir direction;
 
-  static Direction create(Standard_Real x, Standard_Real y, Standard_Real z);
+  static Direction create(double x, double y, double z);
   Direction clone() const;
 
-  void get_components(Standard_Real &x, Standard_Real &y,
-                      Standard_Real &z) const;
+  void get_components(double &x, double &y,
+                      double &z) const;
 };
 
 struct Direction2D {
   gp_Dir2d direction;
 
-  static Direction2D create(Standard_Real x, Standard_Real y);
+  static Direction2D create(double x, double y);
   Direction2D clone() const;
 
-  void get_components(Standard_Real &x, Standard_Real &y) const;
+  void get_components(double &x, double &y) const;
 };
 
 struct Axis {
@@ -146,17 +146,17 @@ struct Curve2D {
   static Curve2D from_trimmed_curve2d(const TrimmedCurve2D &curve);
   Curve2D clone() const;
 
-  TrimmedCurve2D trim(Standard_Real u1, Standard_Real u2) const;
+  TrimmedCurve2D trim(double u1, double u2) const;
 };
 
 struct Ellipse2D {
   Handle(Geom2d_Ellipse) ellipse;
 
-  static Ellipse2D create(const Axis2D &axis, Standard_Real major_radius,
-                          Standard_Real minor_radius);
+  static Ellipse2D create(const Axis2D &axis, double major_radius,
+                          double minor_radius);
   Ellipse2D clone() const;
 
-  Point2D value(Standard_Real u) const;
+  Point2D value(double u) const;
   Curve2D curve() const;
 };
 
@@ -188,13 +188,13 @@ struct Transformation {
   void mirror(const Axis &axis);
   void mirror_plane(const PlaneAxis &plane);
   void translate(const Vector &vector);
-  void rotate(const Axis &axis, Standard_Real angle);
+  void rotate(const Axis &axis, double angle);
 };
 
 struct CylindricalSurface {
   Handle(Geom_CylindricalSurface) surface;
 
-  static CylindricalSurface create(const PlaneAxis &axis, Standard_Real radius);
+  static CylindricalSurface create(const PlaneAxis &axis, double radius);
   CylindricalSurface clone() const;
 };
 

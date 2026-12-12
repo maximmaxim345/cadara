@@ -178,6 +178,12 @@ mod api {
         10
     }
 
+    // The single wasm thread never exits, so its thread local destructors never need to run.
+    #[no_mangle]
+    pub unsafe extern "C" fn __cxa_thread_atexit(_dtor: i32, _obj: i32, _dso: i32) -> i32 {
+        0
+    }
+
     #[no_mangle]
     pub unsafe extern "C" fn tolower(c: i32) -> i32 {
         if c >= 'A' as i32 && c <= 'Z' as i32 {
@@ -489,6 +495,28 @@ mod api {
     #[no_mangle]
     pub unsafe extern "C" fn __errno() -> i32 {
         &raw mut ERRNO as i32
+    }
+
+    #[no_mangle]
+    pub unsafe extern "C" fn nextafter(x: f64, y: f64) -> f64 {
+        libm::nextafter(x, y)
+    }
+
+    #[no_mangle]
+    pub unsafe extern "C" fn scalbn(x: f64, n: i32) -> f64 {
+        libm::scalbn(x, n)
+    }
+
+    #[no_mangle]
+    pub unsafe extern "C" fn frexp(x: f64, exp: i32) -> f64 {
+        let (mantissa, exponent) = libm::frexp(x);
+        *(exp as *mut i32) = exponent;
+        mantissa
+    }
+
+    #[no_mangle]
+    pub unsafe extern "C" fn remainder(x: f64, y: f64) -> f64 {
+        libm::remainder(x, y)
     }
 
     #[no_mangle]

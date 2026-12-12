@@ -1,7 +1,7 @@
 #include "geom.hpp"
 #include <gp.hxx>
 #include <gp_Pln.hxx>
-#include "GCE2d_MakeSegment.hxx"
+#include "GC_MakeSegment2d.hxx"
 #include <Standard_DomainError.hxx>
 #include <Standard_TypeMismatch.hxx>
 #include <StdFail_NotDone.hxx>
@@ -12,14 +12,14 @@ namespace occara::geom {
 
 // Point
 
-Point Point::create(Standard_Real x, Standard_Real y, Standard_Real z) {
+Point Point::create(double x, double y, double z) {
   return Point{gp_Pnt(x, y, z)};
 }
 
 Point Point::clone() const { return *this; }
 
-void Point::get_coordinates(Standard_Real &x, Standard_Real &y,
-                            Standard_Real &z) const {
+void Point::get_coordinates(double &x, double &y,
+                            double &z) const {
   x = point.X();
   y = point.Y();
   z = point.Z();
@@ -31,13 +31,13 @@ double Point::z() const { return point.Z(); }
 
 // Point2D
 
-Point2D Point2D::create(Standard_Real x, Standard_Real y) {
+Point2D Point2D::create(double x, double y) {
   return Point2D{gp_Pnt2d(x, y)};
 }
 
 Point2D Point2D::clone() const { return *this; }
 
-void Point2D::get_coordinates(Standard_Real &x, Standard_Real &y) const {
+void Point2D::get_coordinates(double &x, double &y) const {
   x = point.X();
   y = point.Y();
 }
@@ -47,7 +47,7 @@ double Point2D::y() const { return point.Y(); }
 
 // Vector
 
-Vector Vector::create(Standard_Real x, Standard_Real y, Standard_Real z) {
+Vector Vector::create(double x, double y, double z) {
   return Vector{gp_Vec(x, y, z)};
 }
 
@@ -55,14 +55,14 @@ Vector Vector::clone() const { return *this; }
 
 // Direction
 
-Direction Direction::create(Standard_Real x, Standard_Real y, Standard_Real z) {
+Direction Direction::create(double x, double y, double z) {
   return Direction{gp_Dir(x, y, z)};
 }
 
 Direction Direction::clone() const { return *this; }
 
-void Direction::get_components(Standard_Real &x, Standard_Real &y,
-                               Standard_Real &z) const {
+void Direction::get_components(double &x, double &y,
+                               double &z) const {
   x = direction.X();
   y = direction.Y();
   z = direction.Z();
@@ -70,13 +70,13 @@ void Direction::get_components(Standard_Real &x, Standard_Real &y,
 
 // Direction2D
 
-Direction2D Direction2D::create(Standard_Real x, Standard_Real y) {
+Direction2D Direction2D::create(double x, double y) {
   return Direction2D{gp_Dir2d(x, y)};
 }
 
 Direction2D Direction2D::clone() const { return *this; }
 
-void Direction2D::get_components(Standard_Real &x, Standard_Real &y) const {
+void Direction2D::get_components(double &x, double &y) const {
   x = direction.X();
   y = direction.Y();
 }
@@ -160,7 +160,7 @@ TrimmedCurve TrimmedCurve::clone() const { return *this; }
 // TrimmedCurve2D
 
 TrimmedCurve2D TrimmedCurve2D::line(const Point2D &p1, const Point2D &p2) {
-  return TrimmedCurve2D{value_of(GCE2d_MakeSegment(p1.point, p2.point), "GCE2d_MakeSegment")};
+  return TrimmedCurve2D{value_of(GC_MakeSegment2d(p1.point, p2.point), "GC_MakeSegment2d")};
 }
 
 TrimmedCurve2D TrimmedCurve2D::clone() const { return *this; }
@@ -172,7 +172,7 @@ Curve2D Curve2D::from_trimmed_curve2d(const TrimmedCurve2D &curve) {
 
 Curve2D Curve2D::clone() const { return *this; }
 
-TrimmedCurve2D Curve2D::trim(Standard_Real u1, Standard_Real u2) const {
+TrimmedCurve2D Curve2D::trim(double u1, double u2) const {
   // Geom2d_TrimmedCurve::SetTrim and Reverse call each other forever on a NaN bound.
   if (std::isnan(u1) || std::isnan(u2)) {
     throw Standard_DomainError("Geom2d_TrimmedCurve got a parameter that is not a number");
@@ -182,14 +182,14 @@ TrimmedCurve2D Curve2D::trim(Standard_Real u1, Standard_Real u2) const {
 
 // Ellipse2D
 
-Ellipse2D Ellipse2D::create(const Axis2D &axis, Standard_Real major_radius,
-                            Standard_Real minor_radius) {
+Ellipse2D Ellipse2D::create(const Axis2D &axis, double major_radius,
+                            double minor_radius) {
   return Ellipse2D{new Geom2d_Ellipse(axis.axis, major_radius, minor_radius)};
 }
 
 Ellipse2D Ellipse2D::clone() const { return *this; }
 
-Point2D Ellipse2D::value(Standard_Real u) const {
+Point2D Ellipse2D::value(double u) const {
   return Point2D{ellipse->Value(u)};
 }
 
@@ -248,14 +248,14 @@ void Transformation::translate(const Vector &vector) {
   transformation.SetTranslation(vector.vector);
 }
 
-void Transformation::rotate(const Axis &axis, Standard_Real angle) {
+void Transformation::rotate(const Axis &axis, double angle) {
   transformation.SetRotation(axis.axis, angle);
 }
 
 // CylindricalSurface
 
 CylindricalSurface CylindricalSurface::create(const PlaneAxis &axis,
-                                              Standard_Real radius) {
+                                              double radius) {
   return CylindricalSurface{new Geom_CylindricalSurface(axis.axis, radius)};
 }
 

@@ -27,7 +27,7 @@ struct PipeShell {
 
   // Sweeps the face along the spine, turned by `twist` unless `parallel`, grown at `taper`.
   static PipeShell sweep(const Face &profile, const Wire &spine, bool parallel,
-                         Standard_Real twist, Standard_Real taper);
+                         double twist, double taper);
   // Sweeps the face along the spine turned toward the guide, scaled by it when `scale` is set.
   static PipeShell guided(const Face &profile, const Wire &spine,
                           const Wire &guide, bool scale);
