@@ -555,7 +555,7 @@ impl PartWorkspace {
         Some(iced::widget::opaque(
             iced::widget::container(
                 icara::footed_panel("Delete", body, footer)
-                    .style(icara::theme::panel_translucent_style)
+                    .style(icara::theme::panel_style)
                     .width(420),
             )
             .center(iced::Length::Fill),
