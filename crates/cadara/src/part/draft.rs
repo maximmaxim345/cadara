@@ -510,6 +510,11 @@ impl PartWorkspace {
         Self::commit(cx, |data, cb| kept.reopen(data, false, cb));
         self.reopened = Self::draft(&cx.read()).cloned();
         self.show_reopened_draft(cx);
+        if let Some(field) =
+            Self::draft(&cx.read()).and_then(|d| PickField::opening(&d.step.operation))
+        {
+            self.activate_field(cx, field);
+        }
         Some(crate::history::reached_notice(
             true,
             &crate::history::cancelling(&name),
