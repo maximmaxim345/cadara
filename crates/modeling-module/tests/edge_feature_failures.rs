@@ -2,6 +2,8 @@ use modeling_module::inputs::ProjectInputs;
 use modeling_module::operation::chamfer::{Chamfer, ChamferTarget};
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::fillet::{Fillet, FilletTarget};
+use modeling_module::operation::pattern::{Axis, AxisRef};
+use modeling_module::operation::revolve::{Revolve, RevolveExtent};
 use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
 };
@@ -509,4 +511,91 @@ fn chamfers_meeting_across_a_thin_face_name_both_edges() {
     };
     assert_eq!([edge.0, other.0].map(|p| p.is_some()), [true, true]);
     assert_ne!(edge, other);
+}
+
+/// A drum of radius 34 and height 30 under a cone, with a 10 mm hole across it whose top lies 0.1 mm under the rim.
+fn drum_with_hole_under_its_rim() -> PersistentData {
+    let corners = [
+        (0.0, 0.0),
+        (34.0, 0.0),
+        (34.0, 30.0),
+        (24.9, 44.0),
+        (0.0, 44.0),
+    ];
+    let count = corners.len() as u128;
+    let point = |i: u128| Uuid::from_u128(100 + i % count);
+    let profile = Sketch {
+        plane: SketchPlane::World(Plane::XZ),
+        points: (0..count)
+            .map(|i| {
+                let (x, y) = corners[i as usize];
+                (
+                    point(i),
+                    SketchPoint {
+                        pos: Point2D::new(x, y),
+                        fixed: false,
+                    },
+                )
+            })
+            .collect(),
+        entities: (0..count)
+            .map(|i| {
+                let line = SketchEntity::Line {
+                    start: point(i),
+                    end: point(i + 1),
+                };
+                (Uuid::from_u128(200 + i), line)
+            })
+            .collect(),
+        ..Sketch::default()
+    };
+    let mut pd = PersistentData::default();
+    add(&mut pd, 1, ModelingOperation::Sketch(profile));
+    add(
+        &mut pd,
+        2,
+        ModelingOperation::Revolve(Revolve {
+            sketch_id: Uuid::from_u128(1),
+            axis: Some(Axis {
+                reference: AxisRef::SketchLine {
+                    sketch: Uuid::from_u128(1),
+                    entity: Uuid::from_u128(200 + count - 1),
+                },
+                flip: false,
+            }),
+            angle: std::f64::consts::TAU,
+            mode: ExtrudeMode::Add,
+            regions: RegionSelection::All,
+            extent: RevolveExtent::OneSide,
+        }),
+    );
+    let mut hole = circle_sketch((10.0, 24.9), 5.0, 300);
+    hole.plane = SketchPlane::World(Plane::YZ);
+    add(&mut pd, 3, ModelingOperation::Sketch(hole));
+    add(
+        &mut pd,
+        4,
+        ModelingOperation::Extrude(Extrude {
+            sketch_id: Uuid::from_u128(3),
+            extent: ExtrudeExtent::ThroughAll,
+            picked_mode: Some(ExtrudeMode::Subtract),
+            regions: RegionSelection::All,
+            faces: Vec::new(),
+            faces_oriented: true,
+        }),
+    );
+    pd
+}
+
+#[test]
+fn a_fillet_leaving_a_face_that_cannot_mesh_fails_and_names_a_radius_that_builds() {
+    let pd = drum_with_hole_under_its_rim();
+    let rim = edge_at(&pd, [0.0, 0.0, 30.0]);
+    let errors = probe_errors(pd.clone(), fillet(vec![rim.clone()], 0.5));
+    assert!(
+        !errors.is_empty(),
+        "the 0.5 mm fillet builds, so the kernel may now leave every face of it drawable"
+    );
+    let radius = advised(&errors).unwrap_or_else(|| panic!("the error names a radius: {errors:?}"));
+    assert_eq!(probe_errors(pd, fillet(vec![rim], radius)), []);
 }

@@ -961,6 +961,9 @@ publishing, copy before writing", not a lock:
   (`Triangles::of`, `mesh_export.rs`) and thumbnails
   (`thumbnails::render_shape`, natively). Sketch regions mesh faces built
   fresh.
+- The walk meshes a deep copy of the faces a Fillet or Chamfer made when
+  the kernel's checks find its result invalid, and fails the step when one
+  of them gets no triangles (`walk/edge_feature.rs`).
 
 The rule is written down nowhere in the code: the `SAFETY` comments of
 `unsafe impl Sync for Shape` (`crates/occara/src/shape.rs`) say the type

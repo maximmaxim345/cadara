@@ -26,6 +26,7 @@ pub mod transfer;
 mod walk;
 
 /// How far the view's triangles may stray from the model, in millimeters.
+/// Fillet and Chamfer results are checked at it, so changing it changes which saved steps build.
 pub const VIEW_DEFLECTION: f64 = 0.01;
 
 #[derive(Debug, Clone, Default)]
