@@ -6,7 +6,7 @@ use crate::theme::{
     armed_style, button_style, ACCENT, DIMMED_INK, DISABLED_INK, RADIUS_MD, TEXT_CAPTION,
     TEXT_TINY, TOOL_ICON,
 };
-use crate::toolbar::{Fit, ToolGroup};
+use crate::toolbar::{Fit, Tool, ToolGroup};
 use iced::widget::{button, column, container, stack, text};
 use iced::{Alignment, Element, Length};
 
@@ -84,55 +84,53 @@ pub fn tool_gallery<'a, Message: Clone + 'a>(
 ) -> Element<'a, Message> {
     let group = |group: &ToolGroup<Message>| {
         let tiles = group.tools.iter().flat_map(|tool| {
-            if !tool.variants.is_empty() {
-                return tool
-                    .variants
-                    .iter()
-                    .map(|variant| {
-                        let glyph = inline_icon(variant.icon.unwrap_or(tool.icon), TOOL_ICON);
-                        let checked = variant.checked == Some(true);
-                        let armed = tool.active && checked;
-                        let on_press = if armed {
-                            tool.on_press.clone()
-                        } else {
-                            variant.on_press.clone()
-                        };
-                        let look = Look::from_flags(armed, tool.pressed && checked);
-                        crate::finger_tap(tile(glyph, variant.label.clone(), None, look, on_press))
-                    })
-                    .collect();
-            }
-            let glyph = if tool.on_press.is_some() {
-                inline_icon(tool.icon, TOOL_ICON)
-            } else {
-                icon(tool.icon, TOOL_ICON, DISABLED_INK)
-            };
-            let note = tool.tip.clone().filter(|_| tool.on_press.is_none());
-            let tile: Element<'a, Message> = tile(
-                glyph,
-                tool.label.clone(),
-                note.clone(),
-                Look::from_flags(tool.active, tool.pressed),
-                tool.on_press.clone(),
-            )
-            .into();
-            let tile = crate::finger_tap(match note {
-                Some(note) => crate::press_tip::press_tip(crate::tooltip(tile, note.clone()), note),
-                None => tile,
-            });
-            if tool.fit == Fit::Complete && tool.on_press.is_some() {
-                let dot = container(iced::widget::space())
-                    .width(DOT)
-                    .height(DOT)
-                    .style(|_theme| container::Style {
-                        background: Some(ACCENT.into()),
-                        border: iced::Border::default().rounded(DOT / 2.0),
-                        ..container::Style::default()
-                    });
-                vec![stack![tile, container(dot).align_right(Length::Fill).padding(6)].into()]
-            } else {
-                vec![tile]
-            }
+            tiles_of(tool).into_iter().map(move |shown| {
+                let look = Look::from_flags(shown.armed, shown.pressed);
+                if shown.variant {
+                    let glyph = inline_icon(shown.icon, TOOL_ICON);
+                    return crate::finger_tap(tile(
+                        glyph,
+                        shown.label.to_owned(),
+                        None,
+                        look,
+                        shown.on_press,
+                    ));
+                }
+                let glyph = if shown.on_press.is_some() {
+                    inline_icon(shown.icon, TOOL_ICON)
+                } else {
+                    icon(shown.icon, TOOL_ICON, DISABLED_INK)
+                };
+                let note = tool.tip.clone().filter(|_| shown.on_press.is_none());
+                let runs = shown.on_press.is_some();
+                let tile: Element<'a, Message> = tile(
+                    glyph,
+                    shown.label.to_owned(),
+                    note.clone(),
+                    look,
+                    shown.on_press,
+                )
+                .into();
+                let tile = crate::finger_tap(match note {
+                    Some(note) => {
+                        crate::press_tip::press_tip(crate::tooltip(tile, note.clone()), note)
+                    }
+                    None => tile,
+                });
+                if tool.fit == Fit::Complete && runs {
+                    let dot = container(iced::widget::space())
+                        .width(DOT)
+                        .height(DOT)
+                        .style(|_theme| container::Style {
+                            background: Some(ACCENT.into()),
+                            border: iced::Border::default().rounded(DOT / 2.0),
+                            ..container::Style::default()
+                        });
+                    stack![tile, container(dot).align_right(Length::Fill).padding(6)].into()
+                } else {
+                    tile
+                }
+            })
         });
         column![
             text(group.caption.clone()).size(TEXT_CAPTION),
@@ -158,4 +156,125 @@ pub fn all_tools_button<'a, Message: Clone + 'a>(
         Some(on_press),
     )))
     .into()
+}
+
+/// The toolbar button opening the tool search, with `tip` as its tooltip.
+pub fn search_tools_button<'a, Message: Clone + 'a>(
+    tip: impl iced::widget::text::IntoFragment<'a>,
+    on_press: Message,
+) -> Element<'a, Message> {
+    crate::toolbar::toolbar_group(crate::hit_area(crate::tooltip(
+        crate::button::tool_button(
+            inline_icon(Icon::Search, TOOL_ICON),
+            crate::button::tool_label("Search").into(),
+            crate::button::Look::from_flags(false, false),
+            Some(on_press),
+        ),
+        tip,
+    )))
+    .into()
+}
+
+/// One tile [`tool_gallery`] shows for a tool.
+struct Tile<'t, Message> {
+    icon: Icon,
+    label: &'t str,
+    armed: bool,
+    pressed: bool,
+    on_press: Option<Message>,
+    /// Stands for a variant of the tool, not the tool itself.
+    variant: bool,
+}
+
+/// The tiles of `tool`: one per variant, the armed or pressed one being its checked variant, else one for the tool.
+fn tiles_of<Message: Clone>(tool: &Tool<Message>) -> Vec<Tile<'_, Message>> {
+    if tool.variants.is_empty() {
+        return vec![Tile {
+            icon: tool.icon,
+            label: &tool.label,
+            armed: tool.active,
+            pressed: tool.pressed,
+            on_press: tool.on_press.clone(),
+            variant: false,
+        }];
+    }
+    tool.variants
+        .iter()
+        .map(|variant| {
+            let checked = variant.checked == Some(true);
+            let armed = tool.active && checked;
+            Tile {
+                icon: variant.icon.unwrap_or(tool.icon),
+                label: &variant.label,
+                armed,
+                pressed: tool.pressed && checked,
+                on_press: if armed {
+                    tool.on_press.clone()
+                } else {
+                    variant.on_press.clone()
+                },
+                variant: true,
+            }
+        })
+        .collect()
+}
+
+/// A tile of the gallery as [`find_tools`] finds it.
+#[derive(Debug, Clone)]
+pub struct FoundTool<Message> {
+    pub icon: Icon,
+    pub label: String,
+    /// Caption of the tool's group.
+    pub group: String,
+    /// Why the tool can't run, `None` while it can.
+    pub reason: Option<String>,
+    /// Disabled when `None`.
+    pub on_press: Option<Message>,
+}
+
+/// The tiles [`tool_gallery`] shows for `groups` whose name holds `query`, ignoring case.
+///
+/// Names starting with `query` come first, then names with a later word
+/// starting with it, then names holding it inside a word, each in gallery
+/// order. An empty `query` finds nothing.
+#[must_use]
+pub fn find_tools<Message: Clone>(
+    groups: &[ToolGroup<Message>],
+    query: &str,
+) -> Vec<FoundTool<Message>> {
+    let query = query.trim().to_lowercase();
+    if query.is_empty() {
+        return Vec::new();
+    }
+    let mut found: Vec<_> = groups
+        .iter()
+        .flat_map(|group| {
+            group.tools.iter().flat_map(move |tool| {
+                tiles_of(tool).into_iter().map(move |shown| FoundTool {
+                    icon: shown.icon,
+                    label: shown.label.to_owned(),
+                    group: group.caption.clone(),
+                    reason: tool.tip.clone().filter(|_| shown.on_press.is_none()),
+                    on_press: shown.on_press,
+                })
+            })
+        })
+        .filter_map(|tool| Some((match_rank(&tool.label, &query)?, tool)))
+        .collect();
+    found.sort_by_key(|(rank, _)| *rank);
+    found.into_iter().map(|(_, tool)| tool).collect()
+}
+
+/// 0 when `label` starts with the lowercase `query`, 1 when a later word does, 2 when only the inside of a word holds it.
+fn match_rank(label: &str, query: &str) -> Option<u8> {
+    let label = label.to_lowercase();
+    label
+        .char_indices()
+        .filter(|(at, _)| label[*at..].starts_with(query))
+        .map(|(at, _)| match label[..at].chars().next_back() {
+            None => 0,
+            Some(before) if !before.is_alphanumeric() => 1,
+            Some(_) => 2,
+        })
+        .min()
 }

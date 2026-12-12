@@ -39,6 +39,7 @@ mod step_import;
 mod tabs;
 mod thumbnails;
 mod title;
+mod tool_search;
 mod toolbar;
 pub mod ui;
 mod view_frame;
@@ -108,6 +109,7 @@ struct App {
     /// The height of the bottom sheet of the open dialog.
     sheet: layout::Sheet,
     gallery: Option<layout::Gallery>,
+    tool_search: Option<tool_search::ToolSearch>,
     /// File-driven UI automation, `None` outside debug sessions.
     #[cfg(debug_driver)]
     debug: Option<debug_driver::DebugDriver>,
@@ -155,6 +157,9 @@ enum Message {
     Gallery(Option<layout::Gallery>),
     /// A tool of the gallery was chosen.
     GalleryPick(Box<Self>),
+    /// A press beside the open gallery, at this window position.
+    GalleryPressed(iced::Point),
+    ToolSearch(tool_search::ToolSearchMessage),
     /// The pointer entered a row of the open menu.
     HoverMenu(Option<usize>),
     Escape,
@@ -277,6 +282,7 @@ impl App {
             panels_shown: true,
             sheet: layout::Sheet::default(),
             gallery: None,
+            tool_search: None,
             #[cfg(debug_driver)]
             debug: debug_driver::DebugDriver::from_env(),
         };
@@ -317,6 +323,9 @@ impl App {
         #[cfg(target_arch = "wasm32")]
         let _builds = model_cache::NoBuildsHere::enter();
         let task = self.handle(message);
+        self.drop_stale_tool_search();
+        #[cfg(target_arch = "wasm32")]
+        web::forward_arrows(self.tool_search.is_some());
         iced::Task::batch([task, self.refresh()])
     }
 
@@ -330,11 +339,16 @@ impl App {
             Message::Touched => self.set_density(|d| d.touched = true),
             Message::TogglePanels => self.panels_shown = !self.panels_shown,
             Message::CloseDrawer => self.panels_shown = false,
-            Message::Gallery(gallery) => self.gallery = gallery,
+            Message::Gallery(gallery) => {
+                self.gallery = gallery;
+                self.tool_search = self.gallery_tool_search();
+            }
+            Message::GalleryPressed(at) => return Self::gallery_pressed(at),
             Message::GalleryPick(message) => {
                 self.gallery = None;
                 return self.handle(*message);
             }
+            Message::ToolSearch(message) => return self.update_tool_search(message),
             Message::DialogShown => self.dialog_shown(),
             Message::Sheet(message) => self.sheet.update(self.page(), message),
             Message::WindowResized(size) => self.resize_window(size),
@@ -394,6 +408,11 @@ impl App {
             }
             Message::Title(message) => return self.update_title(message),
             Message::Home(message) => return self.update_home(message),
+            Message::Tab(
+                tabs::TabMessage::CloseActive
+                | tabs::TabMessage::Cycle(_)
+                | tabs::TabMessage::Jump(_),
+            ) if self.tool_search.is_some() => {}
             Message::Tab(message) => self.update_tabs(message),
             Message::ImportProject => return self.import_project(),
             Message::ExportProject(path) => return self.export_project(&path),

@@ -1,15 +1,17 @@
-//! The tool gallery: every toolbar group with every tool, behind `All tools` and the suggestion bar's `More`.
+//! The tool gallery: a search field over every toolbar group with every tool, behind `All tools` and the suggestion bar's `More`.
 
 use crate::layout::{Gallery, Page, FLOAT_MARGIN};
+use crate::tool_search::ToolSearchMessage;
 use crate::workspaces::WorkspaceMessage;
 use crate::{App, Message};
 use icara::shield;
+use iced::advanced::widget::operation::{Operation, Outcome};
 use iced::widget::{column, container, mouse_area, scrollable, space, stack};
 use iced::Length::Fill;
 
 /// Width of the gallery panel on Wide and Medium.
 const PANEL_WIDTH: f32 = 520.0;
-/// Part of the window the gallery sheet takes at most on Compact and Phone.
+/// Part of the window the gallery sheet's tools take on Compact and Phone.
 const SHEET_HEIGHT: f32 = 0.6;
 
 impl App {
@@ -59,20 +61,25 @@ impl App {
                     .map(|group| group.map(pick)),
             )
             .collect();
-        let tiles = icara::tool_gallery(&groups);
+        let (field, rows) = self.gallery_search();
+        let searching = rows.is_some();
+        let body = rows.unwrap_or_else(|| icara::tool_gallery(&groups));
         let close = |style: fn(&iced::Theme) -> container::Style| {
-            shield(
-                mouse_area(container(space()).width(Fill).height(Fill).style(style))
-                    .on_press(Message::Gallery(None)),
+            icara::backdrop(
+                container(space()).width(Fill).height(Fill).style(style),
+                Message::GalleryPressed,
             )
         };
         if page.small() {
-            let sheet = icara::Dialog::new("All tools", tiles)
-                .full_sheet(page.window.height * SHEET_HEIGHT);
+            let sheet = icara::Dialog::new("All tools", body)
+                .full_sheet(page.window.height * SHEET_HEIGHT, Some(field));
             return Some(
                 stack![
                     close(icara::floating::scrim_style),
-                    column![space().height(Fill), shield(sheet)],
+                    column![
+                        space().height(Fill),
+                        shield(closes(keep_focus(sheet, searching)))
+                    ],
                 ]
                 .into(),
             );
@@ -82,17 +89,22 @@ impl App {
             Gallery::Toolbar => window.height - page.top() - FLOAT_MARGIN,
             Gallery::Suggestions => window.height - page.top() - bar_top,
         } - 48.0;
-        let panel = shield(
+        let panel = shield(closes(keep_focus(
             icara::panel(
                 "All tools",
-                container(scrollable(container(tiles).padding(iced::Padding {
-                    right: 10.0,
-                    ..iced::Padding::ZERO
-                })))
-                .max_height(max_height.max(120.0)),
+                column![
+                    field,
+                    container(scrollable(container(body).padding(iced::Padding {
+                        right: 10.0,
+                        ..iced::Padding::ZERO
+                    })))
+                    .max_height(max_height.max(120.0)),
+                ]
+                .spacing(8),
             )
             .width(PANEL_WIDTH.min(2.0f32.mul_add(-FLOAT_MARGIN, window.width))),
-        );
+            searching,
+        )));
         let placed = match at {
             Gallery::Toolbar => container(panel).align_right(Fill).padding(iced::Padding {
                 top: page.top(),
@@ -110,5 +122,58 @@ impl App {
             }
         };
         Some(stack![close(|_| container::Style::default()), placed].into())
+    }
+}
+
+impl App {
+    /// A press beside the open gallery: on the toolbar's Search button it moves into the gallery's
+    /// field, elsewhere it closes the gallery.
+    pub(crate) fn gallery_pressed(at: iced::Point) -> iced::Task<Message> {
+        iced::advanced::widget::operate(BoundsOf(crate::toolbar::SEARCH_BUTTON_ID.into(), None))
+            .map(move |search| {
+                if search.is_some_and(|bounds| bounds.contains(at)) {
+                    Message::ToolSearch(ToolSearchMessage::Open)
+                } else {
+                    Message::Gallery(None)
+                }
+            })
+    }
+}
+
+/// Finds where the container with this id lies.
+struct BoundsOf(iced::widget::Id, Option<iced::Rectangle>);
+
+impl Operation<Option<iced::Rectangle>> for BoundsOf {
+    fn container(&mut self, id: Option<&iced::widget::Id>, bounds: iced::Rectangle) {
+        if id == Some(&self.0) {
+            self.1 = Some(bounds);
+        }
+    }
+
+    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation<Option<iced::Rectangle>>)) {
+        operate(self);
+    }
+
+    fn finish(&self) -> Outcome<Option<iced::Rectangle>> {
+        Outcome::Some(self.1)
+    }
+}
+
+/// `content` sending `Message::Gallery(None)` on Esc, also from its field.
+fn closes<'a>(content: impl Into<iced::Element<'a, Message>>) -> iced::Element<'a, Message> {
+    icara::on_escape(content, Message::Gallery(None))
+}
+
+/// `content` keeping the focus in the gallery's field on a press while it lists found tools.
+fn keep_focus<'a>(
+    content: impl Into<iced::Element<'a, Message>>,
+    searching: bool,
+) -> iced::Element<'a, Message> {
+    if searching {
+        mouse_area(content)
+            .on_press(Message::ToolSearch(ToolSearchMessage::Focus))
+            .into()
+    } else {
+        content.into()
     }
 }

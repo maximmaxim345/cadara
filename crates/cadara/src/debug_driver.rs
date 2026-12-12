@@ -105,6 +105,9 @@ pub fn key_press<'a>(
         "Backspace" => Key::Named(key::Named::Backspace),
         "Enter" => Key::Named(key::Named::Enter),
         "Tab" => Key::Named(key::Named::Tab),
+        "ArrowUp" => Key::Named(key::Named::ArrowUp),
+        "ArrowDown" => Key::Named(key::Named::ArrowDown),
+        "Space" => Key::Named(key::Named::Space),
         c => Key::Character(c.into()),
     };
     let modifiers = modifier_names.fold(Modifiers::empty(), |m, part| match part {
@@ -115,6 +118,7 @@ pub fn key_press<'a>(
     });
     let text = match &key {
         Key::Character(c) if !modifiers.command() => Some(c.clone()),
+        Key::Named(key::Named::Space) if !modifiers.command() => Some(" ".into()),
         _ => None,
     };
     [

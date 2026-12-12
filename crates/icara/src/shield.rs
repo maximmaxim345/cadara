@@ -3,7 +3,7 @@
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{tree, Operation, Tree};
 use iced::advanced::{mouse, renderer, Clipboard, Shell, Widget};
-use iced::{touch, Element, Event, Length, Rectangle, Size, Vector};
+use iced::{touch, Element, Event, Length, Point, Rectangle, Size, Vector};
 
 /// Wraps a floating layer so pointer input over it never reaches the
 /// viewport underneath.
@@ -15,11 +15,25 @@ use iced::{touch, Element, Event, Length, Rectangle, Size, Vector};
 pub fn shield<'a, Message: 'a>(content: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
     Element::new(Shield {
         content: content.into(),
+        on_press: None,
+    })
+}
+
+/// A [`shield`] that also sends `on_press` with where a press or finger press on it landed, in
+/// window coordinates.
+pub fn backdrop<'a, Message: 'a>(
+    content: impl Into<Element<'a, Message>>,
+    on_press: impl Fn(Point) -> Message + 'a,
+) -> Element<'a, Message> {
+    Element::new(Shield {
+        content: content.into(),
+        on_press: Some(Box::new(on_press)),
     })
 }
 
 struct Shield<'a, Message> {
     content: Element<'a, Message>,
+    on_press: Option<Box<dyn Fn(Point) -> Message + 'a>>,
 }
 
 impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Shield<'_, Message> {
@@ -103,6 +117,18 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Shield<'_, Messag
             }
             _ => false,
         };
+        let pressed_at = match event {
+            Event::Mouse(mouse::Event::ButtonPressed(_)) => cursor.position_over(layout.bounds()),
+            Event::Touch(touch::Event::FingerPressed { position, .. })
+                if layout.bounds().contains(*position) =>
+            {
+                Some(*position)
+            }
+            _ => None,
+        };
+        if let (Some(on_press), Some(at)) = (&self.on_press, pressed_at) {
+            shell.publish(on_press(at));
+        }
 
         self.content.as_widget_mut().update(
             tree, event, layout, cursor, renderer, clipboard, shell, viewport,

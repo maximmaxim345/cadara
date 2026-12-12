@@ -7,6 +7,7 @@ use crate::project_io::FileMessage;
 use crate::search::SearchMessage;
 use crate::tabs::TabMessage;
 use crate::title::TitleMessage;
+use crate::tool_search::ToolSearchMessage;
 use crate::workspaces::Kind;
 use crate::{App, Message};
 use modeling_workspace::viewport::navigation::{view_cube, PivotKind};
@@ -279,6 +280,7 @@ impl App {
                 self.debug_dump_attachments();
                 self.debug_dump_data();
                 self.debug_dump_pivot();
+                self.debug_dump_tool_search();
                 self.debug_dump_layout();
                 self.debug_dump_row_drag();
                 self.log_workspace_dump("dump");
@@ -511,7 +513,7 @@ impl App {
         }
     }
 
-    /// Maps a debug command of the drawer, the tool gallery, a sheet or the phone's search button to its message.
+    /// Maps a debug command of the drawer, the tool gallery, the tool search, a sheet or the phone's search button to its message.
     fn debug_layout_message(&self, head: &str, arg: &str) -> Option<Message> {
         use crate::layout::{Gallery, SheetMessage};
         Some(match (head, arg) {
@@ -519,6 +521,12 @@ impl App {
             ("gallery", "") => Message::Gallery(self.gallery.is_none().then_some(Gallery::Toolbar)),
             ("gallery", "more") => Message::Gallery(Some(Gallery::Suggestions)),
             ("gallery", "close") => Message::Gallery(None),
+            ("toolsearch", "") => Message::ToolSearch(ToolSearchMessage::Open),
+            ("toolsearch", "run") => Message::ToolSearch(ToolSearchMessage::Run(None)),
+            ("toolsearch", "close") => Message::ToolSearch(ToolSearchMessage::Close),
+            ("toolsearch", typed) => Message::ToolSearch(ToolSearchMessage::Input(
+                typed.strip_prefix("type:")?.replace('_', " "),
+            )),
             ("sheet", "full") => Message::Sheet(SheetMessage::Set(true)),
             ("sheet", "short") => Message::Sheet(SheetMessage::Set(false)),
             ("sheet", "collapse") => Message::Sheet(SheetMessage::Collapse),
