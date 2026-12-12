@@ -407,6 +407,21 @@ impl App {
         middle: Option<Middle<'a>>,
         history_only: bool,
     ) -> iced::Element<'a, Message> {
+        container(self.floating_column(page, history, middle, history_only))
+            .align_bottom(Fill)
+            .padding(FLOAT_MARGIN)
+            .into()
+    }
+
+    /// The floating buttons with `middle` among them, only Undo and Redo taking presses while
+    /// `history_only`.
+    fn floating_column<'a>(
+        &'a self,
+        page: Page,
+        history: &workspace::History<WorkspaceMessage>,
+        middle: Option<Middle<'a>>,
+        history_only: bool,
+    ) -> iced::widget::Column<'a, Message> {
         let inert = |element| {
             if history_only {
                 icara::inert(element)
@@ -418,19 +433,6 @@ impl App {
             Middle::Between(element) => Middle::Between(inert(element)),
             Middle::Above(element) => Middle::Above(inert(element)),
         });
-        container(self.floating_column(page, history, middle, history_only))
-            .align_bottom(Fill)
-            .padding(FLOAT_MARGIN)
-            .into()
-    }
-
-    fn floating_column<'a>(
-        &'a self,
-        page: Page,
-        history: &workspace::History<WorkspaceMessage>,
-        middle: Option<Middle<'a>>,
-        history_only: bool,
-    ) -> iced::widget::Column<'a, Message> {
         let (middle, above) = match middle {
             Some(Middle::Above(bar)) => (None, Some(container(bar).center_x(Fill))),
             Some(Middle::Between(element)) => (Some(element), None),
