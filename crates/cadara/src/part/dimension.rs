@@ -56,29 +56,43 @@ pub fn drawn_pill_width(text: &str) -> f32 {
     icara::text_width(text, icara::theme::TEXT_BODY).ceil() + 20.0
 }
 
-/// `content` at `top_left`, moved inside `bounds` by its drawn `width` and the `height` it
-/// needs below, against the right edge when it reaches past it, so it never wraps.
-pub fn inside_view(
-    bounds: iced::Rectangle,
-    content: iced::Element<'_, Message>,
+/// `content` at `top_left`, moved inside the view by its drawn `width` and the `height` it
+/// needs below, against the right edge when it reaches past it, so it never wraps, and above
+/// the suggestion bar where it would lie under it.
+pub fn inside_view<'a>(
+    cx: &ViewCx<'_>,
+    content: iced::Element<'a, Message>,
     top_left: iced::Point,
     width: f32,
     height: f32,
-) -> iced::Element<'_, Message> {
+) -> iced::Element<'a, Message> {
     use iced::widget::container;
-    let top = top_left.y.min(bounds.height - height).max(0.0);
+    let bounds = cx.viewport.bounds();
+    let mut top = top_left.y.min(bounds.height - height).max(0.0);
     let left = top_left.x.max(0.0);
+    let right_edge = left + width > bounds.width;
+    let shown_left = if right_edge {
+        bounds.width - width
+    } else {
+        left
+    };
+    let bar = crate::view_frame::suggestion_bar_cover(
+        cx.viewport,
+        &PartWorkspace::dialog_layout(cx),
+        Some(cx.shared.dialog_height),
+    );
+    let bar_top = bar.y * bounds.height;
+    let (bar_left, bar_right) = (bar.x * bounds.width, (bar.x + bar.width) * bounds.width);
+    if top + height > bar_top && shown_left < bar_right && shown_left + width > bar_left {
+        top = (bar_top - height).max(0.0);
+    }
     let layer = container(content).padding(iced::Padding {
         top,
-        left: if left + width > bounds.width {
-            0.0
-        } else {
-            left
-        },
+        left: if right_edge { 0.0 } else { left },
         right: 0.0,
         bottom: 0.0,
     });
-    if left + width > bounds.width {
+    if right_edge {
         layer
             .width(iced::Length::Fill)
             .align_x(iced::alignment::Horizontal::Right)
