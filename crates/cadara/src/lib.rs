@@ -517,6 +517,8 @@ impl App {
     }
 }
 
+/// The crate version with the commit it was built from and that commit's date, when known.
+const BUILD_ID: &str = env!("CADARA_BUILD_ID");
 /// Top edge of the floating panels below the header.
 const PANEL_TOP: f32 = 140.0;
 /// Gap between the left column and the window edge.
