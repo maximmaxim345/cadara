@@ -188,11 +188,26 @@ fn side_normals(
         .iter()
         .map(|segment| (side_key(segment.a, segment.b), Vec::new()))
         .collect();
+    let ends: std::collections::HashSet<[u32; 3]> = segments
+        .iter()
+        .flat_map(|segment| [segment.a, segment.b])
+        .map(|end| end.to_array().map(f32::to_bits))
+        .collect();
+    let on_edge: Vec<bool> = vertices
+        .iter()
+        .map(|vertex| ends.contains(&vertex.pos.to_array().map(f32::to_bits)))
+        .collect();
     for triangle in indices.as_chunks::<3>().0 {
-        let [a, b, c] = triangle.map(|i| vertices[i as usize].pos);
+        let [first, second, third] = triangle.map(|i| i as usize);
+        let sides = [(first, second), (second, third), (third, first)]
+            .map(|(from, to)| (on_edge[from] && on_edge[to]).then_some((from, to)));
+        if sides.iter().all(Option::is_none) {
+            continue;
+        }
+        let [a, b, c] = [first, second, third].map(|i| vertices[i].pos);
         let normal = (b - a).cross(c - a);
-        for (from, to) in [(a, b), (b, c), (c, a)] {
-            if let Some(beside) = normals.get_mut(&side_key(from, to)) {
+        for (from, to) in sides.into_iter().flatten() {
+            if let Some(beside) = normals.get_mut(&side_key(vertices[from].pos, vertices[to].pos)) {
                 beside.push(normal);
             }
         }
