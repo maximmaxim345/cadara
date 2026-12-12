@@ -776,7 +776,9 @@ switcher next to the panel button, on the Projects page too (5.6).
   pans the moved part in, and keeps a close-up the moved part doesn't fit.
 - The sketch dialog and the sketch pattern dialog become sheets too.
   Workspace dialogs that aren't steps (Export, Section, Insert) become full
-  height bottom sheets in portrait and side sheets in landscape.
+  height bottom sheets in portrait and side sheets in landscape. A Delete
+  confirmation stays an opaque box in the middle at every size and closes
+  the drawer like opening a dialog.
 - On Phone a sketch has no sheet. A chip at the top left names it
   (`Sketch 1 on XY`, `workspace::Layout::chip`), shows the pick prompt
   under it and opens a popover with Plane, Offset, the three checkboxes,
