@@ -154,6 +154,8 @@ pub struct History<M> {
     pub export_tip: Option<&'static str>,
     /// Ends the open sketch, shown as `Finish` before Undo where Undo and Redo float, none while `None`.
     pub finish: Option<M>,
+    /// Whether `finish` takes presses, greyed out while not.
+    pub can_finish: bool,
 }
 
 impl<M> History<M> {
@@ -170,6 +172,7 @@ impl<M> History<M> {
             export: self.export.map(&f),
             export_tip: self.export_tip,
             finish: self.finish.map(f),
+            can_finish: self.can_finish,
         }
     }
 }

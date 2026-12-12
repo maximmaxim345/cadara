@@ -487,7 +487,7 @@ impl App {
                 .align_y(iced::Alignment::Center);
                 shield(icara::floating_ink_button(
                     label,
-                    Message::Workspace(finish),
+                    history.can_finish.then_some(Message::Workspace(finish)),
                 ))
             });
             row![]

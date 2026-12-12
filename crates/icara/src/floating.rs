@@ -33,9 +33,9 @@ pub fn floating_button<'a, Message: Clone + 'a>(
 /// A [`floating_button`] filled in ink, for the action that ends what the view shows.
 pub fn floating_ink_button<'a, Message: Clone + 'a>(
     content: impl Into<Element<'a, Message>>,
-    on_press: Message,
+    on_press: Option<Message>,
 ) -> button::Button<'a, Message> {
-    floating_button(content, false, Some(on_press)).style(|_theme, status| button::Style {
+    floating_button(content, false, on_press).style(|_theme, status| button::Style {
         shadow: panel_shadow(),
         ..ink_style(status, FLOATING_HEIGHT / 2.0)
     })
