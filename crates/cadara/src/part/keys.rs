@@ -145,7 +145,15 @@ impl PartWorkspace {
         if let Some(task) = self.place_drawn(&cx.read()) {
             return task;
         }
+        let drew_line = cx
+            .viewport
+            .state
+            .plugin_state::<ModelingViewportState>()
+            .is_some_and(|s| s.tool_state.chain_end().is_some());
         if Self::end_line_chain(&cx.read()) {
+            if drew_line {
+                self.hand_back_tool(cx, true);
+            }
             return iced::Task::none();
         }
         if self.dimension_edit.is_some() {
