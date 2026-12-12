@@ -278,8 +278,6 @@ impl PartWorkspace {
         let blocker = drafting
             .then(|| self.accept_blocker(&step.operation))
             .flatten();
-        let confirms =
-            drafting || (self.pending_step.is_some() && self.pending_step == self.selected_step);
         let accept = (blocker.is_none() && !self.has_invalid_number(cx, &step.operation))
             .then_some(Message::Step(StepMessage::AcceptStep));
         // Above the footer, so the inputs stay in place when a status line or the hint comes or goes.
@@ -310,18 +308,12 @@ impl PartWorkspace {
                     .color(icara::theme::DISABLED_INK)
             }))
         });
-        let dialog = icara::Dialog::new(title, self.param_panel(cx)).hint(below);
-        let dialog = if confirms {
-            dialog.actions(
+        let dialog = icara::Dialog::new(title, self.param_panel(cx))
+            .hint(below)
+            .actions(
                 ("Cancel", Some(Message::Step(StepMessage::CancelStep))),
                 ("Accept", accept),
-            )
-        } else {
-            dialog.footer(icara::lone_footer(icara::pill_button(
-                "Close",
-                Some(Message::Step(StepMessage::AcceptStep)),
-            )))
-        };
+            );
         Some(dialog.hold(&step.id))
     }
 

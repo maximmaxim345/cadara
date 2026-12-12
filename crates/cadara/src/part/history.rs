@@ -141,7 +141,6 @@ impl PartWorkspace {
         if let Some(selected) = self.selected_step {
             if !Self::steps(&cx.read()).iter().any(|s| s.id == selected) {
                 self.selected_step = None;
-                self.pending_step = None;
             }
         }
         self.drop_vanished_picks(&cx.read());

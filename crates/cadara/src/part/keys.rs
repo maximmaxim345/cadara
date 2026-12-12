@@ -363,7 +363,6 @@ impl PartWorkspace {
         } else if drafting {
             self.cancel_keeping(cx);
         } else {
-            self.pending_step = None;
             self.selected_step = None;
         }
     }

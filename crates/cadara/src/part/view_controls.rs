@@ -254,7 +254,6 @@ impl PartWorkspace {
                 if Self::session(cx).active_sketch.is_some() {
                     return;
                 }
-                self.pending_step = None;
                 seeds = cx
                     .viewport
                     .state

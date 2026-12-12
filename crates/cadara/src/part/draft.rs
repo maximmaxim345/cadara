@@ -30,26 +30,6 @@ pub enum DraftBatch {
     Placement,
 }
 
-/// Step kinds whose dialog edits a draft instead of committing each change.
-pub const fn uses_draft(operation: &ModelingOperation) -> bool {
-    matches!(
-        operation,
-        ModelingOperation::Extrude(_)
-            | ModelingOperation::Fillet(_)
-            | ModelingOperation::Chamfer(_)
-            | ModelingOperation::Shell(_)
-            | ModelingOperation::Hole(_)
-            | ModelingOperation::Revolve(_)
-            | ModelingOperation::Datum(_)
-            | ModelingOperation::Sweep(_)
-            | ModelingOperation::Loft(_)
-            | ModelingOperation::Pattern(_)
-            | ModelingOperation::Move(_)
-            | ModelingOperation::Combine(_)
-            | ModelingOperation::Sketch(_)
-    )
-}
-
 pub fn record_edit(
     data: &project::DataView<modeling_module::ModelingModule>,
     cb: &mut project::ChangeBuilder,
@@ -159,7 +139,6 @@ impl PartWorkspace {
         self.focused_number = None;
         self.rename_draft = name;
         self.selected_step = Some(step);
-        self.pending_step = None;
         self.load_numbers();
         self.deactivate_field(cx);
         self.sync_offset_input(&cx.read());
