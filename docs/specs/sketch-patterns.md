@@ -256,7 +256,9 @@ Toolbar: a `Pattern` group between Modify and Constrain with `Mirror`,
 - Preselection: curves selected before pressing a button fill `Curves`, and
   the next field becomes active. For Mirror a selected construction line
   (the last one picked) fills `Mirror line` instead, and `Curves` stays
-  active.
+  active. Without one, a region click or a box that adds curves to a Mirror
+  with no mirror line yet makes `Mirror line` active, while a click on a
+  single curve keeps `Curves` active for more.
 - Live preview: every field change replaces the dialog's previous preview
   step with a new one built from the sketch as the dialog found it, so copies
   appear and move as real geometry while typing, and a count passed on the
