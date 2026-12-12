@@ -290,6 +290,8 @@ pub struct ModelingViewportState {
     pub step_errors: Vec<StepError>,
     /// The constraints that over define the edited sketch, mirrored for the application.
     pub sketch_conflicts: Vec<Uuid>,
+    /// The free points and curves of the edited sketch show emphasized, with marks for how they move.
+    pub show_free: bool,
     /// Walk warnings of the last build, mirrored for the application.
     pub step_warnings: Vec<StepWarning>,
     /// One face of each step in the last build, for picking steps from the timeline.

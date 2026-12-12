@@ -17,8 +17,8 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   value returns to where the drag found it, a draft the drag opened
   closes), then cancels a point or curve drag, then ends a running Line
   chain, then ends the active tool, then Box select chosen for the next
-  drag, then clears the selection, then stops the active pick field, then
-  closes the open dialog.
+  drag, then clears the selection, then stops showing the free sketch
+  geometry, then stops the active pick field, then closes the open dialog.
 - A draft with changes (a sketch, a step dialog, the sketch pattern
   dialog, a section or an Assembly draft) never closes on Esc, only Cancel
   discards it, and that Esc shows "Press Cancel to discard the changes" at

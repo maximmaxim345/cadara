@@ -384,6 +384,19 @@ pub fn run(
         );
     }
     let tool = session.active_tool;
+    let free_left = sketch.sketch.as_ref().is_some_and(|active| {
+        let definition = &active.definition;
+        definition.conflicts.is_empty()
+            && (!definition.free_points.is_empty()
+                || active.sketch.entities.iter().any(|(id, _)| {
+                    !definition.defined.contains(id) && !active.projected.contains(id)
+                }))
+    });
+    state.show_free &= free_left
+        && matches!(tool, SketchTool::Select | SketchTool::Constrain(_))
+        && session.sketch_pattern.is_none()
+        && session.sketch_polygon.is_none()
+        && session.sketch_fillet.is_none();
     // Box select gives way to an armed drawing tool.
     if in_sketch_mode && tool != SketchTool::Select {
         state.box_next = false;

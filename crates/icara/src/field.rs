@@ -251,34 +251,43 @@ pub fn checkbox<'a, Message: 'a>(
     checked: bool,
     on_toggle: impl Fn(bool) -> Message + 'a,
 ) -> Element<'a, Message> {
+    checkbox_maybe(label, checked, Some(on_toggle))
+}
+
+/// A [`checkbox`] that is greyed and takes no clicks without `on_toggle`.
+pub fn checkbox_maybe<'a, Message: 'a>(
+    label: impl text::IntoFragment<'a>,
+    checked: bool,
+    on_toggle: Option<impl Fn(bool) -> Message + 'a>,
+) -> Element<'a, Message> {
     let checkbox = iced::widget::checkbox(checked)
         .label(label)
-        .on_toggle(on_toggle)
+        .on_toggle_maybe(on_toggle)
         .size(CHECKBOX_SIZE)
         .text_size(TEXT_SMALL)
         .style(|_theme, status| {
             use iced::widget::checkbox::Status;
-            let (checked, hovered) = match status {
-                Status::Active { is_checked } | Status::Disabled { is_checked } => {
-                    (is_checked, false)
-                }
-                Status::Hovered { is_checked } => (is_checked, true),
+            let (checked, hovered, disabled) = match status {
+                Status::Active { is_checked } => (is_checked, false, false),
+                Status::Hovered { is_checked } => (is_checked, true, false),
+                Status::Disabled { is_checked } => (is_checked, false, true),
             };
+            let ink = if disabled { DISABLED_INK } else { INK };
             iced::widget::checkbox::Style {
-                background: Background::Color(if checked {
+                background: Background::Color(if checked && !disabled {
                     crate::theme::ACTIVE_FILL
                 } else if hovered {
                     crate::theme::HOVER_FILL
                 } else {
                     PANEL
                 }),
-                icon_color: INK,
+                icon_color: ink,
                 border: Border {
-                    color: OUTLINE,
+                    color: if disabled { DISABLED_OUTLINE } else { OUTLINE },
                     width: 1.2,
                     radius: RADIUS_XS.into(),
                 },
-                text_color: Some(INK),
+                text_color: Some(ink),
             }
         });
     crate::first_input::input(checkbox)

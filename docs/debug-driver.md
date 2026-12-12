@@ -458,6 +458,13 @@ checkbox (`msg snap` / `msg snap:off`, kept for the session) turns snapping
 off for drawing and point drags, like holding Cmd (`hold cmd`, `hold ctrl`
 off macOS).
 
+`msg showfree` ticks Show what is still free (`docs/specs/sketch.md`
+section 2), or unticks it while the free geometry shows. `dump`
+logs `debug dump free:` with `shown=` and every free point of the active
+sketch with where it slides (`along (x, y)` or `anywhere`), then each group
+of points that only move together with where it slides (`still` when it
+only turns) and `turns`.
+
 `msg deletelost` presses Delete on the open sketch's line for its lost
 projections, removing them with their constraints as one draft step.
 

@@ -404,6 +404,7 @@ impl PartWorkspace {
                         named(constraint)
                     ));
                 }
+                lines.push(free_line(&sketch, s.show_free));
                 if let Some(drag) = s.point_drag.as_ref().filter(|_| s.dragging) {
                     let at = s
                         .drag_preview
@@ -993,6 +994,7 @@ impl PartWorkspace {
             "cancel" => Message::Step(StepMessage::CancelStep),
             "slice" => Message::Sketch(SketchMessage::SketchSlice(arg != "off")),
             "snap" => Message::Sketch(SketchMessage::Snap(arg != "off")),
+            "showfree" => Message::Sketch(SketchMessage::ToggleShowFree),
             "deletelost" => {
                 let (sketch, _) = Self::active_sketch(cx)?;
                 let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
@@ -1039,4 +1041,39 @@ fn tool_named(name: &str) -> Option<SketchTool> {
         "polygon-out" => SketchTool::CircumscribedPolygon,
         _ => return None,
     })
+}
+
+/// The free points of `sketch` with where they slide, and the groups that move together.
+fn free_line(sketch: &modeling_module::operation::sketch::Sketch, shown: bool) -> String {
+    use modeling_module::operation::sketch_freedom::Slide;
+    let slide = |slide: Option<Slide>| match slide {
+        Some(Slide::Along(d)) => format!("along ({:.2}, {:.2})", d.x, d.y),
+        Some(Slide::Anywhere) => "anywhere".to_string(),
+        None => "still".to_string(),
+    };
+    let name = |id: Uuid| element_name(sketch, SketchPick::Point(id));
+    let freedom = modeling_module::operation::sketch_solve::sketch_freedom(sketch);
+    let points: Vec<String> = freedom
+        .slides
+        .iter()
+        .map(|(id, s)| format!("{} {}", name(*id), slide(Some(*s))))
+        .collect();
+    let groups: Vec<String> = freedom
+        .groups
+        .iter()
+        .map(|group| {
+            let members: Vec<String> = group.points.iter().map(|id| name(*id)).collect();
+            format!(
+                "[{}] slides {}{}",
+                members.join(", "),
+                slide(group.slide),
+                if group.turns { " turns" } else { "" }
+            )
+        })
+        .collect();
+    format!(
+        "debug dump free: shown={shown} points=[{}] groups=[{}]",
+        points.join(", "),
+        groups.join(", ")
+    )
 }
