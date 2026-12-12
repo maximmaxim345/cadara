@@ -144,4 +144,6 @@ pub struct Shared {
     pub joint_intro_dismissed: bool,
     /// Drafts whose preview crashed the app or still waits for its first drawn build, shared with the Part workspace.
     pub preview_guards: crate::ui::recovery::PreviewGuards,
+    /// Names of the parts and joints this session deleted, by id, for the Undo tip that brings them back.
+    pub deleted_names: std::collections::HashMap<Uuid, String>,
 }

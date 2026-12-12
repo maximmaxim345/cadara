@@ -502,7 +502,7 @@ impl AssemblyWorkspace {
                 {
                     self.confirm_delete = Some(RowTarget::Instance(id));
                 } else {
-                    Self::commit_tx(cx, AssemblyTransaction::RemoveInstance(id));
+                    Self::commit_delete(cx, AssemblyTransaction::RemoveInstance(id));
                 }
             }
             RowMessage::OwnDocument(id) if editable => {
@@ -512,7 +512,7 @@ impl AssemblyWorkspace {
             }
             RowMessage::ConfirmDelete => match self.confirm_delete.take() {
                 Some(RowTarget::Instance(id)) => {
-                    Self::commit_tx(cx, AssemblyTransaction::RemoveInstance(id));
+                    Self::commit_delete(cx, AssemblyTransaction::RemoveInstance(id));
                 }
                 Some(RowTarget::Part(part)) => Self::delete_part(cx, part),
                 Some(RowTarget::Joint(_)) | None => {}
@@ -538,7 +538,7 @@ impl AssemblyWorkspace {
                 if self.selected_joint == Some(id) {
                     self.selected_joint = None;
                 }
-                Self::commit_tx(cx, AssemblyTransaction::RemoveJoint(id));
+                Self::commit_delete(cx, AssemblyTransaction::RemoveJoint(id));
             }
             RowMessage::HoverJoint(id) => self.hovered_joint = id,
             RowMessage::StartRename(target) if editable => {
