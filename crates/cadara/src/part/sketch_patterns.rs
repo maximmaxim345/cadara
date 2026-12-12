@@ -596,6 +596,7 @@ impl PartWorkspace {
             return;
         };
         let before = Self::pattern_draft(&cx.read()).map(|edit| edit.pattern.clone());
+        let region_clicked = region.is_some();
         if let Some(boundary) = region.filter(|_| field == PatternField::Curves) {
             let profile = build_profile(step, &sketch);
             let mut toggled = false;
@@ -692,6 +693,18 @@ impl PartWorkspace {
         let after = Self::pattern_draft(&cx.read()).map(|edit| &edit.pattern);
         if after.is_some_and(|pattern| complete(pattern) && Some(pattern) != before.as_ref()) {
             self.pattern_fit_pending = true;
+        }
+        // A region or a box picks a whole set of curves at once, so a Mirror goes on to its line like after a preselection.
+        let set_added = field == PatternField::Curves
+            && (region_clicked || boxed)
+            && after
+                .zip(before.as_ref())
+                .is_some_and(|(after, before)| after.sources.len() > before.sources.len());
+        if set_added
+            && after
+                .is_some_and(|p| matches!(p.kind, PatternKind::Mirror { axis } if axis.is_nil()))
+        {
+            self.pattern_field = Some(PatternField::MirrorLine);
         }
     }
 
