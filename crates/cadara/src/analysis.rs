@@ -139,6 +139,7 @@ impl Analysis {
                 (!locked).then_some(AnalysisMessage::Section(SectionMessage::Toggle)),
             )
             .key("V")
+            .search_names(&["cross section", "clipping"])
             .fit(icara::Fit::Partial),
             icara::Tool::new(
                 icara::Icon::Measure,
@@ -147,6 +148,7 @@ impl Analysis {
                 (!locked).then_some(AnalysisMessage::ToggleMeasure),
             )
             .key("U")
+            .search_names(&["distance", "ruler"])
             .fit(icara::Fit::Partial),
         ]
     }
