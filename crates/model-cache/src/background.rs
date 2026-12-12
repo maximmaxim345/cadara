@@ -7,6 +7,7 @@ use crate::{Build, Built, Found, ModelCache, Shown};
 use assembly_module::assembly::Assembly;
 use assembly_module::build::{SourceError, Sources};
 use assembly_module::AssemblyModule;
+use modeling_module::expression::ParameterOverrides;
 use modeling_module::inputs::Halt;
 use modeling_module::persistent_data::{BuiltModel, PersistentData};
 use modeling_module::session_data::Splice;
@@ -287,7 +288,7 @@ impl ModelCache {
         let key = (data, crate::shown_build(view, data)?);
         let other = match key.1 {
             Build::Shown => Build::Built,
-            Build::Built | Build::BeforeDraft => Build::Shown,
+            Build::Built | Build::BeforeDraft | Build::Overridden(_) => Build::Shown,
         };
         let stand_in = || {
             let value = self
@@ -373,7 +374,18 @@ impl ModelCache {
         if let Some(found) = self.cached(view, key) {
             return (found, true);
         }
-        let build_here = || (self.entry(view, key.0, key.1, &Chain::default()), true);
+        let build_here = || {
+            (
+                self.entry(
+                    view,
+                    key.0,
+                    key.1,
+                    &ParameterOverrides::new(),
+                    &Chain::default(),
+                ),
+                true,
+            )
+        };
         if !self.builds_away() {
             return build_here();
         }
@@ -454,7 +466,7 @@ impl ModelCache {
             }));
             // `entry` notes the failure, the thread only lives on to land it.
             let _ = std::panic::catch_unwind(AssertUnwindSafe(|| {
-                self.entry(&view, key.0, key.1, &chain)
+                self.entry(&view, key.0, key.1, &ParameterOverrides::new(), &chain)
             }));
             let mut running = self.running();
             let Some(run) = running.get_mut(&key).filter(|run| run.run == number) else {
@@ -568,7 +580,11 @@ impl ModelCache {
 fn empty(view: &ProjectView, data: DataId) -> Built {
     struct Nothing;
     impl Sources for Nothing {
-        fn built(&self, _data: DataId) -> Result<Arc<BuiltModel>, SourceError> {
+        fn built(
+            &self,
+            _data: DataId,
+            _overrides: &ParameterOverrides,
+        ) -> Result<Arc<BuiltModel>, SourceError> {
             Err(SourceError::Missing)
         }
     }

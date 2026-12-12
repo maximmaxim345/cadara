@@ -2,6 +2,7 @@
 
 use assembly_module::assembly::{AssemblyTransaction, Instance, InstanceTarget};
 use assembly_module::AssemblyModule;
+use modeling_module::expression::ParameterOverrides;
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
@@ -138,9 +139,25 @@ impl Fixture {
         );
     }
 
+    pub fn modeling(&mut self, data: DataId, change: ModelingTransaction) {
+        let view = self.view();
+        let part = view.open_data_by_id::<ModelingModule>(data).unwrap();
+        let mut cb = ChangeBuilder::from(&part);
+        part.apply_persistent(change, &mut cb);
+        self.project.apply_changes(cb, &self.reg).unwrap();
+    }
+
     pub fn change(&mut self, assembly: DataId, change: AssemblyTransaction) {
         let view = self.view();
         let data = view.open_data_by_id::<AssemblyModule>(assembly).unwrap();
+        let mut cb = ChangeBuilder::from(&data);
+        data.apply_persistent(change, &mut cb);
+        self.project.apply_changes(cb, &self.reg).unwrap();
+    }
+
+    pub fn part_change(&mut self, part: DataId, change: ModelingTransaction) {
+        let view = self.view();
+        let data = view.open_data_by_id::<ModelingModule>(part).unwrap();
         let mut cb = ChangeBuilder::from(&data);
         data.apply_persistent(change, &mut cb);
         self.project.apply_changes(cb, &self.reg).unwrap();
@@ -179,6 +196,8 @@ pub fn instance(id: u128, source: DataId, x: f64) -> Instance {
             rotation_deg: [0.0; 3],
         },
         grounded: false,
+        expressions: Default::default(),
+        overrides: ParameterOverrides::new(),
     }
 }
 

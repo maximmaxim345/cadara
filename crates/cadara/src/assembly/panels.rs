@@ -9,7 +9,7 @@ use crate::assembly::{AssemblyWorkspace, Cx, ViewCx};
 use crate::workspaces::Kind;
 use workspace::Read;
 
-use assembly_module::assembly::{AssemblyTransaction, InstanceChange};
+use assembly_module::assembly::{AssemblyTransaction, Instance, InstanceChange};
 use assembly_module::build::SourceError;
 use assembly_module::freedom::Freedom;
 use assembly_module::joint::{JointChange, JointKind};
@@ -87,9 +87,11 @@ impl AssemblyWorkspace {
             });
     }
 
-    /// Why the instance or a joint on it failed to build, one line each. A part with nothing modeled yet has not failed.
-    fn instance_error(&self, cx: &ViewCx<'_>, id: Uuid) -> Option<String> {
+    /// Why the instance, its overrides or a joint on it failed to build, one line each. A part with nothing modeled yet has not failed.
+    fn instance_error(&self, cx: &ViewCx<'_>, instance: &Instance) -> Option<String> {
+        let id = instance.id;
         let built = self.built(cx)?;
+        let overridden = self.override_failure(cx, instance);
         let joints = Self::assembly(cx).joints();
         let own = built
             .instance_errors
@@ -102,16 +104,34 @@ impl AssemblyWorkspace {
                 .find(|joint| joint.id == *j && joint.uses(id))?;
             Some(format!("{} failed: {e}", joint.name))
         });
-        let lines: Vec<String> = own.chain(of_joints).collect();
+        let typed = built
+            .input_errors
+            .iter()
+            .filter(|(i, _)| *i == id)
+            .map(|(_, e)| e.to_string());
+        let lines: Vec<String> = overridden
+            .into_iter()
+            .chain(own)
+            .chain(typed)
+            .chain(of_joints)
+            .collect();
         (!lines.is_empty()).then(|| lines.join("\n"))
     }
 
     fn joint_error(&self, cx: &ViewCx<'_>, id: Uuid) -> Option<String> {
-        self.built(cx)?
+        let built = self.built(cx)?;
+        built
             .joint_errors
             .iter()
             .find(|(j, _)| *j == id)
             .map(|(_, e)| e.to_string())
+            .or_else(|| {
+                built
+                    .input_errors
+                    .iter()
+                    .find(|(j, _)| *j == id)
+                    .map(|(_, e)| e.to_string())
+            })
     }
 
     /// Which snaps of the joint were found by their position, one line each.
@@ -154,6 +174,19 @@ impl AssemblyWorkspace {
         }
     }
 
+    /// What the Parts row of `instance` notes beside its name: where its part comes from and its overrides.
+    fn row_note(cx: &ViewCx<'_>, instance: &Instance) -> String {
+        let from = if Self::is_inline(cx, instance.source) {
+            IN_THIS_ASSEMBLY.to_string()
+        } else {
+            format!("from {}", Self::source_name(cx, instance.source))
+        };
+        match Self::overrides_note(cx, instance) {
+            Some(overrides) => format!("{from}, {overrides}"),
+            None => from,
+        }
+    }
+
     pub(crate) fn parts_panel<'a>(&'a self, cx: &ViewCx<'a>) -> iced::Element<'a, Message> {
         use iced::widget::{column, container, row, scrollable, text};
         let hidden = &Self::session(cx).hidden;
@@ -179,12 +212,8 @@ impl AssemblyWorkspace {
             let target = RowTarget::Instance(id);
             let kind = cx.view.module_of(instance.source).and_then(Kind::of);
             let inline = Self::is_inline(cx, instance.source);
-            let note = if inline {
-                IN_THIS_ASSEMBLY.to_string()
-            } else {
-                format!("from {}", Self::source_name(cx, instance.source))
-            };
             let glyph = Kind::placeholder(kind);
+            let note = Self::row_note(cx, &instance);
             let name = self.name_cell(target, Self::instance_name(cx, id), Some(note));
             let eye = icara::eye_toggle(
                 hidden.contains(&id),
@@ -205,7 +234,7 @@ impl AssemblyWorkspace {
                     .into(),
                 None => eye,
             };
-            let error = self.instance_error(cx, id);
+            let error = self.instance_error(cx, &instance);
             let row = icara::tree_row(
                 if inline {
                     icara::RowIcon::Icon(glyph)
@@ -216,7 +245,7 @@ impl AssemblyWorkspace {
             )
             .trailing(trailing)
             .error(error.is_some())
-            .selected(selected.contains(&id))
+            .selected(selected.contains(&id) || self.params.shown_uses.contains(&id))
             .on_press(Message::Row(RowMessage::Select(id)))
             .on_double_click(Message::Row(RowMessage::Open(id)))
             .on_right_press(move |at| Message::OpenMenu(target, at));
@@ -319,7 +348,7 @@ impl AssemblyWorkspace {
                 } else {
                     icara::RowState::Normal
                 })
-                .selected(selected == Some(id))
+                .selected(selected == Some(id) || self.params.shown_uses.contains(&id))
                 .on_press(Message::Row(RowMessage::SelectJoint(id)))
                 .on_double_click(Message::Row(RowMessage::EditJoint(id)))
                 .on_right_press(move |at| Message::OpenMenu(target, at));
@@ -370,6 +399,10 @@ impl AssemblyWorkspace {
                     self.move_blocker(cx, id).map_or_else(
                         || menu_item("Move", when(RowMessage::Move(id))).shortcut("M"),
                         |reason| menu_item("Move", None).detail(reason),
+                    ),
+                    Self::parameters_blocker(cx, id).map_or_else(
+                        || menu_item("Parameters", when(RowMessage::Parameters(id))),
+                        |reason| menu_item("Parameters", None).detail(reason),
                     ),
                     menu_item(
                         if grounded { "Unground" } else { "Ground" },
@@ -513,6 +546,7 @@ impl AssemblyWorkspace {
                 }
             }
             RowMessage::Move(id) if editable => self.move_instance(cx, id),
+            RowMessage::Parameters(id) if editable => self.edit_parameters(cx, id),
             RowMessage::ToggleGround(id) if editable => self.toggle_ground(cx, id),
             RowMessage::ToggleHidden(id) => Self::toggle_hidden(cx, id),
             RowMessage::Delete(id) if editable => {
@@ -581,6 +615,7 @@ impl AssemblyWorkspace {
             }
             RowMessage::CommitRename => self.commit_rename(cx),
             RowMessage::Move(_)
+            | RowMessage::Parameters(_)
             | RowMessage::ToggleGround(_)
             | RowMessage::Delete(_)
             | RowMessage::OwnDocument(_)
@@ -696,7 +731,7 @@ impl AssemblyWorkspace {
         };
         self.picker = None;
         self.close_analysis(&cx.read());
-        self.open_draft(cx, DraftItem::Instance(instance), false);
+        self.open_draft(cx, DraftItem::Instance(instance), false, false);
     }
 }
 

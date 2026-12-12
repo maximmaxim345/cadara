@@ -489,6 +489,19 @@ impl PartWorkspace {
             .with_plugin_state_mut(|s: &mut ModelingViewportState| s.selected_sketch = sketch);
     }
 
+    /// The parameters of the assembly this part sits inline in, as its numbers read them.
+    pub(crate) fn outer_parameters(cx: &ViewCx<'_>) -> Vec<modeling_module::expression::Parameter> {
+        model_cache::outer_parameters(cx.view, cx.data)
+    }
+
+    /// The own parameters, then those of the assembly around the part they leave visible.
+    pub(crate) fn scope_parameters(cx: &ViewCx<'_>) -> Vec<modeling_module::expression::Parameter> {
+        Self::persistent(cx)
+            .parameters()
+            .scoped(&Self::outer_parameters(cx))
+            .into_owned()
+    }
+
     pub(crate) fn persistent<'v>(
         cx: &ViewCx<'v>,
     ) -> &'v modeling_module::persistent_data::PersistentData {

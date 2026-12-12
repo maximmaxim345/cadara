@@ -1,9 +1,10 @@
 use crate::body::BodyId;
-use crate::expression::{Expression, Parameter, Units};
+use crate::expression::{Expression, Units};
 use crate::number::{Input, Number};
 use crate::operation::{
     chamfer::ChamferTarget, fillet::FilletTarget, hole::HoleChange, ModelingOperation, Operation,
 };
+use crate::parameters::Parameters;
 use crate::topo::name::TopoName;
 use module::DataSection;
 use serde::{Deserialize, Serialize};
@@ -37,7 +38,7 @@ pub struct PersistentData {
     pub(crate) steps: Vec<Step>,
     /// Names given to bodies, which otherwise show a default name.
     body_names: Vec<(BodyId, String)>,
-    parameters: Vec<Parameter>,
+    parameters: Parameters,
     units: Units,
 }
 
@@ -177,7 +178,7 @@ impl PersistentData {
     }
 
     #[must_use]
-    pub fn parameters(&self) -> &[Parameter] {
+    pub const fn parameters(&self) -> &Parameters {
         &self.parameters
     }
 
@@ -242,34 +243,20 @@ impl DataSection for PersistentData {
                     .unwrap_or(self.steps.len());
                 self.steps.insert(to, item);
             }
-            ModelingTransaction::SetParameter(parameter) => {
-                if let Some(slot) = self
-                    .parameters
-                    .iter_mut()
-                    .find(|p| p.name == parameter.name)
-                {
-                    *slot = parameter;
-                } else {
-                    self.parameters.push(parameter);
-                }
-            }
+            ModelingTransaction::SetParameter(parameter) => self.parameters.set(parameter),
             ModelingTransaction::RenameParameter { from, to } => {
-                if !crate::expression::valid_name(&to)
-                    || self.parameters.iter().any(|p| p.name == to)
-                {
+                if !self.parameters.rename(&from, &to) {
                     return;
                 }
-                for parameter in &mut self.parameters {
-                    if parameter.name == from {
-                        parameter.name.clone_from(&to);
+                for step in &mut self.steps {
+                    for (_, expression) in &mut step.expressions {
+                        expression.text =
+                            crate::expression::replace_name(&expression.text, &from, &to);
                     }
-                }
-                for expression in self.expressions_mut() {
-                    expression.text = crate::expression::replace_name(&expression.text, &from, &to);
                 }
             }
             ModelingTransaction::DeleteParameter { name, value } => {
-                self.parameters.retain(|p| p.name != name);
+                self.parameters.delete(&name);
                 if let Some(value) = value {
                     for expression in self.expressions_mut() {
                         expression.text =

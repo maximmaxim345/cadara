@@ -499,7 +499,18 @@ subshapes kept shared.
 ### 3.4 Assembly module (`crates/assembly-module`)
 
 `Assembly` (`src/assembly.rs`) holds instances (a placement and a target,
-a part, one body of it, or an inline part), joints and inline parts.
+a part, one body of it, or an inline part), joints, inline parts and a
+parameter table (the `Parameters` type of the modeling module). An
+instance may hold overrides of its part's parameters, by
+`Parameter::id`, which `Sources::built` passes to the build of its part.
+When that build has errors, the assembly build also asks for the part
+with its own values and records in `BuiltAssembly::override_failures`
+the first step that fails only with the overrides, which the Parts panel
+and the dialog show without building.
+Instances and joints keep the numbers typed as expressions beside their
+values (`src/number.rs`, `Numbered`), and the build resolves them against
+the table before it places and joins, recording what can't resolve in
+`input_errors`.
 `AssemblySession` (`src/session.rs`) holds the assembly draft (Insert,
 Move, Joint dialogs) with its own checkpoints, the live drag, the animated
 joints and hidden instances. `Assembly::build_shown` (`src/build.rs`)
@@ -521,16 +532,22 @@ downstream need that (the mesh cache's sources match by `Arc::ptr_eq`,
 only `SELECTED` holds are pruned at the next call, and each body model is a
 full clone of the part's `BuiltModel` with the shape replaced. It is a memo
 for identity, not a second cache. Specs: `docs/specs/assembly.md`,
-`document-kinds.md`, `joint-snaps.md`.
+`assembly-parameters.md`, `document-kinds.md`, `joint-snaps.md`.
 
 ### 3.5 Model cache (`crates/model-cache`)
 
 `ModelCache` (`src/lib.rs`) is one per open project, shared by its tabs,
 instances, thumbnails and export. Three builds per data: `Built` (to the
 end, ignoring the session), `Shown` (as the session shows it) and
-`BeforeDraft` (the steps before an open draft, for edge picks). Each entry
+`BeforeDraft` (the steps before an open draft, for edge picks), plus
+`Overridden` for a part placed with parameter overrides, keyed by an id
+of the overrides that change it, so instances with equal values share
+one build. An overridden build walks without the part's walk cache. Each entry
 keeps its view, its validator, the entries of the sources it placed, and
-its reads. Besides the build of each data used last, the eight older
+its reads. An inline part's walk reads the parameters of its host
+assembly through `ProjectInputs::outer_parameters`, and its entry keeps
+the names and values it read (`OuterRead`, `src/inputs.rs`), so changing
+an assembly parameter rebuilds only the inline parts that read it. Besides the build of each data used last, the eight older
 builds used most recently across the whole cache stay, so undo finds them
 (`OLDER`, `drop_oldest`). `src/background.rs` runs builds through a `Background` (native
 threads), `src/remote.rs` through a `Remote` (the web worker). Both let the
@@ -631,7 +648,9 @@ open a tab, show a file error, render thumbnails, a notice). Spec:
 `assembly_shared`).
 
 **Part workspace** (`crates/cadara/src/part.rs`, `crates/cadara/src/part/`).
-`PartWorkspace` is one struct implemented across most files of `part/`. It
+`PartWorkspace` is one struct implemented across most files of `part/`.
+The Parameters panel and the name completions it shares with the
+Assembly workspace live in `crates/cadara/src/parameters.rs`. It
 owns dialogs, the Design tree, Parts and Parameters panels,
 sketch tools, typing into numbers, pick fields, tool fit
 (`part/tool_fit.rs`) and suggestions (`part/suggestions.rs`).
@@ -642,8 +661,8 @@ rollback, the active tool), part in `PartWorkspace` fields, part in the view
 state, and caches sit in `RefCell`s so drawing can fill them.
 
 **Assembly workspace** (`crates/cadara/src/assembly.rs`,
-`crates/cadara/src/assembly/`). Insert, Move and Joint drafts, the Parts
-and Joints panels, the part drag (`assembly/drag.rs`) and joint handles.
+`crates/cadara/src/assembly/`). Insert, Move and Joint drafts, the Parts,
+Joints and Parameters panels, the part drag (`assembly/drag.rs`) and joint handles.
 Animate (`assembly/animation.rs`) subscribes to `iced::window::frames` while
 it plays and commits each frame's joint values as `SessionChange::Animate`,
 so the assembly rebuilds with the played joints in place of the stored ones

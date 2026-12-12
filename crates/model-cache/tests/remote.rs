@@ -1,6 +1,11 @@
+use assembly_module::assembly::{AssemblyTransaction, InlinePart, InstanceChange};
+use assembly_module::AssemblyModule;
 use model_cache::{Halt, ModelCache, PartStep, Remote, Replica, Soon, WalkedStep};
+use modeling_module::expression::{Expression, Parameter, ParameterOverrides, Units};
 use modeling_module::inputs::ProjectInputs;
+use modeling_module::number::{Input, Number};
 use modeling_module::persistent_data::BuiltModel;
+use modeling_module::persistent_data::ModelingTransaction;
 use modeling_module::step_error::WalkError;
 use modeling_module::ModelingModule;
 use occara::shape::Shape;
@@ -359,4 +364,59 @@ fn a_stop_while_waiting_behind_another_request_stops_the_one_served() {
     assert_eq!(errors(first), 1);
     assert_eq!(errors(second), 0);
     assert_eq!(bodies(&cache, &f, second), 2);
+}
+
+#[test]
+fn an_overridden_instance_reading_an_assembly_parameter_lands_and_holds_until_it_changes() {
+    let mut f = Fixture::new();
+    let (document, table) = f.document::<AssemblyModule>();
+    let leg = f.inline_part(document);
+    f.change(
+        table,
+        AssemblyTransaction::AddInlinePart(InlinePart {
+            data: leg,
+            name: "Leg".into(),
+        }),
+    );
+    let gap =
+        |mm: f64| AssemblyTransaction::SetParameter(Parameter::new("gap", format!("{mm} mm")));
+    f.change(table, gap(10.0));
+    let depth = Parameter::new("depth", "1 mm");
+    f.part_change(leg, ModelingTransaction::SetParameter(depth.clone()));
+    f.part_change(
+        leg,
+        ModelingTransaction::SetExpression {
+            step_id: uuid::Uuid::from_u128(2),
+            input: Input::Number(Number::Depth),
+            expression: Some(Expression::new("depth", Units::default())),
+        },
+    );
+    f.place(table, 1, leg, 0.0);
+    f.change(
+        table,
+        AssemblyTransaction::EditInstance {
+            id: uuid::Uuid::from_u128(1),
+            change: InstanceChange::SetOverrides(ParameterOverrides::from([(
+                depth.id,
+                Expression::new("gap", Units::default()),
+            )])),
+        },
+    );
+    let (wire, cache) = remote();
+    let mut replica = Replica::new(|_| {});
+    let _ = cache.shown_ready(&f.view(), table).unwrap();
+
+    f.change(table, gap(20.0));
+    let _ = cache.shown_ready(&f.view(), table).unwrap();
+    serve(&f, &wire, &mut replica, &cache);
+    let placed = cache.shown_ready(&f.view(), table).unwrap();
+    let height = common::max_z(&placed.model().occurrences[0].source.shape);
+    assert_eq!(
+        ((height - 20.0).abs() < 1e-6, cache.building(table)),
+        (true, false)
+    );
+
+    f.change(table, gap(30.0));
+    let _ = cache.shown_ready(&f.view(), table).unwrap();
+    assert!(cache.building(table));
 }

@@ -637,6 +637,116 @@ every joint, `msg janimate` toggles the Joint dialog's Animate, and `msg
 stopanimation` stops. `dump` logs what plays with the angle and offset it
 shows.
 
+## 11. Parameter overrides per instance
+
+Like Onshape's configured inserts and Fusion's configurations, an
+instance can build its part with its own values for the part's
+parameters: a Leg with `length` 60 mm in its part document places as a
+120 mm leg in the Table, while another Leg instance keeps 60 mm.
+
+Where the user sets them:
+- The Insert and Move dialogs show a `Parameters` group under the
+  placement fields when the placed part has parameters (Onshape
+  configures on insert).
+- The row menu of an instance in the Parts panel has `Parameters`,
+  which opens the same instance draft with only the `Parameters` group,
+  titled "Parameters of Leg 2". It is greyed with "Leg has no
+  parameters" for a part without any, and with "Only parts have
+  parameters" for a placed assembly. A held instance (jointed,
+  grounded) can be configured too, which Move can't do.
+- One value field per parameter of the part, in the part's order,
+  labeled with its name and the unit of the part's value, showing the
+  expression in effect and its value when it is no plain number
+  ("= 120 mm"). An overridden field notes the part's own value ("In Leg:
+  60 mm") with `Reset` beside it. Typing the part's own text back or clearing the field resets it.
+- An override takes an expression like any number field, read in the
+  part's units and with the part's other parameters, so `width * 2`
+  works and a `width` that reads `length` follows an overridden
+  `length`. It must be the same kind of value as the part's own (a
+  length stays a length), else the field says "This is not a length.".
+  Invalid text is never stored and keeps Accept greyed.
+- Every parameter of the part can be overridden. Fusion and Onshape ask
+  the part to declare which ones are configurable, CADara has no such
+  flag yet.
+
+What the user sees:
+- The instance builds with its values: the view, picking, joints,
+  Measure, Section and drags all see that instance's geometry.
+- The Parts row note says what is set: "from Leg, length 120 mm" for one
+  override, "from Leg, 2 parameters set" for more (Onshape shows the
+  configuration beside the instance name).
+- The part's own tab, Parameters panel and thumbnail keep the part's
+  values. The Insert picker's preview shows the part's values too.
+
+What is stored:
+- Per instance in the assembly's persistent data,
+  `Instance::overrides`: a map from the part parameter's id to an
+  `Expression` (text and the units it was typed in). Parameters gain a
+  stable `id: Uuid`, kept by renames and by changing their expression.
+- One `InstanceChange::SetOverrides` sets the whole map, so a draft's
+  edits supersede each other like `SetPlacement`.
+- An override of an inline part reads the assembly's parameters beside
+  the part's own, like the part's numbers do (`assembly-parameters.md`).
+  Renaming or deleting an assembly parameter rewrites the overrides
+  reading it in the same undo step, and Delete names their instances
+  among its users.
+
+When the part changes:
+- Renaming a parameter keeps its id, so the override follows and shows
+  under the new name.
+- Deleting a parameter leaves its override stored but unused: the build
+  ignores it and the dialog no longer lists it. Undoing the delete brings
+  the parameter back with its id and the override applies again. A new
+  parameter with the old name is another parameter, not overridden.
+- A parameter whose kind changes (a length becomes an angle) makes the
+  stored override fail where steps read it, as a wrong value in the part
+  would, and the dialog shows the error under its field.
+- An override reading another parameter by name (`width * 2`) is text:
+  renaming `width` in the part leaves it reading a missing name, and its
+  field shows the error until it is typed again.
+- An override that makes a step of the part fail, where the part's own
+  values build, marks the instance's Parts row with the error badge and
+  the Parameters group names the step ("Fillet 1 fails with these
+  values." and why). One that leaves the part with nothing to build says
+  "Leg builds nothing with these values." instead of the instance
+  vanishing silently.
+
+Undo: typing into a field is one draft undo step per field, like the
+placement numbers, and Accept commits the whole draft (placement and
+overrides together) as one assembly undo step, "Set part parameters"
+when only overrides changed.
+
+Joints: a snap names its face, edge or vertex in the placed part's own
+naming, which doesn't depend on parameter values, so it resolves in the
+overridden build of its instance and moves with the changed geometry
+(a joint on the end face of a longer leg follows the end). Fingerprints
+that repair a name are taken from that instance's build and moved into
+place with `Fingerprint::transformed`, like any placed face. A face an
+override removes (a pattern count lowered) puts the joint into its error
+state, "The face this joint used is gone.", as a part edit does.
+
+Builds: the model cache keys a part build on its data, the build kind and
+the overrides that change it: overrides of parameters the part no longer
+has and overrides equal to the part's own expression are dropped from the
+key. Instances with the same effective overrides share one build, an
+instance without any shares the part's own build, and each distinct set
+builds once.
+
+Thumbnails and export: the assembly's thumbnail and exports show every
+instance with its overrides, a placed sub-assembly with the overrides of
+its own instances. A part's thumbnail and export use its own values.
+
+Left out: named configurations (Fusion's configuration table, Onshape's
+configuration inputs), overrides on placed assemblies, overrides of a
+part from its own document reading the assembly's parameters,
+suppressing features per instance, and renaming parameter names inside
+override text along with the part or the assembly.
+
+Debug driver: `msg partparams:N` opens the `Parameters` dialog of the
+Nth instance, `msg override:name=text` types into a parameter field of
+the open instance dialog (empty text resets it), and `dump` lists each
+instance's overrides.
+
 ## icara mapping
 
 Existing: `panel` (Insert, Move, Joint), `segment_button` (motion type),

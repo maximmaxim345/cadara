@@ -849,10 +849,7 @@ fn an_edited_fillet_converted_to_a_chamfer_commits_its_edges_size_and_expression
     };
     f.commit(|data, cb| {
         data.apply_persistent(
-            ModelingTransaction::SetParameter(Parameter {
-                name: "r".into(),
-                expression: Expression::new("2", Units::default()),
-            }),
+            ModelingTransaction::SetParameter(Parameter::new("r", "2")),
             cb,
         );
     });

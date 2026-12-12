@@ -12,12 +12,15 @@ mod inline;
 mod joints;
 mod offset_box;
 mod overlay;
+mod overrides;
 mod panels;
+mod parameters;
 mod picker;
 mod suggestions;
 
 pub use boundary::{Message, PickerMessage, OPEN_DIALOG_TIP};
 pub use document::{and_list, delete_part_question, instance_name, source_name};
+pub use parameters::parameter_units;
 pub use picker::placeable;
 
 use std::collections::BTreeMap;
@@ -75,6 +78,8 @@ pub struct AssemblyWorkspace {
     typed_number: Option<dialogs::Number>,
     /// The Offset text when typing into the offset arrow's value box started, while it is typed into.
     offset_box: Option<String>,
+    /// Text typed into the open dialog's parameter fields, by parameter id.
+    typed_overrides: BTreeMap<Uuid, String>,
     /// The field the newest draft undo step groups typing in, extended while it continues.
     batch: Option<dialogs::Batch>,
     /// The joint's angle and offset from before the batch typing a limit began.
@@ -97,6 +102,7 @@ pub struct AssemblyWorkspace {
     history_fit: Option<Vec<(Uuid, nalgebra::Isometry3<f64>)>>,
     /// The joints playing through their motion.
     animation: Option<animation::Animation>,
+    params: parameters::ParamsUi,
 }
 
 impl AssemblyWorkspace {
@@ -119,6 +125,7 @@ impl AssemblyWorkspace {
             offset_box: None,
             number_target: None,
             focused_number: None,
+            typed_overrides: BTreeMap::new(),
             batch: None,
             limit_start: None,
             hovered_joint: None,
@@ -130,6 +137,7 @@ impl AssemblyWorkspace {
             history_fit: None,
             handle_draft: None,
             animation: None,
+            params: parameters::ParamsUi::default(),
         }
     }
 }
@@ -144,6 +152,10 @@ pub struct Shared {
     pub joints_collapsed: bool,
     /// Sections panel collapsed to its heading.
     pub sections_collapsed: bool,
+    /// Parameters panel collapsed to its heading.
+    pub params_collapsed: bool,
+    /// Parameters panel opened or worked in, so it stays open while the panels don't fit.
+    pub params_opened: bool,
     /// The Joint dialog's first-use explanation was dismissed on this machine.
     pub joint_intro_dismissed: bool,
     /// Drafts whose preview crashed the app or still waits for its first drawn build, shared with the Part workspace.

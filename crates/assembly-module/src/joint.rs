@@ -163,6 +163,9 @@ pub struct Joint {
     /// Hold the angle while the joint turns and the offset along the axis while it slides.
     #[serde(default)]
     pub limits: JointLimits,
+    /// Offset and Angle typed as expressions, which the build evaluates over the values.
+    #[serde(default, skip_serializing_if = "crate::number::Expressions::is_empty")]
+    pub expressions: crate::number::Expressions,
 }
 
 impl Eq for Joint {}
@@ -180,6 +183,7 @@ impl Hash for Joint {
         }
         self.flip.hash(state);
         self.limits.hash(state);
+        self.expressions.hash(state);
     }
 }
 
@@ -290,7 +294,14 @@ impl Joint {
             JointChange::SetFlip(flip) => self.flip = flip,
             JointChange::SetLimits(limits) => self.limits = limits,
             JointChange::Rename(name) => self.name = name,
+            JointChange::SetExpression(number, expression) => {
+                crate::number::Numbered::set_expression(self, number, expression);
+            }
         }
+        self.hold_limits();
+    }
+
+    pub(crate) fn hold_limits(&mut self) {
         if self.kind.turns() {
             self.angle_deg = self.limits.angle.clamp(self.angle_deg);
         }
@@ -316,6 +327,22 @@ pub enum JointChange {
     SetFlip(bool),
     SetLimits(JointLimits),
     Rename(String),
+    /// Types a number as an expression, `None` leaving it its stored value.
+    SetExpression(
+        crate::number::Number,
+        Option<modeling_module::expression::Expression>,
+    ),
+}
+
+impl JointChange {
+    /// Whether this change and `earlier` set the same field.
+    #[must_use]
+    pub fn same_field(&self, earlier: &Self) -> bool {
+        match (self, earlier) {
+            (Self::SetExpression(a, _), Self::SetExpression(b, _)) => a == b,
+            _ => std::mem::discriminant(self) == std::mem::discriminant(earlier),
+        }
+    }
 }
 
 impl Eq for JointChange {}
@@ -332,6 +359,7 @@ impl Hash for JointChange {
             Self::SetFlip(flip) => flip.hash(state),
             Self::SetLimits(limits) => limits.hash(state),
             Self::Rename(name) => name.hash(state),
+            Self::SetExpression(number, expression) => (number, expression).hash(state),
         }
     }
 }

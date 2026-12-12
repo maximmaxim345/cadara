@@ -2,6 +2,8 @@
 
 use crate::assembly::AssemblyTransaction;
 use crate::AssemblyModule;
+use modeling_module::expression::{self, Parameter};
+use modeling_module::persistent_data::{ModelingTransaction, PersistentData};
 use modeling_module::ModelingModule;
 use project::{
     ChangeBuilder, DataId, DocumentId, FolderPath, MoveDataError, Path, PathCreationError,
@@ -55,7 +57,38 @@ pub fn move_to_own_document(
     while view.path_taken(&path) {
         path = path.increment_name_suffix();
     }
+    for parameter in read_parameters(data.persistent, host.persistent.parameters()) {
+        data.apply_persistent(ModelingTransaction::SetParameter(parameter), cb);
+    }
     let document = data.move_to_new_document(cb, path)?;
     host.apply_persistent(AssemblyTransaction::RemoveInlinePart(part), cb);
     Ok(document)
+}
+
+/// The parameters of `outer` that `part` reads where none of its own has the name, with those they read in turn.
+fn read_parameters(part: &PersistentData, outer: &[Parameter]) -> Vec<Parameter> {
+    let own = |name: &String| part.parameters().iter().any(|p| &p.name == name);
+    let mut wanted: Vec<String> = part
+        .parameters()
+        .iter()
+        .map(|p| &p.expression)
+        .chain(
+            part.steps()
+                .iter()
+                .flat_map(|s| s.expressions.iter().map(|(_, e)| e)),
+        )
+        .flat_map(|e| expression::names(&e.text))
+        .collect();
+    let mut copied: Vec<Parameter> = Vec::new();
+    while let Some(name) = wanted.pop() {
+        if own(&name) || copied.iter().any(|p| p.name == name) {
+            continue;
+        }
+        if let Some(parameter) = outer.iter().find(|p| p.name == name) {
+            wanted.extend(expression::names(&parameter.expression.text));
+            copied.push(parameter.clone());
+        }
+    }
+    copied.sort_by_key(|p| outer.iter().position(|o| o.name == p.name));
+    copied
 }

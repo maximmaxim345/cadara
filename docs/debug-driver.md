@@ -521,7 +521,10 @@ both only while that instance is free (its menu names what holds it).
 `msg confirmdelete`), `msg partmenu:<n>` opens its menu and
 `msg partrename:<n>`, `msg renametext:<text>`, `msg renamecommit` rename it.
 `msg partowndoc:<n>` moves the inline part of the n-th instance to its own
-document.
+document. `msg partparams:<n>` opens the Parameters dialog of the n-th
+instance, and `msg override:<name>=<text>` types into the field of the
+part parameter `name` in the open Insert, Move or Parameters dialog (`_`
+types a space, empty text resets it).
 
 `msg newpart` makes a new inline part placed beside the others and opens it in
 its tab. Inline parts count from the top of the assembly's own parts:
@@ -564,7 +567,8 @@ janimate` toggles the Joint dialog's Animate, `msg stopanimation` stops
 any other action stop it too.
 
 `dump` logs each instance with its grounding, freedom (`held`, `free`,
-`turns`, `slides`, `turns+slides`), placement, world bounds and errors, each
+`turns`, `slides`, `turns+slides`), placement, world bounds, stored
+overrides and the Parts row note they give, and errors, each
 joint with its kind, axis, offset, angle, limits, both snaps (kind, instance, world
 origin, X and Z), the instance it moved and its error, the hovered snap
 candidate with its pick's kind, the kind of what lights up, its distance from
@@ -632,3 +636,11 @@ the panel like a press on its folded title row. Number fields take
 expressions: `msg value:depth*2`, `msg dimval:width`, then `key Tab` takes
 the first completion shown under the field. `msg units:<mm|cm|m|in|deg|rad>`
 sets the document units.
+
+The same messages work in an Assembly tab on its own table, `msg showuses`
+selecting the rows of the instances and joints that read the parameter and
+`msg delparam` naming the steps of inline parts too. There the placement and
+joint numbers take expressions: `msg value:x=gap*2` or `msg value:offset=gap`,
+and `key Tab` takes the first completion. `dump` logs each parameter, each
+instance's and joint's expressions and each number that does not evaluate
+(`input error`).

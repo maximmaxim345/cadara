@@ -3,12 +3,15 @@
 use crate::assembly::{Assembly, Instance, InstanceTarget};
 use crate::joint::{Joint, JointKind, Snap};
 use crate::joint_solver::{self, JointConstraint};
+use crate::number::{Expressions, Numbered};
 use crate::session::{splice, AssemblySession, ShownSession};
 use modeling_module::body::BodyId;
+use modeling_module::expression::ParameterOverrides;
 use modeling_module::occurrence::{isometry, joined_names, Occurrence};
 use modeling_module::persistent_data::{BuiltModel, Derived};
 use modeling_module::placement::Placement;
 use modeling_module::snap::SnapError;
+use modeling_module::step_error::InputError;
 use modeling_module::topo::registry::NameRegistry;
 use modeling_module::transfer::{ModelIndex, Reader, Writer};
 use nalgebra::{Isometry3, Translation3, UnitQuaternion, Vector3};
@@ -21,11 +24,15 @@ use uuid::Uuid;
 
 /// Builds the sources of an assembly's instances.
 pub trait Sources {
-    /// The model of `data` built to its end, ignoring its session.
+    /// The model of `data` built to its end with `overrides`, ignoring its session.
     ///
     /// # Errors
     /// Returns [`SourceError`] when `data` can't be placed in the assembly being built.
-    fn built(&self, data: DataId) -> Result<Arc<BuiltModel>, SourceError>;
+    fn built(
+        &self,
+        data: DataId,
+        overrides: &ParameterOverrides,
+    ) -> Result<Arc<BuiltModel>, SourceError>;
 }
 
 /// Why an instance places nothing.
@@ -65,9 +72,13 @@ pub struct BuiltAssembly {
     /// The placed instances as one compound, `occurrences` holding each instance.
     pub model: Arc<BuiltModel>,
     pub instance_errors: Vec<(Uuid, SourceError)>,
+    /// Instances whose part fails at a step only with their overrides, each with that step.
+    pub override_failures: Vec<(Uuid, Uuid)>,
     pub joint_errors: Vec<(Uuid, JointError)>,
     /// Joints with a snap found by its position instead of its name, which may be the wrong one, each with that snap's index.
     pub joint_warnings: Vec<(Uuid, usize)>,
+    /// Instances and joints with an expression that does not evaluate, which keep their stored value.
+    pub input_errors: Vec<(Uuid, InputError)>,
     /// Per applied joint, the instance whose group it moved, `None` when it closed a loop.
     pub joint_moves: Vec<(Uuid, Option<Uuid>)>,
     /// Joints whose cylinder end seats a boss in a hole, see [`Joint::seats_inside`].
@@ -94,8 +105,10 @@ pub(crate) struct AppliedJoint {
 pub struct WrittenAssembly {
     model: ModelIndex,
     instance_errors: Vec<(Uuid, SourceError)>,
+    override_failures: Vec<(Uuid, Uuid)>,
     joint_errors: Vec<(Uuid, JointError)>,
     joint_warnings: Vec<(Uuid, usize)>,
+    input_errors: Vec<(Uuid, InputError)>,
     joint_moves: Vec<(Uuid, Option<Uuid>)>,
     seated: Vec<Uuid>,
     joined: Vec<(Uuid, Uuid)>,
@@ -109,8 +122,10 @@ impl BuiltAssembly {
         WrittenAssembly {
             model: writer.model(&self.model),
             instance_errors: self.instance_errors.clone(),
+            override_failures: self.override_failures.clone(),
             joint_errors: self.joint_errors.clone(),
             joint_warnings: self.joint_warnings.clone(),
+            input_errors: self.input_errors.clone(),
             joint_moves: self.joint_moves.clone(),
             seated: self.seated.clone(),
             joined: self.joined.iter().map(|(a, b)| (*a, *b)).collect(),
@@ -126,8 +141,10 @@ impl WrittenAssembly {
         Some(BuiltAssembly {
             model: Arc::clone(reader.model(self.model)?),
             instance_errors: self.instance_errors,
+            override_failures: self.override_failures,
             joint_errors: self.joint_errors,
             joint_warnings: self.joint_warnings,
+            input_errors: self.input_errors,
             joint_moves: self.joint_moves,
             seated: self.seated,
             joined: self.joined.into_iter().collect(),
@@ -161,14 +178,23 @@ impl Assembly {
             dragged.splice_into(&mut instances, &mut joints);
         }
         for played in session.iter().flat_map(|s| s.animated) {
-            splice(&mut joints, played, |j| j.id);
+            // An animation shows the values it plays, not those its expressions give.
+            let played = Joint {
+                expressions: Expressions::default(),
+                ..played.clone()
+            };
+            splice(&mut joints, &played, |j| j.id);
         }
         let mut state = BuildState::default();
         for instance in &instances {
-            state.place(instance, sources);
+            let (resolved, error) = instance.resolved(self.parameters());
+            state.input_errors.extend(error.map(|e| (instance.id, e)));
+            state.place(&resolved, sources);
         }
         for joint in &joints {
-            state.join(joint);
+            let (resolved, error) = joint.resolved(self.parameters());
+            state.input_errors.extend(error.map(|e| (joint.id, e)));
+            state.join(&resolved);
         }
         state.into_built(session.map(|s| s.hidden))
     }
@@ -249,6 +275,25 @@ fn select(target: &InstanceTarget, built: Arc<BuiltModel>) -> Result<Arc<BuiltMo
     Ok(model)
 }
 
+/// The first step that fails in `built`, `instance`'s part with its overrides, and not with the part's own values.
+fn override_failure(
+    instance: &Instance,
+    built: &BuiltModel,
+    sources: &dyn Sources,
+) -> Option<Uuid> {
+    if instance.overrides.is_empty() || built.errors.is_empty() {
+        return None;
+    }
+    let own = sources
+        .built(instance.source, &ParameterOverrides::new())
+        .ok()?;
+    built
+        .errors
+        .iter()
+        .find(|e| own.errors.iter().all(|o| o.step != e.step))
+        .map(|e| e.step)
+}
+
 #[derive(Default)]
 struct BuildState {
     /// Placed instances in list order.
@@ -260,15 +305,23 @@ struct BuildState {
     joint_moves: Vec<(Uuid, Option<Uuid>)>,
     seated: Vec<Uuid>,
     instance_errors: Vec<(Uuid, SourceError)>,
+    override_failures: Vec<(Uuid, Uuid)>,
     joint_errors: Vec<(Uuid, JointError)>,
     joint_warnings: Vec<(Uuid, usize)>,
+    input_errors: Vec<(Uuid, InputError)>,
 }
 
 impl BuildState {
     fn place(&mut self, instance: &Instance, sources: &dyn Sources) {
-        let source = sources
-            .built(instance.source)
-            .and_then(|built| select(&instance.target, built));
+        let built = sources.built(instance.source, &instance.overrides);
+        if let Some(step) = built
+            .as_ref()
+            .ok()
+            .and_then(|built| override_failure(instance, built, sources))
+        {
+            self.override_failures.push((instance.id, step));
+        }
+        let source = built.and_then(|built| select(&instance.target, built));
         match source {
             Ok(source) if source.shape.faces().next().is_none() => {
                 self.instance_errors.push((instance.id, SourceError::Empty));
@@ -517,8 +570,10 @@ impl BuildState {
                 derived: Derived::default(),
             }),
             instance_errors: self.instance_errors,
+            override_failures: self.override_failures,
             joint_errors: self.joint_errors,
             joint_warnings: self.joint_warnings,
+            input_errors: self.input_errors,
             joint_moves: self.joint_moves,
             seated: self.seated,
             joined: self.joined,

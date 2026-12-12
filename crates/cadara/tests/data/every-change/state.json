@@ -4423,7 +4423,40 @@
       "data": [
         {
           "assembly": {
-            "instances": [],
+            "instances": [
+              {
+                "expressions": [
+                  [
+                    "Angle",
+                    {
+                      "text": "35b73fbbc7db0dade78e6f0016181af03cac61354a6d2cb0db91970f56845dff",
+                      "units": {
+                        "angle": "Degree",
+                        "length": "Inch"
+                      }
+                    }
+                  ]
+                ],
+                "grounded": true,
+                "id": "87b05e9d-2908-1da1-f5ed-9999d95d45da",
+                "name": "8651b3c0c07ed40093549c85c6c25185bc02d713b3efce5cde2e205d2a8b734f",
+                "number": 2,
+                "placement": {
+                  "rotation_deg": [
+                    2.75,
+                    10.0,
+                    5.75
+                  ],
+                  "translation": [
+                    8.5,
+                    4.0,
+                    6.0
+                  ]
+                },
+                "source": "da7a0000-0000-4000-8000-000000000001",
+                "target": "Whole"
+              }
+            ],
             "joints": [
               {
                 "angle_deg": 9.5,
@@ -5325,6 +5358,131 @@
                     "selector": "All"
                   }
                 }
+              },
+              {
+                "angle_deg": 7.75,
+                "axis": "Y",
+                "expressions": [
+                  [
+                    {
+                      "Rotation": 3
+                    },
+                    {
+                      "text": "992d4cfcb2a151980f073d2ea9047101893520eb026289c0938635fee3d56e21",
+                      "units": {
+                        "angle": "Degree",
+                        "length": "Millimeter"
+                      }
+                    }
+                  ]
+                ],
+                "first": {
+                  "at": {
+                    "CylinderAxis": {
+                      "adjacency": [
+                        {
+                          "kind": "Vertex",
+                          "parents": [],
+                          "step": "f2590fed-da79-b7e2-2994-af725146fc0d",
+                          "tag": {
+                            "Imported": {
+                              "body": 3,
+                              "index": 1
+                            }
+                          }
+                        }
+                      ],
+                      "fingerprint": {
+                        "centroid": [
+                          6.25,
+                          6.5,
+                          4.25
+                        ],
+                        "geometry": "OtherCurve",
+                        "size": 5.5
+                      },
+                      "name": {
+                        "kind": "Edge",
+                        "parents": [
+                          {
+                            "kind": "Face",
+                            "parents": [],
+                            "step": "4e966358-0625-82b4-b14f-8764467de4b1",
+                            "tag": {
+                              "ExtrudeSpineEdge": {
+                                "incident": [
+                                  {
+                                    "entity": "ff85a826-347f-c89c-92fd-5199beec900d",
+                                    "start": {
+                                      "Cut": {
+                                        "by": "6a4bd025-6d8b-0cf9-d6b1-ab772d4c04a0",
+                                        "nth": 1
+                                      }
+                                    }
+                                  },
+                                  {
+                                    "entity": "bc825576-88da-1d80-4d0a-fc9c838ac9bb",
+                                    "start": "Own"
+                                  }
+                                ]
+                              }
+                            }
+                          }
+                        ],
+                        "step": "e5677a3a-4a3a-2b1a-ec03-999446dfd9cc",
+                        "tag": {
+                          "ExtrudeCapEdge": {
+                            "boundary": {
+                              "entity": "224957e9-bc6c-0f0e-19ec-e3495cd6d490",
+                              "start": {
+                                "Cut": {
+                                  "by": "34b5c568-34ba-47c3-69f1-f70dc5a2a38c",
+                                  "nth": 2
+                                }
+                              }
+                            },
+                            "side": "Start"
+                          }
+                        }
+                      },
+                      "selector": "Single"
+                    }
+                  },
+                  "instance": "9804be5c-de37-b80d-7872-8119f51e743d",
+                  "on": null
+                },
+                "flip": false,
+                "id": "7542b2d7-ed87-6f62-dcad-e32e3c13f93c",
+                "kind": "Revolute",
+                "limits": {
+                  "angle": {
+                    "max": null,
+                    "min": 8.0
+                  },
+                  "offset": {
+                    "max": 7.25,
+                    "min": 4.25
+                  }
+                },
+                "name": "ed1c7b158ee44551042c8dcefd8235d6747ad1f4c81c65b6152414f806ed1848",
+                "offset": [
+                  5.0,
+                  1.75,
+                  1.5
+                ],
+                "second": null
+              }
+            ],
+            "parameters": [
+              {
+                "expression": {
+                  "text": "6d8a8dde2ab597df37373b3d4077690685ee91b6452e3ba49a56de4a098b9862",
+                  "units": {
+                    "angle": "Degree",
+                    "length": "Centimeter"
+                  }
+                },
+                "name": "c65bb7223566779496f9e59b00ef1ba83b94b4930928ce429a4adb032c16325f"
               }
             ],
             "parts": []

@@ -2,6 +2,8 @@
 
 use crate::assembly::{AssemblyTransaction, InlinePart, Instance, InstanceTarget};
 use crate::AssemblyModule;
+use modeling_module::expression::ParameterOverrides;
+use modeling_module::parameters::Parameters;
 use modeling_module::placement::Placement;
 use modeling_module::ModelingModule;
 use project::{ChangeBuilder, DataId, ProjectView};
@@ -64,6 +66,8 @@ pub fn new_inline_part(
             number: 1,
             placement,
             grounded: host.persistent.instances().is_empty(),
+            expressions: crate::number::Expressions::default(),
+            overrides: ParameterOverrides::new(),
         }),
     ] {
         host.apply_persistent(tx, cb);
@@ -100,4 +104,16 @@ pub fn delete_inline_part(
     host.apply_persistent(AssemblyTransaction::RemoveInlinePart(part), cb);
     data.delete(cb);
     Ok(())
+}
+
+/// The assembly holding `part` as one of its own parts, and that assembly's parameters.
+#[must_use]
+pub fn host_parameters(view: &ProjectView, part: DataId) -> Option<(DataId, Parameters)> {
+    let primary = view.open_document(view.owner_of(part)?)?.primary();
+    let host = view.open_data_by_id::<AssemblyModule>(primary)?;
+    host.persistent
+        .parts()
+        .iter()
+        .any(|p| p.data == part)
+        .then(|| (primary, host.persistent.parameters().clone()))
 }

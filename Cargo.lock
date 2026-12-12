@@ -2654,6 +2654,7 @@ name = "model-cache"
 version = "0.1.0"
 dependencies = [
  "assembly-module",
+ "blake3",
  "modeling-module",
  "module",
  "occara",
@@ -2669,6 +2670,7 @@ dependencies = [
 name = "modeling-module"
 version = "0.1.0"
 dependencies = [
+ "blake3",
  "module",
  "nalgebra",
  "occara",

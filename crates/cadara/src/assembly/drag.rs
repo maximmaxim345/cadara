@@ -1,9 +1,9 @@
 //! Dragging parts in the view along the motion their joints leave them.
 
-use crate::assembly::dialogs::{axis_index, edit_joint, Number, UNITS};
+use crate::assembly::dialogs::{axis_index, edit_joint_unbinding, edit_placement, Number, UNITS};
 use crate::assembly::overlay::OFFSET_FROM_PX;
 use crate::assembly::{AssemblyWorkspace, Cx, ViewCx};
-use assembly_module::assembly::{AssemblyTransaction, InstanceChange};
+use assembly_module::assembly::AssemblyTransaction;
 use assembly_module::freedom::Freedom;
 use assembly_module::joint::{Joint, JointChange, Limits};
 use assembly_module::session::{DraftItem, SessionChange};
@@ -77,7 +77,7 @@ fn offset_dragged(joint: &Joint, offset: f64) -> Vec<AssemblyTransaction> {
     if shifted == joint.offset {
         return Vec::new();
     }
-    vec![edit_joint(joint, JointChange::SetOffset(shifted))]
+    edit_joint_unbinding(joint, vec![JointChange::SetOffset(shifted)])
 }
 
 impl AssemblyWorkspace {
@@ -311,20 +311,14 @@ impl AssemblyWorkspace {
                 for (at, by) in placement.translation.iter_mut().zip(drag.shift) {
                     *at += by;
                 }
-                vec![AssemblyTransaction::EditInstance {
-                    id: root,
-                    change: InstanceChange::SetPlacement(placement),
-                }]
+                edit_placement(instance, placement)
             }
             PartMotion::Joint { joint, .. } => {
                 if let Some(drafted) = Self::draft_joint(cx).filter(|j| j.id == joint) {
                     return offset_dragged(drafted, drag.offset);
                 }
                 assembly.joint(joint).map_or_else(Vec::new, |j| {
-                    j.dragged(drag.angle_deg, drag.offset)
-                        .into_iter()
-                        .map(|change| edit_joint(j, change))
-                        .collect()
+                    edit_joint_unbinding(j, j.dragged(drag.angle_deg, drag.offset))
                 })
             }
         }
