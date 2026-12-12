@@ -11,6 +11,7 @@ use modeling_module::expression::Expression;
 use modeling_module::operation::sketch::{
     Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity,
 };
+use modeling_module::operation::sketch_commit::constraint_value;
 use modeling_module::operation::sketch_solve::{
     defining_driven, driving_changes, implied, solve_typed,
 };
@@ -114,16 +115,6 @@ pub fn inside_view<'a>(
 
 const fn ruler_input_id() -> iced::widget::Id {
     iced::widget::Id::new("ruler-input")
-}
-
-pub const fn constraint_value(constraint: &SketchConstraint) -> Option<f64> {
-    match constraint {
-        SketchConstraint::Distance { value, .. }
-        | SketchConstraint::PointLineDistance { value, .. }
-        | SketchConstraint::Radius { value, .. } => Some(*value),
-        SketchConstraint::Angle { radians, .. } => Some(*radians),
-        _ => None,
-    }
 }
 
 const fn measure_name(measure: Measure) -> &'static str {

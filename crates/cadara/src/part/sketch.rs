@@ -4,13 +4,11 @@ use crate::part::{Cx, Message, PartWorkspace, ViewCx};
 use workspace::Read;
 
 use crate::part::constraint_tool::ConstraintMessage;
-use crate::part::dimension::constraint_value;
 use crate::part::sketch_plane;
 
-use modeling_module::operation::sketch::{
-    axis_line, Sketch, SketchChange, SketchConstraint, SketchEntity,
-};
+use modeling_module::operation::sketch::{axis_line, Sketch, SketchChange, SketchEntity};
 use modeling_module::operation::sketch_collapse::Collapse;
+use modeling_module::operation::sketch_commit::{constraint_value, followed_changes};
 use modeling_module::operation::sketch_solve::{converged_moves, polygon_moves, typed_moves};
 use modeling_module::operation::Operation;
 use modeling_module::operation::{ModelingChange, ModelingOperation};
@@ -724,59 +722,4 @@ fn glyph_delete(sketch: &Sketch, id: Uuid) -> SketchChange {
     } else {
         SketchChange::DeleteConstraint { id }
     }
-}
-
-/// Changes taking the stored patterns, points, circles and dimension values of `stored` to where `walked` has them.
-fn followed_changes(stored: &Sketch, walked: &Sketch) -> Vec<SketchChange> {
-    // Copies are placed from their sources, so they need no changes of their own.
-    let copies: std::collections::HashSet<Uuid> = walked
-        .pattern_copies()
-        .into_iter()
-        .map(|(id, _)| id)
-        .collect();
-    let positions: std::collections::HashMap<Uuid, modeling_module::operation::sketch::Point2D> =
-        walked.points.iter().map(|(id, p)| (*id, p.pos)).collect();
-    let moves = stored.points.iter().filter_map(|(id, p)| {
-        let w = positions.get(id).filter(|_| !copies.contains(id))?;
-        ((p.pos.x - w.x).hypot(p.pos.y - w.y) > 1e-12)
-            .then_some(SketchChange::MovePoint { id: *id, pos: *w })
-    });
-    let radii = stored.entities.iter().filter_map(|(id, e)| {
-        let (
-            SketchEntity::Circle { radius: r, .. },
-            Some((_, SketchEntity::Circle { radius, .. })),
-        ) = (
-            e,
-            walked
-                .entities
-                .iter()
-                .find(|(i, _)| i == id && !copies.contains(id)),
-        )
-        else {
-            return None;
-        };
-        ((r - radius).abs() > 1e-12).then_some(SketchChange::SetCircleRadius {
-            id: *id,
-            radius: *radius,
-        })
-    });
-    let values = stored.constraints.iter().filter_map(|(id, c)| {
-        let (_, w) = walked.constraints.iter().find(|(i, _)| i == id)?;
-        let value = match w {
-            SketchConstraint::Distance { value, .. }
-            | SketchConstraint::PointLineDistance { value, .. }
-            | SketchConstraint::Radius { value, .. } => *value,
-            SketchConstraint::Angle { radians, .. } => *radians,
-            _ => return None,
-        };
-        (c != w).then_some(SketchChange::SetConstraintValue { id: *id, value })
-    });
-    let patterns = stored.patterns.iter().filter_map(|(id, p)| {
-        let (_, w) = walked.patterns.iter().find(|(i, _)| i == id)?;
-        (p != w).then(|| SketchChange::SetPattern {
-            id: *id,
-            pattern: w.clone(),
-        })
-    });
-    patterns.chain(moves).chain(radii).chain(values).collect()
 }

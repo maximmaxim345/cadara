@@ -8,11 +8,11 @@ use workspace::Read;
 use iced::time::{Duration, Instant};
 use modeling_module::operation::sketch::{Point2D, Sketch, SketchChange, SketchConstraint};
 use modeling_module::operation::sketch_collapse::Collapse;
-use modeling_module::operation::sketch_scale::{first_dimension_scale, part_fixes_size, scaled};
+use modeling_module::operation::sketch_commit::{keep_changes, on_mirror_line, typed_scale};
+use modeling_module::operation::sketch_scale::{part_fixes_size, scaled};
 use modeling_module::operation::sketch_solve::{
     classify_addition, classify_typed, implying_automatic, taking_freedom, Addition,
 };
-use modeling_module::operation::Operation;
 use modeling_module::session_data::{ConstraintKind, SessionChange, SketchTool};
 use modeling_workspace::viewport::constrain::{self, Fit};
 use modeling_workspace::viewport::dimension_layout;
@@ -321,7 +321,7 @@ impl PartWorkspace {
         if self.refuse_own_mirror(&sketch, &constraints) {
             return Added::Nothing;
         }
-        let kept = constrain::keep_changes(&sketch, &constraints);
+        let kept = keep_changes(&sketch, &constraints);
         let added: Vec<SketchChange> = constraints
             .into_iter()
             .filter(|c| !sketch.has_equivalent(c))
@@ -420,10 +420,7 @@ impl PartWorkspace {
 
     /// Refuses a Symmetric whose mirror line runs through one of its points, naming it.
     fn refuse_own_mirror(&mut self, sketch: &Sketch, constraints: &[SketchConstraint]) -> bool {
-        let Some(point) = constraints
-            .iter()
-            .find_map(|c| constrain::on_mirror_line(sketch, c))
-        else {
+        let Some(point) = constraints.iter().find_map(|c| on_mirror_line(sketch, c)) else {
             return false;
         };
         let name = element_name(sketch, SketchPick::Point(point));
@@ -763,21 +760,4 @@ impl PartWorkspace {
         }
         (!tips.is_empty()).then(|| iced::widget::Stack::with_children(tips).into())
     }
-}
-
-/// How a typed first length, the only change in `changes`, scales `sketch`: the factor, the changes and the scaled sketch.
-fn typed_scale(
-    sketch: &Sketch,
-    changes: &[SketchChange],
-    typed: bool,
-) -> Option<(f64, Vec<SketchChange>, Sketch)> {
-    let ([SketchChange::AddConstraint { constraint, .. }], true) = (changes, typed) else {
-        return None;
-    };
-    let (factor, scaling) = first_dimension_scale(sketch, constraint)?;
-    let mut scaled = sketch.clone();
-    for change in &scaling {
-        scaled.apply_change(change.clone());
-    }
-    Some((factor, scaling, scaled))
 }

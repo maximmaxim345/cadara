@@ -410,30 +410,6 @@ fn symmetric_lines(sketch: &Sketch, lines: &[Uuid]) -> Option<Vec<SketchConstrai
     ])
 }
 
-/// The picked point of a Symmetric that its mirror line runs through, which could only mirror onto itself.
-#[must_use]
-pub fn on_mirror_line(sketch: &Sketch, constraint: &SketchConstraint) -> Option<Uuid> {
-    let SketchConstraint::Symmetric { a, b, axis } = *constraint else {
-        return None;
-    };
-    let (start, end) = line_ends(sketch, axis)?;
-    let coincident = |p: Uuid, q: Uuid| {
-        p == q
-            || sketch.constraints.iter().any(|(_, c)| {
-                matches!(*c, SketchConstraint::Coincident { a, b } if (a, b) == (p, q) || (b, a) == (p, q))
-            })
-    };
-    [a, b].into_iter().find(|p| {
-        coincident(*p, start)
-            || coincident(*p, end)
-            || sketch.constraints.iter().any(|(_, c)| match *c {
-                SketchConstraint::PointOnEntity { point, entity } => point == *p && entity == axis,
-                SketchConstraint::Midpoint { point, line } => point == *p && line == axis,
-                _ => false,
-            })
-    })
-}
-
 /// The dimension the picks measure, holding the current measured value.
 fn dimension(sketch: &Sketch, roles: &Roles) -> Option<SketchConstraint> {
     match roles.counts() {
@@ -781,15 +757,4 @@ pub fn click(
             Click::Complete(constraints)
         }
     }
-}
-
-/// Turns the automatic constraints equivalent to `constraints` into user ones, which drags never break.
-#[must_use]
-pub fn keep_changes(sketch: &Sketch, constraints: &[SketchConstraint]) -> Vec<SketchChange> {
-    constraints
-        .iter()
-        .filter_map(|c| sketch.equivalent(c))
-        .filter(|id| sketch.is_automatic(*id))
-        .map(|id| SketchChange::SetAutomatic { id, snapped: None })
-        .collect()
 }

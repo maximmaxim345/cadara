@@ -17,6 +17,7 @@ pub mod shell;
 pub mod sketch;
 mod sketch_chain;
 pub mod sketch_collapse;
+pub mod sketch_commit;
 pub mod sketch_edit;
 pub mod sketch_fillet;
 pub mod sketch_freedom;

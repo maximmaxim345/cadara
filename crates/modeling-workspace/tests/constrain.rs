@@ -1,12 +1,11 @@
 use modeling_module::operation::sketch::{
     Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity, SketchPoint, ORIGIN, Y_AXIS,
 };
+use modeling_module::operation::sketch_commit::on_mirror_line;
 use modeling_module::operation::sketch_solve::{apply_solution, solve_sketch};
 use modeling_module::operation::Operation;
 use modeling_module::session_data::ConstraintKind;
-use modeling_workspace::viewport::constrain::{
-    click, evaluate, on_mirror_line, placing_pick, Click, Fit,
-};
+use modeling_workspace::viewport::constrain::{click, evaluate, placing_pick, Click, Fit};
 use modeling_workspace::viewport::sketch_mode::SketchPick;
 use uuid::Uuid;
 
@@ -487,7 +486,7 @@ fn coincident_on_two_circles_makes_them_concentric() {
 
 #[test]
 fn applying_an_automatic_constraint_again_keeps_it() {
-    use modeling_workspace::viewport::constrain::keep_changes;
+    use modeling_module::operation::sketch_commit::keep_changes;
     let mut sketch = sketch();
     let horizontal = SketchConstraint::Horizontal {
         line: Uuid::from_u128(11),
