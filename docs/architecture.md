@@ -563,8 +563,23 @@ the first and takes its entry. A build inside another waits only for a
 thread that does not wait for it in turn, which a loop of placements would
 cause. Each waiting build is recorded with the build it waits for
 (`waiting`), which that check follows only while the build waited for
-still runs, and a stopped build names and lets go of the builds it waits
-for (`Building::awaited`). `src/background.rs` runs builds through a `Background` (native
+still runs. Natively an assembly's build first starts the builds of the
+sources no entry holds on scoped threads, at most one per core across the
+cache (`with_sources_started`), so placing them waits for builds running
+at once instead of making them in turn. The build that started them waits
+for those threads before it ends, so none of them may wait for it: this
+holds because `insertable` refuses every placement that loops. Their
+claims record the build that started them (`Building::started_by`), so
+letting go of a build lets go of the threads started for it, but one
+another build waits for keeps building for that one (`Building::let_go`).
+The step a background build's notice names, and Stop leaves out, is the
+one walked longest by the builds a stop would end, else by the builds it
+waits for (`Building::running_for`), and Stop also lets go of the build
+walking that step. The threads of a stopped build, kept in `stopped` until
+their claims drop, build no further source and start no threads, while a
+build whose caller takes its result, a thumbnail's, builds on and keeps
+nothing.
+`src/background.rs` runs builds through a `Background` (native
 threads), `src/remote.rs` through a `Remote` (the web worker). Both let the
 last model stand in and support Stop (`Halt::Stopped`, `Halt::Crashed`).
 Natively a panicking build is caught (`catch_unwind` in `background.rs`)
