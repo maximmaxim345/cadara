@@ -158,6 +158,23 @@ pub fn all_tools_button<'a, Message: Clone + 'a>(
     .into()
 }
 
+/// The toolbar button opening the tool search, with `tip` as its tooltip.
+pub fn search_tools_button<'a, Message: Clone + 'a>(
+    tip: impl iced::widget::text::IntoFragment<'a>,
+    on_press: Message,
+) -> Element<'a, Message> {
+    crate::toolbar::toolbar_group(crate::hit_area(crate::tooltip(
+        crate::button::tool_button(
+            inline_icon(Icon::Search, TOOL_ICON),
+            crate::button::tool_label("Search").into(),
+            crate::button::Look::from_flags(false, false),
+            Some(on_press),
+        ),
+        tip,
+    )))
+    .into()
+}
+
 /// One tile [`tool_gallery`] shows for a tool.
 struct Tile<'t, Message> {
     icon: Icon,
