@@ -2,6 +2,7 @@
 
 use super::sketch::{Point2D, Sketch, SketchConstraint, SketchEntity};
 use std::collections::HashMap;
+use std::f64::consts::TAU;
 use uuid::Uuid;
 
 /// Shortest length or radius a curve keeps, and the least a closed loop spans across.
@@ -48,26 +49,46 @@ impl Sketch {
         curves.chain(regions).chain(self.folded()).collect()
     }
 
-    /// The lines a fillet trims whose new end no longer lies between their other end and the sharp corner.
+    /// The curves a fillet trims whose new end no longer lies between their other end and the sharp corner.
     fn folded(&self) -> impl Iterator<Item = Collapse> + '_ {
         self.fillets.iter().flat_map(move |(fillet, f)| {
             f.corners.iter().flat_map(move |corner| {
                 corner.sides.iter().filter_map(move |side| {
-                    let Some(SketchEntity::Line { start, end }) = self.entity(side.curve) else {
-                        return None;
+                    let position = |id| self.point_position(id);
+                    let t = match self.entity(side.curve)? {
+                        SketchEntity::Line { start, end } => {
+                            let far = if start == side.end { end } else { start };
+                            let (from, to, sharp) =
+                                (position(far)?, position(side.end)?, position(corner.sharp)?);
+                            let span = (sharp.x - from.x, sharp.y - from.y);
+                            let length = span.0.mul_add(span.0, span.1 * span.1);
+                            if length < COLLAPSE_TOLERANCE * COLLAPSE_TOLERANCE {
+                                return None;
+                            }
+                            (to.x - from.x).mul_add(span.0, (to.y - from.y) * span.1) / length
+                        }
+                        SketchEntity::Arc { center, start, end } => {
+                            let c = position(center)?;
+                            let angle =
+                                |id| position(id).map(|p: Point2D| (p.y - c.y).atan2(p.x - c.x));
+                            let far_is_start = end == side.end;
+                            let far = if far_is_start { start } else { end };
+                            let (from, to, sharp) =
+                                (angle(far)?, angle(side.end)?, angle(corner.sharp)?);
+                            // The kept arc runs from its far end toward the sharp, counterclockwise from its start.
+                            let sweep = |a: f64, b: f64| {
+                                if far_is_start { b - a } else { a - b }.rem_euclid(TAU)
+                            };
+                            let span = sweep(from, sharp);
+                            if span < COLLAPSE_TOLERANCE {
+                                return None;
+                            }
+                            sweep(from, to) / span
+                        }
+                        SketchEntity::Circle { .. } | SketchEntity::Projected { .. } => {
+                            return None;
+                        }
                     };
-                    let far = if start == side.end { end } else { start };
-                    let (from, to, sharp) = (
-                        self.point_position(far)?,
-                        self.point_position(side.end)?,
-                        self.point_position(corner.sharp)?,
-                    );
-                    let span = (sharp.x - from.x, sharp.y - from.y);
-                    let length = span.0.mul_add(span.0, span.1 * span.1);
-                    if length < COLLAPSE_TOLERANCE * COLLAPSE_TOLERANCE {
-                        return None;
-                    }
-                    let t = (to.x - from.x).mul_add(span.0, (to.y - from.y) * span.1) / length;
                     (t <= COLLAPSE_TOLERANCE || t >= 1.0 - COLLAPSE_TOLERANCE).then_some(
                         Collapse::Folded {
                             curve: side.curve,

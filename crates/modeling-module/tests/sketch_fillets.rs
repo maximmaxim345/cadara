@@ -755,3 +755,67 @@ fn filleted_sharp_corners_are_not_lone_points() {
     let sketch = filleted(CornerSize::Radius(3.0), &[1, 2, 3, 4]);
     assert!(sketch.lone_points().is_empty());
 }
+
+#[test]
+fn an_arc_folded_past_its_fillet_collapses() {
+    use modeling_module::operation::sketch_collapse::Collapse;
+    let rim = std::f64::consts::FRAC_1_SQRT_2 * 10.0;
+    // A line into the corner and an eighth of a circle around (10, 0) ending at it, then mirrored to start at it.
+    for side in [1.0, -1.0] {
+        let mut before = Sketch::default();
+        for (id, (x, y)) in [
+            (1u128, (-40.0, 0.0)),
+            (2, (0.0, 0.0)),
+            (3, (10.0, 0.0)),
+            (4, (10.0 - rim, side * rim)),
+        ] {
+            before.apply_change(SketchChange::AddPoint {
+                id: Uuid::from_u128(id),
+                point: SketchPoint {
+                    pos: Point2D::new(x, y),
+                    fixed: true,
+                },
+            });
+        }
+        before.apply_change(SketchChange::AddEntity {
+            id: Uuid::from_u128(11),
+            entity: SketchEntity::Line {
+                start: Uuid::from_u128(1),
+                end: Uuid::from_u128(2),
+            },
+        });
+        let (start, end) = if side > 0.0 { (4, 2) } else { (2, 4) };
+        before.apply_change(SketchChange::AddEntity {
+            id: Uuid::from_u128(12),
+            entity: SketchEntity::Arc {
+                center: Uuid::from_u128(3),
+                start: Uuid::from_u128(start),
+                end: Uuid::from_u128(end),
+            },
+        });
+        let corner = before.corner_at(Uuid::from_u128(2)).expect("a corner");
+        let changes =
+            fillet_changes(&before, FILLET, &[corner], CornerSize::Radius(2.0)).expect("fits");
+        apply(&mut before, changes);
+        let radius = before
+            .constraints
+            .iter()
+            .find_map(|(id, c)| matches!(c, SketchConstraint::Radius { .. }).then_some(*id))
+            .expect("the fillet holds its radius");
+        let mut after = before.clone();
+        after.apply_change(SketchChange::SetConstraintValue {
+            id: radius,
+            value: 30.0,
+        });
+        let solved = solve_sketch(&after, None);
+        apply_solution(&mut after, &solved);
+        assert_eq!(
+            after.new_collapse(&before),
+            Some(Collapse::Folded {
+                curve: Uuid::from_u128(12),
+                fillet: FILLET,
+            }),
+            "arc on side {side}"
+        );
+    }
+}
