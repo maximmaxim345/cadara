@@ -257,6 +257,8 @@ pub struct ModelingViewportState {
     pub edit_hit: Option<Uuid>,
     /// While clicks inside a region of the active sketch pick it, the curves they may take, set by the application.
     pub sketch_region_curves: Option<Vec<Uuid>>,
+    /// While the active field takes curves and no points, set by the application.
+    pub sketch_curves_only: bool,
     /// Curves of `sketch_region_curves` bounding the region under the cursor.
     pub sketch_region_hover: Vec<Uuid>,
     /// Boundary of the region a click picked, drained by the application.

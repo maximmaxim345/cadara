@@ -22,8 +22,8 @@ use super::{
     point_drag::PointDrag,
     rich_mesh::RichMesh,
     sketch_mode::{
-        cursor_on_plane, drag_draws, edit_snap, pick_at, snap, tool_click, tool_hover, Cursor,
-        SketchPick, Snap,
+        cursor_on_plane, curve_snap, drag_draws, edit_snap, pick_at, snap, tool_click, tool_hover,
+        Cursor, SketchPick, Snap,
     },
     sketch_picks::VisibleSketch,
     state::{ModelingViewportState, PickMode},
@@ -70,7 +70,7 @@ pub(super) fn start_drag(
     }
     state.press_position = Some(from);
     if in_sketch_mode && active_tool == SketchTool::Select {
-        let hit = sketch_snap_at(state, active_sketch, from, bounds);
+        let hit = sketch_snap_at(state, active_sketch, from, bounds, false);
         let press = plane_cursor(state, active_sketch, from, bounds);
         state.point_drag = None;
         state.curve_drag = None;
@@ -335,7 +335,7 @@ fn sketch_hover(
         return;
     }
     if let (Some((step_id, hit)), Some((_, sketch, frame))) = (
-        sketch_snap_at(state, active_sketch, position, bounds),
+        sketch_snap_at(state, active_sketch, position, bounds, true),
         active_sketch,
     ) {
         state.sketch_cursor = Some(hit.pos());
@@ -525,12 +525,13 @@ fn plane_cursor(
     ))
 }
 
-/// Cursor mapped onto the active sketch plane with snapping.
+/// Cursor mapped onto the active sketch plane with snapping, for a `pick` leaving out the points a Select field doesn't take.
 pub(super) fn sketch_snap_at(
     state: &ModelingViewportState,
     active_sketch: Option<&(Uuid, Sketch, ResolvedFrame)>,
     position: iced::Point,
     bounds: iced::Rectangle,
+    pick: bool,
 ) -> Option<(Uuid, Snap)> {
     let (step_id, sketch, _) = active_sketch?;
     let Cursor {
@@ -539,6 +540,8 @@ pub(super) fn sketch_snap_at(
     } = plane_cursor(state, active_sketch, position, bounds)?.1;
     let hit = if matches!(state.last_tool, SketchTool::Trim | SketchTool::Extend) {
         edit_snap(sketch, cursor, px_per_world)
+    } else if pick && state.sketch_curves_only && state.last_tool == SketchTool::Select {
+        curve_snap(sketch, cursor, px_per_world)
     } else {
         snap(sketch, cursor, px_per_world, state.pointer_touch)
     };
@@ -553,7 +556,7 @@ pub(super) fn sketch_empty_at(
     bounds: iced::Rectangle,
 ) -> bool {
     let (Some((_, hit)), Some((_, cursor)), Some((_, sketch, _))) = (
-        sketch_snap_at(state, active_sketch, position, bounds),
+        sketch_snap_at(state, active_sketch, position, bounds, true),
         plane_cursor(state, active_sketch, position, bounds),
         active_sketch,
     ) else {
@@ -701,7 +704,7 @@ pub(super) fn handle_left_release(
     } else if session.active_sketch.is_some() {
         state.sketch_clicks = state.sketch_clicks.wrapping_add(1);
         if let Some((step_id, hit)) =
-            sketch_snap_at(state, active_sketch, state.cursor_position, bounds)
+            sketch_snap_at(state, active_sketch, state.cursor_position, bounds, true)
         {
             if let Some((_, sketch, _)) = active_sketch {
                 if let SketchTool::Constrain(kind) = session.active_tool {
