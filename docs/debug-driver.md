@@ -186,10 +186,10 @@ sends `msg finish`. `msg gallery` opens the tool gallery as `All tools`
 in the toolbar does or closes it, `msg gallery:more` opens it as the suggestion bar's
 `More` does and `msg gallery:close` closes it. `msg toolsearch` opens the tool search
 like Space or the toolbar's Search button on a document tab, `msg toolsearch:type:TEXT` sets its
-text (`_` types a space), `msg toolsearch:run` runs its highlighted tool like Enter and
+text (`_` types a space), in the gallery's field while the gallery is open, `msg toolsearch:run` runs its highlighted tool like Enter and
 `msg toolsearch:close` closes it. `key Space` (or `key s`), letters, `key ArrowDown`,
 `key Enter` and `key Escape` drive it like a keyboard. `dump` logs its
-text (`debug dump tool search: "fil"`) and each row, `>` before the
+text (`debug dump tool search: "fil"`, followed by `in the gallery` when it is the gallery's field) and each row, `>` before the
 highlighted one and `greyed:` with the reason of a tool that can't run
 (`debug dump tool search row: > Fillet greyed: Make a body first`).
 `msg searchbutton` presses

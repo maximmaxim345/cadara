@@ -1,4 +1,4 @@
-//! The search field Space opens over the view, running a tool of the gallery found by its name.
+//! The search field Space opens over the view, and the gallery's, running a tool of the gallery found by its name.
 
 use crate::layout::{Page, FLOAT_MARGIN};
 use crate::{home, App, Message};
@@ -22,6 +22,8 @@ pub struct ToolSearch {
     text: String,
     /// Highlighted row.
     highlight: usize,
+    /// Lives in the open tool gallery's field, not over the view.
+    in_gallery: bool,
 }
 
 /// Interactions with the tool search.
@@ -74,6 +76,13 @@ impl App {
                 let Some(on) = self.searched_tab().filter(|_| !renaming) else {
                     return iced::Task::none();
                 };
+                if self
+                    .tool_search
+                    .as_ref()
+                    .is_some_and(|search| search.in_gallery)
+                {
+                    return icara::system_keyboard::focus(FIELD_ID);
+                }
                 self.gallery = None;
                 if let Some(tab) = self.tab_mut() {
                     tab.menu = None;
@@ -82,6 +91,7 @@ impl App {
                     on,
                     text: String::new(),
                     highlight: 0,
+                    in_gallery: false,
                 });
                 // The number a digit typed just before starts editing takes the focus only now.
                 return iced::advanced::widget::operate(AnyFocused(false)).then(|typing| {
@@ -123,6 +133,7 @@ impl App {
                     .and_then(|tool| tool.on_press);
                 if let Some(message) = message {
                     self.tool_search = None;
+                    self.gallery = None;
                     return self.handle(message);
                 }
             }
@@ -135,6 +146,18 @@ impl App {
         iced::Task::none()
     }
 
+    /// The empty search of the gallery's field while the gallery is open.
+    pub(crate) fn gallery_tool_search(&self) -> Option<ToolSearch> {
+        self.gallery
+            .and_then(|_| self.searched_tab())
+            .map(|on| ToolSearch {
+                on,
+                text: String::new(),
+                highlight: 0,
+                in_gallery: true,
+            })
+    }
+
     /// The project and data of the document tab on screen, which the search belongs to.
     fn searched_tab(&self) -> Option<(PathBuf, project::DataId)> {
         if self.active_tab != home::ActiveTab::Document {
@@ -143,13 +166,12 @@ impl App {
         self.tab().map(|tab| (tab.path.clone(), tab.data))
     }
 
-    /// Closes the search once its tab is no longer on screen.
+    /// Closes the search once its tab is no longer on screen, or the gallery holding it closed.
     pub(crate) fn drop_stale_tool_search(&mut self) {
-        if self
-            .tool_search
-            .as_ref()
-            .is_some_and(|search| Some(&search.on) != self.searched_tab().as_ref())
-        {
+        if self.tool_search.as_ref().is_some_and(|search| {
+            Some(&search.on) != self.searched_tab().as_ref()
+                || (search.in_gallery && self.gallery.is_none())
+        }) {
             self.tool_search = None;
         }
     }
@@ -194,7 +216,12 @@ impl App {
         let Some(search) = &self.tool_search else {
             return;
         };
-        log::error!("debug dump tool search: {:?}", search.text);
+        let place = if search.in_gallery {
+            " in the gallery"
+        } else {
+            ""
+        };
+        log::error!("debug dump tool search: {:?}{place}", search.text);
         for (row, tool) in self.found_tools(&search.text).into_iter().enumerate() {
             let mark = if row == search.highlight { ">" } else { " " };
             let greyed = if tool.on_press.is_none() {
@@ -250,10 +277,34 @@ impl App {
         ))
     }
 
+    /// The gallery's search field, and the rows it finds while it holds text.
+    pub(crate) fn gallery_search(
+        &self,
+    ) -> (
+        iced::Element<'_, Message>,
+        Option<iced::Element<'_, Message>>,
+    ) {
+        self.tool_search
+            .as_ref()
+            .filter(|search| search.in_gallery)
+            .map_or_else(
+                || (Self::tool_search_field(""), None),
+                |search| {
+                    (
+                        Self::tool_search_field(&search.text),
+                        self.tool_search_rows(search),
+                    )
+                },
+            )
+    }
+
     /// The open tool search at the top of the view, one panel with its rows under the field.
     pub(crate) fn tool_search_layer(&self, page: Page) -> Option<iced::Element<'_, Message>> {
         use iced::widget::{column, container};
-        let search = self.tool_search.as_ref()?;
+        let search = self
+            .tool_search
+            .as_ref()
+            .filter(|search| !search.in_gallery)?;
         let send = |message| Message::ToolSearch(message);
         let field = Self::tool_search_field(&search.text);
         let rows = self.tool_search_rows(search);

@@ -9,6 +9,7 @@ use iced::widget::{container, row};
 
 /// Gap between the toolbar and the Search and `All tools` buttons at its end.
 const TOOLBAR_SPACING: f32 = 10.0;
+pub const SEARCH_BUTTON_ID: &str = "tool-search-button";
 
 /// The `Select` button leading a workspace's first group, pressed while no tool is armed, its
 /// menu holding `Box select`, checked while the next drag draws a box.
@@ -37,10 +38,11 @@ impl App {
         let page = self.page();
         let on_open = |dropdown, at| Message::OpenMenu(ShellMenu::Toolbar(dropdown), at);
         let groups = self.toolbar_groups(false);
-        let search = icara::search_tools_button(
+        let search = container(icara::search_tools_button(
             crate::tool_search::SEARCH_TIP,
             Message::ToolSearch(ToolSearchMessage::Open),
-        );
+        ))
+        .id(SEARCH_BUTTON_ID);
         let band = if page.class == SizeClass::Wide {
             row![
                 container(icara::toolbar_band(&groups, on_open)).width(iced::Length::Fill),

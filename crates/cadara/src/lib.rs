@@ -157,6 +157,8 @@ enum Message {
     Gallery(Option<layout::Gallery>),
     /// A tool of the gallery was chosen.
     GalleryPick(Box<Self>),
+    /// A press beside the open gallery, at this window position.
+    GalleryPressed(iced::Point),
     ToolSearch(tool_search::ToolSearchMessage),
     /// The pointer entered a row of the open menu.
     HoverMenu(Option<usize>),
@@ -337,7 +339,11 @@ impl App {
             Message::Touched => self.set_density(|d| d.touched = true),
             Message::TogglePanels => self.panels_shown = !self.panels_shown,
             Message::CloseDrawer => self.panels_shown = false,
-            Message::Gallery(gallery) => self.gallery = gallery,
+            Message::Gallery(gallery) => {
+                self.gallery = gallery;
+                self.tool_search = self.gallery_tool_search();
+            }
+            Message::GalleryPressed(at) => return Self::gallery_pressed(at),
             Message::GalleryPick(message) => {
                 self.gallery = None;
                 return self.handle(*message);
