@@ -808,7 +808,7 @@ switcher next to the panel button, on the Projects page too (5.6).
   it shows there is more without a label. The order never changes, with
   the selection or the width.
 - `All tools` in the toolbar and the suggestion bar's `More` open the
-  tool gallery: every toolbar group with every tool in toolbar order, starting with the Document group
+  tool gallery: a search field (5.3.1), then every toolbar group with every tool in toolbar order, starting with the Document group
   (Undo, Redo, Export), so a desktop user finds Export where the toolbar
   has it. Every tile has one size.
   `Invalid` tools are greyed with one clipped line of their reason under
@@ -816,22 +816,40 @@ switcher next to the panel button, on the Projects page too (5.6).
   and a pressed one pressed (Select while no tool is armed), a tap on the
   armed one disarms the tool like its toolbar button, and
   `Complete` ones are marked with a dot. On Compact and Phone the gallery
-  is a bottom sheet, on Wide and Medium a panel under `All tools` or above
-  the suggestion bar.
+  is a bottom sheet of one height, also while its field lists tools, on
+  Wide and Medium a panel under `All tools` or above the suggestion bar.
 - Sketch mode follows the same rule with the sketch tools (Line,
   Rectangle, Circle, Arc first, the rest scrolled to) and the
   constraint tools greyed by `constrain::evaluate` as today.
 
 ### 5.3.1 Finding a tool by name
 
-- A plain S on a document tab opens a search field over the view, at
-  the top in the middle of the window under the header, with the focus in
-  the field (like Fusion's S). No workspace binds a plain S, Cmd+S still
-  saves, and an S typed into a text or number field types an s. An S
-  typed right after a digit that starts typing a number (2.4.1) opens no
-  search, also before that number's field has the focus. Keys typed right
-  after S go into the search field, also before it has the focus. The
-  Projects page keeps S for its own search fields.
+- Space on a document tab opens a search field over the view, at the
+  top in the middle of the window under the header, with the focus in
+  the field. A plain S opens it too (like Fusion's S), but tips and
+  hints name only Space. No workspace binds Space or a plain S, Cmd+S
+  still saves, and a space or an S typed into a text or number field
+  types into it. Space or S typed right after a digit that starts typing
+  a number (2.4.1) opens no search, also before that number's field has
+  the focus. Keys typed right after them go into the search field, also
+  before it has the focus. The Projects page keeps both keys for its own
+  search fields.
+- A Search button with a magnifier opens it too: on Medium and Compact
+  right before `All tools`, on Wide at the right end of the toolbar,
+  where `All tools` would be. Its tip says `Find a tool (Space)`. Phone
+  has no header, so its search is the gallery's field.
+- The tool gallery (5.3) has a search field at its top on every size,
+  `Find a tool`, which stays under the title while the tools scroll, so
+  touch reaches the search through `All tools` and `More`, also on
+  Phone. The field takes the focus only on a press or a
+  typed key, so the system keyboard stays down while the gallery opens.
+  While the gallery is open every key goes to its field as to the search
+  over the view, so no key acts on the document behind it, and Space or
+  a press on Search moves into the field. Typing there
+  shows the search's list in place of the tiles, with the same rows,
+  highlight, keys and presses as the search over the view, and an empty
+  field shows the tiles again. Esc and a press outside close the gallery
+  with its field.
 - It searches what the tool gallery lists, in the same order: the
   history group (Undo, Redo and, outside a sketch, Export) and every
   toolbar group of the workspace on screen, so the Part's tools in a
@@ -848,11 +866,12 @@ switcher next to the panel button, on the Projects page too (5.6).
   its name and its group, or, for a tool that can't run, greyed with its
   reason in place of the group.
   Nothing found says `No tool named like this`.
-- The first tool that can run is highlighted, so S, a few letters and
-  Enter run it. Up and Down move the highlight over every row, greyed ones
+- The first tool that can run is highlighted, so Space, a few letters
+  and Enter run it. Up and Down move the highlight over every row, greyed ones
   included.
 - Enter or a click on a row runs that tool exactly like a press on its
-  button, so the selection made before seeds it, and closes the search. A
+  button, so the selection made before seeds it, and closes the search
+  and the gallery holding it. A
   highlighted greyed tool does nothing on Enter, a click on a greyed row
   does nothing, and the search stays open with the focus in its field.
 - Esc closes the search as the first rung of the Esc ladder, and only the
@@ -866,9 +885,7 @@ switcher next to the panel button, on the Projects page too (5.6).
   field's own editing keys (select all, copy, cut, paste, moving by word)
   work in the field, and the rest (Undo, Redo, Cmd+S, closing and
   switching tabs) do nothing. Quitting the app still works.
-- Left out: a way to open it without a keyboard. The gallery has no
-  place for a field without growing a header, so touch keeps `All tools`
-  and `More`. Recent tools on an empty field are left out too.
+- Left out: recent tools on an empty field.
 
 ### 5.4 Document menu and switcher
 
@@ -906,7 +923,7 @@ switcher next to the panel button, on the Projects page too (5.6).
   switcher and Undo (`History::finish`, filled in ink), the switcher's name
   cut short with an ellipsis to make room.
 - Phone has no `All tools` button. `More` in the suggestion bar opens the
-  tool gallery.
+  tool gallery, whose field finds a tool by name (5.3.1).
 - The suggestion bar sits between the floating buttons when it fits there
   (sideways), else right above them across the width.
 - While a bottom sheet is open the floating buttons ride on its top edge,
@@ -1018,11 +1035,12 @@ switcher next to the panel button, on the Projects page too (5.6).
   hides the panels on every size, `msg sheet:full` and `msg sheet:short` set the height of a
   bottom sheet. `dump` also names the pivot of the last orbit and whether
   it lay on the model or in the air.
-- The tool search (5.3.1): `msg toolsearch` opens it like S,
-  `msg toolsearch:type:TEXT` sets its text (`_` types a space),
+- The tool search (5.3.1): `msg toolsearch` opens it like Space,
+  `msg toolsearch:type:TEXT` sets its text (`_` types a space), in the
+  gallery's field while the gallery is open,
   `msg toolsearch:run` runs the highlighted tool like Enter and
-  `msg toolsearch:close` closes it. `key ArrowUp` and `key ArrowDown`
-  move the highlight. `dump` lists its text and rows with the
+  `msg toolsearch:close` closes it. `key Space` presses Space,
+  `key ArrowUp` and `key ArrowDown` move the highlight. `dump` lists its text and rows with the
   highlighted one and the greyed ones marked.
 
 ## Acceptance criteria
@@ -1099,7 +1117,7 @@ Each step in its own command file with a short sleep, as the other specs.
 22. Wide: the panel button in the title box hides the panels and stays at
     the same spot, a second press shows them. With the panels hidden an
     Extrude dialog opens right of the button.
-23. Box with an edge selected: `key s`, then `key f`, `key i`, `key l`:
+23. Box with an edge selected: `key Space`, then `key f`, `key i`, `key l`:
     the search lists Fillet highlighted. `key Enter` opens Fillet with
     the edge picked. In an empty part `fil` shows Fillet greyed with
     "Make a body first", and Enter or a click on it leaves the search
@@ -1114,6 +1132,23 @@ Each step in its own command file with a short sleep, as the other specs.
 25. With the search open, `key z cmd` undoes nothing, `key 1 cmd` and
     `key w cmd` leave the tab on screen, and `msg home` or closing its
     tab closes the search.
+26. `key s` opens the search like Space. `key Space` in the title rename
+    field types a space and opens no search.
+27. Medium and Compact: Search sits right before `All tools`, on Wide at
+    the right end of the toolbar, and a press opens the search. Its tip
+    says `Find a tool (Space)`.
+28. Phone, box with an edge selected: `More`, a press on the gallery's
+    field and `fil` show Fillet highlighted in place of the tiles, a tap
+    on it opens Fillet with the edge picked and closes the gallery. In an
+    empty part Fillet shows greyed with "Make a body first" there too.
+    Emptying the field shows the tiles again, Esc closes the gallery.
+    Scrolling the tiles leaves the field under the title.
+29. Compact, box, `All tools`: `key h` and `key o` show `ho` in the
+    gallery's field and leave the projection as it was. `key Space` or a
+    press on Search puts the focus in the field and keeps the gallery
+    open, and the sheet's top stays where it was while the field lists
+    tools. A press on the sheet below the rows keeps the focus in the
+    field.
 
 ## Branch cut
 
