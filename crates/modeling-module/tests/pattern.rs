@@ -6,8 +6,8 @@ use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity, SketchPlane, SketchPoint,
 };
 use modeling_module::operation::{ModelingChange, ModelingOperation};
-use modeling_module::persistent_data::{ModelingTransaction, PersistentData};
-use modeling_module::session_data::Rollback;
+use modeling_module::persistent_data::{ModelingTransaction, PersistentData, Step};
+use modeling_module::session_data::{Draft, DraftOrigin, Rollback, SessionData};
 use modeling_module::topo::name::{NameTag, RefSelector, TopoRef};
 use modeling_module::topo::registry::NameRegistry;
 use module::DataSection;
@@ -453,6 +453,46 @@ fn linear_pattern_warns_about_a_join_off_the_body() {
     assert!(built.errors.is_empty(), "{:?}", built.errors);
     let warnings: Vec<_> = built.warnings.iter().map(|w| w.message.as_str()).collect();
     assert_eq!(warnings, ["Instance 2 doesn't touch the body."]);
+}
+
+#[test]
+fn previewed_copies_that_each_touch_the_one_before_do_not_warn() {
+    let mut pd = plate_with_hole([(0.0, 0.0), (3.0, 0.0), (3.0, 1.0), (0.0, 1.0)]);
+    add(
+        &mut pd,
+        BUMP_SKETCH,
+        ModelingOperation::Sketch(rectangle_sketch(
+            SketchPlane::World(Plane::XY),
+            30,
+            [(2.0, 0.25), (2.5, 0.25), (2.5, 0.75), (2.0, 0.75)],
+        )),
+    );
+    add(&mut pd, BUMP_EXTRUDE, extrude_of(BUMP_SKETCH, 0.6));
+    let session = SessionData {
+        draft: Some(Draft {
+            step: Step {
+                id: Uuid::from_u128(PATTERN),
+                name: String::new(),
+                operation: ModelingOperation::Pattern(Pattern::Linear {
+                    source: PatternSource::Features(vec![Uuid::from_u128(BUMP_EXTRUDE)]),
+                    direction: Axis::world(WorldAxis::Z),
+                    count: 4,
+                    spacing: 0.4,
+                }),
+                part_number: None,
+                expressions: vec![],
+                suppressed: false,
+            },
+            origin: DraftOrigin::New { before: None },
+            preview: true,
+            history: vec![],
+            redo: vec![],
+        }),
+        ..SessionData::default()
+    };
+    let built = pd.build_session(&session);
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    assert!(built.warnings.is_empty(), "{:?}", built.warnings);
 }
 
 #[test]
