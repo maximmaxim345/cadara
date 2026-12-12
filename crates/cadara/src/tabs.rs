@@ -614,7 +614,7 @@ impl App {
             .is_some_and(|view| WorkspaceState::data_has_draft(view, tab.data))
     }
 
-    /// `Project / Folder` path of a tab, for its tooltip.
+    /// `Project / Folder` path of a tab.
     fn tab_location(&self, tab: &Tab) -> String {
         let project = crate::home::project_name(&tab.path);
         let folder = self.project_view_of(&tab.path).and_then(|v| {
@@ -626,6 +626,15 @@ impl App {
             .chain(folder.iter().flat_map(crate::ui::library::folder_names))
             .collect::<Vec<_>>()
             .join(" / ")
+    }
+
+    /// `Collection / Project / Folder` path of a tab, for its tooltip.
+    fn tab_place(&self, tab: &Tab) -> String {
+        let location = self.tab_location(tab);
+        match self.home_listing.project(&tab.path) {
+            Some(card) => format!("{} / {location}", card.collection),
+            None => location,
+        }
     }
 
     /// The Projects tab followed by every document tab.
@@ -643,7 +652,7 @@ impl App {
                 (
                     self.tab_name(tab),
                     self.tab_kept(tab),
-                    format!("{}\n{}", self.tab_name(tab), self.tab_location(tab)),
+                    format!("{}\n{}", self.tab_name(tab), self.tab_place(tab)),
                     !on_projects && self.active_doc == Some(index),
                     self.tab_preview(tab),
                 )
