@@ -392,7 +392,8 @@ Each file in `docs/specs/` describes one area of what the user sees and does:
 - **PR title must pass semantic-PR lint**: same `type(scope): description` format. The scope must be a crate name or `ci`/`docs` or CI fails
 - PR titles follow the same backtick-for-identifiers rule as commit subjects: ``feat(project): add `TrackedProjectView` ``
 - **Branch naming**: `type/kebab-description` (e.g. `feat/cache-scene-graph`, `fix/wasm-exceptions`, `refactor/move-from-autocxx-to-cxx`)
-- **Description**: short plain prose, 2 to 4 sentences, no template. What it does, then why or what else it fixes, then known limitations or how-to-test. Link issues with `Closes #N` (or inline `#N` for remaining work). `chore`/`docs` PRs may have an empty body; `feat`/`refactor` PRs should have one
+- **Description**: short plain prose, 2 to 4 sentences, no headings. What it does, then why or what else it fixes, then known limitations or how-to-test. Link issues with `Closes #N` (or inline `#N` for remaining work). `chore`/`docs` PRs may have an empty body; `feat`/`refactor` PRs should have one. `.github/pull_request_template.md` holds only a reminder of these rules, as a comment to delete
+- **Pictures**: a change the user sees carries before and after pictures or a short clip, made with the debug driver where it can show the change. They show only models built through the driver, never a user's or tester's files
 - CI **blocks autosquash commits** (`fixup!`/`squash!`). Clean up history *before* pushing
 
 ### Merging
