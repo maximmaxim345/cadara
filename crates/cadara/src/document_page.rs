@@ -35,9 +35,14 @@ impl App {
         let (Some(tab), Some((workspace, show))) = (self.tab(), self.shown_workspace()) else {
             return iced::widget::space().into();
         };
-        let page = self.page();
         let viewport_shader = self.row_drop_view(tab);
         let panels = workspace.panels(show);
+        let modal = panels.dialog.as_ref().is_some_and(|dialog| dialog.modal);
+        let page = if modal {
+            self.modal_page()
+        } else {
+            self.page()
+        };
         let history = workspace.history(show);
         let title_entries = panels
             .title_menu
@@ -89,7 +94,7 @@ impl App {
         let menu = self.menu_layer(title_entries, &strip);
         let (suggestions, bar) =
             self.suggestion_bar(page, sheet, panels.bar, strip, panels.dialog.is_some());
-        let lifted = panels.history_above;
+        let lifted = panels.history_above || modal;
         let floating_lifted = lifted && page.class == SizeClass::Phone;
         let (column_layer, drawer, lifted_drawer_buttons) = self.side_layers(
             page,
@@ -141,9 +146,20 @@ impl App {
             .then(|| self.floating_buttons(page, &history, middle.take(), false));
         let lifted_floating = (floating_shown && floating_lifted)
             .then(|| self.floating_buttons(page, &history, middle.take(), true));
-        let dialog = panels.dialog.map(|dialog| {
-            self.dialog_layer(page, layout, dialog, &history, middle.take(), sheet_notice)
-        });
+        let dialog = Some(panels.dialog.map_or_else(
+            || {
+                iced::widget::sensor(space())
+                    .on_show(|_| Message::NoDialog)
+                    .into()
+            },
+            |dialog| self.dialog_layer(page, layout, dialog, &history, middle.take(), sheet_notice),
+        ));
+        let (dialog, modal_dialog) = if modal {
+            (None, dialog)
+        } else {
+            (dialog, None)
+        };
+        let blocker = modal.then(|| shield(container(space()).width(Fill).height(Fill)));
         let switcher_left = if page.dims() {
             page.drawer_width() + FLOAT_MARGIN
         } else {
@@ -156,7 +172,7 @@ impl App {
             self.switcher_list(switcher_left, FLOAT_MARGIN + FLOATING_HEIGHT + 8.0),
             self.close_tab_dialog(),
         ];
-        // Undo and Redo reach above an overlay that takes every other press.
+        // Undo and Redo reach above a modal dialog or an overlay that takes every other press.
         let history_above: [Option<iced::Element<'_, Message>>; 3] = [
             (page.header() && lifted).then(|| header(true).into()),
             lifted_floating,
@@ -171,6 +187,7 @@ impl App {
                     .map(|layer| self.in_safe_area(layer)),
             )
             .chain(panels.overlays.into_iter().map(map))
+            .chain([container(blocker).into(), self.in_safe_area(modal_dialog)])
             .chain(history_above.map(|layer| self.in_safe_area(layer)))
             .chain(above.into_iter().map(|layer| self.in_safe_area(layer)))
             .chain([self.row_drag_layer()])
@@ -487,10 +504,15 @@ impl App {
                 ]
                 .spacing(6)
                 .align_y(iced::Alignment::Center);
-                shield(icara::floating_ink_button(
+                let finish = shield(icara::floating_ink_button(
                     label,
                     history.can_finish.then_some(Message::Workspace(finish)),
-                ))
+                ));
+                if history_only {
+                    icara::inert(finish)
+                } else {
+                    finish
+                }
             });
             row![]
                 .push(finish)
@@ -520,25 +542,31 @@ impl App {
         notice: Option<iced::Element<'a, Message>>,
     ) -> iced::Element<'a, Message> {
         let place = dialog_place(page, &dialog);
+        let modal = dialog.modal;
+        let (sheet, sheet_message): (_, fn(SheetMessage) -> Message) = if modal {
+            (&self.modal_sheet, Message::ModalSheet)
+        } else {
+            (&self.sheet, Message::Sheet)
+        };
         let mut content = dialog.content.map(Message::Workspace);
         let placed = match place {
             workspace::DialogPlace::Float { width, .. } => content.floating(width),
             workspace::DialogPlace::Bottom { collapsed, .. } => content.bottom_sheet(
                 icara::SheetHeight {
-                    inputs: self.sheet.inputs(page),
-                    full: self.sheet.full,
-                    more: self.sheet.more(page),
+                    inputs: sheet.inputs(page),
+                    full: sheet.full,
+                    more: sheet.more(page),
                     collapsed,
-                    on_toggle: Message::Sheet(SheetMessage::Toggle),
+                    on_toggle: sheet_message(SheetMessage::Toggle),
                 },
-                |full, short| Message::Sheet(SheetMessage::Measured { full, short }),
-                |dy| Message::Sheet(SheetMessage::Drag(dy)),
-                |dy| Message::Sheet(SheetMessage::Release(dy)),
+                move |full, short| sheet_message(SheetMessage::Measured { full, short }),
+                move |dy| sheet_message(SheetMessage::Drag(dy)),
+                move |dy| sheet_message(SheetMessage::Release(dy)),
             ),
             workspace::DialogPlace::Side { width, collapsed } => content.side_sheet(
                 width,
                 collapsed,
-                Message::Sheet(if collapsed {
+                sheet_message(if collapsed {
                     SheetMessage::Toggle
                 } else {
                     SheetMessage::Collapse
@@ -567,10 +595,17 @@ impl App {
                 );
             }
         };
-        let placed = measured_dialog(shield(placed), dialog.key, dialog.resized);
+        let placed = measured_dialog(shield(placed), dialog.key, modal, dialog.resized);
         let floating = column![]
-            .push(notice.map(|notice| container(notice).center_x(Fill)))
-            .push(self.floating_column(page, history, middle, false))
+            .push(notice.map(|notice| {
+                let notice = container(notice).center_x(Fill);
+                if modal {
+                    icara::inert(notice)
+                } else {
+                    notice.into()
+                }
+            }))
+            .push(self.floating_column(page, history, middle, modal))
             .spacing(8);
         match place {
             workspace::DialogPlace::Float { at, .. } | workspace::DialogPlace::Chip { at } => {
@@ -627,7 +662,7 @@ impl App {
                 .min(crate::DIALOG_WIDTH),
             2.0f32.mul_add(-CHIP_GAP, bar_top - at.y - FLOATING_HEIGHT),
         );
-        let chip = column![measured_dialog(shield(chip), key, resized)]
+        let chip = column![measured_dialog(shield(chip), key, false, resized)]
             .push(below.map(shield))
             .spacing(CHIP_GAP);
         let chip = container(chip).padding(iced::Padding {
@@ -664,6 +699,7 @@ pub fn dialog_place(
 fn measured_dialog<'a>(
     placed: iced::Element<'a, Message>,
     key: u64,
+    modal: bool,
     resized: Option<Box<dyn Fn(iced::Size) -> WorkspaceMessage + 'a>>,
 ) -> iced::Element<'a, Message> {
     let placed: iced::Element<'_, Message> = match resized {
@@ -680,6 +716,6 @@ fn measured_dialog<'a>(
     };
     iced::widget::sensor(placed)
         .key(key)
-        .on_show(|_| Message::DialogShown)
+        .on_show(move |_| Message::DialogShown { key, modal })
         .into()
 }

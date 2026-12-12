@@ -109,8 +109,14 @@ struct App {
     safe_area: iced::Padding,
     /// The side panels show, as the left column or an open drawer.
     panels_shown: bool,
-    /// The height of the bottom sheet of the open dialog.
+    /// The height of the bottom sheet of the open dialog, kept for a dialog a modal one hides.
     sheet: layout::Sheet,
+    /// The sheet of the modal dialog on screen.
+    modal_sheet: layout::Sheet,
+    /// The key of the dialog on screen that isn't modal.
+    dialog_shown: Option<u64>,
+    /// The key of the dialog a modal dialog hides, which shows again with its sheet as it was.
+    dialog_hidden: Option<u64>,
     gallery: Option<layout::Gallery>,
     tool_search: Option<tool_search::ToolSearch>,
     /// File-driven UI automation, `None` outside debug sessions.
@@ -198,7 +204,14 @@ enum Message {
     /// A press on the dimmed view closed the drawer.
     CloseDrawer,
     /// A dialog came on screen.
-    DialogShown,
+    DialogShown {
+        key: u64,
+        modal: bool,
+    },
+    /// The document page shows no dialog.
+    NoDialog,
+    /// A message of the sheet of the modal dialog.
+    ModalSheet(layout::SheetMessage),
     Sheet(layout::SheetMessage),
     WindowResized(iced::Size),
     /// Keeps the pages clear of these edges as if a notch covered them, from the debug driver.
@@ -266,6 +279,9 @@ impl App {
             safe_area: iced::Padding::ZERO,
             panels_shown: true,
             sheet: layout::Sheet::default(),
+            modal_sheet: layout::Sheet::default(),
+            dialog_shown: None,
+            dialog_hidden: None,
             gallery: None,
             tool_search: None,
             #[cfg(debug_driver)]
@@ -334,8 +350,13 @@ impl App {
                 return self.handle(*message);
             }
             Message::ToolSearch(message) => return self.update_tool_search(message),
-            Message::DialogShown => self.dialog_shown(),
+            Message::DialogShown { key, modal } => self.dialog_shown(key, modal),
+            Message::NoDialog => {
+                self.dialog_shown = None;
+                self.dialog_hidden = None;
+            }
             Message::Sheet(message) => self.sheet.update(self.page(), message),
+            Message::ModalSheet(message) => self.modal_sheet.update(self.modal_page(), message),
             Message::WindowResized(size) => self.resize_window(size),
             #[cfg(debug_driver)]
             Message::SafeArea(safe_area) => self.set_safe_area(safe_area),

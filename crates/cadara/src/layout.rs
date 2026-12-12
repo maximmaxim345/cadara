@@ -419,10 +419,29 @@ impl App {
         }
     }
 
+    /// The page laid out for the sheet of the modal dialog on screen.
+    pub(crate) fn modal_page(&self) -> Page {
+        Page {
+            sheet_collapsed: self.modal_sheet.collapsed,
+            sheet_full: self.modal_sheet.full,
+            ..self.page()
+        }
+    }
+
     /// Opens a new dialog's sheet short and closes the gallery, and the drawer on Compact and Phone.
-    pub(crate) fn dialog_shown(&mut self) {
+    /// A modal dialog leaves the sheet to the dialog it hides, which shows again as it was, its chip popover closed.
+    pub(crate) fn dialog_shown(&mut self, key: u64, modal: bool) {
         self.gallery = None;
-        self.sheet.reset();
+        if modal {
+            self.dialog_hidden = self.dialog_shown.take();
+            self.modal_sheet.reset();
+            self.sheet.chip_open = false;
+        } else {
+            if self.dialog_hidden.take() != Some(key) {
+                self.sheet.reset();
+            }
+            self.dialog_shown = Some(key);
+        }
         if self.page().small() {
             self.panels_shown = false;
         }

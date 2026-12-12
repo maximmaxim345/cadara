@@ -38,6 +38,8 @@ pub struct Dialog<'a, M> {
     pub key: u64,
     /// The message for the dialog's size, `None` when the workspace doesn't need it.
     pub resized: Option<Box<dyn Fn(iced::Size) -> M + 'a>>,
+    /// While it shows, only the dialog and Undo and Redo take presses and keys on the page.
+    pub modal: bool,
 }
 
 impl<'a, M: 'a> Dialog<'a, M> {
@@ -52,6 +54,7 @@ impl<'a, M: 'a> Dialog<'a, M> {
             content,
             key: icara::dialog::key_of(key),
             resized: Some(Box::new(resized)),
+            modal: false,
         }
     }
 
@@ -61,7 +64,14 @@ impl<'a, M: 'a> Dialog<'a, M> {
             content,
             key: 0,
             resized: None,
+            modal: false,
         }
+    }
+
+    #[must_use]
+    pub const fn modal(mut self) -> Self {
+        self.modal = true;
+        self
     }
 
     /// The same dialog sending `f` of its messages.
@@ -74,6 +84,7 @@ impl<'a, M: 'a> Dialog<'a, M> {
             content: self.content.map(f),
             key: self.key,
             resized,
+            modal: self.modal,
         }
     }
 }
