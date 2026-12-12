@@ -37,9 +37,11 @@
 #include <Standard_ConstructionError.hxx>
 #include <Standard_NullObject.hxx>
 #include <StdFail_NotDone.hxx>
-#include <TColStd_Array1OfInteger.hxx>
+#include <NCollection_Array1.hxx>
 #include <TopoDS_Iterator.hxx>
-#include <TopTools_IndexedDataMapOfShapeListOfShape.hxx>
+#include <NCollection_IndexedDataMap.hxx>
+#include <NCollection_List.hxx>
+#include <TopTools_ShapeMapHasher.hxx>
 #include <cmath>
 #include <memory>
 #include <sstream>
@@ -50,7 +52,7 @@ namespace occara::shape {
 namespace {
 // Advance past subshapes already returned by this iterator. Since every subshape before the
 // explorer's position was returned or skipped, a fresh explorer skipping them lands where it is.
-void skip_seen(TopExp_Explorer &explorer, const TopTools_MapOfShape &seen) {
+void skip_seen(TopExp_Explorer &explorer, const NCollection_Map<TopoDS_Shape, TopTools_ShapeMapHasher> &seen) {
   while (explorer.More() && seen.Contains(explorer.Current())) {
     explorer.Next();
   }
@@ -118,8 +120,8 @@ void check_revolvable(const TopoDS_Face &face, const gp_Ax1 &axis) {
       continue;
     }
     TopLoc_Location location;
-    Standard_Real first = 0.0;
-    Standard_Real last = 0.0;
+    double first = 0.0;
+    double last = 0.0;
     Handle(Geom_Curve) curve = BRep_Tool::Curve(edge, location, first, last);
     if (curve.IsNull()) {
       throw Standard_NullObject("BRepPrimAPI_MakeRevol: a profile edge has no 3D curve");
@@ -128,7 +130,7 @@ void check_revolvable(const TopoDS_Face &face, const gp_Ax1 &axis) {
     curve->Transform(location.Transformation());
     const GeomAdaptor_Curve adaptor(curve, first, last);
     int ratio = 1;
-    Standard_Real distance = 0.0;
+    double distance = 0.0;
     do {
       distance = along.Distance(adaptor.Value(first + (last - first) / ratio));
       ratio++;
@@ -138,12 +140,12 @@ void check_revolvable(const TopoDS_Face &face, const gp_Ax1 &axis) {
     }
     if (adaptor.GetType() == GeomAbs_Circle) {
       const gp_Circ circle = adaptor.Circle();
-      const Standard_Real reach = circle.Radius() - Precision::Confusion();
+      const double reach = circle.Radius() - Precision::Confusion();
       if (along.SquareDistance(circle.Location()) > reach * reach) {
         continue;
       }
     }
-    const Standard_Real tolerance = adaptor.Resolution(Precision::Confusion());
+    const double tolerance = adaptor.Resolution(Precision::Confusion());
     Extrema_ExtCC extrema(adaptor, line);
     extrema.Perform();
     if (!extrema.IsDone()) {
@@ -167,7 +169,7 @@ void check_revolvable(const TopoDS_Face &face, const gp_Ax1 &axis) {
   }
 }
 
-ShapeList list_of(const TopTools_ListOfShape &shapes) {
+ShapeList list_of(const NCollection_List<TopoDS_Shape> &shapes) {
   ShapeList list;
   for (const TopoDS_Shape &shape : shapes) {
     list.shapes.push_back(Shape{shape});
@@ -217,7 +219,7 @@ geom::Point Vertex::point() const {
 
 FilletBuilder FilletBuilder::clone() const { return *this; }
 
-void FilletBuilder::add_edge(Standard_Real radius, const Edge &edge) {
+void FilletBuilder::add_edge(double radius, const Edge &edge) {
   make_fillet.Add(radius, edge.edge);
 }
 
@@ -227,7 +229,7 @@ Shape FilletBuilder::build() { return built_shape(make_fillet); }
 
 ChamferBuilder ChamferBuilder::clone() const { return *this; }
 
-void ChamferBuilder::add_edge(Standard_Real distance, const Edge &edge) {
+void ChamferBuilder::add_edge(double distance, const Edge &edge) {
   make_chamfer.Add(distance, edge.edge);
 }
 
@@ -247,9 +249,9 @@ void ShellBuilder::add_face_to_remove(const Face &face) {
   faces_to_remove.Append(face.face);
 }
 
-void ShellBuilder::set_offset(Standard_Real offset) { this->offset = offset; }
+void ShellBuilder::set_offset(double offset) { this->offset = offset; }
 
-void ShellBuilder::set_tolerance(Standard_Real tolerance) {
+void ShellBuilder::set_tolerance(double tolerance) {
   this->tolerance = tolerance;
 }
 
@@ -264,7 +266,7 @@ Shape ShellBuilder::build() {
 Shape Shape::clone() const { return *this; }
 
 Shape Shape::deep_copy() const {
-  BRepBuilderAPI_Copy copy(shape, Standard_True, Standard_False);
+  BRepBuilderAPI_Copy copy(shape, true, false);
   return built_shape(copy);
 }
 
@@ -288,14 +290,14 @@ Shape Shape::intersect(const Shape &other) const {
   return ShapeOperation::intersect(*this, other).shape();
 }
 
-Shape Shape::cylinder(const occara::geom::PlaneAxis &axis, Standard_Real radius,
-                      Standard_Real height) {
+Shape Shape::cylinder(const occara::geom::PlaneAxis &axis, double radius,
+                      double height) {
   BRepPrimAPI_MakeCylinder cylinder(axis.axis, radius, height);
   return built_shape(cylinder);
 }
 
-Shape Shape::cone(const occara::geom::PlaneAxis &axis, Standard_Real radius1,
-                  Standard_Real radius2, Standard_Real height) {
+Shape Shape::cone(const occara::geom::PlaneAxis &axis, double radius1,
+                  double radius2, double height) {
   BRepPrimAPI_MakeCone cone(axis.axis, radius1, radius2, height);
   return built_shape(cone);
 }
@@ -308,11 +310,11 @@ Mesh Shape::mesh() const {
   IMeshTools_Parameters meshParams;
   meshParams.Deflection = 0.01;
   meshParams.Angle = 0.5;
-  meshParams.Relative = Standard_False;
-  meshParams.InParallel = Standard_True;
+  meshParams.Relative = false;
+  meshParams.InParallel = true;
   meshParams.MinSize = Precision::Confusion();
-  meshParams.InternalVerticesMode = Standard_True;
-  meshParams.ControlSurfaceDeflection = Standard_True;
+  meshParams.InternalVerticesMode = true;
+  meshParams.ControlSurfaceDeflection = true;
 
   // Perform meshing
   BRepMesh_IncrementalMesh mesher(shape, meshParams);
@@ -354,15 +356,15 @@ Mesh Shape::mesh() const {
   };
 }
 
-MappedMesh Shape::mesh_mapped(Standard_Real deflection) const {
+MappedMesh Shape::mesh_mapped(double deflection) const {
   IMeshTools_Parameters meshParams;
   meshParams.Deflection = deflection;
   meshParams.Angle = 0.5;
-  meshParams.Relative = Standard_False;
-  meshParams.InParallel = Standard_True;
+  meshParams.Relative = false;
+  meshParams.InParallel = true;
   meshParams.MinSize = Precision::Confusion();
-  meshParams.InternalVerticesMode = Standard_True;
-  meshParams.ControlSurfaceDeflection = Standard_True;
+  meshParams.InternalVerticesMode = true;
+  meshParams.ControlSurfaceDeflection = true;
 
   BRepMesh_IncrementalMesh mesher(shape, meshParams);
 
@@ -378,13 +380,13 @@ MappedMesh Shape::mesh_mapped(Standard_Real deflection) const {
     if (!triangulation.IsNull()) {
       const size_t base = result.vertices.size() / 3;
       const gp_Trsf &transform = loc.Transformation();
-      for (Standard_Integer i = 1; i <= triangulation->NbNodes(); ++i) {
+      for (int i = 1; i <= triangulation->NbNodes(); ++i) {
         push_point(result.vertices,
                    triangulation->Node(i).Transformed(transform));
       }
       const bool reversed = face.face.Orientation() == TopAbs_REVERSED;
-      for (Standard_Integer i = 1; i <= triangulation->NbTriangles(); ++i) {
-        Standard_Integer n1, n2, n3;
+      for (int i = 1; i <= triangulation->NbTriangles(); ++i) {
+        int n1, n2, n3;
         triangulation->Triangle(i).Get(n1, n2, n3);
         if (reversed) {
           std::swap(n2, n3);
@@ -398,7 +400,7 @@ MappedMesh Shape::mesh_mapped(Standard_Real deflection) const {
     result.face_counts.push_back(result.indices.size() - start);
   }
 
-  TopTools_IndexedDataMapOfShapeListOfShape edge_face_map;
+  NCollection_IndexedDataMap<TopoDS_Shape, NCollection_List<TopoDS_Shape>, TopTools_ShapeMapHasher> edge_face_map;
   TopExp::MapShapesAndAncestors(shape, TopAbs_EDGE, TopAbs_FACE, edge_face_map);
 
   for (EdgeIterator it = EdgeIterator::create(*this); it.more();) {
@@ -406,7 +408,7 @@ MappedMesh Shape::mesh_mapped(Standard_Real deflection) const {
     const size_t start = result.edge_points.size() / 3;
     bool done = false;
     if (edge_face_map.Contains(edge.edge)) {
-      const TopTools_ListOfShape &adjacent =
+      const NCollection_List<TopoDS_Shape> &adjacent =
           edge_face_map.FindFromKey(edge.edge);
       if (!adjacent.IsEmpty()) {
         const TopoDS_Face &face = TopoDS::Face(adjacent.First());
@@ -417,8 +419,8 @@ MappedMesh Shape::mesh_mapped(Standard_Real deflection) const {
             BRep_Tool::PolygonOnTriangulation(edge.edge, triangulation, loc);
         if (!triangulation.IsNull() && !polygon.IsNull()) {
           const gp_Trsf &transform = loc.Transformation();
-          const TColStd_Array1OfInteger &nodes = polygon->Nodes();
-          for (Standard_Integer i = nodes.Lower(); i <= nodes.Upper(); ++i) {
+          const NCollection_Array1<int> &nodes = polygon->Nodes();
+          for (int i = nodes.Lower(); i <= nodes.Upper(); ++i) {
             push_point(result.edge_points,
                        triangulation->Node(nodes(i)).Transformed(transform));
           }
@@ -429,13 +431,13 @@ MappedMesh Shape::mesh_mapped(Standard_Real deflection) const {
     if (!done) {
       // Fall back to sampling the 3D curve. A degenerate edge without a
       // curve keeps an empty span.
-      Standard_Real first, last;
+      double first, last;
       Handle(Geom_Curve) curve = BRep_Tool::Curve(edge.edge, first, last);
       if (!curve.IsNull()) {
         const BRepAdaptor_Curve adaptor(edge.edge);
         const GCPnts_TangentialDeflection discretizer(adaptor, 0.35,
                                                       deflection);
-        for (Standard_Integer i = 1; i <= discretizer.NbPoints(); ++i) {
+        for (int i = 1; i <= discretizer.NbPoints(); ++i) {
           push_point(result.edge_points, discretizer.Value(i));
         }
       }
@@ -451,11 +453,11 @@ ShapeType Shape::shape_type() const {
   return shape.IsNull() ? ShapeType::Shape : static_cast<ShapeType>(shape.ShapeType());
 }
 
-Standard_Boolean Shape::is_null() const { return shape.IsNull(); }
+bool Shape::is_null() const { return shape.IsNull(); }
 
-Standard_Boolean Shape::is_closed() const { return !shape.IsNull() && shape.Closed(); }
+bool Shape::is_closed() const { return !shape.IsNull() && shape.Closed(); }
 
-Standard_Real Shape::volume() const {
+double Shape::volume() const {
   GProp_GProps props;
   BRepGProp::VolumeProperties(shape, props);
   return props.Mass();
@@ -471,7 +473,7 @@ void Shape::centroid_and_volume(double *out) const {
   out[3] = props.Mass();
 }
 
-Standard_Real Shape::area() const {
+double Shape::area() const {
   GProp_GProps props;
   BRepGProp::SurfaceProperties(shape, props);
   return props.Mass();
@@ -479,7 +481,7 @@ Standard_Real Shape::area() const {
 
 bool Shape::bounding_box(double *out) const {
   Bnd_Box box;
-  BRepBndLib::AddOptimal(shape, box, Standard_True, Standard_False);
+  BRepBndLib::AddOptimal(shape, box, true, false);
   if (box.IsVoid()) {
     return false;
   }
@@ -489,7 +491,7 @@ bool Shape::bounding_box(double *out) const {
 
 bool Shape::enclosing_box(double *out) const {
   Bnd_Box box;
-  BRepBndLib::Add(shape, box, Standard_True);
+  BRepBndLib::Add(shape, box, true);
   if (box.IsVoid()) {
     return false;
   }
@@ -516,7 +518,7 @@ bool Shape::distance(const Shape &other, double *out) const {
 
 ShapeList Shape::differences(const Shape &other) const {
   ShapeList list;
-  TopTools_ListOfShape arguments;
+  NCollection_List<TopoDS_Shape> arguments;
   arguments.Append(shape);
   arguments.Append(other.shape);
   BOPAlgo_PaveFiller intersection;
@@ -525,8 +527,8 @@ ShapeList Shape::differences(const Shape &other) const {
   if (intersection.HasErrors()) {
     return list;
   }
-  BRepAlgoAPI_Cut forward(shape, other.shape, intersection, Standard_True);
-  BRepAlgoAPI_Cut backward(shape, other.shape, intersection, Standard_False);
+  BRepAlgoAPI_Cut forward(shape, other.shape, intersection, true);
+  BRepAlgoAPI_Cut backward(shape, other.shape, intersection, false);
   if (forward.IsDone() && backward.IsDone()) {
     list.shapes.push_back(Shape{forward.Shape()});
     list.shapes.push_back(Shape{backward.Shape()});
@@ -560,9 +562,9 @@ bool Shape::is_equal(const Shape &other) const {
 }
 
 bool Shape::is_smooth_edge(const Edge &edge) const {
-  TopTools_IndexedDataMapOfShapeListOfShape faces;
+  NCollection_IndexedDataMap<TopoDS_Shape, NCollection_List<TopoDS_Shape>, TopTools_ShapeMapHasher> faces;
   TopExp::MapShapesAndAncestors(shape, TopAbs_EDGE, TopAbs_FACE, faces);
-  const TopTools_ListOfShape *owners = faces.Seek(edge.edge);
+  const NCollection_List<TopoDS_Shape> *owners = faces.Seek(edge.edge);
   if (owners == nullptr || owners->IsEmpty()) {
     return false;
   }
@@ -571,11 +573,11 @@ bool Shape::is_smooth_edge(const Edge &edge) const {
 }
 
 ShapeList Shape::smooth_edges() const {
-  TopTools_IndexedDataMapOfShapeListOfShape faces;
+  NCollection_IndexedDataMap<TopoDS_Shape, NCollection_List<TopoDS_Shape>, TopTools_ShapeMapHasher> faces;
   TopExp::MapShapesAndAncestors(shape, TopAbs_EDGE, TopAbs_FACE, faces);
   ShapeList list;
   for (int i = 1; i <= faces.Extent(); ++i) {
-    const TopTools_ListOfShape &owners = faces(i);
+    const NCollection_List<TopoDS_Shape> &owners = faces(i);
     if (owners.IsEmpty()) {
       continue;
     }
@@ -624,9 +626,9 @@ ShapeOperation ShapeOperation::intersect(const Shape &a, const Shape &b) {
 
 template <typename Algo>
 static ShapeOperation with_tools(const Shape &a, const ShapeList &tools) {
-  TopTools_ListOfShape arguments;
+  NCollection_List<TopoDS_Shape> arguments;
   arguments.Append(a.shape);
-  TopTools_ListOfShape list;
+  NCollection_List<TopoDS_Shape> list;
   for (const Shape &tool : tools.shapes) {
     list.Append(tool.shape);
   }
@@ -667,7 +669,7 @@ ShapeOperation ShapeOperation::extrude(const Face &face,
 
 ShapeOperation ShapeOperation::revolve(const Face &face,
                                        const occara::geom::Axis &axis,
-                                       Standard_Real angle) {
+                                       double angle) {
   check_revolvable(face.face, axis.axis);
   ShapeOperation op;
   op.maker = std::make_unique<BRepPrimAPI_MakeRevol>(face.face, axis.axis, angle);
@@ -696,8 +698,8 @@ ShapeList ShapeOperation::generated_pipe(const Shape &spine_sub,
 ShapeOperation ShapeOperation::copy(const Shape &shape) {
   ShapeOperation op;
   op.maker =
-      std::make_unique<BRepBuilderAPI_Copy>(shape.shape, Standard_True, Standard_False);
-  op.copied_subshapes = std::make_shared<TopTools_IndexedMapOfShape>();
+      std::make_unique<BRepBuilderAPI_Copy>(shape.shape, true, false);
+  op.copied_subshapes = std::make_shared<NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher>>();
   TopExp::MapShapes(shape.shape, *op.copied_subshapes);
   return op;
 }
@@ -716,7 +718,7 @@ ShapeOperation::transform(const Shape &shape,
                           const occara::geom::Transformation &transformation) {
   ShapeOperation op;
   op.maker = std::make_unique<BRepBuilderAPI_Transform>(
-      shape.shape, transformation.transformation, Standard_True);
+      shape.shape, transformation.transformation, true);
   return op;
 }
 
@@ -725,7 +727,7 @@ ShapeOperation::moved(const Shape &shape,
                       const occara::geom::Transformation &transformation) {
   ShapeOperation op;
   op.maker = std::make_unique<BRepBuilderAPI_Transform>(
-      shape.shape, transformation.transformation, Standard_False);
+      shape.shape, transformation.transformation, false);
   return op;
 }
 
@@ -791,7 +793,7 @@ geom::Point Edge::centroid() const {
   return geom::Point{props.CentreOfMass()};
 }
 
-Standard_Real Edge::length() const {
+double Edge::length() const {
   GProp_GProps props;
   BRepGProp::LinearProperties(edge, props);
   return props.Mass();
@@ -808,7 +810,7 @@ void Edge::centroid_and_length(double *out) const {
 }
 
 bool Edge::is_line() const {
-  Standard_Real first, last;
+  double first, last;
   if (BRep_Tool::Curve(edge, first, last).IsNull()) {
     return false;
   }
@@ -816,7 +818,7 @@ bool Edge::is_line() const {
 }
 
 bool Edge::circle_axis(geom::Axis &axis) const {
-  Standard_Real first, last;
+  double first, last;
   if (BRep_Tool::Curve(edge, first, last).IsNull()) {
     return false;
   }
@@ -828,8 +830,8 @@ bool Edge::circle_axis(geom::Axis &axis) const {
   return true;
 }
 
-bool Edge::circle_radius(Standard_Real &radius) const {
-  Standard_Real first, last;
+bool Edge::circle_radius(double &radius) const {
+  double first, last;
   if (BRep_Tool::Curve(edge, first, last).IsNull()) {
     return false;
   }
@@ -846,8 +848,8 @@ bool Edge::sample(double *out, size_t count) const {
     return false;
   }
   const BRepAdaptor_Curve curve(edge);
-  const Standard_Real start = curve.FirstParameter();
-  const Standard_Real step = (curve.LastParameter() - start) / (count - 1);
+  const double start = curve.FirstParameter();
+  const double step = (curve.LastParameter() - start) / (count - 1);
   for (size_t i = 0; i < count; ++i) {
     const gp_Pnt point = curve.Value(start + step * i);
     out[3 * i] = point.X();
@@ -872,20 +874,20 @@ void Edge::endpoints(Vertex &first, Vertex &last) const {
 EdgeIterator EdgeIterator::create(const Shape &shape) {
   EdgeIterator it;
   it.explorer = std::make_shared<TopExp_Explorer>(shape.shape, TopAbs_EDGE);
-  it.seen = std::make_shared<TopTools_MapOfShape>();
+  it.seen = std::make_shared<NCollection_Map<TopoDS_Shape, TopTools_ShapeMapHasher>>();
   return it;
 }
 
 EdgeIterator EdgeIterator::create_from_face(const Face &face) {
   EdgeIterator it;
   it.explorer = std::make_shared<TopExp_Explorer>(face.face, TopAbs_EDGE);
-  it.seen = std::make_shared<TopTools_MapOfShape>();
+  it.seen = std::make_shared<NCollection_Map<TopoDS_Shape, TopTools_ShapeMapHasher>>();
   return it;
 }
 
 EdgeIterator EdgeIterator::clone() const {
   EdgeIterator it;
-  it.seen = std::make_shared<TopTools_MapOfShape>();
+  it.seen = std::make_shared<NCollection_Map<TopoDS_Shape, TopTools_ShapeMapHasher>>();
   it.seen->Assign(*seen);
   it.explorer = std::make_shared<TopExp_Explorer>(explorer->ExploredShape(), TopAbs_EDGE);
   skip_seen(*it.explorer, *it.seen);
@@ -927,7 +929,7 @@ geom::Point Face::centroid() const {
   return geom::Point{props.CentreOfMass()};
 }
 
-Standard_Real Face::area() const {
+double Face::area() const {
   GProp_GProps props;
   BRepGProp::SurfaceProperties(face, props);
   return props.Mass();
@@ -1007,7 +1009,7 @@ bool Face::is_spline() const {
   return type == GeomAbs_BSplineSurface || type == GeomAbs_BezierSurface;
 }
 
-bool Face::cylinder_radius(Standard_Real &radius) const {
+bool Face::cylinder_radius(double &radius) const {
   const BRepAdaptor_Surface surface(face);
   if (surface.GetType() != GeomAbs_Cylinder) {
     return false;
@@ -1018,10 +1020,10 @@ bool Face::cylinder_radius(Standard_Real &radius) const {
 
 bool Face::revolution_axis(geom::Axis &axis) const {
   const BRepAdaptor_Surface surface(face);
-  const Standard_Real middle =
+  const double middle =
       (surface.FirstVParameter() + surface.LastVParameter()) / 2.0;
   gp_Ax3 position;
-  Standard_Real along = middle;
+  double along = middle;
   switch (surface.GetType()) {
   case GeomAbs_Cylinder:
     position = surface.Cylinder().Position();
@@ -1087,7 +1089,7 @@ bool Face::normal_at(const geom::Point &point, geom::Direction &normal) const {
   if (!projection.IsDone() || projection.NbPoints() == 0) {
     return false;
   }
-  Standard_Real u, v;
+  double u, v;
   projection.LowerDistanceParameters(u, v);
   GeomLProp_SLProps props(surface, u, v, 1, Precision::Confusion());
   if (!props.IsNormalDefined()) {
@@ -1107,7 +1109,7 @@ bool Face::edge_ends(const Edge &edge, double *out) const {
       continue;
     }
     TopoDS_Vertex start, end;
-    TopExp::Vertices(TopoDS::Edge(it.Current()), start, end, Standard_True);
+    TopExp::Vertices(TopoDS::Edge(it.Current()), start, end, true);
     if (start.IsNull() || end.IsNull()) {
       return false;
     }
@@ -1130,7 +1132,7 @@ bool Face::edge_tangent(const Edge &edge, const Vertex &vertex,
     }
     const TopoDS_Edge oriented = TopoDS::Edge(it.Current());
     const BRepAdaptor_Curve curve(oriented);
-    Standard_Real parameter;
+    double parameter;
     if (TopExp::FirstVertex(oriented).IsSame(vertex.vertex)) {
       parameter = curve.FirstParameter();
     } else if (TopExp::LastVertex(oriented).IsSame(vertex.vertex)) {
@@ -1170,13 +1172,13 @@ bool Face::contains_point(const geom::Point &point) const {
 FaceIterator FaceIterator::create(const Shape &shape) {
   FaceIterator it;
   it.explorer = std::make_shared<TopExp_Explorer>(shape.shape, TopAbs_FACE);
-  it.seen = std::make_shared<TopTools_MapOfShape>();
+  it.seen = std::make_shared<NCollection_Map<TopoDS_Shape, TopTools_ShapeMapHasher>>();
   return it;
 }
 
 FaceIterator FaceIterator::clone() const {
   FaceIterator it;
-  it.seen = std::make_shared<TopTools_MapOfShape>();
+  it.seen = std::make_shared<NCollection_Map<TopoDS_Shape, TopTools_ShapeMapHasher>>();
   it.seen->Assign(*seen);
   it.explorer = std::make_shared<TopExp_Explorer>(explorer->ExploredShape(), TopAbs_FACE);
   skip_seen(*it.explorer, *it.seen);
@@ -1201,13 +1203,13 @@ Face FaceIterator::next() {
 VertexIterator VertexIterator::create(const Shape &shape) {
   VertexIterator it;
   it.explorer = std::make_shared<TopExp_Explorer>(shape.shape, TopAbs_VERTEX);
-  it.seen = std::make_shared<TopTools_MapOfShape>();
+  it.seen = std::make_shared<NCollection_Map<TopoDS_Shape, TopTools_ShapeMapHasher>>();
   return it;
 }
 
 VertexIterator VertexIterator::clone() const {
   VertexIterator it;
-  it.seen = std::make_shared<TopTools_MapOfShape>();
+  it.seen = std::make_shared<NCollection_Map<TopoDS_Shape, TopTools_ShapeMapHasher>>();
   it.seen->Assign(*seen);
   it.explorer = std::make_shared<TopExp_Explorer>(explorer->ExploredShape(), TopAbs_VERTEX);
   skip_seen(*it.explorer, *it.seen);
@@ -1262,7 +1264,7 @@ void WireBuilder::add_wire(const occara::shape::Wire &wire) {
 // Loft
 
 Loft Loft::create_solid() {
-  return Loft{BRepOffsetAPI_ThruSections(Standard_True)};
+  return Loft{BRepOffsetAPI_ThruSections(true)};
 }
 
 Loft Loft::clone() const { return *this; }
@@ -1272,7 +1274,7 @@ void Loft::add_wire(const Wire &wire) {
   sections++;
 }
 
-void Loft::ensure_wire_compatibility(Standard_Boolean check) {
+void Loft::ensure_wire_compatibility(bool check) {
   loft.CheckCompatibility(check);
 }
 
@@ -1295,8 +1297,8 @@ Shape Loft::last_shape() const {
 // SameDomainUnion
 
 SameDomainUnion SameDomainUnion::create(const Shape &shape) {
-  ShapeUpgrade_UnifySameDomain unify(shape.shape, Standard_True, Standard_True,
-                                     Standard_False);
+  ShapeUpgrade_UnifySameDomain unify(shape.shape, true, true,
+                                     false);
   unify.Build();
   if (unify.Shape().IsNull()) {
     throw StdFail_NotDone("ShapeUpgrade_UnifySameDomain gave no shape");
@@ -1361,7 +1363,7 @@ void Compound::add_shape(const Shape &shape) {
     // Builds on a new compound, since one already placed in another shape is frozen.
     TopoDS_Compound unfrozen;
     builder.MakeCompound(unfrozen);
-    for (TopoDS_Iterator it(compound, Standard_False, Standard_False); it.More(); it.Next()) {
+    for (TopoDS_Iterator it(compound, false, false); it.More(); it.Next()) {
       builder.Add(unfrozen, it.Value());
     }
     compound = unfrozen;

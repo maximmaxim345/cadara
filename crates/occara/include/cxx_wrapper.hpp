@@ -49,7 +49,7 @@ namespace occara {
 namespace geom {
 
 // Point wrappers
-inline std::unique_ptr<Point> Point_create(Standard_Real x, Standard_Real y, Standard_Real z) {
+inline std::unique_ptr<Point> Point_create(double x, double y, double z) {
     return std::make_unique<Point>(Point::create(x, y, z));
 }
 
@@ -57,16 +57,16 @@ inline std::unique_ptr<Point> Point_clone(const Point& p) {
     return std::make_unique<Point>(p.clone());
 }
 
-inline void Point_get_coordinates(const Point& p, Standard_Real& x, Standard_Real& y, Standard_Real& z) {
+inline void Point_get_coordinates(const Point& p, double& x, double& y, double& z) {
     p.get_coordinates(x, y, z);
 }
 
-inline Standard_Real Point_x(const Point& p) { return p.x(); }
-inline Standard_Real Point_y(const Point& p) { return p.y(); }
-inline Standard_Real Point_z(const Point& p) { return p.z(); }
+inline double Point_x(const Point& p) { return p.x(); }
+inline double Point_y(const Point& p) { return p.y(); }
+inline double Point_z(const Point& p) { return p.z(); }
 
 // Point2D wrappers
-inline std::unique_ptr<Point2D> Point2D_create(Standard_Real x, Standard_Real y) {
+inline std::unique_ptr<Point2D> Point2D_create(double x, double y) {
     return std::make_unique<Point2D>(Point2D::create(x, y));
 }
 
@@ -74,15 +74,15 @@ inline std::unique_ptr<Point2D> Point2D_clone(const Point2D& p) {
     return std::make_unique<Point2D>(p.clone());
 }
 
-inline void Point2D_get_coordinates(const Point2D& p, Standard_Real& x, Standard_Real& y) {
+inline void Point2D_get_coordinates(const Point2D& p, double& x, double& y) {
     p.get_coordinates(x, y);
 }
 
-inline Standard_Real Point2D_x(const Point2D& p) { return p.x(); }
-inline Standard_Real Point2D_y(const Point2D& p) { return p.y(); }
+inline double Point2D_x(const Point2D& p) { return p.x(); }
+inline double Point2D_y(const Point2D& p) { return p.y(); }
 
 // Vector wrappers
-inline std::unique_ptr<Vector> Vector_create(Standard_Real x, Standard_Real y, Standard_Real z) {
+inline std::unique_ptr<Vector> Vector_create(double x, double y, double z) {
     return std::make_unique<Vector>(Vector::create(x, y, z));
 }
 
@@ -91,7 +91,7 @@ inline std::unique_ptr<Vector> Vector_clone(const Vector& v) {
 }
 
 // Direction wrappers
-inline std::unique_ptr<Direction> Direction_create(Standard_Real x, Standard_Real y, Standard_Real z) {
+inline std::unique_ptr<Direction> Direction_create(double x, double y, double z) {
     return std::make_unique<Direction>(Direction::create(x, y, z));
 }
 
@@ -99,12 +99,12 @@ inline std::unique_ptr<Direction> Direction_clone(const Direction& d) {
     return std::make_unique<Direction>(d.clone());
 }
 
-inline void Direction_get_components(const Direction& d, Standard_Real& x, Standard_Real& y, Standard_Real& z) {
+inline void Direction_get_components(const Direction& d, double& x, double& y, double& z) {
     d.get_components(x, y, z);
 }
 
 // Direction2D wrappers
-inline std::unique_ptr<Direction2D> Direction2D_create(Standard_Real x, Standard_Real y) {
+inline std::unique_ptr<Direction2D> Direction2D_create(double x, double y) {
     return std::make_unique<Direction2D>(Direction2D::create(x, y));
 }
 
@@ -112,7 +112,7 @@ inline std::unique_ptr<Direction2D> Direction2D_clone(const Direction2D& d) {
     return std::make_unique<Direction2D>(d.clone());
 }
 
-inline void Direction2D_get_components(const Direction2D& d, Standard_Real& x, Standard_Real& y) {
+inline void Direction2D_get_components(const Direction2D& d, double& x, double& y) {
     d.get_components(x, y);
 }
 
@@ -215,12 +215,12 @@ inline std::unique_ptr<Curve2D> Curve2D_clone(const Curve2D& c) {
     return std::make_unique<Curve2D>(c.clone());
 }
 
-inline std::unique_ptr<TrimmedCurve2D> Curve2D_trim(const Curve2D& c, Standard_Real u1, Standard_Real u2) {
+inline std::unique_ptr<TrimmedCurve2D> Curve2D_trim(const Curve2D& c, double u1, double u2) {
     return std::make_unique<TrimmedCurve2D>(c.trim(u1, u2));
 }
 
 // Ellipse2D wrappers
-inline std::unique_ptr<Ellipse2D> Ellipse2D_create(const Axis2D& axis, Standard_Real major_radius, Standard_Real minor_radius) {
+inline std::unique_ptr<Ellipse2D> Ellipse2D_create(const Axis2D& axis, double major_radius, double minor_radius) {
     return std::make_unique<Ellipse2D>(Ellipse2D::create(axis, major_radius, minor_radius));
 }
 
@@ -228,7 +228,7 @@ inline std::unique_ptr<Ellipse2D> Ellipse2D_clone(const Ellipse2D& e) {
     return std::make_unique<Ellipse2D>(e.clone());
 }
 
-inline std::unique_ptr<Point2D> Ellipse2D_value(const Ellipse2D& e, Standard_Real u) {
+inline std::unique_ptr<Point2D> Ellipse2D_value(const Ellipse2D& e, double u) {
     return std::make_unique<Point2D>(e.value(u));
 }
 
@@ -296,7 +296,7 @@ inline void Transformation_mirror(Transformation& t, const Axis& axis) {
 }
 
 // CylindricalSurface wrappers
-inline std::unique_ptr<CylindricalSurface> CylindricalSurface_create(const PlaneAxis& axis, Standard_Real radius) {
+inline std::unique_ptr<CylindricalSurface> CylindricalSurface_create(const PlaneAxis& axis, double radius) {
     return std::make_unique<CylindricalSurface>(CylindricalSurface::create(axis, radius));
 }
 
@@ -332,7 +332,7 @@ inline std::unique_ptr<Shape> Shape_deep_copy(const Shape& s) {
 
 inline rust::Vec<std::uint8_t> Shape_write_binary(const Shape& s) {
     std::ostringstream out(std::ios::binary);
-    BinTools::Write(s.shape, out, Standard_True, Standard_False, BinTools_FormatVersion_CURRENT);
+    BinTools::Write(s.shape, out, true, false, BinTools_FormatVersion_CURRENT);
     const std::string bytes = out.str();
     rust::Vec<std::uint8_t> result;
     result.reserve(bytes.size());
@@ -366,11 +366,11 @@ inline std::unique_ptr<Shape> Shape_intersect(const Shape& s, const Shape& other
     return std::make_unique<Shape>(s.intersect(other));
 }
 
-inline std::unique_ptr<Shape> Shape_cylinder(const geom::PlaneAxis& axis, Standard_Real radius, Standard_Real height) {
+inline std::unique_ptr<Shape> Shape_cylinder(const geom::PlaneAxis& axis, double radius, double height) {
     return std::make_unique<Shape>(Shape::cylinder(axis, radius, height));
 }
 
-inline std::unique_ptr<Shape> Shape_cone(const geom::PlaneAxis& axis, Standard_Real radius1, Standard_Real radius2, Standard_Real height) {
+inline std::unique_ptr<Shape> Shape_cone(const geom::PlaneAxis& axis, double radius1, double radius2, double height) {
     return std::make_unique<Shape>(Shape::cone(axis, radius1, radius2, height));
 }
 
@@ -382,15 +382,15 @@ inline uint32_t Shape_shape_type(const Shape& s) {
     return static_cast<uint32_t>(s.shape_type());
 }
 
-inline Standard_Boolean Shape_is_null(const Shape& s) {
+inline bool Shape_is_null(const Shape& s) {
     return s.is_null();
 }
 
-inline Standard_Boolean Shape_is_closed(const Shape& s) {
+inline bool Shape_is_closed(const Shape& s) {
     return s.is_closed();
 }
 
-inline Standard_Real Shape_volume(const Shape& s) {
+inline double Shape_volume(const Shape& s) {
     return s.volume();
 }
 
@@ -401,7 +401,7 @@ inline void Shape_centroid_and_volume(const Shape& s, rust::Slice<double> out) {
     s.centroid_and_volume(out.data());
 }
 
-inline Standard_Real Shape_area(const Shape& s) {
+inline double Shape_area(const Shape& s) {
     return s.area();
 }
 
@@ -434,8 +434,8 @@ inline bool Face_is_spline(const Face& f) {
 inline bool Shape_self_intersects(const Shape& s) {
     BOPAlgo_ArgumentAnalyzer analyzer;
     analyzer.SetShape1(s.shape);
-    analyzer.ArgumentTypeMode() = Standard_False;
-    analyzer.SelfInterMode() = Standard_True;
+    analyzer.ArgumentTypeMode() = false;
+    analyzer.SelfInterMode() = true;
     analyzer.Perform();
     for (const BOPAlgo_CheckResult& result : analyzer.GetCheckResult()) {
         if (result.GetCheckStatus() == BOPAlgo_SelfIntersect) {
@@ -526,7 +526,7 @@ inline std::unique_ptr<FilletBuilder> FilletBuilder_clone(const FilletBuilder& f
     return std::make_unique<FilletBuilder>(f.clone());
 }
 
-inline void FilletBuilder_add_edge(FilletBuilder& f, Standard_Real radius, const Edge& edge) {
+inline void FilletBuilder_add_edge(FilletBuilder& f, double radius, const Edge& edge) {
     f.add_edge(radius, edge);
 }
 
@@ -754,7 +754,7 @@ inline std::unique_ptr<ChamferBuilder> ChamferBuilder_clone(const ChamferBuilder
     return std::make_unique<ChamferBuilder>(c.clone());
 }
 
-inline void ChamferBuilder_add_edge(ChamferBuilder& c, Standard_Real distance, const Edge& edge) {
+inline void ChamferBuilder_add_edge(ChamferBuilder& c, double distance, const Edge& edge) {
     c.add_edge(distance, edge);
 }
 
@@ -787,11 +787,11 @@ inline void ShellBuilder_add_face_to_remove(ShellBuilder& s, const Face& face) {
     s.add_face_to_remove(face);
 }
 
-inline void ShellBuilder_set_offset(ShellBuilder& s, Standard_Real offset) {
+inline void ShellBuilder_set_offset(ShellBuilder& s, double offset) {
     s.set_offset(offset);
 }
 
-inline void ShellBuilder_set_tolerance(ShellBuilder& s, Standard_Real tolerance) {
+inline void ShellBuilder_set_tolerance(ShellBuilder& s, double tolerance) {
     s.set_tolerance(tolerance);
 }
 
@@ -828,7 +828,7 @@ inline std::unique_ptr<geom::Point> Edge_centroid(const Edge& e) {
     return std::make_unique<geom::Point>(e.centroid());
 }
 
-inline void Edge_length(const Edge& e, Standard_Real& length) {
+inline void Edge_length(const Edge& e, double& length) {
     length = e.length();
 }
 
@@ -865,7 +865,7 @@ inline bool Edge_sample(const Edge& e, rust::Slice<double> out) {
     return e.sample(out.data(), out.size() / 3);
 }
 
-inline bool Edge_circle_radius(const Edge& e, Standard_Real& radius) {
+inline bool Edge_circle_radius(const Edge& e, double& radius) {
     return e.circle_radius(radius);
 }
 
@@ -884,7 +884,7 @@ inline std::unique_ptr<Vertex> Edge_last_vertex(const Edge& e) {
 inline std::unique_ptr<Edge> Edge_circle(
     const geom::Point& center,
     const geom::Direction& normal,
-    Standard_Real radius) {
+    double radius) {
     gp_Ax2 ax(center.point, normal.direction);
     gp_Circ circ(ax, radius);
     BRepBuilderAPI_MakeEdge builder(circ);
@@ -946,7 +946,7 @@ inline std::unique_ptr<geom::Point> Face_centroid(const Face& f) {
     return std::make_unique<geom::Point>(f.centroid());
 }
 
-inline void Face_area(const Face& f, Standard_Real& area) {
+inline void Face_area(const Face& f, double& area) {
     area = f.area();
 }
 
@@ -968,7 +968,7 @@ inline int32_t Face_surface_type(const Face& f, rust::Slice<double> out) {
     return f.surface_type(out.data());
 }
 
-inline bool Face_cylinder_radius(const Face& f, Standard_Real& radius) {
+inline bool Face_cylinder_radius(const Face& f, double& radius) {
     return f.cylinder_radius(radius);
 }
 
@@ -1036,7 +1036,7 @@ inline std::unique_ptr<Face> Face_from_wires(const Wire& outer, const ShapeList&
         }
         TopoDS_Wire wire = TopoDS::Wire(hole.shape);
         // Holes run clockwise on the surface, so reverse a wire that alone bounds a finite area.
-        BRepBuilderAPI_MakeFace alone(surface, wire, Standard_False);
+        BRepBuilderAPI_MakeFace alone(surface, wire, false);
         if (!alone.IsDone()) {
             throw_not_done(alone);
         }
@@ -1133,7 +1133,7 @@ inline void Loft_add_wire(Loft& l, const Wire& wire) {
     l.add_wire(wire);
 }
 
-inline void Loft_ensure_wire_compatibility(Loft& l, Standard_Boolean check) {
+inline void Loft_ensure_wire_compatibility(Loft& l, bool check) {
     l.ensure_wire_compatibility(check);
 }
 
@@ -1289,6 +1289,6 @@ inline rust::Vec<std::uint8_t> StepWriter_write(const StepWriter& writer) {
 // MakeBottle wrapper (in global namespace)
 #include "internal/MakeBottle.hpp"
 
-inline std::unique_ptr<occara::shape::Shape> MakeBottle_wrapper(Standard_Real theWidth, Standard_Real theHeight, Standard_Real theThickness) {
+inline std::unique_ptr<occara::shape::Shape> MakeBottle_wrapper(double theWidth, double theHeight, double theThickness) {
     return std::make_unique<occara::shape::Shape>(MakeBottle(theWidth, theHeight, theThickness));
 }

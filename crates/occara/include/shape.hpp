@@ -19,9 +19,10 @@
 #include "IMeshTools_Parameters.hxx"
 #include "ShapeUpgrade_UnifySameDomain.hxx"
 #include "TopExp_Explorer.hxx"
-#include "TopTools_MapOfShape.hxx"
-#include "TopTools_IndexedMapOfShape.hxx"
-#include "TopTools_ListOfShape.hxx"
+#include "NCollection_Map.hxx"
+#include "TopTools_ShapeMapHasher.hxx"
+#include "NCollection_IndexedMap.hxx"
+#include "NCollection_List.hxx"
 #include "TopoDS.hxx"
 #include "TopoDS_Edge.hxx"
 #include "TopoDS_Vertex.hxx"
@@ -64,7 +65,7 @@ struct FilletBuilder {
 
   FilletBuilder clone() const;
 
-  void add_edge(Standard_Real radius, const Edge &edge);
+  void add_edge(double radius, const Edge &edge);
   Shape build();
 };
 
@@ -73,15 +74,15 @@ struct ChamferBuilder {
 
   ChamferBuilder clone() const;
 
-  void add_edge(Standard_Real distance, const Edge &edge);
+  void add_edge(double distance, const Edge &edge);
   Shape build();
 };
 
 struct ShellBuilder {
   TopoDS_Shape shape;
-  TopTools_ListOfShape faces_to_remove = TopTools_ListOfShape();
-  Standard_Real tolerance = 1.e-3;
-  Standard_Real offset = 0.0;
+  NCollection_List<TopoDS_Shape> faces_to_remove = NCollection_List<TopoDS_Shape>();
+  double tolerance = 1.e-3;
+  double offset = 0.0;
   // Kept after build() so history queries can run against it.
   std::shared_ptr<BRepOffsetAPI_MakeThickSolid> maker;
 
@@ -89,8 +90,8 @@ struct ShellBuilder {
   ShellBuilder clone() const;
 
   void add_face_to_remove(const Face &face);
-  void set_offset(Standard_Real offset);
-  void set_tolerance(Standard_Real tolerance);
+  void set_offset(double offset);
+  void set_tolerance(double tolerance);
   Shape build();
 };
 
@@ -119,17 +120,17 @@ struct Shape {
   Shape subtract(const Shape &other) const;
   Shape intersect(const Shape &other) const;
   static Shape cylinder(const occara::geom::PlaneAxis &axis,
-                        Standard_Real radius, Standard_Real height);
-  static Shape cone(const occara::geom::PlaneAxis &axis, Standard_Real radius1,
-                    Standard_Real radius2, Standard_Real height);
+                        double radius, double height);
+  static Shape cone(const occara::geom::PlaneAxis &axis, double radius1,
+                    double radius2, double height);
   Mesh mesh() const;
-  MappedMesh mesh_mapped(Standard_Real deflection) const;
+  MappedMesh mesh_mapped(double deflection) const;
   ShapeType shape_type() const;
-  Standard_Boolean is_null() const;
-  Standard_Boolean is_closed() const;
-  Standard_Real volume() const;
+  bool is_null() const;
+  bool is_closed() const;
+  double volume() const;
   void centroid_and_volume(double *out) const;
-  Standard_Real area() const;
+  double area() const;
   bool bounding_box(double *out) const;
   bool enclosing_box(double *out) const;
   bool distance(const Shape &other, double *out) const;
@@ -163,13 +164,13 @@ struct Edge {
                             const occara::geom::Surface &surface);
 
   geom::Point centroid() const;
-  Standard_Real length() const;
+  double length() const;
   // Centroid then length in `out`, from one integration.
   void centroid_and_length(double *out) const;
   void endpoints(Vertex &first, Vertex &last) const;
   bool is_line() const;
   bool circle_axis(geom::Axis &axis) const;
-  bool circle_radius(Standard_Real &radius) const;
+  bool circle_radius(double &radius) const;
   // Curve kind (0 other, 1 line, 2 circle) with its direction or axis and radius in `out`.
   int32_t curve_type(double *out) const;
   // `count` points evenly spaced in the curve's parameter, as x, y, z in `out`.
@@ -180,7 +181,7 @@ struct Edge {
 // subshapes once per owner (a box edge borders two faces).
 struct EdgeIterator {
   std::shared_ptr<TopExp_Explorer> explorer;
-  std::shared_ptr<TopTools_MapOfShape> seen;
+  std::shared_ptr<NCollection_Map<TopoDS_Shape, TopTools_ShapeMapHasher>> seen;
 
   static EdgeIterator create(const Shape &shape);
   static EdgeIterator create_from_face(const Face &face);
@@ -199,12 +200,12 @@ struct Face {
   geom::Surface surface() const;
 
   geom::Point centroid() const;
-  Standard_Real area() const;
+  double area() const;
   // Centroid then area in `out`, from one integration.
   void centroid_and_area(double *out) const;
   bool contains_point(const geom::Point &point) const;
   bool is_reversed() const;
-  bool cylinder_radius(Standard_Real &radius) const;
+  bool cylinder_radius(double &radius) const;
   // The axis of a cylindrical or conical face through the middle of the face's extent along it.
   bool revolution_axis(geom::Axis &axis) const;
   // The axis points at the face's ends along the axis, then 1 when its outward normal points away from the axis.
@@ -227,7 +228,7 @@ struct Face {
 
 struct FaceIterator {
   std::shared_ptr<TopExp_Explorer> explorer;
-  std::shared_ptr<TopTools_MapOfShape> seen;
+  std::shared_ptr<NCollection_Map<TopoDS_Shape, TopTools_ShapeMapHasher>> seen;
 
   static FaceIterator create(const Shape &shape);
   FaceIterator clone() const;
@@ -238,7 +239,7 @@ struct FaceIterator {
 
 struct VertexIterator {
   std::shared_ptr<TopExp_Explorer> explorer;
-  std::shared_ptr<TopTools_MapOfShape> seen;
+  std::shared_ptr<NCollection_Map<TopoDS_Shape, TopTools_ShapeMapHasher>> seen;
 
   static VertexIterator create(const Shape &shape);
   VertexIterator clone() const;
@@ -274,7 +275,7 @@ struct Loft {
   Loft clone() const;
 
   void add_wire(const Wire &wire);
-  void ensure_wire_compatibility(Standard_Boolean check);
+  void ensure_wire_compatibility(bool check);
   Shape build();
   Shape first_shape() const;
   Shape last_shape() const;
@@ -305,7 +306,7 @@ struct ShapeList {
 struct ShapeOperation {
   std::unique_ptr<BRepBuilderAPI_MakeShape> maker;
   // The subshapes of a copied shape, which `copied` maps without throwing.
-  std::shared_ptr<TopTools_IndexedMapOfShape> copied_subshapes;
+  std::shared_ptr<NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher>> copied_subshapes;
 
   static ShapeOperation fuse(const Shape &a, const Shape &b);
   static ShapeOperation subtract(const Shape &a, const Shape &b);
@@ -317,7 +318,7 @@ struct ShapeOperation {
   static ShapeOperation extrude(const Face &face,
                                 const occara::geom::Vector &vector);
   static ShapeOperation revolve(const Face &face, const occara::geom::Axis &axis,
-                                Standard_Real angle);
+                                double angle);
   static ShapeOperation pipe(const Face &profile, const Wire &spine);
   // Transformed copy of the shape, with per-subshape history.
   static ShapeOperation

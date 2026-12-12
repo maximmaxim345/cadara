@@ -45,7 +45,7 @@
 #include <GC_MakeArcOfCircle.hxx>
 #include <GC_MakeSegment.hxx>
 
-#include <GCE2d_MakeSegment.hxx>
+#include <GC_MakeSegment2d.hxx>
 
 #include <gp.hxx>
 #include <gp_Ax1.hxx>
@@ -75,11 +75,11 @@
 #include <TopoDS_Shape.hxx>
 #include <TopoDS_Wire.hxx>
 
-#include <TopTools_ListOfShape.hxx>
+#include <NCollection_List.hxx>
 
-occara::shape::Shape MakeBottle(const Standard_Real theWidth,
-                                const Standard_Real theHeight,
-                                const Standard_Real theThickness) {
+occara::shape::Shape MakeBottle(const double theWidth,
+                                const double theHeight,
+                                const double theThickness) {
   // Profile : Define Support Points
   gp_Pnt aPnt1(-theWidth / 2., 0, 0);
   gp_Pnt aPnt2(-theWidth / 2., -theThickness / 4., 0);
@@ -135,8 +135,8 @@ occara::shape::Shape MakeBottle(const Standard_Real theWidth,
   gp_Dir neckAxis = gp::DZ();
   gp_Ax2 neckAx2(neckLocation, neckAxis);
 
-  Standard_Real myNeckRadius = theThickness / 4.;
-  Standard_Real myNeckHeight = theHeight / 10.;
+  double myNeckRadius = theThickness / 4.;
+  double myNeckHeight = theHeight / 10.;
 
   BRepPrimAPI_MakeCylinder MKCylinder(neckAx2, myNeckRadius, myNeckHeight);
   TopoDS_Shape myNeck = MKCylinder.Shape();
@@ -145,7 +145,7 @@ occara::shape::Shape MakeBottle(const Standard_Real theWidth,
 
   // Body : Create a Hollowed Solid
   TopoDS_Face faceToRemove;
-  Standard_Real zMax = -1;
+  double zMax = -1;
 
   for (TopExp_Explorer aFaceExplorer(myBody, TopAbs_FACE); aFaceExplorer.More();
        aFaceExplorer.Next()) {
@@ -155,7 +155,7 @@ occara::shape::Shape MakeBottle(const Standard_Real theWidth,
     if (aSurface->DynamicType() == STANDARD_TYPE(Geom_Plane)) {
       Handle(Geom_Plane) aPlane = Handle(Geom_Plane)::DownCast(aSurface);
       gp_Pnt aPnt = aPlane->Location();
-      Standard_Real aZ = aPnt.Z();
+      double aZ = aPnt.Z();
       if (aZ > zMax) {
         zMax = aZ;
         faceToRemove = aFace;
@@ -163,7 +163,7 @@ occara::shape::Shape MakeBottle(const Standard_Real theWidth,
     }
   }
 
-  TopTools_ListOfShape facesToRemove;
+  NCollection_List<TopoDS_Shape> facesToRemove;
   facesToRemove.Append(faceToRemove);
   BRepOffsetAPI_MakeThickSolid aSolidMaker;
   aSolidMaker.MakeThickSolidByJoin(myBody, facesToRemove, -theThickness / 50,
@@ -180,8 +180,8 @@ occara::shape::Shape MakeBottle(const Standard_Real theWidth,
   gp_Dir2d aDir(2. * M_PI, myNeckHeight / 4.);
   gp_Ax2d anAx2d(aPnt, aDir);
 
-  Standard_Real aMajor = 2. * M_PI;
-  Standard_Real aMinor = myNeckHeight / 10;
+  double aMajor = 2. * M_PI;
+  double aMinor = myNeckHeight / 10;
 
   Handle(Geom2d_Ellipse) anEllipse1 =
       new Geom2d_Ellipse(anAx2d, aMajor, aMinor);
@@ -195,7 +195,7 @@ occara::shape::Shape MakeBottle(const Standard_Real theWidth,
   gp_Pnt2d anEllipsePnt2 = anEllipse1->Value(M_PI);
 
   Handle(Geom2d_TrimmedCurve) aSegment =
-      GCE2d_MakeSegment(anEllipsePnt1, anEllipsePnt2);
+      GC_MakeSegment2d(anEllipsePnt1, anEllipsePnt2);
   // Threading : Build Edges and Wires
   TopoDS_Edge anEdge1OnSurf1 = BRepBuilderAPI_MakeEdge(anArc1, aCyl1);
   TopoDS_Edge anEdge2OnSurf1 = BRepBuilderAPI_MakeEdge(aSegment, aCyl1);
@@ -209,10 +209,10 @@ occara::shape::Shape MakeBottle(const Standard_Real theWidth,
   BRepLib::BuildCurves3d(threadingWire2);
 
   // Create Threading
-  BRepOffsetAPI_ThruSections aTool(Standard_True);
+  BRepOffsetAPI_ThruSections aTool(true);
   aTool.AddWire(threadingWire1);
   aTool.AddWire(threadingWire2);
-  aTool.CheckCompatibility(Standard_False);
+  aTool.CheckCompatibility(false);
 
   TopoDS_Shape myThreading = aTool.Shape();
 

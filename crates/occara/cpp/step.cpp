@@ -5,11 +5,13 @@
 #include <STEPCAFControl_Reader.hxx>
 #include <STEPCAFControl_Writer.hxx>
 #include <StdFail_NotDone.hxx>
-#include <TDF_LabelSequence.hxx>
+#include <NCollection_Sequence.hxx>
+#include <TDF_Label.hxx>
 #include <TDataStd_Name.hxx>
 #include <TDocStd_Document.hxx>
 #include <TopExp_Explorer.hxx>
-#include <TopTools_MapOfShape.hxx>
+#include <NCollection_Map.hxx>
+#include <TopTools_ShapeMapHasher.hxx>
 #include <UnitsMethods_LengthUnit.hxx>
 #include <XCAFApp_Application.hxx>
 #include <XCAFDoc_DocumentTool.hxx>
@@ -49,7 +51,7 @@ void collect(const TDF_Label &label, const TopLoc_Location &location,
     placed = location * XCAFDoc_ShapeTool::GetLocation(label);
   }
   if (XCAFDoc_ShapeTool::IsAssembly(part)) {
-    TDF_LabelSequence components;
+    NCollection_Sequence<TDF_Label> components;
     XCAFDoc_ShapeTool::GetComponents(part, components);
     for (int i = 1; i <= components.Length(); ++i) {
       collect(components.Value(i), placed, model);
@@ -94,7 +96,7 @@ std::unique_ptr<StepModel> read(const std::uint8_t *data, std::size_t len) {
     if (!reader.Transfer(document)) {
       throw StdFail_NotDone("STEPCAFControl_Reader transferred no shapes");
     }
-    TDF_LabelSequence shapes;
+    NCollection_Sequence<TDF_Label> shapes;
     XCAFDoc_DocumentTool::ShapeTool(document->Main())->GetFreeShapes(shapes);
     auto model = std::make_unique<StepModel>();
     for (int i = 1; i <= shapes.Length(); ++i) {
@@ -126,7 +128,7 @@ std::vector<std::uint8_t> write(const StepWriter &writer) {
       TDataStd_Name::Set(label, TCollection_ExtendedString(text.c_str(), true));
     };
     std::vector<TDF_Label> labels;
-    TopTools_MapOfShape added;
+    NCollection_Map<TopoDS_Shape, TopTools_ShapeMapHasher> added;
     for (const StepProduct &product : writer.products) {
       if (product.shape.IsNull()) {
         labels.push_back(tool->NewShape());
