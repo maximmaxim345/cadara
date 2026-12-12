@@ -400,6 +400,7 @@ pub fn shortcut(
                 "t" => SketchTool::Trim,
                 "e" => SketchTool::Extend,
                 "p" => SketchTool::Project,
+                "n" => SketchTool::Point,
                 "x" => return Some(Message::Sketch(SketchMessage::ToggleConstruction)),
                 "d" => return Some(Message::DimensionKey),
                 _ => return None,

@@ -396,7 +396,7 @@ assembly.
 
 ## Sketch
 
-`msg tool:<select|line|rect|rect-center|rect-3pt|circle|circle-2pt|circle-3pt|arc|arc-center|arc-tangent|slot|polygon|polygon-out|trim|project|extend>`
+`msg tool:<select|line|rect|rect-center|rect-3pt|circle|circle-2pt|circle-3pt|arc|arc-center|arc-tangent|slot|polygon|polygon-out|point|trim|project|extend>`
 picks a tool (a Rect, Circle, Arc or Polygon variant also becomes its button's
 remembered variant), `msg selecttool` presses the `Select` button of the
 toolbar on screen (in a Part or an Assembly outside a sketch it closes

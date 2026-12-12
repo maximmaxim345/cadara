@@ -749,3 +749,9 @@ fn a_corner_of_three_drawn_curves_is_refused() {
         Err(CornerError::Branch)
     );
 }
+
+#[test]
+fn filleted_sharp_corners_are_not_lone_points() {
+    let sketch = filleted(CornerSize::Radius(3.0), &[1, 2, 3, 4]);
+    assert!(sketch.lone_points().is_empty());
+}

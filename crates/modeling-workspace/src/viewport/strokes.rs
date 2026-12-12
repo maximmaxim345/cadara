@@ -63,7 +63,7 @@ impl Stroke {
     pub const fn dot_width(self) -> f32 {
         if matches!(
             self,
-            Self::Sketch | Self::Free | Self::Conflict | Self::Projected
+            Self::Sketch | Self::Free | Self::Conflict | Self::Projected | Self::Idle
         ) {
             6.0
         } else {

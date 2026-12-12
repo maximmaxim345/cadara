@@ -429,6 +429,7 @@ impl PartWorkspace {
         .tip(Some("Center-to-center slot"));
         draw.push(slot);
         draw.extend(polygon);
+        draw.push(tool(Icon::Point, "Point", "N", SketchTool::Point));
         let draw = ToolGroup::new("Draw", draw).pinned();
         let modify = ToolGroup::new(
             "Modify",
@@ -478,6 +479,7 @@ impl PartWorkspace {
                 .into_iter()
                 .find(|tool| tool.label == constrain::name(ConstraintKind::Dimension))
         });
+        let point = draw.pop();
         let polygon = draw.pop();
         let slot = draw.pop();
         if let Some(select) = draw.first_mut() {
@@ -487,6 +489,7 @@ impl PartWorkspace {
             .chain(dimension)
             .chain(slot)
             .chain(polygon)
+            .chain(point)
             .chain(modify)
             .chain(pattern)
             .collect()

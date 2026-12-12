@@ -571,3 +571,38 @@ fn a_small_circumscribed_polygon_takes_clicks_on_its_sides_over_its_circle() {
     }
     assert_eq!(part_at(10.81, 3.93), Some(PolygonPart::Circle));
 }
+
+#[test]
+fn a_point_click_on_a_line_middle_adds_a_lone_midpoint_and_keeps_the_tool() {
+    let mut sketch = Sketch::default();
+    draw(SketchTool::Line, &mut sketch, &[(1.0, 1.0), (3.0, 1.0)]);
+    let out = tool_click(
+        SketchTool::Point,
+        &mut ToolState::default(),
+        at(2.0, 1.03),
+        &sketch,
+    );
+    assert!(out.committed && !out.finished, "{out:?}");
+    for change in &out.changes {
+        sketch.apply_change(change.clone());
+    }
+    let [point] = sketch.lone_points()[..] else {
+        panic!("one lone point: {:?}", sketch.lone_points());
+    };
+    assert!(sketch
+        .constraints
+        .iter()
+        .any(|(_, c)| matches!(c, SketchConstraint::Midpoint { point: p, .. } if *p == point)));
+}
+
+#[test]
+fn a_center_rectangle_center_is_not_a_lone_point() {
+    let mut sketch = Sketch::default();
+    draw(
+        SketchTool::CenterRectangle,
+        &mut sketch,
+        &[(2.0, 1.0), (3.0, 1.7)],
+    );
+    point_at(&sketch, 2.0, 1.0);
+    assert!(sketch.lone_points().is_empty());
+}

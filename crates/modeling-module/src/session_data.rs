@@ -34,6 +34,8 @@ pub enum SketchTool {
     Polygon,
     /// A regular polygon from its center and the middle of a side.
     CircumscribedPolygon,
+    /// A lone point at each click.
+    Point,
     Trim,
     Extend,
     /// Projects clicked model edges and faces into the sketch.

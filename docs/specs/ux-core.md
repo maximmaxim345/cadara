@@ -913,8 +913,8 @@ switcher next to the panel button, on the Projects page too (5.6).
   the bottom right, the view cube stays at the top right.
 - In sketch mode a tool strip sits above the suggestion bar: one row that
   scrolls sideways, with Select, Line, Rect, Circle, Arc and Dimension
-  first, then Slot, Trim, Extend, Offset, Construction, Project, Fillet,
-  Chamfer, Mirror, Linear and Circular (`Panels::strip`,
+  first, then Slot, Polygon, Point, Trim, Extend, Offset, Construction,
+  Project, Fillet, Chamfer, Mirror, Linear and Circular (`Panels::strip`,
   `icara::tool_strip`). Select draws pressed while no tool is armed, the
   armed tool draws armed, and a press on it or on Select disarms it. Each
   tool locks by a double tap and has its `▾` like its toolbar button, and

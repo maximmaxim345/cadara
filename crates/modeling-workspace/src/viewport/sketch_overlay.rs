@@ -63,6 +63,8 @@ pub struct SketchDrawData {
     pub idle_regions: Vec<(Uuid, RegionMesh)>,
     /// World position of every idle sketch point, by sketch step and point.
     pub idle_points: Vec<(Uuid, Uuid, glam::Vec3)>,
+    /// The idle sketch points no curve shows, by sketch step and point.
+    pub idle_lone: Vec<(Uuid, Uuid)>,
     /// Corner quads of visible datum planes.
     pub datum_planes: Vec<[glam::Vec3; 4]>,
 }
@@ -119,6 +121,7 @@ fn run(
     let mut idle_construction: Vec<bool> = Vec::new();
     let mut idle_regions: Vec<(Uuid, RegionMesh)> = Vec::new();
     let mut idle_points: Vec<(Uuid, Uuid, glam::Vec3)> = Vec::new();
+    let mut idle_lone: Vec<(Uuid, Uuid)> = Vec::new();
     for step in persistent.steps() {
         let drafted = session.draft.as_ref().is_some_and(|d| d.step.id == step.id);
         if Some(step.id) == active_id || drafted || hidden.contains(&step.id) {
@@ -139,6 +142,7 @@ fn run(
         for (point_id, point) in &sk.points {
             idle_points.push((step.id, *point_id, lifted(&frame.1, point.pos)));
         }
+        idle_lone.extend(sk.lone_points().into_iter().map(|point| (step.id, point)));
         for (entity_id, _) in &sk.entities {
             if let Some(polyline) = tessellate_entity(sk, *entity_id, &[], &[]) {
                 idle_curve_ids.push((step.id, *entity_id));
@@ -164,6 +168,7 @@ fn run(
         idle_construction: construction_for_idle,
         idle_regions,
         idle_points,
+        idle_lone,
         datum_planes: datum_for_idle,
     };
 
@@ -196,6 +201,7 @@ fn run(
         idle_construction,
         idle_regions: Vec::new(),
         idle_points: Vec::new(),
+        idle_lone: Vec::new(),
         datum_planes,
     }
 }

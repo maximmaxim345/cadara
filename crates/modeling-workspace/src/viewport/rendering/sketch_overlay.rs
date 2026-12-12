@@ -232,6 +232,17 @@ fn tool_curves(
                     Stroke::Free,
                     Segment::dashed(&points, width, CONSTRUCTION_DASH_PX * world_per_px),
                 ),
+                PreviewLine::Point => (
+                    Stroke::Free,
+                    points
+                        .iter()
+                        .map(|at| Segment {
+                            a: *at,
+                            b: *at,
+                            width: Stroke::Free.dot_width(),
+                        })
+                        .collect(),
+                ),
                 PreviewLine::Guide => return None,
             })
         })
@@ -483,7 +494,17 @@ pub(super) fn build_overlay_buffers(
             arm((axis_x + axis_y).normalize());
             arm((axis_x - axis_y).normalize());
         }
-        let stroke = sketch_stroke(state, &crate::viewport::sketch_mode::SketchPick::Point(*id));
+        let stroke =
+            match sketch_stroke(state, &crate::viewport::sketch_mode::SketchPick::Point(*id)) {
+                Stroke::Sketch if active.definition.conflicting.contains(id) => Stroke::Conflict,
+                Stroke::Sketch
+                    if active.definition.lone.contains(id)
+                        && !active.definition.defined.contains(id) =>
+                {
+                    Stroke::Free
+                }
+                stroke => stroke,
+            };
         strokes.push((
             stroke,
             vec![Segment {

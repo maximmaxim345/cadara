@@ -899,6 +899,7 @@ fn tool_name(tool: SketchTool) -> &'static str {
             match tool {
                 SketchTool::Line => "Line",
                 SketchTool::Slot => "Slot",
+                SketchTool::Point => "Point",
                 SketchTool::Trim => "Trim",
                 SketchTool::Extend => "Extend",
                 SketchTool::Project => "Project",

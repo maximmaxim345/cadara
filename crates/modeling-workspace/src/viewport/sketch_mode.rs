@@ -375,6 +375,7 @@ pub(super) const fn drag_draws(tool: SketchTool) -> bool {
             | SketchTool::Slot
             | SketchTool::Polygon
             | SketchTool::CircumscribedPolygon
+            | SketchTool::Point
     )
 }
 
@@ -396,6 +397,7 @@ pub const fn next_click(tool: SketchTool, clicks: usize) -> Option<&'static str>
         (SketchTool::CenterArc, 0) => "Click the arc's center",
         (SketchTool::TangentArc, 0) => "Click the end of a line or arc",
         (SketchTool::Slot, 0) => "Click the first center",
+        (SketchTool::Point, _) => "Click to place a point",
         (SketchTool::Trim, _) => "Click the piece to trim",
         (SketchTool::Extend, _) => "Click near the end to extend",
         (SketchTool::Project, _) => "Click model edges or faces",
@@ -442,6 +444,8 @@ pub enum PreviewLine {
     Removed,
     /// A guide toward a shape the next click doesn't complete.
     Guide,
+    /// Dots where the next click adds lone points.
+    Point,
 }
 
 /// Screen radius of the check dot that ends a line chain.
@@ -815,6 +819,7 @@ fn propose(
                 &mut proposal.output,
             );
         }
+        SketchTool::Point => point(state, ids, classified, cursor, sketch, &mut proposal),
         SketchTool::Line | SketchTool::Rectangle | SketchTool::Circle | SketchTool::Arc => {
             draw(tool, state, ids, classified, cursor, sketch, &mut proposal);
         }
@@ -956,6 +961,36 @@ fn draw(
             proposal.pending = state.pending.iter().cloned().chain([placed]).collect();
         }
     }
+}
+
+/// The proposal of a Point click, which adds nothing on a point the sketch can move already.
+fn point(
+    state: &ToolState,
+    ids: &mut Ids,
+    classified: &mut Classified,
+    cursor: Cursor,
+    sketch: &Sketch,
+    proposal: &mut Proposal,
+) {
+    let subject = ids.take();
+    let shape = [add_point(subject, cursor.pos)];
+    let inference = infer_drawn(sketch, &shape, subject, cursor, classified, state, None);
+    proposal.pos = inference.pos;
+    let placed = materialize(sketch, subject, &inference, ids);
+    proposal.hints = placed
+        .changes
+        .iter()
+        .filter_map(|change| match change {
+            SketchChange::AddConstraint { constraint, .. } => Some(constraint.clone()),
+            _ => None,
+        })
+        .collect();
+    proposal.output = ToolOutput {
+        committed: !placed.changes.is_empty(),
+        changes: placed.changes,
+        inferred: placed.inferred,
+        finished: false,
+    };
 }
 
 /// The line `line` from `start` to `end` with the constraints inference gave it.
@@ -1264,7 +1299,8 @@ pub fn tool_click(
     state.side_held = false;
     let at = state.pending.first().map_or(cursor.pos, |p| p.pos);
     state.sizes = sizes::live(tool, state, at, &[], None);
-    out.finished |= out.committed && drag_draws(tool) && tool != SketchTool::Line;
+    out.finished |=
+        out.committed && drag_draws(tool) && !matches!(tool, SketchTool::Line | SketchTool::Point);
     out
 }
 
@@ -1429,7 +1465,14 @@ pub fn tool_hover(
     });
     state.sizes = sizes::live(tool, state, proposal.pos, &proposal.sizes, drawn.as_ref());
     sizes::hold_side(tool, state, proposal.pos, cursor.px_per_world);
-    state.preview = if let Some(drawn) = &drawn {
+    state.preview = if tool == SketchTool::Point {
+        proposal
+            .output
+            .committed
+            .then(|| (PreviewLine::Point, vec![proposal.pos]))
+            .into_iter()
+            .collect()
+    } else if let Some(drawn) = &drawn {
         proposal
             .output
             .changes
