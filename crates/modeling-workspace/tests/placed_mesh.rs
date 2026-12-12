@@ -1,6 +1,7 @@
 use assembly_module::assembly::{Assembly, AssemblyTransaction, Instance, InstanceTarget};
 use assembly_module::build::{SourceError, Sources};
 use assembly_module::session::AssemblySession;
+use modeling_module::body::PartId;
 use modeling_module::expression::ParameterOverrides;
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::sketch::{
@@ -9,6 +10,7 @@ use modeling_module::operation::sketch::{
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{BuiltModel, Create, ModelingTransaction, PersistentData};
 use modeling_module::placement::Placement;
+use modeling_module::session_data::SessionData;
 use modeling_module::transfer::{ModelIndex, Reader, Writer};
 use modeling_workspace::viewport::mesh_cache::MeshCache;
 use modeling_workspace::viewport::rich_mesh::{mesh_with, rich_mesh, RichMesh};
@@ -30,6 +32,10 @@ fn data_id() -> DataId {
 
 /// `points` and `entities` sketched on XY and extruded by `depth`.
 fn part(points: &[(f64, f64)], entities: &[SketchEntity], depth: f64) -> Arc<BuiltModel> {
+    Arc::new(steps(points, entities, depth).build())
+}
+
+fn steps(points: &[(f64, f64)], entities: &[SketchEntity], depth: f64) -> PersistentData {
     let id = |i: usize| Uuid::from_u128(100 + i as u128);
     let sketch = Sketch {
         plane: SketchPlane::World(Plane::XY),
@@ -76,7 +82,7 @@ fn part(points: &[(f64, f64)], entities: &[SketchEntity], depth: f64) -> Arc<Bui
             part_number: None,
         }));
     }
-    Arc::new(pd.build())
+    pd
 }
 
 /// A 10 x 6 plate `depth` thick with a round hole, which has seams, circles and plane faces.
@@ -96,6 +102,31 @@ fn plate(depth: f64) -> Arc<BuiltModel> {
         &[(0.0, 0.0), (10.0, 0.0), (10.0, 6.0), (0.0, 6.0), (3.0, 3.0)],
         &entities,
         depth,
+    )
+}
+
+/// Two apart blocks, each its own body.
+fn two_blocks() -> PersistentData {
+    let id = |i: u128| Uuid::from_u128(100 + i);
+    let square = |first: u128| {
+        (0..4).map(move |i| SketchEntity::Line {
+            start: id(first + i),
+            end: id(first + (i + 1) % 4),
+        })
+    };
+    steps(
+        &[
+            (0.0, 0.0),
+            (4.0, 0.0),
+            (4.0, 4.0),
+            (0.0, 4.0),
+            (10.0, 0.0),
+            (16.0, 0.0),
+            (16.0, 4.0),
+            (10.0, 4.0),
+        ],
+        &square(0).chain(square(4)).collect::<Vec<_>>(),
+        2.0,
     )
 }
 
@@ -129,8 +160,8 @@ impl Sources for Table {
 const HIDDEN: u128 = 4;
 
 /// Two plates, one placing only the plate's body and turned about every axis, a post and a
-/// hidden plate, `moved` shifting the post.
-fn assembly(sources: &Table, moved: f64) -> Arc<BuiltModel> {
+/// fourth plate, `moved` shifting the post and the instance `hidden` hidden.
+fn assembly(sources: &Table, moved: f64, hidden: u128) -> Arc<BuiltModel> {
     let mut assembly = Assembly::default();
     let [plate, post] = [sources.0[0].0, sources.0[1].0];
     let body = InstanceTarget::Body(sources.0[0].1.bodies[0].id.clone());
@@ -160,7 +191,7 @@ fn assembly(sources: &Table, moved: f64) -> Arc<BuiltModel> {
         }));
     }
     let session = AssemblySession {
-        hidden: BTreeSet::from([Uuid::from_u128(HIDDEN)]),
+        hidden: BTreeSet::from([Uuid::from_u128(hidden)]),
         ..AssemblySession::default()
     };
     Arc::clone(&assembly.build(Some(&session), sources).model)
@@ -218,7 +249,7 @@ fn assert_same(placed: &RichMesh, meshed: &RichMesh) {
 
 #[test]
 fn placed_meshes_match_meshing_the_placed_shapes() {
-    let built = assembly(&sources(), 0.0);
+    let built = assembly(&sources(), 0.0, HIDDEN);
     let compound = BuiltModel {
         occurrences: Vec::new(),
         ..(*built).clone()
@@ -238,8 +269,11 @@ fn moving_one_instance_keeps_the_pieces_of_the_others() {
     let cache = MeshCache::default();
     let mesh = |built: &Arc<BuiltModel>| cache.mesh(&SharedModel(Arc::clone(built), true));
     let edited = Table(vec![(sources.0[0].0, plate(3.0)), sources.0[1].clone()]);
-    let (before, after) = (assembly(&sources, 0.0), assembly(&sources, 3.0));
-    let edited = assembly(&edited, 0.0);
+    let (before, after) = (
+        assembly(&sources, 0.0, HIDDEN),
+        assembly(&sources, 3.0, HIDDEN),
+    );
+    let edited = assembly(&edited, 0.0, HIDDEN);
 
     let keys = |mesh: &RichMesh| mesh.pieces.iter().map(|p| p.key).collect::<Vec<_>>();
     let (before, after, edited) = (
@@ -272,9 +306,94 @@ fn an_assembly_sent_from_a_worker_keeps_the_pieces_of_unmoved_instances() {
         mesh.pieces.iter().map(|p| p.key).collect::<Vec<_>>()
     };
 
-    let (before, after) = (keys(assembly(&sources, 0.0)), keys(assembly(&sources, 3.0)));
+    let (before, after) = (
+        keys(assembly(&sources, 0.0, HIDDEN)),
+        keys(assembly(&sources, 3.0, HIDDEN)),
+    );
 
     assert_eq!(before.len(), 3);
     assert_eq!(before[..2], after[..2]);
     assert_ne!(before[2], after[2]);
+}
+
+/// The body ids the triangles of each piece of `mesh` carry.
+fn piece_bodies(mesh: &RichMesh) -> Vec<BTreeSet<u32>> {
+    mesh.pieces
+        .iter()
+        .map(|piece| {
+            mesh.mesh.indices[piece.indices.clone()]
+                .iter()
+                .map(|i| mesh.bodies[*i as usize])
+                .collect()
+        })
+        .collect()
+}
+
+#[test]
+fn each_instance_has_its_own_body_ids_which_hiding_another_keeps() {
+    let sources = sources();
+    let ids = |hidden| piece_bodies(&rich_mesh(&assembly(&sources, 0.0, hidden)));
+
+    assert_eq!(ids(HIDDEN), [0, 1, 2].map(|id| BTreeSet::from([id])));
+    assert_eq!(ids(2), [0, 2, 3].map(|id| BTreeSet::from([id])));
+}
+
+#[test]
+fn every_triangle_of_a_part_carries_the_index_of_its_body() {
+    let built = two_blocks().build();
+    let mesh = rich_mesh(&built);
+    let boxes: Vec<_> = built
+        .bodies
+        .iter()
+        .map(|body| body.shape.bounding_box().unwrap())
+        .collect();
+
+    assert_eq!(boxes.len(), 2);
+    for triangle in mesh.mesh.indices.chunks(3) {
+        let center = triangle
+            .iter()
+            .map(|i| mesh.mesh.vertices[*i as usize].pos)
+            .sum::<glam::Vec3>()
+            / 3.0;
+        let inside = |(lo, hi): &([f64; 3], [f64; 3])| {
+            (0..3).all(|axis| {
+                let at = f64::from(center[axis]);
+                lo[axis] - 1e-3 <= at && at <= hi[axis] + 1e-3
+            })
+        };
+        let body = boxes.iter().position(inside).unwrap() as u32;
+        assert!(triangle.iter().all(|i| mesh.bodies[*i as usize] == body));
+    }
+}
+
+#[test]
+fn an_instance_counts_one_body_id_for_each_body_of_its_part() {
+    let sources = Table(vec![
+        (data_id(), Arc::new(two_blocks().build())),
+        (data_id(), post()),
+    ]);
+    let ids = piece_bodies(&rich_mesh(&assembly(&sources, 0.0, HIDDEN)));
+
+    assert_eq!(
+        ids,
+        [
+            BTreeSet::from([0, 1]),
+            BTreeSet::from([2]),
+            BTreeSet::from([3])
+        ]
+    );
+}
+
+#[test]
+fn hiding_a_body_of_a_part_keeps_the_ids_of_the_others() {
+    let data = two_blocks();
+    let first = data.build().bodies[0].id.clone();
+    let session = SessionData {
+        hidden_parts: BTreeSet::from([PartId::Body(first)]),
+        ..SessionData::default()
+    };
+    let mesh = rich_mesh(&data.build_session(&session));
+
+    assert!(!mesh.bodies.is_empty());
+    assert!(mesh.bodies.iter().all(|&body| body == 1));
 }

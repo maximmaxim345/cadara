@@ -31,6 +31,8 @@ pub struct BuiltModel {
     /// The connected solids of the own body with their identities, oldest
     /// first. Placed instances are in `occurrences` instead.
     pub bodies: Vec<crate::body::Body>,
+    /// The bodies of `shape` while a previewed draft makes `bodies` list its own instead.
+    pub unpreviewed_bodies: Option<Vec<crate::body::Body>>,
     /// Where `bodies` came from, which finds a body whose id a reorder changed.
     pub origins: crate::body::Origins,
     /// What the draft step the session previews would change.
@@ -186,6 +188,12 @@ pub enum HandleAnchor {
 }
 
 impl BuiltModel {
+    /// The bodies `shape` holds, oldest first, hidden ones included.
+    #[must_use]
+    pub fn shape_bodies(&self) -> &[crate::body::Body] {
+        self.unpreviewed_bodies.as_deref().unwrap_or(&self.bodies)
+    }
+
     /// The body with identity `id`, also after a reorder changed its id but kept its index.
     #[must_use]
     pub fn body(&self, id: &crate::body::BodyId) -> Option<&crate::body::Body> {

@@ -69,10 +69,21 @@ in `saved-format.md` section 6, how edges behind a cap pick in
 
 ## Caps
 
-- Caps draw warm paper with hatching at a different angle per plane, and a
-  dark outline where the planes cut the faces and where two caps meet.
+- Caps draw white with fine ink hatching at 45 or 135 degrees, and an ink
+  outline where the planes cut the faces and where two caps meet.
+- Each body hatches in a look of its own, in an Assembly each instance's
+  bodies: the angle alternates from one body to the next, the spacing
+  changes every two bodies and the drafting style (single lines, pairs of
+  lines, lines alternating with dashed lines) every eight, so a look comes
+  back after 24 bodies. Touching bodies usually differ, and the outline
+  always separates them.
+- Where several planes cut one body, each of its caps hatches differently.
+- A body keeps its hatching while the model rebuilds and while other bodies
+  or instances hide. Bodies count in the order they were made, instances in
+  the Parts panel's order.
 - Caps never pick.
-- A sketch's slice shows a plain light slab instead.
+- A sketch's slice shows a light slab instead, hatched per body like the
+  caps but faint, outlined in gray where the plane cuts the faces.
 - Caps and the slab sit just behind their plane in depth: edges on or in
   front of the plane draw over them, and what lies deeper in the cut solid
   hides behind them.
