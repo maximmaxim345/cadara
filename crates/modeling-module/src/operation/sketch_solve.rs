@@ -5,7 +5,7 @@ use super::sketch::{
     SketchEntity, SketchPoint, ORIGIN, X_AXIS, Y_AXIS,
 };
 use crate::operation::sketch_offset::{OffsetCurve, OffsetPoint};
-use crate::operation::sketch_pattern::{copy_id, row_counts, PatternKind};
+use crate::operation::sketch_pattern::{copy_id, linear_instance, row_counts, PatternKind};
 use crate::operation::sketch_polygon::{polygon_part, PolygonFit, PolygonPart};
 use crate::operation::Operation;
 use sketch_solver::{
@@ -309,7 +309,7 @@ fn translate_pattern_points(
                                 }
                                 (_, None) => continue,
                             };
-                            points.insert(copy(*source, i | j << 16), handle);
+                            points.insert(copy(*source, linear_instance(i, j)), handle);
                         }
                     }
                 }

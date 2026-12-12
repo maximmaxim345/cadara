@@ -240,7 +240,7 @@ impl PatternValue {
 pub struct PatternCopy {
     pub pattern: Uuid,
     pub source: Uuid,
-    /// The instance: `i | j << 16` for linear patterns, the turn count for circular ones, 1 for a mirror or an offset.
+    /// The instance: [`linear_instance`] for linear patterns, the turn count for circular ones, 1 for a mirror or an offset.
     pub index: u32,
 }
 
@@ -264,6 +264,12 @@ pub fn copy_id(pattern: Uuid, source: Uuid, index: u32) -> Uuid {
     Uuid::from_u128(copy_base(pattern, source) ^ u128::from(index))
 }
 
+/// Instance index of the copy `column` steps along the first direction and `row` along the second of a linear pattern.
+#[must_use]
+pub const fn linear_instance(column: u32, row: u32) -> u32 {
+    column | row << 16
+}
+
 /// Columns and rows of a linear pattern, rows cut so the instances stay within [`MAX_INSTANCES`].
 pub(crate) fn row_counts(first: &PatternRow, second: Option<&PatternRow>) -> (u32, u32) {
     let columns = first.count.clamp(1, MAX_INSTANCES);
@@ -280,7 +286,7 @@ impl PatternKind {
             Self::Linear { first, second } => {
                 let (columns, rows) = row_counts(first, second.as_ref());
                 (0..rows)
-                    .flat_map(|j| (0..columns).map(move |i| i | j << 16))
+                    .flat_map(|j| (0..columns).map(move |i| linear_instance(i, j)))
                     .filter(|index| *index != 0)
                     .collect()
             }
