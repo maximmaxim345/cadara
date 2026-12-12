@@ -8,14 +8,10 @@ use crate::part::numbers::{Field, Input, Unit};
 use crate::part::sketch::SketchMessage;
 
 use modeling_module::expression::Expression;
-use modeling_module::operation::sketch::{
-    Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity,
+use modeling_module::operation::sketch::{Point2D, Sketch, SketchConstraint, SketchEntity};
+use modeling_module::operation::sketch_commit::{
+    constraint_value, drive_dimension, driven_dimension, set_dimension_value, DriveError,
 };
-use modeling_module::operation::sketch_commit::constraint_value;
-use modeling_module::operation::sketch_solve::{
-    defining_driven, driving_changes, implied, solve_typed,
-};
-use modeling_module::operation::Operation;
 use modeling_module::session_data::{ConstraintKind, SketchTool};
 use modeling_workspace::viewport::dimension_layout::{self, DimensionDrag, Placed};
 use modeling_workspace::viewport::outbox::ViewRequest;
@@ -25,7 +21,6 @@ use modeling_workspace::viewport::ruler::{self, Measure, Ruler};
 #[cfg(debug_driver)]
 use modeling_workspace::viewport::sketch_mode::cursor_on_plane;
 use modeling_workspace::viewport::state::ModelingViewportState;
-use sketch_solver::SolveStatus;
 use uuid::Uuid;
 
 /// A dimension whose value is being typed.
@@ -308,24 +303,11 @@ impl PartWorkspace {
             return false;
         };
         let model = Self::model_picks(&cx.read());
-        let sketch = model.onto(&sketch);
-        let id = Uuid::new_v4();
-        let add = SketchChange::AddConstraint {
-            id,
-            constraint: ruler.constraint.clone(),
-        };
-        if sketch.has_equivalent(&ruler.constraint) || !implied(&sketch, std::slice::from_ref(&add))
-        {
+        let placement = placed.map(|at| ruler.click_placement(at));
+        let Some(changes) = driven_dimension(&model.onto(&sketch), &ruler.constraint, placement)
+        else {
             return false;
-        }
-        let label = placed.map(|at| SketchChange::PlaceDimension {
-            id,
-            at: ruler.click_placement(at),
-        });
-        let changes = [add, SketchChange::SetDriven { id, driven: true }]
-            .into_iter()
-            .chain(label)
-            .collect();
+        };
         Self::edit_sketch(cx, step_id, model.stored_in(changes));
         cx.viewport
             .state
@@ -428,19 +410,21 @@ impl PartWorkspace {
             self.notify("Still defined by other constraints".into());
             return false;
         };
-        let Some(changes) = driving_changes(&sketch, id, value) else {
-            let defining = defining_driven(&sketch, id, value);
-            let names: Vec<String> = defining
-                .iter()
-                .map(|c| Self::conflict_name(&cx.read(), step_id, &sketch, *c))
-                .collect();
-            let text = if names.is_empty() {
-                "Still defined by other constraints".into()
-            } else {
-                format!("Still defined by {}", names.join(", "))
-            };
-            self.notify_conflicts(text, defining);
-            return false;
+        let changes = match drive_dimension(&sketch, id, value) {
+            Ok(changes) => changes,
+            Err(DriveError::Defined(defining)) => {
+                let names: Vec<String> = defining
+                    .iter()
+                    .map(|c| Self::conflict_name(&cx.read(), step_id, &sketch, *c))
+                    .collect();
+                let text = if names.is_empty() {
+                    "Still defined by other constraints".into()
+                } else {
+                    format!("Still defined by {}", names.join(", "))
+                };
+                self.notify_conflicts(text, defining);
+                return false;
+            }
         };
         if let Some(collapse) = Self::edit_sketch_keeping_shape(cx, step_id, changes) {
             self.notify(collapse_notice(&sketch, &collapse));
@@ -456,24 +440,21 @@ impl PartWorkspace {
         id: Uuid,
         constraint: &SketchConstraint,
     ) -> bool {
-        let Some((step_id, mut sketch)) = Self::active_sketch(&cx.read()) else {
+        let Some((step_id, sketch)) = Self::active_sketch(&cx.read()) else {
             return false;
         };
         let Some(value) = constraint_value(constraint) else {
             return false;
         };
-        let change = SketchChange::SetConstraintValue { id, value };
-        sketch.apply_change(change.clone());
-        if solve_typed(&sketch).status == SolveStatus::Converged {
-            if let Some(collapse) = Self::edit_sketch_keeping_shape(cx, step_id, vec![change]) {
-                self.notify(collapse_notice(&sketch, &collapse));
-                return false;
-            }
-            true
-        } else {
+        let Ok(changes) = set_dimension_value(&sketch, id, value) else {
             self.notify("The other constraints can't reach this value".into());
-            false
+            return false;
+        };
+        if let Some(collapse) = Self::edit_sketch_keeping_shape(cx, step_id, changes) {
+            self.notify(collapse_notice(&sketch, &collapse));
+            return false;
         }
+        true
     }
 
     /// Closes the value field without a dimension. Returns whether one was open.

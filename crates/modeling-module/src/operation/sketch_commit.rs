@@ -334,8 +334,7 @@ pub fn add_constraints(
 }
 
 /// How a typed first length, the only change in `changes`, scales `sketch`: the factor, the changes and the scaled sketch.
-#[must_use]
-pub fn typed_scale(
+fn typed_scale(
     sketch: &Sketch,
     changes: &[SketchChange],
     typed: bool,
