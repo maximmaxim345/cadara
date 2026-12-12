@@ -286,7 +286,7 @@ impl App {
                 self.log_workspace_dump("dump");
             }
             Some("msg") => {
-                let name = parts.next().unwrap_or_default();
+                let name = line.trim_start()["msg".len()..].trim();
                 if let Some(file) = name.strip_prefix("attach:") {
                     self.debug_attach(std::path::Path::new(file));
                 } else if let Some(file) = name.strip_prefix("importstep:") {
@@ -610,10 +610,10 @@ impl App {
             )),
             "save" => Message::File(FileMessage::FlushProject),
             "build" if arg == "stop" => Message::StopBuild,
-            "docname" => Message::Title(TitleMessage::DocRenameDraft(arg.into())),
+            "docname" => Message::Title(TitleMessage::DocRenameDraft(arg.replace('_', " "))),
             "doccommit" => Message::Title(TitleMessage::CommitDocRename),
             "home" => Message::Home(HomeMessage::Show),
-            "newproject" => Message::Home(HomeMessage::CreateProject(arg.into())),
+            "newproject" => Message::Home(HomeMessage::CreateProject(arg.replace('_', " "))),
             "exportproject" => {
                 let (index, target) = arg.split_once(':')?;
                 let path = self
@@ -651,11 +651,11 @@ impl App {
                 )))
             }
             "expand" => Message::Home(HomeMessage::Explorer(ExplorerMessage::ToggleFolder(
-                project::Path::try_from(format!("/{arg}")).ok()?,
+                project::Path::try_from(format!("/{}", arg.replace('_', " "))).ok()?,
             ))),
             "newfolder" => Message::Home(HomeMessage::Explorer(ExplorerMessage::CreateFolder(
                 project::FolderPath::Root,
-                arg.into(),
+                arg.replace('_', " "),
             ))),
             "draft" => Message::Home(HomeMessage::DraftInput(arg.replace('_', " "))),
             "submitdraft" => Message::Home(HomeMessage::SubmitDraft),
@@ -741,13 +741,13 @@ const fn explorer(message: ExplorerMessage) -> Message {
     Message::Home(HomeMessage::Explorer(message))
 }
 
-/// The folder a debug message names, the project root for an empty name.
+/// The folder a debug message names, `_` typing a space, the project root for an empty name.
 fn debug_folder(name: &str) -> Option<project::FolderPath> {
     if name.is_empty() {
         Some(project::FolderPath::Root)
     } else {
         Some(project::FolderPath::Path(
-            project::Path::try_from(format!("/{name}")).ok()?,
+            project::Path::try_from(format!("/{}", name.replace('_', " "))).ok()?,
         ))
     }
 }

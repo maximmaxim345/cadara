@@ -36,7 +36,7 @@ impl PartWorkspace {
         for message in [
             ParamMessage::Add,
             ParamMessage::NameInput(name.into()),
-            ParamMessage::ExpressionInput(expression.replace('_', " ")),
+            ParamMessage::ExpressionInput(expression.into()),
             ParamMessage::Commit,
         ] {
             let _ = self.update_parameters(cx, message);
@@ -271,7 +271,7 @@ impl PartWorkspace {
                 .find(|v| {
                     v.label()
                         .replace(' ', "")
-                        .eq_ignore_ascii_case(&name.replace('_', ""))
+                        .eq_ignore_ascii_case(&name.replace(['_', ' '], ""))
                 })?;
                 Some(Message::Number(NumberMessage::NumberText(
                     crate::part::numbers::Field::SketchFillet(value),
@@ -764,7 +764,7 @@ impl PartWorkspace {
             "editparam" => Message::Params(ParamMessage::Edit(arg.into())),
             "editparamvalue" => Message::Params(ParamMessage::EditValue(arg.into())),
             "paramname" => Message::Params(ParamMessage::NameInput(arg.into())),
-            "paramexpr" => Message::Params(ParamMessage::ExpressionInput(arg.replace('_', " "))),
+            "paramexpr" => Message::Params(ParamMessage::ExpressionInput(arg.into())),
             "paramcommit" => Message::Params(ParamMessage::Commit),
             "delparam" => Message::Params(ParamMessage::AskDelete(arg.into())),
             "confirmdelparam" => Message::Params(ParamMessage::ConfirmDelete),

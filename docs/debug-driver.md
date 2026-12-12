@@ -61,7 +61,14 @@ those lines drawn):
 - `meshdump`: log the pickable faces and edges of the current document, and
   the unnamed edges it draws but never picks, at ERROR level.
 - `msg NAME`: dispatch an application message by name, listed by area
-  below.
+  below. The message runs to the end of the line, spaces included
+  (`msg docname:Desk Lamp`, `msg export:stl:/tmp/my parts/lamp.stl`). In
+  a name or a label `_` also types a space (`msg docname:Desk_Lamp`,
+  `msg value:counterbore_depth=3`): names of documents, steps, parts,
+  instances, joints, projects, collections and folders, search and
+  keyboard text, and the labels of number fields and limits. File paths,
+  parameter names, numbers and expressions keep `_` as written
+  (`msg dimval:base_height + 6 mm`, `msg addparam:top_width=base_width/2`).
 
 Write commands atomically (write to a temp file, then `mv` onto the command
 path), then poll until the file disappears plus about 0.3 s for the tick to
@@ -342,7 +349,7 @@ sends a tree key. `msg delete` deletes the selected row. `msg suppress:<n>`
 and `msg unsuppress:<n>` suppress or unsuppress step `n` like its menu,
 and `dump` lists the suppressed steps. `msg title_menu`
 opens the document title menu, `msg docrename`, `msg docname:<text>` and
-`msg doccommit` rename the document. `msg part:<n>`, `msg parthide:<n>`,
+`msg doccommit` rename the document (`msg docname:Desk lamp`). `msg part:<n>`, `msg parthide:<n>`,
 `msg partrename:<n>` and `msg partmenu:<n>` select, hide or show, rename, or
 open the menu of the part at `n`, counted from 0. `msg partisolate:<n>`
 presses `Isolate` (or `Show all`) in that part's menu.
@@ -556,8 +563,8 @@ both only while that instance is free (its menu names what holds it).
 `msg partowndoc:<n>` moves the inline part of the n-th instance to its own
 document. `msg partparams:<n>` opens the Parameters dialog of the n-th
 instance, and `msg override:<name>=<text>` types into the field of the
-part parameter `name` in the open Insert, Move or Parameters dialog (`_`
-types a space, empty text resets it).
+part parameter `name` in the open Insert, Move or Parameters dialog (empty
+text resets it).
 
 `msg newpart` makes a new inline part placed beside the others and opens it in
 its tab. Inline parts count from the top of the assembly's own parts:
@@ -662,7 +669,7 @@ place.
 ## Parameters
 
 `msg addparam:<name>=<expression>` adds a row through the panel's own editing
-(`_` types a space), `msg editparam:<name>` opens a row for editing with its
+(`msg addparam:height=base_height + 6 mm`), `msg editparam:<name>` opens a row for editing with its
 name selected (a double click on the row), `msg editparamvalue:<name>` with
 its value selected (a click on the value),
 `msg paramname:<text>`, `msg paramexpr:<text>` and `msg paramcommit` type
