@@ -31,6 +31,25 @@ those lines drawn):
   events in window-logical coordinates, injected through the same pipeline as
   real input. These reach only the viewport, never iced widgets, and count
   as the last pointer input like `touch` does.
+- `press`, `release`, `rpress` and `rrelease` take an optional point and
+  move there first, and `click [X Y]` presses and releases the left
+  button. Each of them and `move` take `sketch X Y` in place of `X Y`: a
+  point in millimeters in the plane of the sketch being edited, placed at
+  that exact point (not at the nearest pixel), with snapping as for a real
+  click (`msg tool:rect`, then `click sketch 0 0` and
+  `click sketch 40 25` draw a 40 x 25 mm rectangle on the origin).
+  Automatic constraints apply to such a click as to a mouse click. A later
+  line without a point keeps the exact point only while the camera and the
+  sketch stay, else it acts at the pixel under the cursor. A point outside
+  the view, or outside the part of it the floating panels leave free (their
+  insets, so a point beside a short panel counts too), still gets the line
+  and logs a warning (`debug click: sketch (60, 10) at 1106.73 319.19 lies
+  outside the view`).
+- `where X Y Z` / `where sketch X Y`: log where a world point, or a point
+  of the sketch being edited, lies in the window through the camera on
+  screen, in window-logical coordinates, and whether it lies inside the
+  view (`debug where: world (40.0000, 25.0000, 10.0000) at 1392.44 502.41
+  in_view=true`).
 - `uimove X Y` / `uipress` / `uirelease` / `uirpress` / `uirrelease` /
   `uiscroll DY`: synthetic mouse events replayed into the whole widget
   tree, so real buttons, pills, text inputs, and context menus are clickable

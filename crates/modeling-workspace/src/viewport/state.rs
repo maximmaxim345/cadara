@@ -142,6 +142,17 @@ impl Projectable {
     }
 }
 
+/// The window position the debug driver last moved to in sketch coordinates, with the exact sketch
+/// point it stands for while the camera and the sketch it was aimed through stay.
+#[cfg(debug_driver)]
+#[derive(Clone, Debug, PartialEq)]
+pub struct DriverSketchPoint {
+    pub at: iced::Point,
+    pub point: Point2D,
+    pub camera: Camera,
+    pub sketch: Uuid,
+}
+
 /// Interactive state of the modeling viewport plugin.
 #[derive(Default, Clone, Debug, PartialEq)]
 // Input state is naturally a set of independent flags.
@@ -226,6 +237,8 @@ pub struct ModelingViewportState {
     pub dimension_from_selection: bool,
     /// Cursor on the sketch plane, snapped like a drawing click.
     pub sketch_cursor: Option<Point2D>,
+    #[cfg(debug_driver)]
+    pub driver_sketch_point: Option<DriverSketchPoint>,
     /// Pixel widths of the dimension pills of the active sketch, set by the application.
     pub dimension_widths: Vec<(Uuid, f64)>,
     /// Width and height in pixels of the selection ruler's value pill, set by the application.

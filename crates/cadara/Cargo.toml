@@ -13,7 +13,7 @@ publish = false
 
 [features]
 # Keeps the debug driver in builds without debug assertions, such as `--release`.
-debug-driver = []
+debug-driver = ["modeling-workspace/debug-driver"]
 
 [dependencies]
 iced = { workspace = true, features = ["fira-sans"] }

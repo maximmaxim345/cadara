@@ -10,8 +10,9 @@ use crate::title::TitleMessage;
 use crate::tool_search::ToolSearchMessage;
 use crate::workspaces::Kind;
 use crate::{App, Message};
+use modeling_module::operation::sketch::Point2D;
 use modeling_workspace::viewport::navigation::{view_cube, PivotKind};
-use modeling_workspace::viewport::state::ModelingViewportState;
+use modeling_workspace::viewport::state::{DriverSketchPoint, ModelingViewportState};
 
 /// How long `shot`, `dump` and `meshdump` wait for background builds to land.
 const BUILD_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
@@ -87,22 +88,63 @@ impl App {
             }
         };
         match parts.next() {
-            Some("move") => {
-                let (Some(x), Some(y)) = (
-                    parts.next().and_then(|v| v.parse().ok()),
-                    parts.next().and_then(|v| v.parse().ok()),
-                ) else {
-                    return iced::Task::none();
+            Some(command @ ("move" | "press" | "release" | "rpress" | "rrelease" | "click")) => {
+                let words: Vec<&str> = parts.collect();
+                match self.debug_pointer_target(&words) {
+                    Ok(Some((at, exact))) => {
+                        if let (Some(point), Some(place)) = (exact, self.debug_unreachable(at)) {
+                            log::error!(
+                                "debug {command}: sketch ({}, {}) at {:.2} {:.2} lies {place}",
+                                point.x,
+                                point.y,
+                                at.x,
+                                at.y
+                            );
+                        }
+                        driver.cursor = at;
+                        if let Some(tab) = self.tab() {
+                            tab.viewport.state.with_plugin_state_mut(
+                                |s: &mut ModelingViewportState| {
+                                    s.driver_sketch_point =
+                                        exact.zip(s.last_active_sketch).map(|(point, sketch)| {
+                                            DriverSketchPoint {
+                                                at,
+                                                point,
+                                                camera: s.camera.clone(),
+                                                sketch,
+                                            }
+                                        });
+                                },
+                            );
+                        }
+                        inject(self, Mouse::CursorMoved { position: at }, at);
+                    }
+                    Ok(None) if command != "move" => {}
+                    Ok(None) => {
+                        log::error!("debug move: name a point as X Y or sketch X Y");
+                        return iced::Task::none();
+                    }
+                    Err(e) => {
+                        log::error!("debug {command}: {e}");
+                        return iced::Task::none();
+                    }
+                }
+                let button = if command.starts_with('r') {
+                    Button::Right
+                } else {
+                    Button::Left
                 };
-                driver.cursor = iced::Point::new(x, y);
-                inject(
-                    self,
-                    Mouse::CursorMoved {
-                        position: driver.cursor,
-                    },
-                    driver.cursor,
-                );
+                if matches!(command, "press" | "rpress" | "click") {
+                    inject(self, Mouse::ButtonPressed(button), driver.cursor);
+                }
+                if matches!(command, "release" | "rrelease" | "click") {
+                    inject(self, Mouse::ButtonReleased(button), driver.cursor);
+                }
             }
+            Some("where") => match self.debug_where(&parts.collect::<Vec<_>>()) {
+                Ok(line) => log::error!("debug where: {line}"),
+                Err(e) => log::error!("debug where: {e}"),
+            },
             // `ui*` commands go into the widget tree instead of the
             // viewport, so real buttons and inputs are clickable.
             Some("uimove") => {
@@ -150,10 +192,6 @@ impl App {
                     }
                 }
             }
-            Some("press") => inject(self, Mouse::ButtonPressed(Button::Left), driver.cursor),
-            Some("release") => inject(self, Mouse::ButtonReleased(Button::Left), driver.cursor),
-            Some("rpress") => inject(self, Mouse::ButtonPressed(Button::Right), driver.cursor),
-            Some("rrelease") => inject(self, Mouse::ButtonReleased(Button::Right), driver.cursor),
             Some("scroll") => {
                 let y = parts.next().and_then(|v| v.parse().ok()).unwrap_or(0.0);
                 inject(
@@ -327,6 +365,103 @@ impl App {
             _ => {}
         }
         iced::Task::none()
+    }
+
+    /// The window point that `X Y` (window pixels) or `sketch X Y` (mm in the active sketch) names,
+    /// with the exact sketch point for the latter, `None` for no words.
+    fn debug_pointer_target(
+        &self,
+        words: &[&str],
+    ) -> Result<Option<(iced::Point, Option<Point2D>)>, String> {
+        match words {
+            [] => Ok(None),
+            [x, y] => {
+                let (x, y) = (debug_number(x)?, debug_number(y)?);
+                #[allow(clippy::cast_possible_truncation)]
+                Ok(Some((iced::Point::new(x as f32, y as f32), None)))
+            }
+            ["sketch", x, y] => {
+                let point = Point2D::new(debug_number(x)?, debug_number(y)?);
+                let at = self.debug_on_screen(self.debug_sketch_point(point)?)?;
+                Ok(Some((at, Some(point))))
+            }
+            _ => Err(format!(
+                "expected X Y or sketch X Y, got {:?}",
+                words.join(" ")
+            )),
+        }
+    }
+
+    /// Where a real click could not reach the window point `at`: outside the view, or outside the
+    /// part of it the floating panels leave free.
+    fn debug_unreachable(&self, at: iced::Point) -> Option<&'static str> {
+        let tab = self.tab()?;
+        let bounds = tab.viewport.bounds();
+        if !bounds.contains(at) {
+            return Some("outside the view");
+        }
+        let free = tab
+            .viewport
+            .state
+            .plugin_state::<ModelingViewportState>()?
+            .free_frame?;
+        let free = iced::Rectangle {
+            x: free.x.mul_add(bounds.width, bounds.x),
+            y: free.y.mul_add(bounds.height, bounds.y),
+            width: free.width * bounds.width,
+            height: free.height * bounds.height,
+        };
+        (!free.contains(at)).then_some("outside the part of the view the panels leave free")
+    }
+
+    /// The world point of `point` in the active sketch.
+    fn debug_sketch_point(&self, point: Point2D) -> Result<[f64; 3], String> {
+        let frame = self
+            .tab()
+            .and_then(|tab| tab.viewport.state.plugin_state::<ModelingViewportState>())
+            .and_then(|s| s.last_sketch_frame.clone())
+            .ok_or("no sketch is being edited")?;
+        let world = frame.origin + frame.x_axis * point.x + frame.y_axis * point.y;
+        Ok([world.x, world.y, world.z])
+    }
+
+    /// Where the world point `world` lies in the window through the camera of the tab on screen.
+    fn debug_on_screen(&self, world: [f64; 3]) -> Result<iced::Point, String> {
+        let tab = self.tab().ok_or("no document tab is on screen")?;
+        let state = tab
+            .viewport
+            .state
+            .plugin_state::<ModelingViewportState>()
+            .ok_or("the view has not drawn yet")?;
+        state
+            .camera
+            .world_to_screen(world, tab.viewport.bounds())
+            .ok_or_else(|| "the point lies outside the camera's depth range".into())
+    }
+
+    /// Where a world point (`X Y Z`) or a point of the active sketch (`sketch X Y`) lies in the window.
+    fn debug_where(&self, words: &[&str]) -> Result<String, String> {
+        let (world, sketch) = match words {
+            ["sketch", x, y] => {
+                let (x, y) = (debug_number(x)?, debug_number(y)?);
+                let world = self.debug_sketch_point(Point2D::new(x, y))?;
+                (world, format!("sketch ({x}, {y}) "))
+            }
+            [x, y, z] => (
+                [debug_number(x)?, debug_number(y)?, debug_number(z)?],
+                String::new(),
+            ),
+            _ => return Err("expected X Y Z or sketch X Y".into()),
+        };
+        let at = self.debug_on_screen(world)?;
+        let in_view = self
+            .tab()
+            .is_some_and(|tab| tab.viewport.bounds().contains(at));
+        let [x, y, z] = world;
+        Ok(format!(
+            "{sketch}world ({x:.4}, {y:.4}, {z:.4}) at {:.2} {:.2} in_view={in_view}",
+            at.x, at.y
+        ))
     }
 
     /// Logs the workspace's lines for the debug driver's `command`.
@@ -739,6 +874,11 @@ impl App {
 
 const fn explorer(message: ExplorerMessage) -> Message {
     Message::Home(HomeMessage::Explorer(message))
+}
+
+fn debug_number(word: &str) -> Result<f64, String> {
+    word.parse()
+        .map_err(|_| format!("{word:?} is not a number"))
 }
 
 /// The folder a debug message names, `_` typing a space, the project root for an empty name.

@@ -502,6 +502,19 @@ fn plane_cursor(
     bounds: iced::Rectangle,
 ) -> Option<(Uuid, Cursor)> {
     let (step_id, _, frame) = active_sketch?;
+    #[cfg(debug_driver)]
+    if let Some(exact) = state.driver_sketch_point.as_ref().filter(|exact| {
+        exact.at == position && exact.camera == state.camera && exact.sketch == *step_id
+    }) {
+        let px_per_world = px_per_world(state, bounds);
+        return Some((
+            *step_id,
+            Cursor {
+                pos: exact.point,
+                px_per_world,
+            },
+        ));
+    }
     let ray = screen_ray(&state.camera, position, bounds);
     Some((
         *step_id,
