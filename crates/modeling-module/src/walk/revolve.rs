@@ -39,10 +39,14 @@ impl WalkState<'_> {
                 if Vector3::new(x, y, z).dot(&frame.normal).abs() > 1e-6 {
                     return Err(ProfileError::AxisAcrossPlane);
                 }
-                if selected.iter().any(|region| {
-                    let (min, max) = side_range(region, &axis, &frame.normal);
-                    min < -SIDE_TOLERANCE && max > SIDE_TOLERANCE
-                }) {
+                let ranges: Vec<_> = selected
+                    .iter()
+                    .map(|region| side_range(region, &axis, &frame.normal))
+                    .collect();
+                if ranges
+                    .iter()
+                    .any(|&(min, max)| min < -SIDE_TOLERANCE && max > SIDE_TOLERANCE)
+                {
                     return Err(ProfileError::CrossesAxis);
                 }
                 if let Some(center) = selected[0].face.centroid() {
@@ -50,7 +54,22 @@ impl WalkState<'_> {
                 }
                 selected
                     .iter()
-                    .map(|region| revolve_region(region, step, &axis, back, forward))
+                    .zip(&ranges)
+                    .map(|(region, &(min, max))| {
+                        revolve_region(region, step, &axis, back, forward).or_else(|error| {
+                            // The kernel allows less overshoot across the axis than `SIDE_TOLERANCE`, so the axis moves onto the farthest point.
+                            let overshoot = if max > SIDE_TOLERANCE {
+                                min.min(0.0)
+                            } else {
+                                max.max(0.0)
+                            };
+                            if overshoot == 0.0 {
+                                return Err(error);
+                            }
+                            let moved = shifted(&axis, &frame.normal, overshoot);
+                            revolve_region(region, step, &moved, back, forward)
+                        })
+                    })
                     .collect::<Result<_, _>>()
                     .map_err(|_| ProfileError::Kernel(ProfileFeature::Revolve))
             },
@@ -94,6 +113,14 @@ fn side_range(region: &SketchRegion, axis: &geom::Axis, normal: &Vector3<f64>) -
 }
 
 const SIDE_TOLERANCE: f64 = 1e-6;
+
+/// `axis` moved by `distance` across the sketch plane with `normal`.
+fn shifted(axis: &geom::Axis, normal: &Vector3<f64>, distance: f64) -> geom::Axis {
+    let direction = axis.direction();
+    let (x, y, z) = direction.get_components();
+    let across = normal.cross(&Vector3::new(x, y, z)).normalize();
+    kernel_point(&(point3(&axis.location()) + across * distance)).axis_with(&direction)
+}
 
 /// Turns `region` from `back` radians behind its plane to `forward` ahead of it.
 /// A full revolution has no caps, so cap naming only happens on partial sweeps.
