@@ -9,8 +9,8 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
 
 ## Esc
 
-- Open menus, confirms, renames and the sketch's own dialogs take Esc
-  first.
+- The open tool search (`ux-core.md` 5.3.1) takes Esc first, then open
+  menus, confirms, renames and the sketch's own dialogs.
 - Esc backs out one level per press: it closes an open pick list, then
   cancels a box being dragged, then puts back the number being typed into
   (its value box or dialog field), then cancels a handle drag (a drafted
