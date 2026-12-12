@@ -318,6 +318,7 @@ impl App {
                 self.debug_dump_attachments();
                 self.debug_dump_data();
                 self.debug_dump_pivot();
+                self.debug_dump_camera();
                 self.debug_dump_tool_search();
                 self.debug_dump_layout();
                 self.debug_dump_row_drag();
@@ -626,6 +627,32 @@ impl App {
             pivot.point.y,
             pivot.point.z,
             state.pivot_dot.is_some()
+        );
+    }
+
+    /// Logs the camera of the tab on screen.
+    fn debug_dump_camera(&self) {
+        let Some(state) = self
+            .tab()
+            .and_then(|tab| tab.viewport.state.plugin_state::<ModelingViewportState>())
+        else {
+            return;
+        };
+        let c = &state.camera;
+        log::error!(
+            "debug dump camera: pos=({:.3}, {:.3}, {:.3}) target=({:.3}, {:.3}, {:.3}) yaw={} pitch={} roll={} projection={:?} lens_shift=({}, {})",
+            c.pos.x,
+            c.pos.y,
+            c.pos.z,
+            c.target.x,
+            c.target.y,
+            c.target.z,
+            c.yaw,
+            c.pitch,
+            c.roll,
+            c.projection,
+            c.lens_shift.x,
+            c.lens_shift.y,
         );
     }
 

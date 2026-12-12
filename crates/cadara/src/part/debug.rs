@@ -348,6 +348,38 @@ impl PartWorkspace {
             .collect();
         lines.push(format!("debug dump suppressed: {suppressed:?}"));
         if let Some(s) = &state {
+            let saved = Self::steps(cx);
+            let mut steps = saved.clone();
+            if let Some(draft) = &Self::session(cx).draft {
+                draft.splice_into(&mut steps);
+            }
+            for step in &steps {
+                if self.awaits_end_face(cx, step) {
+                    continue;
+                }
+                let row = saved
+                    .iter()
+                    .position(|s| s.id == step.id)
+                    .map_or_else(|| "draft".to_string(), |i| i.to_string());
+                if let Some(error) = s.step_errors.iter().find(|e| e.step == step.id) {
+                    lines.push(format!(
+                        "debug dump step: {row} {} error: {error}",
+                        step.name
+                    ));
+                }
+                if let Some(warning) = s
+                    .step_warnings
+                    .iter()
+                    .find(|w| w.step == step.id && !Self::hides_warning(cx, &w.message))
+                {
+                    lines.push(format!(
+                        "debug dump step: {row} {} warning: {}",
+                        step.name, warning.message
+                    ));
+                }
+            }
+        }
+        if let Some(s) = &state {
             let dof = Self::active_sketch(cx).map(|(_, sketch)| {
                 let solved = modeling_module::operation::sketch_solve::solve_sketch(&sketch, None);
                 (solved.status, solved.state)

@@ -76,7 +76,14 @@ those lines drawn):
   layout dump logs (2 on a Retina screen) before a `move` or `uimove` to it.
 - `dump`: log the data of the tab on screen and its kind, pick and
   selection state (`active_field`, `pick_mode`, selection count) and the
-  open draft's undo and redo depth at ERROR level.
+  open draft's undo and redo depth at ERROR level. It logs the camera of
+  the view (`debug dump camera: pos=(...) target=(...) yaw=... pitch=...
+  roll=... projection=...`), in a Part also every step with an error or a
+  warning badge, numbered like `msg row:<n>`, with its message
+  (`debug dump step: 2 Fillet 1 error: The fillet is larger than ...`). A
+  new step whose dialog is open has no `msg row:<n>` yet and shows `draft`
+  in place of the number (`debug dump step: draft Pattern 1 warning: ...`),
+  a step being edited keeps its number.
 - `meshdump`: log the pickable faces and edges of the current document, and
   the unnamed edges it draws but never picks, at ERROR level.
 - `msg NAME`: dispatch an application message by name, listed by area
