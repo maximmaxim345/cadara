@@ -6,6 +6,10 @@ use crate::viewport::strokes::Stroke;
 const HOVER_COLOR: [f32; 4] = [0.35, 0.55, 0.85, 1.0];
 const SELECTED_COLOR: [f32; 4] = [0.95, 0.60, 0.15, 1.0];
 const EDGE_COLOR: [f32; 4] = [0.15, 0.15, 0.15, 1.0];
+/// Ink around the hatched caps of a section.
+const CUT_COLOR: [f32; 4] = [0.04, 0.04, 0.05, 1.0];
+/// Around the slab a sketch plane slices, softer than model edges.
+const SLICE_COLOR: [f32; 4] = [0.36, 0.37, 0.42, 1.0];
 const SNAP_COLOR: [f32; 4] = [0.08, 0.08, 0.1, 1.0];
 pub(super) const HALO_COLOR: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
 /// Sketch overlay colors.
@@ -68,6 +72,8 @@ pub(super) struct Colors {
     pub(super) hover: ColorBinding,
     pub(super) selected: ColorBinding,
     pub(super) edge: ColorBinding,
+    cut: ColorBinding,
+    slice: ColorBinding,
     pub(super) region: ColorBinding,
     pub(super) shown_region: ColorBinding,
     pub(super) hovered_shown_region: ColorBinding,
@@ -108,7 +114,9 @@ impl Colors {
             Stroke::Conflict => &self.conflict_line.bind_group,
             Stroke::Idle => &self.idle_sketch.bind_group,
             Stroke::Hovered => &self.hover.bind_group,
-            Stroke::Cut | Stroke::Edge => &self.edge.bind_group,
+            Stroke::Edge => &self.edge.bind_group,
+            Stroke::Cut => &self.cut.bind_group,
+            Stroke::Slice => &self.slice.bind_group,
             Stroke::Selected => &self.selected.bind_group,
             Stroke::Snap => &self.snap.bind_group,
             Stroke::Halo => &self.halo.bind_group,
@@ -124,6 +132,8 @@ impl Colors {
             hover: color(HOVER_COLOR),
             selected: color(SELECTED_COLOR),
             edge: color(EDGE_COLOR),
+            cut: color(CUT_COLOR),
+            slice: color(SLICE_COLOR),
             region: color(REGION_FILL_COLOR),
             shown_region: color(SHOWN_REGION_COLOR),
             hovered_shown_region: color(HOVERED_SHOWN_REGION_COLOR),

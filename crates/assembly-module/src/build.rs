@@ -269,6 +269,7 @@ fn select(target: &InstanceTarget, built: Arc<BuiltModel>) -> Result<Arc<BuiltMo
         occurrences: Vec::new(),
         names,
         bodies: vec![body],
+        unpreviewed_bodies: None,
         ..(*built).clone()
     });
     selected().push((built, id.clone(), Arc::clone(&model)));
@@ -566,6 +567,7 @@ impl BuildState {
                 datum_frames: Vec::new(),
                 images: Vec::new(),
                 bodies: Vec::new(),
+                unpreviewed_bodies: None,
                 origins: modeling_module::body::Origins::default(),
                 preview: None,
                 derived: Derived::default(),

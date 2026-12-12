@@ -78,8 +78,9 @@ impl Sources {
     pub(super) fn placed(&mut self, built: &BuiltModel) -> RichMesh {
         // A source only this holds can never be placed again.
         self.0.retain(|(source, _)| Arc::strong_count(source) > 1);
-        placed_mesh(built, |occurrence, into| {
-            self.source(&occurrence.source).place(occurrence, into);
+        placed_mesh(built, |occurrence, into, first| {
+            self.source(&occurrence.source)
+                .place(occurrence, into, first);
         })
     }
 

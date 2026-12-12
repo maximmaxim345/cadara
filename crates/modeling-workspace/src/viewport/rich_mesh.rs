@@ -6,7 +6,7 @@ use modeling_module::persistent_data::{BuiltModel, Derive, HandleAnchor, StepErr
 use modeling_module::topo::name::{Fingerprint, NameTag, TopoName};
 use modeling_module::topo::registry::NameRegistry;
 use nalgebra::Isometry3;
-use occara::shape::{MappedMesh, Shape};
+use occara::shape::{FaceSpan, MappedMesh, Shape};
 use serde::{Deserialize, Serialize};
 use std::hash::{Hash, Hasher};
 use std::ops::Range;
@@ -22,6 +22,8 @@ use super::{
 #[derive(Debug, Clone, PartialEq)]
 pub struct RichMesh {
     pub mesh: MeshData,
+    /// The body of each vertex of `mesh`, whose cap a cut hatches apart from other bodies.
+    pub bodies: Vec<u32>,
     /// Triangle index spans per face.
     pub faces: Vec<PickableFace>,
     pub edges: Vec<PickableEdge>,
@@ -281,7 +283,7 @@ pub fn mesh_of(built: &BuiltModel) -> RichMesh {
         .unwrap_or_else(|| rich_mesh(built))
 }
 
-/// A [`RichMesh`] as bytes: this as JSON, then the vertices and indices of each buffer it counts.
+/// A [`RichMesh`] as bytes: this as JSON, the vertices and indices of each buffer it counts, then the vertex bodies.
 #[derive(Serialize, Deserialize)]
 struct Sent {
     faces: Vec<PickableFace>,
@@ -340,6 +342,7 @@ impl Derive for RichMesh {
             bytes.extend_from_slice(bytemuck::cast_slice(&mesh.vertices));
             bytes.extend_from_slice(bytemuck::cast_slice(&mesh.indices));
         }
+        bytes.extend_from_slice(bytemuck::cast_slice(&self.bodies));
         bytes
     }
 }
@@ -366,6 +369,9 @@ impl RichMesh {
         }
         let mut meshes = meshes.into_iter();
         let mesh = meshes.next()?;
+        let bodies = bytemuck::pod_collect_to_vec(
+            rest.get(..mesh.vertices.len().checked_mul(size_of::<u32>())?)?,
+        );
         let preview = match sent.preview {
             Some(preview) => Some(PreviewMesh {
                 added: GhostMesh {
@@ -383,6 +389,7 @@ impl RichMesh {
         };
         Some(Self {
             mesh,
+            bodies,
             faces: sent.faces,
             edges: sent.edges,
             unnamed_edges: sent.unnamed_edges,
@@ -405,15 +412,15 @@ pub fn rich_mesh(built: &BuiltModel) -> RichMesh {
     if built.occurrences.is_empty() {
         return SourceMesh::of(built).alone(built);
     }
-    placed_mesh(built, |occurrence, into| {
-        SourceMesh::of(&occurrence.source).place(occurrence, into);
+    placed_mesh(built, |occurrence, into, first| {
+        SourceMesh::of(&occurrence.source).place(occurrence, into, first);
     })
 }
 
-/// The mesh of a model placing others, `place` adding each shown one.
+/// The mesh of a model placing others, `place` adding each shown one with the id of its first body.
 pub(super) fn placed_mesh(
     built: &BuiltModel,
-    mut place: impl FnMut(&Occurrence, &mut RichMesh),
+    mut place: impl FnMut(&Occurrence, &mut RichMesh, u32),
 ) -> RichMesh {
     let mut mesh = RichMesh {
         mesh: MeshData {
@@ -421,6 +428,7 @@ pub(super) fn placed_mesh(
             indices: Vec::new(),
             id: uuid::Uuid::new_v4(),
         },
+        bodies: Vec::new(),
         faces: Vec::new(),
         edges: Vec::new(),
         unnamed_edges: Vec::new(),
@@ -433,10 +441,66 @@ pub(super) fn placed_mesh(
         preview: None,
         pieces: Vec::new(),
     };
-    for occurrence in built.occurrences.iter().filter(|o| o.shown) {
-        place(occurrence, &mut mesh);
+    let mut first = 0;
+    for occurrence in &built.occurrences {
+        if occurrence.shown {
+            place(occurrence, &mut mesh, first);
+        }
+        first += solid_count(&occurrence.source);
     }
     mesh
+}
+
+/// The body id of faces outside every solid.
+const LOOSE_FACE: u32 = u32::MAX;
+
+/// The solids a mesh of `built` tells apart: its bodies, hidden ones included, else the solids it places.
+fn solids(built: &BuiltModel) -> Vec<Shape> {
+    if built.occurrences.is_empty() {
+        built
+            .shape_bodies()
+            .iter()
+            .map(|body| body.shape.clone())
+            .collect()
+    } else {
+        built.shape.solids()
+    }
+}
+
+fn solid_count(built: &BuiltModel) -> u32 {
+    body_id(if built.occurrences.is_empty() {
+        built.shape_bodies().len()
+    } else {
+        built.shape.solids().len()
+    })
+}
+
+/// The index among [`solids`] of the solid holding each node, [`LOOSE_FACE`] outside every solid.
+fn node_bodies(built: &BuiltModel, spans: &[FaceSpan], indices: &[u32], nodes: usize) -> Vec<u32> {
+    let mut body_of = std::collections::HashMap::new();
+    for (index, solid) in solids(built).iter().enumerate() {
+        let body = body_id(index);
+        for face in solid.faces() {
+            body_of
+                .entry(Shape::from_face(&face).identity_hash())
+                .or_insert(body);
+        }
+    }
+    let mut bodies = vec![LOOSE_FACE; nodes];
+    for (span, face) in spans.iter().zip(built.shape.faces()) {
+        let body = body_of
+            .get(&Shape::from_face(&face).identity_hash())
+            .copied()
+            .unwrap_or(LOOSE_FACE);
+        for node in &indices[span.start..span.start + span.count] {
+            bodies[*node as usize] = body;
+        }
+    }
+    bodies
+}
+
+fn body_id(bodies: usize) -> u32 {
+    u32::try_from(bodies).expect("a model holds fewer than 2^32 bodies")
 }
 
 fn parts(built: &BuiltModel) -> Vec<(PartId, u32)> {
@@ -454,6 +518,8 @@ pub struct SourceMesh {
     /// Tells the pieces of one source mesh from those of another.
     id: uuid::Uuid,
     nodes: Vec<Exact>,
+    /// The body of each node, its index among the model's solids or [`LOOSE_FACE`].
+    bodies: Vec<u32>,
     indices: Vec<u32>,
     /// Each face without its snap, which its anchor gives where the face is placed.
     faces: Vec<(PickableFace, Option<Anchor>)>,
@@ -471,7 +537,7 @@ impl SourceMesh {
         let mapped = built.shape.mesh_mapped(DEFLECTION).ok();
         let mapped = mapped.as_ref();
         let nodes = mapped.map_or(&[][..], MappedMesh::vertices).to_vec();
-        let indices = mapped
+        let indices: Vec<u32> = mapped
             .map_or(&[][..], MappedMesh::indices)
             .iter()
             .map(|i| *i as u32)
@@ -480,6 +546,7 @@ impl SourceMesh {
         let mut unnamed = 0;
         let mut faces = Vec::new();
         let spans = mapped.map_or_else(Vec::new, MappedMesh::face_spans);
+        let bodies = node_bodies(built, &spans, &indices, nodes.len());
         for (span, face) in spans.iter().zip(built.shape.faces()) {
             let sub = Shape::from_face(&face);
             if let Some((name, fingerprint)) = built.names.live_of(&sub) {
@@ -559,6 +626,7 @@ impl SourceMesh {
         Self {
             id: uuid::Uuid::new_v4(),
             nodes,
+            bodies,
             indices,
             faces,
             edges,
@@ -576,6 +644,7 @@ impl SourceMesh {
                 indices: Vec::new(),
                 id,
             },
+            bodies: Vec::new(),
             faces: Vec::new(),
             edges: Vec::new(),
             unnamed_edges: Vec::new(),
@@ -593,14 +662,14 @@ impl SourceMesh {
             }),
             pieces: Vec::new(),
         };
-        self.add(&mut mesh, None, key(&id));
+        self.add(&mut mesh, None, 0, key(&id));
         mesh
     }
 
-    /// Adds this mesh where `occurrence` places it to `into`, its names those of the instance.
-    pub fn place(&self, occurrence: &Occurrence, into: &mut RichMesh) {
+    /// Adds this mesh where `occurrence` places it to `into`, its names those of the instance, its body ids from `first`.
+    pub fn place(&self, occurrence: &Occurrence, into: &mut RichMesh, first: u32) {
         let mut hasher = std::hash::DefaultHasher::new();
-        (self.id, occurrence.id).hash(&mut hasher);
+        (self.id, occurrence.id, first).hash(&mut hasher);
         for value in occurrence
             .placement
             .translation
@@ -613,11 +682,18 @@ impl SourceMesh {
         self.add(
             into,
             Some((occurrence.id, &occurrence.placement)),
+            first,
             hasher.finish(),
         );
     }
 
-    fn add(&self, into: &mut RichMesh, at: Option<(uuid::Uuid, &Isometry3<f64>)>, key: u64) {
+    fn add(
+        &self,
+        into: &mut RichMesh,
+        at: Option<(uuid::Uuid, &Isometry3<f64>)>,
+        first: u32,
+        key: u64,
+    ) {
         let moved = |p: &Exact| match at {
             Some((_, placement)) => point(
                 &placement
@@ -644,6 +720,11 @@ impl SourceMesh {
         into.mesh
             .vertices
             .extend(self.nodes.iter().map(|p| Vertex { pos: moved(p) }));
+        into.bodies
+            .extend(self.bodies.iter().map(|&body| match body {
+                LOOSE_FACE => LOOSE_FACE,
+                body => first + body,
+            }));
         into.mesh
             .indices
             .extend(self.indices.iter().map(|i| offset + i));

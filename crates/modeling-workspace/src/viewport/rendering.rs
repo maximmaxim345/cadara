@@ -86,6 +86,13 @@ impl Vertex {
     }
 }
 
+/// The second vertex buffer of the face pipeline, the body of each vertex of a model's mesh.
+const BODY_LAYOUT: wgpu::VertexBufferLayout<'static> = wgpu::VertexBufferLayout {
+    array_stride: size_of::<u32>() as wgpu::BufferAddress,
+    step_mode: wgpu::VertexStepMode::Vertex,
+    attributes: &wgpu::vertex_attr_array![1 => Uint32],
+};
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct MeshData {
     pub vertices: Vec<Vertex>,
@@ -341,9 +348,9 @@ impl RenderPipeline {
             layout: Some(&face_pipeline_layout),
             vertex: wgpu::VertexState {
                 module: &shader,
-                entry_point: Some("vs_main"),
+                entry_point: Some("vs_face"),
                 compilation_options: wgpu::PipelineCompilationOptions::default(),
-                buffers: &[Vertex::desc()],
+                buffers: &[Vertex::desc(), BODY_LAYOUT],
             },
             fragment: Some(wgpu::FragmentState {
                 module: &shader,
@@ -549,18 +556,23 @@ impl RenderPipeline {
             0,
             bytemuck::cast_slice(&section_uniform(&clip, &camera)),
         );
-        let traced = (!clip.slice && !clip.planes().is_empty()).then_some((mesh_data.id, clip));
+        let traced = (!clip.planes().is_empty()).then_some((mesh_data.id, clip));
         if traced != self.cut_traced {
+            let stroke = if clip.slice {
+                Stroke::Slice
+            } else {
+                Stroke::Cut
+            };
             self.cut_outline = traced.and_then(|_| {
                 let segments = cut_outline(&primitive.mesh, &clip)
                     .into_iter()
                     .map(|[a, b]| Segment {
                         a,
                         b,
-                        width: Stroke::Cut.width(),
+                        width: stroke.width(),
                     })
                     .collect();
-                StrokeBuffer::build(device, [(Stroke::Cut, segments)])
+                StrokeBuffer::build(device, [(stroke, segments)])
             });
             self.cut_traced = traced;
         }
