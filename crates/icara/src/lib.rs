@@ -80,7 +80,7 @@ pub use gallery::{all_tools_button, find_tools, search_tools_button, tool_galler
 pub use grab::{grab, under_grabs};
 pub use hit_area::hit_area;
 pub use icon::{eye_toggle, icon, icon_mark, icon_toggle, inline_icon, Icon};
-pub use inline_text::{commit_outside, inline_text, inline_text_hint, press_outside};
+pub use inline_text::{commit_outside, inline_text, inline_text_hint, on_escape, press_outside};
 pub use menu::{bounded_context_menu, context_menu, menu_item, menu_separator, MenuItem};
 pub use overflow::{anchored, overflow};
 pub use panel::{
@@ -94,7 +94,7 @@ pub use search::{
 pub use select_on_focus::select_on_focus;
 pub use selection_field::{selection_field, SelectionField};
 pub use share_column::share_column;
-pub use shield::shield;
+pub use shield::{backdrop, shield};
 pub use status::{status_block, StatusLine};
 pub use suggestion_bar::{suggestion_bar, SuggestionBar};
 pub use swipe::{swipe, swipe_left};
