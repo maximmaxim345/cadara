@@ -112,6 +112,8 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   that edge builds alone and the room is half the way to another picked
   edge across the face, it names both edges as meeting there. Else the
   text says what to try.
+- A fillet or chamfer that leaves a face of the body that cannot be drawn
+  counts as one that does not build.
 - A chain of tangent edges the kernel refuses from the picked edge builds
   once more from another of its edges.
 - A handle drag skips that retry and the diagnosis until its release, and
