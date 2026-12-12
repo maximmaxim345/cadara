@@ -915,6 +915,9 @@ impl AssemblyWorkspace {
 
     fn catch_up(&mut self, cx: &mut Cx<'_>) {
         self.cancelled.take_if(|c| !c.holds(cx.project));
+        if self.export.is_some() && self.nothing_to_export(&cx.read()) {
+            self.export = None;
+        }
         self.sync_animation(cx);
         self.apply_manipulator_moves(cx);
         self.end_handle_drag(cx);

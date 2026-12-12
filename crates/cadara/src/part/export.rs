@@ -130,6 +130,13 @@ impl PartWorkspace {
             .then_some(part)
     }
 
+    /// Whether the part has no body to export, hidden ones counted.
+    pub(crate) fn nothing_to_export(&self, cx: &ViewCx<'_>) -> bool {
+        self.cache
+            .built_ready(cx.view, cx.data)
+            .is_some_and(|built| built.bodies.is_empty())
+    }
+
     /// Why the part has nothing to export.
     pub(crate) fn export_blocker(&self, cx: &ViewCx<'_>) -> Option<&'static str> {
         let built = self.cache.built_ready(cx.view, cx.data);
