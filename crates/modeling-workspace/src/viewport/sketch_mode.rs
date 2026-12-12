@@ -348,8 +348,8 @@ use modeling_module::operation::sketch_polygon::{PolygonPart, DEFAULT_SIDES};
 use modeling_module::operation::Operation;
 
 use super::inference::{
-    end_tangent, holds_point, infer, is_fixed, mark_automatic, rim_tangent, Classified, Inference,
-    ModelSnaps, ENTITY_SNAP_PX, POINT_SNAP_PX,
+    end_tangent, holds_point, infer, infer_direction, is_fixed, mark_automatic, rim_tangent,
+    Classified, Inference, ModelSnaps, ENTITY_SNAP_PX, POINT_SNAP_PX,
 };
 use modeling_module::session_data::{ConstraintKind, SketchTool};
 
@@ -611,7 +611,7 @@ fn infer_drawn(
     state: &ToolState,
     center: Option<Point2D>,
 ) -> Inference {
-    if state.free || state.holds_size() {
+    if state.free {
         return Inference {
             pos: cursor.pos,
             constraints: vec![],
@@ -624,6 +624,10 @@ fn infer_drawn(
             excluded.push(*id);
         }
         trial.apply_change(change.clone());
+    }
+    // A held size fixes how far the point lies, so only a line's direction still snaps.
+    if state.holds_size() {
+        return infer_direction(&trial, subject, cursor, classified);
     }
     // A rim never lands on its own center.
     if let Some(center) = center {
@@ -931,6 +935,7 @@ fn draw(
             };
             proposal.chain_start = (!closes).then_some(chain_start);
             proposal.hints = inference.constraints;
+            proposal.sizes = sizes::line_sizes((first.point, placed.point), first.pos, placed.pos);
             proposal.output = ToolOutput {
                 changes,
                 inferred,

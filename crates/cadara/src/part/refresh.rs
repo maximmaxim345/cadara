@@ -117,6 +117,7 @@ impl PartWorkspace {
                 )
             })
             .unwrap_or_default();
+        let placed = drained.iter().any(|(_, c)| drawn_curve(c).is_some());
         let mut touched: Vec<Uuid> = drained.iter().map(|(id, _)| *id).collect();
         touched.dedup();
         for sketch_id in touched {
@@ -136,7 +137,7 @@ impl PartWorkspace {
             self.name_trimmed(cx, sketch_id, &changes);
             Self::edit_sketch(cx, sketch_id, changes);
         }
-        self.sync_draw_size(&cx.read());
+        self.sync_draw_size(&cx.read(), placed);
         let constrained = self.apply_constraint_picks(cx);
         self.expire_notices();
         self.apply_projections(cx);

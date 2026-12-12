@@ -648,6 +648,42 @@ fn nearest_direction(
         .min_by(f64::total_cmp)
 }
 
+/// Infers only the direction the lines through `subject` snap onto, turning `cursor` about their other end at its distance from it.
+#[must_use]
+pub fn infer_direction(
+    sketch: &Sketch,
+    subject: Uuid,
+    cursor: Cursor,
+    classified: &mut Classified,
+) -> Inference {
+    let free = is_free(sketch, subject);
+    let mut constraints: Vec<SketchConstraint> = vec![];
+    let mut pos = cursor.pos;
+    for (id, entity) in &sketch.entities {
+        let anchor = match entity {
+            SketchEntity::Line { start, end } if *end == subject => *start,
+            SketchEntity::Line { start, end } if *start == subject => *end,
+            _ => continue,
+        };
+        let Some((direction, (dx, dy))) = line_direction(sketch, *id, anchor, cursor.pos) else {
+            continue;
+        };
+        let Some(start) = point_pos(sketch, anchor, &[]) else {
+            continue;
+        };
+        if (free && constraints.is_empty())
+            || classified.takes_freedom(sketch, &constraints, &direction)
+        {
+            let reach = dist2d(start, cursor.pos)
+                .copysign((cursor.pos.x - start.x).mul_add(dx, (cursor.pos.y - start.y) * dy));
+            pos = Point2D::new(dx.mul_add(reach, start.x), dy.mul_add(reach, start.y));
+            constraints.push(direction);
+            break;
+        }
+    }
+    Inference { pos, constraints }
+}
+
 /// Infers where the point `subject` of `sketch` lands near `cursor` and what holds it there.
 ///
 /// The nearest stored point or the origin wins, then a line midpoint, then the
