@@ -13,8 +13,18 @@ pub(super) fn idle_strokes(
     sketch: &SketchDrawData,
     world_per_px: f32,
 ) -> Option<StrokeBuffer> {
+    let points = sketch
+        .idle_points
+        .iter()
+        .filter(|(step, point, _)| sketch.idle_lone.contains(&(*step, *point)))
+        .map(|(.., at)| Segment {
+            a: *at,
+            b: *at,
+            width: Stroke::Idle.dot_width(),
+        });
     let segments = (0..sketch.idle_curves.len())
         .flat_map(|i| curve_segments(sketch, i, Stroke::Idle.width(), world_per_px))
+        .chain(points)
         .collect();
     StrokeBuffer::build(device, [(Stroke::Idle, segments)])
 }
@@ -69,7 +79,12 @@ pub(super) fn idle_through_strokes(
         .iter()
         .filter(|(step, ..)| state.sees_through(*step))
         .filter_map(|(sketch_id, point_id, at)| {
-            let stroke = point_stroke(state, *sketch_id, *point_id)?;
+            let stroke = point_stroke(state, *sketch_id, *point_id).or_else(|| {
+                sketch
+                    .idle_lone
+                    .contains(&(*sketch_id, *point_id))
+                    .then_some(Stroke::Idle)
+            })?;
             Some((
                 stroke,
                 vec![Segment {
