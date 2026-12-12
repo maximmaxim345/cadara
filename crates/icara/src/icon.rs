@@ -57,6 +57,8 @@ pub enum Icon {
     Fillet,
     Chamfer,
     Shell,
+    /// Two overlapping squares, for joining, cutting and intersecting bodies.
+    Combine,
     Hole,
     Pattern,
     Mirror,
@@ -175,6 +177,7 @@ impl Icon {
             Self::Fillet => outlines::FILLET,
             Self::Chamfer => outlines::CHAMFER,
             Self::Shell => outlines::SHELL,
+            Self::Combine => outlines::COMBINE,
             Self::Hole => outlines::HOLE,
             Self::Pattern => outlines::PATTERN,
             Self::Mirror => outlines::MIRROR,
