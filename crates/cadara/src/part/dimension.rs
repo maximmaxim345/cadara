@@ -37,6 +37,8 @@ pub struct DimensionEdit {
     pub existing: Option<Uuid>,
     /// Kept open after its selection ruler went away, so it commits only on Enter or a click away.
     pub detached: bool,
+    /// The field's label when it opened, which changes once the line it measures is deleted.
+    pub name: &'static str,
 }
 
 /// Width of a dimension's value field with its label.
@@ -262,6 +264,7 @@ impl PartWorkspace {
         self.params.typing = None;
         self.dimension_edit = Some(DimensionEdit {
             input: Self::dimension_text(&cx.read(), &ruler, existing),
+            name: Self::ruler_name(&cx.read(), &ruler),
             ruler,
             placed,
             existing,
@@ -478,8 +481,18 @@ impl PartWorkspace {
         self.dimension_edit.take().is_some()
     }
 
-    /// Clicking away from the value field commits it. Runs after every message.
+    /// Clicking away from the value field commits it, deleting what it measures closes it. Runs after every message.
     pub(crate) fn sync_ruler_edit(&mut self, cx: &mut Cx<'_>, clicked: bool) {
+        let measured_gone = self.dimension_edit.as_ref().is_some_and(|edit| {
+            Self::active_sketch(&cx.read()).is_some_and(|(_, sketch)| {
+                edit.ruler.constraint.measured(&sketch).is_none()
+                    || Self::ruler_name(&cx.read(), &edit.ruler) != edit.name
+            })
+        });
+        if measured_gone {
+            self.drop_ruler_edit(&cx.read());
+            return;
+        }
         if clicked
             && self
                 .dimension_edit
