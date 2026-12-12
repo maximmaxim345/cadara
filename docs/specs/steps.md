@@ -2,8 +2,8 @@
 
 Scope: what every dialog shares, in a Part and an Assembly: how Esc backs
 out, the status block with its errors and warnings, why a fillet, chamfer,
-revolve or shell fails, undo inside and outside a draft and how a draft
-previews.
+revolve or shell fails, the Revolve extent, undo inside and outside a
+draft and how a draft previews.
 Typing into a dialog's numbers is in `ux-core.md` section 2.4.1, how
 fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
 
@@ -117,6 +117,39 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   the result has no volume, inward is not smaller, or the kernel's checks
   find it invalid. Those checks run last since they can crash on a solid
   without volume.
+
+## Revolve extent
+
+- The Revolve dialog reads Profiles, Axis with its origin axes and Flip,
+  Extent, Angle, Second angle and Operation.
+- Extent is One side, Symmetric or Two sides, like Fusion's: One side
+  turns the profile the whole Angle one way, Symmetric half the Angle each
+  way from the sketch plane, Two sides the Angle one way and the Second
+  angle the other way. The axis's Flip turns both the other way.
+- Second angle takes a value only with Two sides. With One side and
+  Symmetric its row stays in place, greyed, reading "One side" or "Half
+  each way", so pressing an Extent button moves no row, like Extrude's All.
+- Angle takes 360° at most, and a negative Angle turns the other way.
+  With Two sides Angle and Second angle turn the same way (both negative
+  or both positive, a Second angle of 0 goes with either) and add up to
+  360° at most. A value past that is refused with its hint, like an Angle
+  past 360° ("Angle: Enter angles adding up to 360 at most, like 90 and 90
+  deg.", "Second angle: Enter angles turning the same way, like 90 and 30
+  deg."), and a handle drag stops exactly there, knob and value box
+  included.
+- Expressions are checked as a pair once both have their values, so
+  Angle `350 deg - p` with Second angle `p` builds for every `p` from 10°
+  to 340°. A pair a parameter pushes past the limits fails the step with
+  that hint, naming the later of the two inputs that reads an expression.
+- Symmetric keeps the Angle, so the revolve keeps its size. Two sides
+  keeps the Angle and sets the Second angle to the Angle, or to what the
+  Angle leaves of a full turn when that is less.
+- A full turn builds the same ring with every extent.
+- The drag handle is a knob at the end of an arc from the profile. With
+  Symmetric the arc runs half the Angle each way, and dragging its knob
+  turns both ends. With Two sides the Second angle's knob turns the other
+  way while that number takes typing (Tab moves typing to it).
+- A Revolve saved before the extent existed reads as One side.
 
 ## Undo
 
