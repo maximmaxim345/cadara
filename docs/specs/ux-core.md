@@ -822,6 +822,54 @@ switcher next to the panel button, on the Projects page too (5.6).
   Rectangle, Circle, Arc first, the rest scrolled to) and the
   constraint tools greyed by `constrain::evaluate` as today.
 
+### 5.3.1 Finding a tool by name
+
+- A plain S on a document tab opens a search field over the view, at
+  the top in the middle of the window under the header, with the focus in
+  the field (like Fusion's S). No workspace binds a plain S, Cmd+S still
+  saves, and an S typed into a text or number field types an s. An S
+  typed right after a digit that starts typing a number (2.4.1) opens no
+  search, also before that number's field has the focus. Keys typed right
+  after S go into the search field, also before it has the focus. The
+  Projects page keeps S for its own search fields.
+- It searches what the tool gallery lists, in the same order: the
+  history group (Undo, Redo and, outside a sketch, Export) and every
+  toolbar group of the workspace on screen, so the Part's tools in a
+  Part, the sketch tools in a sketch and the Assembly's tools in an
+  Assembly. A tool with variants
+  is found by each variant's name, as the gallery shows a tile per
+  variant. A tool added to the toolbar is found without more work.
+- It matches the name the gallery shows, ignoring case. A name that starts
+  with the text comes first, then one with a later word starting with it,
+  then one holding it inside a word, each in gallery order. There are no
+  other names to find a tool by.
+- Field and list are one panel. An empty field lists nothing. The list
+  under it shows at most eight tools, each a row with the tool's glyph,
+  its name and its group, or, for a tool that can't run, greyed with its
+  reason in place of the group.
+  Nothing found says `No tool named like this`.
+- The first tool that can run is highlighted, so S, a few letters and
+  Enter run it. Up and Down move the highlight over every row, greyed ones
+  included.
+- Enter or a click on a row runs that tool exactly like a press on its
+  button, so the selection made before seeds it, and closes the search. A
+  highlighted greyed tool does nothing on Enter, a click on a greyed row
+  does nothing, and the search stays open with the focus in its field.
+- Esc closes the search as the first rung of the Esc ladder, and only the
+  search. A press outside it closes it too, and still does what it does
+  there.
+- The search is view state, never saved, and belongs to its tab: it
+  closes when another tab or the Projects page comes on screen or its tab
+  closes.
+- While it is open every key goes to it, so a letter never arms a tool
+  behind it. Cmd and Ctrl shortcuts don't act on the document: the
+  field's own editing keys (select all, copy, cut, paste, moving by word)
+  work in the field, and the rest (Undo, Redo, Cmd+S, closing and
+  switching tabs) do nothing. Quitting the app still works.
+- Left out: a way to open it without a keyboard. The gallery has no
+  place for a field without growing a header, so touch keeps `All tools`
+  and `More`. Recent tools on an empty field are left out too.
+
 ### 5.4 Document menu and switcher
 
 - The title box keeps its document menu on every size (Rename, the
@@ -944,7 +992,8 @@ switcher next to the panel button, on the Projects page too (5.6).
 - Each `input` event replaces the iced field's text and caret with the
   hidden input's value and selection. That carries autocorrect, IME
   composition and backspace without translating key events. Enter and Esc
-  arrive as key events and work as today. When the iced field loses focus
+  arrive as key events and work as today, and Up and Down too while the
+  tool search (5.3.1) is open. When the iced field loses focus
   the hidden input blurs, and a blur from the browser (the keyboard's
   dismiss key) unfocuses the iced field.
 - Number fields use the system keyboard with `inputmode="text"`, since
@@ -969,6 +1018,12 @@ switcher next to the panel button, on the Projects page too (5.6).
   hides the panels on every size, `msg sheet:full` and `msg sheet:short` set the height of a
   bottom sheet. `dump` also names the pivot of the last orbit and whether
   it lay on the model or in the air.
+- The tool search (5.3.1): `msg toolsearch` opens it like S,
+  `msg toolsearch:type:TEXT` sets its text (`_` types a space),
+  `msg toolsearch:run` runs the highlighted tool like Enter and
+  `msg toolsearch:close` closes it. `key ArrowUp` and `key ArrowDown`
+  move the highlight. `dump` lists its text and rows with the
+  highlighted one and the greyed ones marked.
 
 ## Acceptance criteria
 
@@ -1044,6 +1099,21 @@ Each step in its own command file with a short sleep, as the other specs.
 22. Wide: the panel button in the title box hides the panels and stays at
     the same spot, a second press shows them. With the panels hidden an
     Extrude dialog opens right of the button.
+23. Box with an edge selected: `key s`, then `key f`, `key i`, `key l`:
+    the search lists Fillet highlighted. `key Enter` opens Fillet with
+    the edge picked. In an empty part `fil` shows Fillet greyed with
+    "Make a body first", and Enter or a click on it leaves the search
+    open with the focus in its field. In a sketch `rec` lists 2-point
+    rectangle first, Enter arms Rectangle. In an Assembly `ins` finds
+    Insert. Esc closes only the search, an open dialog stays.
+24. Typing `s` into a dimension field types an s and opens no search.
+    With a Rectangle's first corner placed, `key 3` and `key s` in one
+    command file leave 3 typed in its size and open no search. `key s`,
+    `key l`, `key i` and `key n` in one command file in a sketch show
+    `lin` in the search and leave Select armed.
+25. With the search open, `key z cmd` undoes nothing, `key 1 cmd` and
+    `key w cmd` leave the tab on screen, and `msg home` or closing its
+    tab closes the search.
 
 ## Branch cut
 
