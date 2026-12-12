@@ -1105,16 +1105,11 @@ Ranked by how likely they bite a user and what they cost a maintainer.
     joint and solves only loops, so the result depends on joint order, and a
     failed joint leaves its part at its stored placement (the Insert
     placement for a jointed part) with an error.
-13. **Dead or interface only code.** (cosmetic) The non-draft step path is
-    dead: `uses_draft` (`part/draft.rs`) covers every kind except
-    `ReferenceImage` and `Import`, and `new_step_operation`
-    (`part/params.rs`) returns `None` for exactly those two, so the branch
-    of `add_step` that sets `pending_step` never runs, and the `Close`
-    footer of `part/dialogs.rs` (shown only with `selected_step` set, no
-    draft and `pending_step` different) is unreachable, since every path
-    that sets `selected_step` opens a draft or sets `pending_step` alike and
-    both ways out clear it. Checked by reading, not by running. Also
-    `Tab::host` and `Host` (`tabs.rs`, `#[expect(dead_code)]`), `Embedding`
+13. **Dead or interface only code.** (cosmetic) `Workspace::unfinished`
+    and `Workspace::discard`: every workspace answers `None` and does
+    nothing, so the "Discard the open step?" dialog of closing a tab
+    (`tabs.rs`) never shows. Also `Tab::host` and `Host` (`tabs.rs`,
+    `#[expect(dead_code)]`), `Embedding`
     (`crates/workspace/src/embedding.rs`, only ever `default()`), and
     `merge_remote`, `merge_branch` and `switch_branch` in `project`.
     Placeholder docs in `crates/viewport/src/lib.rs`.
@@ -1161,10 +1156,9 @@ Decided on 2026-12-06.
   (debt 6).
 - **Stop on the desktop** is a known limit of 0.1 (debt 9).
 - **After 0.1.** The rules for committing a sketch edit move into
-  `modeling-module`, Part and Assembly share one draft engine, the Part and
-  Assembly workspaces move out of the `cadara` crate into crates of their
-  own, and the dead non-draft step path is deleted (debts 2, 10, 11 and
-  13).
+  `modeling-module`, Part and Assembly share one draft engine, and the Part
+  and Assembly workspaces move out of the `cadara` crate into crates of
+  their own (debts 2, 10 and 11).
 - **Workspace dispatch** keeps the closed enum while there are two kinds
   (debt 11).
 - **`CLAUDE.md`.** Interaction behavior lives in `docs/specs/`, and
