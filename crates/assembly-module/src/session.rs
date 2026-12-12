@@ -18,6 +18,8 @@ pub struct AssemblySession {
     pub draft_notice: Option<String>,
     /// The instance or joint a part drag in the view changes, as the drag leaves it so far.
     pub drag: Option<DraftItem>,
+    /// The joints an animation plays, at the values it shows now.
+    pub animated: Vec<Joint>,
 }
 
 impl AssemblySession {
@@ -26,6 +28,7 @@ impl AssemblySession {
         ShownSession {
             draft: self.draft.as_ref().filter(|d| d.preview).map(|d| &d.item),
             drag: self.drag.as_ref(),
+            animated: &self.animated,
             hidden: &self.hidden,
         }
     }
@@ -37,6 +40,7 @@ pub struct ShownSession<'a> {
     /// The draft's item while the build includes it, without the draft's undo history.
     pub draft: Option<&'a DraftItem>,
     pub drag: Option<&'a DraftItem>,
+    pub animated: &'a [Joint],
     pub hidden: &'a BTreeSet<Uuid>,
 }
 
@@ -221,7 +225,7 @@ impl AssemblyDraft {
     }
 }
 
-fn splice<T: Clone>(items: &mut Vec<T>, item: &T, id: impl Fn(&T) -> Uuid) {
+pub(crate) fn splice<T: Clone>(items: &mut Vec<T>, item: &T, id: impl Fn(&T) -> Uuid) {
     match items.iter_mut().find(|i| id(i) == id(item)) {
         Some(slot) => *slot = item.clone(),
         None => items.push(item.clone()),
@@ -245,6 +249,8 @@ pub enum SessionChange {
     ToggleHidden(Uuid),
     /// Shows the item a part drag changes as dragged, `None` when the drag ends.
     Drag(Option<DraftItem>),
+    /// Shows the joints an animation plays at these values, empty when it stops.
+    Animate(Vec<Joint>),
 }
 
 impl DataSection for AssemblySession {
@@ -293,6 +299,7 @@ impl DataSection for AssemblySession {
                 }
             }
             SessionChange::Drag(item) => self.drag = item,
+            SessionChange::Animate(joints) => self.animated = joints,
         }
     }
 
@@ -308,6 +315,7 @@ impl DataSection for AssemblySession {
             SessionChange::CloseDraft => "Close dialog",
             SessionChange::ToggleHidden(_) => "Toggle part visibility",
             SessionChange::Drag(_) => "Drag part",
+            SessionChange::Animate(_) => "Animate joints",
         }
         .into()
     }

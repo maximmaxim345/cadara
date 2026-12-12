@@ -1,6 +1,7 @@
 //! The Assembly's suggestion bar.
 
 use crate::analysis::AnalysisMessage;
+use crate::assembly::animation::AnimationMessage;
 use crate::assembly::boundary::{PickerMessage, RowMessage};
 use crate::assembly::panels::joint_icon;
 use crate::assembly::{AssemblyWorkspace, Message, ViewCx};
@@ -14,6 +15,20 @@ impl AssemblyWorkspace {
     pub(crate) fn suggestion_bar(&self, cx: &ViewCx<'_>) -> Option<SuggestionBar<Message>> {
         if !self.bar_shown(cx) {
             return None;
+        }
+        if let Some(animation) = self.animation.as_ref().filter(|a| !a.draft()) {
+            return Some(SuggestionBar {
+                label: animation.label().to_owned(),
+                detail: None,
+                suggestions: vec![tile(
+                    "Stop",
+                    Icon::Close,
+                    Message::Animation(AnimationMessage::Stop),
+                )],
+                done: None,
+                picks: Vec::new(),
+                busy: false,
+            });
         }
         let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
         let assembly = Self::assembly(cx);

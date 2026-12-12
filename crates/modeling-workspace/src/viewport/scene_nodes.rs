@@ -450,6 +450,21 @@ pub fn run(
         if view_cube_gesture(&mut state, &gesture, event.bounds) {
             continue;
         }
+        if state.animating
+            && matches!(
+                gesture.kind,
+                GestureKind::Tap
+                    | GestureKind::DoubleTap
+                    | GestureKind::LongPress
+                    | GestureKind::TwoFingerTap
+            )
+        {
+            state.animating = false;
+            state.animation_stopped = true;
+            state.press_position = None;
+            state.dragging = false;
+            continue;
+        }
         let box_mode = BoxMode::of(&state, in_sketch_mode, tool);
         let active = active_sketch
             .as_ref()

@@ -113,9 +113,10 @@ impl AssemblyWorkspace {
     }
 
     /// The arrow on the open joint's axis that drags its offset, pointing the way a growing offset
-    /// moves the part the joint moves. None while a snap field picks or the joint moves no part.
+    /// moves the part the joint moves. None while a snap field picks, the joint plays or moves no part.
     pub(crate) fn offset_handle(&self, cx: &ViewCx<'_>) -> Option<JointHandles> {
-        let joint = Self::draft_joint(cx).filter(|_| self.field.is_none())?;
+        let joint =
+            Self::draft_joint(cx).filter(|_| self.field.is_none() && self.animation.is_none())?;
         let instance = self.moved_by(cx, joint.id)?;
         Some(JointHandles {
             instance,
@@ -195,7 +196,7 @@ impl AssemblyWorkspace {
         cancelled
     }
 
-    /// Whether presses in the view reach the parts: no dialog, field, menu, Measure or Section takes them.
+    /// Whether presses in the view reach the parts: no dialog, field, menu, Measure, Section or animation takes them.
     pub(crate) fn parts_take_presses(&self, cx: &ViewCx<'_>) -> bool {
         Self::draft(cx).is_none()
             && self.field.is_none()
@@ -204,6 +205,7 @@ impl AssemblyWorkspace {
             && self.export.is_none()
             && !self.analysis.measuring()
             && !self.analysis.section_shown()
+            && self.animation.is_none()
     }
 
     /// How each part that can move drags, none while a dialog, field, menu or analysis takes presses.

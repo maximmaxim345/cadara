@@ -1,5 +1,6 @@
 //! The Assembly workspace: places parts and joins them together.
 
+mod animation;
 mod boundary;
 #[cfg(debug_driver)]
 mod debug;
@@ -94,6 +95,8 @@ pub struct AssemblyWorkspace {
     joined_fit: bool,
     /// Where the parts were placed before an undo or redo, so the view brings the parts it placed elsewhere into view once they build.
     history_fit: Option<Vec<(Uuid, nalgebra::Isometry3<f64>)>>,
+    /// The joints playing through their motion.
+    animation: Option<animation::Animation>,
 }
 
 impl AssemblyWorkspace {
@@ -126,6 +129,7 @@ impl AssemblyWorkspace {
             joined_fit: false,
             history_fit: None,
             handle_draft: None,
+            animation: None,
         }
     }
 }
