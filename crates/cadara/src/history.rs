@@ -180,6 +180,11 @@ pub fn suppressing(name: &str, suppressed: bool) -> String {
     format!("{verb} {name}")
 }
 
+/// What reopening the draft `name` reads as in an Undo tip.
+pub fn cancelling(name: &str) -> String {
+    format!("cancelling {name}")
+}
+
 /// What a rename to `name` reads as in an Undo or Redo tip.
 pub fn renaming(name: &str) -> String {
     format!("renaming to {name}")
@@ -240,5 +245,26 @@ const fn verb(undo: bool) -> &'static str {
         "Undid"
     } else {
         "Redid"
+    }
+}
+
+/// A draft closed with Cancel, which Undo opens again until the project's history moves.
+#[derive(Debug)]
+pub struct Cancelled<D> {
+    pub draft: D,
+    mark: project::HistoryMark,
+}
+
+impl<D> Cancelled<D> {
+    pub fn new(project: &project::Project, draft: D) -> Self {
+        Self {
+            draft,
+            mark: project.history_mark(),
+        }
+    }
+
+    /// Whether Undo still opens the draft, as nothing entered the project's history since.
+    pub fn holds(&self, project: &project::Project) -> bool {
+        self.mark == project.history_mark()
     }
 }

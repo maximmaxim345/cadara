@@ -332,3 +332,48 @@ fn history_changes_in_data_are_those_its_undo_and_redo_reach() {
     assert_eq!(args(false), [2]);
     assert_eq!(args(true), [3]);
 }
+
+#[test]
+fn history_mark_moves_with_every_history_entry_but_user_state() {
+    let mut reg = ModuleRegistry::new();
+    reg.register::<MinimalTestModule>();
+    let (mut project, _, [a, b]) = two_data(&reg);
+    set_in(&mut project, &reg, a, 1);
+    project.undo_in(a);
+    let mark = project.history_mark();
+
+    let mut cb = ChangeBuilder::from(&project);
+    project
+        .create_view(&reg)
+        .unwrap()
+        .open_data_by_id::<MinimalTestModule>(a)
+        .unwrap()
+        .apply_persistent_user(3, &mut cb);
+    project.apply_user_state(cb, &reg).unwrap();
+    assert_eq!(project.history_mark(), mark);
+
+    project.redo_in(a);
+    let redone = project.history_mark();
+    assert_ne!(redone, mark);
+    project.undo_in(a);
+    assert_ne!(project.history_mark(), mark);
+    assert_ne!(project.history_mark(), redone);
+
+    let mut marks = vec![project.history_mark()];
+    set_in(&mut project, &reg, b, 2);
+    marks.push(project.history_mark());
+    let mut cb = ChangeBuilder::from(&project);
+    let _ = project
+        .create_view(&reg)
+        .unwrap()
+        .create_document::<MinimalTestModule>(&mut cb, "/e".try_into().unwrap());
+    project.apply_changes(cb, &reg).unwrap();
+    marks.push(project.history_mark());
+    project.undo();
+    marks.push(project.history_mark());
+    project.merge_branch(project::BranchId::new(), project.current_branch());
+    marks.push(project.history_mark());
+    for pair in marks.windows(2) {
+        assert_ne!(pair[0], pair[1]);
+    }
+}

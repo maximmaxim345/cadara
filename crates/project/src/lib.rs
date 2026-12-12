@@ -227,6 +227,10 @@ pub use tracked::TrackedProjectView;
 pub use user::SessionId;
 pub use user::UserId;
 
+/// Where the history of a project stands, see [`Project::history_mark`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HistoryMark(Option<(SessionId, u64)>);
+
 /// Like [`Path`], but also allowing the Root folder
 #[derive(PartialEq, PartialOrd, Eq, Ord, Clone, Debug, Deserialize, Serialize)]
 pub enum FolderPath {
@@ -921,6 +925,26 @@ impl Project {
     pub fn can_redo_in(&self, scope: DataId) -> bool {
         self.session_history()
             .is_some_and(|history| history.redo.contains_key(&Some(scope)))
+    }
+
+    /// Where the history stands, which every later change, undo, redo or merge moves, but no user state.
+    #[must_use]
+    pub fn history_mark(&self) -> HistoryMark {
+        HistoryMark(
+            self.log
+                .iter()
+                .rev()
+                .find(|entry| {
+                    matches!(
+                        entry.payload,
+                        LogPayload::Changes(_)
+                            | LogPayload::Undo
+                            | LogPayload::Redo
+                            | LogPayload::MergeBranch { .. }
+                    )
+                })
+                .map(|entry| (entry.session, entry.lamport)),
+        )
     }
 
     /// The changes [`Project::undo_in`] on `scope` would cancel, or [`Project::redo_in`] restore for `redo`.

@@ -182,6 +182,13 @@ impl AssemblyDraft {
         }
     }
 
+    /// Whether Cancel keeps the draft for Undo: it has an undo step and changed since `reopened`, the draft Undo opened again.
+    #[must_use]
+    pub fn kept_on_cancel(&self, reopened: Option<&Self>) -> bool {
+        !self.history.is_empty()
+            && reopened.is_none_or(|r| r.item != self.item || r.history != self.history)
+    }
+
     /// The draft on top of `assembly` as it is now, and whether its item is still in it.
     ///
     /// An edit draft replays its recorded edits, and those of every undo

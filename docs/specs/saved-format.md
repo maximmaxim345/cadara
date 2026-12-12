@@ -278,7 +278,9 @@ step would revert it.
 - It exists only while some document of the project has an open draft. It
   is written on the autosave timing when a draft changes, kept on quit and
   when a tab closes, and loses an entry on that draft's Accept (Finish for
-  a sketch) or Cancel (the file goes with the last one).
+  a sketch) or Cancel (the file goes with the last one). The draft a tab
+  keeps for Undo after Cancel (`steps.md`, Undo) is never written, so it
+  doesn't come back after a restart or a crash.
 - On open the draft comes back as session data, never as a log entry, and
   its dialog reopens silently (no notice). Only Accept (Finish for a
   sketch) or Cancel end a draft. A kept draft shows a pencil mark on its

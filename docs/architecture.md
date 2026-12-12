@@ -876,6 +876,10 @@ data, `undo_in` and `redo_in` cancel and restore this session's entries of
 that data (`crates/project/src/lib.rs`). Changes to documents and folders
 are project scoped. Inside an open draft, undo steps the draft's own
 checkpoints in session data, and Accept makes the draft one log entry.
+Cancel leaves the draft with its checkpoints in its tab's workspace
+(`crate::history::Cancelled` in `crates/cadara`), and Undo reopens it
+through the recovery file's `KeptDraft::reopen` while
+`Project::history_mark` is unchanged.
 Undo and Redo are log entries of the session that made them
 (`LogPayload::Undo`, `Redo`), so a reopened project shows the undone state.
 A loaded project has no session (`Project::from_bytes`), and undo looks only

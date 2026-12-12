@@ -131,12 +131,17 @@ impl PartWorkspace {
         }
         self.restore_pending = false;
         let data = cx.view.open_data_by_id::<ModelingModule>(cx.data);
-        if let Some(saved) = data.as_ref().and_then(|d| d.persistent_user.view) {
+        if let Some(saved) = data.and_then(|d| d.persistent_user.view) {
             let cx = &cx.read();
             self.sync_free_frame(cx);
             crate::view_frame::restore_view(cx.viewport, &cx.layout, &saved, self.bar_shown(cx));
         }
-        let Some(draft) = data.and_then(|d| d.session_data.draft.clone()) else {
+        self.show_reopened_draft(cx);
+    }
+
+    /// Shows the dialog of a draft opened again, picking the plane of a sketch outside sketch mode.
+    pub(crate) fn show_reopened_draft(&mut self, cx: &mut Cx<'_>) {
+        let Some(draft) = Self::draft(&cx.read()).cloned() else {
             return;
         };
         self.show_draft_dialog(cx);
