@@ -51,8 +51,13 @@ pub fn pill_offset(text: &str) -> iced::Vector {
     )
 }
 
-/// `content` at `top_left`, moved inside `bounds` by its `width` and the `height` it needs
-/// below, against the right edge where its measured width decides, so it never wraps.
+/// Width of an [`icara::pill_button`] showing `text` on one line, as drawn.
+pub fn drawn_pill_width(text: &str) -> f32 {
+    icara::text_width(text, icara::theme::TEXT_BODY).ceil() + 20.0
+}
+
+/// `content` at `top_left`, moved inside `bounds` by its drawn `width` and the `height` it
+/// needs below, against the right edge when it reaches past it, so it never wraps.
 pub fn inside_view(
     bounds: iced::Rectangle,
     content: iced::Element<'_, Message>,

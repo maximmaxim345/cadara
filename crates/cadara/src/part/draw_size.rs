@@ -312,8 +312,7 @@ impl PartWorkspace {
             pill_offset(&label).x,
             -icara::density::height(icara::VALUE_BOX_HEIGHT) / 2.0,
         );
-        #[allow(clippy::cast_possible_truncation)]
-        let width = dimension_layout::pill_width(&label) as f32;
+        let width = crate::part::dimension::drawn_pill_width(&label);
         let ready = target && self.draw_size.text.is_none();
         let text_size = icara::theme::TEXT_BODY;
         let pill = iced::widget::button(
