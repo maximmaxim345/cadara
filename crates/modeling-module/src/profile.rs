@@ -24,6 +24,8 @@ pub struct Profile {
 #[derive(Debug, Clone, PartialEq)]
 pub struct CurveFragment {
     pub key: CurveFragmentKey,
+    /// Every start its key could have, one per curve cutting where it starts, `Own` for its own end or for a full circle cut only there, the key's start first.
+    pub starts: Vec<FragmentStart>,
     pub start: ProfileVertex,
     pub end: ProfileVertex,
     pub curve: FragmentCurve,
@@ -518,11 +520,11 @@ fn entity_geom(sketch: &Sketch, entity: &SketchEntity) -> Option<EntityGeom> {
 /// A split point's parameter with every cut there and the order of that cut.
 type SplitPoint = (f64, Vec<(Option<Uuid>, f64)>);
 
-/// The start of the fragment beginning at each split point, given every
-/// entity cutting there (`None` for the entity's own end) with the order of
-/// that cut among its cuts. The own end wins, then the smallest id, counting
-/// the cuts by that entity before this one in its order.
-fn fragment_starts(splits: &[SplitPoint]) -> Vec<FragmentStart> {
+/// Every start the fragment beginning at each split point takes when one
+/// entity cutting there (`None` for the entity's own end) names it, counting
+/// the cuts by that entity before this one in its order. The first is its key:
+/// the own end wins, then the smallest id.
+fn fragment_starts(splits: &[SplitPoint]) -> Vec<Vec<FragmentStart>> {
     let order_at = |i: usize, by: Uuid| {
         splits[i]
             .1
@@ -532,17 +534,25 @@ fn fragment_starts(splits: &[SplitPoint]) -> Vec<FragmentStart> {
     };
     (0..splits.len())
         .map(|i| {
-            let winner = splits[i].1.iter().map(|(c, _)| *c).min().flatten();
-            winner.map_or(FragmentStart::Own, |by| {
-                let mine = order_at(i, by).expect("the winner cuts here");
-                let earlier = (0..splits.len())
-                    .filter(|&j| j != i)
-                    .filter_map(|j| order_at(j, by).map(|order| (order, j)))
-                    .filter(|&(order, j)| order.total_cmp(&mine).then(j.cmp(&i)).is_lt())
-                    .count();
-                let nth = u32::try_from(earlier).expect("an entity has fewer than u32::MAX cuts");
-                FragmentStart::Cut { by, nth }
-            })
+            let mut cutters: Vec<Option<Uuid>> = splits[i].1.iter().map(|(c, _)| *c).collect();
+            cutters.sort_unstable();
+            cutters.dedup();
+            cutters
+                .into_iter()
+                .map(|cutter| {
+                    cutter.map_or(FragmentStart::Own, |by| {
+                        let mine = order_at(i, by).expect("the cutter cuts here");
+                        let earlier = (0..splits.len())
+                            .filter(|&j| j != i)
+                            .filter_map(|j| order_at(j, by).map(|order| (order, j)))
+                            .filter(|&(order, j)| order.total_cmp(&mine).then(j.cmp(&i)).is_lt())
+                            .count();
+                        let nth =
+                            u32::try_from(earlier).expect("an entity has fewer than u32::MAX cuts");
+                        FragmentStart::Cut { by, nth }
+                    })
+                })
+                .collect()
         })
         .collect()
 }
@@ -754,14 +764,20 @@ pub fn build_profile(sketch_id: Uuid, sketch: &Sketch) -> Profile {
     let mut fragments = Vec::new();
     for (idx, (entity_id, geom)) in geoms.iter().enumerate() {
         let unique = group_splits(geom, &mut split_params[idx]);
-        let starts = if unique.is_empty() {
-            vec![FragmentStart::Own]
+        let mut starts = if unique.is_empty() {
+            vec![vec![FragmentStart::Own]]
         } else {
             fragment_starts(&unique)
         };
+        // A full circle cut at one point is still the whole circle, so it also keeps its uncut start.
+        if let [only] = starts.as_mut_slice() {
+            if geom.is_full_circle() && only[0] != FragmentStart::Own {
+                only.push(FragmentStart::Own);
+            }
+        }
         let unique: Vec<f64> = unique.iter().map(|(p, _)| *p).collect();
         let spans = parameter_spans(geom, &unique);
-        for ((p0, p1), start) in spans.iter().zip(starts) {
+        for ((p0, p1), starts) in spans.iter().zip(starts) {
             if p1 - p0 <= 1e-12 {
                 continue;
             }
@@ -775,8 +791,9 @@ pub fn build_profile(sketch_id: Uuid, sketch: &Sketch) -> Profile {
             fragments.push(CurveFragment {
                 key: CurveFragmentKey {
                     entity: *entity_id,
-                    start,
+                    start: starts[0],
                 },
+                starts,
                 start: interner.vertex(start_point),
                 end: interner.vertex(end_point),
                 curve,

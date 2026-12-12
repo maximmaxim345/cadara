@@ -75,7 +75,9 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
 - A picked region found again by its point or its curves
   (`Profile::covered_by`) warns with Pick again and Looks right, which
   keeps the pick and its names and stores the regions it covers now, so
-  the warning returns only when they change.
+  the warning returns only when they change. One region with the stored
+  outline, only cut at more points or keyed by another curve crossing
+  where a piece starts (a line touching it), builds without the warning.
 - The sketch dialog folds its lost projections into one error whose Delete
   removes them and their constraints as one draft step, and those of a
   suppressed step into one line naming it, without Delete.
