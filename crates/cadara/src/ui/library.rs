@@ -18,7 +18,7 @@ pub const RECOVERY: &str = "draft.recovery";
 /// Name of the file inside a project folder naming the drafts whose preview is guarded.
 pub const OPENING: &str = "draft.opening";
 
-/// Line icon drawn on a collection card.
+/// Line icon older builds drew on a collection card, still read and written with the library.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum CollectionIcon {
     #[default]
@@ -74,7 +74,6 @@ impl ProjectCard {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Collection {
     pub name: String,
-    pub icon: CollectionIcon,
     pub description: String,
 }
 
@@ -620,7 +619,7 @@ pub fn valid_name(name: &str) -> bool {
     !name.is_empty() && !name.starts_with('.') && !name.contains(['/', '\\'])
 }
 
-/// Creates the folder of a new collection and stores its icon.
+/// Creates the folder of a new collection and stores its details.
 ///
 /// # Errors
 /// Returns [`CreateCollectionError`] for taken or invalid names and
@@ -636,19 +635,9 @@ pub fn create_collection(root: &Path, name: &str) -> Result<(), CreateCollection
     }
     storage::create_dir_all(&dir)?;
     let mut state = load_state(root);
-    let icons = [
-        CollectionIcon::Bulb,
-        CollectionIcon::Graduate,
-        CollectionIcon::Person,
-    ];
-    let icon = icons[state.collections.len() % icons.len()];
-    state.collections.insert(
-        name.to_string(),
-        CollectionMeta {
-            icon,
-            description: String::new(),
-        },
-    );
+    state
+        .collections
+        .insert(name.to_string(), CollectionMeta::default());
     save_state(root, &state)?;
     Ok(())
 }
@@ -862,7 +851,6 @@ pub fn scan(
     let mut projects: Vec<ProjectCard> = Vec::new();
     let mut collections = vec![Collection {
         name: PERSONAL.to_string(),
-        icon: CollectionIcon::Person,
         description: "Your private project space.".to_string(),
     }];
     let card = |path: PathBuf, modified: u64, collection: &str| {
@@ -892,7 +880,6 @@ pub fn scan(
         let meta = state.collections.get(&name).cloned().unwrap_or_default();
         collections.push(Collection {
             name,
-            icon: meta.icon,
             description: meta.description,
         });
     }

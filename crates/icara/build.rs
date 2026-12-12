@@ -25,7 +25,7 @@ const SMALL: &[&str] = &[
     "lock",
 ];
 /// Icons drawn above 32 px, baked again with [`LARGE_WEIGHT`].
-const LARGE: &[&str] = &["assembly", "book", "bulb", "graduate", "part", "person"];
+const LARGE: &[&str] = &["assembly", "book", "collection", "part", "person"];
 /// Turns 1.5 unit lines into 2.4 unit lines, 1 px wide at 10 px.
 const SMALL_WEIGHT: f64 = 1.6;
 /// Turns 1.5 unit lines into 0.75 unit lines, 2 px wide at 64 px.

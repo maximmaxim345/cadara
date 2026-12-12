@@ -4,7 +4,7 @@
 
 use crate::explorer::Item;
 use crate::layout::{Page, SizeClass};
-use crate::ui::library::{self, Collection, CollectionIcon, ProjectCard};
+use crate::ui::library::{self, Collection, ProjectCard};
 use crate::{ui, App, Message};
 use std::path::{Path, PathBuf};
 
@@ -1283,7 +1283,12 @@ impl App {
 
     /// A collection card with its menu, its name field while `renames` and it is being renamed.
     fn collection_card<'a>(&self, c: Collection, renames: bool) -> iced::Element<'a, Message> {
-        let icon = icara::icon(collection_icon(c.icon), 64.0, icara::theme::INK);
+        let glyph = if c.name == library::PERSONAL {
+            icara::Icon::Person
+        } else {
+            icara::Icon::Collection
+        };
+        let icon = icara::icon(glyph, 64.0, icara::theme::INK);
         match &self.home.draft {
             Some(Draft::RenameCollection { from, name }) if renames && *from == c.name => {
                 icara::card(
@@ -1495,7 +1500,6 @@ impl App {
             .cloned()
             .unwrap_or_else(|| Collection {
                 name: name.to_string(),
-                icon: CollectionIcon::Person,
                 description: String::new(),
             });
         let side = icara::panel("Collection", self.collection_card(collection, false)).width(280);
@@ -1752,14 +1756,6 @@ pub fn card_grid(
         rows = rows.push(icara::card_row(chunk, columns));
     }
     rows.into()
-}
-
-const fn collection_icon(icon: CollectionIcon) -> icara::Icon {
-    match icon {
-        CollectionIcon::Person => icara::Icon::Person,
-        CollectionIcon::Bulb => icara::Icon::Bulb,
-        CollectionIcon::Graduate => icara::Icon::Graduate,
-    }
 }
 
 /// The inline field renaming a collection, sized `size`.
