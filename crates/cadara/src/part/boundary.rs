@@ -16,7 +16,7 @@ use modeling_module::operation::ModelingOperation;
 use modeling_module::session_data::{Draft, FilletDraft, PatternDraft, SessionChange, SketchTool};
 use modeling_module::ModelingModule;
 use modeling_workspace::viewport::state::ModelingViewportState;
-use project::{ChangeBuilder, DataId, ProjectView};
+use project::{ChangeBuilder, DataId, DataView, ProjectView};
 use std::sync::Arc;
 use workspace::{Embedding, History, Panels, Read, RestoreError, Workspace};
 
@@ -30,6 +30,63 @@ struct KeptDraft {
     pattern: Option<PatternDraft>,
     /// The sketch fillet dialog open over the sketch.
     fillet: Option<FilletDraft>,
+}
+
+impl KeptDraft {
+    /// The open draft of `data` with its whole undo history.
+    fn of(data: &DataView<ModelingModule>) -> Option<Self> {
+        let draft = data.session_data.draft.clone()?;
+        Some(Self {
+            sketching: data.session_data.active_sketch == Some(draft.step.id),
+            draft,
+            pattern: data.session_data.sketch_pattern.clone(),
+            fillet: data.session_data.sketch_fillet.clone(),
+        })
+    }
+
+    /// The draft with only the newest checkpoints the recovery file keeps.
+    fn capped(mut self) -> Self {
+        let dropped = self.draft.history.len().saturating_sub(KEPT_CHECKPOINTS);
+        for steps in [&mut self.draft.history, &mut self.draft.redo] {
+            steps.drain(..steps.len().saturating_sub(KEPT_CHECKPOINTS));
+        }
+        if let Some(pattern) = &mut self.pattern {
+            pattern.history = pattern.history.saturating_sub(dropped);
+            pattern.preview_from = pattern.preview_from.and_then(|at| at.checked_sub(dropped));
+        }
+        if let Some(fillet) = &mut self.fillet {
+            fillet.history = fillet.history.saturating_sub(dropped);
+            fillet.preview_from = fillet.preview_from.and_then(|at| at.checked_sub(dropped));
+        }
+        self
+    }
+
+    /// Opens the draft in `data` again, with its preview off while `held`.
+    fn reopen(self, data: &DataView<ModelingModule>, held: bool, cb: &mut ChangeBuilder) {
+        let (mut draft, fits) = self.draft.rebased(data.persistent.steps());
+        draft.preview = !held;
+        let sketch =
+            matches!(draft.step.operation, ModelingOperation::Sketch(_)).then_some(draft.step.id);
+        data.apply_session(SessionChange::OpenDraft(draft), cb);
+        let accept = if sketch.is_some() { "Finish" } else { "Accept" };
+        let gone = format!(
+            "The step this dialog edited was deleted since. {accept} adds it again as a new step."
+        );
+        let notice = match (fits, held) {
+            (true, false) => None,
+            (false, false) => Some(gone),
+            (true, true) => Some(PREVIEW_HELD.to_string()),
+            (false, true) => Some(format!("{gone} {PREVIEW_HELD}")),
+        };
+        if notice.is_some() {
+            data.apply_session(SessionChange::NoteDraft(notice), cb);
+        }
+        if let Some(id) = sketch.filter(|_| self.sketching && !held) {
+            data.apply_session(SessionChange::EnterSketch(id), cb);
+            data.apply_session(SessionChange::SetSketchPattern(self.pattern), cb);
+            data.apply_session(SessionChange::SetSketchFillet(self.fillet), cb);
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -401,33 +458,10 @@ impl Workspace for PartWorkspace {
         view: &ProjectView,
         data: DataId,
     ) -> Result<Option<serde_json::Value>, serde_json::Error> {
-        let Some(data) = view.open_data_by_id::<ModelingModule>(data) else {
-            return Ok(None);
-        };
-        let Some(mut draft) = data.session_data.draft.clone() else {
-            return Ok(None);
-        };
-        let dropped = draft.history.len().saturating_sub(KEPT_CHECKPOINTS);
-        for steps in [&mut draft.history, &mut draft.redo] {
-            steps.drain(..steps.len().saturating_sub(KEPT_CHECKPOINTS));
-        }
-        let pattern = data.session_data.sketch_pattern.clone().map(|mut pattern| {
-            pattern.history = pattern.history.saturating_sub(dropped);
-            pattern.preview_from = pattern.preview_from.and_then(|at| at.checked_sub(dropped));
-            pattern
-        });
-        let fillet = data.session_data.sketch_fillet.clone().map(|mut fillet| {
-            fillet.history = fillet.history.saturating_sub(dropped);
-            fillet.preview_from = fillet.preview_from.and_then(|at| at.checked_sub(dropped));
-            fillet
-        });
-        let kept = KeptDraft {
-            sketching: data.session_data.active_sketch == Some(draft.step.id),
-            draft,
-            pattern,
-            fillet,
-        };
-        serde_json::to_value(kept).map(Some)
+        view.open_data_by_id::<ModelingModule>(data)
+            .and_then(|data| KeptDraft::of(&data))
+            .map(|kept| serde_json::to_value(kept.capped()))
+            .transpose()
     }
 
     fn restore_draft(
@@ -441,29 +475,7 @@ impl Workspace for PartWorkspace {
         let data = view
             .open_data_by_id::<ModelingModule>(data)
             .ok_or(RestoreError::Gone)?;
-        let (mut draft, fits) = kept.draft.rebased(data.persistent.steps());
-        draft.preview = !held;
-        let sketch =
-            matches!(draft.step.operation, ModelingOperation::Sketch(_)).then_some(draft.step.id);
-        data.apply_session(SessionChange::OpenDraft(draft), cb);
-        let accept = if sketch.is_some() { "Finish" } else { "Accept" };
-        let gone = format!(
-            "The step this dialog edited was deleted since. {accept} adds it again as a new step."
-        );
-        let notice = match (fits, held) {
-            (true, false) => None,
-            (false, false) => Some(gone),
-            (true, true) => Some(PREVIEW_HELD.to_string()),
-            (false, true) => Some(format!("{gone} {PREVIEW_HELD}")),
-        };
-        if notice.is_some() {
-            data.apply_session(SessionChange::NoteDraft(notice), cb);
-        }
-        if let Some(id) = sketch.filter(|_| kept.sketching && !held) {
-            data.apply_session(SessionChange::EnterSketch(id), cb);
-            data.apply_session(SessionChange::SetSketchPattern(kept.pattern), cb);
-            data.apply_session(SessionChange::SetSketchFillet(kept.fillet), cb);
-        }
+        kept.reopen(&data, held, cb);
         Ok(())
     }
 

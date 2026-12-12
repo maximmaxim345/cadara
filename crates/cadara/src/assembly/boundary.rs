@@ -19,7 +19,7 @@ use modeling_module::placement::Placement;
 use modeling_workspace::viewport::manipulator::{Manipulator, Moved};
 use modeling_workspace::viewport::state::{FitIfCovered, ModelingViewportState};
 use nalgebra::Vector3;
-use project::{ChangeBuilder, DataId, ProjectView};
+use project::{ChangeBuilder, DataId, DataView, ProjectView};
 use std::sync::Arc;
 use uuid::Uuid;
 use workspace::{Embedding, History, Panels, Read, RestoreError, Workspace};
@@ -153,6 +153,37 @@ pub enum RowMessage {
 #[derive(serde::Serialize, serde::Deserialize)]
 struct KeptDraft {
     draft: AssemblyDraft,
+}
+
+impl KeptDraft {
+    /// The open draft of `data` with its whole undo history.
+    fn of(data: &DataView<AssemblyModule>) -> Option<Self> {
+        data.session_data.draft.clone().map(|draft| Self { draft })
+    }
+
+    /// The draft with only the newest checkpoints the recovery file keeps.
+    fn capped(mut self) -> Self {
+        for steps in [&mut self.draft.history, &mut self.draft.redo] {
+            steps.drain(..steps.len().saturating_sub(KEPT_CHECKPOINTS));
+        }
+        self
+    }
+
+    /// Opens the draft in `data` again, with its preview off while `held`.
+    fn reopen(self, data: &DataView<AssemblyModule>, held: bool, cb: &mut ChangeBuilder) {
+        let (mut draft, fits) = self.draft.rebased(data.persistent);
+        draft.preview = !held;
+        data.apply_session(SessionChange::OpenDraft(draft), cb);
+        let notice = match (fits, held) {
+            (true, false) => None,
+            (false, false) => Some(ITEM_GONE.to_string()),
+            (true, true) => Some(PREVIEW_HELD.to_string()),
+            (false, true) => Some(format!("{ITEM_GONE} {PREVIEW_HELD}")),
+        };
+        if notice.is_some() {
+            data.apply_session(SessionChange::NoteDraft(notice), cb);
+        }
+    }
 }
 
 impl AssemblyWorkspace {
@@ -1167,16 +1198,10 @@ impl Workspace for AssemblyWorkspace {
         view: &ProjectView,
         data: DataId,
     ) -> Result<Option<serde_json::Value>, serde_json::Error> {
-        let Some(data) = view.open_data_by_id::<AssemblyModule>(data) else {
-            return Ok(None);
-        };
-        let Some(mut draft) = data.session_data.draft.clone() else {
-            return Ok(None);
-        };
-        for steps in [&mut draft.history, &mut draft.redo] {
-            steps.drain(..steps.len().saturating_sub(KEPT_CHECKPOINTS));
-        }
-        serde_json::to_value(KeptDraft { draft }).map(Some)
+        view.open_data_by_id::<AssemblyModule>(data)
+            .and_then(|data| KeptDraft::of(&data))
+            .map(|kept| serde_json::to_value(kept.capped()))
+            .transpose()
     }
 
     fn restore_draft(
@@ -1190,18 +1215,7 @@ impl Workspace for AssemblyWorkspace {
         let data = view
             .open_data_by_id::<AssemblyModule>(data)
             .ok_or(RestoreError::Gone)?;
-        let (mut draft, fits) = kept.draft.rebased(data.persistent);
-        draft.preview = !held;
-        data.apply_session(SessionChange::OpenDraft(draft), cb);
-        let notice = match (fits, held) {
-            (true, false) => None,
-            (false, false) => Some(ITEM_GONE.to_string()),
-            (true, true) => Some(PREVIEW_HELD.to_string()),
-            (false, true) => Some(format!("{ITEM_GONE} {PREVIEW_HELD}")),
-        };
-        if notice.is_some() {
-            data.apply_session(SessionChange::NoteDraft(notice), cb);
-        }
+        kept.reopen(&data, held, cb);
         Ok(())
     }
 
