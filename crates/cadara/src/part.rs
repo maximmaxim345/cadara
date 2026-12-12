@@ -177,7 +177,7 @@ pub struct PartWorkspace {
     focused_pattern: Option<modeling_module::operation::sketch_pattern::PatternValue>,
     /// The sketch pattern dialog's number being typed into.
     pattern_edit: Option<crate::part::sketch_patterns::PatternEdit>,
-    /// The offset distance as a drag of its handle found it, which Esc puts back.
+    /// The pattern value as a drag of its handle found it, which Esc puts back.
     pattern_drag_start: Option<crate::part::sketch_patterns::PatternEdit>,
     /// The sketch pattern dialog's number Tab moved typing to.
     pattern_target: Option<modeling_module::operation::sketch_pattern::PatternValue>,
@@ -193,7 +193,7 @@ pub struct PartWorkspace {
     zero_rest: Option<(crate::part::numbers::Number, bool)>,
     /// A typed draft number changed the model, which frames into the free view.
     typed_fit_pending: bool,
-    /// A pick changed the sketch pattern, which frames its copies into the free view.
+    /// A pick or the end of a handle drag changed the sketch pattern, which frames its copies into the free view.
     pattern_fit_pending: bool,
     draw_size: crate::part::draw_size::DrawSize,
 }

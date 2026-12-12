@@ -870,6 +870,25 @@ impl PartWorkspace {
         });
     }
 
+    /// Writes a handle drag's `number` into `value` of the open pattern `id`, skipping numbers the pattern can't take, and remembers what the drag found for Esc.
+    pub(crate) fn drag_pattern_value(
+        &mut self,
+        cx: &mut Cx<'_>,
+        id: Uuid,
+        value: PatternValue,
+        number: f64,
+        first: bool,
+    ) {
+        if first || self.pattern_drag_start.is_none() {
+            self.pattern_drag_start = PatternEdit::of(&cx.read(), value);
+        }
+        let number = Self::pattern_draft(&cx.read())
+            .map_or(number, |edit| edit.pattern.kind.capped(value, number));
+        if value.accepts(number) && Self::pattern_fits(&cx.read(), value, number) {
+            Self::set_pattern_value(cx, id, value, number);
+        }
+    }
+
     /// Takes typed text of a pattern number field, previewing it when it evaluates.
     pub(crate) fn pattern_number_input(&self, cx: &mut Cx<'_>, value: PatternValue, text: String) {
         let parsed = self.parse_field(&cx.read(), Field::SketchPattern(value), &text);

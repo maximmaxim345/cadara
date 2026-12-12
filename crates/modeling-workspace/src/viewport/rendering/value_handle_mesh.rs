@@ -1,6 +1,7 @@
 use super::colors::{HALO_COLOR, MANIPULATOR_ACTIVE_COLOR, VALUE_HANDLE_COLOR};
 use super::manipulator_mesh::HandleTriangles;
 use super::ColorVertex;
+use crate::viewport::pattern_handles;
 use crate::viewport::value_handle::{HandleShape, ValueHandle, KNOB_PX};
 use crate::viewport::{camera::Camera, state::ModelingViewportState};
 use glam::Vec3;
@@ -25,6 +26,23 @@ pub(super) fn value_handle_triangles(
     };
     let highlighted = state.value_handle_hover || state.value_drag.is_some();
     handle_triangles(camera, bounds, state, &handle, value, highlighted)
+}
+
+/// Triangles of the open sketch pattern dialog's handles at the dialog's values, which a drag sets.
+pub(super) fn pattern_handle_triangles(
+    camera: &Camera,
+    bounds: iced::Rectangle,
+    state: &ModelingViewportState,
+) -> Vec<ColorVertex> {
+    let dragged = state.value_drag.as_ref().map(|d| d.handle.target);
+    pattern_handles::drawn(state)
+        .iter()
+        .flat_map(|handle| {
+            let highlighted =
+                dragged.map_or(state.pattern_handle_hover, Some) == Some(handle.target);
+            handle_triangles(camera, bounds, state, handle, handle.value, highlighted)
+        })
+        .collect()
 }
 
 /// Triangles of `handle` at `value`, in the highlight color when `highlighted`.
@@ -67,7 +85,7 @@ fn handle_triangles(
                 let knob = KNOB_PX.mul_add(unit, grow);
                 shapes.square(at, camera.right() * knob, camera.up() * knob, color);
             }
-            HandleShape::Knob { .. } => {
+            HandleShape::Knob { .. } | HandleShape::Steps { .. } => {
                 shapes.strip(&line[..2], 0.6f32.mul_add(width, 2.0 * grow), color);
                 if let [_, base, tip] = line.as_slice() {
                     let (base, tip) = widen_head(*base, *tip, grow);

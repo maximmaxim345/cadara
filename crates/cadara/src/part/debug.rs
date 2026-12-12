@@ -25,7 +25,7 @@ use modeling_module::ModelingModule;
 use modeling_workspace::viewport::constrain;
 use modeling_workspace::viewport::sketch_mode::SketchPick;
 use modeling_workspace::viewport::state::ModelingViewportState;
-use modeling_workspace::viewport::value_handle::HandleShape;
+use modeling_workspace::viewport::value_handle::{HandleShape, HandleTarget};
 use uuid::Uuid;
 use workspace::Read;
 
@@ -79,6 +79,42 @@ impl PartWorkspace {
         }
     }
 
+    /// Lists the handles of the open pattern dialog, where a drag should press each and where its box sits.
+    fn dump_pattern_handles(
+        &self,
+        cx: &ViewCx<'_>,
+        lines: &mut Vec<String>,
+        s: &ModelingViewportState,
+    ) {
+        let bounds = cx.viewport.bounds();
+        let boxes = self.pattern_boxes_at(cx);
+        for handle in &modeling_workspace::viewport::pattern_handles::drawn(s) {
+            let grab = s
+                .camera
+                .world_to_screen(handle.at(handle.value).to_array().map(f64::from), bounds);
+            let value_box = boxes
+                .iter()
+                .find(|(value, ..)| handle.target == HandleTarget::Pattern(*value))
+                .map(|(_, at, typing)| {
+                    format!(
+                        "({:.0}, {:.0}) typing={typing}",
+                        bounds.x + at.x,
+                        bounds.y + at.y
+                    )
+                });
+            lines.push(format!(
+                "debug dump pattern handle: {:?}={} grab={grab:?} hover={} drag={:?} box={value_box:?}",
+                handle.target,
+                handle.value,
+                s.pattern_handle_hover == Some(handle.target),
+                s.value_drag
+                    .as_ref()
+                    .filter(|d| d.handle.target == handle.target)
+                    .map(|d| (d.value, d.step)),
+            ));
+        }
+    }
+
     /// Lists the value handle and where a drag should press it.
     fn dump_value_handle(
         &self,
@@ -95,7 +131,7 @@ impl PartWorkspace {
             .and_then(|line| match handle.shape {
                 HandleShape::Arrow { .. } => Some(line[0].midpoint(line[1])),
                 HandleShape::Arc { .. } => line.last().copied(),
-                HandleShape::Knob { .. } => line.first().copied(),
+                HandleShape::Knob { .. } | HandleShape::Steps { .. } => line.first().copied(),
             })
             .and_then(|p| {
                 s.camera
@@ -164,8 +200,9 @@ impl PartWorkspace {
             }
             "editpat" => nth_pattern().and_then(|id| message(PatternMessage::Edit(id))),
             "flip" if open => message(PatternMessage::Flip),
-            "value" if open => {
+            "value" | "patbox" if open => {
                 let (name, text) = arg.split_once('=').unwrap_or(("count", arg));
+                let name = if head == "patbox" { arg } else { name };
                 let value = [
                     PatternValue::Count,
                     PatternValue::Spacing,
@@ -176,6 +213,9 @@ impl PartWorkspace {
                 ]
                 .into_iter()
                 .find(|v| v.label().eq_ignore_ascii_case(&name.replace('_', " ")))?;
+                if head == "patbox" {
+                    return message(PatternMessage::EditBox(value));
+                }
                 Some(Message::Number(NumberMessage::NumberText(
                     crate::part::numbers::Field::SketchPattern(value),
                     text.into(),
@@ -448,6 +488,7 @@ impl PartWorkspace {
                 s.manipulator_drag.as_ref().map(|d| (d.handle, d.value)),
             ));
             self.dump_value_handle(cx, lines, &s);
+            self.dump_pattern_handles(cx, lines, &s);
             let bar = self.suggestion_bar(cx);
             let selection = bar.as_ref().map(|bar| bar.label.as_str());
             let detail = bar.as_ref().and_then(|bar| bar.detail.as_deref());

@@ -479,7 +479,11 @@ the pattern dialog first. `msg selpat:<n>` selects the glyph of the n-th
 pattern of the active sketch (then `msg delcon` deletes the pattern) and
 `msg editpat:<n>` reopens its dialog. `dump` logs every pattern with its
 copy count, and the open dialog's field, whether it edits a stored pattern
-(`existing`) and what blocks Accept.
+(`existing`) and what blocks Accept. While the dialog shows handles, `dump`
+logs each one (`debug dump pattern handle:`) with its value, the screen
+point to press for a drag (`grab`) and where its value box sits, and `msg
+patbox:<count|spacing|count_2|spacing_2|angle>` clicks that box to type
+into it.
 
 Polygons: `msg tool:polygon` and `msg tool:polygon-out` arm the inscribed
 and circumscribed variants. While one follows the cursor `msg drawsize:0`

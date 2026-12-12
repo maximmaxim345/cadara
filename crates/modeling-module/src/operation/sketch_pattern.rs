@@ -320,6 +320,23 @@ impl PatternKind {
         }
     }
 
+    /// `shown` held to the most instances the pattern fits when `value` is a count, with the other direction's count.
+    #[must_use]
+    pub fn capped(&self, value: PatternValue, shown: f64) -> f64 {
+        let others = match (self, value) {
+            (
+                Self::Linear {
+                    second: Some(row), ..
+                },
+                PatternValue::Count,
+            ) => row.count,
+            (Self::Linear { first, .. }, PatternValue::SecondCount) => first.count,
+            (_, PatternValue::Count | PatternValue::SecondCount) => 1,
+            _ => return shown,
+        };
+        shown.min(f64::from(MAX_INSTANCES / others.max(1)))
+    }
+
     /// The turn between neighboring instances of a circular pattern.
     #[must_use]
     pub fn circular_step(count: u32, angle: f64, spread: AngleSpread) -> f64 {
