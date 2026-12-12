@@ -418,13 +418,23 @@ impl PartWorkspace {
                 }
             }
             RenameTarget::Part(part) if name != Self::part_title(&cx.read(), &part) => match part {
-                PartId::Body(id) => Self::commit_tx(
-                    cx,
-                    ModelingTransaction::RenameBody(modeling_module::persistent_data::RenameBody {
-                        id,
-                        new_name: name.to_string(),
-                    }),
-                ),
+                PartId::Body(id) => {
+                    let read = cx.read();
+                    let named = Self::shown_model(&read).and_then(|model| {
+                        Self::persistent(&read)
+                            .named_as(&model, &id)
+                            .map(|(named, _)| named.clone())
+                    });
+                    Self::commit_tx(
+                        cx,
+                        ModelingTransaction::RenameBody(
+                            modeling_module::persistent_data::RenameBody {
+                                id: named.unwrap_or(id),
+                                new_name: name.to_string(),
+                            },
+                        ),
+                    );
+                }
             },
             RenameTarget::Part(_) => {}
         }

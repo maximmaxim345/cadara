@@ -35,16 +35,18 @@ impl PartWorkspace {
     /// The part's given name, or the default name of its body.
     pub(crate) fn part_title(cx: &ViewCx<'_>, part: &PartId) -> String {
         let PartId::Body(id) = part;
-        if let Some(name) = Self::persistent(cx).body_name(id) {
+        let model = Self::shown_model(cx);
+        let persistent = Self::persistent(cx);
+        let name = model.as_ref().map_or_else(
+            || persistent.body_name(id),
+            |model| persistent.body_name_in(model, id),
+        );
+        if let Some(name) = name {
             return name.to_string();
         }
-        cx.viewport
-            .state
-            .plugin_state::<ModelingViewportState>()
-            .and_then(|s| s.model.clone())
+        model
             .and_then(|model| {
                 model
-                    .0
                     .bodies
                     .iter()
                     .find(|b| b.id == *id)
@@ -53,34 +55,39 @@ impl PartWorkspace {
             .unwrap_or_default()
     }
 
-    /// Parts at the cursor with the part number of bodies.
-    pub(crate) fn parts(cx: &ViewCx<'_>) -> Vec<(PartId, u32)> {
-        cx.viewport
-            .state
-            .plugin_state::<ModelingViewportState>()
-            .map_or_default(|s| s.parts.clone())
-    }
-
-    /// Whether `part` is the only one shown of several parts.
-    fn isolated(cx: &ViewCx<'_>, part: &PartId) -> bool {
+    /// The entries of this session's hidden parts that hide `part`, also under ids a reorder changed.
+    pub(crate) fn hidden_as(cx: &ViewCx<'_>, part: &PartId) -> Vec<PartId> {
         let hidden = &Self::session(cx).hidden_parts;
-        let parts = Self::parts(cx);
-        parts.len() > 1 && parts.iter().all(|(p, _)| (p == part) != hidden.contains(p))
+        let PartId::Body(id) = part;
+        Self::shown_model(cx).map_or_else(
+            || hidden.get(part).cloned().into_iter().collect(),
+            |model| model.parts_of(hidden, id).cloned().collect(),
+        )
     }
 
-    /// Hides every part but `part` and shows it, or shows every part once it is isolated.
-    fn isolate(cx: &mut Cx<'_>, part: &PartId) {
+    pub(crate) fn part_hidden(cx: &ViewCx<'_>, part: &PartId) -> bool {
+        !Self::hidden_as(cx, part).is_empty()
+    }
+
+    /// Hides or shows the `parts` as each says, saving the choice for this
+    /// user outside undo, like the camera.
+    fn set_parts_hidden(cx: &mut Cx<'_>, parts: &[(PartId, bool)]) {
         let read = cx.read();
-        let show_all = Self::isolated(&read, part);
-        let hidden = &Self::session(&read).hidden_parts;
-        let changed: Vec<(PartId, bool)> = Self::parts(&read)
-            .into_iter()
-            .map(|(p, _)| {
-                let hide = !show_all && p != *part;
-                (p, hide)
+        let changed: Vec<(PartId, bool)> = parts
+            .iter()
+            .flat_map(|(part, hide)| {
+                let hidden_as = Self::hidden_as(&read, part);
+                let toggled = match (*hide, hidden_as.is_empty()) {
+                    (true, true) => vec![part.clone()],
+                    (true, false) => Vec::new(),
+                    (false, _) => hidden_as,
+                };
+                toggled.into_iter().map(|toggled| (toggled, *hide))
             })
-            .filter(|(p, hide)| hidden.contains(p) != *hide)
             .collect();
+        if changed.is_empty() {
+            return;
+        }
         let data = cx
             .view
             .open_data_by_id::<ModelingModule>(cx.data)
@@ -93,17 +100,44 @@ impl PartWorkspace {
         cx.commit_user_state(cb);
     }
 
-    /// Shows or hides a step or part as `change` says, saving the choice for
-    /// this user outside undo, like the camera.
+    /// Parts at the cursor with the part number of bodies.
+    pub(crate) fn parts(cx: &ViewCx<'_>) -> Vec<(PartId, u32)> {
+        cx.viewport
+            .state
+            .plugin_state::<ModelingViewportState>()
+            .map_or_default(|s| s.parts.clone())
+    }
+
+    /// Whether `part` is the only one shown of several parts.
+    fn isolated(cx: &ViewCx<'_>, part: &PartId) -> bool {
+        let parts = Self::parts(cx);
+        parts.len() > 1
+            && parts
+                .iter()
+                .all(|(p, _)| (p == part) != Self::part_hidden(cx, p))
+    }
+
+    /// Hides every part but `part` and shows it, or shows every part once it is isolated.
+    fn isolate(cx: &mut Cx<'_>, part: &PartId) {
+        let read = cx.read();
+        let show_all = Self::isolated(&read, part);
+        let parts: Vec<(PartId, bool)> = Self::parts(&read)
+            .into_iter()
+            .map(|(p, _)| {
+                let hide = !show_all && p != *part;
+                (p, hide)
+            })
+            .collect();
+        Self::set_parts_hidden(cx, &parts);
+    }
+
+    /// Shows or hides a step as `change` says, saving the choice for this
+    /// user outside undo, like the camera.
     pub(crate) fn change_visibility(cx: &mut Cx<'_>, change: SessionChange) {
         let saved = match &change {
             SessionChange::SetStepVisibility(id, choice) => {
                 UserChange::SetStepVisibility(*id, *choice)
             }
-            SessionChange::TogglePartVisibility(part) => UserChange::SetPartHidden(
-                part.clone(),
-                !Self::session(&cx.read()).hidden_parts.contains(part),
-            ),
             _ => return,
         };
         let data = cx
@@ -151,7 +185,6 @@ impl PartWorkspace {
     pub(crate) fn parts_panel<'a>(&'a self, cx: &ViewCx<'a>) -> iced::Element<'a, Message> {
         use iced::widget::{column, container, scrollable, text};
 
-        let hidden = &Self::session(cx).hidden_parts;
         let mut rows = column![];
         let parts = Self::parts(cx);
         if parts.is_empty() {
@@ -189,7 +222,7 @@ impl PartWorkspace {
                 _ => Self::part_title(cx, &part).into(),
             };
             let eye = icara::eye_toggle(
-                hidden.contains(&part),
+                Self::part_hidden(cx, &part),
                 Some(Message::Panel(PanelMessage::TogglePartVisibility(
                     part.clone(),
                 ))),
@@ -272,7 +305,7 @@ impl PartWorkspace {
 
     /// Entries of a part's row menu.
     pub(crate) fn part_menu_items(cx: &ViewCx<'_>, part: PartId) -> Vec<icara::MenuItem<Message>> {
-        let hidden = Self::session(cx).hidden_parts.contains(&part);
+        let hidden = Self::part_hidden(cx, &part);
         vec![
             menu_item(
                 "Rename",
@@ -325,7 +358,8 @@ impl PartWorkspace {
             }
             PanelMessage::TogglePartVisibility(part) => {
                 self.menu = None;
-                Self::change_visibility(cx, SessionChange::TogglePartVisibility(part));
+                let hide = !Self::part_hidden(&cx.read(), &part);
+                Self::set_parts_hidden(cx, &[(part, hide)]);
             }
             PanelMessage::IsolatePart(part) => {
                 self.menu = None;

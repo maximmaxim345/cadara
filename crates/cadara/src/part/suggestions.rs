@@ -626,7 +626,7 @@ impl PartWorkspace {
             ),
             Candidate::Hide(body) => {
                 let part = PartId::Body(body);
-                let hidden = Self::session(cx).hidden_parts.contains(&part);
+                let hidden = Self::part_hidden(cx, &part);
                 (
                     if hidden { "Show" } else { "Hide" }.into(),
                     if hidden { Icon::Eye } else { Icon::EyeHidden },

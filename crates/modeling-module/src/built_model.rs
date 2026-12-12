@@ -186,10 +186,25 @@ pub enum HandleAnchor {
 }
 
 impl BuiltModel {
-    /// The body with identity `id`, also after a reorder changed its id, found like the body a Move picked.
+    /// The body with identity `id`, also after a reorder changed its id but kept its index.
     #[must_use]
     pub fn body(&self, id: &crate::body::BodyId) -> Option<&crate::body::Body> {
-        self.origins.find(&self.bodies, id)
+        self.origins.find(&self.bodies, id, true)
+    }
+
+    /// The entries of `parts` that are the body `id`, also under ids a reorder changed.
+    pub fn parts_of<'a>(
+        &'a self,
+        parts: &'a std::collections::BTreeSet<crate::body::PartId>,
+        id: &'a crate::body::BodyId,
+    ) -> impl Iterator<Item = &'a crate::body::PartId> {
+        parts
+            .iter()
+            .filter(move |crate::body::PartId::Body(stored)| {
+                stored == id
+                    || stored.step == id.step
+                        && self.body(stored).is_some_and(|body| body.id == *id)
+            })
     }
 
     /// The body of the own model holding the face named `face`.

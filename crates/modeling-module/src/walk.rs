@@ -409,13 +409,16 @@ impl<'a> WalkState<'a> {
 
     fn into_built(mut self, hidden: &BTreeSet<PartId>) -> BuiltModel {
         let bodies = self.bodies.bodies();
-        if bodies
+        let origins = self.bodies.origins();
+        let hidden: BTreeSet<&crate::body::BodyId> = hidden
             .iter()
-            .any(|b| hidden.contains(&PartId::Body(b.id.clone())))
-        {
+            .filter_map(|PartId::Body(id)| origins.find(&bodies, id, true))
+            .map(|body| &body.id)
+            .collect();
+        if bodies.iter().any(|b| hidden.contains(&b.id)) {
             let mut visible = Compound::builder();
             for body in &bodies {
-                if !hidden.contains(&PartId::Body(body.id.clone())) {
+                if !hidden.contains(&body.id) {
                     visible.add(&body.shape);
                 }
             }
@@ -445,7 +448,7 @@ impl<'a> WalkState<'a> {
                 .collect(),
             images: self.images,
             bodies: self.preview_bodies.unwrap_or(bodies),
-            origins: self.bodies.origins(),
+            origins,
             preview: self.preview_step.map(|_| self.preview),
         }
     }

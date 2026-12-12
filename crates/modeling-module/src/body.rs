@@ -54,11 +54,16 @@ pub struct Origins(Vec<(Uuid, Vec<TopoName>)>);
 
 impl Origins {
     /// The body of `bodies` with identity `id`, else the only body of its step that still has the
-    /// seed face of `id` and no face its step gave another body.
+    /// seed face of `id` and no face its step gave another body, and its index with `same_index`.
     ///
     /// A copy's face names hold its source's face names as parents, so faces an earlier step
     /// adds to the source can make another face the copy's seed, while the old seed face stays.
-    pub(crate) fn find<'a>(&self, bodies: &'a [Body], id: &BodyId) -> Option<&'a Body> {
+    pub(crate) fn find<'a>(
+        &self,
+        bodies: &'a [Body],
+        id: &BodyId,
+        same_index: bool,
+    ) -> Option<&'a Body> {
         if let Some(body) = bodies.iter().find(|body| body.id == *id) {
             return Some(body);
         }
@@ -77,6 +82,7 @@ impl Origins {
             .iter()
             .filter(|body| {
                 holds_seed(&body.id.step, &body.faces)
+                    && (!same_index || body.id.index == id.index)
                     && body
                         .faces
                         .iter()
@@ -265,7 +271,8 @@ impl BodyTracker {
     /// The current body with identity `id`, see [`Origins::find`].
     #[must_use]
     pub(crate) fn body(&self, id: &BodyId) -> Option<&Body> {
-        self.created.find(&self.bodies, id)
+        // A step's pick resolves without the index, as the projects saved so far expect.
+        self.created.find(&self.bodies, id, false)
     }
 
     /// The current bodies, oldest first.
