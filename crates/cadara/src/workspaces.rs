@@ -191,6 +191,18 @@ impl WorkspaceState {
         })
     }
 
+    /// A viewport of `view` drawing with this workspace's plugins.
+    pub fn viewport(&self, view: &Arc<ProjectView>) -> viewport::Viewport {
+        let mut viewport = viewport::Viewport::new(Arc::clone(view));
+        for plugin in self.viewport_plugins(&Embedding::default()) {
+            viewport
+                .pipeline
+                .add_dynamic_plugin(plugin)
+                .expect("a fresh pipeline accepts the plugins of one workspace");
+        }
+        viewport
+    }
+
     pub fn viewport_plugins(&self, embedding: &Embedding) -> Vec<viewport::DynamicViewportPlugin> {
         match self {
             Self::Part(part) => Workspace::viewport_plugins(part, embedding),
