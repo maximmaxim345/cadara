@@ -469,6 +469,12 @@ impl Shape {
         ShapeOperation::from(ffi::Shape_intersect_op(&self.0, &other.0))
     }
 
+    /// This shape fused with every one of `tools`, which may overlap each other, in one boolean.
+    #[must_use]
+    pub fn fuse_all_op(&self, tools: &[Self]) -> ShapeOperation {
+        ShapeOperation::from(ffi::Shape_fuse_all_op(&self.0, &shape_list(tools)))
+    }
+
     /// This shape without every one of `tools`, which may overlap each other, in one boolean.
     #[must_use]
     pub fn subtract_all_op(&self, tools: &[Self]) -> ShapeOperation {

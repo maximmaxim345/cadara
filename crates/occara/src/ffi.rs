@@ -342,6 +342,8 @@ pub mod ffi {
         #[namespace = "occara::shape"]
         fn Shape_intersect_op(a: &Shape, b: &Shape) -> Result<UniquePtr<ShapeOperation>>;
         #[namespace = "occara::shape"]
+        fn Shape_fuse_all_op(a: &Shape, tools: &ShapeList) -> Result<UniquePtr<ShapeOperation>>;
+        #[namespace = "occara::shape"]
         fn Shape_subtract_all_op(a: &Shape, tools: &ShapeList)
             -> Result<UniquePtr<ShapeOperation>>;
         #[namespace = "occara::shape"]

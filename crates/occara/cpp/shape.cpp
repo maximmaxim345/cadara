@@ -636,6 +636,11 @@ static ShapeOperation with_tools(const Shape &a, const ShapeList &tools) {
   return op;
 }
 
+ShapeOperation ShapeOperation::fuse_all(const Shape &a,
+                                        const ShapeList &tools) {
+  return with_tools<BRepAlgoAPI_Fuse>(a, tools);
+}
+
 ShapeOperation ShapeOperation::subtract_all(const Shape &a,
                                             const ShapeList &tools) {
   return with_tools<BRepAlgoAPI_Cut>(a, tools);
