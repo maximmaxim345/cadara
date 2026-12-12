@@ -182,6 +182,9 @@ impl PartWorkspace {
             return iced::Task::none();
         }
         if confirmed.is_none() && self.refuses_restructure(&cx.read(), message) {
+            if self.confirm_delete_step.is_some() {
+                cx.request(workspace::Request::ShowView);
+            }
             return iced::Task::none();
         }
         match message {

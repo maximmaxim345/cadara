@@ -39,6 +39,7 @@ impl PartWorkspace {
                     part_only: part.is_some(),
                     part: part.or_else(|| self.body_selected.clone().map(PartId::Body)),
                 });
+                cx.request(workspace::Request::ShowView);
             }
             ExportMessage::Choose(choices) => {
                 if let Some(dialog) = &mut self.export {

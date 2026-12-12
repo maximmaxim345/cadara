@@ -72,6 +72,7 @@ impl AssemblyWorkspace {
                     self.delete_parameter(cx, &name);
                 } else {
                     self.params.confirm_delete = Some(name);
+                    cx.request(workspace::Request::ShowView);
                 }
             }
             ParamMessage::ConfirmDelete => {

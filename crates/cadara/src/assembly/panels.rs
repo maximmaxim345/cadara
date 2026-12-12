@@ -564,6 +564,7 @@ impl AssemblyWorkspace {
                     .any(|j| j.uses(id))
                 {
                     self.confirm_delete = Some(RowTarget::Instance(id));
+                    cx.request(workspace::Request::ShowView);
                 } else {
                     Self::commit_delete(cx, AssemblyTransaction::RemoveInstance(id));
                 }
@@ -588,6 +589,7 @@ impl AssemblyWorkspace {
             RowMessage::PartOwnDocument(part) if editable => Self::move_to_own_document(cx, part),
             RowMessage::DeletePart(part) if editable => {
                 self.confirm_delete = Some(RowTarget::Part(part));
+                cx.request(workspace::Request::ShowView);
             }
             RowMessage::CancelDelete => self.confirm_delete = None,
             RowMessage::EditJoint(id) => self.edit_joint(cx, id),
