@@ -276,7 +276,8 @@ impl PartWorkspace {
         Some(
             icara::Dialog::new(title, self.param_panel(cx))
                 .hint(below)
-                .footer(actions),
+                .footer(actions)
+                .hold(&step.id),
         )
     }
 
