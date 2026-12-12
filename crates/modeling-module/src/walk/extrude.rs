@@ -12,6 +12,7 @@ use crate::operation::sketch::{merge_regions, PlaneFrame, ResolvedFrame, SketchR
 use crate::operation::sweep::SweepChange;
 use crate::operation::ModelingChange;
 use crate::persistent_data::ModelingTransaction;
+use crate::profile::too_busy_for_regions;
 use crate::snap::FaceNormal;
 use crate::step_error::{ExtentError, ProfileError, ProfileFeature, StepWarning};
 use crate::topo::name::{
@@ -474,14 +475,20 @@ impl WalkState<'_> {
                 }
                 ProfileFeature::Loft => None,
             };
+            let hidden = too_busy_for_regions(&sketch.sketch);
+            let message = if hidden {
+                "A picked region changed, so the shape may be wrong. Its regions can't be shown or picked while its sketch has this many crossing curves."
+            } else {
+                "A picked region changed, so the shape may be wrong. Check it, or pick the regions again."
+            };
             self.warnings.push(StepWarning {
                 step,
-                message: "A picked region changed, so the shape may be wrong. Check it, or pick the regions again.".into(),
+                message: message.into(),
                 accept: change.map(|change| ModelingTransaction::Edit {
                     step_id: step,
                     change,
                 }),
-                pick_again: Some(ProfileError::MissingRegion(feature).into()),
+                pick_again: (!hidden).then(|| ProfileError::MissingRegion(feature).into()),
             });
         }
         let frame = sketch.frame.clone();

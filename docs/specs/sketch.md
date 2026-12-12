@@ -177,6 +177,20 @@ In sketch mode the header replaces the Document and Create groups with:
   crosses or touches itself warns in the dialog's status block and on its
   Design tree row: "The profile crosses itself, check its dimensions." Its
   regions still build.
+- The sketch shades its closed regions while it is edited. A sketch whose
+  curves cross at more than 1500 points (`REGION_CROSSING_LIMIT`, counted
+  before any region is found, an end two curves share left out) shades
+  none, in or out of sketch mode. Its dialog's status block then says
+  "This sketch has too many crossing curves to show its regions.", a
+  region click in it picks nothing, the suggestion bar offers Finish
+  without Finish and extrude, and an Extrude, Revolve or Sweep opened on
+  it starts with no region picked. Finish works as always, a step built
+  from the sketch still builds every region it picks
+  (`background-rebuild.md`), and deleting curves until the count is back
+  under the limit shades the regions again. When a picked region of such a
+  step changes, its warning says "A picked region changed, so the shape
+  may be wrong. Its regions can't be shown or picked while its sketch has
+  this many crossing curves." with Looks right and without Pick again.
 
 ## 3. Constraint model: both directions, one state machine
 
@@ -574,6 +588,9 @@ Pickable outside sketch mode with no tool armed: faces (ray pick), edges
   Esc clears.
 - Regions win over faces when coplanar and the sketch is visible (Fusion
   "profile" priority).
+- A sketch with too many crossing curves (section 2) offers no region, and
+  while a field picks regions its dialog's status block names it: "Sketch 2
+  has too many crossing curves to show its regions."
 
 Extrude flow A, selection first:
 1. Select one or more regions and/or planar faces, click `Extrude` (E).
