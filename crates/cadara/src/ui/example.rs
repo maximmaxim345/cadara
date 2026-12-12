@@ -5,9 +5,7 @@ use std::path::{Path, PathBuf};
 
 pub const PROJECT: &str = "Examples";
 
-pub const DOCUMENT: &str = "Mounting plate";
-
-/// The example project's log, recorded by `tests/example.rs`.
+/// The example project's log, an articulated desk lamp modeled and assembled in the app.
 pub const PROJECT_LOG: &[u8] = include_bytes!("../../assets/example-project.log");
 
 #[derive(Debug, thiserror::Error)]
