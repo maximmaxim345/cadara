@@ -56,6 +56,13 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
 - A number reading an expression shows its value ("= 12 mm") left of its
   box where its label and the value fit beside it, else under the box on a
   line the field keeps while empty.
+- Text a number field of a step dialog or of the sketch pattern, sketch
+  Fillet and Chamfer or Polygon dialog refuses (a value past its limits, or
+  a parameter not made yet) applies once another number entered in the
+  dialog (Enter, Tab or leaving its field) or a change in the Parameters
+  panel gives it a value the field takes, with the dialog still open: the
+  preview follows, Accept keeps the expression, and a change that makes no
+  refused text valid applies nothing.
 - An Extrude or Hole with All keeps a greyed Depth row reading "Through
   all" (a Hole its Tip rows too), an Extrude with To next one reading "To
   next", a Hole with To face its End face field in
