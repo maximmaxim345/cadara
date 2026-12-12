@@ -50,7 +50,7 @@ impl AssemblyWorkspace {
         for message in [
             ParamMessage::Add,
             ParamMessage::NameInput(name.into()),
-            ParamMessage::ExpressionInput(expression.replace('_', " ")),
+            ParamMessage::ExpressionInput(expression.into()),
             ParamMessage::Commit,
         ] {
             let _ = self.update_parameters(cx, message);
@@ -140,6 +140,7 @@ impl AssemblyWorkspace {
                 Message::Draft(DraftMessage::Number(number, text.into()))
             }
             "accept" | "finish" => Message::Draft(DraftMessage::Accept),
+            "cancel" if self.export.is_some() => Message::Export(ExportMessage::Close),
             "cancel" => Message::Draft(DraftMessage::Cancel),
             "selecttool" => Message::Select,
             "ground" if arg.is_empty() => Message::Ground,
@@ -159,7 +160,7 @@ impl AssemblyWorkspace {
                     .iter()
                     .find(|p| p.name == name)?
                     .id;
-                Message::Draft(DraftMessage::Override(id, text.replace('_', " ")))
+                Message::Draft(DraftMessage::Override(id, text.into()))
             }
             "part" => Message::Row(RowMessage::Select(nth_instance(arg)?)),
             "parthide" => Message::Row(RowMessage::ToggleHidden(nth_instance(arg)?)),
@@ -201,7 +202,7 @@ impl AssemblyWorkspace {
             "editparam" => Message::Params(ParamMessage::Edit(arg.into())),
             "editparamvalue" => Message::Params(ParamMessage::EditValue(arg.into())),
             "paramname" => Message::Params(ParamMessage::NameInput(arg.into())),
-            "paramexpr" => Message::Params(ParamMessage::ExpressionInput(arg.replace('_', " "))),
+            "paramexpr" => Message::Params(ParamMessage::ExpressionInput(arg.into())),
             "paramcommit" => Message::Params(ParamMessage::Commit),
             "delparam" => Message::Params(ParamMessage::AskDelete(arg.into())),
             "confirmdelparam" => Message::Params(ParamMessage::ConfirmDelete),

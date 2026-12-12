@@ -36,7 +36,7 @@ impl PartWorkspace {
         for message in [
             ParamMessage::Add,
             ParamMessage::NameInput(name.into()),
-            ParamMessage::ExpressionInput(expression.replace('_', " ")),
+            ParamMessage::ExpressionInput(expression.into()),
             ParamMessage::Commit,
         ] {
             let _ = self.update_parameters(cx, message);
@@ -271,7 +271,7 @@ impl PartWorkspace {
                 .find(|v| {
                     v.label()
                         .replace(' ', "")
-                        .eq_ignore_ascii_case(&name.replace('_', ""))
+                        .eq_ignore_ascii_case(&name.replace(['_', ' '], ""))
                 })?;
                 Some(Message::Number(NumberMessage::NumberText(
                     crate::part::numbers::Field::SketchFillet(value),
@@ -323,18 +323,27 @@ impl PartWorkspace {
     pub(crate) fn dump_state(&self, cx: &ViewCx<'_>, lines: &mut Vec<String>) {
         let state = cx.viewport.state.plugin_state::<ModelingViewportState>();
         lines.push(format!(
-            "debug dump: active_field={:?} state={:?}",
+            "debug dump: active_field={:?} {}",
             self.active_field,
-            state.as_ref().map(|s| (
+            state.as_ref().map_or_default(|s| format!(
+                "pick_mode={:?} selected={} hovered={} sketch_selection={:?} picked_regions={} pending={} picked_curves={}",
                 s.pick_mode,
                 s.selected.len(),
                 s.hovered.is_some(),
-                s.sketch_selection.clone(),
+                s.sketch_selection,
                 s.picked_regions.len(),
                 s.tool_state.pending.len(),
                 s.picked_curves.len(),
             ))
         ));
+        if let Some(draft) = Self::draft(cx) {
+            let fields: Vec<String> =
+                crate::part::selection::PickField::fields(&draft.step.operation)
+                    .into_iter()
+                    .map(|field| format!("{field:?}={:?}", field.summary(&draft.step.operation)))
+                    .collect();
+            lines.push(format!("debug dump fields: {}", fields.join(" ")));
+        }
         let fits: Vec<String> = self
             .tool_fits(cx)
             .into_iter()
@@ -347,6 +356,38 @@ impl PartWorkspace {
             .map(|s| s.name)
             .collect();
         lines.push(format!("debug dump suppressed: {suppressed:?}"));
+        if let Some(s) = &state {
+            let saved = Self::steps(cx);
+            let mut steps = saved.clone();
+            if let Some(draft) = &Self::session(cx).draft {
+                draft.splice_into(&mut steps);
+            }
+            for step in &steps {
+                if self.awaits_end_face(cx, step) {
+                    continue;
+                }
+                let row = saved
+                    .iter()
+                    .position(|s| s.id == step.id)
+                    .map_or_else(|| "draft".to_string(), |i| i.to_string());
+                if let Some(error) = s.step_errors.iter().find(|e| e.step == step.id) {
+                    lines.push(format!(
+                        "debug dump step: {row} {} error: {error}",
+                        step.name
+                    ));
+                }
+                if let Some(warning) = s
+                    .step_warnings
+                    .iter()
+                    .find(|w| w.step == step.id && !Self::hides_warning(cx, &w.message))
+                {
+                    lines.push(format!(
+                        "debug dump step: {row} {} warning: {}",
+                        step.name, warning.message
+                    ));
+                }
+            }
+        }
         if let Some(s) = &state {
             let dof = Self::active_sketch(cx).map(|(_, sketch)| {
                 let solved = modeling_module::operation::sketch_solve::solve_sketch(&sketch, None);
@@ -764,7 +805,7 @@ impl PartWorkspace {
             "editparam" => Message::Params(ParamMessage::Edit(arg.into())),
             "editparamvalue" => Message::Params(ParamMessage::EditValue(arg.into())),
             "paramname" => Message::Params(ParamMessage::NameInput(arg.into())),
-            "paramexpr" => Message::Params(ParamMessage::ExpressionInput(arg.replace('_', " "))),
+            "paramexpr" => Message::Params(ParamMessage::ExpressionInput(arg.into())),
             "paramcommit" => Message::Params(ParamMessage::Commit),
             "delparam" => Message::Params(ParamMessage::AskDelete(arg.into())),
             "confirmdelparam" => Message::Params(ParamMessage::ConfirmDelete),
@@ -992,6 +1033,9 @@ impl PartWorkspace {
             )),
             "dimcommit" => Message::Sketch(SketchMessage::CommitRuler),
             "accept" | "finish" => Message::Step(StepMessage::AcceptStep),
+            "cancel" if self.export.is_some() => {
+                Message::Export(crate::part::export::ExportMessage::Close)
+            }
             "cancel" => Message::Step(StepMessage::CancelStep),
             "slice" => Message::Sketch(SketchMessage::SketchSlice(arg != "off")),
             "snap" => Message::Sketch(SketchMessage::Snap(arg != "off")),

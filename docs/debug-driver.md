@@ -31,6 +31,25 @@ those lines drawn):
   events in window-logical coordinates, injected through the same pipeline as
   real input. These reach only the viewport, never iced widgets, and count
   as the last pointer input like `touch` does.
+- `press`, `release`, `rpress` and `rrelease` take an optional point and
+  move there first, and `click [X Y]` presses and releases the left
+  button. Each of them and `move` take `sketch X Y` in place of `X Y`: a
+  point in millimeters in the plane of the sketch being edited, placed at
+  that exact point (not at the nearest pixel), with snapping as for a real
+  click (`msg tool:rect`, then `click sketch 0 0` and
+  `click sketch 40 25` draw a 40 x 25 mm rectangle on the origin).
+  Automatic constraints apply to such a click as to a mouse click. A later
+  line without a point keeps the exact point only while the camera and the
+  sketch stay, else it acts at the pixel under the cursor. A point outside
+  the view, or outside the part of it the floating panels leave free (their
+  insets, so a point beside a short panel counts too), still gets the line
+  and logs a warning (`debug click: sketch (60, 10) at 1106.73 319.19 lies
+  outside the view`).
+- `where X Y Z` / `where sketch X Y`: log where a world point, or a point
+  of the sketch being edited, lies in the window through the camera on
+  screen, in window-logical coordinates, and whether it lies inside the
+  view (`debug where: world (40.0000, 25.0000, 10.0000) at 1392.44 502.41
+  in_view=true`).
 - `uimove X Y` / `uipress` / `uirelease` / `uirpress` / `uirrelease` /
   `uiscroll DY`: synthetic mouse events replayed into the whole widget
   tree, so real buttons, pills, text inputs, and context menus are clickable
@@ -57,11 +76,30 @@ those lines drawn):
   layout dump logs (2 on a Retina screen) before a `move` or `uimove` to it.
 - `dump`: log the data of the tab on screen and its kind, pick and
   selection state (`active_field`, `pick_mode`, selection count) and the
-  open draft's undo and redo depth at ERROR level.
+  open draft's undo and redo depth at ERROR level. It logs the camera of
+  the view (`debug dump camera: pos=(...) target=(...) yaw=... pitch=...
+  roll=... projection=...`), in a Part also every step with an error or a
+  warning badge, numbered like `msg row:<n>`, with its message
+  (`debug dump step: 2 Fillet 1 error: The fillet is larger than ...`). A
+  new step whose dialog is open has no `msg row:<n>` yet and shows `draft`
+  in place of the number (`debug dump step: draft Pattern 1 warning: ...`),
+  a step being edited keeps its number.
+- `wait [S]`: wait until no build runs, the view draws its mesh and the
+  camera stands still, at most S seconds (10 without S), then log how long
+  it took (`debug wait: settled after 0.29 s`) or what still runs
+  (`debug: wait waited 2.00 s, still running: model builds of Untitled 1`).
+  Lines after it wait for it (`msg value:count=90`, `wait 30`, `shot ...`).
 - `meshdump`: log the pickable faces and edges of the current document, and
   the unnamed edges it draws but never picks, at ERROR level.
 - `msg NAME`: dispatch an application message by name, listed by area
-  below.
+  below. The message runs to the end of the line, spaces included
+  (`msg docname:Desk Lamp`, `msg export:stl:/tmp/my parts/lamp.stl`). In
+  a name or a label `_` also types a space (`msg docname:Desk_Lamp`,
+  `msg value:counterbore_depth=3`): names of documents, steps, parts,
+  instances, joints, projects, collections and folders, search and
+  keyboard text, and the labels of number fields and limits. File paths,
+  parameter names, numbers and expressions keep `_` as written
+  (`msg dimval:base_height + 6 mm`, `msg addparam:top_width=base_width/2`).
 
 Write commands atomically (write to a temp file, then `mv` onto the command
 path), then poll until the file disappears plus about 0.3 s for the tick to
@@ -113,8 +151,12 @@ no measured body computes, the tab draws no stand-in for a background
 output such as the mesh, and
 the last one to land had a tick to show, at most 5 s, so they see the
 model of the commands before them, also in the same command file. After
-5 s they run anyway and log `debug: builds still run`, so a shot taken
-while a build hangs misses notices that last less than 5 s.
+5 s they run anyway and log what still runs (`debug: shot waited 5.00 s,
+still running: model builds of Untitled 1, running the line anyway`), so a
+shot taken while a build hangs misses notices that last less than 5 s.
+`wait S` waits the same way with its own limit. `where` and mouse lines
+at `sketch` coordinates also wait like `shot`, and for the camera to stand
+still, so they aim through the camera the view ends on.
 
 `msg build:stop` stops the build of the tab on screen like the Stop of its
 notice, which shows once a build runs 0.3 s and offers Stop from 2 s on.
@@ -134,6 +176,12 @@ of a Revolve, Pattern or Angle datum), `centers`, `references`, `plane` (the Pla
 Mirror or Image), `secondplane` (the Second plane of a Midway datum), `features`, `bodies`, `path`, `guide` (a sweep's Guide
 rail), `sections`, `centerline` (a loft's Centerline), `body`, `target` and
 `tools`.
+
+`dump` logs what each pick field of the open dialog holds as the dialog
+shows it (`debug dump fields: Profiles=Some("2 profiles")`, `None` while
+empty). The counts in the `debug dump:` line are the view's own picks
+(`selected` faces and edges, `picked_regions`, `picked_curves`), which a
+dialog may hold elsewhere.
 
 `dump` logs how the document and the selection fit each tool
 (`debug dump tools:`): `Complete` or `Partial` with what the tool drops of
@@ -342,7 +390,7 @@ sends a tree key. `msg delete` deletes the selected row. `msg suppress:<n>`
 and `msg unsuppress:<n>` suppress or unsuppress step `n` like its menu,
 and `dump` lists the suppressed steps. `msg title_menu`
 opens the document title menu, `msg docrename`, `msg docname:<text>` and
-`msg doccommit` rename the document. `msg part:<n>`, `msg parthide:<n>`,
+`msg doccommit` rename the document (`msg docname:Desk lamp`). `msg part:<n>`, `msg parthide:<n>`,
 `msg partrename:<n>` and `msg partmenu:<n>` select, hide or show, rename, or
 open the menu of the part at `n`, counted from 0. `msg partisolate:<n>`
 presses `Isolate` (or `Show all`) in that part's menu.
@@ -556,8 +604,8 @@ both only while that instance is free (its menu names what holds it).
 `msg partowndoc:<n>` moves the inline part of the n-th instance to its own
 document. `msg partparams:<n>` opens the Parameters dialog of the n-th
 instance, and `msg override:<name>=<text>` types into the field of the
-part parameter `name` in the open Insert, Move or Parameters dialog (`_`
-types a space, empty text resets it).
+part parameter `name` in the open Insert, Move or Parameters dialog (empty
+text resets it).
 
 `msg newpart` makes a new inline part placed beside the others and opens it in
 its tab. Inline parts count from the top of the assembly's own parts:
@@ -653,7 +701,8 @@ and quantities (`debug dump measure:`) and whether a body still computes.
 Section, Measure, `msg fit`, `msg projection` and `msg view:` work the same
 in Part and Assembly tabs (`crates/cadara/src/analysis.rs`).
 
-`msg export` opens the Export dialog, `msg export:<step|stl|3mf>:<path>`
+`msg export` opens the Export dialog and `msg cancel` closes it like its
+Cancel, `msg export:<step|stl|3mf>:<path>`
 writes that file right away with the open dialog's refinement and part,
 then a notice names the file ("Exported Untitled 1.stl").
 They work the same in an Assembly tab, which exports its shown instances in
@@ -662,7 +711,7 @@ place.
 ## Parameters
 
 `msg addparam:<name>=<expression>` adds a row through the panel's own editing
-(`_` types a space), `msg editparam:<name>` opens a row for editing with its
+(`msg addparam:height=base_height + 6 mm`), `msg editparam:<name>` opens a row for editing with its
 name selected (a double click on the row), `msg editparamvalue:<name>` with
 its value selected (a click on the value),
 `msg paramname:<text>`, `msg paramexpr:<text>` and `msg paramcommit` type
