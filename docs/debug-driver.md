@@ -253,7 +253,9 @@ options (`toface` then picks its End face), `msg flip` presses its Flip,
 to. Its numbers type by label, such as
 `msg value:counterbore_depth=3` or `msg value:from_edge_1=4`.
 `msg axis:<x|y|z>` puts that origin axis into the Axis field of a Revolve or
-Pattern, and `msg flip` presses the field's Flip. `dump` logs the drafted
+Pattern, and `msg flip` presses the field's Flip.
+`msg rextent:<oneside|symmetric|twosides>` sets the Revolve Extent, and
+`msg value:second_angle=<deg>` types its Second angle. `dump` logs the drafted
 axis, the axis drawn in the view (`shown`) and the one under the cursor
 (`debug dump axis:`).
 `msg ptype:<mirror|linear|circular>` sets the Pattern type,

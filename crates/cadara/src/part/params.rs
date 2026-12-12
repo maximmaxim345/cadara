@@ -17,6 +17,7 @@ use modeling_module::operation::{
     fillet::Fillet,
     hole::{Drill, Hole, HoleKind, HoleTip},
     move_body::{default_pivot, MoveBody},
+    revolve::RevolveExtent,
     sketch::{Sketch, SketchChange, SketchPlane},
     ModelingChange, ModelingOperation,
 };
@@ -35,6 +36,14 @@ pub enum ExtentKind {
     Symmetric,
     ThroughAll,
     UpToFace,
+}
+
+/// Extents the revolve dialog can switch to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RevolveExtentKind {
+    OneSide,
+    Symmetric,
+    TwoSides,
 }
 
 /// Pattern types the pattern dialog can switch to.
@@ -79,6 +88,7 @@ pub enum DraftMessage {
     ClearField(PickField),
     SetExtrudeExtent(ExtentKind),
     SetExtrudeMode(ExtrudeMode),
+    SetRevolveExtent(RevolveExtentKind),
     /// Puts the origin axis into the draft's Axis field.
     SetAxis(WorldAxis),
     /// Runs the draft's axis the other way.
@@ -141,6 +151,7 @@ impl PartWorkspace {
                 self.clear_field(cx, *field);
             }
             DraftMessage::SetExtrudeExtent(kind) => self.set_extrude_extent(cx, *kind),
+            DraftMessage::SetRevolveExtent(kind) => self.set_revolve_extent(cx, *kind),
             DraftMessage::SetExtrudeMode(mode) => {
                 self.edit_draft(cx, |op| match op {
                     ModelingOperation::Extrude(e) => e.pick_mode(*mode),
@@ -575,9 +586,12 @@ impl PartWorkspace {
                     self.load_numbers();
                     self.value_drag_history = Self::draft(&cx.read()).map(|d| d.history.len());
                 }
+                let fits = Self::resolved_draft(&cx.read()).is_some_and(|operation| {
+                    dragged.number.refusal(&operation, dragged.value).is_none()
+                });
                 if dragged.signed {
                     self.set_edge_size(cx, dragged.value);
-                } else {
+                } else if fits {
                     self.set_step_number(cx, dragged.number, dragged.value);
                     // The dragged value replaces the number's expression.
                     Self::set_step_expression(cx, step, Input::Number(dragged.number), None);
@@ -783,6 +797,26 @@ impl PartWorkspace {
             body: body.map(|b| b.id),
             placement: Placement::default(),
         }
+    }
+
+    /// Switches the drafted revolve's extent, keeping its Angle.
+    fn set_revolve_extent(&mut self, cx: &mut Cx<'_>, kind: RevolveExtentKind) {
+        self.edit_draft(cx, |op| {
+            if let ModelingOperation::Revolve(r) = op {
+                r.extent = match kind {
+                    RevolveExtentKind::OneSide => RevolveExtent::OneSide,
+                    RevolveExtentKind::Symmetric => RevolveExtent::Symmetric,
+                    RevolveExtentKind::TwoSides => match r.extent {
+                        two @ RevolveExtent::TwoSides { .. } => two,
+                        _ => RevolveExtent::TwoSides {
+                            second_angle: r.angle.signum()
+                                * r.angle.abs().min(std::f64::consts::TAU - r.angle.abs()),
+                        },
+                    },
+                };
+            }
+        });
+        self.load_numbers();
     }
 
     /// Switches the drafted extrude's extent. `To face` waits for a face pick.

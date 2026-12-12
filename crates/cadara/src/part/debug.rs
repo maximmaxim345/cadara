@@ -6,7 +6,7 @@ use crate::part::design_panel::StepMessage;
 use crate::part::glyphs::{constraint_picks, element_name};
 use crate::part::numbers::NumberMessage;
 use crate::part::parameters::ParamMessage;
-use crate::part::params::{DraftMessage, ExtentKind, HoleExtentKind, HoleType};
+use crate::part::params::{DraftMessage, ExtentKind, HoleExtentKind, HoleType, RevolveExtentKind};
 use crate::part::parts_panel::PanelMessage;
 use crate::part::pick_list::PickListMessage;
 use crate::part::sketch::SketchMessage;
@@ -831,6 +831,12 @@ impl PartWorkspace {
                 "symmetric" => ExtentKind::Symmetric,
                 "through" => ExtentKind::ThroughAll,
                 "toface" => ExtentKind::UpToFace,
+                _ => return None,
+            })),
+            "rextent" => Message::Draft(DraftMessage::SetRevolveExtent(match arg {
+                "oneside" => RevolveExtentKind::OneSide,
+                "symmetric" => RevolveExtentKind::Symmetric,
+                "twosides" => RevolveExtentKind::TwoSides,
                 _ => return None,
             })),
             "emode" => Message::Draft(DraftMessage::SetExtrudeMode(match arg {

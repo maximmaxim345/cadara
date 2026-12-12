@@ -7,7 +7,7 @@ use workspace::Read;
 use crate::part::design_panel::StepMessage;
 use crate::part::numbers::{Field, Number};
 use crate::part::params::DraftMessage;
-use crate::part::params::{ExtentKind, HoleExtentKind, HoleType, PatternKind};
+use crate::part::params::{ExtentKind, HoleExtentKind, HoleType, PatternKind, RevolveExtentKind};
 use crate::part::selection::PickField;
 use crate::part::sketch::SketchMessage;
 use crate::part::step_kind::StepKind;
@@ -17,6 +17,7 @@ use modeling_module::operation::{
     fillet::FilletTarget,
     hole::{Hole, HoleKind, HoleTip},
     pattern::PatternSource,
+    revolve::RevolveExtent,
     ModelingOperation,
 };
 use modeling_module::persistent_data::Step;
@@ -358,7 +359,8 @@ impl PartWorkspace {
             ModelingOperation::Revolve(revolve) => {
                 panel = panel.push(self.pick_field(cx, PickField::Profiles, &step.operation));
                 panel = panel.push(self.axis_field(cx, &step.operation));
-                panel = panel.push(self.number_fields(cx, &step.operation));
+                panel = panel.push(revolve_extent_row(revolve.extent));
+                panel = panel.push(self.revolve_fields(cx, &step.operation, revolve.extent));
                 panel = panel.push(caption("Operation", mode_row(revolve.mode)));
             }
             ModelingOperation::Sweep(sweep) => {
@@ -613,6 +615,30 @@ impl PartWorkspace {
         fields.into()
     }
 
+    /// The Angle and Second angle fields of a revolve, a greyed Second angle holding its row unless it turns two sides.
+    fn revolve_fields<'a>(
+        &'a self,
+        cx: &ViewCx<'a>,
+        operation: &ModelingOperation,
+        extent: RevolveExtent,
+    ) -> iced::Element<'a, Message> {
+        let second = match extent {
+            RevolveExtent::TwoSides { .. } => {
+                self.step_number_field(cx, operation, Number::SecondAngle)
+            }
+            RevolveExtent::OneSide => {
+                icara::value_field::<Message>(Number::SecondAngle.label(), "One side", "").into()
+            }
+            RevolveExtent::Symmetric => {
+                icara::value_field::<Message>(Number::SecondAngle.label(), "Half each way", "")
+                    .into()
+            }
+        };
+        iced::widget::column![self.step_number_field(cx, operation, Number::Angle), second]
+            .spacing(4)
+            .into()
+    }
+
     /// The number fields of a hole through all or to a face, holding the places of the numbers a hole to a depth shows, the End face field in the Depth row's.
     fn through_hole_fields<'a>(
         &'a self,
@@ -766,6 +792,30 @@ const fn extent_kind(extent: &ExtrudeExtent) -> Option<ExtentKind> {
         ExtrudeExtent::UpToFace(_) => Some(ExtentKind::UpToFace),
         ExtrudeExtent::TwoSides { .. } | ExtrudeExtent::UpToNext => None,
     }
+}
+
+/// The One side, Symmetric and Two sides switch of the revolve dialog.
+fn revolve_extent_row<'a>(extent: RevolveExtent) -> iced::Element<'a, Message> {
+    let current = match extent {
+        RevolveExtent::OneSide => RevolveExtentKind::OneSide,
+        RevolveExtent::Symmetric => RevolveExtentKind::Symmetric,
+        RevolveExtent::TwoSides { .. } => RevolveExtentKind::TwoSides,
+    };
+    let seg = |label, kind| {
+        icara::segment_button(
+            label,
+            current == kind,
+            Some(Message::Draft(DraftMessage::SetRevolveExtent(kind))),
+        )
+    };
+    caption(
+        "Extent",
+        iced::widget::row![
+            seg("One side", RevolveExtentKind::OneSide),
+            seg("Symmetric", RevolveExtentKind::Symmetric),
+            seg("Two sides", RevolveExtentKind::TwoSides),
+        ],
+    )
 }
 
 /// Fillet / Chamfer segment row of an edge step, Chamfer greyed for a fillet of faces.
