@@ -855,8 +855,9 @@ switcher next to the panel button, on the Projects page too (5.6).
   a press on Search moves into the field. Typing there
   shows the search's list in place of the tiles, with the same rows,
   highlight, keys and presses as the search over the view, and an empty
-  field shows the tiles again. Esc and a press outside close the gallery
-  with its field.
+  field shows the tiles again. Esc and a left press or a touch outside
+  close the gallery with its field, a right or middle press leaves it
+  open.
 - It searches what the tool gallery lists, in the same order: the
   history group (Undo, Redo and, outside a sketch, Export) and every
   toolbar group of the workspace on screen, so the Part's tools in a
