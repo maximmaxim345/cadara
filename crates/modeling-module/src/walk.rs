@@ -428,6 +428,10 @@ impl<'a> WalkState<'a> {
             }
             self.body = visible.build();
         }
+        let (bodies, unpreviewed_bodies) = match self.preview_bodies {
+            Some(previewed) => (previewed, Some(bodies)),
+            None => (bodies, None),
+        };
         BuiltModel {
             derived: crate::built_model::Derived::default(),
             shape: self.body,
@@ -451,7 +455,8 @@ impl<'a> WalkState<'a> {
                 .map(|(id, frame)| (*id, frame.clone()))
                 .collect(),
             images: self.images,
-            bodies: self.preview_bodies.unwrap_or(bodies),
+            bodies,
+            unpreviewed_bodies,
             origins,
             preview: self.preview_step.map(|_| self.preview),
         }

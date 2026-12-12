@@ -87,17 +87,11 @@ impl Writer {
             sketches: model.sketches.clone(),
             datum_frames: model.datum_frames.clone(),
             images: model.images.clone(),
-            bodies: model
-                .bodies
-                .iter()
-                .map(|body| WrittenBody {
-                    id: body.id.clone(),
-                    number: body.number,
-                    label: body.label.clone(),
-                    shape: self.shape(&body.shape),
-                    faces: body.faces.clone(),
-                })
-                .collect(),
+            bodies: self.bodies(&model.bodies),
+            unpreviewed_bodies: model
+                .unpreviewed_bodies
+                .as_ref()
+                .map(|bodies| self.bodies(bodies)),
             origins: model.origins.clone(),
             preview: model.preview.as_ref().map(|preview| Preview {
                 added: preview.added.iter().map(|s| self.shape(s)).collect(),
@@ -116,6 +110,19 @@ impl Writer {
     fn shape(&mut self, shape: &Shape) -> usize {
         self.shapes.push(shape.clone());
         self.shapes.len() - 1
+    }
+
+    fn bodies(&mut self, bodies: &[Body]) -> Vec<WrittenBody> {
+        bodies
+            .iter()
+            .map(|body| WrittenBody {
+                id: body.id.clone(),
+                number: body.number,
+                label: body.label.clone(),
+                shape: self.shape(&body.shape),
+                faces: body.faces.clone(),
+            })
+            .collect()
     }
 
     /// The message holding `content`, which names the written models by their [`ModelIndex`].
@@ -234,19 +241,25 @@ impl Reader {
                 Some((name, live))
             })
             .collect::<Option<_>>()?;
-        let bodies = model
-            .bodies
-            .into_iter()
-            .map(|body| {
-                Some(Body {
-                    id: body.id,
-                    number: body.number,
-                    label: body.label,
-                    shape: shape(body.shape)?,
-                    faces: body.faces,
+        let read_bodies = |bodies: Vec<WrittenBody>| {
+            bodies
+                .into_iter()
+                .map(|body| {
+                    Some(Body {
+                        id: body.id,
+                        number: body.number,
+                        label: body.label,
+                        shape: shape(body.shape)?,
+                        faces: body.faces,
+                    })
                 })
-            })
-            .collect::<Option<_>>()?;
+                .collect::<Option<Vec<_>>>()
+        };
+        let bodies = read_bodies(model.bodies)?;
+        let unpreviewed_bodies = match model.unpreviewed_bodies {
+            Some(bodies) => Some(read_bodies(bodies)?),
+            None => None,
+        };
         let preview = match model.preview {
             Some(preview) => Some(ToolPreview {
                 added: preview
@@ -275,6 +288,7 @@ impl Reader {
             datum_frames: model.datum_frames,
             images: model.images,
             bodies,
+            unpreviewed_bodies,
             origins: model.origins,
             preview,
             derived: Derived::default(),
@@ -303,6 +317,7 @@ struct Model {
     datum_frames: Vec<(Uuid, ResolvedFrame)>,
     images: Vec<(Uuid, PlacedImage)>,
     bodies: Vec<WrittenBody>,
+    unpreviewed_bodies: Option<Vec<WrittenBody>>,
     origins: crate::body::Origins,
     preview: Option<Preview>,
 }
