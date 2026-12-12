@@ -34,10 +34,23 @@ pub fn select_tool<M: Clone>(
 
 impl App {
     /// The tab bar over the toolbar groups along the top edge, the groups alone without tabs.
-    pub(crate) fn header(&self) -> iced::Element<'_, Message> {
+    /// Only Undo and Redo take presses while `history_only`.
+    pub(crate) fn header(&self, history_only: bool) -> iced::Element<'_, Message> {
         let page = self.page();
         let on_open = |dropdown, at| Message::OpenMenu(ShellMenu::Toolbar(dropdown), at);
-        let groups = self.toolbar_groups(false);
+        let mut groups = self.toolbar_groups(false);
+        if history_only {
+            for tool in groups.iter_mut().flat_map(|group| &mut group.tools) {
+                tool.inert = !matches!(tool.on_press, Some(Message::Undo | Message::Redo));
+            }
+        }
+        let inert_unless_free = |element| {
+            if history_only {
+                icara::inert(element)
+            } else {
+                element
+            }
+        };
         let search = container(icara::search_tools_button(
             crate::tool_search::SEARCH_TIP,
             Message::ToolSearch(ToolSearchMessage::Open),
@@ -46,24 +59,20 @@ impl App {
         let band = if page.class == SizeClass::Wide {
             row![
                 container(icara::toolbar_band(&groups, on_open)).width(iced::Length::Fill),
-                search
+                inert_unless_free(search.into())
             ]
             .spacing(TOOLBAR_SPACING)
             .align_y(iced::Alignment::End)
             .into()
         } else {
             let open = self.gallery == Some(Gallery::Toolbar);
+            let all_tools = icara::all_tools_button(
+                open,
+                Message::Gallery((!open).then_some(Gallery::Toolbar)),
+            );
             icara::scrolling_toolbar(
                 &groups,
-                row![
-                    search,
-                    icara::all_tools_button(
-                        open,
-                        Message::Gallery((!open).then_some(Gallery::Toolbar)),
-                    )
-                ]
-                .spacing(TOOLBAR_SPACING)
-                .into(),
+                inert_unless_free(row![search, all_tools].spacing(TOOLBAR_SPACING).into()),
                 on_open,
             )
         };
@@ -71,7 +80,9 @@ impl App {
             .width(iced::Length::Fill)
             .padding(8)
             .style(icara::theme::header_band_style);
-        if page.tabs() {
+        if page.tabs() && history_only {
+            icara::tab_strip(icara::inert(self.tab_bar()), band)
+        } else if page.tabs() {
             icara::tab_strip(self.tab_bar(), band)
         } else {
             band.into()

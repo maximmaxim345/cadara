@@ -9,6 +9,9 @@ export in `attachments-and-step-import.md`.
 
 - The web exports STEP, STL and 3MF like the desktop, and the dialog opens
   on STEP.
+- While the dialog is open only Undo and Redo take presses outside it, in
+  the header or floating on Phone. The dialog follows the model: a part an
+  Undo removes leaves it offering the whole document.
 - A notice at the bottom names the file an export made ("Exported
   Untitled 1.stl", "Downloading Untitled 1.stl" on the web) and replaces
   the error banner, which says why an export made none.
