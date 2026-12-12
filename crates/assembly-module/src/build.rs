@@ -566,6 +566,7 @@ impl BuildState {
                 datum_frames: Vec::new(),
                 images: Vec::new(),
                 bodies: Vec::new(),
+                origins: modeling_module::body::Origins::default(),
                 preview: None,
                 derived: Derived::default(),
             }),

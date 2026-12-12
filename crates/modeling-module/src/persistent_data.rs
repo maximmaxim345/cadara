@@ -177,6 +177,26 @@ impl PersistentData {
             .map(|(_, name)| name.as_str())
     }
 
+    /// The name of the body `id` of `model`, also when it was named under an id a reorder changed.
+    #[must_use]
+    pub fn body_name_in(&self, model: &BuiltModel, id: &BodyId) -> Option<&str> {
+        self.named_as(model, id).map(|(_, name)| name)
+    }
+
+    /// The id the body `id` of `model` is named under, with that name.
+    #[must_use]
+    pub fn named_as(&self, model: &BuiltModel, id: &BodyId) -> Option<(&BodyId, &str)> {
+        self.body_names
+            .iter()
+            .find(|(named, _)| named == id)
+            .or_else(|| {
+                self.body_names
+                    .iter()
+                    .find(|(named, _)| model.body(named).is_some_and(|body| body.id == *id))
+            })
+            .map(|(named, name)| (named, name.as_str()))
+    }
+
     #[must_use]
     pub const fn parameters(&self) -> &Parameters {
         &self.parameters

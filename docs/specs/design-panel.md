@@ -273,6 +273,10 @@ Rules:
   user in the document's `PersistentUserData`, no undo entry (see decision 2).
 - F2 / double-click the name / context `Rename`: inline rename, same rules as
   Design. Renaming a part is undoable.
+- A part keeps its name and its eye when its body gets another id, the way
+  a Move finds the body it picked: a copy made by a body Pattern keeps them
+  when a step on its source moves above the Pattern. Export names the part
+  the same way.
 - Context menu: `Rename`, `Show`/`Hide`, `Isolate` and `Export…`.
   `Isolate` hides every other part and shows this one, kept like the eye.
   While this part is the only one shown it reads `Show all` and shows every

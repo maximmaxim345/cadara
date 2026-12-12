@@ -1,0 +1,131 @@
+use modeling_module::body::{BodyId, PartId};
+use modeling_module::operation::chamfer::{Chamfer, ChamferTarget};
+use modeling_module::operation::pattern::{Pattern, PatternSource};
+use modeling_module::operation::sketch::{Plane, SketchPlane};
+use modeling_module::operation::ModelingOperation;
+use modeling_module::persistent_data::{
+    BuiltModel, ModelingTransaction, PersistentData, RenameBody, Reorder,
+};
+use modeling_module::session_data::SessionData;
+use module::DataSection;
+use occara::shape::Shape;
+use uuid::Uuid;
+
+mod common;
+
+const CHAMFER: u128 = 2;
+const MIRROR: u128 = 10;
+
+/// The body of `built` starting at `min_x`.
+fn body_at(built: &BuiltModel, min_x: f64) -> BodyId {
+    built
+        .bodies
+        .iter()
+        .find(|b| {
+            b.shape
+                .bounding_box()
+                .is_some_and(|(min, _)| (min[0] - min_x).abs() < 0.5)
+        })
+        .expect("a body starts there")
+        .id
+        .clone()
+}
+
+/// Two unit cubes at x 0 and x 3, a mirror of the second about YZ as a new body
+/// and a chamfer of the second cube after it, returning the mirror copy's id.
+fn chamfer_after_mirror() -> (PersistentData, BodyId) {
+    let mut pd = PersistentData::default();
+    common::cube(&mut pd, 0.0, 5);
+    common::cube(&mut pd, 3.0, 7);
+    let source = body_at(&pd.build(), 3.0);
+    common::add(
+        &mut pd,
+        MIRROR,
+        ModelingOperation::Pattern(Pattern::Mirror {
+            source: PatternSource::Bodies {
+                bodies: vec![source],
+                new_body: true,
+            },
+            plane: SketchPlane::World(Plane::YZ),
+        }),
+    );
+    let built = pd.build();
+    let copy = body_at(&built, -4.0);
+    let edge = built
+        .shape
+        .edges()
+        .map(|e| Shape::from_edge(&e))
+        .find(|e| {
+            let (min, max) = e.bounding_box().expect("an edge has bounds");
+            min[0] > 2.5 && (max[2] - min[2] - 1.0).abs() < 1e-3
+        })
+        .expect("the source cube has a vertical edge");
+    let reference = built
+        .names
+        .reference(&edge, &built.shape)
+        .expect("the edge is named");
+    // A step id ordering before the cubes', so the chamfer's face names order first.
+    common::add(
+        &mut pd,
+        CHAMFER,
+        ModelingOperation::Chamfer(Chamfer {
+            distance: 0.1,
+            target: ChamferTarget::Edges(vec![reference]),
+        }),
+    );
+    (pd, copy)
+}
+
+fn move_chamfer_above_mirror(pd: &mut PersistentData) {
+    pd.apply(ModelingTransaction::Reorder(Reorder {
+        id: Uuid::from_u128(CHAMFER),
+        before: Some(Uuid::from_u128(MIRROR)),
+    }));
+}
+
+#[test]
+fn a_hidden_mirror_copy_stays_hidden_when_a_chamfer_of_its_source_moves_up() {
+    let (mut pd, copy) = chamfer_after_mirror();
+    move_chamfer_above_mirror(&mut pd);
+    let mut session = SessionData::default();
+    session.hidden_parts.insert(PartId::Body(copy));
+    let built = pd.build_session(&session);
+    assert_eq!(built.bodies.len(), 3);
+    assert_eq!(built.shape.solids().len(), 2);
+    assert!(built
+        .shape
+        .bounding_box()
+        .is_some_and(|(min, _)| min[0] > -0.5));
+    let now = body_at(&built, -4.0);
+    assert_eq!(built.parts_of(&session.hidden_parts, &now).count(), 1);
+}
+
+#[test]
+fn a_named_mirror_copy_keeps_its_name_when_a_chamfer_of_its_source_moves_up() {
+    let (mut pd, copy) = chamfer_after_mirror();
+    pd.apply(ModelingTransaction::RenameBody(RenameBody {
+        id: copy,
+        new_name: "Copy".into(),
+    }));
+    move_chamfer_above_mirror(&mut pd);
+    let built = pd.build();
+    assert_eq!(
+        pd.body_name_in(&built, &body_at(&built, -4.0)),
+        Some("Copy")
+    );
+}
+
+#[test]
+fn a_name_stored_for_a_gone_sibling_of_another_index_names_no_body() {
+    let (mut pd, copy) = chamfer_after_mirror();
+    pd.apply(ModelingTransaction::RenameBody(RenameBody {
+        id: BodyId {
+            index: copy.index + 1,
+            ..copy
+        },
+        new_name: "Gone".into(),
+    }));
+    move_chamfer_above_mirror(&mut pd);
+    let built = pd.build();
+    assert_eq!(pd.body_name_in(&built, &body_at(&built, -4.0)), None);
+}

@@ -108,11 +108,11 @@ impl PartWorkspace {
         let hidden = &Self::session(cx).hidden_parts;
         let bodies = built.bodies.iter().filter(|body| match part {
             Some(PartId::Body(id)) => body.id == *id,
-            None => !hidden.contains(&PartId::Body(body.id.clone())),
+            None => built.parts_of(hidden, &body.id).next().is_none(),
         });
         let mut product = crate::export::bundle(
             Self::document_name(cx),
-            crate::export::named_bodies(cx.view, cx.data, bodies),
+            crate::export::named_bodies(cx.view, cx.data, &built, bodies),
         )
         .ok_or(crate::export::ExportError::Empty)?;
         if part.is_none() && built.bodies.len() == 1 && format == crate::export::Format::Step {
@@ -133,9 +133,10 @@ impl PartWorkspace {
             });
         }
         let hidden = &Self::session(cx).hidden_parts;
+        let built = built.as_ref()?;
         bodies
             .iter()
-            .all(|body| hidden.contains(&PartId::Body(body.id.clone())))
+            .all(|body| built.parts_of(hidden, &body.id).next().is_some())
             .then_some("Show a part first")
     }
 

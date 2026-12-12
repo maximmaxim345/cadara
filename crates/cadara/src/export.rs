@@ -81,6 +81,7 @@ pub(crate) fn bundle(name: String, mut products: Vec<Product>) -> Option<Product
 pub(crate) fn named_bodies<'a>(
     view: &project::ProjectView,
     data: project::DataId,
+    built: &modeling_module::persistent_data::BuiltModel,
     bodies: impl IntoIterator<Item = &'a modeling_module::body::Body>,
 ) -> Vec<Product> {
     let part = view.open_data_by_id::<modeling_module::ModelingModule>(data);
@@ -89,7 +90,7 @@ pub(crate) fn named_bodies<'a>(
         .map(|body| Product {
             name: part
                 .as_ref()
-                .and_then(|p| p.persistent.body_name(&body.id))
+                .and_then(|p| p.persistent.body_name_in(built, &body.id))
                 .map_or_else(|| body.default_name(), str::to_owned),
             content: Content::Part(body.shape.clone()),
         })
@@ -179,7 +180,7 @@ fn source_product(
             content: Content::Assembly(placed),
         });
     }
-    let mut bodies = named_bodies(view, data, &built.bodies);
+    let mut bodies = named_bodies(view, data, built, &built.bodies);
     if bodies.len() == 1 {
         return bodies.pop().map(|body| Product { name, ..body });
     }
