@@ -83,7 +83,8 @@ Path B, drag and drop:
 
 After placing (both paths): the Insert draft dialog opens with the manipulator
 on the part, see section 2. `Accept` commits the insert as one undo entry,
-`Cancel` removes it and leaves no history.
+`Cancel` removes it and leaves no history. Undo right after it opens the
+draft again (`steps.md`, Undo).
 
 ```
 ┌ Insert from 6 cylinder inline engine ─────────────────────────────┐

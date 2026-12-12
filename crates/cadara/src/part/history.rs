@@ -95,6 +95,11 @@ impl PartWorkspace {
                 .filter(|_| changed)
                 .map(|name| crate::history::draft_notice(undo, &name));
         }
+        if undo {
+            if let Some(notice) = self.reopen_cancelled(cx) {
+                return Some(notice);
+            }
+        }
         let before = Self::steps(&cx.read());
         let data_before = Self::persistent(&cx.read()).clone();
         let view_before = std::sync::Arc::clone(cx.view);

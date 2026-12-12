@@ -188,3 +188,25 @@ fn renaming_a_parameter_rewrites_the_open_draft_its_checkpoints_and_its_override
         )
     );
 }
+
+#[test]
+fn cancel_keeps_a_draft_only_with_an_undo_step_changed_since_it_was_reopened() {
+    let (_, mut session) = move_draft();
+    assert!(!draft(&session).kept_on_cancel(None));
+
+    session.apply(SessionChange::CheckpointDraft);
+    session.apply(SessionChange::EditDraft(moved(5.0)));
+    assert!(draft(&session).kept_on_cancel(None));
+
+    let reopened = draft(&session).clone();
+    session.apply(SessionChange::SetDraftPreview(false));
+    assert!(!draft(&session).kept_on_cancel(Some(&reopened)));
+
+    session.apply(SessionChange::CheckpointDraft);
+    session.apply(SessionChange::EditDraft(moved(8.0)));
+    assert!(draft(&session).kept_on_cancel(Some(&reopened)));
+
+    session.apply(SessionChange::UndoDraft);
+    session.apply(SessionChange::UndoDraft);
+    assert!(!draft(&session).kept_on_cancel(None));
+}

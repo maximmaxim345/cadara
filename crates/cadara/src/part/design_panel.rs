@@ -296,7 +296,7 @@ impl PartWorkspace {
                 }
             }
             StepMessage::AcceptStep if drafting => self.accept_draft(cx),
-            StepMessage::CancelStep if drafting => self.cancel_draft(cx),
+            StepMessage::CancelStep if drafting => self.cancel_keeping(cx),
             // Without a draft, Accept keeps the step and closes its dialog. Cancel deletes a
             // still-pending step, otherwise it just closes.
             StepMessage::AcceptStep => {

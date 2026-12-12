@@ -348,7 +348,7 @@ impl PartWorkspace {
                 KEEPS_CHANGES.into()
             });
         } else if drafting {
-            self.cancel_draft(cx);
+            self.cancel_keeping(cx);
         } else {
             self.pending_step = None;
             self.selected_step = None;

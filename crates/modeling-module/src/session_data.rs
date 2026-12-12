@@ -266,6 +266,13 @@ impl Draft {
         (transactions, session)
     }
 
+    /// Whether Cancel keeps the draft for Undo: it has an undo step and changed since `reopened`, the draft Undo opened again.
+    #[must_use]
+    pub fn kept_on_cancel(&self, reopened: Option<&Self>) -> bool {
+        !self.history.is_empty()
+            && reopened.is_none_or(|r| r.step != self.step || r.history != self.history)
+    }
+
     /// The draft on top of `steps` as they are now, and whether its step still fits them.
     ///
     /// An edit draft replays its recorded edits, and those of every undo

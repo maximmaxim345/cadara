@@ -144,6 +144,10 @@ pub struct PartWorkspace {
     params: crate::part::parameters::ParamsUi,
     /// The saved camera and open draft of a newly shown document still wait to be shown.
     restore_pending: bool,
+    /// The draft Cancel closed last, which Undo opens again.
+    cancelled: Option<crate::history::Cancelled<boundary::KeptDraft>>,
+    /// The draft as Undo last opened it again, which Cancel keeps again only once it changed.
+    reopened: Option<modeling_module::session_data::Draft>,
     /// Picks were last checked against a model standing in for one still building.
     recheck_picks: bool,
     /// A finished step whose sizes new steps start from once its model lands without its error.
@@ -238,6 +242,8 @@ impl PartWorkspace {
             confirm_delete_step: None,
             params: crate::part::parameters::ParamsUi::default(),
             restore_pending: true,
+            cancelled: None,
+            reopened: None,
             recheck_picks: false,
             sizes_to_remember: None,
             dialog_frame: crate::view_frame::DialogFrame::default(),

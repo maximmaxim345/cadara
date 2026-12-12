@@ -918,3 +918,34 @@ fn a_draft_reads_only_the_steps_before_where_it_goes() {
     edited.origin = DraftOrigin::Edit { edits: vec![] };
     assert_eq!(edited.steps_from(&steps), ids(&[2, 3]));
 }
+
+#[test]
+fn cancel_keeps_a_draft_only_with_an_undo_step_changed_since_it_was_reopened() {
+    let id = Uuid::from_u128(5);
+    let radius = |r| {
+        SessionChange::EditDraft(ModelingTransaction::Edit {
+            step_id: id,
+            change: ModelingChange::Fillet(FilletChange::SetRadius(r)),
+        })
+    };
+    let mut session = SessionData::default();
+    let draft = |s: &SessionData| s.draft.clone().expect("the draft is open");
+    session.apply(SessionChange::OpenDraft(new_fillet_draft(id)));
+    assert!(!draft(&session).kept_on_cancel(None));
+
+    session.apply(SessionChange::CheckpointDraft);
+    session.apply(radius(2.0));
+    assert!(draft(&session).kept_on_cancel(None));
+
+    let reopened = draft(&session);
+    session.apply(SessionChange::SetDraftPreview(false));
+    assert!(!draft(&session).kept_on_cancel(Some(&reopened)));
+
+    session.apply(SessionChange::CheckpointDraft);
+    session.apply(radius(3.0));
+    assert!(draft(&session).kept_on_cancel(Some(&reopened)));
+
+    session.apply(SessionChange::UndoDraft);
+    session.apply(SessionChange::UndoDraft);
+    assert!(!draft(&session).kept_on_cancel(None));
+}

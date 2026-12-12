@@ -235,6 +235,30 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
 
 - Undo inside a draft steps the draft's own history, Accept (Finish for a
   sketch) makes the whole draft one undo step.
+- Undo right after Cancel opens the draft again as it was: a sketch in
+  sketch mode with everything drawn since it opened, a step dialog with its
+  values and picks, an Assembly Insert, Move or Joint dialog, and undo
+  inside it steps its history as before. The tip of Undo reads "Undo
+  cancelling Sketch 2 (Cmd+Z)", its notice "Undid cancelling Sketch 2".
+- Cancel keeps a draft only when it has something to undo inside it. So
+  Esc on a tool opened by mistake, or Cancel on a draft undone back to
+  where it opened, leaves Undo as it was.
+- A draft Undo opened again and cancelled again without a change since
+  keeps nothing, so Cancel, Undo, Cancel, Undo opens it once and then
+  undoes the change before it. Changed further and cancelled, it is kept
+  again.
+- The tab keeps the cancelled draft until the project's history moves (a
+  change, an undo, a redo or a merge, in any document of the project,
+  hiding and showing don't count), the tab opens another draft or the tab
+  closes. After that Undo undoes the last change as before. A draft that
+  edited a step, joint or placement opens again as that edit.
+- While Section, Measure, Export or an Assembly's Insert picker is open,
+  Undo undoes the last change as before.
+- Redo after it is the reopened draft's own Redo, so it doesn't cancel the
+  draft again: Cancel does.
+- A part drag or a press on a part that opened Move and ended without a
+  move in an Assembly, and a selection handle drag released at zero in a
+  Part, close their draft without keeping it.
 - The history group is labeled `Document` in model mode and in an
   Assembly, with Export (in an Assembly only while no dialog is open), and
   `Sketch` with the sketch's own history in sketch mode.

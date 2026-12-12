@@ -90,6 +90,10 @@ pub struct AssemblyWorkspace {
     selected_joint: Option<Uuid>,
     /// The saved camera of a newly shown assembly still waits to be shown.
     restore_pending: bool,
+    /// The draft Cancel closed last, which Undo opens again.
+    cancelled: Option<crate::history::Cancelled<boundary::KeptDraft>>,
+    /// The draft as Undo last opened it again, which Cancel keeps again only once it changed.
+    reopened: Option<assembly_module::session::AssemblyDraft>,
     /// The draft's dialog or the Section panel shown on the last update.
     dialog_frame: crate::view_frame::DialogFrame<(Option<Uuid>, Option<Uuid>)>,
     /// Height of the open dialog, for the free part of the view.
@@ -131,6 +135,8 @@ impl AssemblyWorkspace {
             hovered_joint: None,
             selected_joint: None,
             restore_pending: true,
+            cancelled: None,
+            reopened: None,
             dialog_frame: crate::view_frame::DialogFrame::default(),
             dialog_height: 0.0,
             joined_fit: false,
