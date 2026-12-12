@@ -250,12 +250,13 @@ Constraints on the curves stay on the trimmed curves: Horizontal, Parallel,
 Tangent and others mean the same. Equal length and Midpoint on a trimmed
 line measure the trimmed line, which can move the sketch, as in Fusion.
 
-A dimension or constraint whose solve leaves a trimmed line's new end no
-longer between its other end and the corner point (a rectangle with 2 mm
-chamfers whose height is typed as 3) is refused like a collapse: "That would
-fold Line 2 back past Chamfer 1" (`Collapse::Folded`). Arcs are not checked
-this way. A parameter changing it is not refused, the profile then warns that
-it crosses itself.
+A dimension or constraint whose solve leaves a trimmed line's or arc's new
+end no longer between its other end and the corner point (a rectangle with
+2 mm chamfers whose height is typed as 3, or a fillet radius on a line and
+an arc typed so large that it runs past the arc's other end) is refused
+like a collapse: "That would fold Line 2 back past Chamfer 1"
+(`Collapse::Folded`). A parameter changing it is not refused, the profile
+then warns that it crosses itself.
 
 Rejected: moving the corner's constraints onto the new ends. A width would
 then measure between tangent points and change with the radius.
