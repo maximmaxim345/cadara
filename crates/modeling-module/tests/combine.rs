@@ -556,6 +556,30 @@ fn a_join_of_a_tool_inside_the_target_adds_nothing() {
     assert_eq!(built.bodies[0].id, target);
 }
 
+#[test]
+fn an_intersect_of_tools_apart_inside_the_target_says_so() {
+    let mut pd = PersistentData::default();
+    block(&mut pd, 1, (0.0, 0.0), (4.0, 1.0), 1.0);
+    block(&mut pd, 3, (0.0, -1.0), (1.0, 2.0), 2.0);
+    block(&mut pd, 5, (3.0, -1.0), (4.0, 2.0), 2.0);
+    let built = pd.build();
+    add(
+        &mut pd,
+        COMBINE,
+        ModelingOperation::Combine(Combine {
+            target: Some(body_at(&built, 0.0, 0.0)),
+            tools: vec![body_at(&built, 0.0, -1.0), body_at(&built, 3.0, -1.0)],
+            mode: CombineMode::Intersect,
+            keep_tools: false,
+        }),
+    );
+    let built = pd.build();
+    assert!(built
+        .errors
+        .iter()
+        .any(|e| e.error == WalkError::Combine(CombineError::NoCommonPart)));
+}
+
 struct Files(Arc<project::Attachment>);
 
 impl ProjectInputs for Files {

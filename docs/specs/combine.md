@@ -77,8 +77,12 @@ and edge names (`naming.md`), the step dialogs (`steps.md`).
   nothing of the Target is left, like Extrude's "This cut would remove
   the whole body".
 - Intersect: "The tools don't overlap the target, so nothing would be
-  left. Pick tools that overlap it." as an error when the Target and the
-  Tools share nothing. An Intersect never deletes the Target.
+  left. Pick tools that overlap it." as an error when a Tool shares
+  nothing with the Target, and "Each tool overlaps the target, but no part
+  of it lies in all of them, so nothing would be left. Pick tools that
+  overlap each other inside the target." when each Tool overlaps the
+  Target but no part of it lies in every Tool. An Intersect never deletes
+  the Target.
 - "The bodies could not be combined. Try a slightly different size or
   position." when the kernel fails, like Extrude's.
 - A failed Combine leaves the bodies as they were.

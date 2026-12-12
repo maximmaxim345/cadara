@@ -585,4 +585,8 @@ pub enum CombineError {
     NothingLeft,
     #[error("The bodies could not be combined. Try a slightly different size or position.")]
     Boolean,
+    #[error(
+        "Each tool overlaps the target, but no part of it lies in all of them, so nothing would be left. Pick tools that overlap each other inside the target."
+    )]
+    NoCommonPart,
 }
