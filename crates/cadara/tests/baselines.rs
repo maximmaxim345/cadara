@@ -400,6 +400,11 @@ fn example_project_builds_as_recorded() {
 }
 
 #[test]
+fn desk_lamp_example_builds_as_recorded() {
+    check("example-desk-lamp");
+}
+
+#[test]
 fn sweep_along_single_curves_builds_as_recorded() {
     check("sweep-chain");
 }
