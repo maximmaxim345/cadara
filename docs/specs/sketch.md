@@ -722,12 +722,12 @@ the `▾` menu of the toolbar button with that label (`rect`, `circle`,
 
 ## 9. Live size while drawing
 
-The 2-point rectangle, the center rectangle, the center circle and both
-polygons show their size while the shape follows the cursor
+The line, the 2-point rectangle, the center rectangle, the center circle
+and both polygons show their size while the shape follows the cursor
 (`ToolState::sizes`), and take a typed size, like Fusion 360. Other tools
-show no size yet.
+show no size yet, and the line shows no angle yet.
 
-- Values: a rectangle shows its width and height, a circle its diameter,
+- Values: a line shows its length, a rectangle its width and height, a circle its diameter,
   a polygon its circle's diameter and its side count (`Sides 6`, below the
   center, without a unit or ruler, `sketch-polygons.md`), as grey rulers with value pills placed like a new dimension's (section
   4), clear of each other and of the panels where a side allows. A
@@ -748,7 +748,7 @@ show no size yet.
   panel covers it. Right after the first click, before the
   cursor moves, they read 0 x 0 beside that point.
 - Typing (`part/draw_size.rs`): a digit, `.` or `-` that no field takes
-  types into the first value (width, diameter), which is outlined in
+  types into the first value (length, width, diameter), which is outlined in
   `ACCENT` while it takes typing. Tab keeps what was typed and moves typing to the next value
   (height, then back to width). A click or tap on a pill types into it,
   with the on-screen keyboard on touch (`icara::system_keyboard`). The
@@ -757,11 +757,15 @@ show no size yet.
   like a dimension's field and keeps the number they give.
 - A typed value holds that size on the side of the first point the cursor
   is on, and the cursor sets the rest. While a size is held the second
-  click snaps nothing (`ToolState::typed`), and a polygon's side count
+  click snaps nothing but a line's direction (`ToolState::typed`): a
+  line with a typed length still snaps Horizontal, Vertical, parallel or
+  perpendicular and keeps that constraint, the cursor choosing the
+  direction and the typed value the length. A polygon's side count
   holds no size, so a typed Sides pill leaves the second click snapping. The camera stays still while the shape follows the
   cursor, and the value being typed stays inside the view.
 - Enter or a click places the shape. Each typed value becomes a driving
-  dimension in the same undo step: the width on a horizontal side, the
+  dimension in the same undo step: the line's length between its ends
+  (its chain goes on with the next length live), the width on a horizontal side, the
   height on a vertical one, the circle's diameter, the polygon circle's
   diameter (its side count only sets the count). Untyped sizes stay
   free. When the placed shape reaches outside the free part of the
@@ -775,7 +779,7 @@ show no size yet.
   in the sketch, and a digit while no shape follows the cursor still says
   what to do.
 
-Debug driver: `msg drawsize:<n>` types into value `n` (0 for the width or
+Debug driver: `msg drawsize:<n>` types into value `n` (0 for the length, width or
 diameter, 1 for the height or a polygon's sides) like a click on its pill.
 
 ## 10. Points
