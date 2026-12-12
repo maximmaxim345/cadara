@@ -39,7 +39,8 @@ Flow A, pick after invoking (Fusion 360, Onshape):
    "sketching" state, the header shows the sketch toolbar. A sketch with
    nothing to frame opens at 4 px per mm, held between 100 mm and 200 mm
    across the shorter side of the free view (`framing.md`, "Sketches").
-6. Esc or `Cancel` in step 2 to 4 cancels the whole sketch draft.
+6. Esc or `Cancel` in step 2 to 4 cancels the whole sketch draft. Undo
+   right after it opens the sketch again (`steps.md`, Undo).
 
 Flow B, preselect (Notes.md "selection prior to invocation is the default"):
 a planar face, plane or Datum row is selected, then `Sketch` enters step 5 directly.
