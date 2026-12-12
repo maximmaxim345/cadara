@@ -577,6 +577,28 @@ fn an_edit_keeps_the_stored_side_order_of_a_corner() {
 }
 
 #[test]
+fn a_corner_added_again_leaves_a_circle_on_its_old_center_alone() {
+    let mut sketch = filleted(CornerSize::Radius(3.0), &[1, 2]);
+    let circle = circle_on_first_center(&mut sketch);
+    let Some(SketchEntity::Circle { center: old, .. }) = sketch.entity(circle) else {
+        panic!("the circle was added");
+    };
+    edited(&mut sketch, &[2], CornerSize::Radius(3.0));
+    edited(&mut sketch, &[2, 1], CornerSize::Radius(3.0));
+    let fillet = sketch.fillet(FILLET).cloned().expect("recorded");
+    let again = fillet
+        .corners
+        .iter()
+        .find(|c| c.sharp == Uuid::from_u128(1))
+        .expect("the corner is filleted again");
+    let Some(SketchEntity::Arc { center, .. }) = sketch.entity(again.curve) else {
+        panic!("a fillet corner is an arc");
+    };
+    assert_ne!(center, old);
+    assert!(sketch.point_position(old).is_some());
+}
+
+#[test]
 fn deleting_the_fillet_keeps_geometry_on_its_points_and_hands_on_end_constraints() {
     let mut sketch = filleted(CornerSize::Radius(3.0), &[1, 2]);
     let circle = circle_on_first_center(&mut sketch);
