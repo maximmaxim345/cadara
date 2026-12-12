@@ -227,6 +227,7 @@ impl PartWorkspace {
             PatternMessage::EditBox(_) => {}
             PatternMessage::CommitBox => {
                 self.pattern_edit = None;
+                self.apply_typed_numbers(cx);
                 self.params.typing = None;
             }
             PatternMessage::Cancel => self.cancel_pattern(cx),

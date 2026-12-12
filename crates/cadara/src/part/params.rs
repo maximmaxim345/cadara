@@ -572,8 +572,14 @@ impl PartWorkspace {
         })
     }
 
-    /// Typing into a number of the step dialog: previews and applies the value once it parses.
-    pub(crate) fn step_number_input(&mut self, cx: &mut Cx<'_>, number: Number, text: String) {
+    /// Typing into a number of the step dialog: previews and applies the value once it parses, as part of `batch`.
+    pub(crate) fn step_number_input(
+        &mut self,
+        cx: &mut Cx<'_>,
+        batch: DraftBatch,
+        number: Number,
+        text: String,
+    ) {
         let parsed = self.parse_field(&cx.read(), crate::part::numbers::Field::Step(number), &text);
         let expression = Self::typed_expression(&cx.read(), &text);
         self.numbers.insert(number, text);
@@ -592,14 +598,14 @@ impl PartWorkspace {
             Self::commit_session(cx, SessionChange::SetDraftPreview(true));
         }
         if let Some(value) = parsed {
-            self.set_step_number(cx, number, value);
+            self.set_step_number(cx, batch, number, value);
             if held && !Self::preview_held(&cx.read()) && preview_typed(self, &cx.read()) {
                 Self::commit_session(cx, SessionChange::SetDraftPreview(true));
             }
             if let Some(step_id) = Self::draft(&cx.read()).map(|d| d.step.id) {
                 self.type_draft_expression(
                     cx,
-                    Some(DraftBatch::Number(number)),
+                    Some(batch),
                     step_id,
                     Input::Number(number),
                     expression,
@@ -608,11 +614,17 @@ impl PartWorkspace {
         }
     }
 
-    /// Writes `value` into the draft's `number`, one undo step while it keeps changing.
-    pub(crate) fn set_step_number(&mut self, cx: &mut Cx<'_>, number: Number, value: f64) {
+    /// Writes `value` into the draft's `number`, one undo step while `batch` runs.
+    pub(crate) fn set_step_number(
+        &mut self,
+        cx: &mut Cx<'_>,
+        batch: DraftBatch,
+        number: Number,
+        value: f64,
+    ) {
         let body_before = Self::draft(&cx.read())
             .is_some_and(|draft| draft.body_before(&Self::steps(&cx.read())));
-        self.edit_draft_in(cx, Some(DraftBatch::Number(number)), |op| {
+        self.edit_draft_in(cx, Some(batch), |op| {
             number.set(op, value);
             if let ModelingOperation::Extrude(e) = op {
                 e.settle_mode(body_before);
@@ -688,7 +700,8 @@ impl PartWorkspace {
                 if dragged.signed {
                     self.set_edge_size(cx, dragged.value);
                 } else if fits {
-                    self.set_step_number(cx, dragged.number, dragged.value);
+                    let batch = DraftBatch::Number(dragged.number);
+                    self.set_step_number(cx, batch, dragged.number, dragged.value);
                     // The dragged value replaces the number's expression.
                     Self::set_step_expression(cx, step, Input::Number(dragged.number), None);
                 }

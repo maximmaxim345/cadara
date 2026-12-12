@@ -396,7 +396,9 @@ impl PartWorkspace {
     pub(crate) fn update_number_text(&mut self, cx: &mut Cx<'_>, field: Field, text: String) {
         self.params.typing = Some(field);
         match field {
-            Field::Step(number) => self.step_number_input(cx, number, text),
+            Field::Step(number) => {
+                self.step_number_input(cx, DraftBatch::Number(number), number, text);
+            }
             Field::Dimension => {
                 if let Some(edit) = &mut self.dimension_edit {
                     edit.input = text;
@@ -417,6 +419,74 @@ impl PartWorkspace {
                 }
             }
         }
+    }
+
+    /// Applies, as one undo step, the typed text of the open dialog's numbers that their
+    /// fields take and the dialog doesn't hold yet, until none is left.
+    pub(crate) fn apply_typed_numbers(&mut self, cx: &mut Cx<'_>) {
+        let mut batch = None;
+        for _ in 0..self.numbers.len() {
+            let Some(step) = Self::draft(&cx.read()).map(|d| d.step.clone()) else {
+                break;
+            };
+            let Some((number, text)) = self
+                .numbers
+                .iter()
+                .find(|(number, text)| {
+                    Number::of(&step.operation).contains(number)
+                        && self
+                            .parse_field(&cx.read(), Field::Step(**number), text)
+                            .is_some_and(|value| {
+                                !Self::holds(&cx.read(), &step, **number, text, value)
+                            })
+                })
+                .map(|(number, text)| (*number, text.clone()))
+            else {
+                break;
+            };
+            let batch = *batch.get_or_insert_with(|| {
+                self.draft_batch = None;
+                DraftBatch::Number(number)
+            });
+            self.step_number_input(cx, batch, number, text);
+        }
+        if batch.is_some() {
+            self.draft_batch = None;
+        }
+        if let Some(edit) = Self::pattern_draft(&cx.read()).cloned() {
+            for (value, text) in edit.texts {
+                let shown = value
+                    .get(&edit.pattern.kind)
+                    .map(|v| Self::value_text(&cx.read(), value.number().unit(), v));
+                if shown.as_ref() != Some(&text) {
+                    self.pattern_number_input(cx, value, text);
+                }
+            }
+        }
+        if let Some(edit) = Self::fillet_draft(&cx.read()).cloned() {
+            for (value, text) in edit.texts {
+                self.fillet_number_input(cx, value, text);
+            }
+        }
+        if let Some(text) = Self::polygon_draft(&cx.read()).and_then(|e| e.sides_text.clone()) {
+            self.polygon_sides_input(cx, text);
+        }
+    }
+
+    /// Whether `step` holds `text` typed into `number`, which reads `value`.
+    fn holds(cx: &ViewCx<'_>, step: &Step, number: Number, text: &str, value: f64) -> bool {
+        let expression = Self::typed_expression(cx, text);
+        let stored = step
+            .expressions
+            .iter()
+            .find(|(input, _)| *input == Input::Number(number))
+            .map(|(_, e)| e);
+        if expression.as_ref() != stored {
+            return false;
+        }
+        let mut operation = step.operation.clone();
+        number.set(&mut operation, value);
+        expression.is_some() || operation == step.operation
     }
 
     fn field_text(&self, cx: &ViewCx<'_>, field: Field) -> Option<String> {
@@ -517,36 +587,39 @@ impl PartWorkspace {
                     return task;
                 }
                 if !self.complete_typing(cx) {
-                    return self.next_number(&cx.read());
+                    return self.next_number(cx);
                 }
             }
             NumberMessage::TypeKey(text) => return self.type_key(cx, &text),
             NumberMessage::Submit => return self.submit_number(cx),
             NumberMessage::CancelTyping => self.cancel_typing(cx),
-            NumberMessage::NumberBlurred(field) => match field {
-                Field::Step(number) => self.number_blurred(number),
-                Field::SketchPattern(value) => {
-                    if self.focused_pattern == Some(value) {
-                        self.focused_pattern = None;
+            NumberMessage::NumberBlurred(field) => {
+                match field {
+                    Field::Step(number) => self.number_blurred(cx, number),
+                    Field::SketchPattern(value) => {
+                        if self.focused_pattern == Some(value) {
+                            self.focused_pattern = None;
+                        }
+                        if self.pattern_edit.as_ref().is_some_and(|e| e.value == value) {
+                            self.pattern_edit = None;
+                        }
                     }
-                    if self.pattern_edit.as_ref().is_some_and(|e| e.value == value) {
-                        self.pattern_edit = None;
+                    Field::PolygonSides => {
+                        self.polygon_focused = false;
+                        self.polygon_typing = None;
                     }
+                    Field::SketchFillet(value)
+                        if self
+                            .fillet_typing
+                            .as_ref()
+                            .is_some_and(|(v, _)| *v == value) =>
+                    {
+                        self.fillet_typing = None;
+                    }
+                    _ => {}
                 }
-                Field::PolygonSides => {
-                    self.polygon_focused = false;
-                    self.polygon_typing = None;
-                }
-                Field::SketchFillet(value)
-                    if self
-                        .fillet_typing
-                        .as_ref()
-                        .is_some_and(|(v, _)| *v == value) =>
-                {
-                    self.fillet_typing = None;
-                }
-                _ => {}
-            },
+                self.apply_typed_numbers(cx);
+            }
             NumberMessage::SetUnits(units) => {
                 if units != Self::units(&cx.read()) {
                     self.set_units(cx, units);
