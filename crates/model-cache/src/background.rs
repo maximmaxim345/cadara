@@ -208,9 +208,10 @@ impl ModelCache {
                 .and_then(|(_, served)| served.walking()),
             None => run.walking(),
         };
+        let view = Arc::clone(&run.view);
         drop(running);
-        // A build waiting for another build of the part, such as a thumbnail's, names that one's step.
-        let step = step.or_else(|| self.walking_now().get(&data).copied());
+        // A build waiting for another build, such as a thumbnail's, names that one's step.
+        let step = step.or_else(|| self.awaited_step(key, &view));
         Some(Progress { since, step })
     }
 
@@ -238,13 +239,15 @@ impl ModelCache {
         // A walk a stopped build holds keeps every later walk from its cache.
         self.walks().retain(|_, walk| walk.try_walk().is_some());
         for (key, run) in stopped {
+            let step = run.walking().or_else(|| self.awaited_step(key, &run.view));
+            // The builds it waits for walk on its behalf, so they stop with it.
+            for awaited in self.building.awaited(key, &run.view) {
+                self.building.abandon(awaited, &run.view);
+            }
             self.building.abandon(key, &run.view);
             if key.1 == Build::BeforeDraft {
                 continue;
             }
-            let step = run
-                .walking()
-                .or_else(|| self.walking_now().get(&key.0).copied());
             let (view, next) = run.into_views();
             if let Some(step) = step {
                 self.halts().insert(step, Halt::Stopped);
@@ -255,6 +258,19 @@ impl ModelCache {
         }
         self.landed.notify_all();
         background.landed();
+    }
+
+    /// The step walked for the build of `key` at `view` by another build it
+    /// waits for, else by another build of its part.
+    fn awaited_step(&self, key: (DataId, Build), view: &Arc<ProjectView>) -> Option<PartStep> {
+        let awaited = self.building.awaited(key, view);
+        let walking_now = self.walking_now();
+        let step = awaited
+            .iter()
+            .rev()
+            .chain([&key])
+            .find_map(|(data, _)| walking_now.get(data).copied());
+        step
     }
 
     /// Drops the build of `data` as its session shows it, for a draft closed

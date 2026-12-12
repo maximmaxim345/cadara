@@ -250,6 +250,7 @@ struct Stuck {
     state: Mutex<(bool, bool)>,
     changed: Condvar,
     threads: Mutex<Vec<std::thread::JoinHandle<()>>>,
+    prepared: AtomicUsize,
 }
 
 impl Background for Stuck {
@@ -259,6 +260,7 @@ impl Background for Stuck {
 
     fn prepare(&self, _model: &BuiltModel) {
         let mut state = self.state.lock().unwrap();
+        self.prepared.fetch_add(1, Ordering::SeqCst);
         state.1 = state.0;
         self.changed.notify_all();
         while state.0 {
@@ -281,6 +283,43 @@ impl Stuck {
             state = self.changed.wait(state).unwrap();
         }
     }
+
+    /// Waits until `count` builds reached `prepare`, at most `wait`.
+    fn wait_for_prepared(&self, count: usize, wait: std::time::Duration) {
+        let state = self.state.lock().unwrap();
+        let _ = self
+            .changed
+            .wait_timeout_while(state, wait, |_| {
+                self.prepared.load(Ordering::SeqCst) < count
+            })
+            .unwrap();
+    }
+}
+
+#[test]
+fn an_assembly_takes_the_part_another_thread_builds_instead_of_building_it_too() {
+    let mut f = Fixture::new();
+    let part = f.part(0.0).1;
+    let assembly = f.assembly();
+    f.place(assembly, 1, part, 0.0);
+    let view = f.view();
+    let stuck = Arc::new(Stuck::default());
+    let cache = Arc::new(ModelCache::in_background(stuck.clone()));
+    let build = |data| {
+        let (cache, view) = (Arc::clone(&cache), Arc::clone(&view));
+        std::thread::spawn(move || cache.built(&view, data).is_ok())
+    };
+    stuck.hold(true);
+    let part_build = build(part);
+    stuck.wait_for_a_held_build();
+    let assembly_build = build(assembly);
+    // A second build of the part reaches `prepare` while the first one is held.
+    stuck.wait_for_prepared(2, std::time::Duration::from_millis(500));
+    stuck.hold(false);
+    assert!(part_build.join().unwrap());
+    assert!(assembly_build.join().unwrap());
+
+    assert_eq!(stuck.prepared.load(Ordering::SeqCst), 2);
 }
 
 #[test]
