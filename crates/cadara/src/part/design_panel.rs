@@ -189,6 +189,7 @@ impl PartWorkspace {
                 self.reorder_notice = None;
                 self.tree_selected = Some(*id);
                 self.tree_focused = true;
+                self.body_selected = None;
                 self.clear_parameter_selection();
                 self.select_row_sketch(&cx.read());
             }
