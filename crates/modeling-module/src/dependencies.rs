@@ -1,6 +1,7 @@
 //! Which steps build on which: the references between steps of the timeline.
 
 use crate::operation::chamfer::ChamferTarget;
+use crate::operation::datum::DatumKind;
 use crate::operation::extrude::{ExtrudeExtent, ExtrudeMode};
 use crate::operation::fillet::FilletTarget;
 use crate::operation::loft::Loft;
@@ -10,8 +11,8 @@ use crate::operation::sweep::Sweep;
 use crate::operation::ModelingOperation;
 use crate::persistent_data::{PersistentData, Step};
 use crate::step_error::{
-    AxisError, ChamferError, ExtentError, FilletError, HoleError, PatternError, PlaneError,
-    ProfileError, ShellError, SketchError, WalkError,
+    AxisError, ChamferError, DatumError, ExtentError, FilletError, HoleError, PatternError,
+    PlaneError, ProfileError, ShellError, SketchError, WalkError,
 };
 use crate::topo::name::TopoRef;
 use uuid::Uuid;
@@ -45,6 +46,10 @@ impl ModelingOperation {
     pub fn read_sketches(&self) -> Vec<Uuid> {
         let axis = match self {
             Self::Revolve(revolve) => revolve.axis.as_ref(),
+            Self::Datum(datum) => match &datum.kind {
+                DatumKind::Angle { axis, .. } => axis.as_ref(),
+                _ => None,
+            },
             Self::Pattern(
                 Pattern::Linear {
                     direction: axis, ..
@@ -98,7 +103,22 @@ impl ModelingOperation {
                     topo_refs(edge, &mut refs);
                 }
             }
-            Self::Datum(datum) => plane_refs(&datum.base, &mut refs),
+            Self::Datum(datum) => {
+                plane_refs(&datum.base, &mut refs);
+                match &datum.kind {
+                    DatumKind::Offset => {}
+                    DatumKind::Angle { axis, .. } => {
+                        if let Some(axis) = axis {
+                            axis_refs(&axis.reference, &mut refs);
+                        }
+                    }
+                    DatumKind::Midway { second } => {
+                        if let Some(second) = second {
+                            plane_refs(second, &mut refs);
+                        }
+                    }
+                }
+            }
             Self::ReferenceImage(image) => plane_refs(&image.plane, &mut refs),
             Self::Hole(hole) => {
                 match &hole.points {
@@ -179,7 +199,13 @@ impl ModelingOperation {
             Self::Sketch(sketch) if on(&sketch.plane) => {
                 SketchError::Plane(PlaneError::MissingFace).into()
             }
-            Self::Datum(_) | Self::ReferenceImage(_) => PlaneError::MissingFace.into(),
+            Self::Datum(datum) => match &datum.kind {
+                _ if on(&datum.base) => PlaneError::MissingFace.into(),
+                DatumKind::Angle { .. } => DatumError::Axis(AxisError::MissingEdge).into(),
+                DatumKind::Midway { .. } => DatumError::SecondPlane(PlaneError::MissingFace).into(),
+                DatumKind::Offset => PlaneError::MissingFace.into(),
+            },
+            Self::ReferenceImage(_) => PlaneError::MissingFace.into(),
             Self::Hole(hole) if on(&hole.plane) => HoleError::Plane(PlaneError::MissingFace).into(),
             Self::Hole(hole) if hole.references.iter().any(|r| r.edge == *reference) => {
                 HoleError::MissingEdge.into()
@@ -230,7 +256,22 @@ impl ModelingOperation {
                 let ChamferTarget::Edges(edges) = &mut chamfer.target;
                 refs.extend(edges);
             }
-            Self::Datum(datum) => plane_refs_mut(&mut datum.base, &mut refs),
+            Self::Datum(datum) => {
+                plane_refs_mut(&mut datum.base, &mut refs);
+                match &mut datum.kind {
+                    DatumKind::Offset => {}
+                    DatumKind::Angle { axis, .. } => {
+                        if let Some(axis) = axis {
+                            axis_refs_mut(&mut axis.reference, &mut refs);
+                        }
+                    }
+                    DatumKind::Midway { second } => {
+                        if let Some(second) = second {
+                            plane_refs_mut(second, &mut refs);
+                        }
+                    }
+                }
+            }
             Self::ReferenceImage(image) => plane_refs_mut(&mut image.plane, &mut refs),
             Self::Hole(hole) => {
                 if hole.points.is_none() {

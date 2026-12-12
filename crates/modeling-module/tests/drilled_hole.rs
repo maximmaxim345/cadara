@@ -618,6 +618,7 @@ fn plate_with_datum(mut pd: PersistentData, offset: f64) -> PersistentData {
         ModelingOperation::Datum(DatumPlane {
             base: SketchPlane::World(Plane::XY),
             offset,
+            ..Default::default()
         }),
     );
     pd

@@ -55,6 +55,8 @@ pub enum WalkError {
     #[error(transparent)]
     Pattern(#[from] PatternError),
     #[error(transparent)]
+    Datum(#[from] DatumError),
+    #[error(transparent)]
     Move(#[from] MoveError),
     #[error(transparent)]
     Import(#[from] ImportError),
@@ -507,6 +509,19 @@ pub enum HoleError {
     RemovesBody,
     #[error("The countersink must be shallower than the hole. Enter a smaller countersink diameter or a larger angle.")]
     SinkTooDeep,
+}
+
+/// Why a datum plane at an angle or midway does not build.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
+pub enum DatumError {
+    #[error(transparent)]
+    Axis(AxisError),
+    #[error(
+        "The axis crosses the base plane. Pick an axis parallel to it, like an edge of the face."
+    )]
+    AxisAcrossBase,
+    #[error(transparent)]
+    SecondPlane(PlaneError),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]

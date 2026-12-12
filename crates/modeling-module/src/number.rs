@@ -3,6 +3,7 @@
 use crate::operation::sketch::SketchConstraint;
 use crate::operation::sketch_pattern::PatternValue;
 use crate::operation::{
+    datum::DatumKind,
     extrude::ExtrudeExtent,
     hole::{Drill, Hole, HoleKind, HoleTip},
     move_body::MoveBody,
@@ -54,6 +55,8 @@ pub enum Number {
     Taper,
     /// A sweep's twist angle.
     Twist,
+    /// An Angle datum's turn from its base plane.
+    DatumAngle,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -75,7 +78,7 @@ impl Number {
             Self::Distance => "Distance",
             Self::Thickness => "Thickness",
             Self::Diameter => "Diameter",
-            Self::Angle => "Angle",
+            Self::Angle | Self::DatumAngle => "Angle",
             Self::Offset => "Offset",
             Self::Count => "Count",
             Self::Spacing => "Spacing",
@@ -124,7 +127,8 @@ impl Number {
             | Self::CountersinkAngle
             | Self::TipAngle
             | Self::Taper
-            | Self::Twist => Unit::Degree,
+            | Self::Twist
+            | Self::DatumAngle => Unit::Degree,
             Self::Count => Unit::Count,
             Self::Opacity => Unit::Percent,
             Self::Spacing
@@ -169,7 +173,11 @@ impl Number {
                 (None, SweepOrientation::Perpendicular) => &[Self::Taper, Self::Twist],
                 (None, SweepOrientation::Parallel) => &[Self::Taper],
             },
-            ModelingOperation::Datum(_) => &[Self::Offset],
+            ModelingOperation::Datum(d) => match d.kind {
+                DatumKind::Offset => &[Self::Offset],
+                DatumKind::Angle { .. } => &[Self::DatumAngle],
+                DatumKind::Midway { .. } => &[],
+            },
             ModelingOperation::Pattern(Pattern::Linear { .. }) => &[Self::Count, Self::Spacing],
             ModelingOperation::Pattern(Pattern::Circular { .. }) => &[Self::Count, Self::Angle],
             ModelingOperation::Move(_) => &[
@@ -209,7 +217,14 @@ impl Number {
             ) => Some(second_angle.to_degrees()),
             (Self::Taper, ModelingOperation::Sweep(s)) => Some(s.taper.to_degrees()),
             (Self::Twist, ModelingOperation::Sweep(s)) => Some(s.twist.to_degrees()),
-            (Self::Offset, ModelingOperation::Datum(d)) => Some(d.offset),
+            (Self::Offset, ModelingOperation::Datum(d)) => match d.kind {
+                DatumKind::Offset => Some(d.offset),
+                _ => None,
+            },
+            (Self::DatumAngle, ModelingOperation::Datum(d)) => match d.kind {
+                DatumKind::Angle { angle, .. } => Some(angle.to_degrees()),
+                _ => None,
+            },
             (
                 Self::Count,
                 ModelingOperation::Pattern(
@@ -265,6 +280,11 @@ impl Number {
             (Self::Taper, ModelingOperation::Sweep(s)) => s.taper = value.to_radians(),
             (Self::Twist, ModelingOperation::Sweep(s)) => s.twist = value.to_radians(),
             (Self::Offset, ModelingOperation::Datum(d)) => d.offset = value,
+            (Self::DatumAngle, ModelingOperation::Datum(d)) => {
+                if let DatumKind::Angle { angle, .. } = &mut d.kind {
+                    *angle = value.to_radians();
+                }
+            }
             // Parsing only accepts whole counts from 2 up.
             #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
             (
@@ -508,7 +528,7 @@ impl Number {
             Self::CountersinkAngle | Self::TipAngle => (30.0..=170.0).contains(&value),
             Self::Opacity => (0.0..=100.0).contains(&value),
             Self::Angle => value.abs() > 1e-12 && value.abs() <= 360.0,
-            Self::SecondAngle => value.abs() <= 360.0,
+            Self::SecondAngle | Self::DatumAngle => value.abs() <= 360.0,
             Self::Taper => value.abs() < 89.0 + 1e-9,
             Self::Twist => value.abs() <= 36000.0,
             Self::Offset
@@ -562,6 +582,7 @@ impl Number {
             Self::Opacity => "Enter a share from 0 to 100, like 50.",
             Self::Angle => "Enter an angle up to 360, like 90 or 180 deg.",
             Self::SecondAngle => "Enter an angle up to 360, like 90 deg.",
+            Self::DatumAngle => "Enter an angle from -360 to 360, like 45 or -30 deg.",
             Self::Taper => "Enter an angle from -89 to 89, like 5 or -10 deg.",
             Self::Offset | Self::X | Self::Y | Self::Z => "Enter a length, like 10 or -5 mm.",
             Self::RotateX | Self::RotateY | Self::RotateZ | Self::Rotation => {

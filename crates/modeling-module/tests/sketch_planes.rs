@@ -125,6 +125,7 @@ fn sketch_on_datum_plane_follows_its_offset() {
         ModelingOperation::Datum(DatumPlane {
             base: SketchPlane::World(Plane::XY),
             offset: 1.0,
+            ..Default::default()
         }),
     );
     add(
