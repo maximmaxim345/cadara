@@ -46,7 +46,7 @@ impl WalkState<'_> {
                     return Err(ProfileError::CrossesAxis);
                 }
                 if let Some(center) = selected[0].face.centroid() {
-                    state.preview_angle(step, &axis, &center);
+                    state.preview_angle(step, &axis, &center, r);
                 }
                 selected
                     .iter()

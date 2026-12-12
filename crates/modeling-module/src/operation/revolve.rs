@@ -64,6 +64,25 @@ impl Revolve {
         }
     }
 
+    /// The degrees the Angle and the Second angle can each take beside the other.
+    #[must_use]
+    pub fn ranges(&self) -> ([f64; 2], [f64; 2]) {
+        let beside = |other: f64| {
+            let other = other.to_degrees();
+            if other > 0.0 {
+                [0.0, 360.0 - other]
+            } else if other < 0.0 {
+                [-360.0 - other, 0.0]
+            } else {
+                [-360.0, 360.0]
+            }
+        };
+        match self.extent {
+            RevolveExtent::TwoSides { second_angle } => (beside(second_angle), beside(self.angle)),
+            _ => ([-360.0, 360.0], [-360.0, 360.0]),
+        }
+    }
+
     /// Why the two angles of a two sided revolve don't go together, `None` when they do.
     #[must_use]
     pub fn refusal(&self) -> Option<&'static str> {

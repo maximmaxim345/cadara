@@ -109,11 +109,15 @@ pub struct ValueHandle {
 pub enum HandleShape {
     /// An arrow from `zero + direction * value`, pointing away from `zero`.
     Arrow { zero: Vec3, direction: Vec3 },
-    /// A knob at `from` turned `value` degrees about `axis` through `center`.
+    /// A knob at `from` turned `value` degrees about `axis` through `center`,
+    /// or half of it on an arc running half each way when `both_ways`.
     Arc {
         center: Vec3,
         axis: Vec3,
         from: Vec3,
+        both_ways: bool,
+        /// The least and the most degrees a drag turns the value to.
+        range: [f64; 2],
     },
     /// A knob at `zero + direction * value` with a short arrow along `direction`.
     Knob { zero: Vec3, direction: Vec3 },
@@ -156,10 +160,18 @@ pub fn value_handle(
             zero: point(&origin),
             direction: point(&direction),
         },
-        HandleAnchor::Arc { origin, axis, from } => HandleShape::Arc {
+        HandleAnchor::Arc {
+            origin,
+            axis,
+            from,
+            both_ways,
+            range,
+        } => HandleShape::Arc {
             center: point(&origin),
             axis: point(&axis),
             from: point(&from),
+            both_ways,
+            range,
         },
     };
     Some(ValueHandle {
@@ -178,8 +190,15 @@ impl ValueHandle {
             HandleShape::Arrow { zero, direction } | HandleShape::Knob { zero, direction } => {
                 zero + direction * value as f32
             }
-            HandleShape::Arc { center, axis, from } => {
-                let turn = Quat::from_axis_angle(axis.normalize(), (value as f32).to_radians());
+            HandleShape::Arc {
+                center,
+                axis,
+                from,
+                both_ways,
+                ..
+            } => {
+                let degrees = if both_ways { value / 2.0 } else { value };
+                let turn = Quat::from_axis_angle(axis.normalize(), (degrees as f32).to_radians());
                 center + turn * (from - center)
             }
         }
@@ -218,14 +237,21 @@ impl ValueHandle {
                     at + pointing * (length + ARROW_HEAD_PX) * px,
                 ])
             }
-            HandleShape::Arc { axis, .. } => {
+            HandleShape::Arc {
+                axis, both_ways, ..
+            } => {
                 if axis.try_normalize()?.dot(view).abs() <= 0.15 {
                     return None;
                 }
-                #[allow(clippy::cast_sign_loss, reason = "a positive count of steps")]
-                let steps = (value.abs() / 5.0).ceil().max(2.0) as u32;
+                #[allow(
+                    clippy::cast_possible_wrap,
+                    clippy::cast_sign_loss,
+                    reason = "a positive count of steps"
+                )]
+                let steps = (value.abs() / 5.0).ceil().max(2.0) as i32;
+                let first = if both_ways { -steps } else { 0 };
                 Some(
-                    (0..=steps)
+                    (first..=steps)
                         .map(|k| self.at(value * f64::from(k) / f64::from(steps)))
                         .collect(),
                 )
@@ -462,14 +488,25 @@ impl ValueDrag {
                 let moved = along_axis(&ray, at, unit)? - along_axis(&self.press, at, unit)?;
                 start + f64::from(moved / direction.length())
             }
-            HandleShape::Arc { center, axis, from } => {
+            HandleShape::Arc {
+                center,
+                axis,
+                from,
+                both_ways,
+                ..
+            } => {
                 let axis = axis.try_normalize()?;
                 let hub = center + axis * axis.dot(from - center);
                 let from = on_plane(&self.press, hub, axis)? - hub;
                 let to = on_plane(&ray, hub, axis)? - hub;
                 let wrapped = f64::from(axis.dot(from.cross(to)).atan2(from.dot(to))).to_degrees();
                 self.turned += (wrapped - self.turned + 180.0).rem_euclid(360.0) - 180.0;
-                start + self.turned
+                start
+                    + if both_ways {
+                        2.0 * self.turned
+                    } else {
+                        self.turned
+                    }
             }
         };
         let floor = self.finger.map_or(self.floor, |(_, travel)| {
@@ -477,6 +514,13 @@ impl ValueDrag {
         });
         let step = (!fine).then(|| self.handle.step_at(raw, floor));
         let value = step.map_or(raw, |step| (raw / step).round() * step);
+        let value = match self.handle.shape {
+            HandleShape::Arc {
+                range: [least, most],
+                ..
+            } => value.clamp(least, most),
+            _ => value,
+        };
         if !self.handle.signed() && !self.handle.number.accepts(value) {
             return None;
         }

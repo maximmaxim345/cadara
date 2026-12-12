@@ -1,6 +1,8 @@
 use super::{body_is_empty, PreviewModel, WalkState};
 use crate::built_model::HandleAnchor;
+use crate::number::Number;
 use crate::operation::extrude::ExtrudeExtent;
+use crate::operation::revolve::{Revolve, RevolveExtent};
 use crate::topo::registry::NameRegistry;
 use occara::geom::{self, Direction, Point};
 use occara::shape::{Edge, Face, Shape, ShapeOperation, Vertex};
@@ -130,16 +132,41 @@ impl WalkState<'_> {
         });
     }
 
-    /// Records the axis the previewed revolve turns a profile at `from` about.
-    pub(super) fn preview_angle(&mut self, step: Uuid, axis: &geom::Axis, from: &Point) {
+    /// Records the axis the previewed revolve turns a profile at `from` about, and with
+    /// two sides the Second angle's arc the other way.
+    pub(super) fn preview_angle(
+        &mut self,
+        step: Uuid,
+        axis: &geom::Axis,
+        from: &Point,
+        revolve: &Revolve,
+    ) {
         if self.preview_step != Some(step) {
             return;
         }
+        let origin = coordinates(&axis.location());
+        let (x, y, z) = axis.direction().get_components();
+        let from = coordinates(from);
+        let (range, second_range) = revolve.ranges();
         self.preview.handle = Some(HandleAnchor::Arc {
-            origin: coordinates(&axis.location()),
-            axis: axis.direction().get_components().into(),
-            from: coordinates(from),
+            origin,
+            axis: [x, y, z],
+            from,
+            both_ways: revolve.extent == RevolveExtent::Symmetric,
+            range,
         });
+        if matches!(revolve.extent, RevolveExtent::TwoSides { .. }) {
+            self.preview.number_handles.push((
+                Number::SecondAngle,
+                HandleAnchor::Arc {
+                    origin,
+                    axis: [-x, -y, -z],
+                    from,
+                    both_ways: false,
+                    range: second_range,
+                },
+            ));
+        }
     }
 
     /// Records the previewed fillet or chamfer's handle, which moves from the
