@@ -210,9 +210,9 @@ Step by step, with the code that does it:
    (`crates/cadara/src/part/refresh.rs`), which takes those requests out
    of the view state with `Outbox::take`.
 3. **Solve and commit to the draft.** `PartWorkspace::solve_edit`
-   (`crates/cadara/src/part/sketch.rs`) applies the changes to a copy of the
-   sketch, solves it with `modeling_module::operation::sketch_solve` and
-   commits the changes with the solved moves. Only the
+   (`crates/cadara/src/part/sketch.rs`) asks `sketch_commit::solve_edit`
+   (`crates/modeling-module/src/operation/sketch_commit.rs`) for the changes
+   with the solved moves and commits them. Only the
    `edit_sketch_keeping_shape` entry point refuses a change that collapses a
    curve, the plain `edit_sketch` that drawing clicks use does not check.
    An open sketch is a draft, so the edit is a
@@ -292,7 +292,7 @@ The complete list found, since it is the part most likely to matter:
   by `WORK_BUDGET` in `crates/sketch-solver/src/conflicts.rs`).
 - A drag solve on every pointer move of a point or curve drag
   (`solve_drag` from `viewport/point_drag.rs`, inside `UpdateStateNode`).
-- The sketch solve of every committed edit (`solve_edit`).
+- The sketch solve of every committed edit (`sketch_commit::solve_edit`).
 - Face picking against every triangle (`picking.rs`, `face_hit`).
 - View creation on every commit, which clones the persistent data of every
   data in the project (`Project::create_view_at` clones `replay.data`, and
@@ -483,9 +483,14 @@ fingerprint and reporting when it did (`repaired_by_neighbors`,
 points with solved positions, entities, constraints, construction ids,
 automatic constraints, dimension placements, driven dimensions, and the
 patterns, polygons and fillets that own generated geometry. Positions are
-stored already solved: the UI solves and commits the moves
-(`sketch_solve::solve_sketch`, `solve_typed`, `typed_moves`,
-`src/operation/sketch_solve.rs`). The walk solves again only when a sketch
+stored already solved: the UI commits the moves that
+`src/operation/sketch_commit.rs` solves (`solve_edit`, with
+`sketch_solve::solve_sketch`, `solve_typed` and `typed_moves` from
+`src/operation/sketch_solve.rs`). `sketch_commit.rs` also decides what a
+typed value, a driven dimension and added constraints write, or why the
+sketch refuses them (`set_dimension_value`, `drive_dimension`,
+`driven_dimension`, `add_constraints`), and the app only turns a refusal
+into its notice. The walk solves again only when a sketch
 has projections or expressions (`Step::solves_in_walk`,
 `src/persistent_data/expressions.rs`), and `apply` itself solves when a
 dimension expression turns plain (`settle_plain_expressions`, calling
@@ -1031,11 +1036,8 @@ Ranked by how likely they bite a user and what they cost a maintainer.
    system.** (maintainer, regressions reach users) Few tests reach
    `crates/cadara/src/part.rs` and `part/`, through `PartHarness` (section
    3.9): the other tests of `crates/cadara/tests/` cover storage, autosave,
-   recovery, export and the baselines, and `part` is a private module. The rules for committing a
-   sketch edit (solve, collapse check, typed values, constraint picks) live
-   here (`part/sketch.rs` `solve_edit`, `part/dimension.rs`,
-   `part/constraint_tool.rs`), not in `modeling-module` where tests could
-   reach them. `RefCell` caches let `view` write state (`part.rs`).
+   recovery, export and the baselines, and `part` is a private module.
+   `RefCell` caches let `view` write state (`part.rs`).
 3. **The project log grows forever.** (user-visible) Nothing compacts it
    (section 4). Opening, saving and every undo or redo cost more the older
    a project is, whatever its size.
