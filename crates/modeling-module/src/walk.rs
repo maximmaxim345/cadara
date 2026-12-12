@@ -445,6 +445,7 @@ impl<'a> WalkState<'a> {
                 .collect(),
             images: self.images,
             bodies: self.preview_bodies.unwrap_or(bodies),
+            origins: self.bodies.origins(),
             preview: self.preview_step.map(|_| self.preview),
         }
     }

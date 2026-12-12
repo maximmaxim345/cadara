@@ -34,6 +34,8 @@ pub struct Body {
     /// Name the imported file gives the body's part.
     pub label: Option<String>,
     pub shape: Shape,
+    /// Sorted untwined names of the body's faces, so body ids match those saved before twins.
+    pub(crate) faces: Vec<TopoName>,
 }
 
 impl Body {
@@ -46,11 +48,47 @@ impl Body {
     }
 }
 
-#[derive(Debug, Clone)]
-struct Tracked {
-    body: Body,
-    /// Sorted untwined names of the body's faces, so body ids match those saved before twins.
-    faces: Vec<TopoName>,
+/// Each body a walk created, with its step and its face names as that step left them.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct Origins(Vec<(Uuid, Vec<TopoName>)>);
+
+impl Origins {
+    /// The body of `bodies` with identity `id`, else the only body of its step that still has the
+    /// seed face of `id` and no face its step gave another body.
+    ///
+    /// A copy's face names hold its source's face names as parents, so faces an earlier step
+    /// adds to the source can make another face the copy's seed, while the old seed face stays.
+    pub(crate) fn find<'a>(&self, bodies: &'a [Body], id: &BodyId) -> Option<&'a Body> {
+        if let Some(body) = bodies.iter().find(|body| body.id == *id) {
+            return Some(body);
+        }
+        let seed = id.seed.as_ref()?;
+        let holds_seed =
+            |step: &Uuid, faces: &[TopoName]| *step == id.step && faces.binary_search(seed).is_ok();
+        let [(_, origin)] = self
+            .0
+            .iter()
+            .filter(|(step, faces)| holds_seed(step, faces))
+            .collect::<Vec<_>>()[..]
+        else {
+            return None;
+        };
+        let [body] = bodies
+            .iter()
+            .filter(|body| {
+                holds_seed(&body.id.step, &body.faces)
+                    && body
+                        .faces
+                        .iter()
+                        .filter(|face| face.step == id.step)
+                        .all(|face| origin.binary_search(face).is_ok())
+            })
+            .collect::<Vec<_>>()[..]
+        else {
+            return None;
+        };
+        Some(body)
+    }
 }
 
 /// A solid of the model while it is matched to the bodies before a step.
@@ -66,7 +104,7 @@ struct Candidate {
 /// The bodies of the model while walking the steps, in creation order.
 #[derive(Debug, Clone)]
 pub(crate) struct BodyTracker {
-    bodies: Vec<Tracked>,
+    bodies: Vec<Body>,
     /// Numbers of every body of the walk so far, never given twice.
     taken: BTreeSet<u32>,
     /// Part numbers stored on the steps, which bodies of steps without one skip.
@@ -75,8 +113,7 @@ pub(crate) struct BodyTracker {
     labels: Vec<(TopoName, String)>,
     /// Whether a body numbered so far skipped `reserved`.
     read_reserved: bool,
-    /// Each new body's step and face names as that step left them.
-    created: Vec<(Uuid, Vec<TopoName>)>,
+    created: Origins,
 }
 
 impl BodyTracker {
@@ -87,14 +124,12 @@ impl BodyTracker {
             reserved,
             labels: Vec::new(),
             read_reserved: false,
-            created: Vec::new(),
+            created: Origins(Vec::new()),
         }
     }
 
     pub(crate) fn shapes_mut(&mut self) -> impl Iterator<Item = &mut Shape> {
-        self.bodies
-            .iter_mut()
-            .map(|tracked| &mut tracked.body.shape)
+        self.bodies.iter_mut().map(|body| &mut body.shape)
     }
 
     pub(crate) const fn reserved(&self) -> &BTreeSet<u32> {
@@ -151,7 +186,7 @@ impl BodyTracker {
             let claim = self
                 .bodies
                 .iter()
-                .position(|b| b.body.shape.is_same(&candidate.shape))
+                .position(|b| b.shape.is_same(&candidate.shape))
                 .or_else(|| {
                     self.bodies.iter().position(|b| {
                         candidate
@@ -179,17 +214,15 @@ impl BodyTracker {
                 .then(a.rank.cmp(&b.rank))
                 .then(a.index.cmp(&b.index))
         });
-        let mut bodies: Vec<Tracked> = kept
+        let mut bodies: Vec<Body> = kept
             .into_iter()
             .map(|(owner, candidate)| {
-                let body = &self.bodies[owner].body;
-                Tracked {
-                    body: Body {
-                        id: body.id.clone(),
-                        number: body.number,
-                        label: body.label.clone(),
-                        shape: candidate.shape,
-                    },
+                let body = &self.bodies[owner];
+                Body {
+                    id: body.id.clone(),
+                    number: body.number,
+                    label: body.label.clone(),
+                    shape: candidate.shape,
                     faces: candidate.faces,
                 }
             })
@@ -217,62 +250,31 @@ impl BodyTracker {
                 .iter()
                 .find(|(face, _)| candidate.faces.binary_search(face).is_ok())
                 .map(|(_, label)| label.clone());
-            self.created.push((step, candidate.faces.clone()));
-            bodies.push(Tracked {
-                body: Body {
-                    id,
-                    number,
-                    label,
-                    shape: candidate.shape,
-                },
+            self.created.0.push((step, candidate.faces.clone()));
+            bodies.push(Body {
+                id,
+                number,
+                label,
+                shape: candidate.shape,
                 faces: candidate.faces,
             });
         }
         self.bodies = bodies;
     }
 
-    /// The current body with identity `id`, else the only body of its step that still has the
-    /// seed face of `id` and no face its step gave another body.
-    ///
-    /// A copy's face names hold its source's face names as parents, so faces an earlier step
-    /// adds to the source can make another face the copy's seed, while the old seed face stays.
+    /// The current body with identity `id`, see [`Origins::find`].
     #[must_use]
     pub(crate) fn body(&self, id: &BodyId) -> Option<&Body> {
-        if let Some(tracked) = self.bodies.iter().find(|tracked| tracked.body.id == *id) {
-            return Some(&tracked.body);
-        }
-        let seed = id.seed.as_ref()?;
-        let holds_seed =
-            |step: &Uuid, faces: &[TopoName]| *step == id.step && faces.binary_search(seed).is_ok();
-        let [(_, origin)] = self
-            .created
-            .iter()
-            .filter(|(step, faces)| holds_seed(step, faces))
-            .collect::<Vec<_>>()[..]
-        else {
-            return None;
-        };
-        let [tracked] = self
-            .bodies
-            .iter()
-            .filter(|tracked| {
-                holds_seed(&tracked.body.id.step, &tracked.faces)
-                    && tracked
-                        .faces
-                        .iter()
-                        .filter(|face| face.step == id.step)
-                        .all(|face| origin.binary_search(face).is_ok())
-            })
-            .collect::<Vec<_>>()[..]
-        else {
-            return None;
-        };
-        Some(&tracked.body)
+        self.created.find(&self.bodies, id)
     }
 
     /// The current bodies, oldest first.
     #[must_use]
     pub(crate) fn bodies(&self) -> Vec<Body> {
-        self.bodies.iter().map(|t| t.body.clone()).collect()
+        self.bodies.clone()
+    }
+
+    pub(crate) fn origins(&self) -> Origins {
+        self.created.clone()
     }
 }

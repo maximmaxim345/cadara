@@ -95,8 +95,10 @@ impl Writer {
                     number: body.number,
                     label: body.label.clone(),
                     shape: self.shape(&body.shape),
+                    faces: body.faces.clone(),
                 })
                 .collect(),
+            origins: model.origins.clone(),
             preview: model.preview.as_ref().map(|preview| Preview {
                 added: preview.added.iter().map(|s| self.shape(s)).collect(),
                 removed: preview.removed.iter().map(|s| self.shape(s)).collect(),
@@ -241,6 +243,7 @@ impl Reader {
                     number: body.number,
                     label: body.label,
                     shape: shape(body.shape)?,
+                    faces: body.faces,
                 })
             })
             .collect::<Option<_>>()?;
@@ -272,6 +275,7 @@ impl Reader {
             datum_frames: model.datum_frames,
             images: model.images,
             bodies,
+            origins: model.origins,
             preview,
             derived: Derived::default(),
         })
@@ -299,6 +303,7 @@ struct Model {
     datum_frames: Vec<(Uuid, ResolvedFrame)>,
     images: Vec<(Uuid, PlacedImage)>,
     bodies: Vec<WrittenBody>,
+    origins: crate::body::Origins,
     preview: Option<Preview>,
 }
 
@@ -317,6 +322,7 @@ struct WrittenBody {
     number: u32,
     label: Option<String>,
     shape: usize,
+    faces: Vec<TopoName>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]

@@ -31,6 +31,8 @@ pub struct BuiltModel {
     /// The connected solids of the own body with their identities, oldest
     /// first. Placed instances are in `occurrences` instead.
     pub bodies: Vec<crate::body::Body>,
+    /// Where `bodies` came from, which finds a body whose id a reorder changed.
+    pub origins: crate::body::Origins,
     /// What the draft step the session previews would change.
     pub preview: Option<ToolPreview>,
     /// What a viewer derived from this model, such as its mesh.
@@ -184,6 +186,12 @@ pub enum HandleAnchor {
 }
 
 impl BuiltModel {
+    /// The body with identity `id`, also after a reorder changed its id, found like the body a Move picked.
+    #[must_use]
+    pub fn body(&self, id: &crate::body::BodyId) -> Option<&crate::body::Body> {
+        self.origins.find(&self.bodies, id)
+    }
+
     /// The body of the own model holding the face named `face`.
     #[must_use]
     pub fn body_of_face(&self, face: &TopoName) -> Option<&crate::body::Body> {
