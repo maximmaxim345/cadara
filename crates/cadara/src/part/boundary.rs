@@ -192,7 +192,12 @@ impl PartWorkspace {
             })
             .or_else(|| {
                 self.analysis
-                    .measure_panel(Self::units(cx), |_| "Part".into())
+                    .measure_panel(Self::units(cx), |part| match part {
+                        crate::analysis::MeasuredPart::Body(body) => {
+                            Self::part_title(cx, &modeling_module::body::PartId::Body(body.clone()))
+                        }
+                        crate::analysis::MeasuredPart::Instance(_) => "Part".into(),
+                    })
                     .map(|panel| workspace::Dialog::unmeasured(panel.map(Message::Analysis)))
             });
         let overlays: [Option<iced::Element<'a, Message>>; 12] = [

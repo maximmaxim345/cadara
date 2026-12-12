@@ -219,6 +219,7 @@ impl AssemblyWorkspace {
         }
         let mut lines = Vec::new();
         let built = self.built(cx);
+        lines.extend(self.analysis.measure_dump());
         let state = cx.viewport.state.plugin_state::<ModelingViewportState>();
         let model = state.as_ref().and_then(|s| s.model.clone());
         let world = |snap: &Snap| {

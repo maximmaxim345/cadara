@@ -1,7 +1,7 @@
 //! Measurements of picked faces, edges and points.
 
 use modeling_module::snap::FaceNormal;
-use nalgebra::Vector3;
+use nalgebra::{Isometry3, Point3, Vector3};
 use occara::geom::Point;
 use occara::shape::{Edge, Face, Shape, Vertex};
 
@@ -11,11 +11,11 @@ pub enum Target {
     Face(Face),
     Edge(Edge),
     Point([f64; 3]),
-    /// A whole placed part.
+    /// A whole body or placed part.
     Part(Shape),
 }
 
-/// A measured quantity, in millimetres, square millimetres or degrees.
+/// A measured quantity, in millimetres, square or cubic millimetres or degrees.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Quantity {
     Distance(f64),
@@ -25,6 +25,58 @@ pub enum Quantity {
     Radius(f64),
     Diameter(f64),
     Position([f64; 3]),
+    Volume(f64),
+    SurfaceArea(f64),
+    CenterOfMass([f64; 3]),
+}
+
+/// What a body measured alone lists, for a uniform density.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct BodyProperties {
+    pub area: f64,
+    /// The volume and its centroid, `None` for a body that is not a closed solid.
+    pub solid: Option<(f64, [f64; 3])>,
+}
+
+impl BodyProperties {
+    /// Integrates over the faces of `shape`, which takes longer than a frame on a large body.
+    /// `None` when the kernel can't.
+    #[must_use]
+    pub fn of(shape: &Shape) -> Option<Self> {
+        let solid = shape
+            .is_closed_solid()
+            .then(|| shape.centroid_and_volume())
+            .flatten()
+            .filter(|(_, volume)| *volume > 0.0)
+            .map(|(centroid, volume)| (volume, centroid));
+        Some(Self {
+            area: shape.area()?,
+            solid,
+        })
+    }
+
+    /// The properties of the body moved by `placement`.
+    #[must_use]
+    pub fn placed(self, placement: &Isometry3<f64>) -> Self {
+        Self {
+            solid: self
+                .solid
+                .map(|(volume, center)| (volume, (placement * Point3::from(center)).into())),
+            ..self
+        }
+    }
+
+    #[must_use]
+    pub fn quantities(&self) -> Vec<Quantity> {
+        match self.solid {
+            Some((volume, center)) => vec![
+                Quantity::Volume(volume),
+                Quantity::SurfaceArea(self.area),
+                Quantity::CenterOfMass(center),
+            ],
+            None => vec![Quantity::SurfaceArea(self.area)],
+        }
+    }
 }
 
 /// The quantities of one or two targets and the line of their minimum distance.

@@ -114,8 +114,8 @@ fn clear_hover(state: &mut ModelingViewportState) {
 }
 
 /// Everything under `at` the pick mode takes: edges near it, the face in
-/// front and in plain selection its body, regions and curves of shown
-/// sketches, then planes, each nearest first.
+/// front and in plain selection and Measure its body, regions and curves of
+/// shown sketches, then planes, each nearest first.
 #[must_use]
 pub fn candidates(
     state: &ModelingViewportState,
@@ -129,7 +129,7 @@ pub fn candidates(
     let ray = screen_ray(camera, at, bounds);
     let mode = state.pick_mode;
     let mut out = Vec::new();
-    if matches!(mode, PickMode::Normal | PickMode::Edges) {
+    if matches!(mode, PickMode::Normal | PickMode::Edges | PickMode::Measure) {
         out.extend(
             near_edges(mesh, camera, at, bounds, clip, state.edge_pick_radius())
                 .into_iter()
@@ -139,7 +139,7 @@ pub fn candidates(
     // Only the face in front, which the cursor shows.
     let face = face_hit(mesh, &ray, clip);
     out.extend(match mode {
-        PickMode::Normal => face
+        PickMode::Normal | PickMode::Measure => face
             .into_iter()
             .flat_map(|face| {
                 let body =

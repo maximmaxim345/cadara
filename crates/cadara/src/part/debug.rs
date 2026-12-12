@@ -477,6 +477,7 @@ impl PartWorkspace {
             "meshdump" => Self::debug_meshdump(cx, &mut lines),
             "dump" => {
                 self.dump_state(cx, &mut lines);
+                lines.extend(self.analysis.measure_dump());
                 Self::dump_draft(cx, &mut lines);
                 lines.push(format!("debug dump patterns: {}", self.pattern_dump(cx)));
                 lines.push(format!("debug dump polygons: {}", self.polygon_dump(cx)));

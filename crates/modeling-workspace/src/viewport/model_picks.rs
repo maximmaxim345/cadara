@@ -715,6 +715,16 @@ pub(super) fn apply_candidate(
             state.plane_picked = Some(plane);
             return;
         }
+        PickCandidate::Body(face) if state.pick_mode == PickMode::Measure => {
+            let body = state
+                .model
+                .as_ref()
+                .and_then(|model| Some(model.0.body_of_face(&face.name)?.id.clone()));
+            if let Some(body) = body {
+                state.toggle_measured_body(body);
+            }
+            return;
+        }
         PickCandidate::Body(face) => {
             apply_model_hit(state, None, bounds);
             state.body_picked = Some(face.name);
@@ -756,14 +766,8 @@ fn apply_model_hit(
     hit: Option<ModelHit>,
     bounds: iced::Rectangle,
 ) {
-    // A pick after a complete pair starts a new measurement, like Fusion.
-    if state.pick_mode == PickMode::Measure
-        && hit.is_some()
-        && state.selected.len() + state.picked_snaps.len() + state.selected_parts.len() >= 2
-    {
-        state.selected.clear();
-        state.picked_snaps.clear();
-        state.selected_parts.clear();
+    if hit.is_some() {
+        state.start_measurement_after_pair();
     }
     match hit {
         Some(ModelHit::Pick(hit)) if state.part_click_target(&hit.name).is_some() => {
@@ -846,9 +850,7 @@ fn apply_model_hit(
                 state.picked_regions.clear();
                 state.picked_curves.clear();
             } else if state.pick_mode == PickMode::Measure {
-                state.selected.clear();
-                state.picked_snaps.clear();
-                state.selected_parts.clear();
+                state.clear_measure_picks();
             }
         }
     }

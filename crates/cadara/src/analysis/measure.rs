@@ -1,17 +1,22 @@
-//! The Measure tool: pick one or two faces, edges or snap points and read
-//! their sizes, distance and angle.
+//! The Measure tool: pick one or two faces, edges, snap points or bodies and
+//! read their sizes, distance and angle.
 
 use crate::analysis::{Analysis, AnalysisMessage};
 
+use modeling_module::body::BodyId;
 use modeling_module::expression::{AngleUnit, Units};
 use modeling_module::number::Unit;
 use modeling_module::persistent_data::BuiltModel;
-use modeling_module::topo::name::SubshapeKind;
-use modeling_workspace::measure::{Measurement, Quantity, Target};
+use modeling_module::topo::name::{SubshapeKind, TopoName};
+use modeling_workspace::measure::{BodyProperties, Measurement, Quantity, Target};
 use modeling_workspace::viewport::state::{
     ModelingViewportState, PickMode, SelectedPick, SharedModel, SnapPick,
 };
+use nalgebra::Isometry3;
 use occara::shape::Shape;
+use std::collections::BTreeSet;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, OnceLock};
 
 /// One pick of the Measure tool, in the order they were made.
 #[derive(Debug, Clone, PartialEq)]
@@ -21,6 +26,75 @@ enum Pick {
     Point(Box<SnapPick>),
     /// An instance selected as a whole part.
     Part(uuid::Uuid),
+    /// A body of the part picked as a whole.
+    Body(Box<BodyId>),
+}
+
+/// What the Measure panel names a picked part by.
+pub enum MeasuredPart<'a> {
+    Instance(uuid::Uuid),
+    Body(&'a BodyId),
+}
+
+/// Body properties computing away from the drawing thread.
+static COMPUTING: AtomicUsize = AtomicUsize::new(0);
+
+/// Whether the properties of a measured body still compute.
+#[cfg(debug_driver)]
+pub fn computing() -> bool {
+    COMPUTING.load(Ordering::SeqCst) > 0
+}
+
+/// The properties of the body measured alone.
+#[derive(Debug, Clone)]
+struct BodyJob {
+    /// The body in its own frame, whose properties a pick of the same shape reuses.
+    source: Shape,
+    placement: Isometry3<f64>,
+    properties: Arc<OnceLock<Option<BodyProperties>>>,
+}
+
+impl BodyJob {
+    /// The job for `source` placed by `placement`, reusing the properties of `last` when it measured the same shape.
+    fn new(source: Shape, placement: Isometry3<f64>, last: Option<&Self>) -> Self {
+        let properties = match last {
+            Some(last) if last.source.is_same(&source) => Arc::clone(&last.properties),
+            _ => compute(source.clone()),
+        };
+        Self {
+            source,
+            placement,
+            properties,
+        }
+    }
+
+    /// The properties where the body is placed, `None` while they compute or when the kernel failed.
+    fn placed(&self) -> Option<BodyProperties> {
+        Some(self.properties.get().copied()??.placed(&self.placement))
+    }
+}
+
+/// Starts computing the properties of `source`, natively on a build thread, which wakes the app when done.
+fn compute(source: Shape) -> Arc<OnceLock<Option<BodyProperties>>> {
+    struct Running;
+    impl Drop for Running {
+        fn drop(&mut self) {
+            COMPUTING.fetch_sub(1, Ordering::SeqCst);
+        }
+    }
+    let properties = Arc::new(OnceLock::new());
+    let slot = Arc::clone(&properties);
+    COMPUTING.fetch_add(1, Ordering::SeqCst);
+    let running = Running;
+    let work = move || {
+        let _running = running;
+        let _ = slot.set(BodyProperties::of(&source));
+    };
+    #[cfg(not(target_arch = "wasm32"))]
+    crate::builds::spawner().spawn(Box::new(work));
+    #[cfg(target_arch = "wasm32")]
+    work();
+    properties
 }
 
 /// The open Measure panel.
@@ -30,6 +104,17 @@ pub struct MeasureTool {
     measurement: Measurement,
     /// The model `measurement` was taken on, so edits and undo measure again.
     measured: Option<SharedModel>,
+    body: Option<BodyJob>,
+}
+
+impl MeasureTool {
+    /// The measured quantities, those of a body measured alone once they are computed.
+    fn quantities(&self) -> Vec<Quantity> {
+        let mut quantities = self.measurement.quantities.clone();
+        let properties = self.body.as_ref().and_then(BodyJob::placed);
+        quantities.extend(properties.map_or_default(|p| p.quantities()));
+        quantities
+    }
 }
 
 impl Analysis {
@@ -61,9 +146,7 @@ impl Analysis {
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                 s.pick_mode = PickMode::Normal;
-                s.selected.clear();
-                s.picked_snaps.clear();
-                s.selected_parts.clear();
+                s.clear_measure_picks();
             });
         true
     }
@@ -78,11 +161,7 @@ impl Analysis {
         } else {
             viewport
                 .state
-                .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                    s.selected.clear();
-                    s.picked_snaps.clear();
-                    s.selected_parts.clear();
-                });
+                .with_plugin_state_mut(ModelingViewportState::clear_measure_picks);
         }
         true
     }
@@ -113,6 +192,13 @@ impl Analysis {
                     .map(|snap| Pick::Point(Box::new(snap))),
             )
             .chain(state.selected_parts.iter().copied().map(Pick::Part))
+            .chain(
+                state
+                    .picked_bodies
+                    .iter()
+                    .cloned()
+                    .map(|body| Pick::Body(Box::new(body))),
+            )
             .collect();
         let mut picks: Vec<Pick> = tool
             .picks
@@ -150,6 +236,7 @@ impl Analysis {
                             }
                             Pick::Point(point) => s.picked_snaps.retain(|p| p != point.as_ref()),
                             Pick::Part(part) => s.selected_parts.retain(|p| p != part),
+                            Pick::Body(body) => s.picked_bodies.retain(|b| b != body.as_ref()),
                         }
                     }
                 });
@@ -158,11 +245,67 @@ impl Analysis {
             return;
         }
         let measurement = modeling_workspace::measure::measure(&targets);
+        let faces = model
+            .as_ref()
+            .map_or_default(|model| picked_body_faces(&model.0, &picks));
+        viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.picked_body_faces = faces);
+        let body = match (picks.as_slice(), &model) {
+            ([pick], Some(model)) => body_source(&model.0, pick)
+                .map(|(source, placement)| BodyJob::new(source, placement, tool.body.as_ref())),
+            _ => None,
+        };
         self.measure = Some(MeasureTool {
             picks,
             measurement,
             measured: model,
+            body,
         });
+    }
+}
+
+/// The names of the faces of the bodies among `picks`.
+fn picked_body_faces(built: &BuiltModel, picks: &[Pick]) -> BTreeSet<TopoName> {
+    picks
+        .iter()
+        .filter_map(|pick| match pick {
+            Pick::Body(body) => built.body(body),
+            _ => None,
+        })
+        .flat_map(|body| body.shape.faces())
+        .filter_map(|face| built.names.name_of(&Shape::from_face(&face)).cloned())
+        .collect()
+}
+
+/// The shape of a body or part `pick` in its own frame and where `built` places it.
+fn body_source(built: &BuiltModel, pick: &Pick) -> Option<(Shape, Isometry3<f64>)> {
+    match pick {
+        Pick::Body(body) => Some((built.body(body)?.shape.clone(), Isometry3::identity())),
+        Pick::Part(part) => {
+            let occurrence = built
+                .occurrences
+                .iter()
+                .find(|o| o.id == *part && o.shown)?;
+            Some((occurrence.source.shape.clone(), occurrence.placement))
+        }
+        Pick::Entity(_) | Pick::Point(_) => None,
+    }
+}
+
+impl Analysis {
+    /// The open Measure panel's picks and the quantities it lists, for `dump`.
+    #[cfg(debug_driver)]
+    pub fn measure_dump(&self) -> Option<String> {
+        let tool = self.measure.as_ref()?;
+        Some(format!(
+            "debug dump measure: picks={} quantities={:?} computing={}",
+            tool.picks.len(),
+            tool.quantities(),
+            tool.body
+                .as_ref()
+                .is_some_and(|job| job.properties.get().is_none()),
+        ))
     }
 }
 
@@ -176,9 +319,10 @@ fn target(built: &BuiltModel, pick: &Pick) -> Option<Target> {
         Pick::Part(part) => built
             .occurrences
             .iter()
-            .find(|o| o.id == *part)?
+            .find(|o| o.id == *part && o.shown)?
             .placed()
             .map(|(shape, _)| Target::Part(shape)),
+        Pick::Body(body) => Some(Target::Part(built.body(body)?.shape.clone())),
         Pick::Entity(entity) if entity.kind == SubshapeKind::Face => built
             .shape
             .faces()
@@ -197,12 +341,12 @@ impl Analysis {
     pub fn measure_panel(
         &self,
         units: Units,
-        part_name: impl Fn(uuid::Uuid) -> String,
+        part_name: impl Fn(MeasuredPart<'_>) -> String,
     ) -> Option<icara::Dialog<'_, AnalysisMessage>> {
         use iced::widget::{column, row, text};
         let tool = self.measure.as_ref()?;
         let mut body = column![text(match tool.picks.len() {
-            0 => "Pick a face, edge or point.",
+            0 => "Pick a face, edge, point or part.",
             1 => "Pick a second one to measure between them.",
             _ => "Pick another to start a new measurement.",
         })
@@ -217,15 +361,20 @@ impl Analysis {
                     Pick::Entity(e) if e.kind == SubshapeKind::Face => "Face".into(),
                     Pick::Entity(_) => "Edge".into(),
                     Pick::Point(_) => "Point".into(),
-                    Pick::Part(part) => part_name(*part),
+                    Pick::Part(part) => part_name(MeasuredPart::Instance(*part)),
+                    Pick::Body(body) => part_name(MeasuredPart::Body(body)),
                 })
                 .collect();
             body = body.push(result_row("Selection", names.join(", ")));
         }
         let length = |v: f64| crate::ui::numbers::value_text(units, Unit::Millimeter, v);
         let suffix = units.length.suffix();
-        for quantity in &tool.measurement.quantities {
-            let (label, value) = match *quantity {
+        let position =
+            |[x, y, z]: [f64; 3]| format!("{}, {}, {} {suffix}", length(x), length(y), length(z));
+        let per_unit = units.length.millimeters();
+        let area = |v: f64| format!("{} {suffix}\u{b2}", significant(v / per_unit.powi(2)));
+        for quantity in tool.quantities() {
+            let (label, value) = match quantity {
                 Quantity::Distance(v) => ("Distance", format!("{} {suffix}", length(v))),
                 Quantity::Angle(v) => {
                     let space = if units.angle == AngleUnit::Degree {
@@ -237,19 +386,36 @@ impl Analysis {
                     ("Angle", format!("{value}{space}{}", units.angle.suffix()))
                 }
                 Quantity::Length(v) => ("Length", format!("{} {suffix}", length(v))),
-                Quantity::Area(v) => {
-                    let area = v / units.length.millimeters().powi(2);
-                    let area = crate::ui::numbers::shown_text(units, Unit::Millimeter, area);
-                    ("Area", format!("{area} {suffix}\u{b2}"))
-                }
+                Quantity::Area(v) => ("Area", area(v)),
                 Quantity::Radius(v) => ("Radius", format!("{} {suffix}", length(v))),
                 Quantity::Diameter(v) => ("Diameter", format!("{} {suffix}", length(v))),
-                Quantity::Position([x, y, z]) => (
-                    "Position",
-                    format!("{}, {}, {} {suffix}", length(x), length(y), length(z)),
+                Quantity::Position(at) => ("Position", position(at)),
+                Quantity::Volume(v) => (
+                    "Volume",
+                    format!("{} {suffix}\u{b3}", significant(v / per_unit.powi(3))),
                 ),
+                Quantity::SurfaceArea(v) => ("Surface area", area(v)),
+                Quantity::CenterOfMass(at) => ("Center of mass", position(at)),
             };
             body = body.push(result_row(label, value));
+        }
+        let notice = tool
+            .body
+            .as_ref()
+            .and_then(|job| match job.properties.get() {
+                None => Some("Computing the volume."),
+                Some(None) => Some("This body can't be measured."),
+                Some(Some(p)) if p.solid.is_none() => {
+                    Some("Not a closed solid, so it has no volume.")
+                }
+                Some(Some(_)) => None,
+            });
+        if let Some(notice) = notice {
+            body = body.push(
+                text(notice)
+                    .size(icara::theme::TEXT_SMALL)
+                    .color(icara::theme::DISABLED_INK),
+            );
         }
         Some(
             icara::Dialog::new("Measure", body).footer(row![icara::pill_button(
@@ -259,13 +425,21 @@ impl Analysis {
         )
     }
 
-    /// The line of the measured minimum distance, with its value at the middle, unless the picks touch.
+    /// The minimum distance line with its value, or the center of mass of a body measured alone.
     pub fn measure_overlay<'a>(
         &'a self,
         viewport: &viewport::Viewport,
         units: Units,
     ) -> Option<iced::Element<'a, AnalysisMessage>> {
         let tool = self.measure.as_ref()?;
+        let center = tool
+            .body
+            .as_ref()
+            .and_then(BodyJob::placed)
+            .and_then(|p| p.solid);
+        if let Some((_, center)) = center {
+            return center_mark(viewport, center);
+        }
         let (from, to) = tool.measurement.line?;
         let distance = tool.measurement.quantities.iter().find_map(|q| match q {
             Quantity::Distance(d) => Some(*d),
@@ -294,12 +468,57 @@ impl Analysis {
     }
 }
 
+/// A dot at the center of mass, named beside it.
+fn center_mark<'a>(
+    viewport: &viewport::Viewport,
+    center: [f64; 3],
+) -> Option<iced::Element<'a, AnalysisMessage>> {
+    use iced::widget::{container, stack};
+    const RADIUS: f32 = 5.0;
+    let state = viewport.state.plugin_state::<ModelingViewportState>()?;
+    let at = state.camera.world_to_screen(center, viewport.bounds())?;
+    let dot = container(iced::widget::Space::new())
+        .width(2.0 * RADIUS)
+        .height(2.0 * RADIUS)
+        .style(|_theme| container::Style {
+            background: Some(icara::theme::INK.into()),
+            border: iced::Border {
+                color: icara::theme::PANEL,
+                width: 1.5,
+                radius: RADIUS.into(),
+            },
+            ..container::Style::default()
+        });
+    let place = |element: iced::Element<'a, AnalysisMessage>, offset: f32| {
+        container(element).padding(iced::Padding {
+            top: (at.y + offset).max(0.0),
+            left: (at.x + offset).max(0.0),
+            right: 0.0,
+            bottom: 0.0,
+        })
+    };
+    Some(
+        stack![
+            place(dot.into(), -RADIUS),
+            place(icara::tip("Center of mass").into(), 8.0),
+        ]
+        .width(iced::Length::Fill)
+        .height(iced::Length::Fill)
+        .into(),
+    )
+}
+
+/// A volume or area with six significant digits, so a small one in large units never reads 0.
+fn significant(value: f64) -> String {
+    crate::ui::numbers::format_significant(value, 6)
+}
+
 fn result_row(label: &str, value: String) -> iced::Element<'_, AnalysisMessage> {
     use iced::widget::{row, text};
     row![
         text(label)
             .size(icara::theme::TEXT_BODY)
-            .width(iced::Length::Fixed(90.0)),
+            .width(iced::Length::Fixed(120.0)),
         text(value).size(icara::theme::TEXT_BODY),
     ]
     .into()

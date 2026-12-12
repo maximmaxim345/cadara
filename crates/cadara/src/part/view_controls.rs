@@ -239,7 +239,7 @@ impl PartWorkspace {
                     .viewport
                     .state
                     .plugin_state::<ModelingViewportState>()
-                    .map(|s| s.selected.clone());
+                    .map(|s| (s.selected.clone(), self.body_selected.take()));
                 self.release_fields(cx);
             }
         }
@@ -254,10 +254,13 @@ impl PartWorkspace {
         if closes_measure {
             self.release_fields(cx);
         }
-        if let Some(selected) = seeds.filter(|_| self.analysis.measuring()) {
+        if let Some((selected, body)) = seeds.filter(|_| self.analysis.measuring()) {
             cx.viewport
                 .state
-                .with_plugin_state_mut(|s: &mut ModelingViewportState| s.selected = selected);
+                .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                    s.selected = selected;
+                    s.picked_bodies = body.into_iter().collect();
+                });
         }
     }
 

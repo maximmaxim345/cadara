@@ -7,7 +7,7 @@ use crate::part::design_panel::{MenuTarget, RenameTarget, StepMessage, RENAME_FI
 use crate::part::selection::PickField;
 
 use icara::menu_item;
-use modeling_module::body::PartId;
+use modeling_module::body::{BodyId, PartId};
 use modeling_module::operation::{pattern::PatternSource, ModelingOperation};
 use modeling_module::persistent_user_data::UserChange;
 use modeling_module::session_data::SessionChange;
@@ -67,6 +67,27 @@ impl PartWorkspace {
 
     pub(crate) fn part_hidden(cx: &ViewCx<'_>, part: &PartId) -> bool {
         !Self::hidden_as(cx, part).is_empty()
+    }
+
+    /// Drops the bodies Measure picked that are hidden since.
+    pub(crate) fn drop_hidden_measured(cx: &ViewCx<'_>) {
+        let Some(state) = cx.viewport.state.plugin_state::<ModelingViewportState>() else {
+            return;
+        };
+        let hidden: Vec<BodyId> = state
+            .picked_bodies
+            .iter()
+            .filter(|body| Self::part_hidden(cx, &PartId::Body((*body).clone())))
+            .cloned()
+            .collect();
+        if hidden.is_empty() {
+            return;
+        }
+        cx.viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                s.picked_bodies.retain(|body| !hidden.contains(body));
+            });
     }
 
     /// Hides or shows the `parts` as each says, saving the choice for this
@@ -256,11 +277,14 @@ impl PartWorkspace {
         .into()
     }
 
-    /// The bodies of the faces and edges selected in the view.
+    /// The bodies of the faces and edges selected in the view, in Measure the bodies it picked.
     fn picked_bodies(cx: &ViewCx<'_>) -> Vec<modeling_module::body::BodyId> {
         let Some(state) = cx.viewport.state.plugin_state::<ModelingViewportState>() else {
             return Vec::new();
         };
+        if state.pick_mode == PickMode::Measure {
+            return state.picked_bodies.clone();
+        }
         let Some(model) = state
             .model
             .as_ref()
@@ -369,6 +393,15 @@ impl PartWorkspace {
                 if self.active_field == Some(PickField::Bodies) =>
             {
                 self.pick_body_row(cx, &body);
+            }
+            PanelMessage::SelectPart(modeling_module::body::PartId::Body(body))
+                if self.analysis.measuring() =>
+            {
+                cx.viewport
+                    .state
+                    .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                        s.toggle_measured_body(body);
+                    });
             }
             PanelMessage::SelectPart(modeling_module::body::PartId::Body(body)) => {
                 self.clear_parameter_selection();

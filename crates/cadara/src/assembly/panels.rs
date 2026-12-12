@@ -516,6 +516,20 @@ impl AssemblyWorkspace {
         ))
     }
 
+    /// A press on the row of instance `id`: picks it into Measure while that is open, else selects it.
+    fn select_row(&mut self, cx: &ViewCx<'_>, id: Uuid) {
+        if self.analysis.measuring() {
+            cx.viewport
+                .state
+                .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                    s.toggle_measured_part(id);
+                });
+        } else {
+            self.selected_joint = None;
+            Self::select_instance(cx, Some(id));
+        }
+    }
+
     /// Row actions of the Parts and Joints panels.
     pub(crate) fn update_rows(
         &mut self,
@@ -528,10 +542,7 @@ impl AssemblyWorkspace {
         }
         let editable = Self::draft(&cx.read()).is_none();
         match message {
-            RowMessage::Select(id) => {
-                self.selected_joint = None;
-                Self::select_instance(&cx.read(), Some(id));
-            }
+            RowMessage::Select(id) => self.select_row(&cx.read(), id),
             RowMessage::Open(id) => {
                 if let Some(source) = Self::assembly(&cx.read()).instance(id).map(|i| i.source) {
                     if let Some(document) = cx.view.owner_of(source) {

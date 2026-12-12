@@ -206,6 +206,7 @@ impl PartWorkspace {
         self.restore_document(cx);
         self.sync_dialog_frame(cx);
         self.request_typed_fit(&cx.read());
+        Self::drop_hidden_measured(&cx.read());
         self.analysis.sync_measure(cx.viewport);
         self.sync_single_pick(&cx.read());
         self.sync_pattern_highlight(&cx.read());
