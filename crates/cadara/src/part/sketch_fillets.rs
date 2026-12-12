@@ -772,7 +772,16 @@ impl PartWorkspace {
             self.close_fillet_dialog(cx);
             return;
         }
-        if !self.fillet_picking || Self::fillet_draft(&cx.read()).is_none() {
+        if Self::fillet_draft(&cx.read()).is_none() {
+            return;
+        }
+        if !self.fillet_picking {
+            cx.viewport
+                .state
+                .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                    s.sketch_selection.clear();
+                    s.sketch_boxed = false;
+                });
             return;
         }
         let picks = cx
