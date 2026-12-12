@@ -25,6 +25,9 @@ pub mod topo;
 pub mod transfer;
 mod walk;
 
+/// How far the view's triangles may stray from the model, in millimeters.
+pub const VIEW_DEFLECTION: f64 = 0.01;
+
 #[derive(Debug, Clone, Default)]
 pub struct ModelingModule {}
 

@@ -652,7 +652,7 @@ nodes (`sketch_overlay.rs`) and reference images.
 - **Rendering.** `rendering.rs` and `rendering/*.rs`: wgpu pipelines for
   faces, edges, sketch overlays, the view cube, manipulators, section caps
   and reference images. Meshes come from `occara::Shape::mesh_mapped` at a
-  fixed deflection of 0.01 (`rich_mesh.rs`, `DEFLECTION`). On wasm
+  fixed deflection of 0.01 (`modeling_module::VIEW_DEFLECTION`). On wasm
   `RenderPipeline` is `unsafe impl Send + Sync` with
   `TODO(wasm32): investigate why this is even required`
   (`rendering.rs`).
@@ -998,7 +998,7 @@ Ranked by how likely they bite a user and what they cost a maintainer.
    every triangle, autosave rewrites the whole log, and on the web each
    build request serializes every changed data whole. How each scales on
    large real projects is unverified, but undo cost grows with history and
-   the rest with size. The fixed mesh deflection of 0.01 (`rich_mesh.rs`) adds to it on
+   the rest with size. The fixed mesh deflection of 0.01 (`modeling_module::VIEW_DEFLECTION`) adds to it on
    large parts.
 2. **The Part workspace is the largest and least tested part of the
    system.** (maintainer, regressions reach users) No test reaches
