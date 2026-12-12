@@ -746,3 +746,20 @@ fn a_click_inside_another_patterns_copy_drops_the_picked_region_around_it() {
     assert!(toggle_at(&mut pattern, &sketch, Point2D::new(10.0, 5.0)));
     assert!(pattern.sources.is_empty(), "{:?}", pattern.sources);
 }
+
+#[test]
+fn a_count_past_the_instance_cap_holds_at_the_most_the_other_direction_leaves() {
+    let mut kind = linear(3).kind;
+    if let PatternKind::Linear { second, .. } = &mut kind {
+        *second = Some(PatternRow {
+            direction: Y_AXIS,
+            count: 4,
+            spacing: 10.0,
+        });
+    }
+    assert_eq!(
+        kind.capped(PatternValue::Count, 900.0),
+        f64::from(MAX_INSTANCES / 4)
+    );
+    assert_eq!(kind.capped(PatternValue::Spacing, 900.0), 900.0);
+}

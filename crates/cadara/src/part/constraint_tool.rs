@@ -8,9 +8,11 @@ use workspace::Read;
 use iced::time::{Duration, Instant};
 use modeling_module::operation::sketch::{Point2D, Sketch, SketchChange, SketchConstraint};
 use modeling_module::operation::sketch_collapse::Collapse;
+use modeling_module::operation::sketch_scale::{first_dimension_scale, part_fixes_size, scaled};
 use modeling_module::operation::sketch_solve::{
     classify_addition, classify_typed, implying_automatic, taking_freedom, Addition,
 };
+use modeling_module::operation::Operation;
 use modeling_module::session_data::{ConstraintKind, SessionChange, SketchTool};
 use modeling_workspace::viewport::constrain::{self, Fit};
 use modeling_workspace::viewport::dimension_layout;
@@ -285,16 +287,17 @@ impl PartWorkspace {
         kind: ConstraintKind,
         constraints: Vec<SketchConstraint>,
     ) {
-        self.add_constraints_placed(cx, kind, constraints, None);
+        self.add_constraints_placed(cx, kind, constraints, None, false);
     }
 
-    /// Adds constraints, placing a single added dimension at `placed` and returning its id.
+    /// Adds constraints, placing a single added dimension at `placed` and returning its id, a `typed` first length scaling the sketch.
     pub(crate) fn add_constraints_placed(
         &mut self,
         cx: &mut Cx<'_>,
         kind: ConstraintKind,
         constraints: Vec<SketchConstraint>,
         placed: Option<Point2D>,
+        typed: bool,
     ) -> Option<Uuid> {
         let (step_id, sketch) =
             Self::active_sketch(&cx.read()).filter(|(id, _)| Self::drafting(&cx.read(), *id))?;
@@ -338,13 +341,21 @@ impl PartWorkspace {
         } else {
             classify_addition
         };
-        match settled.unwrap_or_else(|| classify(&sketch, &changes)) {
+        let typed = typed
+            && Self::draft(&cx.read())
+                .is_some_and(|draft| !part_fixes_size(draft, &Self::steps(&cx.read())));
+        let scale = typed_scale(&sketch, &changes, typed);
+        let solved = scale.as_ref().map_or(&sketch, |(_, _, scaled)| scaled);
+        match settled.unwrap_or_else(|| classify(solved, &changes)) {
             Addition::Constrains => {
                 let label = match (&changes[..], placed) {
                     ([SketchChange::AddConstraint { id, constraint }], Some(at)) => {
-                        Ruler::of(&sketch, constraint).map(|ruler| SketchChange::PlaceDimension {
-                            id: *id,
-                            at: ruler.click_placement(at),
+                        Ruler::of(&sketch, constraint).map(|ruler| {
+                            let at = ruler.click_placement(at);
+                            SketchChange::PlaceDimension {
+                                id: *id,
+                                at: scale.as_ref().map_or(at, |(f, ..)| scaled(at, *f)),
+                            }
                         })
                     }
                     _ => None,
@@ -353,11 +364,16 @@ impl PartWorkspace {
                     [SketchChange::AddConstraint { id, .. }] => Some(*id),
                     _ => None,
                 };
-                if let Some(collapse) = Self::edit_sketch_keeping_shape(
-                    cx,
-                    step_id,
-                    model.stored_in(changes.into_iter().chain(label).chain(kept).collect()),
-                ) {
+                let changes = scale
+                    .into_iter()
+                    .flat_map(|(_, scaling, _)| scaling)
+                    .chain(changes)
+                    .chain(label)
+                    .chain(kept)
+                    .collect();
+                if let Some(collapse) =
+                    Self::edit_sketch_keeping_shape(cx, step_id, model.stored_in(changes))
+                {
                     self.notify(collapse_notice(&sketch, &collapse));
                     return None;
                 }
@@ -706,4 +722,21 @@ impl PartWorkspace {
         }
         (!tips.is_empty()).then(|| iced::widget::Stack::with_children(tips).into())
     }
+}
+
+/// How a typed first length, the only change in `changes`, scales `sketch`: the factor, the changes and the scaled sketch.
+fn typed_scale(
+    sketch: &Sketch,
+    changes: &[SketchChange],
+    typed: bool,
+) -> Option<(f64, Vec<SketchChange>, Sketch)> {
+    let ([SketchChange::AddConstraint { constraint, .. }], true) = (changes, typed) else {
+        return None;
+    };
+    let (factor, scaling) = first_dimension_scale(sketch, constraint)?;
+    let mut scaled = sketch.clone();
+    for change in &scaling {
+        scaled.apply_change(change.clone());
+    }
+    Some((factor, scaling, scaled))
 }

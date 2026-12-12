@@ -57,7 +57,7 @@ struct Reading {
 pub struct Shown {
     pub handle: ValueHandle,
     pub value: f64,
-    finger: Option<iced::Point>,
+    pub finger: Option<iced::Point>,
 }
 
 impl Shown {
@@ -135,6 +135,27 @@ impl PartWorkspace {
         shown: &Shown,
         width: f32,
     ) -> Option<glam::Vec2> {
+        Self::value_box_center_among(cx, state, shown, width, &Self::box_covers_in_view(cx))
+    }
+
+    /// The panels over the view a value box keeps clear of, in the view's pixels.
+    pub(crate) fn box_covers_in_view(cx: &ViewCx<'_>) -> Vec<(glam::Vec2, glam::Vec2)> {
+        let bounds = cx.viewport.bounds();
+        let origin = glam::Vec2::new(bounds.x, bounds.y);
+        crate::view_frame::box_covers(cx.viewport, &cx.layout, cx.shared.dialog_height)
+            .into_iter()
+            .map(|(min, max)| (min - origin, max - origin))
+            .collect()
+    }
+
+    /// Where the box's center sits in the view, clear of `covers` in the view's pixels where it can be.
+    pub(crate) fn value_box_center_among(
+        cx: &ViewCx<'_>,
+        state: &ModelingViewportState,
+        shown: &Shown,
+        width: f32,
+        covers: &[(glam::Vec2, glam::Vec2)],
+    ) -> Option<glam::Vec2> {
         let bounds = cx.viewport.bounds();
         let (tip, direction) =
             shown
@@ -149,14 +170,8 @@ impl PartWorkspace {
         let side = glam::Vec2::new(-direction.y, direction.x);
         let beside = side * (TIP_GAP_PX + side.abs().dot(half));
         let spots = [1.0, -1.0].map(|s| (tip + direction * ALONG_PX + beside * s).clamp(low, high));
-        let origin = glam::Vec2::new(bounds.x, bounds.y);
-        let covers: Vec<_> =
-            crate::view_frame::box_covers(cx.viewport, &cx.layout, cx.shared.dialog_height)
-                .into_iter()
-                .map(|(min, max)| (min - origin, max - origin))
-                .collect();
         Some(crate::view_frame::clear_spot(
-            spots, half, &covers, low, high,
+            spots, half, covers, low, high,
         ))
     }
 

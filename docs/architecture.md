@@ -1027,7 +1027,7 @@ Ranked by how likely they bite a user and what they cost a maintainer.
     own checkpoints and undo (`Draft` in
     `crates/modeling-module/src/session_data.rs`, `AssemblyDraft` in
     `crates/assembly-module/src/session.rs`). Three value boxes
-    (`part/value_box.rs`, `part/offset_box.rs`, `assembly/offset_box.rs`).
+    (`part/value_box.rs`, `part/pattern_boxes.rs`, `assembly/offset_box.rs`).
     Two background traits (`model_cache::Background`,
     `computegraph::Spawn`), both implemented by `builds::native::Threads`.
     Touch density held in five places kept in step by hand

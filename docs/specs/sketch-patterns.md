@@ -264,7 +264,8 @@ Toolbar: a `Pattern` group between Modify and Constrain with `Mirror`,
   A pick that changes a complete pattern frames the sketch like an opening
   dialog when the copies reach under a panel or out of the view, so a
   Circular pattern about a far Center shows its copies at once. The end
-  of an Offset handle drag frames the same way, never the drag itself.
+  of a handle drag (section 5, and the Offset's) frames the same way, never
+  the drag itself.
   Accept leaves one undo step. Cancel and Undo revert
   to the checkpoint, Esc stops the active field first and cancels next
   unless the dialog has changes.
@@ -291,13 +292,99 @@ In the sketch:
   (`Sketch::pattern_owning`).
 - The DOF line needs no change: copies add no freedom.
 
+## 5. Drag handles (`modeling-workspace`, `cadara`)
+
+While the pattern dialog is open on a linear or circular pattern that has
+its curves and its direction or center, the view shows drag handles on the
+pattern, like Fusion's pattern manipulators. A mirror has no values and no
+handles, and an offset has its own distance handle
+(`docs/specs/sketch-offset.md`). The handles sit on the sketch plane and draw on top, in the value
+handle colors of step drafts.
+
+```
+  source        copy 1        copy 2
+  [slot]──▶     [slot]        [slot]     ●─▷        linear: Spacing arrow
+           Spacing 10 mm                Count 3     on copy 1, Count knob
+                                                    half a spacing past
+                                                    the last copy
+```
+
+- Anchor: for a linear pattern the center of the box around the source
+  curves' points, for a circular one the source point farthest from the
+  center, so a source centered on the center still shows its turn. Every
+  handle is placed from where the pattern puts the anchor.
+- Linear, per direction: a `Spacing` arrow at the anchor's first copy,
+  pointing along the direction (backward while the spacing is negative), and
+  a `Count` knob with a short arrow half a spacing past the last copy, and
+  at least a few pixels past the Spacing arrow's head on screen, so the two
+  never overlap at count 2 or when zoomed out. The
+  second direction has its own `Spacing 2` arrow and `Count 2` knob, placed
+  from the source along that direction.
+- Circular: an `Angle` knob on the circle through the anchor about the
+  center, with a thin arc from the anchor to it. With Spread Total it sits at
+  the end of the angle, with Step on the first copy. A `Count` knob with a
+  short arrow along the turn sits half a step past the last copy. No handles
+  while every source point lies on the center.
+- Dragging follows the drag handle rules of step drafts: the arrow drags the
+  spacing along its direction and snaps to the round length steps by travel
+  and zoom, passing through zero to the other sign (a spacing is never 0).
+  The angle knob turns on its circle and snaps to 15, 5 or 1 degree by the
+  circle's size on screen, up to 360 degrees either way. Shift drags both
+  freely. A count knob adds one instance per spacing (per step of the
+  circle) the cursor travels past where it was grabbed, always in whole
+  numbers, Shift too. A drag past 2 or past the 500 instance cap (the other
+  direction's count included) holds the count at that end. One move adds at
+  most 10 instances, and once the sketch's shaded regions took longer than
+  0.1 s to build (many overlapping copies), the drag adds none while it
+  still removes them. A typed count has neither limit.
+- Every drag change previews like typing into the dialog: the copies move,
+  appear and go at once, and the value's field shows the dragged number. A
+  dragged value replaces an expression the field held. Esc during a drag,
+  or a lost or second finger, puts the pattern back as the drag found it.
+  Accept still leaves one
+  undo step, Cancel drops what the handles changed too.
+- Every handle has a value box beside its tip with the field's label, value
+  and unit ("Spacing 10 mm", "Count 3", "Angle 360°"). A click types into it
+  like into its dialog field (expressions and parameters work), Enter or a
+  press outside keeps what was typed, Esc puts back what it held before.
+  While its value takes typing (the dialog's first number, Count) the box
+  is outlined and a digit typed where no field takes it types into the box,
+  like the Offset's box (`part/pattern_boxes.rs` draws both). A box keeps
+  clear of the panels, of the handles' knobs and of the boxes placed before
+  it, taking the other side of its handle where that is clear. It hides
+  while its handle's tip lies outside the view or under a panel, or no spot
+  beside the tip is clear, so boxes never stack, cover a knob or take the
+  dialog's clicks.
+- A dragged handle keeps the shape it was grabbed in, so it follows the
+  cursor even where the step of a Total spread or the room past the Spacing
+  arrow changes with the count. It and its box show the value the dialog
+  holds, so a count held at the cap shows the count it keeps.
+- Handles take presses before sketch points and curves, so a drag starting
+  on one never drags geometry under it, and a press held in place on one
+  never starts a selection box. A press and release in place on a handle is
+  a plain click.
+
+Stored: nothing new. The handles and boxes are view state, what they change
+is the dialog's pattern as typing changes it.
+
+Fusion choices: the spacing arrow on the first copy and the angle knob at
+the end of the spread follow Fusion's pattern manipulators. The count knob
+is not taken from Fusion: it sits half a step past the last copy, where it
+clears the copies and, for a full circle, the angle knob on the source. With
+a full circle the angle knob sits on the source like Fusion's, and takes
+presses there before the source's own points.
+
+Left out: framing the scene when a typed value reaches under a panel, and
+handles on a selected pattern outside its dialog.
+
 ## Out of scope
 
 - Suppressing single instances, and dissolving a pattern into plain geometry.
 - Patterns of copies (nesting) and copies as sources. The derived ids would
   support it later by reconciling patterns in list order.
 - Points alone, projected edges and the axes as sources.
-- Pattern values as draggable on-canvas dimensions.
+- Pattern values as dimensions in the sketch (they drag through the
+  dialog's handles, section 5).
 - Hole centers following a count: holes store positions, not references.
 
 ## Acceptance criteria
@@ -325,6 +412,15 @@ In the sketch:
    draw curves over its edges.
 8. `msg editpat:<n>` on a circular pattern shows "Circular" without the Type
    segment, and `msg spattern:linear` leaves it circular.
+
+9. A linear pattern of a circle, count 3, spacing 10 mm along the X axis:
+   dragging the Spacing arrow 50 px right (at a zoom where 10 mm spans
+   100 px) shows spacing 15 mm and the copies follow. Dragging the Count
+   knob one spacing further shows count 4, Esc during that drag puts count
+   3 back. Accept, `msg undo` once: no pattern.
+10. A circular pattern of a circle about the origin: the Angle knob dragged
+   a quarter turn back from 360 reads 270°, the Count knob turned one step
+   on adds one copy. A click on the Count box, `5`, Enter: five instances.
 
 ## Decisions
 

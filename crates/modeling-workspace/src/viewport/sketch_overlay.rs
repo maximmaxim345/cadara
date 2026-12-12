@@ -78,6 +78,8 @@ pub struct ActiveSketchDraw {
     pub sketch: Sketch,
     /// Shaded triangles per enclosed region.
     pub region_meshes: Vec<RegionMesh>,
+    /// How long the regions took to build, which a count drag reads to stay responsive.
+    pub region_time: web_time::Duration,
     /// Which curves the constraints hold, for their colors.
     pub definition: SketchDefinition,
     /// Projected entities and their points.
@@ -222,9 +224,12 @@ impl ActiveSketchDraw {
             .flat_map(|(id, _)| std::iter::once(*id).chain(projected_point_ids(*id)))
             .collect();
         let sketch = resolved_sketch(model, step, stored);
+        let started = web_time::Instant::now();
+        let region_meshes = region_meshes(step_id, &sketch, &frame);
         Self {
             step_id,
-            region_meshes: region_meshes(step_id, &sketch, &frame),
+            region_meshes,
+            region_time: started.elapsed(),
             definition: definition.clone(),
             frame,
             sketch,
