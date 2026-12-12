@@ -321,7 +321,11 @@ wall bounds none of them, the start region absorbed a neighbor and is chosen
 alone. All of them are chosen, `merge_regions` unions them, and the cap keeps the stored key
 (section 6), so the body does not change. The stored reference stays as it
 is until the user re-picks. The step warns that the pick changed and the shape may be wrong,
-and Looks right on that warning stores the regions it covers now beside the
+unless it found one region with the stored outline: the same curves, cut at
+more points, with pieces whose key names another curve crossing where they
+start, or a full circle cut at one point standing for itself uncut, as where a
+line touches the region or is drawn from a crossing on it. Looks right on
+that warning stores the regions it covers now beside the
 reference (`RegionRef::accepted`, empty in older saves), which ends the
 warning until they change and renames nothing. A probe that moved geometry
 left in a neighboring region repairs onto that region, so the step builds
