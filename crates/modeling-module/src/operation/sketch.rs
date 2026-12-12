@@ -4,8 +4,8 @@ use crate::operation::sketch_polygon::{PolygonPart, SketchPolygon};
 use crate::profile::{build_profile, FragmentCurve, Profile, ProfileLoop};
 use crate::topo::name::{CurveFragmentKey, FragmentStart, RegionKey, SubshapeKind, TopoRef};
 use nalgebra::{Point3, Vector3};
-use occara::geom::{Direction, Point};
-use occara::shape::{Edge, Face, Wire};
+use occara::geom::{Direction, Point, Transformable, Transformation};
+use occara::shape::{Edge, Face, OperationError, Shape, ShapeHistory, Wire};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::f64::consts::TAU;
@@ -1615,6 +1615,39 @@ pub struct SketchRegion {
     /// Boundary edges of `face` attributed to their profile fragments, the
     /// source of extrude side-face naming, in the sketch's entity creation order.
     pub boundary_edges: Vec<BoundaryEdge>,
+}
+
+impl SketchRegion {
+    /// A copy moved by `transformation`, its boundary edges keeping their fragments.
+    ///
+    /// # Errors
+    /// Returns [`OperationError`] when the kernel cannot move the face or its outer wire.
+    pub fn transformed(&self, transformation: &Transformation) -> Result<Self, OperationError> {
+        let op = Shape::from_face(&self.face).transform_op(transformation);
+        let boundary_edges = self
+            .boundary_edges
+            .iter()
+            .map(|boundary| {
+                op.modified(&Shape::from_edge(&boundary.edge))
+                    .first()
+                    .and_then(Shape::as_edge)
+                    .map(|edge| BoundaryEdge {
+                        edge,
+                        ..boundary.clone()
+                    })
+                    .ok_or(OperationError::Invalid)
+            })
+            .collect::<Result<_, _>>()?;
+        Ok(Self {
+            key: self.key.clone(),
+            face: op.shape()?.as_face().ok_or(OperationError::Invalid)?,
+            outer: self
+                .outer
+                .transform(transformation)
+                .map_err(|_| OperationError::Invalid)?,
+            boundary_edges,
+        })
+    }
 }
 
 /// One edge of a region's face and the profile fragment it lies on.
