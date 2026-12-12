@@ -64,7 +64,7 @@ impl WalkState<'_> {
             if c.mode == CombineMode::Intersect
                 && pieces.iter().map(Shape::volume).sum::<f64>() <= 1e-9
             {
-                self.fail(step, CombineError::NothingLeft);
+                self.fail(step, intersect_error(&target.shape, &operands));
                 return;
             }
             let mut builder = Compound::builder();
@@ -229,5 +229,14 @@ fn heir(c: &Combine, target: Body, tools: &[Body]) -> Heir {
     Heir::Every {
         id: target.id,
         consumed,
+    }
+}
+
+/// Why an Intersect of `target` with `tools` leaves nothing.
+fn intersect_error(target: &Shape, tools: &[Shape]) -> CombineError {
+    if tools.iter().all(|tool| overlaps(target, tool)) {
+        CombineError::NoCommonPart
+    } else {
+        CombineError::NothingLeft
     }
 }
