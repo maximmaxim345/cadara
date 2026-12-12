@@ -4,29 +4,17 @@ use crate::part::{Cx, Message, PartWorkspace, ViewCx};
 use workspace::Read;
 
 use crate::part::design_panel::MenuTarget;
-use crate::part::numbers::{format_value, Field, Unit};
+use crate::part::numbers::{Field, Unit};
 use crate::part::parts_panel::PanelMessage;
 
-use icara::menu_item;
-use modeling_module::expression::{self, AngleUnit, Expression, Parameter};
+use modeling_module::expression::{self, Expression, Parameter};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::ModelingTransaction;
 use modeling_module::session_data::SessionChange;
 use uuid::Uuid;
 
-const NAME_FIELD: &str = "parameter-name";
-const EXPRESSION_FIELD: &str = "parameter-expression";
-/// Widest the name column of the Parameters rows grows, past which names end in an ellipsis.
-const NAME_COLUMN_MAX: f32 = 90.0;
-
-/// A parameter row being typed.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ParamEdit {
-    /// The parameter's name before the edit, `None` for a new row.
-    pub original: Option<String>,
-    pub name: String,
-    pub expression: String,
-}
+pub use crate::parameters::ParamMessage;
+use crate::parameters::{ParamEdit, EXPRESSION_FIELD, NAME_FIELD};
 
 /// Per-document state of the Parameters panel and of typing into number fields.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -38,22 +26,6 @@ pub struct ParamsUi {
     pub confirm_delete: Option<String>,
     /// The number field last typed into, which shows completions.
     pub typing: Option<Field>,
-}
-
-#[derive(Debug, Clone)]
-pub enum ParamMessage {
-    Add,
-    Edit(String),
-    /// Opens the row for editing with its value selected.
-    EditValue(String),
-    Select(String),
-    NameInput(String),
-    ExpressionInput(String),
-    Commit,
-    AskDelete(String),
-    ConfirmDelete,
-    CancelDelete,
-    ShowUses(String),
 }
 
 impl PartWorkspace {
@@ -199,52 +171,12 @@ impl PartWorkspace {
 
     /// Why the typed row cannot be saved, `None` when it can.
     fn edit_error(cx: &ViewCx<'_>, edit: &ParamEdit) -> Option<String> {
-        let name = edit.name.trim();
-        if name.is_empty() {
-            return Some("Enter a name.".into());
-        }
-        if expression::is_unit(name) {
-            return Some(format!("\u{201c}{name}\u{201d} is a unit."));
-        }
-        if !expression::valid_name(name) {
-            return Some("Use letters, digits and _, not starting with a digit.".into());
-        }
-        let parameters = Self::persistent(cx).parameters();
-        if edit.original.as_deref() != Some(name) && parameters.iter().any(|p| p.name == name) {
-            return Some(format!(
-                "There already is a parameter \u{201c}{name}\u{201d}."
-            ));
-        }
-        if edit.expression.trim().is_empty() {
-            return Some("Enter a value, like 10 mm.".into());
-        }
-        let candidate = Self::edited_parameters(cx, edit);
-        expression::parameter_value(name, &candidate)
-            .err()
-            .map(|e| e.to_string())
-    }
-
-    /// The parameters as they are after saving `edit`.
-    fn edited_parameters(cx: &ViewCx<'_>, edit: &ParamEdit) -> Vec<Parameter> {
-        let name = edit.name.trim();
-        let mut parameters: Vec<Parameter> = Self::persistent(cx)
-            .parameters()
-            .iter()
-            .filter(|p| Some(&p.name) != edit.original.as_ref())
-            .cloned()
-            .map(|mut p| {
-                if let Some(original) = &edit.original {
-                    p.expression.text =
-                        expression::replace_name(&p.expression.text, original, name);
-                }
-                p
-            })
-            .collect();
-        parameters.push(Parameter {
-            name: name.to_string(),
-            expression: Expression::new(edit.expression.trim(), Self::units(cx)),
-        });
-        parameters
+        crate::parameters::edit_error(
+            Self::persistent(cx).parameters(),
+            &[],
+            edit,
+            Self::units(cx),
+        )
     }
 
     fn commit_parameter(&mut self, cx: &mut Cx<'_>) {
@@ -259,28 +191,18 @@ impl PartWorkspace {
             return;
         }
         self.params.edit = None;
-        let name = edit.name.trim().to_string();
-        let text = edit.expression.trim().to_string();
-        let old = edit.original.as_ref().and_then(|original| {
-            Self::persistent(&cx.read())
-                .parameters()
-                .iter()
-                .find(|p| &p.name == original)
-                .cloned()
-        });
-        let mut transactions = vec![];
-        let expression = match old {
-            Some(old) if old.expression.text == text => None,
-            _ => Some(Expression::new(text, Self::units(&cx.read()))),
-        };
-        // Setting the value under the old name leaves a `name` created meanwhile alone.
-        if let Some(expression) = expression {
-            transactions.push(ModelingTransaction::SetParameter(Parameter {
-                name: edit.original.clone().unwrap_or_else(|| name.clone()),
-                expression,
-            }));
-        }
-        let renamed = edit.original.filter(|o| *o != name);
+        let saved = crate::parameters::saved(
+            Self::persistent(&cx.read()).parameters(),
+            edit,
+            Self::units(&cx.read()),
+        );
+        let name = saved.name;
+        let renamed = saved.renamed;
+        let mut transactions: Vec<ModelingTransaction> = saved
+            .set
+            .into_iter()
+            .map(ModelingTransaction::SetParameter)
+            .collect();
         if let Some(original) = &renamed {
             transactions.push(ModelingTransaction::RenameParameter {
                 from: original.clone(),
@@ -342,26 +264,12 @@ impl PartWorkspace {
         }
         .unwrap_or(0.0);
         let units = Self::units(&cx.read());
-        let (suffix, stored) = match (unit, units.angle) {
-            (Unit::Millimeter, _) => (units.length.suffix(), "mm"),
-            (Unit::Degree, AngleUnit::Degree) => ("deg", "deg"),
-            (Unit::Degree, AngleUnit::Radian) => ("rad", "deg"),
-            (Unit::Count | Unit::Percent, _) => ("", ""),
-        };
-        let shown = Self::value_text(&cx.read(), unit, value);
-        let exact = shown.parse::<f64>().is_ok_and(|v| {
-            v.mul_add(units.factor(unit), -value).abs() <= 1e-9 * value.abs().max(1.0)
-        });
-        let text = if exact {
-            format!("{shown} {suffix}")
-        } else {
-            format!("{value} {stored}")
-        };
+        let text = crate::parameters::value_parameter_text(units, unit, value);
         Self::commit_tx(
             cx,
             ModelingTransaction::SetParameter(Parameter {
                 name: name.to_string(),
-                expression: Expression::new(text.trim_end(), units),
+                expression: Expression::new(text, units),
             }),
         );
     }
@@ -408,192 +316,45 @@ impl PartWorkspace {
                 Self::units(cx).suffix(unit)
             ));
         }
-        let value = expression::parameter_value(&parameter.name, parameters);
-        Some(match value {
-            Ok(value) => format!(
-                "= {}",
-                value.display(Self::units(cx), |shown, unit| match unit {
-                    Unit::Count => format_value(shown),
-                    _ => Self::shown_text(cx, unit, shown),
-                })
-            ),
-            Err(e) => e.to_string(),
-        })
-    }
-
-    /// The name and value fields of a row being typed, with why it cannot be saved.
-    fn parameter_editor<'a>(cx: &ViewCx<'_>, edit: &'a ParamEdit) -> iced::Element<'a, Message> {
-        use icara::theme::{DANGER, TEXT_CAPTION};
-        use iced::widget::{column, row, text};
-
-        let field = |id, hint, value: &'a str, on_input: fn(String) -> ParamMessage, portion| {
-            let input = icara::inline_text_hint(
-                hint,
-                id,
-                value,
-                move |t| Message::Params(on_input(t)),
-                Message::Params(ParamMessage::Commit),
-            );
-            icara::system_keyboard(
-                icara::select_on_focus(
-                    input.width(iced::Length::FillPortion(portion)),
-                    None,
-                    None,
-                    None,
-                ),
-                value,
-            )
-        };
-        let fields = icara::tab_to(
-            row![
-                field(NAME_FIELD, "Name", &edit.name, ParamMessage::NameInput, 2),
-                field(
-                    EXPRESSION_FIELD,
-                    "Value",
-                    &edit.expression,
-                    ParamMessage::ExpressionInput,
-                    3
-                ),
-            ]
-            .spacing(4),
-            NAME_FIELD,
-            EXPRESSION_FIELD,
-        );
-        let error = (!edit.name.trim().is_empty() || !edit.expression.trim().is_empty())
-            .then(|| Self::edit_error(cx, edit))
-            .flatten();
-        icara::commit_outside(
-            column![fields]
-                .push(error.map(|e| text(e).size(TEXT_CAPTION).color(DANGER)))
-                .spacing(2),
-            Message::Params(ParamMessage::Commit),
-            Message::Escape,
-        )
+        crate::parameters::value_text(parameter, parameters, Self::units(cx))
     }
 
     /// The Parameters panel folded to its title row with the number of parameters.
     pub(crate) fn folded_parameters_panel<'a>(cx: &ViewCx<'_>) -> iced::Element<'a, Message> {
-        icara::folded_panel(
-            "Parameters",
+        crate::parameters::folded_panel(
             Self::persistent(cx).parameters().len(),
             Message::Panel(PanelMessage::OpenParamsPanel),
         )
-        .style(icara::theme::panel_translucent_style)
-        .width(iced::Length::Fill)
-        .into()
     }
 
     pub(crate) fn parameters_panel<'a>(&'a self, cx: &ViewCx<'a>) -> iced::Element<'a, Message> {
-        use iced::widget::{column, container, row, scrollable, text};
-
         if cx.shared.params_collapsed {
             return Self::folded_parameters_panel(cx);
         }
-        let mut rows = column![].spacing(2);
-        let editing = self.params.edit.as_ref();
-        let parameters = Self::persistent(cx).parameters();
-        let name_widths: Vec<f32> = parameters
-            .iter()
-            .map(|p| icara::text_width(&p.name, icara::theme::TEXT_ROW))
-            .collect();
-        let name_column = name_widths
-            .iter()
-            .copied()
-            .fold(0.0, f32::max)
-            .min(NAME_COLUMN_MAX);
-        for (parameter, name_width) in parameters.iter().zip(name_widths) {
-            if let Some(edit) = editing.filter(|e| e.original.as_ref() == Some(&parameter.name)) {
-                rows = rows.push(Self::parameter_editor(cx, edit));
-                continue;
-            }
-            let name = parameter.name.clone();
-            let name_cell = container(icara::ellipsized(
-                parameter.name.clone(),
-                icara::theme::TEXT_ROW,
-                name_column,
-            ))
-            .width(name_column);
-            let name_cell: iced::Element<'_, Message> = if name_width > name_column {
-                icara::tooltip(name_cell, parameter.name.clone())
-            } else {
-                name_cell.into()
-            };
-            let line = row![
-                name_cell,
-                icara::tap_area(
-                    text(Self::parameter_expression_text(cx, parameter))
-                        .size(icara::theme::TEXT_ROW)
-                        .width(iced::Length::Fill),
-                )
-                .on_press(Message::Params(ParamMessage::EditValue(name.clone())))
-                .interaction(iced::mouse::Interaction::Text),
-            ]
-            .push(
-                text(Self::parameter_value_text(cx, parameter).unwrap_or_default())
-                    .size(icara::theme::TEXT_BODY)
-                    .color(icara::theme::DISABLED_INK)
-                    .wrapping(text::Wrapping::None),
-            )
-            .spacing(12)
-            .align_y(iced::Alignment::Center);
-            rows = rows.push(
-                icara::tree_row(
-                    icara::RowIcon::Icon(icara::Icon::Parameter),
-                    icara::NameCell::Editor(line.into()),
-                )
-                .selected(self.params.selected.as_ref() == Some(&parameter.name))
-                .on_press(Message::Params(ParamMessage::Select(name.clone())))
-                .on_double_click(Message::Params(ParamMessage::Edit(name.clone())))
-                .on_right_press(move |at| {
-                    Message::OpenMenu(MenuTarget::Parameter(name.clone()), at)
-                }),
-            );
+        let edit = self.params.edit.as_ref();
+        crate::parameters::Panel {
+            rows: Self::persistent(cx)
+                .parameters()
+                .iter()
+                .map(|parameter| crate::parameters::Row {
+                    parameter,
+                    expression: Self::parameter_expression_text(cx, parameter),
+                    value: Self::parameter_value_text(cx, parameter),
+                })
+                .collect(),
+            edit,
+            error: edit.and_then(|edit| Self::edit_error(cx, edit)),
+            selected: self.params.selected.as_deref(),
+            wrap: Message::Params,
+            on_menu: |name, at| Message::OpenMenu(MenuTarget::Parameter(name), at),
+            toggle: Message::Panel(PanelMessage::ToggleParamsPanel),
+            escape: Message::Escape,
         }
-        if let Some(edit) = editing.filter(|e| e.original.is_none()) {
-            rows = rows.push(Self::parameter_editor(cx, edit));
-        }
-        if parameters.is_empty() && editing.is_none() {
-            rows = rows.push(
-                container(
-                    text("No parameters yet")
-                        .size(icara::theme::TEXT_ROW)
-                        .color(icara::theme::DISABLED_INK),
-                )
-                .padding([6, 6]),
-            );
-        }
-        icara::collapsible_panel(
-            "Parameters",
-            false,
-            Message::Panel(PanelMessage::ToggleParamsPanel),
-            Some(("+ Parameter", Message::Params(ParamMessage::Add))),
-            scrollable(container(rows).padding(iced::Padding {
-                left: icara::timeline::GUTTER,
-                ..iced::Padding::ZERO
-            }))
-            .width(iced::Length::Fill),
-        )
-        .style(icara::theme::panel_translucent_style)
-        .width(iced::Length::Fill)
-        .into()
+        .view()
     }
 
     pub(crate) fn parameter_menu_items(name: &str) -> Vec<icara::MenuItem<Message>> {
-        vec![
-            menu_item(
-                "Rename",
-                Some(Message::Params(ParamMessage::Edit(name.to_string()))),
-            )
-            .shortcut("F2"),
-            menu_item(
-                "Delete",
-                Some(Message::Params(ParamMessage::AskDelete(name.to_string()))),
-            ),
-            menu_item(
-                "Show uses",
-                Some(Message::Params(ParamMessage::ShowUses(name.to_string()))),
-            ),
-        ]
+        crate::parameters::menu_items(name, Message::Params)
     }
 
     /// The question before deleting a parameter that steps use.
@@ -606,30 +367,10 @@ impl PartWorkspace {
             .into_iter()
             .filter_map(|id| Some(Self::step(cx, id)?.name))
             .collect();
-        let users = match names.as_slice() {
-            [] => String::new(),
-            [one] => format!(" {one} uses it and keeps its current value."),
-            [rest @ .., last] => format!(
-                " {} and {last} use it and keep its current value.",
-                rest.join(", ")
-            ),
-        };
-        let body = iced::widget::column![
-            iced::widget::text(format!("Delete parameter \u{201c}{name}\u{201d}?{users}"))
-                .size(icara::theme::TEXT_BODY),
-            icara::dialog_footer(
-                ("Cancel", Some(Message::Params(ParamMessage::CancelDelete))),
-                ("Delete", Some(Message::Params(ParamMessage::ConfirmDelete))),
-            ),
-        ]
-        .spacing(12);
-        Some(iced::widget::opaque(
-            iced::widget::container(
-                icara::panel("Delete", body)
-                    .style(icara::theme::panel_translucent_style)
-                    .width(420),
-            )
-            .center(iced::Length::Fill),
+        Some(crate::parameters::delete_dialog(
+            name,
+            &names,
+            Message::Params,
         ))
     }
 }

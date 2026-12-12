@@ -6,14 +6,12 @@ use workspace::Read;
 use crate::part::draft::DraftBatch;
 
 use modeling_module::expression::Parameter;
-use modeling_module::expression::{self, Expression, ExpressionError, Units};
+use modeling_module::expression::{Expression, ExpressionError, Units};
 pub use modeling_module::number::{Input, Number, Unit};
 use modeling_module::persistent_data::{ModelingTransaction, Step};
 use modeling_module::session_data::SessionChange;
 use modeling_workspace::viewport::ruler::Measure;
 use std::borrow::Cow;
-
-pub use crate::ui::numbers::format_value;
 
 /// A number input of the app.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -36,27 +34,8 @@ pub enum Field {
     PolygonSides,
 }
 
-/// A completion offered under a number field while a name is typed.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Suggestion {
-    Use(String),
-    Create(String),
-}
-
-/// The word being typed at the end of `text`, empty when it is not a name.
-fn typed_name(text: &str) -> &str {
-    let start = text
-        .char_indices()
-        .rev()
-        .find(|(_, c)| !(c.is_alphanumeric() || *c == '_'))
-        .map_or(0, |(i, c)| i + c.len_utf8());
-    let word = &text[start..];
-    if word.starts_with(|c: char| c.is_alphabetic() || c == '_') {
-        word
-    } else {
-        ""
-    }
-}
+use crate::parameters::typed_name;
+pub use crate::parameters::Suggestion;
 
 /// Number messages, see `PartWorkspace::update_numbers`.
 #[derive(Debug, Clone)]
@@ -169,11 +148,6 @@ impl PartWorkspace {
             }
             _ => "Enter a length, like 5 or 5 mm.",
         }
-    }
-
-    /// A value already in the document units as a field shows it.
-    pub(crate) fn shown_text(cx: &ViewCx<'_>, unit: Unit, shown: f64) -> String {
-        crate::ui::numbers::shown_text(Self::units(cx), unit, shown)
     }
 
     /// A stored value as a field shows it, in the document units.
@@ -309,24 +283,11 @@ impl PartWorkspace {
 
     /// Completions for the name typed at the end of `text`.
     pub(crate) fn suggestions(cx: &ViewCx<'_>, field: Field, text: &str) -> Vec<Suggestion> {
-        let word = typed_name(text);
-        if word.is_empty() {
-            return vec![];
-        }
-        let parameters = Self::persistent(cx).parameters();
-        let lower = word.to_lowercase();
-        let mut out: Vec<Suggestion> = parameters
-            .iter()
-            .filter(|p| p.name != word && p.name.to_lowercase().starts_with(&lower))
-            .map(|p| Suggestion::Use(p.name.clone()))
-            .collect();
-        if !matches!(field, Field::SectionOffset | Field::Calibration)
-            && expression::valid_name(word)
-            && !parameters.iter().any(|p| p.name == word)
-        {
-            out.push(Suggestion::Create(word.to_string()));
-        }
-        out
+        crate::parameters::suggestions(
+            Self::persistent(cx).parameters(),
+            text,
+            !matches!(field, Field::SectionOffset | Field::Calibration),
+        )
     }
 
     /// A status block naming each of `fields` whose text is no value, shown above a dialog's footer.
@@ -421,30 +382,13 @@ impl PartWorkspace {
         if let Some(id) = id {
             input = input.id(id);
         }
-        let mut column = iced::widget::column![input].spacing(2);
-        if !suggestions.is_empty() {
-            let mut list = iced::widget::column![];
-            for (i, suggestion) in suggestions.into_iter().enumerate() {
-                let label = match &suggestion {
-                    Suggestion::Use(name) if i == 0 => format!("{name}   Tab"),
-                    Suggestion::Use(name) => name.clone(),
-                    Suggestion::Create(name) => format!("Create parameter \u{201c}{name}\u{201d}"),
-                };
-                list = list.push(
-                    icara::link_button(
-                        label,
-                        Some(Message::Number(NumberMessage::Suggest(field, suggestion))),
-                    )
-                    .width(iced::Length::Fill),
-                );
-            }
-            column = column.push(
-                iced::widget::container(list)
-                    .style(icara::theme::panel_style)
-                    .padding(2),
-            );
-        }
-        column.into()
+        iced::widget::column![input]
+            .push(crate::parameters::suggestion_list(
+                suggestions,
+                |suggestion| Message::Number(NumberMessage::Suggest(field, suggestion)),
+            ))
+            .spacing(2)
+            .into()
     }
 
     pub(crate) fn update_number_text(&mut self, cx: &mut Cx<'_>, field: Field, text: String) {

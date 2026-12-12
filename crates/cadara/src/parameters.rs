@@ -1,0 +1,460 @@
+//! The Parameters panel and the parameter completions of number fields, shared by both workspaces.
+
+use icara::menu_item;
+use modeling_module::expression::{self, AngleUnit, Expression, Parameter, Units};
+use modeling_module::number::Unit;
+
+pub const NAME_FIELD: &str = "parameter-name";
+pub const EXPRESSION_FIELD: &str = "parameter-expression";
+/// Widest the name column of the Parameters rows grows, past which names end in an ellipsis.
+const NAME_COLUMN_MAX: f32 = 90.0;
+
+/// A parameter row being typed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ParamEdit {
+    /// The parameter's name before the edit, `None` for a new row.
+    pub original: Option<String>,
+    pub name: String,
+    pub expression: String,
+}
+
+#[derive(Debug, Clone)]
+pub enum ParamMessage {
+    Add,
+    Edit(String),
+    /// Opens the row for editing with its value selected.
+    EditValue(String),
+    Select(String),
+    NameInput(String),
+    ExpressionInput(String),
+    Commit,
+    AskDelete(String),
+    ConfirmDelete,
+    CancelDelete,
+    ShowUses(String),
+}
+
+/// A completion offered under a number field while a name is typed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Suggestion {
+    Use(String),
+    Create(String),
+}
+
+/// The word being typed at the end of `text`, empty when it is not a name.
+pub fn typed_name(text: &str) -> &str {
+    let start = text
+        .char_indices()
+        .rev()
+        .find(|(_, c)| !(c.is_alphanumeric() || *c == '_'))
+        .map_or(0, |(i, c)| i + c.len_utf8());
+    let word = &text[start..];
+    if word.starts_with(|c: char| c.is_alphabetic() || c == '_') {
+        word
+    } else {
+        ""
+    }
+}
+
+/// Completions of `scope` for the name typed at the end of `text`, with Create when `create` allows it.
+pub fn suggestions(scope: &[Parameter], text: &str, create: bool) -> Vec<Suggestion> {
+    let word = typed_name(text);
+    if word.is_empty() {
+        return vec![];
+    }
+    let lower = word.to_lowercase();
+    let mut out: Vec<Suggestion> = scope
+        .iter()
+        .filter(|p| p.name != word && p.name.to_lowercase().starts_with(&lower))
+        .map(|p| Suggestion::Use(p.name.clone()))
+        .collect();
+    if create && expression::valid_name(word) && !scope.iter().any(|p| p.name == word) {
+        out.push(Suggestion::Create(word.to_string()));
+    }
+    out
+}
+
+/// The list of `suggestions` under a number field, `None` when there are none.
+pub fn suggestion_list<'a, M: Clone + 'a>(
+    suggestions: Vec<Suggestion>,
+    on: impl Fn(Suggestion) -> M,
+) -> Option<iced::Element<'a, M>> {
+    if suggestions.is_empty() {
+        return None;
+    }
+    let mut list = iced::widget::column![];
+    for (i, suggestion) in suggestions.into_iter().enumerate() {
+        let label = match &suggestion {
+            Suggestion::Use(name) if i == 0 => format!("{name}   Tab"),
+            Suggestion::Use(name) => name.clone(),
+            Suggestion::Create(name) => format!("Create parameter \u{201c}{name}\u{201d}"),
+        };
+        list = list.push(icara::link_button(label, Some(on(suggestion))).width(iced::Length::Fill));
+    }
+    Some(
+        iced::widget::container(list)
+            .style(icara::theme::panel_style)
+            .padding(2)
+            .into(),
+    )
+}
+
+/// The expression of a new parameter holding `value` of `unit`, written in `units` when that is exact.
+pub fn value_parameter_text(units: Units, unit: Unit, value: f64) -> String {
+    let (suffix, stored) = match (unit, units.angle) {
+        (Unit::Millimeter, _) => (units.length.suffix(), "mm"),
+        (Unit::Degree, AngleUnit::Degree) => ("deg", "deg"),
+        (Unit::Degree, AngleUnit::Radian) => ("rad", "deg"),
+        (Unit::Count | Unit::Percent, _) => ("", ""),
+    };
+    let shown = crate::ui::numbers::value_text(units, unit, value);
+    let exact = shown
+        .parse::<f64>()
+        .is_ok_and(|v| v.mul_add(units.factor(unit), -value).abs() <= 1e-9 * value.abs().max(1.0));
+    let text = if exact {
+        format!("{shown} {suffix}")
+    } else {
+        format!("{value} {stored}")
+    };
+    text.trim_end().to_string()
+}
+
+/// The parameters of `own` as they are after saving `edit`.
+fn edited(own: &[Parameter], edit: &ParamEdit, units: Units) -> Vec<Parameter> {
+    let name = edit.name.trim();
+    let mut parameters: Vec<Parameter> = own
+        .iter()
+        .filter(|p| Some(&p.name) != edit.original.as_ref())
+        .cloned()
+        .map(|mut p| {
+            if let Some(original) = &edit.original {
+                p.expression.text = expression::replace_name(&p.expression.text, original, name);
+            }
+            p
+        })
+        .collect();
+    parameters.push(Parameter {
+        name: name.to_string(),
+        expression: Expression::new(edit.expression.trim(), units),
+    });
+    parameters
+}
+
+/// Why `edit` can't be saved into `own`, which also reads `outer`, `None` when it can.
+pub fn edit_error(
+    own: &[Parameter],
+    outer: &[Parameter],
+    edit: &ParamEdit,
+    units: Units,
+) -> Option<String> {
+    let name = edit.name.trim();
+    if name.is_empty() {
+        return Some("Enter a name.".into());
+    }
+    if expression::is_unit(name) {
+        return Some(format!("\u{201c}{name}\u{201d} is a unit."));
+    }
+    if !expression::valid_name(name) {
+        return Some("Use letters, digits and _, not starting with a digit.".into());
+    }
+    if edit.original.as_deref() != Some(name) && own.iter().any(|p| p.name == name) {
+        return Some(format!(
+            "There already is a parameter \u{201c}{name}\u{201d}."
+        ));
+    }
+    if edit.expression.trim().is_empty() {
+        return Some("Enter a value, like 10 mm.".into());
+    }
+    let mut candidate = edited(own, edit, units);
+    let shown: Vec<Parameter> = outer
+        .iter()
+        .filter(|p| candidate.iter().all(|c| c.name != p.name))
+        .cloned()
+        .collect();
+    candidate.extend(shown);
+    expression::parameter_value(name, &candidate)
+        .err()
+        .map(|e| e.to_string())
+}
+
+/// What saving a valid edit of a row of `own` changes.
+pub struct Saved {
+    /// The parameter to set under the row's old name, `None` when its expression is unchanged.
+    pub set: Option<Parameter>,
+    /// The old name when the row was renamed.
+    pub renamed: Option<String>,
+    pub name: String,
+}
+
+pub fn saved(own: &[Parameter], edit: ParamEdit, units: Units) -> Saved {
+    let name = edit.name.trim().to_string();
+    let text = edit.expression.trim().to_string();
+    let old = edit
+        .original
+        .as_ref()
+        .and_then(|original| own.iter().find(|p| &p.name == original));
+    // Setting the value under the old name leaves a `name` created meanwhile alone.
+    let set = match old {
+        Some(old) if old.expression.text == text => None,
+        _ => Some(Parameter {
+            name: edit.original.clone().unwrap_or_else(|| name.clone()),
+            expression: Expression::new(text, units),
+        }),
+    };
+    let renamed = edit.original.filter(|o| *o != name);
+    Saved { set, renamed, name }
+}
+
+/// The value of `parameter` in `scope` as a row shows it, unless the expression is a plain number.
+pub fn value_text(parameter: &Parameter, scope: &[Parameter], units: Units) -> Option<String> {
+    if expression::is_literal(&parameter.expression.text) {
+        return None;
+    }
+    let value = expression::parameter_value(&parameter.name, scope);
+    Some(match value {
+        Ok(value) => format!(
+            "= {}",
+            value.display(units, |shown, unit| match unit {
+                Unit::Count => crate::ui::numbers::format_value(shown),
+                _ => crate::ui::numbers::shown_text(units, unit, shown),
+            })
+        ),
+        Err(e) => e.to_string(),
+    })
+}
+
+pub fn menu_items<M>(name: &str, wrap: fn(ParamMessage) -> M) -> Vec<icara::MenuItem<M>> {
+    vec![
+        menu_item("Rename", Some(wrap(ParamMessage::Edit(name.to_string())))).shortcut("F2"),
+        menu_item(
+            "Delete",
+            Some(wrap(ParamMessage::AskDelete(name.to_string()))),
+        ),
+        menu_item(
+            "Show uses",
+            Some(wrap(ParamMessage::ShowUses(name.to_string()))),
+        ),
+    ]
+}
+
+/// The question before deleting parameter `name`, which `users` use.
+pub fn delete_dialog<'a, M: Clone + 'a>(
+    name: &str,
+    users: &[String],
+    wrap: fn(ParamMessage) -> M,
+) -> iced::Element<'a, M> {
+    let users = match users {
+        [] => String::new(),
+        [one] => format!(" {one} uses it and keeps its current value."),
+        [rest @ .., last] => format!(
+            " {} and {last} use it and keep its current value.",
+            rest.join(", ")
+        ),
+    };
+    let body = iced::widget::column![
+        iced::widget::text(format!("Delete parameter \u{201c}{name}\u{201d}?{users}"))
+            .size(icara::theme::TEXT_BODY),
+        icara::dialog_footer(
+            ("Cancel", Some(wrap(ParamMessage::CancelDelete))),
+            ("Delete", Some(wrap(ParamMessage::ConfirmDelete))),
+        ),
+    ]
+    .spacing(12);
+    iced::widget::opaque(
+        iced::widget::container(
+            icara::panel("Delete", body)
+                .style(icara::theme::panel_translucent_style)
+                .width(420),
+        )
+        .center(iced::Length::Fill),
+    )
+}
+
+/// The Parameters panel folded to its title row with the number of parameters.
+pub fn folded_panel<'a, M: Clone + 'a>(count: usize, open: M) -> iced::Element<'a, M> {
+    icara::folded_panel("Parameters", count, open)
+        .style(icara::theme::panel_translucent_style)
+        .width(iced::Length::Fill)
+        .into()
+}
+
+/// One row of a Parameters panel.
+pub struct Row<'d> {
+    pub parameter: &'d Parameter,
+    /// The expression as the row shows it.
+    pub expression: String,
+    /// The value beside the expression.
+    pub value: Option<String>,
+}
+
+/// A Parameters panel of editable rows.
+pub struct Panel<'a, M> {
+    pub rows: Vec<Row<'a>>,
+    pub edit: Option<&'a ParamEdit>,
+    /// Why `edit` can't be saved, `None` when it can.
+    pub error: Option<String>,
+    pub selected: Option<&'a str>,
+    pub wrap: fn(ParamMessage) -> M,
+    pub on_menu: fn(String, iced::Point) -> M,
+    pub toggle: M,
+    pub escape: M,
+}
+
+impl<'a, M: Clone + 'a> Panel<'a, M> {
+    /// The name and value fields of the row being typed, with why it cannot be saved.
+    fn editor(&self, edit: &'a ParamEdit) -> iced::Element<'a, M> {
+        use icara::theme::{DANGER, TEXT_CAPTION};
+        use iced::widget::{column, row, text};
+
+        let wrap = self.wrap;
+        let field = |id, hint, value: &'a str, on_input: fn(String) -> ParamMessage, portion| {
+            let input = icara::inline_text_hint(
+                hint,
+                id,
+                value,
+                move |t| wrap(on_input(t)),
+                wrap(ParamMessage::Commit),
+            );
+            icara::system_keyboard(
+                icara::select_on_focus(
+                    input.width(iced::Length::FillPortion(portion)),
+                    None,
+                    None,
+                    None,
+                ),
+                value,
+            )
+        };
+        let fields = icara::tab_to(
+            row![
+                field(NAME_FIELD, "Name", &edit.name, ParamMessage::NameInput, 2),
+                field(
+                    EXPRESSION_FIELD,
+                    "Value",
+                    &edit.expression,
+                    ParamMessage::ExpressionInput,
+                    3
+                ),
+            ]
+            .spacing(4),
+            NAME_FIELD,
+            EXPRESSION_FIELD,
+        );
+        let error = self
+            .error
+            .clone()
+            .filter(|_| !edit.name.trim().is_empty() || !edit.expression.trim().is_empty());
+        icara::commit_outside(
+            column![fields]
+                .push(error.map(|e| text(e).size(TEXT_CAPTION).color(DANGER)))
+                .spacing(2),
+            wrap(ParamMessage::Commit),
+            self.escape.clone(),
+        )
+    }
+
+    /// The name cell, `width` wide, and the expression and value of `row`.
+    fn line(row: &Row<'a>, width: f32, on_value: Option<M>) -> iced::widget::Row<'a, M> {
+        use iced::widget::{container, text};
+
+        let name = &row.parameter.name;
+        let name_cell = container(icara::ellipsized(
+            name.clone(),
+            icara::theme::TEXT_ROW,
+            width,
+        ))
+        .width(width);
+        let name_cell: iced::Element<'a, M> =
+            if icara::text_width(name, icara::theme::TEXT_ROW) > width {
+                icara::tooltip(name_cell, name.clone())
+            } else {
+                name_cell.into()
+            };
+        let expression = text(row.expression.clone())
+            .size(icara::theme::TEXT_ROW)
+            .width(iced::Length::Fill);
+        let expression: iced::Element<'a, M> = match on_value {
+            Some(message) => icara::tap_area(expression)
+                .on_press(message)
+                .interaction(iced::mouse::Interaction::Text)
+                .into(),
+            None => expression.into(),
+        };
+        iced::widget::row![name_cell, expression]
+            .push(
+                text(row.value.clone().unwrap_or_default())
+                    .size(icara::theme::TEXT_BODY)
+                    .color(icara::theme::DISABLED_INK)
+                    .wrapping(text::Wrapping::None),
+            )
+            .spacing(12)
+            .align_y(iced::Alignment::Center)
+    }
+
+    pub fn view(self) -> iced::Element<'a, M> {
+        use iced::widget::{column, container, scrollable, text};
+
+        let wrap = self.wrap;
+        let on_menu = self.on_menu;
+        let name_column = self
+            .rows
+            .iter()
+            .map(|row| icara::text_width(&row.parameter.name, icara::theme::TEXT_ROW))
+            .fold(0.0, f32::max)
+            .min(NAME_COLUMN_MAX);
+        let mut rows = column![].spacing(2);
+        for row in &self.rows {
+            let parameter = row.parameter;
+            if let Some(edit) = self
+                .edit
+                .filter(|e| e.original.as_ref() == Some(&parameter.name))
+            {
+                rows = rows.push(self.editor(edit));
+                continue;
+            }
+            let name = parameter.name.clone();
+            let line = Self::line(
+                row,
+                name_column,
+                Some(wrap(ParamMessage::EditValue(name.clone()))),
+            );
+            rows = rows.push(
+                icara::tree_row(
+                    icara::RowIcon::Icon(icara::Icon::Parameter),
+                    icara::NameCell::Editor(line.into()),
+                )
+                .selected(self.selected == Some(parameter.name.as_str()))
+                .on_press(wrap(ParamMessage::Select(name.clone())))
+                .on_double_click(wrap(ParamMessage::Edit(name.clone())))
+                .on_right_press(move |at| on_menu(name.clone(), at)),
+            );
+        }
+        if let Some(edit) = self.edit.filter(|e| e.original.is_none()) {
+            rows = rows.push(self.editor(edit));
+        }
+        if self.rows.is_empty() && self.edit.is_none() {
+            rows = rows.push(
+                container(
+                    text("No parameters yet")
+                        .size(icara::theme::TEXT_ROW)
+                        .color(icara::theme::DISABLED_INK),
+                )
+                .padding([6, 6]),
+            );
+        }
+        icara::collapsible_panel(
+            "Parameters",
+            false,
+            self.toggle.clone(),
+            Some(("+ Parameter", wrap(ParamMessage::Add))),
+            scrollable(container(rows).padding(iced::Padding {
+                left: icara::timeline::GUTTER,
+                ..iced::Padding::ZERO
+            }))
+            .width(iced::Length::Fill),
+        )
+        .style(icara::theme::panel_translucent_style)
+        .width(iced::Length::Fill)
+        .into()
+    }
+}

@@ -28,6 +28,7 @@ mod layout;
 mod native_pinch;
 #[cfg(target_os = "macos")]
 mod native_quit;
+mod parameters;
 mod part;
 mod place_drop;
 mod project_io;
