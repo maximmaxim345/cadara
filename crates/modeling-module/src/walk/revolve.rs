@@ -39,10 +39,10 @@ impl WalkState<'_> {
                 if Vector3::new(x, y, z).dot(&frame.normal).abs() > 1e-6 {
                     return Err(ProfileError::AxisAcrossPlane);
                 }
-                if selected
-                    .iter()
-                    .any(|region| crosses_axis(region, &axis, &frame.normal))
-                {
+                if selected.iter().any(|region| {
+                    let (min, max) = side_range(region, &axis, &frame.normal);
+                    min < -SIDE_TOLERANCE && max > SIDE_TOLERANCE
+                }) {
                     return Err(ProfileError::CrossesAxis);
                 }
                 if let Some(center) = selected[0].face.centroid() {
@@ -58,12 +58,12 @@ impl WalkState<'_> {
     }
 }
 
-/// Whether points on the boundary of `region` lie on both sides of `axis` in the sketch plane with `normal`.
-fn crosses_axis(region: &SketchRegion, axis: &geom::Axis, normal: &Vector3<f64>) -> bool {
+/// The smallest and largest signed distance from `axis` of the boundary of `region`, across the sketch plane with `normal`.
+fn side_range(region: &SketchRegion, axis: &geom::Axis, normal: &Vector3<f64>) -> (f64, f64) {
     let origin = point3(&axis.location());
     let (x, y, z) = axis.direction().get_components();
     let across = normal.cross(&Vector3::new(x, y, z)).normalize();
-    let (mut below, mut above) = (false, false);
+    let (mut min, mut max) = (f64::INFINITY, f64::NEG_INFINITY);
     for boundary in &region.boundary_edges {
         let edge = &boundary.edge;
         let mut points = Vec::new();
@@ -86,11 +86,11 @@ fn crosses_axis(region: &SketchRegion, axis: &geom::Axis, normal: &Vector3<f64>)
         }
         for point in points {
             let side = (point - origin).dot(&across);
-            below |= side < -SIDE_TOLERANCE;
-            above |= side > SIDE_TOLERANCE;
+            min = min.min(side);
+            max = max.max(side);
         }
     }
-    below && above
+    (min, max)
 }
 
 const SIDE_TOLERANCE: f64 = 1e-6;
