@@ -51,8 +51,20 @@ pub fn commit_outside<'a, Message: Clone + 'a>(
 ) -> Element<'a, Message> {
     Element::new(CommitOutside {
         content: content.into(),
-        on_commit,
+        on_commit: Some(on_commit),
         on_cancel: Some(on_cancel),
+    })
+}
+
+/// Wraps `content` so Esc, also from a field in it, sends `on_escape`.
+pub fn on_escape<'a, Message: Clone + 'a>(
+    content: impl Into<Element<'a, Message>>,
+    on_escape: Message,
+) -> Element<'a, Message> {
+    Element::new(CommitOutside {
+        content: content.into(),
+        on_commit: None,
+        on_cancel: Some(on_escape),
     })
 }
 
@@ -63,14 +75,14 @@ pub fn press_outside<'a, Message: Clone + 'a>(
 ) -> Element<'a, Message> {
     Element::new(CommitOutside {
         content: content.into(),
-        on_commit: on_press,
+        on_commit: Some(on_press),
         on_cancel: None,
     })
 }
 
 struct CommitOutside<'a, Message> {
     content: Element<'a, Message>,
-    on_commit: Message,
+    on_commit: Option<Message>,
     on_cancel: Option<Message>,
 }
 
@@ -157,7 +169,9 @@ impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for CommitOuts
         let press = crate::pointer::Pointer::from_event(event, cursor)
             .is_some_and(|p| p.phase == crate::pointer::Phase::Press);
         if press && !cursor.is_over(layout.bounds()) {
-            shell.publish(self.on_commit.clone());
+            if let Some(on_commit) = &self.on_commit {
+                shell.publish(on_commit.clone());
+            }
         }
         self.content.as_widget_mut().update(
             tree, event, layout, cursor, renderer, clipboard, shell, viewport,

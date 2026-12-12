@@ -96,10 +96,10 @@ impl App {
                     ),
                     location: format!("in {}", project_name(path)),
                     highlighted: false,
-                    on_press: Message::Home(data.map_or_else(
+                    on_press: Some(Message::Home(data.map_or_else(
                         || HomeMessage::OpenDocument(path.clone(), *document),
                         |data| HomeMessage::OpenData(path.clone(), *document, data),
-                    )),
+                    ))),
                 })
             })
             .take(crate::ui::library::RECENT_DOCUMENTS)

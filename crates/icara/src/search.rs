@@ -164,11 +164,25 @@ pub struct SearchResult<'a, Message> {
     /// Where the result lives, like `Personal / Engine / Parts`.
     pub location: String,
     pub highlighted: bool,
-    pub on_press: Message,
+    /// Greys the result when `None`.
+    pub on_press: Option<Message>,
 }
 
-/// Grouped search results under a search field.
+/// Grouped search results under a search field, in a panel of their own.
 pub fn results_dropdown<'a, Message: Clone + 'a>(
+    groups: Vec<(&'a str, Vec<SearchResult<'a, Message>>)>,
+    empty_message: &'a str,
+) -> Element<'a, Message> {
+    container(results_list(groups, empty_message))
+        .style(panel_style)
+        .padding(6)
+        .width(Length::Fill)
+        .into()
+}
+
+/// Grouped search results without a panel, a group with an empty title shown without one.
+#[must_use]
+pub fn results_list<'a, Message: Clone + 'a>(
     groups: Vec<(&'a str, Vec<SearchResult<'a, Message>>)>,
     empty_message: &'a str,
 ) -> Element<'a, Message> {
@@ -179,22 +193,27 @@ pub fn results_dropdown<'a, Message: Clone + 'a>(
             continue;
         }
         any = true;
-        list = list.push(
+        list = list.push((!title.is_empty()).then(|| {
             container(text(title).size(TEXT_SMALL).color(DISABLED_INK)).padding(iced::Padding {
                 top: 6.0,
                 left: 8.0,
                 right: 8.0,
                 bottom: 2.0,
-            }),
-        );
+            })
+        }));
         for result in results {
             let highlighted = result.highlighted;
+            let ink = if result.on_press.is_some() {
+                INK
+            } else {
+                DISABLED_INK
+            };
             let content = row![
                 result.preview,
                 column![
                     row![]
                         .push(result.kept.then(|| icon(Icon::Draft, 14.0, INK)))
-                        .push(text(result.name).size(TEXT_ROW).color(INK))
+                        .push(text(result.name).size(TEXT_ROW).color(ink))
                         .spacing(4)
                         .align_y(iced::Alignment::Center),
                     text(result.location).size(TEXT_CAPTION).color(DISABLED_INK),
@@ -214,7 +233,7 @@ pub fn results_dropdown<'a, Message: Clone + 'a>(
                     })
                     .padding([4, 8])
                     .width(Length::Fill)
-                    .on_press(result.on_press),
+                    .on_press_maybe(result.on_press),
             );
         }
     }
@@ -222,9 +241,5 @@ pub fn results_dropdown<'a, Message: Clone + 'a>(
         list = list
             .push(container(text(empty_message).size(TEXT_BODY).color(DISABLED_INK)).padding(10));
     }
-    container(list)
-        .style(panel_style)
-        .padding(6)
-        .width(Length::Fill)
-        .into()
+    list.width(Length::Fill).into()
 }

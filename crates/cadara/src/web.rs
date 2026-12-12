@@ -12,6 +12,7 @@ use wasm_bindgen::prelude::Closure;
 use wasm_bindgen::JsCast;
 
 thread_local! {
+    static ARROWS: Cell<bool> = const { Cell::new(false) };
     static WAKE: RefCell<Option<iced::futures::channel::mpsc::UnboundedSender<()>>> =
         const { RefCell::new(None) };
     static HIDE: RefCell<Option<iced::futures::channel::mpsc::UnboundedSender<()>>> =
@@ -207,6 +208,11 @@ const INPUT_STYLE: &str = "position: fixed; opacity: 0; pointer-events: none; \
 /// The keys a text field acts on that the hidden input passes on to the app.
 const FORWARDED: [&str; 3] = ["Enter", "Escape", "Tab"];
 
+/// Passes Up and Down on to the app too, which move the tool search's highlight.
+pub fn forward_arrows(on: bool) {
+    ARROWS.set(on);
+}
+
 #[derive(Default)]
 struct Shared {
     edit: RefCell<Option<Edit>>,
@@ -330,7 +336,9 @@ impl WebKeyboard {
                     return;
                 };
                 // An input method confirms its candidate with Enter.
-                if !FORWARDED.contains(&event.key().as_str()) || event.is_composing() {
+                let key = event.key();
+                let arrow = matches!(key.as_str(), "ArrowUp" | "ArrowDown") && ARROWS.get();
+                if !(FORWARDED.contains(&key.as_str()) || arrow) || event.is_composing() {
                     return;
                 }
                 event.prevent_default();
