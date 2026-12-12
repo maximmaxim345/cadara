@@ -3,6 +3,7 @@
 
 use crate::assembly::boundary::KeptDraft;
 use crate::assembly::dialogs::Number;
+use crate::assembly::joints::SnapField;
 use crate::assembly::{AssemblyWorkspace, Cx, ViewCx};
 use crate::history::Cancelled;
 use workspace::Read;
@@ -404,6 +405,14 @@ impl AssemblyWorkspace {
         Self::commit(cx, |data, cb| kept.reopen(data, false, cb));
         self.reopened = Self::draft(&cx.read()).cloned();
         self.numbers = numbers;
+        let empty = Self::draft_joint(&cx.read()).and_then(|joint| {
+            [SnapField::First, SnapField::Second]
+                .into_iter()
+                .find(|field| field.snap(joint).is_none())
+        });
+        if let Some(field) = empty {
+            self.activate_field(&cx.read(), field);
+        }
         Some(crate::history::reached_notice(
             true,
             &crate::history::cancelling(&name),
