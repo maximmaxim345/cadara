@@ -51,6 +51,43 @@ pub fn pill_offset(text: &str) -> iced::Vector {
     )
 }
 
+/// Width of an [`icara::pill_button`] showing `text` on one line, as drawn.
+pub fn drawn_pill_width(text: &str) -> f32 {
+    icara::text_width(text, icara::theme::TEXT_BODY).ceil() + 20.0
+}
+
+/// `content` at `top_left`, moved inside `bounds` by its drawn `width` and the `height` it
+/// needs below, against the right edge when it reaches past it, so it never wraps.
+pub fn inside_view(
+    bounds: iced::Rectangle,
+    content: iced::Element<'_, Message>,
+    top_left: iced::Point,
+    width: f32,
+    height: f32,
+) -> iced::Element<'_, Message> {
+    use iced::widget::container;
+    let top = top_left.y.min(bounds.height - height).max(0.0);
+    let left = top_left.x.max(0.0);
+    let layer = container(content).padding(iced::Padding {
+        top,
+        left: if left + width > bounds.width {
+            0.0
+        } else {
+            left
+        },
+        right: 0.0,
+        bottom: 0.0,
+    });
+    if left + width > bounds.width {
+        layer
+            .width(iced::Length::Fill)
+            .align_x(iced::alignment::Horizontal::Right)
+            .into()
+    } else {
+        layer.into()
+    }
+}
+
 const fn ruler_input_id() -> iced::widget::Id {
     iced::widget::Id::new("ruler-input")
 }

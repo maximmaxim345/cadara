@@ -52,7 +52,9 @@ those lines drawn):
 - `pinch M` (macOS): a native touchpad pinch of magnification M.
 - `resize W H`: resize the window to W x H logical pixels.
 - `shot PATH`: write a screenshot as raw RGBA (`u32le width, u32le height,
-  pixels`), taken via `iced::window::screenshot`.
+  pixels`), taken via `iced::window::screenshot`. It holds physical pixels,
+  so divide a point read from it by its width over the window width the
+  layout dump logs (2 on a Retina screen) before a `move` or `uimove` to it.
 - `dump`: log the data of the tab on screen and its kind, pick and
   selection state (`active_field`, `pick_mode`, selection count) and the
   open draft's undo and redo depth at ERROR level.

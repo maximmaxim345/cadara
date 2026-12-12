@@ -493,6 +493,7 @@ impl PartWorkspace {
         for (id, pos, plate) in annotations {
             let mut row = iced::widget::row![].spacing(2);
             let mut offset = PLATE_OFFSET;
+            let mut pill_width = None;
             match plate {
                 Plate::Dimension(..)
                     if self.dimension_edit.as_ref().and_then(|e| e.existing) == Some(id) =>
@@ -501,6 +502,7 @@ impl PartWorkspace {
                 }
                 Plate::Dimension(label, driven) => {
                     offset = dimension::pill_offset(&label);
+                    pill_width = Some(dimension::drawn_pill_width(&label));
                     let select = Some(Message::Constraint(ConstraintMessage::SelectDimension(id)));
                     let pill: iced::Element<'_, Message> = if driven {
                         icara::tooltip(
@@ -520,6 +522,7 @@ impl PartWorkspace {
                 }
                 Plate::Offset(label) => {
                     offset = dimension::pill_offset(&label);
+                    pill_width = Some(dimension::drawn_pill_width(&label));
                     row = row.push(icara::pill_button(
                         label,
                         Some(Message::SketchPattern(PatternMessage::Edit(id))),
@@ -547,6 +550,16 @@ impl PartWorkspace {
                         row = row.extend(glyph_actions(id, owner, glyph.automatic));
                     }
                 }
+            }
+            if let Some(width) = pill_width {
+                overlays.push(dimension::inside_view(
+                    cx.viewport.bounds(),
+                    row.into(),
+                    pos + offset,
+                    width,
+                    icara::density::height(24.0),
+                ));
+                continue;
             }
             overlays.push(
                 container(row)

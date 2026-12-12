@@ -832,6 +832,10 @@ impl RenderPipeline {
                 Stroke::Outline
             } else if is_hovered(&edge.name, &edge.fingerprint)
                 || in_part(&edge.name, hovered_part.as_slice())
+                || edge
+                    .adjacency
+                    .iter()
+                    .any(|face| state.hovered_body_faces.contains(face))
                 || boxed.is_some_and(|b| b.takes(&edge.name, &edge.fingerprint))
             {
                 Stroke::Hovered

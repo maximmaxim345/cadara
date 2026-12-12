@@ -1221,6 +1221,46 @@ fn a_held_press_on_an_edge_lists_it_with_its_face_and_picks_nothing() {
 }
 
 #[test]
+fn hovering_the_body_entry_of_the_pick_list_lights_the_edges_of_every_face() {
+    use modeling_workspace::viewport::pick_list::{self, PickCandidate};
+    use modeling_workspace::viewport::state::{ModelingViewportState, SharedModel};
+    let built = std::sync::Arc::new(demo_box());
+    let mesh = rich_mesh(&built);
+    let camera = test_camera();
+    let ndc = camera
+        .view_projection_matrix()
+        .project_point3(Vec3::new(0.5, 0.5, 0.3));
+    let at = iced::Point::new(
+        (ndc.x + 1.0) / 2.0 * test_bounds().width,
+        (1.0 - ndc.y) / 2.0 * test_bounds().height,
+    );
+    let mut state = ModelingViewportState {
+        camera,
+        model: Some(SharedModel(built, true)),
+        ..ModelingViewportState::default()
+    };
+    assert!(pick_list::open(&mut state, &[], &mesh, at, test_bounds()));
+    let body = state
+        .pick_list
+        .as_ref()
+        .and_then(|list| {
+            list.candidates
+                .iter()
+                .position(|c| matches!(c, PickCandidate::Body(_)))
+        })
+        .expect("the list offers the body of the face");
+    pick_list::hover(&mut state, Some(body));
+    let faces: std::collections::BTreeSet<_> =
+        mesh.faces.iter().map(|face| face.name.clone()).collect();
+    assert_eq!(faces.len(), 6);
+    assert_eq!(state.hovered_body_faces, faces);
+    assert_eq!(
+        state.hovered, None,
+        "the face under the cursor lights alone"
+    );
+}
+
+#[test]
 fn rich_mesh_carries_walk_errors() {
     let mut pd = PersistentData::default();
     pd.apply(ModelingTransaction::Create(Create {

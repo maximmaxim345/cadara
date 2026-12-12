@@ -3,6 +3,7 @@
 
 use modeling_module::profile::RegionRef;
 use modeling_module::topo::name::{NameTag, SubshapeKind};
+use occara::shape::Shape;
 use uuid::Uuid;
 
 use super::{
@@ -106,6 +107,7 @@ pub fn open(
 fn clear_hover(state: &mut ModelingViewportState) {
     state.hovered = None;
     state.hovered_piece = None;
+    state.hovered_body_faces.clear();
     state.hovered_region = None;
     state.hovered_curve = None;
     state.plane_hover = None;
@@ -217,11 +219,20 @@ pub fn hover(state: &mut ModelingViewportState, index: Option<usize>) {
     let candidate = index.and_then(|i| list.candidates.get(i)).cloned();
     clear_hover(state);
     match candidate {
-        Some(
-            PickCandidate::Pick(hit) | PickCandidate::Body(hit) | PickCandidate::FaceEdges(hit, _),
-        ) => {
+        Some(PickCandidate::Pick(hit) | PickCandidate::FaceEdges(hit, _)) => {
             state.hovered_piece = Some((hit.name.clone(), hit.fingerprint));
             state.hovered = Some(hit.name);
+        }
+        Some(PickCandidate::Body(hit)) => {
+            state.hovered_body_faces = state.model.as_ref().map_or_default(|model| {
+                let model = &model.0;
+                model.body_of_face(&hit.name).map_or_default(|body| {
+                    body.shape
+                        .faces()
+                        .filter_map(|face| model.names.name_of(&Shape::from_face(&face)).cloned())
+                        .collect()
+                })
+            });
         }
         Some(PickCandidate::Region(sketch, region)) => {
             state.hovered_region = Some((sketch, region.boundary));
