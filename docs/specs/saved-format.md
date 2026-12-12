@@ -428,7 +428,7 @@ message:
   (`Drybox`, `Drybox-1`), a hinge project with and without joint limits
   (`tester-b`, `tester-b-limits`), another project with several parts
   (`tester-a`), the example project a fresh library got before the desk
-  lamp (`example`), a sweep along curves picked one by one out of order, a
+  lamp (`example`) and the desk lamp it gets now (`example-desk-lamp`), a sweep along curves picked one by one out of order, a
   pin seated in its hole and a bushing on the pin by cylinder end snaps
   (`pin-in-hole`), drilled holes of every type and extent (`holes`),
   a sketch length bound to a parameter that was changed and then deleted
