@@ -643,6 +643,14 @@ Extrude flow B, tool first:
   with "Part of the profile misses the end face. Pick a face the whole
   profile meets, or pick Distance." or "Part of the profile misses the
   body. Move the profile over the body, or pick Distance."
+- A Subtract To next whose profile starts outside the body, beside it or
+  in one of its cavities, cuts through the first stretch of material it
+  meets and ends where the profile leaves the body again, on flat and
+  curved faces alike. A pocket through one wall of a hollow part leaves the
+  opposite wall whole, and a cut from outside a solid cylinder goes through
+  all of it. A profile that starts in the body, like one sketched on a face
+  to cut into it, still ends where it first meets a face, and Add and New
+  body end where the profile first meets the body.
 - An extrude that changes nothing says so in its dialog: "This cut removes
   nothing." and "This adds nothing.", for Distance followed by a pointer to
   Flip once a mode is picked. While the depth's sign sets the mode, an add

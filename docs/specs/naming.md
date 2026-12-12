@@ -411,7 +411,9 @@ selects both.
 ## 14. Extrude ends on a curved face
 
 To next, and To face on a curved End face, extrude a long prism and cut it
-at the target, keeping the pieces that start at the profile. The prism's
+at the target, keeping the pieces that start at the profile, and for a
+cut To next from outside the body the pieces of the body's first stretch
+those touch. The prism's
 caps, side faces and spines are named as for Distance. Faces of the result
 that are new and not the start cap become the end cap
 (`ExtrudeCap { region, side: End }`, `FaceExtrudeCap { End }`). An edge
