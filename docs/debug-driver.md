@@ -84,6 +84,11 @@ those lines drawn):
   new step whose dialog is open has no `msg row:<n>` yet and shows `draft`
   in place of the number (`debug dump step: draft Pattern 1 warning: ...`),
   a step being edited keeps its number.
+- `wait [S]`: wait until no build runs, the view draws its mesh and the
+  camera stands still, at most S seconds (10 without S), then log how long
+  it took (`debug wait: settled after 0.29 s`) or what still runs
+  (`debug: wait waited 2.00 s, still running: model builds of Untitled 1`).
+  Lines after it wait for it (`msg value:count=90`, `wait 30`, `shot ...`).
 - `meshdump`: log the pickable faces and edges of the current document, and
   the unnamed edges it draws but never picks, at ERROR level.
 - `msg NAME`: dispatch an application message by name, listed by area
@@ -146,8 +151,12 @@ no measured body computes, the tab draws no stand-in for a background
 output such as the mesh, and
 the last one to land had a tick to show, at most 5 s, so they see the
 model of the commands before them, also in the same command file. After
-5 s they run anyway and log `debug: builds still run`, so a shot taken
-while a build hangs misses notices that last less than 5 s.
+5 s they run anyway and log what still runs (`debug: shot waited 5.00 s,
+still running: model builds of Untitled 1, running the line anyway`), so a
+shot taken while a build hangs misses notices that last less than 5 s.
+`wait S` waits the same way with its own limit. `where` and mouse lines
+at `sketch` coordinates also wait like `shot`, and for the camera to stand
+still, so they aim through the camera the view ends on.
 
 `msg build:stop` stops the build of the tab on screen like the Stop of its
 notice, which shows once a build runs 0.3 s and offers Stop from 2 s on.

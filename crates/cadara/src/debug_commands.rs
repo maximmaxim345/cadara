@@ -14,8 +14,31 @@ use modeling_module::operation::sketch::Point2D;
 use modeling_workspace::viewport::navigation::{view_cube, PivotKind};
 use modeling_workspace::viewport::state::{DriverSketchPoint, ModelingViewportState};
 
-/// How long `shot`, `dump` and `meshdump` wait for background builds to land.
+/// How long `shot`, `dump`, `meshdump` and lines at model coordinates wait for background builds to land.
 const BUILD_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// How long `wait` waits without a limit of its own.
+const WAIT_DEFAULT: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// How long `line` may wait for builds and whether it also waits for the camera, `None` for lines that run at once.
+fn line_wait(line: &str) -> Option<(std::time::Duration, bool)> {
+    let mut words = line.split_whitespace();
+    match words.next()? {
+        "shot" | "dump" | "meshdump" => Some((BUILD_WAIT, false)),
+        "where" => Some((BUILD_WAIT, true)),
+        "wait" => Some((
+            words
+                .next()
+                .and_then(|s| std::time::Duration::try_from_secs_f64(s.parse().ok()?).ok())
+                .unwrap_or(WAIT_DEFAULT),
+            true,
+        )),
+        "move" | "press" | "release" | "rpress" | "rrelease" | "click" => {
+            (words.next() == Some("sketch")).then_some((BUILD_WAIT, true))
+        }
+        _ => None,
+    }
+}
 
 impl App {
     /// Executes pending debug automation, returning its follow-up tasks.
@@ -31,44 +54,107 @@ impl App {
         // Lines that look at the app wait for a tick after others, so the app has drawn their changes.
         while let Some(line) = driver.pending.front() {
             let replays = line.starts_with("ui") || line.starts_with("key");
-            let looks = ["shot", "dump", "meshdump"]
-                .contains(&line.split_whitespace().next().unwrap_or_default());
+            let wait = line_wait(line);
             if (!replays && !driver.ui.queue.lock().unwrap().is_empty())
-                || (looks && !tasks.is_empty())
+                || (wait.is_some() && !tasks.is_empty())
             {
                 break;
             }
-            let reads_model = ["shot", "dump", "meshdump"]
-                .contains(&line.split_whitespace().next().unwrap_or_default());
             // The refresh after this tick asks for the builds the lines before it need.
-            if reads_model && (!tasks.is_empty() || !self.builds_landed(&mut driver)) {
-                break;
-            }
+            let waited = match wait {
+                Some((limit, camera)) => match self.settled(&mut driver, limit, camera) {
+                    None => break,
+                    Some(waited) => Some((limit, waited)),
+                },
+                None => None,
+            };
             let line = driver.pending.pop_front().expect("front checked above");
+            let command = line.split_whitespace().next().unwrap_or_default();
+            match waited {
+                Some((_, Ok(took))) if command == "wait" => {
+                    log::error!("debug wait: settled after {:.2} s", took.as_secs_f64());
+                }
+                Some((limit, Err(running))) => log::error!(
+                    "debug: {command} waited {:.2} s, still running: {}{}",
+                    limit.as_secs_f64(),
+                    running.join(", "),
+                    if command == "wait" {
+                        ""
+                    } else {
+                        ", running the line anyway"
+                    }
+                ),
+                _ => {}
+            }
             tasks.push(self.run_debug_line(&mut driver, &line));
         }
         self.debug = Some(driver);
         iced::Task::batch(tasks)
     }
 
-    /// Whether no background build or measured body computes, the tab draws no stand-in and the
-    /// last one to land had a tick to show, or the line waited [`BUILD_WAIT`] for them.
-    fn builds_landed(&self, driver: &mut debug_driver::DebugDriver) -> bool {
-        if self.model_cache.idle()
-            && self.tab().is_none_or(|tab| !tab.viewport.state.pending())
-            && !crate::analysis::measure_computing()
-        {
-            return driver.build_wait.take().is_none();
+    /// What still runs that a waiting line waits for: background builds, measured bodies,
+    /// the tab's stand-ins for background outputs and, with `camera`, a camera animation.
+    fn still_running(&self, camera: bool) -> Vec<String> {
+        let mut running = Vec::new();
+        if !self.model_cache.idle() {
+            let tabs: Vec<String> = self
+                .tabs
+                .iter()
+                .filter(|tab| self.model_cache.building(tab.data))
+                .map(|tab| self.tab_name(tab))
+                .collect();
+            running.push(if tabs.is_empty() {
+                "model builds".into()
+            } else {
+                format!("model builds of {}", tabs.join(", "))
+            });
         }
+        if crate::analysis::measure_computing() {
+            running.push("a measured body".into());
+        }
+        let Some(tab) = self.tab() else {
+            return running;
+        };
+        if tab.viewport.state.pending() {
+            running.push("the view's mesh or another background output".into());
+        }
+        let moving = tab
+            .viewport
+            .state
+            .plugin_state::<ModelingViewportState>()
+            .is_some_and(|s| s.view_animation.is_some() || s.sketch_view_pending);
+        if camera && moving {
+            running.push("the camera animation".into());
+        }
+        running
+    }
+
+    /// `None` while the next line still waits, else how long it waited until nothing ran and
+    /// the last thing to land had a tick to show, or what still runs after `limit`.
+    fn settled(
+        &self,
+        driver: &mut debug_driver::DebugDriver,
+        limit: std::time::Duration,
+        camera: bool,
+    ) -> Option<Result<std::time::Duration, Vec<String>>> {
         let since = *driver
             .build_wait
             .get_or_insert_with(iced::time::Instant::now);
-        if since.elapsed() < BUILD_WAIT {
-            return false;
+        let running = self.still_running(camera);
+        if running.is_empty() {
+            if std::mem::take(&mut driver.landing) {
+                return None;
+            }
+            driver.build_wait = None;
+            return Some(Ok(since.elapsed()));
         }
-        log::error!("debug: builds still run after {BUILD_WAIT:?}, running the line anyway");
+        driver.landing = true;
+        if since.elapsed() < limit {
+            return None;
+        }
         driver.build_wait = None;
-        true
+        driver.landing = false;
+        Some(Err(running))
     }
 
     /// One debug automation line: synthetic viewport input, a screenshot,
