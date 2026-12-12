@@ -343,7 +343,7 @@ impl Analysis {
         units: Units,
         part_name: impl Fn(MeasuredPart<'_>) -> String,
     ) -> Option<icara::Dialog<'_, AnalysisMessage>> {
-        use iced::widget::{column, row, text};
+        use iced::widget::{column, text};
         let tool = self.measure.as_ref()?;
         let mut body = column![text(match tool.picks.len() {
             0 => "Pick a face, edge, point or part.",
@@ -418,10 +418,10 @@ impl Analysis {
             );
         }
         Some(
-            icara::Dialog::new("Measure", body).footer(row![icara::pill_button(
+            icara::Dialog::new("Measure", body).footer(icara::lone_footer(icara::pill_button(
                 "Close",
-                Some(AnalysisMessage::ToggleMeasure)
-            )]),
+                Some(AnalysisMessage::ToggleMeasure),
+            ))),
         )
     }
 

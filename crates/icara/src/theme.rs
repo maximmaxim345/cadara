@@ -126,12 +126,15 @@ pub(crate) const fn panel_shadow() -> Shadow {
     }
 }
 
+/// Width of the outline of a floating panel.
+pub(crate) const PANEL_OUTLINE: f32 = 1.5;
+
 /// Style of a floating panel.
 #[must_use]
 pub fn panel_style(_theme: &Theme) -> container::Style {
     container::Style {
         background: Some(Background::Color(PANEL)),
-        border: outline(1.5, RADIUS_XL),
+        border: outline(PANEL_OUTLINE, RADIUS_XL),
         shadow: panel_shadow(),
         text_color: Some(INK),
         snap: false,

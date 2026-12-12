@@ -331,13 +331,10 @@ pub(crate) fn dialog<'a, M: Clone + 'a>(
     if let Some(extra) = extra {
         body = body.push(extra);
     }
-    body = body.push(icara::dialog_footer(
-        ("Cancel", Some(close)),
-        ("Export", Some(save)),
-    ));
+    let footer = icara::dialog_footer(("Cancel", Some(close)), ("Export", Some(save)));
     iced::widget::opaque(
         iced::widget::container(
-            icara::panel("Export", body)
+            icara::footed_panel("Export", body, footer)
                 .style(icara::theme::panel_translucent_style)
                 .width(360),
         )
