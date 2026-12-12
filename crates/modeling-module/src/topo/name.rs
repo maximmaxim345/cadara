@@ -130,6 +130,9 @@ pub enum NameTag {
     /// Flat floor of the hole at `center`: a blind bore's bottom or a counterbore's
     /// shoulder, for the [`hole_section`] `section`.
     HoleFloor { center: u32, section: u8 },
+    /// Subshape of the copy of a tool body a Combine keeps. The first parent
+    /// is the name of the subshape in the tool.
+    CombineTool,
 }
 
 /// The sections of a drilled hole its face names tell apart.

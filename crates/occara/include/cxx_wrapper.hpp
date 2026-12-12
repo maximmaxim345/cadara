@@ -645,6 +645,10 @@ inline std::unique_ptr<ShapeOperation> Shape_intersect_op(const Shape& a, const 
     return std::make_unique<ShapeOperation>(ShapeOperation::intersect(a, b));
 }
 
+inline std::unique_ptr<ShapeOperation> Shape_fuse_all_op(const Shape& a, const ShapeList& tools) {
+    return std::make_unique<ShapeOperation>(ShapeOperation::fuse_all(a, tools));
+}
+
 inline std::unique_ptr<ShapeOperation> Shape_subtract_all_op(const Shape& a, const ShapeList& tools) {
     return std::make_unique<ShapeOperation>(ShapeOperation::subtract_all(a, tools));
 }

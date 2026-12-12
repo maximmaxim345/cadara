@@ -4326,6 +4326,82 @@
                 },
                 "part_number": 3,
                 "suppressed": false
+              },
+              {
+                "expressions": [],
+                "id": "578b8df2-9d28-472d-4daf-c027c3207ce3",
+                "name": "a19efcbe5eceead44dd96bde725036b3a00bc9fd32e3f46e5c22c65782aad0ef",
+                "operation": {
+                  "Combine": {
+                    "keep_tools": false,
+                    "mode": "Join",
+                    "target": null,
+                    "tools": [
+                      {
+                        "index": 2,
+                        "seed": {
+                          "kind": "Vertex",
+                          "parents": [],
+                          "step": "9037e7f0-9efe-ff9f-a39e-58d914cf05a0",
+                          "tag": {
+                            "SweepSide": {
+                              "path": {
+                                "entity": "9c5b7f3e-f17f-fc55-42fd-81824132b6ed",
+                                "start": "Own"
+                              },
+                              "profile": {
+                                "entity": "8e949827-6fb1-3269-b7de-83e53ff5ea4d",
+                                "start": {
+                                  "Cut": {
+                                    "by": "3de6833b-92c4-b2fc-0959-77a5cba00499",
+                                    "nth": 3
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        },
+                        "step": "03c7adc2-48f8-36b5-c1ba-f2716382cb98"
+                      }
+                    ]
+                  }
+                },
+                "part_number": 2,
+                "suppressed": false
+              },
+              {
+                "expressions": [],
+                "id": "2ca32cb3-a855-b27a-2fb3-eb47e31ac79e",
+                "name": "4a0a4099e0c299f0711a314e5db7cb5a1082f81ba237af7cff4b8e38b4172c11",
+                "operation": {
+                  "Combine": {
+                    "keep_tools": true,
+                    "mode": "Cut",
+                    "target": {
+                      "index": 3,
+                      "seed": null,
+                      "step": "115716dc-605d-b523-f5af-714a34462689"
+                    },
+                    "tools": [
+                      {
+                        "index": 3,
+                        "seed": {
+                          "kind": "Edge",
+                          "parents": [],
+                          "step": "cf0a8ea3-9fab-2787-1ebb-edf6b6bd7008",
+                          "tag": {
+                            "SplitPiece": {
+                              "index": 2
+                            }
+                          }
+                        },
+                        "step": "3cd069f1-3bf3-ac7e-15a9-33d379ac94a6"
+                      }
+                    ]
+                  }
+                },
+                "part_number": 3,
+                "suppressed": false
               }
             ],
             "units": {

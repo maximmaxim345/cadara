@@ -150,6 +150,8 @@ pub struct PartWorkspace {
     reopened: Option<modeling_module::session_data::Draft>,
     /// Picks were last checked against a model standing in for one still building.
     recheck_picks: bool,
+    /// The active field seeds its picks once the model without the draft's preview lands.
+    seed_on_land: bool,
     /// A finished step whose sizes new steps start from once its model lands without its error.
     sizes_to_remember: Option<(Uuid, modeling_module::operation::ModelingOperation)>,
     /// The dialog shown on the last refresh.
@@ -245,6 +247,7 @@ impl PartWorkspace {
             cancelled: None,
             reopened: None,
             recheck_picks: false,
+            seed_on_land: false,
             sizes_to_remember: None,
             dialog_frame: crate::view_frame::DialogFrame::default(),
             tool_fits: std::cell::RefCell::default(),

@@ -237,6 +237,7 @@ impl PartWorkspace {
             modeling_module::operation::ModelingOperation::Move(_) => "Move",
             modeling_module::operation::ModelingOperation::ReferenceImage(_) => "Image",
             modeling_module::operation::ModelingOperation::Import(_) => "Import",
+            modeling_module::operation::ModelingOperation::Combine(_) => "Combine",
         };
         let drafting = Self::draft(cx).is_some();
         let blocker = drafting
@@ -303,6 +304,29 @@ impl PartWorkspace {
         let mut panel = column![].spacing(3);
         match &step.operation {
             ModelingOperation::Sketch(_) => {}
+            ModelingOperation::Combine(combine) => {
+                use modeling_module::operation::combine::CombineMode;
+                let mode = |label, mode| {
+                    icara::segment_button(
+                        label,
+                        combine.mode == mode,
+                        Some(Message::Draft(DraftMessage::SetCombineMode(mode))),
+                    )
+                };
+                panel = panel.push(caption(
+                    "Mode",
+                    row![
+                        mode("Join", CombineMode::Join),
+                        mode("Cut", CombineMode::Cut),
+                        mode("Intersect", CombineMode::Intersect),
+                    ],
+                ));
+                panel = panel.push(self.pick_field(cx, PickField::Target, &step.operation));
+                panel = panel.push(self.pick_field(cx, PickField::Tools, &step.operation));
+                panel = panel.push(icara::checkbox("Keep tools", combine.keep_tools, |_| {
+                    Message::Draft(DraftMessage::ToggleKeepTools)
+                }));
+            }
             ModelingOperation::Import(import) => {
                 let size = cx
                     .view
@@ -846,6 +870,8 @@ impl PartWorkspace {
                 }
             }
             ModelingOperation::Loft(l) if l.sections.len() < 2 => Some(PickField::Sections),
+            ModelingOperation::Combine(c) if c.target.is_none() => Some(PickField::Target),
+            ModelingOperation::Combine(c) if c.tools.is_empty() => Some(PickField::Tools),
             ModelingOperation::Pattern(p) => match p.source() {
                 PatternSource::Features(steps) if steps.is_empty() => Some(PickField::Features),
                 PatternSource::Bodies { bodies, .. } if bodies.is_empty() => {

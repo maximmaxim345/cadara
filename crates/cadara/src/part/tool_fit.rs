@@ -50,6 +50,7 @@ const fn takes(kind: StepKind) -> &'static str {
         StepKind::Shell => "Shell takes faces",
         StepKind::Pattern => "Pattern takes faces, edges or a body",
         StepKind::Move => "Move takes a face of a body",
+        StepKind::Combine => "Combine takes faces or rows of bodies",
         StepKind::Datum => "Datum takes a flat face",
         StepKind::Image => "Image takes a flat face",
         StepKind::Hole => "Hole takes a click on a face or sketch points",
@@ -181,6 +182,9 @@ impl PartWorkspace {
             })
         };
         match kind {
+            StepKind::Combine if Self::model_in_view(cx).bodies.len() < 2 => {
+                Some("Make two bodies first")
+            }
             StepKind::Extrude if !has_sketch() && !has_solid() => Some("Draw a sketch first"),
             StepKind::Revolve | StepKind::Sweep | StepKind::Loft if !has_sketch() => {
                 Some("Draw a sketch first")

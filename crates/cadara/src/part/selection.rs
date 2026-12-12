@@ -53,6 +53,10 @@ pub enum PickField {
     Sections,
     Centerline,
     MoveBody,
+    /// The body a Combine merges its tools into.
+    Target,
+    /// The bodies a Combine merges into its target.
+    Tools,
 }
 
 impl PickField {
@@ -62,9 +66,13 @@ impl PickField {
                 PickMode::Profiles
             }
             Self::Profiles | Self::Sections => PickMode::Regions,
-            Self::EndFace | Self::OpenFaces | Self::Features | Self::Bodies | Self::MoveBody => {
-                PickMode::Faces
-            }
+            Self::EndFace
+            | Self::OpenFaces
+            | Self::Features
+            | Self::Bodies
+            | Self::MoveBody
+            | Self::Target
+            | Self::Tools => PickMode::Faces,
             Self::Plane | Self::SecondPlane => PickMode::Plane,
             Self::Edges | Self::References => PickMode::Edges,
             Self::Axis => PickMode::Axis,
@@ -76,8 +84,8 @@ impl PickField {
     /// The field of the input whose failure `error` reports, if it names one.
     pub const fn failed(error: &WalkError, operation: &ModelingOperation) -> Option<Self> {
         use modeling_module::step_error::{
-            ChamferError, DatumError, ExtentError, FilletError, HoleError, MoveError, PatternError,
-            ProfileError, ProfileFeature, ShellError,
+            ChamferError, CombineError, DatumError, ExtentError, FilletError, HoleError, MoveError,
+            PatternError, ProfileError, ProfileFeature, ShellError,
         };
         Some(match error {
             WalkError::Fillet(
@@ -171,6 +179,8 @@ impl PickField {
             WalkError::Pattern(PatternError::MissingBody) => Self::Bodies,
             WalkError::Pattern(PatternError::Plane(_)) => Self::Plane,
             WalkError::Move(MoveError::MissingBody) => Self::MoveBody,
+            WalkError::Combine(CombineError::MissingTarget) => Self::Target,
+            WalkError::Combine(CombineError::MissingTool) => Self::Tools,
             _ => return None,
         })
     }
@@ -200,7 +210,15 @@ impl PickField {
 
     /// Whether one pick fills the field and ends picking into it.
     pub(crate) const fn takes_one(self) -> bool {
-        matches!(self, Self::EndFace | Self::MoveBody)
+        matches!(self, Self::EndFace | Self::MoveBody | Self::Target)
+    }
+
+    /// Whether the field picks whole bodies, by a face or their Parts row.
+    pub(crate) const fn picks_bodies(self) -> bool {
+        matches!(
+            self,
+            Self::Bodies | Self::MoveBody | Self::Target | Self::Tools
+        )
     }
 
     pub const fn label(self, operation: &ModelingOperation) -> &'static str {
@@ -237,6 +255,8 @@ impl PickField {
             Self::Sections => "Sections",
             Self::Centerline => "Centerline",
             Self::MoveBody => "Body",
+            Self::Target => "Target",
+            Self::Tools => "Tools",
         }
     }
 
@@ -249,7 +269,7 @@ impl PickField {
             Self::EndFace => "Pick a flat face",
             Self::Plane | Self::SecondPlane => PLANE_PLACEHOLDER,
             Self::Features => "Pick faces of features",
-            Self::Bodies => "Pick faces or body rows",
+            Self::Bodies | Self::Tools => "Pick faces or body rows",
             Self::Path | Self::GuideRail => "Pick a sketch curve",
             Self::Sections => "Pick a region per sketch",
             Self::Centerline => "Optional, pick a sketch curve",
@@ -259,6 +279,7 @@ impl PickField {
             Self::Centers => "Pick a face or sketch points",
             Self::References => "Pick straight edges",
             Self::MoveBody => "Pick a face of the body to move",
+            Self::Target => "Pick a face or body row",
         }
     }
 
@@ -300,6 +321,8 @@ impl PickField {
             Self::SecondPlane => "Pick the second plane.",
             Self::OpenFaces => "Pick the faces to remove.",
             Self::MoveBody => "Pick a face of the body to move.",
+            Self::Target => "Pick the target body.",
+            Self::Tools => "Pick the tool bodies.",
         }
     }
 
@@ -318,6 +341,7 @@ impl PickField {
             ModelingOperation::Fillet(_) | ModelingOperation::Chamfer(_) => Some(Self::Edges),
             ModelingOperation::Shell(_) => Some(Self::OpenFaces),
             ModelingOperation::Move(_) => Some(Self::MoveBody),
+            ModelingOperation::Combine(_) => Some(Self::Target),
             _ => None,
         }
     }
@@ -364,6 +388,7 @@ impl PickField {
             },
             ModelingOperation::ReferenceImage(_) => vec![Self::Plane],
             ModelingOperation::Move(_) => vec![Self::MoveBody],
+            ModelingOperation::Combine(_) => vec![Self::Target, Self::Tools],
             _ => vec![],
         }
     }
@@ -444,6 +469,10 @@ impl PickField {
             (Self::MoveBody, ModelingOperation::Move(m)) => {
                 m.body.as_ref().map(|_| "1 body".into())
             }
+            (Self::Target, ModelingOperation::Combine(c)) => {
+                c.target.as_ref().map(|_| "1 body".into())
+            }
+            (Self::Tools, ModelingOperation::Combine(c)) => count(c.tools.len(), "body", "bodies"),
             _ => None,
         }
     }
@@ -526,6 +555,8 @@ impl PickField {
                 *direction = Axis::world(WorldAxis::X);
             }
             (Self::MoveBody, ModelingOperation::Move(m)) => m.body = None,
+            (Self::Target, ModelingOperation::Combine(c)) => c.target = None,
+            (Self::Tools, ModelingOperation::Combine(c)) => c.tools.clear(),
             (Self::Plane, ModelingOperation::ReferenceImage(i)) => {
                 i.plane = SketchPlane::default();
             }
@@ -655,6 +686,24 @@ impl PickField {
                     );
                 }
             }
+            (Self::Target, ModelingOperation::Combine(c)) => {
+                let built = built();
+                state.selected.extend(
+                    c.target
+                        .iter()
+                        .flat_map(|id| built.body_faces(id))
+                        .map(|face| to_pick(&face, SubshapeKind::Face)),
+                );
+            }
+            (Self::Tools, ModelingOperation::Combine(c)) => {
+                let built = built();
+                state.selected.extend(
+                    c.tools
+                        .iter()
+                        .flat_map(|id| built.body_faces(id))
+                        .map(|face| to_pick(&face, SubshapeKind::Face)),
+                );
+            }
             (Self::Centers, ModelingOperation::Hole(h)) => {
                 state.picked_points = seed_centers(h, built);
             }
@@ -722,7 +771,7 @@ impl PickField {
                 .collect();
             picks.picked_points.extend(sketch_centers);
         }
-        if let (Self::Bodies | Self::MoveBody, Some(body)) = (self, body) {
+        if let (true, Some(body)) = (self.picks_bodies(), body) {
             picks.selected.extend(
                 (context.body_faces)(body)
                     .iter()
@@ -940,6 +989,36 @@ impl PickField {
                 m.pivot = default_pivot(&body.shape).unwrap_or(m.pivot);
                 m.body = Some(body.id);
             }
+            (Self::Target, ModelingOperation::Combine(c)) => {
+                // A pick on another body than the current one replaces it.
+                let picked: Vec<Body> = state
+                    .selected
+                    .iter()
+                    .filter_map(|p| (context.body_of)(&p.name))
+                    .collect();
+                let Some(body) = picked
+                    .iter()
+                    .find(|body| c.target.as_ref() != Some(&body.id))
+                    .or_else(|| picked.first())
+                else {
+                    return;
+                };
+                state.selected = (context.body_faces)(&body.id)
+                    .iter()
+                    .map(|face| to_pick(face, SubshapeKind::Face))
+                    .collect();
+                c.tools.retain(|tool| *tool != body.id);
+                c.target = Some(body.id.clone());
+            }
+            (Self::Tools, ModelingOperation::Combine(c)) => {
+                if let Some(target) = &c.target {
+                    let faces = (context.body_faces)(target);
+                    state
+                        .selected
+                        .retain(|p| faces.iter().all(|face| face.name != p.name));
+                }
+                read_bodies(&mut c.tools, state, context);
+            }
             _ => {}
         }
     }
@@ -1109,7 +1188,7 @@ impl Preselection {
                     curve_center(context.steps, sketch, curve).is_none()
                 });
             }
-            if matches!(field, PickField::Bodies | PickField::MoveBody) {
+            if field.picks_bodies() {
                 body = None;
             }
             if field == PickField::Features {
@@ -1884,6 +1963,9 @@ impl PartWorkspace {
         if draft.preview != preview {
             Self::commit_session(cx, SessionChange::SetDraftPreview(preview));
         }
+        // The previewed step may have consumed what the field holds, like a Combine its tools.
+        self.seed_on_land = draft.preview && !preview;
+        let seed_now = !self.seed_on_land;
         let model = Self::model_in_view(&cx.read());
         let built = || &*model;
         cx.viewport
@@ -1891,7 +1973,9 @@ impl PartWorkspace {
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                 s.pick_mode = field.mode(&draft.step.operation);
                 clear_picks(s);
-                field.seed(&draft.step.operation, s, &steps, &built);
+                if seed_now {
+                    field.seed(&draft.step.operation, s, &steps, &built);
+                }
             });
         // Only picks made after activation change the field.
         self.read_picks = cx
@@ -1976,7 +2060,7 @@ impl PartWorkspace {
         self.sync_field(cx);
     }
 
-    /// Toggles `body` in the Bodies field as if one of its faces was clicked.
+    /// Toggles `body` in the active body field as if one of its faces was clicked.
     pub(crate) fn pick_body_row(&mut self, cx: &mut Cx<'_>, body: &BodyId) {
         let Some(model) = Self::shown_model(&cx.read()) else {
             return;
@@ -2050,9 +2134,40 @@ impl PartWorkspace {
         }
     }
 
+    /// Seeds the active field from the model without the draft's preview once it landed, unless a pick came first.
+    pub(crate) fn seed_landed_field(&mut self, cx: &ViewCx<'_>) {
+        let Some(shown) = self.cache.shown_ready(cx.view, cx.data) else {
+            return;
+        };
+        let model = std::sync::Arc::clone(shown.model());
+        if model.preview.is_some() {
+            return;
+        }
+        self.seed_on_land = false;
+        let (Some(field), Some(draft)) = (self.active_field, Self::draft(cx).cloned()) else {
+            return;
+        };
+        let steps = Self::steps(cx);
+        let built = || &*model;
+        let read = self.read_picks.clone();
+        cx.viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                if read.as_ref() == Some(&pick_snapshot(s)) {
+                    field.seed(&draft.step.operation, s, &steps, &built);
+                }
+            });
+        self.read_picks = cx
+            .viewport
+            .state
+            .plugin_state::<ModelingViewportState>()
+            .map(|s| pick_snapshot(&s));
+    }
+
     /// Stops picking into the draft, keeping what is picked.
     pub(crate) fn deactivate_field(&mut self, cx: &mut Cx<'_>) {
         self.active_field = None;
+        self.seed_on_land = false;
         self.draft_batch = None;
         self.read_picks = None;
         if !Self::preview_held(&cx.read()) && Self::draft(&cx.read()).is_some_and(|d| !d.preview) {
@@ -2323,7 +2438,7 @@ impl PartWorkspace {
         let steps = Self::steps(&cx.read());
         // The preview and the steps after the draft show faces and edges that cannot be its inputs.
         let later = draft.steps_from(&steps);
-        let names_steps = !matches!(field, PickField::Bodies | PickField::MoveBody);
+        let names_steps = !field.picks_bodies();
         let picked = read.selected.len();
         read.selected.retain(|p| {
             p.name.step != draft.step.id && !(names_steps && later.contains(&p.name.step))
@@ -2389,6 +2504,10 @@ impl PartWorkspace {
             && matches!(&operation, ModelingOperation::Hole(h) if h.points.is_none());
         // A pick of what the field holds ends picking too, like Plane and Axis.
         let ends = (field.takes_one() || face_hole) && field.summary(&operation).is_some();
+        // The Target's pick moves picking on to Tools while they are empty.
+        let next =
+            (ends && field == PickField::Target && PickField::Tools.summary(&operation).is_none())
+                .then_some(PickField::Tools);
         if operation == draft.step.operation {
             if ends {
                 self.deactivate_field(cx);
@@ -2410,7 +2529,9 @@ impl PartWorkspace {
         if first_pick {
             self.load_numbers();
         }
-        if ends {
+        if let Some(next) = next {
+            self.activate_field(cx, next);
+        } else if ends {
             self.deactivate_field(cx);
         }
     }

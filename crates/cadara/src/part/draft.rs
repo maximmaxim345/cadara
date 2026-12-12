@@ -43,6 +43,7 @@ pub const fn uses_draft(operation: &ModelingOperation) -> bool {
             | ModelingOperation::Loft(_)
             | ModelingOperation::Pattern(_)
             | ModelingOperation::Move(_)
+            | ModelingOperation::Combine(_)
             | ModelingOperation::Sketch(_)
     )
 }

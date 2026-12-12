@@ -61,6 +61,8 @@ pub enum WalkError {
     #[error(transparent)]
     Import(#[from] ImportError),
     #[error(transparent)]
+    Combine(#[from] CombineError),
+    #[error(transparent)]
     Halted(#[from] crate::inputs::Halt),
     /// A sketch the step builds from failed, so it gave nothing to build from.
     #[error("{input} failed, so {step} can't build.")]
@@ -565,4 +567,22 @@ pub enum ImportError {
     NoSolids,
     #[error("The imported solids could not be copied. Import the file again.")]
     Kernel,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
+pub enum CombineError {
+    #[error("The target body is no longer in the model. Pick it again.")]
+    MissingTarget,
+    #[error("A tool body is no longer in the model. Pick the tools again.")]
+    MissingTool,
+    #[error(
+        "This cut would remove the whole target. Pick other tools, or delete the target instead."
+    )]
+    RemovesTarget,
+    #[error(
+        "The tools don't overlap the target, so nothing would be left. Pick tools that overlap it."
+    )]
+    NothingLeft,
+    #[error("The bodies could not be combined. Try a slightly different size or position.")]
+    Boolean,
 }

@@ -132,7 +132,8 @@ notice, which shows once a build runs 0.3 s and offers Stop from 2 s on.
 `profiles`, `endface`, `edges`, `faces`, `axis` (the Axis or Direction field
 of a Revolve, Pattern or Angle datum), `centers`, `references`, `plane` (the Plane field of a Datum,
 Mirror or Image), `secondplane` (the Second plane of a Midway datum), `features`, `bodies`, `path`, `guide` (a sweep's Guide
-rail), `sections`, `centerline` (a loft's Centerline) and `body`.
+rail), `sections`, `centerline` (a loft's Centerline), `body`, `target` and
+`tools`.
 
 `dump` logs how the document and the selection fit each tool
 (`debug dump tools:`): `Complete` or `Partial` with what the tool drops of
@@ -250,7 +251,7 @@ air at the camera target`) and whether its dot shows.
 ## Steps
 
 `msg add:NAME` takes `sketch`, `extrude`, `fillet`, `chamfer`, `hole`,
-`datum`, `shell`, `revolve`, `sweep`, `loft`, `pattern` and `move`. The Move dialog starts on the picked or only body,
+`datum`, `shell`, `combine`, `revolve`, `sweep`, `loft`, `pattern` and `move`. The Move dialog starts on the picked or only body,
 `msg field:body` then takes the body of the next face clicked, and the
 manipulator or `msg value:x=<mm>` / `msg value:rotate_z=<deg>` place it.
 `msg plane:<xy|yz|xz|face>` puts the sketch being placed, or else the open
@@ -285,6 +286,9 @@ origin plane.
 `msg ptype:<mirror|linear|circular>` sets the Pattern type,
 `msg psource:<features|bodies>` what it copies (and picks into that field),
 and `msg pnewbody` toggles New body for copied bodies.
+`msg cmode:<join|cut|intersect>` sets the Combine mode, `msg keeptools`
+toggles its Keep tools, and `msg field:target` and `msg field:tools` pick
+into its Target and Tools (a face click or `msg part:<n>` picks a body).
 `msg chain` toggles Chain selection under the Sweep dialog's Path field.
 A press held in place for 0.5 s or a right click (`rpress`, `rrelease`)
 outside sketch mode opens the pick list when more than one face, edge,
