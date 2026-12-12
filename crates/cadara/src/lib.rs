@@ -20,6 +20,9 @@ mod document_page;
 mod explorer;
 pub mod export;
 mod gallery;
+#[cfg(debug_driver)]
+#[doc(hidden)]
+pub mod harness;
 mod history;
 mod home;
 mod keys;
