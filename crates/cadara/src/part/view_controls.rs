@@ -96,6 +96,21 @@ impl PartWorkspace {
             });
     }
 
+    /// Pans `focus` into the free area beside the open dialog when it reaches under a panel or out of the view.
+    pub(crate) fn request_sketch_focus(cx: &ViewCx<'_>, focus: Vec<glam::Vec3>) {
+        let fit = FitIfCovered {
+            covers: Self::sketch_covers(cx),
+            zoom_out: true,
+            focus,
+            ..FitIfCovered::default()
+        };
+        cx.viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                s.fit_if_covered = Some(fit);
+            });
+    }
+
     /// Tells the viewport which part of it fits, where the view cube goes and which panels cover the sketch.
     pub(crate) fn sync_free_frame(&self, cx: &ViewCx<'_>) {
         crate::view_frame::sync_free_frame(cx.viewport, &cx.layout, self.viewport_insets(cx));

@@ -144,6 +144,7 @@ type SuggestionKey = (
     Option<BodyId>,
     Option<Uuid>,
     Option<PlaneCandidate>,
+    bool,
 );
 
 impl PartWorkspace {
@@ -160,6 +161,7 @@ impl PartWorkspace {
             self.body_selected.clone(),
             self.tree_selected,
             state.held_plane.clone(),
+            state.show_free,
         );
         let mut cache = self.suggestion_cache.borrow_mut();
         let current = cache.view.ptr_eq(&Arc::downgrade(cx.view))
@@ -184,6 +186,9 @@ impl PartWorkspace {
             bar.done = Some(done);
             bar.picks = picks;
             bar.suggestions.clear();
+        }
+        if bar.done.is_none() && state.show_free && state.sketch_selection.is_empty() {
+            bar.done = Some(Message::Sketch(SketchMessage::ToggleShowFree));
         }
         bar.busy = state.dragging
             || state.tool_drag
@@ -359,7 +364,8 @@ impl PartWorkspace {
                 (s.id == id && s.suppressed)
                     || (!s.suppressed && s.operation.referenced_steps().contains(&id))
             });
-            let (label, candidates) = sketch_candidates(&sketch, &state.sketch_selection, used);
+            let (label, candidates) =
+                sketch_candidates(&sketch, &state.sketch_selection, used, state.show_free);
             return Some((label, candidates));
         }
         let sketch_picks = !state.picked_curves.is_empty() || !state.picked_points.is_empty();
@@ -917,12 +923,13 @@ const fn plane_name(plane: Plane) -> &'static str {
     }
 }
 
-/// The name of a sketch's selection and its candidates, Finish and extrude only while no step is `used` to build from it.
+/// The name of a sketch's selection and its candidates, Finish and extrude only while no step is `used` to build from it, Show free while the free geometry is not `shown`.
 #[allow(clippy::too_many_lines)]
 fn sketch_candidates(
     sketch: &Sketch,
     selection: &[SketchPick],
     used: bool,
+    shown: bool,
 ) -> (String, Vec<Candidate>) {
     use ConstraintKind as K;
     if selection.is_empty() {
@@ -943,7 +950,17 @@ fn sketch_candidates(
             && !modeling_module::profile::build_profile(Uuid::nil(), sketch)
                 .regions
                 .is_empty();
+        let free = !shown
+            && solved.status == SolveStatus::Converged
+            && matches!(solved.state, Some(ConstraintState::UnderConstrained { .. }));
         let candidates = [
+            free.then(|| {
+                Candidate::Action(
+                    "Show free".into(),
+                    Icon::Eye,
+                    Message::Sketch(SketchMessage::ToggleShowFree),
+                )
+            }),
             closed.then_some(Candidate::FinishAndExtrude),
             Some(Candidate::Finish),
         ];
