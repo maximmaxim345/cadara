@@ -14,7 +14,7 @@ const POINT_TOLERANCE: f64 = 1e-7;
 const AREA_EPS: f64 = 1e-12;
 
 /// The complete 2D decomposition of one sketch.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct Profile {
     pub fragments: Vec<CurveFragment>,
     pub regions: Vec<ProfileRegion>,
@@ -745,6 +745,66 @@ fn side_of(own: Point2D, other: Point2D, p: Point2D) -> f64 {
     } else {
         1.0
     }
+}
+
+/// Most points where curves of a sketch cross for its regions to be found while drawing it.
+pub const REGION_CROSSING_LIMIT: usize = 1500;
+
+/// Whether the curves of `sketch` cross at more than [`REGION_CROSSING_LIMIT`] points, ends two curves share left out.
+#[must_use]
+pub fn too_busy_for_regions(sketch: &Sketch) -> bool {
+    let geoms: Vec<(EntityGeom, [f64; 4])> = sketch
+        .entities
+        .iter()
+        .filter(|(id, _)| !sketch.construction.contains(id))
+        .filter_map(|(_, e)| entity_geom(sketch, e))
+        .map(|g| {
+            let bounds = match g {
+                EntityGeom::Line { a, b } => {
+                    [a.x.min(b.x), a.y.min(b.y), a.x.max(b.x), a.y.max(b.y)]
+                }
+                EntityGeom::Arc { c, r, .. } => [c.x - r, c.y - r, c.x + r, c.y + r],
+            };
+            (g, bounds)
+        })
+        .collect();
+    let mut crossings = 0;
+    for (i, (a, box_a)) in geoms.iter().enumerate() {
+        for (b, box_b) in &geoms[i + 1..] {
+            if box_b[0] > box_a[2] + POINT_TOLERANCE
+                || box_a[0] > box_b[2] + POINT_TOLERANCE
+                || box_b[1] > box_a[3] + POINT_TOLERANCE
+                || box_a[1] > box_b[3] + POINT_TOLERANCE
+            {
+                continue;
+            }
+            let shared = |p: Point2D| {
+                [a, b].iter().all(|g| {
+                    g.ends()
+                        .iter()
+                        .any(|(end, _)| end.distance(p) < POINT_TOLERANCE)
+                })
+            };
+            crossings += intersections(a, b)
+                .into_iter()
+                .filter(|p| {
+                    a.param_of(*p, POINT_TOLERANCE).is_some()
+                        && b.param_of(*p, POINT_TOLERANCE).is_some()
+                        && !shared(*p)
+                })
+                .count();
+            if crossings > REGION_CROSSING_LIMIT {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// [`build_profile`] while `sketch` is not [`too_busy_for_regions`].
+#[must_use]
+pub fn shown_profile(sketch_id: Uuid, sketch: &Sketch) -> Option<Profile> {
+    (!too_busy_for_regions(sketch)).then(|| build_profile(sketch_id, sketch))
 }
 
 /// Builds deterministic curve fragments and regions, coincident curve spans collapsing into one fragment.
