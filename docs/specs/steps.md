@@ -55,7 +55,8 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   box where its label and the value fit beside it, else under the box on a
   line the field keeps while empty.
 - An Extrude or Hole with All keeps a greyed Depth row reading "Through
-  all" (a Hole its Tip rows too), a Hole with To face its End face field in
+  all" (a Hole its Tip rows too), an Extrude with To next one reading "To
+  next", a Hole with To face its End face field in
   the Depth row and its Tip rows greyed, so pressing an Extent button moves
   neither it nor the rows below. Leaving To face picks into the field the
   dialog opens with.

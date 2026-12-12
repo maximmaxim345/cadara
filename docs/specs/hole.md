@@ -251,7 +251,7 @@ has no floor.
    way only, from the face through the bodies behind it.
 4. References take straight edges, measured across the face plane. Fusion
    also snaps a hole onto circle centers and vertices, left out here.
-5. To face takes flat faces only, like Extrude's To face, and the hole ends
+5. To face takes flat faces only, unlike Extrude's To face, and the hole ends
    flat there without a tip. Fusion's To also takes curved faces and bodies
    and keeps the drill point (unchecked against Fusion), left out here.
 6. The type, extent and tip switches are segment buttons like Extrude's
