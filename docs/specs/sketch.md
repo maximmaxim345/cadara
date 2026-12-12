@@ -215,6 +215,9 @@ Constraint first (S empty):
    cleared and A disarms. It does not stay armed. Sticky tools feel
    janky, and this matches the drawing tools deactivating after one shape.
    Dimension armed with S empty is the exception and stays armed (section 4).
+   When the sketch refuses the constraint (rules 16 and 17, a collapse or a
+   point on its own mirror line), nothing is written, A stays armed and P
+   keeps its picks before the last one.
 10. Horizontal/Vertical/Equal with constraint first complete at the minimum
     (1 line or 2 points, 2 entities). Multi-entity use is a geometry-first feature.
 
