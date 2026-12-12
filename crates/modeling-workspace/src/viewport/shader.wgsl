@@ -81,16 +81,6 @@ fn vs_edge(vertex: Vertex) -> VertexOutput {
     return out;
 }
 
-// Screen directions the hatching of each plane's cap runs across, so caps that meet differ.
-const HATCH_DIRECTIONS: array<vec2<f32>, 6> = array<vec2<f32>, 6>(
-    vec2<f32>(0.7071, 0.7071),
-    vec2<f32>(0.7071, -0.7071),
-    vec2<f32>(1.0, 0.0),
-    vec2<f32>(0.0, 1.0),
-    vec2<f32>(0.9239, 0.3827),
-    vec2<f32>(0.3827, -0.9239),
-);
-
 // Where the ray from `world` toward the camera first leaves through a cut, which shows the inner side there.
 struct CapHit {
     // `world` itself when the ray never leaves through one.
@@ -165,6 +155,44 @@ struct FaceOutput {
 // Pixels of its depth slope a cap sits behind its plane, so strokes on the plane draw over it whole.
 const CAP_DEPTH_SLOPES: f32 = 6.0;
 
+// How much of the pixel at `px` the lines across `direction` every `period` pixels cover, with the index of the nearest line.
+fn hatch(px: vec2<f32>, direction: vec2<f32>, period: f32, width: f32) -> vec2<f32> {
+    let along = dot(px, direction) / period + 0.5;
+    let distance = abs(fract(along) - 0.5) * period;
+    return vec2<f32>(clamp(width * 0.5 + 0.5 - distance, 0.0, 1.0), floor(along));
+}
+
+// The ink at `px` in the hatching of `body` on the cap of `plane`, alternating angle by body, spacing every 2 and style every 8.
+fn hatching(px: vec2<f32>, body: u32, plane: u32, width: f32) -> f32 {
+    let direction = select(vec2<f32>(0.7071, 0.7071), vec2<f32>(0.7071, -0.7071), (body + plane) % 2u == 1u);
+    let period = 8.0 * pow(1.34, f32((body / 2u + plane / 2u) % 4u));
+    let style = (body / 8u) % 3u;
+    if style == 1u {
+        // Pairs of lines.
+        let wide = period * 1.6;
+        return max(hatch(px, direction, wide, width).x, hatch(px + 4.0 * direction, direction, wide, width).x);
+    }
+    let line = hatch(px, direction, period, width);
+    if style == 2u && (i32(line.y) & 1) == 1 {
+        // Every other line dashed.
+        let dash = fract(dot(px, vec2<f32>(-direction.y, direction.x)) / 10.0) * 10.0;
+        return line.x * clamp(min(dash, 6.0 - dash) + 0.5, 0.0, 1.0);
+    }
+    return line.x;
+}
+
+// A drafting cap: ink hatching on white.
+fn cap_color(px: vec2<f32>, body: u32, plane: u32) -> vec4<f32> {
+    let line = hatching(px, body, plane, 1.6);
+    return vec4<f32>(mix(CAP_COLOR.rgb, CAP_INK.rgb, 0.8 * line), 1.0);
+}
+
+// The slab under a sketch: the caps' hatching, faint on the light slab.
+fn slab_color(px: vec2<f32>, body: u32) -> vec4<f32> {
+    let line = hatching(px, body, 0u, 1.0);
+    return vec4<f32>(mix(SLAB_COLOR.rgb, SLAB_HATCH_COLOR.rgb, 0.35 * line), 1.0);
+}
+
 @fragment
 fn fs_main(in: FaceVertexOutput, @builtin(front_facing) front: bool) -> FaceOutput {
     // Calculate the normal using dpdx and dpdy on the world position
@@ -191,7 +219,7 @@ fn fs_main(in: FaceVertexOutput, @builtin(front_facing) front: bool) -> FaceOutp
     var out: FaceOutput;
     out.depth = in.clip_position.z;
     // Inner sides of the solid only show through the cut, drawn as its cap:
-    // hatched for a section, a plain light slab under a sketch.
+    // ink hatching for a section, faint hatching on a light slab under a sketch.
     if !front && section.style.x > 0.0 {
         // An inner side no kept face lies clearly in front of is seen through the cut, so its cap takes the plane's depth.
         let kept = textureLoad(front_depth, vec2<i32>(in.clip_position.xy), 0).xy;
@@ -205,11 +233,9 @@ fn fs_main(in: FaceVertexOutput, @builtin(front_facing) front: bool) -> FaceOutp
             out.depth = min(cap_depth + CAP_DEPTH_SLOPES * cap_slope, hidden_at * (1.0 - 2.0 * LINE_DEPTH_OFFSET));
         }
         if section.style.y > 0.0 {
-            out.color = SLAB_COLOR;
+            out.color = slab_color(in.clip_position.xy, in.body);
         } else {
-            let along = dot(in.clip_position.xy, HATCH_DIRECTIONS[cap.plane]);
-            let stripe = fract(along / 7.0) < 0.14;
-            out.color = select(CAP_COLOR, CAP_HATCH_COLOR, stripe);
+            out.color = cap_color(in.clip_position.xy, in.body, cap.plane);
         }
         return out;
     }
@@ -230,10 +256,11 @@ struct ColorUniform {
 @group(1) @binding(0)
 var<uniform> flat_color: ColorUniform;
 
-// Warm paper caps with gray hatching, apart from the blue-gray faces.
-const CAP_COLOR: vec4<f32> = vec4<f32>(0.93, 0.89, 0.80, 1.0);
-const CAP_HATCH_COLOR: vec4<f32> = vec4<f32>(0.62, 0.58, 0.50, 1.0);
+// White caps with ink hatching, apart from the blue-gray faces.
+const CAP_COLOR: vec4<f32> = vec4<f32>(0.985, 0.98, 0.97, 1.0);
+const CAP_INK: vec4<f32> = vec4<f32>(0.10, 0.10, 0.12, 1.0);
 const SLAB_COLOR: vec4<f32> = vec4<f32>(0.96, 0.95, 0.93, 1.0);
+const SLAB_HATCH_COLOR: vec4<f32> = vec4<f32>(0.55, 0.53, 0.50, 1.0);
 
 // Flat-color fragment entry point shared by edge drawing and highlights,
 // which leave the cut's caps alone.

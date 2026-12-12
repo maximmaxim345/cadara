@@ -556,18 +556,23 @@ impl RenderPipeline {
             0,
             bytemuck::cast_slice(&section_uniform(&clip, &camera)),
         );
-        let traced = (!clip.slice && !clip.planes().is_empty()).then_some((mesh_data.id, clip));
+        let traced = (!clip.planes().is_empty()).then_some((mesh_data.id, clip));
         if traced != self.cut_traced {
+            let stroke = if clip.slice {
+                Stroke::Slice
+            } else {
+                Stroke::Cut
+            };
             self.cut_outline = traced.and_then(|_| {
                 let segments = cut_outline(&primitive.mesh, &clip)
                     .into_iter()
                     .map(|[a, b]| Segment {
                         a,
                         b,
-                        width: Stroke::Cut.width(),
+                        width: stroke.width(),
                     })
                     .collect();
-                StrokeBuffer::build(device, [(Stroke::Cut, segments)])
+                StrokeBuffer::build(device, [(stroke, segments)])
             });
             self.cut_traced = traced;
         }
