@@ -58,13 +58,14 @@ pub fn drawn_pill_width(text: &str) -> f32 {
 
 /// `content` at `top_left`, moved inside the view by its drawn `width` and the `height` it
 /// needs below, against the right edge when it reaches past it, so it never wraps, and above
-/// the suggestion bar where it would lie under it.
+/// the suggestion bar where it would lie under it while `bar_shown`.
 pub fn inside_view<'a>(
     cx: &ViewCx<'_>,
     content: iced::Element<'a, Message>,
     top_left: iced::Point,
     width: f32,
     height: f32,
+    bar_shown: bool,
 ) -> iced::Element<'a, Message> {
     use iced::widget::container;
     let bounds = cx.viewport.bounds();
@@ -83,7 +84,11 @@ pub fn inside_view<'a>(
     );
     let bar_top = bar.y * bounds.height;
     let (bar_left, bar_right) = (bar.x * bounds.width, (bar.x + bar.width) * bounds.width);
-    if top + height > bar_top && shown_left < bar_right && shown_left + width > bar_left {
+    if bar_shown
+        && top + height > bar_top
+        && shown_left < bar_right
+        && shown_left + width > bar_left
+    {
         top = (bar_top - height).max(0.0);
     }
     let layer = container(content).padding(iced::Padding {

@@ -489,6 +489,7 @@ impl PartWorkspace {
             }
         }
         let conflicts = self.shown_conflicts(cx);
+        let bar_shown = self.bar_shown(cx);
         let mut overlays = Vec::new();
         for (id, pos, plate) in annotations {
             let mut row = iced::widget::row![].spacing(2);
@@ -558,6 +559,7 @@ impl PartWorkspace {
                     pos + offset,
                     width,
                     icara::density::height(24.0),
+                    bar_shown,
                 ));
                 continue;
             }

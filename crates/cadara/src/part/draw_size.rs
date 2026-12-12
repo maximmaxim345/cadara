@@ -397,6 +397,7 @@ impl PartWorkspace {
         let mut spots = Self::live_size_spots(cx, &rulers).into_iter();
         let pill_height = icara::density::height(icara::VALUE_BOX_HEIGHT);
         let row = pill_height + ROW_GAP_PX;
+        let bar_shown = self.bar_shown(cx);
         let mut layers = vec![];
         for (i, size) in sizes.iter().enumerate() {
             #[allow(clippy::cast_precision_loss)]
@@ -426,6 +427,7 @@ impl PartWorkspace {
                 at + offset,
                 width,
                 pill_height + below,
+                bar_shown,
             ));
         }
         layers
@@ -518,6 +520,7 @@ impl PartWorkspace {
             top_left,
             width,
             pill_height,
+            self.bar_shown(cx),
         ))
     }
 
