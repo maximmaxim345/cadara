@@ -4073,6 +4073,94 @@
                 },
                 "part_number": 3,
                 "suppressed": false
+              },
+              {
+                "expressions": [],
+                "id": "10f68c36-1c58-b07c-9eb6-4fa54c7b9e1c",
+                "name": "cdd2a19531e188e381b0f3b959c5603ae891fa31d76322e889e77417a1a1dab3",
+                "operation": {
+                  "Revolve": {
+                    "angle": 0.75,
+                    "axis": {
+                      "flip": false,
+                      "reference": {
+                        "Edge": {
+                          "adjacency": [],
+                          "fingerprint": {
+                            "centroid": [
+                              9.5,
+                              4.75,
+                              3.5
+                            ],
+                            "geometry": "OtherSurface",
+                            "size": 10.0
+                          },
+                          "name": {
+                            "kind": "Vertex",
+                            "parents": [],
+                            "step": "a0ddc45b-92b2-8ebf-2ea5-aaa69027a462",
+                            "tag": {
+                              "FaceAmong": {
+                                "index": 1
+                              }
+                            }
+                          },
+                          "selector": {
+                            "Fragment": {
+                              "index": 1
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "extent": {
+                      "TwoSides": {
+                        "second_angle": 4.25
+                      }
+                    },
+                    "mode": "Add",
+                    "regions": {
+                      "Regions": [
+                        {
+                          "accepted": [
+                            {
+                              "boundary": [],
+                              "ordinal": 2,
+                              "sketch": "1ed8da61-1d92-95af-a5de-03529f313b44"
+                            }
+                          ],
+                          "boundary": [
+                            {
+                              "entity": "3e0912e1-2cc0-453b-2642-314800cdeb71",
+                              "start": {
+                                "Cut": {
+                                  "by": "571e8f1a-e75b-783e-d75c-fece69d0014e",
+                                  "nth": 3
+                                }
+                              }
+                            }
+                          ],
+                          "key": {
+                            "boundary": [],
+                            "ordinal": 1,
+                            "sketch": "2f614839-4e5e-bfa4-5c08-5403ab2f6bdb"
+                          },
+                          "pattern": {
+                            "follows": false,
+                            "pattern": "f680ad02-5081-d722-af5e-3bbef6a95c0c"
+                          },
+                          "probe": {
+                            "x": 5.25,
+                            "y": 4.5
+                          }
+                        }
+                      ]
+                    },
+                    "sketch_id": "014f4a23-6739-327a-88c8-a360f4c89e9e"
+                  }
+                },
+                "part_number": null,
+                "suppressed": false
               }
             ],
             "units": {

@@ -3,7 +3,7 @@
 
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::pattern::{Axis, AxisRef};
-use modeling_module::operation::revolve::Revolve;
+use modeling_module::operation::revolve::{Revolve, RevolveExtent};
 use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
 };
@@ -187,6 +187,7 @@ pub fn bottle(sketch_id: u128, revolve_id: u128) -> PersistentData {
             angle: std::f64::consts::TAU,
             mode: ExtrudeMode::Add,
             regions: RegionSelection::All,
+            extent: RevolveExtent::OneSide,
         }),
     );
     pd

@@ -171,11 +171,15 @@ pub enum HandleAnchor {
         origin: [f64; 3],
         direction: [f64; 3],
     },
-    /// An angle ends at `from` turned by the angle about the axis through `origin`.
+    /// An angle ends at `from` turned by the angle about the axis through `origin`,
+    /// or by half of it each way when `both_ways`.
     Arc {
         origin: [f64; 3],
         axis: [f64; 3],
         from: [f64; 3],
+        both_ways: bool,
+        /// The least and the most degrees the angle takes.
+        range: [f64; 2],
     },
 }
 

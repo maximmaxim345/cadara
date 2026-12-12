@@ -1,6 +1,6 @@
 use super::{PersistentData, Step};
 use crate::expression::{Expression, Parameter};
-use crate::number::{Input, Unit};
+use crate::number::{Input, Number, Unit};
 use crate::operation::{ModelingOperation, Operation};
 use crate::step_error::InputError;
 use std::borrow::Cow;
@@ -18,7 +18,8 @@ impl PersistentData {
     }
 
     /// The step with the values of the expressions that evaluate, and the first that does not.
-    pub(crate) fn resolved<'a>(&self, step: &'a Step) -> (Cow<'a, Step>, Option<InputError>) {
+    #[must_use]
+    pub fn resolved<'a>(&self, step: &'a Step) -> (Cow<'a, Step>, Option<InputError>) {
         if step.expressions.is_empty() {
             return (Cow::Borrowed(step), None);
         }
@@ -29,6 +30,21 @@ impl PersistentData {
                 resolve_input(input, expression, &mut resolved.operation, &self.parameters)
             {
                 error.get_or_insert(e);
+            }
+        }
+        if let ModelingOperation::Revolve(revolve) = &resolved.operation {
+            if let Some(hint) = revolve.refusal() {
+                let label = step
+                    .live_expressions()
+                    .filter_map(|(input, _)| match input {
+                        Input::Number(number @ (Number::Angle | Number::SecondAngle)) => {
+                            Some(number.label())
+                        }
+                        _ => None,
+                    })
+                    .last()
+                    .unwrap_or_else(|| Number::SecondAngle.label());
+                error.get_or_insert(InputError::OutOfRange { label, hint });
             }
         }
         (Cow::Owned(resolved), error)

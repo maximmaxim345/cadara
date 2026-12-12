@@ -1,6 +1,8 @@
+use modeling_module::expression::{Expression, Parameter, Units};
+use modeling_module::number::{Input, Number};
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::pattern::{Axis, AxisRef, WorldAxis};
-use modeling_module::operation::revolve::Revolve;
+use modeling_module::operation::revolve::{Revolve, RevolveExtent};
 use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchChange, SketchEntity, SketchPlane, SketchPoint,
 };
@@ -85,6 +87,10 @@ fn ring_sketch() -> Sketch {
 }
 
 fn revolved_ring(angle: f64) -> PersistentData {
+    revolved_ring_with(angle, RevolveExtent::OneSide)
+}
+
+fn revolved_ring_with(angle: f64, extent: RevolveExtent) -> PersistentData {
     let mut pd = PersistentData::default();
     add(&mut pd, SKETCH, ModelingOperation::Sketch(ring_sketch()));
     add(
@@ -102,6 +108,7 @@ fn revolved_ring(angle: f64) -> PersistentData {
             angle,
             mode: ExtrudeMode::Add,
             regions: RegionSelection::All,
+            extent,
         }),
     );
     pd
@@ -220,6 +227,7 @@ fn revolve_with_missing_axis_reports_error() {
             angle: TAU,
             mode: ExtrudeMode::Add,
             regions: RegionSelection::All,
+            extent: RevolveExtent::OneSide,
         }),
     );
     let built = pd.build();
@@ -473,6 +481,7 @@ fn revolved_about_x(sketch: Sketch) -> PersistentData {
             angle: TAU,
             mode: ExtrudeMode::Add,
             regions: RegionSelection::All,
+            extent: RevolveExtent::OneSide,
         }),
     );
     pd
@@ -496,4 +505,107 @@ fn a_profile_with_an_edge_on_the_axis_builds() {
     let built = revolved_about_x(square).build();
     assert!(built.errors.is_empty(), "{:?}", built.errors);
     assert!((built.shape.mass() - 2.0 * PI).abs() < 1e-6);
+}
+
+fn built_ring(angle: f64, extent: RevolveExtent) -> Shape {
+    let built = revolved_ring_with(angle, extent).build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    assert!(built.shape.is_valid());
+    built.shape
+}
+
+#[test]
+fn symmetric_turns_half_the_angle_each_way_from_the_sketch_plane() {
+    let one_side = built_ring(PI / 2.0, RevolveExtent::OneSide);
+    let symmetric = built_ring(PI / 2.0, RevolveExtent::Symmetric);
+    assert!((symmetric.mass() - one_side.mass()).abs() < 1e-6);
+    let (min, max) = symmetric.bounding_box().expect("the ring has bounds");
+    assert!((min[2] + max[2]).abs() < 1e-6, "{min:?} {max:?}");
+    assert!(max[2] > 1.0);
+}
+
+#[test]
+fn two_sides_turn_the_angle_forward_and_the_second_angle_back() {
+    let one_side = built_ring(PI * 2.0 / 3.0, RevolveExtent::OneSide);
+    let two_sides = built_ring(
+        PI / 2.0,
+        RevolveExtent::TwoSides {
+            second_angle: PI / 6.0,
+        },
+    );
+    assert!((two_sides.mass() - one_side.mass()).abs() < 1e-6);
+    let (min, max) = two_sides.bounding_box().expect("the ring has bounds");
+    assert!((min[2] + 2.0).abs() < 1e-3, "{min:?}");
+    assert!((max[2] - 1.0).abs() < 1e-3, "{max:?}");
+}
+
+#[test]
+fn a_full_turn_builds_the_same_ring_with_every_extent() {
+    let one_side = built_ring(TAU, RevolveExtent::OneSide);
+    for (angle, extent) in [
+        (TAU, RevolveExtent::Symmetric),
+        (
+            TAU * 2.0 / 3.0,
+            RevolveExtent::TwoSides {
+                second_angle: TAU / 3.0,
+            },
+        ),
+    ] {
+        let ring = built_ring(angle, extent);
+        assert!((ring.mass() - one_side.mass()).abs() < 1e-6, "{extent:?}");
+        assert_eq!(ring.faces().count(), one_side.faces().count(), "{extent:?}");
+    }
+}
+
+#[test]
+fn a_revolve_saved_without_an_extent_turns_one_side() {
+    let saved = serde_json::json!({
+        "sketch_id": "00000000-0000-4000-8000-000000000001",
+        "axis": null,
+        "angle": 1.0,
+        "mode": "Add",
+        "regions": "All"
+    });
+    let revolve: Revolve = serde_json::from_value(saved).expect("the saved revolve reads");
+    assert_eq!(revolve.extent, RevolveExtent::OneSide);
+}
+
+#[test]
+fn two_sides_take_angles_turning_one_way_up_to_a_full_turn() {
+    let revolve = ModelingOperation::Revolve(Revolve {
+        angle: 200f64.to_radians(),
+        extent: RevolveExtent::TwoSides { second_angle: 0.0 },
+        ..Revolve::default()
+    });
+    assert_eq!(Number::SecondAngle.refusal(&revolve, 160.0), None);
+    assert!(Number::SecondAngle.refusal(&revolve, 170.0).is_some());
+    assert!(Number::SecondAngle.refusal(&revolve, -30.0).is_some());
+    assert!(Number::Angle.refusal(&revolve, 361.0).is_some());
+}
+
+#[test]
+fn angles_reading_one_parameter_are_checked_together_after_it_changes() {
+    let mut pd = revolved_ring_with(
+        100f64.to_radians(),
+        RevolveExtent::TwoSides {
+            second_angle: 250f64.to_radians(),
+        },
+    );
+    pd.apply(ModelingTransaction::SetParameter(Parameter::new(
+        "p", "250 deg",
+    )));
+    for (number, text) in [(Number::Angle, "350 deg - p"), (Number::SecondAngle, "p")] {
+        pd.apply(ModelingTransaction::SetExpression {
+            step_id: Uuid::from_u128(REVOLVE),
+            input: Input::Number(number),
+            expression: Some(Expression::new(text, Units::default())),
+        });
+    }
+    let whole = built_ring(350f64.to_radians(), RevolveExtent::OneSide).mass();
+    for p in ["250 deg", "10 deg"] {
+        pd.apply(ModelingTransaction::SetParameter(Parameter::new("p", p)));
+        let built = pd.build();
+        assert!(built.errors.is_empty(), "p = {p}: {:?}", built.errors);
+        assert!((built.shape.mass() - whole).abs() < 1e-6, "p = {p}");
+    }
 }

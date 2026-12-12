@@ -112,6 +112,11 @@ impl PartWorkspace {
                 ExpressionError::Invalid => self.field_hint(field).to_string(),
                 e => e.to_string(),
             })?;
+        if let (Field::Step(number), Some(operation)) = (field, Self::resolved_draft(cx)) {
+            if let Some(hint) = number.refusal(&operation, value) {
+                return Err(hint.to_string());
+            }
+        }
         let accepted = match field {
             Field::Step(number) => number.accepts(value),
             Field::Dimension | Field::Calibration | Field::DrawSize => value > 0.0,
@@ -133,6 +138,19 @@ impl PartWorkspace {
         } else {
             Err(self.field_hint(field).to_string())
         }
+    }
+
+    /// The drafted operation with the values its expressions have now.
+    pub(crate) fn resolved_draft(
+        cx: &ViewCx<'_>,
+    ) -> Option<modeling_module::operation::ModelingOperation> {
+        Self::draft(cx).map(|draft| {
+            Self::persistent(cx)
+                .resolved(&draft.step)
+                .0
+                .operation
+                .clone()
+        })
     }
 
     pub(crate) fn parse_field(&self, cx: &ViewCx<'_>, field: Field, text: &str) -> Option<f64> {

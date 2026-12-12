@@ -8,9 +8,7 @@ use crate::operation::extrude::{
     Extrude, ExtrudeChange, ExtrudeExtent, ExtrudeMode, RegionSelection,
 };
 use crate::operation::revolve::RevolveChange;
-use crate::operation::sketch::{
-    merge_regions, BoundaryEdge, PlaneFrame, ResolvedFrame, SketchRegion,
-};
+use crate::operation::sketch::{merge_regions, PlaneFrame, ResolvedFrame, SketchRegion};
 use crate::operation::sweep::SweepChange;
 use crate::operation::ModelingChange;
 use crate::persistent_data::ModelingTransaction;
@@ -21,7 +19,7 @@ use crate::topo::name::{
 };
 use crate::topo::registry::NameRegistry;
 use nalgebra::{Point3, Vector3};
-use occara::geom::{Direction, Transformable, Transformation, Vector};
+use occara::geom::{Direction, Transformation, Vector};
 use occara::shape::{Edge, Face, OperationError, Shape, ShapeHistory, ShapeOperation};
 use uuid::Uuid;
 
@@ -704,32 +702,7 @@ fn extrude_region_two_sided(
     if start.abs() <= 1e-12 {
         return extrude_region(region, step, &extent);
     }
-    let shift = Transformation::translation(&scaled_vector(normal, -start));
-    let op = Shape::from_face(&region.face).transform_op(&shift);
-    let boundary_edges = region
-        .boundary_edges
-        .iter()
-        .map(|boundary| {
-            let moved = op.modified(&Shape::from_edge(&boundary.edge));
-            moved
-                .first()
-                .and_then(Shape::as_edge)
-                .map(|edge| BoundaryEdge {
-                    edge,
-                    ..boundary.clone()
-                })
-                .ok_or(OperationError::Invalid)
-        })
-        .collect::<Result<_, _>>()?;
-    let moved = SketchRegion {
-        key: region.key.clone(),
-        face: op.shape()?.as_face().ok_or(OperationError::Invalid)?,
-        outer: region
-            .outer
-            .transform(&shift)
-            .map_err(|_| OperationError::Invalid)?,
-        boundary_edges,
-    };
+    let moved = region.transformed(&Transformation::translation(&scaled_vector(normal, -start)))?;
     extrude_region(&moved, step, &extent)
 }
 

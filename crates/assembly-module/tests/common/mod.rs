@@ -5,7 +5,7 @@ use assembly_module::build::{SourceError, Sources};
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::hole::{Hole, HoleKind};
 use modeling_module::operation::pattern::{Axis, AxisRef};
-use modeling_module::operation::revolve::Revolve;
+use modeling_module::operation::revolve::{Revolve, RevolveExtent};
 use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
 };
@@ -242,6 +242,7 @@ pub fn source_turned_pin(radius: f64, height: f64) -> Arc<BuiltModel> {
             angle: std::f64::consts::TAU,
             mode: ExtrudeMode::Add,
             regions: RegionSelection::All,
+            extent: RevolveExtent::OneSide,
         }),
     );
     Arc::new(source.build())

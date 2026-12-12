@@ -1,6 +1,6 @@
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::pattern::{Axis, AxisRef};
-use modeling_module::operation::revolve::Revolve;
+use modeling_module::operation::revolve::{Revolve, RevolveExtent};
 use modeling_module::operation::sketch::{
     projected_point_ids, DistanceAxis, Plane, Point2D, Sketch, SketchChange, SketchConstraint,
     SketchEntity, SketchPlane, SketchPoint, ORIGIN, Y_AXIS,
@@ -419,6 +419,7 @@ fn a_step_built_from_a_sketch_with_errors_says_so() {
             angle: PI,
             mode: ExtrudeMode::NewBody,
             regions: RegionSelection::All,
+            extent: RevolveExtent::OneSide,
         }),
     );
     for (step, name) in [
@@ -1240,6 +1241,7 @@ fn an_edge_projecting_to_an_ellipse_is_refused() {
             angle: PI / 2.0,
             mode: ExtrudeMode::Add,
             regions: RegionSelection::All,
+            extent: RevolveExtent::OneSide,
         }),
     );
     add_step(&mut pd, SKETCH, empty_sketch_on(Plane::XZ));

@@ -280,11 +280,56 @@ fn an_arc_drag_turns_the_angle_in_15_degree_steps() {
             center: Vec3::ZERO,
             axis: Vec3::Z,
             from: Vec3::X * 20.0,
+            both_ways: false,
+            range: [-360.0, 360.0],
         },
     };
     assert!(close(handle.at(90.0), Vec3::Y * 20.0));
     let (_, value) = drag_to(&camera, handle, 128.0, false);
     assert_eq!(value, Some(135.0));
+}
+
+#[test]
+fn a_symmetric_arc_knob_sits_at_half_the_angle_and_turns_it_twice_as_fast() {
+    let camera = iso();
+    let handle = ValueHandle {
+        target: HandleTarget::Step(Uuid::nil()),
+        number: Number::Angle,
+        value: 90.0,
+        shape: HandleShape::Arc {
+            center: Vec3::ZERO,
+            axis: Vec3::Z,
+            from: Vec3::X * 20.0,
+            both_ways: true,
+            range: [-360.0, 360.0],
+        },
+    };
+    assert!(close(
+        handle.at(90.0),
+        Vec3::new(1.0, 1.0, 0.0).normalize() * 20.0
+    ));
+    let (_, value) = drag_to(&camera, handle, 150.0, false);
+    assert_eq!(value, Some(150.0));
+}
+
+#[test]
+fn an_arc_drag_stops_at_the_end_of_its_range() {
+    let camera = iso();
+    let handle = ValueHandle {
+        target: HandleTarget::Step(Uuid::nil()),
+        number: Number::Angle,
+        value: 90.0,
+        shape: HandleShape::Arc {
+            center: Vec3::ZERO,
+            axis: Vec3::Z,
+            from: Vec3::X * 20.0,
+            both_ways: false,
+            range: [0.0, 100.0],
+        },
+    };
+    let (drag, value) = drag_to(&camera, handle, 128.0, false);
+    assert_eq!(value, Some(100.0));
+    assert!((drag.value - 100.0).abs() < 1e-9);
 }
 
 /// A front view straight onto XZ that spans `height` millimeters across the view.
@@ -346,6 +391,8 @@ fn an_arc_drag_on_a_large_knob_circle_turns_in_5_degree_steps() {
             center: Vec3::ZERO,
             axis: Vec3::Z,
             from: Vec3::X,
+            both_ways: false,
+            range: [-360.0, 360.0],
         },
     };
     let (_, value) = drag_to(&camera, handle, 128.0, false);
