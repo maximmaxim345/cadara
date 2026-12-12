@@ -1,0 +1,58 @@
+name: Bug report
+description: Something in CADara fails, looks wrong or is slow
+labels: ["bug"]
+body:
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where does it happen?
+      options:
+        - Web app
+        - Desktop app
+        - Both
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: The date you opened the web app, or the commit a desktop build was made from.
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: System
+      description: Operating system, and the browser with its version for the web app.
+      placeholder: macOS 15, Firefox 133
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps
+      description: What to do, starting from a new document if possible.
+      placeholder: |
+        1. New part, sketch on the XY plane
+        2. Draw a rectangle
+        3. ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected
+    validations:
+      required: true
+  - type: textarea
+    id: seen
+    attributes:
+      label: Seen
+      description: What happens, with the message the app shows if there is one. Screenshots and clips help.
+    validations:
+      required: true
+  - type: textarea
+    id: project
+    attributes:
+      label: Project file
+      description: Export the project as a `.cadara` file, zip it and drop it here if the steps need it. Everything attached to an issue is public.
