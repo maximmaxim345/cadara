@@ -109,6 +109,8 @@ mode and the Profiles field are in `sketch.md` section 7, box selection in
   Fusion, else nothing.
 - Entries that would read alike are numbered in list order ("Edge 2 of
   Extrude 1").
+- An entry keeps to one line: one too long for the list ends in an
+  ellipsis and shows whole in a tip beside it, like every menu.
 - A finger's list opens 56 px above the finger (else below, right or left
   of it), a mouse's beside the cursor.
 - Sketch mode has no pick list.
