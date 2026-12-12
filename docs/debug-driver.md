@@ -314,7 +314,8 @@ and `dump` lists the suppressed steps. `msg title_menu`
 opens the document title menu, `msg docrename`, `msg docname:<text>` and
 `msg doccommit` rename the document. `msg part:<n>`, `msg parthide:<n>`,
 `msg partrename:<n>` and `msg partmenu:<n>` select, hide or show, rename, or
-open the menu of the part at `n`, counted from 0.
+open the menu of the part at `n`, counted from 0. `msg partisolate:<n>`
+presses `Isolate` (or `Show all`) in that part's menu.
 
 ## Projects tab
 
