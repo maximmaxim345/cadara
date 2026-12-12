@@ -319,6 +319,7 @@ impl PartWorkspace {
             strip: self.tool_strip(cx),
             bar,
             notice: self.sketch_notice.as_ref().map(|n| n.text.clone()),
+            history_above: self.export.is_some(),
         }
     }
 }

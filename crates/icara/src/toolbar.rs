@@ -47,6 +47,10 @@ pub enum Fit {
 
 /// One button of a [`ToolGroup`].
 #[derive(Debug, Clone)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "independent ways a button draws"
+)]
 pub struct Tool<Message> {
     pub icon: Icon,
     pub label: String,
@@ -70,6 +74,8 @@ pub struct Tool<Message> {
     pub search_names: &'static [&'static str],
     /// Ways to run the tool only the tool search lists, found by their label or the tool's search names.
     pub search_entries: Vec<MenuItem<Message>>,
+    /// Drawn as it is but taking no press or hover, like a tool under a dialog.
+    pub inert: bool,
 }
 
 impl<Message> Tool<Message> {
@@ -96,6 +102,7 @@ impl<Message> Tool<Message> {
             variants: Vec::new(),
             search_names: &[],
             search_entries: Vec::new(),
+            inert: false,
         }
     }
 
@@ -136,6 +143,12 @@ impl<Message> Tool<Message> {
     }
 
     #[must_use]
+    pub const fn inert(mut self, inert: bool) -> Self {
+        self.inert = inert;
+        self
+    }
+
+    #[must_use]
     pub const fn search_names(mut self, names: &'static [&'static str]) -> Self {
         self.search_names = names;
         self
@@ -166,6 +179,7 @@ impl<Message> Tool<Message> {
                 .into_iter()
                 .map(|item| item.map(&f))
                 .collect(),
+            inert: self.inert,
         }
     }
 }
@@ -271,6 +285,11 @@ impl<Message: Clone> ToolGroup<Message> {
                     },
                 };
                 let mark = |button| {
+                    let button = if tool.inert {
+                        crate::inert(button)
+                    } else {
+                        button
+                    };
                     if tool.active {
                         crate::side_scroll::armed(button)
                     } else {
@@ -341,7 +360,13 @@ impl<Message: Clone> ToolGroup<Message> {
             Look::from_flags(active, false),
             Some(on_open(Point::ORIGIN)),
         );
-        captioned_group(self.caption.clone(), anchored(button, on_open))
+        let button = anchored(button, on_open);
+        let button = if self.tools.iter().all(|tool| tool.inert) {
+            crate::inert(button)
+        } else {
+            button
+        };
+        captioned_group(self.caption.clone(), button)
     }
 
     /// The group's tools as dropdown entries sending `wrap` of their message, a tool's variants as its submenu.

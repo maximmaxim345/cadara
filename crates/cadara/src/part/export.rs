@@ -16,12 +16,6 @@ pub struct ExportDialog {
     pub part_only: bool,
 }
 
-impl ExportDialog {
-    fn exported_part(&self) -> Option<&PartId> {
-        self.part.as_ref().filter(|_| self.part_only)
-    }
-}
-
 #[derive(Debug, Clone)]
 pub enum ExportMessage {
     /// Opens the dialog for the whole document, or for one part from its row menu.
@@ -72,8 +66,9 @@ impl PartWorkspace {
                     format,
                     ..dialog.choices
                 };
+                let part = Self::offered_part(&cx.read(), &dialog).filter(|_| dialog.part_only);
                 let written = self
-                    .export_product(&cx.read(), dialog.exported_part(), format)
+                    .export_product(&cx.read(), part, format)
                     .and_then(|product| crate::export::write(&product, choices, &path));
                 if let Some(request) = crate::export::outcome(written.map(Some)) {
                     cx.request(request);
@@ -85,12 +80,13 @@ impl PartWorkspace {
 
     /// Asks where to save, then writes the export there (or downloads it in the browser).
     fn save_export(&self, cx: &mut Cx<'_>, dialog: &ExportDialog) {
-        let name = dialog.exported_part().map_or_else(
+        let part = Self::offered_part(&cx.read(), dialog).filter(|_| dialog.part_only);
+        let name = part.map_or_else(
             || Self::document_name(&cx.read()),
             |part| Self::part_title(&cx.read(), part),
         );
         let saved = self
-            .export_product(&cx.read(), dialog.exported_part(), dialog.choices.format)
+            .export_product(&cx.read(), part, dialog.choices.format)
             .and_then(|product| crate::export::save(&name, dialog.choices, &product));
         if let Some(request) = crate::export::outcome(saved) {
             cx.request(request);
@@ -121,6 +117,18 @@ impl PartWorkspace {
         Ok(product)
     }
 
+    /// The part the dialog offers besides the whole document, while the shown model has it.
+    fn offered_part<'d>(cx: &ViewCx<'_>, dialog: &'d ExportDialog) -> Option<&'d PartId> {
+        let part = dialog.part.as_ref()?;
+        let PartId::Body(id) = part;
+        let model = Self::shown_model(cx)?;
+        model
+            .bodies
+            .iter()
+            .any(|body| body.id == *id)
+            .then_some(part)
+    }
+
     /// Why the part has nothing to export.
     pub(crate) fn export_blocker(&self, cx: &ViewCx<'_>) -> Option<&'static str> {
         let built = self.cache.built_ready(cx.view, cx.data);
@@ -147,7 +155,7 @@ impl PartWorkspace {
     ) -> Option<iced::Element<'a, Message>> {
         let dialog = self.export.as_ref()?;
         let send = |message| Message::Export(message);
-        let part = dialog.part.as_ref().map(|part| {
+        let part = Self::offered_part(cx, dialog).map(|part| {
             icara::caption(
                 "Export",
                 iced::widget::row![

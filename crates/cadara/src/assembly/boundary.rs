@@ -796,6 +796,7 @@ impl AssemblyWorkspace {
         vec![assemble, inspect]
     }
 
+    #[allow(clippy::too_many_lines)]
     fn layers<'a>(&'a self, cx: &ViewCx<'a>) -> Panels<'a, Message> {
         use iced::widget::container;
         let empty = Self::assembly(cx).instances().is_empty()
@@ -896,6 +897,7 @@ impl AssemblyWorkspace {
             bar: self.suggestion_bar(cx),
             strip: Vec::new(),
             notice: None,
+            history_above: self.export.is_some(),
         }
     }
 

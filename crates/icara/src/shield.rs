@@ -31,6 +31,19 @@ pub fn backdrop<'a, Message: 'a>(
     })
 }
 
+/// `content` drawn as it is, with no press or hover reaching it.
+pub fn inert<'a, Message: 'a>(content: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
+    iced::widget::stack![
+        content.into(),
+        iced::widget::opaque(
+            iced::widget::space()
+                .width(Length::Fill)
+                .height(Length::Fill)
+        ),
+    ]
+    .into()
+}
+
 struct Shield<'a, Message> {
     content: Element<'a, Message>,
     on_press: Option<Box<dyn Fn(Point) -> Message + 'a>>,

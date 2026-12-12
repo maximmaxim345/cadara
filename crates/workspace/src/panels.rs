@@ -27,6 +27,8 @@ pub struct Panels<'a, M> {
     pub strip: Vec<icara::Tool<M>>,
     /// A short notice the shell floats above the suggestion bar.
     pub notice: Option<String>,
+    /// An overlay takes every press outside it but those on Undo and Redo, which the shell draws above the overlays.
+    pub history_above: bool,
 }
 
 /// A dialog of a workspace and how the shell tells it the size it got.

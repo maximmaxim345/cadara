@@ -441,6 +441,7 @@ fn map_panels<'a, M: 'a>(
             .map(|tool| tool.map(wrap))
             .collect(),
         notice: panels.notice,
+        history_above: panels.history_above,
     }
 }
 
