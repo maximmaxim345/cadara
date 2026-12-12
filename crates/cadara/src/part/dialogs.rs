@@ -265,7 +265,13 @@ impl PartWorkspace {
                 )));
             }
         }
-        let hint = drafting.then(|| self.pick_hint(&step.operation)).flatten();
+        // A Hole keeps its hint line, so the End face prompt of To face moves no row.
+        let hint = drafting
+            .then(|| {
+                self.pick_hint(&step.operation)
+                    .or_else(|| matches!(step.operation, ModelingOperation::Hole(_)).then_some(" "))
+            })
+            .flatten();
         let below = (!lines.is_empty() || hint.is_some()).then(|| {
             iced::widget::column![icara::status_block(lines)].push(hint.map(|reason| {
                 iced::widget::text(reason)
