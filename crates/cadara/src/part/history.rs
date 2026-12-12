@@ -46,7 +46,10 @@ impl PartWorkspace {
             let changed = Self::draft(&cx.read()).map(|d| &d.step) != before.as_ref();
             if changed
                 && Self::end_preview_hold(cx)
-                && !self.active_field.is_some_and(PickField::hides_preview)
+                && !Self::draft(&cx.read()).is_some_and(|d| {
+                    self.active_field
+                        .is_some_and(|f| f.hides_preview(&d.step.operation))
+                })
             {
                 Self::commit_session(cx, SessionChange::SetDraftPreview(true));
             }
@@ -60,23 +63,33 @@ impl PartWorkspace {
             let held = |field: PickField, step: Option<&Step>| {
                 step.and_then(|s| field.summary(&s.operation))
             };
-            let one_pick = after.as_ref().and_then(|s| {
+            let fields: Vec<PickField> = after.as_ref().map_or_else(Vec::new, |s| {
                 PickField::fields(&s.operation)
                     .into_iter()
                     .chain(self.end_face_pending.then_some(PickField::EndFace))
-                    .find(|f| f.takes_one())
+                    .collect()
             });
+            let one_pick = fields.iter().copied().find(|f| f.takes_one());
             // An undo or redo that empties a one-pick field picks into it again, one that fills it ends picking.
             match one_pick.filter(|&f| held(f, before.as_ref()) != held(f, after.as_ref())) {
                 Some(field) if held(field, after.as_ref()).is_none() => {
                     self.activate_field(cx, field);
                 }
                 Some(field) if self.active_field == Some(field) => self.deactivate_field(cx),
-                _ => {
-                    if let Some(field) = self.active_field {
-                        self.activate_field(cx, field);
+                _ => match self.active_field {
+                    // An undo of a type switch can take away the field that was picking.
+                    Some(field) if after.is_some() && !fields.contains(&field) => {
+                        self.deactivate_field(cx);
+                        if let Some(field) = after
+                            .as_ref()
+                            .and_then(|s| PickField::opening(&s.operation))
+                        {
+                            self.activate_field(cx, field);
+                        }
                     }
-                }
+                    Some(field) => self.activate_field(cx, field),
+                    None => {}
+                },
             }
             return name
                 .filter(|_| changed)

@@ -2,8 +2,8 @@
 
 Scope: what every dialog shares, in a Part and an Assembly: how Esc backs
 out, the status block with its errors and warnings, why a fillet, chamfer,
-revolve or shell fails, the Revolve extent, undo inside and outside a
-draft and how a draft previews.
+revolve or shell fails, the Revolve extent, the Datum types, undo inside
+and outside a draft and how a draft previews.
 Typing into a dialog's numbers is in `ux-core.md` section 2.4.1, how
 fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
 
@@ -152,6 +152,84 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   turns both ends. With Two sides the Second angle's knob turns the other
   way while that number takes typing (Tab moves typing to it).
 - A Revolve saved before the extent existed reads as One side.
+
+## Datum planes
+
+- A Datum is a work plane for sketches, mirrors, images and sections. Its
+  dialog reads Type, then the rows of that type:
+  - Offset: Base plane with its origin plane buttons, Offset.
+  - Angle: Base plane with its origin plane buttons, Axis with its origin
+    axes and Flip, Angle.
+  - Midway: First plane and Second plane, each with its origin plane
+    buttons.
+- Type is Offset, Angle or Midway, segment buttons like Pattern's Type.
+  The Base plane row (First plane with Midway) keeps its place under Type
+  for every type, and the rows below it change like Pattern's.
+- Offset moves the Base plane along its normal by Offset (mm, negative
+  the other way). Its sketch frame is the Base plane's, moved.
+- Angle is the plane through the Axis turned from the Base plane by Angle
+  (deg) about the Axis, like Fusion's Plane at angle. At 90° it stands
+  perpendicular to the Base plane, and a positive Angle turns it by the
+  right hand rule about the Axis, so Flip or a negative Angle turns it the
+  other way. At 0° it is the plane through the Axis parallel to the Base
+  plane. Angle takes any value from -360° to 360° ("Enter an angle from
+  -360 to 360, like 45 or -30 deg.") and a new Angle datum starts at 45°.
+- The Axis field picks like Revolve's (`picking.md`, Axis fields): a
+  sketch line, a straight or circular edge, a face's axis, a datum
+  plane's normal or an origin axis. An Axis crossing the Base plane (more
+  than 1e-6 of its direction along the Base plane's normal) fails the
+  step with "Axis: The axis crosses the base plane. Pick an axis parallel
+  to it, like an edge of the face." and Pick again.
+- The frame of an Angle datum: its x axis runs along the Axis (the way
+  Flip points it, laid into the Base plane), its origin is the Base
+  plane's origin dropped onto the Axis, its normal is the Base plane's normal turned by the Angle about
+  the x axis. So a sketch on it turns about the Axis when the Angle
+  changes and moves none of its points along the Axis.
+- Midway is the plane halfway between the First and the Second plane.
+  - Parallel planes, facing the same way or opposite ways, give the plane
+    in the middle: the First plane's frame moved half the distance. Planes
+    whose normals lie within 1e-6 radians of the same or the opposite
+    direction count as parallel.
+  - Planes crossing each other give one of the two planes through the
+    line where they meet that bisect the angle between them: the one with
+    the First and the Second plane's origins on opposite sides, so two
+    faces meeting at an edge give the plane cutting through the corner
+    between them. With an origin on that line (origin planes) it is the
+    one whose normal is the sum of the two normals.
+  - The frame: the normal is the First normal minus the Second for the
+    plane between the origins, else their sum, so it leans the First
+    normal's way. The x axis runs along the meeting line (the First normal
+    crossed with the Second), the origin is the First plane's origin
+    dropped onto the Midway plane. So swapping the planes turns a sketch
+    on it.
+- An empty Second plane builds nothing and Accept waits with "Pick the
+  second plane.".
+- The selection seeds the type: a selected sketch line or edge the Axis
+  takes (straight or circular) opens Angle (a flat face beside it fills
+  the Base plane, the line or edge the Axis), two selected flat faces
+  open Midway, anything else opens Offset as without the selection. The
+  tool's fit on the suggestion bar follows the same type. A new Datum
+  opens picking its first empty field, else its Base plane unless the
+  selection filled it.
+- Switching Type keeps the Base plane, starts the other fields of the new
+  type empty (Angle at 45°, Offset at the value it had last) and picks
+  into the first empty one. An undo or redo that takes away the field
+  being picked into picks into the first empty field of the type it
+  leaves.
+- The drafted plane shows while its fields pick, so a pick shows where it
+  lands, and never picks itself.
+- A picked edge, face or sketch line resolves through stable names and
+  repair (`naming.md`): one repaired from its neighbors or position warns
+  with Looks right and Pick again, one lost fails the step naming its
+  field ("Axis: The axis edge is no longer in the model. Pick another
+  axis.", "Second plane: The face this step uses is no longer in the
+  model. Pick another plane or face.").
+- `DatumPlane` gains `kind` (`DatumKind::Offset`, `Angle { axis, angle }`
+  with the angle in radians, `Midway { second }`), left out of the saved
+  data when it is Offset, and `DatumChange::SetKind`. So a Datum saved
+  before Type existed reads as Offset and saves byte for byte as it was.
+- Left out for later: a plane through three points, through an edge and
+  a point, and tangent to a cylinder.
 
 ## Undo
 

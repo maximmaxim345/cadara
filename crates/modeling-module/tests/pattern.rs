@@ -157,6 +157,7 @@ fn circular_pattern_repeats_holes_around_datum() {
         ModelingOperation::Datum(DatumPlane {
             base: SketchPlane::World(Plane::XY),
             offset: 0.0,
+            ..Default::default()
         }),
     );
     add(
@@ -191,6 +192,7 @@ fn circular_pattern_below_full_turn_ends_on_angle() {
         ModelingOperation::Datum(DatumPlane {
             base: SketchPlane::World(Plane::XY),
             offset: 0.0,
+            ..Default::default()
         }),
     );
     add(
@@ -785,6 +787,7 @@ fn circular_pattern_of_a_boss_leaves_a_touching_body_alone() {
         ModelingOperation::Datum(DatumPlane {
             base: SketchPlane::World(Plane::XY),
             offset: 0.0,
+            ..Default::default()
         }),
     );
     add(

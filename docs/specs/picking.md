@@ -107,11 +107,12 @@ mode and the Profiles field are in `sketch.md` section 7, box selection in
 
 ## Plane fields
 
-- The Plane field of Datum, Mirror and Image picks like the sketch plane
-  picker: the origin planes show and sit as XY, XZ and YZ buttons under
-  the field (the Sketch dialog has none, its origin planes pick in the
-  view), datum planes and flat faces pick too, the plane under the cursor
-  names itself and the held plane is tinted.
+- The Plane fields of Datum (First and Second plane for a Midway one),
+  Mirror and Image pick like the sketch plane picker: the origin planes
+  show and sit as XY, XZ and YZ buttons under the field (the Sketch dialog
+  has none, its origin planes pick in the view), datum planes and flat
+  faces pick too, the plane under the cursor names itself and the held
+  plane is tinted.
 - A face under the cursor wins over the origin planes, which pick only
   where no face is hit and reach a quarter past a model around their
   middle (`plane_pick::origin_quads`) so their rims pick beside it.
@@ -128,11 +129,12 @@ mode and the Profiles field are in `sketch.md` section 7, box selection in
 
 ## Axis fields
 
-- The Axis field of Revolve and Pattern (Direction for a linear one) takes
-  a sketch line (construction lines too), a straight or circular edge, a
-  face (a flat face's normal through its center, a cylinder's or cone's
-  axis), a datum plane's normal or an origin axis, which show in the view
-  while it picks and sit as X, Y and Z buttons under it.
+- The Axis field of Revolve, Pattern (Direction for a linear one) and an
+  Angle Datum takes a sketch line (construction lines too), a straight or
+  circular edge, a face (a flat face's normal through its center, a
+  cylinder's or cone's axis), a datum plane's normal or an origin axis,
+  which show in the view while it picks and sit as X, Y and Z buttons
+  under it.
 - The axis under the cursor names itself, one pick fills the field and
   ends picking, and Flip runs the axis the other way until another axis is
   picked.
@@ -167,6 +169,8 @@ mode and the Profiles field are in `sketch.md` section 7, box selection in
   press elsewhere or Esc ends it).
 - Extrude takes selected regions over faces, and a sketch Mirror takes a
   selected construction line as its mirror line.
+- Datum picks its Type from the selection before filling its fields
+  (`steps.md`, Datum planes).
 - The selection, the Parts row included, ends once the tool opens.
 - The dialog then picks into its first empty required field, else into its
   first field when picking there keeps the preview (regions, sketch curves

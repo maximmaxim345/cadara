@@ -399,18 +399,6 @@
                   ],
                   [
                     {
-                      "Number": "FromEdge1"
-                    },
-                    {
-                      "text": "e943443796a3a5289f5bf80652c0ce636bddacdc075e3abed9945cd33ca3f4a2",
-                      "units": {
-                        "angle": "Degree",
-                        "length": "Centimeter"
-                      }
-                    }
-                  ],
-                  [
-                    {
                       "Number": "CountersinkDiameter"
                     },
                     {
@@ -500,6 +488,60 @@
                             }
                           },
                           "selector": "All"
+                        }
+                      }
+                    },
+                    "kind": {
+                      "Midway": {
+                        "second": {
+                          "Face": {
+                            "frame_hint": {
+                              "oriented": true,
+                              "origin_hint": [
+                                6.0,
+                                4.0,
+                                8.5
+                              ],
+                              "x_hint": [
+                                1.5,
+                                2.0,
+                                8.0
+                              ]
+                            },
+                            "reference": {
+                              "adjacency": [],
+                              "fingerprint": {
+                                "centroid": [
+                                  9.5,
+                                  8.5,
+                                  3.25
+                                ],
+                                "geometry": {
+                                  "Torus": {
+                                    "axis": [
+                                      6.5,
+                                      3.75,
+                                      8.75
+                                    ],
+                                    "major": 7.25,
+                                    "minor": 5.5
+                                  }
+                                },
+                                "size": 0.75
+                              },
+                              "name": {
+                                "kind": "Edge",
+                                "parents": [],
+                                "step": "5214f3e5-02c7-45bc-cbc5-a052d9ca2437",
+                                "tag": "ChamferFace"
+                              },
+                              "selector": {
+                                "Fragment": {
+                                  "index": 3
+                                }
+                              }
+                            }
+                          }
                         }
                       }
                     },
@@ -4257,6 +4299,32 @@
                   }
                 },
                 "part_number": 2,
+                "suppressed": false
+              },
+              {
+                "expressions": [],
+                "id": "029a5815-4a7c-5ba3-c87b-29ac23222bd4",
+                "name": "2c762bbe042181a1c9951fae0600a97d298f2c5eb8317ed92103331048e171b5",
+                "operation": {
+                  "Datum": {
+                    "base": {
+                      "World": "XY"
+                    },
+                    "kind": {
+                      "Angle": {
+                        "angle": 7.0,
+                        "axis": {
+                          "flip": true,
+                          "reference": {
+                            "Datum": "70da10c6-05f5-1d8a-9917-fbc9fd6ad531"
+                          }
+                        }
+                      }
+                    },
+                    "offset": 9.5
+                  }
+                },
+                "part_number": 3,
                 "suppressed": false
               }
             ],

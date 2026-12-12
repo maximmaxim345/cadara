@@ -104,8 +104,10 @@ impl PartWorkspace {
         }
         let checkpoint = batch.is_none() || batch != self.draft_batch;
         self.draft_batch = batch;
-        let resume_preview =
-            Self::end_preview_hold(cx) && !self.active_field.is_some_and(PickField::hides_preview);
+        let resume_preview = Self::end_preview_hold(cx)
+            && !self
+                .active_field
+                .is_some_and(|f| f.hides_preview(&operation));
         Self::commit(cx, |data, cb| {
             if checkpoint {
                 data.apply_session(SessionChange::CheckpointDraft, cb);
@@ -168,14 +170,16 @@ impl PartWorkspace {
         preselection: &Preselection,
         preset: Option<&Preset>,
     ) {
+        let plane = crate::part::selection::plane_of(&operation).cloned();
         let filled = Self::fill_new_step(&cx.read(), &mut operation, preselection, id, preset).took;
         if filled {
             Self::size_to_first_pick(&cx.read(), &mut operation);
         }
-        let picking = PickField::opening(&operation).or_else(|| {
-            (!filled && crate::part::selection::plane_of(&operation).is_some())
-                .then_some(PickField::Plane)
-        });
+        // A datum whose other fields the selection filled still picks its base plane.
+        let plane_left = matches!(operation, ModelingOperation::Datum(_))
+            && crate::part::selection::plane_of(&operation) == plane.as_ref();
+        let picking = PickField::opening(&operation)
+            .or_else(|| (plane.is_some() && (!filled || plane_left)).then_some(PickField::Plane));
         let is_sketch = matches!(operation, ModelingOperation::Sketch(_));
         // Only a face picked before pressing Sketch gives a new sketch its plane up front.
         let preselected_plane = matches!(

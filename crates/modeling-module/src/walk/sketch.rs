@@ -1,10 +1,10 @@
-use super::{SketchOutput, WalkState};
-use crate::operation::datum::DatumPlane;
+use super::{point3, SketchOutput, WalkState};
+use crate::operation::datum::{angled_frame, midway_frame, DatumKind, DatumPlane};
 use crate::operation::sketch::{
     compute_regions, projected_point_ids, Point2D, ResolvedFrame, Sketch, SketchEntity, SketchPoint,
 };
 use crate::operation::sketch_pattern::OFFSET_TOO_LARGE;
-use crate::step_error::{ProjectionError, SketchError, StepWarning};
+use crate::step_error::{DatumError, ProjectionError, SketchError, StepWarning};
 use crate::topo::name::SubshapeKind;
 use nalgebra::{Point3, Vector3};
 use occara::geom::Point;
@@ -15,13 +15,47 @@ use uuid::Uuid;
 
 impl WalkState<'_> {
     pub(super) fn apply_datum(&mut self, step_id: Uuid, datum: &DatumPlane) {
-        match self.resolve_sketch_plane(&datum.base) {
-            Ok(frame) => {
-                self.datum_frames
-                    .insert(step_id, frame.offset(datum.offset));
+        let base = match self.resolve_sketch_plane(&datum.base) {
+            Ok(frame) => frame,
+            Err(e) => {
+                self.fail(step_id, e);
+                return;
             }
-            Err(e) => self.fail(step_id, e),
-        }
+        };
+        let frame = match &datum.kind {
+            DatumKind::Offset => base.offset(datum.offset),
+            // Built once its field is picked.
+            DatumKind::Angle { axis: None, .. } | DatumKind::Midway { second: None } => return,
+            DatumKind::Angle {
+                axis: Some(axis),
+                angle,
+            } => {
+                let line = match self.resolve_axis(axis) {
+                    Ok(line) => line,
+                    Err(e) => {
+                        self.fail_axis(step_id, axis, e, |e| DatumError::Axis(e).into());
+                        return;
+                    }
+                };
+                let (x, y, z) = line.direction().get_components();
+                let origin = point3(&line.location());
+                let Some(frame) = angled_frame(&base, origin, Vector3::new(x, y, z), *angle) else {
+                    self.fail(step_id, DatumError::AxisAcrossBase);
+                    return;
+                };
+                frame
+            }
+            DatumKind::Midway {
+                second: Some(second),
+            } => match self.resolve_sketch_plane(second) {
+                Ok(second) => midway_frame(&base, &second),
+                Err(e) => {
+                    self.fail(step_id, DatumError::SecondPlane(e));
+                    return;
+                }
+            },
+        };
+        self.datum_frames.insert(step_id, frame);
     }
 
     // Empty sketches still resolve their frame: the viewport needs it to

@@ -2341,6 +2341,7 @@ fn hidden_datums_never_pick() {
         operation: ModelingOperation::Datum(DatumPlane {
             base: SketchPlane::World(Plane::XY),
             offset: 1.0,
+            ..Default::default()
         }),
         part_number: None,
     }));
@@ -2430,6 +2431,7 @@ fn a_datum_behind_an_origin_plane_takes_the_plane_pick() {
         operation: ModelingOperation::Datum(DatumPlane {
             base: SketchPlane::World(Plane::XY),
             offset: 1.0,
+            ..Default::default()
         }),
         part_number: None,
     }));
@@ -2474,6 +2476,7 @@ fn a_datum_parallel_to_an_origin_plane_competes_with_it_by_depth() {
         operation: ModelingOperation::Datum(DatumPlane {
             base: SketchPlane::World(Plane::XY),
             offset: 1.0,
+            ..Default::default()
         }),
         part_number: None,
     }));

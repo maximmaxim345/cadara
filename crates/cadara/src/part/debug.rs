@@ -576,6 +576,12 @@ impl PartWorkspace {
                 "circular" => crate::part::params::PatternKind::Circular,
                 _ => return None,
             })),
+            "dtype" => Message::Draft(DraftMessage::SetDatumType(match arg {
+                "offset" => crate::part::params::DatumType::Offset,
+                "angle" => crate::part::params::DatumType::Angle,
+                "midway" => crate::part::params::DatumType::Midway,
+                _ => return None,
+            })),
             "psource" => Message::Draft(DraftMessage::SetPatternObjects(match arg {
                 "features" => crate::part::params::PatternObjects::Features,
                 "bodies" => crate::part::params::PatternObjects::Bodies,
@@ -654,6 +660,14 @@ impl PartWorkspace {
                     _ => return None,
                 }))),
             },
+            "plane2" => Message::Draft(DraftMessage::SetSecondPlane(SketchPlane::World(
+                match arg {
+                    "xy" => Plane::XY,
+                    "yz" => Plane::YZ,
+                    "xz" => Plane::XZ,
+                    _ => return None,
+                },
+            ))),
             "tool" => Message::Sketch(SketchMessage::SetTool(tool_named(arg)?)),
             "toolbutton" => Message::Sketch(SketchMessage::ToolButton(tool_named(arg).or_else(
                 || {
@@ -816,6 +830,7 @@ impl PartWorkspace {
                     "features" => PickField::Features,
                     "bodies" => PickField::Bodies,
                     "plane" => PickField::Plane,
+                    "secondplane" => PickField::SecondPlane,
                     "path" => PickField::Path,
                     "guide" => PickField::GuideRail,
                     "sections" => PickField::Sections,

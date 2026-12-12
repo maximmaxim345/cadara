@@ -125,8 +125,8 @@ notice, which shows once a build runs 0.3 s and offers Stop from 2 s on.
 
 `msg field:NAME` and `msg clear:NAME` take the selection field names
 `profiles`, `endface`, `edges`, `faces`, `axis` (the Axis or Direction field
-of a Revolve or Pattern), `centers`, `references`, `plane` (the Plane field of a Datum,
-Mirror or Image), `features`, `bodies`, `path`, `guide` (a sweep's Guide
+of a Revolve, Pattern or Angle datum), `centers`, `references`, `plane` (the Plane field of a Datum,
+Mirror or Image), `secondplane` (the Second plane of a Midway datum), `features`, `bodies`, `path`, `guide` (a sweep's Guide
 rail), `sections`, `centerline` (a loft's Centerline) and `body`.
 
 `dump` logs how the document and the selection fit each tool
@@ -258,12 +258,17 @@ picking its Guide rail), `msg orientation:<perpendicular|parallel>` its
 Orientation and `msg scaling:<none|scale>` the Profile scaling of a guide rail
 sweep. `msg value:taper_angle=<deg>` and `msg value:twist_angle=<deg>` type
 into its Taper and Twist angles.
-`msg axis:<x|y|z>` puts that origin axis into the Axis field of a Revolve or
-Pattern, and `msg flip` presses the field's Flip.
+`msg axis:<x|y|z>` puts that origin axis into the Axis field of a Revolve,
+Pattern or Angle datum, and `msg flip` presses the field's Flip.
 `msg rextent:<oneside|symmetric|twosides>` sets the Revolve Extent, and
 `msg value:second_angle=<deg>` types its Second angle. `dump` logs the drafted
 axis, the axis drawn in the view (`shown`) and the one under the cursor
 (`debug dump axis:`).
+`msg dtype:<offset|angle|midway>` sets the Datum type (and picks into its
+first empty field), `msg axis:<x|y|z>` and `msg flip` set an Angle datum's
+Axis, `msg value:angle=<deg>` its Angle, `msg field:secondplane` picks a
+Midway datum's Second plane and `msg plane2:<xy|yz|xz>` puts it on that
+origin plane.
 `msg ptype:<mirror|linear|circular>` sets the Pattern type,
 `msg psource:<features|bodies>` what it copies (and picks into that field),
 and `msg pnewbody` toggles New body for copied bodies.
