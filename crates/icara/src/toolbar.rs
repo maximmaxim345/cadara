@@ -66,6 +66,10 @@ pub struct Tool<Message> {
     pub fit: Fit,
     /// Other ways to run the tool, listed by a chevron beside its button.
     pub variants: Vec<MenuItem<Message>>,
+    /// Other names the tool search finds the tool by.
+    pub search_names: &'static [&'static str],
+    /// Ways to run the tool only the tool search lists, found by their label or the tool's search names.
+    pub search_entries: Vec<MenuItem<Message>>,
 }
 
 impl<Message> Tool<Message> {
@@ -90,6 +94,8 @@ impl<Message> Tool<Message> {
             tip: None,
             key: None,
             variants: Vec::new(),
+            search_names: &[],
+            search_entries: Vec::new(),
         }
     }
 
@@ -129,6 +135,18 @@ impl<Message> Tool<Message> {
         self
     }
 
+    #[must_use]
+    pub const fn search_names(mut self, names: &'static [&'static str]) -> Self {
+        self.search_names = names;
+        self
+    }
+
+    #[must_use]
+    pub fn search_entries(mut self, entries: Vec<MenuItem<Message>>) -> Self {
+        self.search_entries = entries;
+        self
+    }
+
     /// The same tool sending `f` of its message.
     pub fn map<B>(self, f: impl Fn(Message) -> B) -> Tool<B> {
         Tool {
@@ -142,6 +160,12 @@ impl<Message> Tool<Message> {
             key: self.key,
             fit: self.fit,
             variants: self.variants.into_iter().map(|item| item.map(&f)).collect(),
+            search_names: self.search_names,
+            search_entries: self
+                .search_entries
+                .into_iter()
+                .map(|item| item.map(&f))
+                .collect(),
         }
     }
 }
