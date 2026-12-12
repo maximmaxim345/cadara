@@ -716,6 +716,7 @@ impl AssemblyWorkspace {
                     false,
                     free.then_some(Message::NewPart),
                 )
+                .search_names(&["new component", "create part"])
                 .tip(busy_tip),
                 Tool::new(
                     icara::Icon::Insert,
@@ -724,6 +725,7 @@ impl AssemblyWorkspace {
                     free.then_some(Message::Picker(PickerMessage::Open(None))),
                 )
                 .key("I")
+                .search_names(&["insert component", "place", "add part", "instance"])
                 .tip(busy_tip),
                 Tool::new(
                     icara::Icon::Joint,
@@ -732,6 +734,7 @@ impl AssemblyWorkspace {
                     (free && instances.len() > 1).then_some(Message::AddJoint),
                 )
                 .key("J")
+                .search_names(&["mate", "constraint", "connect"])
                 .tip(if free {
                     (instances.len() < 2).then_some("Insert two parts to join them")
                 } else if Self::draft_joint(cx).is_some() {
@@ -746,6 +749,7 @@ impl AssemblyWorkspace {
                     (free && selected.is_some() && move_blocker.is_none()).then_some(Message::Move),
                 )
                 .key("M")
+                .search_names(&["transform", "translate", "rotate"])
                 .tip(match (free, selected) {
                     (false, _) if moving => None,
                     (false, _) => busy_tip.map(String::from),
@@ -766,6 +770,7 @@ impl AssemblyWorkspace {
                 )
                 .pressed(free && grounded)
                 .key("G")
+                .search_names(&["fix", "anchor", "lock"])
                 .tip(if !free {
                     busy_tip
                 } else if several {

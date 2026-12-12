@@ -611,6 +611,14 @@ impl PartWorkspace {
                     on_press,
                 )
                 .locked(locked == Some(SketchTool::Constrain(kind)))
+                .search_names(match kind {
+                    ConstraintKind::Dimension => {
+                        &["distance", "length", "radius", "diameter", "angle"]
+                    }
+                    ConstraintKind::Midpoint => &["middle"],
+                    ConstraintKind::Symmetric => &["symmetry"],
+                    _ => &[],
+                })
                 .tip(tip)
                 .fit(if matches!(fit, Fit::Complete(_)) {
                     icara::Fit::Complete

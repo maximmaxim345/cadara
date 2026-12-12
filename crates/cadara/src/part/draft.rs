@@ -244,6 +244,10 @@ impl PartWorkspace {
             preset.apply(operation);
         }
         let filled = Self::preselect(cx, preselection, operation, id);
+        // A datum type chosen by name wins over the type its picks asked for.
+        if let Some(preset @ Preset::Datum(_)) = preset {
+            preset.apply(operation);
+        }
         Self::seed_only_region(cx, operation);
         filled
     }

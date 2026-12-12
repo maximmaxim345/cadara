@@ -60,12 +60,12 @@ pub const FAMILIES: [&[DrawTool]; 4] = [
     ],
 ];
 
-/// The button labels and keys of the families, in order.
-const BUTTONS: [(&str, Option<&str>); 4] = [
-    ("Rect", Some("R")),
-    ("Circle", Some("C")),
-    ("Arc", Some("A")),
-    ("Polygon", None),
+/// The button labels, keys and search names of the families, in order.
+const BUTTONS: [(&str, Option<&str>, &[&str]); 4] = [
+    ("Rect", Some("R"), &["square"]),
+    ("Circle", Some("C"), &[]),
+    ("Arc", Some("A"), &[]),
+    ("Polygon", None, &["hexagon"]),
 ];
 
 fn family(tool: SketchTool) -> Option<usize> {
@@ -130,7 +130,7 @@ impl DrawVariants {
             .iter()
             .zip(BUTTONS)
             .zip(self.0)
-            .map(|((family, (label, key)), chosen)| {
+            .map(|((family, (label, key, names)), chosen)| {
                 let current = family
                     .iter()
                     .find(|variant| variant.tool == chosen)
@@ -144,6 +144,7 @@ impl DrawVariants {
                     Some(Message::Sketch(SketchMessage::ToolButton(pressed))),
                 )
                 .locked(is_active && locked == Some(active))
+                .search_names(names)
                 .tip(Some(current.name));
                 let tool = match key {
                     Some(key) => tool.key(key),

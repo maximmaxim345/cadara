@@ -260,6 +260,11 @@ impl PartWorkspace {
                 this,
                 (!fixed).then_some(Message::SketchFillet(FilletMessage::Open(shape))),
             )
+            .search_names(if is_fillet(shape) {
+                &["round"]
+            } else {
+                &["bevel"]
+            })
             .tip(Some(if other_dialog {
                 "Finish the open dialog first."
             } else if fixed {

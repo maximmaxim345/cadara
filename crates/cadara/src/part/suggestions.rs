@@ -3,7 +3,7 @@
 use crate::part::constraint_tool::constraint_icon;
 use crate::part::design_panel::{has_eye, StepMessage};
 use crate::part::glyphs::element_name;
-use crate::part::params::DraftMessage;
+use crate::part::params::{DatumType, DraftMessage};
 use crate::part::parts_panel::PanelMessage;
 use crate::part::selection::{describe, pick_snapshot, PickField, PickSnapshot, Preselection};
 use crate::part::sketch::SketchMessage;
@@ -60,6 +60,8 @@ pub enum Preset {
         sketch: Uuid,
         regions: Vec<RegionRef>,
     },
+    /// A datum of the type, which its picks don't change.
+    Datum(DatumType),
 }
 
 impl Preset {
@@ -81,6 +83,11 @@ impl Preset {
             (Self::Regions { sketch, regions }, ModelingOperation::Extrude(extrude)) => {
                 extrude.sketch_id = *sketch;
                 extrude.regions = RegionSelection::Regions(regions.clone());
+            }
+            (Self::Datum(kind), ModelingOperation::Datum(datum))
+                if DatumType::of(&datum.kind) != *kind =>
+            {
+                datum.kind = kind.start();
             }
             _ => {}
         }
