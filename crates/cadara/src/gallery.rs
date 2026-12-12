@@ -6,7 +6,7 @@ use crate::workspaces::WorkspaceMessage;
 use crate::{App, Message};
 use icara::shield;
 use iced::advanced::widget::operation::{Operation, Outcome};
-use iced::widget::{column, container, mouse_area, scrollable, space, stack};
+use iced::widget::{column, container, scrollable, space, stack};
 use iced::Length::Fill;
 
 /// Width of the gallery panel on Wide and Medium.
@@ -62,7 +62,6 @@ impl App {
             )
             .collect();
         let (field, rows) = self.gallery_search();
-        let searching = rows.is_some();
         let body = rows.unwrap_or_else(|| icara::tool_gallery(&groups));
         let close = |style: fn(&iced::Theme) -> container::Style| {
             icara::backdrop(
@@ -76,10 +75,7 @@ impl App {
             return Some(
                 stack![
                     close(icara::floating::scrim_style),
-                    column![
-                        space().height(Fill),
-                        shield(closes(keep_focus(sheet, searching)))
-                    ],
+                    column![space().height(Fill), shield(closes(keep_focus(sheet)))],
                 ]
                 .into(),
             );
@@ -103,7 +99,6 @@ impl App {
                 .spacing(8),
             )
             .width(PANEL_WIDTH.min(2.0f32.mul_add(-FLOAT_MARGIN, window.width))),
-            searching,
         )));
         let placed = match at {
             Gallery::Toolbar => container(panel).align_right(Fill).padding(iced::Padding {
@@ -164,16 +159,11 @@ fn closes<'a>(content: impl Into<iced::Element<'a, Message>>) -> iced::Element<'
     icara::on_escape(content, Message::Gallery(None))
 }
 
-/// `content` keeping the focus in the gallery's field on a press while it lists found tools.
-fn keep_focus<'a>(
-    content: impl Into<iced::Element<'a, Message>>,
-    searching: bool,
-) -> iced::Element<'a, Message> {
-    if searching {
-        mouse_area(content)
-            .on_press(Message::ToolSearch(ToolSearchMessage::Focus))
-            .into()
-    } else {
-        content.into()
-    }
+/// `content` giving the focus back to the gallery's field after a press in it took it.
+fn keep_focus<'a>(content: impl Into<iced::Element<'a, Message>>) -> iced::Element<'a, Message> {
+    icara::keep_focus(
+        content,
+        crate::tool_search::FIELD_ID,
+        Message::ToolSearch(ToolSearchMessage::Focus),
+    )
 }

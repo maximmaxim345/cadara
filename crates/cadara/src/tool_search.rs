@@ -7,7 +7,7 @@ use iced::keyboard::{key::Named, Key, Modifiers};
 use std::path::PathBuf;
 
 /// Id of the tool search's text field.
-const FIELD_ID: &str = "tool-search";
+pub const FIELD_ID: &str = "tool-search";
 /// Width of the tool search and its rows.
 const WIDTH: f32 = 360.0;
 /// Rows shown at most.
