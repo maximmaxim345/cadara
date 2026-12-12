@@ -197,15 +197,16 @@ bool twist_support(const TopoDS_Wire &spine, double twist, TopoDS_Wire &path,
     if (!on.IsDone() || !off.IsDone()) {
       return false;
     }
-    const Handle(Geom_BSplineCurve) &near = on.Curve();
-    const Handle(Geom_BSplineCurve) &far = off.Curve();
-    if (near->NbPoles() != far->NbPoles() || near->NbKnots() != far->NbKnots()) {
+    const Handle(Geom_BSplineCurve) &on_curve = on.Curve();
+    const Handle(Geom_BSplineCurve) &off_curve = off.Curve();
+    if (on_curve->NbPoles() != off_curve->NbPoles() ||
+        on_curve->NbKnots() != off_curve->NbKnots()) {
       return false;
     }
-    TColgp_Array2OfPnt poles(1, near->NbPoles(), 1, 2);
-    for (int i = 1; i <= near->NbPoles(); ++i) {
-      poles.SetValue(i, 1, near->Pole(i));
-      poles.SetValue(i, 2, far->Pole(i));
+    TColgp_Array2OfPnt poles(1, on_curve->NbPoles(), 1, 2);
+    for (int i = 1; i <= on_curve->NbPoles(); ++i) {
+      poles.SetValue(i, 1, on_curve->Pole(i));
+      poles.SetValue(i, 2, off_curve->Pole(i));
     }
     TColStd_Array1OfReal v_knots(1, 2);
     v_knots.SetValue(1, 0.0);
@@ -213,8 +214,8 @@ bool twist_support(const TopoDS_Wire &spine, double twist, TopoDS_Wire &path,
     TColStd_Array1OfInteger v_mults(1, 2);
     v_mults.Init(2);
     const Handle(Geom_BSplineSurface) surface = new Geom_BSplineSurface(
-        poles, near->Knots(), v_knots, near->Multiplicities(), v_mults,
-        near->Degree(), 1);
+        poles, on_curve->Knots(), v_knots, on_curve->Multiplicities(), v_mults,
+        on_curve->Degree(), 1);
     if (joint.IsNull()) {
       joint = BRepBuilderAPI_MakeVertex(along->Value(1));
     }
@@ -410,13 +411,13 @@ PipeShell PipeShell::sweep(const Face &profile, const Wire &spine,
       if (size <= Precision::Confusion()) {
         return shell;
       }
-      const double far = 1.0 + length * std::tan(taper) / size;
-      if (far <= 1e-3) {
+      const double far_scale = 1.0 + length * std::tan(taper) / size;
+      if (far_scale <= 1e-3) {
         shell.status = PipeShellStatus::TaperVanishes;
         return shell;
       }
       law = new Law_Linear();
-      law->Set(0.0, at_end ? far : 1.0, 1.0, at_end ? 1.0 : far);
+      law->Set(0.0, at_end ? far_scale : 1.0, 1.0, at_end ? 1.0 : far_scale);
     }
     for (const TopoDS_Wire &wire : wires) {
       auto pipe = std::make_shared<BRepOffsetAPI_MakePipeShell>(path);
