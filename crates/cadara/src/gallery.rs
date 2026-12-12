@@ -9,7 +9,7 @@ use iced::Length::Fill;
 
 /// Width of the gallery panel on Wide and Medium.
 const PANEL_WIDTH: f32 = 520.0;
-/// Part of the window the gallery sheet takes at most on Compact and Phone.
+/// Part of the window the gallery sheet's tools take on Compact and Phone.
 const SHEET_HEIGHT: f32 = 0.6;
 
 impl App {
@@ -68,7 +68,7 @@ impl App {
         };
         if page.small() {
             let sheet = icara::Dialog::new("All tools", tiles)
-                .full_sheet(page.window.height * SHEET_HEIGHT);
+                .full_sheet(page.window.height * SHEET_HEIGHT, None);
             return Some(
                 stack![
                     close(icara::floating::scrim_style),

@@ -257,18 +257,30 @@ impl<'a, Message: 'a> Dialog<'a, Message> {
         .into()
     }
 
-    /// The dialog across the bottom of the window at one height, its inputs scrolling past `max_height`.
-    pub fn full_sheet(self, max_height: f32) -> Element<'a, Message> {
+    /// The dialog across the bottom of the window, `pinned` under its title, its inputs taking
+    /// `height` and scrolling past it.
+    pub fn full_sheet(
+        self,
+        height: f32,
+        pinned: Option<Element<'a, Message>>,
+    ) -> Element<'a, Message> {
         container(
             column![
                 container(heading(self.title)).padding([10, 12]),
                 hairline(OUTLINE),
+            ]
+            .push(
+                pinned.map(|pinned| {
+                    container(pinned).padding(iced::Padding::from([8, 12]).bottom(0))
+                }),
+            )
+            .push(
                 container(
                     scrollable(container(self.body).padding([8, 12]).width(Length::Fill))
                         .width(Length::Fill),
                 )
-                .max_height(max_height),
-            ]
+                .height(height),
+            )
             .push(self.hint.map(sheet_hint))
             .push(self.footer),
         )
