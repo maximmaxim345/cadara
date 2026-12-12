@@ -137,3 +137,21 @@ fn a_dimension_the_other_constraints_cannot_reach_is_refused() {
     );
     assert_eq!(draft(&part), Some(before));
 }
+
+#[test]
+fn esc_closes_export_before_the_section_it_hides() {
+    let mut part = PartHarness::new();
+    part.msg("section:xy");
+    part.msg("value:5");
+    part.msg("export");
+
+    part.msg("escape");
+    assert_eq!(part.notice(), None, "the first Esc closes Export");
+
+    part.msg("escape");
+    assert_eq!(
+        part.notice().as_deref(),
+        Some("Press Cancel to discard the changes"),
+        "the next Esc reaches the changed Section"
+    );
+}

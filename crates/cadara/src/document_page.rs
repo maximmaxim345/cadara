@@ -94,8 +94,7 @@ impl App {
         let menu = self.menu_layer(title_entries, &strip);
         let (suggestions, bar) =
             self.suggestion_bar(page, sheet, panels.bar, strip, panels.dialog.is_some());
-        let lifted = panels.history_above || modal;
-        let floating_lifted = lifted && page.class == SizeClass::Phone;
+        let floating_lifted = modal && page.class == SizeClass::Phone;
         let (column_layer, drawer, lifted_drawer_buttons) = self.side_layers(
             page,
             tab.data,
@@ -114,7 +113,7 @@ impl App {
         let header =
             |history_only| measured(shield(self.header(history_only)), Message::HeaderResized);
         let shell: [Option<iced::Element<'_, Message>>; 4] = [
-            (page.header() && !lifted).then(|| header(false).into()),
+            (page.header() && !modal).then(|| header(false).into()),
             column_layer,
             suggestions,
             self.file_error_banner(if sheet_shown {
@@ -172,9 +171,9 @@ impl App {
             self.switcher_list(switcher_left, FLOAT_MARGIN + FLOATING_HEIGHT + 8.0),
             self.close_tab_dialog(),
         ];
-        // Undo and Redo reach above a modal dialog or an overlay that takes every other press.
+        // Undo and Redo reach above a modal dialog.
         let history_above: [Option<iced::Element<'_, Message>>; 3] = [
-            (page.header() && lifted).then(|| header(true).into()),
+            (page.header() && modal).then(|| header(true).into()),
             lifted_floating,
             lifted_drawer_buttons,
         ];
