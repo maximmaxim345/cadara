@@ -554,3 +554,85 @@ fn a_face_extruded_up_to_next_ends_on_the_plate_above_it() {
     );
     assert_volume(&pd, 2000.0 + 1200.0 + 400.0 * 10.0);
 }
+
+/// A box of 20 by 20 by 10 on XY centered on the origin around a closed cavity of 16 by 16
+/// from 2 to 8, with a square of side 2 at the origin sketched at height `z`, cut up to next
+/// or by `depth` downward.
+fn square_cut_into_hollow_box(z: f64, depth: Option<f64>) -> PersistentData {
+    const CAVITY_SKETCH: u128 = 1100;
+    const CAVITY: u128 = 1200;
+    let mut pd = PersistentData::default();
+    for (sketch, step, offset, corners, depth, mode) in [
+        (BLOCK_SKETCH, BLOCK, 0.0, WHOLE, 10.0, ExtrudeMode::Add),
+        (
+            CAVITY_SKETCH,
+            CAVITY,
+            2.0,
+            ((-8.0, -8.0), (8.0, 8.0)),
+            6.0,
+            ExtrudeMode::Subtract,
+        ),
+        (
+            SKETCH,
+            EXTRUDE,
+            z,
+            ((-1.0, -1.0), (1.0, 1.0)),
+            -depth.unwrap_or(0.0),
+            ExtrudeMode::Subtract,
+        ),
+    ] {
+        add(
+            &mut pd,
+            sketch,
+            ModelingOperation::Sketch(rect_sketch(
+                SketchPlane::World(Plane::XY).with_offset(offset),
+                sketch + 10,
+                corners.0,
+                corners.1,
+            )),
+        );
+        let extent = if step == EXTRUDE && depth == 0.0 {
+            ExtrudeExtent::UpToNext
+        } else {
+            ExtrudeExtent::Blind { depth }
+        };
+        add(
+            &mut pd,
+            step,
+            ModelingOperation::Extrude(Extrude {
+                sketch_id: Uuid::from_u128(sketch),
+                extent,
+                picked_mode: Some(mode),
+                ..Extrude::default()
+            }),
+        );
+    }
+    pd
+}
+
+const HOLLOW_BOX_VOLUME: f64 = 4000.0 - 16.0 * 16.0 * 6.0;
+
+#[test]
+fn a_cut_up_to_next_from_outside_a_hollow_box_goes_through_its_top_wall_only() {
+    let pd = square_cut_into_hollow_box(15.0, None);
+    assert_volume(&pd, HOLLOW_BOX_VOLUME - 4.0 * 2.0);
+}
+
+#[test]
+fn a_cut_up_to_next_from_outside_a_solid_cylinder_goes_through_all_of_it() {
+    let pd = square_over_cylinder(
+        (0.0, 0.0, 10.0),
+        ExtrudeExtent::UpToNext,
+        ExtrudeMode::Subtract,
+    );
+    assert_volume(&pd, CYLINDER_VOLUME - 4.0 * under_arc());
+}
+
+#[test]
+fn a_cut_up_to_next_sketched_on_the_top_of_a_hollow_box_builds_and_names_like_the_distance_to_its_cavity(
+) {
+    let next = square_cut_into_hollow_box(10.0, None);
+    let distance = square_cut_into_hollow_box(10.0, Some(2.0));
+    assert_volume(&next, HOLLOW_BOX_VOLUME - 4.0 * 2.0);
+    assert_eq!(names_of(&next), names_of(&distance));
+}

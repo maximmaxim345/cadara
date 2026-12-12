@@ -59,7 +59,7 @@ impl WalkState<'_> {
             return;
         }
         let extrude = |state: &mut Self, frame: &ResolvedFrame, selected: &[SketchRegion]| {
-            let reach = state.resolve_reach(&e.extent, frame, selected)?;
+            let reach = state.resolve_reach(e, frame, selected)?;
             let normal = frame.normal_dir();
             if let Some(center) = selected[0].face.centroid() {
                 state.preview_depth(step, &e.extent, &center, &normal);
@@ -114,7 +114,7 @@ impl WalkState<'_> {
         }
         let mut parts: Vec<(Shape, NameRegistry)> = Vec::new();
         for profile in &profiles {
-            let reach = match self.resolve_reach(&e.extent, &profile.frame, &[]) {
+            let reach = match self.resolve_reach(e, &profile.frame, &[]) {
                 Ok(reach) => reach,
                 Err(error) => {
                     self.fail(step, ProfileError::Extent(error));
@@ -334,21 +334,23 @@ impl WalkState<'_> {
         }
     }
 
-    /// How far an extent reaches along the normal, or for To next and a curved To face the
-    /// shape the extrude ends on.
+    /// How far the extent of `e` reaches along the normal, or for To next and a curved To face
+    /// the shape the extrude ends on.
     fn resolve_reach(
         &self,
-        extent: &ExtrudeExtent,
+        e: &Extrude,
         frame: &ResolvedFrame,
         regions: &[SketchRegion],
     ) -> Result<Reach, ExtentError> {
-        let target = |shape: Shape, misses: ExtentError, unmet: ExtentError| {
+        let extent = &e.extent;
+        let target = |shape: Shape, misses: ExtentError, unmet: ExtentError, through_wall| {
             let reach = self.body_reach(frame).ok_or(ExtentError::Unmeasured)?;
             Ok(Reach::Target(Target {
                 shape,
                 reach,
                 misses,
                 unmet,
+                through_wall,
             }))
         };
         match extent {
@@ -360,6 +362,7 @@ impl WalkState<'_> {
                     self.body.clone(),
                     ExtentError::MissesBody,
                     ExtentError::NoHit,
+                    e.mode() == ExtrudeMode::Subtract,
                 )
             }
             ExtrudeExtent::UpToFace(reference) => {
@@ -375,6 +378,7 @@ impl WalkState<'_> {
                     Shape::from_face(&face),
                     ExtentError::MissesEndFace,
                     ExtentError::MissesEndFace,
+                    false,
                 )
             }
             _ => Ok(Reach::Span(self.resolve_extent(extent, frame, regions)?)),
@@ -593,6 +597,9 @@ pub(super) struct Target {
     misses: ExtentError,
     /// The error of profiles that meet `shape` on neither side.
     unmet: ExtentError,
+    /// Whether a profile starting outside `shape` runs through the first stretch of `shape` it
+    /// meets and ends where it leaves `shape` again.
+    through_wall: bool,
 }
 
 /// What an extent resolved to.
@@ -680,7 +687,8 @@ fn extrude_face_profile_to(
     cut_at_target(&op, names, target, &end)
 }
 
-/// How the prism `op` meets `target`, landing with its pieces from the start cap up to it.
+/// How the prism `op` meets `target`, landing with its pieces from the start cap up to it, or
+/// through the first stretch of it for a `through_wall` target the start cap lies outside of.
 /// The faces they end on take the name `end`, and their edges on a side face the cap edge
 /// name of that side.
 fn cut_at_target(
@@ -715,7 +723,7 @@ fn cut_at_target(
     };
     let mut starts = images(&split, vec![start]);
     let fars = images(&split, vec![far]);
-    let near: Vec<Shape> = pieces
+    let mut near: Vec<Shape> = pieces
         .solids()
         .into_iter()
         .filter(|solid| holds(solid, &starts))
@@ -726,6 +734,25 @@ fn cut_at_target(
         } else {
             Meeting::Not
         });
+    }
+    let inside = |solid: &Shape| {
+        target
+            .shape
+            .solids()
+            .iter()
+            .any(|body| overlaps(body, solid))
+    };
+    if target.through_wall && !near.iter().any(inside) {
+        let entries: Vec<Shape> = near
+            .iter()
+            .flat_map(|solid| solid.faces().map(|face| Shape::from_face(&face)))
+            .collect();
+        let walls: Vec<Shape> = pieces
+            .solids()
+            .into_iter()
+            .filter(|solid| !near.iter().any(|n| n.is_same(solid)) && holds(solid, &entries))
+            .collect();
+        near.extend(walls);
     }
     names.apply_history(&split, &pieces);
     let tool = match near.as_slice() {
