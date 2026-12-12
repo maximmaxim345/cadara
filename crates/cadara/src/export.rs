@@ -335,7 +335,7 @@ pub(crate) fn dialog<'a, M: Clone + 'a>(
     iced::widget::opaque(
         iced::widget::container(
             icara::footed_panel("Export", body, footer)
-                .style(icara::theme::panel_translucent_style)
+                .style(icara::theme::panel_style)
                 .width(360),
         )
         .center(iced::Length::Fill),
