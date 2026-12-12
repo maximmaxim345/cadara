@@ -266,6 +266,9 @@ Same separators and hover/selected fills as the Design rows. No rail.
 Rules:
 - Click row: select the part (whole body highlights in the viewport, faces of
   it get the selection tint). Ctrl/Cmd+click and Shift+click as in Design.
+- The Design and Parts panels share one selection: a click on a row of one
+  ends the selection in the other, so only one panel shows a selected row
+  and Delete acts on it.
 - Click a body in the viewport with nothing else armed: selects its face (see
   sketch spec), and the owning part row gets a light hover fill so the user
   sees which part the face belongs to.
