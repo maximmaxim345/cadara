@@ -720,7 +720,7 @@ impl PartWorkspace {
                     },
                 ))
             }
-            "part" | "partrename" | "parthide" | "partmenu" => {
+            "part" | "partrename" | "parthide" | "partisolate" | "partmenu" => {
                 let parts = cx
                     .viewport
                     .state
@@ -732,6 +732,7 @@ impl PartWorkspace {
                     "partrename" => Message::Step(StepMessage::StartRename(
                         crate::part::design_panel::RenameTarget::Part(part),
                     )),
+                    "partisolate" => Message::Panel(PanelMessage::IsolatePart(part)),
                     "partmenu" => Message::OpenMenu(
                         crate::part::design_panel::MenuTarget::Part(part),
                         iced::Point::new(120.0, 500.0),

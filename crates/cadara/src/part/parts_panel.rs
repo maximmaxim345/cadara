@@ -24,6 +24,8 @@ pub enum PanelMessage {
     ToggleSectionsPanel,
     TogglePartsPanel,
     TogglePartVisibility(modeling_module::body::PartId),
+    /// Shows only this part, or every part again when it already is the only one shown.
+    IsolatePart(modeling_module::body::PartId),
     SelectPart(modeling_module::body::PartId),
     ToggleParamsPanel,
     OpenParamsPanel,
@@ -57,6 +59,38 @@ impl PartWorkspace {
             .state
             .plugin_state::<ModelingViewportState>()
             .map_or_default(|s| s.parts.clone())
+    }
+
+    /// Whether `part` is the only one shown of several parts.
+    fn isolated(cx: &ViewCx<'_>, part: &PartId) -> bool {
+        let hidden = &Self::session(cx).hidden_parts;
+        let parts = Self::parts(cx);
+        parts.len() > 1 && parts.iter().all(|(p, _)| (p == part) != hidden.contains(p))
+    }
+
+    /// Hides every part but `part` and shows it, or shows every part once it is isolated.
+    fn isolate(cx: &mut Cx<'_>, part: &PartId) {
+        let read = cx.read();
+        let show_all = Self::isolated(&read, part);
+        let hidden = &Self::session(&read).hidden_parts;
+        let changed: Vec<(PartId, bool)> = Self::parts(&read)
+            .into_iter()
+            .map(|(p, _)| {
+                let hide = !show_all && p != *part;
+                (p, hide)
+            })
+            .filter(|(p, hide)| hidden.contains(p) != *hide)
+            .collect();
+        let data = cx
+            .view
+            .open_data_by_id::<ModelingModule>(cx.data)
+            .expect("the part workspace edits part data");
+        let mut cb = project::ChangeBuilder::from(&data);
+        for (p, hide) in changed {
+            data.apply_persistent_user(UserChange::SetPartHidden(p.clone(), hide), &mut cb);
+            data.apply_session(SessionChange::TogglePartVisibility(p), &mut cb);
+        }
+        cx.commit_user_state(cb);
     }
 
     /// Shows or hides a step or part as `change` says, saving the choice for
@@ -253,6 +287,15 @@ impl PartWorkspace {
                 ))),
             ),
             menu_item(
+                if Self::isolated(cx, &part) {
+                    "Show all"
+                } else {
+                    "Isolate"
+                },
+                (Self::parts(cx).len() > 1)
+                    .then(|| Message::Panel(PanelMessage::IsolatePart(part.clone()))),
+            ),
+            menu_item(
                 "Export\u{2026}",
                 Some(Message::Export(crate::part::export::ExportMessage::Open(
                     Some(part),
@@ -283,6 +326,10 @@ impl PartWorkspace {
             PanelMessage::TogglePartVisibility(part) => {
                 self.menu = None;
                 Self::change_visibility(cx, SessionChange::TogglePartVisibility(part));
+            }
+            PanelMessage::IsolatePart(part) => {
+                self.menu = None;
+                Self::isolate(cx, &part);
             }
             PanelMessage::SelectPart(modeling_module::body::PartId::Body(body))
                 if self.active_field == Some(PickField::Bodies) =>

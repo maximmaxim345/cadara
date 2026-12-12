@@ -37,6 +37,13 @@ pub struct DialogChip<'a, Message> {
     pub on_discard: Message,
 }
 
+/// A number that changes whenever `key` changes, for telling one dialog from another.
+pub fn key_of(key: &impl std::hash::Hash) -> u64 {
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    key.hash(&mut hasher);
+    std::hash::Hasher::finish(&hasher)
+}
+
 /// A dialog's title, inputs and footer, laid out by whoever places it.
 pub struct Dialog<'a, Message> {
     pub title: text::Fragment<'a>,
@@ -48,6 +55,8 @@ pub struct Dialog<'a, Message> {
     pub hint: Option<Element<'a, Message>>,
     /// The dialog can show as a chip, with its body, hint and discard button in a popover.
     pub chip: Option<DialogChip<'a, Message>>,
+    /// Floating, the hint and footer keep the lowest place they had while this stays the same.
+    pub hold: Option<u64>,
 }
 
 impl<'a, Message: 'a> Dialog<'a, Message> {
@@ -58,7 +67,15 @@ impl<'a, Message: 'a> Dialog<'a, Message> {
             footer: None,
             hint: None,
             chip: None,
+            hold: None,
         }
+    }
+
+    /// Keeps the footer where it was lowest while `key` stays the same, so a line leaving the hint moves no button.
+    #[must_use]
+    pub fn hold(mut self, key: &impl std::hash::Hash) -> Self {
+        self.hold = Some(key_of(key));
+        self
     }
 
     #[must_use]
@@ -94,6 +111,7 @@ impl<'a, Message: 'a> Dialog<'a, Message> {
                 discard: chip.discard,
                 on_discard: f(chip.on_discard),
             }),
+            hold: self.hold,
         }
     }
 
@@ -160,16 +178,20 @@ impl<'a, Message: 'a> Dialog<'a, Message> {
 
     /// The dialog as a floating panel `width` wide.
     pub fn floating(self, width: f32) -> Element<'a, Message> {
-        panel(
-            self.title,
-            column![self.body]
-                .push(self.hint)
-                .push(self.footer)
-                .spacing(8),
-        )
-        .style(panel_translucent_style)
-        .width(width)
-        .into()
+        let column = match self.hold {
+            Some(key) => column![
+                self.body,
+                crate::held_height::held_height(
+                    column![].push(self.hint).push(self.footer).spacing(8),
+                    key
+                )
+            ],
+            None => column![self.body].push(self.hint).push(self.footer),
+        };
+        panel(self.title, column.spacing(8))
+            .style(panel_translucent_style)
+            .width(width)
+            .into()
     }
 
     /// The dialog across the bottom of the window, sending `on_measure` of its inputs' whole

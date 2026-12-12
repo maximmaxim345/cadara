@@ -143,6 +143,31 @@ impl AssemblyWorkspace {
         Self::commit(cx, |data, cb| data.apply_persistent(tx, cb));
     }
 
+    /// Keeps the names of the assembly's parts and joints for the Undo tip once they are deleted.
+    pub(crate) fn remember_names(cx: &mut Cx<'_>) {
+        let read = cx.read();
+        let assembly = Self::assembly(&read);
+        let names: Vec<(Uuid, String)> = assembly
+            .instances()
+            .iter()
+            .map(|i| (i.id, instance_name(read.view, assembly.instances(), i.id)))
+            .chain(assembly.joints().iter().map(|j| (j.id, j.name.clone())))
+            .chain(
+                assembly
+                    .parts()
+                    .iter()
+                    .map(|p| (p.data.uuid(), p.name.clone())),
+            )
+            .collect();
+        cx.shared.deleted_names.extend(names);
+    }
+
+    /// Deletes a part or joint with `tx`, keeping its name for the Undo tip.
+    pub(crate) fn commit_delete(cx: &mut Cx<'_>, tx: AssemblyTransaction) {
+        Self::remember_names(cx);
+        Self::commit_tx(cx, tx);
+    }
+
     pub(crate) fn commit_session(cx: &mut Cx<'_>, change: SessionChange) {
         Self::commit(cx, |data, cb| data.apply_session(change, cb));
     }
@@ -418,16 +443,27 @@ impl AssemblyWorkspace {
             .filter(|(data, _)| *data == cx.data)
             .map(|(_, transaction)| transaction)
             .collect();
+        let deleted = |id: Uuid, fallback: &str| {
+            cx.shared
+                .deleted_names
+                .get(&id)
+                .map_or_else(|| fallback.into(), Clone::clone)
+        };
         let part = |id: Uuid| {
             assembly.instance(id).map_or_else(
-                || "a part".into(),
+                || deleted(id, "a part"),
                 |_| instance_name(cx.view, instances, id),
             )
         };
         let joint = |id: Uuid| {
             assembly
                 .joint(id)
-                .map_or_else(|| "a joint".into(), |j| j.name.clone())
+                .map_or_else(|| deleted(id, "a joint"), |j| j.name.clone())
+        };
+        let moved_out = |data: DataId| {
+            changes.iter().any(
+                |c| matches!(c, project::Change::CreateDocument { primary, .. } if *primary == data),
+            )
         };
         let named =
             |found: &dyn Fn(&T) -> Option<String>| transactions.iter().find_map(|t| found(t));
@@ -446,12 +482,16 @@ impl AssemblyWorkspace {
         .or_else(|| {
             named(&|t| match t {
                 T::AddInlinePart(added) => Some(added.name.clone()),
+                T::RemoveInlinePart(data) if moved_out(*data) => Some(format!(
+                    "moving {} to its own document",
+                    source_name(cx.view, *data)
+                )),
                 T::RemoveInlinePart(data) => Some(crate::history::deleting(
                     &assembly
                         .parts()
                         .iter()
                         .find(|p| p.data == *data)
-                        .map_or_else(|| "a part".into(), |p| p.name.clone()),
+                        .map_or_else(|| deleted(data.uuid(), "a part"), |p| p.name.clone()),
                 )),
                 _ => None,
             })

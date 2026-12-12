@@ -1,7 +1,6 @@
 //! What a workspace shows inside the shell's document page.
 
 use iced::Element;
-use std::hash::Hasher;
 
 /// The workspace's layers of the document page, around the shell's header and title box.
 pub struct Panels<'a, M> {
@@ -47,11 +46,9 @@ impl<'a, M: 'a> Dialog<'a, M> {
         key: &impl std::hash::Hash,
         resized: impl Fn(iced::Size) -> M + 'a,
     ) -> Self {
-        let mut hasher = std::collections::hash_map::DefaultHasher::new();
-        key.hash(&mut hasher);
         Self {
             content,
-            key: hasher.finish(),
+            key: icara::dialog::key_of(key),
             resized: Some(Box::new(resized)),
         }
     }

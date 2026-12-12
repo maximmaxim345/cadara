@@ -62,8 +62,8 @@ responsive grid (3 columns on Wide, 2 on Medium and Compact, 1 on Phone,
   web it removes it, and the confirm says it can't be undone), closes its
   tabs and drops it from the recents and the page history. A project that
   can't be opened deletes the same way.
-- Collections: one card per collection with its line icon (`projects.png`
-  person, bulb, graduate). Click opens the collection page. The last card is a
+- Collections: one card per collection with a line icon, a person on
+  Personal and a stack of cards on the others. Click opens the collection page. The last card is a
   `+ New collection` card: click turns its title into a text field, Enter
   creates (see "New names" below). Right-click or long press on a
   collection card: `Open`, `Rename`, `Delete`. Rename turns its title into a
@@ -255,7 +255,7 @@ Two search surfaces, as the mockups draw both:
 - Each document gets one tab: small thumbnail or document glyph, name
   truncated in the middle ("6 cylinder inline...grabcad", as in the mockup),
   close `✕` always visible (mockup), tooltip with full name and
-  `Project / Folder` path.
+  `Collection / Project / Folder` path.
 - Click: switch to that document. Its camera, selection, open draft and
   cursor position are kept per tab.
 - Close: `✕`, middle-click, or Ctrl/Cmd+W. Autosave means no save prompt. If

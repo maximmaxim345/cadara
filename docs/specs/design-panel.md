@@ -273,8 +273,11 @@ Rules:
   user in the document's `PersistentUserData`, no undo entry (see decision 2).
 - F2 / double-click the name / context `Rename`: inline rename, same rules as
   Design. Renaming a part is undoable.
-- Context menu: `Rename`, `Show`/`Hide`, `Hide others`, `Show all`. Later:
-  `Isolate`, `Appearance`, `Properties`.
+- Context menu: `Rename`, `Show`/`Hide`, `Isolate` and `Export…`.
+  `Isolate` hides every other part and shows this one, kept like the eye.
+  While this part is the only one shown it reads `Show all` and shows every
+  part again. It is greyed while the panel lists one part. Later:
+  `Appearance`, `Properties`.
 - Empty state: "No parts yet" in `DISABLED_INK`.
 - Parts of rolled-back geometry are not listed (they do not exist at the
   cursor).

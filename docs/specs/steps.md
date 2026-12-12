@@ -42,7 +42,10 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   followed by what the step still needs before Accept ("Pick the face to
   extrude up to.") or, while a Joint snap field picks, its prompt, so a
   line that appears after a press or a key in the dialog moves none of its
-  rows.
+  rows. A floating step dialog keeps the place of a line that leaves until
+  it closes or shows another step, so Looks right or a pick never moves
+  its footer up under the pointer, and a Hole keeps its hint line while it
+  has no hint.
 - The sketch dialog (in a Phone chip's popover too), the sketch pattern,
   sketch Fillet and Chamfer and Polygon dialogs show the hints of their
   numbers above the footer too, the sketch dialog also its pick and tool
@@ -130,9 +133,10 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   deleting Extrude 1", a step moved in the Design tree "Undo moving
   Fillet 1", a suppressed step "Undo suppressing Extrude 1", in an
   Assembly "Undo inserting Leg 2", "Undo moving Leg 2", "Undo grounding
-  Leg 2", "Undo turning Revolute 1" and "Redo deleting Leg 2", while an
-  undone delete reads "a part" or "a joint" since the part or joint is
-  gone, `Project::history_changes_in`).
+  Leg 2", "Undo turning Revolute 1", "Undo moving Leg to its own
+  document" and "Undo deleting Leg 2", the name of a deleted part or joint
+  kept from its delete in this run of the app,
+  `Project::history_changes_in`).
 - An undo in the middle of a line chain moves the chain's end back to the
   last of its points left, else restarts the chain
   (`ToolState::forget_missing`).

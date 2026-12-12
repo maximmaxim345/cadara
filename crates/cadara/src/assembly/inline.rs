@@ -53,6 +53,7 @@ impl AssemblyWorkspace {
         let mut cb = ChangeBuilder::from(view.as_ref());
         match assembly_module::delete_inline_part(&view, &mut cb, cx.data, part) {
             Ok(()) => {
+                Self::remember_names(cx);
                 cx.shared.preview_guards.forget(cx.path, part);
                 cx.commit(cb);
             }
