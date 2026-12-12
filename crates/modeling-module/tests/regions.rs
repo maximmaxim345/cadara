@@ -412,10 +412,26 @@ fn a_line_touching_a_picked_region_keeps_it_without_a_warning() {
             (PI - lens) * DEPTH,
         ),
         (inner_block(), ((5.5, 0.0), (5.5, 3.0)), 16.0 * DEPTH),
+        (
+            model_with_selected_region(lone_circle(), Point2D::new(0.0, 0.0)),
+            ((-1.0, -1.0), (-1.0, 1.0)),
+            PI * DEPTH,
+        ),
+        (
+            model_with_selected_region(square_with_hole(), Point2D::new(0.1, 0.1)),
+            ((0.25, 0.4), (0.25, 0.6)),
+            PI.mul_add(-(0.25 * 0.25), 1.0) * DEPTH,
+        ),
+        // Drawn from where the circles cross, with an id below theirs.
+        (
+            model_with_selected_region(overlapping_circles(), Point2D::new(-0.7, 0.0)),
+            ((0.3, 0.91f64.sqrt()), (0.3, 2.0)),
+            (PI - lens) * DEPTH,
+        ),
     ];
     for (mut pd, (from, to), volume) in cases {
         let before = pd.build().shape.mass();
-        draw_line(&mut pd, 500, from, to);
+        draw_line(&mut pd, 6, from, to);
         let built = pd.build();
         assert!(built.errors.is_empty(), "{:?}", built.errors);
         assert!(
@@ -433,6 +449,39 @@ fn a_line_touching_a_picked_region_keeps_it_without_a_warning() {
             built.warnings
         );
     }
+}
+
+fn lone_circle() -> Sketch {
+    let mut sketch = overlapping_circles();
+    sketch.entities.truncate(1);
+    sketch.points.truncate(1);
+    sketch
+}
+
+#[test]
+fn a_bite_grown_over_the_picked_region_warns() {
+    let mut sketch = square_with_hole();
+    sketch.points[4].1 = pt(0.5, -0.2);
+    sketch.entities[4].1 = SketchEntity::Circle {
+        center: Uuid::from_u128(5),
+        radius: 0.4,
+    };
+    let mut pd = model_with_selected_region(sketch, Point2D::new(0.1, 0.5));
+    edit_sketch(
+        &mut pd,
+        SketchChange::MovePoint {
+            id: Uuid::from_u128(5),
+            pos: Point2D::new(0.5, 0.5),
+        },
+    );
+    edit_sketch(
+        &mut pd,
+        SketchChange::SetCircleRadius {
+            id: Uuid::from_u128(15),
+            radius: 0.55,
+        },
+    );
+    assert!(found_again(&pd.build()));
 }
 
 /// A reference to the built face or edge whose centroid lies at `at`.

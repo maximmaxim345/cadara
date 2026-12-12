@@ -227,15 +227,16 @@ pub(super) fn choose_regions(
             now.push(r.clone());
             vec![traced.key.clone()]
         } else {
+            let profile = profile.get_or_insert_with(|| build_profile(sketch_id, sketch));
             let covered: Vec<RegionKey> = profile
-                .get_or_insert_with(|| build_profile(sketch_id, sketch))
                 .covered_by(r)
                 .into_iter()
                 .map(|c| c.key.clone())
                 .collect();
             let accepted =
                 covered.len() == r.accepted.len() && covered.iter().all(|k| r.accepted.contains(k));
-            let outlined = matches!(covered.as_slice(), [only] if only_split(&r.key, only));
+            let outlined =
+                matches!(covered.as_slice(), [only] if same_outline(profile, &r.key, only));
             found_again |= !covered.is_empty() && !accepted && !outlined;
             now.push(RegionRef {
                 accepted: covered.clone(),
@@ -263,13 +264,16 @@ pub(super) fn choose_regions(
     }
 }
 
-/// Whether `now` is `stored` with its outline cut at more points, such as where another curve touches it, which keeps its shape.
-fn only_split(stored: &RegionKey, now: &RegionKey) -> bool {
-    stored.boundary.iter().all(|k| now.boundary.contains(k))
-        && now
-            .boundary
-            .iter()
-            .all(|k| stored.boundary.iter().any(|s| s.entity == k.entity))
+/// Whether `now` has the outline of `stored`, cut at more points or with pieces named by another curve crossing where they start, such as where another curve touches it.
+fn same_outline(profile: &Profile, stored: &RegionKey, now: &RegionKey) -> bool {
+    stored.boundary.iter().all(|k| {
+        profile.fragments.iter().any(|f| {
+            f.key.entity == k.entity && f.starts.contains(&k.start) && now.boundary.contains(&f.key)
+        })
+    }) && now
+        .boundary
+        .iter()
+        .all(|k| stored.boundary.iter().any(|s| s.entity == k.entity))
 }
 
 pub fn face_frame(
