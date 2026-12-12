@@ -207,7 +207,9 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
 - The selection seeds the type: a selected sketch line or edge the Axis
   takes (straight or circular) opens Angle (a flat face beside it fills
   the Base plane, the line or edge the Axis), two selected flat faces
-  open Midway, anything else opens Offset as without the selection. The
+  open Midway, anything else opens Offset as without the selection. A
+  Datum the tool search opens with a Type (`ux-core.md` 5.3.1) keeps that
+  Type, and the selection fills only its fields. The
   tool's fit on the suggestion bar follows the same type. A new Datum
   opens picking its first empty field, else its Base plane unless the
   selection filled it.
