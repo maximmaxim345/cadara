@@ -73,11 +73,10 @@ impl App {
         match message {
             ToolSearchMessage::Open => {
                 let renaming = self.tab().is_some_and(|tab| tab.doc_rename.is_some());
-                // An overlay that lets only Undo and Redo through, like Export, leaves no tool to start.
-                let history_only = self
-                    .shown_workspace()
-                    .is_some_and(|(workspace, show)| workspace.panels(show).history_above);
-                let Some(on) = self.searched_tab().filter(|_| !renaming && !history_only) else {
+                let Some(on) = self
+                    .searched_tab()
+                    .filter(|_| !renaming && !self.history_only())
+                else {
                     return iced::Task::none();
                 };
                 if self
