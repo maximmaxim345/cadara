@@ -426,6 +426,136 @@ fn a_cut_that_removes_nothing_warns_and_an_empty_intersect_fails() {
     assert!((volume(&intersect) - 9.0).abs() < 1e-6);
 }
 
+/// Builds a block from `target` and one from `tool`, each `(min, max, depth)`, and the Combine of the two in `mode`.
+fn combined(
+    target: ((f64, f64), (f64, f64), f64),
+    tool: ((f64, f64), (f64, f64), f64),
+    mode: CombineMode,
+) -> (BuiltModel, BodyId, BodyId) {
+    let mut pd = PersistentData::default();
+    block(&mut pd, 1, target.0, target.1, target.2);
+    block(&mut pd, 3, tool.0, tool.1, tool.2);
+    let built = pd.build();
+    let ids = (
+        body_at(&built, target.0 .0, target.0 .1),
+        body_at(&built, tool.0 .0, tool.0 .1),
+    );
+    add(
+        &mut pd,
+        COMBINE,
+        ModelingOperation::Combine(Combine {
+            target: Some(ids.0.clone()),
+            tools: vec![ids.1.clone()],
+            mode,
+            keep_tools: false,
+        }),
+    );
+    (pd.build(), ids.0, ids.1)
+}
+
+#[test]
+fn a_cut_splitting_the_target_keeps_its_id_on_the_same_piece_when_sizes_swap() {
+    let kept_at = |gap: f64| {
+        let mut pd = PersistentData::default();
+        block(&mut pd, 1, (0.0, 0.0), (6.0, 2.0), 1.0);
+        block(&mut pd, 3, (1.0, -1.0), (2.0, 3.0), 2.0);
+        let built = pd.build();
+        let (target, tool) = (body_at(&built, 0.0, 0.0), body_at(&built, 1.0, -1.0));
+        add(
+            &mut pd,
+            10,
+            ModelingOperation::Move(MoveBody {
+                body: Some(tool.clone()),
+                pivot: [0.0; 3],
+                placement: Placement {
+                    translation: [gap, 0.0, 0.0],
+                    rotation_deg: [0.0; 3],
+                },
+            }),
+        );
+        add(
+            &mut pd,
+            COMBINE,
+            ModelingOperation::Combine(Combine {
+                target: Some(target.clone()),
+                tools: vec![tool],
+                mode: CombineMode::Cut,
+                keep_tools: false,
+            }),
+        );
+        let built = pd.build();
+        assert!(built.errors.is_empty(), "{:?}", built.errors);
+        assert_eq!(built.bodies.len(), 2);
+        let kept = built
+            .bodies
+            .iter()
+            .find(|b| b.id == target)
+            .expect("a piece keeps the target");
+        kept.shape.bounding_box().expect("the piece has bounds").1[0]
+    };
+    // The left piece is the smaller one first and the larger one after the tool moves right.
+    assert!(
+        (kept_at(0.0) - kept_at(3.0)).abs() < 1e-6,
+        "{} {}",
+        kept_at(0.0),
+        kept_at(3.0)
+    );
+}
+
+#[test]
+fn a_cut_removing_the_whole_target_fails_and_keeps_it() {
+    let (built, target, _) = combined(
+        ((1.0, 1.0), (2.0, 2.0), 1.0),
+        ((0.0, 0.0), (3.0, 3.0), 2.0),
+        CombineMode::Cut,
+    );
+    assert!(built
+        .errors
+        .iter()
+        .any(|e| e.error == WalkError::Combine(CombineError::RemovesTarget)));
+    assert!(built.bodies.iter().any(|b| b.id == target));
+    assert!((volume(&built) - 19.0).abs() < 1e-6, "{}", volume(&built));
+}
+
+#[test]
+fn a_join_with_a_tool_apart_warns_and_keeps_the_tool_as_its_part() {
+    let (built, _, tool) = combined(
+        ((0.0, 0.0), (1.0, 1.0), 1.0),
+        ((5.0, 5.0), (6.0, 6.0), 1.0),
+        CombineMode::Join,
+    );
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    assert_eq!(
+        built
+            .warnings
+            .iter()
+            .map(|w| w.message.as_str())
+            .collect::<Vec<_>>(),
+        ["A tool doesn't touch the target, so it stays a separate part."]
+    );
+    assert!(built.bodies.iter().any(|b| b.id == tool));
+}
+
+#[test]
+fn a_join_of_a_tool_inside_the_target_adds_nothing() {
+    let (built, target, _) = combined(
+        ((0.0, 0.0), (4.0, 4.0), 4.0),
+        ((1.0, 1.0), (2.0, 2.0), 1.0),
+        CombineMode::Join,
+    );
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    assert_eq!(
+        built
+            .warnings
+            .iter()
+            .map(|w| w.message.as_str())
+            .collect::<Vec<_>>(),
+        ["This adds nothing."]
+    );
+    assert_eq!(built.bodies.len(), 1);
+    assert_eq!(built.bodies[0].id, target);
+}
+
 struct Files(Arc<project::Attachment>);
 
 impl ProjectInputs for Files {
