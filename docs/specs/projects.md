@@ -77,41 +77,43 @@ responsive grid (3 columns on Wide, 2 on Medium and Compact, 1 on Phone,
 
 ## Example project
 
-A new user finds a finished part to open, orbit and edit before drawing
+A new user finds a finished design to open, orbit and edit before drawing
 their own, like the sample data Fusion 360 ships.
 
 - On the first launch of a fresh library (a projects root holding nothing
   but hidden files, such as `.DS_Store`), the Personal collection gets a
-  project `Examples` holding one Part document `Mounting plate`. It lists
-  under Recent Projects and on the Personal page like any project.
-- It ships with the app as a project log, made through the project and
-  module APIs as the tools would make it, so every step opens and edits
-  normally, Undo can't take it back, and it saves in the project's log like
-  any other. Adding it builds nothing: its first build runs when it opens or
-  its thumbnail renders, like any project's. It is written under a new
-  project id, so each library's example is a project of its own.
-- Its thumbnail renders right after the first launch, so the cards show the
-  plate before it was ever opened.
-- `Mounting plate`, in mm, with the parameters `length` 120 mm, `width`
-  80 mm and `thickness` 8 mm:
-  1. `Plate outline`: a sketch on XY, a rectangle from the origin with
-     horizontal and vertical sides and two dimensions reading `length` and
-     `width`, fully defined.
-  2. `Plate`: extrudes it by `thickness` into the body `Mounting plate`.
-  3. `Corner rounds`: a 10 mm fillet of the four vertical edges.
-  4. `Mounting hole`: a 6.6 mm (M6 clearance) through hole on the top
-     face, 15 mm in from a corner.
-  5. `Hole row`: a linear pattern of the hole along X, 2 copies spaced
-     `length - 30 mm`.
-  6. `Hole grid`: a linear pattern of the hole and the row along Y, 2 copies
-     spaced `width - 30 mm`.
-  7. `Cutout sketch`: a sketch on XY, a circle of 15 mm radius whose center
-     sits `length / 2` and `width / 2` from the origin.
-  8. `Cutout`: cuts the circle through the plate.
-  Changing a parameter resizes the plate and keeps the holes 15 mm in from
-  the corners and the cutout centered.
+  project `Examples` holding an articulated desk lamp: the Assembly
+  document `Desk lamp`, the four Assembly documents it places and 28 Part
+  documents. It lists under Recent Projects and on the Personal page like
+  any project.
+- It ships with the app as a project log modeled and assembled with the
+  app's tools, so every step opens and edits normally, Undo can't take it
+  back, and it saves in the project's log like any other. Adding it builds
+  nothing: its first build runs when it opens or its thumbnails render,
+  like any project's. It is written under a new project id, so each
+  library's example is a project of its own.
+- Its thumbnails render right after the first launch, so the cards show the
+  lamp before it was ever opened.
+- The parts, in mm, are sketches revolved or extruded, and the flutes of
+  `Collar` are a circular pattern: `Axle`, `Balance`, `Boom`, `Bushing`,
+  `Collar`, `Elbow`, `Eye`, `Ferrule`, `Fork`, `Globe`, `Grommet`,
+  `Kingpin`, `Lampholder`, `Lead`, `Plinth`, `Reflector`, `Rivet`,
+  `Saddle`, `Sleeve`, `Spine`, `Spring-pin`, `Stile`, `Strap`, `Stud`,
+  `Tension`, `Tie`, `Trunnion` and `Yoke`. Screws, springs and the cable
+  are simplified.
+- The four subassemblies hold their parts grounded where they sit:
+  `Pedestal` (the foot and its collar), `Riser` (the lower arm with its
+  springs), `Reach` (the upper arm with its springs) and `Lantern` (the
+  shade, bulb and holder).
+- `Desk lamp` places one instance of each subassembly, `Pedestal`
+  grounded, joined by three revolute joints: `Base swivel` turns `Riser`
+  on `Pedestal` about Z, `Elbow lift` turns `Reach` on `Riser`, limited
+  to -32 to 35 degrees, and `Shade tilt` turns `Lantern` on `Reach`,
+  limited to -60 to 20 degrees and set to -16 degrees.
+- Libraries that got the earlier example, the Part `Mounting plate`, keep
+  it.
 - Only the first launch adds it. Deleting or renaming the project or its
-  document never brings it back, and a projects root holding anything else
+  documents never brings it back, and a projects root holding anything else
   (a folder, its `.library` folder, a file that is not hidden) never gets
   one, nor one that can't be listed. Nothing extra is stored: the
   `.library` folder the first launch writes is what tells later launches
@@ -119,9 +121,8 @@ their own, like the sample data Fusion 360 ships.
 - The same on desktop and on the web (its browser storage counts as the
   projects root).
 
-Left out: an example Assembly (it needs joints on picked faces, kept for
-a later version), more examples, a way to add the example again, and
-marking it as an example in the UI.
+Left out: more examples, a way to add the example again, and marking it
+as an example in the UI.
 
 ## Collection page
 
