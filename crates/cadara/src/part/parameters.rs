@@ -7,6 +7,7 @@ use crate::part::design_panel::MenuTarget;
 use crate::part::numbers::{Field, Unit};
 use crate::part::parts_panel::PanelMessage;
 
+use assembly_module::AssemblyModule;
 use modeling_module::expression::{self, Expression, Parameter};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::ModelingTransaction;
@@ -339,14 +340,25 @@ impl PartWorkspace {
                 heading: format!("From {}", crate::assembly::source_name(cx.view, *assembly)),
                 rows: table
                     .iter()
-                    .map(|parameter| crate::parameters::Row {
-                        name: parameter.name.clone(),
-                        expression: expression::spaced_units(&parameter.expression.text),
-                        value: if own.iter().any(|p| p.name == parameter.name) {
-                            Some("hidden by own".into())
-                        } else {
-                            crate::parameters::value_text(parameter, table, Self::units(cx))
-                        },
+                    .map(|parameter| {
+                        if own.iter().any(|p| p.name == parameter.name) {
+                            return crate::parameters::Row {
+                                name: parameter.name.clone(),
+                                expression: expression::spaced_units(&parameter.expression.text),
+                                value: Some("hidden by own".into()),
+                            };
+                        }
+                        let uses = cx
+                            .view
+                            .open_data_by_id::<AssemblyModule>(*assembly)
+                            .map_or_else(Vec::new, |data| {
+                                crate::assembly::parameter_units(
+                                    cx.view,
+                                    data.persistent,
+                                    &parameter.name,
+                                )
+                            });
+                        crate::parameters::Row::new(parameter, table, &uses, Self::units(cx))
                     })
                     .collect(),
             });

@@ -102,16 +102,29 @@ impl AssemblyWorkspace {
                 .find(|joint| joint.id == *j && joint.uses(id))?;
             Some(format!("{} failed: {e}", joint.name))
         });
-        let lines: Vec<String> = own.chain(of_joints).collect();
+        let typed = built
+            .input_errors
+            .iter()
+            .filter(|(i, _)| *i == id)
+            .map(|(_, e)| e.to_string());
+        let lines: Vec<String> = own.chain(typed).chain(of_joints).collect();
         (!lines.is_empty()).then(|| lines.join("\n"))
     }
 
     fn joint_error(&self, cx: &ViewCx<'_>, id: Uuid) -> Option<String> {
-        self.built(cx)?
+        let built = self.built(cx)?;
+        built
             .joint_errors
             .iter()
             .find(|(j, _)| *j == id)
             .map(|(_, e)| e.to_string())
+            .or_else(|| {
+                built
+                    .input_errors
+                    .iter()
+                    .find(|(j, _)| *j == id)
+                    .map(|(_, e)| e.to_string())
+            })
     }
 
     /// Which snaps of the joint were found by their position, one line each.
@@ -216,7 +229,7 @@ impl AssemblyWorkspace {
             )
             .trailing(trailing)
             .error(error.is_some())
-            .selected(selected.contains(&id))
+            .selected(selected.contains(&id) || self.params.shown_uses.contains(&id))
             .on_press(Message::Row(RowMessage::Select(id)))
             .on_double_click(Message::Row(RowMessage::Open(id)))
             .on_right_press(move |at| Message::OpenMenu(target, at));
@@ -319,7 +332,7 @@ impl AssemblyWorkspace {
                 } else {
                     icara::RowState::Normal
                 })
-                .selected(selected == Some(id))
+                .selected(selected == Some(id) || self.params.shown_uses.contains(&id))
                 .on_press(Message::Row(RowMessage::SelectJoint(id)))
                 .on_double_click(Message::Row(RowMessage::EditJoint(id)))
                 .on_right_press(move |at| Message::OpenMenu(target, at));

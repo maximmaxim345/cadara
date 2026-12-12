@@ -7,12 +7,21 @@ use crate::assembly::dialogs::{Number, LIMITS};
 use crate::assembly::export::ExportMessage;
 use crate::assembly::joints::SnapField;
 use crate::assembly::panels::RowTarget;
-use crate::assembly::{AssemblyWorkspace, ViewCx};
+use crate::assembly::{AssemblyWorkspace, Cx, ViewCx};
+use crate::parameters::ParamMessage;
 
 use assembly_module::freedom::Freedom;
 use assembly_module::joint::{JointAxis, JointKind, Snap};
 use modeling_workspace::viewport::state::ModelingViewportState;
 use nalgebra::{Isometry3, Vector3};
+
+/// Each number typed as an expression, as `label=text`.
+fn expressions(expressions: &assembly_module::number::Expressions) -> Vec<String> {
+    expressions
+        .iter()
+        .map(|(number, expression)| format!("{}={}", number.label(), expression.text))
+        .collect()
+}
 
 /// A frame as its origin, X and Z.
 fn frame_text(frame: &Isometry3<f64>) -> String {
@@ -35,6 +44,19 @@ fn frame_text(frame: &Isometry3<f64>) -> String {
 }
 
 impl AssemblyWorkspace {
+    /// Adds a parameter from `name=expression` through the panel's own row editing.
+    pub(crate) fn debug_add_parameter(&mut self, cx: &mut Cx<'_>, definition: &str) {
+        let (name, expression) = definition.split_once('=').unwrap_or((definition, ""));
+        for message in [
+            ParamMessage::Add,
+            ParamMessage::NameInput(name.into()),
+            ParamMessage::ExpressionInput(expression.replace('_', " ")),
+            ParamMessage::Commit,
+        ] {
+            let _ = self.update_parameters(cx, message);
+        }
+    }
+
     /// Maps a debug command name to a message of the assembly.
     #[allow(clippy::too_many_lines)]
     pub(crate) fn debug_assembly_message(
@@ -160,6 +182,16 @@ impl AssemblyWorkspace {
             "animatemodel" => Message::Animation(AnimationMessage::Model),
             "janimate" => Message::Animation(AnimationMessage::Draft),
             "stopanimation" => Message::Animation(AnimationMessage::Stop),
+            "parammenu" => Message::ParamMenu(arg.into(), iced::Point::new(200.0, 300.0)),
+            "editparam" => Message::Params(ParamMessage::Edit(arg.into())),
+            "editparamvalue" => Message::Params(ParamMessage::EditValue(arg.into())),
+            "paramname" => Message::Params(ParamMessage::NameInput(arg.into())),
+            "paramexpr" => Message::Params(ParamMessage::ExpressionInput(arg.replace('_', " "))),
+            "paramcommit" => Message::Params(ParamMessage::Commit),
+            "delparam" => Message::Params(ParamMessage::AskDelete(arg.into())),
+            "confirmdelparam" => Message::Params(ParamMessage::ConfirmDelete),
+            "showuses" => Message::Params(ParamMessage::ShowUses(arg.into())),
+            "openparams" => Message::OpenParamsPanel,
             _ => return None,
         })
     }
@@ -208,11 +240,21 @@ impl AssemblyWorkspace {
                     .and_then(|(shape, _)| shape.bounding_box())
             });
             lines.push(format!(
-                "debug dump instance: {} grounded={} freedom={freedom} placement={:?} bounds={bounds:?} errors={errors:?}",
+                "debug dump instance: {} grounded={} freedom={freedom} placement={:?} bounds={bounds:?} errors={errors:?} expressions={:?}",
                 Self::instance_name(cx, instance.id),
                 instance.grounded,
                 instance.placement,
+                expressions(&instance.expressions),
             ));
+        }
+        for parameter in Self::assembly(cx).parameters().iter() {
+            lines.push(format!(
+                "debug dump parameter: {} = {}",
+                parameter.name, parameter.expression.text
+            ));
+        }
+        for (id, error) in built.iter().flat_map(|b| b.input_errors.iter()) {
+            lines.push(format!("debug dump input error: {id} {error}"));
         }
         for part in Self::assembly(cx).parts() {
             let placed = Self::instances(cx)
@@ -248,7 +290,7 @@ impl AssemblyWorkspace {
                 .moved_by(cx, joint.id)
                 .map(|id| Self::instance_name(cx, id));
             lines.push(format!(
-                "debug dump joint: {} kind={:?} axis={:?} offset={:?} angle={} flip={} limits={:?} first=[{}] second=[{}] moves={moved:?} error={error:?}",
+                "debug dump joint: {} kind={:?} axis={:?} offset={:?} angle={} flip={} limits={:?} first=[{}] second=[{}] moves={moved:?} error={error:?} expressions={:?}",
                 joint.name,
                 joint.kind,
                 joint.axis,
@@ -258,6 +300,7 @@ impl AssemblyWorkspace {
                 joint.limits,
                 snap(joint.first.as_deref()),
                 snap(joint.second.as_deref()),
+                expressions(&joint.expressions),
             ));
         }
         if let Some(state) = &state {

@@ -287,6 +287,72 @@ pub struct Row {
     pub value: Option<String>,
 }
 
+impl Row {
+    /// The row of `parameter` in `scope`, a plain number shown in the unit the numbers in `uses` read it in.
+    pub fn new(parameter: &Parameter, scope: &[Parameter], uses: &[Unit], units: Units) -> Self {
+        let text = &parameter.expression.text;
+        let unit = shown_unit(parameter, scope, uses);
+        let plain = parameter.expression.evaluate(Unit::Count, scope).is_ok();
+        let literal = expression::is_literal(text);
+        let expression = match unit {
+            Some(unit) if literal && plain => {
+                format!("{text} {}", parameter.expression.units.suffix(unit))
+            }
+            _ => expression::spaced_units(text),
+        };
+        let value = if literal {
+            None
+        } else {
+            value_in(parameter, scope, unit, units)
+                .map(|v| format!("= {v}"))
+                .or_else(|| value_text(parameter, scope, units))
+        };
+        Self {
+            name: parameter.name.clone(),
+            expression,
+            value,
+        }
+    }
+}
+
+/// The unit `parameter`'s value shows in: its own, or for a plain number the one the numbers
+/// in `uses` read it in, a length while nothing reads it.
+pub fn shown_unit(parameter: &Parameter, scope: &[Parameter], uses: &[Unit]) -> Option<Unit> {
+    if parameter.expression.evaluate(Unit::Count, scope).is_ok() {
+        return match uses {
+            [] => Some(Unit::Millimeter),
+            [unit @ (Unit::Millimeter | Unit::Degree)] => Some(*unit),
+            _ => None,
+        };
+    }
+    [Unit::Millimeter, Unit::Degree]
+        .into_iter()
+        .find(|unit| parameter.expression.evaluate(*unit, scope).is_ok())
+}
+
+/// `parameter`'s value in `scope` with the suffix of `unit`, a plain number without one.
+pub fn value_in(
+    parameter: &Parameter,
+    scope: &[Parameter],
+    unit: Option<Unit>,
+    units: Units,
+) -> Option<String> {
+    let value = parameter
+        .expression
+        .evaluate(unit.unwrap_or(Unit::Count), scope)
+        .ok()?;
+    Some(unit.map_or_else(
+        || crate::ui::numbers::format_value(value),
+        |unit| {
+            format!(
+                "{} {}",
+                crate::ui::numbers::value_text(units, unit, value),
+                units.suffix(unit)
+            )
+        },
+    ))
+}
+
 /// Rows a Parameters panel shows from outside its own table, read only.
 pub struct Outer {
     /// What the rows belong to, like "From Table".

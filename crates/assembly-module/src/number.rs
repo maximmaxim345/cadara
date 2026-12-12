@@ -1,9 +1,10 @@
 //! The numbers of an assembly, typed as plain values or as expressions reading its parameters.
 
-use crate::assembly::Instance;
-use crate::joint::{Joint, JointAxis};
+use crate::assembly::{Instance, InstanceChange};
+use crate::joint::{Joint, JointAxis, JointChange};
 use modeling_module::expression::{self, Expression, Parameter};
 use modeling_module::number::Unit;
+use modeling_module::placement::Placement;
 use modeling_module::step_error::InputError;
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
@@ -217,5 +218,37 @@ impl Numbered for Joint {
 
     fn expressions_mut(&mut self) -> &mut Expressions {
         &mut self.expressions
+    }
+}
+
+impl Instance {
+    /// The changes moving the instance to `placement`, each number with an expression it moves storing its new value in place of the expression.
+    #[must_use]
+    pub fn moved_to(&self, placement: Placement) -> Vec<InstanceChange> {
+        let mut moved = self.clone();
+        moved.placement = placement;
+        Number::PLACEMENT
+            .into_iter()
+            .filter(|n| self.expressions.get(*n).is_some() && self.value(*n) != moved.value(*n))
+            .map(|n| InstanceChange::SetExpression(n, None))
+            .chain([InstanceChange::SetPlacement(placement)])
+            .collect()
+    }
+}
+
+impl Joint {
+    /// `changes`, after the changes storing the new value in place of the expression of each number they move.
+    #[must_use]
+    pub fn unbinding(&self, changes: Vec<JointChange>) -> Vec<JointChange> {
+        let mut moved = self.clone();
+        for change in &changes {
+            moved.apply_change(change.clone());
+        }
+        Number::JOINT
+            .into_iter()
+            .filter(|n| self.expressions.get(*n).is_some() && self.value(*n) != moved.value(*n))
+            .map(|n| JointChange::SetExpression(n, None))
+            .chain(changes)
+            .collect()
     }
 }

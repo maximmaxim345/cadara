@@ -13,11 +13,13 @@ mod joints;
 mod offset_box;
 mod overlay;
 mod panels;
+mod parameters;
 mod picker;
 mod suggestions;
 
 pub use boundary::{Message, PickerMessage, OPEN_DIALOG_TIP};
 pub use document::{and_list, delete_part_question, instance_name, source_name};
+pub use parameters::parameter_units;
 pub use picker::placeable;
 
 use std::collections::BTreeMap;
@@ -97,6 +99,7 @@ pub struct AssemblyWorkspace {
     history_fit: Option<Vec<(Uuid, nalgebra::Isometry3<f64>)>>,
     /// The joints playing through their motion.
     animation: Option<animation::Animation>,
+    params: parameters::ParamsUi,
 }
 
 impl AssemblyWorkspace {
@@ -130,6 +133,7 @@ impl AssemblyWorkspace {
             history_fit: None,
             handle_draft: None,
             animation: None,
+            params: parameters::ParamsUi::default(),
         }
     }
 }
@@ -144,6 +148,10 @@ pub struct Shared {
     pub joints_collapsed: bool,
     /// Sections panel collapsed to its heading.
     pub sections_collapsed: bool,
+    /// Parameters panel collapsed to its heading.
+    pub params_collapsed: bool,
+    /// Parameters panel opened or worked in, so it stays open while the panels don't fit.
+    pub params_opened: bool,
     /// The Joint dialog's first-use explanation was dismissed on this machine.
     pub joint_intro_dismissed: bool,
     /// Drafts whose preview crashed the app or still waits for its first drawn build, shared with the Part workspace.

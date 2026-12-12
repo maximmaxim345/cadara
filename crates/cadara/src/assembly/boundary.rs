@@ -2,7 +2,7 @@
 
 use crate::analysis::{AnalysisMessage, SectionEscape};
 use crate::assembly::animation::AnimationMessage;
-use crate::assembly::dialogs::{evaluate, Batch, Number, UNITS};
+use crate::assembly::dialogs::{edit_placement, evaluate, Batch, Number, UNITS};
 use crate::assembly::export::ExportMessage;
 use crate::assembly::joints::SnapField;
 use crate::assembly::panels::RowTarget;
@@ -49,9 +49,14 @@ pub enum Message {
     Ground,
     /// Opens the Move dialog of the selected instance.
     Move,
+    Params(crate::parameters::ParamMessage),
+    ParamMenu(String, iced::Point),
     TogglePartsPanel,
     ToggleJointsPanel,
     ToggleSectionsPanel,
+    ToggleParamsPanel,
+    /// Opens the Parameters panel folded while the panels don't fit.
+    OpenParamsPanel,
     DismissJointIntro,
     /// Enter outside text fields: inserts the picked document, else accepts the dialog.
     Confirm,
@@ -83,6 +88,8 @@ pub enum DraftMessage {
     Number(Number, String),
     NumberFocused(Number),
     NumberBlurred(Number),
+    /// Takes a completion offered under a number.
+    Suggest(Number, crate::parameters::Suggestion),
     /// Enter in a number field: keeps a typed value, else accepts the dialog.
     Submit,
     /// A click on the value box of the joint's offset arrow.
@@ -175,6 +182,9 @@ impl AssemblyWorkspace {
             }
             return iced::Task::none();
         }
+        if let Some(task) = self.delete_question_takes(cx, &message) {
+            return task;
+        }
         match message {
             Message::Poll => {}
             Message::Analysis(AnalysisMessage::BoxSelect) => {
@@ -194,7 +204,19 @@ impl AssemblyWorkspace {
             Message::Draft(message) => return self.update_draft(cx, message),
             Message::Row(message) => return self.update_rows(cx, message),
             Message::OpenMenu(target, at) => self.menu = Some((target, at)),
-            Message::CloseMenu => self.menu = None,
+            Message::CloseMenu => {
+                self.menu = None;
+                self.params.menu = None;
+            }
+            Message::Params(message) => return self.update_parameters(cx, message),
+            Message::ParamMenu(name, at) => self.params.menu = Some((name, at)),
+            Message::ToggleParamsPanel if !cx.shared.params_collapsed => {
+                cx.shared.params_collapsed = true;
+            }
+            Message::ToggleParamsPanel | Message::OpenParamsPanel => {
+                cx.shared.params_collapsed = false;
+                cx.shared.params_opened = true;
+            }
             Message::NewPart => self.new_part(cx),
             Message::AddJoint => self.add_joint(cx),
             Message::Ground => {
@@ -241,7 +263,7 @@ impl AssemblyWorkspace {
             }
             Message::DialogResized(size) => self.dialog_height = size.height,
             Message::SectionOffset(text) => {
-                let offset = evaluate(Number::Offset, &text).ok();
+                let offset = evaluate(Number::Offset, &text, &[]).ok();
                 self.analysis.set_section_offset(text, offset);
             }
         }
@@ -256,7 +278,13 @@ impl AssemblyWorkspace {
                 self.typed_number = Some(number);
                 self.type_number(cx, number, text);
             }
+            DraftMessage::Suggest(number, suggestion) => {
+                self.accept_suggestion(cx, number, suggestion);
+            }
             DraftMessage::NumberFocused(number) => {
+                if self.params.typing != Some(number) {
+                    self.params.typing = None;
+                }
                 self.focused_number = Some(number);
                 self.typed_number = self.typed_number.filter(|n| *n == number);
             }
@@ -281,7 +309,14 @@ impl AssemblyWorkspace {
                 self.typed_number = None;
             }
             DraftMessage::CancelOffsetBox => self.cancel_offset_box(cx),
-            DraftMessage::TabKey => return self.next_number(&cx.read()),
+            DraftMessage::TabKey => {
+                if let Some(task) = self.tab_in_parameter() {
+                    return task;
+                }
+                if !self.complete_typing(cx) {
+                    return self.next_number(&cx.read());
+                }
+            }
             DraftMessage::TypeKey(text) => return self.type_key(cx, text),
             DraftMessage::ToggleGrounded => {
                 if let Some(instance) = Self::draft_instance(&cx.read()).cloned() {
@@ -323,6 +358,9 @@ impl AssemblyWorkspace {
         }
         if self.export.take().is_some()
             || self.menu.take().is_some()
+            || self.params.menu.take().is_some()
+            || self.params.edit.take().is_some()
+            || self.params.confirm_delete.take().is_some()
             || self.renaming.take().is_some()
             || self.confirm_delete.take().is_some()
             || self.picker.take().is_some()
@@ -456,14 +494,7 @@ impl AssemblyWorkspace {
         }
         self.numbers.clear();
         let placement = self.about_middle(&cx.read(), &moved);
-        self.edit_draft(
-            cx,
-            Some(Batch::Drag),
-            vec![AssemblyTransaction::EditInstance {
-                id: instance.id,
-                change: InstanceChange::SetPlacement(placement),
-            }],
-        );
+        self.edit_draft(cx, Some(Batch::Drag), edit_placement(&instance, placement));
     }
 
     /// Opens the Move draft of the dragged part once its placement leaves the stored one, the drag's placement as its opening state.
@@ -481,14 +512,7 @@ impl AssemblyWorkspace {
         }
         self.handle_draft = Some(instance.id);
         self.batch = Some(Batch::Drag);
-        self.edit_draft(
-            cx,
-            Some(Batch::Drag),
-            vec![AssemblyTransaction::EditInstance {
-                id: instance.id,
-                change: InstanceChange::SetPlacement(placement),
-            }],
-        );
+        self.edit_draft(cx, Some(Batch::Drag), edit_placement(&instance, placement));
     }
 
     /// Drops a live manipulator drag: the draft it opened closes with the part selected again, else the part returns to where the drag found it.
@@ -505,15 +529,29 @@ impl AssemblyWorkspace {
             self.cancel_draft(cx);
             Self::select_instance(&cx.read(), Some(id));
         } else if let Some(instance) = Self::draft_instance(&cx.read()).cloned() {
-            if instance.placement != start {
-                self.edit_draft(
-                    cx,
-                    Some(Batch::Drag),
-                    vec![AssemblyTransaction::EditInstance {
+            // The expressions the drag stored values in place of come back from before the drag.
+            let before = Self::draft(&cx.read())
+                .and_then(|d| d.history.last())
+                .and_then(|c| match &c.item {
+                    DraftItem::Instance(before) if before.id == instance.id => {
+                        Some(before.expressions.clone())
+                    }
+                    _ => None,
+                })
+                .unwrap_or_default();
+            if instance.placement != start || before != instance.expressions {
+                let restored = before
+                    .iter()
+                    .map(|(number, expression)| {
+                        InstanceChange::SetExpression(*number, Some(expression.clone()))
+                    })
+                    .chain([InstanceChange::SetPlacement(start)])
+                    .map(|change| AssemblyTransaction::EditInstance {
                         id: instance.id,
-                        change: InstanceChange::SetPlacement(start),
-                    }],
-                );
+                        change,
+                    })
+                    .collect();
+                self.edit_draft(cx, Some(Batch::Drag), restored);
             }
         }
         true
@@ -721,7 +759,9 @@ impl AssemblyWorkspace {
             self.insert_picker(cx),
             self.export_dialog(),
             self.menu_layer(cx)
+                .or_else(|| self.parameter_menu(cx))
                 .or_else(|| self.delete_dialog(cx))
+                .or_else(|| self.delete_parameter_dialog(cx))
                 .or_else(|| {
                     self.analysis
                         .section_menu(&Self::user(cx).sections, cx.viewport.bounds())
@@ -737,7 +777,7 @@ impl AssemblyWorkspace {
                 let text = self.analysis.section_offset_input()?;
                 let field = icara::value_field("Offset", text, "mm")
                     .on_input(Message::SectionOffset)
-                    .error(evaluate(Number::Offset, text).err());
+                    .error(evaluate(Number::Offset, text, &[]).err());
                 self.analysis
                     .section_dialog(plane_label, field.into(), Message::Analysis)
                     .map(|dialog| (dialog, self.analysis.section_edited()))
@@ -784,11 +824,15 @@ impl AssemblyWorkspace {
                     Message::ToggleSectionsPanel,
                     Message::Analysis,
                 ),
+                Some(self.parameters_panel(cx)),
             ]
             .into_iter()
             .flatten()
             .collect(),
-            side_folded: None,
+            side_folded: (!cx.shared.params_collapsed
+                && !cx.shared.params_opened
+                && self.params.edit.is_none())
+            .then(|| Self::folded_parameters_panel(cx)),
             view_controls: Some(
                 crate::analysis::Analysis::view_controls(&cx.layout).map(Message::Analysis),
             ),
@@ -1016,7 +1060,10 @@ impl Workspace for AssemblyWorkspace {
         }
         match key.as_ref() {
             Key::Named(Named::Enter) => Some(Message::Confirm),
-            Key::Named(Named::Tab) if !modifiers.shift() && Self::draft(cx).is_some() => {
+            Key::Named(Named::Tab)
+                if !modifiers.shift()
+                    && (Self::draft(cx).is_some() || self.params.edit.is_some()) =>
+            {
                 Some(Message::Draft(DraftMessage::TabKey))
             }
             Key::Character(c)
@@ -1067,7 +1114,9 @@ impl Workspace for AssemblyWorkspace {
     }
 
     fn close_menu(&mut self) -> bool {
-        self.menu.take().is_some() || self.analysis.close_section_menu()
+        self.menu.take().is_some()
+            || self.params.menu.take().is_some()
+            || self.analysis.close_section_menu()
     }
 
     fn enter(&mut self, cx: &mut Cx<'_>) {
@@ -1149,6 +1198,10 @@ impl Workspace for AssemblyWorkspace {
         name: &str,
         arg: &str,
     ) -> Option<iced::Task<Message>> {
+        if name == "addparam" {
+            self.debug_add_parameter(cx, arg);
+            return Some(iced::Task::none());
+        }
         let message = self.debug_assembly_message(&cx.read(), name, arg)?;
         Some(self.handle(cx, message))
     }

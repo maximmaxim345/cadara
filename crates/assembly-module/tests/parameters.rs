@@ -133,3 +133,25 @@ fn switching_a_joint_axis_keeps_the_offset_expression_on_the_new_axis() {
     )));
     assert_eq!(assembly.joints()[0].offset[0], 12.0);
 }
+
+#[test]
+fn moving_an_instance_stores_the_moved_value_in_place_of_its_expression() {
+    let (mut assembly, sources) = spaced();
+    let instance = assembly.instance(Uuid::from_u128(1)).unwrap().clone();
+    let mut placement = instance.placement;
+    placement.translation[0] = 7.0;
+    placement.translation[1] = 3.0;
+    for change in instance.moved_to(placement) {
+        assembly.apply(AssemblyTransaction::EditInstance {
+            id: instance.id,
+            change,
+        });
+    }
+    assert!((x(&assembly.build(None, &sources)) - 7.0).abs() < 1e-9);
+    assert!(assembly
+        .instance(instance.id)
+        .unwrap()
+        .expressions
+        .get(Number::Position(0))
+        .is_none());
+}

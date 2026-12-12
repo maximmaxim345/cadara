@@ -550,6 +550,7 @@ impl AssemblyWorkspace {
                     T::EditJoint { id: edited, change } if *edited == id => Some(change),
                     _ => None,
                 })
+                .filter(|c| !matches!(c, JointChange::SetExpression(..)))
                 .collect();
             let turns = edits.iter().any(|c| matches!(c, JointChange::SetAngle(_)));
             let slides = edits.iter().any(|c| matches!(c, JointChange::SetOffset(_)));
