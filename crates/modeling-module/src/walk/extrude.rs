@@ -441,7 +441,7 @@ impl WalkState<'_> {
                 let target_normal = Vector3::new(x, y, z);
                 let denom = frame.normal.dot(&target_normal);
                 if denom.abs() < 1e-9 {
-                    return Err(ExtentError::MissingEndFace);
+                    return Err(ExtentError::NeverMeetsEndFace);
                 }
                 let to_target = point3(&plane.location()) - frame.origin;
                 let depth = to_target.dot(&target_normal) / denom;

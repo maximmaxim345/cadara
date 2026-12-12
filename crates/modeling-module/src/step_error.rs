@@ -167,6 +167,10 @@ pub enum ExtentError {
     MissesBody,
     #[error("Part of the profile misses the end face. Pick a face the whole profile meets, or pick Distance.")]
     MissesEndFace,
+    #[error(
+        "The profile never meets the end face. Pick a face the profile meets, or pick Distance."
+    )]
+    NeverMeetsEndFace,
 }
 
 /// Why the regions of a sketch could not be built or projected into.
