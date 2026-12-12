@@ -1,7 +1,7 @@
 //! The Parts and Joints panels: one row per instance and per joint, their
 //! menus, inline rename, grounding, hiding and deleting.
 
-use crate::assembly::animation::AnimationMessage;
+use crate::assembly::animation::{self, AnimationMessage};
 use crate::assembly::boundary::{Message, RowMessage};
 use crate::assembly::document::{and_list, delete_part_question};
 use crate::assembly::joints::SnapField;
@@ -387,28 +387,31 @@ impl AssemblyWorkspace {
                 items.push(menu_item("Delete", when(RowMessage::Delete(id))));
                 items
             }
-            RowTarget::Joint(id) => vec![
-                menu_item("Edit", when(RowMessage::EditJoint(id))),
-                self.animate_blocker(cx, id).map_or_else(
-                    || {
+            RowTarget::Joint(id) => {
+                let mut items = vec![menu_item("Edit", when(RowMessage::EditJoint(id)))];
+                if animation::OFFERED {
+                    items.push(self.animate_blocker(cx, id).map_or_else(
+                        || {
+                            menu_item(
+                                "Animate joint",
+                                free.then_some(Message::Animation(AnimationMessage::Joint(id))),
+                            )
+                        },
+                        |reason| menu_item("Animate joint", None).detail(reason),
+                    ));
+                    items.push(if self.model_animates(cx) {
                         menu_item(
-                            "Animate joint",
-                            free.then_some(Message::Animation(AnimationMessage::Joint(id))),
+                            "Animate model",
+                            free.then_some(Message::Animation(AnimationMessage::Model)),
                         )
-                    },
-                    |reason| menu_item("Animate joint", None).detail(reason),
-                ),
-                if self.model_animates(cx) {
-                    menu_item(
-                        "Animate model",
-                        free.then_some(Message::Animation(AnimationMessage::Model)),
-                    )
-                } else {
-                    menu_item("Animate model", None).detail("No joint can move")
-                },
-                menu_item("Rename", when(RowMessage::StartRename(target))),
-                menu_item("Delete", when(RowMessage::DeleteJoint(id))),
-            ],
+                    } else {
+                        menu_item("Animate model", None).detail("No joint can move")
+                    });
+                }
+                items.push(menu_item("Rename", when(RowMessage::StartRename(target))));
+                items.push(menu_item("Delete", when(RowMessage::DeleteJoint(id))));
+                items
+            }
             RowTarget::Part(data) => vec![
                 menu_item("Open", Some(Message::Row(RowMessage::OpenPart(data)))),
                 menu_item("Rename", when(RowMessage::StartRename(target))),

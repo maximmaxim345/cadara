@@ -17,6 +17,8 @@ use workspace::Read;
 const PERIOD_S: f64 = 4.0;
 /// How far a slide runs each way at least, in mm.
 const MIN_RANGE: f64 = 10.0;
+/// Whether the joint row menu and the Joint dialog offer to animate.
+pub const OFFERED: bool = false;
 
 #[derive(Debug, Clone, Copy)]
 pub enum AnimationMessage {

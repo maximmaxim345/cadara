@@ -567,6 +567,7 @@ Like Fusion's `Animate Joint` and `Animate Model`, a joint plays through
 its motion so the user sees how the assembly moves. It stores nothing:
 the play is a session preview, no undo step, and the parts go back to
 their stored places when it stops. Phase: after 0.1.
+The app does not offer it yet: no menu or dialog shows Animate.
 
 Starting:
 - A joint row's menu in the Joints panel has `Animate joint` and `Animate
