@@ -379,7 +379,8 @@ Converting:
    the field can't read keeps it open with its error on Enter, on a click
    away (also a click on another dimension's value or placing a new
    dimension), on a toolbar tool and on changing the plane, until it reads
-   or Esc. Finish is disabled meanwhile.
+   or Esc, Undo, Cancel, Delete dimension or deleting what it measures
+   closes it. Every Finish is disabled meanwhile.
 4. Esc during step 2 or 3: no dimension is created, the ruler returns.
 5. A distance between two points that are not the ends of one line
    measures the way its value is placed (`DistanceAxis::placed`), live
