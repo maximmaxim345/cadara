@@ -59,10 +59,10 @@ pub enum PatternMessage {
     Flip,
     SecondDirection(bool),
     Spread(AngleSpread),
-    /// Opens the offset box beside the handle for typing.
-    EditDistance,
-    /// Enter or a press outside the offset box keeps what was typed.
-    CommitDistance,
+    /// Opens the box beside the handle of this value for typing.
+    EditBox(PatternValue),
+    /// Enter or a press outside the box keeps what was typed.
+    CommitBox,
     Accept,
     Cancel,
 }
@@ -218,8 +218,8 @@ impl PartWorkspace {
             PatternMessage::Open(kind) => self.open_pattern(cx, kind),
             PatternMessage::Edit(id) => self.edit_pattern(cx, id),
             PatternMessage::Accept => self.accept_pattern(cx),
-            PatternMessage::EditDistance => {}
-            PatternMessage::CommitDistance => {
+            PatternMessage::EditBox(_) => {}
+            PatternMessage::CommitBox => {
                 self.pattern_edit = None;
                 self.params.typing = None;
             }
@@ -870,6 +870,25 @@ impl PartWorkspace {
         });
     }
 
+    /// Writes a handle drag's `number` into `value` of the open pattern `id`, skipping numbers the pattern can't take, and remembers what the drag found for Esc.
+    pub(crate) fn drag_pattern_value(
+        &mut self,
+        cx: &mut Cx<'_>,
+        id: Uuid,
+        value: PatternValue,
+        number: f64,
+        first: bool,
+    ) {
+        if first || self.pattern_drag_start.is_none() {
+            self.pattern_drag_start = PatternEdit::of(&cx.read(), value);
+        }
+        let number = Self::pattern_draft(&cx.read())
+            .map_or(number, |edit| edit.pattern.kind.capped(value, number));
+        if value.accepts(number) && Self::pattern_fits(&cx.read(), value, number) {
+            Self::set_pattern_value(cx, id, value, number);
+        }
+    }
+
     /// Takes typed text of a pattern number field, previewing it when it evaluates.
     pub(crate) fn pattern_number_input(&self, cx: &mut Cx<'_>, value: PatternValue, text: String) {
         let parsed = self.parse_field(&cx.read(), Field::SketchPattern(value), &text);
@@ -1133,7 +1152,7 @@ impl PartWorkspace {
         })
     }
 
-    /// A digit typed outside text fields: replaces the dialog's number that takes typing with `text` and opens it for more, in the offset box while it shows.
+    /// A digit typed outside text fields: replaces the dialog's number that takes typing with `text` and opens it for more, in its box while it shows.
     pub(crate) fn type_pattern_key(
         &mut self,
         cx: &mut Cx<'_>,
@@ -1142,12 +1161,12 @@ impl PartWorkspace {
         let value = self.pattern_typing_target(&cx.read())?;
         self.note_pattern_edit(&cx.read(), value);
         self.update_number_text(cx, Field::SketchPattern(value), text.to_string());
-        let in_box = Self::offset_box_takes(&cx.read(), value);
+        let in_box = self.pattern_box_takes(&cx.read(), value);
         if let Some(edit) = &mut self.pattern_edit {
             edit.in_box = in_box;
         }
         let id = if in_box {
-            iced::widget::Id::new(crate::part::offset_box::OFFSET_BOX_FIELD)
+            iced::widget::Id::new(crate::part::pattern_boxes::PATTERN_BOX_FIELD)
         } else {
             self.focused_pattern = Some(value);
             cx.request(workspace::Request::ShowDialogInputs);

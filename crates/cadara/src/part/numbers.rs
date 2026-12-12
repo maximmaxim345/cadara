@@ -347,7 +347,7 @@ impl PartWorkspace {
             Field::SketchPattern(value) => {
                 self.focused_pattern.is_none()
                     && self.pattern_typing_target(cx) == Some(value)
-                    && !Self::offset_box_takes(cx, value)
+                    && !self.pattern_box_takes(cx, value)
             }
             Field::PolygonSides => !self.polygon_focused && Self::polygon_draft(cx).is_some(),
             Field::SketchFillet(value) => self.fillet_field_ready(cx, value),

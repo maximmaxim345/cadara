@@ -386,6 +386,11 @@ pub struct ModelingViewportState {
     pub value_drag_dropped: bool,
     /// The number of the drafted step that takes typing, whose handle shows where the walk placed one, set by the application.
     pub handle_number: Option<modeling_module::number::Number>,
+    /// The drag handles of the open sketch pattern dialog.
+    pub pattern_handles: Vec<super::value_handle::ValueHandle>,
+    pub pattern_handle_hover: Option<super::value_handle::HandleTarget>,
+    /// Whether the active sketch's regions built too slowly for a count drag to raise the count further.
+    pub regions_slow: bool,
     /// The tool whose handle the selection shows, set by the application from the tool fits.
     pub handle_offer: Option<super::value_handle::SelectionTool>,
     /// The face or edge picked last, where the selection's handle sits.
@@ -716,6 +721,7 @@ impl ModelingViewportState {
         self.sketch_region_hover.clear();
         self.manipulator_hover = None;
         self.value_handle_hover = false;
+        self.pattern_handle_hover = None;
         self.view_cube_hover = None;
     }
 

@@ -6,6 +6,7 @@ use modeling_module::operation::shell::Shell;
 use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
 };
+use modeling_module::operation::sketch_pattern::PatternValue;
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{Create, ModelingTransaction, PersistentData, Step};
 use modeling_module::session_data::{Draft, DraftOrigin, SessionData};
@@ -332,6 +333,24 @@ fn an_arc_drag_stops_at_the_end_of_its_range() {
     assert!((drag.value - 100.0).abs() < 1e-9);
 }
 
+#[test]
+fn a_count_knob_turns_one_instance_per_step_in_whole_numbers_also_when_fine() {
+    let camera = iso();
+    let handle = ValueHandle {
+        target: HandleTarget::Pattern(PatternValue::Count),
+        number: Number::Count,
+        value: 6.0,
+        shape: HandleShape::Steps {
+            center: Vec3::ZERO,
+            axis: Vec3::Z,
+            from: Vec3::X,
+            step: 30.0,
+        },
+    };
+    let (_, value) = drag_to(&camera, handle, 7.4, true);
+    assert_eq!(value, Some(7.0));
+}
+
 /// A front view straight onto XZ that spans `height` millimeters across the view.
 fn front(height: f32) -> Camera {
     let mut camera = iso();
@@ -397,4 +416,20 @@ fn an_arc_drag_on_a_large_knob_circle_turns_in_5_degree_steps() {
     };
     let (_, value) = drag_to(&camera, handle, 128.0, false);
     assert_eq!(value, Some(130.0));
+}
+
+#[test]
+fn a_count_dragged_far_below_two_in_one_move_stops_at_two() {
+    let camera = iso();
+    let handle = ValueHandle {
+        target: HandleTarget::Pattern(PatternValue::Count),
+        number: Number::Count,
+        value: 6.0,
+        shape: HandleShape::Knob {
+            zero: Vec3::ZERO,
+            direction: Vec3::X,
+        },
+    };
+    let (_, value) = drag_to(&camera, handle, -3.0, false);
+    assert_eq!(value, Some(2.0));
 }

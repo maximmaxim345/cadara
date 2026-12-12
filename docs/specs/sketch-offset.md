@@ -70,7 +70,7 @@ Cancel.
   pointing away from the source. Dragging it sets the distance with the
   snapping of every length handle, and pulled across the source it flips
   the side, and Esc during the drag puts back the distance it found. A
-  value box beside the arrow's tip (`part/offset_box.rs`) shows
+  value box beside the arrow's tip (`part/pattern_boxes.rs`) shows
   `Distance 5 mm`, placed like every handle's value box: a click types into
   it, Enter or a press outside keeps the value, Esc puts the old one back.
   While Distance takes typing (the dialog's first number), the box is

@@ -22,6 +22,7 @@ pub mod sketch_fillet;
 mod sketch_offset;
 pub mod sketch_pattern;
 pub mod sketch_polygon;
+pub mod sketch_scale;
 pub mod sketch_solve;
 pub mod sweep;
 

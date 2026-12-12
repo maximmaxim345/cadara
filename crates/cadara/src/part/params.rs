@@ -651,19 +651,22 @@ impl PartWorkspace {
                 value,
                 first,
                 ..
+            }) => self.drag_pattern_value(
+                cx,
+                id,
+                modeling_module::operation::sketch_pattern::PatternValue::Distance,
+                value,
+                first,
+            ),
+            Some(ValueDragged {
+                target: HandleTarget::Pattern(value),
+                value: dragged,
+                first,
+                ..
             }) => {
-                if first {
-                    self.offset_drag_start = crate::part::sketch_patterns::PatternEdit::of(
-                        &cx.read(),
-                        modeling_module::operation::sketch_pattern::PatternValue::Distance,
-                    );
+                if let Some(id) = Self::pattern_draft(&cx.read()).map(|edit| edit.id) {
+                    self.drag_pattern_value(cx, id, value, dragged, first);
                 }
-                Self::set_pattern_value(
-                    cx,
-                    id,
-                    modeling_module::operation::sketch_pattern::PatternValue::Distance,
-                    value,
-                );
             }
             Some(
                 dragged @ ValueDragged {
@@ -691,7 +694,7 @@ impl PartWorkspace {
         }
         if !dragging {
             self.value_drag_history = None;
-            self.pattern_fit_pending |= self.offset_drag_start.take().is_some();
+            self.pattern_fit_pending |= self.pattern_drag_start.take().is_some();
             self.end_selection_drag(cx);
             self.leave_zero(cx);
         }
@@ -709,7 +712,7 @@ impl PartWorkspace {
         }
         if let Some(drag) = &mut self.selection_drag {
             drag.cancel();
-        } else if let Some(start) = self.offset_drag_start.take() {
+        } else if let Some(start) = self.pattern_drag_start.take() {
             Self::restore_pattern(cx, start);
         } else if let Some(history) = self.value_drag_history {
             if Self::draft(&cx.read()).is_some_and(|d| d.history.len() > history) {
