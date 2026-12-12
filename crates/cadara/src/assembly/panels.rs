@@ -498,17 +498,14 @@ impl AssemblyWorkspace {
             RowTarget::Part(part) => delete_part_question(cx.view, cx.data, part),
             RowTarget::Joint(_) => return None,
         };
-        let body = iced::widget::column![
-            iced::widget::text(question).size(icara::theme::TEXT_BODY),
-            icara::dialog_footer(
-                ("Cancel", Some(Message::Row(RowMessage::CancelDelete))),
-                ("Delete", Some(Message::Row(RowMessage::ConfirmDelete))),
-            ),
-        ]
-        .spacing(12);
+        let body = iced::widget::text(question).size(icara::theme::TEXT_BODY);
+        let footer = icara::dialog_footer(
+            ("Cancel", Some(Message::Row(RowMessage::CancelDelete))),
+            ("Delete", Some(Message::Row(RowMessage::ConfirmDelete))),
+        );
         Some(iced::widget::opaque(
             iced::widget::container(
-                icara::panel("Delete", body)
+                icara::footed_panel("Delete", body, footer)
                     .style(icara::theme::panel_translucent_style)
                     .width(420),
             )

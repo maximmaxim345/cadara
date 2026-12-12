@@ -254,18 +254,15 @@ pub fn delete_dialog<'a, M: Clone + 'a>(
             rest.join(", ")
         ),
     };
-    let body = iced::widget::column![
-        iced::widget::text(format!("Delete parameter \u{201c}{name}\u{201d}?{users}"))
-            .size(icara::theme::TEXT_BODY),
-        icara::dialog_footer(
-            ("Cancel", Some(wrap(ParamMessage::CancelDelete))),
-            ("Delete", Some(wrap(ParamMessage::ConfirmDelete))),
-        ),
-    ]
-    .spacing(12);
+    let body = iced::widget::text(format!("Delete parameter \u{201c}{name}\u{201d}?{users}"))
+        .size(icara::theme::TEXT_BODY);
+    let footer = icara::dialog_footer(
+        ("Cancel", Some(wrap(ParamMessage::CancelDelete))),
+        ("Delete", Some(wrap(ParamMessage::ConfirmDelete))),
+    );
     iced::widget::opaque(
         iced::widget::container(
-            icara::panel("Delete", body)
+            icara::footed_panel("Delete", body, footer)
                 .style(icara::theme::panel_translucent_style)
                 .width(420),
         )

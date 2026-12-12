@@ -1,10 +1,12 @@
 //! Floating panels: framed, titled surfaces.
 
 use crate::theme::{
-    error_banner_style, panel_style, INK, OUTLINE, RADIUS_SM, SERIF, TEXT_BODY, TEXT_HEADING,
+    error_banner_style, panel_style, INK, OUTLINE, PANEL_OUTLINE, RADIUS_SM, RADIUS_XL, SERIF,
+    TEXT_BODY, TEXT_HEADING,
 };
-use iced::widget::{column, container, rule, text};
-use iced::{Element, Font};
+use iced::border::Radius;
+use iced::widget::{button, column, container, rule, text};
+use iced::{Element, Font, Padding};
 
 fn heading_rule(theme: &iced::Theme) -> rule::Style {
     let mut style = rule::default(theme);
@@ -37,6 +39,43 @@ pub fn panel<'a, Message: 'a>(
     )
     .style(panel_style)
     .padding(4)
+}
+
+/// Space between a [`footed_panel`]'s outline and its content.
+const CONTENT_INSET: f32 = 4.0 - PANEL_OUTLINE + 8.0;
+
+/// A [`panel`] with `footer` across its bottom from edge to edge, such as a [`dialog_footer`],
+/// whose `content` gives up height first so the footer stays in a short window.
+pub fn footed_panel<'a, Message: 'a>(
+    title: impl text::IntoFragment<'a>,
+    content: impl Into<Element<'a, Message>>,
+    footer: impl Into<Element<'a, Message>>,
+) -> container::Container<'a, Message> {
+    let head = column![
+        container::Container::new(heading(title)).padding(Padding {
+            top: 4.0 - PANEL_OUTLINE + 2.0,
+            right: CONTENT_INSET,
+            bottom: 2.0,
+            left: CONTENT_INSET,
+        }),
+        rule::horizontal(1).style(heading_rule),
+    ]
+    .spacing(2);
+    let content = container::Container::new(content).padding(Padding {
+        top: 10.0,
+        right: CONTENT_INSET,
+        bottom: 8.0,
+        left: CONTENT_INSET,
+    });
+    container::Container::new(crate::share_column(
+        vec![head.into(), content.into(), footer.into()],
+        1,
+        0.0,
+        0.0,
+        0.0,
+    ))
+    .style(panel_style)
+    .padding(PANEL_OUTLINE)
 }
 
 /// A titled panel whose body collapses behind a chevron, with an optional heading `action`.
@@ -131,31 +170,53 @@ pub fn dialog_footer<'a, Message: Clone + 'a>(
     secondary: (&'a str, Option<Message>),
     primary: (&'a str, Option<Message>),
 ) -> Element<'a, Message> {
-    let action = |(label, on_press): (&'a str, Option<Message>)| {
-        iced::widget::button(
-            iced::widget::text(label)
+    let corner = RADIUS_XL - PANEL_OUTLINE;
+    let action = |(label, on_press): (&'a str, Option<Message>), radius: Radius| {
+        button(
+            text(label)
                 .size(TEXT_BODY)
                 .width(iced::Length::Fill)
-                .align_x(iced::Alignment::Center),
+                .height(iced::Length::Fill)
+                .align_x(iced::Alignment::Center)
+                .align_y(iced::Alignment::Center),
         )
-        .style(|_theme, status| crate::theme::button_style(status, false, 0.0, RADIUS_SM))
-        .padding([
-            crate::density::padding(6.0, crate::density::line(TEXT_BODY)),
-            10.0,
-        ])
+        .style(move |_theme, status| {
+            let mut style = crate::theme::button_style(status, false, 0.0, 0.0);
+            if matches!(status, button::Status::Active | button::Status::Disabled) {
+                style.background = None;
+            }
+            style.border.radius = radius;
+            style
+        })
+        .padding([0, 10])
         .width(iced::Length::Fill)
+        .height(iced::Length::Fill)
         .on_press_maybe(on_press)
     };
     column![
         rule::horizontal(1).style(heading_rule),
         iced::widget::row![
-            action(secondary),
+            action(secondary, Radius::new(0).bottom_left(corner)),
             rule::vertical(1).style(heading_rule),
-            action(primary),
+            action(primary, Radius::new(0).bottom_right(corner)),
         ]
         .height(crate::density::height(32.0)),
     ]
     .into()
+}
+
+/// A [`footed_panel`] footer of one control, such as a lone `Close`, inset like the content.
+pub fn lone_footer<'a, Message: 'a>(
+    control: impl Into<Element<'a, Message>>,
+) -> Element<'a, Message> {
+    container::Container::new(control)
+        .padding(Padding {
+            top: 0.0,
+            right: CONTENT_INSET,
+            bottom: CONTENT_INSET,
+            left: CONTENT_INSET,
+        })
+        .into()
 }
 
 /// Serif heading used as panel titles.

@@ -543,20 +543,17 @@ impl PartWorkspace {
             names(Self::persistent(cx).dependents(step.id))
                 .map(|users| format!("{users} it and will show errors.")),
         );
-        let body = iced::widget::column![
-            iced::widget::text(question.join(" ")).size(icara::theme::TEXT_BODY),
-            icara::dialog_footer(
-                ("Cancel", Some(Message::Step(StepMessage::CancelDeleteStep))),
-                (
-                    "Delete",
-                    Some(Message::Step(StepMessage::ConfirmDeleteStep))
-                ),
+        let body = iced::widget::text(question.join(" ")).size(icara::theme::TEXT_BODY);
+        let footer = icara::dialog_footer(
+            ("Cancel", Some(Message::Step(StepMessage::CancelDeleteStep))),
+            (
+                "Delete",
+                Some(Message::Step(StepMessage::ConfirmDeleteStep)),
             ),
-        ]
-        .spacing(12);
+        );
         Some(iced::widget::opaque(
             iced::widget::container(
-                icara::panel("Delete", body)
+                icara::footed_panel("Delete", body, footer)
                     .style(icara::theme::panel_translucent_style)
                     .width(420),
             )

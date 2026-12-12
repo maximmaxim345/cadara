@@ -290,7 +290,10 @@ impl PartWorkspace {
                 ),
             )
         } else {
-            icara::pill_button("Close", Some(Message::Step(StepMessage::AcceptStep))).into()
+            icara::lone_footer(icara::pill_button(
+                "Close",
+                Some(Message::Step(StepMessage::AcceptStep)),
+            ))
         };
         // Above the footer, so the inputs stay in place when a status line or the hint comes or goes.
         let mut lines = self.status_lines(cx, &step, |_| false);

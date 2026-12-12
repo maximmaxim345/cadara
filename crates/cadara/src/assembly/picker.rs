@@ -257,11 +257,11 @@ impl AssemblyWorkspace {
                     .map(|d| Message::Picker(PickerMessage::Insert(d))),
             ),
         );
-        // The list gives up height down to 48 px so the footer stays in a short window.
-        let body = icara::share_column(vec![head.into(), list.into(), footer], 1, 0.0, 48.0, 10.0);
+        // The list gives up height down to 48 px.
+        let body = icara::share_column(vec![head.into(), list.into()], 1, 0.0, 48.0, 10.0);
         Some(
             container(icara::shield(
-                icara::panel("Insert", body)
+                icara::footed_panel("Insert", body, footer)
                     .width(iced::Length::Fill)
                     .max_width(720),
             ))
