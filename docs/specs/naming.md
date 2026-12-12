@@ -408,6 +408,25 @@ selects both.
   in `modeling-workspace` `tests/twin_selection.rs` (each such reference
   highlights only its subshape).
 
+## 14. Extrude ends on a curved face
+
+To next, and To face on a curved End face, extrude a long prism and cut it
+at the target, keeping the pieces that start at the profile, and for a
+cut To next from outside the body the pieces of the body's first stretch
+those touch. The prism's
+caps, side faces and spines are named as for Distance. Faces of the result
+that are new and not the start cap become the end cap
+(`ExtrudeCap { region, side: End }`, `FaceExtrudeCap { End }`). An edge
+where a side face meets the target takes the side face's end edge name
+(`ExtrudeCapEdge { boundary, End }`, `FaceExtrudeCapEdge { End, index }`).
+Several faces or edges under one name become twins (section 13). A flat
+target gives the names and volume of a Distance extrude to it.
+
+- Saved format: none.
+- User sees: the end of such an extrude and its rim edges are named like
+  the end of a Distance extrude, so picks on them work the same.
+- Tests: `tests/extrude_up_to_surface.rs`.
+
 ## Branches and order
 
 `feat/naming-edges` (1 to 5), then `feat/naming-format` (6 to 9, needs

@@ -908,6 +908,7 @@ impl PartWorkspace {
                 "symmetric" => ExtentKind::Symmetric,
                 "through" => ExtentKind::ThroughAll,
                 "toface" => ExtentKind::UpToFace,
+                "tonext" => ExtentKind::UpToNext,
                 _ => return None,
             })),
             "rextent" => Message::Draft(DraftMessage::SetRevolveExtent(match arg {

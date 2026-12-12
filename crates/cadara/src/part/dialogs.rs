@@ -607,19 +607,12 @@ impl PartWorkspace {
                 panel = panel.push(caption(
                     "Extent",
                     row![
-                        row![
-                            extent("Distance", ExtentKind::Blind),
-                            extent("Symmetric", ExtentKind::Symmetric),
-                            extent("All", ExtentKind::ThroughAll),
-                            extent("To face", ExtentKind::UpToFace),
-                        ],
-                        icara::segment_button(
-                            "Flip",
-                            flipped == Some(true),
-                            flipped.map(|_| Message::Draft(DraftMessage::FlipExtrude)),
-                        ),
-                    ]
-                    .spacing(8),
+                        extent("Distance", ExtentKind::Blind),
+                        extent("Symmetric", ExtentKind::Symmetric),
+                        extent("All", ExtentKind::ThroughAll),
+                        extent("To face", ExtentKind::UpToFace),
+                        extent("To next", ExtentKind::UpToNext),
+                    ],
                 ));
                 if current == Some(ExtentKind::UpToFace) {
                     // A short sheet ends at the End face field as at the Depth row it replaces.
@@ -628,11 +621,29 @@ impl PartWorkspace {
                         PickField::EndFace,
                         &step.operation,
                     )));
-                } else if current == Some(ExtentKind::ThroughAll) {
-                    // Holds the Depth row's place, so Operation stays under the pointer.
-                    panel = panel.push(icara::value_field::<Message>("Depth", "Through all", ""));
                 } else {
-                    panel = panel.push(self.number_fields(cx, &step.operation));
+                    let depth: iced::Element<'_, Message> = match current {
+                        // Holds the Depth row's place, so Operation stays under the pointer.
+                        Some(ExtentKind::ThroughAll) => {
+                            icara::value_field::<Message>("Depth", "Through all", "").into()
+                        }
+                        Some(ExtentKind::UpToNext) => {
+                            icara::value_field::<Message>("Depth", "To next", "").into()
+                        }
+                        _ => self.number_fields(cx, &step.operation),
+                    };
+                    panel = panel.push(
+                        row![
+                            depth,
+                            icara::segment_button(
+                                "Flip",
+                                flipped == Some(true),
+                                flipped.map(|_| Message::Draft(DraftMessage::FlipExtrude)),
+                            ),
+                        ]
+                        .spacing(8)
+                        .align_y(iced::alignment::Vertical::Center),
+                    );
                 }
                 panel = panel.push(caption("Operation", mode_row(extrude.mode())));
             }
@@ -952,7 +963,8 @@ const fn extent_kind(extent: &ExtrudeExtent) -> Option<ExtentKind> {
         ExtrudeExtent::Symmetric { .. } => Some(ExtentKind::Symmetric),
         ExtrudeExtent::ThroughAll => Some(ExtentKind::ThroughAll),
         ExtrudeExtent::UpToFace(_) => Some(ExtentKind::UpToFace),
-        ExtrudeExtent::TwoSides { .. } | ExtrudeExtent::UpToNext => None,
+        ExtrudeExtent::UpToNext => Some(ExtentKind::UpToNext),
+        ExtrudeExtent::TwoSides { .. } => None,
     }
 }
 
