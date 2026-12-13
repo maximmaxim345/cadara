@@ -125,6 +125,7 @@ struct Shape {
                     double radius2, double height);
   Mesh mesh() const;
   MappedMesh mesh_mapped(double deflection) const;
+  void triangulate(double deflection) const;
   ShapeType shape_type() const;
   bool is_null() const;
   bool is_closed() const;

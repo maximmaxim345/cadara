@@ -1200,6 +1200,10 @@ inline std::unique_ptr<MappedMesh> Shape_mesh_mapped(const Shape& s, double defl
     return std::make_unique<MappedMesh>(s.mesh_mapped(deflection));
 }
 
+inline void Shape_triangulate(const Shape& s, double deflection) {
+    s.triangulate(deflection);
+}
+
 inline const std::vector<double>& MappedMesh_vertices(const MappedMesh& m) {
     return m.vertices;
 }

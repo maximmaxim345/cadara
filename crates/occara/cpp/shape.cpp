@@ -33,6 +33,8 @@
 #include <BRep_Tool.hxx>
 #include <gp_Lin.hxx>
 #include <Poly_PolygonOnTriangulation.hxx>
+#include <Poly_Triangulation.hxx>
+#include <Poly_TriangulationParameters.hxx>
 #include <TopExp.hxx>
 #include <Standard_ConstructionError.hxx>
 #include <Standard_NullObject.hxx>
@@ -356,7 +358,8 @@ Mesh Shape::mesh() const {
   };
 }
 
-MappedMesh Shape::mesh_mapped(double deflection) const {
+namespace {
+IMeshTools_Parameters mapped_parameters(double deflection) {
   IMeshTools_Parameters meshParams;
   meshParams.Deflection = deflection;
   meshParams.Angle = 0.5;
@@ -365,8 +368,40 @@ MappedMesh Shape::mesh_mapped(double deflection) const {
   meshParams.MinSize = Precision::Confusion();
   meshParams.InternalVerticesMode = true;
   meshParams.ControlSurfaceDeflection = true;
+  return meshParams;
+}
 
-  BRepMesh_IncrementalMesh mesher(shape, meshParams);
+// Whether every face holds a triangulation made at `deflection` or finer.
+bool holds_triangulation(const TopoDS_Shape &shape, double deflection) {
+  for (TopExp_Explorer it(shape, TopAbs_FACE); it.More(); it.Next()) {
+    TopLoc_Location loc;
+    const Handle(Poly_Triangulation) &triangulation =
+        BRep_Tool::Triangulation(TopoDS::Face(it.Current()), loc);
+    if (triangulation.IsNull()) {
+      return false;
+    }
+    const Handle(Poly_TriangulationParameters) &made = triangulation->Parameters();
+    if (made.IsNull() || !made->HasDeflection() || made->Deflection() > deflection) {
+      return false;
+    }
+  }
+  return true;
+}
+} // namespace
+
+void Shape::triangulate(double deflection) const {
+  const IMeshTools_Parameters meshParams = mapped_parameters(deflection);
+  BRepMesh_IncrementalMesh first(shape, meshParams);
+  // A second run meshes the faces the first one left without triangles.
+  if (!holds_triangulation(shape, deflection)) {
+    BRepMesh_IncrementalMesh second(shape, meshParams);
+  }
+}
+
+MappedMesh Shape::mesh_mapped(double deflection) const {
+  if (!holds_triangulation(shape, deflection)) {
+    BRepMesh_IncrementalMesh mesher(shape, mapped_parameters(deflection));
+  }
 
   MappedMesh result;
 

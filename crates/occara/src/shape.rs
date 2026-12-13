@@ -225,7 +225,8 @@ impl Shape {
     }
 
     /// Mesh with per-face and per-edge mapping. Spans are index-aligned with
-    /// [`Shape::faces`] and [`Shape::edges`].
+    /// [`Shape::faces`] and [`Shape::edges`]. A shape whose faces all hold a
+    /// triangulation made at `deflection` or finer is read, not triangulated again.
     ///
     /// # Errors
     /// Returns [`MeshError`] when the kernel can't triangulate the shape.
@@ -233,6 +234,16 @@ impl Shape {
         Ok(MappedMesh(
             ffi::Shape_mesh_mapped(&self.0, deflection).map_err(KernelError::from)?,
         ))
+    }
+
+    /// Stores in the shape the triangulation [`Shape::mesh_mapped`] reads,
+    /// the one repeated meshing at `deflection` leaves.
+    ///
+    /// # Errors
+    /// Returns [`MeshError`] when the kernel can't triangulate the shape.
+    pub fn triangulate(&self, deflection: f64) -> Result<(), MeshError> {
+        ffi::Shape_triangulate(&self.0, deflection).map_err(KernelError::from)?;
+        Ok(())
     }
 
     #[must_use]
