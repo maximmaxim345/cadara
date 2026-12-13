@@ -151,6 +151,7 @@ dependencies = [
     "verify-doc-tests",
     "verify-formatting",
     "deny",
+    "check-layers",
 ]
 
 [tasks.verify-all]
@@ -164,6 +165,7 @@ dependencies = [
     "verify-doc-tests",
     "verify-formatting",
     "deny",
+    "check-layers",
 ]
 
 [tasks.run-tests]
@@ -192,6 +194,12 @@ workspace = false
 command = "cargo"
 args = ["deny", "check", "bans", "licenses", "sources"]
 install_crate = "cargo-deny"
+
+[tasks.check-layers]
+description = "Fail when a crate outside the UI crates depends on iced, wgpu or a UI crate"
+workspace = false
+command = "bash"
+args = ["ci/check-layers.sh"]
 
 [tasks.spell-check]
 workspace = false
