@@ -35,6 +35,10 @@ pub struct DimensionEdit {
     pub placed: Option<Point2D>,
     /// The dimension being changed, `None` for one about to be added.
     pub existing: Option<Uuid>,
+    /// Kept open after its selection ruler went away, so it commits only on Enter or a click away.
+    pub detached: bool,
+    /// The field's label when it opened, which changes once the line it measures is deleted.
+    pub name: &'static str,
 }
 
 /// Width of a dimension's value field with its label.
@@ -226,7 +230,9 @@ impl PartWorkspace {
 
     /// Opens the value field of an existing dimension over its value.
     pub(crate) fn edit_dimension(&mut self, cx: &mut Cx<'_>, id: Uuid) -> iced::Task<Message> {
-        self.finish_dimension_edit(cx);
+        if !self.finish_dimension_edit(cx) {
+            return iced::Task::none();
+        }
         let Some((_, sketch)) =
             Self::active_sketch(&cx.read()).filter(|(i, _)| Self::drafting(&cx.read(), *i))
         else {
@@ -248,6 +254,9 @@ impl PartWorkspace {
         placed: Option<Point2D>,
         existing: Option<Uuid>,
     ) -> iced::Task<Message> {
+        if !self.finish_dimension_edit(cx) {
+            return iced::Task::none();
+        }
         if existing.is_none() && self.add_driven(cx, &ruler, placed) {
             return iced::Task::none();
         }
@@ -255,9 +264,11 @@ impl PartWorkspace {
         self.params.typing = None;
         self.dimension_edit = Some(DimensionEdit {
             input: Self::dimension_text(&cx.read(), &ruler, existing),
+            name: Self::ruler_name(&cx.read(), &ruler),
             ruler,
             placed,
             existing,
+            detached: false,
         });
         Self::set_dimension_preview(&cx.read(), Some((constraint, placed)));
         iced::Task::batch([
@@ -387,10 +398,18 @@ impl PartWorkspace {
         }
     }
 
-    /// Commits the open value field, dropping it when its text is not a valid value.
-    pub(crate) fn finish_dimension_edit(&mut self, cx: &mut Cx<'_>) {
+    /// Commits the open value field, `false` when its text doesn't read and it stays open.
+    pub(crate) fn finish_dimension_edit(&mut self, cx: &mut Cx<'_>) -> bool {
         self.commit_ruler(cx, false);
-        self.drop_ruler_edit(&cx.read());
+        self.dimension_edit.is_none()
+    }
+
+    /// Whether the open value field holds text that doesn't read.
+    pub(crate) fn dimension_unreadable(&self, cx: &ViewCx<'_>) -> bool {
+        self.dimension_edit.as_ref().is_some_and(|edit| {
+            self.parse_field(cx, Field::Dimension, &edit.input)
+                .is_none()
+        })
     }
 
     fn set_sketch_expression(cx: &mut Cx<'_>, input: Input, expression: Option<Expression>) {
@@ -462,32 +481,44 @@ impl PartWorkspace {
         self.dimension_edit.take().is_some()
     }
 
-    /// Clicking away from the value field commits it. Runs after every message.
+    /// Clicking away from the value field commits it, deleting what it measures closes it. Runs after every message.
     pub(crate) fn sync_ruler_edit(&mut self, cx: &mut Cx<'_>, clicked: bool) {
+        let measured_gone = self.dimension_edit.as_ref().is_some_and(|edit| {
+            Self::active_sketch(&cx.read()).is_some_and(|(_, sketch)| {
+                edit.ruler.constraint.measured(&sketch).is_none()
+                    || Self::ruler_name(&cx.read(), &edit.ruler) != edit.name
+            })
+        });
+        if measured_gone {
+            self.drop_ruler_edit(&cx.read());
+            return;
+        }
         if clicked
             && self
                 .dimension_edit
                 .as_ref()
-                .is_some_and(|e| e.placed.is_some() || e.existing.is_some())
+                .is_some_and(|e| e.placed.is_some() || e.existing.is_some() || e.detached)
         {
-            self.finish_dimension_edit(cx);
+            self.commit_ruler(cx, false);
         }
         let Some(edit) = self
             .dimension_edit
             .as_ref()
-            .filter(|e| e.placed.is_none() && e.existing.is_none())
+            .filter(|e| e.placed.is_none() && e.existing.is_none() && !e.detached)
         else {
             return;
         };
         if Self::ruler(&cx.read()).as_ref() != Some(&edit.ruler) {
             let edit = edit.clone();
-            let value = self.parse_field(&cx.read(), Field::Dimension, &edit.input);
+            let Some(value) = self.parse_field(&cx.read(), Field::Dimension, &edit.input) else {
+                if let Some(open) = &mut self.dimension_edit {
+                    open.detached = true;
+                }
+                return;
+            };
             let expression = Self::typed_expression(&cx.read(), &edit.input);
             let typed = edit.input != Self::dimension_text(&cx.read(), &edit.ruler, None);
             self.drop_ruler_edit(&cx.read());
-            let Some(value) = value else {
-                return;
-            };
             if let Added::Constraint(id) = self.add_constraints_placed(
                 cx,
                 ConstraintKind::Dimension,

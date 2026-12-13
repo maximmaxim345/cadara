@@ -87,6 +87,12 @@ mode and the Profiles field are in `sketch.md` section 7, box selection in
   that spot, also the origin) where the cursor is nearer the rim and more
   than 5 px from the center (8 px for a finger), so the end arc of a small
   slot still takes a click and the center dot always takes its own.
+- A field that takes no points (`Curves`, `Direction`, `Direction 2` and
+  `Mirror line` of the sketch pattern and Offset dialogs) leaves points out
+  of the Select snap (`sketch_mode::curve_snap`), so a click on the end arc
+  of a slot too small for its rim to win over its center, or near the end
+  of a short line, takes the curve. Other tools still snap to points, and
+  a drag that starts on a point still moves it.
 
 ## The pick list
 
@@ -103,6 +109,8 @@ mode and the Profiles field are in `sketch.md` section 7, box selection in
   Fusion, else nothing.
 - Entries that would read alike are numbered in list order ("Edge 2 of
   Extrude 1").
+- An entry keeps to one line: one too long for the list ends in an
+  ellipsis and shows whole in a tip beside it, like every menu.
 - A finger's list opens 56 px above the finger (else below, right or left
   of it), a mouse's beside the cursor.
 - Sketch mode has no pick list.

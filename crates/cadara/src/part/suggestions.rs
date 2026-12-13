@@ -152,6 +152,7 @@ type SuggestionKey = (
     Option<Uuid>,
     Option<PlaneCandidate>,
     bool,
+    bool,
 );
 
 impl PartWorkspace {
@@ -169,6 +170,7 @@ impl PartWorkspace {
             self.tree_selected,
             state.held_plane.clone(),
             state.show_free,
+            self.dimension_unreadable(cx),
         );
         let mut cache = self.suggestion_cache.borrow_mut();
         let current = cache.view.ptr_eq(&Arc::downgrade(cx.view))
@@ -295,9 +297,17 @@ impl PartWorkspace {
         };
         let preselection = Preselection::of(state, self.body_selected.clone());
         let fits = self.tool_fits(cx);
+        let unreadable = self.dimension_unreadable(cx);
         let suggestions: Vec<_> = candidates
             .into_iter()
-            .filter_map(|candidate| Self::suggestion(cx, candidate, &preselection, &fits))
+            .filter_map(|candidate| {
+                let finish = matches!(candidate, Candidate::Finish | Candidate::FinishAndExtrude);
+                let mut suggestion = Self::suggestion(cx, candidate, &preselection, &fits)?;
+                if finish && unreadable {
+                    suggestion.message = None;
+                }
+                Some(suggestion)
+            })
             .collect();
         SuggestionBar {
             label,

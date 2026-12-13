@@ -147,6 +147,15 @@ fn a_small_circle_takes_a_click_on_its_rim_outside_its_center_dot() {
 }
 
 #[test]
+fn a_rim_within_its_center_dot_takes_a_click_that_passes_over_points() {
+    use modeling_workspace::viewport::sketch_mode::curve_snap;
+    // 10 px per world unit: a 4 px rim lies inside its center's 5 px dot.
+    let sketch = circle_at(Point2D::new(1.0, 2.0), 0.4);
+    let rim = Point2D::new(1.4, 2.0);
+    assert!(snaps_to(&curve_snap(&sketch, rim, 10.0), 11));
+}
+
+#[test]
 fn a_finger_takes_the_center_of_a_small_circle_from_its_rim() {
     let sketch = circle_at(Point2D::new(1.0, 2.0), 0.6);
     assert!(snaps_to(

@@ -1,4 +1,4 @@
-use super::{body_is_empty, kernel_point, WalkState};
+use super::{body_is_empty, kernel_point, touches, WalkState};
 use crate::body::BodyId;
 use crate::operation::pattern::{Pattern, PatternSource};
 use crate::step_error::{PatternError, StepWarning};
@@ -21,6 +21,8 @@ struct PatternDeltas {
 struct BodyMeasure {
     mass: Option<f64>,
     solids: Option<usize>,
+    /// The copies a previewed draft kept out of the body so far.
+    previewed: Vec<Shape>,
 }
 
 struct InstanceFit {
@@ -363,28 +365,31 @@ impl WalkState<'_> {
                 }
                 let after = self.body.volume();
                 fit.cuts_fully &= before - after >= deltas.sub_mass * (1.0 - 1e-3);
-                *body = BodyMeasure {
-                    mass: Some(after),
-                    solids: None,
-                };
+                body.mass = Some(after);
+                body.solids = None;
             } else {
                 let before = (!body_is_empty(&self.body))
                     .then(|| body.solids.unwrap_or_else(|| self.body.solids().len()));
-                let Ok(fused) = self.fuse_into_body(step, copy, names) else {
+                let Ok(fused) = self.fuse_into_body(step, copy.clone(), names) else {
                     self.fail(step, PatternError::Boolean);
                     return None;
                 };
                 let after = before.map(|before| {
                     let after = fused.solids().len();
-                    fit.touches &= after <= before;
+                    fit.touches &= after <= before
+                        || body
+                            .previewed
+                            .iter()
+                            .rev()
+                            .any(|earlier| touches(earlier, &copy));
                     after
                 });
                 // A previewed draft keeps the copy out of the body, so its measures still hold.
-                if self.preview_step != Some(step) {
-                    *body = BodyMeasure {
-                        mass: None,
-                        solids: after,
-                    };
+                if self.preview_step == Some(step) {
+                    body.previewed.push(copy);
+                } else {
+                    body.mass = None;
+                    body.solids = after;
                 }
             }
         }

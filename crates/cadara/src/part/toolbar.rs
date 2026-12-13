@@ -114,6 +114,7 @@ impl PartWorkspace {
             export_tip: self.export_blocker(cx),
             finish: (sketching && self.bar_shown(cx))
                 .then_some(Message::Step(StepMessage::AcceptStep)),
+            can_finish: !self.dimension_unreadable(cx),
         }
     }
 

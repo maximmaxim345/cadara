@@ -127,6 +127,9 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   the diagnosis starts no trial build 1 s after the failure
   (`DIAGNOSIS_TIME`).
 - A revolve whose profile crosses its axis is refused.
+- A profile reaching at most 1e-6 mm past its axis, as a point drawn onto
+  the axis with snapping off does, builds as if it ended on the axis, with
+  no bore.
 - A shell hollows only the solid holding the opened faces and fails when
   the result has no volume, inward is not smaller, or the kernel's checks
   find it invalid. Those checks run last since they can crash on a solid

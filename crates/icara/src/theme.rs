@@ -238,12 +238,13 @@ pub fn armed_style(radius: f32) -> button::Style {
     }
 }
 
-/// A button filled in ink with white text, for the one action a view leads to.
+/// A button filled in ink with white text, for the one action a view leads to, outlined and greyed out when disabled.
 #[must_use]
 pub fn ink_style(status: button::Status, radius: f32) -> button::Style {
     let fill = match status {
         button::Status::Hovered | button::Status::Pressed => Color::from_rgb(0.24, 0.24, 0.24),
-        button::Status::Active | button::Status::Disabled => INK,
+        button::Status::Active => INK,
+        button::Status::Disabled => return button_style(status, false, 1.5, radius),
     };
     button::Style {
         background: Some(Background::Color(fill)),

@@ -567,6 +567,7 @@ impl PartWorkspace {
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                 s.highlighted.clear();
                 s.sketch_region_curves = None;
+                s.sketch_curves_only = false;
                 s.sketch_region_hover.clear();
             });
     }
@@ -784,6 +785,9 @@ impl PartWorkspace {
                     .filter(|id| edit.pattern.can_copy(&sketch, *id))
                     .collect::<Vec<Uuid>>()
             });
+        let curves_only = self
+            .pattern_field
+            .is_some_and(|field| field != PatternField::Center);
         cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
@@ -792,6 +796,7 @@ impl PartWorkspace {
                     s.sketch_region_hover.clear();
                 }
                 s.sketch_region_curves = region_curves;
+                s.sketch_curves_only = curves_only;
             });
     }
 

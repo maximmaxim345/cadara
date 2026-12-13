@@ -511,6 +511,43 @@ fn a_profile_with_an_edge_on_the_axis_builds() {
     assert!((built.shape.volume() - 2.0 * PI).abs() < 1e-6);
 }
 
+/// A full turn about the world Z axis of a 100 x 10 rectangle on XZ whose inner edge lies at `inner_x`.
+fn disc_drawn_to_the_axis(inner_x: f64) -> Shape {
+    let mut pd = PersistentData::default();
+    let profile = common::rect_sketch(
+        SketchPlane::World(Plane::XZ),
+        100,
+        (inner_x, 0.5),
+        (100.0, 10.5),
+    );
+    add(&mut pd, SKETCH, ModelingOperation::Sketch(profile));
+    add(
+        &mut pd,
+        REVOLVE,
+        ModelingOperation::Revolve(Revolve {
+            sketch_id: Uuid::from_u128(SKETCH),
+            axis: Some(Axis::world(WorldAxis::Z)),
+            angle: TAU,
+            mode: ExtrudeMode::Add,
+            regions: RegionSelection::All,
+            extent: RevolveExtent::OneSide,
+        }),
+    );
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    built.shape
+}
+
+#[test]
+fn a_profile_reaching_a_hair_past_the_axis_builds_the_solid_disc() {
+    // The cursor over the axis pixel with snapping off lands here.
+    let overshot = disc_drawn_to_the_axis(-2.149_797_211_359_327_8e-7);
+    let on_axis = disc_drawn_to_the_axis(0.0);
+    assert!(overshot.is_valid());
+    assert_eq!(overshot.faces().count(), on_axis.faces().count());
+    assert!((overshot.volume() - on_axis.volume()).abs() < 1e-6 * on_axis.volume());
+}
+
 fn built_ring(angle: f64, extent: RevolveExtent) -> Shape {
     let built = revolved_ring_with(angle, extent).build();
     assert!(built.errors.is_empty(), "{:?}", built.errors);

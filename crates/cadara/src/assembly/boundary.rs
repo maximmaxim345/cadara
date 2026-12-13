@@ -1089,6 +1089,7 @@ impl Workspace for AssemblyWorkspace {
                 .then_some(Message::Export(ExportMessage::Open)),
             export_tip: self.export_blocker(cx),
             finish: None,
+            can_finish: false,
         }
     }
 

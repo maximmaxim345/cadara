@@ -428,9 +428,11 @@ impl PartWorkspace {
 
     /// Commits the draft as one change batch and closes its dialog.
     pub(crate) fn accept_draft(&mut self, cx: &mut Cx<'_>) {
+        if !self.finish_dimension_edit(cx) {
+            return;
+        }
         self.commit_sketch_offset(cx);
         self.construction_armed = false;
-        self.finish_dimension_edit(cx);
         self.hover_glyph(&cx.read(), None);
         Self::hover_named(&cx.read(), None);
         self.drop_plane_pick(&cx.read());

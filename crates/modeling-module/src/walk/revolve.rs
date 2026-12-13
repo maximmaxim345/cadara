@@ -39,9 +39,13 @@ impl WalkState<'_> {
                 if Vector3::new(x, y, z).dot(&frame.normal).abs() > 1e-6 {
                     return Err(ProfileError::AxisAcrossPlane);
                 }
-                if selected
+                let ranges: Vec<_> = selected
                     .iter()
-                    .any(|region| crosses_axis(region, &axis, &frame.normal))
+                    .map(|region| side_range(region, &axis, &frame.normal))
+                    .collect();
+                if ranges
+                    .iter()
+                    .any(|&(min, max)| min < -SIDE_TOLERANCE && max > SIDE_TOLERANCE)
                 {
                     return Err(ProfileError::CrossesAxis);
                 }
@@ -50,7 +54,22 @@ impl WalkState<'_> {
                 }
                 selected
                     .iter()
-                    .map(|region| revolve_region(region, step, &axis, back, forward))
+                    .zip(&ranges)
+                    .map(|(region, &(min, max))| {
+                        revolve_region(region, step, &axis, back, forward).or_else(|error| {
+                            // The kernel allows less overshoot across the axis than `SIDE_TOLERANCE`, so the axis moves onto the farthest point.
+                            let overshoot = if max > SIDE_TOLERANCE {
+                                min.min(0.0)
+                            } else {
+                                max.max(0.0)
+                            };
+                            if overshoot == 0.0 {
+                                return Err(error);
+                            }
+                            let moved = shifted(&axis, &frame.normal, overshoot);
+                            revolve_region(region, step, &moved, back, forward)
+                        })
+                    })
                     .collect::<Result<_, _>>()
                     .map_err(|_| ProfileError::Kernel(ProfileFeature::Revolve))
             },
@@ -58,12 +77,12 @@ impl WalkState<'_> {
     }
 }
 
-/// Whether points on the boundary of `region` lie on both sides of `axis` in the sketch plane with `normal`.
-fn crosses_axis(region: &SketchRegion, axis: &geom::Axis, normal: &Vector3<f64>) -> bool {
+/// The smallest and largest signed distance from `axis` of the boundary of `region`, across the sketch plane with `normal`.
+fn side_range(region: &SketchRegion, axis: &geom::Axis, normal: &Vector3<f64>) -> (f64, f64) {
     let origin = point3(&axis.location());
     let (x, y, z) = axis.direction().get_components();
     let across = normal.cross(&Vector3::new(x, y, z)).normalize();
-    let (mut below, mut above) = (false, false);
+    let (mut min, mut max) = (f64::INFINITY, f64::NEG_INFINITY);
     for boundary in &region.boundary_edges {
         let edge = &boundary.edge;
         let mut points = Vec::new();
@@ -86,14 +105,22 @@ fn crosses_axis(region: &SketchRegion, axis: &geom::Axis, normal: &Vector3<f64>)
         }
         for point in points {
             let side = (point - origin).dot(&across);
-            below |= side < -SIDE_TOLERANCE;
-            above |= side > SIDE_TOLERANCE;
+            min = min.min(side);
+            max = max.max(side);
         }
     }
-    below && above
+    (min, max)
 }
 
 const SIDE_TOLERANCE: f64 = 1e-6;
+
+/// `axis` moved by `distance` across the sketch plane with `normal`.
+fn shifted(axis: &geom::Axis, normal: &Vector3<f64>, distance: f64) -> geom::Axis {
+    let direction = axis.direction();
+    let (x, y, z) = direction.get_components();
+    let across = normal.cross(&Vector3::new(x, y, z)).normalize();
+    kernel_point(&(point3(&axis.location()) + across * distance)).axis_with(&direction)
+}
 
 /// Turns `region` from `back` radians behind its plane to `forward` ahead of it.
 /// A full revolution has no caps, so cap naming only happens on partial sweeps.
