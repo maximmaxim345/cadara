@@ -977,9 +977,10 @@ publishing, copy before writing", not a lock:
   (`Background::prepare`, `rich_mesh::triangulate`, called in
   `crates/model-cache/src/lib.rs` under the part's walk lock when the build
   got it), meshed a second time when the first run left faces without
-  triangles, as it does on some faces of a coil (`Shape::triangulate`).
-  Later meshing at the same deflection only reads,
-  since `Shape::mesh_mapped` keeps a triangulation every face holds
+  triangles (`Shape::triangulate`). Faces smaller than the deflection
+  squared stay empty, like the slivers where two half turns of a coil
+  meet. Later meshing at the same deflection only reads,
+  since `Shape::mesh_mapped` keeps a triangulation every other face holds
   (`MeshCache::mesh`, whose lock serializes only itself). Thumbnails read
   that triangulation too (`Shape::triangulated`).
 - Meshing at another deflection, or of a shape not triangulated yet, works
