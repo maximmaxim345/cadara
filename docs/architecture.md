@@ -843,7 +843,11 @@ three are verified in the source, the others one by one are not.
 1. OCCT's Release build drops its `Raise_if` checks, so a null or range
    error inside a `Result` wrapper becomes a segfault that `trycatch`
    cannot catch. Some wrappers guard against it (`check_revolvable`,
-   `cpp/shape.cpp`). Nobody has checked the wrappers one by one.
+   `cpp/shape.cpp`). Nobody has checked the wrappers one by one. The
+   bridge is compiled with the kernel's `No_Exception` too
+   (`crates/occara/build.rs`), since the linker may keep the bridge's copy
+   of a kernel inline for the kernel's own calls, where a throw it was
+   compiled to never make ends the process.
 2. `occara` turns a caught error back into a panic with `expect` in
    `Vertex::point` (`src/shape.rs`), on the invariant that it hands out no
    null vertex. A panic is caught only natively on build threads.

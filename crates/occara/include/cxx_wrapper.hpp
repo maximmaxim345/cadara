@@ -889,6 +889,9 @@ inline std::unique_ptr<Edge> Edge_circle(
     const geom::Point& center,
     const geom::Direction& normal,
     double radius) {
+    if (radius < 0.0) {
+        throw Standard_ConstructionError("A circle's radius must not be negative");
+    }
     gp_Ax2 ax(center.point, normal.direction);
     gp_Circ circ(ax, radius);
     BRepBuilderAPI_MakeEdge builder(circ);
