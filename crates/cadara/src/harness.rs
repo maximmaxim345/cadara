@@ -1,0 +1,293 @@
+//! A Part workspace without a window, for the tests in `crates/cadara/tests/`.
+//!
+//! [`PartHarness`] holds what the shell lends the workspace of a tab and runs
+//! it through the shell's own dispatch: the debug driver's `msg` names and
+//! `dump` lines, and pointer events through the view like `click sketch X Y`.
+
+use crate::layout::{Page, SizeClass};
+use crate::part::PartSession;
+use crate::workspaces::{Lend, Show, WorkspaceState};
+use modeling_module::operation::sketch::Point2D;
+use modeling_module::ModelingModule;
+use modeling_workspace::viewport::state::ModelingViewportState;
+use project::{DataId, DocumentId, ModuleRegistry, Project, ProjectView};
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::Arc;
+
+/// The window the harness lays the document page out in.
+const WINDOW: iced::Size = iced::Size::new(1280.0, 800.0);
+
+/// The size the open dialog measures, as a floating dialog of a few rows.
+const DIALOG: iced::Size = iced::Size::new(crate::DIALOG_WIDTH, 300.0);
+
+/// How many frames the view gets to finish a camera move before an action returns.
+const SETTLE_FRAMES: usize = 8;
+
+/// An empty Part in a new project, open as the tab on screen.
+pub struct PartHarness {
+    /// Projects root of this harness, removed when it drops.
+    root: PathBuf,
+    path: PathBuf,
+    reg: ModuleRegistry,
+    project: Project,
+    view: Arc<ProjectView>,
+    document: DocumentId,
+    data: DataId,
+    workspace: WorkspaceState,
+    viewport: viewport::Viewport,
+    part: PartSession,
+    assembly: crate::assembly::Shared,
+    thumbnails: HashMap<DataId, iced::widget::image::Handle>,
+    layout: workspace::Layout,
+    /// The key of the dialog last measured.
+    measured: Option<u64>,
+}
+
+impl Default for PartHarness {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl PartHarness {
+    /// Opens a new Part, pointing `CADARA_PROJECTS_DIR` at a fresh folder so saved settings stay in it.
+    ///
+    /// # Panics
+    /// Panics when the temporary folder cannot be created.
+    #[must_use]
+    pub fn new() -> Self {
+        let root = std::env::temp_dir().join(format!("cadara-harness-{}", uuid::Uuid::new_v4()));
+        let path = root.join("Project");
+        std::fs::create_dir_all(&path).expect("the temporary folder is writable");
+        std::env::set_var("CADARA_PROJECTS_DIR", &root);
+        let reg = crate::registry();
+        let mut project = Project::new();
+        let blank = project.create_view(&reg).expect("modules are registered");
+        let mut cb = project::ChangeBuilder::from(&blank);
+        let planned = blank.create_document::<ModelingModule>(
+            &mut cb,
+            "/Untitled 1".try_into().expect("a valid document path"),
+        );
+        let (document, data) = (planned.id, planned.primary);
+        project
+            .apply_changes(cb, &reg)
+            .expect("a new document applies");
+        let view = Arc::new(project.create_view(&reg).expect("modules are registered"));
+        let cache = Arc::new(model_cache::ModelCache::new());
+        let workspace =
+            WorkspaceState::new(&view, &cache, data).expect("a Part has the Part workspace");
+        let viewport = workspace.viewport(&view);
+        let layout = Page {
+            class: SizeClass::of(WINDOW),
+            landscape: true,
+            window: WINDOW,
+            panels: true,
+            toolbar: 0.0,
+            sheet_collapsed: false,
+            sheet_full: false,
+            safe_area: iced::Padding::ZERO,
+        }
+        .layout();
+        let mut harness = Self {
+            root,
+            path,
+            reg,
+            project,
+            view,
+            document,
+            data,
+            workspace,
+            viewport,
+            part: PartSession::new(
+                &crate::ui::library::LibraryState::default(),
+                crate::ui::recovery::PreviewGuards::default(),
+            ),
+            assembly: crate::assembly::Shared::default(),
+            thumbnails: HashMap::new(),
+            layout,
+            measured: None,
+        };
+        harness.with_workspace(WorkspaceState::enter);
+        harness.viewport.update(Arc::clone(&harness.view));
+        let center = iced::Point::new(WINDOW.width / 2.0, WINDOW.height / 2.0);
+        harness.pointer(iced::mouse::Event::CursorMoved { position: center }, center);
+        harness.settle();
+        harness
+    }
+
+    /// Runs the debug driver message `msg NAME`, as the shell runs `undo`, `redo` and `escape`.
+    ///
+    /// # Panics
+    /// Panics when the Part workspace has no message of that name.
+    pub fn msg(&mut self, name: &str) {
+        match name {
+            "undo" | "redo" => {
+                self.with_workspace(|workspace, lend| workspace.undo(lend, name == "redo"));
+            }
+            "escape" => self.with_workspace(WorkspaceState::escape),
+            _ => {
+                let (head, arg) = name.split_once(':').unwrap_or((name, ""));
+                let ran = self
+                    .with_workspace(|workspace, lend| workspace.debug_message(lend, head, arg))
+                    .is_some();
+                assert!(ran, "the Part workspace has no message `{name}`");
+            }
+        }
+        self.refresh();
+        self.settle();
+    }
+
+    /// Clicks the point `x`, `y` in millimeters of the sketch being edited, like `click sketch X Y`.
+    ///
+    /// # Panics
+    /// Panics when no sketch is being edited or the point lies behind the camera.
+    pub fn click_sketch(&mut self, x: f64, y: f64) {
+        use iced::mouse::{Button, Event};
+        let point = Point2D::new(x, y);
+        let at = crate::debug_driver::sketch_world(&self.viewport, point)
+            .and_then(|world| crate::debug_driver::on_screen(&self.viewport, world))
+            .unwrap_or_else(|e| panic!("click sketch {x} {y}: {e}"));
+        crate::debug_driver::aim(&self.viewport, at, Some(point));
+        self.pointer(Event::CursorMoved { position: at }, at);
+        self.pointer(Event::ButtonPressed(Button::Left), at);
+        self.pointer(Event::ButtonReleased(Button::Left), at);
+        self.settle();
+    }
+
+    /// The lines the debug driver's `dump` logs for the workspace.
+    #[must_use]
+    pub fn dump(&self) -> Vec<String> {
+        self.workspace.debug_dump(self.show(), "dump")
+    }
+
+    /// The notice the workspace shows at the bottom of the page.
+    #[must_use]
+    pub fn notice(&self) -> Option<String> {
+        self.workspace.panels(self.show()).notice
+    }
+
+    #[must_use]
+    pub const fn project(&self) -> &Project {
+        &self.project
+    }
+
+    #[must_use]
+    pub const fn view(&self) -> &Arc<ProjectView> {
+        &self.view
+    }
+
+    /// The Part's data.
+    #[must_use]
+    pub const fn data(&self) -> DataId {
+        self.data
+    }
+
+    /// Feeds a pointer event at `at` through the view, then refreshes like the shell after it.
+    fn pointer(&mut self, event: iced::mouse::Event, at: iced::Point) {
+        self.event(&iced::Event::Mouse(event), at);
+    }
+
+    fn event(&mut self, event: &iced::Event, at: iced::Point) {
+        use iced::widget::shader::Program;
+        let bounds = iced::Rectangle::new(iced::Point::ORIGIN, WINDOW);
+        self.viewport.program(()).update(
+            &mut (),
+            event,
+            bounds,
+            iced::mouse::Cursor::Available(at),
+        );
+        self.refresh();
+    }
+
+    /// Draws a frame like the window after every message, then more until the camera stands
+    /// still, each late enough to end any camera move.
+    fn settle(&mut self) {
+        let mut at = iced::time::Instant::now();
+        for _ in 0..SETTLE_FRAMES {
+            self.measure_dialog();
+            let cursor = self
+                .viewport
+                .state
+                .plugin_state::<ModelingViewportState>()
+                .map_or(iced::Point::ORIGIN, |s| s.cursor_position);
+            let frame = iced::Event::Window(iced::window::Event::RedrawRequested(at));
+            self.event(&frame, cursor);
+            let moving = self
+                .viewport
+                .state
+                .plugin_state::<ModelingViewportState>()
+                .is_some_and(|s| s.view_animation.is_some() || s.sketch_view_pending);
+            if !moving {
+                return;
+            }
+            at += std::time::Duration::from_secs(60);
+        }
+        panic!("the camera still moves after {SETTLE_FRAMES} frames");
+    }
+
+    /// Sends the open dialog its size once it shows, like the sensor around it on the page.
+    fn measure_dialog(&mut self) {
+        let shown = self.workspace.panels(self.show()).dialog.map(|dialog| {
+            let resized = (self.measured != Some(dialog.key))
+                .then_some(dialog.resized)
+                .flatten()
+                .map(|resized| resized(DIALOG));
+            (dialog.key, resized)
+        });
+        self.measured = shown.as_ref().map(|(key, _)| *key);
+        if let Some((_, Some(message))) = shown {
+            let _ = self.with_workspace(|workspace, lend| workspace.update(lend, message));
+            self.refresh();
+        }
+    }
+
+    fn refresh(&mut self) {
+        let _ = self.with_workspace(WorkspaceState::refresh);
+    }
+
+    fn with_workspace<R>(&mut self, call: impl FnOnce(&mut WorkspaceState, Lend<'_>) -> R) -> R {
+        let mut requests = Vec::new();
+        let lend = Lend {
+            path: &self.path,
+            document: self.document,
+            data: self.data,
+            project: &mut self.project,
+            view: &mut self.view,
+            reg: &self.reg,
+            viewport: &mut self.viewport,
+            part: &mut self.part,
+            assembly: &mut self.assembly,
+            thumbnails: &self.thumbnails,
+            loading: false,
+            shown: true,
+            layout: self.layout,
+            requests: &mut requests,
+        };
+        call(&mut self.workspace, lend)
+    }
+
+    fn show(&self) -> Show<'_> {
+        Show {
+            path: &self.path,
+            document: self.document,
+            data: self.data,
+            project: &self.project,
+            view: &self.view,
+            reg: &self.reg,
+            viewport: &self.viewport,
+            part: &self.part,
+            assembly: &self.assembly,
+            thumbnails: &self.thumbnails,
+            loading: false,
+            shown: true,
+            layout: self.layout,
+        }
+    }
+}
+
+impl Drop for PartHarness {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.root);
+    }
+}

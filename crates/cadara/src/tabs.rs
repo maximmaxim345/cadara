@@ -58,15 +58,9 @@ impl Tab {
         data: project::DataId,
     ) -> Option<Self> {
         let workspace = WorkspaceState::new(view, cache, data)?;
-        let mut viewport = viewport::Viewport::new(view.clone());
+        let viewport = workspace.viewport(view);
         #[cfg(not(target_arch = "wasm32"))]
         viewport.state.set_spawner(crate::builds::spawner());
-        for plugin in workspace.viewport_plugins(&workspace::Embedding::default()) {
-            viewport
-                .pipeline
-                .add_dynamic_plugin(plugin)
-                .expect("a fresh pipeline accepts the plugins of one workspace");
-        }
         Some(Self {
             path: path.to_path_buf(),
             document,

@@ -310,3 +310,31 @@ pub struct PartSession {
     /// Drafts whose preview crashed the app or still waits for its first drawn build.
     pub preview_guards: crate::ui::recovery::PreviewGuards,
 }
+
+impl PartSession {
+    /// The state of a new session, with the settings `library` keeps for all documents.
+    pub fn new(
+        library: &crate::ui::library::LibraryState,
+        preview_guards: crate::ui::recovery::PreviewGuards,
+    ) -> Self {
+        Self {
+            design_collapsed: false,
+            sections_collapsed: false,
+            parts_collapsed: false,
+            params_collapsed: false,
+            params_opened: false,
+            dialog_height: 0.0,
+            last_sizes: draft::LastSizes::default(),
+            show_constraints: library.show_constraints,
+            draw_variants: library.draw_variants,
+            polygon_sides: library.polygon_sides.filter(|sides| {
+                (modeling_module::operation::sketch_polygon::MIN_SIDES
+                    ..=modeling_module::operation::sketch_polygon::MAX_SIDES)
+                    .contains(sides)
+            }),
+            sketch_slice: true,
+            snap_off: false,
+            preview_guards,
+        }
+    }
+}

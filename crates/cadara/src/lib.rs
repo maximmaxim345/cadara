@@ -20,6 +20,9 @@ mod document_page;
 mod explorer;
 pub mod export;
 mod gallery;
+#[cfg(debug_driver)]
+#[doc(hidden)]
+pub mod harness;
 mod history;
 mod home;
 mod keys;
@@ -234,25 +237,7 @@ impl App {
             project_view,
             model_cache,
             reg,
-            part_session: part::PartSession {
-                design_collapsed: false,
-                sections_collapsed: false,
-                parts_collapsed: false,
-                params_collapsed: false,
-                params_opened: false,
-                dialog_height: 0.0,
-                last_sizes: crate::part::draft::LastSizes::default(),
-                show_constraints: library_state.show_constraints,
-                draw_variants: library_state.draw_variants,
-                polygon_sides: library_state.polygon_sides.filter(|sides| {
-                    (modeling_module::operation::sketch_polygon::MIN_SIDES
-                        ..=modeling_module::operation::sketch_polygon::MAX_SIDES)
-                        .contains(sides)
-                }),
-                sketch_slice: true,
-                snap_off: false,
-                preview_guards: preview_guards.clone(),
-            },
+            part_session: part::PartSession::new(&library_state, preview_guards.clone()),
             assembly_shared: assembly::Shared {
                 joint_intro_dismissed: library_state.joint_intro_dismissed,
                 preview_guards,
