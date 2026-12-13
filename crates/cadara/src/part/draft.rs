@@ -179,6 +179,7 @@ impl PartWorkspace {
                 | ModelingOperation::Revolve(_)
                 | ModelingOperation::Sweep(_)
                 | ModelingOperation::Loft(_)
+                | ModelingOperation::Coil(_)
                 | ModelingOperation::Pattern(_)
         )
         .then(|| Self::next_part_number(&cx.read(), before));

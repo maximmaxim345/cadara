@@ -6,13 +6,16 @@ use crate::part::design_panel::StepMessage;
 use crate::part::glyphs::{constraint_picks, element_name};
 use crate::part::numbers::NumberMessage;
 use crate::part::parameters::ParamMessage;
-use crate::part::params::{DraftMessage, ExtentKind, HoleExtentKind, HoleType, RevolveExtentKind};
+use crate::part::params::{
+    CoilSizeKind, DraftMessage, ExtentKind, HoleExtentKind, HoleType, RevolveExtentKind,
+};
 use crate::part::parts_panel::PanelMessage;
 use crate::part::pick_list::PickListMessage;
 use crate::part::sketch::SketchMessage;
 use crate::part::step_kind::StepKind;
 use crate::part::{Cx, Message, PartWorkspace, ViewCx};
 use modeling_module::operation::{
+    coil::CoilSection,
     extrude::ExtrudeMode,
     pattern::WorldAxis,
     sketch::{Plane, SketchConstraint, SketchPlane},
@@ -636,6 +639,7 @@ impl PartWorkspace {
                 "revolve" => StepKind::Revolve,
                 "sweep" => StepKind::Sweep,
                 "loft" => StepKind::Loft,
+                "coil" => StepKind::Coil,
                 "pattern" => StepKind::Pattern,
                 "move" => StepKind::Move,
                 "combine" => StepKind::Combine,
@@ -962,6 +966,16 @@ impl PartWorkspace {
                 "add" => ExtrudeMode::Add,
                 "subtract" => ExtrudeMode::Subtract,
                 "newbody" => ExtrudeMode::NewBody,
+                _ => return None,
+            })),
+            "coilsize" => Message::Draft(DraftMessage::SetCoilSize(match arg {
+                "pitch" => CoilSizeKind::Pitch,
+                "height" => CoilSizeKind::Height,
+                _ => return None,
+            })),
+            "coilsection" => Message::Draft(DraftMessage::SetCoilSection(match arg {
+                "circle" => CoilSection::Circle,
+                "square" => CoilSection::Square,
                 _ => return None,
             })),
             "sweeptype" => Message::Draft(DraftMessage::SetSweepGuided(match arg {
