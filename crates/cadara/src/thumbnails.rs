@@ -139,7 +139,7 @@ fn worker() -> impl Stream<Item = Event> {
     let rendered = jobs
         .flat_map_unordered(RENDERS_AT_ONCE, |job| {
             let (done, result) = oneshot::channel();
-            std::thread::spawn(move || {
+            crate::builds::spawn_kernel_work(move || {
                 let _ = done.send(job.run());
             });
             result.into_stream()

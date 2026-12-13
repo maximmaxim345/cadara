@@ -67,6 +67,12 @@ fn landings() -> impl Stream<Item = Message> {
     woken.map(|()| Message::ModelLanded)
 }
 
+/// Runs `work` on a thread of its own that [`exit`] counts like a build thread.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn spawn_kernel_work(work: impl FnOnce() + Send + 'static) {
+    native::spawn_counted(Box::new(work));
+}
+
 /// Ends the process, without the teardown of the kernel's statics while a
 /// build thread, such as a stopped one, still runs in the kernel.
 #[cfg(not(target_arch = "wasm32"))]
@@ -87,7 +93,7 @@ mod native {
     use modeling_module::persistent_data::BuiltModel;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    /// The build threads running.
+    /// The threads running kernel work.
     pub static LIVE: AtomicUsize = AtomicUsize::new(0);
 
     #[derive(Debug)]
