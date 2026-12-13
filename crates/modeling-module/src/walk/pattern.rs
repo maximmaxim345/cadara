@@ -111,7 +111,7 @@ impl WalkState<'_> {
                 let placed = if new_body {
                     self.add_bodies(step, copy, names)
                 } else {
-                    self.fuse_into_body(step, copy, names).map(drop)
+                    self.fuse_into_body(step, copy, names, None).map(drop)
                 };
                 if placed.is_err() {
                     self.fail(step, PatternError::Boolean);
@@ -300,7 +300,7 @@ impl WalkState<'_> {
         }
         let before = self.body.clone();
         let mass_before = before.volume();
-        if self.subtract_from_body(step, &copies, names).is_err() {
+        if self.subtract_from_body(step, &copies, names, None).is_err() {
             self.fail(step, PatternError::Boolean);
             return None;
         }
@@ -357,7 +357,7 @@ impl WalkState<'_> {
                 }
                 let before = body.mass.unwrap_or_else(|| self.body.volume());
                 if self
-                    .subtract_from_body(step, std::slice::from_ref(&copy), names)
+                    .subtract_from_body(step, std::slice::from_ref(&copy), names, None)
                     .is_err()
                 {
                     self.fail(step, PatternError::Boolean);
@@ -370,7 +370,7 @@ impl WalkState<'_> {
             } else {
                 let before = (!body_is_empty(&self.body))
                     .then(|| body.solids.unwrap_or_else(|| self.body.solids().len()));
-                let Ok(fused) = self.fuse_into_body(step, copy.clone(), names) else {
+                let Ok(fused) = self.fuse_into_body(step, copy.clone(), names, None) else {
                     self.fail(step, PatternError::Boolean);
                     return None;
                 };

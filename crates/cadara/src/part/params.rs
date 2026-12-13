@@ -517,6 +517,10 @@ impl PartWorkspace {
                 ModelingOperation::Loft(modeling_module::operation::loft::Loft::default()),
                 "Loft",
             ),
+            StepKind::Coil => (
+                ModelingOperation::Coil(modeling_module::operation::coil::Coil::default()),
+                "Coil",
+            ),
             StepKind::Pattern => (
                 ModelingOperation::Pattern(Self::default_linear(cx, PatternSource::default())),
                 "Pattern",

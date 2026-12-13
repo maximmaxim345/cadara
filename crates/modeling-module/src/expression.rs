@@ -110,6 +110,7 @@ impl Units {
             (Unit::Degree, AngleUnit::Degree) => "deg",
             (Unit::Degree, AngleUnit::Radian) => "rad",
             (Unit::Count, _) => "total",
+            (Unit::Turns, _) => "turns",
             (Unit::Percent, _) => "%",
         }
     }
@@ -120,7 +121,7 @@ impl Units {
         match unit {
             Unit::Millimeter => self.length.millimeters(),
             Unit::Degree => self.angle.degrees(),
-            Unit::Count | Unit::Percent => 1.0,
+            Unit::Count | Unit::Percent | Unit::Turns => 1.0,
         }
     }
 }
@@ -726,12 +727,13 @@ impl Expression {
         match (unit, value.length, value.angle) {
             (Unit::Millimeter, 1, 0)
             | (Unit::Degree, 0, 1)
-            | (Unit::Count | Unit::Percent, 0, 0) => Ok(value.value),
+            | (Unit::Count | Unit::Percent | Unit::Turns, 0, 0) => Ok(value.value),
             (Unit::Millimeter | Unit::Degree, 0, 0) => Ok(value.value * self.units.factor(unit)),
             (Unit::Millimeter, _, _) => Err(ExpressionError::WrongKind("a length")),
             (Unit::Degree, _, _) => Err(ExpressionError::WrongKind("an angle")),
             (Unit::Count, _, _) => Err(ExpressionError::WrongKind("a count")),
             (Unit::Percent, _, _) => Err(ExpressionError::WrongKind("a share")),
+            (Unit::Turns, _, _) => Err(ExpressionError::WrongKind("a number of turns")),
         }
     }
 

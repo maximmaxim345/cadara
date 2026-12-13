@@ -63,6 +63,8 @@ pub enum WalkError {
     #[error(transparent)]
     Combine(#[from] CombineError),
     #[error(transparent)]
+    Coil(#[from] CoilError),
+    #[error(transparent)]
     Halted(#[from] crate::inputs::Halt),
     /// A sketch the step builds from failed, so it gave nothing to build from.
     #[error("{input} failed, so {step} can't build.")]
@@ -207,6 +209,7 @@ pub enum ProfileFeature {
     Revolve,
     Sweep,
     Loft,
+    Coil,
 }
 
 impl std::fmt::Display for ProfileFeature {
@@ -216,6 +219,7 @@ impl std::fmt::Display for ProfileFeature {
             Self::Revolve => "revolve",
             Self::Sweep => "sweep",
             Self::Loft => "loft",
+            Self::Coil => "coil",
         })
     }
 }
@@ -574,6 +578,23 @@ pub enum ImportError {
     #[error("The imported file holds no solids. Import another STEP file.")]
     NoSolids,
     #[error("The imported solids could not be copied. Import the file again.")]
+    Kernel,
+}
+
+/// Why a coil could not be built.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
+pub enum CoilError {
+    #[error(transparent)]
+    Axis(AxisError),
+    #[error("The section reaches the axis. Enter a diameter larger than the section size.")]
+    ReachesAxis,
+    #[error("The turns touch or overlap. Enter a pitch larger than the section size.")]
+    TurnsOverlap,
+    #[error(
+        "The turns touch or overlap. Enter a larger height, fewer revolutions or a smaller section."
+    )]
+    TurnsOverlapByHeight,
+    #[error("The coil could not be built. Try other sizes.")]
     Kernel,
 }
 

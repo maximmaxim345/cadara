@@ -45,6 +45,7 @@ const fn takes(kind: StepKind) -> &'static str {
         StepKind::Revolve => "Revolve takes sketch regions and an axis",
         StepKind::Sweep => "Sweep takes sketch regions and a sketch curve",
         StepKind::Loft => "Loft takes sketch regions",
+        StepKind::Coil => "Coil takes an axis: an edge, a face or a sketch line",
         StepKind::Fillet => "Fillet takes edges or faces",
         StepKind::Chamfer => "Chamfer takes edges or faces",
         StepKind::Shell => "Shell takes faces",

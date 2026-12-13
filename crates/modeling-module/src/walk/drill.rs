@@ -73,7 +73,7 @@ impl WalkState<'_> {
         };
         let body = self.body.clone();
         let before = self.volume_of(&body);
-        match self.subtract_from_body(step, std::slice::from_ref(&tool), names) {
+        match self.subtract_from_body(step, std::slice::from_ref(&tool), names, None) {
             Ok(()) => {}
             Err(CutError::RemovesAll) => return self.fail(step, HoleError::RemovesBody),
             Err(CutError::Kernel) => return self.fail(step, HoleError::Kernel),

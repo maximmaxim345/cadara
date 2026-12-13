@@ -43,6 +43,7 @@ const fn search_names(kind: StepKind) -> &'static [&'static str] {
         StepKind::Extrude => &["extrusion", "pad", "boss"],
         StepKind::Revolve => &["lathe", "revolution"],
         StepKind::Sweep => &["swept"],
+        StepKind::Coil => &["spring", "helix", "spiral"],
         StepKind::Hole => &["drill", "counterbore", "countersink"],
         StepKind::Fillet => &["round"],
         StepKind::Chamfer => &["bevel"],

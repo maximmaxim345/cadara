@@ -273,6 +273,7 @@ impl PartWorkspace {
             modeling_module::operation::ModelingOperation::ReferenceImage(_) => "Image",
             modeling_module::operation::ModelingOperation::Import(_) => "Import",
             modeling_module::operation::ModelingOperation::Combine(_) => "Combine",
+            modeling_module::operation::ModelingOperation::Coil(_) => "Coil",
         };
         let drafting = Self::draft(cx).is_some();
         let blocker = drafting
@@ -327,7 +328,7 @@ impl PartWorkspace {
         };
         let mut panel = column![].spacing(3);
         match &step.operation {
-            ModelingOperation::Sketch(_) => {}
+            ModelingOperation::Sketch(_) | ModelingOperation::Coil(_) => {}
             ModelingOperation::Combine(combine) => {
                 use modeling_module::operation::combine::CombineMode;
                 let mode = |label, mode| {

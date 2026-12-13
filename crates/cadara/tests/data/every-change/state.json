@@ -435,6 +435,18 @@
                         "length": "Inch"
                       }
                     }
+                  ],
+                  [
+                    {
+                      "Number": "Height"
+                    },
+                    {
+                      "text": "a4a6b35d5cd654de3730437b15b9e1c2438e3bb4113e0639e5a77089f00b4063",
+                      "units": {
+                        "angle": "Degree",
+                        "length": "Centimeter"
+                      }
+                    }
                   ]
                 ],
                 "id": "cfb418ca-8700-4849-6941-a4902e277a99",
@@ -4401,6 +4413,50 @@
                   }
                 },
                 "part_number": 3,
+                "suppressed": false
+              },
+              {
+                "expressions": [],
+                "id": "f2cd4570-1fb8-dd96-5ac3-940e195809ad",
+                "name": "b61230d0bdaf4f8f5cc9ead16a1d2d04349b7c1bf330b8271968c5c8efa91684",
+                "operation": {
+                  "Coil": {
+                    "axis": null,
+                    "diameter": 8.75,
+                    "mode": "Add",
+                    "revolutions": 8.25,
+                    "section": "Square",
+                    "section_size": 8.5,
+                    "size": {
+                      "Pitch": {
+                        "pitch": 9.0
+                      }
+                    }
+                  }
+                },
+                "part_number": 3,
+                "suppressed": false
+              },
+              {
+                "expressions": [],
+                "id": "5480dc64-7aad-755e-d8bd-24cac7c6b834",
+                "name": "401436093151444cf8fa8c1127148ce62914d7e0e13d89a91ae2d87c97498be2",
+                "operation": {
+                  "Coil": {
+                    "axis": null,
+                    "diameter": 5.5,
+                    "mode": "NewBody",
+                    "revolutions": 4.0,
+                    "section": "Circle",
+                    "section_size": 8.25,
+                    "size": {
+                      "Pitch": {
+                        "pitch": 9.75
+                      }
+                    }
+                  }
+                },
+                "part_number": 2,
                 "suppressed": false
               }
             ],

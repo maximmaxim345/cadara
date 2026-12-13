@@ -3,7 +3,7 @@ use super::naming::{
     name_prism_caps, name_prism_sides_and_spines,
 };
 use super::references::{choose_regions, ChosenRegions};
-use super::{body_is_empty, overlaps, point3, scaled_vector, CutError, WalkState};
+use super::{body_is_empty, overlaps, point3, scaled_vector, Check, CutError, WalkState};
 use crate::operation::extrude::{
     Extrude, ExtrudeChange, ExtrudeExtent, ExtrudeMode, RegionSelection,
 };
@@ -143,7 +143,14 @@ impl WalkState<'_> {
                 }
             }
         }
-        self.merge_feature_tool(step, parts, e.mode(), ProfileFeature::Extrude, Turn::of(e));
+        self.merge_feature_tool(
+            step,
+            parts,
+            e.mode(),
+            ProfileFeature::Extrude,
+            Turn::of(e),
+            None,
+        );
     }
 
     /// Resolves a planar body face, framed along its `normal`, and names its edges and vertices
@@ -224,7 +231,10 @@ impl WalkState<'_> {
 
     /// Fuses per-region solids and applies the add/subtract mode to the
     /// body, remapping names through every boolean. `turn` names what the
-    /// dialog offers to turn around an extrude that changes nothing.
+    /// dialog offers to turn around an extrude that changes nothing. Given
+    /// `samples`, points spread through the tool with their weights in its
+    /// volume, the boolean is checked.
+    #[allow(clippy::too_many_lines)]
     pub(super) fn merge_feature_tool(
         &mut self,
         step: Uuid,
@@ -232,6 +242,7 @@ impl WalkState<'_> {
         mode: ExtrudeMode,
         feature: ProfileFeature,
         turn: Option<Turn>,
+        samples: Option<Vec<([f64; 3], f64)>>,
     ) {
         let mut combined: Option<(Shape, NameRegistry)> = None;
         for (solid, names) in parts {
@@ -256,6 +267,11 @@ impl WalkState<'_> {
             self.fail(step, ProfileError::NoVolume(feature));
             return;
         }
+        let check = samples.map(|samples| Check {
+            volume: tool.volume(),
+            samples,
+        });
+        let checked_volume = check.as_ref().map(|check| check.volume);
         let warn = |warnings: &mut Vec<StepWarning>, message: String| {
             warnings.push(StepWarning {
                 step,
@@ -268,9 +284,11 @@ impl WalkState<'_> {
             ExtrudeMode::Add => {
                 let before = (!body_is_empty(&self.body)).then(|| {
                     let body = self.body.clone();
-                    (self.volume_of(&body), tool.volume(), body.solids().len())
+                    let added = checked_volume.unwrap_or_else(|| tool.volume());
+                    (self.volume_of(&body), added, body.solids().len())
                 });
-                self.fuse_into_body(step, tool, new_names).map(|fused| {
+                let fused = self.fuse_into_body(step, tool, new_names, check);
+                fused.map(|fused| {
                     let Some((body, added, solids)) = before else {
                         let parts = fused.solids().len();
                         if parts > 1 {
@@ -301,30 +319,39 @@ impl WalkState<'_> {
                 return;
             }
             ExtrudeMode::Subtract => {
-                if !self
-                    .body
-                    .solids()
-                    .iter()
-                    .any(|solid| overlaps(solid, &tool))
+                let hint = match turn {
+                    Some(Turn::Flip) => " Press Flip to cut the other way.",
+                    Some(Turn::SignedMode { flips: true }) => {
+                        " Press Flip and pick Subtract to cut the other way."
+                    }
+                    Some(Turn::SignedMode { flips: false }) | None => "",
+                };
+                let removes_nothing = format!("This cut removes nothing.{hint}");
+                // A checked cut tells from the volume it removed, since the overlap test is a boolean that can fail on its own.
+                let before = check.is_some().then(|| self.volume_of(&self.body.clone()));
+                if before.is_none()
+                    && !self
+                        .body
+                        .solids()
+                        .iter()
+                        .any(|solid| overlaps(solid, &tool))
                 {
-                    let hint = match turn {
-                        Some(Turn::Flip) => " Press Flip to cut the other way.",
-                        Some(Turn::SignedMode { flips: true }) => {
-                            " Press Flip and pick Subtract to cut the other way."
-                        }
-                        Some(Turn::SignedMode { flips: false }) | None => "",
-                    };
-                    warn(
-                        &mut self.warnings,
-                        format!("This cut removes nothing.{hint}"),
-                    );
+                    warn(&mut self.warnings, removes_nothing.clone());
                 }
-                match self.subtract_from_body(step, std::slice::from_ref(&tool), new_names) {
+                match self.subtract_from_body(step, std::slice::from_ref(&tool), new_names, check) {
                     Err(CutError::RemovesAll) => {
                         self.fail(step, ProfileError::RemovesBody);
                         return;
                     }
-                    cut => cut.map_err(|_| OperationError::Invalid),
+                    Ok(()) => {
+                        if let (Some(body), Some(tool_volume)) = (before, checked_volume) {
+                            if body - self.volume_of(&self.body.clone()) <= tool_volume * 1e-6 {
+                                warn(&mut self.warnings, removes_nothing);
+                            }
+                        }
+                        Ok(())
+                    }
+                    Err(CutError::Kernel) => Err(OperationError::Invalid),
                 }
             }
             ExtrudeMode::NewBody => self.add_bodies(step, tool, new_names),
@@ -540,7 +567,7 @@ impl WalkState<'_> {
                 ProfileFeature::Sweep => {
                     Some(ModelingChange::Sweep(SweepChange::SetRegions(regions)))
                 }
-                ProfileFeature::Loft => None,
+                ProfileFeature::Loft | ProfileFeature::Coil => None,
             };
             let hidden = too_busy_for_regions(&sketch.sketch);
             let message = if hidden {
@@ -564,7 +591,7 @@ impl WalkState<'_> {
             self.fail(step, ProfileError::MissingRegion(feature));
         }
         match built {
-            Some(Ok(parts)) => self.merge_feature_tool(step, parts, mode, feature, turn),
+            Some(Ok(parts)) => self.merge_feature_tool(step, parts, mode, feature, turn, None),
             Some(Err(e)) => self.fail(step, e),
             None if matches!(selection, RegionSelection::All) => {
                 self.fail(step, ProfileError::NoRegions(feature));
