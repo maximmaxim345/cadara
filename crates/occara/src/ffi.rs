@@ -389,6 +389,15 @@ pub mod ffi {
             scale: bool,
         ) -> Result<UniquePtr<PipeShell>>;
         #[namespace = "occara::shape"]
+        fn Face_coil(
+            face: &Face,
+            axis: &Axis,
+            start: &Direction,
+            radius: f64,
+            pitch: f64,
+            turns: f64,
+        ) -> Result<UniquePtr<PipeShell>>;
+        #[namespace = "occara::shape"]
         fn PipeShell_loft(sections: &ShapeList, spine: &Wire) -> Result<UniquePtr<PipeShell>>;
         #[namespace = "occara::shape"]
         fn PipeShell_status(pipe: &PipeShell) -> u8;
