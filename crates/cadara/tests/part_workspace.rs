@@ -2,14 +2,14 @@
 //! messages and clicks at sketch coordinates.
 #![cfg(debug_driver)]
 
-use cadara_lib::harness::PartHarness;
+use cadara_lib::harness::WorkspaceHarness;
 use modeling_module::operation::sketch::{Sketch, SketchConstraint};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::session_data::Draft;
 use modeling_module::ModelingModule;
 
 /// Opens a sketch on the XY plane and draws a 40 x 25 mm rectangle from the origin.
-fn draw_rectangle(part: &mut PartHarness) {
+fn draw_rectangle(part: &mut WorkspaceHarness) {
     part.msg("add:sketch");
     part.msg("plane:xy");
     part.msg("tool:rect");
@@ -17,7 +17,7 @@ fn draw_rectangle(part: &mut PartHarness) {
     part.click_sketch(40.0, 25.0);
 }
 
-fn draft(part: &PartHarness) -> Option<Draft> {
+fn draft(part: &WorkspaceHarness) -> Option<Draft> {
     let view = part.view();
     let data = view
         .open_data_by_id::<ModelingModule>(part.data())
@@ -52,7 +52,7 @@ const RECTANGLE: [(i64, i64); 4] = [(0, 0), (0, 25_000), (40_000, 0), (40_000, 2
 
 #[test]
 fn a_drawn_rectangle_finishes_into_a_sketch_step() {
-    let mut part = PartHarness::new();
+    let mut part = WorkspaceHarness::part();
     draw_rectangle(&mut part);
     part.msg("finish");
 
@@ -68,7 +68,7 @@ fn a_drawn_rectangle_finishes_into_a_sketch_step() {
 
 #[test]
 fn an_extruded_rectangle_builds_one_body_of_its_volume() {
-    let mut part = PartHarness::new();
+    let mut part = WorkspaceHarness::part();
     draw_rectangle(&mut part);
     part.msg("finish");
     part.msg("add:extrude");
@@ -89,7 +89,7 @@ fn an_extruded_rectangle_builds_one_body_of_its_volume() {
 
 #[test]
 fn undo_inside_a_sketch_draft_steps_back_the_draft_only() {
-    let mut part = PartHarness::new();
+    let mut part = WorkspaceHarness::part();
     draw_rectangle(&mut part);
     part.msg("tool:circle");
     part.click_sketch(60.0, 10.0);
@@ -112,7 +112,7 @@ fn undo_inside_a_sketch_draft_steps_back_the_draft_only() {
 
 #[test]
 fn a_dimension_the_other_constraints_cannot_reach_is_refused() {
-    let mut part = PartHarness::new();
+    let mut part = WorkspaceHarness::part();
     draw_rectangle(&mut part);
     part.msg("constraint:dimension");
     part.click_sketch(20.0, 0.0);
@@ -140,7 +140,7 @@ fn a_dimension_the_other_constraints_cannot_reach_is_refused() {
 
 #[test]
 fn esc_closes_export_before_the_section_it_hides() {
-    let mut part = PartHarness::new();
+    let mut part = WorkspaceHarness::part();
     draw_rectangle(&mut part);
     part.msg("finish");
     part.msg("add:extrude");
@@ -160,12 +160,12 @@ fn esc_closes_export_before_the_section_it_hides() {
     );
 }
 
-fn drafted(part: &PartHarness) -> Sketch {
+fn drafted(part: &WorkspaceHarness) -> Sketch {
     sketch(&draft(part).expect("the sketch is open").step.operation).clone()
 }
 
 /// With Dimension armed, picks the sketch points `picks`, places the value at `at` and types `value`.
-fn place_dimension(part: &mut PartHarness, picks: &[(f64, f64)], at: (f64, f64), value: &str) {
+fn place_dimension(part: &mut WorkspaceHarness, picks: &[(f64, f64)], at: (f64, f64), value: &str) {
     for (x, y) in picks {
         part.click_sketch(*x, *y);
     }
@@ -175,7 +175,7 @@ fn place_dimension(part: &mut PartHarness, picks: &[(f64, f64)], at: (f64, f64),
 }
 
 /// The rectangle with its width typed as 30, which scales it to 30 x 18.75 mm.
-fn dimensioned_rectangle(part: &mut PartHarness) {
+fn dimensioned_rectangle(part: &mut WorkspaceHarness) {
     draw_rectangle(part);
     part.msg("constraint:dimension");
     place_dimension(part, &[(20.0, 0.0)], (20.0, -10.0), "30");
@@ -183,7 +183,7 @@ fn dimensioned_rectangle(part: &mut PartHarness) {
 
 #[test]
 fn the_first_typed_length_scales_the_whole_sketch() {
-    let mut part = PartHarness::new();
+    let mut part = WorkspaceHarness::part();
     dimensioned_rectangle(&mut part);
 
     assert_eq!(
@@ -194,7 +194,7 @@ fn the_first_typed_length_scales_the_whole_sketch() {
 
 #[test]
 fn a_later_typed_length_moves_only_what_it_measures() {
-    let mut part = PartHarness::new();
+    let mut part = WorkspaceHarness::part();
     dimensioned_rectangle(&mut part);
 
     place_dimension(&mut part, &[(30.0, 9.0)], (40.0, 9.0), "10");
@@ -207,7 +207,7 @@ fn a_later_typed_length_moves_only_what_it_measures() {
 
 #[test]
 fn a_dimension_the_sketch_already_has_is_refused() {
-    let mut part = PartHarness::new();
+    let mut part = WorkspaceHarness::part();
     dimensioned_rectangle(&mut part);
     let before = draft(&part);
 
@@ -218,13 +218,13 @@ fn a_dimension_the_sketch_already_has_is_refused() {
 }
 
 /// The 30 x 18.75 mm rectangle with its height typed as 20, defined in full.
-fn defined_rectangle(part: &mut PartHarness) {
+fn defined_rectangle(part: &mut WorkspaceHarness) {
     dimensioned_rectangle(part);
     place_dimension(part, &[(30.0, 9.0)], (40.0, 9.0), "20");
 }
 
 /// With Dimension armed, picks the diagonal of the defined rectangle, which no value field opens for.
-fn driven_diagonal(part: &mut PartHarness) {
+fn driven_diagonal(part: &mut WorkspaceHarness) {
     part.click_sketch(0.0, 0.0);
     part.click_sketch(30.0, 20.0);
     part.click_sketch(20.0, 5.0);
@@ -232,7 +232,7 @@ fn driven_diagonal(part: &mut PartHarness) {
 
 #[test]
 fn a_dimension_the_sketch_defines_is_added_as_driven() {
-    let mut part = PartHarness::new();
+    let mut part = WorkspaceHarness::part();
     defined_rectangle(&mut part);
     let count = drafted(&part).constraints.len();
 
@@ -250,7 +250,7 @@ fn a_dimension_the_sketch_defines_is_added_as_driven() {
 
 #[test]
 fn a_driven_dimension_stays_driven_while_the_sketch_defines_it() {
-    let mut part = PartHarness::new();
+    let mut part = WorkspaceHarness::part();
     defined_rectangle(&mut part);
     driven_diagonal(&mut part);
     let before = draft(&part);
@@ -267,7 +267,7 @@ fn a_driven_dimension_stays_driven_while_the_sketch_defines_it() {
 }
 
 /// Opens a sketch on the XY plane with one line from the origin to (30, 10).
-fn draw_slanted_line(part: &mut PartHarness) {
+fn draw_slanted_line(part: &mut WorkspaceHarness) {
     part.msg("add:sketch");
     part.msg("plane:xy");
     part.msg("tool:line");
@@ -278,7 +278,7 @@ fn draw_slanted_line(part: &mut PartHarness) {
 
 #[test]
 fn a_picked_constraint_that_takes_freedom_moves_the_geometry() {
-    let mut part = PartHarness::new();
+    let mut part = WorkspaceHarness::part();
     draw_slanted_line(&mut part);
 
     part.msg("constraint:horizontal");
@@ -294,7 +294,7 @@ fn a_picked_constraint_that_takes_freedom_moves_the_geometry() {
 
 #[test]
 fn a_picked_constraint_the_sketch_holds_is_refused() {
-    let mut part = PartHarness::new();
+    let mut part = WorkspaceHarness::part();
     draw_rectangle(&mut part);
     let before = draft(&part);
 
@@ -307,7 +307,7 @@ fn a_picked_constraint_the_sketch_holds_is_refused() {
 
 #[test]
 fn a_picked_constraint_that_collapses_a_line_is_refused() {
-    let mut part = PartHarness::new();
+    let mut part = WorkspaceHarness::part();
     draw_rectangle(&mut part);
     let before = draft(&part);
 
@@ -320,7 +320,7 @@ fn a_picked_constraint_that_collapses_a_line_is_refused() {
 
 #[test]
 fn a_picked_constraint_that_over_defines_names_the_conflicts() {
-    let mut part = PartHarness::new();
+    let mut part = WorkspaceHarness::part();
     defined_rectangle(&mut part);
     part.msg("escape");
     let before = draft(&part);
@@ -338,7 +338,7 @@ fn a_picked_constraint_that_over_defines_names_the_conflicts() {
 
 #[test]
 fn a_picked_constraint_automatic_ones_hold_keeps_them_as_user_ones() {
-    let mut part = PartHarness::new();
+    let mut part = WorkspaceHarness::part();
     part.msg("add:sketch");
     part.msg("plane:xy");
     part.msg("tool:line");
@@ -368,7 +368,7 @@ fn a_picked_constraint_automatic_ones_hold_keeps_them_as_user_ones() {
 
 #[test]
 fn a_typed_height_folding_a_chamfered_side_is_refused() {
-    let mut part = PartHarness::new();
+    let mut part = WorkspaceHarness::part();
     draw_rectangle(&mut part);
     part.msg("sfillet:chamfer");
     part.msg("sfcorner:0");

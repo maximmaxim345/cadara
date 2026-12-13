@@ -1,6 +1,6 @@
-//! A Part workspace without a window, for the tests in `crates/cadara/tests/`.
+//! A workspace without a window, for the tests in `crates/cadara/tests/`.
 //!
-//! [`PartHarness`] holds what the shell lends the workspace of a tab and runs
+//! [`WorkspaceHarness`] holds what the shell lends the workspace of a tab and runs
 //! it through the shell's own dispatch: the debug driver's `msg` names and
 //! `dump` lines, and pointer events through the view like `click sketch X Y`.
 
@@ -24,8 +24,8 @@ const DIALOG: iced::Size = iced::Size::new(crate::DIALOG_WIDTH, 300.0);
 /// How many frames the view gets to finish a camera move before an action returns.
 const SETTLE_FRAMES: usize = 8;
 
-/// An empty Part in a new project, open as the tab on screen.
-pub struct PartHarness {
+/// A document of a new project, open as the tab on screen.
+pub struct WorkspaceHarness {
     /// Projects root of this harness, removed when it drops.
     root: PathBuf,
     path: PathBuf,
@@ -44,19 +44,27 @@ pub struct PartHarness {
     measured: Option<u64>,
 }
 
-impl Default for PartHarness {
-    fn default() -> Self {
-        Self::new()
+impl WorkspaceHarness {
+    /// Opens an empty Part.
+    #[must_use]
+    pub fn part() -> Self {
+        Self::open(|blank, cb| {
+            let planned = blank.create_document::<ModelingModule>(
+                cb,
+                "/Untitled 1".try_into().expect("a valid document path"),
+            );
+            (planned.id, planned.primary)
+        })
     }
-}
 
-impl PartHarness {
-    /// Opens a new Part, pointing `CADARA_PROJECTS_DIR` at a fresh folder so saved settings stay in it.
+    /// Opens the document `create` adds to a new project, pointing `CADARA_PROJECTS_DIR` at a
+    /// fresh folder so saved settings stay in it.
     ///
     /// # Panics
     /// Panics when the temporary folder cannot be created.
-    #[must_use]
-    pub fn new() -> Self {
+    fn open(
+        create: impl FnOnce(&ProjectView, &mut project::ChangeBuilder) -> (DocumentId, DataId),
+    ) -> Self {
         let root = std::env::temp_dir().join(format!("cadara-harness-{}", uuid::Uuid::new_v4()));
         let path = root.join("Project");
         std::fs::create_dir_all(&path).expect("the temporary folder is writable");
@@ -65,18 +73,14 @@ impl PartHarness {
         let mut project = Project::new();
         let blank = project.create_view(&reg).expect("modules are registered");
         let mut cb = project::ChangeBuilder::from(&blank);
-        let planned = blank.create_document::<ModelingModule>(
-            &mut cb,
-            "/Untitled 1".try_into().expect("a valid document path"),
-        );
-        let (document, data) = (planned.id, planned.primary);
+        let (document, data) = create(&blank, &mut cb);
         project
             .apply_changes(cb, &reg)
-            .expect("a new document applies");
+            .expect("new documents apply");
         let view = Arc::new(project.create_view(&reg).expect("modules are registered"));
         let cache = Arc::new(model_cache::ModelCache::new());
         let workspace =
-            WorkspaceState::new(&view, &cache, data).expect("a Part has the Part workspace");
+            WorkspaceState::new(&view, &cache, data).expect("the document's kind has a workspace");
         let viewport = workspace.viewport(&view);
         let layout = Page {
             class: SizeClass::of(WINDOW),
@@ -119,7 +123,7 @@ impl PartHarness {
     /// Runs the debug driver message `msg NAME`, as the shell runs `undo`, `redo` and `escape`.
     ///
     /// # Panics
-    /// Panics when the Part workspace has no message of that name.
+    /// Panics when the workspace has no message of that name.
     pub fn msg(&mut self, name: &str) {
         match name {
             "undo" | "redo" => {
@@ -131,7 +135,7 @@ impl PartHarness {
                 let ran = self
                     .with_workspace(|workspace, lend| workspace.debug_message(lend, head, arg))
                     .is_some();
-                assert!(ran, "the Part workspace has no message `{name}`");
+                assert!(ran, "the workspace has no message `{name}`");
             }
         }
         self.refresh();
@@ -177,7 +181,7 @@ impl PartHarness {
         &self.view
     }
 
-    /// The Part's data.
+    /// The open document's data.
     #[must_use]
     pub const fn data(&self) -> DataId {
         self.data
@@ -286,7 +290,7 @@ impl PartHarness {
     }
 }
 
-impl Drop for PartHarness {
+impl Drop for WorkspaceHarness {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.root);
     }
