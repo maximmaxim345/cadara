@@ -174,9 +174,7 @@ fn an_open_joint_draft_of_an_assembly_is_kept_and_reopened() {
     use assembly_module::joint::{Joint, JointKind};
     use assembly_module::session::{AssemblyDraft, DraftItem, DraftOrigin, SessionChange};
     use assembly_module::AssemblyModule;
-    let mut reg = project::ModuleRegistry::new();
-    reg.register::<ModelingModule>();
-    reg.register_references::<AssemblyModule>();
+    let reg = modules::registry();
     let mut project = project::Project::new();
     let view = project.create_view(&reg).unwrap();
     let mut cb = project::ChangeBuilder::from(&view);

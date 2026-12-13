@@ -2667,6 +2667,7 @@ dependencies = [
  "blake3",
  "modeling-module",
  "module",
+ "modules",
  "occara",
  "project",
  "serde",
@@ -2708,6 +2709,7 @@ dependencies = [
  "model-cache",
  "modeling-module",
  "module",
+ "modules",
  "nalgebra",
  "occara",
  "project",
@@ -3888,6 +3890,7 @@ version = "0.1.0"
 dependencies = [
  "assembly-module",
  "modeling-module",
+ "modules",
  "project",
  "serde",
  "serde_json",

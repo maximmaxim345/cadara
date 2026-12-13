@@ -130,9 +130,7 @@ impl Fixture {
 
 /// Two unnamed cubes, and a sub-assembly placing a cube named Lid, at their placements.
 fn table() -> (Fixture, DataId) {
-    let mut reg = ModuleRegistry::new();
-    reg.register::<ModelingModule>();
-    reg.register_references::<AssemblyModule>();
+    let reg = modules::registry();
     let mut f = Fixture {
         reg,
         project: Project::new(),

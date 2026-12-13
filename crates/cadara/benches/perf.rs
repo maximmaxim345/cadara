@@ -190,13 +190,6 @@ fn time<T>(f: impl FnOnce() -> T) -> (T, Duration) {
     (out, start.elapsed())
 }
 
-fn registry() -> ModuleRegistry {
-    let mut reg = ModuleRegistry::new();
-    reg.register::<ModelingModule>();
-    reg.register_references::<AssemblyModule>();
-    reg
-}
-
 struct Loaded {
     project: Project,
     view: Arc<ProjectView>,
@@ -207,7 +200,7 @@ fn write(name: &str, project: &Project) {
     let Some(folder) = std::env::var_os("PERF_WRITE") else {
         return;
     };
-    let log = serialize_project(project, &registry()).expect("a project serializes");
+    let log = serialize_project(project, &modules::registry()).expect("a project serializes");
     let archive = archive_project(&log, []).expect("a project archives");
     let path = PathBuf::from(folder).join(format!("{name}.cadara"));
     std::fs::write(&path, archive).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
@@ -216,7 +209,7 @@ fn write(name: &str, project: &Project) {
 fn load(path: &Path) -> Loaded {
     let bytes = std::fs::read(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
     let archive = unarchive_project(&bytes).expect("the file unarchives");
-    let reg = registry();
+    let reg = modules::registry();
     let project = deserialize_project(&archive.project_file, &reg).expect("the project loads");
     let view = Arc::new(project.create_view(&reg).expect("the project replays"));
     Loaded { project, view }
@@ -243,7 +236,7 @@ fn persistent(view: &ProjectView, data: DataId) -> PersistentData {
 
 /// A 200 mm plate with a 10 x 10 grid of holes, its corners and hole rims filleted.
 fn hole_plate() -> Loaded {
-    let reg = registry();
+    let reg = modules::registry();
     let mut project = Project::new();
     let view = project.create_view(&reg).expect("an empty project replays");
     let mut cb = ChangeBuilder::from(&view);
@@ -346,7 +339,7 @@ fn hole_plate() -> Loaded {
 
 /// Hovers Line beside every hole rim in a sketch under the plate, where model snaps lie in reach.
 fn sketch_over_holes(table: &mut Table, loaded: &Loaded, data: DataId) {
-    let reg = registry();
+    let reg = modules::registry();
     let mut scene = Scene::new(clone_project(&loaded.project, &reg), data);
     scene.commit(|view, cb| {
         let part = view
@@ -442,7 +435,7 @@ fn rebuild(table: &mut Table, name: &str, loaded: &Loaded, data: DataId) {
         .collect();
     eprintln!("rebuild {name}: slowest steps {}", slowest.join(", "));
     if let Some(edit) = early_edit(&pd) {
-        let reg = registry();
+        let reg = modules::registry();
         let mut project = clone_project(&loaded.project, &reg);
         let samples: Vec<Duration> = (0..5)
             .map(|round| {
@@ -583,7 +576,7 @@ struct Scene {
 
 impl Scene {
     fn new(project: Project, data: DataId) -> Self {
-        let reg = registry();
+        let reg = modules::registry();
         let view = Arc::new(project.create_view(&reg).expect("the project replays"));
         let cache = Arc::new(ModelCache::new());
         let mut viewport = viewport::Viewport::new(view);
@@ -718,7 +711,7 @@ impl Scene {
 }
 
 fn picking(table: &mut Table, name: &str, loaded: &Loaded, data: DataId) {
-    let reg = registry();
+    let reg = modules::registry();
     let scene = Scene::new(clone_project(&loaded.project, &reg), data);
     let (_, first) = time(|| scene.fit());
     eprintln!(
@@ -1078,7 +1071,7 @@ fn generate(kind: SketchKind, curves: u32) -> Generated {
 }
 
 fn sketch_project(name: &str, sketch: &Sketch) -> (Project, DataId) {
-    let reg = registry();
+    let reg = modules::registry();
     let mut project = Project::new();
     let view = project.create_view(&reg).expect("an empty project replays");
     let mut cb = ChangeBuilder::from(&view);
@@ -1252,7 +1245,7 @@ fn assembly_of(view: &ProjectView) -> Option<DataId> {
 
 /// The Drybox project with an assembly of four dry boxes, the second and third turning on Revolute joints.
 fn four_dry_boxes(drybox: Loaded) -> Loaded {
-    let reg = registry();
+    let reg = modules::registry();
     let Loaded { mut project, view } = drybox;
     let part = first_part(&view).expect("the Drybox holds a part");
     let mut cb = ChangeBuilder::from(view.as_ref());
@@ -1345,7 +1338,7 @@ fn twenty_instances(drybox: Loaded) -> Loaded {
 /// Twenty parts, each a plate of its own size with its own count of holes, in an
 /// assembly placing each once, jointed like [`twenty_instances`].
 fn twenty_parts() -> Loaded {
-    let reg = registry();
+    let reg = modules::registry();
     let mut project = Project::new();
     let view = project.create_view(&reg).expect("an empty project replays");
     let mut cb = ChangeBuilder::from(&view);
@@ -1403,7 +1396,7 @@ fn twenty_parts() -> Loaded {
 /// `loaded` with an assembly placing `sources` in a row `spacing` apart: the first
 /// grounded, the second on a Revolute and the third on a Slider joint to it, the rest free.
 fn with_assembly(loaded: Loaded, name: &str, sources: &[DataId], spacing: f64) -> Loaded {
-    let reg = registry();
+    let reg = modules::registry();
     let Loaded { mut project, view } = loaded;
     let mut cb = ChangeBuilder::from(view.as_ref());
     let path = format!("/{name}");
@@ -1555,7 +1548,7 @@ fn assembly_drag(table: &mut Table, name: &str, loaded: &Loaded, motion: Motion)
         eprintln!("{name}: no part takes a {}", motion.name());
         return;
     };
-    let reg = registry();
+    let reg = modules::registry();
     let mut scene = Scene::new(clone_project(&loaded.project, &reg), data);
     scene.fit();
     if let Motion::Move = motion {

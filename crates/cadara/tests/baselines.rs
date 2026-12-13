@@ -218,9 +218,7 @@ fn assembly_record(
 fn open(file: &str) -> Arc<project::ProjectView> {
     let bytes = std::fs::read(path(file)).expect("the baseline is readable");
     let archive = unarchive_project(&bytes).expect("the baseline unarchives");
-    let mut reg = project::ModuleRegistry::new();
-    reg.register::<ModelingModule>();
-    reg.register_references::<AssemblyModule>();
+    let reg = modules::registry();
     let project = deserialize_project(&archive.project_file, &reg).expect("the baseline loads");
     Arc::new(project.create_view(&reg).expect("the baseline replays"))
 }
@@ -444,9 +442,7 @@ fn sketch_fillet_project_builds_as_recorded() {
 
 #[test]
 fn baselines_read_alike_through_the_migration_pass() {
-    let mut reg = project::ModuleRegistry::new();
-    reg.register::<ModelingModule>();
-    reg.register_references::<AssemblyModule>();
+    let reg = modules::registry();
     let mut read = 0;
     for entry in std::fs::read_dir(path("")).expect("the baselines are listed") {
         let file = entry.expect("the baselines are listed").path();

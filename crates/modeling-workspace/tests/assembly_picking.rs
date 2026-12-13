@@ -32,9 +32,7 @@ struct Fixture {
 
 impl Fixture {
     fn new() -> Self {
-        let mut reg = ModuleRegistry::new();
-        reg.register::<ModelingModule>();
-        reg.register_references::<AssemblyModule>();
+        let reg = modules::registry();
         Self {
             reg,
             project: Project::new(),

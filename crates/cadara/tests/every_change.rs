@@ -61,13 +61,6 @@ fn parsed(log: &[String]) -> Vec<Value> {
         .collect()
 }
 
-fn registry() -> project::ModuleRegistry {
-    let mut reg = project::ModuleRegistry::new();
-    reg.register::<ModelingModule>();
-    reg.register_references::<AssemblyModule>();
-    reg
-}
-
 fn modeling() -> String {
     <ModelingModule as module::Module>::uuid().to_string()
 }
@@ -949,7 +942,7 @@ fn the_log_holds_every_variant_and_replays_as_recorded() {
         missing.join("\n")
     );
 
-    let reg = registry();
+    let reg = modules::registry();
     let project = project::Project::from_bytes(&saved(&log), &reg).expect("the log loads");
     let view = project.create_view(&reg).expect("the log replays");
     let now = state(&view);
