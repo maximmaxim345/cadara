@@ -1,0 +1,42 @@
+name: Release Drafter
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: true
+
+jobs:
+  draft:
+    name: Update the release draft
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: read
+    env:
+      FIRST_VERSION: 0.2.0
+      # The merge of 0.1 into `main`, so the first notes list what changed after it.
+      FIRST_FROM: 99fe314af0302bda630bb04abaaeedbd07d178f1
+    steps:
+      - name: Start from 0.1 before the first release
+        id: first
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          published=$(gh release list --repo "$GITHUB_REPOSITORY" --exclude-drafts --limit 1 --json tagName --jq length)
+          if [ "$published" = 0 ]; then
+            echo "version=$FIRST_VERSION" >> "$GITHUB_OUTPUT"
+            echo "from=$FIRST_FROM" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Update the draft
+        uses: release-drafter/release-drafter@v7
+        with:
+          version: ${{ steps.first.outputs.version }}
+          from: ${{ steps.first.outputs.from }}

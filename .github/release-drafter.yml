@@ -1,0 +1,40 @@
+name-template: 'v$RESOLVED_VERSION'
+tag-template: 'v$RESOLVED_VERSION'
+change-template: '- $TITLE (#$NUMBER)'
+change-title-escapes: '\<*_&@'
+categories:
+  - title: 'Breaking changes'
+    semver-increment: minor
+    exclusive: true
+    when:
+      conventional:
+        breaking: true
+  - title: 'Features'
+    semver-increment: minor
+    when:
+      conventional:
+        types: [feat]
+  - title: 'Fixes'
+    when:
+      conventional:
+        types: [fix]
+  - title: 'Performance'
+    when:
+      conventional:
+        types: [perf]
+  - title: 'Documentation'
+    when:
+      conventional:
+        types: [docs]
+  - title: 'Internal'
+    collapse-after: 0
+    when:
+      conventional:
+        types: [refactor, test, build, ci, chore, style, revert]
+  - title: 'Other changes'
+replacers:
+  - target: change-title
+    search: '/^\w+(?:\([^)]*\))?!?: (.*)$/'
+    replace: '\u$1'
+template: |
+  $CHANGES
