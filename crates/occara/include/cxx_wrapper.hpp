@@ -366,6 +366,10 @@ inline std::unique_ptr<Shape> Shape_intersect(const Shape& s, const Shape& other
     return std::make_unique<Shape>(s.intersect(other));
 }
 
+inline std::unique_ptr<Shape> Shape_common(const Shape& s, const Shape& other) {
+    return std::make_unique<Shape>(s.common(other));
+}
+
 inline std::unique_ptr<Shape> Shape_cylinder(const geom::PlaneAxis& axis, double radius, double height) {
     return std::make_unique<Shape>(Shape::cylinder(axis, radius, height));
 }

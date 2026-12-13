@@ -157,6 +157,18 @@ impl Shape {
         ))
     }
 
+    /// What the solids of both shapes share, counting space that solids within one shape share once,
+    /// which [`Shape::intersect`] counts for each solid.
+    /// Like every boolean it may write into both shapes, so copy shapes other threads read.
+    ///
+    /// # Errors
+    /// Returns [`OperationError`] when the kernel can't intersect them.
+    pub fn common(&self, other: &Self) -> Result<Self, OperationError> {
+        Ok(Self(
+            ffi::Shape_common(&self.0, &other.0).map_err(KernelError::from)?,
+        ))
+    }
+
     #[must_use]
     pub fn shell(&self) -> ShellBuilder {
         ShellBuilder(ffi::ShellBuilder_create(&self.0))

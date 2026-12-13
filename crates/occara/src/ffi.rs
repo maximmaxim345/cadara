@@ -516,6 +516,8 @@ pub mod ffi {
         #[namespace = "occara::shape"]
         fn Shape_intersect(shape: &Shape, other: &Shape) -> Result<UniquePtr<Shape>>;
         #[namespace = "occara::shape"]
+        fn Shape_common(shape: &Shape, other: &Shape) -> Result<UniquePtr<Shape>>;
+        #[namespace = "occara::shape"]
         fn Shape_cylinder(axis: &PlaneAxis, radius: f64, height: f64) -> Result<UniquePtr<Shape>>;
         #[namespace = "occara::shape"]
         fn Shape_cone(

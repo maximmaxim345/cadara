@@ -119,6 +119,8 @@ struct Shape {
   Shape fuse(const Shape &other) const;
   Shape subtract(const Shape &other) const;
   Shape intersect(const Shape &other) const;
+  // What both shapes share. Like every boolean it may write into both shapes.
+  Shape common(const Shape &other) const;
   static Shape cylinder(const occara::geom::PlaneAxis &axis,
                         double radius, double height);
   static Shape cone(const occara::geom::PlaneAxis &axis, double radius1,

@@ -292,6 +292,23 @@ Shape Shape::intersect(const Shape &other) const {
   return ShapeOperation::intersect(*this, other).shape();
 }
 
+Shape Shape::common(const Shape &other) const {
+  NCollection_List<TopoDS_Shape> arguments;
+  for (TopExp_Explorer explorer(shape, TopAbs_SOLID); explorer.More();
+       explorer.Next()) {
+    arguments.Append(explorer.Current());
+  }
+  NCollection_List<TopoDS_Shape> tools;
+  for (TopExp_Explorer explorer(other.shape, TopAbs_SOLID); explorer.More();
+       explorer.Next()) {
+    tools.Append(explorer.Current());
+  }
+  BRepAlgoAPI_Common common;
+  common.SetArguments(arguments);
+  common.SetTools(tools);
+  return built_shape(common);
+}
+
 Shape Shape::cylinder(const occara::geom::PlaneAxis &axis, double radius,
                       double height) {
   BRepPrimAPI_MakeCylinder cylinder(axis.axis, radius, height);
