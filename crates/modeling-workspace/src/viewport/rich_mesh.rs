@@ -5,6 +5,7 @@ use modeling_module::operation::sketch::ResolvedFrame;
 use modeling_module::persistent_data::{BuiltModel, Derive, HandleAnchor, StepError, StepWarning};
 use modeling_module::topo::name::{Fingerprint, NameTag, TopoName};
 use modeling_module::topo::registry::NameRegistry;
+use modeling_module::VIEW_DEFLECTION;
 use nalgebra::Isometry3;
 use occara::shape::{FaceSpan, MappedMesh, Shape};
 use serde::{Deserialize, Serialize};
@@ -80,7 +81,7 @@ impl GhostMesh {
         let mut indices: Vec<u32> = Vec::new();
         let mut edges = Vec::new();
         for shape in shapes {
-            let Ok(mapped) = shape.mesh_mapped(DEFLECTION) else {
+            let Ok(mapped) = shape.mesh_mapped(VIEW_DEFLECTION) else {
                 continue;
             };
             let offset = vertices.len() as u32;
@@ -238,9 +239,6 @@ fn semantic_name(names: &NameRegistry, sub: &Shape) -> Option<TopoName> {
     names.name_of(sub).cloned()
 }
 
-/// How far the view's triangles may stray from the model, in millimeters.
-const DEFLECTION: f64 = 0.01;
-
 /// Triangulates `built` and its preview as [`rich_mesh`] does, which keeps the triangles in
 /// the model, so meshing it later only reads them. A model placing others shares the
 /// triangles their own builds made.
@@ -248,10 +246,10 @@ pub fn triangulate(built: &BuiltModel) {
     if !built.occurrences.is_empty() {
         return;
     }
-    let _ = built.shape.mesh_mapped(DEFLECTION);
+    let _ = built.shape.mesh_mapped(VIEW_DEFLECTION);
     if let Some(preview) = &built.preview {
         for shape in preview.added.iter().chain(&preview.removed) {
-            let _ = shape.mesh_mapped(DEFLECTION);
+            let _ = shape.mesh_mapped(VIEW_DEFLECTION);
         }
     }
 }
@@ -534,7 +532,7 @@ impl SourceMesh {
     #[must_use]
     pub fn of(built: &BuiltModel) -> Self {
         // A shape the kernel can't mesh draws nothing, its failure logged.
-        let mapped = built.shape.mesh_mapped(DEFLECTION).ok();
+        let mapped = built.shape.mesh_mapped(VIEW_DEFLECTION).ok();
         let mapped = mapped.as_ref();
         let nodes = mapped.map_or(&[][..], MappedMesh::vertices).to_vec();
         let indices: Vec<u32> = mapped

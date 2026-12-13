@@ -8,7 +8,7 @@ use crate::step_error::{
 use crate::topo::name::{NameTag, SubshapeKind, TopoName, TopoRef};
 use crate::topo::registry::NameRegistry;
 use nalgebra::Vector3;
-use occara::shape::{ChamferBuilder, Edge, Face, FilletBuilder, Shape, ShapeHistory};
+use occara::shape::{ChamferBuilder, Compound, Edge, Face, FilletBuilder, Shape, ShapeHistory};
 use uuid::Uuid;
 use web_time::Duration;
 
@@ -135,8 +135,27 @@ impl EdgeFeature {
 
     fn builds(self, body: &Shape, edges: &[&Edge]) -> bool {
         self.builder(body, edges)
-            .is_some_and(|mut builder| builder.build().is_some())
+            .is_some_and(|mut builder| builder.build(body).is_some())
     }
+}
+
+/// Whether every face of `result` that is not a face of `body` meshes as the view meshes it.
+/// Faces the kernel's checks pass skip the mesh, and a copy takes the triangles, since triangles kept in a shape widen its bounding box.
+fn made_faces_mesh(body: &Shape, result: &Shape) -> bool {
+    let kept: Vec<Shape> = body.faces().map(|f| Shape::from_face(&f)).collect();
+    let mut made = Compound::builder();
+    for face in result.faces().map(|f| Shape::from_face(&f)) {
+        if !kept.iter().any(|k| k.is_same(&face)) {
+            made.add(&face);
+        }
+    }
+    let made = made.build();
+    made.is_valid()
+        || made
+            .deep_copy()
+            .ok()
+            .and_then(|copy| copy.mesh_mapped(crate::VIEW_DEFLECTION).ok())
+            .is_some_and(|mesh| mesh.face_spans().iter().all(|span| span.count > 0))
 }
 
 enum EdgeBuilder {
@@ -145,15 +164,18 @@ enum EdgeBuilder {
 }
 
 impl EdgeBuilder {
-    /// The built shape, `None` also when its shells don't close, since every later boolean takes such a solid as empty.
-    fn build(&mut self) -> Option<Shape> {
+    /// The shape built on `body`, `None` also when its shells don't close, since every later boolean takes such a solid as empty,
+    /// and when a face it made doesn't mesh, since the view and exports would leave that face out.
+    fn build(&mut self, body: &Shape) -> Option<Shape> {
         let shape = match self {
             Self::Fillet(builder) => builder.build().ok(),
             Self::Chamfer(builder) => builder.build().ok(),
         }?;
         // The kernel's checks can crash on a solid without volume, so they run only on one with volume.
         let sized = shape.solids().iter().all(|s| s.volume() > 0.0);
-        (sized && shape.shells_are_closed()).then_some(shape)
+        // The check of the whole result is cheap and nearly always passes. The faces the step made decide otherwise.
+        let draws = || shape.is_valid() || made_faces_mesh(body, &shape);
+        (sized && shape.shells_are_closed() && draws()).then_some(shape)
     }
 
     fn contours(&self) -> Vec<Vec<Shape>> {
@@ -273,7 +295,7 @@ impl WalkState<'_> {
             self.fail(step, feature.kernel_error(picks));
             return;
         };
-        let mut built = builder.build();
+        let mut built = builder.build(&self.body);
         if built.is_none() {
             if chosen.iter().all(|e| self.body.is_smooth_edge(e)) {
                 self.fail(step, feature.smooth_edge_error());
@@ -290,7 +312,7 @@ impl WalkState<'_> {
                 let starts: Vec<&Edge> = starts.iter().collect();
                 if let Some(retry) = feature.builder(&self.body, &starts) {
                     builder = retry;
-                    built = builder.build();
+                    built = builder.build(&self.body);
                 }
             }
             if built.is_none() {

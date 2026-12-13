@@ -370,7 +370,9 @@ promise covers more than the bytes:
 - How a change applies: replay runs today's `DataSection::apply` on every
   stored change, the sketch's `Sketch::apply_change` and its cascades
   included. Changing what a stored change does changes saved projects.
-- How the walk builds a step from its stored inputs.
+- How the walk builds a step from its stored inputs, also the view's mesh
+  deflection (`VIEW_DEFLECTION`), at which a Fillet or Chamfer leaving a
+  face without triangles fails.
 - Solver results: the walk solves a sketch with projections or dimension
   expressions from its stored positions (`Step::solves_in_walk`), and
   `apply` solves a sketch and stores the result when a dimension
