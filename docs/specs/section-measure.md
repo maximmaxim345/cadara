@@ -11,6 +11,12 @@ in `saved-format.md` section 6, how edges behind a cap pick in
   points.
 - A click on an edge's middle measures the edge (length, radius of an
   arc), one on a flat face the face.
+- Two flat faces that share an edge show the angle between them, at most
+  180°: 90° at the edge of a box and at the inside corner of a square
+  pocket. Other pairs of flat faces show the angle between their planes,
+  from 0° to 90°.
+- Two straight edges that share an end show the angle between them at
+  that end, other pairs the angle between their lines, from 0° to 90°.
 - Parts selected in an Assembly count as picks, and two of them measure
   their minimum distance.
 - A pick after two starts a new measurement, like Fusion.

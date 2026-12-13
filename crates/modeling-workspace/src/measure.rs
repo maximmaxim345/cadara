@@ -148,14 +148,24 @@ pub fn measure(targets: &[Target]) -> Measurement {
     }
 }
 
-/// Degrees between the outward normals of two planar faces or between two straight edges.
+/// Degrees between two planar faces, at most 180 where they share an edge and 90 otherwise,
+/// or between two straight edges.
 fn angle(a: &Target, b: &Target) -> Option<f64> {
     let degrees = |u: Vector3<f64>, v: Vector3<f64>| u.angle(&v).to_degrees();
     match (a, b) {
-        (Target::Face(a), Target::Face(b)) => Some(degrees(
-            FaceNormal::Outward.of(a)?,
-            FaceNormal::Outward.of(b)?,
-        )),
+        (Target::Face(a), Target::Face(b)) => {
+            let normals = degrees(FaceNormal::Outward.of(a)?, FaceNormal::Outward.of(b)?);
+            let b_edges: Vec<Shape> = b.edges().map(|e| Shape::from_edge(&e)).collect();
+            let shared = a.edges().any(|e| {
+                let edge = Shape::from_edge(&e);
+                b_edges.iter().any(|other| other.is_same(&edge))
+            });
+            Some(if shared {
+                180.0 - normals
+            } else {
+                normals.min(180.0 - normals)
+            })
+        }
         (Target::Edge(a), Target::Edge(b)) => {
             let (a_start, a_end) = line_ends(a)?;
             let (b_start, b_end) = line_ends(b)?;
