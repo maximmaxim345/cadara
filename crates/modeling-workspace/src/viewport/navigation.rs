@@ -47,6 +47,10 @@ pub(super) fn fit_new_body(state: &mut ModelingViewportState, mesh: &RichMesh, i
     if state.free_frame.is_none() {
         return;
     }
+    // A mesh of a model standing in while the shown one builds says nothing about the scene.
+    if !mesh.model.as_ref().is_some_and(|model| model.1) {
+        return;
+    }
     let has_body = !mesh.mesh.indices.is_empty();
     if has_body && !state.had_body && !in_sketch && !state.body_from_history {
         state.fit_all();

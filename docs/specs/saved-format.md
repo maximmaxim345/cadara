@@ -229,7 +229,8 @@ step would revert it.
   when false). Opening
   a document restores it instead of the iso fit, zoomed out in a view of a
   narrower shape than `window` until it shows as much across, never in
-  (`ModelingViewportState::restore_view`).
+  (`ModelingViewportState::restore_view`). A model landing after the tab
+  first drew keeps the restored view.
   In a narrower or shorter view a scene larger than the view stays as it
   shows, any other reaching under a panel, the suggestion bar or out of
   the view is panned into the area the panels and the suggestion bar leave
