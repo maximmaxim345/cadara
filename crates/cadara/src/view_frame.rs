@@ -568,6 +568,11 @@ impl<K: PartialEq> DialogFrame<K> {
         }
     }
 
+    /// Notes that a dialog shows which frames only later, so nothing pans as if it closed.
+    pub const fn shows_unframed(&mut self) {
+        self.closed = false;
+    }
+
     /// Asks the viewport to frame the scene beside a newly shown dialog once it has its height,
     /// or out from under the panels and the suggestion bar, while `bar` shows, once it closed.
     pub fn request(

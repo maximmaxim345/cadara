@@ -1,9 +1,13 @@
 //! The analysis tools and view controls every workspace showing a built model offers:
-//! Section, Measure, and the `View` menu under the view cube.
+//! Section, Measure, Interference, and the `View` menu under the view cube.
 
+mod interference;
 mod measure;
 mod section;
 
+#[cfg(debug_driver)]
+pub use interference::checking as interference_checking;
+pub use interference::InterferenceMessage;
 #[cfg(debug_driver)]
 pub use measure::computing as measure_computing;
 pub use measure::MeasuredPart;
@@ -29,6 +33,9 @@ pub struct Analysis {
     /// Shown sections past the ones that cut the view.
     sections_uncut: Vec<uuid::Uuid>,
     measure: Option<measure::MeasureTool>,
+    interference: Option<interference::InterferenceTool>,
+    /// What earlier Interference checks found, reused while the parts stay the same.
+    interference_kept: assembly_module::interference::Kept,
     /// The `View` menu is open.
     view_menu: bool,
 }
@@ -38,6 +45,9 @@ pub enum AnalysisMessage {
     Section(SectionMessage),
     /// Opens or closes the Measure panel.
     ToggleMeasure,
+    /// Opens or closes the Interference panel.
+    ToggleInterference,
+    Interference(InterferenceMessage),
     FitView,
     /// Looks straight onto the active sketch's plane.
     LookAt,
@@ -98,6 +108,10 @@ impl Analysis {
                 self.update_section(viewport, sections, units, message);
             }
             AnalysisMessage::ToggleMeasure => self.toggle_measure(viewport),
+            AnalysisMessage::ToggleInterference => self.toggle_interference(viewport),
+            AnalysisMessage::Interference(message) => {
+                self.update_interference(viewport, message);
+            }
             AnalysisMessage::FitView => state(ModelingViewportState::fit_all),
             AnalysisMessage::LookAt => state(ModelingViewportState::look_at_sketch),
             AnalysisMessage::BoxSelect => state(|s| s.box_next = true),
@@ -120,6 +134,7 @@ impl Analysis {
             }
             AnalysisMessage::Section(SectionMessage::OnPlane(_)) => !self.section_shown(),
             AnalysisMessage::ToggleMeasure => !self.measuring(),
+            AnalysisMessage::ToggleInterference => !self.interfering(),
             _ => false,
         }
     }
@@ -154,6 +169,27 @@ impl Analysis {
             .search_names(&["distance", "ruler"])
             .fit(icara::Fit::Partial),
         ]
+    }
+
+    /// The Interference tool of an Assembly holding `instances` instances, greyed with `blocker` as its tip while it is set.
+    pub fn interference_tool(
+        &self,
+        instances: usize,
+        blocker: Option<&'static str>,
+    ) -> icara::Tool<AnalysisMessage> {
+        let web =
+            cfg!(target_arch = "wasm32").then_some("Interference runs only in the desktop app");
+        let blocker = web.or(blocker);
+        let free = blocker.is_none() && instances > 1;
+        icara::Tool::new(
+            icara::Icon::Interference,
+            "Interference",
+            self.interfering(),
+            free.then_some(AnalysisMessage::ToggleInterference),
+        )
+        .tip(blocker.or_else(|| (instances < 2).then_some("Insert two parts to check them")))
+        .search_names(&["collision", "clash", "overlap"])
+        .fit(icara::Fit::Partial)
     }
 
     /// The `View` button centered under the view cube.

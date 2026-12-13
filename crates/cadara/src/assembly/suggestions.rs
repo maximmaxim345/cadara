@@ -55,6 +55,7 @@ impl AssemblyWorkspace {
             && self.picker.is_none()
             && !self.analysis.measuring()
             && !self.analysis.section_shown()
+            && !self.analysis.interfering()
     }
 
     fn empty_suggestions(cx: &ViewCx<'_>) -> Vec<Suggestion<Message>> {

@@ -607,7 +607,10 @@ impl AssemblyWorkspace {
                             .collect()
                     })
             }
-            (None, None) => Vec::new(),
+            (None, None) => self
+                .analysis
+                .interference_outlined()
+                .map_or_default(Vec::from),
         };
         cx.viewport
             .state

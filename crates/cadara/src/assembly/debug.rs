@@ -88,6 +88,7 @@ impl AssemblyWorkspace {
             _ => None,
         };
         Some(match head {
+            "interference" => Message::Analysis(self.analysis.interference_debug(arg)?),
             "add" if arg == "insert" => Message::Picker(PickerMessage::Open(None)),
             "add" if arg == "joint" => Message::AddJoint,
             "newpart" => Message::NewPart,
@@ -221,6 +222,10 @@ impl AssemblyWorkspace {
         let mut lines = Vec::new();
         let built = self.built(cx);
         lines.extend(self.analysis.measure_dump());
+        lines.extend(
+            self.analysis
+                .interference_dump(|id| Self::instance_name(cx, id)),
+        );
         let state = cx.viewport.state.plugin_state::<ModelingViewportState>();
         let model = state.as_ref().and_then(|s| s.model.clone());
         let world = |snap: &Snap| {
