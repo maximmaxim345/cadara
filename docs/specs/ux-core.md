@@ -131,12 +131,12 @@ Shift.
 - Double click or double tap within 300 ms and 10 px: on empty space it
   fits the scene, on a sketch region or curve it opens that sketch, on a
   face it opens the step that made the face, like a double click on its
-  Design tree row (`ModelingViewportState::open_step`). The second click
+  Design tree row (`ViewRequest::OpenStep`). The second click
   leaves the selection as the first made it. In sketch mode and while a
   field picks it is two clicks, except that with Select a double click on a
   polygon, a fillet or chamfer, or a pattern's or offset's copies or the
   sources only it copies opens its dialog
-  (`ModelingViewportState::open_shape`).
+  (`ViewRequest::OpenShape`).
 
 ### 1.2 Mouse
 
@@ -583,7 +583,7 @@ constraints) have their own checks.
 - In an empty part the origin planes show and pick without a tool
   (`origin_planes`): a picked one is the selection, offers Sketch on it and
   Datum, seeds the Plane of Sketch, Datum and Image, and drops on Esc or a
-  click on nothing (`plane_missed`).
+  click on nothing (`ViewRequest::PlaneMissed`).
 - Lists are static, never learned from use.
 
 ### 3.3 Relation to the toolbar and tool fits
