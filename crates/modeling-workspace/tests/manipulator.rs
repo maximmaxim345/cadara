@@ -306,7 +306,16 @@ fn a_press_on_a_handle_neither_pans_nor_picks() {
     }
     assert_eq!(state.camera.pos, camera.pos);
     assert!(state.selected.is_empty());
-    let moved = state.manipulator_moved.expect("the drag moved the insert");
+    let moved = state
+        .outbox
+        .iter()
+        .find_map(|request| match request {
+            modeling_workspace::viewport::outbox::ViewRequest::ManipulatorMoved(moved) => {
+                Some(*moved)
+            }
+            _ => None,
+        })
+        .expect("the drag moved the insert");
     assert!(moved.placement.translation[1] > 0.0);
     assert!(state.manipulator_drag.is_none());
 }

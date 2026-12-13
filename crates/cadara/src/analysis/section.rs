@@ -9,6 +9,7 @@ use modeling_module::number::Unit;
 use modeling_module::operation::sketch::Plane;
 use modeling_module::persistent_data::BuiltModel;
 use modeling_module::section_view::{next_section_name, SectionChange, SectionPlane, SectionView};
+use modeling_workspace::viewport::outbox::ViewRequest;
 use modeling_workspace::viewport::plane_pick::PlaneCandidate;
 use modeling_workspace::viewport::section::MAX_CLIP_PLANES;
 use modeling_workspace::viewport::state::{ModelingViewportState, PickMode};
@@ -350,7 +351,14 @@ impl Analysis {
             if let Some(picked) = cx
                 .viewport
                 .state
-                .with_plugin_state_mut(|s: &mut ModelingViewportState| s.plane_picked.take())
+                .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                    s.outbox
+                        .take(|request| match request {
+                            ViewRequest::PlanePicked(plane) => Some(plane.clone()),
+                            _ => None,
+                        })
+                        .pop()
+                })
                 .flatten()
             {
                 let plane = match picked {
@@ -611,7 +619,8 @@ fn set_plane_picking(viewport: &viewport::Viewport, picking: bool) {
                 PickMode::Normal
             };
             s.plane_hover = None;
-            s.plane_picked = None;
+            s.outbox
+                .withdraw(|r| matches!(r, ViewRequest::PlanePicked(_)));
             s.hovered = None;
             s.selected.clear();
         });

@@ -7,6 +7,7 @@ use modeling_module::topo::name::CurveFragmentKey;
 use uuid::Uuid;
 
 use super::camera::Projection;
+use super::outbox::ViewRequest;
 use super::{
     axis_pick, constrain,
     curve_drag::CurveDrag,
@@ -173,9 +174,9 @@ pub(super) fn drag_to(
                     if let (Some((sid, cursor)), Some((_, sketch, _))) = (press, active_sketch) {
                         state.tool_state.model = model_snaps(state, mesh, bounds, cursor);
                         let output = tool_click(active_tool, &mut state.tool_state, cursor, sketch);
-                        state
-                            .pending_changes
-                            .extend(output.changes.into_iter().map(|c| (sid, c)));
+                        for change in output.changes {
+                            state.outbox.push(ViewRequest::SketchChange(sid, change));
+                        }
                     }
                 }
             }
@@ -672,11 +673,14 @@ pub(super) fn handle_left_release(
                     state.tool_state.model = model_snaps(state, mesh, bounds, cursor);
                     let output =
                         tool_click(session.active_tool, &mut state.tool_state, cursor, sketch);
-                    state.tool_done |= output.finished
-                        || (output.committed && session.active_tool == SketchTool::Line);
-                    state
-                        .pending_changes
-                        .extend(output.changes.into_iter().map(|c| (sid, c)));
+                    if output.finished
+                        || (output.committed && session.active_tool == SketchTool::Line)
+                    {
+                        state.outbox.replace(ViewRequest::ToolDone);
+                    }
+                    for change in output.changes {
+                        state.outbox.push(ViewRequest::SketchChange(sid, change));
+                    }
                 }
             }
             if session.active_tool == SketchTool::Line {
@@ -691,18 +695,22 @@ pub(super) fn handle_left_release(
                 (None, Some(drag)) => drag.release_changes(sketch, preview, radii),
                 (None, None) => vec![],
             };
-            state
-                .pending_changes
-                .extend(changes.into_iter().map(|c| (*step_id, c)));
+            for change in changes {
+                state
+                    .outbox
+                    .push(ViewRequest::SketchChange(*step_id, change));
+            }
             state.drag_preview.clear();
             state.drag_radii.clear();
         }
     } else if session.active_sketch.is_some() && session.active_tool == SketchTool::Project {
         if let Some(hit) = project_hit(state, mesh, state.cursor_position, bounds) {
-            state.pending_projections.push(selected_pick(hit));
+            state
+                .outbox
+                .push(ViewRequest::Projection(selected_pick(hit)));
         }
     } else if session.active_sketch.is_some() {
-        state.sketch_clicks = state.sketch_clicks.wrapping_add(1);
+        state.outbox.replace(ViewRequest::SketchClick);
         if let Some((step_id, hit)) =
             sketch_snap_at(state, active_sketch, state.cursor_position, bounds, true)
         {
@@ -715,14 +723,24 @@ pub(super) fn handle_left_release(
                     match click {
                         // The earlier picks stay until the constraint is written, so a refused one keeps them.
                         constrain::Click::Complete(constraints) => {
-                            state.pending_constraints = constraints;
+                            state.outbox.replace(ViewRequest::Constraints(constraints));
                             state.constraint_picks = before;
                         }
                         constrain::Click::Place(constraints) => {
-                            state.dimension_placed = Some((constraints, hit.pos()));
-                            state.tool_done = std::mem::take(&mut state.dimension_from_selection);
+                            state
+                                .outbox
+                                .replace(ViewRequest::DimensionPlaced(constraints, hit.pos()));
+                            if std::mem::take(&mut state.dimension_from_selection) {
+                                state.outbox.replace(ViewRequest::ToolDone);
+                            } else {
+                                state
+                                    .outbox
+                                    .withdraw(|r| matches!(r, ViewRequest::ToolDone));
+                            }
                         }
-                        constrain::Click::Rejected => state.pick_rejected = true,
+                        constrain::Click::Rejected => {
+                            state.outbox.replace(ViewRequest::PickRejected);
+                        }
                         constrain::Click::Ignored | constrain::Click::Changed => {}
                     }
                     state.model_picks = state.model_refs();
@@ -734,8 +752,8 @@ pub(super) fn handle_left_release(
                                 .and_then(|(_, cursor)| {
                                     region_at(state, step_id, sketch, cursor.pos)
                                 });
-                        if region.is_some() {
-                            state.sketch_region_clicked = region;
+                        if let Some(region) = region {
+                            state.outbox.replace(ViewRequest::RegionClicked(region));
                         }
                     }
                     toggle_sketch_pick(state, pick);
@@ -745,19 +763,38 @@ pub(super) fn handle_left_release(
                     state.tool_state.model = model_snaps(state, mesh, bounds, cursor);
                     let output =
                         tool_click(session.active_tool, &mut state.tool_state, cursor, sketch);
-                    state.tool_done |= output.finished;
-                    state
-                        .pending_changes
-                        .extend(output.changes.into_iter().map(|c| (step_id, c)));
+                    if output.finished {
+                        state.outbox.replace(ViewRequest::ToolDone);
+                    }
+                    for change in output.changes {
+                        state
+                            .outbox
+                            .push(ViewRequest::SketchChange(step_id, change));
+                    }
                 }
             }
         }
     } else if state.pick_mode == PickMode::Plane {
-        state.plane_picked = plane_pick::plane_at(state, mesh, state.cursor_position, bounds);
-        state.plane_missed = state.plane_picked.is_none();
+        if let Some(plane) = plane_pick::plane_at(state, mesh, state.cursor_position, bounds) {
+            state.outbox.replace(ViewRequest::PlanePicked(plane));
+            state
+                .outbox
+                .withdraw(|r| matches!(r, ViewRequest::PlaneMissed));
+        } else {
+            state
+                .outbox
+                .withdraw(|r| matches!(r, ViewRequest::PlanePicked(_)));
+            state.outbox.replace(ViewRequest::PlaneMissed);
+        }
     } else if state.pick_mode == PickMode::Axis {
-        state.axis_picked =
-            axis_pick::axis_at(state, sketches, mesh, state.cursor_position, bounds);
+        if let Some(axis) = axis_pick::axis_at(state, sketches, mesh, state.cursor_position, bounds)
+        {
+            state.outbox.replace(ViewRequest::AxisPicked(axis));
+        } else {
+            state
+                .outbox
+                .withdraw(|r| matches!(r, ViewRequest::AxisPicked(_)));
+        }
     } else if state.pick_mode == PickMode::Calibrate {
         super::calibration::click(state, bounds);
     } else {

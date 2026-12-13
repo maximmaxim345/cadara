@@ -2,13 +2,12 @@ use super::camera::{Camera, FIT_FILL};
 use super::curve_drag::CurveDrag;
 use super::inference::{ModelSnaps, ENTITY_SNAP_PX, POINT_SNAP_PX};
 use super::navigation::{view_cube::CubeRegion, ViewAnimation};
+use super::outbox::ViewRequest;
 use super::plane_pick::PlaneCandidate;
 use super::point_drag::PointDrag;
 use super::sketch_mode::{closest_on_entity, Cursor, SketchPick, ToolState};
 use assembly_module::joint::Snap;
-use modeling_module::operation::sketch::{
-    OwnedShape, Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity,
-};
+use modeling_module::operation::sketch::{Point2D, Sketch, SketchConstraint, SketchEntity};
 use modeling_module::persistent_data::{BuiltModel, StepError, StepWarning};
 use modeling_module::persistent_user_data::SavedView;
 use modeling_module::profile::RegionRef;
@@ -163,8 +162,8 @@ pub struct ModelingViewportState {
     pub cursor_position: iced::Point,
     /// The pointer last moved over the view where no panel, menu or dialog covers it.
     pub pointer_free: bool,
-    /// A two-finger tap asked to undo, until the shell undoes.
-    pub undo_requested: bool,
+    /// What the view asks of the application, until the application takes it.
+    pub outbox: super::outbox::Outbox,
     pub camera: Camera,
     /// The camera the hover was last computed with, `None` once the hover was cleared.
     pub hover_camera: Option<Camera>,
@@ -193,10 +192,6 @@ pub struct ModelingViewportState {
     pub press_position: Option<iced::Point>,
     /// Keyboard modifiers, tracked for modifier-drag camera gestures.
     pub modifiers: iced::keyboard::Modifiers,
-    /// Sketch transactions produced by viewport gestures, drained by the app.
-    /// Each change is stamped with the sketch step it was produced for, so a
-    /// sketch switch between gesture and drain cannot misapply changes.
-    pub pending_changes: Vec<(Uuid, SketchChange)>,
     /// Preview point positions while dragging, consumed by the overlay.
     pub drag_preview: Vec<(Uuid, Point2D)>,
     /// Preview circle radii while dragging, keyed by entity.
@@ -223,16 +218,8 @@ pub struct ModelingViewportState {
     pub single_pick: bool,
     /// Picks of the armed constraint, in pick order.
     pub constraint_picks: Vec<SketchPick>,
-    /// Constraints completed by picking, drained by the application, which clears `constraint_picks` and disarms once it writes them.
-    pub pending_constraints: Vec<SketchConstraint>,
-    /// Model edges and faces clicked with the Project tool, drained by the application.
-    pub pending_projections: Vec<SelectedPick>,
-    /// A pick was rejected by the armed constraint, drained by the application.
-    pub pick_rejected: bool,
     /// A dimension whose value is being typed, with where its value sits.
     pub dimension_preview: Option<(SketchConstraint, Option<Point2D>)>,
-    /// A Dimension placed by clicking empty canvas, drained by the application.
-    pub dimension_placed: Option<(Vec<SketchConstraint>, Point2D)>,
     /// The armed Dimension started from a complete selection and ends once placed, set by the application.
     pub dimension_from_selection: bool,
     /// Cursor on the sketch plane, snapped like a drawing click.
@@ -245,12 +232,8 @@ pub struct ModelingViewportState {
     pub ruler_pill: Option<(f64, f64)>,
     /// A dimension value grabbed by its pill.
     pub dimension_drag: Option<super::dimension_layout::DimensionDrag>,
-    /// A dimension pill pressed and released in place, drained by the application.
-    pub dimension_clicked: Option<Uuid>,
     /// Sketch elements drawn as hovered, those of the hovered constraint glyph.
     pub highlighted: Vec<SketchPick>,
-    /// Clicks in the sketch, so the application can drop a glyph selection on the next one.
-    pub sketch_clicks: u32,
     /// Sketch element under the cursor (Select tool).
     pub sketch_hover: Option<SketchPick>,
     /// The curve a Trim or Extend click at the cursor acts on.
@@ -261,8 +244,6 @@ pub struct ModelingViewportState {
     pub sketch_curves_only: bool,
     /// Curves of `sketch_region_curves` bounding the region under the cursor.
     pub sketch_region_hover: Vec<Uuid>,
-    /// Boundary of the region a click picked, drained by the application.
-    pub sketch_region_clicked: Option<Vec<CurveFragmentKey>>,
     /// Profile of the active sketch while clicks pick regions, kept until the sketch changes.
     pub sketch_region_profile: Option<(Sketch, modeling_module::profile::Profile)>,
     /// Point grabbed by the Select tool while the button is down, and what its drag holds and broke.
@@ -272,9 +253,6 @@ pub struct ModelingViewportState {
     /// True while a shape tool drags out its shape (press = first click,
     /// release = second) instead of panning the camera.
     pub tool_drag: bool,
-    /// The drawing tool completed its shape, drained by the application to
-    /// return to selection.
-    pub tool_done: bool,
     /// Step whose faces tint as a preview, with `true` for subtractive
     /// (red) instead of additive (green). Set by the application while a
     /// step's parameter panel is open.
@@ -338,16 +316,10 @@ pub struct ModelingViewportState {
     pub plane_hover: Option<PlaneCandidate>,
     /// Datum steps the user hid, which never pick.
     pub hidden_datums: Vec<Uuid>,
-    /// Plane clicked while choosing a sketch plane, drained by the application.
-    pub plane_picked: Option<PlaneCandidate>,
-    /// A click while choosing a plane hit none, drained by the application.
-    pub plane_missed: bool,
     /// The plane a plane field holds, drawn while it picks another, set by the application.
     pub held_plane: Option<PlaneCandidate>,
     /// Axis candidate under the cursor while an axis field picks.
     pub axis_hover: Option<super::axis_pick::AxisCandidate>,
-    /// Axis candidate clicked while an axis field picks, drained by the application.
-    pub axis_picked: Option<super::axis_pick::AxisCandidate>,
     /// The axis of the open step dialog, set by the application.
     pub shown_axis: Option<ShownAxis>,
     /// The reference edges of the open Hole, drawn picked, set by the application.
@@ -379,28 +351,18 @@ pub struct ModelingViewportState {
     pub manipulator: Option<super::manipulator::Manipulator>,
     pub manipulator_hover: Option<super::manipulator::Handle>,
     pub manipulator_drag: Option<super::manipulator::Drag>,
-    /// The placement the last drag moves produced, drained by the application.
-    pub manipulator_moved: Option<super::manipulator::Moved>,
     /// How each assembly part a drag may move moves, set by the application, empty while parts don't drag.
     pub part_motions: Vec<(Uuid, super::part_drag::PartMotion)>,
     pub part_drag: Option<super::part_drag::PartDrag>,
     /// The selected part placed by one joint showing its handles, set by the application.
     pub joint_handles: Option<super::joint_handle::JointHandles>,
     pub joint_handle_hover: Option<super::joint_handle::JointHandle>,
-    /// The part drag the last release ended, drained by the application.
-    pub part_dropped: Option<super::part_drag::PartDrag>,
     /// An assembly animation plays, set by the application: a click or tap stops it and picks nothing.
     pub animating: bool,
-    /// A click or tap stopped the animation, drained by the application.
-    pub animation_stopped: bool,
     /// The drag handle on the drafted step's number, placed from the last build.
     pub value_handle: Option<super::value_handle::ValueHandle>,
     pub value_handle_hover: bool,
     pub value_drag: Option<super::value_handle::ValueDrag>,
-    /// The value the last handle drag move produced, drained by the application.
-    pub value_dragged: Option<super::value_handle::ValueDragged>,
-    /// A lost or second finger dropped the handle drag, until the application puts its value back.
-    pub value_drag_dropped: bool,
     /// The number of the drafted step that takes typing, whose handle shows where the walk placed one, set by the application.
     pub handle_number: Option<modeling_module::number::Number>,
     /// The drag handles of the open sketch pattern dialog.
@@ -450,12 +412,6 @@ pub struct ModelingViewportState {
     pub pick_list: Option<super::pick_list::PickList>,
     /// Where the application asks the pick list to open on the next update.
     pub pick_list_at: Option<iced::Point>,
-    /// The step a double tap outside sketch mode asks the application to open.
-    pub open_step: Option<Uuid>,
-    /// The polygon, fillet or pattern a double tap in sketch mode asks the application to open.
-    pub open_shape: Option<OwnedShape>,
-    /// A face whose body the pick list chose, for the application to select.
-    pub body_picked: Option<TopoName>,
     /// The sketch plane points under a drawing finger and of the point it places above it.
     pub touch_lift: Option<[Point2D; 2]>,
     /// The camera when the touch gesture in progress began, restored when it is cancelled.
@@ -586,10 +542,23 @@ impl ModelingViewportState {
                 SketchPick::Point(id) | SketchPick::Entity(id) => *id,
             })
             .chain(
-                self.pending_constraints
+                self.outbox
                     .iter()
+                    .filter_map(|request| match request {
+                        ViewRequest::Constraints(constraints) => Some(constraints),
+                        _ => None,
+                    })
+                    .flatten()
                     .chain(self.dimension_preview.iter().map(|(c, _)| c))
-                    .chain(self.dimension_placed.iter().flat_map(|(cs, _)| cs))
+                    .chain(
+                        self.outbox
+                            .iter()
+                            .filter_map(|request| match request {
+                                ViewRequest::DimensionPlaced(constraints, _) => Some(constraints),
+                                _ => None,
+                            })
+                            .flatten(),
+                    )
                     .flat_map(SketchConstraint::refs),
             )
             .collect();
@@ -693,17 +662,23 @@ impl ModelingViewportState {
     /// Drops a manipulator drag, ending its press, and returns the placement it started from.
     pub fn cancel_manipulator_drag(&mut self) -> Option<modeling_module::placement::Placement> {
         let start = self.manipulator_drag.as_ref()?.start;
-        self.manipulator_moved = None;
+        self.outbox
+            .withdraw(|r| matches!(r, ViewRequest::ManipulatorMoved(_)));
         self.release_pointer();
         Some(start)
     }
 
     /// Drops a handle drag, ending its press. `false` when no handle drag is live or dropped.
     pub fn cancel_value_drag(&mut self) -> bool {
-        if self.value_drag.is_none() && !std::mem::take(&mut self.value_drag_dropped) {
+        if self.value_drag.is_none()
+            && !self
+                .outbox
+                .withdraw(|r| matches!(r, ViewRequest::ValueDragDropped))
+        {
             return false;
         }
-        self.value_dragged = None;
+        self.outbox
+            .withdraw(|r| matches!(r, ViewRequest::ValueDragged(_)));
         self.release_pointer();
         true
     }

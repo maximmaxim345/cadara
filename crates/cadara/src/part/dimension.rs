@@ -17,6 +17,7 @@ use modeling_module::operation::sketch_solve::{
 use modeling_module::operation::Operation;
 use modeling_module::session_data::{ConstraintKind, SketchTool};
 use modeling_workspace::viewport::dimension_layout::{self, DimensionDrag, Placed};
+use modeling_workspace::viewport::outbox::ViewRequest;
 #[cfg(debug_driver)]
 use modeling_workspace::viewport::picking::screen_ray;
 use modeling_workspace::viewport::ruler::{self, Measure, Ruler};
@@ -282,7 +283,16 @@ impl PartWorkspace {
         let placed = cx
             .viewport
             .state
-            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.dimension_placed.take())
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                s.outbox
+                    .take(|request| match request {
+                        ViewRequest::DimensionPlaced(constraints, at) => {
+                            Some((constraints.clone(), *at))
+                        }
+                        _ => None,
+                    })
+                    .pop()
+            })
             .flatten();
         let Some((constraints, at)) = placed else {
             return iced::Task::none();
@@ -605,7 +615,7 @@ impl PartWorkspace {
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                 if let Some(drag) = s.dimension_drag.take() {
-                    s.dimension_clicked = Some(drag.id);
+                    s.outbox.replace(ViewRequest::DimensionClicked(drag.id));
                 }
             });
     }

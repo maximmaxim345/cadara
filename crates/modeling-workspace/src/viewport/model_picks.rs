@@ -2,6 +2,7 @@ use modeling_module::topo::name::{NameTag, TopoName};
 use uuid::Uuid;
 
 use super::{
+    outbox::ViewRequest,
     pick_list::PickCandidate,
     picking::{face_hit, near_edges, pick_within, point_segment_distance, screen_ray, PickHit},
     rich_mesh::{Cylinder, PickableEdge, PickableFace, RichMesh},
@@ -712,7 +713,7 @@ pub(super) fn apply_candidate(
         PickCandidate::Region(sketch, region) => ModelHit::Region(sketch, region),
         PickCandidate::Curve(sketch, entity) => ModelHit::Curve(sketch, entity),
         PickCandidate::Plane(plane) => {
-            state.plane_picked = Some(plane);
+            state.outbox.replace(ViewRequest::PlanePicked(plane));
             return;
         }
         PickCandidate::Body(face) if state.pick_mode == PickMode::Measure => {
@@ -727,7 +728,7 @@ pub(super) fn apply_candidate(
         }
         PickCandidate::Body(face) => {
             apply_model_hit(state, None, bounds);
-            state.body_picked = Some(face.name);
+            state.outbox.replace(ViewRequest::BodyPicked(face.name));
             return;
         }
     };

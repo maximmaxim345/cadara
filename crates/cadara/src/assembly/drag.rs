@@ -9,6 +9,7 @@ use assembly_module::joint::{Joint, JointChange, Limits};
 use assembly_module::session::{DraftItem, SessionChange};
 use modeling_module::number::Unit;
 use modeling_workspace::viewport::joint_handle::{JointHandle, JointHandles, SLIDE_FROM_PX};
+use modeling_workspace::viewport::outbox::ViewRequest;
 use modeling_workspace::viewport::part_drag::{PartDrag, PartMotion};
 use modeling_workspace::viewport::state::ModelingViewportState;
 use uuid::Uuid;
@@ -143,9 +144,15 @@ impl AssemblyWorkspace {
             .viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                s.part_dropped.take_if(
-                    |d| matches!(d.motion, PartMotion::Joint { joint: j, .. } if j == joint),
-                )
+                let offsets = |drag: &PartDrag| {
+                    matches!(drag.motion, PartMotion::Joint { joint: j, .. } if j == joint)
+                };
+                s.outbox
+                    .take(|request| match request {
+                        ViewRequest::PartDropped(drag) if offsets(drag) => Some(drag.clone()),
+                        _ => None,
+                    })
+                    .pop()
             })
             .flatten()
         else {
@@ -256,7 +263,14 @@ impl AssemblyWorkspace {
             .viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                (s.part_drag.clone(), s.part_dropped.take())
+                let dropped = s
+                    .outbox
+                    .take(|request| match request {
+                        ViewRequest::PartDropped(drag) => Some(drag.clone()),
+                        _ => None,
+                    })
+                    .pop();
+                (s.part_drag.clone(), dropped)
             })
             .unwrap_or_default();
         let shown = Self::session(&cx.read()).drag.clone();

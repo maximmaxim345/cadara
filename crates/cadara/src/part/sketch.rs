@@ -17,6 +17,7 @@ use modeling_module::operation::{ModelingChange, ModelingOperation};
 use modeling_module::persistent_data::ModelingTransaction;
 use modeling_module::session_data::{ConstraintKind, SessionChange, SketchTool};
 use modeling_module::topo::name::{SubshapeKind, TopoName};
+use modeling_workspace::viewport::outbox::ViewRequest;
 use modeling_workspace::viewport::sketch_mode::SketchPick;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use modeling_workspace::viewport::{constrain, dimension_layout};
@@ -219,7 +220,10 @@ impl PartWorkspace {
             .viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                std::mem::take(&mut s.pending_projections)
+                s.outbox.take(|request| match request {
+                    ViewRequest::Projection(pick) => Some(pick.clone()),
+                    _ => None,
+                })
             })
             .unwrap_or_default();
         let Some((step_id, sketch)) = Self::active_sketch(&cx.read()).filter(|_| !picks.is_empty())

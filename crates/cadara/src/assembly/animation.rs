@@ -8,6 +8,7 @@ use assembly_module::freedom::Freedom;
 use assembly_module::joint::{Joint, JointKind, Limits, Snap};
 use assembly_module::session::SessionChange;
 use iced::time::Instant;
+use modeling_workspace::viewport::outbox::ViewRequest;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use nalgebra::{Point3, Vector3};
 use uuid::Uuid;
@@ -324,7 +325,8 @@ impl AssemblyWorkspace {
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                 s.animating = animating;
-                std::mem::take(&mut s.animation_stopped)
+                s.outbox
+                    .withdraw(|r| matches!(r, ViewRequest::AnimationStopped))
             })
             .unwrap_or(false);
         if stopped {

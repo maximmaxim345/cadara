@@ -17,6 +17,7 @@ use modeling_module::session_data::{ConstraintKind, SessionChange, SketchTool};
 use modeling_workspace::viewport::constrain::{self, Fit};
 use modeling_workspace::viewport::dimension_layout;
 use modeling_workspace::viewport::inference::ModelSnaps;
+use modeling_workspace::viewport::outbox::ViewRequest;
 use modeling_workspace::viewport::ruler::{self, Ruler};
 use modeling_workspace::viewport::sketch_mode::SketchPick;
 use modeling_workspace::viewport::state::ModelingViewportState;
@@ -529,9 +530,17 @@ impl PartWorkspace {
             .viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                let constraints = s
+                    .outbox
+                    .take(|request| match request {
+                        ViewRequest::Constraints(constraints) => Some(constraints.clone()),
+                        _ => None,
+                    })
+                    .pop();
                 (
-                    std::mem::take(&mut s.pending_constraints),
-                    std::mem::take(&mut s.pick_rejected),
+                    constraints.unwrap_or_default(),
+                    s.outbox
+                        .withdraw(|r| matches!(r, ViewRequest::PickRejected)),
                 )
             })
             .unwrap_or_default();

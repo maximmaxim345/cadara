@@ -12,6 +12,7 @@ use super::{
         end_orbit, fit_if_covered, fit_new_body, navigate, orbit, pan, roll, touch_orbit_rate,
         update_pivot_dot, view_cube_gesture, zoom, ORBIT_RATE,
     },
+    outbox::ViewRequest,
     pattern_handles::pattern_handles,
     pick_list,
     reference_images::ImageDrawData,
@@ -429,8 +430,8 @@ pub fn run(
                     let (SketchPick::Point(id) | SketchPick::Entity(id)) = pick;
                     sketch.shape_owning(id)
                 });
-            if shape.is_some() {
-                state.open_shape = shape;
+            if let Some(shape) = shape {
+                state.outbox.replace(ViewRequest::OpenShape(shape));
                 continue;
             }
         }
@@ -488,7 +489,7 @@ pub fn run(
             )
         {
             state.animating = false;
-            state.animation_stopped = true;
+            state.outbox.replace(ViewRequest::AnimationStopped);
             state.press_position = None;
             state.dragging = false;
             continue;
@@ -582,16 +583,18 @@ pub fn run(
                 state.manipulator_drag = None;
                 state.value_drag = None;
                 if let Some(drag) = state.part_drag.take() {
-                    state.part_dropped = Some(drag);
+                    state.outbox.replace(ViewRequest::PartDropped(drag));
                 }
                 if let Some(drag) = state.dimension_drag.take() {
                     match (drag.at, active_sketch.as_ref()) {
-                        (Some(at), Some((step_id, sketch, _))) => state.pending_changes.extend(
-                            dimension_layout::place(sketch, drag.id, at)
-                                .into_iter()
-                                .map(|c| (*step_id, c)),
-                        ),
-                        _ => state.dimension_clicked = Some(drag.id),
+                        (Some(at), Some((step_id, sketch, _))) => {
+                            for change in dimension_layout::place(sketch, drag.id, at) {
+                                state
+                                    .outbox
+                                    .push(ViewRequest::SketchChange(*step_id, change));
+                            }
+                        }
+                        _ => state.outbox.replace(ViewRequest::DimensionClicked(drag.id)),
                     }
                 }
                 // Only the drag's own press releases it, a press the UI took never reaches the view.
@@ -662,8 +665,12 @@ pub fn run(
                 let under = pick_list::candidates(&state, &sketches, mesh, at, event.bounds);
                 if under.is_empty() {
                     state.fit_all();
+                } else if let Some(step) = under.iter().find_map(pick_list::PickCandidate::step) {
+                    state.outbox.replace(ViewRequest::OpenStep(step));
                 } else {
-                    state.open_step = under.iter().find_map(pick_list::PickCandidate::step);
+                    state
+                        .outbox
+                        .withdraw(|r| matches!(r, ViewRequest::OpenStep(_)));
                 }
             }
             GestureKind::Cancel => {
@@ -675,7 +682,7 @@ pub fn run(
                 state.tool_state = ToolState::default();
             }
             GestureKind::DragCancel => drop_drag(&mut state),
-            GestureKind::TwoFingerTap => state.undo_requested = true,
+            GestureKind::TwoFingerTap => state.outbox.replace(ViewRequest::Undo),
         }
         if touch
             && !matches!(
@@ -906,7 +913,9 @@ fn drop_drag(state: &mut ModelingViewportState) {
     state.dragging = false;
     state.press_position = None;
     state.manipulator_drag = None;
-    state.value_drag_dropped |= state.value_drag.take().is_some();
+    if state.value_drag.take().is_some() {
+        state.outbox.replace(ViewRequest::ValueDragDropped);
+    }
     state.part_drag = None;
     state.dimension_drag = None;
     state.view_cube_press = None;

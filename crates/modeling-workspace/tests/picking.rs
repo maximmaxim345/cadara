@@ -1302,6 +1302,21 @@ fn rich_mesh_carries_walk_errors() {
     assert_eq!(mesh.errors[0].step, Uuid::from_u128(200));
 }
 
+/// The sketch changes the view asks the application to commit, oldest first.
+fn sketch_changes(
+    state: &modeling_workspace::viewport::state::ModelingViewportState,
+) -> Vec<(Uuid, modeling_module::operation::sketch::SketchChange)> {
+    use modeling_workspace::viewport::outbox::ViewRequest;
+    state
+        .outbox
+        .iter()
+        .filter_map(|request| match request {
+            ViewRequest::SketchChange(sketch, change) => Some((*sketch, change.clone())),
+            _ => None,
+        })
+        .collect()
+}
+
 #[test]
 fn first_line_lands_in_a_fresh_empty_sketch() {
     use modeling_module::operation::sketch::Sketch;
@@ -1384,7 +1399,7 @@ fn first_line_lands_in_a_fresh_empty_sketch() {
     state = send(&state, release);
 
     assert!(
-        state.pending_changes.iter().any(|(id, change)| {
+        sketch_changes(&state).iter().any(|(id, change)| {
             *id == sketch_id
                 && matches!(
                     change,
@@ -1392,7 +1407,7 @@ fn first_line_lands_in_a_fresh_empty_sketch() {
                 )
         }),
         "clicking twice creates the first line: {:?}",
-        state.pending_changes
+        sketch_changes(&state)
     );
 }
 
@@ -1559,7 +1574,7 @@ fn jittery_touchpad_click_still_draws() {
     state = send(&state, release);
 
     assert!(
-        state.pending_changes.iter().any(|(id, change)| {
+        sketch_changes(&state).iter().any(|(id, change)| {
             *id == sketch_id
                 && matches!(
                     change,
@@ -1567,7 +1582,7 @@ fn jittery_touchpad_click_still_draws() {
                 )
         }),
         "jittery clicks still draw the line: {:?}",
-        state.pending_changes
+        sketch_changes(&state)
     );
 }
 
@@ -1780,8 +1795,7 @@ fn dragging_with_the_rectangle_tool_draws_instead_of_panning() {
         ],
     );
 
-    let lines = state
-        .pending_changes
+    let lines = sketch_changes(&state)
         .iter()
         .filter(|(id, change)| {
             *id == sketch.sketch_id && matches!(change, SketchChange::AddEntity { .. })
@@ -1789,7 +1803,10 @@ fn dragging_with_the_rectangle_tool_draws_instead_of_panning() {
         .count();
     assert_eq!(lines, 4, "one drag draws the four rectangle sides");
     assert!(
-        state.tool_done,
+        state.outbox.iter().any(|request| matches!(
+            request,
+            modeling_workspace::viewport::outbox::ViewRequest::ToolDone
+        )),
         "a finished rectangle hands back to selection"
     );
     assert_eq!(
@@ -1827,8 +1844,7 @@ fn drawn_rectangle_corners_project_back_under_the_cursor() {
         &[from, iced::Point::new(450.0, 340.0), to],
     );
 
-    let corners: Vec<iced::Point> = state
-        .pending_changes
+    let corners: Vec<iced::Point> = sketch_changes(&state)
         .iter()
         .filter_map(|(_, change)| match change {
             SketchChange::AddPoint { point, .. } => {
@@ -1998,7 +2014,13 @@ fn a_double_click_on_a_region_keeps_it_picked_and_opens_its_sketch() {
     };
     let state = click_center(&txs, &click_center(&txs, &state));
     assert_eq!(state.picked_regions.len(), 1);
-    assert_eq!(state.open_step, Some(Uuid::from_u128(SKETCH_STEP)));
+    assert_eq!(
+        state.outbox.iter().find_map(|request| match request {
+            modeling_workspace::viewport::outbox::ViewRequest::OpenStep(step) => Some(*step),
+            _ => None,
+        }),
+        Some(Uuid::from_u128(SKETCH_STEP))
+    );
 }
 
 #[test]
@@ -2337,6 +2359,28 @@ fn faces_click_beside_a_large_bore_picks_the_flat_face() {
     assert_eq!(picked, [(SubshapeKind::Face, true)]);
 }
 
+/// The axis a click asks the application to take.
+fn picked_axis(
+    state: &modeling_workspace::viewport::state::ModelingViewportState,
+) -> Option<modeling_workspace::viewport::axis_pick::AxisCandidate> {
+    state.outbox.iter().find_map(|request| match request {
+        modeling_workspace::viewport::outbox::ViewRequest::AxisPicked(axis) => Some(axis.clone()),
+        _ => None,
+    })
+}
+
+/// The plane a click asks the application to take.
+fn picked_plane(
+    state: &modeling_workspace::viewport::state::ModelingViewportState,
+) -> Option<PlaneCandidate> {
+    state.outbox.iter().find_map(|request| match request {
+        modeling_workspace::viewport::outbox::ViewRequest::PlanePicked(plane) => {
+            Some(plane.clone())
+        }
+        _ => None,
+    })
+}
+
 #[test]
 fn axis_click_beside_a_bore_takes_its_rim() {
     use modeling_module::operation::hole::{Hole, HoleKind};
@@ -2365,9 +2409,9 @@ fn axis_click_beside_a_bore_takes_its_rim() {
     };
     let state = click_center(&txs, &state);
     assert!(
-        matches!(&state.axis_picked, Some(AxisCandidate::Edge(edge)) if edge.name.step == Uuid::from_u128(300)),
+        matches!(&picked_axis(&state), Some(AxisCandidate::Edge(edge)) if edge.name.step == Uuid::from_u128(300)),
         "{:?}",
-        state.axis_picked
+        picked_axis(&state)
     );
 }
 
@@ -2385,7 +2429,10 @@ fn axis_click_on_an_origin_axis_takes_it() {
         ..Default::default()
     };
     let state = click_center(&demo_steps(false), &state);
-    assert_eq!(state.axis_picked, Some(AxisCandidate::World(WorldAxis::X)));
+    assert_eq!(
+        picked_axis(&state),
+        Some(AxisCandidate::World(WorldAxis::X))
+    );
 }
 
 #[test]
@@ -2412,7 +2459,7 @@ fn hidden_datums_never_pick() {
     };
     let shown = click_center(&txs, &state);
     assert_eq!(
-        shown.plane_picked,
+        picked_plane(&shown),
         Some(PlaneCandidate::Datum(Uuid::from_u128(DATUM)))
     );
     let hide = [SessionChange::SetStepVisibility(
@@ -2420,7 +2467,10 @@ fn hidden_datums_never_pick() {
         Some(false),
     )];
     let hidden = click_center_in(&txs, &hide, &state);
-    assert_eq!(hidden.plane_picked, Some(PlaneCandidate::World(Plane::XY)));
+    assert_eq!(
+        picked_plane(&hidden),
+        Some(PlaneCandidate::World(Plane::XY))
+    );
 }
 
 #[test]
@@ -2469,12 +2519,12 @@ fn a_face_behind_an_origin_plane_takes_the_plane_pick() {
     let state = click_center(&txs, &state);
     assert!(
         matches!(
-            &state.plane_picked,
+            &picked_plane(&state),
             Some(PlaneCandidate::Face(face))
                 if matches!(face.name.tag, NameTag::ExtrudeCap { side: CapSide::End, .. })
         ),
         "{:?}",
-        state.plane_picked
+        picked_plane(&state)
     );
 }
 
@@ -2513,7 +2563,7 @@ fn a_datum_behind_an_origin_plane_takes_the_plane_pick() {
     };
     let state = click_center(&txs, &state);
     assert_eq!(
-        state.plane_picked,
+        picked_plane(&state),
         Some(PlaneCandidate::Datum(Uuid::from_u128(DATUM)))
     );
 }
@@ -2866,5 +2916,11 @@ fn a_double_click_on_a_polygon_opens_it_in_a_reopened_sketch() {
         state = send(&state, press.clone());
         state = send(&state, release.clone());
     }
-    assert_eq!(state.open_shape, Some(OwnedShape::Polygon(polygon)));
+    assert_eq!(
+        state.outbox.iter().find_map(|request| match request {
+            modeling_workspace::viewport::outbox::ViewRequest::OpenShape(shape) => Some(shape),
+            _ => None,
+        }),
+        Some(&OwnedShape::Polygon(polygon))
+    );
 }

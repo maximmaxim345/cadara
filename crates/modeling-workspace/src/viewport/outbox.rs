@@ -1,0 +1,106 @@
+//! What the view asks of the application, waiting until the application takes it.
+
+use super::axis_pick::AxisCandidate;
+use super::manipulator::Moved;
+use super::part_drag::PartDrag;
+use super::plane_pick::PlaneCandidate;
+use super::state::SelectedPick;
+use super::value_handle::ValueDragged;
+use modeling_module::operation::sketch::{OwnedShape, Point2D, SketchChange, SketchConstraint};
+use modeling_module::topo::name::{CurveFragmentKey, TopoName};
+use uuid::Uuid;
+
+/// A request from the view to the application.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ViewRequest {
+    /// A sketch transaction a gesture produced, stamped with the sketch step it is for.
+    SketchChange(Uuid, SketchChange),
+    /// The drawing tool completed its shape, so the application returns to selection.
+    ToolDone,
+    /// Constraints completed by picking. The application clears `constraint_picks` and disarms once it writes them.
+    Constraints(Vec<SketchConstraint>),
+    /// The armed constraint rejected a pick.
+    PickRejected,
+    /// A model edge or face clicked with the Project tool.
+    Projection(SelectedPick),
+    /// A click in the sketch, so the application can drop a glyph selection.
+    SketchClick,
+    /// The boundary of the region a click in the sketch picked.
+    RegionClicked(Vec<CurveFragmentKey>),
+    /// The polygon, fillet or pattern a double tap in sketch mode asks to open.
+    OpenShape(OwnedShape),
+    /// A Dimension placed by clicking empty canvas, with where its value sits.
+    DimensionPlaced(Vec<SketchConstraint>, Point2D),
+    /// A dimension pill pressed and released in place.
+    DimensionClicked(Uuid),
+    /// The plane clicked while choosing a plane.
+    PlanePicked(PlaneCandidate),
+    /// A click while choosing a plane hit none.
+    PlaneMissed,
+    /// The axis clicked while an axis field picks.
+    AxisPicked(AxisCandidate),
+    /// A face whose body the pick list chose, for the application to select.
+    BodyPicked(TopoName),
+    /// The step a double tap outside sketch mode asks to open.
+    OpenStep(Uuid),
+    /// The placement the manipulator drag's last move produced.
+    ManipulatorMoved(Moved),
+    /// The value the handle drag's last move produced.
+    ValueDragged(ValueDragged),
+    /// A lost or second finger dropped the handle drag, until the application puts its value back.
+    ValueDragDropped,
+    /// The part drag the last release ended.
+    PartDropped(PartDrag),
+    /// A two-finger tap asks to undo.
+    Undo,
+    /// A click or tap stopped the animation.
+    AnimationStopped,
+}
+
+/// The requests the view made since the application last took them, in the order it made them.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Outbox(Vec<ViewRequest>);
+
+impl Outbox {
+    /// Adds `request` after the waiting ones.
+    pub fn push(&mut self, request: ViewRequest) {
+        self.0.push(request);
+    }
+
+    /// Puts `request` in place of the waiting requests of its kind, so at most one of them waits.
+    pub fn replace(&mut self, request: ViewRequest) {
+        let kind = std::mem::discriminant(&request);
+        self.0
+            .retain(|waiting| std::mem::discriminant(waiting) != kind);
+        self.0.push(request);
+    }
+
+    /// Drops the waiting requests `kind` matches, returning whether any waited.
+    pub fn withdraw(&mut self, kind: impl Fn(&ViewRequest) -> bool) -> bool {
+        let before = self.0.len();
+        self.0.retain(|waiting| !kind(waiting));
+        self.0.len() != before
+    }
+
+    /// Removes the waiting requests `pick` reads a value from and returns those values in order.
+    pub fn take<T>(&mut self, mut pick: impl FnMut(&ViewRequest) -> Option<T>) -> Vec<T> {
+        let mut taken = Vec::new();
+        self.0
+            .retain(|request| pick(request).map(|value| taken.push(value)).is_none());
+        taken
+    }
+
+    /// The waiting requests, oldest first.
+    pub fn iter(&self) -> std::slice::Iter<'_, ViewRequest> {
+        self.0.iter()
+    }
+}
+
+impl<'a> IntoIterator for &'a Outbox {
+    type Item = &'a ViewRequest;
+    type IntoIter = std::slice::Iter<'a, ViewRequest>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.iter()
+    }
+}

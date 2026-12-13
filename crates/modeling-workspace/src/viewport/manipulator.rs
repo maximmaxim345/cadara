@@ -3,6 +3,7 @@
 //! plane, and how dragging them changes the placement.
 
 use super::camera::Camera;
+use super::outbox::ViewRequest;
 use super::picking::{screen_ray, Ray};
 use super::sketch_picks::to_screen;
 use super::state::ModelingViewportState;
@@ -407,15 +408,19 @@ pub(super) fn drag_manipulator(
     };
     if let Some(mut drag) = state.manipulator_drag.take() {
         let fine = state.modifiers.shift();
+        let previous = state.outbox.iter().find_map(|request| match request {
+            ViewRequest::ManipulatorMoved(moved) => Some(*moved),
+            _ => None,
+        });
         if let Some(moved) = drag.update(
             &state.camera,
             bounds,
             position,
             fine,
             manipulator.step,
-            state.manipulator_moved,
+            previous,
         ) {
-            state.manipulator_moved = Some(moved);
+            state.outbox.replace(ViewRequest::ManipulatorMoved(moved));
         }
         state.manipulator_hover = Some(drag.handle);
         state.manipulator_drag = Some(drag);

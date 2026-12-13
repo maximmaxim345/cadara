@@ -2,6 +2,7 @@
 
 use crate::{home, App, Message};
 use iced::time::{Duration, Instant};
+use modeling_workspace::viewport::outbox::ViewRequest;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use uuid::Uuid;
 
@@ -35,7 +36,7 @@ impl App {
             tab.viewport
                 .state
                 .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                    std::mem::take(&mut s.undo_requested)
+                    s.outbox.withdraw(|r| matches!(r, ViewRequest::Undo))
                 })
                 .unwrap_or(false)
         });

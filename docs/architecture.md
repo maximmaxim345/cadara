@@ -165,11 +165,11 @@ sequenceDiagram
     VP->>G: compute_scene (ModelNode, sketch overlay)
     VP->>U: ViewportEvent
     U->>U: Recognizer turns input into a gesture
-    U->>U: tool writes SketchChanges into pending_changes
+    U->>U: tool pushes SketchChange requests into the outbox
     VP-->>App: Message::ViewportChanged
     App->>App: handle() then refresh()
     App->>PW: Workspace::refresh
-    PW->>PW: catch_up takes pending_changes, solves the sketch
+    PW->>PW: catch_up takes the SketchChange requests, solves the sketch
     PW->>P: commit: draft edit as session change
     Note over PW,P: Finish
     PW->>P: Draft::accept gives ModelingTransactions, one ChangeBuilder
@@ -201,14 +201,14 @@ Step by step, with the code that does it:
    versus drag by travel), and dispatches the gesture. For a sketch tool,
    `viewport/sketch_input.rs` and `viewport/sketch_mode.rs` compute the
    shape, `viewport/inference.rs` adds the inferred constraints, and the
-   result goes into `state.pending_changes` as `SketchChange`s.
+   result goes into the view state's outbox as `ViewRequest::SketchChange`s.
 2. **Shell to workspace.** `App::update` (`crates/cadara/src/lib.rs`) runs
    `handle`, which does nothing for `ViewportChanged`, then always
    `App::refresh` (`crates/cadara/src/refresh.rs`). That polls autosave and
    thumbnails, syncs settings into the view state, and calls the shown
    workspace's `refresh`. For a part this is `PartWorkspace::catch_up`
-   (`crates/cadara/src/part/refresh.rs`), which takes `pending_changes` out
-   of the view state with `std::mem::take`.
+   (`crates/cadara/src/part/refresh.rs`), which takes those requests out
+   of the view state with `Outbox::take`.
 3. **Solve and commit to the draft.** `PartWorkspace::solve_edit`
    (`crates/cadara/src/part/sketch.rs`) applies the changes to a copy of the
    sketch, solves it with `modeling_module::operation::sketch_solve` and
@@ -632,8 +632,9 @@ nodes (`sketch_overlay.rs`) and reference images.
   public fields. It is camera and hover state, the interaction state of every
   tool, the inbox of what the app tells the view (header and column
   heights, touch density, pick mode, section planes) and the outbox of
-  what the view asks of the app (`pending_changes`, `tool_done`,
-  `open_step`, `body_picked`, `scroll_input_chosen`, all taken by the app
+  what the view asks of the app (`outbox`, the `ViewRequest`s of
+  `src/viewport/outbox.rs`, such as sketch changes, a finished tool, a
+  picked plane, a manipulator move or a two-finger undo, taken by the app
   in `refresh`). The app reads and writes it from many files of
   `crates/cadara/src`.
 - **Gestures and navigation.** `gesture.rs` (`Recognizer`) turns mouse,
@@ -986,6 +987,17 @@ Drawing must never build or wait (`NoBuildsHere`). The one walk outside the
 cache is the debug driver's (`crates/cadara/src/part/debug.rs`,
 `build_with`). Everything else in section 2's list runs on the UI thread.
 
+**Requests from the view.** What the view asks of the app is a
+`ViewRequest` in the view state's outbox
+(`crates/modeling-workspace/src/viewport/outbox.rs`), never a field of
+`ModelingViewportState`. The view adds one with `Outbox::push` when
+requests of its kind queue, or with `Outbox::replace` when only the latest
+counts, and the app takes it where it acts on it, in its `refresh` after
+every message (`Outbox::take`, `Outbox::withdraw`). A gesture that voids a
+waiting request withdraws it, as a miss withdraws a waiting pick. Every
+workspace that can produce a kind takes it, since a pushed kind nobody
+takes grows with every gesture. Fields stay for state both sides read.
+
 **Errors.** `thiserror` enums per operation with sentence messages
 (`format::DecodeError`, `saved::FromBytesError`, `ApplyError`,
 `workspace::RestoreError`). Step failures are data, not `Result`s:
@@ -1027,13 +1039,15 @@ Ranked by how likely they bite a user and what they cost a maintainer.
    a project is, whatever its size.
 4. **The view state is a message bus.** (maintainer)
    `ModelingViewportState` (`crates/modeling-workspace/src/viewport/state.rs`)
-   mixes view state, tool state, inbox and outbox in one struct of public
-   fields, read and written from many app files. The shell itself reaches
+   mixes view state, tool state and the inbox of what the app tells the
+   view in one struct of public fields, read and written from many app
+   files. Only the requests from the view to the app have a type of their
+   own, the outbox (section 4). The shell itself reaches
    into it (`refresh.rs`, `view_frame.rs`, `analysis.rs`, `box_select.rs`).
    Each event clones the whole state (`UpdateStateNode::run`), and each
    frame clones it again into the render primitive (`RenderNode`, with a
-   `TODO: remove cloning`). Adding a feature usually means a field here, a
-   field in the workspace and a sync between them.
+   `TODO: remove cloning`). Adding a feature that needs new state usually
+   means a field here, a field in the workspace and a sync between them.
 5. **Crash paths the bridge cannot catch.** (user-visible, rare) Release
    segfaults inside `Result` wrappers, `expect`s in `occara` that turn
    caught errors into panics, the panicking `wasm-libc` stubs, and panics

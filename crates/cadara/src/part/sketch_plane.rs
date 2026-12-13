@@ -11,6 +11,7 @@ use modeling_module::operation::{ModelingChange, ModelingOperation};
 use modeling_module::persistent_data::ModelingTransaction;
 use modeling_module::session_data::SessionChange;
 use modeling_module::topo::name::TopoRef;
+use modeling_workspace::viewport::outbox::ViewRequest;
 use modeling_workspace::viewport::plane_pick::PlaneCandidate;
 use modeling_workspace::viewport::state::{ModelingViewportState, PickMode};
 
@@ -94,8 +95,14 @@ impl PartWorkspace {
             .viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                let picked = s.plane_picked.take();
-                if std::mem::take(&mut s.plane_missed) && origin_planes {
+                let picked = s
+                    .outbox
+                    .take(|request| match request {
+                        ViewRequest::PlanePicked(plane) => Some(plane.clone()),
+                        _ => None,
+                    })
+                    .pop();
+                if s.outbox.withdraw(|r| matches!(r, ViewRequest::PlaneMissed)) && origin_planes {
                     s.held_plane = None;
                 }
                 picked

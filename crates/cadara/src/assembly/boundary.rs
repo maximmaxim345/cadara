@@ -17,6 +17,7 @@ use assembly_module::AssemblyModule;
 use modeling_module::occurrence::isometry;
 use modeling_module::placement::Placement;
 use modeling_workspace::viewport::manipulator::{Manipulator, Moved};
+use modeling_workspace::viewport::outbox::ViewRequest;
 use modeling_workspace::viewport::state::{FitIfCovered, ModelingViewportState};
 use nalgebra::Vector3;
 use project::{ChangeBuilder, DataId, DataView, ProjectView};
@@ -515,7 +516,14 @@ impl AssemblyWorkspace {
         let Some(moved) = cx
             .viewport
             .state
-            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.manipulator_moved.take())
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                s.outbox
+                    .take(|request| match request {
+                        ViewRequest::ManipulatorMoved(moved) => Some(*moved),
+                        _ => None,
+                    })
+                    .pop()
+            })
             .flatten()
         else {
             return;
