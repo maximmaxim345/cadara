@@ -1,5 +1,5 @@
 use occara::{
-    geom::{Axis, Curve2D, Direction, Point, Point2D, TrimmedCurve2D},
+    geom::{Axis, Curve2D, Direction, Direction2D, Point, Point2D, TrimmedCurve2D},
     shape::{AddableToWire, Compound, Edge, Loft, OperationError, Shape, Wire},
 };
 use std::f64::consts::TAU;
@@ -110,4 +110,17 @@ fn loft_of_one_section_is_an_error() {
     wasm_libc::init();
     let section = rectangle(0.0, 1.0);
     assert!(Loft::new_solid().add_wires(&[&section]).build().is_err());
+}
+
+#[wasm_bindgen_test(unsupported = test)]
+fn a_zero_vector_has_no_direction() {
+    wasm_libc::init();
+    assert!(Direction::new(0.0, 0.0, 0.0).is_err());
+    assert!(Direction2D::new(0.0, 0.0).is_err());
+}
+
+#[wasm_bindgen_test(unsupported = test)]
+fn a_circle_of_negative_radius_is_an_error() {
+    wasm_libc::init();
+    assert!(Edge::circle(&Point::origin(), &Direction::z(), -1.0).is_err());
 }

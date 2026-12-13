@@ -2,6 +2,7 @@
 #include <gp.hxx>
 #include <gp_Pln.hxx>
 #include "GC_MakeSegment2d.hxx"
+#include <Standard_ConstructionError.hxx>
 #include <Standard_DomainError.hxx>
 #include <Standard_TypeMismatch.hxx>
 #include <StdFail_NotDone.hxx>
@@ -56,6 +57,9 @@ Vector Vector::clone() const { return *this; }
 // Direction
 
 Direction Direction::create(double x, double y, double z) {
+  if (x * x + y * y + z * z <= gp::Resolution() * gp::Resolution()) {
+    throw Standard_ConstructionError("The vector is too short to have a direction");
+  }
   return Direction{gp_Dir(x, y, z)};
 }
 
@@ -71,6 +75,9 @@ void Direction::get_components(double &x, double &y,
 // Direction2D
 
 Direction2D Direction2D::create(double x, double y) {
+  if (x * x + y * y <= gp::Resolution() * gp::Resolution()) {
+    throw Standard_ConstructionError("The vector is too short to have a direction");
+  }
   return Direction2D{gp_Dir2d(x, y)};
 }
 

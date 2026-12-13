@@ -50,7 +50,10 @@ fn main() -> miette::Result<()> {
         .files(cpp_files)
         .std("c++20")
         .include("include")
-        .include(build.include_dir());
+        .include(build.include_dir())
+        // Inline kernel functions the bridge instantiates must match the kernel's Release build,
+        // since the linker may keep the bridge's copy for the kernel's calls too.
+        .define("No_Exception", None);
 
     // For WASM, enable exceptions, since OpenCASCADE and the bridge throw and catch them.
     if std::env::var("TARGET").unwrap() == "wasm32-unknown-unknown" {
