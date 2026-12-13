@@ -1,0 +1,17 @@
+[package]
+name = "modules"
+description = "The module registry of every project the app opens."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+categories.workspace = true
+keywords.workspace = true
+publish = false
+
+[dependencies]
+project.workspace = true
+modeling-module.workspace = true
+assembly-module.workspace = true
