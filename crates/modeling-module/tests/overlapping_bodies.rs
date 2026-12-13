@@ -7,7 +7,7 @@ use modeling_module::body::BodyId;
 use modeling_module::operation::coil::{Coil, CoilSection, CoilSize};
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::hole::{Hole, HoleKind};
-use modeling_module::operation::pattern::{Axis, WorldAxis};
+use modeling_module::operation::pattern::{Axis, Pattern, PatternSource, WorldAxis};
 use modeling_module::operation::sketch::{Plane, Point2D, SketchPlane};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{BuiltModel, PersistentData};
@@ -252,6 +252,58 @@ fn a_coil_through_two_overlapping_bodies_combines_as_with_each_alone() {
     let each = alone((0.0, 0.0), (2.0, 2.0), 2.0) + alone((1.0, 1.0), (3.0, 3.0), 3.0);
     assert_eq!(volumes(&cut).len(), 2);
     assert_close(cut.shape.volume(), each);
+}
+
+#[test]
+fn a_pattern_of_a_feature_reaching_two_overlapping_bodies_copies_what_it_changed() {
+    let source = || PatternSource::Features(vec![Uuid::from_u128(TOOL + 1)]);
+    let mirror = || Pattern::Mirror {
+        source: source(),
+        plane: SketchPlane::Offset {
+            base: Box::new(SketchPlane::World(Plane::YZ)),
+            distance: 1.5,
+        },
+    };
+    let linear = Pattern::Linear {
+        source: source(),
+        direction: Axis::world(WorldAxis::X),
+        count: 2,
+        spacing: 0.6,
+    };
+    for (tool, mode, pattern, expected) in [
+        (
+            (0.0, (1.2, 1.2), (1.6, 1.6)),
+            ExtrudeMode::Subtract,
+            linear,
+            vec![7.52, 11.04],
+        ),
+        (
+            (0.0, (1.05, 1.2), (1.25, 1.6)),
+            ExtrudeMode::Subtract,
+            mirror(),
+            vec![7.68, 11.52],
+        ),
+        (
+            (2.0, (1.05, 0.2), (1.25, 1.6)),
+            ExtrudeMode::Add,
+            mirror(),
+            vec![18.6],
+        ),
+    ] {
+        let mut pd = two_bodies(ExtrudeMode::NewBody);
+        let depth = if mode == ExtrudeMode::Add { 1.5 } else { 3.0 };
+        block(&mut pd, TOOL, tool, depth, mode);
+        add(&mut pd, TOOL + 2, ModelingOperation::Pattern(pattern));
+        let built = pd.build();
+        assert!(built.errors.is_empty(), "{tool:?}: {:?}", built.errors);
+        assert!(built.shape.is_valid());
+        let mut made = volumes(&built);
+        made.sort_by(f64::total_cmp);
+        assert_eq!(made.len(), expected.len(), "{tool:?}: {made:?}");
+        for (made, expected) in made.into_iter().zip(expected) {
+            assert_close(made, expected);
+        }
+    }
 }
 
 /// Two blocks touching on a face, built before and after a tool of `mode` on top reaching both.
