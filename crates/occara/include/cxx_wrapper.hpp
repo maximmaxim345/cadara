@@ -657,8 +657,20 @@ inline std::unique_ptr<ShapeOperation> Shape_subtract_all_op(const Shape& a, con
     return std::make_unique<ShapeOperation>(ShapeOperation::subtract_all(a, tools));
 }
 
+inline std::unique_ptr<ShapeOperation> Shape_fuse_all_fuzzy_op(const Shape& a, const ShapeList& tools, double fuzzy) {
+    return std::make_unique<ShapeOperation>(ShapeOperation::fuse_all(a, tools, fuzzy));
+}
+
+inline std::unique_ptr<ShapeOperation> Shape_subtract_all_fuzzy_op(const Shape& a, const ShapeList& tools, double fuzzy) {
+    return std::make_unique<ShapeOperation>(ShapeOperation::subtract_all(a, tools, fuzzy));
+}
+
 inline std::unique_ptr<ShapeOperation> Shape_intersect_all_op(const Shape& a, const ShapeList& tools) {
     return std::make_unique<ShapeOperation>(ShapeOperation::intersect_all(a, tools));
+}
+
+inline std::unique_ptr<ShapeOperation> Shape_intersect_all_fuzzy_op(const Shape& a, const ShapeList& tools, double fuzzy) {
+    return std::make_unique<ShapeOperation>(ShapeOperation::intersect_all(a, tools, fuzzy));
 }
 
 inline std::unique_ptr<ShapeOperation> Shape_split_op(const Shape& a, const ShapeList& tools) {

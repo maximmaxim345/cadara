@@ -513,10 +513,40 @@ impl Shape {
         ShapeOperation::from(ffi::Shape_subtract_all_op(&self.0, &shape_list(tools)))
     }
 
+    /// [`Shape::fuse_all_op`] that treats gaps and overlaps up to `fuzzy` as touching.
+    #[must_use]
+    pub fn fuse_all_fuzzy_op(&self, tools: &[Self], fuzzy: f64) -> ShapeOperation {
+        ShapeOperation::from(ffi::Shape_fuse_all_fuzzy_op(
+            &self.0,
+            &shape_list(tools),
+            fuzzy,
+        ))
+    }
+
+    /// [`Shape::subtract_all_op`] that treats gaps and overlaps up to `fuzzy` as touching.
+    #[must_use]
+    pub fn subtract_all_fuzzy_op(&self, tools: &[Self], fuzzy: f64) -> ShapeOperation {
+        ShapeOperation::from(ffi::Shape_subtract_all_fuzzy_op(
+            &self.0,
+            &shape_list(tools),
+            fuzzy,
+        ))
+    }
+
     /// What this shape shares with any of `tools`, which may overlap each other, in one boolean.
     #[must_use]
     pub fn intersect_all_op(&self, tools: &[Self]) -> ShapeOperation {
         ShapeOperation::from(ffi::Shape_intersect_all_op(&self.0, &shape_list(tools)))
+    }
+
+    /// [`Shape::intersect_all_op`] that treats gaps and overlaps up to `fuzzy` as touching.
+    #[must_use]
+    pub fn intersect_all_fuzzy_op(&self, tools: &[Self], fuzzy: f64) -> ShapeOperation {
+        ShapeOperation::from(ffi::Shape_intersect_all_fuzzy_op(
+            &self.0,
+            &shape_list(tools),
+            fuzzy,
+        ))
     }
 
     /// This shape cut into pieces by `tools`, which stay out of the result.
