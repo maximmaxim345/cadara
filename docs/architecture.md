@@ -460,7 +460,11 @@ values of a step and the steps before it) does not decide reuse: it names a
 step for Stop, halts and progress. When a walk goes past the reused prefix,
 or ends inside the chain before its last link, it first deep copies every
 shape (`WalkState::copy_shapes`), so it changes no shape a saved link or a
-built model holds. One lock per part
+built model holds. The chain also keeps the pairs of solids its walk found
+not to overlap each other (`Overlaps`, `src/walk/overlaps.rs`), which a
+resumed walk carries to its copies, so a boolean tests again only the
+pairs found overlapping and those holding a solid that changed. One lock
+per part
 (`WalkCache::walking`) is held over a walk and the triangulation of its
 result. A build that finds it taken, for example the `Built`, `Shown` and
 `BeforeDraft` builds of one part with a draft open, walks from scratch
@@ -602,7 +606,11 @@ waits for (`Building::running_for`), and Stop also lets go of the build
 walking that step. The threads of a stopped build, kept in `stopped` until
 their claims drop, build no further source and start no threads, while a
 build whose caller takes its result, a thumbnail's, builds on and keeps
-nothing.
+nothing. Natively a walk also tests the solids a boolean reaches for
+overlap on up to one scoped thread per core (`available_parallelism`,
+`crates/modeling-module/src/walk/overlaps.rs`), each on copies made before
+the threads start, and ends them before the step goes on, so builds
+running at once can each hold that many beyond the one build per core.
 `src/background.rs` runs builds through a `Background` (native
 threads), `src/remote.rs` through a `Remote` (the web worker). Both let the
 last model stand in and support Stop (`Halt::Stopped`, `Halt::Crashed`).

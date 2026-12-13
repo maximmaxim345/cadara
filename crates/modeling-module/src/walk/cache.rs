@@ -1,5 +1,6 @@
 //! The walk state after each step of a part's last walk.
 
+use super::overlaps::Overlaps;
 use super::{Role, SketchOutput, WalkState};
 use crate::built_model::{PlacedImage, ToolPreview};
 use crate::inputs::ProjectInputs;
@@ -44,6 +45,8 @@ struct Chain {
     /// The part numbers of the walk's steps, which bodies the walk numbers itself skip.
     reserved: BTreeSet<u32>,
     links: Vec<Link>,
+    /// The solid pairs the walk tested for overlap, which the next walk reuses for the solids it shares.
+    overlaps: Overlaps,
 }
 
 /// One walked step: what it read and the walk state after it.
@@ -154,12 +157,14 @@ impl WalkCache {
             })
             .count();
         let links = chain.links[..shared].to_vec();
+        let overlaps = chain.overlaps.clone();
         // A walk ending inside the chain shares edges with later models already shown, which meshing this one would write into.
         let copy = shared < planned.len() || shared < chain.links.len();
         drop(chain);
         if let Some(last) = links.last() {
             let fresh = state.clone();
             state.restore(&last.after);
+            state.overlaps = overlaps;
             if copy && !state.copy_shapes() {
                 *state = fresh;
                 return Vec::new();
@@ -174,6 +179,7 @@ impl WalkCache {
             suppressed: state.suppressed.clone(),
             reserved: state.bodies.reserved().clone(),
             links,
+            overlaps: state.overlaps.clone(),
         };
     }
 
@@ -274,6 +280,7 @@ impl WalkState<'_> {
             return false;
         };
         self.names.apply_history(&copy, &copied);
+        self.overlaps.map(|solid| copy.image(solid));
         self.each_shape(&mut |shape| {
             if let Some(image) = copy.image(shape) {
                 *shape = image;

@@ -25,6 +25,7 @@ mod drill;
 mod edge_feature;
 mod extrude;
 mod hole;
+mod overlaps;
 pub use drill::edge_line;
 mod import;
 mod loft;
@@ -368,6 +369,7 @@ struct WalkState<'a> {
     preview_bodies: Option<Vec<crate::body::Body>>,
     /// The shape whose volume was measured last, with that volume.
     measured_volume: Option<(Shape, f64)>,
+    overlaps: overlaps::Overlaps,
     /// What is left of the time the walk may spend explaining failed fillets and chamfers.
     diagnosis_left: web_time::Duration,
 }
@@ -400,6 +402,7 @@ impl<'a> WalkState<'a> {
             preview_model: PreviewModel::None,
             preview_bodies: None,
             measured_volume: None,
+            overlaps: overlaps::Overlaps::default(),
             diagnosis_left: edge_feature::DIAGNOSIS_TIME,
         }
     }
@@ -416,8 +419,24 @@ impl<'a> WalkState<'a> {
         volume
     }
 
+    /// The reached solids fused into one from their boolean `arguments` when two of them overlap, and the volume
+    /// of the body that counts their overlap once, `None` when their fuse fails.
+    fn judged_body(
+        &mut self,
+        arguments: Option<&overlaps::Arguments>,
+        untouched: &[Shape],
+    ) -> Option<(Option<Shape>, f64)> {
+        let Some(arguments) = arguments else {
+            let body = self.body.clone();
+            return Some((None, self.volume_of(&body)));
+        };
+        let united = united(&arguments.shapes)?;
+        let volume = united_volume(&united, untouched)?;
+        Some((Some(united), volume))
+    }
+
     /// Makes the body the one a checked boolean accepted, with the tool's `names` and the volume it measured.
-    fn take_checked(&mut self, names: NameRegistry, checked: Checked) {
+    fn take_checked<H: ShapeHistory>(&mut self, names: NameRegistry, checked: Checked<H>) {
         self.names.merge(names);
         for (history, made) in checked.history() {
             self.names.apply_history(history, made);
@@ -524,11 +543,21 @@ impl<'a> WalkState<'a> {
         } else {
             compound_of(&reached)
         };
+        let arguments = self.overlaps.arguments(&reached);
         let fuse = |fuzzy: Option<f64>| {
-            let op = fuzzy.map_or_else(
-                || target.fuse_op(&tool),
-                |fuzzy| target.fuse_all_fuzzy_op(std::slice::from_ref(&tool), fuzzy),
-            );
+            let op = match (&arguments, fuzzy) {
+                (None, None) => target.fuse_op(&tool),
+                (None, Some(fuzzy)) => target.fuse_all_fuzzy_op(std::slice::from_ref(&tool), fuzzy),
+                (Some(arguments), fuzzy) => {
+                    let (first, rest) = arguments.shapes.split_first().expect("two solids overlap");
+                    let mut tools = rest.to_vec();
+                    tools.push(tool.clone());
+                    fuzzy.map_or_else(
+                        || first.fuse_all_op(&tools),
+                        |fuzzy| first.fuse_all_fuzzy_op(&tools, fuzzy),
+                    )
+                }
+            };
             let fused = op.shape()?;
             if fused.solids().is_empty() {
                 return Err(OperationError::Invalid);
@@ -537,11 +566,18 @@ impl<'a> WalkState<'a> {
         };
         if let Some(check) = check {
             let body = self.body.clone();
-            let (body_volume, tool_volume) = (self.volume_of(&body), check.volume);
+            let (union, body_volume) = self
+                .judged_body(arguments.as_ref(), &untouched)
+                .ok_or(OperationError::Invalid)?;
+            let tool_volume = check.volume;
             let samples = ToolSamples::new(&check, &body);
             let slack = 1e-6 * (body_volume + tool_volume);
             let least = tool_volume * 1e-3;
-            let shared = Shared::new(&target, std::slice::from_ref(&tool), tool_volume);
+            let shared = Shared::new(
+                union.as_ref().unwrap_or(&target),
+                std::slice::from_ref(&tool),
+                tool_volume,
+            );
             let judge = |made: &Shape, fuzzy: Option<f64>| {
                 let volume = solid_volume(made)?;
                 let pieces = made.solids().len().saturating_sub(untouched.len());
@@ -597,7 +633,8 @@ impl<'a> WalkState<'a> {
         Ok(())
     }
 
-    /// Cuts every one of `tools`, which may overlap each other, out of the body in one boolean.
+    /// Cuts every one of `tools`, which may overlap each other, out of the body in one boolean,
+    /// or out of each argument on its own when reached solids overlap each other.
     /// Given a [`Check`] of the tools, the cut goes through [`checked_boolean`].
     fn subtract_from_body(
         &mut self,
@@ -621,12 +658,28 @@ impl<'a> WalkState<'a> {
         } else {
             compound_of(&reached)
         };
+        let arguments = self.overlaps.arguments(&reached);
         let cut = |fuzzy: Option<f64>| -> Result<_, CutError> {
-            let op = fuzzy.map_or_else(
-                || target.subtract_all_op(tools),
-                |fuzzy| target.subtract_all_fuzzy_op(tools, fuzzy),
-            );
-            let result = with_untouched(op.shape()?, &untouched);
+            let subtract = |target: &Shape| {
+                fuzzy.map_or_else(
+                    || target.subtract_all_op(tools),
+                    |fuzzy| target.subtract_all_fuzzy_op(tools, fuzzy),
+                )
+            };
+            let (ops, cut) = if let Some(arguments) = &arguments {
+                let ops: Vec<ShapeOperation> = arguments.shapes.iter().map(subtract).collect();
+                let mut pieces = Vec::new();
+                for op in &ops {
+                    pieces.extend(op.shape()?.solids());
+                }
+                (ops, compound_of(&pieces))
+            } else {
+                let op = subtract(&target);
+                let cut = op.shape()?;
+                (vec![op], cut)
+            };
+            let op = SolidCuts(ops);
+            let result = with_untouched(cut, &untouched);
             if result.solids().is_empty() {
                 return Err(if can_remove_all {
                     CutError::RemovesAll
@@ -637,13 +690,31 @@ impl<'a> WalkState<'a> {
             Ok((op, result))
         };
         if let Some(check) = check {
-            let (body_volume, tool_volume) = (self.volume_of(&body), check.volume);
+            let (union, body_volume) = self
+                .judged_body(arguments.as_ref(), &untouched)
+                .ok_or(CutError::Kernel)?;
+            let tool_volume = check.volume;
             let samples = ToolSamples::new(&check, &body);
             let slack = 1e-6 * (body_volume + tool_volume);
             let least = tool_volume * 1e-3;
-            let shared = Shared::new(&target, tools, tool_volume);
+            let shared = Shared::new(union.as_ref().unwrap_or(&target), tools, tool_volume);
             let judge = |made: &Shape, fuzzy: Option<f64>| {
-                let volume = solid_volume(made)?;
+                let total = solid_volume(made)?;
+                // The pieces of solids that overlapped each other still overlap, so they count once.
+                let volume = if let Some(arguments) = &arguments {
+                    let pieces: Vec<Shape> = made
+                        .solids()
+                        .into_iter()
+                        .filter(|solid| !untouched.iter().any(|u| u.is_same(solid)))
+                        .collect();
+                    if pieces.is_empty() {
+                        untouched.iter().map(Shape::volume).sum()
+                    } else {
+                        united_volume(&arguments.united(&pieces)?, &untouched)?
+                    }
+                } else {
+                    total
+                };
                 let sound = volume <= body_volume + slack
                     && volume > body_volume - tool_volume - slack
                     && made.is_valid()
@@ -652,7 +723,7 @@ impl<'a> WalkState<'a> {
                     && (body_volume - volume > least || samples.clear())
                     && (volume - (body_volume - tool_volume) > least || samples.inside())
                     && shared.agree(fuzzy, body_volume - volume, |shared| shared);
-                sound.then_some(volume)
+                sound.then_some(total)
             };
             let run = |fuzzy| shared.alongside(fuzzy, || cut(fuzzy));
             let checked = checked_boolean(run, &body, judge, CutError::Kernel)?;
@@ -1023,15 +1094,15 @@ impl<'a> Shared<'a> {
 }
 
 /// The body a checked boolean accepted, with faces merged when that kept it sound.
-struct Checked {
-    op: ShapeOperation,
+struct Checked<H = ShapeOperation> {
+    op: H,
     result: Shape,
     merge: Option<SameDomainUnion>,
     body: Shape,
     volume: f64,
 }
 
-impl Checked {
+impl<H: ShapeHistory> Checked<H> {
     /// The operations that made the body, each with the shape it made.
     fn history(&self) -> Vec<(&dyn ShapeHistory, &Shape)> {
         let mut history: Vec<(&dyn ShapeHistory, &Shape)> = vec![(&self.op, &self.result)];
@@ -1044,12 +1115,12 @@ impl Checked {
 
 /// Runs the plain boolean, then its retry with [`BOOLEAN_FUZZY`], and gives the first body `judge` accepts.
 /// Each result is judged with faces merged on `before` first, and `broken` is the error when no boolean failed.
-fn checked_boolean<E>(
-    run: impl Fn(Option<f64>) -> Result<(ShapeOperation, Shape), E>,
+fn checked_boolean<E, H>(
+    run: impl Fn(Option<f64>) -> Result<(H, Shape), E>,
     before: &Shape,
     judge: impl Fn(&Shape, Option<f64>) -> Option<f64>,
     broken: E,
-) -> Result<Checked, E> {
+) -> Result<Checked<H>, E> {
     let mut failed = None;
     for fuzzy in [None, Some(BOOLEAN_FUZZY)] {
         let (op, result) = match run(fuzzy) {
@@ -1086,6 +1157,23 @@ fn checked_boolean<E>(
 enum CutError {
     Kernel,
     RemovesAll,
+}
+
+/// The cuts of solids by the same tools, each made on its own, read as one history.
+struct SolidCuts(Vec<ShapeOperation>);
+
+impl ShapeHistory for SolidCuts {
+    fn modified(&self, sub: &Shape) -> Vec<Shape> {
+        self.0.iter().flat_map(|op| op.modified(sub)).collect()
+    }
+
+    fn generated(&self, sub: &Shape) -> Vec<Shape> {
+        self.0.iter().flat_map(|op| op.generated(sub)).collect()
+    }
+
+    fn is_deleted(&self, sub: &Shape) -> bool {
+        self.0.iter().all(|op| op.is_deleted(sub))
+    }
 }
 
 impl From<OperationError> for CutError {
@@ -1152,6 +1240,21 @@ fn compound_of(solids: &[Shape]) -> Shape {
         compound.add(solid);
     }
     compound.build()
+}
+
+/// `solids` fused into one shape, `None` when the fuse fails.
+fn united(solids: &[Shape]) -> Option<Shape> {
+    match solids {
+        [] => None,
+        [solid] => Some(solid.clone()),
+        [first, rest @ ..] => first.fuse_all_op(rest).shape().ok(),
+    }
+}
+
+/// The volume of `united` and the `untouched` solids beside it.
+fn united_volume(united: &Shape, untouched: &[Shape]) -> Option<f64> {
+    let rest: f64 = untouched.iter().map(Shape::volume).sum();
+    solid_volume(united).map(|volume| volume + rest)
 }
 
 /// `made` with the `untouched` solids of the body beside it.
