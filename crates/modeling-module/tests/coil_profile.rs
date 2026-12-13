@@ -767,7 +767,7 @@ fn a_fillet_and_a_pocket_on_a_profile_coil_survive_a_pitch_change_and_a_new_prof
 }
 
 /// How far a sweep case's change of volume may lie from the drawing's share inside the shaft, as a share of the coil's volume.
-const TOLERANCE: f64 = 0.03;
+const TOLERANCE: f64 = 1e-3;
 
 #[derive(Debug, Clone, Copy)]
 enum Profile {
@@ -862,6 +862,13 @@ fn check_profile(
     if !built.shape.is_valid() {
         return Err("invalid".into());
     }
+    // Every profile reaches the shaft, so what Add makes joins it.
+    if mode == ExtrudeMode::Add && built.shape.solids().len() != 1 {
+        return Err(format!("{} solids", built.shape.solids().len()));
+    }
+    if built.shape.has_two_sided_face(2.5e-5) {
+        return Err("a face with the same side on both sides".into());
+    }
     let changed = volume(&built.shape) - volume(&body.build().shape);
     let expected = match mode {
         ExtrudeMode::Subtract => -drawing.coil_volume(revolutions, |x| x <= SHAFT),
@@ -908,6 +915,9 @@ fn profile_coils_on_a_shaft_are_right_or_fail_cleanly() {
     for mode in [ExtrudeMode::Add, ExtrudeMode::Subtract] {
         cases.push((Profile::Triangle, 2.0, 2.5, mode));
     }
+    // A side drawn on the shaft's surface, as snapping to its edge draws it.
+    cases.push((Profile::Square(40), 2.0, 2.5, ExtrudeMode::Subtract));
+    cases.push((Profile::Square(50), 2.0, 2.5, ExtrudeMode::Add));
     sweep_profiles(&cases);
 }
 

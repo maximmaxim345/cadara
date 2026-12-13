@@ -214,6 +214,9 @@ fn check(case: Case) -> Outcome {
     if !built.shape.is_valid() {
         return Outcome::Wrong("invalid".into());
     }
+    if built.shape.has_two_sided_face(2.5e-5) {
+        return Outcome::Wrong("a face with the same side on both sides".into());
+    }
     let volumes: Vec<f64> = built.shape.solids().iter().map(Shape::volume).collect();
     if volumes.iter().any(|v| *v <= 0.0) {
         return Outcome::Wrong(format!("{volumes:?}"));
@@ -281,6 +284,13 @@ fn coils_on_a_few_bodies_are_right_or_fail_cleanly() {
     }
     // The kernel's face merge meets a zero direction here.
     cases.push(case(Body::Rod, 2, 20.0, ExtrudeMode::Subtract));
+    // A square's outer side on the rod's surface, and its inner side on it.
+    for (offset, mode) in [(-2, ExtrudeMode::Subtract), (2, ExtrudeMode::Add)] {
+        cases.push(Case {
+            section: CoilSection::Square,
+            ..case(Body::Rod, offset, 5.0, mode)
+        });
+    }
     sweep(&cases);
 }
 
