@@ -350,3 +350,45 @@ fn a_tool_reaching_two_touching_bodies_keeps_their_ids() {
     let (before, cut) = touching(ExtrudeMode::Subtract);
     assert_eq!(ids(&cut), ids(&before));
 }
+
+#[test]
+fn an_add_among_overlapping_bodies_warns_only_when_it_adds_nothing() {
+    let warnings = |bodies, tool, depth| {
+        built_with(bodies, tool, depth, ExtrudeMode::Add)
+            .warnings
+            .into_iter()
+            .filter(|w| w.step == Uuid::from_u128(TOOL + 1))
+            .map(|w| w.message)
+            .collect::<Vec<_>>()
+    };
+    let two = || two_bodies(ExtrudeMode::NewBody);
+    assert!(warnings(two(), (2.0, (0.5, 0.5), (2.5, 2.5)), 1.0).is_empty());
+    assert!(warnings(two(), (0.0, (1.9, 0.5), (2.1, 1.0)), 1.0).is_empty());
+    let mut nested = PersistentData::default();
+    block(
+        &mut nested,
+        1,
+        (0.0, (0.0, 0.0), (4.0, 4.0)),
+        4.0,
+        ExtrudeMode::NewBody,
+    );
+    block(
+        &mut nested,
+        3,
+        (1.0, (1.0, 1.0), (2.0, 2.0)),
+        1.0,
+        ExtrudeMode::NewBody,
+    );
+    for (bodies, tool) in [
+        (two(), (0.5, (1.2, 1.2), (1.8, 1.8))),
+        (two(), (0.5, (0.2, 0.2), (0.6, 0.6))),
+        (two(), (0.5, (2.3, 2.3), (2.7, 2.7))),
+        (nested, (3.0, (3.0, 3.0), (3.5, 3.5))),
+    ] {
+        let inside = warnings(bodies, tool, 0.5);
+        assert!(
+            inside.iter().any(|w| w.starts_with("This adds nothing.")),
+            "{tool:?}: {inside:?}"
+        );
+    }
+}
