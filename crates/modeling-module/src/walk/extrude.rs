@@ -7,6 +7,7 @@ use super::{
     body_is_empty, overlaps, point3, scaled_vector, solid_volume, united, Check, CutError,
     WalkState,
 };
+use crate::operation::coil::{CoilChange, CoilProfile};
 use crate::operation::extrude::{
     Extrude, ExtrudeChange, ExtrudeExtent, ExtrudeMode, RegionSelection,
 };
@@ -602,7 +603,10 @@ impl WalkState<'_> {
                 ProfileFeature::Sweep => {
                     Some(ModelingChange::Sweep(SweepChange::SetRegions(regions)))
                 }
-                ProfileFeature::Loft | ProfileFeature::Coil => None,
+                ProfileFeature::Coil => Some(ModelingChange::Coil(CoilChange::SetProfile(Some(
+                    CoilProfile { sketch_id, regions },
+                )))),
+                ProfileFeature::Loft => None,
             };
             let hidden = too_busy_for_regions(&sketch.sketch);
             let message = if hidden {

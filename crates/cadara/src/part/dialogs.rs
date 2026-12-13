@@ -841,8 +841,21 @@ impl PartWorkspace {
                 read(Number::Height, coil.height()),
             )
         };
+        let sketch = coil.section == CoilSection::Sketch;
+        // The profile's place sets the diameter, and its regions take the section size's row.
+        let (diameter, section_size) = if sketch {
+            (
+                icara::value_field::<Message>(Number::Diameter.label(), "From profile", "").into(),
+                self.pick_field(cx, PickField::Profiles, operation),
+            )
+        } else {
+            (
+                self.step_number_field(cx, operation, Number::Diameter),
+                self.step_number_field(cx, operation, Number::SectionSize),
+            )
+        };
         column![
-            self.step_number_field(cx, operation, Number::Diameter),
+            diameter,
             caption(
                 "Size by",
                 row![
@@ -858,9 +871,10 @@ impl PartWorkspace {
                 row![
                     section("Circle", CoilSection::Circle),
                     section("Square", CoilSection::Square),
+                    section("Sketch", CoilSection::Sketch),
                 ],
             ),
-            self.step_number_field(cx, operation, Number::SectionSize),
+            section_size,
         ]
         .spacing(4)
         .into()
@@ -998,6 +1012,11 @@ impl PartWorkspace {
                 }
             }
             ModelingOperation::Coil(c) if c.axis.is_none() => Some(PickField::Axis),
+            ModelingOperation::Coil(c)
+                if c.section == CoilSection::Sketch && c.profile.is_none() =>
+            {
+                Some(PickField::Profiles)
+            }
             ModelingOperation::Datum(d) => match d.kind {
                 DatumKind::Angle { axis: None, .. } => Some(PickField::Axis),
                 DatumKind::Midway { second: None } => Some(PickField::SecondPlane),

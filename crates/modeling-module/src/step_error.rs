@@ -596,6 +596,16 @@ pub enum CoilError {
     TurnsOverlapByHeight,
     #[error("The coil could not be built. Try other sizes.")]
     Kernel,
+    #[error("The axis must lie in the plane of the profile. Pick a line of its sketch, or an axis on its plane.")]
+    AxisOutOfPlane,
+    #[error("The profile reaches the axis. Pick an axis beside the profile, or draw the profile away from it.")]
+    ProfileReachesAxis,
+    #[error(
+        "The turns touch or overlap. Enter a pitch larger than the profile's length along the axis."
+    )]
+    ProfileTurnsOverlap,
+    #[error("The turns touch or overlap. Enter a larger height or fewer revolutions.")]
+    ProfileTurnsOverlapByHeight,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]

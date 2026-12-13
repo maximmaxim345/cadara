@@ -87,12 +87,14 @@ impl Step {
                 );
                 let resized = matches!(
                     change,
-                    crate::operation::ModelingChange::Coil(CoilChange::SetSize(_))
+                    crate::operation::ModelingChange::Coil(
+                        CoilChange::SetSize(_) | CoilChange::SetSection(_)
+                    )
                 );
                 let edges = self.hole_edges();
                 self.operation.apply_change(change);
                 self.follow_hole_edges(&edges);
-                // Switching what sizes a coil drops the expression of the number that stops being typed.
+                // Switching what sizes a coil or its section drops the expressions of the numbers that stop being typed.
                 if resized {
                     let operation = &self.operation;
                     self.expressions.retain(|(input, _)| input.is_in(operation));

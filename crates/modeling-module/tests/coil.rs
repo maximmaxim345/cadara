@@ -35,6 +35,7 @@ fn spring(section: CoilSection, size: CoilSize) -> Coil {
         section,
         section_size: 2.0,
         mode: ExtrudeMode::NewBody,
+        profile: None,
     }
 }
 
@@ -248,6 +249,7 @@ fn a_coil_about_a_cylindrical_face_starts_at_the_face_end() {
             section: CoilSection::Circle,
             section_size: 1.0,
             mode: ExtrudeMode::Subtract,
+            profile: None,
         }),
     );
     let cut = pd.build();
@@ -390,6 +392,7 @@ fn coil_about(axis: Axis, diameter: f64, section_size: f64, mode: ExtrudeMode) -
         section: CoilSection::Circle,
         section_size,
         mode,
+        profile: None,
     }
 }
 

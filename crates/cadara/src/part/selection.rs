@@ -7,6 +7,7 @@ use modeling_module::body::{Body, BodyId};
 use modeling_module::operation::move_body::default_pivot;
 use modeling_module::operation::{
     chamfer::ChamferTarget,
+    coil::{CoilProfile, CoilSection},
     datum::{DatumKind, DatumPlane},
     extrude::{ExtrudeExtent, RegionSelection},
     fillet::FilletTarget,
@@ -152,7 +153,9 @@ impl PickField {
             )
             | WalkError::Pattern(PatternError::Axis(_))
             | WalkError::Datum(DatumError::Axis(_) | DatumError::AxisAcrossBase)
-            | WalkError::Coil(CoilError::Axis(_))
+            | WalkError::Coil(
+                CoilError::Axis(_) | CoilError::AxisOutOfPlane | CoilError::ProfileReachesAxis,
+            )
             | WalkError::InputFailed {
                 missing: ProfileError::Axis(_),
                 ..
@@ -301,6 +304,7 @@ impl PickField {
             Self::Profiles => match operation {
                 ModelingOperation::Extrude(_) => "Pick the regions or faces to extrude.",
                 ModelingOperation::Revolve(_) => "Pick the regions to revolve.",
+                ModelingOperation::Coil(_) => "Pick the profile for the coil.",
                 _ => "Pick the regions to sweep.",
             },
             Self::EndFace if matches!(operation, ModelingOperation::Hole(_)) => {
@@ -367,6 +371,9 @@ impl PickField {
             }
             ModelingOperation::Extrude(_) => vec![Self::Profiles],
             ModelingOperation::Revolve(_) => vec![Self::Profiles, Self::Axis],
+            ModelingOperation::Coil(c) if c.section == CoilSection::Sketch => {
+                vec![Self::Axis, Self::Profiles]
+            }
             ModelingOperation::Coil(_) => vec![Self::Axis],
             ModelingOperation::Sweep(s) if s.guide.is_some() => {
                 vec![Self::Profiles, Self::Path, Self::GuideRail]
@@ -433,6 +440,10 @@ impl PickField {
             (Self::Profiles, ModelingOperation::Extrude(e)) => profile_summary(&e.regions),
             (Self::Profiles, ModelingOperation::Revolve(r)) => profile_summary(&r.regions),
             (Self::Profiles, ModelingOperation::Sweep(s)) => profile_summary(&s.regions),
+            (Self::Profiles, ModelingOperation::Coil(c)) => c
+                .profile
+                .as_ref()
+                .and_then(|profile| profile_summary(&profile.regions)),
             (Self::Path, ModelingOperation::Sweep(s)) => count(s.path.len(), "curve", "curves"),
             (Self::GuideRail, ModelingOperation::Sweep(s)) => s
                 .guide
@@ -518,6 +529,7 @@ impl PickField {
             }
             (Self::Axis, ModelingOperation::Revolve(r)) => r.axis = None,
             (Self::Axis, ModelingOperation::Coil(c)) => c.axis = None,
+            (Self::Profiles, ModelingOperation::Coil(c)) => c.profile = None,
             (
                 Self::Axis,
                 ModelingOperation::Datum(DatumPlane {
@@ -662,6 +674,15 @@ impl PickField {
             (Self::Profiles, ModelingOperation::Sweep(s)) => {
                 if let RegionSelection::Regions(list) = &s.regions {
                     state.picked_regions = seed_regions(state, s.profile_sketch, list, steps);
+                }
+            }
+            (Self::Profiles, ModelingOperation::Coil(c)) => {
+                if let Some(CoilProfile {
+                    sketch_id,
+                    regions: RegionSelection::Regions(list),
+                }) = &c.profile
+                {
+                    state.picked_regions = seed_regions(state, *sketch_id, list, steps);
                 }
             }
             (Self::Path, ModelingOperation::Sweep(s)) => {
@@ -882,6 +903,16 @@ impl PickField {
             (Self::Profiles, ModelingOperation::Sweep(s)) => {
                 (s.profile_sketch, s.regions) =
                     read_profiles(state, s.profile_sketch, &s.regions, steps);
+            }
+            (Self::Profiles, ModelingOperation::Coil(c)) => {
+                let (sketch_id, held) = c.profile.clone().map_or_else(
+                    || (Uuid::nil(), RegionSelection::Regions(vec![])),
+                    |p| (p.sketch_id, p.regions),
+                );
+                let (sketch_id, regions) = read_profiles(state, sketch_id, &held, steps);
+                c.profile =
+                    (!matches!(&regions, RegionSelection::Regions(list) if list.is_empty()))
+                        .then_some(CoilProfile { sketch_id, regions });
             }
             (Self::Path, ModelingOperation::Sweep(s)) => {
                 read_chain((&mut s.path_sketch, &mut s.path), s.chain, state, steps);
@@ -1146,6 +1177,11 @@ impl Preselection {
         if let ModelingOperation::Datum(datum) = operation {
             if let Some(kind) = self.datum_kind(context) {
                 datum.kind = kind;
+            }
+        }
+        if let ModelingOperation::Coil(coil) = operation {
+            if !self.picks.picked_regions.is_empty() {
+                coil.section = CoilSection::Sketch;
             }
         }
         let mut left = self.picks.clone();
@@ -2311,17 +2347,16 @@ impl PartWorkspace {
 
     /// Puts `reference` into the draft's Axis field, ending picking into it like the Plane field.
     pub(crate) fn set_axis_field(&mut self, cx: &mut Cx<'_>, reference: AxisRef) {
+        let Some(mut operation) = Self::draft(&cx.read()).map(|d| d.step.operation.clone()) else {
+            return;
+        };
+        put_axis(&mut operation, reference);
         let wraps = self.wraps_coil(&cx.read());
-        let diameter = wraps
-            .then(|| Self::round_diameter(&cx.read(), &reference))
-            .flatten();
-        self.edit_draft(cx, |op| {
-            put_axis(op, reference);
-            if let (ModelingOperation::Coil(coil), Some(diameter)) = (op, diameter) {
-                coil.wrap(diameter);
-            }
-        });
-        if diameter.is_some() {
+        if wraps {
+            Self::size_to_first_pick(&cx.read(), &mut operation);
+        }
+        self.edit_draft(cx, |op| *op = operation);
+        if wraps {
             self.load_numbers();
         }
         if self.active_field == Some(PickField::Axis) {
@@ -2330,7 +2365,7 @@ impl PartWorkspace {
     }
 
     /// Whether the draft is a new Coil whose numbers still follow the circle or cylinder its axis takes.
-    fn wraps_coil(&self, cx: &ViewCx<'_>) -> bool {
+    pub(crate) fn wraps_coil(&self, cx: &ViewCx<'_>) -> bool {
         !self.numbers_edited
             && Self::draft(cx).is_some_and(|d| {
                 matches!(d.origin, DraftOrigin::New { .. })
@@ -2615,6 +2650,11 @@ impl PartWorkspace {
     /// Scales a new draft's default size to what was picked first.
     pub(crate) fn size_to_first_pick(cx: &ViewCx<'_>, operation: &mut ModelingOperation) {
         match operation {
+            ModelingOperation::Coil(coil) if coil.section == CoilSection::Sketch => {
+                if let Some(length) = Self::model_in_view(cx).coil_profile_length(coil) {
+                    coil.set_pitch(length * 2.0);
+                }
+            }
             ModelingOperation::Coil(coil) => {
                 if let Some(diameter) = coil
                     .axis

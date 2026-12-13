@@ -177,11 +177,13 @@ fn check(case: Case) -> Outcome {
         section: case.section,
         section_size: case.section_size,
         mode: case.mode,
+        profile: None,
     };
     let before = pd.build().shape;
     let area = match case.section {
         CoilSection::Circle => PI * (case.section_size / 2.0).powi(2),
         CoilSection::Square => case.section_size.powi(2),
+        CoilSection::Sketch => unreachable!("the cases sweep circles and squares"),
     };
     // A helical sweep's volume is its section's area times the path of the section's center around the axis.
     let tool = area * PI * coil.diameter * coil.revolutions;

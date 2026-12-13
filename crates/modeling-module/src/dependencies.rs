@@ -1,6 +1,7 @@
 //! Which steps build on which: the references between steps of the timeline.
 
 use crate::operation::chamfer::ChamferTarget;
+use crate::operation::coil::{Coil, CoilSection};
 use crate::operation::datum::DatumKind;
 use crate::operation::extrude::{ExtrudeExtent, ExtrudeMode};
 use crate::operation::fillet::FilletTarget;
@@ -37,6 +38,7 @@ impl ModelingOperation {
             Self::Sweep(sweep) => sweep_sketches(sweep),
             Self::Loft(loft) => loft_sketches(loft),
             Self::Hole(hole) => hole.points.iter().map(|p| p.sketch).collect(),
+            Self::Coil(coil) => coil_sketch(coil).into_iter().collect(),
             _ => vec![],
         }
     }
@@ -164,6 +166,7 @@ impl ModelingOperation {
                 .steps
                 .extend(c.target.iter().chain(&c.tools).map(|body| body.step)),
             Self::Coil(coil) => {
+                refs.steps.extend(coil_sketch(coil));
                 if let Some(axis) = &coil.axis {
                     axis_refs(&axis.reference, &mut refs);
                 }
@@ -171,6 +174,14 @@ impl ModelingOperation {
         }
         refs
     }
+}
+
+/// The sketch a coil sweeps the regions of, read only under [`CoilSection::Sketch`].
+fn coil_sketch(coil: &Coil) -> Option<Uuid> {
+    coil.profile
+        .as_ref()
+        .filter(|_| coil.section == CoilSection::Sketch)
+        .map(|profile| profile.sketch_id)
 }
 
 fn sweep_sketches(sweep: &Sweep) -> Vec<Uuid> {

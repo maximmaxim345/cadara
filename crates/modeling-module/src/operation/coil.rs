@@ -1,11 +1,12 @@
 //! Coil steps: a section swept along a helix around an axis, for springs and helical cuts.
 
-use super::extrude::ExtrudeMode;
+use super::extrude::{ExtrudeMode, RegionSelection};
 use super::pattern::Axis;
 use nalgebra::{Point3, Vector3};
 use serde::{Deserialize, Serialize};
 use std::f64::consts::TAU;
 use std::hash::{Hash, Hasher};
+use uuid::Uuid;
 
 /// Which two of revolutions, pitch and height a coil is given by, with the one besides revolutions.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -40,6 +41,15 @@ pub enum CoilSection {
     Circle,
     /// Two sides along the axis and two across it.
     Square,
+    /// The regions of [`Coil::profile`], where they are drawn.
+    Sketch,
+}
+
+/// The sketch regions a coil sweeps under [`CoilSection::Sketch`].
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct CoilProfile {
+    pub sketch_id: Uuid,
+    pub regions: RegionSelection,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -54,6 +64,9 @@ pub struct Coil {
     /// The circle's diameter or the square's side, in mm.
     pub section_size: f64,
     pub mode: ExtrudeMode,
+    /// Kept under every section, read only under [`CoilSection::Sketch`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile: Option<CoilProfile>,
 }
 
 impl Coil {
@@ -118,7 +131,11 @@ impl Coil {
     pub fn wrap(&mut self, diameter: f64) {
         self.diameter = diameter;
         self.section_size = diameter / 10.0;
-        let pitch = diameter / 4.0;
+        self.set_pitch(diameter / 4.0);
+    }
+
+    /// Sets the pitch, as the height for its revolutions when the coil is given by its height.
+    pub fn set_pitch(&mut self, pitch: f64) {
         self.size = match self.size {
             CoilSize::Pitch { .. } => CoilSize::Pitch { pitch },
             CoilSize::Height { .. } => CoilSize::Height {
@@ -139,6 +156,9 @@ impl Hash for Coil {
         self.section.hash(state);
         self.section_size.to_bits().hash(state);
         self.mode.hash(state);
+        if let Some(profile) = &self.profile {
+            profile.hash(state);
+        }
     }
 }
 
@@ -152,6 +172,7 @@ impl Default for Coil {
             section: CoilSection::Circle,
             section_size: 2.0,
             mode: ExtrudeMode::Add,
+            profile: None,
         }
     }
 }
@@ -165,6 +186,7 @@ pub enum CoilChange {
     SetSection(CoilSection),
     SetSectionSize(f64),
     SetMode(ExtrudeMode),
+    SetProfile(Option<CoilProfile>),
 }
 
 impl Eq for CoilChange {}
@@ -180,6 +202,7 @@ impl Hash for CoilChange {
             Self::SetSize(size) => size.hash(state),
             Self::SetSection(section) => section.hash(state),
             Self::SetMode(mode) => mode.hash(state),
+            Self::SetProfile(profile) => profile.hash(state),
         }
     }
 }
@@ -196,6 +219,7 @@ impl crate::operation::Operation for Coil {
             CoilChange::SetSection(section) => self.section = section,
             CoilChange::SetSectionSize(v) => self.section_size = v,
             CoilChange::SetMode(mode) => self.mode = mode,
+            CoilChange::SetProfile(profile) => self.profile = profile,
         }
     }
 
@@ -222,6 +246,9 @@ impl crate::operation::Operation for Coil {
         if self.mode != target.mode {
             changes.push(CoilChange::SetMode(target.mode));
         }
+        if self.profile != target.profile {
+            changes.push(CoilChange::SetProfile(target.profile.clone()));
+        }
         changes
     }
 }
@@ -237,6 +264,7 @@ impl CoilChange {
             Self::SetSection(_) => "Set section",
             Self::SetSectionSize(_) => "Set section size",
             Self::SetMode(_) => "Set mode",
+            Self::SetProfile(_) => "Set profile",
         }
     }
 }
