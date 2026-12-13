@@ -3,7 +3,7 @@
 #![cfg(debug_driver)]
 
 use cadara_lib::harness::PartHarness;
-use modeling_module::operation::sketch::Sketch;
+use modeling_module::operation::sketch::{Sketch, SketchConstraint};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::session_data::Draft;
 use modeling_module::ModelingModule;
@@ -154,4 +154,231 @@ fn esc_closes_export_before_the_section_it_hides() {
         Some("Press Cancel to discard the changes"),
         "the next Esc reaches the changed Section"
     );
+}
+
+fn drafted(part: &PartHarness) -> Sketch {
+    sketch(&draft(part).expect("the sketch is open").step.operation).clone()
+}
+
+/// With Dimension armed, picks the sketch points `picks`, places the value at `at` and types `value`.
+fn place_dimension(part: &mut PartHarness, picks: &[(f64, f64)], at: (f64, f64), value: &str) {
+    for (x, y) in picks {
+        part.click_sketch(*x, *y);
+    }
+    part.click_sketch(at.0, at.1);
+    part.msg(&format!("dimval:{value}"));
+    part.msg("dimcommit");
+}
+
+/// The rectangle with its width typed as 30, which scales it to 30 x 18.75 mm.
+fn dimensioned_rectangle(part: &mut PartHarness) {
+    draw_rectangle(part);
+    part.msg("constraint:dimension");
+    place_dimension(part, &[(20.0, 0.0)], (20.0, -10.0), "30");
+}
+
+#[test]
+fn the_first_typed_length_scales_the_whole_sketch() {
+    let mut part = PartHarness::new();
+    dimensioned_rectangle(&mut part);
+
+    assert_eq!(
+        points(&drafted(&part)),
+        [(0, 0), (0, 18_750), (30_000, 0), (30_000, 18_750)]
+    );
+}
+
+#[test]
+fn a_later_typed_length_moves_only_what_it_measures() {
+    let mut part = PartHarness::new();
+    dimensioned_rectangle(&mut part);
+
+    place_dimension(&mut part, &[(30.0, 9.0)], (40.0, 9.0), "10");
+
+    assert_eq!(
+        points(&drafted(&part)),
+        [(0, 0), (0, 10_000), (30_000, 0), (30_000, 10_000)]
+    );
+}
+
+#[test]
+fn a_dimension_the_sketch_already_has_is_refused() {
+    let mut part = PartHarness::new();
+    dimensioned_rectangle(&mut part);
+    let before = draft(&part);
+
+    place_dimension(&mut part, &[(15.0, 0.0)], (15.0, -20.0), "20");
+
+    assert_eq!(part.notice().as_deref(), Some("Already dimensioned"));
+    assert_eq!(draft(&part), before);
+}
+
+/// The 30 x 18.75 mm rectangle with its height typed as 20, defined in full.
+fn defined_rectangle(part: &mut PartHarness) {
+    dimensioned_rectangle(part);
+    place_dimension(part, &[(30.0, 9.0)], (40.0, 9.0), "20");
+}
+
+/// With Dimension armed, picks the diagonal of the defined rectangle, which no value field opens for.
+fn driven_diagonal(part: &mut PartHarness) {
+    part.click_sketch(0.0, 0.0);
+    part.click_sketch(30.0, 20.0);
+    part.click_sketch(20.0, 5.0);
+}
+
+#[test]
+fn a_dimension_the_sketch_defines_is_added_as_driven() {
+    let mut part = PartHarness::new();
+    defined_rectangle(&mut part);
+    let count = drafted(&part).constraints.len();
+
+    driven_diagonal(&mut part);
+
+    assert_eq!(
+        part.notice().as_deref(),
+        Some("Driven dimension: the sketch already defines this")
+    );
+    let sketch = drafted(&part);
+    assert_eq!(sketch.constraints.len(), count + 1);
+    let (id, _) = sketch.constraints.last().expect("the diagonal was added");
+    assert!(sketch.is_driven(*id));
+}
+
+#[test]
+fn a_driven_dimension_stays_driven_while_the_sketch_defines_it() {
+    let mut part = PartHarness::new();
+    defined_rectangle(&mut part);
+    driven_diagonal(&mut part);
+    let before = draft(&part);
+
+    part.msg("dim:2");
+    part.msg("dimval:40");
+    part.msg("dimcommit");
+
+    assert_eq!(
+        part.notice().as_deref(),
+        Some("Still defined by Horizontal 1, Vertical 1, Distance 30 mm, Distance 20 mm")
+    );
+    assert_eq!(draft(&part), before);
+}
+
+/// Opens a sketch on the XY plane with one line from the origin to (30, 10).
+fn draw_slanted_line(part: &mut PartHarness) {
+    part.msg("add:sketch");
+    part.msg("plane:xy");
+    part.msg("tool:line");
+    part.click_sketch(0.0, 0.0);
+    part.click_sketch(30.0, 10.0);
+    part.msg("done");
+}
+
+#[test]
+fn a_picked_constraint_that_takes_freedom_moves_the_geometry() {
+    let mut part = PartHarness::new();
+    draw_slanted_line(&mut part);
+
+    part.msg("constraint:horizontal");
+    part.click_sketch(15.0, 5.0);
+
+    let sketch = drafted(&part);
+    assert!(sketch
+        .constraints
+        .iter()
+        .any(|(_, c)| matches!(c, SketchConstraint::Horizontal { .. })));
+    assert_eq!(points(&sketch), [(0, 0), (30_000, 0)]);
+}
+
+#[test]
+fn a_picked_constraint_the_sketch_holds_is_refused() {
+    let mut part = PartHarness::new();
+    draw_rectangle(&mut part);
+    let before = draft(&part);
+
+    part.msg("constraint:horizontal");
+    part.click_sketch(20.0, 0.0);
+
+    assert_eq!(part.notice().as_deref(), Some("Already horizontal"));
+    assert_eq!(draft(&part), before);
+}
+
+#[test]
+fn a_picked_constraint_that_collapses_a_line_is_refused() {
+    let mut part = PartHarness::new();
+    draw_rectangle(&mut part);
+    let before = draft(&part);
+
+    part.msg("constraint:vertical");
+    part.click_sketch(20.0, 0.0);
+
+    assert_eq!(part.notice().as_deref(), Some("That would collapse Line 1"));
+    assert_eq!(draft(&part), before);
+}
+
+#[test]
+fn a_picked_constraint_that_over_defines_names_the_conflicts() {
+    let mut part = PartHarness::new();
+    defined_rectangle(&mut part);
+    part.msg("escape");
+    let before = draft(&part);
+
+    part.msg("constraint:equal");
+    part.click_sketch(15.0, 0.0);
+    part.click_sketch(30.0, 10.0);
+
+    assert_eq!(
+        part.notice().as_deref(),
+        Some("This would over define the sketch (conflicts with Distance 30 mm, Distance 20 mm)")
+    );
+    assert_eq!(draft(&part), before);
+}
+
+#[test]
+fn a_picked_constraint_automatic_ones_hold_keeps_them_as_user_ones() {
+    let mut part = PartHarness::new();
+    part.msg("add:sketch");
+    part.msg("plane:xy");
+    part.msg("tool:line");
+    part.click_sketch(0.0, 0.0);
+    part.click_sketch(30.0, 0.3);
+    part.msg("done");
+    let snapped = drafted(&part);
+    assert!(snapped
+        .constraints
+        .iter()
+        .all(|(id, _)| snapped.is_automatic(*id)));
+
+    part.msg("constraint:horizontal");
+    part.click_sketch(15.0, 0.0);
+
+    assert_eq!(
+        part.notice().as_deref(),
+        Some("Coincident and Point on curve kept")
+    );
+    let kept = drafted(&part);
+    assert_eq!(kept.constraints, snapped.constraints);
+    assert!(kept
+        .constraints
+        .iter()
+        .all(|(id, _)| !kept.is_automatic(*id)));
+}
+
+#[test]
+fn a_typed_height_folding_a_chamfered_side_is_refused() {
+    let mut part = PartHarness::new();
+    draw_rectangle(&mut part);
+    part.msg("sfillet:chamfer");
+    part.msg("sfcorner:0");
+    part.msg("sfcorner:3");
+    part.msg("sfvalue:distance=2");
+    part.msg("sfaccept");
+    let before = draft(&part);
+
+    part.msg("constraint:dimension");
+    place_dimension(&mut part, &[(0.0, 0.0), (0.0, 25.0)], (-10.0, 12.5), "3");
+
+    assert_eq!(
+        part.notice().as_deref(),
+        Some("That would fold Line 4 back past Chamfer 1")
+    );
+    assert_eq!(draft(&part), before);
 }

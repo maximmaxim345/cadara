@@ -8,11 +8,8 @@ use workspace::Read;
 use iced::time::{Duration, Instant};
 use modeling_module::operation::sketch::{Point2D, Sketch, SketchChange, SketchConstraint};
 use modeling_module::operation::sketch_collapse::Collapse;
-use modeling_module::operation::sketch_scale::{first_dimension_scale, part_fixes_size, scaled};
-use modeling_module::operation::sketch_solve::{
-    classify_addition, classify_typed, implying_automatic, taking_freedom, Addition,
-};
-use modeling_module::operation::Operation;
+use modeling_module::operation::sketch_commit::{add_constraints, AddError, Adding};
+use modeling_module::operation::sketch_scale::part_fixes_size;
 use modeling_module::session_data::{ConstraintKind, SessionChange, SketchTool};
 use modeling_workspace::viewport::constrain::{self, Fit};
 use modeling_workspace::viewport::dimension_layout;
@@ -302,7 +299,6 @@ impl PartWorkspace {
     }
 
     /// Adds constraints, placing a single added dimension at `placed`, a `typed` first length scaling the sketch.
-    #[allow(clippy::too_many_lines)]
     pub(crate) fn add_constraints_placed(
         &mut self,
         cx: &mut Cx<'_>,
@@ -318,88 +314,37 @@ impl PartWorkspace {
         };
         let model = Self::model_picks(&cx.read());
         let sketch = model.onto(&sketch);
-        if self.refuse_own_mirror(&sketch, &constraints) {
-            return Added::Nothing;
-        }
-        let kept = constrain::keep_changes(&sketch, &constraints);
-        let added: Vec<SketchChange> = constraints
-            .into_iter()
-            .filter(|c| !sketch.has_equivalent(c))
-            .map(|constraint| SketchChange::AddConstraint {
-                id: Uuid::new_v4(),
-                constraint,
-            })
-            .collect();
-        let (changes, settled) = if kind == ConstraintKind::Dimension || added.len() < 2 {
-            (added.clone(), None)
-        } else {
-            let (kept, contradicts) = taking_freedom(&sketch, added.clone());
-            (kept, (!contradicts).then_some(Addition::Constrains))
+        let placement = match (&constraints[..], placed) {
+            ([constraint], Some(at)) => {
+                Ruler::of(&sketch, constraint).map(|ruler| ruler.click_placement(at))
+            }
+            _ => None,
         };
-        // A repeat of what automatic constraints hold keeps them as user ones, which drags never break.
-        let implying = || -> Vec<SketchChange> {
-            kept.iter()
-                .cloned()
-                .chain(
-                    implying_automatic(&sketch, &added)
-                        .into_iter()
-                        .map(|id| SketchChange::SetAutomatic { id, snapped: None }),
-                )
-                .collect()
-        };
-        if changes.is_empty() {
-            return self.keep_implied(cx, step_id, kind, &sketch, implying());
-        }
-        let classify = if kind == ConstraintKind::Dimension {
-            classify_typed
-        } else {
-            classify_addition
-        };
-        let typed = typed
+        let scale = typed
             && Self::draft(&cx.read())
                 .is_some_and(|draft| !part_fixes_size(draft, &Self::steps(&cx.read())));
-        let scale = typed_scale(&sketch, &changes, typed);
-        let solved = scale.as_ref().map_or(&sketch, |(_, _, scaled)| scaled);
-        match settled.unwrap_or_else(|| classify(solved, &changes)) {
-            Addition::Constrains => {
-                let label = match (&changes[..], placed) {
-                    ([SketchChange::AddConstraint { id, constraint }], Some(at)) => {
-                        Ruler::of(&sketch, constraint).map(|ruler| {
-                            let at = ruler.click_placement(at);
-                            SketchChange::PlaceDimension {
-                                id: *id,
-                                at: scale.as_ref().map_or(at, |(f, ..)| scaled(at, *f)),
-                            }
-                        })
-                    }
-                    _ => None,
-                };
-                let added = match &changes[..] {
-                    [SketchChange::AddConstraint { id, .. }] => Added::Constraint(*id),
-                    _ => Added::Changes,
-                };
-                let changes = scale
-                    .into_iter()
-                    .flat_map(|(_, scaling, _)| scaling)
-                    .chain(changes)
-                    .chain(label)
-                    .chain(kept)
-                    .collect();
+        match add_constraints(&sketch, kind, constraints, placement, scale) {
+            Ok(Adding::Constrains { changes, added }) => {
                 if let Some(collapse) =
                     Self::edit_sketch_keeping_shape(cx, step_id, model.stored_in(changes))
                 {
                     self.notify(collapse_notice(&sketch, &collapse));
                     return Added::Nothing;
                 }
-                return added;
+                return added.map_or(Added::Changes, Added::Constraint);
             }
-            Addition::Implied => {
-                return self.keep_implied(cx, step_id, kind, &sketch, implying());
+            Ok(Adding::Keeps(kept)) => return self.keep_implied(cx, step_id, kind, &sketch, kept),
+            Err(AddError::OnMirrorLine(point)) => {
+                let name = element_name(&sketch, SketchPick::Point(point));
+                self.notify(format!(
+                    "{name} is on the mirror line and can only mirror onto itself"
+                ));
             }
-            Addition::Inconsistent => self.notify(
+            Err(AddError::Already) => self.notify(already(kind)),
+            Err(AddError::Inconsistent) => self.notify(
                 "The sketch is over defined. Remove a conflicting constraint first.".into(),
             ),
-            Addition::Conflicts(conflicts) => {
+            Err(AddError::Conflicts(conflicts)) => {
                 let names: Vec<String> = conflicts
                     .iter()
                     .map(|id| Self::conflict_name(&cx.read(), step_id, &sketch, *id))
@@ -416,21 +361,6 @@ impl PartWorkspace {
             }
         }
         Added::Nothing
-    }
-
-    /// Refuses a Symmetric whose mirror line runs through one of its points, naming it.
-    fn refuse_own_mirror(&mut self, sketch: &Sketch, constraints: &[SketchConstraint]) -> bool {
-        let Some(point) = constraints
-            .iter()
-            .find_map(|c| constrain::on_mirror_line(sketch, c))
-        else {
-            return false;
-        };
-        let name = element_name(sketch, SketchPick::Point(point));
-        self.notify(format!(
-            "{name} is on the mirror line and can only mirror onto itself"
-        ));
-        true
     }
 
     /// Answers a constraint the sketch already holds, keeping the automatic constraints `kept` that hold it and naming them.
@@ -763,21 +693,4 @@ impl PartWorkspace {
         }
         (!tips.is_empty()).then(|| iced::widget::Stack::with_children(tips).into())
     }
-}
-
-/// How a typed first length, the only change in `changes`, scales `sketch`: the factor, the changes and the scaled sketch.
-fn typed_scale(
-    sketch: &Sketch,
-    changes: &[SketchChange],
-    typed: bool,
-) -> Option<(f64, Vec<SketchChange>, Sketch)> {
-    let ([SketchChange::AddConstraint { constraint, .. }], true) = (changes, typed) else {
-        return None;
-    };
-    let (factor, scaling) = first_dimension_scale(sketch, constraint)?;
-    let mut scaled = sketch.clone();
-    for change in &scaling {
-        scaled.apply_change(change.clone());
-    }
-    Some((factor, scaling, scaled))
 }

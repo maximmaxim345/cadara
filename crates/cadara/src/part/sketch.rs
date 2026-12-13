@@ -4,14 +4,11 @@ use crate::part::{Cx, Message, PartWorkspace, ViewCx};
 use workspace::Read;
 
 use crate::part::constraint_tool::ConstraintMessage;
-use crate::part::dimension::constraint_value;
 use crate::part::sketch_plane;
 
-use modeling_module::operation::sketch::{
-    axis_line, Sketch, SketchChange, SketchConstraint, SketchEntity,
-};
+use modeling_module::operation::sketch::{axis_line, Sketch, SketchChange, SketchEntity};
 use modeling_module::operation::sketch_collapse::Collapse;
-use modeling_module::operation::sketch_solve::{converged_moves, polygon_moves, typed_moves};
+use modeling_module::operation::sketch_commit::{self, EditError};
 use modeling_module::operation::Operation;
 use modeling_module::operation::{ModelingChange, ModelingOperation};
 use modeling_module::persistent_data::ModelingTransaction;
@@ -311,7 +308,7 @@ impl PartWorkspace {
         changes: Vec<SketchChange>,
         keep_shape: bool,
     ) -> Option<Collapse> {
-        let Some(ModelingOperation::Sketch(mut sketch)) =
+        let Some(ModelingOperation::Sketch(sketch)) =
             Self::step(&cx.read(), step_id).map(|s| s.operation)
         else {
             return None;
@@ -319,59 +316,20 @@ impl PartWorkspace {
         if changes.is_empty() {
             return None;
         }
-        let typed = changes.iter().any(|c| match c {
-            SketchChange::SetConstraintValue { .. } => true,
-            SketchChange::AddConstraint { constraint, .. } => {
-                constraint_value(constraint).is_some()
-            }
-            _ => false,
-        });
         let walked = Self::walked_sketch(&cx.read(), step_id);
-        // Solve from where the walk moved the geometry to follow the model and parameters, as shown.
-        let followed = walked
+        let walked = walked
             .as_ref()
-            .filter(|(built_from, _)| *built_from == sketch)
-            .map_or_default(|(_, walked)| followed_changes(&sketch, walked));
-        for change in &followed {
-            sketch.apply_change(change.clone());
-        }
-        let shown = |sketch: &Sketch| {
-            walked.as_ref().map_or_else(
-                || sketch.clone(),
-                |(_, walked)| sketch.with_projections(walked),
-            )
+            .map(|(built_from, walked)| (built_from, walked));
+        let changes = match sketch_commit::solve_edit(&sketch, walked, changes, keep_shape) {
+            Ok(changes) => changes,
+            Err(EditError::Collapses(collapse)) => return Some(collapse),
         };
-        let before = shown(&sketch);
-        for change in &changes {
-            sketch.apply_change(change.clone());
-        }
-        let changes: Vec<SketchChange> = followed.into_iter().chain(changes).collect();
-        let solving = shown(&sketch);
-        let moves = if typed {
-            typed_moves(&solving)
-        } else if changes
-            .iter()
-            .any(|c| matches!(c, SketchChange::SetPolygon { .. }))
-        {
-            polygon_moves(&solving)
-        } else {
-            converged_moves(&solving)
-        };
-        if keep_shape {
-            let mut solved = solving;
-            for change in &moves {
-                solved.apply_change(change.clone());
-            }
-            if let Some(collapse) = solved.new_collapse(&before) {
-                return Some(collapse);
-            }
-        }
         let to_draft = Self::drafting(&cx.read(), step_id);
         Self::commit(cx, |data, cb| {
             if to_draft {
                 data.apply_session(SessionChange::CheckpointDraft, cb);
             }
-            for change in changes.into_iter().chain(moves) {
+            for change in changes {
                 crate::part::draft::record_edit(
                     data,
                     cb,
@@ -724,59 +682,4 @@ fn glyph_delete(sketch: &Sketch, id: Uuid) -> SketchChange {
     } else {
         SketchChange::DeleteConstraint { id }
     }
-}
-
-/// Changes taking the stored patterns, points, circles and dimension values of `stored` to where `walked` has them.
-fn followed_changes(stored: &Sketch, walked: &Sketch) -> Vec<SketchChange> {
-    // Copies are placed from their sources, so they need no changes of their own.
-    let copies: std::collections::HashSet<Uuid> = walked
-        .pattern_copies()
-        .into_iter()
-        .map(|(id, _)| id)
-        .collect();
-    let positions: std::collections::HashMap<Uuid, modeling_module::operation::sketch::Point2D> =
-        walked.points.iter().map(|(id, p)| (*id, p.pos)).collect();
-    let moves = stored.points.iter().filter_map(|(id, p)| {
-        let w = positions.get(id).filter(|_| !copies.contains(id))?;
-        ((p.pos.x - w.x).hypot(p.pos.y - w.y) > 1e-12)
-            .then_some(SketchChange::MovePoint { id: *id, pos: *w })
-    });
-    let radii = stored.entities.iter().filter_map(|(id, e)| {
-        let (
-            SketchEntity::Circle { radius: r, .. },
-            Some((_, SketchEntity::Circle { radius, .. })),
-        ) = (
-            e,
-            walked
-                .entities
-                .iter()
-                .find(|(i, _)| i == id && !copies.contains(id)),
-        )
-        else {
-            return None;
-        };
-        ((r - radius).abs() > 1e-12).then_some(SketchChange::SetCircleRadius {
-            id: *id,
-            radius: *radius,
-        })
-    });
-    let values = stored.constraints.iter().filter_map(|(id, c)| {
-        let (_, w) = walked.constraints.iter().find(|(i, _)| i == id)?;
-        let value = match w {
-            SketchConstraint::Distance { value, .. }
-            | SketchConstraint::PointLineDistance { value, .. }
-            | SketchConstraint::Radius { value, .. } => *value,
-            SketchConstraint::Angle { radians, .. } => *radians,
-            _ => return None,
-        };
-        (c != w).then_some(SketchChange::SetConstraintValue { id: *id, value })
-    });
-    let patterns = stored.patterns.iter().filter_map(|(id, p)| {
-        let (_, w) = walked.patterns.iter().find(|(i, _)| i == id)?;
-        (p != w).then(|| SketchChange::SetPattern {
-            id: *id,
-            pattern: w.clone(),
-        })
-    });
-    patterns.chain(moves).chain(radii).chain(values).collect()
 }
