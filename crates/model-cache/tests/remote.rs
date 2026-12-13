@@ -8,6 +8,7 @@ use modeling_module::persistent_data::BuiltModel;
 use modeling_module::persistent_data::ModelingTransaction;
 use modeling_module::step_error::WalkError;
 use modeling_module::ModelingModule;
+use modeling_module::VIEW_DEFLECTION;
 use occara::shape::Shape;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -419,4 +420,47 @@ fn an_overridden_instance_reading_an_assembly_parameter_lands_and_holds_until_it
     f.change(table, gap(30.0));
     let _ = cache.shown_ready(&f.view(), table).unwrap();
     assert!(cache.building(table));
+}
+
+fn triangulate(model: &BuiltModel) {
+    let _ = model.shape.triangulate(VIEW_DEFLECTION);
+}
+
+#[test]
+fn a_face_the_replica_mesher_left_out_lands_left_out() {
+    let mut f = Fixture::new();
+    let (_, part) = f.document::<ModelingModule>();
+    f.half_turn(
+        part,
+        1,
+        [-1.766_379_682_521_801_4e-7, 4.799_999_713_897_705],
+        1.050_001_201_837_858_4,
+        [
+            [-7.000_000_953_674_316, -1.087_999_820_709_228_5],
+            [7.000_000_476_837_158, 0.895_333_528_518_676_8],
+        ],
+    );
+    f.half_turn(
+        part,
+        3,
+        [1.360_000_133_514_404_3, -4.800_000_190_734_863],
+        1.049_999_713_897_705,
+        [
+            [-7.0, 1.280_666_828_155_517_6],
+            [6.999_998_092_651_367, -0.702_666_521_072_387_7],
+        ],
+    );
+    let (wire, cache) = remote();
+    let view = f.view();
+    let _ = cache.built_soon(&view, part);
+
+    serve(&f, &wire, &mut Replica::new(triangulate), &cache);
+
+    assert_eq!(wire.restarts.load(Ordering::SeqCst), 0);
+    let Soon::Built(Ok(model)) = cache.built_soon(&view, part) else {
+        panic!("the replica's model lands");
+    };
+    let mesh = model.shape.mesh_mapped(VIEW_DEFLECTION).unwrap();
+    let counts: Vec<usize> = mesh.face_spans().iter().map(|span| span.count).collect();
+    assert_eq!(counts.iter().filter(|&&n| n == 0).count(), 1, "{counts:?}");
 }

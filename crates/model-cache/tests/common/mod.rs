@@ -4,6 +4,8 @@ use assembly_module::assembly::{AssemblyTransaction, Instance, InstanceTarget};
 use assembly_module::AssemblyModule;
 use modeling_module::expression::ParameterOverrides;
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
+use modeling_module::operation::pattern::{Axis, AxisRef};
+use modeling_module::operation::revolve::{Revolve, RevolveExtent};
 use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
 };
@@ -135,6 +137,68 @@ impl Fixture {
                 regions: RegionSelection::All,
                 faces: Vec::new(),
                 faces_oriented: true,
+            }),
+        );
+    }
+
+    /// Adds as steps `step` and `step + 1` half a turn of a circle of `radius` in the XZ plane
+    /// around an axis through two points of that plane.
+    pub fn half_turn(
+        &mut self,
+        data: DataId,
+        step: u128,
+        center: [f64; 2],
+        radius: f64,
+        axis: [[f64; 2]; 2],
+    ) {
+        let ids = step * 100;
+        let point = |[x, y]: [f64; 2]| SketchPoint {
+            pos: Point2D::new(x, y),
+            fixed: false,
+        };
+        let sketch = Sketch {
+            plane: SketchPlane::World(Plane::XZ),
+            points: vec![
+                (Uuid::from_u128(ids), point(center)),
+                (Uuid::from_u128(ids + 1), point(axis[0])),
+                (Uuid::from_u128(ids + 2), point(axis[1])),
+            ],
+            entities: vec![
+                (
+                    Uuid::from_u128(ids + 10),
+                    SketchEntity::Circle {
+                        center: Uuid::from_u128(ids),
+                        radius,
+                    },
+                ),
+                (
+                    Uuid::from_u128(ids + 11),
+                    SketchEntity::Line {
+                        start: Uuid::from_u128(ids + 1),
+                        end: Uuid::from_u128(ids + 2),
+                    },
+                ),
+            ],
+            construction: vec![Uuid::from_u128(ids + 11)],
+            ..Sketch::default()
+        };
+        self.step(data, step, ModelingOperation::Sketch(sketch));
+        self.step(
+            data,
+            step + 1,
+            ModelingOperation::Revolve(Revolve {
+                sketch_id: Uuid::from_u128(step),
+                axis: Some(Axis {
+                    reference: AxisRef::SketchLine {
+                        sketch: Uuid::from_u128(step),
+                        entity: Uuid::from_u128(ids + 11),
+                    },
+                    flip: false,
+                }),
+                angle: std::f64::consts::PI,
+                mode: ExtrudeMode::Add,
+                regions: RegionSelection::All,
+                extent: RevolveExtent::OneSide,
             }),
         );
     }
