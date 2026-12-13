@@ -29,7 +29,9 @@
 #include <GeomAdaptor_Curve.hxx>
 #include <Geom_Curve.hxx>
 #include <Geom_Line.hxx>
+#include <Geom_Surface.hxx>
 #include <Geom_TrimmedCurve.hxx>
+#include <BRep_Builder.hxx>
 #include <BRep_Tool.hxx>
 #include <gp_Lin.hxx>
 #include <Poly_PolygonOnTriangulation.hxx>
@@ -325,18 +327,7 @@ Mesh Shape::mesh() const {
   // FIXME: this implementation is a proof of concept and needs improvements
   // For a better implementation, see
   // crates/opencascade-sys/occt_source/samples/mfc/standard/01_Geometry/src/GeometryDoc.cpp
-  // Mesh parameters
-  IMeshTools_Parameters meshParams;
-  meshParams.Deflection = 0.01;
-  meshParams.Angle = 0.5;
-  meshParams.Relative = false;
-  meshParams.InParallel = true;
-  meshParams.MinSize = Precision::Confusion();
-  meshParams.InternalVerticesMode = true;
-  meshParams.ControlSurfaceDeflection = true;
-
-  // Perform meshing
-  BRepMesh_IncrementalMesh mesher(shape, meshParams);
+  triangulate(0.01);
 
   // Collect vertices and indices
   std::vector<geom::Point> vertices;
@@ -388,45 +379,54 @@ IMeshTools_Parameters mapped_parameters(double deflection) {
   return meshParams;
 }
 
-// Whether every face holds a triangulation made at `deflection` or finer. Once one does, a
-// face left without triangles counts too when its area is under `deflection` squared.
+// Whether every face holds a triangulation made at `deflection` or finer.
 bool holds_triangulation(const TopoDS_Shape &shape, double deflection) {
-  std::vector<TopoDS_Face> empty;
-  bool any = false;
   for (TopExp_Explorer it(shape, TopAbs_FACE); it.More(); it.Next()) {
     TopLoc_Location loc;
     const Handle(Poly_Triangulation) &triangulation =
         BRep_Tool::Triangulation(TopoDS::Face(it.Current()), loc);
     if (triangulation.IsNull()) {
-      empty.push_back(TopoDS::Face(it.Current()));
-      continue;
+      return false;
     }
     const Handle(Poly_TriangulationParameters) &made = triangulation->Parameters();
     if (made.IsNull() || !made->HasDeflection() || made->Deflection() > deflection) {
       return false;
     }
-    any = true;
-  }
-  if (!empty.empty() && !any) {
-    return false;
-  }
-  for (const TopoDS_Face &face : empty) {
-    GProp_GProps props;
-    BRepGProp::SurfaceProperties(face, props);
-    if (std::abs(props.Mass()) >= deflection * deflection) {
-      return false;
-    }
   }
   return true;
+}
+
+// A triangulation without triangles that a mesher run at `deflection` or a coarser one keeps.
+// Its one node, a point of the face's surface, lets the binary reader read it back.
+Handle(Poly_Triangulation) left_out(const TopoDS_Face &face, double deflection) {
+  TopLoc_Location loc;
+  const Handle(Geom_Surface) &surface = BRep_Tool::Surface(face, loc);
+  double u0, u1, v0, v1;
+  BRepTools::UVBounds(face, u0, u1, v0, v1);
+  const Handle(Poly_Triangulation) empty = new Poly_Triangulation(1, 0, false);
+  empty->SetNode(1, surface.IsNull() ? gp_Pnt() : surface->Value((u0 + u1) / 2, (v0 + v1) / 2));
+  empty->Deflection(deflection);
+  empty->Parameters(new Poly_TriangulationParameters(deflection));
+  return empty;
+}
+
+// Meshes `shape` and marks the faces it leaves out, since meshing one again can hang the kernel.
+void mesh_faces(const TopoDS_Shape &shape, double deflection) {
+  BRepMesh_IncrementalMesh mesher(shape, mapped_parameters(deflection));
+  const BRep_Builder builder;
+  for (TopExp_Explorer it(shape, TopAbs_FACE); it.More(); it.Next()) {
+    const TopoDS_Face &face = TopoDS::Face(it.Current());
+    TopLoc_Location loc;
+    if (BRep_Tool::Triangulation(face, loc).IsNull()) {
+      builder.UpdateFace(face, left_out(face, deflection));
+    }
+  }
 }
 } // namespace
 
 void Shape::triangulate(double deflection) const {
-  const IMeshTools_Parameters meshParams = mapped_parameters(deflection);
-  BRepMesh_IncrementalMesh first(shape, meshParams);
-  // A second run meshes the faces the first one left without triangles, unless they are slivers.
   if (!holds_triangulation(shape, deflection)) {
-    BRepMesh_IncrementalMesh second(shape, meshParams);
+    mesh_faces(shape, deflection);
   }
 }
 
@@ -435,9 +435,7 @@ bool Shape::triangulated(double deflection) const {
 }
 
 MappedMesh Shape::mesh_mapped(double deflection) const {
-  if (!holds_triangulation(shape, deflection)) {
-    BRepMesh_IncrementalMesh mesher(shape, mapped_parameters(deflection));
-  }
+  triangulate(deflection);
 
   MappedMesh result;
 
@@ -448,7 +446,7 @@ MappedMesh Shape::mesh_mapped(double deflection) const {
     TopLoc_Location loc;
     Handle(Poly_Triangulation) triangulation =
         BRep_Tool::Triangulation(face.face, loc);
-    if (!triangulation.IsNull()) {
+    if (!triangulation.IsNull() && triangulation->NbTriangles() > 0) {
       const size_t base = result.vertices.size() / 3;
       const gp_Trsf &transform = loc.Transformation();
       for (int i = 1; i <= triangulation->NbNodes(); ++i) {

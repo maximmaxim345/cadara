@@ -1,3 +1,6 @@
+mod common;
+
+use common::coil_turn;
 use occara::{
     geom::{Point, Vector},
     shape::{Compound, Edge, Shape, Wire},
@@ -30,4 +33,21 @@ fn a_shape_read_back_keeps_the_subshapes_it_shares() {
 
     let [solid, face] = <[Shape; 2]>::try_from(read.children()).unwrap();
     assert!(solid.faces().any(|f| Shape::from_face(&f).is_same(&face)));
+}
+
+#[wasm_bindgen_test(unsupported = test)]
+fn a_face_the_mesher_left_out_reads_back_left_out() {
+    wasm_libc::init();
+    let turn = coil_turn();
+    turn.triangulate(0.01).unwrap();
+    let counts = |shape: &Shape| -> Vec<usize> {
+        let mesh = shape.mesh_mapped(0.01).unwrap();
+        mesh.face_spans().iter().map(|span| span.count).collect()
+    };
+
+    let read = Shape::read_binary(&turn.write_binary().unwrap()).unwrap();
+
+    read.mesh().unwrap();
+    assert_eq!(counts(&read), counts(&turn));
+    assert_eq!(counts(&read)[2], 0, "the sliver is not meshed again");
 }

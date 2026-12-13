@@ -1013,11 +1013,14 @@ publishing, copy before writing", not a lock:
 - A built model is triangulated at 0.01 before anyone can take it
   (`Background::prepare`, `rich_mesh::triangulate`, called in
   `crates/model-cache/src/lib.rs` under the part's walk lock when the build
-  got it), meshed a second time when the first run left faces without
-  triangles (`Shape::triangulate`). Faces smaller than the deflection
-  squared stay empty, like the slivers where two half turns of a coil
-  meet. Later meshing at the same deflection only reads,
-  since `Shape::mesh_mapped` keeps a triangulation every other face holds
+  got it), once: a face the mesher leaves without triangles gets a
+  triangulation without triangles (`Shape::triangulate`), like the slivers
+  where two half turns of a coil meet, since meshing it again beside its
+  meshed neighbours can loop in the kernel. No mesher run at that
+  deflection or a coarser one meshes such a face again, and its one node
+  lets the worker's binary transfer read it back. Later meshing at that
+  deflection or a coarser one only reads,
+  since `Shape::mesh_mapped` keeps a triangulation every face holds
   (`MeshCache::mesh`, whose lock serializes only itself). Thumbnails read
   that triangulation too (`Shape::triangulated`).
 - Meshing at another deflection, or of a shape not triangulated yet, works

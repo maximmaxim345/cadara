@@ -230,6 +230,8 @@ impl Shape {
         ))
     }
 
+    /// The triangles of [`Shape::triangulate`] at 0.01.
+    ///
     /// # Errors
     /// Returns [`MeshError`] when the kernel can't triangulate the shape.
     pub fn mesh(&self) -> Result<Mesh, MeshError> {
@@ -237,9 +239,8 @@ impl Shape {
     }
 
     /// Mesh with per-face and per-edge mapping. Spans are index-aligned with
-    /// [`Shape::faces`] and [`Shape::edges`]. A shape whose faces all hold a
-    /// triangulation made at `deflection` or finer is read, not triangulated again, as is
-    /// one whose only empty faces are smaller than `deflection` squared.
+    /// [`Shape::faces`] and [`Shape::edges`]. Reads the triangulation [`Shape::triangulate`]
+    /// stores, meshing only when a face holds none made at `deflection` or finer.
     ///
     /// # Errors
     /// Returns [`MeshError`] when the kernel can't triangulate the shape.
@@ -249,8 +250,9 @@ impl Shape {
         ))
     }
 
-    /// Stores in the shape the triangulation [`Shape::mesh_mapped`] reads, meshing again
-    /// the faces a first run left empty unless they are smaller than `deflection` squared.
+    /// Stores in the shape the triangulation [`Shape::mesh_mapped`] reads, one without triangles
+    /// on each face the mesher leaves out, which no later run at `deflection` or a coarser one
+    /// meshes again.
     ///
     /// # Errors
     /// Returns [`MeshError`] when the kernel can't triangulate the shape.
