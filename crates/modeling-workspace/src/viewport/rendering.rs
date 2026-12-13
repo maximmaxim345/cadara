@@ -708,10 +708,12 @@ impl RenderPipeline {
                         Projection::Perspective { .. } => at - camera.pos,
                         Projection::Orthographic { .. } => camera.front(),
                     };
-                    let shown = mesh.edge_segments().filter(|(segment, normals)| {
-                        let view = toward(segment.a.midpoint(segment.b));
-                        normals.is_empty() || normals.iter().any(|n| n.dot(view) < 0.0)
-                    });
+                    let shown = mesh
+                        .edge_segments(&primitive.mesh)
+                        .filter(|(segment, normals)| {
+                            let view = toward(segment.a.midpoint(segment.b));
+                            normals.is_empty() || normals.iter().any(|n| n.dot(view) < 0.0)
+                        });
                     StrokeBuffer::build(
                         device,
                         [(Stroke::Edge, shown.map(|(segment, _)| *segment).collect())],
