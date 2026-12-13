@@ -152,6 +152,7 @@ dependencies = [
     "verify-formatting",
     "deny",
     "check-layers",
+    "check-inline-tests",
 ]
 
 [tasks.verify-all]
@@ -166,6 +167,7 @@ dependencies = [
     "verify-formatting",
     "deny",
     "check-layers",
+    "check-inline-tests",
 ]
 
 [tasks.run-tests]
@@ -200,6 +202,12 @@ description = "Fail when a crate outside the UI crates depends on iced, wgpu or 
 workspace = false
 command = "bash"
 args = ["ci/check-layers.sh"]
+
+[tasks.check-inline-tests]
+description = "Fail when a crate's src/ holds a test"
+workspace = false
+command = "bash"
+args = ["ci/check-inline-tests.sh"]
 
 [tasks.spell-check]
 workspace = false

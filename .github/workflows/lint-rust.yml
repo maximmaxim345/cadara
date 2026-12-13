@@ -77,7 +77,7 @@ jobs:
         run: cargo clippy --workspace --tests --benches
 
   crate-rules:
-    name: Check layers
+    name: Check layers and test placement
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -88,6 +88,8 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
       - name: Check that only UI crates depend on UI crates
         run: ci/check-layers.sh
+      - name: Check that tests live in tests/
+        run: ci/check-inline-tests.sh
 
   typos-cli:
     name: Check for typos
