@@ -2,7 +2,7 @@ mod common;
 
 use modeling_workspace::measure::{measure, BodyProperties, Quantity, Target};
 use nalgebra::{Isometry3, Vector3};
-use occara::geom::{Axis, Direction, Point};
+use occara::geom::{Direction, Point, Vector};
 use occara::shape::{Edge, Shape, Wire};
 use std::f64::consts::{FRAC_PI_2, PI};
 
@@ -18,44 +18,112 @@ fn face_at_height(shape: &Shape, z: f64) -> Target {
 }
 
 #[test]
-fn opposite_box_faces_are_their_gap_apart() {
+fn opposite_box_faces_are_their_gap_apart_and_parallel() {
     let cube = common::cube(10.0);
     let measured = measure(&[face_at_height(&cube, 0.0), face_at_height(&cube, 10.0)]);
     assert!(
         matches!(
             measured.quantities.as_slice(),
-            [Quantity::Distance(d), Quantity::Angle(a)] if (d - 10.0).abs() < 1e-9 && (a - 180.0).abs() < 1e-9
+            [Quantity::Distance(d), Quantity::Angle(a)] if (d - 10.0).abs() < 1e-9 && a.abs() < 1e-9
         ),
         "{measured:?}"
     );
 }
 
-#[test]
-fn revolved_caps_face_away_from_each_other() {
-    let corners = [
-        Point::new(5.0, 0.0, 0.0),
-        Point::new(25.0, 0.0, 0.0),
-        Point::new(25.0, 0.0, 30.0),
-        Point::new(5.0, 0.0, 30.0),
-    ];
-    let edge = |i: usize| Edge::line(&corners[i], &corners[(i + 1) % 4]).unwrap();
-    let ring = Wire::new(&[&edge(0), &edge(1), &edge(2), &edge(3)])
+/// A prism 10 mm high over the polygon `corners` in the XY plane.
+fn prism(corners: &[(f64, f64)]) -> Shape {
+    let points: Vec<Point> = corners
+        .iter()
+        .map(|&(x, y)| Point::new(x, y, 0.0))
+        .collect();
+    let edges: Vec<Edge> = (0..points.len())
+        .map(|i| Edge::line(&points[i], &points[(i + 1) % points.len()]).unwrap())
+        .collect();
+    let edges: Vec<&dyn occara::shape::AddableToWire> = edges.iter().map(|e| e as _).collect();
+    Wire::new(&edges)
         .unwrap()
         .face()
         .unwrap()
-        .revolve_op(
-            &Axis::new(&Point::origin(), &Direction::z()),
-            std::f64::consts::TAU,
-        )
-        .shape()
-        .unwrap();
-    let measured = measure(&[face_at_height(&ring, 0.0), face_at_height(&ring, 30.0)]);
+        .extrude(&Vector::new(0.0, 0.0, 10.0))
+        .unwrap()
+}
+
+/// The side of `prism` over the polygon side from `p` to `q`.
+fn side(prism: &Shape, p: (f64, f64), q: (f64, f64)) -> Target {
+    let (x, y) = ((p.0 + q.0) / 2.0, (p.1 + q.1) / 2.0);
+    prism
+        .faces()
+        .find(|f| {
+            f.centroid().is_some_and(|c| {
+                (c.x() - x).abs() < 1e-9 && (c.y() - y).abs() < 1e-9 && (c.z() - 5.0).abs() < 1e-9
+            })
+        })
+        .map(Target::Face)
+        .unwrap()
+}
+
+fn angle_between(a: Target, b: Target) -> f64 {
+    let measured = measure(&[a, b]);
+    measured
+        .quantities
+        .iter()
+        .find_map(|q| match q {
+            Quantity::Angle(a) => Some(*a),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("{measured:?}"))
+}
+
+#[test]
+fn wedge_faces_read_their_angle_at_the_sharp_edge() {
+    let corners = [
+        (0.0, 0.0),
+        (30.0, 0.0),
+        (0.0, 30.0 * 30.0_f64.to_radians().tan()),
+    ];
+    let wedge = prism(&corners);
+    let angle = angle_between(
+        side(&wedge, corners[0], corners[1]),
+        side(&wedge, corners[1], corners[2]),
+    );
+    assert!((angle - 30.0).abs() < 1e-9, "{angle}");
+}
+
+/// A 30 x 20 mm block with a V groove of 120 degrees in its top, as polygon corners.
+fn grooved() -> [(f64, f64); 7] {
+    let depth = 5.0 / 3.0_f64.sqrt();
+    [
+        (0.0, 0.0),
+        (30.0, 0.0),
+        (30.0, 20.0),
+        (20.0, 20.0),
+        (15.0, 20.0 - depth),
+        (10.0, 20.0),
+        (0.0, 20.0),
+    ]
+}
+
+#[test]
+fn inside_corner_faces_read_their_angle_on_the_open_side() {
+    let corners = grooved();
+    let block = prism(&corners);
+    let angle = angle_between(
+        side(&block, corners[3], corners[4]),
+        side(&block, corners[4], corners[5]),
+    );
+    assert!((angle - 120.0).abs() < 1e-9, "{angle}");
+}
+
+#[test]
+fn faces_sharing_no_edge_read_the_acute_angle_of_their_planes() {
+    let corners = grooved();
+    let block = prism(&corners);
+    let right = || side(&block, corners[1], corners[2]);
+    let obtuse_normals = angle_between(right(), side(&block, corners[3], corners[4]));
+    let acute_normals = angle_between(right(), side(&block, corners[4], corners[5]));
     assert!(
-        matches!(
-            measured.quantities.as_slice(),
-            [Quantity::Distance(_), Quantity::Angle(a)] if (a - 180.0).abs() < 1e-9
-        ),
-        "{measured:?}"
+        (obtuse_normals - 60.0).abs() < 1e-9 && (acute_normals - 60.0).abs() < 1e-9,
+        "{obtuse_normals} {acute_normals}"
     );
 }
 
