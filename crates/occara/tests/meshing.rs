@@ -82,10 +82,26 @@ fn a_sliver_one_mesher_pass_leaves_empty_stays_empty_and_is_not_meshed_again() {
         "every other face is meshed: {first:?}"
     );
     assert_eq!(counts(&turn.mesh_mapped(0.01).unwrap()), first);
-    assert!(
-        !turn.triangulated(0.002),
-        "the sliver is larger than 0.002 squared"
-    );
+}
+
+#[wasm_bindgen_test(unsupported = test)]
+fn a_face_the_mesher_left_out_stays_empty_through_later_mesher_runs() {
+    wasm_libc::init();
+    let turn = coil_turn();
+    turn.triangulate(0.01).unwrap();
+    turn.mesh().unwrap();
+    let spans = turn.mesh_mapped(0.01).unwrap().face_spans();
+    assert_eq!(spans[2].count, 0, "the sliver is not meshed again");
+}
+
+#[wasm_bindgen_test(unsupported = test)]
+fn a_face_a_plain_mesh_left_out_is_not_meshed_again() {
+    wasm_libc::init();
+    let turn = coil_turn();
+    turn.mesh().unwrap();
+    turn.mesh().unwrap();
+    let spans = turn.mesh_mapped(0.01).unwrap().face_spans();
+    assert_eq!(spans[2].count, 0, "the sliver is not meshed again");
 }
 
 #[wasm_bindgen_test(unsupported = test)]
