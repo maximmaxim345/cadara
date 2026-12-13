@@ -450,6 +450,49 @@ fn a_chain_goes_on_through_a_corner_joined_by_coincident() {
     assert_eq!(state.pending.len(), 1, "the chain goes on from the corner");
 }
 
+/// A projected line from (0, 0) to (0, 2), offset like [`free`].
+fn projected_line() -> Sketch {
+    let fixed = |x: f64, y: f64| SketchPoint {
+        pos: Point2D::new(x + 0.3, y + 0.2),
+        fixed: true,
+    };
+    let [a, b] = [1, 2].map(Uuid::from_u128);
+    Sketch {
+        points: vec![(a, fixed(0.0, 0.0)), (b, fixed(0.0, 2.0))],
+        entities: vec![(Uuid::from_u128(11), SketchEntity::Line { start: a, end: b })],
+        ..Sketch::default()
+    }
+}
+
+#[test]
+fn a_chain_ends_on_the_free_end_of_a_projected_line() {
+    let mut sketch = projected_line();
+    let mut state = ToolState::default();
+    let point = at_point(&sketch, 1);
+    line_click(&mut sketch, &mut state, point);
+    line_click(&mut sketch, &mut state, free(2.0, 1.0));
+
+    let point = at_point(&sketch, 0);
+    line_click(&mut sketch, &mut state, point);
+
+    assert!(state.pending.is_empty() && state.chain_start.is_none());
+}
+
+#[test]
+fn a_chain_started_on_a_projected_end_ends_back_on_it() {
+    let mut sketch = projected_line();
+    let mut state = ToolState::default();
+    let point = at_point(&sketch, 1);
+    line_click(&mut sketch, &mut state, point);
+    line_click(&mut sketch, &mut state, free(2.0, 1.0));
+    line_click(&mut sketch, &mut state, free(2.0, 3.0));
+
+    let point = at_point(&sketch, 1);
+    line_click(&mut sketch, &mut state, point);
+
+    assert!(state.pending.is_empty() && state.chain_start.is_none());
+}
+
 #[test]
 fn rectangle_emits_twelve_changes() {
     let mut sketch = Sketch::default();

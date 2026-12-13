@@ -77,6 +77,8 @@ in `saved-format.md` section 6, how edges behind a cap pick in
   lines, lines alternating with dashed lines) every eight, so a look comes
   back after 24 bodies. Touching bodies usually differ, and the outline
   always separates them.
+- Where the caps of overlapping bodies lie on each other, the hatching of the
+  body that counts first shows.
 - Where several planes cut one body, each of its caps hatches differently.
 - A body keeps its hatching while the model rebuilds and while other bodies
   or instances hide. Bodies count in the order they were made, instances in
