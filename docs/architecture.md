@@ -805,12 +805,13 @@ seen through the parts (`rendering.rs`).
   when `build.rs` sets `cfg(debug_driver)`: native builds with debug
   assertions or the `debug-driver` feature, never the web. Commands:
   `docs/debug-driver.md`.
-- **Part workspace harness.** `harness.rs` (`PartHarness`, `#[doc(hidden)]`,
-  compiled with the debug driver) opens an empty Part of a new project
-  without a window and lends its `WorkspaceState` what the shell lends the
-  tab on screen. A test in `crates/cadara/tests/part_workspace.rs` runs
-  debug driver messages with `msg`, clicks sketch points with
-  `click_sketch`, and reads the data through `view`, the history through
+- **Workspace harness.** `harness.rs` (`WorkspaceHarness`, `#[doc(hidden)]`,
+  compiled with the debug driver) opens an empty Part (`part`), or an empty
+  Assembly beside an empty Part (`assembly`), of a new project without a
+  window and lends its `WorkspaceState` what the shell lends the tab on
+  screen. A test in `crates/cadara/tests/part_workspace.rs` or
+  `assembly_workspace.rs` runs debug driver messages with `msg`, clicks
+  sketch points with `click_sketch`, and reads the data through `view`, the history through
   `project`, the notice through `notice` and the `dump` lines through
   `dump`. Each action ends with frames that let the camera settle, and the
   open dialog measures a fixed size. Requests to the shell and returned
@@ -1110,7 +1111,7 @@ Ranked by how likely they bite a user and what they cost a maintainer.
    large parts.
 2. **The Part workspace is the largest and least tested part of the
    system.** (maintainer, regressions reach users) Few tests reach
-   `crates/cadara/src/part.rs` and `part/`, through `PartHarness` (section
+   `crates/cadara/src/part.rs` and `part/`, through `WorkspaceHarness` (section
    3.9): the other tests of `crates/cadara/tests/` cover storage, autosave,
    recovery, export and the baselines, and `part` is a private module.
    `RefCell` caches let `view` write state (`part.rs`).
@@ -1281,10 +1282,10 @@ sketch commit rules (`sketch_commit.rs`, section 3.3).
 - What the user sees: the debug driver (`docs/debug-driver.md`, "GUI
   Debugging" in `CLAUDE.md`), with steps in separate command files when
   timing matters.
-- Part workspace logic: a test on `PartHarness`
+- Part or Assembly workspace logic: a test on `WorkspaceHarness`
   (`crates/cadara/src/harness.rs`) in
-  `crates/cadara/tests/part_workspace.rs` (section 3.9). The Assembly
-  workspace has no harness.
+  `crates/cadara/tests/part_workspace.rs` or `assembly_workspace.rs`
+  (section 3.9).
 - Building, naming and solving a part: `crates/modeling-module/tests/`,
   through `PersistentData::build` (`src/walk.rs`).
 - Builds, stand-ins and Stop: `crates/model-cache/tests/` (`remote.rs` for
@@ -1471,7 +1472,7 @@ closed enum `WorkspaceState`, not through trait objects (section 3.8).
 - `debug_message` and `debug_dump` for the debug driver, documented in
   `docs/debug-driver.md`.
 
-**Tests.** `PartHarness` drives only the Part workspace, so a new
+**Tests.** `WorkspaceHarness` opens only a Part or an Assembly, so a new
 workspace is checked with the debug driver and screenshots. Logic that
 needs no UI goes into its module crate and is tested there.
 
@@ -1550,8 +1551,8 @@ in `crates/cadara/src/part/` and `crates/cadara/src/assembly/`, and the
   `occara::shape::Shape::mesh_mapped` is the kernel call below them.
 
 **Tests.** `crates/cadara/tests/baselines.rs` opens projects and builds
-them through `ModelCache` without a window. `PartHarness` runs the Part
-workspace without one.
+them through `ModelCache` without a window. `WorkspaceHarness` runs the Part
+and the Assembly workspace without one.
 
 **Rules.**
 
