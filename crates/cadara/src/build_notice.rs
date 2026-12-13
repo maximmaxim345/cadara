@@ -14,16 +14,21 @@ const STOP_AFTER: Duration = Duration::from_secs(2);
 impl App {
     /// The notice of the build of the tab on screen once it ran [`SHOW_AFTER`].
     pub(crate) fn build_notice(&self) -> Option<iced::Element<'_, Message>> {
-        let progress = self
-            .model_cache
-            .progress(&self.project_view, self.tab()?.data)?;
+        let data = self.tab()?.data;
+        let progress = self.model_cache.progress(&self.project_view, data)?;
         let running = progress.since.elapsed();
         if running < SHOW_AFTER {
             return None;
         }
-        let step = progress
-            .step
-            .and_then(|step| step_name(&self.project_view, step));
+        let step = progress.step.and_then(|step| {
+            let name = step_name(&self.project_view, step)?;
+            Some(if step.part == data {
+                name
+            } else {
+                let part = crate::assembly::source_name(&self.project_view, step.part);
+                format!("{name} in {part}")
+            })
+        });
         let stops = if step.is_some() {
             "Stop leaves this step out until it or a step before it changes."
         } else {
