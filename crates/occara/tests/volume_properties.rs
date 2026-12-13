@@ -1,5 +1,5 @@
 use occara::geom::{Direction, Point, Transformation, Vector};
-use occara::shape::{Edge, Shape, Wire};
+use occara::shape::{Edge, PointState, Shape, Wire};
 use std::f64::consts::PI;
 use wasm_bindgen_test::*;
 
@@ -74,4 +74,38 @@ fn only_closed_solids_enclose_a_volume() {
     let face = Shape::from_face(&solid.faces().next().unwrap());
     assert!(solid.is_closed_solid());
     assert!(!face.is_closed_solid());
+}
+
+#[wasm_bindgen_test(unsupported = test)]
+fn points_are_classified_against_every_solid() {
+    wasm_libc::init();
+    let moved = cuboid(2.0, 1.0, 1.0)
+        .moved_op(&Transformation::translation(&Vector::new(10.0, 0.0, 0.0)))
+        .shape()
+        .unwrap();
+    let both = cuboid(1.0, 1.0, 1.0).fuse(&moved).unwrap();
+    let points = [
+        [0.5, 0.5, 0.5],
+        [11.5, 0.5, 0.5],
+        [1.0, 0.5, 0.5],
+        [5.0, 0.5, 0.5],
+    ];
+    assert_eq!(
+        both.classify_points(&points, 1e-7),
+        Some(vec![
+            PointState::Inside,
+            PointState::Inside,
+            PointState::On,
+            PointState::Outside
+        ])
+    );
+    let inner = cuboid(1.0, 1.0, 1.0)
+        .moved_op(&Transformation::translation(&Vector::new(1.0, 1.0, 1.0)))
+        .shape()
+        .unwrap();
+    let hollow = cuboid(3.0, 3.0, 3.0).subtract(&inner).unwrap();
+    assert_eq!(
+        hollow.classify_points(&[[1.5, 1.5, 1.5], [0.5, 1.5, 1.5]], 1e-7),
+        Some(vec![PointState::Outside, PointState::Inside])
+    );
 }

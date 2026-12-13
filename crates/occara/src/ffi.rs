@@ -570,6 +570,13 @@ pub mod ffi {
         #[namespace = "occara::shape"]
         fn Shape_is_valid(shape: &Shape) -> Result<bool>;
         #[namespace = "occara::shape"]
+        fn Shape_classify_points(
+            shape: &Shape,
+            points: &[f64],
+            tolerance: f64,
+            out: &mut [u8],
+        ) -> Result<bool>;
+        #[namespace = "occara::shape"]
         fn Shape_shells_are_closed(shape: &Shape) -> Result<bool>;
         #[namespace = "occara::shape"]
         fn Shape_is_closed_solid(shape: &Shape) -> Result<bool>;
