@@ -325,6 +325,11 @@ impl ModelCache {
             chain.leave();
             return self.entry(view, data, build, overrides, chain);
         };
+        // A build of another thread may have landed between the lookup above and the claim.
+        if let Some(found) = self.cached(view, key) {
+            chain.leave();
+            return found;
+        }
         let (tracked, recorder) = TrackedProjectView::new(Arc::clone(view));
         let named = build != Build::BeforeDraft;
         let inputs = Inputs::new(self, data, claim.number(), named, view, &tracked, chain);
