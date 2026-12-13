@@ -566,7 +566,9 @@ editing.
 - Every numeric input is a `value_field`: label left ("Depth", "Offset",
   "Angle", "Thickness", "Diameter"), field right, unit shown as a grey
   suffix inside the field ("10 mm", "360 °"). The placeholder never replaces
-  the label.
+  the label. The label keeps its full width: on a line too narrow for both,
+  the field narrows, down to room for a few digits, and a longer label runs
+  under it.
 - After commit the field keeps showing the value with its unit. No
   "Extent: Blind { depth: 30.0 }" style text anywhere.
 - Accepted input: a number, a number with a unit (`10`, `10mm`, `1 in`,
@@ -578,6 +580,9 @@ editing.
   rides next to the handle with its unit (Fusion).
 - A sketch dimension's value field reads what it measures while it is typed
   into: `Length`, `Diameter`, `Radius` or `Angle`, like the pill's mark.
+  It keeps its width with its buttons inside the view, against the right
+  edge where it would reach past it, its first line above the bottom edge
+  and the suggestion bar.
 - Hole and Pattern fields in `h_all.png` split into separate labeled fields:
   `Diameter`, `Count`, `Spacing`, never "diameter or x,y;x,y".
 
