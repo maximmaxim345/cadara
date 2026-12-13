@@ -9,6 +9,12 @@ export in `attachments-and-step-import.md`.
 
 - The web exports STEP, STL and 3MF like the desktop, and the dialog opens
   on STEP.
+- The shell places it like every workspace dialog (`ux-core.md` section
+  5): floating beside the panels on Wide and Medium, else a bottom sheet in
+  portrait and a side sheet in landscape. Opening it closes the drawer, and
+  Esc closes it first.
+- It takes the place of an open step (in a Part), Section or Measure
+  dialog, which shows again as it was when Export closes.
 - While the dialog is open only Undo and Redo take presses outside it, in
   the header or floating on Phone, and of the keys only theirs act on the
   document, so Enter or H never edits or hides the selection behind it.

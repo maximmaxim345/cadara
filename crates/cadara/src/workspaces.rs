@@ -453,7 +453,6 @@ fn map_panels<'a, M: 'a>(
             .map(|tool| tool.map(wrap))
             .collect(),
         notice: panels.notice,
-        history_above: panels.history_above,
     }
 }
 
@@ -498,10 +497,14 @@ impl App {
         Some(result)
     }
 
-    /// Whether an overlay on screen, like Export, lets only Undo and Redo through.
+    /// Whether a modal dialog on screen, like Export, lets only Undo and Redo through.
     pub(crate) fn history_only(&self) -> bool {
-        self.shown_workspace()
-            .is_some_and(|(workspace, show)| workspace.panels(show).history_above)
+        self.shown_workspace().is_some_and(|(workspace, show)| {
+            workspace
+                .panels(show)
+                .dialog
+                .is_some_and(|dialog| dialog.modal)
+        })
     }
 
     /// The workspace of the tab on screen with what the shell lends it to draw, `None` while no tab is open.

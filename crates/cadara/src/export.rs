@@ -282,14 +282,14 @@ pub(crate) fn outcome(saved: Result<Option<String>, ExportError>) -> Option<work
     }
 }
 
-/// The Export dialog centered over the document, `extra` below its format and refinement.
+/// The modal Export dialog, `extra` below its format and refinement.
 pub(crate) fn dialog<'a, M: Clone + 'a>(
     choices: Choices,
     choose: impl Fn(Choices) -> M,
     extra: Option<iced::Element<'a, M>>,
     save: M,
     close: M,
-) -> iced::Element<'a, M> {
+) -> workspace::Dialog<'a, M> {
     use icara::caption;
     use iced::widget::{column, row};
     let format = |format: Format| {
@@ -332,12 +332,5 @@ pub(crate) fn dialog<'a, M: Clone + 'a>(
         body = body.push(extra);
     }
     let footer = icara::dialog_footer(("Cancel", Some(close)), ("Export", Some(save)));
-    iced::widget::opaque(
-        iced::widget::container(
-            icara::footed_panel("Export", body, footer)
-                .style(icara::theme::panel_style)
-                .width(360),
-        )
-        .center(iced::Length::Fill),
-    )
+    workspace::Dialog::unmeasured(icara::Dialog::new("Export", body).footer(footer)).modal()
 }

@@ -544,6 +544,9 @@ pub struct Panels<'a, M> {
     pub side: Vec<Element<'a, M>>,
     /// Above the panels, placed by the workspace, each kept in its slot while hidden.
     pub overlays: Vec<Element<'a, M>>,
+    /// The open dialog, placed by the shell by size class. While a modal one
+    /// shows, only it and Undo and Redo take presses and keys.
+    pub dialog: Option<Dialog<'a, M>>,
     /// Entries of the title box menu after Rename.
     pub title_menu: Vec<icara::MenuItem<M>>,
 }

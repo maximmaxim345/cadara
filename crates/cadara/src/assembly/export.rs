@@ -82,8 +82,7 @@ impl AssemblyWorkspace {
         (!modeled).then_some("Model a placed part first")
     }
 
-    /// The Export dialog, centered over the assembly.
-    pub(crate) fn export_dialog(&self) -> Option<iced::Element<'_, Message>> {
+    pub(crate) fn export_dialog(&self) -> Option<workspace::Dialog<'_, Message>> {
         Some(crate::export::dialog(
             self.export?,
             |choices| Message::Export(ExportMessage::Choose(choices)),

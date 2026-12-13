@@ -197,12 +197,12 @@ impl PartWorkspace {
         iced::Task::none()
     }
 
-    /// Esc: the pick list, a point or curve drag, the pattern dialog and the delete confirm take it, then it ends a parameter edit, Section, a menu or a rename, else [`Self::back_out`].
+    /// Esc: the pick list, a box selection and the Export dialog take it, then typing, a point or curve drag, the pattern dialog and the delete confirm, then it ends a parameter edit, Section, a menu or a rename, else [`Self::back_out`].
     pub(crate) fn escape_key(&mut self, cx: &mut Cx<'_>) {
         if Self::close_pick_list(cx.viewport) {
             return;
         }
-        if crate::box_select::cancel_box(cx.viewport) {
+        if crate::box_select::cancel_box(cx.viewport) || self.export.take().is_some() {
             return;
         }
         if self.number_edit.is_some() || self.pattern_edit.is_some() || self.fillet_typing.is_some()
@@ -263,16 +263,13 @@ impl PartWorkspace {
         }
     }
 
-    /// Escape backs out one level per press: the Export dialog or Measure
+    /// Escape backs out one level per press: the Measure
     /// panel closes (its picks first), a running line chain ends, a drawing
     /// tool ends, then selections clear, then the free sketch geometry stops
     /// showing, then an active pick field stops, then an unchanged draft or
     /// the open dialog closes. Only Cancel
     /// discards a changed draft, which Esc says.
     pub(crate) fn back_out(&mut self, cx: &mut Cx<'_>) {
-        if self.export.take().is_some() {
-            return;
-        }
         if self.analysis.escape_measure(cx.viewport) {
             if !self.analysis.measuring() {
                 self.release_fields(&cx.read());

@@ -241,10 +241,15 @@ impl PartWorkspace {
             )
         };
         let dialog = self
-            .param_dialog(cx)
-            .or_else(section)
-            .map(|content| {
-                workspace::Dialog::measured(content, &self.dialog_key(cx), Message::DialogResized)
+            .export_dialog(cx)
+            .or_else(|| {
+                self.param_dialog(cx).or_else(section).map(|content| {
+                    workspace::Dialog::measured(
+                        content,
+                        &self.dialog_key(cx),
+                        Message::DialogResized,
+                    )
+                })
             })
             .or_else(|| {
                 self.analysis
@@ -256,7 +261,7 @@ impl PartWorkspace {
                     })
                     .map(|panel| workspace::Dialog::unmeasured(panel.map(Message::Analysis)))
             });
-        let overlays: [Option<iced::Element<'a, Message>>; 12] = [
+        let overlays: [Option<iced::Element<'a, Message>>; 11] = [
             self.ruler_overlay(cx),
             self.pick_tip(cx),
             Self::inference_tip(cx),
@@ -266,7 +271,6 @@ impl PartWorkspace {
                 .section_menu(&Self::user(cx).sections, cx.viewport.bounds())
                 .map(|menu| menu.map(Message::Analysis))
                 .or_else(|| self.view_menu(cx)),
-            self.export_dialog(cx),
             self.delete_parameter_dialog(cx),
             self.delete_step_dialog(cx),
             Self::drag_label(cx),
@@ -318,7 +322,6 @@ impl PartWorkspace {
             strip: self.tool_strip(cx),
             bar,
             notice: self.sketch_notice.as_ref().map(|n| n.text.clone()),
-            history_above: self.export.is_some(),
         }
     }
 }

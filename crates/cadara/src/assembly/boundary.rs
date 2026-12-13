@@ -812,9 +812,8 @@ impl AssemblyWorkspace {
             && Self::draft(cx).is_none()
             && self.picker.is_none()
             && self.export.is_none();
-        let overlays: [Option<iced::Element<'a, Message>>; 4] = [
+        let overlays: [Option<iced::Element<'a, Message>>; 3] = [
             self.insert_picker(cx),
-            self.export_dialog(),
             self.menu_layer(cx)
                 .or_else(|| self.parameter_menu(cx))
                 .or_else(|| self.delete_dialog(cx))
@@ -827,29 +826,32 @@ impl AssemblyWorkspace {
                 }),
             crate::view_frame::drag_label(cx.viewport, UNITS).or_else(|| Self::part_drag_label(cx)),
         ];
-        let dialog = self
-            .draft_dialog(cx)
-            .map(|dialog| (dialog, Self::draft(cx).map(|d| d.item.id())))
-            .or_else(|| {
-                let text = self.analysis.section_offset_input()?;
-                let field = icara::value_field("Offset", text, "mm")
-                    .on_input(Message::SectionOffset)
-                    .error(evaluate(Number::Offset, text, &[]).err());
-                self.analysis
-                    .section_dialog(plane_label, field.into(), Message::Analysis)
-                    .map(|dialog| (dialog, self.analysis.section_edited()))
-            })
-            .map(|(content, key)| {
-                workspace::Dialog::measured(content, &key, Message::DialogResized)
-            })
-            .or_else(|| {
-                self.analysis
-                    .measure_panel(UNITS, |part| match part {
-                        crate::analysis::MeasuredPart::Instance(id) => Self::instance_name(cx, id),
-                        crate::analysis::MeasuredPart::Body(_) => "Part".into(),
-                    })
-                    .map(|panel| workspace::Dialog::unmeasured(panel.map(Message::Analysis)))
-            });
+        let dialog = self.export_dialog().or_else(|| {
+            self.draft_dialog(cx)
+                .map(|dialog| (dialog, Self::draft(cx).map(|d| d.item.id())))
+                .or_else(|| {
+                    let text = self.analysis.section_offset_input()?;
+                    let field = icara::value_field("Offset", text, "mm")
+                        .on_input(Message::SectionOffset)
+                        .error(evaluate(Number::Offset, text, &[]).err());
+                    self.analysis
+                        .section_dialog(plane_label, field.into(), Message::Analysis)
+                        .map(|dialog| (dialog, self.analysis.section_edited()))
+                })
+                .map(|(content, key)| {
+                    workspace::Dialog::measured(content, &key, Message::DialogResized)
+                })
+                .or_else(|| {
+                    self.analysis
+                        .measure_panel(UNITS, |part| match part {
+                            crate::analysis::MeasuredPart::Instance(id) => {
+                                Self::instance_name(cx, id)
+                            }
+                            crate::analysis::MeasuredPart::Body(_) => "Part".into(),
+                        })
+                        .map(|panel| workspace::Dialog::unmeasured(panel.map(Message::Analysis)))
+                })
+        });
         let pill = |label, message| icara::pill_button(label, message);
         Panels {
             annotations: vec![
@@ -905,7 +907,6 @@ impl AssemblyWorkspace {
             bar: self.suggestion_bar(cx),
             strip: Vec::new(),
             notice: None,
-            history_above: self.export.is_some(),
         }
     }
 

@@ -149,11 +149,10 @@ impl PartWorkspace {
             .then_some("Show a part first")
     }
 
-    /// The Export dialog, centered over the document.
     pub(crate) fn export_dialog<'a>(
         &'a self,
         cx: &ViewCx<'a>,
-    ) -> Option<iced::Element<'a, Message>> {
+    ) -> Option<workspace::Dialog<'a, Message>> {
         let dialog = self.export.as_ref()?;
         let send = |message| Message::Export(message);
         let part = Self::offered_part(cx, dialog).map(|part| {

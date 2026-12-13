@@ -45,7 +45,7 @@ impl App {
         iced::Task::none()
     }
 
-    /// A key no widget captured: the open tool search's, else the workspace's shortcut first while no overlay like Export holds it, then the shell's own.
+    /// A key no widget captured: the open tool search's, else the workspace's shortcut first while no modal dialog like Export shows, then the shell's own.
     pub(crate) fn key(&mut self, key: &Key, modifiers: Modifiers) -> iced::Task<Message> {
         if self.tool_search.is_some() {
             return self.tool_search_key(key, modifiers);
