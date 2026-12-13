@@ -1,6 +1,5 @@
 //! The Part workspace behind the shell's `Workspace` boundary.
 
-use crate::part::design_panel::StepMessage;
 use crate::part::numbers::Field;
 use crate::part::params::DraftMessage;
 use crate::part::sketch_fillets::FilletMessage;
@@ -436,19 +435,11 @@ impl Workspace for PartWorkspace {
             .with_plugin_state_mut(ModelingViewportState::release_pointer);
     }
 
-    fn unfinished(&self, cx: &ViewCx<'_>) -> Option<String> {
-        let pending = self.pending_step?;
-        let data = cx.view.open_data_by_id::<ModelingModule>(cx.data)?;
-        let steps = data.persistent.steps();
-        steps
-            .iter()
-            .find(|s| s.id == pending)
-            .map(|s| s.name.clone())
+    fn unfinished(&self, _cx: &ViewCx<'_>) -> Option<String> {
+        None
     }
 
-    fn discard(&mut self, cx: &mut Cx<'_>) {
-        let _ = self.update_tree(cx, &StepMessage::CancelStep);
-    }
+    fn discard(&mut self, _cx: &mut Cx<'_>) {}
 
     fn has_draft(view: &ProjectView, data: DataId) -> bool {
         view.open_data_by_id::<ModelingModule>(data)

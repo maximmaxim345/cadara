@@ -73,8 +73,6 @@ pub struct PartWorkspace {
     rename_draft: String,
     /// Offset field contents of the sketch dialog.
     value_input: String,
-    /// Newly created step awaiting Accept or Cancel in its dialog.
-    pending_step: Option<Uuid>,
     /// Draft input that viewport picks go to.
     active_field: Option<crate::part::selection::PickField>,
     /// Viewport picks the active field last read.
@@ -214,7 +212,6 @@ impl PartWorkspace {
             selected_step: None,
             rename_draft: String::new(),
             value_input: String::new(),
-            pending_step: None,
             active_field: None,
             read_picks: None,
             numbers: std::collections::BTreeMap::new(),

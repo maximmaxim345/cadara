@@ -21,9 +21,8 @@ use modeling_module::operation::{
     revolve::RevolveExtent,
     sketch::{Sketch, SketchChange, SketchPlane},
     sweep::{SweepGuide, SweepOrientation},
-    ModelingChange, ModelingOperation,
+    ModelingOperation,
 };
-use modeling_module::persistent_data::{Create, ModelingTransaction};
 use modeling_module::placement::Placement;
 use modeling_module::session_data::{Rollback, SessionChange};
 use modeling_module::topo::name::{NameTag, TopoRef};
@@ -443,7 +442,6 @@ impl PartWorkspace {
         };
         let name = Self::next_step_name(&cx.read(), label);
         let id = Uuid::new_v4();
-        let rollback = Self::session(&cx.read()).rollback;
         let insert_before = Self::new_step_position(&cx.read());
         // A face picked before pressing Sketch becomes its plane.
         let face_plane = matches!(kind, StepKind::Sketch)
@@ -453,76 +451,36 @@ impl PartWorkspace {
         if let (ModelingOperation::Sketch(sketch), Some(plane)) = (&mut operation, &face_plane) {
             sketch.plane = plane.clone();
         }
-        if crate::part::draft::uses_draft(&operation) {
-            let held = cx
-                .viewport
-                .state
-                .plugin_state::<ModelingViewportState>()
-                .and_then(|state| self.selected_plane(&cx.read(), &state))
-                .map(SketchPlane::World)
-                .or_else(|| self.selected_datum(&cx.read()).map(SketchPlane::Datum));
-            let preselection = self.preselection(&cx.read());
-            self.body_selected = None;
-            self.tree_selected = None;
-            Self::pick_bodies(&preselection, &mut operation);
-            self.add_draft_step(
-                cx,
-                operation,
-                id,
-                name,
-                insert_before,
-                &preselection,
-                preset,
-            );
-            if face_plane.is_some() {
-                cx.viewport
-                    .state
-                    .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                        s.selected.clear();
-                    });
-            }
-            if let (Some(plane), StepKind::Sketch | StepKind::Datum | StepKind::Image) =
-                (held, kind)
-            {
-                self.update_params(cx, &DraftMessage::SetPlane(plane));
-            }
-            return;
-        }
-        Self::commit(cx, |data, cb| {
-            data.apply_persistent(
-                ModelingTransaction::Create(Create {
-                    id,
-                    before: insert_before,
-                    name: name.clone(),
-                    operation,
-                    part_number: None,
-                }),
-                cb,
-            );
-            if rollback != Rollback::End {
-                data.apply_session(SessionChange::SetRollback(Rollback::After(id)), cb);
-            }
-            if let Some(plane) = &face_plane {
-                data.apply_persistent(
-                    ModelingTransaction::Edit {
-                        step_id: id,
-                        change: ModelingChange::Sketch(SketchChange::SetPlane(plane.clone())),
-                    },
-                    cb,
-                );
-            }
-            if matches!(kind, StepKind::Sketch) {
-                data.apply_session(SessionChange::EnterSketch(id), cb);
-            }
-        });
+        let held = cx
+            .viewport
+            .state
+            .plugin_state::<ModelingViewportState>()
+            .and_then(|state| self.selected_plane(&cx.read(), &state))
+            .map(SketchPlane::World)
+            .or_else(|| self.selected_datum(&cx.read()).map(SketchPlane::Datum));
+        let preselection = self.preselection(&cx.read());
+        self.body_selected = None;
+        self.tree_selected = None;
+        Self::pick_bodies(&preselection, &mut operation);
+        self.add_draft_step(
+            cx,
+            operation,
+            id,
+            name,
+            insert_before,
+            &preselection,
+            preset,
+        );
         if face_plane.is_some() {
             cx.viewport
                 .state
-                .with_plugin_state_mut(|s: &mut ModelingViewportState| s.selected.clear());
+                .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                    s.selected.clear();
+                });
         }
-        self.pending_step = (!matches!(kind, StepKind::Sketch)).then_some(id);
-        self.selected_step = Some(id);
-        self.rename_draft = name;
+        if let (Some(plane), StepKind::Sketch | StepKind::Datum | StepKind::Image) = (held, kind) {
+            self.update_params(cx, &DraftMessage::SetPlane(plane));
+        }
     }
 
     /// The operation and name of a new step of `kind`, `None` for kinds that start elsewhere.
