@@ -594,7 +594,7 @@ pub fn run(
                                     .push(ViewRequest::SketchChange(*step_id, change));
                             }
                         }
-                        _ => state.dimension_clicked = Some(drag.id),
+                        _ => state.outbox.replace(ViewRequest::DimensionClicked(drag.id)),
                     }
                 }
                 // Only the drag's own press releases it, a press the UI took never reaches the view.

@@ -1,7 +1,7 @@
 //! What the view asks of the application, waiting until the application takes it.
 
 use super::state::SelectedPick;
-use modeling_module::operation::sketch::{OwnedShape, SketchChange, SketchConstraint};
+use modeling_module::operation::sketch::{OwnedShape, Point2D, SketchChange, SketchConstraint};
 use modeling_module::topo::name::CurveFragmentKey;
 use uuid::Uuid;
 
@@ -24,6 +24,10 @@ pub enum ViewRequest {
     RegionClicked(Vec<CurveFragmentKey>),
     /// The polygon, fillet or pattern a double tap in sketch mode asks to open.
     OpenShape(OwnedShape),
+    /// A Dimension placed by clicking empty canvas, with where its value sits.
+    DimensionPlaced(Vec<SketchConstraint>, Point2D),
+    /// A dimension pill pressed and released in place.
+    DimensionClicked(Uuid),
 }
 
 /// The requests the view made since the application last took them, in the order it made them.

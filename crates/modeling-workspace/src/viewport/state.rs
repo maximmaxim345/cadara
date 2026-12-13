@@ -222,8 +222,6 @@ pub struct ModelingViewportState {
     pub constraint_picks: Vec<SketchPick>,
     /// A dimension whose value is being typed, with where its value sits.
     pub dimension_preview: Option<(SketchConstraint, Option<Point2D>)>,
-    /// A Dimension placed by clicking empty canvas, drained by the application.
-    pub dimension_placed: Option<(Vec<SketchConstraint>, Point2D)>,
     /// The armed Dimension started from a complete selection and ends once placed, set by the application.
     pub dimension_from_selection: bool,
     /// Cursor on the sketch plane, snapped like a drawing click.
@@ -236,8 +234,6 @@ pub struct ModelingViewportState {
     pub ruler_pill: Option<(f64, f64)>,
     /// A dimension value grabbed by its pill.
     pub dimension_drag: Option<super::dimension_layout::DimensionDrag>,
-    /// A dimension pill pressed and released in place, drained by the application.
-    pub dimension_clicked: Option<Uuid>,
     /// Sketch elements drawn as hovered, those of the hovered constraint glyph.
     pub highlighted: Vec<SketchPick>,
     /// Sketch element under the cursor (Select tool).
@@ -574,7 +570,15 @@ impl ModelingViewportState {
                     })
                     .flatten()
                     .chain(self.dimension_preview.iter().map(|(c, _)| c))
-                    .chain(self.dimension_placed.iter().flat_map(|(cs, _)| cs))
+                    .chain(
+                        self.outbox
+                            .iter()
+                            .filter_map(|request| match request {
+                                ViewRequest::DimensionPlaced(constraints, _) => Some(constraints),
+                                _ => None,
+                            })
+                            .flatten(),
+                    )
                     .flat_map(SketchConstraint::refs),
             )
             .collect();

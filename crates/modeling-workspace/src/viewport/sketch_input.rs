@@ -724,7 +724,9 @@ pub(super) fn handle_left_release(
                             state.constraint_picks = before;
                         }
                         constrain::Click::Place(constraints) => {
-                            state.dimension_placed = Some((constraints, hit.pos()));
+                            state
+                                .outbox
+                                .replace(ViewRequest::DimensionPlaced(constraints, hit.pos()));
                             if std::mem::take(&mut state.dimension_from_selection) {
                                 state.outbox.replace(ViewRequest::ToolDone);
                             } else {

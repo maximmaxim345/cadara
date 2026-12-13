@@ -173,7 +173,14 @@ impl PartWorkspace {
         let pill_clicked = cx
             .viewport
             .state
-            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.dimension_clicked.take())
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                s.outbox
+                    .take(|request| match request {
+                        ViewRequest::DimensionClicked(id) => Some(*id),
+                        _ => None,
+                    })
+                    .pop()
+            })
             .flatten();
         if let Some(id) = pill_clicked {
             placement = iced::Task::batch([placement, self.edit_dimension(cx, id)]);
