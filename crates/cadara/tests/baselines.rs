@@ -479,3 +479,8 @@ fn baselines_read_alike_through_the_migration_pass() {
     }
     assert!(read > 0);
 }
+
+#[test]
+fn coil_project_builds_as_recorded() {
+    check("coil");
+}

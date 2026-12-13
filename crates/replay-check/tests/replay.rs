@@ -309,6 +309,7 @@ macro_rules! baselines {
 }
 
 baselines! {
+    coil: "coil",
     drybox: "Drybox",
     drybox_1: "Drybox-1",
     example: "example",
