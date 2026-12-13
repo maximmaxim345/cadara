@@ -7,11 +7,14 @@ sweeps a small section along a helix around an axis, so a spring, a
 helical groove cut into a shaft or a helical rib on a body is one dialog,
 without drawing a path. A circle or a square section, a diameter,
 revolutions with a pitch or a height, and the modes Add, Subtract and New
-body.
+body. A section drawn in a sketch sweeps a thread, a rectangular wire
+spring or a custom groove ("A section drawn in a sketch").
 
 Builds on: the Axis field (`picking.md`, Axis fields), value boxes and drag
 handles (`ux-core.md` section 2.4), the step dialogs (`steps.md`), face and
-edge names (`naming.md`).
+edge names (`naming.md`), the Profiles field of Revolve (`steps.md`,
+Revolve extent) and the selection seeding (`picking.md`, The selection
+seeds the tool).
 
 ## What the user does
 
@@ -27,8 +30,8 @@ edge names (`naming.md`).
    - Revolutions (turns).
    - Pitch (mm).
    - Height (mm).
-   - Section, segment buttons Circle and Square.
-   - Section size (mm).
+   - Section, segment buttons Circle, Square and Sketch.
+   - Section size (mm), or Profiles with Sketch.
    - Operation, segment buttons Add, Subtract and New body, like
      Revolve's Operation.
 3. Axis takes what Revolve's Axis takes: a sketch line, a straight or
@@ -115,9 +118,10 @@ edge names (`naming.md`).
     it out of the bodies, New body adds it as a body of its own. A new
     Coil starts with Add, which on an empty part or away from every body
     makes a body of its own, like Extrude's Add.
-16. The first number takes typing, Diameter. Tab moves typing to the next
-    typed number like other steps. Diameter has a drag handle: an arrow
-    at the first section's center, pointing away from the axis.
+16. The first number takes typing, Diameter, or Revolutions under Sketch.
+    Tab moves typing to the next typed number like other steps. Diameter
+    has a drag handle: an arrow at the first section's center, pointing
+    away from the axis.
     Pitch has an arrow along the axis from the first section's center,
     Height an arrow along the axis from the first section's center to the
     last's height, and Section size an arrow across the axis from the
@@ -135,6 +139,59 @@ edge names (`naming.md`).
     sheet with a phone held sideways, like every step dialog
     (`ux-core.md` section 5). The segment buttons of a row stay on one
     line at a phone's 390 px width.
+
+## A section drawn in a sketch
+
+1. Section shows three segment buttons, Circle, Square and Sketch, on one
+   line also at a phone's 390 px width. A new Coil still starts with
+   Circle.
+2. With Sketch, the Section size row holds a Profiles field in its place,
+   like Revolve's Profiles, and Diameter stays in place, greyed, reading
+   "From profile", so pressing a Section button moves no row.
+3. Pressing Sketch picks into Profiles. A Coil with Sketch and no profile
+   builds nothing, and Accept waits with "Pick the profile for the
+   coil.". Pressing Circle or Square keeps the picked profile, so Sketch
+   brings it back.
+4. The selection seeds the Coil as every tool: selected sketch regions set
+   Section to Sketch and fill Profiles before the fields fill, as a Datum
+   picks its Type first. A selected sketch line or edge then fills Axis.
+   With regions and no axis selected, the dialog opens picking into Axis.
+5. A profile is one or more closed regions of one sketch, picked like
+   Revolve's: a region with holes sweeps with its holes, picked regions
+   that touch join into one, open curves form no region. All regions lie
+   on one side of the axis. Regions that don't touch each sweep a coil of
+   their own in the same step, so two regions half a pitch apart cut a two
+   start thread.
+6. The axis lies in the profile's sketch plane: a construction line of the
+   same sketch, an origin axis on that plane, or an edge in it. The usual
+   way is to draw the profile and a centerline in one sketch, as for a
+   Revolve.
+7. The coil starts at the profile where it is drawn: the first turn's
+   section is the profile itself, it rises from there along the axis as
+   Flip points it, and turns right handed as the other sections do. The
+   profile's distance from the axis sets the coil's size, so a thread
+   profile drawn at the major radius of a shaft cuts that shaft's thread.
+   The axis's start point and the start rule of item 13 above play no
+   part.
+8. Revolutions, Pitch, Height and Size by keep their meaning. Height runs
+   from the profile to its place after the last turn.
+9. Once a new Coil has a profile and an axis, before a number is typed,
+   Pitch is twice the profile's length along the axis, so the first
+   preview builds. Each later pick of either sets it again until a number
+   is typed. Picks never change Diameter or Section size under Sketch: a
+   circle or cylinder taken into Axis no longer wraps the coil. Switching
+   Section before a number is typed sizes the coil again for the section
+   it switches to, so Circle and Square get back their starting Pitch.
+10. Diameter and Section size keep their values under Sketch, but are not
+    inputs: their expressions are dropped, as Size by drops the untyped
+    number's.
+11. The Pitch or Height arrow starts at the center of a picked region.
+    Diameter and Section size have no handle under Sketch.
+12. The preview draws the picked regions as picked, and the coil green or
+    red like the other sections. The sketch hides once the Coil builds
+    from it, like a Revolve's, and shows while the dialog is open.
+13. Operation, Esc, undo and the recovery file work as for the other
+    sections.
 
 ## What the user sees, in errors and warnings
 
@@ -177,6 +234,28 @@ edge names (`naming.md`).
 - "The coil could not be built. Try other sizes." when the kernel fails to
   sweep the helix.
 
+With Section Sketch:
+
+- "Pick the profile for the coil." under the dialog while Profiles is
+  empty.
+- Revolve's region errors with "coil": "The sketch of this coil was
+  deleted. Pick other regions.", "A picked region is no longer in its
+  sketch. Pick the regions again.", "The sketch has no closed regions to
+  coil. Draw a closed shape in it.".
+- "The axis must lie in the plane of the profile. Pick a line of its
+  sketch, or an axis on its plane." with Pick again on Axis.
+- Revolve's "The profile crosses the axis. Pick an axis beside the
+  profile, or a profile on one side of it.", also when picked regions lie
+  on both sides, with Pick again on Axis.
+- "The profile reaches the axis. Pick an axis beside the profile, or draw
+  the profile away from it." when it touches the axis, with Pick again on
+  Axis.
+- "The turns touch or overlap. Enter a pitch larger than the profile's
+  length along the axis." when Pitch is not larger than the length along
+  the axis of all picked regions together, and with Size by Height "Enter
+  a larger height or fewer revolutions." as the second sentence.
+- The combine and kernel errors and warnings above as they are.
+
 ## What is stored
 
 A new step kind, so nothing saved before changes (`saved-format.md`
@@ -194,6 +273,13 @@ pub struct Coil {
     pub section: CoilSection,
     pub section_size: f64,       // mm, the circle's diameter or the square's side
     pub mode: ExtrudeMode,       // Add, Subtract or NewBody
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile: Option<CoilProfile>, // read only under CoilSection::Sketch
+}
+
+pub struct CoilProfile {
+    pub sketch_id: Uuid,
+    pub regions: RegionSelection,
 }
 
 pub enum CoilSize {
@@ -201,7 +287,7 @@ pub enum CoilSize {
     Height { height: f64 },      // Pitch reads height / revolutions
 }
 
-pub enum CoilSection { Circle, Square }
+pub enum CoilSection { Circle, Square, Sketch }  // Sketch appended
 
 pub enum CoilChange {
     SetAxis(Option<Axis>),
@@ -211,8 +297,16 @@ pub enum CoilChange {
     SetSection(CoilSection),
     SetSectionSize(f64),
     SetMode(ExtrudeMode),
+    SetProfile(Option<CoilProfile>), // appended
 }
 ```
+
+The Sketch section came later, additively and without a `FORMAT_VERSION`
+bump (`saved-format.md` section 11, Making a change): a new variant and a
+field with a default. `profile` defaults to `None`, so every coil saved
+before reads and builds as it did. It is kept under Circle and Square and
+read only under Sketch. `Hash for Coil` hashes `profile` only when it is
+`Some`, so a coil saved before keeps its hash.
 
 `CoilSize` stores the two numbers the user typed, as Fusion stores its
 coil type and its two values, so a coil keeps what was typed (and the
@@ -226,7 +320,9 @@ types are inputs: with Size by Pitch, Height is not an input and holds no
 expression, and the other way round. Switching Size by drops the
 expression of the number that stops being typed, like switching a Hole's
 type drops the expressions of numbers it no longer has. Revolutions shows
-the new unit `turns` (`Unit::Turns`, two decimals, never stored).
+the new unit `turns` (`Unit::Turns`, two decimals, never stored). Under
+Sketch only Revolutions and Pitch or Height are inputs, and switching
+Section drops the expressions of the numbers it stops typing.
 
 ### Face names
 
@@ -250,6 +346,19 @@ keeps it when Pitch, Diameter or Revolutions change. Faces the coil makes
 where it meets a body under Add or Subtract keep these names through the
 boolean, and the edges where they meet the body are named after both
 faces, as an Extrude's are.
+
+A coil of sketch regions names its faces as Sweep and Extrude name theirs,
+by the profile fragment they come from (through the fragment's twin
+names, like `SweepSide` and `ExtrudeSide`), so a face keeps its name when
+the profile's dimensions, the pitch or the axis change:
+
+```rust
+NameTag::CoilProfileSide { boundary: CurveFragmentKey, turn: u32 } // appended
+```
+
+Each profile edge sweeps one face per turn the coil starts. The two end
+faces take `ExtrudeCap { region, side }`, as a Revolve's partial turn
+names its caps.
 
 ## How it builds
 
@@ -286,9 +395,27 @@ faces, as an Extrude's are.
   or apart, or the cut removed nothing. It tries the plain booleans first
   and then once more with gaps and overlaps up to 0.0001 mm taken as
   touching.
+- A plain body the step vouches for gives way to the second booleans'
+  body only where it leaves a face with empty space or the body on both
+  sides where the body's surface was, or keeps an added coil apart from
+  the body less than 0.000025 mm from it, and the second body passes the
+  same checks without either. So a coil with a side on the body's
+  surface, like a square section or a drawn profile flush with a shaft,
+  cuts a clean groove or adds a rib joined to the body. When the second
+  body has the same flaw or isn't vouched for, the plain body stays, as
+  a separate part with its warning or a groove closed by a face of no
+  thickness. Where the body had two faces at the same place before,
+  inside one solid or between two bodies, the face doesn't count, so a
+  lid there stays too.
 - Each turn is its own face, so a spring draws a line along its side at
   every place where one turn meets the next, as the app draws every edge
   between faces, like a fillet's tangent edges.
+- With Sketch, each region that doesn't touch another sweeps along a
+  helix of its own, which runs through the region's center and starts
+  there, with the same fixed binormal, so the region keeps its place in
+  the plane through the axis. The regions' coils go through the same
+  checks as a circle's or a square's, their points spread through each
+  region where it is drawn.
 
 ## Decisions (Fusion where the issue left a choice)
 
@@ -326,3 +453,8 @@ faces, as an Extrude's are.
 - Modeled threads: whether they come from Hole or from Coil stays open.
 - A plain Helix curve to sweep along: Sweep takes flat sketch paths only.
 - Coil on the suggestion bar.
+- A profile on a body face, or a sketch whose plane only runs parallel to
+  the axis.
+- Picking the sketch's centerline into Axis on its own.
+- Profiles on both sides of the axis, a Thread step and thread presets.
+- A Start angle.
