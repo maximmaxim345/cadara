@@ -40,6 +40,8 @@ pub struct DimensionEdit {
 
 /// Width of a dimension's value field with its label.
 const FIELD_WIDTH: f32 = 190.0;
+/// Gap between a dimension's value field and its buttons.
+const FIELD_SPACING: f32 = 2.0;
 /// Where a dimension's value field sits relative to its anchor, its box centered over it.
 const FIELD_OFFSET: iced::Vector = iced::Vector::new(-(FIELD_WIDTH - 63.0), -17.0);
 
@@ -652,6 +654,10 @@ impl PartWorkspace {
         &'a self,
         cx: &ViewCx<'a>,
     ) -> Option<iced::Element<'a, Message>> {
+        let field_width = self.dimension_edit.as_ref().map(|edit| {
+            let buttons = u8::from(icara::density::touch()) + u8::from(edit.existing.is_some());
+            f32::from(buttons).mul_add(icara::ICON_PILL_WIDTH + FIELD_SPACING, FIELD_WIDTH)
+        });
         let (content, at, offset): (iced::Element<'_, Message>, _, _) = if let Some(edit) =
             &self.dimension_edit
         {
@@ -685,7 +691,7 @@ impl PartWorkspace {
                         "Delete dimension",
                     )
                 }))
-                .spacing(2)
+                .spacing(FIELD_SPACING)
                 .into(),
                 Self::dimension_anchor(cx, &edit.ruler, edit.placed)?,
                 FIELD_OFFSET,
@@ -700,6 +706,16 @@ impl PartWorkspace {
                 offset,
             )
         };
+        if let Some(width) = field_width {
+            return Some(inside_view(
+                cx,
+                icara::shield(content),
+                at + offset,
+                width,
+                icara::density::height(icara::VALUE_BOX_HEIGHT),
+                self.bar_shown(cx),
+            ));
+        }
         Some(
             iced::widget::container(icara::shield(content))
                 .padding(iced::Padding {
