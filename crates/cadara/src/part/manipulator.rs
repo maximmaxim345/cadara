@@ -8,6 +8,7 @@ use crate::part::numbers::{Input, Number};
 
 use modeling_module::operation::ModelingOperation;
 use modeling_workspace::viewport::manipulator::Manipulator;
+use modeling_workspace::viewport::outbox::ViewRequest;
 use modeling_workspace::viewport::state::ModelingViewportState;
 
 impl PartWorkspace {
@@ -65,7 +66,14 @@ impl PartWorkspace {
         let Some(moved) = cx
             .viewport
             .state
-            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.manipulator_moved.take())
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                s.outbox
+                    .take(|request| match request {
+                        ViewRequest::ManipulatorMoved(moved) => Some(*moved),
+                        _ => None,
+                    })
+                    .pop()
+            })
             .flatten()
         else {
             return;

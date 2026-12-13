@@ -27,6 +27,7 @@ use modeling_module::persistent_data::{Create, ModelingTransaction};
 use modeling_module::placement::Placement;
 use modeling_module::session_data::{Rollback, SessionChange};
 use modeling_module::topo::name::{NameTag, TopoRef};
+use modeling_workspace::viewport::outbox::ViewRequest;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use modeling_workspace::viewport::value_handle::{HandleTarget, ValueDragged};
 use uuid::Uuid;
@@ -626,7 +627,11 @@ impl PartWorkspace {
             .viewport
             .state
             .plugin_state::<ModelingViewportState>()
-            .is_some_and(|s| s.value_drag_dropped);
+            .is_some_and(|s| {
+                s.outbox
+                    .iter()
+                    .any(|r| matches!(r, ViewRequest::ValueDragDropped))
+            });
         if dropped && self.cancel_value_drag(cx) {
             return;
         }
@@ -641,7 +646,14 @@ impl PartWorkspace {
         let dragged = cx
             .viewport
             .state
-            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.value_dragged.take())
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                s.outbox
+                    .take(|request| match request {
+                        ViewRequest::ValueDragged(dragged) => Some(*dragged),
+                        _ => None,
+                    })
+                    .pop()
+            })
             .flatten();
         match dragged {
             Some(ValueDragged {

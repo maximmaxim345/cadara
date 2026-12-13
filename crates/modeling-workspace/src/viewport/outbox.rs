@@ -1,14 +1,17 @@
 //! What the view asks of the application, waiting until the application takes it.
 
 use super::axis_pick::AxisCandidate;
+use super::manipulator::Moved;
+use super::part_drag::PartDrag;
 use super::plane_pick::PlaneCandidate;
 use super::state::SelectedPick;
+use super::value_handle::ValueDragged;
 use modeling_module::operation::sketch::{OwnedShape, Point2D, SketchChange, SketchConstraint};
 use modeling_module::topo::name::{CurveFragmentKey, TopoName};
 use uuid::Uuid;
 
 /// A request from the view to the application.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum ViewRequest {
     /// A sketch transaction a gesture produced, stamped with the sketch step it is for.
     SketchChange(Uuid, SketchChange),
@@ -40,10 +43,18 @@ pub enum ViewRequest {
     BodyPicked(TopoName),
     /// The step a double tap outside sketch mode asks to open.
     OpenStep(Uuid),
+    /// The placement the manipulator drag's last move produced.
+    ManipulatorMoved(Moved),
+    /// The value the handle drag's last move produced.
+    ValueDragged(ValueDragged),
+    /// A lost or second finger dropped the handle drag, until the application puts its value back.
+    ValueDragDropped,
+    /// The part drag the last release ended.
+    PartDropped(PartDrag),
 }
 
 /// The requests the view made since the application last took them, in the order it made them.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct Outbox(Vec<ViewRequest>);
 
 impl Outbox {

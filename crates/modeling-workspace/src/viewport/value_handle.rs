@@ -9,6 +9,7 @@ use super::camera::Camera;
 use super::manipulator::{
     along_axis, on_plane, segment_distance, view_direction, ARROW_HEAD_PX, ARROW_PX,
 };
+use super::outbox::ViewRequest;
 use super::picking::{screen_ray, Ray};
 use super::rich_mesh::{point, RichMesh};
 use super::sketch_picks::to_screen;
@@ -713,11 +714,15 @@ pub(super) fn drag_value_handle(
 ) -> bool {
     if let Some(mut drag) = state.value_drag.take() {
         let fine = state.modifiers.shift();
+        let previous = state.outbox.iter().find_map(|request| match request {
+            ViewRequest::ValueDragged(dragged) => Some(*dragged),
+            _ => None,
+        });
         if let Some(dragged) = drag
-            .update(&state.camera, bounds, position, fine, state.value_dragged)
+            .update(&state.camera, bounds, position, fine, previous)
             .and_then(|dragged| responsive_count(state, dragged))
         {
-            state.value_dragged = Some(dragged);
+            state.outbox.replace(ViewRequest::ValueDragged(dragged));
         }
         state.value_handle_hover = true;
         state.value_drag = Some(drag);

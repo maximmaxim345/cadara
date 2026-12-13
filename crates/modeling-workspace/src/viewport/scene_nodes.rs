@@ -583,7 +583,7 @@ pub fn run(
                 state.manipulator_drag = None;
                 state.value_drag = None;
                 if let Some(drag) = state.part_drag.take() {
-                    state.part_dropped = Some(drag);
+                    state.outbox.replace(ViewRequest::PartDropped(drag));
                 }
                 if let Some(drag) = state.dimension_drag.take() {
                     match (drag.at, active_sketch.as_ref()) {
@@ -913,7 +913,9 @@ fn drop_drag(state: &mut ModelingViewportState) {
     state.dragging = false;
     state.press_position = None;
     state.manipulator_drag = None;
-    state.value_drag_dropped |= state.value_drag.take().is_some();
+    if state.value_drag.take().is_some() {
+        state.outbox.replace(ViewRequest::ValueDragDropped);
+    }
     state.part_drag = None;
     state.dimension_drag = None;
     state.view_cube_press = None;

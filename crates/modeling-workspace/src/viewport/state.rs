@@ -351,16 +351,12 @@ pub struct ModelingViewportState {
     pub manipulator: Option<super::manipulator::Manipulator>,
     pub manipulator_hover: Option<super::manipulator::Handle>,
     pub manipulator_drag: Option<super::manipulator::Drag>,
-    /// The placement the last drag moves produced, drained by the application.
-    pub manipulator_moved: Option<super::manipulator::Moved>,
     /// How each assembly part a drag may move moves, set by the application, empty while parts don't drag.
     pub part_motions: Vec<(Uuid, super::part_drag::PartMotion)>,
     pub part_drag: Option<super::part_drag::PartDrag>,
     /// The selected part placed by one joint showing its handles, set by the application.
     pub joint_handles: Option<super::joint_handle::JointHandles>,
     pub joint_handle_hover: Option<super::joint_handle::JointHandle>,
-    /// The part drag the last release ended, drained by the application.
-    pub part_dropped: Option<super::part_drag::PartDrag>,
     /// An assembly animation plays, set by the application: a click or tap stops it and picks nothing.
     pub animating: bool,
     /// A click or tap stopped the animation, drained by the application.
@@ -369,10 +365,6 @@ pub struct ModelingViewportState {
     pub value_handle: Option<super::value_handle::ValueHandle>,
     pub value_handle_hover: bool,
     pub value_drag: Option<super::value_handle::ValueDrag>,
-    /// The value the last handle drag move produced, drained by the application.
-    pub value_dragged: Option<super::value_handle::ValueDragged>,
-    /// A lost or second finger dropped the handle drag, until the application puts its value back.
-    pub value_drag_dropped: bool,
     /// The number of the drafted step that takes typing, whose handle shows where the walk placed one, set by the application.
     pub handle_number: Option<modeling_module::number::Number>,
     /// The drag handles of the open sketch pattern dialog.
@@ -672,17 +664,23 @@ impl ModelingViewportState {
     /// Drops a manipulator drag, ending its press, and returns the placement it started from.
     pub fn cancel_manipulator_drag(&mut self) -> Option<modeling_module::placement::Placement> {
         let start = self.manipulator_drag.as_ref()?.start;
-        self.manipulator_moved = None;
+        self.outbox
+            .withdraw(|r| matches!(r, ViewRequest::ManipulatorMoved(_)));
         self.release_pointer();
         Some(start)
     }
 
     /// Drops a handle drag, ending its press. `false` when no handle drag is live or dropped.
     pub fn cancel_value_drag(&mut self) -> bool {
-        if self.value_drag.is_none() && !std::mem::take(&mut self.value_drag_dropped) {
+        if self.value_drag.is_none()
+            && !self
+                .outbox
+                .withdraw(|r| matches!(r, ViewRequest::ValueDragDropped))
+        {
             return false;
         }
-        self.value_dragged = None;
+        self.outbox
+            .withdraw(|r| matches!(r, ViewRequest::ValueDragged(_)));
         self.release_pointer();
         true
     }
