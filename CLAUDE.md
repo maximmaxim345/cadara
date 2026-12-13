@@ -240,7 +240,7 @@ A C++ wrapper layer (a parse-able subset of C++) for performance-critical code, 
 - **`expect()` messages** state the invariant being relied on (`.expect("already checked above")`), not "should never happen"
 - **Tests** live in `tests/` integration directories, split by concern (`caching.rs`, `thread_safety.rs`, `undo_redo.rs`). Do **not** add inline `#[cfg(test)] mod tests`; the repo has none. Shared fixtures go in `tests/common/`. Runnable doctests in crate-level `//!` docs are encouraged.
 - **Part workspace tests** drive `cadara_lib::harness::PartHarness` in `crates/cadara/tests/part_workspace.rs`: debug driver messages and sketch clicks without a window (`docs/architecture.md` section 3.9).
-- **Thread safety is a load-bearing invariant**: public types are generally `Send + Sync`, and crates exposing shared/concurrent types (`computegraph`, `project`, `occara`) carry a `tests/thread_safety.rs`. Add one when introducing such a type.
+- **Thread safety is a load-bearing invariant**: public types are generally `Send + Sync`, and crates exposing shared/concurrent types (`computegraph`, `project`, `model-cache`, `modeling-module`, `assembly-module`, `sketch-solver`, `occara`) carry a `tests/thread_safety.rs`. Add one when introducing such a type.
 - **Dependencies** are gated by `cargo-deny` (`deny.toml`) in CI. The project is AGPLv3 and only licenses on the allowlist pass. A new dependency with an unlisted license fails CI; add it to `deny.toml` or pick another crate.
 - Common derives are `Debug`, `Clone`, `PartialEq`, `Serialize`, `Deserialize`. Prefer one file per concept in a crate.
 
@@ -279,7 +279,7 @@ When creating a new module:
    - Implement deterministic `apply(&mut self, args: Self::Args)` method
    - Implement `undo_history_name(args: &Self::Args) -> String`
 3. Implement `Module` trait with a **unique UUID**: generate a fresh one with a tool (e.g. `uuidgen`), then embed the literal via the `uuid!()` macro
-4. Register module in `ModuleRegistry` before creating project views
+4. Register the module in `registry` (`crates/cadara/src/lib.rs`), which the app, the web worker and `PartHarness` use, and in the registries tests build for themselves, before creating project views
 5. See `crates/modeling-module` for a complete example
 
 ### Viewport Plugin Development
@@ -416,7 +416,7 @@ Each file in `docs/specs/` describes one area of what the user sees and does:
 ## Key Examples
 
 - occara API: `crates/occara/src/make_bottle.rs` builds a bottle with threads (profiles, mirroring, extrusion, filleting, fusion, shelling, lofting) with the high-level API
-- Project system: `crates/cadara/src/lib.rs` shows project creation and module registration, document and data management, applying transactions and the viewport integration
+- Project system: the crate docs of `crates/project/src/lib.rs` show project creation, module registration, documents and applying transactions, `registry` in `crates/cadara/src/lib.rs` registers the app's modules, a workspace applies the changes of its tab with `Context::commit` (`crates/workspace/src/context.rs`), and the shell applies its own with `App::edit_project` (`crates/cadara/src/project_io.rs`)
 - Viewport plugins: `crates/modeling-workspace/src/viewport.rs` shows scene graph construction with ComputeGraph nodes, the model → meshing → rendering pipeline and the update and render ports
 - ComputeGraph: `crates/computegraph/src/lib.rs` has extensive documentation and examples, and the crate tests show node patterns and caching behavior
 

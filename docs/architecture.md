@@ -416,7 +416,8 @@ Owns what a part is and how it builds.
 `ModelingOperation`, part number, typed expressions, suppressed flag),
 body names, parameters and units. `ModelingOperation` (`src/operation.rs`)
 has these kinds: Sketch, Extrude, Fillet, Chamfer, Datum, Hole, Shell, Revolve,
-Sweep, Loft, Pattern, Move, ReferenceImage, Import. `ModelingTransaction`
+Sweep, Loft, Pattern, Move, ReferenceImage, Import, Combine, Coil.
+`ModelingTransaction`
 (`src/persistent_data/transaction.rs`) creates, deletes, renames, reorders,
 suppresses and edits steps, sets expressions and parameters, and replaces
 references. An edit carries a `ModelingChange` that each operation applies
@@ -1009,8 +1010,9 @@ checks that the baselines replay within 1e-6 of the state recorded natively,
 on every platform and on the web, not to the same bits.
 
 **Thread safety.** Public types of `computegraph`, `project`, `model-cache`,
-`modeling-module`, `sketch-solver` and `occara` are `Send + Sync` and each
-crate has a `tests/thread_safety.rs`. Threads exist only natively: the page
+`modeling-module`, `assembly-module`, `sketch-solver` and `occara` are
+`Send + Sync` and each crate has a `tests/thread_safety.rs`. Threads exist
+only natively: the page
 is single threaded and the worker has its own memory. OCCT shapes share
 their topology, and meshing writes triangulations into it (onto edges by
 appending to a shared list of curve representations, unverified in the OCCT

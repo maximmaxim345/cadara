@@ -22,7 +22,7 @@ after 0.1, only its interfaces are built now), flexible sub-assemblies,
 drawings, parameters in assemblies (see question 2), importing STEP
 assemblies as Assembly documents.
 
-## Today
+## Before this spec
 
 - `Document { data: Vec<DataId>, path }` has no kind. Every new document gets
   one `ModelingModule` data, and `DocState::new` opens the first
@@ -480,10 +480,13 @@ pub trait Workspace {
     fn refresh(&mut self, cx: &mut Context<'_, Self::Shared>) -> iced::Task<Self::Message>;
     fn shortcut(&self, cx: &ViewContext<'_, Self::Shared>, key: &Key, modifiers: Modifiers) -> Option<Self::Message>;
     fn subscription(&self, cx: &ViewContext<'_, Self::Shared>) -> iced::Subscription<Self::Message>;
-    /// Undo or redo of the open draft, else of the data's history through `Context::step_history`.
-    fn undo(&mut self, cx: &mut Context<'_, Self::Shared>, redo: bool);
+    /// Undo or redo of the open draft, else of the data's history through
+    /// `Context::step_history`, naming what it changed for a notice.
+    fn undo(&mut self, cx: &mut Context<'_, Self::Shared>, redo: bool) -> Option<String>;
     /// One level of the Esc ladder.
     fn escape(&mut self, cx: &mut Context<'_, Self::Shared>);
+    /// Closes an open row menu of the side panels, `false` when none was open.
+    fn close_menu(&mut self) -> bool;
     /// The tab comes to the front, newly opened or from the background.
     fn enter(&mut self, cx: &mut Context<'_, Self::Shared>);
     /// The tab goes to the background or closes: save the view.
@@ -518,6 +521,8 @@ pub struct Context<'a, S> {
     pub loading: bool,
     /// The tab is on screen rather than behind the Projects page.
     pub shown: bool,
+    /// Where the floating panels and the dialog lie.
+    pub layout: Layout,
     pub requests: &'a mut Vec<Request>,
 }
 impl<S> Context<'_, S> {
@@ -534,7 +539,20 @@ pub struct ViewContext<'a, S> { /* ... */ }
 /// Implemented by both contexts, so helpers serve updating and drawing alike.
 pub trait Read<S> { fn read(&self) -> ViewContext<'_, S>; }
 
-pub enum Request { OpenTab { document: DocumentId, data: DataId }, FileError(String), Thumbnails }
+pub enum Request {
+    OpenTab { document: DocumentId, data: DataId },
+    FileError(String),
+    Thumbnails,
+    ForceTouchDensity(bool),
+    /// A short notice at the bottom of the document page in place of the file error banner.
+    Notice(String),
+    /// Opens the dialog's sheet to its short height when it shows only its title row.
+    ShowDialogInputs,
+    /// Closes the popover of a dialog shown as a chip, so the view takes a pick.
+    HideDialogPopover,
+    /// Closes the drawer on Compact and Phone, so the view shows.
+    ShowView,
+}
 
 pub struct Panels<'a, M> {
     /// On the viewport, under the header and the panels.
@@ -542,6 +560,10 @@ pub struct Panels<'a, M> {
     pub empty_state: Option<Element<'a, M>>,
     /// Under the shell's title box in the left column.
     pub side: Vec<Element<'a, M>>,
+    /// The last side panel folded to its title row, shown in its place while the panels don't fit.
+    pub side_folded: Option<Element<'a, M>>,
+    /// The controls under the view cube, which the shell's drawer covers.
+    pub view_controls: Option<Element<'a, M>>,
     /// Above the panels, placed by the workspace, each kept in its slot while hidden.
     pub overlays: Vec<Element<'a, M>>,
     /// The open dialog, placed by the shell by size class. While a modal one
@@ -549,8 +571,28 @@ pub struct Panels<'a, M> {
     pub dialog: Option<Dialog<'a, M>>,
     /// Entries of the title box menu after Rename.
     pub title_menu: Vec<icara::MenuItem<M>>,
+    /// The suggestion bar at the bottom of the viewport.
+    pub bar: Option<SuggestionBar<M>>,
+    /// Tools the shell shows on the suggestion bar where the window has no toolbar.
+    pub strip: Vec<icara::Tool<M>>,
+    /// A short notice the shell floats above the suggestion bar.
+    pub notice: Option<String>,
 }
-pub struct History<M> { pub label: &'static str, pub can_undo: bool, pub can_redo: bool, pub undo_tip: Option<&'static str>, pub redo_tip: Option<&'static str>, pub export: Option<M> }
+pub struct History<M> {
+    pub label: &'static str,
+    pub can_undo: bool,
+    pub can_redo: bool,
+    pub undo_tip: Option<&'static str>,
+    pub redo_tip: Option<&'static str>,
+    /// What Undo takes back and Redo brings back, named in their tips.
+    pub undo_name: Option<String>,
+    pub redo_name: Option<String>,
+    pub export: Option<M>,
+    pub export_tip: Option<&'static str>,
+    /// Ends the open sketch, shown as Finish before Undo where Undo and Redo float.
+    pub finish: Option<M>,
+    pub can_finish: bool,
+}
 ```
 
 - As built in `refactor/workspace-boundary`: `ViewContext` and `Read` exist
@@ -562,7 +604,7 @@ pub struct History<M> { pub label: &'static str, pub can_undo: bool, pub can_red
   `part/`.
 - The shell's Undo always goes through `undo`: the Part workspace steps its
   draft, else the data's history, and keeps its rollback across the step.
-- The workspace's state is today's `DocState` minus what the shell keeps.
+- The workspace's state is the former `DocState` minus what the shell keeps.
   The shell owns the tab's `Viewport` (it composes plugins from the host and
   the active workspace, draws the shader as the bottom layer and feeds it
   the project view), a workspace reads its plugin state through
