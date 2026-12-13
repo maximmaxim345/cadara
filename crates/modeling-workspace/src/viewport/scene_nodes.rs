@@ -489,7 +489,7 @@ pub fn run(
             )
         {
             state.animating = false;
-            state.animation_stopped = true;
+            state.outbox.replace(ViewRequest::AnimationStopped);
             state.press_position = None;
             state.dragging = false;
             continue;
@@ -682,7 +682,7 @@ pub fn run(
                 state.tool_state = ToolState::default();
             }
             GestureKind::DragCancel => drop_drag(&mut state),
-            GestureKind::TwoFingerTap => state.undo_requested = true,
+            GestureKind::TwoFingerTap => state.outbox.replace(ViewRequest::Undo),
         }
         if touch
             && !matches!(

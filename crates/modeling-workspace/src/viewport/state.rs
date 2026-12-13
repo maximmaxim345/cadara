@@ -164,8 +164,6 @@ pub struct ModelingViewportState {
     pub pointer_free: bool,
     /// What the view asks of the application, until the application takes it.
     pub outbox: super::outbox::Outbox,
-    /// A two-finger tap asked to undo, until the shell undoes.
-    pub undo_requested: bool,
     pub camera: Camera,
     /// The camera the hover was last computed with, `None` once the hover was cleared.
     pub hover_camera: Option<Camera>,
@@ -359,8 +357,6 @@ pub struct ModelingViewportState {
     pub joint_handle_hover: Option<super::joint_handle::JointHandle>,
     /// An assembly animation plays, set by the application: a click or tap stops it and picks nothing.
     pub animating: bool,
-    /// A click or tap stopped the animation, drained by the application.
-    pub animation_stopped: bool,
     /// The drag handle on the drafted step's number, placed from the last build.
     pub value_handle: Option<super::value_handle::ValueHandle>,
     pub value_handle_hover: bool,

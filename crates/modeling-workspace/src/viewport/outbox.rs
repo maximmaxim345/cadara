@@ -51,6 +51,10 @@ pub enum ViewRequest {
     ValueDragDropped,
     /// The part drag the last release ended.
     PartDropped(PartDrag),
+    /// A two-finger tap asks to undo.
+    Undo,
+    /// A click or tap stopped the animation.
+    AnimationStopped,
 }
 
 /// The requests the view made since the application last took them, in the order it made them.
