@@ -1,3 +1,7 @@
+[profile.default]
+# The full Coil sweep is too slow for a debug build: run it in release with `--ignore-default-filter`.
+default-filter = "not test(=coils_on_every_body_are_right_or_fail_cleanly)"
+
 [profile.ci]
 fail-fast = false
 slow-timeout = { period = "120s", terminate-after = 10 }

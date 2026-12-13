@@ -347,9 +347,27 @@ pub mod ffi {
         fn Shape_subtract_all_op(a: &Shape, tools: &ShapeList)
             -> Result<UniquePtr<ShapeOperation>>;
         #[namespace = "occara::shape"]
+        fn Shape_fuse_all_fuzzy_op(
+            a: &Shape,
+            tools: &ShapeList,
+            fuzzy: f64,
+        ) -> Result<UniquePtr<ShapeOperation>>;
+        #[namespace = "occara::shape"]
+        fn Shape_subtract_all_fuzzy_op(
+            a: &Shape,
+            tools: &ShapeList,
+            fuzzy: f64,
+        ) -> Result<UniquePtr<ShapeOperation>>;
+        #[namespace = "occara::shape"]
         fn Shape_intersect_all_op(
             a: &Shape,
             tools: &ShapeList,
+        ) -> Result<UniquePtr<ShapeOperation>>;
+        #[namespace = "occara::shape"]
+        fn Shape_intersect_all_fuzzy_op(
+            a: &Shape,
+            tools: &ShapeList,
+            fuzzy: f64,
         ) -> Result<UniquePtr<ShapeOperation>>;
         #[namespace = "occara::shape"]
         fn Shape_split_op(a: &Shape, tools: &ShapeList) -> Result<UniquePtr<ShapeOperation>>;
@@ -387,6 +405,15 @@ pub mod ffi {
             spine: &Wire,
             guide: &Wire,
             scale: bool,
+        ) -> Result<UniquePtr<PipeShell>>;
+        #[namespace = "occara::shape"]
+        fn Face_coil(
+            face: &Face,
+            axis: &Axis,
+            start: &Direction,
+            radius: f64,
+            pitch: f64,
+            turns: f64,
         ) -> Result<UniquePtr<PipeShell>>;
         #[namespace = "occara::shape"]
         fn PipeShell_loft(sections: &ShapeList, spine: &Wire) -> Result<UniquePtr<PipeShell>>;
@@ -542,6 +569,13 @@ pub mod ffi {
         fn Shape_area(shape: &Shape) -> Result<f64>;
         #[namespace = "occara::shape"]
         fn Shape_is_valid(shape: &Shape) -> Result<bool>;
+        #[namespace = "occara::shape"]
+        fn Shape_classify_points(
+            shape: &Shape,
+            points: &[f64],
+            tolerance: f64,
+            out: &mut [u8],
+        ) -> Result<bool>;
         #[namespace = "occara::shape"]
         fn Shape_shells_are_closed(shape: &Shape) -> Result<bool>;
         #[namespace = "occara::shape"]

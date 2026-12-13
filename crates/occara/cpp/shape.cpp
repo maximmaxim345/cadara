@@ -694,7 +694,8 @@ ShapeOperation ShapeOperation::intersect(const Shape &a, const Shape &b) {
 }
 
 template <typename Algo>
-static ShapeOperation with_tools(const Shape &a, const ShapeList &tools) {
+static ShapeOperation with_tools(const Shape &a, const ShapeList &tools,
+                                 double fuzzy = 0.0) {
   NCollection_List<TopoDS_Shape> arguments;
   arguments.Append(a.shape);
   NCollection_List<TopoDS_Shape> list;
@@ -704,25 +705,30 @@ static ShapeOperation with_tools(const Shape &a, const ShapeList &tools) {
   auto algo = std::make_unique<Algo>();
   algo->SetArguments(arguments);
   algo->SetTools(list);
+  if (fuzzy > 0.0) {
+    algo->SetFuzzyValue(fuzzy);
+  }
   algo->Build();
   ShapeOperation op;
   op.maker = std::move(algo);
   return op;
 }
 
-ShapeOperation ShapeOperation::fuse_all(const Shape &a,
-                                        const ShapeList &tools) {
-  return with_tools<BRepAlgoAPI_Fuse>(a, tools);
+ShapeOperation ShapeOperation::fuse_all(const Shape &a, const ShapeList &tools,
+                                        double fuzzy) {
+  return with_tools<BRepAlgoAPI_Fuse>(a, tools, fuzzy);
 }
 
 ShapeOperation ShapeOperation::subtract_all(const Shape &a,
-                                            const ShapeList &tools) {
-  return with_tools<BRepAlgoAPI_Cut>(a, tools);
+                                            const ShapeList &tools,
+                                            double fuzzy) {
+  return with_tools<BRepAlgoAPI_Cut>(a, tools, fuzzy);
 }
 
 ShapeOperation ShapeOperation::intersect_all(const Shape &a,
-                                             const ShapeList &tools) {
-  return with_tools<BRepAlgoAPI_Common>(a, tools);
+                                             const ShapeList &tools,
+                                             double fuzzy) {
+  return with_tools<BRepAlgoAPI_Common>(a, tools, fuzzy);
 }
 
 ShapeOperation ShapeOperation::split(const Shape &a, const ShapeList &tools) {

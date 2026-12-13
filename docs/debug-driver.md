@@ -173,7 +173,7 @@ notice, which shows once a build runs 0.3 s and offers Stop from 2 s on.
 
 `msg field:NAME` and `msg clear:NAME` take the selection field names
 `profiles`, `endface`, `edges`, `faces`, `axis` (the Axis or Direction field
-of a Revolve, Pattern or Angle datum), `centers`, `references`, `plane` (the Plane field of a Datum,
+of a Revolve, Pattern, Coil or Angle datum), `centers`, `references`, `plane` (the Plane field of a Datum,
 Mirror or Image), `secondplane` (the Second plane of a Midway datum), `features`, `bodies`, `path`, `guide` (a sweep's Guide
 rail), `sections`, `centerline` (a loft's Centerline), `body`, `target` and
 `tools`.
@@ -300,7 +300,7 @@ air at the camera target`) and whether its dot shows.
 ## Steps
 
 `msg add:NAME` takes `sketch`, `extrude`, `fillet`, `chamfer`, `hole`,
-`datum`, `shell`, `combine`, `revolve`, `sweep`, `loft`, `pattern` and `move`. The Move dialog starts on the picked or only body,
+`datum`, `shell`, `combine`, `revolve`, `sweep`, `loft`, `coil`, `pattern` and `move`. The Move dialog starts on the picked or only body,
 `msg field:body` then takes the body of the next face clicked, and the
 manipulator or `msg value:x=<mm>` / `msg value:rotate_z=<deg>` place it.
 `msg plane:<xy|yz|xz|face>` puts the sketch being placed, or else the open
@@ -322,7 +322,11 @@ Orientation and `msg scaling:<none|scale>` the Profile scaling of a guide rail
 sweep. `msg value:taper_angle=<deg>` and `msg value:twist_angle=<deg>` type
 into its Taper and Twist angles.
 `msg axis:<x|y|z>` puts that origin axis into the Axis field of a Revolve,
-Pattern or Angle datum, and `msg flip` presses the field's Flip.
+Coil, Pattern or Angle datum, and `msg flip` presses the field's Flip.
+`msg coilsize:<pitch|height>` sets the Coil's Size by and
+`msg coilsection:<circle|square>` its Section. Its numbers type by label,
+such as `msg value:revolutions=10` or `msg value:section_size=1.5`, and
+`msg emode:<add|subtract|newbody>` sets its Operation.
 `msg rextent:<oneside|symmetric|twosides>` sets the Revolve Extent, and
 `msg value:second_angle=<deg>` types its Second angle. `dump` logs the drafted
 axis, the axis drawn in the view (`shown`) and the one under the cursor

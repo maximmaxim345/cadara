@@ -2,7 +2,8 @@ use crate::body::BodyId;
 use crate::expression::{Expression, Units};
 use crate::number::{Input, Number};
 use crate::operation::{
-    chamfer::ChamferTarget, fillet::FilletTarget, hole::HoleChange, ModelingOperation, Operation,
+    chamfer::ChamferTarget, coil::CoilChange, fillet::FilletTarget, hole::HoleChange,
+    ModelingOperation, Operation,
 };
 use crate::parameters::Parameters;
 use crate::topo::name::TopoName;
@@ -84,9 +85,18 @@ impl Step {
                         ModelingOperation::Hole(hole),
                     ) if hole.drill.is_none() && !drill.flipped
                 );
+                let resized = matches!(
+                    change,
+                    crate::operation::ModelingChange::Coil(CoilChange::SetSize(_))
+                );
                 let edges = self.hole_edges();
                 self.operation.apply_change(change);
                 self.follow_hole_edges(&edges);
+                // Switching what sizes a coil drops the expression of the number that stops being typed.
+                if resized {
+                    let operation = &self.operation;
+                    self.expressions.retain(|(input, _)| input.is_in(operation));
+                }
                 // The converted size keeps the expression it was typed as.
                 if let Some((from, to)) =
                     renamed.filter(|(_, to)| to.get(&self.operation).is_some())

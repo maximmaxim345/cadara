@@ -133,6 +133,10 @@ pub enum NameTag {
     /// Subshape of the copy of a tool body a Combine keeps. The first parent
     /// is the name of the subshape in the tool.
     CombineTool,
+    /// Face of a coil swept from the section side `side` along turn `turn`, counted from its start.
+    CoilSide { side: u8, turn: u32 },
+    /// Flat end of a coil at its first or last section.
+    CoilCap { side: CapSide },
 }
 
 /// The sections of a drilled hole its face names tell apart.

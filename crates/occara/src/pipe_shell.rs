@@ -1,6 +1,7 @@
 //! Sweeps and lofts along a spine with twist, taper, a fixed orientation or a guide.
 
 use crate::error::logged;
+use crate::geom::{Axis, Direction};
 use crate::shape::{to_shapes, Face, Shape, Wire};
 use crate::{ffi, KernelError};
 use std::fmt;
@@ -58,6 +59,24 @@ impl PipeShell {
     pub fn guided(profile: &Face, spine: &Wire, guide: &Wire, scale: bool) -> Self {
         Self(
             ffi::Face_guided_pipe_shell(&profile.0, &spine.0, &guide.0, scale)
+                .map_err(KernelError::from),
+        )
+    }
+
+    /// Sweeps `profile` along a right handed helix of `turns` turns about `axis`,
+    /// `radius` from it and starting toward `start`, rising `pitch` per turn.
+    /// The profile keeps its angle to the axis, so it never twists.
+    #[must_use]
+    pub fn coil(
+        profile: &Face,
+        axis: &Axis,
+        start: &Direction,
+        radius: f64,
+        pitch: f64,
+        turns: f64,
+    ) -> Self {
+        Self(
+            ffi::Face_coil(&profile.0, &axis.0, &start.0, radius, pitch, turns)
                 .map_err(KernelError::from),
         )
     }

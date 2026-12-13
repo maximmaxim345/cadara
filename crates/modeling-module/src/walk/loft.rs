@@ -131,6 +131,7 @@ impl WalkState<'_> {
             l.mode,
             ProfileFeature::Loft,
             None,
+            None,
         );
     }
 }

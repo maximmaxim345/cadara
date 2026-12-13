@@ -5,7 +5,12 @@
 #include "shape.hpp"
 #include "step.hpp"
 #include <BOPAlgo_ArgumentAnalyzer.hxx>
+#include <BRepBndLib.hxx>
 #include <BRepCheck_Analyzer.hxx>
+#include <BRepClass3d_SolidClassifier.hxx>
+#include <Bnd_Box.hxx>
+#include <IntCurvesFace_ShapeIntersector.hxx>
+#include <gp_Lin.hxx>
 #include <BRepCheck_Shell.hxx>
 #include <TopExp_Explorer.hxx>
 #include <TopoDS.hxx>
@@ -413,6 +418,77 @@ inline bool Shape_is_valid(const Shape& s) {
     return BRepCheck_Analyzer(s.shape).IsValid();
 }
 
+// The state of `point` from the faces a ray from it crosses, TopAbs_UNKNOWN when the ray grazes a face or an edge.
+inline TopAbs_State ray_state(IntCurvesFace_ShapeIntersector& faces, const gp_Pnt& point, const gp_Dir& direction, double tolerance) {
+    faces.Perform(gp_Lin(point, direction), -tolerance, RealLast());
+    if (!faces.IsDone()) {
+        return TopAbs_UNKNOWN;
+    }
+    int crossed = 0;
+    for (int i = 1; i <= faces.NbPnt(); ++i) {
+        if (std::abs(faces.WParameter(i)) <= tolerance) {
+            return TopAbs_ON;
+        }
+        if (faces.State(i) != TopAbs_IN || faces.Transition(i) == IntCurveSurface_Tangent) {
+            return TopAbs_UNKNOWN;
+        }
+        ++crossed;
+    }
+    return crossed % 2 == 1 ? TopAbs_IN : TopAbs_OUT;
+}
+
+inline bool Shape_classify_points(const Shape& s, rust::Slice<const double> points, double tolerance, rust::Slice<uint8_t> out) {
+    if (points.size() != 3 * out.size()) {
+        throw std::invalid_argument("Shape_classify_points takes whole points");
+    }
+    // Skewed so that rays rarely run along a face or through an edge.
+    const gp_Dir directions[] = {gp_Dir(0.5257, 0.3412, 0.7795), gp_Dir(-0.6123, 0.7071, 0.3536), gp_Dir(0.2673, -0.8018, 0.5345)};
+    std::fill(out.begin(), out.end(), uint8_t(2));
+    for (TopExp_Explorer ex(s.shape, TopAbs_SOLID); ex.More(); ex.Next()) {
+        Bnd_Box box;
+        BRepBndLib::Add(ex.Current(), box);
+        box.Enlarge(tolerance);
+        IntCurvesFace_ShapeIntersector faces;
+        faces.Load(ex.Current(), tolerance);
+        std::unique_ptr<BRepClass3d_SolidClassifier> classifier;
+        for (size_t i = 0; i < out.size(); ++i) {
+            gp_Pnt point(points[3 * i], points[3 * i + 1], points[3 * i + 2]);
+            if (out[i] == 0 || box.IsOut(point)) {
+                continue;
+            }
+            // A ray can miss a face it crosses, so the rays must agree.
+            TopAbs_State state = ray_state(faces, point, directions[0], tolerance);
+            for (size_t d = 1; d < 3 && state != TopAbs_UNKNOWN && state != TopAbs_ON; ++d) {
+                if (ray_state(faces, point, directions[d], tolerance) != state) {
+                    state = TopAbs_UNKNOWN;
+                }
+            }
+            if (state == TopAbs_UNKNOWN) {
+                if (!classifier) {
+                    classifier = std::make_unique<BRepClass3d_SolidClassifier>(ex.Current());
+                }
+                classifier->Perform(point, tolerance);
+                state = classifier->State();
+            }
+            switch (state) {
+            case TopAbs_IN:
+                out[i] = 0;
+                break;
+            case TopAbs_ON:
+                out[i] = 1;
+                break;
+            case TopAbs_OUT:
+                break;
+            default:
+                if (out[i] == 2) {
+                    out[i] = 3;
+                }
+            }
+        }
+    }
+    return true;
+}
+
 inline bool Shape_shells_are_closed(const Shape& s) {
     for (TopExp_Explorer ex(s.shape, TopAbs_SHELL); ex.More(); ex.Next()) {
         BRepCheck_Shell check(TopoDS::Shell(ex.Current()));
@@ -657,8 +733,20 @@ inline std::unique_ptr<ShapeOperation> Shape_subtract_all_op(const Shape& a, con
     return std::make_unique<ShapeOperation>(ShapeOperation::subtract_all(a, tools));
 }
 
+inline std::unique_ptr<ShapeOperation> Shape_fuse_all_fuzzy_op(const Shape& a, const ShapeList& tools, double fuzzy) {
+    return std::make_unique<ShapeOperation>(ShapeOperation::fuse_all(a, tools, fuzzy));
+}
+
+inline std::unique_ptr<ShapeOperation> Shape_subtract_all_fuzzy_op(const Shape& a, const ShapeList& tools, double fuzzy) {
+    return std::make_unique<ShapeOperation>(ShapeOperation::subtract_all(a, tools, fuzzy));
+}
+
 inline std::unique_ptr<ShapeOperation> Shape_intersect_all_op(const Shape& a, const ShapeList& tools) {
     return std::make_unique<ShapeOperation>(ShapeOperation::intersect_all(a, tools));
+}
+
+inline std::unique_ptr<ShapeOperation> Shape_intersect_all_fuzzy_op(const Shape& a, const ShapeList& tools, double fuzzy) {
+    return std::make_unique<ShapeOperation>(ShapeOperation::intersect_all(a, tools, fuzzy));
 }
 
 inline std::unique_ptr<ShapeOperation> Shape_split_op(const Shape& a, const ShapeList& tools) {
@@ -683,6 +771,10 @@ inline std::unique_ptr<PipeShell> Face_pipe_shell(const Face& f, const Wire& spi
 
 inline std::unique_ptr<PipeShell> Face_guided_pipe_shell(const Face& f, const Wire& spine, const Wire& guide, bool scale) {
     return std::make_unique<PipeShell>(PipeShell::guided(f, spine, guide, scale));
+}
+
+inline std::unique_ptr<PipeShell> Face_coil(const Face& f, const geom::Axis& axis, const geom::Direction& start, double radius, double pitch, double turns) {
+    return std::make_unique<PipeShell>(PipeShell::coil(f, axis, start, radius, pitch, turns));
 }
 
 inline std::unique_ptr<PipeShell> PipeShell_loft(const ShapeList& sections, const Wire& spine) {

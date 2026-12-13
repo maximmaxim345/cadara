@@ -348,6 +348,7 @@ Each file in `docs/specs/` describes one area of what the user sees and does:
 - `assembly-parameters.md`: the parameters of an Assembly, expressions in its numbers and inline parts reading them
 - `attachments-and-step-import.md`: imported files kept in the project, STEP import and the `.cadara` export
 - `background-rebuild.md`: step reuse and builds that run off the drawing thread
+- `coil.md`: the Coil step, springs and helical cuts around an axis
 - `combine.md`: the Combine step joining, cutting or intersecting existing bodies
 - `design-panel.md`: the Design tree, the Parts and Parameters panels and the document title
 - `document-kinds.md`: Part and Assembly documents, their data, inline parts and the workspace boundary

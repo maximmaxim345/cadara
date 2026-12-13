@@ -17,6 +17,7 @@ pub enum StepKind {
     Revolve,
     Sweep,
     Loft,
+    Coil,
     Pattern,
     Move,
     Image,
@@ -41,6 +42,7 @@ pub const fn step_kind(operation: &ModelingOperation) -> StepKind {
         ModelingOperation::ReferenceImage(_) => StepKind::Image,
         ModelingOperation::Import(_) => StepKind::Import,
         ModelingOperation::Combine(_) => StepKind::Combine,
+        ModelingOperation::Coil(_) => StepKind::Coil,
     }
 }
 
@@ -52,6 +54,7 @@ pub const fn step_icon(kind: StepKind) -> Icon {
         StepKind::Revolve => Icon::Revolve,
         StepKind::Sweep => Icon::Sweep,
         StepKind::Loft => Icon::Loft,
+        StepKind::Coil => Icon::Coil,
         StepKind::Fillet => Icon::Fillet,
         StepKind::Chamfer => Icon::Chamfer,
         StepKind::Hole => Icon::Hole,

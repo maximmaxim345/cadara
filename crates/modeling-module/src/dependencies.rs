@@ -11,8 +11,8 @@ use crate::operation::sweep::Sweep;
 use crate::operation::ModelingOperation;
 use crate::persistent_data::{PersistentData, Step};
 use crate::step_error::{
-    AxisError, ChamferError, DatumError, ExtentError, FilletError, HoleError, PatternError,
-    PlaneError, ProfileError, ShellError, SketchError, WalkError,
+    AxisError, ChamferError, CoilError, DatumError, ExtentError, FilletError, HoleError,
+    PatternError, PlaneError, ProfileError, ShellError, SketchError, WalkError,
 };
 use crate::topo::name::TopoRef;
 use uuid::Uuid;
@@ -163,6 +163,11 @@ impl ModelingOperation {
             Self::Combine(c) => refs
                 .steps
                 .extend(c.target.iter().chain(&c.tools).map(|body| body.step)),
+            Self::Coil(coil) => {
+                if let Some(axis) = &coil.axis {
+                    axis_refs(&axis.reference, &mut refs);
+                }
+            }
         }
         refs
     }
@@ -215,6 +220,7 @@ impl ModelingOperation {
             }
             Self::Hole(hole) if hole.drill.is_some() => HoleError::MissingEndFace.into(),
             Self::Revolve(_) => ProfileError::Axis(AxisError::MissingEdge).into(),
+            Self::Coil(_) => CoilError::Axis(AxisError::MissingEdge).into(),
             Self::Pattern(Pattern::Mirror { .. }) => {
                 PatternError::Plane(PlaneError::MissingFace).into()
             }
@@ -291,6 +297,11 @@ impl ModelingOperation {
                     axis_refs_mut(&mut axis.reference, &mut refs);
                 }
             }
+            Self::Coil(coil) => {
+                if let Some(axis) = &mut coil.axis {
+                    axis_refs_mut(&mut axis.reference, &mut refs);
+                }
+            }
             Self::Pattern(pattern) => match pattern {
                 Pattern::Mirror { plane, .. } => plane_refs_mut(plane, &mut refs),
                 Pattern::Linear {
@@ -319,6 +330,7 @@ impl ModelingOperation {
             Self::Revolve(revolve) => Some(revolve.mode),
             Self::Sweep(sweep) => Some(sweep.mode),
             Self::Loft(loft) => Some(loft.mode),
+            Self::Coil(coil) => Some(coil.mode),
             _ => None,
         }
     }

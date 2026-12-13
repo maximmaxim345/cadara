@@ -2,6 +2,7 @@ use serde::{Deserialize, Serialize};
 use std::{fmt::Debug, hash::Hash};
 
 pub mod chamfer;
+pub mod coil;
 pub mod combine;
 pub mod datum;
 pub mod extrude;
@@ -54,6 +55,7 @@ pub enum ModelingOperation {
     ReferenceImage(reference_image::ReferenceImage),
     Import(import::Import),
     Combine(combine::Combine),
+    Coil(coil::Coil),
 }
 
 /// A change to the operation of one step.
@@ -77,6 +79,7 @@ pub enum ModelingChange {
     /// Turns a chamfer into a fillet of the same edges and size.
     ToFillet,
     Combine(combine::CombineChange),
+    Coil(coil::CoilChange),
 }
 
 impl ModelingChange {
@@ -99,6 +102,7 @@ impl ModelingChange {
             Self::ToChamfer => "Make chamfer",
             Self::ToFillet => "Make fillet",
             Self::Combine(c) => c.undo_name(),
+            Self::Coil(c) => c.undo_name(),
         }
     }
 
@@ -123,6 +127,7 @@ impl ModelingChange {
             (Self::Move(a), Self::Move(b)) => kind(a) == kind(b),
             (Self::ReferenceImage(a), Self::ReferenceImage(b)) => kind(a) == kind(b),
             (Self::Combine(a), Self::Combine(b)) => kind(a) == kind(b),
+            (Self::Coil(a), Self::Coil(b)) => kind(a) == kind(b),
             _ => false,
         }
     }
@@ -147,6 +152,7 @@ impl Operation for ModelingOperation {
             (Self::Move(op), ModelingChange::Move(c)) => op.apply_change(c),
             (Self::ReferenceImage(op), ModelingChange::ReferenceImage(c)) => op.apply_change(c),
             (Self::Combine(op), ModelingChange::Combine(c)) => op.apply_change(c),
+            (Self::Coil(op), ModelingChange::Coil(c)) => op.apply_change(c),
             (operation @ Self::Fillet(_), ModelingChange::ToChamfer) => {
                 if let Self::Fillet(fillet) = &*operation {
                     if let Some(chamfer) = fillet.to_chamfer() {
@@ -185,6 +191,7 @@ impl Operation for ModelingOperation {
                 wrap(a.changes_to(b), ModelingChange::ReferenceImage)
             }
             (Self::Combine(a), Self::Combine(b)) => wrap(a.changes_to(b), ModelingChange::Combine),
+            (Self::Coil(a), Self::Coil(b)) => wrap(a.changes_to(b), ModelingChange::Coil),
             (Self::Fillet(a), Self::Chamfer(b)) => a.to_chamfer().map_or_else(Vec::new, |a| {
                 std::iter::once(ModelingChange::ToChamfer)
                     .chain(wrap(a.changes_to(b), ModelingChange::Chamfer))
@@ -207,6 +214,7 @@ impl ModelingOperation {
             Self::Revolve(r) => Some(r.mode),
             Self::Sweep(s) => Some(s.mode),
             Self::Loft(l) => Some(l.mode),
+            Self::Coil(c) => Some(c.mode),
             _ => None,
         }
     }

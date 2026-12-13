@@ -38,7 +38,7 @@ pub enum PickField {
     EndFace,
     Edges,
     OpenFaces,
-    /// The axis of a Revolve, or the axis or direction of a Pattern.
+    /// The axis of a Revolve or Coil, or the axis or direction of a Pattern.
     Axis,
     Centers,
     /// The edges a face hole's center keeps its distances to.
@@ -86,8 +86,8 @@ impl PickField {
     #[allow(clippy::too_many_lines)]
     pub const fn failed(error: &WalkError, operation: &ModelingOperation) -> Option<Self> {
         use modeling_module::step_error::{
-            ChamferError, CombineError, DatumError, ExtentError, FilletError, HoleError, MoveError,
-            PatternError, ProfileError, ProfileFeature, ShellError,
+            ChamferError, CoilError, CombineError, DatumError, ExtentError, FilletError, HoleError,
+            MoveError, PatternError, ProfileError, ProfileFeature, ShellError,
         };
         Some(match error {
             WalkError::Fillet(
@@ -152,6 +152,7 @@ impl PickField {
             )
             | WalkError::Pattern(PatternError::Axis(_))
             | WalkError::Datum(DatumError::Axis(_) | DatumError::AxisAcrossBase)
+            | WalkError::Coil(CoilError::Axis(_))
             | WalkError::InputFailed {
                 missing: ProfileError::Axis(_),
                 ..
@@ -326,6 +327,7 @@ impl PickField {
                 }
                 ModelingOperation::Pattern(_) => "Pick the axis to pattern around.",
                 ModelingOperation::Datum(_) => "Pick the axis the plane turns about.",
+                ModelingOperation::Coil(_) => "Pick the axis for the coil.",
                 _ => "Pick the axis to revolve around.",
             },
             Self::Plane => "Pick the plane.",
@@ -365,6 +367,7 @@ impl PickField {
             }
             ModelingOperation::Extrude(_) => vec![Self::Profiles],
             ModelingOperation::Revolve(_) => vec![Self::Profiles, Self::Axis],
+            ModelingOperation::Coil(_) => vec![Self::Axis],
             ModelingOperation::Sweep(s) if s.guide.is_some() => {
                 vec![Self::Profiles, Self::Path, Self::GuideRail]
             }
@@ -514,6 +517,7 @@ impl PickField {
                 r.regions = RegionSelection::Regions(vec![]);
             }
             (Self::Axis, ModelingOperation::Revolve(r)) => r.axis = None,
+            (Self::Axis, ModelingOperation::Coil(c)) => c.axis = None,
             (
                 Self::Axis,
                 ModelingOperation::Datum(DatumPlane {
@@ -1369,6 +1373,7 @@ fn axis_summary(axis: &AxisRef) -> String {
 pub const fn axis_of(operation: &ModelingOperation) -> Option<&Axis> {
     match operation {
         ModelingOperation::Revolve(r) => r.axis.as_ref(),
+        ModelingOperation::Coil(c) => c.axis.as_ref(),
         ModelingOperation::Datum(DatumPlane {
             kind: DatumKind::Angle { axis, .. },
             ..
@@ -1386,6 +1391,7 @@ pub const fn axis_of(operation: &ModelingOperation) -> Option<&Axis> {
 pub const fn axis_of_mut(operation: &mut ModelingOperation) -> Option<&mut Axis> {
     match operation {
         ModelingOperation::Revolve(r) => r.axis.as_mut(),
+        ModelingOperation::Coil(c) => c.axis.as_mut(),
         ModelingOperation::Datum(DatumPlane {
             kind: DatumKind::Angle { axis, .. },
             ..
@@ -1411,6 +1417,7 @@ fn put_axis(operation: &mut ModelingOperation, reference: AxisRef) {
     };
     match operation {
         ModelingOperation::Revolve(r) => r.axis = Some(axis),
+        ModelingOperation::Coil(c) => c.axis = Some(axis),
         ModelingOperation::Datum(DatumPlane {
             kind: DatumKind::Angle { axis: current, .. },
             ..
@@ -2304,10 +2311,46 @@ impl PartWorkspace {
 
     /// Puts `reference` into the draft's Axis field, ending picking into it like the Plane field.
     pub(crate) fn set_axis_field(&mut self, cx: &mut Cx<'_>, reference: AxisRef) {
-        self.edit_draft(cx, |op| put_axis(op, reference));
+        let wraps = self.wraps_coil(&cx.read());
+        let diameter = wraps
+            .then(|| Self::round_diameter(&cx.read(), &reference))
+            .flatten();
+        self.edit_draft(cx, |op| {
+            put_axis(op, reference);
+            if let (ModelingOperation::Coil(coil), Some(diameter)) = (op, diameter) {
+                coil.wrap(diameter);
+            }
+        });
+        if diameter.is_some() {
+            self.load_numbers();
+        }
         if self.active_field == Some(PickField::Axis) {
             self.deactivate_field(cx);
         }
+    }
+
+    /// Whether the draft is a new Coil whose numbers still follow the circle or cylinder its axis takes.
+    fn wraps_coil(&self, cx: &ViewCx<'_>) -> bool {
+        !self.numbers_edited
+            && Self::draft(cx).is_some_and(|d| {
+                matches!(d.origin, DraftOrigin::New { .. })
+                    && matches!(d.step.operation, ModelingOperation::Coil(_))
+            })
+    }
+
+    /// The diameter of the circular edge or cylindrical face `axis` names, in the model in view.
+    fn round_diameter(cx: &ViewCx<'_>, axis: &AxisRef) -> Option<f64> {
+        let built = Self::model_in_view(cx);
+        let radius = match axis {
+            AxisRef::Edge(edge) => built.names.resolve_single(edge)?.as_edge()?.circle_radius(),
+            AxisRef::Face(face) => built
+                .names
+                .resolve_single(face)?
+                .as_face()?
+                .cylinder_radius(),
+            _ => None,
+        }?;
+        Some(radius * 2.0)
     }
 
     /// Applies an axis clicked in the view to the active Axis field.
@@ -2547,13 +2590,14 @@ impl PartWorkspace {
             return;
         }
         // Fillet and chamfer keep the size their dialog shows, like Fusion.
-        let first_pick = field.summary(&draft.step.operation).is_none()
+        let first_pick = (field.summary(&draft.step.operation).is_none()
             && matches!(draft.origin, DraftOrigin::New { .. })
             && !self.numbers_edited
             && !matches!(
                 operation,
                 ModelingOperation::Fillet(_) | ModelingOperation::Chamfer(_)
-            );
+            ))
+            || self.wraps_coil(&cx.read());
         if first_pick {
             Self::size_to_first_pick(&cx.read(), &mut operation);
         }
@@ -2571,6 +2615,15 @@ impl PartWorkspace {
     /// Scales a new draft's default size to what was picked first.
     pub(crate) fn size_to_first_pick(cx: &ViewCx<'_>, operation: &mut ModelingOperation) {
         match operation {
+            ModelingOperation::Coil(coil) => {
+                if let Some(diameter) = coil
+                    .axis
+                    .as_ref()
+                    .and_then(|axis| Self::round_diameter(cx, &axis.reference))
+                {
+                    coil.wrap(diameter);
+                }
+            }
             ModelingOperation::Extrude(e) => {
                 let sketch = Self::step(cx, e.sketch_id).map(|s| s.operation);
                 if let ExtrudeExtent::Blind { depth } | ExtrudeExtent::Symmetric { depth } =

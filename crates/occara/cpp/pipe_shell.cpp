@@ -1,10 +1,15 @@
 #include "pipe_shell.hpp"
+#include <Adaptor3d_CurveOnSurface.hxx>
 #include <BRepAdaptor_CompCurve.hxx>
 #include <BRepBuilderAPI_MakeFace.hxx>
 #include <BRepBuilderAPI_MakeVertex.hxx>
 #include <BRepLib.hxx>
 #include <BRep_Builder.hxx>
+#include <Geom2dAdaptor_Curve.hxx>
 #include <Geom2d_Line.hxx>
+#include <GeomAdaptor_Surface.hxx>
+#include <GeomLib.hxx>
+#include <Geom_CylindricalSurface.hxx>
 #include <Geom_BSplineCurve.hxx>
 #include <Geom_BSplineSurface.hxx>
 #include <NCollection_Array1.hxx>
@@ -40,6 +45,10 @@ namespace {
 constexpr int SAMPLES_PER_EDGE = 24;
 constexpr double SAMPLES_PER_TURN = 16.0;
 constexpr double MAX_TWIST = 100.0 * 2.0 * M_PI;
+constexpr double MAX_COIL_TURNS = 1000.0;
+constexpr double COIL_TOLERANCE = 1e-6;
+// Below the sweep's default of 11, a coil's faces mesh into fewer triangles.
+constexpr int COIL_MAX_DEGREE = 9;
 
 std::vector<TopoDS_Wire> face_wires(const TopoDS_Face &face) {
   const TopoDS_Wire outer = BRepTools::OuterWire(face);
@@ -234,6 +243,49 @@ bool twist_support(const TopoDS_Wire &spine, double twist, TopoDS_Wire &path,
     joint = end;
   }
   path = wire.Wire();
+  return true;
+}
+
+// The helix as one edge per turn, each a line on the unrolled cylinder approximated in 3D,
+// since one approximation along many turns drifts from the helix.
+bool helix(const gp_Ax3 &frame, double radius, double pitch, double turns,
+           TopoDS_Wire &spine) {
+  const Handle(Geom_CylindricalSurface) cylinder =
+      new Geom_CylindricalSurface(frame, radius);
+  const Handle(GeomAdaptor_Surface) surface = new GeomAdaptor_Surface(cylinder);
+  const Handle(Geom2d_Line) line =
+      new Geom2d_Line(gp_Pnt2d(0.0, 0.0), gp_Dir2d(2.0 * M_PI, pitch));
+  const double per_turn = std::hypot(2.0 * M_PI, pitch);
+  const auto at = [&](double turn) {
+    return cylinder->Value(2.0 * M_PI * turn, pitch * turn);
+  };
+  BRepBuilderAPI_MakeWire wire;
+  TopoDS_Vertex start = BRepBuilderAPI_MakeVertex(at(0.0));
+  const int count = static_cast<int>(std::ceil(turns - Precision::Confusion()));
+  for (int i = 0; i < count; ++i) {
+    const double last = std::min(turns, i + 1.0);
+    Adaptor3d_CurveOnSurface on(
+        new Geom2dAdaptor_Curve(line, i * per_turn, last * per_turn), surface);
+    Handle(Geom_Curve) curve;
+    double deviation = 0.0;
+    double average = 0.0;
+    GeomLib::BuildCurve3d(COIL_TOLERANCE, on, i * per_turn, last * per_turn,
+                          curve, deviation, average, GeomAbs_C2, 14, 30);
+    if (curve.IsNull() || deviation > COIL_TOLERANCE * std::max(1.0, radius)) {
+      return false;
+    }
+    const TopoDS_Vertex end = BRepBuilderAPI_MakeVertex(at(last));
+    BRepBuilderAPI_MakeEdge edge(curve, start, end);
+    if (!edge.IsDone()) {
+      return false;
+    }
+    wire.Add(edge.Edge());
+    if (!wire.IsDone()) {
+      return false;
+    }
+    start = end;
+  }
+  spine = wire.Wire();
   return true;
 }
 
@@ -462,6 +514,40 @@ PipeShell PipeShell::guided(const Face &profile, const Wire &spine,
       } else {
         pipe->SetLaw(wire, law);
       }
+      shell.pipes.push_back(pipe);
+    }
+    finish(shell);
+  } catch (const Standard_Failure &) {
+    shell.status = PipeShellStatus::Failed;
+  }
+  return shell;
+}
+
+PipeShell PipeShell::coil(const Face &profile, const geom::Axis &axis,
+                          const geom::Direction &start, double radius,
+                          double pitch, double turns) {
+  PipeShell shell;
+  try {
+    const bool sized = radius > Precision::Confusion() &&
+                       pitch > Precision::Confusion() &&
+                       turns > Precision::Confusion() &&
+                       turns <= MAX_COIL_TURNS && std::isfinite(radius) &&
+                       std::isfinite(pitch);
+    const gp_Dir &along = axis.axis.Direction();
+    if (!sized || along.IsParallel(start.direction, Precision::Angular())) {
+      return shell;
+    }
+    TopoDS_Wire spine;
+    if (!helix(gp_Ax3(axis.axis.Location(), along, start.direction), radius,
+               pitch, turns, spine)) {
+      return shell;
+    }
+    for (const TopoDS_Wire &wire : face_wires(profile.face)) {
+      auto pipe = std::make_shared<BRepOffsetAPI_MakePipeShell>(spine);
+      // A fixed binormal keeps the section's angle to the axis, so it never twists.
+      pipe->SetMode(along);
+      pipe->SetMaxDegree(COIL_MAX_DEGREE);
+      pipe->Add(wire);
       shell.pipes.push_back(pipe);
     }
     finish(shell);

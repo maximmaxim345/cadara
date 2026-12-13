@@ -8,13 +8,14 @@ use crate::part::design_panel::StepMessage;
 use crate::part::numbers::{Field, Number};
 use crate::part::params::DraftMessage;
 use crate::part::params::{
-    DatumType, ExtentKind, HoleExtentKind, HoleType, PatternKind, RevolveExtentKind,
+    CoilSizeKind, DatumType, ExtentKind, HoleExtentKind, HoleType, PatternKind, RevolveExtentKind,
 };
 use crate::part::selection::PickField;
 use crate::part::sketch::SketchMessage;
 use crate::part::step_kind::StepKind;
 use modeling_module::operation::{
     chamfer::ChamferTarget,
+    coil::{Coil, CoilSection, CoilSize},
     datum::DatumKind,
     extrude::{ExtrudeExtent, ExtrudeMode, RegionSelection},
     fillet::FilletTarget,
@@ -273,6 +274,7 @@ impl PartWorkspace {
             modeling_module::operation::ModelingOperation::ReferenceImage(_) => "Image",
             modeling_module::operation::ModelingOperation::Import(_) => "Import",
             modeling_module::operation::ModelingOperation::Combine(_) => "Combine",
+            modeling_module::operation::ModelingOperation::Coil(_) => "Coil",
         };
         let drafting = Self::draft(cx).is_some();
         let blocker = drafting
@@ -328,6 +330,11 @@ impl PartWorkspace {
         let mut panel = column![].spacing(3);
         match &step.operation {
             ModelingOperation::Sketch(_) => {}
+            ModelingOperation::Coil(coil) => {
+                panel = panel.push(self.axis_field(cx, &step.operation));
+                panel = panel.push(self.coil_fields(cx, &step.operation, coil));
+                panel = panel.push(caption("Operation", mode_row(coil.mode)));
+            }
             ModelingOperation::Combine(combine) => {
                 use modeling_module::operation::combine::CombineMode;
                 let mode = |label, mode| {
@@ -792,6 +799,73 @@ impl PartWorkspace {
             .into()
     }
 
+    /// The numbers, Size by and Section rows of a coil, the number Size by leaves untyped greyed with its value.
+    fn coil_fields<'a>(
+        &'a self,
+        cx: &ViewCx<'a>,
+        operation: &ModelingOperation,
+        coil: &Coil,
+    ) -> iced::Element<'a, Message> {
+        use iced::widget::{column, row};
+        let by_height = matches!(coil.size, CoilSize::Height { .. });
+        let size = |label, kind, active| {
+            icara::segment_button(
+                label,
+                active,
+                Some(Message::Draft(DraftMessage::SetCoilSize(kind))),
+            )
+        };
+        let section = |label, section| {
+            icara::segment_button(
+                label,
+                coil.section == section,
+                Some(Message::Draft(DraftMessage::SetCoilSection(section))),
+            )
+        };
+        let read = |number: Number, value: f64| -> iced::Element<'a, Message> {
+            icara::value_field::<Message>(
+                number.label(),
+                format!("= {}", Self::value_text(cx, number.unit(), value)),
+                Self::units(cx).suffix(number.unit()),
+            )
+            .into()
+        };
+        let (pitch, height) = if by_height {
+            (
+                read(Number::Pitch, coil.pitch()),
+                self.step_number_field(cx, operation, Number::Height),
+            )
+        } else {
+            (
+                self.step_number_field(cx, operation, Number::Pitch),
+                read(Number::Height, coil.height()),
+            )
+        };
+        column![
+            self.step_number_field(cx, operation, Number::Diameter),
+            caption(
+                "Size by",
+                row![
+                    size("Pitch", CoilSizeKind::Pitch, !by_height),
+                    size("Height", CoilSizeKind::Height, by_height),
+                ],
+            ),
+            self.step_number_field(cx, operation, Number::Revolutions),
+            pitch,
+            height,
+            caption(
+                "Section",
+                row![
+                    section("Circle", CoilSection::Circle),
+                    section("Square", CoilSection::Square),
+                ],
+            ),
+            self.step_number_field(cx, operation, Number::SectionSize),
+        ]
+        .spacing(4)
+        .into()
+    }
+
     /// The number fields of a hole through all or to a face, holding the places of the numbers a hole to a depth shows, the End face field in the Depth row's.
     fn through_hole_fields<'a>(
         &'a self,
@@ -923,6 +997,7 @@ impl PartWorkspace {
                     None
                 }
             }
+            ModelingOperation::Coil(c) if c.axis.is_none() => Some(PickField::Axis),
             ModelingOperation::Datum(d) => match d.kind {
                 DatumKind::Angle { axis: None, .. } => Some(PickField::Axis),
                 DatumKind::Midway { second: None } => Some(PickField::SecondPlane),

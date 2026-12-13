@@ -13,6 +13,7 @@ use crate::part::step_kind::StepKind;
 use crate::part::suggestions::Preset;
 use modeling_module::operation::pattern::{Axis, AxisRef, Pattern, PatternSource, WorldAxis};
 use modeling_module::operation::{
+    coil::{CoilSection, CoilSize},
     datum::{DatumKind, NEW_ANGLE},
     extrude::{Extrude, ExtrudeExtent, ExtrudeMode},
     fillet::Fillet,
@@ -47,6 +48,13 @@ pub enum RevolveExtentKind {
     OneSide,
     Symmetric,
     TwoSides,
+}
+
+/// The two numbers a coil is given besides its revolutions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CoilSizeKind {
+    Pitch,
+    Height,
 }
 
 /// Pattern types the pattern dialog can switch to.
@@ -153,6 +161,9 @@ pub enum DraftMessage {
     SetSweepGuided(bool),
     /// The Profile scaling of a guide rail sweep.
     SetGuideScale(bool),
+    /// The coil's Size by, keeping the coil as it is.
+    SetCoilSize(CoilSizeKind),
+    SetCoilSection(CoilSection),
 }
 
 impl PartWorkspace {
@@ -203,9 +214,26 @@ impl PartWorkspace {
                     ModelingOperation::Revolve(r) => r.mode = *mode,
                     ModelingOperation::Sweep(s) => s.mode = *mode,
                     ModelingOperation::Loft(l) => l.mode = *mode,
+                    ModelingOperation::Coil(c) => c.mode = *mode,
                     _ => {}
                 });
             }
+            DraftMessage::SetCoilSize(kind) => {
+                self.edit_draft(cx, |op| {
+                    if let ModelingOperation::Coil(c) = op {
+                        c.size = match kind {
+                            CoilSizeKind::Pitch => CoilSize::Pitch { pitch: c.pitch() },
+                            CoilSizeKind::Height => CoilSize::Height { height: c.height() },
+                        };
+                    }
+                });
+                self.load_numbers();
+            }
+            DraftMessage::SetCoilSection(section) => self.edit_draft(cx, |op| {
+                if let ModelingOperation::Coil(c) = op {
+                    c.section = *section;
+                }
+            }),
             DraftMessage::SetAxis(world) => {
                 self.set_axis_field(cx, AxisRef::World(*world));
             }
@@ -516,6 +544,10 @@ impl PartWorkspace {
             StepKind::Loft => (
                 ModelingOperation::Loft(modeling_module::operation::loft::Loft::default()),
                 "Loft",
+            ),
+            StepKind::Coil => (
+                ModelingOperation::Coil(modeling_module::operation::coil::Coil::default()),
+                "Coil",
             ),
             StepKind::Pattern => (
                 ModelingOperation::Pattern(Self::default_linear(cx, PatternSource::default())),

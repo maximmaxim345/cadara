@@ -308,6 +308,26 @@ impl Shape {
         logged(ffi::Shape_is_valid(&self.0)).unwrap_or(false)
     }
 
+    /// Where each of `points` lies against the shape's solids, `None` when the kernel cannot classify them.
+    #[must_use]
+    pub fn classify_points(&self, points: &[[f64; 3]], tolerance: f64) -> Option<Vec<PointState>> {
+        let flat: Vec<f64> = points.iter().flatten().copied().collect();
+        let mut out = vec![0u8; points.len()];
+        logged(ffi::Shape_classify_points(
+            &self.0, &flat, tolerance, &mut out,
+        ))?;
+        Some(
+            out.into_iter()
+                .map(|state| match state {
+                    0 => PointState::Inside,
+                    1 => PointState::On,
+                    2 => PointState::Outside,
+                    _ => PointState::Unknown,
+                })
+                .collect(),
+        )
+    }
+
     /// Whether every shell of the shape is closed, without free edges, `false` when the kernel cannot tell.
     #[must_use]
     pub fn shells_are_closed(&self) -> bool {
@@ -513,10 +533,40 @@ impl Shape {
         ShapeOperation::from(ffi::Shape_subtract_all_op(&self.0, &shape_list(tools)))
     }
 
+    /// [`Shape::fuse_all_op`] that treats gaps and overlaps up to `fuzzy` as touching.
+    #[must_use]
+    pub fn fuse_all_fuzzy_op(&self, tools: &[Self], fuzzy: f64) -> ShapeOperation {
+        ShapeOperation::from(ffi::Shape_fuse_all_fuzzy_op(
+            &self.0,
+            &shape_list(tools),
+            fuzzy,
+        ))
+    }
+
+    /// [`Shape::subtract_all_op`] that treats gaps and overlaps up to `fuzzy` as touching.
+    #[must_use]
+    pub fn subtract_all_fuzzy_op(&self, tools: &[Self], fuzzy: f64) -> ShapeOperation {
+        ShapeOperation::from(ffi::Shape_subtract_all_fuzzy_op(
+            &self.0,
+            &shape_list(tools),
+            fuzzy,
+        ))
+    }
+
     /// What this shape shares with any of `tools`, which may overlap each other, in one boolean.
     #[must_use]
     pub fn intersect_all_op(&self, tools: &[Self]) -> ShapeOperation {
         ShapeOperation::from(ffi::Shape_intersect_all_op(&self.0, &shape_list(tools)))
+    }
+
+    /// [`Shape::intersect_all_op`] that treats gaps and overlaps up to `fuzzy` as touching.
+    #[must_use]
+    pub fn intersect_all_fuzzy_op(&self, tools: &[Self], fuzzy: f64) -> ShapeOperation {
+        ShapeOperation::from(ffi::Shape_intersect_all_fuzzy_op(
+            &self.0,
+            &shape_list(tools),
+            fuzzy,
+        ))
     }
 
     /// This shape cut into pieces by `tools`, which stay out of the result.
@@ -564,6 +614,15 @@ unsafe impl Send for Shape {}
 // SAFETY: Safe because this type provides no shared mutable access, and the underlying
 // C++ type is designed for thread-safe read operations.
 unsafe impl Sync for Shape {}
+
+/// Where a point lies against a solid, `Unknown` when the kernel cannot tell.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PointState {
+    Inside,
+    On,
+    Outside,
+    Unknown,
+}
 
 /// The minimum distance between two shapes and where it is reached.
 #[derive(Debug, Clone, Copy, PartialEq)]

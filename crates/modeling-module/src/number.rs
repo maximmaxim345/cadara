@@ -3,6 +3,7 @@
 use crate::operation::sketch::SketchConstraint;
 use crate::operation::sketch_pattern::PatternValue;
 use crate::operation::{
+    coil::{Coil, CoilSize},
     datum::DatumKind,
     extrude::ExtrudeExtent,
     hole::{Drill, Hole, HoleKind, HoleTip},
@@ -57,6 +58,14 @@ pub enum Number {
     Twist,
     /// An Angle datum's turn from its base plane.
     DatumAngle,
+    /// A coil's turns, fractions allowed.
+    Revolutions,
+    /// A coil's rise per turn.
+    Pitch,
+    /// A coil's rise from its first section to its last.
+    Height,
+    /// A coil section's diameter or side.
+    SectionSize,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -67,6 +76,8 @@ pub enum Unit {
     Count,
     /// A plain share from 0 to 100.
     Percent,
+    /// Turns about an axis, fractions allowed.
+    Turns,
 }
 
 impl Number {
@@ -101,6 +112,10 @@ impl Number {
             Self::SecondAngle => "Second angle",
             Self::Taper => "Taper angle",
             Self::Twist => "Twist angle",
+            Self::Revolutions => "Revolutions",
+            Self::Pitch => "Pitch",
+            Self::Height => "Height",
+            Self::SectionSize => "Section size",
         }
     }
 
@@ -130,6 +145,7 @@ impl Number {
             | Self::Twist
             | Self::DatumAngle => Unit::Degree,
             Self::Count => Unit::Count,
+            Self::Revolutions => Unit::Turns,
             Self::Opacity => Unit::Percent,
             Self::Spacing
             | Self::Depth
@@ -147,7 +163,10 @@ impl Number {
             | Self::CounterboreDepth
             | Self::CountersinkDiameter
             | Self::FromEdge1
-            | Self::FromEdge2 => Unit::Millimeter,
+            | Self::FromEdge2
+            | Self::Pitch
+            | Self::Height
+            | Self::SectionSize => Unit::Millimeter,
         }
     }
 
@@ -191,6 +210,21 @@ impl Number {
             ModelingOperation::ReferenceImage(_) => {
                 &[Self::X, Self::Y, Self::Rotation, Self::Width, Self::Opacity]
             }
+            ModelingOperation::Coil(Coil {
+                size: CoilSize::Pitch { .. },
+                ..
+            }) => &[
+                Self::Diameter,
+                Self::Revolutions,
+                Self::Pitch,
+                Self::SectionSize,
+            ],
+            ModelingOperation::Coil(_) => &[
+                Self::Diameter,
+                Self::Revolutions,
+                Self::Height,
+                Self::SectionSize,
+            ],
             _ => &[],
         }
     }
@@ -242,6 +276,17 @@ impl Number {
             (Self::Rotation, ModelingOperation::ReferenceImage(i)) => Some(i.rotation_deg),
             (Self::Width, ModelingOperation::ReferenceImage(i)) => Some(i.width),
             (Self::Opacity, ModelingOperation::ReferenceImage(i)) => Some(i.opacity),
+            (Self::Diameter, ModelingOperation::Coil(c)) => Some(c.diameter),
+            (Self::Revolutions, ModelingOperation::Coil(c)) => Some(c.revolutions),
+            (Self::SectionSize, ModelingOperation::Coil(c)) => Some(c.section_size),
+            (Self::Pitch, ModelingOperation::Coil(c)) => match c.size {
+                CoilSize::Pitch { pitch } => Some(pitch),
+                CoilSize::Height { .. } => None,
+            },
+            (Self::Height, ModelingOperation::Coil(c)) => match c.size {
+                CoilSize::Height { height } => Some(height),
+                CoilSize::Pitch { .. } => None,
+            },
             (_, ModelingOperation::Move(MoveBody { placement, .. })) => {
                 match self.placement_index() {
                     Some(i) if i < 3 => Some(placement.translation[i]),
@@ -304,6 +349,19 @@ impl Number {
             (Self::Rotation, ModelingOperation::ReferenceImage(i)) => i.rotation_deg = value,
             (Self::Width, ModelingOperation::ReferenceImage(i)) => i.width = value,
             (Self::Opacity, ModelingOperation::ReferenceImage(i)) => i.opacity = value,
+            (Self::Diameter, ModelingOperation::Coil(c)) => c.diameter = value,
+            (Self::Revolutions, ModelingOperation::Coil(c)) => c.revolutions = value,
+            (Self::SectionSize, ModelingOperation::Coil(c)) => c.section_size = value,
+            (Self::Pitch, ModelingOperation::Coil(c)) => {
+                if let CoilSize::Pitch { pitch } = &mut c.size {
+                    *pitch = value;
+                }
+            }
+            (Self::Height, ModelingOperation::Coil(c)) => {
+                if let CoilSize::Height { height } = &mut c.size {
+                    *height = value;
+                }
+            }
             (_, ModelingOperation::Move(MoveBody { placement, .. })) => {
                 match self.placement_index() {
                     Some(i) if i < 3 => placement.translation[i] = value,
@@ -524,7 +582,11 @@ impl Number {
             | Self::CounterboreDepth
             | Self::CountersinkDiameter
             | Self::FromEdge1
-            | Self::FromEdge2 => value > 1e-12,
+            | Self::FromEdge2
+            | Self::Pitch
+            | Self::Height
+            | Self::SectionSize => value > 1e-12,
+            Self::Revolutions => value > 1e-12 && value <= 100.0,
             Self::CountersinkAngle | Self::TipAngle => (30.0..=170.0).contains(&value),
             Self::Opacity => (0.0..=100.0).contains(&value),
             Self::Angle => value.abs() > 1e-12 && value.abs() <= 360.0,
@@ -575,7 +637,11 @@ impl Number {
             | Self::CounterboreDepth
             | Self::CountersinkDiameter
             | Self::FromEdge1
-            | Self::FromEdge2 => "Enter a length above 0, like 2 or 0.5 mm.",
+            | Self::FromEdge2
+            | Self::Pitch
+            | Self::Height
+            | Self::SectionSize => "Enter a length above 0, like 2 or 0.5 mm.",
+            Self::Revolutions => "Enter a number of turns above 0 and up to 100, like 5 or 2.5.",
             Self::CountersinkAngle | Self::TipAngle => {
                 "Enter an angle from 30 to 170, like 90 or 118 deg."
             }

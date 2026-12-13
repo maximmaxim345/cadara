@@ -1,6 +1,7 @@
 #pragma once
 #include "BRepAlgoAPI_Cut.hxx"
 #include "BRepOffsetAPI_MakePipeShell.hxx"
+#include "geom.hpp"
 #include "shape.hpp"
 #include <memory>
 #include <vector>
@@ -31,6 +32,11 @@ struct PipeShell {
   // Sweeps the face along the spine turned toward the guide, scaled by it when `scale` is set.
   static PipeShell guided(const Face &profile, const Wire &spine,
                           const Wire &guide, bool scale);
+  // Sweeps the face along a right handed helix of `turns` turns about `axis`, starting
+  // `radius` from it toward `start`, keeping the face's angle to the axis.
+  static PipeShell coil(const Face &profile, const geom::Axis &axis,
+                        const geom::Direction &start, double radius,
+                        double pitch, double turns);
   // Skins the closed section wires, in order, along the spine.
   static PipeShell loft(const ShapeList &sections, const Wire &spine);
 
