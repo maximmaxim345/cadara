@@ -267,8 +267,8 @@ Step by step, with the code that does it:
    runs on a thread (`builds::spawner`, set in `tabs.rs`) on a shape the
    build thread already triangulated (`Background::prepare`,
    `rich_mesh::triangulate`). On the web there is no spawner: the worker
-   sends the mesh with the model as bytes (`Derived`,
-   `rich_mesh::mesh_of`), and the page only decodes it. `RenderNode` wraps
+   triangulates a part the same way and sends the mesh with the model as
+   bytes (`Derived`, `rich_mesh::mesh_of`), and the page only decodes it. `RenderNode` wraps
    state and mesh into an erased primitive, which `viewport/rendering.rs`
    prepares and draws with wgpu.
 
@@ -658,7 +658,10 @@ nodes (`sketch_overlay.rs`) and reference images.
 - **Rendering.** `rendering.rs` and `rendering/*.rs`: wgpu pipelines for
   faces, edges, sketch overlays, the view cube, manipulators, section caps
   and reference images. Meshes come from `occara::Shape::mesh_mapped` at a
-  fixed deflection of 0.01 (`modeling_module::VIEW_DEFLECTION`). On wasm
+  fixed deflection of 0.01 (`modeling_module::VIEW_DEFLECTION`).
+  `MeshBuffers` (`rendering/mesh_buffers.rs`) uploads each piece of a mesh
+  once and finds the normals beside its edges only when a section cut
+  first draws them. On wasm
   `RenderPipeline` is `unsafe impl Send + Sync` with
   `TODO(wasm32): investigate why this is even required`
   (`rendering.rs`).
@@ -973,10 +976,14 @@ publishing, copy before writing", not a lock:
 - A built model is triangulated at 0.01 before anyone can take it
   (`Background::prepare`, `rich_mesh::triangulate`, called in
   `crates/model-cache/src/lib.rs` under the part's walk lock when the build
-  got it). Later meshing at the same deflection only reads
-  (`MeshCache::mesh`, whose lock serializes only itself).
-- Meshing at another deflection works on a deep copy: export
-  (`Triangles::of`, `mesh_export.rs`) and thumbnails
+  got it), meshed a second time when the first run left faces without
+  triangles, as it does on some faces of a coil (`Shape::triangulate`).
+  Later meshing at the same deflection only reads,
+  since `Shape::mesh_mapped` keeps a triangulation every face holds
+  (`MeshCache::mesh`, whose lock serializes only itself). Thumbnails read
+  that triangulation too (`Shape::triangulated`).
+- Meshing at another deflection, or of a shape not triangulated yet, works
+  on a deep copy: export (`Triangles::of`, `mesh_export.rs`) and thumbnails
   (`thumbnails::render_shape`, natively). Sketch regions mesh faces built
   fresh.
 - The walk meshes a deep copy of the faces a Fillet or Chamfer made when

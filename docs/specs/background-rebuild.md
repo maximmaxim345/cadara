@@ -94,7 +94,8 @@ Nothing new is saved. Both caches live in memory for the session:
   applies steps after the ones it takes from the last walk starts from a
   copy of their shapes, so its Booleans only change shapes of its own, and
   only one walk of a part and the triangulation of its result run at a
-  time. Thumbnails mesh a copy of the model, like export.
+  time. Thumbnails read the triangles a build prepared, and mesh a copy of
+  a model without them, like export.
 
 ## Left out
 

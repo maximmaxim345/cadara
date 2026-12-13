@@ -164,7 +164,8 @@ How it works:
 
 What the user sees:
 - While the build of the tab on screen runs longer than 0.3 s, a notice at
-  the bottom (`build_notice.rs`) names the step it walks or waits for ("Building Shell 1"), or says
+  the bottom (`build_notice.rs`) names the step it walks or waits for ("Building Shell 1"), in an
+  Assembly with its part ("Building Shell 1 in Bracket"), or says
   "Building the model" outside a walk. From 2 s on it counts the seconds
   ("Building Shell 1, 4 s"), offers Stop (`msg build:stop`,
   `ModelCache::stop`), and says on a second line what
