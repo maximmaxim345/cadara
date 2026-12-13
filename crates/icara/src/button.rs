@@ -128,14 +128,21 @@ pub fn menu_button<'a, Message: Clone + 'a>(
         .on_press_maybe(on_press)
 }
 
+const ICON_PILL_GLYPH: f32 = 16.0;
+/// Drawn width of an [`icon_pill_button`].
+pub const ICON_PILL_WIDTH: f32 = 32.0;
+
 /// A [`pill_button`] showing `glyph`, such as a close cross.
 pub fn icon_pill_button<'a, Message: Clone + 'a>(
     glyph: Icon,
     on_press: Option<Message>,
 ) -> button::Button<'a, Message> {
-    button(inline_icon(glyph, 16.0))
+    button(inline_icon(glyph, ICON_PILL_GLYPH))
         .style(|_theme, status| button_style(status, false, 1.2, RADIUS_MD))
-        .padding([density::padding(4.0, 16.0), 8.0])
+        .padding([
+            density::padding(4.0, ICON_PILL_GLYPH),
+            (ICON_PILL_WIDTH - ICON_PILL_GLYPH) / 2.0,
+        ])
         .on_press_maybe(on_press)
 }
 
