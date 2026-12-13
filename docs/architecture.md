@@ -22,6 +22,7 @@ Contents:
 4. Rules that hold everywhere
 5. Debts and odd spots, ranked
 6. Decisions
+7. Recipes: what to read and touch for each kind of change
 
 ## 1. Overview
 
@@ -1234,3 +1235,364 @@ Decided on 2026-12-06.
   (debt 11).
 - **`CLAUDE.md`.** Interaction behavior lives in `docs/specs/`, and
   `CLAUDE.md` keeps rules, commands and pointers.
+
+## 7. Recipes
+
+What to read and what to touch for each kind of change. A recipe names
+the extension point, the files, the tests that fail when the change is done
+wrong and the rules to check. It describes the code as it is: where a kind
+of change has no single extension point yet, it lists every place the
+change reaches. A change that moves what a recipe names updates the
+recipe in the same PR.
+
+### Read this for that change
+
+| Change | Read | Recipe |
+|---|---|---|
+| A bug fix | The area of section 3 that owns the code, the spec in `docs/specs/` | 7.1 |
+| A new step kind of a Part | Sections 3.3 and 3.8, `docs/specs/steps.md`, `docs/specs/naming.md` | 7.2 |
+| A new module with its document kind | Sections 3.1, 3.2, 3.5 and 3.8, `docs/specs/document-kinds.md`, `docs/specs/saved-format.md` | 7.3 |
+| A new workspace | Sections 3.7, 3.8 and 3.9, `docs/specs/document-kinds.md` section 4 | 7.4 |
+| A second renderer | Section 2 steps 6 and 7, sections 3.7 and 3.13 | 7.5 |
+| A new front end | Sections 1, 2 and 3.5, "Where background work may run" in section 4 | 7.6 |
+| An outside tool that reads and writes projects | Section 3.1, "Saved versus session" in section 4, `docs/specs/saved-format.md` | 7.7 |
+| A change to a saved type | "Determinism of `apply`" in section 4, `docs/specs/saved-format.md` sections 3 and 11, "Saved formats" in `CLAUDE.md` | Rules of 7.1 |
+| A sketch or solver change | "Sketches and the solver" in section 3.3, `docs/specs/sketch.md`, `docs/specs/drag-constrain.md`, the drag tests `crates/modeling-module/tests/sketch_drag.rs`, `crates/modeling-workspace/tests/point_drag.rs` and `curve_drag.rs` | Rules of 7.1 |
+| A kernel call | Section 3.11, "Thread safety" in section 4, "Working with OpenCASCADE" in `CLAUDE.md` | The `crates/occara` files of 7.2 |
+| A build or cache change | Sections 3.5 and 3.13, `docs/specs/background-rebuild.md`, `docs/specs/pending-nodes.md` | Rules of 7.1 |
+
+### 7.1 A bug fix
+
+**Extension point.** None: the fix goes where the rule lives. Rules about
+a part, a sketch or a build belong in `modeling-module`, `assembly-module`
+or `model-cache`, and the app only shows their result, as it does for the
+sketch commit rules (`sketch_commit.rs`, section 3.3).
+
+**Reproduce first**, then fix:
+
+- What the user sees: the debug driver (`docs/debug-driver.md`, "GUI
+  Debugging" in `CLAUDE.md`), with steps in separate command files when
+  timing matters.
+- Part workspace logic: a test on `PartHarness`
+  (`crates/cadara/src/harness.rs`) in
+  `crates/cadara/tests/part_workspace.rs` (section 3.9). The Assembly
+  workspace has no harness.
+- Building, naming and solving a part: `crates/modeling-module/tests/`,
+  through `PersistentData::build` (`src/walk.rs`).
+- Builds, stand-ins and Stop: `crates/model-cache/tests/` (`remote.rs` for
+  the web worker's path).
+- The view, picking and gestures: `crates/modeling-workspace/tests/`.
+- Kernel calls: `crates/occara/tests/`.
+
+**Tests.** A regression test in the `tests/` of the crate that owns the
+rule. A fix that changes how a saved project builds or replays fails
+`crates/cadara/tests/baselines.rs`, `crates/cadara/tests/every_change.rs`
+or `crates/replay-check/tests/replay.rs`. Their records are written again
+with `CADARA_RECORD=1` only with the reason in the commit message, since
+it changes saved projects.
+
+**Rules.**
+
+- A fix the user sees updates the spec in `docs/specs/` that describes it.
+- Solver output, naming rules and the same domain merge belong to the
+  saved format (section 4): changing what a stored change means takes a
+  migration (`docs/specs/saved-format.md` sections 3 and 11).
+- A fix of the UI is checked with a debug driver screenshot.
+
+### 7.2 A new step kind
+
+**Extension point.** A variant of `ModelingOperation` and of
+`ModelingChange` (`crates/modeling-module/src/operation.rs`), backed by a
+module `src/operation/<kind>.rs` that implements `Operation`
+(`apply_change`, `changes_to`). The compiler finds the exhaustive matches
+on the kinds, such as `ModelingChange::undo_name`, `WalkState::apply`,
+`step_kind`, `step_icon` and `takes`. Many others end in a catch-all arm
+and compile without the new kind, doing nothing for it:
+`Operation::apply_change`, `changes_to`, `ModelingChange::sets_same_field`
+and `ModelingOperation::mode` in `operation.rs`, `consumed_sketches`,
+`read_sketches`, `pick_again`, `material_mode` and `creates_body` in
+`dependencies.rs`, and `judge_with` and `missing` in
+`crates/cadara/src/part/tool_fit.rs`. The Coil step
+(`operation/coil.rs`, `walk/coil.rs`) is the latest complete example.
+
+**Files in `crates/modeling-module/src`:**
+
+- `operation.rs`: the variants, `ModelingChange::undo_name`,
+  `ModelingChange::sets_same_field` (which folds repeated edits of one
+  field into one change), the `Operation` impl and `mode`.
+- `operation/<kind>.rs`: the stored step, its change type and the undo
+  names of its changes.
+- `walk.rs` (`WalkState::apply` dispatches by kind) and `walk/<kind>.rs`:
+  the build. A step with an add, subtract or intersect mode (Extrude,
+  Revolve, Sweep, Loft, Coil) merges its tool through `merge_feature_tool`
+  (`walk/extrude.rs`), with its `ProfileFeature` (`step_error.rs`), and a
+  step that only adds material goes through `fuse_into_body` (section 3.3).
+- `dependencies.rs`: the steps and picks it references, and the error of
+  a missing input.
+- `step_error.rs`: its errors.
+- `number.rs` (`Input`): its numbers that take expressions.
+- `topo/name.rs` (`NameTag`): the names of the faces and edges it makes
+  (`docs/specs/naming.md`).
+- `persistent_data.rs` (`Step::apply_edit`), only when a change must
+  also adjust expressions or picks.
+
+**Files in `crates/cadara/src/part/`:**
+
+- `step_kind.rs` (`StepKind`, `step_kind`, `step_icon`), `toolbar.rs`
+  (`CREATE_TOOLS`, `search_names`), `tool_fit.rs` (`takes`).
+- `params.rs` (`new_step_operation`, `update_params` and its
+  `DraftMessage`s), `draft.rs` (`add_draft_step`, which kinds get a part
+  number), `dialogs.rs` (`param_dialog`, `missing_field`).
+- `selection.rs`: its pick fields and how a selection fills them
+  (section 3.8).
+- `debug.rs` (`debug_part_message`), with its messages in
+  `docs/debug-driver.md`.
+- An icon in `crates/icara/icons/` and `Icon` (`crates/icara/src/icon.rs`).
+
+**Files in `crates/occara`**, when the step needs a kernel call `occara`
+lacks: the C++ wrapper in `cpp/` and `include/`, its declaration in
+`src/ffi.rs` and the safe API in `src/shape.rs` or a file of its own, with
+a test in `crates/occara/tests/`, under "Working with OpenCASCADE" in
+`CLAUDE.md` (section 3.11).
+
+**Tests.**
+
+- `crates/modeling-module/tests/<kind>.rs`: the build, its errors, and its
+  names after an edit and a rebuild.
+- `crates/cadara/tests/every_change.rs` fails until its log holds a line
+  using each new variant (`CADARA_RECORD=1` adds them).
+- A baseline project using the step in `crates/cadara/tests/data/baselines/`,
+  listed in `crates/cadara/tests/baselines.rs`, with its replay record in
+  `crates/replay-check/tests/data/replay/`, listed in
+  `crates/replay-check/tests/replay.rs`.
+- A test too slow for a debug build goes into the default filter of
+  `.config/nextest.toml`.
+
+**Rules.**
+
+- Its spec `docs/specs/<kind>.md` comes first and joins the list "Where
+  behaviour is specified" in `CLAUDE.md`. `docs/specs/steps.md` says what
+  every dialog shares, and the kind joins its lists of step kinds where
+  it belongs. `README.md` lists the steps.
+- The new variants are additive, so older projects still read ("Saved
+  formats" in `CLAUDE.md`). Once a project with the step is saved, its
+  build and its names are part of the compatibility promise.
+- `apply_change` is deterministic and infallible (section 4).
+- The selection made before the tool seeds its inputs
+  (`docs/specs/picking.md`).
+
+### 7.3 A new module with its document kind
+
+**Extension point.** The `Module` and `DataSection` traits
+(`crates/module/src/lib.rs`), `DataReferences`
+(`crates/project/src/references.rs`) when its data places other data, and
+a variant of `Kind` (`crates/cadara/src/workspaces.rs`). The model cache
+and the shell hold the kinds in closed enums (debt 11 and "Workspace
+dispatch" in section 6), so a new kind edits each of them.
+
+**Files.**
+
+- A new crate `crates/<name>-module` with the four sections and the
+  `Module` impl ("Module Development" in `CLAUDE.md`,
+  `crates/assembly-module` as the closest example).
+- The crate in `members` and `[workspace.dependencies]` of the root
+  `Cargo.toml` and in the `Cargo.toml` of each crate using it, as
+  `assembly-module` is in `cadara`, `model-cache`, `modeling-workspace`
+  and `replay-check`, and in the crate table and dependency graph of
+  section 1 and "Workspace Structure" in `CLAUDE.md`.
+- `registry` in `crates/cadara/src/lib.rs` (`register`, or
+  `register_references`), which the app, `worker.rs` and `harness.rs`
+  use. Many tests build a registry of their own, and those that open
+  projects of every kind register the new module too, such as
+  `crates/cadara/tests/baselines.rs`, `every_change.rs`,
+  `crates/model-cache/tests/`, `crates/replay-check/tests/replay.rs` and
+  `crates/cadara/benches/perf.rs`.
+- `crates/model-cache/src/lib.rs`: `Shown`, `build_data` and the session
+  helpers (`shown_session`, `plain_session`), `background.rs` (`empty`),
+  `reads.rs`, and `remote.rs` (`WrittenShown`) for the web worker.
+- `crates/cadara/src/workspaces.rs`: `Kind` (`of`, `label`, `icon`), and
+  `WorkspaceState` with its workspace (section 7.4).
+- The shell files that name kinds: `explorer.rs` (`new_document`),
+  `home.rs` (`new_document_items`), `thumbnails.rs` (`unbuilt`,
+  `refresh_missing_thumbnails_in`), `title.rs`, `place_drop.rs`,
+  `export.rs`, `analysis/section.rs` (`UserSections`) and
+  `debug_commands.rs`.
+
+**Tests.**
+
+- `crates/cadara/tests/every_change.rs` names each module (its registry,
+  the module versions of its log, the state it records and the
+  transactions it traces), so a new module adds itself there and gets
+  lines of its own.
+- A baseline project of the new kind for `crates/cadara/tests/baselines.rs`
+  and `crates/replay-check/tests/replay.rs`.
+- `crates/model-cache/tests/remote.rs` for the worker encoding.
+- A `tests/thread_safety.rs` in the new crate when its types cross threads.
+
+**Rules.**
+
+- A fresh UUID (`uuid!`), `version()`, and the migration hooks
+  `migrate_args`, `migrate_user_args` and `migrate_draft` for later
+  changes (section 3.1).
+- `apply` is deterministic and infallible (section 4).
+- An older app refuses a file using a module it does not know
+  (`check_versions`).
+- `docs/specs/document-kinds.md` describes the kind.
+
+### 7.4 A new workspace
+
+**Extension point.** The `Workspace` trait (`crates/workspace/src/lib.rs`)
+with `Context`, `ViewContext` and `Request` (`context.rs`) and `Panels`,
+`Dialog` and `History` (`panels.rs`). The shell dispatches through the
+closed enum `WorkspaceState`, not through trait objects (section 3.8).
+
+**Files.**
+
+- The workspace in `crates/cadara/src/<name>.rs` and
+  `crates/cadara/src/<name>/`, as `part.rs` and `assembly.rs` are, with the
+  trait implemented in `part/boundary.rs` and `assembly/boundary.rs`.
+- `crates/cadara/src/workspaces.rs`: a variant of `WorkspaceState` and
+  `WorkspaceMessage`, each dispatch method of `WorkspaceState`, `Kind::of`
+  for the module it edits, and its shared state in `Lend` and `Show`
+  (what the shell lends the workspace on screen while it handles a message
+  and while it draws).
+- `crates/cadara/src/lib.rs`: the field of `App` holding its shared state,
+  beside `part_session` and `assembly_shared`.
+- The plugins `viewport_plugins` returns. `ModelingViewportPlugin`
+  (`crates/modeling-workspace/src/viewport.rs`) serves both workspaces
+  today, and a workspace using it takes every `ViewRequest` kind its tools
+  produce ("Requests from the view" in section 4).
+- `debug_message` and `debug_dump` for the debug driver, documented in
+  `docs/debug-driver.md`.
+
+**Tests.** `PartHarness` drives only the Part workspace, so a new
+workspace is checked with the debug driver and screenshots. Logic that
+needs no UI goes into its module crate and is tested there.
+
+**Rules.**
+
+- Controls come from `icara` and match `docs/mockups/*.png`.
+- Drafts live in the module's `SessionData` and reach the recovery file
+  through `kept_draft` and `restore_draft`.
+- Requests to the shell go through `Context::request`.
+- `docs/specs/document-kinds.md` section 4 describes the boundary.
+
+### 7.5 A second renderer
+
+**Extension point.** A viewport plugin whose render node returns an
+`ErasedPrimitive` (`crates/viewport/src/lib.rs`), which iced's shader
+widget prepares and draws with wgpu (`ShaderPrimitive`). Nothing renderer
+neutral exists: the only render output is that wgpu primitive, and the
+modeling view's `RenderPrimitive`
+(`crates/modeling-workspace/src/viewport/rendering.rs`) carries the whole
+`ModelingViewportState`, the `RichMesh` and the sketch and image draw
+data.
+
+**Files.**
+
+- `crates/viewport/src/pipeline.rs`: `SceneGraphBuilder`,
+  `RenderNodePorts`, `DynamicViewportPlugin`, `add_dynamic_plugin`.
+- `crates/modeling-workspace/src/viewport.rs` (`ModelingViewportPlugin`)
+  and `viewport/scene_nodes.rs` (`ModelNode`, `MeshingNode`, `RenderNode`):
+  where the model and its mesh enter the frame.
+- `viewport/rich_mesh.rs` (`RichMesh`: triangles and polylines with their
+  names and a body per vertex) and `viewport/mesh_cache.rs`: the mesh a
+  renderer draws. `RichMesh` is built from the renderer's own `MeshData`
+  and `Vertex` (`rendering.rs`).
+- `viewport/rendering.rs`, `viewport/rendering/*.rs` and
+  `viewport/shader.wgsl`: the renderer of today.
+
+**Tests.** `crates/viewport/tests/pipeline/` drives a `Viewport` with a
+test primitive and no window (`common.rs`, `program.rs`).
+`crates/modeling-workspace/tests/picking.rs` covers what a click hits.
+Pictures are checked with the debug driver's `shot`.
+
+**Rules.**
+
+- Picking stays on the CPU against the `RichMesh` (section 3.7), so a
+  renderer draws the mesh the picks test.
+- Drawing never builds or waits (`NoBuildsHere`, section 4).
+- The web draws through WebGL 2 or WebGPU with the patched `wgpu-hal`
+  ("Patched wgpu-hal" in `CLAUDE.md`).
+- GPU buffers are one set per window, shared by all tabs (section 3.13).
+
+### 7.6 A new front end
+
+**Extension point.** None for editing. Below the UI, `project`, `module`,
+`modeling-module`, `assembly-module`, `model-cache`, `sketch-solver` and
+`occara` depend on neither iced nor wgpu. Above them, the workspaces with
+their dialogs, selection rules, tool fit, suggestions and Esc ladder live
+in `crates/cadara/src/part/` and `crates/cadara/src/assembly/`, and the
+`Workspace` trait takes iced types (`iced::Task`, `Key`).
+
+**What a front end without iced can use.**
+
+- Open and save: `Project::from_bytes` and `to_bytes` with a registry of
+  both modules (section 7.7).
+- Read: `Project::create_view` and `ProjectView::open_data_by_id`.
+- Build: `ModelCache::new` builds on the asking thread,
+  `ModelCache::in_background` builds away from it through a `Background`
+  (`crates/model-cache/src/background.rs`, with `builds.rs` in the app as
+  the native one).
+- Edit: transactions recorded on a `ChangeBuilder` and applied with
+  `Project::apply_changes_in` (section 2 step 4). The sketch commit rules
+  are functions of `crates/modeling-module/src/operation/sketch_commit.rs`,
+  and a draft is edited through `SessionChange`
+  (`crates/modeling-module/src/session_data.rs`).
+- Meshing: `rich_mesh` and `mesh_export` sit in `modeling-workspace`,
+  which depends on `viewport` and so on iced and wgpu.
+  `occara::shape::Shape::mesh_mapped` is the kernel call below them.
+
+**Tests.** `crates/cadara/tests/baselines.rs` opens projects and builds
+them through `ModelCache` without a window. `PartHarness` runs the Part
+workspace without one.
+
+**Rules.**
+
+- Drawing never builds or waits (`NoBuildsHere`, section 4).
+- A built model is triangulated once before it is shared (section 4
+  "Thread safety"). The app does it in its `Background::prepare` and the
+  worker before it replies. `ModelCache::new` triangulates nothing, so a
+  caller that meshes one model on several threads triangulates it first.
+
+### 7.7 An outside tool that reads and writes projects
+
+**Extension point.** The saved format (`crates/project/src/format.rs`,
+`saved.rs`) and the project folder (`docs/specs/saved-format.md`
+section 1). No library wraps them: the app's registry is the private
+`registry` of `crates/cadara/src/lib.rs`, so a tool registers
+`ModelingModule` and `AssemblyModule` itself as the tests do, and the
+folder and archive helpers are in the app crate (`cadara_lib::ui`).
+
+**Files.**
+
+- `crates/project/src/saved.rs` (`Project::to_bytes`, `from_bytes`),
+  `format.rs` (`FORMAT_VERSION`), `migration.rs` (`FORMAT_STEPS`).
+- `crates/cadara/src/ui/files.rs`: `deserialize_project`, `write_project`
+  (atomic natively), `archive_project` and `unarchive_project` for
+  `.cadara` files.
+- `crates/cadara/src/ui/library.rs`: `PROJECT_LOG`, `RECOVERY`,
+  `attachments_dir`.
+- `Project::add_attachment`, `insert_attachment` and `attachments`
+  (`crates/project/src/lib.rs`).
+
+**Tests.** `crates/cadara/tests/persistence.rs` and `library.rs` read and
+write projects, and `crates/cadara/tests/baselines.rs` opens `.cadara`
+files and builds them.
+
+**Rules.**
+
+- Only `project.log` and the attachments fall under the compatibility
+  promise. `draft.recovery` and `.library/state.json` do not ("Saved
+  versus session" in section 4).
+- A tool writes changes as transactions through a `ChangeBuilder`, never
+  as edited JSON, so every replay gives the same state.
+- Nothing locks a project. The app keeps an open project's log in memory
+  and autosave rewrites the whole file (`Autosave`, `write_changes`), so a
+  tool writing a project the app has open loses one side's changes.
+- A file with a newer format version is refused (`decode_with_version`
+  in `crates/project/src/format.rs`), and one with a newer module version
+  or an unknown module too (`ModuleRegistry::check_versions`), so a tool
+  built against an older CADara cannot open newer projects.
+- Attachments are named by the BLAKE3 hash of their bytes and stored
+  deflated in `.library/attachments/` of the projects root.
