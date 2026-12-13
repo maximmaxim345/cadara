@@ -665,8 +665,12 @@ pub fn run(
                 let under = pick_list::candidates(&state, &sketches, mesh, at, event.bounds);
                 if under.is_empty() {
                     state.fit_all();
+                } else if let Some(step) = under.iter().find_map(pick_list::PickCandidate::step) {
+                    state.outbox.replace(ViewRequest::OpenStep(step));
                 } else {
-                    state.open_step = under.iter().find_map(pick_list::PickCandidate::step);
+                    state
+                        .outbox
+                        .withdraw(|r| matches!(r, ViewRequest::OpenStep(_)));
                 }
             }
             GestureKind::Cancel => {

@@ -24,6 +24,7 @@ use modeling_module::topo::name::{
     Fingerprint, NameTag, RegionKey, SubshapeKind, TopoName, TopoRef,
 };
 use modeling_workspace::viewport::axis_pick::AxisCandidate;
+use modeling_workspace::viewport::outbox::ViewRequest;
 use modeling_workspace::viewport::plane_pick::PlaneCandidate;
 use modeling_workspace::viewport::state::{
     ModelingViewportState, PickMode, PointPick, SelectedPick, ShownAxis, SnapPick,
@@ -2313,7 +2314,14 @@ impl PartWorkspace {
         let Some(candidate) = cx
             .viewport
             .state
-            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.axis_picked.take())
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                s.outbox
+                    .take(|request| match request {
+                        ViewRequest::AxisPicked(axis) => Some(axis.clone()),
+                        _ => None,
+                    })
+                    .pop()
+            })
             .flatten()
         else {
             return;

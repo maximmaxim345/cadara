@@ -772,11 +772,26 @@ pub(super) fn handle_left_release(
             }
         }
     } else if state.pick_mode == PickMode::Plane {
-        state.plane_picked = plane_pick::plane_at(state, mesh, state.cursor_position, bounds);
-        state.plane_missed = state.plane_picked.is_none();
+        if let Some(plane) = plane_pick::plane_at(state, mesh, state.cursor_position, bounds) {
+            state.outbox.replace(ViewRequest::PlanePicked(plane));
+            state
+                .outbox
+                .withdraw(|r| matches!(r, ViewRequest::PlaneMissed));
+        } else {
+            state
+                .outbox
+                .withdraw(|r| matches!(r, ViewRequest::PlanePicked(_)));
+            state.outbox.replace(ViewRequest::PlaneMissed);
+        }
     } else if state.pick_mode == PickMode::Axis {
-        state.axis_picked =
-            axis_pick::axis_at(state, sketches, mesh, state.cursor_position, bounds);
+        if let Some(axis) = axis_pick::axis_at(state, sketches, mesh, state.cursor_position, bounds)
+        {
+            state.outbox.replace(ViewRequest::AxisPicked(axis));
+        } else {
+            state
+                .outbox
+                .withdraw(|r| matches!(r, ViewRequest::AxisPicked(_)));
+        }
     } else if state.pick_mode == PickMode::Calibrate {
         super::calibration::click(state, bounds);
     } else {

@@ -20,7 +20,14 @@ impl PartWorkspace {
         let id = cx
             .viewport
             .state
-            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.open_step.take())
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                s.outbox
+                    .take(|request| match request {
+                        ViewRequest::OpenStep(step) => Some(*step),
+                        _ => None,
+                    })
+                    .pop()
+            })
             .flatten();
         id.map_or_else(iced::Task::none, |id| {
             self.update_tree(cx, &StepMessage::EditStep(id))
@@ -54,7 +61,14 @@ impl PartWorkspace {
         let face = cx
             .viewport
             .state
-            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.body_picked.take())
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                s.outbox
+                    .take(|request| match request {
+                        ViewRequest::BodyPicked(face) => Some(face.clone()),
+                        _ => None,
+                    })
+                    .pop()
+            })
             .flatten();
         if let Some(body) = face.and_then(|face| Self::body_of(&cx.read(), &face)) {
             self.update_panels(cx, PanelMessage::SelectPart(PartId::Body(body)));

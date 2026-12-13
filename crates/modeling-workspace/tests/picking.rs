@@ -2014,7 +2014,13 @@ fn a_double_click_on_a_region_keeps_it_picked_and_opens_its_sketch() {
     };
     let state = click_center(&txs, &click_center(&txs, &state));
     assert_eq!(state.picked_regions.len(), 1);
-    assert_eq!(state.open_step, Some(Uuid::from_u128(SKETCH_STEP)));
+    assert_eq!(
+        state.outbox.iter().find_map(|request| match request {
+            modeling_workspace::viewport::outbox::ViewRequest::OpenStep(step) => Some(*step),
+            _ => None,
+        }),
+        Some(Uuid::from_u128(SKETCH_STEP))
+    );
 }
 
 #[test]
@@ -2353,6 +2359,28 @@ fn faces_click_beside_a_large_bore_picks_the_flat_face() {
     assert_eq!(picked, [(SubshapeKind::Face, true)]);
 }
 
+/// The axis a click asks the application to take.
+fn picked_axis(
+    state: &modeling_workspace::viewport::state::ModelingViewportState,
+) -> Option<modeling_workspace::viewport::axis_pick::AxisCandidate> {
+    state.outbox.iter().find_map(|request| match request {
+        modeling_workspace::viewport::outbox::ViewRequest::AxisPicked(axis) => Some(axis.clone()),
+        _ => None,
+    })
+}
+
+/// The plane a click asks the application to take.
+fn picked_plane(
+    state: &modeling_workspace::viewport::state::ModelingViewportState,
+) -> Option<PlaneCandidate> {
+    state.outbox.iter().find_map(|request| match request {
+        modeling_workspace::viewport::outbox::ViewRequest::PlanePicked(plane) => {
+            Some(plane.clone())
+        }
+        _ => None,
+    })
+}
+
 #[test]
 fn axis_click_beside_a_bore_takes_its_rim() {
     use modeling_module::operation::hole::{Hole, HoleKind};
@@ -2381,9 +2409,9 @@ fn axis_click_beside_a_bore_takes_its_rim() {
     };
     let state = click_center(&txs, &state);
     assert!(
-        matches!(&state.axis_picked, Some(AxisCandidate::Edge(edge)) if edge.name.step == Uuid::from_u128(300)),
+        matches!(&picked_axis(&state), Some(AxisCandidate::Edge(edge)) if edge.name.step == Uuid::from_u128(300)),
         "{:?}",
-        state.axis_picked
+        picked_axis(&state)
     );
 }
 
@@ -2401,7 +2429,10 @@ fn axis_click_on_an_origin_axis_takes_it() {
         ..Default::default()
     };
     let state = click_center(&demo_steps(false), &state);
-    assert_eq!(state.axis_picked, Some(AxisCandidate::World(WorldAxis::X)));
+    assert_eq!(
+        picked_axis(&state),
+        Some(AxisCandidate::World(WorldAxis::X))
+    );
 }
 
 #[test]
@@ -2428,7 +2459,7 @@ fn hidden_datums_never_pick() {
     };
     let shown = click_center(&txs, &state);
     assert_eq!(
-        shown.plane_picked,
+        picked_plane(&shown),
         Some(PlaneCandidate::Datum(Uuid::from_u128(DATUM)))
     );
     let hide = [SessionChange::SetStepVisibility(
@@ -2436,7 +2467,10 @@ fn hidden_datums_never_pick() {
         Some(false),
     )];
     let hidden = click_center_in(&txs, &hide, &state);
-    assert_eq!(hidden.plane_picked, Some(PlaneCandidate::World(Plane::XY)));
+    assert_eq!(
+        picked_plane(&hidden),
+        Some(PlaneCandidate::World(Plane::XY))
+    );
 }
 
 #[test]
@@ -2485,12 +2519,12 @@ fn a_face_behind_an_origin_plane_takes_the_plane_pick() {
     let state = click_center(&txs, &state);
     assert!(
         matches!(
-            &state.plane_picked,
+            &picked_plane(&state),
             Some(PlaneCandidate::Face(face))
                 if matches!(face.name.tag, NameTag::ExtrudeCap { side: CapSide::End, .. })
         ),
         "{:?}",
-        state.plane_picked
+        picked_plane(&state)
     );
 }
 
@@ -2529,7 +2563,7 @@ fn a_datum_behind_an_origin_plane_takes_the_plane_pick() {
     };
     let state = click_center(&txs, &state);
     assert_eq!(
-        state.plane_picked,
+        picked_plane(&state),
         Some(PlaneCandidate::Datum(Uuid::from_u128(DATUM)))
     );
 }

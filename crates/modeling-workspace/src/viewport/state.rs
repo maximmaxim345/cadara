@@ -316,16 +316,10 @@ pub struct ModelingViewportState {
     pub plane_hover: Option<PlaneCandidate>,
     /// Datum steps the user hid, which never pick.
     pub hidden_datums: Vec<Uuid>,
-    /// Plane clicked while choosing a sketch plane, drained by the application.
-    pub plane_picked: Option<PlaneCandidate>,
-    /// A click while choosing a plane hit none, drained by the application.
-    pub plane_missed: bool,
     /// The plane a plane field holds, drawn while it picks another, set by the application.
     pub held_plane: Option<PlaneCandidate>,
     /// Axis candidate under the cursor while an axis field picks.
     pub axis_hover: Option<super::axis_pick::AxisCandidate>,
-    /// Axis candidate clicked while an axis field picks, drained by the application.
-    pub axis_picked: Option<super::axis_pick::AxisCandidate>,
     /// The axis of the open step dialog, set by the application.
     pub shown_axis: Option<ShownAxis>,
     /// The reference edges of the open Hole, drawn picked, set by the application.
@@ -428,10 +422,6 @@ pub struct ModelingViewportState {
     pub pick_list: Option<super::pick_list::PickList>,
     /// Where the application asks the pick list to open on the next update.
     pub pick_list_at: Option<iced::Point>,
-    /// The step a double tap outside sketch mode asks the application to open.
-    pub open_step: Option<Uuid>,
-    /// A face whose body the pick list chose, for the application to select.
-    pub body_picked: Option<TopoName>,
     /// The sketch plane points under a drawing finger and of the point it places above it.
     pub touch_lift: Option<[Point2D; 2]>,
     /// The camera when the touch gesture in progress began, restored when it is cancelled.
