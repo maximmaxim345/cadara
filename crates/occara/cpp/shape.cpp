@@ -371,17 +371,32 @@ IMeshTools_Parameters mapped_parameters(double deflection) {
   return meshParams;
 }
 
-// Whether every face holds a triangulation made at `deflection` or finer.
+// Whether every face holds a triangulation made at `deflection` or finer. Once one does, a
+// face left without triangles counts too when its area is under `deflection` squared.
 bool holds_triangulation(const TopoDS_Shape &shape, double deflection) {
+  std::vector<TopoDS_Face> empty;
+  bool any = false;
   for (TopExp_Explorer it(shape, TopAbs_FACE); it.More(); it.Next()) {
     TopLoc_Location loc;
     const Handle(Poly_Triangulation) &triangulation =
         BRep_Tool::Triangulation(TopoDS::Face(it.Current()), loc);
     if (triangulation.IsNull()) {
-      return false;
+      empty.push_back(TopoDS::Face(it.Current()));
+      continue;
     }
     const Handle(Poly_TriangulationParameters) &made = triangulation->Parameters();
     if (made.IsNull() || !made->HasDeflection() || made->Deflection() > deflection) {
+      return false;
+    }
+    any = true;
+  }
+  if (!empty.empty() && !any) {
+    return false;
+  }
+  for (const TopoDS_Face &face : empty) {
+    GProp_GProps props;
+    BRepGProp::SurfaceProperties(face, props);
+    if (std::abs(props.Mass()) >= deflection * deflection) {
       return false;
     }
   }
@@ -392,7 +407,7 @@ bool holds_triangulation(const TopoDS_Shape &shape, double deflection) {
 void Shape::triangulate(double deflection) const {
   const IMeshTools_Parameters meshParams = mapped_parameters(deflection);
   BRepMesh_IncrementalMesh first(shape, meshParams);
-  // A second run meshes the faces the first one left without triangles.
+  // A second run meshes the faces the first one left without triangles, unless they are slivers.
   if (!holds_triangulation(shape, deflection)) {
     BRepMesh_IncrementalMesh second(shape, meshParams);
   }

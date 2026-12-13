@@ -226,7 +226,8 @@ impl Shape {
 
     /// Mesh with per-face and per-edge mapping. Spans are index-aligned with
     /// [`Shape::faces`] and [`Shape::edges`]. A shape whose faces all hold a
-    /// triangulation made at `deflection` or finer is read, not triangulated again.
+    /// triangulation made at `deflection` or finer is read, not triangulated again, as is
+    /// one whose only empty faces are smaller than `deflection` squared.
     ///
     /// # Errors
     /// Returns [`MeshError`] when the kernel can't triangulate the shape.
@@ -236,8 +237,8 @@ impl Shape {
         ))
     }
 
-    /// Stores in the shape the triangulation [`Shape::mesh_mapped`] reads,
-    /// the one repeated meshing at `deflection` leaves.
+    /// Stores in the shape the triangulation [`Shape::mesh_mapped`] reads, meshing again
+    /// the faces a first run left empty unless they are smaller than `deflection` squared.
     ///
     /// # Errors
     /// Returns [`MeshError`] when the kernel can't triangulate the shape.
