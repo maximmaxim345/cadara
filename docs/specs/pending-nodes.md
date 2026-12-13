@@ -199,7 +199,7 @@ What the user sees:
   (`Halt::Crashed`) with "This step crashed the modeling kernel, so it was
   stopped. It builds again once it
   or a step before it changes."
-- A first build runs away from the page too (natively after 1 s, an empty
+- A first build runs away from the page too (natively after 0.1 s, an empty
   model standing in), so a document whose saved
   steps never finish building opens, shows the notice and can be stopped.
   Until its model lands, the Parts panel and the tip of a greyed Export

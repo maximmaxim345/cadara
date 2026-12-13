@@ -22,7 +22,10 @@ use std::time::{Duration, Instant};
 const WAIT: Duration = Duration::from_millis(16);
 
 /// How long the first build of a data runs where asked before an empty model stands in, when it may run away.
-pub const FIRST_WAIT: Duration = Duration::from_secs(1);
+const FIRST_WAIT: Duration = Duration::from_millis(100);
+
+/// How long [`ModelCache::built_soon`] and [`ModelCache::shown_soon`] wait for a background build before saying it still builds.
+pub const SOON_WAIT: Duration = Duration::from_secs(1);
 
 /// Runs builds away from the thread asking for them.
 pub trait Background: Send + Sync + std::fmt::Debug {
@@ -37,7 +40,7 @@ pub trait Background: Send + Sync + std::fmt::Debug {
     fn started(&self) {}
 
     /// Whether the first build of a data runs away too, with an empty model
-    /// standing in once it takes longer than a second.
+    /// standing in once it takes longer than a tenth of a second.
     fn first_away(&self) -> bool {
         false
     }

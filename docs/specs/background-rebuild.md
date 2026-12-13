@@ -43,7 +43,7 @@ Worker and stopping a build.
   shows the model from before it." The same state never builds again, and
   the next change builds as usual.
 - The first build of a document runs in the background too: natively after
-  1 s, on the web at once, an empty model standing in until it lands.
+  0.1 s, on the web at once, an empty model standing in until it lands.
 - A build running longer than 0.3 s names itself in a notice at the bottom,
   and from 2 s on offers Stop (`docs/specs/pending-nodes.md`, "Stopping a
   build").
@@ -74,7 +74,7 @@ Nothing new is saved. Both caches live in memory for the session:
   at a time. Asking for a newer state while it runs notes that state, and
   the build starts again for it once it lands.
 - Natively the first caller asking for a new state waits up to 16 ms for it
-  (1 s for the first model of a part), later callers for the same state take
+  (0.1 s for the first model of a part), later callers for the same state take
   the model on screen at once. The page never waits for the worker.
 - Drawing never builds or waits for a build: it reads the model on screen or
   the model last built, and a debug build asserts that (`NoBuildsHere`). On

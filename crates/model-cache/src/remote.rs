@@ -280,7 +280,7 @@ impl ModelCache {
         match self.background.clone() {
             Some(background) => {
                 self.request(view, key, background);
-                if let Some(found) = self.wait(view, key, crate::background::FIRST_WAIT) {
+                if let Some(found) = self.wait(view, key, crate::background::SOON_WAIT) {
                     return Soon::Built(found.value);
                 }
             }
