@@ -474,6 +474,12 @@ impl AssemblyWorkspace {
         let after = Self::assembly(&cx.read());
         if *after != before {
             self.history_fit = placed;
+            let brings_parts = self.history_fit.is_some() && !after.instances().is_empty();
+            cx.viewport
+                .state
+                .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                    s.body_from_history = brings_parts;
+                });
         }
         let instances = |view: &ProjectView, assembly: &Assembly| -> Vec<_> {
             let all = assembly.instances();

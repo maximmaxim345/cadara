@@ -430,6 +430,7 @@ impl Workspace for PartWorkspace {
     }
 
     fn leave(&mut self, cx: &mut Cx<'_>) {
+        self.end_typing(cx);
         Self::disarm_preview_guard(cx);
         Self::hover_named(&cx.read(), None);
         Self::save_view(cx);

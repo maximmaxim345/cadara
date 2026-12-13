@@ -59,6 +59,14 @@ impl AssemblyWorkspace {
         }
     }
 
+    /// Whether no placed part has a body to export, hidden ones counted.
+    pub(crate) fn nothing_to_export(&self, cx: &ViewCx<'_>) -> bool {
+        Self::assembly(cx).instances().is_empty()
+            || self
+                .built(cx)
+                .is_some_and(|built| !built.model.occurrences.iter().any(|o| has_body(&o.source)))
+    }
+
     /// Why the assembly has nothing to export.
     pub(crate) fn export_blocker(&self, cx: &ViewCx<'_>) -> Option<&'static str> {
         let instances = Self::assembly(cx).instances();
@@ -93,6 +101,6 @@ impl AssemblyWorkspace {
     }
 }
 
-fn has_body(built: &modeling_module::persistent_data::BuiltModel) -> bool {
+pub fn has_body(built: &modeling_module::persistent_data::BuiltModel) -> bool {
     !built.bodies.is_empty() || built.occurrences.iter().any(|o| has_body(&o.source))
 }

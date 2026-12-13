@@ -530,7 +530,8 @@ impl App {
     }
 
     /// The open dialog where the layout puts it, measured for the workspace
-    /// that asked for its size. A sheet carries the floating buttons on its edge.
+    /// that asked for its size. A sheet carries the floating buttons on its edge while no drawer
+    /// shows them.
     fn dialog_layer<'a>(
         &'a self,
         page: Page,
@@ -604,7 +605,7 @@ impl App {
                     notice.into()
                 }
             }))
-            .push(self.floating_column(page, history, middle, modal))
+            .push((!page.dims()).then(|| self.floating_column(page, history, middle, modal)))
             .spacing(8);
         match place {
             workspace::DialogPlace::Float { at, .. } | workspace::DialogPlace::Chip { at } => {

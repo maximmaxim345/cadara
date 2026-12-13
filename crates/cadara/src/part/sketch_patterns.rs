@@ -143,6 +143,13 @@ fn complete(pattern: &SketchPattern) -> bool {
     !pattern.sources.is_empty() && pattern.kind.references().iter().all(|r| !r.is_nil())
 }
 
+fn filled(pattern: &SketchPattern, field: PatternField) -> bool {
+    match field {
+        PatternField::Curves => !pattern.sources.is_empty(),
+        _ => reference(&pattern.kind, field).is_some_and(|id| !id.is_nil()),
+    }
+}
+
 /// Sources, references and copies of `id`, the geometry a pattern glyph stands for.
 pub fn pattern_picks(sketch: &Sketch, id: Uuid) -> Vec<SketchPick> {
     let Some(pattern) = sketch.pattern(id) else {
@@ -233,8 +240,12 @@ impl PartWorkspace {
             }
             PatternMessage::Cancel => self.cancel_pattern(cx),
             PatternMessage::Activate(field) => {
-                if Self::pattern_draft(&cx.read()).is_some() {
-                    self.pattern_field = (self.pattern_field != Some(field)).then_some(field);
+                if let Some(edit) = Self::pattern_draft(&cx.read()) {
+                    if self.pattern_field != Some(field) {
+                        self.pattern_field = Some(field);
+                    } else if filled(&edit.pattern, field) {
+                        self.pattern_field = None;
+                    }
                 }
             }
             PatternMessage::Clear(field) => Self::change_pattern(cx, |edit| match field {
@@ -957,11 +968,10 @@ impl PartWorkspace {
         let (step, sketch) = Self::active_sketch(cx)?;
         let kind = type_of(&edit.pattern.kind);
         let offset = kind == PatternType::Offset;
-        let filled = |field| match field {
-            PatternField::Curves => !edit.pattern.sources.is_empty(),
-            _ => reference(&edit.pattern.kind, field).is_some_and(|id| !id.is_nil()),
-        };
-        let prompt = match self.pattern_field.filter(|field| !filled(*field)) {
+        let prompt = match self
+            .pattern_field
+            .filter(|field| !filled(&edit.pattern, *field))
+        {
             Some(PatternField::Curves) if offset => "Pick the curves or regions to offset.",
             Some(PatternField::Curves) => "Pick the curves or regions to copy.",
             Some(PatternField::Direction | PatternField::SecondDirection) => {

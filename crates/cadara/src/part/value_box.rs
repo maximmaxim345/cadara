@@ -375,6 +375,15 @@ impl PartWorkspace {
         true
     }
 
+    /// Ends typing as the tab goes to the background, where no blur reaches its focused field.
+    pub(crate) fn end_typing(&mut self, cx: &mut Cx<'_>) {
+        self.params.typing = None;
+        self.focused_number = None;
+        if !self.end_number_edit(cx) {
+            self.apply_typed_numbers(cx);
+        }
+    }
+
     /// Esc while typing: puts the number back, reverting the draft to where typing started
     /// without an undo step when nothing else changed since.
     pub(crate) fn cancel_typing(&mut self, cx: &mut Cx<'_>) {

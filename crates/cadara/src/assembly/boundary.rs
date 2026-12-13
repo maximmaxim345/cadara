@@ -330,6 +330,7 @@ impl AssemblyWorkspace {
                     self.focused_number = None;
                 }
                 self.typed_number = self.typed_number.filter(|n| *n != number);
+                self.apply_typed_numbers(cx);
             }
             DraftMessage::Submit => {
                 if self.typed_number.take().is_some() {
@@ -344,6 +345,7 @@ impl AssemblyWorkspace {
             DraftMessage::CommitOffsetBox => {
                 self.offset_box = None;
                 self.typed_number = None;
+                self.apply_typed_numbers(cx);
             }
             DraftMessage::CancelOffsetBox => self.cancel_offset_box(cx),
             DraftMessage::TabKey => {
@@ -351,6 +353,7 @@ impl AssemblyWorkspace {
                     return task;
                 }
                 if !self.complete_typing(cx) {
+                    self.apply_typed_numbers(cx);
                     return self.next_number(&cx.read());
                 }
             }
@@ -912,6 +915,9 @@ impl AssemblyWorkspace {
 
     fn catch_up(&mut self, cx: &mut Cx<'_>) {
         self.cancelled.take_if(|c| !c.holds(cx.project));
+        if self.export.is_some() && self.nothing_to_export(&cx.read()) {
+            self.export = None;
+        }
         self.sync_animation(cx);
         self.apply_manipulator_moves(cx);
         self.end_handle_drag(cx);
@@ -981,8 +987,14 @@ impl AssemblyWorkspace {
             return;
         }
         let read = cx.read();
+        let keep_view = |keep: bool| {
+            cx.viewport
+                .state
+                .with_plugin_state_mut(|s: &mut ModelingViewportState| s.body_from_history &= keep);
+        };
         if Self::draft(&read).is_some() {
             self.history_fit = None;
+            keep_view(false);
             return;
         }
         let Some(built) = self.built(&read) else {
@@ -994,6 +1006,13 @@ impl AssemblyWorkspace {
         let Some(placed) = self.history_fit.take() else {
             return;
         };
+        keep_view(
+            built
+                .model
+                .occurrences
+                .iter()
+                .any(|o| o.shown && crate::assembly::export::has_body(&o.source)),
+        );
         let moved: Vec<glam::Vec3> = built
             .model
             .occurrences
@@ -1082,7 +1101,8 @@ impl Workspace for AssemblyWorkspace {
             ),
             can_redo: draft.map_or_else(|| cx.project.can_redo_in(cx.data), |d| !d.redo.is_empty()),
             undo_tip: draft.is_some().then_some(OPEN_DIALOG_TIP),
-            redo_tip: draft.is_some().then_some(OPEN_DIALOG_TIP),
+            redo_tip: (draft.is_some() && cx.project.can_redo_in(cx.data))
+                .then_some(OPEN_DIALOG_TIP),
             undo_name: reopens.or_else(|| {
                 draft
                     .is_none()
@@ -1131,6 +1151,7 @@ impl Workspace for AssemblyWorkspace {
             Key::Named(Named::Enter) => Some(Message::Confirm),
             Key::Named(Named::Tab)
                 if !modifiers.shift()
+                    && !modifiers.control()
                     && (Self::draft(cx).is_some() || self.params.edit.is_some()) =>
             {
                 Some(Message::Draft(DraftMessage::TabKey))
@@ -1198,6 +1219,11 @@ impl Workspace for AssemblyWorkspace {
     }
 
     fn leave(&mut self, cx: &mut Cx<'_>) {
+        // No blur reaches a focused field once the tab goes to the background.
+        self.focused_number = None;
+        self.typed_number = None;
+        self.params.typing = None;
+        self.apply_typed_numbers(cx);
         self.stop_animation(cx);
         cx.shared.preview_guards.disarm(cx.path, cx.data);
         Self::save_view(cx);

@@ -381,7 +381,7 @@ pub fn shortcut(
     let plain = !primary && !modifiers.alt() && !modifiers.shift();
     match key.as_ref() {
         Key::Named(Named::Enter) => Some(Message::Confirm),
-        Key::Named(Named::Tab) if !modifiers.shift() => {
+        Key::Named(Named::Tab) if !modifiers.shift() && !modifiers.control() => {
             Some(Message::Number(NumberMessage::TabKey))
         }
         Key::Character(c) if !primary && !modifiers.alt() && starts_number(c) => {

@@ -217,9 +217,13 @@ impl App {
         let tab = &self.tabs[index];
         let (path, document, data) = (tab.path.clone(), tab.document, tab.data);
         self.note_document_opened(&path, document, data);
+        let from_projects = self.active_tab == home::ActiveTab::Projects;
         self.active_tab = home::ActiveTab::Document;
         self.home.menu = None;
         if self.active_doc == Some(index) {
+            if from_projects {
+                self.with_workspace(WorkspaceState::enter);
+            }
             return;
         }
         self.with_workspace(WorkspaceState::leave);
@@ -351,7 +355,7 @@ impl App {
                 Some(next) => {
                     self.switch_tab(next);
                     if !was_showing {
-                        self.active_tab = home::ActiveTab::Projects;
+                        self.show_projects_page();
                     }
                 }
                 None => self.show_no_document(),
@@ -509,13 +513,19 @@ impl App {
             .position(|t| t.path == *path && t.data == *data)
     }
 
+    /// Puts the Projects page on screen, sending the shown document tab to the background.
+    pub(crate) fn show_projects_page(&mut self) {
+        if self.active_tab == home::ActiveTab::Document {
+            self.with_workspace(WorkspaceState::leave);
+            self.refresh_shown_thumbnail();
+        }
+        self.active_tab = home::ActiveTab::Projects;
+    }
+
     /// Shows the Projects tab for slot 0, otherwise document tab `slot - 1`.
     fn show_tab_slot(&mut self, slot: usize) {
         if slot == 0 {
-            if self.active_tab == home::ActiveTab::Document {
-                self.refresh_shown_thumbnail();
-            }
-            self.active_tab = home::ActiveTab::Projects;
+            self.show_projects_page();
             self.rescan();
         } else {
             self.switch_tab(slot - 1);

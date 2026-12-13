@@ -141,6 +141,10 @@ fn a_dimension_the_other_constraints_cannot_reach_is_refused() {
 #[test]
 fn esc_closes_export_before_the_section_it_hides() {
     let mut part = PartHarness::new();
+    draw_rectangle(&mut part);
+    part.msg("finish");
+    part.msg("add:extrude");
+    part.msg("accept");
     part.msg("section:xy");
     part.msg("value:5");
     part.msg("export");
