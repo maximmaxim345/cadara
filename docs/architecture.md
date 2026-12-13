@@ -255,7 +255,7 @@ Step by step, with the code that does it:
    `model_cache::Remote`, `crates/model-cache/src/remote.rs`). Until it
    lands, the model built last stands in and the view is not settled. With
    no model yet, natively the build still runs on a thread and the asking
-   thread waits for it up to 1 s (`first_away`, `FIRST_WAIT`,
+   thread waits for it up to 100 ms (`first_away`, `FIRST_WAIT`,
    `crates/model-cache/src/background.rs`) before an empty model stands in.
    The build itself is `PersistentData::build_shown_cached`
    (`crates/modeling-module/src/walk.rs`), which resumes from the walk cache
@@ -307,7 +307,7 @@ The complete list found, since it is the part most likely to matter:
   included. Its cost grows with the project's history, not its size.
 - Autosave serializing and rewriting the whole log (`write_changes`).
 - Natively, waiting for a build just started before the model built last
-  stands in: up to 16 ms (`WAIT`), or up to 1 s for the first build of a
+  stands in: up to 16 ms (`WAIT`), or up to 100 ms for the first build of a
   data (`FIRST_WAIT`, both in `crates/model-cache/src/background.rs`).
 - Measure's kernel queries (`crates/cadara/src/analysis/measure.rs`),
   except a body's volume, area and center of mass, which natively run on a
@@ -318,7 +318,8 @@ The complete list found, since it is the part most likely to matter:
   the overlaps found into the red ghost, again each time a pair lands
   (`crates/cadara/src/analysis/interference.rs`). The web offers no
   Interference.
-- Export, whole: waiting for the model (`ModelCache::built_soon`), meshing
+- Export, whole: waiting for the model (`ModelCache::built_soon`,
+  `SOON_WAIT`), meshing
   a deep copy of each solid for STL and 3MF
   (`crates/modeling-workspace/src/mesh_export.rs`, `Triangles::of`) and
   writing STEP (`occara::step::write`), all inside the workspace's `update`
@@ -1038,7 +1039,7 @@ gives no shared mutable access, which meshing contradicts.
 
 **Where background work may run.** Walks run only in the model cache's
 background or remote builds. Natively the asking thread may wait up to
-16 ms for a new build, or 1 s for a first one. Model meshing runs as a background output natively.
+16 ms for a new build, or 100 ms for a first one. Model meshing runs as a background output natively.
 Drawing must never build or wait (`NoBuildsHere`). The one walk outside the
 cache is the debug driver's (`crates/cadara/src/part/debug.rs`,
 `build_with`). Everything else in section 2's list runs on the UI thread.
