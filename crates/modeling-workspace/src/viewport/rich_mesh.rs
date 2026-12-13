@@ -76,7 +76,8 @@ pub struct GhostMesh {
 }
 
 impl GhostMesh {
-    fn of(shapes: &[Shape]) -> Self {
+    #[must_use]
+    pub fn of(shapes: &[Shape]) -> Self {
         let mut vertices: Vec<Vertex> = Vec::new();
         let mut indices: Vec<u32> = Vec::new();
         let mut edges = Vec::new();

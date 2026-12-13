@@ -382,6 +382,8 @@ pub struct ModelingViewportState {
     pub knob_draft: Option<(Uuid, super::value_handle::HandleShape)>,
     /// Sections cutting the view together, set by the application.
     pub sections: Vec<modeling_module::section_view::SectionView>,
+    /// What overlapping parts share, drawn in red, set by the application.
+    pub interference: Option<std::sync::Arc<super::rich_mesh::GhostMesh>>,
     /// While sketching, the sketch plane cuts away the model in front of it, set by the application.
     pub sketch_slice: bool,
     /// Drawing and point drags snap to nothing, set by the application from the sketch dialog.

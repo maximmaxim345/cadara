@@ -227,6 +227,8 @@ struct RenderPipeline {
     /// Material the previewed draft adds and removes.
     added_ghost: Option<GhostBuffers>,
     removed_ghost: Option<GhostBuffers>,
+    /// What overlapping parts share, as the Interference tool found it.
+    interference_ghost: Option<GhostBuffers>,
     idle_lines: Option<StrokeBuffer>,
     /// Curves of idle sketches drawn through the model.
     idle_through: Option<StrokeBuffer>,
@@ -492,6 +494,7 @@ impl RenderPipeline {
             kept_meshes: Vec::new(),
             added_ghost: None,
             removed_ghost: None,
+            interference_ghost: None,
             overlay: None,
             depth_texture,
             depth_texture_view,
@@ -670,6 +673,10 @@ impl RenderPipeline {
         for (buffers, ghost) in [
             (&mut self.added_ghost, preview.map(|p| &p.added)),
             (&mut self.removed_ghost, preview.map(|p| &p.removed)),
+            (
+                &mut self.interference_ghost,
+                primitive.state.interference.as_deref(),
+            ),
         ] {
             if buffers.as_ref().map(|b| b.id) != ghost.map(|g| g.mesh.id) {
                 *buffers = ghost.and_then(|g| GhostBuffers::build(device, g));
@@ -1154,13 +1161,19 @@ impl RenderPipeline {
         }
     }
 
-    /// Draws the previewed draft's material translucent, with its edges.
-    /// Removed material also shows faded where the model hides it.
+    /// Draws the previewed draft's material and the overlaps of parts translucent, with their edges.
+    /// Removed material and overlaps also show faded where the model hides them.
     fn draw_ghosts(&self, render_pass: &mut wgpu::RenderPass<'_>) {
         render_pass.set_bind_group(0, &self.sectioned_camera_bind_group, &[]);
         let hidden = (&self.hidden_ghost_pipelines, &self.hidden_line_pipeline);
         let shown = (&self.ghost_pipelines, &self.edge_pipeline);
         for (ghost, fill, edge, passes) in [
+            (
+                &self.interference_ghost,
+                &self.colors.interference,
+                &self.colors.interference_edge,
+                &[hidden, shown][..],
+            ),
             (
                 &self.removed_ghost,
                 &self.colors.ghost_sub,
