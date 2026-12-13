@@ -1,6 +1,6 @@
 //! The Assembly workspace behind the shell's `Workspace` boundary.
 
-use crate::analysis::{AnalysisMessage, SectionEscape};
+use crate::analysis::{AnalysisMessage, InterferenceMessage, SectionEscape};
 use crate::assembly::animation::AnimationMessage;
 use crate::assembly::dialogs::{edit_placement, evaluate, Batch, Number, UNITS};
 use crate::assembly::export::ExportMessage;
@@ -63,7 +63,9 @@ pub enum Message {
     Confirm,
     /// Esc in one of the workspace's text fields.
     Escape,
-    DialogResized(iced::Size),
+    /// The dialog's size, with whether the Interference panel was drawn showing the first
+    /// result of its opening.
+    DialogResized(iced::Size, Option<bool>),
     /// Text typed into the Section Analysis offset.
     SectionOffset(String),
     /// The `Select` button of the Assemble group: closes the picker, Measure and Section.
@@ -190,7 +192,42 @@ impl KeptDraft {
 impl AssemblyWorkspace {
     pub(crate) fn close_analysis(&mut self, cx: &ViewCx<'_>) {
         self.analysis.close_measure(cx.viewport);
+        self.analysis.close_interference(cx.viewport);
         self.analysis.hide_section_panel(cx.viewport);
+    }
+
+    /// Keeps the dialog's height, unless the Interference panel was drawn before the first result
+    /// of its opening landed, so the view frames beside the panel as that result shows it.
+    fn dialog_resized(&mut self, size: iced::Size, framed: Option<bool>) {
+        if framed.is_none() || self.analysis.interference_framed() == framed {
+            self.dialog_height = size.height;
+        }
+    }
+
+    /// Brings both parts of the selected row `pair` into the free part of the view when one lies under a panel or out of the view.
+    fn bring_pair_into_view(&self, cx: &ViewCx<'_>, pair: [Uuid; 2]) {
+        if self.analysis.interference_selected() != Some(pair) {
+            return;
+        }
+        let Some(built) = self.built(cx) else {
+            return;
+        };
+        let corners: Vec<glam::Vec3> = built
+            .model
+            .occurrences
+            .iter()
+            .filter(|o| pair.contains(&o.id))
+            .flat_map(|o| super::joints::box_corners(o, occara::shape::Shape::bounding_box))
+            .collect();
+        if !corners.is_empty() {
+            crate::view_frame::request_moved_fit(
+                cx.viewport,
+                &cx.layout,
+                None,
+                self.dialog_height,
+                corners,
+            );
+        }
     }
 
     fn update_analysis(&mut self, cx: &ViewCx<'_>, message: AnalysisMessage) {
@@ -202,6 +239,9 @@ impl AssemblyWorkspace {
         }
         self.analysis
             .update(cx.viewport, &Self::user(cx).sections, UNITS, message);
+        if let AnalysisMessage::Interference(InterferenceMessage::Select(pair)) = message {
+            self.bring_pair_into_view(cx, pair);
+        }
     }
 
     pub(crate) fn handle(&mut self, cx: &mut Cx<'_>, message: Message) -> iced::Task<Message> {
@@ -298,7 +338,7 @@ impl AssemblyWorkspace {
                     cx.request(workspace::Request::Notice(KEEPS_CHANGES.into()));
                 }
             }
-            Message::DialogResized(size) => self.dialog_height = size.height,
+            Message::DialogResized(size, framed) => self.dialog_resized(size, framed),
             Message::SectionOffset(text) => {
                 let offset = evaluate(Number::Offset, &text, &[]).ok();
                 self.analysis.set_section_offset(text, offset);
@@ -387,8 +427,8 @@ impl AssemblyWorkspace {
     }
 
     /// Esc backs out one level: an animation, a part or handle drag, the Export dialog, a menu or rename, the
-    /// picker, the Measure picks and panel, the Section panel, the selection,
-    /// the pick field, then an unchanged dialog. Only Cancel discards a
+    /// picker, the Measure picks and panel, the Interference panel unless a draft hides it, the Section
+    /// panel, the selection, the pick field, then an unchanged dialog. Only Cancel discards a
     /// changed draft, which Esc says.
     fn escape_key(&mut self, cx: &mut Cx<'_>) {
         if self.stop_animation(cx)
@@ -407,6 +447,7 @@ impl AssemblyWorkspace {
             || self.confirm_delete.take().is_some()
             || self.picker.take().is_some()
             || self.analysis.escape_measure(cx.viewport)
+            || (Self::draft(&cx.read()).is_none() && self.analysis.escape_interference(cx.viewport))
         {
             return;
         }
@@ -558,7 +599,7 @@ impl AssemblyWorkspace {
         if instance.placement == placement {
             return;
         }
-        self.move_instance(cx, instance.id);
+        self.open_move(cx, instance.id, false);
         if Self::draft_instance(&cx.read()).map(|i| i.id) != Some(instance.id) {
             return;
         }
@@ -641,7 +682,10 @@ impl AssemblyWorkspace {
 
     /// The free part of the view, beside or below the dialog while one is open.
     fn sync_free_frame(&self, cx: &ViewCx<'_>) {
-        let insets = if Self::draft(cx).is_some() || self.analysis.section_shown() {
+        let insets = if Self::draft(cx).is_some()
+            || self.analysis.section_shown()
+            || self.analysis.interfering()
+        {
             crate::view_frame::dialog_insets(cx.viewport, &cx.layout, self.dialog_height)
         } else {
             let insets = crate::view_frame::column_insets(cx.viewport, &cx.layout);
@@ -801,6 +845,7 @@ impl AssemblyWorkspace {
             self.analysis
                 .tools(busy_tip)
                 .into_iter()
+                .chain([self.analysis.interference_tool(instances.len(), busy_tip)])
                 .map(|tool| tool.map(Message::Analysis))
                 .collect(),
         );
@@ -842,7 +887,9 @@ impl AssemblyWorkspace {
                         .map(|dialog| (dialog, self.analysis.section_edited()))
                 })
                 .map(|(content, key)| {
-                    workspace::Dialog::measured(content, &key, Message::DialogResized)
+                    workspace::Dialog::measured(content, &key, |size| {
+                        Message::DialogResized(size, None)
+                    })
                 })
                 .or_else(|| {
                     self.analysis
@@ -853,6 +900,18 @@ impl AssemblyWorkspace {
                             crate::analysis::MeasuredPart::Body(_) => "Part".into(),
                         })
                         .map(|panel| workspace::Dialog::unmeasured(panel.map(Message::Analysis)))
+                })
+                .or_else(|| {
+                    self.analysis
+                        .interference_panel(UNITS, |id| Self::instance_name(cx, id))
+                        .map(|panel| {
+                            let framed = self.analysis.interference_framed() == Some(true);
+                            workspace::Dialog::measured(
+                                panel.map(Message::Analysis),
+                                &(self.analysis.interference_layout(), framed),
+                                move |size| Message::DialogResized(size, Some(framed)),
+                            )
+                        })
                 })
         });
         let pill = |label, message| icara::pill_button(label, message);
@@ -947,16 +1006,29 @@ impl AssemblyWorkspace {
         self.sync_joint_draft(cx);
         self.sync_manipulator(&cx.read());
         self.sync_part_motions(&cx.read());
+        let drafting = Self::draft(&cx.read()).is_some();
+        let dragging = Self::session(&cx.read()).drag.is_some()
+            || cx
+                .viewport
+                .state
+                .plugin_state::<ModelingViewportState>()
+                .is_some_and(|s| s.part_drag.is_some() || s.manipulator_drag.is_some());
+        self.analysis
+            .sync_interference(cx.viewport, dragging, drafting);
         let key = (
             Self::draft(&cx.read()).map(|d| d.item.id()),
             self.analysis.section_edited(),
+            self.analysis.interference_framed(),
         );
         self.dialog_frame.show(
             key,
             &cx.layout,
-            key != (None, None),
+            key.0.is_some() || key.1.is_some() || key.2 == Some(true),
             &mut self.dialog_height,
         );
+        if key.2 == Some(false) {
+            self.dialog_frame.shows_unframed();
+        }
         self.sync_free_frame(&cx.read());
         self.restore_view(&cx.read());
         let bar = self.bar_shown(&cx.read());
@@ -1298,7 +1370,7 @@ const fn stops_animation(message: &Message) -> bool {
         Message::Poll
             | Message::Animation(_)
             | Message::Escape
-            | Message::DialogResized(_)
+            | Message::DialogResized(..)
             | Message::Row(RowMessage::HoverJoint(_))
             | Message::Analysis(
                 AnalysisMessage::FitView

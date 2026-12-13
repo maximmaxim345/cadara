@@ -366,6 +366,10 @@ inline std::unique_ptr<Shape> Shape_intersect(const Shape& s, const Shape& other
     return std::make_unique<Shape>(s.intersect(other));
 }
 
+inline std::unique_ptr<Shape> Shape_common(const Shape& s, const Shape& other) {
+    return std::make_unique<Shape>(s.common(other));
+}
+
 inline std::unique_ptr<Shape> Shape_cylinder(const geom::PlaneAxis& axis, double radius, double height) {
     return std::make_unique<Shape>(Shape::cylinder(axis, radius, height));
 }
@@ -1198,6 +1202,14 @@ inline std::unique_ptr<geom::Point> Mesh_vertices_at(const Mesh& m, size_t index
 // MappedMesh wrappers
 inline std::unique_ptr<MappedMesh> Shape_mesh_mapped(const Shape& s, double deflection) {
     return std::make_unique<MappedMesh>(s.mesh_mapped(deflection));
+}
+
+inline void Shape_triangulate(const Shape& s, double deflection) {
+    s.triangulate(deflection);
+}
+
+inline bool Shape_triangulated(const Shape& s, double deflection) {
+    return s.triangulated(deflection);
 }
 
 inline const std::vector<double>& MappedMesh_vertices(const MappedMesh& m) {

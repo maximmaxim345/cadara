@@ -76,7 +76,8 @@ pub struct GhostMesh {
 }
 
 impl GhostMesh {
-    fn of(shapes: &[Shape]) -> Self {
+    #[must_use]
+    pub fn of(shapes: &[Shape]) -> Self {
         let mut vertices: Vec<Vertex> = Vec::new();
         let mut indices: Vec<u32> = Vec::new();
         let mut edges = Vec::new();
@@ -239,17 +240,17 @@ fn semantic_name(names: &NameRegistry, sub: &Shape) -> Option<TopoName> {
     names.name_of(sub).cloned()
 }
 
-/// Triangulates `built` and its preview as [`rich_mesh`] does, which keeps the triangles in
-/// the model, so meshing it later only reads them. A model placing others shares the
+/// Triangulates `built` and its preview until meshing them only reads, keeping the triangles in
+/// the model. A model placing others shares the
 /// triangles their own builds made.
 pub fn triangulate(built: &BuiltModel) {
     if !built.occurrences.is_empty() {
         return;
     }
-    let _ = built.shape.mesh_mapped(VIEW_DEFLECTION);
+    let _ = built.shape.triangulate(VIEW_DEFLECTION);
     if let Some(preview) = &built.preview {
         for shape in preview.added.iter().chain(&preview.removed) {
-            let _ = shape.mesh_mapped(VIEW_DEFLECTION);
+            let _ = shape.triangulate(VIEW_DEFLECTION);
         }
     }
 }
@@ -263,6 +264,7 @@ pub fn triangulate(built: &BuiltModel) {
 pub fn mesh_with(built: &BuiltModel) {
     static SOURCES: Mutex<Sources> = Mutex::new(Sources::new());
     if built.occurrences.is_empty() {
+        triangulate(built);
         built.derived.set(rich_mesh(built));
     } else {
         let mut sources = SOURCES

@@ -119,12 +119,16 @@ struct Shape {
   Shape fuse(const Shape &other) const;
   Shape subtract(const Shape &other) const;
   Shape intersect(const Shape &other) const;
+  // What both shapes share. Like every boolean it may write into both shapes.
+  Shape common(const Shape &other) const;
   static Shape cylinder(const occara::geom::PlaneAxis &axis,
                         double radius, double height);
   static Shape cone(const occara::geom::PlaneAxis &axis, double radius1,
                     double radius2, double height);
   Mesh mesh() const;
   MappedMesh mesh_mapped(double deflection) const;
+  void triangulate(double deflection) const;
+  bool triangulated(double deflection) const;
   ShapeType shape_type() const;
   bool is_null() const;
   bool is_closed() const;

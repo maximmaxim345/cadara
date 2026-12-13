@@ -47,6 +47,14 @@ the saved view in `saved-format.md` section 6.
   same way for those parts, the suggestion bar counted, once they build
   (`AssemblyWorkspace::history_fit`), also when it brings back the only
   part (`ModelingViewportState::body_from_history`).
+- The Interference panel frames like a dialog once per opening, when the
+  first result of that opening lands or its check is stopped, beside the
+  panel at the size it then has, at once when that result lands in the
+  frame the panel opens in. Nothing frames while it says "Checking", later
+  results of the same opening never frame, and it coming back after the
+  Move dialog of a handle drag counts as an opening. Selecting a row brings
+  both of its parts into the free area when one lies under a panel or out
+  of the view (`view_frame::request_moved_fit`, `interference.md`).
 - A dialog moving between a floating dialog, a bottom sheet and a side
   sheet, and a sheet collapsing, opening, growing or shrinking, frame the
   scene again.

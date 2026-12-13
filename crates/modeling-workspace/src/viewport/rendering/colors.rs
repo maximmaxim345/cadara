@@ -37,6 +37,9 @@ const GHOST_ADD_COLOR: [f32; 4] = [0.30, 0.70, 0.35, 0.30];
 const GHOST_SUB_COLOR: [f32; 4] = [0.85, 0.30, 0.25, 0.30];
 const GHOST_ADD_EDGE_COLOR: [f32; 4] = [0.18, 0.48, 0.22, 0.9];
 const GHOST_SUB_EDGE_COLOR: [f32; 4] = [0.65, 0.18, 0.14, 0.9];
+/// What overlapping parts share, stronger than removed material since parts always hide it.
+const INTERFERENCE_COLOR: [f32; 4] = [0.85, 0.20, 0.15, 0.85];
+const INTERFERENCE_EDGE_COLOR: [f32; 4] = [0.65, 0.10, 0.08, 1.0];
 /// Curves of sketches that are not being edited.
 const IDLE_SKETCH_COLOR: [f32; 4] = [0.20, 0.28, 0.45, 1.0];
 /// Datum plane fill and outline.
@@ -90,6 +93,8 @@ pub(super) struct Colors {
     pub(super) ghost_sub: ColorBinding,
     pub(super) ghost_add_edge: ColorBinding,
     pub(super) ghost_sub_edge: ColorBinding,
+    pub(super) interference: ColorBinding,
+    pub(super) interference_edge: ColorBinding,
     idle_sketch: ColorBinding,
     pub(super) datum_fill: ColorBinding,
     pub(super) datum_edge: ColorBinding,
@@ -150,6 +155,8 @@ impl Colors {
             ghost_sub: color(GHOST_SUB_COLOR),
             ghost_add_edge: color(GHOST_ADD_EDGE_COLOR),
             ghost_sub_edge: color(GHOST_SUB_EDGE_COLOR),
+            interference: color(INTERFERENCE_COLOR),
+            interference_edge: color(INTERFERENCE_EDGE_COLOR),
             idle_sketch: color(IDLE_SKETCH_COLOR),
             datum_fill: color(DATUM_FILL_COLOR),
             datum_edge: color(DATUM_EDGE_COLOR),

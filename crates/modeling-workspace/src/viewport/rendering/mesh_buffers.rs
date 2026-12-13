@@ -1,5 +1,5 @@
 use std::ops::Range;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use iced::wgpu::{self, util::DeviceExt};
 
@@ -25,8 +25,10 @@ pub(super) struct PieceBuffers {
     index: wgpu::Buffer,
     /// Every edge polyline, `None` without edges.
     pub(super) edges: Option<StrokeBuffer>,
-    /// The segments of `edges` with the normals of the triangles beside them.
-    pub(super) edge_segments: Vec<(Segment, Vec<glam::Vec3>)>,
+    /// The segments of `edges`.
+    segments: Vec<Segment>,
+    /// The normals of the triangles beside each of `segments`, found once a cut asks.
+    beside: OnceLock<Vec<Vec<glam::Vec3>>>,
 }
 
 impl MeshBuffers {
@@ -93,23 +95,32 @@ impl MeshBuffers {
         }
     }
 
-    /// The segments of every edge with the normals of the triangles beside them.
-    pub(super) fn edge_segments(&self) -> impl Iterator<Item = &(Segment, Vec<glam::Vec3>)> {
-        self.pieces
-            .iter()
-            .flat_map(|(piece, _)| &piece.edge_segments)
+    /// The segments of every edge with the normals of the triangles beside them in `mesh`, the mesh these buffers hold.
+    pub(super) fn edge_segments<'a>(
+        &'a self,
+        mesh: &'a RichMesh,
+    ) -> impl Iterator<Item = (&'a Segment, &'a [glam::Vec3])> {
+        self.pieces.iter().flat_map(move |(buffers, _)| {
+            let beside = mesh
+                .pieces
+                .iter()
+                .find(|piece| piece.key == buffers.key)
+                .map_or(&[][..], |piece| buffers.beside(mesh, piece));
+            buffers
+                .segments
+                .iter()
+                .enumerate()
+                .map(move |(index, segment)| {
+                    (segment, beside.get(index).map_or(&[][..], Vec::as_slice))
+                })
+        })
     }
 }
 
 impl PieceBuffers {
     fn build(device: &wgpu::Device, mesh: &RichMesh, piece: &MeshPiece) -> Self {
         let vertices = &mesh.mesh.vertices[piece.vertices.clone()];
-        #[allow(clippy::cast_possible_truncation, reason = "indices are u32")]
-        let first = piece.vertices.start as u32;
-        let indices: Vec<u32> = mesh.mesh.indices[piece.indices.clone()]
-            .iter()
-            .map(|i| i - first)
-            .collect();
+        let indices = local_indices(mesh, piece);
         let vertex = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("Vertex Buffer"),
             contents: bytemuck::cast_slice(vertices),
@@ -132,17 +143,6 @@ impl PieceBuffers {
             .flat_map(|polyline| Segment::polyline(polyline, Stroke::Edge.width()))
             .collect();
         let edges = StrokeBuffer::build(device, [(Stroke::Edge, segments.clone())]);
-        let normals = side_normals(vertices, &indices, &segments);
-        let edge_segments = segments
-            .into_iter()
-            .map(|segment| {
-                let beside = normals
-                    .get(&side_key(segment.a, segment.b))
-                    .cloned()
-                    .unwrap_or_default();
-                (segment, beside)
-            })
-            .collect();
 
         Self {
             key: piece.key,
@@ -150,8 +150,26 @@ impl PieceBuffers {
             body,
             index,
             edges,
-            edge_segments,
+            segments,
+            beside: OnceLock::new(),
         }
+    }
+
+    /// The normals of the triangles beside each segment, `piece` being this piece in `mesh`.
+    fn beside(&self, mesh: &RichMesh, piece: &MeshPiece) -> &[Vec<glam::Vec3>] {
+        self.beside.get_or_init(|| {
+            let vertices = &mesh.mesh.vertices[piece.vertices.clone()];
+            let normals = side_normals(vertices, &local_indices(mesh, piece), &self.segments);
+            self.segments
+                .iter()
+                .map(|segment| {
+                    normals
+                        .get(&side_key(segment.a, segment.b))
+                        .cloned()
+                        .unwrap_or_default()
+                })
+                .collect()
+        })
     }
 
     fn bind(&self, render_pass: &mut wgpu::RenderPass<'_>) {
@@ -159,6 +177,16 @@ impl PieceBuffers {
         render_pass.set_vertex_buffer(1, self.body.slice(..));
         render_pass.set_index_buffer(self.index.slice(..), wgpu::IndexFormat::Uint32);
     }
+}
+
+/// The indices of `piece`, counted from its first vertex.
+fn local_indices(mesh: &RichMesh, piece: &MeshPiece) -> Vec<u32> {
+    #[allow(clippy::cast_possible_truncation, reason = "indices are u32")]
+    let first = piece.vertices.start as u32;
+    mesh.mesh.indices[piece.indices.clone()]
+        .iter()
+        .map(|i| i - first)
+        .collect()
 }
 
 /// A triangle side by the exact coordinates of its ends, in either order.

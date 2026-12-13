@@ -729,6 +729,12 @@ impl AssemblyWorkspace {
 
     /// Opens the Move dialog of `id`'s placement, else says what holds it.
     pub(crate) fn move_instance(&mut self, cx: &mut Cx<'_>, id: Uuid) {
+        self.open_move(cx, id, true);
+    }
+
+    /// Opens the Move dialog of `id`'s placement, else says what holds it, keeping the
+    /// Interference panel open behind it unless `close_interference`.
+    pub(crate) fn open_move(&mut self, cx: &mut Cx<'_>, id: Uuid, close_interference: bool) {
         if Self::draft(&cx.read()).is_some() {
             return;
         }
@@ -740,7 +746,12 @@ impl AssemblyWorkspace {
             return;
         };
         self.picker = None;
-        self.close_analysis(&cx.read());
+        if close_interference {
+            self.close_analysis(&cx.read());
+        } else {
+            self.analysis.close_measure(cx.viewport);
+            self.analysis.hide_section_panel(cx.viewport);
+        }
         self.open_draft(cx, DraftItem::Instance(instance), false, false);
     }
 }

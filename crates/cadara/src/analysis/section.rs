@@ -267,6 +267,7 @@ impl Analysis {
             None => SectionPanel::new(Uuid::new_v4(), next_section_name(sections)),
         };
         set_plane_picking(viewport, panel.picking);
+        self.close_interference(viewport);
         self.section = Some(panel);
     }
 
@@ -290,6 +291,7 @@ impl Analysis {
     /// The `Select` button: closes Measure and the Section panel, `false` when the panel keeps its changes.
     pub fn disarm(&mut self, viewport: &viewport::Viewport) -> bool {
         self.close_measure(viewport);
+        self.close_interference(viewport);
         if self.section.as_ref().is_some_and(SectionPanel::changed) {
             return false;
         }

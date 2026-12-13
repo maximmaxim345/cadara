@@ -112,6 +112,9 @@ impl App {
         if crate::analysis::measure_computing() {
             running.push("a measured body".into());
         }
+        if crate::analysis::interference_checking() {
+            running.push("an interference check".into());
+        }
         let Some(tab) = self.tab() else {
             return running;
         };

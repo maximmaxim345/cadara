@@ -1,5 +1,5 @@
 use occara::{
-    geom::{Direction, Point},
+    geom::{Direction, Point, Vector},
     shape::{Edge, Shape, Wire},
 };
 use wasm_bindgen_test::*;
@@ -115,4 +115,46 @@ fn test_plane_parallel_to_cone_axis_cuts_cone() {
     let cut = cone.subtract(&block).unwrap();
 
     assert!(cut.volume() > 0.0 && cut.volume() < cone.volume() - 1.0);
+}
+
+/// A 10 mm cube from `(x, y, z)`.
+fn cube_at(x: f64, y: f64, z: f64) -> Shape {
+    cube_of(10.0, x, y, z)
+}
+
+/// A cube of `size` mm from `(x, y, z)`.
+fn cube_of(size: f64, x: f64, y: f64, z: f64) -> Shape {
+    let corners = [(0.0, 0.0), (size, 0.0), (size, size), (0.0, size)]
+        .map(|(dx, dy)| Point::new(x + dx, y + dy, z));
+    let edge = |i: usize| Edge::line(&corners[i], &corners[(i + 1) % 4]).unwrap();
+    Wire::new(&[&edge(0), &edge(1), &edge(2), &edge(3)])
+        .unwrap()
+        .face()
+        .unwrap()
+        .extrude(&Vector::new(0.0, 0.0, size))
+        .unwrap()
+}
+
+#[wasm_bindgen_test(unsupported = test)]
+fn test_common_of_overlapping_cubes_is_their_overlap() {
+    wasm_libc::init();
+    let common = cube_at(0.0, 0.0, 0.0)
+        .common(&cube_at(5.0, 5.0, 5.0))
+        .unwrap();
+
+    assert!(
+        (common.volume() - 125.0).abs() < 1e-9,
+        "{}",
+        common.volume()
+    );
+}
+
+#[wasm_bindgen_test(unsupported = test)]
+fn test_common_of_touching_cubes_holds_no_solid() {
+    wasm_libc::init();
+    let common = cube_at(0.0, 0.0, 0.0)
+        .common(&cube_at(10.0, 3.0, 0.0))
+        .unwrap();
+
+    assert!(common.solids().is_empty());
 }

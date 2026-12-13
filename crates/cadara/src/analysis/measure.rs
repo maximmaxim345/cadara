@@ -129,6 +129,7 @@ impl Analysis {
             return;
         }
         self.hide_section_panel(viewport);
+        self.close_interference(viewport);
         viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {

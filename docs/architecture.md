@@ -267,8 +267,8 @@ Step by step, with the code that does it:
    runs on a thread (`builds::spawner`, set in `tabs.rs`) on a shape the
    build thread already triangulated (`Background::prepare`,
    `rich_mesh::triangulate`). On the web there is no spawner: the worker
-   sends the mesh with the model as bytes (`Derived`,
-   `rich_mesh::mesh_of`), and the page only decodes it. `RenderNode` wraps
+   triangulates a part the same way and sends the mesh with the model as
+   bytes (`Derived`, `rich_mesh::mesh_of`), and the page only decodes it. `RenderNode` wraps
    state and mesh into an erased primitive, which `viewport/rendering.rs`
    prepares and draws with wgpu.
 
@@ -313,6 +313,11 @@ The complete list found, since it is the part most likely to matter:
   except a body's volume, area and center of mass, which natively run on a
   thread (`builds::spawner`) and wake the app when done, and are kept while
   the measured shape stays the same.
+- Interference's broad phase (a box per source, read from its
+  triangulation, then a sweep over the placed boxes) and the meshing of
+  the overlaps found into the red ghost, again each time a pair lands
+  (`crates/cadara/src/analysis/interference.rs`). The web offers no
+  Interference.
 - Export, whole: waiting for the model (`ModelCache::built_soon`), meshing
   a deep copy of each solid for STL and 3MF
   (`crates/modeling-workspace/src/mesh_export.rs`, `Triangles::of`) and
@@ -543,8 +548,21 @@ downstream need that (the mesh cache's sources match by `Arc::ptr_eq`,
 `crates/modeling-workspace/src/viewport/mesh_cache.rs`). Entries whose part
 only `SELECTED` holds are pruned at the next call, and each body model is a
 full clone of the part's `BuiltModel` with the shape replaced. It is a memo
-for identity, not a second cache. Specs: `docs/specs/assembly.md`,
-`assembly-parameters.md`, `document-kinds.md`, `joint-snaps.md`.
+for identity, not a second cache.
+
+`src/interference.rs` checks placed instances against each other: a
+broad phase sweeps their placed bounding boxes (`near_pairs`), and a
+`Check` compares the pairs it keeps one at a time with
+`Shape::common` (`compare`), from any thread through `step` until
+`stop`. A shared solid thicker than `CONTACT_TOLERANCE` (twice its volume
+over its area) interferes, a thinner one or a distance within it is
+contact. `Kept` holds each pair's result with `Weak` references to the two
+source `BuiltModel`s and the placements it was found for, so a new `Check`
+reuses a pair whose sources are the same allocations and whose placements
+are equal. Each check puts its pairs ahead of the older ones, drops pairs
+whose sources are gone and keeps at most 1000. Specs: `docs/specs/assembly.md`,
+`assembly-parameters.md`, `document-kinds.md`, `joint-snaps.md`,
+`interference.md`.
 
 ### 3.5 Model cache (`crates/model-cache`)
 
@@ -658,7 +676,10 @@ nodes (`sketch_overlay.rs`) and reference images.
 - **Rendering.** `rendering.rs` and `rendering/*.rs`: wgpu pipelines for
   faces, edges, sketch overlays, the view cube, manipulators, section caps
   and reference images. Meshes come from `occara::Shape::mesh_mapped` at a
-  fixed deflection of 0.01 (`modeling_module::VIEW_DEFLECTION`). On wasm
+  fixed deflection of 0.01 (`modeling_module::VIEW_DEFLECTION`).
+  `MeshBuffers` (`rendering/mesh_buffers.rs`) uploads each piece of a mesh
+  once and finds the normals beside its edges only when a section cut
+  first draws them. On wasm
   `RenderPipeline` is `unsafe impl Send + Sync` with
   `TODO(wasm32): investigate why this is even required`
   (`rendering.rs`).
@@ -705,6 +726,19 @@ it plays and commits each frame's joint values as `SessionChange::Animate`,
 so the assembly rebuilds with the played joints in place of the stored ones
 while the placed parts and their meshes come from the model cache and the
 mesh cache. Stopping commits an empty list, which puts the parts back.
+
+**Section, Measure and Interference** (`crates/cadara/src/analysis.rs`,
+`crates/cadara/src/analysis/`) are shared by both workspaces, Interference
+offered only in an Assembly. `analysis/interference.rs` starts a
+`Check` on the occurrences of the model the view shows whenever that model
+changes and no drag or open draft holds it, on a `builds::spawner` thread
+that wakes the app after each pair and holds the `Check` only through a
+`Weak`, so dropping the tool with its panel, tab or document ends the
+thread after its pair. The web greys the tool. Each check adds its results
+to `Analysis`'s `Kept`. As
+pairs land it meshes their shared solids into a `GhostMesh` and sets the
+view state's `interference` field, which the renderer draws as a ghost
+seen through the parts (`rendering.rs`).
 
 ### 3.9 The shell (`crates/cadara/src/*.rs`)
 
@@ -834,7 +868,8 @@ keyboard, and saves when the page hides (`hides`, `Message::PageHidden`,
 `App::save_now`). `crates/cadara/src/worker.rs` starts a Web Worker running
 a second instance of the same wasm module per open project, sends it build
 requests with the view changes since the last one, and ends and restarts
-it to stop a build.
+it to stop a build. The worker only builds, so the web greys Interference
+(section 3.8).
 
 The page and the worker share no memory, since each instance has its own
 linear memory, so everything crosses as bytes. A request is the view changes
@@ -889,6 +924,10 @@ wasm exception handling (exnref) or WebGL 2 or WebGPU. CI runs
 - **Thumbnails** (`Thumbnails`, `crates/cadara/src/thumbnails.rs`): one
   image handle per data whose thumbnail was loaded or rendered, kept for
   the session, and the files under `.library/thumbnails`.
+- **Interference results** (`Kept`, `crates/assembly-module/src/interference.rs`),
+  one per tab's `Analysis`: the last 1000 pairs compared with their
+  overlaps, and the boxes of the last 1000 sources, both pruned of sources
+  that are gone.
 - **`SELECTED`** (`crates/assembly-module/src/build.rs`): the body models of
   placed bodies, pruned of parts only it holds (section 3.4).
   `rich_mesh::mesh_with`'s `static SOURCES` works the same way in the
@@ -973,15 +1012,25 @@ publishing, copy before writing", not a lock:
 - A built model is triangulated at 0.01 before anyone can take it
   (`Background::prepare`, `rich_mesh::triangulate`, called in
   `crates/model-cache/src/lib.rs` under the part's walk lock when the build
-  got it). Later meshing at the same deflection only reads
-  (`MeshCache::mesh`, whose lock serializes only itself).
-- Meshing at another deflection works on a deep copy: export
-  (`Triangles::of`, `mesh_export.rs`) and thumbnails
+  got it), meshed a second time when the first run left faces without
+  triangles (`Shape::triangulate`). Faces smaller than the deflection
+  squared stay empty, like the slivers where two half turns of a coil
+  meet. Later meshing at the same deflection only reads,
+  since `Shape::mesh_mapped` keeps a triangulation every other face holds
+  (`MeshCache::mesh`, whose lock serializes only itself). Thumbnails read
+  that triangulation too (`Shape::triangulated`).
+- Meshing at another deflection, or of a shape not triangulated yet, works
+  on a deep copy: export (`Triangles::of`, `mesh_export.rs`) and thumbnails
   (`thumbnails::render_shape`, natively). Sketch regions mesh faces built
   fresh.
 - The walk meshes a deep copy of the faces a Fillet or Chamfer made when
   the kernel's checks find its result invalid, and fails the step when one
   of them gets no triangles (`walk/edge_feature.rs`).
+- Interference compares deep copies of the two placed shapes on its own
+  thread, since an OCCT boolean may write into its arguments, and
+  triangulating the shared solid writes into the faces and edges it shares
+  with the copies. It triangulates the solid before publishing it (`compare`,
+  `crates/assembly-module/src/interference.rs`).
 
 The rule is written down nowhere in the code: the `SAFETY` comments of
 `unsafe impl Sync for Shape` (`crates/occara/src/shape.rs`) say the type

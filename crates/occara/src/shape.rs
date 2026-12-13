@@ -157,6 +157,18 @@ impl Shape {
         ))
     }
 
+    /// What the solids of both shapes share, counting space that solids within one shape share once,
+    /// which [`Shape::intersect`] counts for each solid.
+    /// Like every boolean it may write into both shapes, so copy shapes other threads read.
+    ///
+    /// # Errors
+    /// Returns [`OperationError`] when the kernel can't intersect them.
+    pub fn common(&self, other: &Self) -> Result<Self, OperationError> {
+        Ok(Self(
+            ffi::Shape_common(&self.0, &other.0).map_err(KernelError::from)?,
+        ))
+    }
+
     #[must_use]
     pub fn shell(&self) -> ShellBuilder {
         ShellBuilder(ffi::ShellBuilder_create(&self.0))
@@ -225,7 +237,9 @@ impl Shape {
     }
 
     /// Mesh with per-face and per-edge mapping. Spans are index-aligned with
-    /// [`Shape::faces`] and [`Shape::edges`].
+    /// [`Shape::faces`] and [`Shape::edges`]. A shape whose faces all hold a
+    /// triangulation made at `deflection` or finer is read, not triangulated again, as is
+    /// one whose only empty faces are smaller than `deflection` squared.
     ///
     /// # Errors
     /// Returns [`MeshError`] when the kernel can't triangulate the shape.
@@ -233,6 +247,22 @@ impl Shape {
         Ok(MappedMesh(
             ffi::Shape_mesh_mapped(&self.0, deflection).map_err(KernelError::from)?,
         ))
+    }
+
+    /// Stores in the shape the triangulation [`Shape::mesh_mapped`] reads, meshing again
+    /// the faces a first run left empty unless they are smaller than `deflection` squared.
+    ///
+    /// # Errors
+    /// Returns [`MeshError`] when the kernel can't triangulate the shape.
+    pub fn triangulate(&self, deflection: f64) -> Result<(), MeshError> {
+        ffi::Shape_triangulate(&self.0, deflection).map_err(KernelError::from)?;
+        Ok(())
+    }
+
+    /// Whether [`Shape::mesh_mapped`] at `deflection` only reads the shape.
+    #[must_use]
+    pub fn triangulated(&self, deflection: f64) -> bool {
+        ffi::Shape_triangulated(&self.0, deflection)
     }
 
     #[must_use]

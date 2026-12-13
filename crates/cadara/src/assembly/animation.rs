@@ -248,6 +248,7 @@ impl AssemblyWorkspace {
             return;
         }
         self.analysis.close_measure(cx.viewport);
+        self.analysis.close_interference(cx.viewport);
         self.animation = Some(Animation {
             played,
             started: Instant::now(),

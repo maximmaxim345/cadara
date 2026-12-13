@@ -148,7 +148,7 @@ minimal IHDR, IDAT, IEND PNG), then read the PNG to inspect the UI state.
 
 `shot`, `dump` and `meshdump` wait for the next tick when a line ran
 before them in this one, then until no model build runs in the background,
-no measured body computes, the tab draws no stand-in for a background
+no measured body computes, no interference check runs, the tab draws no stand-in for a background
 output such as the mesh, and
 the last one to land had a tick to show, at most 5 s, so they see the
 model of the commands before them, also in the same command file. After
@@ -698,6 +698,17 @@ pick after two clears them and starts a new measurement. While it is open
 picked beside another pick, in a Part also `msg pickchoose:<n>` on the
 pick list's body entry. `dump` logs the picks
 and quantities (`debug dump measure:`) and whether a body still computes.
+
+In an Assembly tab `msg interference` opens or closes the Interference
+panel on the selected parts. Rows count from 0 as the panel lists them:
+`msg interference:hover:<n>` hovers a row and `msg interference:unhover`
+ends it, `msg interference:select:<n>` presses a row,
+`msg interference:stop` and `msg interference:again` press Stop and Check
+again. `dump` logs the parts, the pairs compared of those to compare, how
+many the kernel compared rather than reused, whether it runs, stopped or
+waits for a drag, each overlapping pair with its volume, the touching count
+and the hovered and selected rows (`debug dump interference: parts=4
+pairs=2/2 compared=2 ... overlaps=[Block+Pin:785.398163] touching=1`).
 
 Section, Measure, `msg fit`, `msg projection` and `msg view:` work the same
 in Part and Assembly tabs (`crates/cadara/src/analysis.rs`).

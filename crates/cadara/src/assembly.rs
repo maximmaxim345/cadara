@@ -95,8 +95,8 @@ pub struct AssemblyWorkspace {
         Option<crate::history::Cancelled<boundary::KeptDraft, BTreeMap<dialogs::Number, String>>>,
     /// The draft as Undo last opened it again, which Cancel keeps again only once it changed.
     reopened: Option<assembly_module::session::AssemblyDraft>,
-    /// The draft's dialog or the Section panel shown on the last update.
-    dialog_frame: crate::view_frame::DialogFrame<(Option<Uuid>, Option<Uuid>)>,
+    /// The draft's dialog, the Section panel or the Interference panel shown on the last update.
+    dialog_frame: crate::view_frame::DialogFrame<(Option<Uuid>, Option<Uuid>, Option<bool>)>,
     /// Height of the open dialog, for the free part of the view.
     dialog_height: f32,
     /// The instance whose Move draft the drag of its handle opened, until the drag ends.
