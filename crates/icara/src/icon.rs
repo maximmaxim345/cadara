@@ -59,6 +59,8 @@ pub enum Icon {
     Shell,
     /// Two overlapping squares, for joining, cutting and intersecting bodies.
     Combine,
+    /// A spring seen from the side, its section at the start.
+    Coil,
     Hole,
     Pattern,
     Mirror,
@@ -179,6 +181,7 @@ impl Icon {
             Self::Chamfer => outlines::CHAMFER,
             Self::Shell => outlines::SHELL,
             Self::Combine => outlines::COMBINE,
+            Self::Coil => outlines::COIL,
             Self::Hole => outlines::HOLE,
             Self::Pattern => outlines::PATTERN,
             Self::Mirror => outlines::MIRROR,
