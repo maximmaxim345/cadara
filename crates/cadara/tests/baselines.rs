@@ -135,8 +135,11 @@ fn part_record(view: &project::ProjectView, data: project::DataId, name: String)
                 edges: shape.edges().count(),
                 vertices: shape.vertices().count(),
                 volume: shape.volume(),
+                // A copy leaves out the triangulation a step may have made, whose nodes vary by platform.
                 bounds: shape
-                    .bounding_box()
+                    .deep_copy()
+                    .ok()
+                    .and_then(|copy| copy.bounding_box())
                     .map(|(min, max)| [min[0], min[1], min[2], max[0], max[1], max[2]]),
             }
         })
