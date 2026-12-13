@@ -77,15 +77,12 @@ impl WalkState<'_> {
         let Some(tool) = tool else {
             return;
         };
-        let op = self.body.subtract_op(&tool);
-        let Some(result) = op.shape().ok().filter(|r| !r.solids().is_empty()) else {
+        if self
+            .subtract_from_body(step, std::slice::from_ref(&tool), names, None)
+            .is_err()
+        {
             self.fail(step, HoleError::Kernel);
-            return;
-        };
-        self.preview_cuts(step, std::slice::from_ref(&tool));
-        self.names.merge(names);
-        self.names.apply_history(&op, &result);
-        self.body = super::unify_same_domain(&mut self.names, result, &self.body);
+        }
     }
 }
 

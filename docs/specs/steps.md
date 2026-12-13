@@ -137,6 +137,12 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   find it invalid. Those checks run last since they can crash on a solid
   without volume.
 
+## Bodies that overlap each other
+
+- Extrude, Revolve, Sweep, Loft, Coil, Hole and Pattern take bodies that
+  overlap each other like bodies that touch: an Add fuses every body it
+  touches into one, and a cut cuts each body it reaches.
+
 ## Revolve extent
 
 - The Revolve dialog reads Profiles, Axis with its origin axes and Flip,

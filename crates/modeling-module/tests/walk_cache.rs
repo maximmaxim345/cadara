@@ -1,11 +1,14 @@
 mod common;
-use common::{add, cube};
+use common::{add, cube, rect_sketch};
 use modeling_module::expression::{Expression, Parameter, Units};
 use modeling_module::inputs::{NoProject, ProjectInputs};
 use modeling_module::number::{Input, Number};
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::fillet::{Fillet, FilletChange, FilletTarget};
 use modeling_module::operation::import::Import;
+use modeling_module::operation::sketch::{
+    Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
+};
 use modeling_module::operation::{ModelingChange, ModelingOperation};
 use modeling_module::persistent_data::{
     BuiltModel, ModelingTransaction, PersistentData, Step, WalkCache,
@@ -219,4 +222,66 @@ fn a_finished_draft_builds_without_its_preview() {
     let finished = pd.build_cached(&NoProject, &cache.walk());
     assert_alike(&finished, &pd.build());
     assert!(finished.preview.is_none());
+}
+
+fn blind(sketch: u128, depth: f64, mode: ExtrudeMode) -> ModelingOperation {
+    ModelingOperation::Extrude(Extrude {
+        sketch_id: Uuid::from_u128(sketch),
+        extent: ExtrudeExtent::Blind { depth },
+        picked_mode: Some(mode),
+        regions: RegionSelection::All,
+        faces: Vec::new(),
+        faces_oriented: true,
+    })
+}
+
+/// Pins of radius 1 and height 2 at the origin, at `moved` and below the diagonal, then a slab of `mode` on all.
+fn pins(moved: (f64, f64), mode: ExtrudeMode) -> PersistentData {
+    let mut pd = PersistentData::default();
+    for (base, (x, y)) in [(1, (0.0, 0.0)), (3, (1.556, -1.556)), (5, moved)] {
+        let center = Uuid::from_u128(base * 100);
+        let sketch = Sketch {
+            plane: SketchPlane::World(Plane::XY),
+            points: vec![(
+                center,
+                SketchPoint {
+                    pos: Point2D::new(x, y),
+                    fixed: false,
+                },
+            )],
+            entities: vec![(
+                Uuid::from_u128(base * 100 + 1),
+                SketchEntity::Circle {
+                    center,
+                    radius: 1.0,
+                },
+            )],
+            ..Sketch::default()
+        };
+        add(&mut pd, base, ModelingOperation::Sketch(sketch));
+        add(&mut pd, base + 1, blind(base, 2.0, ExtrudeMode::NewBody));
+    }
+    let slab = SketchPlane::Offset {
+        base: Box::new(SketchPlane::World(Plane::XY)),
+        distance: 2.0,
+    };
+    add(
+        &mut pd,
+        7,
+        ModelingOperation::Sketch(rect_sketch(slab, 700, (-1.5, -3.0), (3.0, 3.0))),
+    );
+    let depth = if mode == ExtrudeMode::Add { 0.5 } else { -0.5 };
+    add(&mut pd, 8, blind(7, depth, mode));
+    pd
+}
+
+#[test]
+fn a_pin_moved_in_and_out_of_overlap_builds_what_a_fresh_walk_builds() {
+    for mode in [ExtrudeMode::Add, ExtrudeMode::Subtract] {
+        let cache = WalkCache::default();
+        for moved in [(1.556, 1.556), (1.2, 1.2), (1.556, 1.556), (1.2, 1.2)] {
+            let pd = pins(moved, mode);
+            assert_alike(&pd.build_cached(&NoProject, &cache.walk()), &pd.build());
+        }
+    }
 }

@@ -1,4 +1,4 @@
-use super::{body_is_empty, kernel_point, touches, WalkState};
+use super::{body_is_empty, kernel_point, touches, united, WalkState};
 use crate::body::BodyId;
 use crate::operation::pattern::{Pattern, PatternSource};
 use crate::step_error::{PatternError, StepWarning};
@@ -72,6 +72,16 @@ fn changed_solids(shape: &Shape, other: &Shape) -> Shape {
 }
 
 impl WalkState<'_> {
+    /// The solids of `shape` that `other` doesn't hold, united when they overlap each other since one
+    /// boolean argument may not overlap itself, `None` when their fuse fails.
+    fn changed_apart(&mut self, shape: &Shape, other: &Shape) -> Option<Shape> {
+        let changed = changed_solids(shape, other);
+        match self.overlaps.arguments(&changed.solids()) {
+            Some(arguments) => united(&arguments.shapes),
+            None => Some(changed),
+        }
+    }
+
     pub(super) fn apply_pattern(&mut self, step: Uuid, p: &Pattern) {
         match p.source() {
             PatternSource::Features(sources) => self.apply_feature_pattern(step, sources, p),
@@ -182,10 +192,13 @@ impl WalkState<'_> {
             self.snapshots[first - 1].1.clone()
         };
         let after = self.snapshots[last].1.clone();
-        let (before, after) = (
-            changed_solids(&before, &after),
-            changed_solids(&after, &before),
-        );
+        let (Some(before), Some(after)) = (
+            self.changed_apart(&before, &after),
+            self.changed_apart(&after, &before),
+        ) else {
+            self.fail(step, PatternError::Boolean);
+            return;
+        };
         let empty = || Compound::builder().build();
         let delta_add = if body_is_empty(&before) {
             after.clone()

@@ -3,7 +3,10 @@ use super::naming::{
     name_prism_caps, name_prism_sides_and_spines,
 };
 use super::references::{choose_regions, ChosenRegions};
-use super::{body_is_empty, overlaps, point3, scaled_vector, Check, CutError, WalkState};
+use super::{
+    body_is_empty, overlaps, point3, scaled_vector, solid_volume, united, Check, CutError,
+    WalkState,
+};
 use crate::operation::extrude::{
     Extrude, ExtrudeChange, ExtrudeExtent, ExtrudeMode, RegionSelection,
 };
@@ -285,25 +288,46 @@ impl WalkState<'_> {
                 let before = (!body_is_empty(&self.body)).then(|| {
                     let body = self.body.clone();
                     let added = checked_volume.unwrap_or_else(|| tool.volume());
-                    (self.volume_of(&body), added, body.solids().len())
+                    let volume = self.volume_of(&body);
+                    (body.solids(), volume, added)
                 });
                 let fused = self.fuse_into_body(step, tool, new_names, check);
                 fused.map(|fused| {
-                    let Some((body, added, solids)) = before else {
+                    let Some((solids, volume, added)) = before else {
                         let parts = fused.solids().len();
                         if parts > 1 {
                             self.warnings.push(apart_warning(step, parts, feature));
                         }
                         return;
                     };
-                    if self.volume_of(&fused) - body <= added * 1e-6 {
+                    let after = self.volume_of(&fused);
+                    let adds = |before: f64, after: f64| after - before > added * 1e-6;
+                    // Bodies that overlap each other count what they share twice in their summed volume.
+                    let adds = adds(volume, after) || {
+                        let after = fused.solids();
+                        let changed = |solids: &[Shape], other: &[Shape]| {
+                            solids
+                                .iter()
+                                .filter(|solid| !other.iter().any(|kept| kept.is_same(solid)))
+                                .cloned()
+                                .collect::<Vec<_>>()
+                        };
+                        let (before, after) = (changed(&solids, &after), changed(&after, &solids));
+                        let united_volume =
+                            |solids: &[Shape]| united(solids).as_ref().and_then(solid_volume);
+                        before.len() > 1
+                            && united_volume(&before)
+                                .zip(united_volume(&after))
+                                .is_some_and(|(before, after)| adds(before, after))
+                    };
+                    if !adds {
                         let hint = match turn {
                             Some(Turn::Flip) => " Press Flip to extrude the other way.",
                             Some(Turn::SignedMode { .. }) => " Pick Subtract to cut it.",
                             None => "",
                         };
                         warn(&mut self.warnings, format!("This adds nothing.{hint}"));
-                    } else if fused.solids().len() > solids {
+                    } else if fused.solids().len() > solids.len() {
                         self.warnings.push(StepWarning {
                             step,
                             message: "This doesn't touch the body, so it makes a separate part."

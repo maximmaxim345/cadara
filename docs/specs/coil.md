@@ -173,8 +173,7 @@ edge names (`naming.md`).
   where one turn meets the next on a flat face of the body, like a coil in
   a bore a whole number of pitches long that runs past the bore's end,
   gives it too: a slightly different Pitch, Height or Revolutions builds.
-  So do a second coil crossing a groove of the same diameter and a coil
-  reaching two bodies that overlap each other.
+  So does a second coil crossing a groove of the same diameter.
 - "The coil could not be built. Try other sizes." when the kernel fails to
   sweep the helix.
 
