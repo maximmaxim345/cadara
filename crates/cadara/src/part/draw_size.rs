@@ -5,6 +5,7 @@ use crate::part::numbers::{Field, Unit};
 use crate::part::{Message, PartWorkspace, ViewCx};
 use modeling_module::operation::sketch::Point2D;
 use modeling_workspace::viewport::dimension_layout;
+use modeling_workspace::viewport::outbox::ViewRequest;
 use modeling_workspace::viewport::ruler::{Measure, Ruler};
 use modeling_workspace::viewport::sketch_mode::{self, size_names, LiveSize};
 use modeling_workspace::viewport::state::ModelingViewportState;
@@ -220,9 +221,12 @@ impl PartWorkspace {
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                 if let Some(out) = sketch_mode::place_at_cursor(tool, &mut s.tool_state, &sketch) {
-                    s.tool_done |= out.finished;
-                    s.pending_changes
-                        .extend(out.changes.into_iter().map(|c| (step_id, c)));
+                    if out.finished {
+                        s.outbox.replace(ViewRequest::ToolDone);
+                    }
+                    for change in out.changes {
+                        s.outbox.push(ViewRequest::SketchChange(step_id, change));
+                    }
                 }
                 s.follow_typed_placement(step_id, &sketch);
             });

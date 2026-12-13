@@ -9,6 +9,7 @@ use modeling_module::body::PartId;
 use modeling_module::operation::sketch::{OwnedShape, Sketch, SketchChange, SketchEntity};
 use modeling_module::operation::sketch_edit;
 use modeling_module::session_data::{SessionChange, SketchTool};
+use modeling_workspace::viewport::outbox::ViewRequest;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use uuid::Uuid;
 use workspace::Read;
@@ -31,7 +32,14 @@ impl PartWorkspace {
         let shape = cx
             .viewport
             .state
-            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.open_shape.take())
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                s.outbox
+                    .take(|request| match request {
+                        ViewRequest::OpenShape(shape) => Some(*shape),
+                        _ => None,
+                    })
+                    .pop()
+            })
             .flatten();
         match shape {
             Some(OwnedShape::Polygon(id)) => Self::edit_polygon(cx, id),
@@ -112,8 +120,13 @@ impl PartWorkspace {
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                 s.pick_list_offered = true;
                 (
-                    std::mem::take(&mut s.pending_changes),
-                    std::mem::take(&mut s.tool_done),
+                    s.outbox.take(|request| match request {
+                        ViewRequest::SketchChange(sketch, change) => {
+                            Some((*sketch, change.clone()))
+                        }
+                        _ => None,
+                    }),
+                    s.outbox.withdraw(|r| matches!(r, ViewRequest::ToolDone)),
                 )
             })
             .unwrap_or_default();
@@ -143,14 +156,14 @@ impl PartWorkspace {
         self.apply_projections(cx);
         self.apply_pattern_picks(cx);
         self.apply_fillet_picks(cx);
-        let clicks = cx
+        let clicked = cx
             .viewport
             .state
-            .plugin_state::<ModelingViewportState>()
-            .map_or(0, |s| s.sketch_clicks);
-        let clicked = clicks != self.seen_sketch_clicks;
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                s.outbox.withdraw(|r| matches!(r, ViewRequest::SketchClick))
+            })
+            .unwrap_or(false);
         if clicked {
-            self.seen_sketch_clicks = clicks;
             self.selected_constraint = None;
         }
         self.open_tapped_shape(cx);

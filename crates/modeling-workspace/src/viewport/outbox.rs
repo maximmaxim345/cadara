@@ -1,16 +1,33 @@
 //! What the view asks of the application, waiting until the application takes it.
 
+use super::state::SelectedPick;
+use modeling_module::operation::sketch::{OwnedShape, SketchChange, SketchConstraint};
+use modeling_module::topo::name::CurveFragmentKey;
+use uuid::Uuid;
+
 /// A request from the view to the application.
-#[derive(Debug, Clone, PartialEq)]
-#[expect(
-    clippy::empty_enums,
-    clippy::derive_partial_eq_without_eq,
-    reason = "the requests follow"
-)]
-pub enum ViewRequest {}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ViewRequest {
+    /// A sketch transaction a gesture produced, stamped with the sketch step it is for.
+    SketchChange(Uuid, SketchChange),
+    /// The drawing tool completed its shape, so the application returns to selection.
+    ToolDone,
+    /// Constraints completed by picking. The application clears `constraint_picks` and disarms once it writes them.
+    Constraints(Vec<SketchConstraint>),
+    /// The armed constraint rejected a pick.
+    PickRejected,
+    /// A model edge or face clicked with the Project tool.
+    Projection(SelectedPick),
+    /// A click in the sketch, so the application can drop a glyph selection.
+    SketchClick,
+    /// The boundary of the region a click in the sketch picked.
+    RegionClicked(Vec<CurveFragmentKey>),
+    /// The polygon, fillet or pattern a double tap in sketch mode asks to open.
+    OpenShape(OwnedShape),
+}
 
 /// The requests the view made since the application last took them, in the order it made them.
-#[derive(Debug, Clone, PartialEq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Outbox(Vec<ViewRequest>);
 
 impl Outbox {

@@ -2,13 +2,12 @@ use super::camera::{Camera, FIT_FILL};
 use super::curve_drag::CurveDrag;
 use super::inference::{ModelSnaps, ENTITY_SNAP_PX, POINT_SNAP_PX};
 use super::navigation::{view_cube::CubeRegion, ViewAnimation};
+use super::outbox::ViewRequest;
 use super::plane_pick::PlaneCandidate;
 use super::point_drag::PointDrag;
 use super::sketch_mode::{closest_on_entity, Cursor, SketchPick, ToolState};
 use assembly_module::joint::Snap;
-use modeling_module::operation::sketch::{
-    OwnedShape, Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity,
-};
+use modeling_module::operation::sketch::{Point2D, Sketch, SketchConstraint, SketchEntity};
 use modeling_module::persistent_data::{BuiltModel, StepError, StepWarning};
 use modeling_module::persistent_user_data::SavedView;
 use modeling_module::profile::RegionRef;
@@ -195,10 +194,6 @@ pub struct ModelingViewportState {
     pub press_position: Option<iced::Point>,
     /// Keyboard modifiers, tracked for modifier-drag camera gestures.
     pub modifiers: iced::keyboard::Modifiers,
-    /// Sketch transactions produced by viewport gestures, drained by the app.
-    /// Each change is stamped with the sketch step it was produced for, so a
-    /// sketch switch between gesture and drain cannot misapply changes.
-    pub pending_changes: Vec<(Uuid, SketchChange)>,
     /// Preview point positions while dragging, consumed by the overlay.
     pub drag_preview: Vec<(Uuid, Point2D)>,
     /// Preview circle radii while dragging, keyed by entity.
@@ -225,12 +220,6 @@ pub struct ModelingViewportState {
     pub single_pick: bool,
     /// Picks of the armed constraint, in pick order.
     pub constraint_picks: Vec<SketchPick>,
-    /// Constraints completed by picking, drained by the application, which clears `constraint_picks` and disarms once it writes them.
-    pub pending_constraints: Vec<SketchConstraint>,
-    /// Model edges and faces clicked with the Project tool, drained by the application.
-    pub pending_projections: Vec<SelectedPick>,
-    /// A pick was rejected by the armed constraint, drained by the application.
-    pub pick_rejected: bool,
     /// A dimension whose value is being typed, with where its value sits.
     pub dimension_preview: Option<(SketchConstraint, Option<Point2D>)>,
     /// A Dimension placed by clicking empty canvas, drained by the application.
@@ -251,8 +240,6 @@ pub struct ModelingViewportState {
     pub dimension_clicked: Option<Uuid>,
     /// Sketch elements drawn as hovered, those of the hovered constraint glyph.
     pub highlighted: Vec<SketchPick>,
-    /// Clicks in the sketch, so the application can drop a glyph selection on the next one.
-    pub sketch_clicks: u32,
     /// Sketch element under the cursor (Select tool).
     pub sketch_hover: Option<SketchPick>,
     /// The curve a Trim or Extend click at the cursor acts on.
@@ -261,8 +248,6 @@ pub struct ModelingViewportState {
     pub sketch_region_curves: Option<Vec<Uuid>>,
     /// Curves of `sketch_region_curves` bounding the region under the cursor.
     pub sketch_region_hover: Vec<Uuid>,
-    /// Boundary of the region a click picked, drained by the application.
-    pub sketch_region_clicked: Option<Vec<CurveFragmentKey>>,
     /// Profile of the active sketch while clicks pick regions, kept until the sketch changes.
     pub sketch_region_profile: Option<(Sketch, modeling_module::profile::Profile)>,
     /// Point grabbed by the Select tool while the button is down, and what its drag holds and broke.
@@ -272,9 +257,6 @@ pub struct ModelingViewportState {
     /// True while a shape tool drags out its shape (press = first click,
     /// release = second) instead of panning the camera.
     pub tool_drag: bool,
-    /// The drawing tool completed its shape, drained by the application to
-    /// return to selection.
-    pub tool_done: bool,
     /// Step whose faces tint as a preview, with `true` for subtractive
     /// (red) instead of additive (green). Set by the application while a
     /// step's parameter panel is open.
@@ -452,8 +434,6 @@ pub struct ModelingViewportState {
     pub pick_list_at: Option<iced::Point>,
     /// The step a double tap outside sketch mode asks the application to open.
     pub open_step: Option<Uuid>,
-    /// The polygon, fillet or pattern a double tap in sketch mode asks the application to open.
-    pub open_shape: Option<OwnedShape>,
     /// A face whose body the pick list chose, for the application to select.
     pub body_picked: Option<TopoName>,
     /// The sketch plane points under a drawing finger and of the point it places above it.
@@ -586,8 +566,13 @@ impl ModelingViewportState {
                 SketchPick::Point(id) | SketchPick::Entity(id) => *id,
             })
             .chain(
-                self.pending_constraints
+                self.outbox
                     .iter()
+                    .filter_map(|request| match request {
+                        ViewRequest::Constraints(constraints) => Some(constraints),
+                        _ => None,
+                    })
+                    .flatten()
                     .chain(self.dimension_preview.iter().map(|(c, _)| c))
                     .chain(self.dimension_placed.iter().flat_map(|(cs, _)| cs))
                     .flat_map(SketchConstraint::refs),

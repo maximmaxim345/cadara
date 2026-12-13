@@ -13,6 +13,7 @@ use modeling_module::operation::sketch_pattern::{
 use modeling_module::operation::sketch_solve::solve_sketch;
 use modeling_module::profile::build_profile;
 use modeling_module::session_data::{PatternDraft, SessionChange, SketchTool};
+use modeling_workspace::viewport::outbox::ViewRequest;
 use modeling_workspace::viewport::sketch_mode::SketchPick;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use std::collections::BTreeMap;
@@ -584,7 +585,14 @@ impl PartWorkspace {
         let region = cx
             .viewport
             .state
-            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.sketch_region_clicked.take())
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                s.outbox
+                    .take(|request| match request {
+                        ViewRequest::RegionClicked(region) => Some(region.clone()),
+                        _ => None,
+                    })
+                    .pop()
+            })
             .flatten();
         if Self::pattern_draft(&cx.read()).is_none() {
             return;

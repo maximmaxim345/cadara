@@ -135,8 +135,6 @@ pub struct PartWorkspace {
     fillet_target: Option<modeling_module::operation::sketch_fillet::FilletValue>,
     /// Constraint glyph under the cursor.
     hovered_glyph: Option<Uuid>,
-    /// Sketch clicks already seen, see `ModelingViewportState::sketch_clicks`.
-    seen_sketch_clicks: u32,
     /// Why the last reorder of the selected step was refused.
     reorder_notice: Option<String>,
     /// Step waiting for the confirmation to delete it.
@@ -244,7 +242,6 @@ impl PartWorkspace {
             fillet_typing: None,
             fillet_target: None,
             hovered_glyph: None,
-            seen_sketch_clicks: 0,
             reorder_notice: None,
             confirm_delete_step: None,
             params: crate::part::parameters::ParamsUi::default(),

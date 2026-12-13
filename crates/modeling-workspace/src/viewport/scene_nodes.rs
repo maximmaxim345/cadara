@@ -12,6 +12,7 @@ use super::{
         end_orbit, fit_if_covered, fit_new_body, navigate, orbit, pan, roll, touch_orbit_rate,
         update_pivot_dot, view_cube_gesture, zoom, ORBIT_RATE,
     },
+    outbox::ViewRequest,
     pattern_handles::pattern_handles,
     pick_list,
     reference_images::ImageDrawData,
@@ -429,8 +430,8 @@ pub fn run(
                     let (SketchPick::Point(id) | SketchPick::Entity(id)) = pick;
                     sketch.shape_owning(id)
                 });
-            if shape.is_some() {
-                state.open_shape = shape;
+            if let Some(shape) = shape {
+                state.outbox.replace(ViewRequest::OpenShape(shape));
                 continue;
             }
         }
@@ -586,11 +587,13 @@ pub fn run(
                 }
                 if let Some(drag) = state.dimension_drag.take() {
                     match (drag.at, active_sketch.as_ref()) {
-                        (Some(at), Some((step_id, sketch, _))) => state.pending_changes.extend(
-                            dimension_layout::place(sketch, drag.id, at)
-                                .into_iter()
-                                .map(|c| (*step_id, c)),
-                        ),
+                        (Some(at), Some((step_id, sketch, _))) => {
+                            for change in dimension_layout::place(sketch, drag.id, at) {
+                                state
+                                    .outbox
+                                    .push(ViewRequest::SketchChange(*step_id, change));
+                            }
+                        }
                         _ => state.dimension_clicked = Some(drag.id),
                     }
                 }
