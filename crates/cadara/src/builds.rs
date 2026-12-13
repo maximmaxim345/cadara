@@ -102,10 +102,16 @@ mod native {
     }
 
     fn spawn(work: Box<dyn FnOnce() + Send>) {
+        spawn_counted(Box::new(move || {
+            user_initiated();
+            work();
+        }));
+    }
+
+    pub fn spawn_counted(work: Box<dyn FnOnce() + Send>) {
         LIVE.fetch_add(1, Ordering::SeqCst);
         std::thread::spawn(move || {
             let _live = Live;
-            user_initiated();
             work();
         });
     }
