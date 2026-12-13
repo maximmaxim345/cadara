@@ -23,6 +23,8 @@ pub fn note_line<'a, Message: 'a>(
 }
 
 const SPACING: f32 = 8.0;
+/// The narrowest a box gets beside a long label, still room for a few digits and the unit.
+const MIN_BOX_WIDTH: f32 = 64.0;
 /// The gap between the box and a note under it.
 const BELOW_GAP: f32 = 2.0;
 /// How far right of the box's edge a note under it starts, in line with the typed text.
@@ -61,9 +63,10 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for NoteLine<'_, Mess
         };
         let fit =
             |room: f32| layout::Limits::new(Size::ZERO, Size::new(room.max(0.0), f32::INFINITY));
+        let box_room = (width - self.label_width.ceil() - SPACING).max(MIN_BOX_WIDTH.min(width));
         let boxed = boxed
             .as_widget_mut()
-            .layout(box_tree, renderer, &fit(width));
+            .layout(box_tree, renderer, &fit(box_room));
         let slot = (width - boxed.size().width - SPACING).max(0.0);
         let beside = self.label_width + SPACING + self.note_room <= slot;
         let note = note.as_widget_mut().layout(
