@@ -57,6 +57,22 @@ impl WorkspaceHarness {
         })
     }
 
+    /// Opens an empty Assembly beside an empty Part named `Part`.
+    #[must_use]
+    pub fn assembly() -> Self {
+        Self::open(|blank, cb| {
+            let _ = blank.create_document::<ModelingModule>(
+                cb,
+                "/Part".try_into().expect("a valid document path"),
+            );
+            let planned = blank.create_document::<assembly_module::AssemblyModule>(
+                cb,
+                "/Assembly".try_into().expect("a valid document path"),
+            );
+            (planned.id, planned.primary)
+        })
+    }
+
     /// Opens the document `create` adds to a new project, pointing `CADARA_PROJECTS_DIR` at a
     /// fresh folder so saved settings stay in it.
     ///
