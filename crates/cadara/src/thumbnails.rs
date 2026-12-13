@@ -230,19 +230,24 @@ pub fn render_shape(shape: &occara::shape::Shape) -> Option<Vec<u8>> {
     if shape.is_null() {
         return None;
     }
-    // Threads of the native build mesh a copy, never the triangulations the views share.
-    #[cfg(not(target_arch = "wasm32"))]
-    let shape = &shape.deep_copy().ok()?;
-    let mesh = shape.mesh().ok()?;
-    let indices = mesh.indices();
+    let (positions, indices) = if shape.triangulated(modeling_module::VIEW_DEFLECTION) {
+        let mesh = shape.mesh_mapped(modeling_module::VIEW_DEFLECTION).ok()?;
+        (mesh.vertices().to_vec(), mesh.indices().to_vec())
+    } else {
+        // Threads of the native build mesh a copy, never the triangulations the views share.
+        #[cfg(not(target_arch = "wasm32"))]
+        let shape = &shape.deep_copy().ok()?;
+        let mesh = shape.mesh().ok()?;
+        let positions = mesh
+            .vertices()
+            .iter()
+            .map(|p| [p.x(), p.y(), p.z()])
+            .collect();
+        (positions, mesh.indices())
+    };
     if indices.is_empty() {
         return None;
     }
-    let positions: Vec<[f64; 3]> = mesh
-        .vertices()
-        .iter()
-        .map(|p| [p.x(), p.y(), p.z()])
-        .collect();
     Some(thumbnail::render(
         &positions,
         &indices,

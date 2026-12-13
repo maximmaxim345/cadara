@@ -1204,6 +1204,10 @@ inline void Shape_triangulate(const Shape& s, double deflection) {
     s.triangulate(deflection);
 }
 
+inline bool Shape_triangulated(const Shape& s, double deflection) {
+    return s.triangulated(deflection);
+}
+
 inline const std::vector<double>& MappedMesh_vertices(const MappedMesh& m) {
     return m.vertices;
 }

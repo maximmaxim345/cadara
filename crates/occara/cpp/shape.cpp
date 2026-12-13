@@ -398,6 +398,10 @@ void Shape::triangulate(double deflection) const {
   }
 }
 
+bool Shape::triangulated(double deflection) const {
+  return holds_triangulation(shape, deflection);
+}
+
 MappedMesh Shape::mesh_mapped(double deflection) const {
   if (!holds_triangulation(shape, deflection)) {
     BRepMesh_IncrementalMesh mesher(shape, mapped_parameters(deflection));

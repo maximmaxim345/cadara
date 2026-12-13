@@ -767,6 +767,8 @@ pub mod ffi {
         #[namespace = "occara::shape"]
         fn Shape_triangulate(shape: &Shape, deflection: f64) -> Result<()>;
         #[namespace = "occara::shape"]
+        fn Shape_triangulated(shape: &Shape, deflection: f64) -> bool;
+        #[namespace = "occara::shape"]
         fn MappedMesh_vertices(mesh: &MappedMesh) -> &CxxVector<f64>;
         #[namespace = "occara::shape"]
         fn MappedMesh_indices(mesh: &MappedMesh) -> &CxxVector<usize>;

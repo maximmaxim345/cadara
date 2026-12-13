@@ -36,3 +36,28 @@ fn test_mesh_cylinder() {
 
     assert!((max_radius - 1.0).abs() < 1e-6, "Incorrect radius");
 }
+
+#[wasm_bindgen_test(unsupported = test)]
+fn a_triangulated_shape_counts_as_meshed_at_its_deflection_and_coarser() {
+    wasm_libc::init();
+    let plane = Point::new(0.0, 0.0, 0.0).plane_axis_with(&Direction::z());
+    let shape = Shape::cylinder(&plane, 1.0, 1.0).unwrap();
+    assert!(!shape.triangulated(0.01));
+    shape.triangulate(0.01).unwrap();
+    assert!(shape.triangulated(0.01));
+    assert!(shape.triangulated(0.1));
+    assert!(!shape.triangulated(0.002));
+}
+
+#[wasm_bindgen_test(unsupported = test)]
+fn another_mesher_pass_keeps_the_triangulation_of_a_cone() {
+    wasm_libc::init();
+    let plane = Point::new(0.0, 0.0, 0.0).plane_axis_with(&Direction::z());
+    let shape = Shape::cone(&plane, 2.0, 1.0, 1.0).unwrap();
+    shape.triangulate(0.01).unwrap();
+    let before = shape.mesh_mapped(0.01).unwrap();
+    shape.mesh().unwrap();
+    let after = shape.mesh_mapped(0.01).unwrap();
+    assert_eq!(before.vertices(), after.vertices());
+    assert_eq!(before.indices(), after.indices());
+}

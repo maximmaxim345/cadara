@@ -246,6 +246,12 @@ impl Shape {
         Ok(())
     }
 
+    /// Whether [`Shape::mesh_mapped`] at `deflection` only reads the shape.
+    #[must_use]
+    pub fn triangulated(&self, deflection: f64) -> bool {
+        ffi::Shape_triangulated(&self.0, deflection)
+    }
+
     #[must_use]
     pub fn shape_type(&self) -> ShapeType {
         ffi::Shape_shape_type(&self.0).into()
