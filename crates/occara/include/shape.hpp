@@ -134,6 +134,7 @@ struct Shape {
   bool is_closed() const;
   double volume() const;
   void centroid_and_volume(double *out) const;
+  bool has_two_sided_face(double step, const Shape *before) const;
   double area() const;
   bool bounding_box(double *out) const;
   bool enclosing_box(double *out) const;

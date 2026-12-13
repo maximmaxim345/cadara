@@ -577,6 +577,10 @@ pub mod ffi {
             out: &mut [u8],
         ) -> Result<bool>;
         #[namespace = "occara::shape"]
+        fn Shape_has_two_sided_face(shape: &Shape, step: f64) -> Result<bool>;
+        #[namespace = "occara::shape"]
+        fn Shape_has_new_two_sided_face(shape: &Shape, before: &Shape, step: f64) -> Result<bool>;
+        #[namespace = "occara::shape"]
         fn Shape_shells_are_closed(shape: &Shape) -> Result<bool>;
         #[namespace = "occara::shape"]
         fn Shape_is_closed_solid(shape: &Shape) -> Result<bool>;

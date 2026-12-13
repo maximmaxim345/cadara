@@ -328,6 +328,20 @@ impl Shape {
         )
     }
 
+    /// Whether a face of the shape has empty space on both sides, or the shape on both sides,
+    /// found from the other faces a line along its normal crosses within `step` of it.
+    #[must_use]
+    pub fn has_two_sided_face(&self, step: f64) -> bool {
+        logged(ffi::Shape_has_two_sided_face(&self.0, step)).unwrap_or(false)
+    }
+
+    /// Whether a face of the shape has the same side on both sides where `before` had its
+    /// surface with a different side on each, found as [`Self::has_two_sided_face`] finds them.
+    #[must_use]
+    pub fn has_new_two_sided_face(&self, before: &Self, step: f64) -> bool {
+        logged(ffi::Shape_has_new_two_sided_face(&self.0, &before.0, step)).unwrap_or(false)
+    }
+
     /// Whether every shell of the shape is closed, without free edges, `false` when the kernel cannot tell.
     #[must_use]
     pub fn shells_are_closed(&self) -> bool {
