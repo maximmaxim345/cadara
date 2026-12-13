@@ -227,6 +227,7 @@ impl PartWorkspace {
             PatternMessage::EditBox(_) => {}
             PatternMessage::CommitBox => {
                 self.pattern_edit = None;
+                self.apply_typed_numbers(cx);
                 self.params.typing = None;
             }
             PatternMessage::Cancel => self.cancel_pattern(cx),
@@ -989,18 +990,10 @@ impl PartWorkspace {
             ))
             .push(self.pattern_layout(cx, &sketch, edit))
             .spacing(8);
-        let footer = icara::dialog_footer(
-            (
-                "Cancel",
-                Some(Message::SketchPattern(PatternMessage::Cancel)),
-            ),
-            (
-                "Accept",
-                self.pattern_blocker(cx)
-                    .is_none()
-                    .then_some(Message::SketchPattern(PatternMessage::Accept)),
-            ),
-        );
+        let accept = self
+            .pattern_blocker(cx)
+            .is_none()
+            .then_some(Message::SketchPattern(PatternMessage::Accept));
         // An always present status slot keeps the fields' widget state when a line comes or goes.
         let body = column![
             iced::widget::container(icara::prompt_line(prompt, self.prompt_blink.is_some()))
@@ -1025,7 +1018,13 @@ impl PartWorkspace {
         Some(
             icara::Dialog::new(pattern_name(&named, edit.id, &edit.pattern.kind), body)
                 .hint(hints)
-                .footer(footer),
+                .actions(
+                    (
+                        "Cancel",
+                        Some(Message::SketchPattern(PatternMessage::Cancel)),
+                    ),
+                    ("Accept", accept),
+                ),
         )
     }
 

@@ -278,6 +278,46 @@ fn up_to_face_reports_error_when_target_dies() {
 }
 
 #[test]
+fn up_to_face_along_the_extrude_says_the_profile_never_meets_it() {
+    let mut pd = up_to_face_model();
+    let side = TopoRef {
+        name: TopoName {
+            step: Uuid::from_u128(EXTRUDE1),
+            kind: SubshapeKind::Face,
+            tag: NameTag::ExtrudeSide {
+                boundary: CurveFragmentKey {
+                    entity: Uuid::from_u128(21),
+                    start: FragmentStart::Own,
+                },
+            },
+            parents: vec![],
+        },
+        selector: RefSelector::Single,
+        fingerprint: Fingerprint {
+            centroid: [1.0, 0.5, 0.25],
+            size: 1.0,
+            geometry: GeometryKey::Unknown,
+        },
+        adjacency: vec![],
+    };
+    pd.apply(ModelingTransaction::Edit {
+        step_id: Uuid::from_u128(400),
+        change: ModelingChange::Extrude(
+            modeling_module::operation::extrude::ExtrudeChange::SetExtent(ExtrudeExtent::UpToFace(
+                Box::new(side),
+            )),
+        ),
+    });
+    let built = pd.build();
+    assert!(
+        built.errors.iter().any(|e| e.step == Uuid::from_u128(400)
+            && e.error == WalkError::Profile(ProfileError::Extent(ExtentError::NeverMeetsEndFace))),
+        "{:?}",
+        built.errors
+    );
+}
+
+#[test]
 fn up_to_next_stops_at_the_body() {
     let mut pd = PersistentData::default();
     // A wall: unit square extruded from z = 1 to z = 1.3 (via offset plane).

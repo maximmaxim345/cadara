@@ -230,6 +230,7 @@ impl PartWorkspace {
                 );
             }
         }
+        self.apply_typed_numbers(cx);
         self.params.selected = Some(name);
     }
 

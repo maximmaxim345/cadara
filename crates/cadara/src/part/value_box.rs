@@ -251,7 +251,7 @@ impl PartWorkspace {
     }
 
     /// The dialog field of `number` lost the focus, which ends typing into it and keeps what was typed.
-    pub(crate) fn number_blurred(&mut self, number: Number) {
+    pub(crate) fn number_blurred(&mut self, cx: &mut Cx<'_>, number: Number) {
         if self.focused_number == Some(number) {
             self.focused_number = None;
         }
@@ -260,7 +260,7 @@ impl PartWorkspace {
             .as_ref()
             .is_some_and(|e| !e.in_box && e.number == number)
         {
-            self.end_number_edit();
+            self.end_number_edit(cx);
         }
     }
 
@@ -357,19 +357,21 @@ impl PartWorkspace {
             self.update_sketch_pattern(cx, crate::part::sketch_patterns::PatternMessage::Accept);
             return iced::Task::none();
         }
-        if self.end_number_edit() {
+        if self.end_number_edit(cx) {
             self.params.typing = None;
             return unfocus();
         }
         self.update_tree(cx, &crate::part::design_panel::StepMessage::AcceptStep)
     }
 
-    /// Keeps what was typed, framing the scene when it changed the number.
-    fn end_number_edit(&mut self) -> bool {
+    /// Keeps what was typed, framing the scene when it changed the number, and applies the
+    /// typed numbers that it made valid.
+    fn end_number_edit(&mut self, cx: &mut Cx<'_>) -> bool {
         let Some(edit) = self.number_edit.take() else {
             return false;
         };
         self.typed_fit_pending |= self.numbers.get(&edit.number) != Some(&edit.original);
+        self.apply_typed_numbers(cx);
         true
     }
 
@@ -410,24 +412,23 @@ impl PartWorkspace {
     }
 
     /// Tab: keeps what was typed and moves typing to the step's next number, after its last to its first.
-    pub(crate) fn next_number(&mut self, cx: &ViewCx<'_>) -> iced::Task<Message> {
-        if let Some(task) = self.tab_fillet(cx) {
+    pub(crate) fn next_number(&mut self, cx: &mut Cx<'_>) -> iced::Task<Message> {
+        if let Some(task) = self.tab_fillet(&cx.read()) {
             return task;
         }
-        if let Some(task) = self.next_pattern_number(cx) {
+        if let Some(task) = self.next_pattern_number(&cx.read()) {
             self.params.typing = None;
             return task;
         }
-        let Some(draft) = Self::draft(cx) else {
+        let Some(numbers) = Self::draft(&cx.read()).map(|d| Number::of(&d.step.operation)) else {
             return iced::Task::none();
         };
-        let numbers = Number::of(&draft.step.operation);
         let Some(current) = self
             .number_edit
             .as_ref()
             .map(|e| e.number)
             .or(self.focused_number)
-            .or_else(|| self.typing_target(cx))
+            .or_else(|| self.typing_target(&cx.read()))
         else {
             return iced::Task::none();
         };
@@ -436,7 +437,7 @@ impl PartWorkspace {
         };
         self.number_target = Some(numbers[(index + 1) % numbers.len()]);
         self.params.typing = None;
-        let typing = self.end_number_edit() || self.focused_number.take().is_some();
+        let typing = self.end_number_edit(cx) || self.focused_number.take().is_some();
         if typing {
             return unfocus();
         }
@@ -524,7 +525,7 @@ impl PartWorkspace {
 
     pub(crate) fn update_value_box(
         &mut self,
-        cx: &Cx<'_>,
+        cx: &mut Cx<'_>,
         message: &ValueBoxMessage,
     ) -> iced::Task<Message> {
         match message {
@@ -551,7 +552,7 @@ impl PartWorkspace {
                     .chain(iced::widget::operation::select_all(VALUE_BOX_FIELD));
             }
             ValueBoxMessage::Commit => {
-                self.end_number_edit();
+                self.end_number_edit(cx);
                 self.params.typing = None;
             }
         }

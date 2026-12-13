@@ -503,13 +503,6 @@ impl PartWorkspace {
             ),
         ]
         .spacing(8);
-        let footer = icara::dialog_footer(
-            ("Cancel", Some(message(PolygonMessage::Cancel))),
-            (
-                "Accept",
-                (!blocked).then_some(message(PolygonMessage::Accept)),
-            ),
-        );
         let body = column![
             iced::widget::container(icara::prompt_line(prompt, self.prompt_blink.is_some()))
                 .padding(iced::Padding::default().bottom(8)),
@@ -527,7 +520,13 @@ impl PartWorkspace {
         Some(
             icara::Dialog::new(polygon_name(&sketch, edit.id), body)
                 .hint(hints)
-                .footer(footer),
+                .actions(
+                    ("Cancel", Some(message(PolygonMessage::Cancel))),
+                    (
+                        "Accept",
+                        (!blocked).then_some(message(PolygonMessage::Accept)),
+                    ),
+                ),
         )
     }
 }

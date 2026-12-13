@@ -624,16 +624,17 @@ impl AssemblyWorkspace {
                 })
             }))
         });
-        let footer = icara::dialog_footer(
-            ("Cancel", Some(Message::Draft(DraftMessage::Cancel))),
-            (
-                "Accept",
-                blocker
-                    .is_none()
-                    .then_some(Message::Draft(DraftMessage::Accept)),
+        Some(
+            icara::Dialog::new(title, body).hint(below).actions(
+                ("Cancel", Some(Message::Draft(DraftMessage::Cancel))),
+                (
+                    "Accept",
+                    blocker
+                        .is_none()
+                        .then_some(Message::Draft(DraftMessage::Accept)),
+                ),
             ),
-        );
-        Some(icara::Dialog::new(title, body).hint(below).footer(footer))
+        )
     }
 
     /// The errors of the drafted item, the hints of its typed numbers and the draft's notice.

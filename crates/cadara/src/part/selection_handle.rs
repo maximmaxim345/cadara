@@ -103,7 +103,7 @@ impl PartWorkspace {
             SelectionTool::Extrude => {
                 self.leave_zero(cx);
                 self.numbers.remove(&Number::Depth);
-                self.set_step_number(cx, Number::Depth, value);
+                self.set_step_number(cx, DraftBatch::Number(Number::Depth), Number::Depth, value);
                 if let Some(id) = Self::draft(&cx.read()).map(|d| d.step.id) {
                     Self::set_step_expression(cx, id, Input::Number(Number::Depth), None);
                 }

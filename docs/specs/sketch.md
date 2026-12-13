@@ -642,7 +642,9 @@ Extrude flow B, tool first:
   that misses part of a curved End face or of the body on that side fails
   with "Part of the profile misses the end face. Pick a face the whole
   profile meets, or pick Distance." or "Part of the profile misses the
-  body. Move the profile over the body, or pick Distance."
+  body. Move the profile over the body, or pick Distance." A flat End face
+  running along the profile normal fails with "The profile never meets
+  the end face. Pick a face the profile meets, or pick Distance."
 - A Subtract To next whose profile starts outside the body, beside it or
   in one of its cavities, cuts through the first stretch of material it
   meets and ends where the profile leaves the body again, on flat and

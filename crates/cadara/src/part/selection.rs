@@ -111,7 +111,8 @@ impl PickField {
             WalkError::Profile(ProfileError::Extent(
                 ExtentError::MissingEndFace
                 | ExtentError::EndFaceOnSketchPlane
-                | ExtentError::MissesEndFace,
+                | ExtentError::MissesEndFace
+                | ExtentError::NeverMeetsEndFace,
             ))
             | WalkError::Hole(
                 HoleError::MissingEndFace | HoleError::CurvedEndFace | HoleError::EndFaceBehind,

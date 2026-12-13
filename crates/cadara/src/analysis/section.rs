@@ -476,16 +476,6 @@ impl Analysis {
             panel.flip,
             Some(message(SectionMessage::ToggleFlip))
         )]);
-        let footer = icara::dialog_footer(
-            ("Cancel", Some(message(SectionMessage::Cancel))),
-            (
-                "Accept",
-                panel
-                    .plane
-                    .is_some()
-                    .then(|| message(SectionMessage::Close)),
-            ),
-        );
         // The prompt sits above the footer and keeps its line once a plane is picked, so picking moves no row.
         let prompt = icara::prompt_line(
             if panel.picking {
@@ -498,7 +488,16 @@ impl Analysis {
         Some(
             icara::Dialog::new(panel.name.clone(), body)
                 .hint(Some(prompt))
-                .footer(footer),
+                .actions(
+                    ("Cancel", Some(message(SectionMessage::Cancel))),
+                    (
+                        "Accept",
+                        panel
+                            .plane
+                            .is_some()
+                            .then(|| message(SectionMessage::Close)),
+                    ),
+                ),
         )
     }
 

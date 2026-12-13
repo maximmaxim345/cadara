@@ -750,7 +750,9 @@ switcher next to the panel button, on the Projects page too (5.6).
   `Hide` in its title row to a box at the top left and opens from
   `Inputs`. Collapsing, opening, growing or shrinking a sheet frames the
   scene like a dialog moving place.
-- The footer (Cancel, Accept) stays at the bottom of the sheet. The status
+- The footer (Cancel, Accept) stays at the bottom of the sheet and runs to
+  its outline like a floating dialog's, square where the sheet meets the
+  window edge, also while a button is hovered or pressed. The status
   block, then what the step still needs before Accept, sit right above the
   footer, in the dialog and the sheet (also in an Assembly's Insert, Move
   and Joint dialogs), so a press on an option never moves
@@ -782,7 +784,8 @@ switcher next to the panel button, on the Projects page too (5.6).
 - On Phone a sketch has no sheet. A chip at the top left names it
   (`Sketch 1 on XY`, `workspace::Layout::chip`), shows the pick prompt
   under it and opens a popover with Plane, Offset, the three checkboxes,
-  the status block and `Cancel sketch` (`icara::Dialog::chipped`). The
+  the status block and `Cancel sketch` across its bottom from edge to edge
+  (`icara::Dialog::chipped`). The
   chip carries a warning mark while the status block holds an error or a
   warning or the Offset holds no value. A press outside the popover, Esc or
   the Plane field picking closes it, and framing counts only the chip.
@@ -852,8 +855,9 @@ switcher next to the panel button, on the Projects page too (5.6).
   a press on Search moves into the field. Typing there
   shows the search's list in place of the tiles, with the same rows,
   highlight, keys and presses as the search over the view, and an empty
-  field shows the tiles again. Esc and a press outside close the gallery
-  with its field.
+  field shows the tiles again. Esc and a left press or a touch outside
+  close the gallery with its field, a right or middle press leaves it
+  open.
 - It searches what the tool gallery lists, in the same order: the
   history group (Undo, Redo and, outside a sketch, Export) and every
   toolbar group of the workspace on screen, so the Part's tools in a
