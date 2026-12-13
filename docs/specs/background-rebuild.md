@@ -89,7 +89,9 @@ Nothing new is saved. Both caches live in memory for the session:
   (`docs/specs/pending-nodes.md`, "Stopping a build").
 - A part's build prepares the triangulation of its model and its preview on
   its own thread before anyone can take it, and an assembly uses those of
-  its parts, so drawing only reads the triangles.
+  its parts, so drawing only reads the triangles. A face the mesher can't
+  mesh at the drawing's deflection is left out of the drawing, and no later
+  mesh of that shape at that deflection or a coarser one tries it again.
 - Builds never write into shapes another thread may read. A walk that
   applies steps after the ones it takes from the last walk starts from a
   copy of their shapes, so its Booleans only change shapes of its own, and
