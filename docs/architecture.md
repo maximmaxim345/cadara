@@ -1082,6 +1082,16 @@ waiting request withdraws it, as a miss withdraws a waiting pick. Every
 workspace that can produce a kind takes it, since a pushed kind nobody
 takes grows with every gesture. Fields stay for state both sides read.
 
+**Layers.** Only the UI crates `cadara`, `icara`, `viewport`, `workspace`
+and `modeling-workspace` depend on an iced or wgpu crate (`iced_*`,
+`wgpu-*`, `naga`, `winit`) or on a UI crate, also through dev, build or web
+only dependencies, so tools and tests use every other crate without a
+window. `ci/check-layers.sh` checks every other workspace crate, so a new
+crate is checked from the start, and prints the path that brings a UI crate
+in. A new front end or view crate joins its list of UI crates. Tests live
+in each crate's `tests/` directory, and `ci/check-inline-tests.sh` fails on
+a test in `src/`. Both run in `cargo make verify` and in CI.
+
 **Errors.** `thiserror` enums per operation with sentence messages
 (`format::DecodeError`, `saved::FromBytesError`, `ApplyError`,
 `workspace::RestoreError`). Step failures are data, not `Result`s:
