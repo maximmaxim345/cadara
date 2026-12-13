@@ -5,7 +5,7 @@ use crate::operation::extrude::ExtrudeExtent;
 use crate::operation::revolve::{Revolve, RevolveExtent};
 use crate::topo::registry::NameRegistry;
 use occara::geom::{self, Direction, Point};
-use occara::shape::{Edge, Face, Shape, ShapeOperation, Vertex};
+use occara::shape::{Edge, Face, Shape, ShapeHistory, Vertex};
 use uuid::Uuid;
 
 fn coordinates(point: &Point) -> [f64; 3] {
@@ -49,12 +49,12 @@ impl WalkState<'_> {
         true
     }
 
-    /// Keeps `model`, which the previewed draft's addition with its `names` and `op` makes, for its parts.
+    /// Keeps `model`, which the previewed draft's addition with its `names` and `history` makes, for its parts.
     pub(super) fn keep_preview_model(
         &mut self,
         model: &Shape,
         names: NameRegistry,
-        op: Option<&ShapeOperation>,
+        history: &[(&dyn ShapeHistory, &Shape)],
     ) {
         if !matches!(self.preview_model, PreviewModel::None) {
             self.preview_model = PreviewModel::Several;
@@ -62,8 +62,8 @@ impl WalkState<'_> {
         }
         let mut all = self.names.clone();
         all.merge(names);
-        if let Some(op) = op {
-            all.apply_history(op, model);
+        for (history, made) in history {
+            all.apply_history(*history, made);
         }
         self.preview_model = PreviewModel::Made(model.clone(), all);
     }

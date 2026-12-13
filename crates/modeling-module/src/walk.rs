@@ -9,7 +9,7 @@ use crate::topo::name::TopoRef;
 use crate::topo::registry::NameRegistry;
 use nalgebra::{Point3, Vector3};
 use occara::geom::{Direction, DirectionError, Point, Vector};
-use occara::shape::{Compound, Edge, OperationError, Shape};
+use occara::shape::{Compound, Edge, OperationError, SameDomainUnion, Shape};
 use std::borrow::Cow;
 use std::collections::{BTreeSet, HashMap};
 use uuid::Uuid;
@@ -480,7 +480,7 @@ impl<'a> WalkState<'a> {
     ) -> Result<Shape, OperationError> {
         if body_is_empty(&self.body) {
             if self.preview_adds(step, &tool) {
-                self.keep_preview_model(&tool, names, None);
+                self.keep_preview_model(&tool, names, &[]);
             } else {
                 self.names.merge(names);
                 self.body = tool.clone();
@@ -500,7 +500,7 @@ impl<'a> WalkState<'a> {
         if reached.is_empty() {
             let result = Compound::builder().add(&self.body).add(&tool).build();
             if self.preview_adds(step, &tool) {
-                self.keep_preview_model(&result, names, None);
+                self.keep_preview_model(&result, names, &[]);
             } else {
                 self.body = result.clone();
                 self.names.merge(names);
@@ -532,7 +532,7 @@ impl<'a> WalkState<'a> {
             result.build()
         };
         if self.preview_adds(step, &tool) {
-            self.keep_preview_model(&result, names, Some(&op));
+            self.keep_preview_model(&result, names, &[(&op, &result)]);
             return Ok(result);
         }
         self.names.merge(names);
@@ -554,7 +554,7 @@ impl<'a> WalkState<'a> {
         // No boolean touches the existing body, so both name sets carry over unchanged.
         let result = Compound::builder().add(&self.body).add(&tool).build();
         if self.preview_adds(step, &tool) {
-            self.keep_preview_model(&result, names, None);
+            self.keep_preview_model(&result, names, &[]);
         } else {
             self.body = result;
             self.names.merge(names);
@@ -792,13 +792,23 @@ impl From<OperationError> for CutError {
 /// `result` with neighboring faces and edges on one surface or curve merged in
 /// the solids `before` didn't hold, and `names` remapped. Keeps `result` when the merge fails.
 fn unify_same_domain(names: &mut NameRegistry, result: Shape, before: &Shape) -> Shape {
+    let Some((union, unified)) = merge_faces(&result, before) else {
+        return result;
+    };
+    names.apply_history(&union, &unified);
+    unified
+}
+
+/// `result` with neighboring faces and edges on one surface or curve merged in the solids
+/// `before` didn't hold, with the merge, `None` when no solid changed or the merge fails.
+fn merge_faces(result: &Shape, before: &Shape) -> Option<(SameDomainUnion, Shape)> {
     let kept = before.solids();
     let (untouched, changed): (Vec<Shape>, Vec<Shape>) = result
         .solids()
         .into_iter()
         .partition(|solid| kept.iter().any(|k| k.is_same(solid)));
     if changed.is_empty() {
-        return result;
+        return None;
     }
     let merged = if untouched.is_empty() {
         result.clone()
@@ -810,9 +820,7 @@ fn unify_same_domain(names: &mut NameRegistry, result: Shape, before: &Shape) ->
         merged.build()
     };
     let union = merged.unify_same_domain();
-    let Ok(mut unified) = union.shape() else {
-        return result;
-    };
+    let mut unified = union.shape().ok()?;
     if !untouched.is_empty() {
         let mut body = Compound::builder();
         body.add(&unified);
@@ -821,8 +829,7 @@ fn unify_same_domain(names: &mut NameRegistry, result: Shape, before: &Shape) ->
         }
         unified = body.build();
     }
-    names.apply_history(&union, &unified);
-    unified
+    Some((union, unified))
 }
 
 /// Whether `tool` overlaps `solid`, counting a failed test as overlapping so the boolean reports it.
