@@ -504,16 +504,11 @@ impl<'a> WalkState<'a> {
             }
             return Ok(tool);
         }
-        let solids = self.body.solids();
-        let (reached, untouched): (Vec<Shape>, Vec<Shape>) = if let [_] = solids.as_slice() {
-            (solids, Vec::new())
-        } else {
-            // Fusing the whole model would also merge the bodies that only touch each other.
-            let pieces = tool.solids();
-            solids
-                .into_iter()
-                .partition(|solid| pieces.iter().any(|piece| touches(solid, piece)))
-        };
+        // Fusing the whole model would also merge the bodies that only touch each other.
+        let pieces = tool.solids();
+        let (reached, untouched) = split_reached(&self.body, |solid| {
+            pieces.iter().any(|piece| touches(solid, piece))
+        });
         if reached.is_empty() {
             let result = Compound::builder().add(&self.body).add(&tool).build();
             if self.preview_adds(step, &tool) {
@@ -527,22 +522,7 @@ impl<'a> WalkState<'a> {
         let target = if untouched.is_empty() {
             self.body.clone()
         } else {
-            let mut target = Compound::builder();
-            for solid in &reached {
-                target.add(solid);
-            }
-            target.build()
-        };
-        let with_untouched = |fused: Shape| {
-            if untouched.is_empty() {
-                return fused;
-            }
-            let mut result = Compound::builder();
-            result.add(&fused);
-            for solid in &untouched {
-                result.add(solid);
-            }
-            result.build()
+            compound_of(&reached)
         };
         let fuse = |fuzzy: Option<f64>| {
             let op = fuzzy.map_or_else(
@@ -553,7 +533,7 @@ impl<'a> WalkState<'a> {
             if fused.solids().is_empty() {
                 return Err(OperationError::Invalid);
             }
-            Ok((op, with_untouched(fused)))
+            Ok((op, with_untouched(fused, &untouched)))
         };
         if let Some(check) = check {
             let body = self.body.clone();
@@ -631,38 +611,22 @@ impl<'a> WalkState<'a> {
         let can_remove_all = check
             .as_ref()
             .is_none_or(|check| self.volume_of(&body) <= check.volume * (1.0 + 1e-6));
-        let solids = self.body.solids();
-        let (target, untouched) = if let [_] = solids.as_slice() {
-            (self.body.clone(), Vec::new())
+        // Touching bodies make the whole model a self-interfering argument, so only reached solids go in.
+        let (reached, untouched) = split_reached(&self.body, |solid| {
+            tools.iter().any(|tool| overlaps(solid, tool))
+                || check.as_ref().is_some_and(|check| check.reaches(solid))
+        });
+        let target = if let ([_], []) = (reached.as_slice(), untouched.as_slice()) {
+            self.body.clone()
         } else {
-            // Touching bodies make the whole model a self-interfering argument, so only reached solids go in.
-            let (reached, untouched): (Vec<Shape>, Vec<Shape>) =
-                solids.into_iter().partition(|solid| {
-                    tools.iter().any(|tool| overlaps(solid, tool))
-                        || check.as_ref().is_some_and(|check| check.reaches(solid))
-                });
-            let mut target = Compound::builder();
-            for solid in &reached {
-                target.add(solid);
-            }
-            (target.build(), untouched)
+            compound_of(&reached)
         };
         let cut = |fuzzy: Option<f64>| -> Result<_, CutError> {
             let op = fuzzy.map_or_else(
                 || target.subtract_all_op(tools),
                 |fuzzy| target.subtract_all_fuzzy_op(tools, fuzzy),
             );
-            let cut = op.shape()?;
-            let result = if untouched.is_empty() {
-                cut
-            } else {
-                let mut result = Compound::builder();
-                result.add(&cut);
-                for solid in &untouched {
-                    result.add(solid);
-                }
-                result.build()
-            };
+            let result = with_untouched(op.shape()?, &untouched);
             if result.solids().is_empty() {
                 return Err(if can_remove_all {
                     CutError::RemovesAll
@@ -1171,6 +1135,36 @@ fn merge_faces(result: &Shape, before: &Shape) -> Option<(SameDomainUnion, Shape
         unified = body.build();
     }
     Some((union, unified))
+}
+
+/// The solids of `body` that `reaches` picks and the others, its only solid counting as reached.
+fn split_reached(body: &Shape, reaches: impl Fn(&Shape) -> bool) -> (Vec<Shape>, Vec<Shape>) {
+    let solids = body.solids();
+    if let [_] = solids.as_slice() {
+        return (solids, Vec::new());
+    }
+    solids.into_iter().partition(|solid| reaches(solid))
+}
+
+fn compound_of(solids: &[Shape]) -> Shape {
+    let mut compound = Compound::builder();
+    for solid in solids {
+        compound.add(solid);
+    }
+    compound.build()
+}
+
+/// `made` with the `untouched` solids of the body beside it.
+fn with_untouched(made: Shape, untouched: &[Shape]) -> Shape {
+    if untouched.is_empty() {
+        return made;
+    }
+    let mut result = Compound::builder();
+    result.add(&made);
+    for solid in untouched {
+        result.add(solid);
+    }
+    result.build()
 }
 
 /// Whether `tool` overlaps `solid`, counting a failed test as overlapping so the boolean reports it.
