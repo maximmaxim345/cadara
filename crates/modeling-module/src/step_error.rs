@@ -524,6 +524,8 @@ pub enum HoleError {
     CurvedEndFace,
     #[error("The end face is not ahead of the hole. Pick a face it drills toward, or press Flip.")]
     EndFaceBehind,
+    #[error("The hole runs parallel to the end face and never reaches it. Pick a face it drills toward.")]
+    EndFaceParallel,
     #[error("The counterbore must be wider than the hole. Enter a larger counterbore diameter.")]
     BoreTooNarrow,
     #[error("The counterbore must be shallower than the hole. Enter a smaller counterbore depth.")]
