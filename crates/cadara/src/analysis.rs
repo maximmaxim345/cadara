@@ -229,7 +229,10 @@ impl Analysis {
         let (orthographic, scroll_input) = viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                (s.camera.is_orthographic(), s.recognizer.scroll_input())
+                (
+                    s.view.camera.is_orthographic(),
+                    s.view.recognizer.scroll_input(),
+                )
             })
             .unwrap_or_default();
         let touch_forced = crate::layout::touch_forced();

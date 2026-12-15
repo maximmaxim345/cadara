@@ -72,8 +72,8 @@ impl PartWorkspace {
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                 s.inbox.pick_mode = PickMode::Plane;
                 s.tools.sketch_selection.clear();
-                s.selected.clear();
-                s.selected_datums.clear();
+                s.view.selected.clear();
+                s.view.selected_datums.clear();
                 // The plane the sketch keeps shows until another one is picked.
                 s.inbox.held_plane = match &current {
                     Some(SketchPlane::World(plane)) => Some(PlaneCandidate::World(*plane)),
@@ -81,7 +81,7 @@ impl PartWorkspace {
                     _ => None,
                 };
                 if let Some(SketchPlane::Face { reference, .. }) = &current {
-                    s.selected.insert(crate::part::selection::to_pick(
+                    s.view.selected.insert(crate::part::selection::to_pick(
                         reference,
                         modeling_module::topo::name::SubshapeKind::Face,
                     ));
@@ -194,7 +194,7 @@ impl PartWorkspace {
                     {
                         s.inbox.pick_mode = PickMode::Normal;
                         s.inbox.held_plane = None;
-                        s.plane_hover = None;
+                        s.view.plane_hover = None;
                     }
                     (false, _) => {}
                 }
@@ -244,10 +244,10 @@ impl PartWorkspace {
                 .state
                 .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                     s.inbox.pick_mode = PickMode::Normal;
-                    s.plane_hover = None;
+                    s.view.plane_hover = None;
                     s.inbox.held_plane = None;
-                    s.selected.clear();
-                    s.hovered = None;
+                    s.view.selected.clear();
+                    s.view.hovered = None;
                 });
         }
     }
@@ -343,13 +343,13 @@ impl PartWorkspace {
             || self.analysis.section_picking()
             || self.active_field.is_some_and(PickField::mode_is_plane)
         {
-            Self::plane_candidate_label(cx, state.plane_hover.as_ref()?)
+            Self::plane_candidate_label(cx, state.view.plane_hover.as_ref()?)
         } else if self.active_field == Some(PickField::Axis) {
-            Self::axis_label(cx, &state.axis_hover.as_ref()?.reference())
+            Self::axis_label(cx, &state.view.axis_hover.as_ref()?.reference())
         } else {
             return None;
         };
-        let at = state.cursor_position;
+        let at = state.view.cursor_position;
         let height = icara::theme::TEXT_SMALL.mul_add(1.3, 6.0);
         let width = icara::text_width(&label, icara::theme::TEXT_SMALL) + 14.0;
         let bar = crate::view_frame::suggestion_bar_cover(

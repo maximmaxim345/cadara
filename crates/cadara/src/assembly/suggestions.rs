@@ -33,7 +33,7 @@ impl AssemblyWorkspace {
         let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
         let assembly = Self::assembly(cx);
         let joint = self.selected_joint(cx).and_then(|id| assembly.joint(id));
-        let parts = state.selected_parts.len();
+        let parts = state.view.selected_parts.len();
         let (label, suggestions) = match (joint, Self::selected_instance(cx)) {
             (Some(joint), _) => (joint.name.clone(), joint_suggestions(joint)),
             (None, Some(id)) => (Self::instance_name(cx, id), self.part_suggestions(cx, id)),
@@ -46,7 +46,7 @@ impl AssemblyWorkspace {
             suggestions,
             done: None,
             picks: Vec::new(),
-            busy: state.dragging
+            busy: state.view.dragging
                 || state.tools.part_drag.is_some()
                 || state.tools.manipulator_drag.is_some(),
         })

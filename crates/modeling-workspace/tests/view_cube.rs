@@ -86,15 +86,15 @@ fn clicked_region_turns_the_camera_to_look_at_it() {
         CubeRegion([1, -1, 1]),
     ] {
         let mut state = ModelingViewportState::default();
-        state.camera.set_view(StandardView::Left);
+        state.view.camera.set_view(StandardView::Left);
         let start = Instant::now();
 
         state.orient(region.yaw_pitch(), region.is_face());
         state.animate_view(start);
         state.animate_view(start + Duration::from_secs(1));
 
-        assert_near(state.camera.front(), -region.direction());
-        assert!(state.view_animation.is_none());
+        assert_near(state.view.camera.front(), -region.direction());
+        assert!(state.view.view_animation.is_none());
     }
     let (yaw, pitch) = StandardView::Iso.yaw_pitch();
     let (corner_yaw, corner_pitch) = CubeRegion([1, -1, 1]).yaw_pitch();
@@ -107,18 +107,18 @@ fn clicked_region_turns_the_camera_to_look_at_it() {
 #[test]
 fn view_turn_takes_the_short_way_around() {
     let mut state = ModelingViewportState::default();
-    state.camera.yaw = 3.0;
-    state.camera.pitch = 0.0;
+    state.view.camera.yaw = 3.0;
+    state.view.camera.pitch = 0.0;
     let start = Instant::now();
 
     state.orient(CubeRegion([0, 1, 0]).yaw_pitch(), true);
     state.animate_view(start);
     state.animate_view(start + Duration::from_millis(100));
-    let halfway = state.camera.yaw;
+    let halfway = state.view.camera.yaw;
     state.animate_view(start + Duration::from_secs(1));
 
     assert!(halfway > 3.0, "turned the long way: {halfway}");
-    assert_near(state.camera.front(), Vec3::NEG_Y);
+    assert_near(state.view.camera.front(), Vec3::NEG_Y);
 }
 
 #[test]
@@ -132,12 +132,12 @@ fn face_click_goes_orthographic_until_the_next_orbit() {
 
     state.orient(CubeRegion([0, -1, 0]).yaw_pitch(), true);
     end(&mut state);
-    assert!(state.camera.is_orthographic());
+    assert!(state.view.camera.is_orthographic());
     state.orbit(0.1, 0.0);
-    assert!(!state.camera.is_orthographic());
+    assert!(!state.view.camera.is_orthographic());
 
     let edge = CubeRegion([0, -1, 1]);
     state.orient(edge.yaw_pitch(), edge.is_face());
     end(&mut state);
-    assert!(!state.camera.is_orthographic());
+    assert!(!state.view.camera.is_orthographic());
 }

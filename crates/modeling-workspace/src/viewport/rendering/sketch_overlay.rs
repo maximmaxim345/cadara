@@ -543,6 +543,7 @@ pub(super) fn build_overlay_buffers(
         region_vertices.extend(mesh.vertices.iter().map(|p| Vertex { pos: *p }));
         region_indices.extend(mesh.indices.iter().map(|i| i + base));
         let picked = state
+            .view
             .picked_regions
             .iter()
             .any(|(sketch, r)| *sketch == active.step_id && r.boundary == mesh.boundary);

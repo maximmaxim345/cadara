@@ -165,6 +165,7 @@ fn state(viewport: &viewport::Viewport) -> Arc<ModelingViewportState> {
 /// The screen point of the plate's top face between holes.
 fn on_top(viewport: &viewport::Viewport) -> Point {
     state(viewport)
+        .view
         .camera
         .world_to_screen([30.0, 20.0, 10.0], VIEW)
         .expect("the top face is in view")
@@ -179,7 +180,7 @@ fn only_events_that_change_the_view_publish() {
     );
     let top = on_top(&viewport);
     assert!(moved(&viewport, top), "moving onto the plate hovers it");
-    assert!(state(&viewport).hovered.is_some());
+    assert!(state(&viewport).view.hovered.is_some());
     assert!(
         !moved(&viewport, top),
         "the pointer resting changes nothing"
@@ -196,12 +197,12 @@ fn a_click_publishes_its_pick_to_readers() {
     let release = iced::Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left));
     feed(&viewport, press, top);
     assert!(feed(&viewport, release, top));
-    assert_eq!(state(&viewport).selected.len(), 1);
+    assert_eq!(state(&viewport).view.selected.len(), 1);
     viewport
         .state
-        .with_plugin_state_mut(|s: &mut ModelingViewportState| s.selected.clear());
+        .with_plugin_state_mut(|s: &mut ModelingViewportState| s.view.selected.clear());
     assert!(
-        state(&viewport).selected.is_empty(),
+        state(&viewport).view.selected.is_empty(),
         "reads see the application's write"
     );
 }
@@ -209,12 +210,17 @@ fn a_click_publishes_its_pick_to_readers() {
 #[test]
 fn pointer_events_keep_the_drawn_model() {
     let viewport = framed_plate();
-    let model = state(&viewport).model.clone().expect("the plate built");
+    let model = state(&viewport)
+        .view
+        .model
+        .clone()
+        .expect("the plate built");
     let top = on_top(&viewport);
     moved(&viewport, top);
     moved(&viewport, Point::new(top.x + 40.0, top.y + 25.0));
     redraw(&viewport);
     let after = state(&viewport)
+        .view
         .model
         .clone()
         .expect("the plate stays built");

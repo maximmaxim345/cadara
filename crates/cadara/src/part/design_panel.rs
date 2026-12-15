@@ -481,7 +481,7 @@ impl PartWorkspace {
         });
         cx.viewport
             .state
-            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.selected_sketch = sketch);
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.view.selected_sketch = sketch);
     }
 
     /// The parameters of the assembly this part sits inline in, as its numbers read them.
@@ -916,17 +916,19 @@ fn picked_steps(state: &ModelingViewportState) -> Vec<Uuid> {
         return Vec::new();
     }
     let own = state
+        .view
         .selected
         .iter()
         .filter(|p| p.name.tag != NameTag::Inserted)
         .map(|p| p.name.step);
     let sketches = state
+        .view
         .picked_regions
         .iter()
         .map(|(sketch, _)| *sketch)
-        .chain(state.picked_curves.iter().map(|(sketch, _)| *sketch));
+        .chain(state.view.picked_curves.iter().map(|(sketch, _)| *sketch));
     own.chain(sketches)
-        .chain(state.selected_datums.iter().copied())
+        .chain(state.view.selected_datums.iter().copied())
         .collect()
 }
 

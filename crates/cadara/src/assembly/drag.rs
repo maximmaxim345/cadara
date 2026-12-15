@@ -379,7 +379,7 @@ impl AssemblyWorkspace {
             }
         };
         let bounds = cx.viewport.bounds();
-        let at = state.cursor_position;
+        let at = state.view.cursor_position;
         Some(
             iced::widget::container(icara::tip(label))
                 .padding(iced::Padding {

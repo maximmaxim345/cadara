@@ -76,6 +76,7 @@ impl PartWorkspace {
             .viewport
             .state
             .plugin_state::<ModelingViewportState>()?
+            .view
             .model
             .clone()?;
         Some(model.0.body_of_face(face)?.id.clone())

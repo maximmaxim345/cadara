@@ -35,7 +35,7 @@ const SLACK_PX: f32 = 0.5;
 impl ModelingViewportState {
     /// Follows the next change of the active `sketch`, shown as `before` until then, holding `anchor` still.
     pub fn follow_sketch_change(&mut self, sketch: Uuid, before: Sketch, anchor: Option<Point2D>) {
-        self.sketch_follow = Some(SketchFollow {
+        self.view.sketch_follow = Some(SketchFollow {
             sketch,
             before,
             anchor,
@@ -68,14 +68,14 @@ pub fn follow(
         iced::Event::Mouse(Mouse::ButtonPressed(_) | Mouse::WheelScrolled { .. })
             | iced::Event::Touch(iced::touch::Event::FingerPressed { .. })
     ) {
-        state.sketch_follow = None;
+        state.view.sketch_follow = None;
         return;
     }
-    let Some(follow) = &mut state.sketch_follow else {
+    let Some(follow) = &mut state.view.sketch_follow else {
         return;
     };
     if now.duration_since(*follow.since.get_or_insert(now)) > WAIT {
-        state.sketch_follow = None;
+        state.view.sketch_follow = None;
         return;
     }
     let follow = &*follow;
@@ -84,14 +84,15 @@ pub fn follow(
     else {
         return;
     };
-    let Some(frame) = state.last_sketch_frame.clone() else {
+    let Some(frame) = state.view.last_sketch_frame.clone() else {
         return;
     };
     let (points, anchor) = changed(&follow.before, shown, follow.anchor);
-    state.sketch_follow = None;
+    state.view.sketch_follow = None;
     let screen = |p: Point2D| {
         let world = frame.lift(p);
         state
+            .view
             .camera
             .world_to_screen([world.x(), world.y(), world.z()], bounds)
     };
@@ -145,18 +146,18 @@ pub fn follow(
     if scale >= 1.0 || scale <= 0.0 {
         return;
     }
-    let Some(at) = cursor_on_plane(&screen_ray(&state.camera, center, bounds), &frame) else {
+    let Some(at) = cursor_on_plane(&screen_ray(&state.view.camera, center, bounds), &frame) else {
         return;
     };
     let at = frame.lift(at);
     #[allow(clippy::cast_possible_truncation)]
     let at = glam::Vec3::new(at.x() as f32, at.y() as f32, at.z() as f32);
     let framed = state.zoom_is_framed();
-    let from = state.camera.clone();
-    state.camera.zoom_at(1.0 / scale, at);
-    state.camera.clip_to(state.scene_bounds);
+    let from = state.view.camera.clone();
+    state.view.camera.zoom_at(1.0 / scale, at);
+    state.view.camera.clip_to(state.view.scene_bounds);
     if framed {
-        state.framed_zoom = Some(state.camera.view_height());
+        state.view.framed_zoom = Some(state.view.camera.view_height());
     }
     state.animate_to(from);
 }

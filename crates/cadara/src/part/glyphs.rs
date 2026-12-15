@@ -182,7 +182,7 @@ impl PartWorkspace {
         let Some(state) = cx.viewport.state.plugin_state::<ModelingViewportState>() else {
             return vec![];
         };
-        let Some(frame) = state.last_sketch_frame.clone() else {
+        let Some(frame) = state.view.last_sketch_frame.clone() else {
             return vec![];
         };
         let bounds = cx.viewport.bounds();
@@ -220,6 +220,7 @@ impl PartWorkspace {
                 .filter_map(|pick| {
                     let world = frame.lift(anchor(&sketch, pick)?);
                     state
+                        .view
                         .camera
                         .world_to_screen([world.x(), world.y(), world.z()], bounds)
                 })
@@ -227,7 +228,7 @@ impl PartWorkspace {
             // Glyphs stay while the cursor moves from the geometry onto them.
             let under_cursor = plates.iter().any(|at| {
                 let plate = *at + PLATE_OFFSET + iced::Vector::new(8.0, 8.0);
-                plate.distance(state.cursor_position) < 20.0
+                plate.distance(state.view.cursor_position) < 20.0
             });
             let visible = cx.shared.show_constraints
                 || conflicts.contains(id)
@@ -279,6 +280,7 @@ impl PartWorkspace {
                 .and_then(|p| {
                     let world = frame.lift(p);
                     state
+                        .view
                         .camera
                         .world_to_screen([world.x(), world.y(), world.z()], bounds)
                 })
@@ -287,7 +289,7 @@ impl PartWorkspace {
             };
             let plate = at + PLATE_OFFSET + iced::Vector::new(8.0, 8.0);
             let visible = cx.shared.show_constraints
-                || plate.distance(state.cursor_position) < 20.0
+                || plate.distance(state.view.cursor_position) < 20.0
                 || self.hovered_glyph == Some(*id)
                 || self.selected_constraint == Some(*id)
                 || picks.iter().any(|p| focus.contains(p));
@@ -334,6 +336,7 @@ impl PartWorkspace {
                 .and_then(|p| {
                     let world = frame.lift(p);
                     state
+                        .view
                         .camera
                         .world_to_screen([world.x(), world.y(), world.z()], bounds)
                 })
@@ -342,7 +345,7 @@ impl PartWorkspace {
             };
             let plate = at + PLATE_OFFSET + iced::Vector::new(8.0, 8.0);
             let visible = cx.shared.show_constraints
-                || plate.distance(state.cursor_position) < 20.0
+                || plate.distance(state.view.cursor_position) < 20.0
                 || self.hovered_glyph == Some(*id)
                 || self.selected_constraint == Some(*id)
                 || picks.iter().any(|p| focus.contains(p));

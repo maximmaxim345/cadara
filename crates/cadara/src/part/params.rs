@@ -506,7 +506,7 @@ impl PartWorkspace {
         let view_datum = state
             .as_ref()
             .filter(|_| face_plane.is_none() && kind == StepKind::Sketch)
-            .and_then(|state| state.selected_datums.first().copied())
+            .and_then(|state| state.view.selected_datums.first().copied())
             .map(SketchPlane::Datum);
         let preselection = self.preselection(&cx.read());
         self.body_selected = None;
@@ -525,9 +525,9 @@ impl PartWorkspace {
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                 if face_plane.is_some() {
-                    s.selected.clear();
+                    s.view.selected.clear();
                 }
-                s.selected_datums.clear();
+                s.view.selected_datums.clear();
             });
         if let (Some(plane), StepKind::Sketch | StepKind::Datum | StepKind::Image) =
             (held.or(view_datum), kind)
@@ -777,7 +777,8 @@ impl PartWorkspace {
             .state
             .plugin_state::<ModelingViewportState>()
             .map_or_default(|s| {
-                s.selected
+                s.view
+                    .selected
                     .iter()
                     .filter(|p| p.kind == modeling_module::topo::name::SubshapeKind::Face)
                     .filter(|p| p.name.tag != NameTag::Inserted)

@@ -73,7 +73,7 @@ impl PartWorkspace {
                 .viewport
                 .state
                 .plugin_state::<ModelingViewportState>()
-                .map(|s| (s.selected.clone(), s.picked_regions.clone()))
+                .map(|s| (s.view.selected.clone(), s.view.picked_regions.clone()))
             else {
                 return;
             };
@@ -129,8 +129,8 @@ impl PartWorkspace {
         cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                s.selected = drag.selected;
-                s.picked_regions = drag.regions;
+                s.view.selected = drag.selected;
+                s.view.picked_regions = drag.regions;
             });
     }
 

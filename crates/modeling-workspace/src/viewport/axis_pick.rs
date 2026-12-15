@@ -67,7 +67,7 @@ pub fn axis_at(
     cursor: iced::Point,
     bounds: iced::Rectangle,
 ) -> Option<AxisCandidate> {
-    let camera = &state.camera;
+    let camera = &state.view.camera;
     if let Some((_, sketch, entity)) = line_hit(sketches, camera, cursor, bounds, CURVE_PICK_PX) {
         return Some(AxisCandidate::SketchLine { sketch, entity });
     }
@@ -87,7 +87,7 @@ pub fn axis_at(
         return Some(AxisCandidate::Edge(Box::new(to_pick(edge))));
     }
     let at = glam::Vec2::new(cursor.x, cursor.y);
-    let origin = origin_axes(state.scene_bounds)
+    let origin = origin_axes(state.view.scene_bounds)
         .into_iter()
         .filter_map(|(axis, [a, b])| {
             let (a, b) = (to_screen(camera, bounds, a)?, to_screen(camera, bounds, b)?);
@@ -103,7 +103,7 @@ pub fn axis_at(
     let datum = mesh
         .datum_frames
         .iter()
-        .filter(|(id, _)| !state.hidden_datums.contains(id))
+        .filter(|(id, _)| !state.view.hidden_datums.contains(id))
         .filter_map(|(id, frame)| {
             let q = quad(frame, half);
             let t = ray_triangle(&ray, q[0], q[1], q[2])

@@ -183,7 +183,7 @@ impl Fixture {
             model: Some(SharedModel(Arc::clone(&built), true)),
             ..rich_mesh(&built)
         });
-        state.cursor_position = center;
+        state.view.cursor_position = center;
         for event in events {
             let event = ViewportEvent {
                 event: iced::Event::Mouse(*event),
@@ -240,7 +240,11 @@ fn snap_hover(
     angles: (f32, f32),
 ) -> ModelingViewportState {
     let state = ModelingViewportState {
-        camera: camera(pos, angles),
+        view: modeling_workspace::viewport::state::ViewState {
+            camera: camera(pos, angles),
+            ..Default::default()
+        }
+        .into(),
         inbox: modeling_workspace::viewport::state::Inbox {
             pick_mode: PickMode::Snaps,
             ..Default::default()
@@ -263,33 +267,40 @@ fn only_selection_and_snaps_reach_placed_faces() {
     let (f, part, assembly) = table();
     let click_in = |data: DataId, x: f32, pick_mode: PickMode, selected_parts| {
         let state = ModelingViewportState {
-            camera: camera(
-                glam::Vec3::new(x, 0.5, 5.0),
-                (-std::f32::consts::FRAC_PI_2, -std::f32::consts::FRAC_PI_2),
-            ),
+            view: modeling_workspace::viewport::state::ViewState {
+                camera: camera(
+                    glam::Vec3::new(x, 0.5, 5.0),
+                    (-std::f32::consts::FRAC_PI_2, -std::f32::consts::FRAC_PI_2),
+                ),
+                selected_parts,
+                ..Default::default()
+            }
+            .into(),
             inbox: modeling_workspace::viewport::state::Inbox {
                 pick_mode,
                 ..Default::default()
             }
             .into(),
-            selected_parts,
             ..ModelingViewportState::default()
         };
         f.run(data, state, &CLICK)
     };
     let click =
         |data: DataId, x: f32, pick_mode: PickMode| click_in(data, x, pick_mode, Vec::new());
-    assert_eq!(click(part, 0.5, PickMode::Normal).selected.len(), 1);
+    assert_eq!(click(part, 0.5, PickMode::Normal).view.selected.len(), 1);
     let placed = Uuid::from_u128(PLACED);
     let first = click(assembly, 2.5, PickMode::Normal);
-    assert!(first.selected.is_empty());
-    assert_eq!(first.selected_parts, [placed]);
+    assert!(first.view.selected.is_empty());
+    assert_eq!(first.view.selected_parts, [placed]);
     let second = click_in(assembly, 2.5, PickMode::Normal, vec![placed]);
-    assert_eq!(second.selected.len(), 1);
-    assert!(second.selected_parts.is_empty());
-    assert!(click(assembly, 2.5, PickMode::Faces).selected.is_empty());
+    assert_eq!(second.view.selected.len(), 1);
+    assert!(second.view.selected_parts.is_empty());
+    assert!(click(assembly, 2.5, PickMode::Faces)
+        .view
+        .selected
+        .is_empty());
 
-    let snaps = click(assembly, 2.5, PickMode::Snaps).picked_snaps;
+    let snaps = click(assembly, 2.5, PickMode::Snaps).view.picked_snaps;
     let [snap] = snaps.as_slice() else {
         panic!("one snap picked, got {snaps:?}");
     };
@@ -320,8 +331,8 @@ fn a_face_near_an_edge_snaps_to_its_center() {
     let (f, _, assembly) = table();
     let (pos, angles) = tilted(glam::Vec3::new(2.25, 0.97, 1.0));
     let state = snap_hover(&f, assembly, pos, angles);
-    let Some((SnapPoint { kind, at }, false)) = state.hovered_snap else {
-        panic!("a hollow snap marker, got {:?}", state.hovered_snap);
+    let Some((SnapPoint { kind, at }, false)) = state.view.hovered_snap else {
+        panic!("a hollow snap marker, got {:?}", state.view.hovered_snap);
     };
     assert_eq!(kind, SnapKind::FaceCenter);
     assert!(at.distance(glam::Vec3::new(2.5, 0.5, 1.0)) < 1e-4);
@@ -334,17 +345,17 @@ fn straight_edges_snap_to_their_nearest_end() {
     let (f, _, assembly) = table();
     let (pos, angles) = tilted(glam::Vec3::new(2.98, 0.97, 1.0));
     let state = snap_hover(&f, assembly, pos, angles);
-    let Some((SnapPoint { kind, at }, true)) = state.hovered_snap else {
+    let Some((SnapPoint { kind, at }, true)) = state.view.hovered_snap else {
         panic!(
             "a filled snap under the cursor, got {:?}",
-            state.hovered_snap
+            state.view.hovered_snap
         );
     };
     assert!(matches!(kind, SnapKind::EdgeEnd(_)), "{kind:?}");
     assert!(at.distance(glam::Vec3::new(3.0, 1.0, 1.0)) < 1e-4);
 
     let built = f.built(assembly);
-    let name = state.hovered_snap_pick.clone().unwrap().pick.name;
+    let name = state.view.hovered_snap_pick.clone().unwrap().pick.name;
     let mesh = rich_mesh(&built);
     let fingerprint = mesh
         .edges
@@ -360,7 +371,7 @@ fn straight_edges_snap_to_their_nearest_end() {
             (x - 2.5).abs() + (y - 0.5).abs() + (z - 1.0).abs() < 1e-9
         })
         .unwrap();
-    assert_eq!(state.hovered.as_ref(), Some(&top.name));
+    assert_eq!(state.view.hovered.as_ref(), Some(&top.name));
     let pick = SnapPick {
         pick: SelectedPick {
             name,
@@ -404,8 +415,8 @@ fn a_flat_face_offers_the_end_of_a_small_hole_at_its_center() {
     );
     let down = (-std::f32::consts::FRAC_PI_2, -std::f32::consts::FRAC_PI_2);
     let state = snap_hover(&f, part, glam::Vec3::new(0.33, 0.3, 3.0), down);
-    let Some((point, _)) = state.hovered_snap else {
-        panic!("a snap, got {:?}", state.hovered_snap);
+    let Some((point, _)) = state.view.hovered_snap else {
+        panic!("a snap, got {:?}", state.view.hovered_snap);
     };
     assert_eq!(point.kind, SnapKind::CylinderEnd);
 }
@@ -431,8 +442,8 @@ fn a_flat_face_offers_the_end_of_a_hole_beside_the_cursor() {
     );
     let down = (-std::f32::consts::FRAC_PI_2, -std::f32::consts::FRAC_PI_2);
     let state = snap_hover(&f, part, glam::Vec3::new(0.465, 0.3, 3.0), down);
-    let Some((point, false)) = state.hovered_snap else {
-        panic!("a hollow snap marker, got {:?}", state.hovered_snap);
+    let Some((point, false)) = state.view.hovered_snap else {
+        panic!("a hollow snap marker, got {:?}", state.view.hovered_snap);
     };
     assert_eq!(point.kind, SnapKind::CylinderEnd);
     assert!(
@@ -440,7 +451,11 @@ fn a_flat_face_offers_the_end_of_a_hole_beside_the_cursor() {
         "{point:?}"
     );
     let state = ModelingViewportState {
-        camera: camera(glam::Vec3::new(0.465, 0.3, 3.0), down),
+        view: modeling_workspace::viewport::state::ViewState {
+            camera: camera(glam::Vec3::new(0.465, 0.3, 3.0), down),
+            ..Default::default()
+        }
+        .into(),
         inbox: modeling_workspace::viewport::state::Inbox {
             pick_mode: PickMode::Snaps,
             ..Default::default()
@@ -448,7 +463,7 @@ fn a_flat_face_offers_the_end_of_a_hole_beside_the_cursor() {
         .into(),
         ..ModelingViewportState::default()
     };
-    let [pick] = &f.run(part, state, &CLICK).picked_snaps[..] else {
+    let [pick] = &f.run(part, state, &CLICK).view.picked_snaps[..] else {
         panic!("one snap picked");
     };
     assert!(pick.on.as_ref().is_some_and(|on| !on.planar), "{pick:?}");
@@ -475,8 +490,8 @@ fn a_cylinder_snaps_to_its_end_at_the_nearest_rim_or_its_middle() {
         (0.9, SnapKind::CylinderEnd, glam::Vec3::Z),
     ] {
         let state = snap_hover(&f, part, glam::Vec3::new(0.2, -5.0, height), front);
-        let Some((point, _)) = state.hovered_snap else {
-            panic!("a snap under the cursor, got {:?}", state.hovered_snap);
+        let Some((point, _)) = state.view.hovered_snap else {
+            panic!("a snap under the cursor, got {:?}", state.view.hovered_snap);
         };
         assert_eq!(point.kind, kind);
         assert!(point.at.distance(at) < 1e-4, "{point:?}");
@@ -484,9 +499,9 @@ fn a_cylinder_snaps_to_its_end_at_the_nearest_rim_or_its_middle() {
         assert!(
             mesh.faces
                 .iter()
-                .any(|m| !m.planar && state.hovered.as_ref() == Some(&m.name)),
+                .any(|m| !m.planar && state.view.hovered.as_ref() == Some(&m.name)),
             "the curved face is lit, got {:?}",
-            state.hovered
+            state.view.hovered
         );
     }
 }
@@ -504,8 +519,8 @@ fn a_pin_end_face_offers_no_cylinder_end() {
     let down = (-std::f32::consts::FRAC_PI_2, -std::f32::consts::FRAC_PI_2);
     for x in [0.02, 0.48] {
         let state = snap_hover(&f, part, glam::Vec3::new(x, 0.0, 3.0), down);
-        let Some((point, _)) = state.hovered_snap else {
-            panic!("a snap under the cursor, got {:?}", state.hovered_snap);
+        let Some((point, _)) = state.view.hovered_snap else {
+            panic!("a snap under the cursor, got {:?}", state.view.hovered_snap);
         };
         assert_ne!(point.kind, SnapKind::CylinderEnd, "at {x}");
     }
@@ -519,7 +534,11 @@ fn an_edge_picked_off_the_model_takes_the_face_facing_the_camera() {
     let pick_at = |at| {
         let (pos, angles) = tilted(at);
         let state = ModelingViewportState {
-            camera: camera(pos, angles),
+            view: modeling_workspace::viewport::state::ViewState {
+                camera: camera(pos, angles),
+                ..Default::default()
+            }
+            .into(),
             inbox: modeling_workspace::viewport::state::Inbox {
                 pick_mode: PickMode::Snaps,
                 ..Default::default()
@@ -527,7 +546,7 @@ fn an_edge_picked_off_the_model_takes_the_face_facing_the_camera() {
             .into(),
             ..ModelingViewportState::default()
         };
-        let snaps = f.run(assembly, state, &CLICK).picked_snaps;
+        let snaps = f.run(assembly, state, &CLICK).view.picked_snaps;
         let [snap] = snaps.as_slice() else {
             panic!("one snap picked, got {snaps:?}");
         };
@@ -559,8 +578,8 @@ fn a_wall_below_its_top_rim_snaps_to_its_top_end() {
         below_top - look * 8.0,
         (std::f32::consts::FRAC_PI_2, pitch),
     );
-    let Some((point, _)) = state.hovered_snap else {
-        panic!("a snap under the cursor, got {:?}", state.hovered_snap);
+    let Some((point, _)) = state.view.hovered_snap else {
+        panic!("a snap under the cursor, got {:?}", state.view.hovered_snap);
     };
     assert_eq!(point.kind, SnapKind::CylinderEnd);
     assert!(point.at.distance(glam::Vec3::Z) < 1e-4, "{point:?}");
@@ -591,6 +610,7 @@ fn a_corner_snap_named_by_its_twin_shows_again() {
     let assembly = f.assembly_of(part, 0.0);
     let (pos, angles) = tilted(glam::Vec3::new(0.05, 3.95, 1.0));
     let pick = snap_hover(&f, assembly, pos, angles)
+        .view
         .hovered_snap_pick
         .expect("a snap at a corner of the D");
     let built = f.built(assembly);
@@ -631,8 +651,8 @@ fn a_corner_between_two_arcs_offers_a_snap() {
     let part = lens(&mut f);
     let (pos, angles) = tilted(glam::Vec3::new(0.0, 0.93, 1.0));
     let state = snap_hover(&f, part, pos, angles);
-    let Some((point, _)) = state.hovered_snap else {
-        panic!("a snap under the cursor, got {:?}", state.hovered_snap);
+    let Some((point, _)) = state.view.hovered_snap else {
+        panic!("a snap under the cursor, got {:?}", state.view.hovered_snap);
     };
     assert!(matches!(point.kind, SnapKind::EdgeEnd(_)), "{point:?}");
     assert!(
@@ -647,7 +667,11 @@ fn measure_takes_no_point_at_the_end_of_an_arc() {
     let part = lens(&mut f);
     let (pos, angles) = tilted(glam::Vec3::new(0.0, 0.93, 1.0));
     let state = ModelingViewportState {
-        camera: camera(pos, angles),
+        view: modeling_workspace::viewport::state::ViewState {
+            camera: camera(pos, angles),
+            ..Default::default()
+        }
+        .into(),
         inbox: modeling_workspace::viewport::state::Inbox {
             pick_mode: PickMode::Measure,
             ..Default::default()
@@ -659,8 +683,12 @@ fn measure_takes_no_point_at_the_end_of_an_arc() {
         position: iced::Point::new(400.0, 400.0),
     };
     let state = f.run(part, state, &[moved, CLICK[0], CLICK[1]]);
-    assert!(state.picked_snaps.is_empty(), "{:?}", state.picked_snaps);
-    assert_eq!(state.selected.len(), 1, "{:?}", state.selected);
+    assert!(
+        state.view.picked_snaps.is_empty(),
+        "{:?}",
+        state.view.picked_snaps
+    );
+    assert_eq!(state.view.selected.len(), 1, "{:?}", state.view.selected);
 }
 
 #[test]
@@ -669,7 +697,11 @@ fn the_part_of_the_other_snap_takes_no_snap_pick() {
     let (pos, angles) = tilted(glam::Vec3::new(2.5, 0.5, 1.0));
     let hover = |snaps_skip| {
         let state = ModelingViewportState {
-            camera: camera(pos, angles),
+            view: modeling_workspace::viewport::state::ViewState {
+                camera: camera(pos, angles),
+                ..Default::default()
+            }
+            .into(),
             inbox: modeling_workspace::viewport::state::Inbox {
                 pick_mode: PickMode::Snaps,
                 snaps_skip,
@@ -683,9 +715,9 @@ fn the_part_of_the_other_snap_takes_no_snap_pick() {
         };
         f.run(assembly, state, &[moved])
     };
-    assert!(hover(None).hovered_snap.is_some());
+    assert!(hover(None).view.hovered_snap.is_some());
     let skipped = hover(Some(Uuid::from_u128(PLACED)));
-    assert!(skipped.hovered_snap.is_none() && skipped.hovered.is_none());
+    assert!(skipped.view.hovered_snap.is_none() && skipped.view.hovered.is_none());
 }
 
 #[test]
@@ -755,8 +787,8 @@ fn a_hole_near_its_face_center_wins_over_it() {
             glam::Vec3::new(cursor_x, 1.0, height),
             (-std::f32::consts::FRAC_PI_2, -std::f32::consts::FRAC_PI_2),
         );
-        let Some((point, _)) = state.hovered_snap else {
-            panic!("a snap under the cursor, got {:?}", state.hovered_snap);
+        let Some((point, _)) = state.view.hovered_snap else {
+            panic!("a snap under the cursor, got {:?}", state.view.hovered_snap);
         };
         assert_eq!(point.kind, kind, "holes at x {holes:?}");
     }

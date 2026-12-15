@@ -250,8 +250,9 @@ impl PartWorkspace {
     /// Where the view shows the sketch point `at`.
     pub(crate) fn sketch_to_screen(cx: &ViewCx<'_>, at: Point2D) -> Option<iced::Point> {
         let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
-        let world = state.last_sketch_frame.as_ref()?.lift(at);
+        let world = state.view.last_sketch_frame.as_ref()?.lift(at);
         state
+            .view
             .camera
             .world_to_screen([world.x(), world.y(), world.z()], cx.viewport.bounds())
     }
@@ -347,13 +348,13 @@ impl PartWorkspace {
         let Some(state) = cx.viewport.state.plugin_state::<ModelingViewportState>() else {
             return vec![];
         };
-        let Some(frame) = &state.last_sketch_frame else {
+        let Some(frame) = &state.view.last_sketch_frame else {
             return vec![];
         };
         let bounds = cx.viewport.bounds();
-        let world_per_px = f64::from(state.camera.world_per_pixel(bounds.height.max(1.0)));
+        let world_per_px = f64::from(state.view.camera.world_per_pixel(bounds.height.max(1.0)));
         let covered = dimension_layout::covered_on_plane(
-            &state.camera,
+            &state.view.camera,
             frame,
             &state.inbox.panel_covers,
             bounds,
@@ -381,7 +382,7 @@ impl PartWorkspace {
             .viewport
             .state
             .plugin_state::<ModelingViewportState>()
-            .map(|s| f64::from(s.camera.world_per_pixel(bounds.height.max(1.0))))?;
+            .map(|s| f64::from(s.view.camera.world_per_pixel(bounds.height.max(1.0))))?;
         let layers = if dimension_layout::joined(&sizes, world_per_px) {
             self.joined_size_layer(cx, &sizes, world_per_px)
                 .into_iter()
@@ -451,7 +452,7 @@ impl PartWorkspace {
         world_per_px: f64,
     ) -> Option<iced::Element<'a, Message>> {
         let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
-        let frame = state.last_sketch_frame.as_ref()?;
+        let frame = state.view.last_sketch_frame.as_ref()?;
         let first = sizes.first()?.origin;
         let corner = state.tools.tool_state.cursor.map_or(first, |c| c.pos);
         let numbers: Vec<String> = sizes
@@ -466,7 +467,7 @@ impl PartWorkspace {
             + typing.map_or(0.0, |_| f64::from(JOINED_FIELD_WIDTH))) as f32;
         let bounds = cx.viewport.bounds();
         let covered = dimension_layout::covered_on_plane(
-            &state.camera,
+            &state.view.camera,
             frame,
             &state.inbox.panel_covers,
             bounds,
@@ -549,7 +550,7 @@ impl PartWorkspace {
             .state
             .plugin_state::<ModelingViewportState>()
             .is_some_and(|s| {
-                let world_per_px = s.camera.world_per_pixel(bounds.height.max(1.0));
+                let world_per_px = s.view.camera.world_per_pixel(bounds.height.max(1.0));
                 dimension_layout::joined(&live, f64::from(world_per_px))
             });
         let sizes: Vec<String> = live

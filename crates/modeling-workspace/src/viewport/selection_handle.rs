@@ -17,23 +17,23 @@ pub fn selection_handle(
     sketch_frames: &[(uuid::Uuid, ResolvedFrame)],
     tool: SelectionTool,
 ) -> Option<ValueHandle> {
-    let only = |kind| state.selected.iter().all(|p| p.kind == kind);
+    let only = |kind| state.view.selected.iter().all(|p| p.kind == kind);
     let shape = match tool {
-        SelectionTool::Extrude if state.selected.is_empty() => {
+        SelectionTool::Extrude if state.view.selected.is_empty() => {
             let (zero, direction) = region_anchor(state, sketch_frames)?;
             HandleShape::Arrow { zero, direction }
         }
         SelectionTool::Extrude
-            if state.picked_regions.is_empty()
+            if state.view.picked_regions.is_empty()
                 && only(SubshapeKind::Face)
-                && state.selected.iter().all(|p| p.planar) =>
+                && state.view.selected.iter().all(|p| p.planar) =>
         {
             let (zero, direction) = face_anchor(mesh, last_pick(state)?)?;
             HandleShape::Arrow { zero, direction }
         }
         SelectionTool::Edge
-            if !state.selected.is_empty()
-                && state.picked_regions.is_empty()
+            if !state.view.selected.is_empty()
+                && state.view.picked_regions.is_empty()
                 && only(SubshapeKind::Edge) =>
         {
             let (zero, direction) = edge_anchor(mesh, last_pick(state)?)?;
@@ -54,10 +54,11 @@ pub fn selection_handle(
 
 fn last_pick(state: &ModelingViewportState) -> Option<&SelectedPick> {
     state
+        .view
         .selected
         .iter()
-        .find(|p| state.last_pick.as_ref() == Some(&p.name))
-        .or_else(|| state.selected.iter().next_back())
+        .find(|p| state.view.last_pick.as_ref() == Some(&p.name))
+        .or_else(|| state.view.selected.iter().next_back())
 }
 
 /// The face's center, else the middle of its triangle nearest to it, and its outward normal.
@@ -103,8 +104,12 @@ fn region_anchor(
     state: &ModelingViewportState,
     sketch_frames: &[(uuid::Uuid, ResolvedFrame)],
 ) -> Option<(Vec3, Vec3)> {
-    let (sketch, region) = state.picked_regions.last()?;
-    let (_, _, profile) = state.sketch_profiles.iter().find(|(id, ..)| id == sketch)?;
+    let (sketch, region) = state.view.picked_regions.last()?;
+    let (_, _, profile) = state
+        .view
+        .sketch_profiles
+        .iter()
+        .find(|(id, ..)| id == sketch)?;
     let probe = profile
         .covered_by(region)
         .first()

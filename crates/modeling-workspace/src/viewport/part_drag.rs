@@ -244,8 +244,8 @@ pub(super) fn grab_part(
     if state.inbox.part_motions.is_empty() || state.inbox.pick_mode != PickMode::Normal {
         return false;
     }
-    let cursor = state.cursor_position;
-    let ray = screen_ray(&state.camera, cursor, bounds);
+    let cursor = state.view.cursor_position;
+    let ray = screen_ray(&state.view.camera, cursor, bounds);
     let Some(hit) = face_hit(mesh, &ray, state.clip(mesh)) else {
         return false;
     };
@@ -264,14 +264,14 @@ pub(super) fn grab_part(
         instance,
         motion,
         grab,
-        &state.camera,
+        &state.view.camera,
         bounds,
         cursor,
         touch,
     ));
     // The press belongs to the part, so its release neither picks nor pans.
-    state.press_position = None;
-    state.dragging = false;
+    state.view.press_position = None;
+    state.view.dragging = false;
     true
 }
 
@@ -284,7 +284,12 @@ pub(super) fn drag_part(
     let Some(mut drag) = state.tools.part_drag.take() else {
         return false;
     };
-    drag.update(&state.camera, bounds, position, state.modifiers.shift());
+    drag.update(
+        &state.view.camera,
+        bounds,
+        position,
+        state.view.modifiers.shift(),
+    );
     state.tools.part_drag = Some(drag);
     true
 }

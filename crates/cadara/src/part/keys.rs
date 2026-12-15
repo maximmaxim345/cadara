@@ -313,12 +313,12 @@ impl PartWorkspace {
             .is_some_and(|s| {
                 (sketching && !s.tools.sketch_selection.is_empty())
                     || (model_picks
-                        && (!s.selected.is_empty()
-                            || !s.selected_datums.is_empty()
-                            || s.selected_sketch.is_some()
+                        && (!s.view.selected.is_empty()
+                            || !s.view.selected_datums.is_empty()
+                            || s.view.selected_sketch.is_some()
                             || (self.origin_planes && s.inbox.held_plane.is_some())
-                            || !s.picked_regions.is_empty()
-                            || !s.picked_curves.is_empty()))
+                            || !s.view.picked_regions.is_empty()
+                            || !s.view.picked_curves.is_empty()))
             });
         let row_selected = model_picks && self.tree_selected.is_some();
         if has_selection

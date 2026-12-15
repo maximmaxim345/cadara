@@ -344,11 +344,15 @@ impl PartWorkspace {
         let Some(state) = cx.viewport.state.plugin_state::<ModelingViewportState>() else {
             return Vec::new();
         };
-        let Some(frame) = state.last_sketch_frame.clone() else {
+        let Some(frame) = state.view.last_sketch_frame.clone() else {
             return Vec::new();
         };
         let reach = f64::from(
-            state.camera.world_per_pixel(state.inbox.view_size.height) * FREEDOM_MARK_REACH,
+            state
+                .view
+                .camera
+                .world_per_pixel(state.inbox.view_size.height)
+                * FREEDOM_MARK_REACH,
         );
         let definition = sketch_definition(&sketch);
         let free_points = sketch

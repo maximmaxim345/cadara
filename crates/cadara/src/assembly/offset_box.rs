@@ -23,9 +23,11 @@ impl AssemblyWorkspace {
         let handles = self.offset_handle(cx)?;
         let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
         let bounds = cx.viewport.bounds();
-        let [_, base, tip] = handles.slide_arrow(&state.camera, bounds, state.handle_scale())?;
+        let [_, base, tip] =
+            handles.slide_arrow(&state.view.camera, bounds, state.handle_scale())?;
         let screen = |p: glam::Vec3| {
             let at = state
+                .view
                 .camera
                 .world_to_screen([p.x.into(), p.y.into(), p.z.into()], bounds)?;
             Some(glam::Vec2::new(at.x, at.y))

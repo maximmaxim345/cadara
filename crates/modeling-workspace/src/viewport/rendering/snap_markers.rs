@@ -92,19 +92,26 @@ pub(super) fn snap_markers(
         crate::viewport::state::PickMode::Snaps | crate::viewport::state::PickMode::Measure
     );
     let markers: Vec<(glam::Vec3, bool)> = state
+        .view
         .picked_snaps
         .iter()
         .map(|s| (s.point.at, true))
-        .chain(state.hovered_snap.map(|(point, near)| (point.at, near)))
         .chain(
             state
+                .view
+                .hovered_snap
+                .map(|(point, near)| (point.at, near)),
+        )
+        .chain(
+            state
+                .view
                 .snap_candidates
                 .iter()
-                .filter(|at| state.hovered_snap.is_none_or(|(p, _)| p.at != **at))
+                .filter(|at| state.view.hovered_snap.is_none_or(|(p, _)| p.at != **at))
                 .map(|at| (*at, false)),
         )
         .filter(|_| snaps)
-        .chain(state.pivot_dot.map(|at| (at, true)))
+        .chain(state.view.pivot_dot.map(|at| (at, true)))
         .collect();
     if markers.is_empty() {
         return None;

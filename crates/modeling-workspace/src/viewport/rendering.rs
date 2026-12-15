@@ -546,7 +546,7 @@ impl RenderPipeline {
         }
 
         let mesh_data = &primitive.mesh.mesh;
-        let mut camera: Camera = primitive.state.camera.clone();
+        let mut camera: Camera = primitive.state.view.camera.clone();
         camera.set_aspect(bounds.width, bounds.height);
         let camera_uniform = CameraUniform::from(&camera);
 
@@ -600,7 +600,7 @@ impl RenderPipeline {
             cube_camera.front(),
             cube_camera.right(),
             cube_camera.up(),
-            primitive.state.view_cube_hover,
+            primitive.state.view.view_cube_hover,
         );
         self.view_cube = color_buffer(device, &cube, "view cube");
         self.manipulator = primitive
@@ -763,7 +763,7 @@ impl RenderPipeline {
         // sketching, the model only shows what the Project tool would project.
         let state = &primitive.state;
         if self.overlay.is_some() {
-            let hovered = |name: &TopoName| state.hovered.as_ref() == Some(name);
+            let hovered = |name: &TopoName| state.view.hovered.as_ref() == Some(name);
             self.hover_face_spans = primitive
                 .mesh
                 .faces
@@ -794,6 +794,7 @@ impl RenderPipeline {
             name.tag == NameTag::Inserted && parts.contains(&name.step)
         };
         let hovered_part = state
+            .view
             .hovered
             .as_ref()
             .and_then(|name| state.part_click_target(name));
@@ -846,7 +847,7 @@ impl RenderPipeline {
             let stroke = if state.inbox.named.as_ref() == Some(&edge.name) {
                 Stroke::Hovered
             } else if is_selected(&edge.name, &edge.fingerprint)
-                || in_part(&edge.name, &state.selected_parts)
+                || in_part(&edge.name, &state.view.selected_parts)
                 || edge
                     .adjacency
                     .iter()
@@ -863,7 +864,7 @@ impl RenderPipeline {
                 || edge
                     .adjacency
                     .iter()
-                    .any(|face| state.hovered_body_faces.contains(face))
+                    .any(|face| state.view.hovered_body_faces.contains(face))
                 || boxed.is_some_and(|b| b.takes(&edge.name, &edge.fingerprint))
             {
                 Stroke::Hovered

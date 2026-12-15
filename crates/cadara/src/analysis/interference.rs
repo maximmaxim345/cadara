@@ -168,7 +168,7 @@ impl Analysis {
         let chosen = viewport
             .state
             .plugin_state::<ModelingViewportState>()
-            .map_or_default(|s| s.selected_parts.clone());
+            .map_or_default(|s| s.view.selected_parts.clone());
         self.interference = Some(InterferenceTool {
             chosen,
             ..InterferenceTool::default()
@@ -274,7 +274,7 @@ impl Analysis {
         let Some(model) = viewport
             .state
             .plugin_state::<ModelingViewportState>()
-            .map(|s| s.model.clone())
+            .map(|s| s.view.model.clone())
         else {
             return;
         };

@@ -52,11 +52,11 @@ pub(super) fn fit_new_body(state: &mut ModelingViewportState, mesh: &RichMesh, i
         return;
     }
     let has_body = !mesh.mesh.indices.is_empty();
-    if has_body && !state.had_body && !in_sketch && !state.inbox.body_from_history {
+    if has_body && !state.view.had_body && !in_sketch && !state.inbox.body_from_history {
         state.fit_all();
     }
     state.inbox.body_from_history &= !has_body;
-    state.had_body = has_body;
+    state.view.had_body = has_body;
 }
 
 /// Frames the scene beside a newly opened or closed dialog once its draft is `drafted` and the
@@ -76,11 +76,11 @@ pub fn fit_if_covered(
         iced::Event::Mouse(Mouse::ButtonPressed(_) | Mouse::WheelScrolled { .. })
             | iced::Event::Touch(iced::touch::Event::FingerPressed { .. })
     );
-    if acting || state.recognizer.holding() {
+    if acting || state.view.recognizer.holding() {
         state.inbox.fit_if_covered = None;
         return;
     }
-    if state.view_animation.is_some() || !settled {
+    if state.view.view_animation.is_some() || !settled {
         return;
     }
     let Some(request) = state
@@ -93,26 +93,28 @@ pub fn fit_if_covered(
     // A restored close-up, a scene larger than the view, stays as it was saved.
     if request.restore
         && state
+            .view
             .camera
             .screen_box(points, bounds)
             .is_none_or(|scene| scene.width > bounds.width || scene.height > bounds.height)
     {
         return;
     }
-    let shown = state.view_of(&state.camera);
+    let shown = state.view_of(&state.view.camera);
     frame_if_covered(state, &request, points, changed, bounds);
     let framed = state.view_of(
         state
+            .view
             .view_animation
             .as_ref()
-            .map_or(&state.camera, |a| &a.to),
+            .map_or(&state.view.camera, |a| &a.to),
     );
     if request.restore {
-        if let Some((_, restored)) = state.restored.as_mut() {
+        if let Some((_, restored)) = state.view.restored.as_mut() {
             *restored = framed;
         }
     } else if !framed.same_as(&shown) {
-        state.restored = None;
+        state.view.restored = None;
     }
 }
 
@@ -131,7 +133,7 @@ fn frame_if_covered(
     } else {
         points
     };
-    let Some(screen) = state.camera.screen_box(checked, bounds) else {
+    let Some(screen) = state.view.camera.screen_box(checked, bounds) else {
         // Points past the camera's depth range lie out of the view.
         if !checked.is_empty() && !focused {
             state.fit_animated();
@@ -153,6 +155,7 @@ fn frame_if_covered(
     let free = state.free_screen_rect(bounds);
     let too_large = screen.width > free.width || screen.height > free.height;
     let scene = state
+        .view
         .camera
         .screen_box(points, bounds)
         .filter(|scene| scene.width <= free.width && scene.height <= free.height);
@@ -175,14 +178,14 @@ pub(super) fn zoom(
     bounds: iced::Rectangle,
 ) {
     let clip = state.clip(mesh);
-    let camera = &mut state.camera;
+    let camera = &mut state.view.camera;
     let ray = screen_ray(camera, at, bounds);
     let point = pick(mesh, camera, at, bounds, clip).map_or_else(
         || camera.focal_point(ray.origin, ray.dir),
         |hit| ray.origin + ray.dir * hit.t,
     );
     camera.zoom_at(factor, point);
-    camera.clip_to(state.scene_bounds);
+    camera.clip_to(state.view.scene_bounds);
 }
 
 /// What an orbit turns around.
@@ -212,7 +215,7 @@ fn middle(
     mesh: &RichMesh,
     bounds: iced::Rectangle,
 ) -> Option<glam::Vec3> {
-    let mut camera = state.camera.clone();
+    let mut camera = state.view.camera.clone();
     camera.set_aspect(bounds.width, bounds.height);
     let to_clip = camera.view_projection_matrix();
     let clip = state.clip(mesh);
@@ -243,7 +246,7 @@ pub fn pivot_at(
     mesh: &RichMesh,
     bounds: iced::Rectangle,
 ) -> (glam::Vec3, PivotKind) {
-    let camera = &state.camera;
+    let camera = &state.view.camera;
     let ray = screen_ray(camera, at, bounds);
     let grabbed =
         pick(mesh, camera, at, bounds, state.clip(mesh)).map(|hit| ray.origin + ray.dir * hit.t);
@@ -269,23 +272,23 @@ pub(super) fn orbit(
 ) {
     if let Some(at) = start {
         let (point, kind) = pivot_at(state, at, mesh, bounds);
-        state.pivot = Some(OrbitPivot {
+        state.view.pivot = Some(OrbitPivot {
             point,
             kind,
-            held: state.recognizer.holding(),
+            held: state.view.recognizer.holding(),
             last: now,
         });
     }
-    let point = match &mut state.pivot {
+    let point = match &mut state.view.pivot {
         Some(pivot) => {
             pivot.last = now;
             pivot.point
         }
-        None => state.camera.target,
+        None => state.view.camera.target,
     };
-    let delta = unrolled(&state.camera, delta);
+    let delta = unrolled(&state.view.camera, delta);
     state.orbit_around(point, -delta.x * rate, -delta.y * rate);
-    state.camera.clip_to(state.scene_bounds);
+    state.view.camera.clip_to(state.view.scene_bounds);
 }
 
 /// Turns the camera by `angle` about the view axis through the model point under `at`, or
@@ -298,24 +301,24 @@ pub(super) fn roll(
     bounds: iced::Rectangle,
 ) {
     let clip = state.clip(mesh);
-    let camera = &mut state.camera;
+    let camera = &mut state.view.camera;
     let ray = screen_ray(camera, at, bounds);
     let point = pick(mesh, camera, at, bounds, clip).map_or_else(
         || camera.focal_point(ray.origin, ray.dir),
         |hit| ray.origin + ray.dir * hit.t,
     );
     camera.roll_around(point, angle);
-    camera.clip_to(state.scene_bounds);
+    camera.clip_to(state.view.scene_bounds);
 }
 
 /// Whether a held orbit is in progress.
 pub(super) fn orbiting(state: &ModelingViewportState) -> bool {
-    state.pivot.is_some_and(|p| p.held)
+    state.view.pivot.is_some_and(|p| p.held)
 }
 
 /// Ends the held orbit, its dot fading [`PIVOT_DOT_AFTER`] later.
 pub(super) fn end_orbit(state: &mut ModelingViewportState, now: Instant) {
-    if let Some(pivot) = state.pivot.as_mut().filter(|p| p.held) {
+    if let Some(pivot) = state.view.pivot.as_mut().filter(|p| p.held) {
         pivot.held = false;
         pivot.last = now;
     }
@@ -323,7 +326,8 @@ pub(super) fn end_orbit(state: &mut ModelingViewportState, now: Instant) {
 
 /// Shows the dot of a grabbed pivot while its orbit runs and [`PIVOT_DOT_AFTER`] after.
 pub(super) fn update_pivot_dot(state: &mut ModelingViewportState, now: Instant) {
-    state.pivot_dot = state
+    state.view.pivot_dot = state
+        .view
         .pivot
         .filter(|p| {
             p.kind == PivotKind::Grabbed
@@ -334,7 +338,7 @@ pub(super) fn update_pivot_dot(state: &mut ModelingViewportState, now: Instant) 
 
 /// Moves the scene with a pointer travel of `delta` pixels.
 pub(super) fn pan(state: &mut ModelingViewportState, delta: iced::Vector, bounds: iced::Rectangle) {
-    state.camera.drag_pan(delta, bounds.height);
+    state.view.camera.drag_pan(delta, bounds.height);
 }
 
 /// A camera move toward a view, timed from the first frame after it starts.
@@ -401,7 +405,7 @@ pub(super) fn navigate(state: &mut ModelingViewportState, event: &iced::Event) {
         iced::Event::Window(iced::window::Event::RedrawRequested(now)) => state.animate_view(*now),
         iced::Event::Mouse(Mouse::WheelScrolled { .. } | Mouse::ButtonPressed(_))
         | iced::Event::Touch(iced::touch::Event::FingerPressed { .. }) => {
-            state.view_animation = None;
+            state.view.view_animation = None;
         }
         _ => {}
     }
@@ -424,49 +428,49 @@ pub(super) fn view_cube_gesture(
         GestureKind::DragStart { from } => from,
         _ => at,
     };
-    let cube = region_at(&state.camera, rect, pressed);
+    let cube = region_at(&state.view.camera, rect, pressed);
     if !matches!(gesture.kind, GestureKind::Hover) {
-        state.view_cube_hover = None;
+        state.view.view_cube_hover = None;
     }
     match gesture.kind {
         GestureKind::Hover if cube.is_some() => {
-            state.view_cube_hover = cube;
-            state.hovered = None;
-            state.hovered_region = None;
-            state.hovered_curve = None;
-            state.hovered_snap = None;
-            state.hovered_snap_pick = None;
-            state.snap_candidates.clear();
-            state.plane_hover = None;
-            state.axis_hover = None;
+            state.view.view_cube_hover = cube;
+            state.view.hovered = None;
+            state.view.hovered_region = None;
+            state.view.hovered_curve = None;
+            state.view.hovered_snap = None;
+            state.view.hovered_snap_pick = None;
+            state.view.snap_candidates.clear();
+            state.view.plane_hover = None;
+            state.view.axis_hover = None;
             state.tools.sketch_hover = None;
             state.tools.manipulator_hover = None;
-            state.cursor_position = at;
+            state.view.cursor_position = at;
             true
         }
         GestureKind::Hover => {
-            state.view_cube_hover = None;
+            state.view.view_cube_hover = None;
             false
         }
         GestureKind::DragStart { from } if cube.is_some() => {
-            state.view_cube_press = Some(from);
-            state.dragging = true;
-            state.cursor_position = from;
+            state.view.view_cube_press = Some(from);
+            state.view.dragging = true;
+            state.view.cursor_position = from;
             cube_orbit(state, at);
             true
         }
-        GestureKind::Drag if state.view_cube_press.is_some() => {
+        GestureKind::Drag if state.view.view_cube_press.is_some() => {
             cube_orbit(state, at);
             true
         }
-        GestureKind::DragEnd if state.view_cube_press.is_some() => {
-            state.view_cube_press = None;
-            state.dragging = false;
+        GestureKind::DragEnd if state.view.view_cube_press.is_some() => {
+            state.view.view_cube_press = None;
+            state.view.dragging = false;
             true
         }
         GestureKind::LongPress if cube.is_some() => true,
         GestureKind::Tap | GestureKind::DoubleTap => cube.is_some_and(|region| {
-            state.cursor_position = at;
+            state.view.cursor_position = at;
             state.orient(region.yaw_pitch(), region.is_face());
             true
         }),
@@ -486,7 +490,7 @@ pub fn unrolled(camera: &Camera, delta: iced::Vector) -> iced::Vector {
 }
 
 fn cube_orbit(state: &mut ModelingViewportState, to: iced::Point) {
-    let c = unrolled(&state.camera, to - state.cursor_position);
+    let c = unrolled(&state.view.camera, to - state.view.cursor_position);
     state.orbit(-c.x * CUBE_ORBIT_RATE, -c.y * CUBE_ORBIT_RATE);
-    state.cursor_position = to;
+    state.view.cursor_position = to;
 }

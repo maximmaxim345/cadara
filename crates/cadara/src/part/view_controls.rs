@@ -219,7 +219,7 @@ impl PartWorkspace {
             .viewport
             .state
             .plugin_state::<ModelingViewportState>()
-            .is_some_and(|s| s.recognizer.holding());
+            .is_some_and(|s| s.view.recognizer.holding());
         if std::mem::take(&mut self.typed_fit_pending) && !holding {
             let fit = FitIfCovered {
                 draft: Self::draft(cx).map(|d| d.item.id),
@@ -258,7 +258,7 @@ impl PartWorkspace {
                     .viewport
                     .state
                     .plugin_state::<ModelingViewportState>()
-                    .map(|s| (s.selected.clone(), self.body_selected.take()));
+                    .map(|s| (s.view.selected.clone(), self.body_selected.take()));
                 self.release_fields(cx);
             }
         }
@@ -277,8 +277,8 @@ impl PartWorkspace {
             cx.viewport
                 .state
                 .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                    s.selected = selected;
-                    s.picked_bodies = body.into_iter().collect();
+                    s.view.selected = selected;
+                    s.view.picked_bodies = body.into_iter().collect();
                 });
         }
     }

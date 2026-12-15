@@ -74,12 +74,13 @@ impl App {
                 .state
                 .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                     let chosen = s.outbox.scroll_input_chosen.take();
-                    s.recognizer
+                    s.view
+                        .recognizer
                         .set_scroll_input(chosen.unwrap_or(input), touchpad_seen);
                     if let Some(scale_factor) = scale_factor {
-                        s.recognizer.set_scale_factor(scale_factor);
+                        s.view.recognizer.set_scale_factor(scale_factor);
                     }
-                    (chosen, s.recognizer.touchpad_seen())
+                    (chosen, s.view.recognizer.touchpad_seen())
                 })
         else {
             return;
@@ -108,8 +109,9 @@ impl App {
             .viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                s.pointer_free
-                    .then_some((s.cursor_position, s.recognizer.modifiers()))
+                s.view
+                    .pointer_free
+                    .then_some((s.view.cursor_position, s.view.recognizer.modifiers()))
             })
             .flatten()
         else {

@@ -375,22 +375,28 @@ pub(super) fn grab_manipulator(
     let Some(manipulator) = state.inbox.manipulator else {
         return false;
     };
-    let cursor = state.cursor_position;
+    let cursor = state.view.cursor_position;
     let scale = state.manipulator_scale(&manipulator);
-    let Some(handle) = handle_at(&state.camera, bounds, &manipulator, cursor, grab_px, scale)
-    else {
+    let Some(handle) = handle_at(
+        &state.view.camera,
+        bounds,
+        &manipulator,
+        cursor,
+        grab_px,
+        scale,
+    ) else {
         return false;
     };
     state.tools.manipulator_drag = Some(Drag::new(
         handle,
         &manipulator,
-        &state.camera,
+        &state.view.camera,
         bounds,
         cursor,
     ));
     // The press belongs to the manipulator, so its release neither picks nor pans.
-    state.press_position = None;
-    state.dragging = false;
+    state.view.press_position = None;
+    state.view.dragging = false;
     true
 }
 
@@ -407,13 +413,13 @@ pub(super) fn drag_manipulator(
         return false;
     };
     if let Some(mut drag) = state.tools.manipulator_drag.take() {
-        let fine = state.modifiers.shift();
+        let fine = state.view.modifiers.shift();
         let previous = state.outbox.iter().find_map(|request| match request {
             ViewRequest::ManipulatorMoved(moved) => Some(*moved),
             _ => None,
         });
         if let Some(moved) = drag.update(
-            &state.camera,
+            &state.view.camera,
             bounds,
             position,
             fine,
@@ -428,7 +434,13 @@ pub(super) fn drag_manipulator(
     }
     let grab = state.grab_px(false);
     let scale = state.manipulator_scale(&manipulator);
-    state.tools.manipulator_hover =
-        handle_at(&state.camera, bounds, &manipulator, position, grab, scale);
+    state.tools.manipulator_hover = handle_at(
+        &state.view.camera,
+        bounds,
+        &manipulator,
+        position,
+        grab,
+        scale,
+    );
     false
 }

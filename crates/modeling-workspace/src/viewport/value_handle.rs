@@ -634,14 +634,20 @@ pub(super) fn grab_value_handle(
     let Some(handle) = state.tools.value_handle else {
         return false;
     };
-    let cursor = state.cursor_position;
-    if !handle.grabs(&state.camera, bounds, cursor, grab_px) {
+    let cursor = state.view.cursor_position;
+    if !handle.grabs(&state.view.camera, bounds, cursor, grab_px) {
         return false;
     }
-    state.tools.value_drag = Some(ValueDrag::new(handle, &state.camera, bounds, cursor, touch));
+    state.tools.value_drag = Some(ValueDrag::new(
+        handle,
+        &state.view.camera,
+        bounds,
+        cursor,
+        touch,
+    ));
     // The press belongs to the handle, so its release neither picks nor pans.
-    state.press_position = None;
-    state.dragging = false;
+    state.view.press_position = None;
+    state.view.dragging = false;
     true
 }
 
@@ -652,13 +658,19 @@ pub(super) fn grab_pattern_handle(
     grab_px: f32,
     touch: bool,
 ) -> bool {
-    let cursor = state.cursor_position;
+    let cursor = state.view.cursor_position;
     let Some(handle) = pattern_handle_at(state, bounds, cursor, grab_px) else {
         return false;
     };
-    state.tools.value_drag = Some(ValueDrag::new(handle, &state.camera, bounds, cursor, touch));
-    state.press_position = None;
-    state.dragging = false;
+    state.tools.value_drag = Some(ValueDrag::new(
+        handle,
+        &state.view.camera,
+        bounds,
+        cursor,
+        touch,
+    ));
+    state.view.press_position = None;
+    state.view.dragging = false;
     true
 }
 
@@ -674,10 +686,11 @@ fn pattern_handle_at(
         .tools
         .pattern_handles
         .iter()
-        .filter(|h| h.grabs(&state.camera, bounds, cursor, grab_px))
+        .filter(|h| h.grabs(&state.view.camera, bounds, cursor, grab_px))
         .min_by(|a, b| {
             let distance = |h: &ValueHandle| {
-                to_screen(&state.camera, bounds, h.at(h.value)).map_or(f32::MAX, |p| p.distance(at))
+                to_screen(&state.view.camera, bounds, h.at(h.value))
+                    .map_or(f32::MAX, |p| p.distance(at))
             };
             distance(a).total_cmp(&distance(b))
         })
@@ -715,13 +728,13 @@ pub(super) fn drag_value_handle(
     bounds: iced::Rectangle,
 ) -> bool {
     if let Some(mut drag) = state.tools.value_drag.take() {
-        let fine = state.modifiers.shift();
+        let fine = state.view.modifiers.shift();
         let previous = state.outbox.iter().find_map(|request| match request {
             ViewRequest::ValueDragged(dragged) => Some(*dragged),
             _ => None,
         });
         if let Some(dragged) = drag
-            .update(&state.camera, bounds, position, fine, previous)
+            .update(&state.view.camera, bounds, position, fine, previous)
             .and_then(|dragged| responsive_count(state, dragged))
         {
             state.outbox.replace(ViewRequest::ValueDragged(dragged));
@@ -733,7 +746,7 @@ pub(super) fn drag_value_handle(
     state.tools.value_handle_hover = state
         .tools
         .value_handle
-        .is_some_and(|h| h.grabs(&state.camera, bounds, position, state.grab_px(false)));
+        .is_some_and(|h| h.grabs(&state.view.camera, bounds, position, state.grab_px(false)));
     state.tools.pattern_handle_hover =
         pattern_handle_at(state, bounds, position, state.grab_px(false)).map(|h| h.target);
     false

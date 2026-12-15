@@ -276,7 +276,7 @@ impl AssemblyWorkspace {
         cx.viewport
             .state
             .plugin_state::<ModelingViewportState>()
-            .and_then(|s| s.model.as_ref().map(|m| m.0.clone()))
+            .and_then(|s| s.view.model.as_ref().map(|m| m.0.clone()))
     }
 
     /// Whether the draft's preview crashed the app and stays off until the draft changes.

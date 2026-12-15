@@ -227,7 +227,7 @@ impl AssemblyWorkspace {
                 .interference_dump(|id| Self::instance_name(cx, id)),
         );
         let state = cx.viewport.state.plugin_state::<ModelingViewportState>();
-        let model = state.as_ref().and_then(|s| s.model.clone());
+        let model = state.as_ref().and_then(|s| s.view.model.clone());
         let world = |snap: &Snap| {
             model
                 .as_ref()
@@ -332,24 +332,25 @@ impl AssemblyWorkspace {
             ));
         }
         if let Some(state) = &state {
-            if let Some(pick) = &state.hovered_snap_pick {
+            if let Some(pick) = &state.view.hovered_snap_pick {
                 let frame = model
                     .as_ref()
                     .and_then(|m| pick.frame(&m.0))
                     .map_or_else(|| "none".into(), |f| frame_text(&f));
                 let at = pick.point.at;
                 let distance = state
+                    .view
                     .camera
                     .world_to_screen(
                         [f64::from(at.x), f64::from(at.y), f64::from(at.z)],
                         cx.viewport.bounds(),
                     )
-                    .map_or(f32::INFINITY, |p| p.distance(state.cursor_position));
+                    .map_or(f32::INFINITY, |p| p.distance(state.view.cursor_position));
                 lines.push(format!(
                     "debug dump hovered snap: {:?} pick={:?} lit={:?} dist={distance:.0} {frame}",
                     pick.point.kind,
                     pick.pick.kind,
-                    state.hovered.as_ref().map(|name| name.kind),
+                    state.view.hovered.as_ref().map(|name| name.kind),
                 ));
             }
             lines.push(crate::box_select::dump(state));
@@ -361,8 +362,8 @@ impl AssemblyWorkspace {
                     .manipulator_drag
                     .as_ref()
                     .map(|d| (d.handle, d.value)),
-                state.selected_parts,
-                state.scene_bounds,
+                state.view.selected_parts,
+                state.view.scene_bounds,
                 state.inbox.free_frame,
             ));
             lines.push(format!(

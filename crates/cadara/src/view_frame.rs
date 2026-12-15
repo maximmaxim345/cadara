@@ -96,7 +96,7 @@ fn scene_aspect(viewport: &viewport::Viewport) -> f32 {
         .state
         .plugin_state::<ModelingViewportState>()
         .and_then(|state| {
-            let (min, max) = state.scene_bounds?;
+            let (min, max) = state.view.scene_bounds?;
             let corners = (0..8).map(|i| {
                 glam::Vec3::select(
                     glam::BVec3::new(i & 1 != 0, i & 2 != 0, i & 4 != 0),
@@ -113,7 +113,7 @@ fn scene_aspect(viewport: &viewport::Viewport) -> f32 {
                     });
                 high - low
             };
-            let aspect = extent(state.camera.right()) / extent(state.camera.up());
+            let aspect = extent(state.view.camera.right()) / extent(state.view.camera.up());
             (aspect.is_finite() && aspect > 0.0).then_some(aspect)
         })
         .unwrap_or(SCENE_ASPECT)
@@ -163,11 +163,11 @@ pub fn animating(viewport: &viewport::Viewport) -> bool {
     viewport
         .state
         .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-            s.view_animation.is_some()
-                || s.sketch_follow.is_some()
-                || s.recognizer.waiting()
+            s.view.view_animation.is_some()
+                || s.view.sketch_follow.is_some()
+                || s.view.recognizer.waiting()
                 || s.tools.point_drag.as_ref().is_some_and(|d| d.settling)
-                || (s.pivot_dot.is_some() && !s.pivot.is_some_and(|p| p.held))
+                || (s.view.pivot_dot.is_some() && !s.view.pivot.is_some_and(|p| p.held))
         })
         .unwrap_or_default()
 }
@@ -642,7 +642,7 @@ pub fn drag_label<'a, M: 'a>(
         _ => format!("{sign}{value} {}", units.length.suffix()),
     };
     let bounds = viewport.bounds();
-    let at = state.cursor_position;
+    let at = state.view.cursor_position;
     Some(
         iced::widget::container(icara::tip(label))
             .padding(iced::Padding {

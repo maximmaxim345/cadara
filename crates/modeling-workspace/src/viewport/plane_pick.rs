@@ -76,13 +76,13 @@ pub fn plane_quads(
     mesh: &RichMesh,
 ) -> Vec<(PlaneCandidate, [glam::Vec3; 4])> {
     let half = datum_half(mesh);
-    origin_quads(state.scene_bounds)
+    origin_quads(state.view.scene_bounds)
         .into_iter()
         .map(|(plane, q)| (PlaneCandidate::World(plane), q))
         .chain(
             mesh.datum_frames
                 .iter()
-                .filter(|(id, _)| !state.hidden_datums.contains(id))
+                .filter(|(id, _)| !state.view.hidden_datums.contains(id))
                 .map(|(id, frame)| (PlaneCandidate::Datum(*id), quad(frame, half))),
         )
         .collect()
@@ -100,7 +100,7 @@ pub fn plane_at(
     cursor: iced::Point,
     bounds: iced::Rectangle,
 ) -> Option<PlaneCandidate> {
-    let ray = screen_ray(&state.camera, cursor, bounds);
+    let ray = screen_ray(&state.view.camera, cursor, bounds);
     let hits: Vec<(f32, PlaneCandidate, glam::Vec3)> = plane_quads(state, mesh)
         .into_iter()
         .filter_map(|(candidate, q)| {
@@ -150,7 +150,7 @@ pub fn datums_at(
     cursor: iced::Point,
     bounds: iced::Rectangle,
 ) -> Vec<Uuid> {
-    let ray = screen_ray(&state.camera, cursor, bounds);
+    let ray = screen_ray(&state.view.camera, cursor, bounds);
     let mut hits: Vec<(f32, Uuid)> = plane_quads(state, mesh)
         .into_iter()
         .filter_map(|(candidate, q)| {

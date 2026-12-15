@@ -67,7 +67,7 @@ impl Shown {
             return Some(Self {
                 handle: drag.handle,
                 value: drag.value,
-                finger: drag.touch.then_some(state.cursor_position),
+                finger: drag.touch.then_some(state.view.cursor_position),
             });
         }
         let handle = state.tools.value_handle?;
@@ -160,7 +160,7 @@ impl PartWorkspace {
         let (tip, direction) =
             shown
                 .handle
-                .tip_on_screen(shown.value, &state.camera, local(bounds))?;
+                .tip_on_screen(shown.value, &state.view.camera, local(bounds))?;
         let half = glam::Vec2::new(width, icara::VALUE_BOX_HEIGHT) / 2.0;
         let low = half + glam::Vec2::new(0.0, state.inbox.top_inset);
         let high = (glam::Vec2::new(bounds.width, bounds.height) - half).max(low);

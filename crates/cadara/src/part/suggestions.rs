@@ -207,7 +207,7 @@ impl PartWorkspace {
         if bar.done.is_none() && state.tools.show_free && state.tools.sketch_selection.is_empty() {
             bar.done = Some(Message::Sketch(SketchMessage::ToggleShowFree));
         }
-        bar.busy = state.dragging
+        bar.busy = state.view.dragging
             || state.tools.tool_drag
             || state.tools.value_drag.is_some()
             || state.tools.manipulator_drag.is_some()
@@ -397,27 +397,31 @@ impl PartWorkspace {
             );
             return Some((label, candidates));
         }
-        let sketch_picks = !state.picked_curves.is_empty() || !state.picked_points.is_empty();
-        let picked = !state.selected.is_empty() || !state.picked_regions.is_empty() || sketch_picks;
-        if !state.selected_datums.is_empty() {
+        let sketch_picks =
+            !state.view.picked_curves.is_empty() || !state.view.picked_points.is_empty();
+        let picked = !state.view.selected.is_empty()
+            || !state.view.picked_regions.is_empty()
+            || sketch_picks;
+        if !state.view.selected_datums.is_empty() {
             return Some(Self::datum_candidates(cx, state, picked));
         }
         if !picked {
             return Some(self.unpicked_candidates(cx, state));
         }
         let label = describe(state, false)?;
-        if !state.picked_regions.is_empty() {
+        if !state.view.picked_regions.is_empty() {
             return Some((label, region_candidates(cx, state)));
         }
-        if state.selected.is_empty() {
+        if state.view.selected.is_empty() {
             return Some((label, curve_candidates(state)));
         }
         let faces: Vec<&SelectedPick> = state
+            .view
             .selected
             .iter()
             .filter(|p| p.kind == SubshapeKind::Face)
             .collect();
-        let edges = state.selected.len() - faces.len();
+        let edges = state.view.selected.len() - faces.len();
         let measure = |n: usize| (n <= 2).then_some(Candidate::Measure);
         let candidates: Vec<Option<Candidate>> = match (faces.len(), edges) {
             (1, 0) if faces[0].planar => vec![
@@ -471,17 +475,22 @@ impl PartWorkspace {
         others: bool,
     ) -> (String, Vec<Candidate>) {
         let label = || describe(state, false).unwrap_or_default();
-        let ([datum], false) = (state.selected_datums.as_slice(), others) else {
+        let ([datum], false) = (state.view.selected_datums.as_slice(), others) else {
             // Measure and Mirror take no sketch regions, curves or points.
-            let model_only = state.picked_regions.is_empty()
-                && state.picked_curves.is_empty()
-                && state.picked_points.is_empty();
-            let pair = model_only && state.selected.len() + state.selected_datums.len() == 2;
+            let model_only = state.view.picked_regions.is_empty()
+                && state.view.picked_curves.is_empty()
+                && state.view.picked_points.is_empty();
+            let pair =
+                model_only && state.view.selected.len() + state.view.selected_datums.len() == 2;
             // Faces of features and one plane mirror those features about it.
             let mirror = model_only
-                && state.selected_datums.len() == 1
-                && !state.selected.is_empty()
-                && state.selected.iter().all(|p| p.kind == SubshapeKind::Face);
+                && state.view.selected_datums.len() == 1
+                && !state.view.selected.is_empty()
+                && state
+                    .view
+                    .selected
+                    .iter()
+                    .all(|p| p.kind == SubshapeKind::Face);
             let candidates = [
                 mirror.then_some(Candidate::Preset(
                     StepKind::Pattern,
@@ -642,8 +651,8 @@ impl PartWorkspace {
     fn circular_edge(cx: &ViewCx<'_>, state: &ModelingViewportState) -> bool {
         let (Some(model), Some(pick), 1) = (
             Self::shown_model(cx),
-            state.selected.first(),
-            state.selected.len(),
+            state.view.selected.first(),
+            state.view.selected.len(),
         ) else {
             return false;
         };
@@ -862,8 +871,9 @@ fn constrains(sketch: &Sketch, constraints: Vec<SketchConstraint>) -> bool {
 
 /// Extrude, Revolve about a line of the sketch and Edit sketch for picked sketch regions.
 fn region_candidates(cx: &ViewCx<'_>, state: &ModelingViewportState) -> Vec<Candidate> {
-    let sketch = state.picked_regions.last().map(|(sketch, _)| *sketch);
+    let sketch = state.view.picked_regions.last().map(|(sketch, _)| *sketch);
     let one_sketch = state
+        .view
         .picked_regions
         .iter()
         .all(|(id, _)| Some(*id) == sketch);
@@ -889,10 +899,11 @@ fn region_candidates(cx: &ViewCx<'_>, state: &ModelingViewportState) -> Vec<Cand
 /// Hole and Edit sketch for picked sketch curves and points.
 fn curve_candidates(state: &ModelingViewportState) -> Vec<Candidate> {
     let mut sketches = state
+        .view
         .picked_curves
         .iter()
         .map(|(sketch, _)| Some(*sketch))
-        .chain(state.picked_points.iter().map(|p| match p {
+        .chain(state.view.picked_points.iter().map(|p| match p {
             PointPick::Sketch { sketch, .. } => Some(*sketch),
             PointPick::Face { .. } => None,
         }));

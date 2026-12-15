@@ -183,18 +183,22 @@ pub(super) fn grab_joint_handle(
     let Some(handles) = state.inbox.joint_handles else {
         return false;
     };
-    let cursor = state.cursor_position;
+    let cursor = state.view.cursor_position;
     let scale = state.handle_scale();
-    let Some((handle, grab)) =
-        handles.handle_at(&state.camera, bounds, cursor, state.grab_px(touch), scale)
-    else {
+    let Some((handle, grab)) = handles.handle_at(
+        &state.view.camera,
+        bounds,
+        cursor,
+        state.grab_px(touch),
+        scale,
+    ) else {
         return false;
     };
     let mut drag = PartDrag::new(
         handles.instance,
         handles.motion,
         grab,
-        &state.camera,
+        &state.view.camera,
         bounds,
         cursor,
         touch,
@@ -202,8 +206,8 @@ pub(super) fn grab_joint_handle(
     drag.handle = Some(handle);
     state.tools.part_drag = Some(drag);
     // The press belongs to the handle, so its release neither picks nor pans.
-    state.press_position = None;
-    state.dragging = false;
+    state.view.press_position = None;
+    state.view.dragging = false;
     true
 }
 
@@ -216,7 +220,13 @@ pub(super) fn hover_joint_handle(
     state.tools.joint_handle_hover = state.inbox.joint_handles.and_then(|handles| {
         let grab = state.grab_px(false);
         handles
-            .handle_at(&state.camera, bounds, position, grab, state.handle_scale())
+            .handle_at(
+                &state.view.camera,
+                bounds,
+                position,
+                grab,
+                state.handle_scale(),
+            )
             .map(|(handle, _)| handle)
     });
 }

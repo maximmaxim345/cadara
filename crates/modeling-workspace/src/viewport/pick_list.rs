@@ -67,7 +67,7 @@ pub struct PickList {
 /// Whether a held press in this state opens the pick list.
 pub(super) const fn offered(state: &ModelingViewportState) -> bool {
     state.inbox.pick_list_offered
-        && state.last_active_sketch.is_none()
+        && state.view.last_active_sketch.is_none()
         && matches!(
             state.inbox.pick_mode,
             PickMode::Normal
@@ -98,8 +98,8 @@ pub fn open(
         at,
         candidates,
         hovered: None,
-        touch: state.pointer_touch,
-        held: state.recognizer.holding(),
+        touch: state.view.pointer_touch,
+        held: state.view.recognizer.holding(),
         bounds,
     });
     clear_hover(state);
@@ -108,14 +108,14 @@ pub fn open(
 
 /// Clears the hover the list showed.
 fn clear_hover(state: &mut ModelingViewportState) {
-    state.hovered = None;
-    state.hovered_piece = None;
-    state.hovered_body_faces.clear();
-    state.hovered_region = None;
-    state.hovered_curve = None;
-    state.plane_hover = None;
-    state.hovered_snap = None;
-    state.hovered_snap_pick = None;
+    state.view.hovered = None;
+    state.view.hovered_piece = None;
+    state.view.hovered_body_faces.clear();
+    state.view.hovered_region = None;
+    state.view.hovered_curve = None;
+    state.view.plane_hover = None;
+    state.view.hovered_snap = None;
+    state.view.hovered_snap_pick = None;
 }
 
 /// Everything under `at` the pick mode takes, each nearest first.
@@ -131,7 +131,7 @@ pub fn candidates(
     at: iced::Point,
     bounds: iced::Rectangle,
 ) -> Vec<PickCandidate> {
-    let camera = &state.camera;
+    let camera = &state.view.camera;
     let clip = state.clip(mesh);
     let ray = screen_ray(camera, at, bounds);
     let mode = state.inbox.pick_mode;
@@ -232,11 +232,11 @@ pub fn hover(state: &mut ModelingViewportState, index: Option<usize>) {
     clear_hover(state);
     match candidate {
         Some(PickCandidate::Pick(hit) | PickCandidate::FaceEdges(hit, _)) => {
-            state.hovered_piece = Some((hit.name.clone(), hit.fingerprint));
-            state.hovered = Some(hit.name);
+            state.view.hovered_piece = Some((hit.name.clone(), hit.fingerprint));
+            state.view.hovered = Some(hit.name);
         }
         Some(PickCandidate::Body(hit)) => {
-            state.hovered_body_faces = state.model.as_ref().map_or_default(|model| {
+            state.view.hovered_body_faces = state.view.model.as_ref().map_or_default(|model| {
                 let model = &model.0;
                 model.body_of_face(&hit.name).map_or_default(|body| {
                     body.shape
@@ -247,17 +247,17 @@ pub fn hover(state: &mut ModelingViewportState, index: Option<usize>) {
             });
         }
         Some(PickCandidate::Region(sketch, region)) => {
-            state.hovered_region = Some((sketch, region.boundary));
+            state.view.hovered_region = Some((sketch, region.boundary));
         }
         Some(PickCandidate::Curve(sketch, entity)) => {
-            state.hovered_curve = Some((sketch, entity));
+            state.view.hovered_curve = Some((sketch, entity));
         }
         Some(PickCandidate::Plane(plane)) => {
             if let PlaneCandidate::Face(face) = &plane {
-                state.hovered_piece = Some((face.name.clone(), face.fingerprint));
-                state.hovered = Some(face.name.clone());
+                state.view.hovered_piece = Some((face.name.clone(), face.fingerprint));
+                state.view.hovered = Some(face.name.clone());
             }
-            state.plane_hover = Some(plane);
+            state.view.plane_hover = Some(plane);
         }
         None => {}
     }

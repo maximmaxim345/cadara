@@ -75,6 +75,7 @@ impl PartWorkspace {
             return;
         };
         let hidden: Vec<BodyId> = state
+            .view
             .picked_bodies
             .iter()
             .filter(|body| Self::part_hidden(cx, &PartId::Body((*body).clone())))
@@ -86,7 +87,7 @@ impl PartWorkspace {
         cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                s.picked_bodies.retain(|body| !hidden.contains(body));
+                s.view.picked_bodies.retain(|body| !hidden.contains(body));
             });
     }
 
@@ -283,9 +284,10 @@ impl PartWorkspace {
             return Vec::new();
         };
         if state.inbox.pick_mode == PickMode::Measure {
-            return state.picked_bodies.clone();
+            return state.view.picked_bodies.clone();
         }
         let Some(model) = state
+            .view
             .model
             .as_ref()
             .filter(|_| state.inbox.pick_mode == PickMode::Normal)
@@ -293,6 +295,7 @@ impl PartWorkspace {
             return Vec::new();
         };
         state
+            .view
             .selected
             .iter()
             .filter_map(|pick| {

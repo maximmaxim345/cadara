@@ -36,7 +36,7 @@ impl Calibration {
 
 /// Adds the point under the cursor until two are clicked.
 pub(super) fn click(state: &mut ModelingViewportState, bounds: iced::Rectangle) {
-    let ray = screen_ray(&state.camera, state.cursor_position, bounds);
+    let ray = screen_ray(&state.view.camera, state.view.cursor_position, bounds);
     if let Some(calibration) = &mut state.tools.calibration {
         if calibration.points.len() < 2 {
             if let Some(point) = cursor_on_plane(&ray, &calibration.frame) {
@@ -52,7 +52,7 @@ pub(super) fn hover(
     position: iced::Point,
     bounds: iced::Rectangle,
 ) {
-    let ray = screen_ray(&state.camera, position, bounds);
+    let ray = screen_ray(&state.view.camera, position, bounds);
     if let Some(calibration) = &mut state.tools.calibration {
         calibration.cursor = cursor_on_plane(&ray, &calibration.frame);
     }

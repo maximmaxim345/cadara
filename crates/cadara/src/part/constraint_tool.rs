@@ -615,7 +615,11 @@ impl PartWorkspace {
             right: 0.0,
             bottom: 0.0,
         };
-        let drag = state.tools.point_drag.as_ref().filter(|_| state.dragging);
+        let drag = state
+            .tools
+            .point_drag
+            .as_ref()
+            .filter(|_| state.view.dragging);
         let hints: Vec<(Icon, bool)> = drag.map_or_else(
             || {
                 state
@@ -637,7 +641,7 @@ impl PartWorkspace {
         if !hints.is_empty() {
             #[allow(clippy::cast_precision_loss)]
             let size = iced::Size::new(20.0f32.mul_add(hints.len() as f32, 8.0), 22.0);
-            let at = Self::below_pills(cx, state.cursor_position, size);
+            let at = Self::below_pills(cx, state.view.cursor_position, size);
             tips.push(
                 iced::widget::container(icara::icon_tip(hints))
                     .padding(at_screen(at))
@@ -655,7 +659,11 @@ impl PartWorkspace {
                 .or_else(|| sketch.as_ref()?.point_position(point))
         };
         // A curve drag shows it at the pulled end farthest from the cursor's pull.
-        let curve_drag = state.tools.curve_drag.as_ref().filter(|_| state.dragging);
+        let curve_drag = state
+            .tools
+            .curve_drag
+            .as_ref()
+            .filter(|_| state.view.dragging);
         let held_back = drag
             .and_then(|drag| {
                 let holding = drag.holding.as_ref()?;
@@ -676,8 +684,9 @@ impl PartWorkspace {
         let holding = held_back.and_then(|(holding, point, dropping)| {
             let icon = glyph_icon(holding, true)?;
             let pos = preview_at(point)?;
-            let world = state.last_sketch_frame.as_ref()?.lift(pos);
+            let world = state.view.last_sketch_frame.as_ref()?.lift(pos);
             let at = state
+                .view
                 .camera
                 .world_to_screen([world.x(), world.y(), world.z()], cx.viewport.bounds())?;
             Some((icon, dropping, at))

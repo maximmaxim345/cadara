@@ -56,6 +56,7 @@ impl PartWorkspace {
         let handles = pattern_handles::drawn(&state);
         let knobs = handles.iter().filter_map(|handle| {
             let at = state
+                .view
                 .camera
                 .world_to_screen(handle.at(handle.value).to_array().map(f64::from), view)?;
             let at = glam::Vec2::new(at.x, at.y);
@@ -67,7 +68,8 @@ impl PartWorkspace {
             let HandleTarget::Pattern(value) = handle.target else {
                 continue;
             };
-            let Some((tip, _)) = handle.tip_on_screen(handle.value, &state.camera, view) else {
+            let Some((tip, _)) = handle.tip_on_screen(handle.value, &state.view.camera, view)
+            else {
                 continue;
             };
             if !view.contains(iced::Point::new(tip.x, tip.y))
@@ -83,7 +85,7 @@ impl PartWorkspace {
                     .value_drag
                     .as_ref()
                     .filter(|d| d.handle.target == handle.target && d.touch)
-                    .map(|_| state.cursor_position),
+                    .map(|_| state.view.cursor_position),
             };
             let (text, unit, width) = self.pattern_box_reading(cx, value);
             let half = glam::Vec2::new(width, icara::VALUE_BOX_HEIGHT) / 2.0;

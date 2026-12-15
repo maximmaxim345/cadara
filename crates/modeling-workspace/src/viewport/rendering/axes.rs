@@ -23,11 +23,11 @@ pub(super) fn axis_strokes(
     bounds: iced::Rectangle,
 ) -> Option<StrokeBuffer> {
     let offered = (state.inbox.pick_mode == PickMode::Axis)
-        .then(|| origin_axes(state.scene_bounds))
+        .then(|| origin_axes(state.view.scene_bounds))
         .into_iter()
         .flatten()
         .map(|(axis, [a, b])| {
-            let stroke = if state.axis_hover == Some(AxisCandidate::World(axis)) {
+            let stroke = if state.view.axis_hover == Some(AxisCandidate::World(axis)) {
                 Stroke::Hovered
             } else {
                 match axis {
@@ -78,15 +78,17 @@ fn shown_segments(
     bounds: iced::Rectangle,
 ) -> Vec<Segment> {
     let direction = axis.direction.normalize_or_zero();
-    let (center, half) = state
-        .scene_bounds
-        .map_or((axis.origin, SHOWN_HALF_MIN), |(min, max)| {
-            let middle = (min + max) / 2.0;
-            (
-                axis.origin + direction * direction.dot(middle - axis.origin),
-                (0.5 * (max - min).length()).max(SHOWN_HALF_MIN),
-            )
-        });
+    let (center, half) =
+        state
+            .view
+            .scene_bounds
+            .map_or((axis.origin, SHOWN_HALF_MIN), |(min, max)| {
+                let middle = (min + max) / 2.0;
+                (
+                    axis.origin + direction * direction.dot(middle - axis.origin),
+                    (0.5 * (max - min).length()).max(SHOWN_HALF_MIN),
+                )
+            });
     let (tail, head) = (center - direction * half, center + direction * half);
     let width = Stroke::Selected.width();
     let dash = DASH_PX * camera.world_per_pixel_at(center, bounds.height);

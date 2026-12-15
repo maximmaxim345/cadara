@@ -778,8 +778,12 @@ fn click_toggles_selection() {
     let bounds = test_bounds();
     let center = iced::Point::new(400.0, 400.0);
     let mut state = ModelingViewportState {
-        camera: test_camera(),
-        cursor_position: center,
+        view: modeling_workspace::viewport::state::ViewState {
+            camera: test_camera(),
+            cursor_position: center,
+            ..Default::default()
+        }
+        .into(),
         ..ModelingViewportState::default()
     };
 
@@ -806,8 +810,8 @@ fn click_toggles_selection() {
 
     state = click(&state, press.clone());
     state = click(&state, release.clone());
-    assert_eq!(state.selected.len(), 1);
-    let selected = state.selected.first().unwrap();
+    assert_eq!(state.view.selected.len(), 1);
+    let selected = state.view.selected.first().unwrap();
     assert!(matches!(
         selected.name.tag,
         NameTag::ExtrudeCap {
@@ -819,7 +823,7 @@ fn click_toggles_selection() {
     std::thread::sleep(DOUBLE_TAP);
     state = click(&state, press);
     state = click(&state, release);
-    assert!(state.selected.is_empty(), "second click deselects");
+    assert!(state.view.selected.is_empty(), "second click deselects");
 }
 
 /// Clicks the view center of `built` seen from above while an edge field picks, twice.
@@ -848,8 +852,12 @@ fn face_clicks_in_an_edge_field(
     let bounds = test_bounds();
     let center = iced::Point::new(400.0, 400.0);
     let mut state = ModelingViewportState {
-        camera: test_camera(),
-        cursor_position: center,
+        view: modeling_workspace::viewport::state::ViewState {
+            camera: test_camera(),
+            cursor_position: center,
+            ..Default::default()
+        }
+        .into(),
         inbox: modeling_workspace::viewport::state::Inbox {
             pick_mode: PickMode::Edges,
             ..Default::default()
@@ -890,9 +898,13 @@ fn face_click_in_an_edge_field_toggles_its_edges() {
     use modeling_module::topo::name::SubshapeKind;
 
     let [first, second] = face_clicks_in_an_edge_field(&demo_box());
-    assert_eq!(first.selected.len(), 4, "the top cap's four edges");
-    assert!(first.selected.iter().all(|p| p.kind == SubshapeKind::Edge));
-    assert!(second.selected.is_empty(), "a second click drops them");
+    assert_eq!(first.view.selected.len(), 4, "the top cap's four edges");
+    assert!(first
+        .view
+        .selected
+        .iter()
+        .all(|p| p.kind == SubshapeKind::Edge));
+    assert!(second.view.selected.is_empty(), "a second click drops them");
 }
 
 #[test]
@@ -932,7 +944,7 @@ fn face_click_in_an_edge_field_leaves_out_its_smooth_edges() {
     assert!(built.errors.is_empty(), "{:?}", built.errors);
 
     let [first, _] = face_clicks_in_an_edge_field(&built);
-    assert_eq!(first.selected.len(), 3, "the top cap's sharp edges");
+    assert_eq!(first.view.selected.len(), 3, "the top cap's sharp edges");
 }
 
 #[test]
@@ -967,8 +979,12 @@ fn an_edge_field_clicks_on_the_model_before_the_draft() {
         (1.0 - ndc.y) / 2.0 * bounds.height,
     );
     let mut state = ModelingViewportState {
-        camera,
-        cursor_position: at,
+        view: modeling_workspace::viewport::state::ViewState {
+            camera,
+            cursor_position: at,
+            ..Default::default()
+        }
+        .into(),
         inbox: modeling_workspace::viewport::state::Inbox {
             pick_mode: PickMode::Edges,
             ..Default::default()
@@ -995,8 +1011,11 @@ fn an_edge_field_clicks_on_the_model_before_the_draft() {
             &modeling_workspace::viewport::sketch_overlay::SketchDrawData::default(),
         );
     }
-    assert_eq!(state.selected.len(), 1);
-    assert_eq!(state.selected.first().unwrap().kind, SubshapeKind::Edge);
+    assert_eq!(state.view.selected.len(), 1);
+    assert_eq!(
+        state.view.selected.first().unwrap().kind,
+        SubshapeKind::Edge
+    );
 }
 
 /// Clicks each of `points` on the demo box seen from above with the Measure tool.
@@ -1022,7 +1041,11 @@ fn measure_clicks(points: &[Vec3]) -> modeling_workspace::viewport::state::Model
     let bounds = test_bounds();
     let camera = test_camera();
     let mut state = ModelingViewportState {
-        camera: camera.clone(),
+        view: modeling_workspace::viewport::state::ViewState {
+            camera: camera.clone(),
+            ..Default::default()
+        }
+        .into(),
         inbox: modeling_workspace::viewport::state::Inbox {
             pick_mode: PickMode::Measure,
             ..Default::default()
@@ -1063,9 +1086,13 @@ fn measure_clicks(points: &[Vec3]) -> modeling_workspace::viewport::state::Model
 #[test]
 fn measure_takes_an_edge_clicked_in_its_middle() {
     let state = measure_clicks(&[Vec3::new(0.5, 0.0, 0.3)]);
-    assert!(state.picked_snaps.is_empty(), "{:?}", state.picked_snaps);
-    let [edge] = state.selected.iter().collect::<Vec<_>>()[..] else {
-        panic!("one pick, got {:?}", state.selected);
+    assert!(
+        state.view.picked_snaps.is_empty(),
+        "{:?}",
+        state.view.picked_snaps
+    );
+    let [edge] = state.view.selected.iter().collect::<Vec<_>>()[..] else {
+        panic!("one pick, got {:?}", state.view.selected);
     };
     assert_eq!(edge.kind, SubshapeKind::Edge);
 }
@@ -1074,8 +1101,8 @@ fn measure_takes_an_edge_clicked_in_its_middle() {
 fn a_measure_pick_after_a_pair_starts_over() {
     let third = Vec3::new(0.5, 1.0, 0.3);
     let state = measure_clicks(&[Vec3::new(0.5, 0.0, 0.3), Vec3::new(1.0, 0.5, 0.3), third]);
-    let [edge] = state.selected.iter().collect::<Vec<_>>()[..] else {
-        panic!("one pick, got {:?}", state.selected);
+    let [edge] = state.view.selected.iter().collect::<Vec<_>>()[..] else {
+        panic!("one pick, got {:?}", state.view.selected);
     };
     let [x, y, z] = edge.fingerprint.centroid;
     assert!(
@@ -1125,31 +1152,42 @@ fn hover_follows_the_camera_under_a_resting_pointer() {
     };
 
     let mut state = ModelingViewportState {
-        camera: test_camera(),
+        view: modeling_workspace::viewport::state::ViewState {
+            camera: test_camera(),
+            ..Default::default()
+        }
+        .into(),
         ..ModelingViewportState::default()
     };
     state = feed(
         &state,
         iced::Event::Mouse(iced::mouse::Event::CursorMoved { position: center }),
     );
-    assert!(state.hovered.is_some(), "the pointer rests on the box");
+    assert!(state.view.hovered.is_some(), "the pointer rests on the box");
 
-    state.camera.pos = Vec3::new(50.0, 50.0, 5.0);
+    state.view.camera.pos = Vec3::new(50.0, 50.0, 5.0);
     state = feed(
         &state,
         iced::Event::Window(iced::window::Event::RedrawRequested(
             iced::time::Instant::now(),
         )),
     );
-    assert_eq!(state.hovered, None, "the box moved away from the pointer");
+    assert_eq!(
+        state.view.hovered, None,
+        "the box moved away from the pointer"
+    );
 }
 
 #[test]
 fn measure_takes_a_flat_face_clicked_at_its_center() {
     let state = measure_clicks(&[Vec3::new(0.5, 0.5, 0.3)]);
-    assert!(state.picked_snaps.is_empty(), "{:?}", state.picked_snaps);
-    let [face] = state.selected.iter().collect::<Vec<_>>()[..] else {
-        panic!("one pick, got {:?}", state.selected);
+    assert!(
+        state.view.picked_snaps.is_empty(),
+        "{:?}",
+        state.view.picked_snaps
+    );
+    let [face] = state.view.selected.iter().collect::<Vec<_>>()[..] else {
+        panic!("one pick, got {:?}", state.view.selected);
     };
     assert_eq!(face.kind, SubshapeKind::Face);
 }
@@ -1192,7 +1230,11 @@ fn hold_on_box_edge(
     );
     let start = iced::time::Instant::now();
     let mut state = ModelingViewportState {
-        camera,
+        view: modeling_workspace::viewport::state::ViewState {
+            camera,
+            ..Default::default()
+        }
+        .into(),
         inbox: modeling_workspace::viewport::state::Inbox {
             pick_list_offered: true,
             pick_mode,
@@ -1245,7 +1287,10 @@ fn a_held_press_on_an_edge_lists_it_with_its_face_and_picks_nothing() {
         })
         .collect();
     assert_eq!(kinds, [SubshapeKind::Edge, SubshapeKind::Face]);
-    assert!(state.selected.is_empty(), "the release of the hold clicked");
+    assert!(
+        state.view.selected.is_empty(),
+        "the release of the hold clicked"
+    );
 }
 
 #[test]
@@ -1256,9 +1301,9 @@ fn a_held_press_in_measure_opens_the_pick_list_and_measures_nothing() {
         "Measure offers the pick list"
     );
     assert!(
-        state.selected.is_empty(),
+        state.view.selected.is_empty(),
         "the hold measured {:?}",
-        state.selected
+        state.view.selected
     );
 }
 
@@ -1278,8 +1323,12 @@ fn hovering_the_body_entry_of_the_pick_list_lights_the_edges_of_every_face() {
         (1.0 - ndc.y) / 2.0 * test_bounds().height,
     );
     let mut state = ModelingViewportState {
-        camera,
-        model: Some(SharedModel(built, true)),
+        view: modeling_workspace::viewport::state::ViewState {
+            camera,
+            model: Some(SharedModel(built, true)),
+            ..Default::default()
+        }
+        .into(),
         ..ModelingViewportState::default()
     };
     assert!(pick_list::open(&mut state, &[], &mesh, at, test_bounds()));
@@ -1297,9 +1346,9 @@ fn hovering_the_body_entry_of_the_pick_list_lights_the_edges_of_every_face() {
     let faces: std::collections::BTreeSet<_> =
         mesh.faces.iter().map(|face| face.name.clone()).collect();
     assert_eq!(faces.len(), 6);
-    assert_eq!(state.hovered_body_faces, faces);
+    assert_eq!(state.view.hovered_body_faces, faces);
     assert_eq!(
-        state.hovered, None,
+        state.view.hovered, None,
         "the face under the cursor lights alone"
     );
 }
@@ -1396,7 +1445,7 @@ fn first_line_lands_in_a_fresh_empty_sketch() {
             &ViewportEvent {
                 event: kind,
                 bounds,
-                cursor: iced::advanced::mouse::Cursor::Available(state.cursor_position),
+                cursor: iced::advanced::mouse::Cursor::Available(state.view.cursor_position),
             },
             state,
             &project_state,
@@ -1505,7 +1554,11 @@ fn camera_realigns_when_active_sketch_plane_changes() {
     };
     let state = tick(&proj, &state);
     // Aligned onto the default XY plane: looking along -Z.
-    assert!(state.camera.front().z < -0.99, "{:?}", state.camera.front());
+    assert!(
+        state.view.camera.front().z < -0.99,
+        "{:?}",
+        state.view.camera.front()
+    );
 
     // Switching the plane mid-edit realigns onto the new plane.
     let view = proj.create_view(&reg).unwrap();
@@ -1523,9 +1576,9 @@ fn camera_realigns_when_active_sketch_plane_changes() {
     proj.apply_changes(cb, &reg).unwrap();
     let state = tick(&proj, &state);
     assert!(
-        state.camera.front().x < -0.99,
+        state.view.camera.front().x < -0.99,
         "camera still looks along {:?} after the plane switch",
-        state.camera.front()
+        state.view.camera.front()
     );
 }
 
@@ -1573,7 +1626,7 @@ fn jittery_touchpad_click_still_draws() {
             &ViewportEvent {
                 event: kind,
                 bounds,
-                cursor: iced::advanced::mouse::Cursor::Available(state.cursor_position),
+                cursor: iced::advanced::mouse::Cursor::Available(state.view.cursor_position),
             },
             state,
             &project_state,
@@ -1813,7 +1866,7 @@ fn dragging_with_the_rectangle_tool_draws_instead_of_panning() {
         &ModelingViewportState::default(),
         iced::mouse::Event::CursorMoved { position: start },
     );
-    let camera_before = state.camera.clone();
+    let camera_before = state.view.camera.clone();
     let state = sketch.drag(
         &state,
         &[
@@ -1838,7 +1891,7 @@ fn dragging_with_the_rectangle_tool_draws_instead_of_panning() {
         "a finished rectangle hands back to selection"
     );
     assert_eq!(
-        state.camera.pos, camera_before.pos,
+        state.view.camera.pos, camera_before.pos,
         "a drawing drag must not pan the camera"
     );
 }
@@ -1878,6 +1931,7 @@ fn drawn_rectangle_corners_project_back_under_the_cursor() {
             SketchChange::AddPoint { point, .. } => {
                 let world = frame.lift(point.pos);
                 state
+                    .view
                     .camera
                     .world_to_screen([world.x(), world.y(), world.z()], bounds)
             }
@@ -2022,26 +2076,37 @@ fn click_center_in(
 fn model_click_toggles_a_sketch_region() {
     let txs = demo_steps(false);
     let state = modeling_workspace::viewport::state::ModelingViewportState {
-        camera: test_camera(),
+        view: modeling_workspace::viewport::state::ViewState {
+            camera: test_camera(),
+            ..Default::default()
+        }
+        .into(),
         ..Default::default()
     };
     let state = click_center(&txs, &state);
-    assert_eq!(state.picked_regions.len(), 1);
-    assert_eq!(state.picked_regions[0].0, Uuid::from_u128(SKETCH_STEP));
+    assert_eq!(state.view.picked_regions.len(), 1);
+    assert_eq!(state.view.picked_regions[0].0, Uuid::from_u128(SKETCH_STEP));
     std::thread::sleep(DOUBLE_TAP);
     let state = click_center(&txs, &state);
-    assert!(state.picked_regions.is_empty(), "second click deselects");
+    assert!(
+        state.view.picked_regions.is_empty(),
+        "second click deselects"
+    );
 }
 
 #[test]
 fn a_double_click_on_a_region_keeps_it_picked_and_opens_its_sketch() {
     let txs = demo_steps(false);
     let state = modeling_workspace::viewport::state::ModelingViewportState {
-        camera: test_camera(),
+        view: modeling_workspace::viewport::state::ViewState {
+            camera: test_camera(),
+            ..Default::default()
+        }
+        .into(),
         ..Default::default()
     };
     let state = click_center(&txs, &click_center(&txs, &state));
-    assert_eq!(state.picked_regions.len(), 1);
+    assert_eq!(state.view.picked_regions.len(), 1);
     assert_eq!(
         state.outbox.iter().find_map(|request| match request {
             modeling_workspace::viewport::outbox::ViewRequest::OpenStep(step) => Some(*step),
@@ -2054,16 +2119,20 @@ fn a_double_click_on_a_region_keeps_it_picked_and_opens_its_sketch() {
 #[test]
 fn model_click_on_a_sketch_line_picks_the_line_over_its_region() {
     let state = modeling_workspace::viewport::state::ModelingViewportState {
-        camera: Camera {
-            pos: Vec3::new(0.0, 0.5, 5.0),
-            ..test_camera()
-        },
+        view: modeling_workspace::viewport::state::ViewState {
+            camera: Camera {
+                pos: Vec3::new(0.0, 0.5, 5.0),
+                ..test_camera()
+            },
+            ..Default::default()
+        }
+        .into(),
         ..Default::default()
     };
     let state = click_center(&demo_steps(false), &state);
-    assert!(state.picked_regions.is_empty());
+    assert!(state.view.picked_regions.is_empty());
     assert_eq!(
-        state.picked_curves,
+        state.view.picked_curves,
         vec![(Uuid::from_u128(SKETCH_STEP), Uuid::from_u128(14))],
         "the left line under the cursor"
     );
@@ -2081,47 +2150,70 @@ fn show_sketch() -> [SessionChange; 1] {
 fn a_face_in_front_of_a_region_wins_the_click() {
     let txs = demo_steps(true);
     let state = modeling_workspace::viewport::state::ModelingViewportState {
-        camera: test_camera(),
+        view: modeling_workspace::viewport::state::ViewState {
+            camera: test_camera(),
+            ..Default::default()
+        }
+        .into(),
         ..Default::default()
     };
     let state = click_center_in(&txs, &show_sketch(), &state);
-    assert!(state.picked_regions.is_empty());
-    assert_eq!(state.selected.len(), 1, "the top cap sits above the sketch");
+    assert!(state.view.picked_regions.is_empty());
+    assert_eq!(
+        state.view.selected.len(),
+        1,
+        "the top cap sits above the sketch"
+    );
 }
 
 #[test]
 fn a_selected_sketch_behind_a_face_wins_the_click() {
     let txs = demo_steps(true);
     let state = modeling_workspace::viewport::state::ModelingViewportState {
-        camera: test_camera(),
-        selected_sketch: Some(Uuid::from_u128(SKETCH_STEP)),
+        view: modeling_workspace::viewport::state::ViewState {
+            camera: test_camera(),
+            selected_sketch: Some(Uuid::from_u128(SKETCH_STEP)),
+            ..Default::default()
+        }
+        .into(),
         ..Default::default()
     };
     let state = click_center_in(&txs, &show_sketch(), &state);
-    assert!(state.selected.is_empty());
+    assert!(state.view.selected.is_empty());
     assert_eq!(
-        state.picked_regions.len(),
+        state.view.picked_regions.len(),
         1,
         "the region under the top cap"
     );
-    assert_eq!(state.selected_sketch, Some(Uuid::from_u128(SKETCH_STEP)));
+    assert_eq!(
+        state.view.selected_sketch,
+        Some(Uuid::from_u128(SKETCH_STEP))
+    );
 }
 
 #[test]
 fn a_picked_region_behind_a_face_leaves_the_face_clickable() {
     let txs = demo_steps(true);
     let state = modeling_workspace::viewport::state::ModelingViewportState {
-        camera: test_camera(),
-        selected_sketch: Some(Uuid::from_u128(SKETCH_STEP)),
+        view: modeling_workspace::viewport::state::ViewState {
+            camera: test_camera(),
+            selected_sketch: Some(Uuid::from_u128(SKETCH_STEP)),
+            ..Default::default()
+        }
+        .into(),
         ..Default::default()
     };
     let mut state = click_center_in(&txs, &show_sketch(), &state);
-    state.selected_sketch = None;
+    state.view.selected_sketch = None;
     std::thread::sleep(DOUBLE_TAP);
     let state = click_center_in(&txs, &show_sketch(), &state);
-    assert_eq!(state.picked_regions.len(), 1, "the region stays picked");
     assert_eq!(
-        state.selected.len(),
+        state.view.picked_regions.len(),
+        1,
+        "the region stays picked"
+    );
+    assert_eq!(
+        state.view.selected.len(),
         1,
         "the top cap in front takes the click"
     );
@@ -2132,7 +2224,11 @@ fn clicking_a_picked_face_point_again_unpicks_it() {
     use modeling_workspace::viewport::state::{ModelingViewportState, PickMode};
     let txs = demo_steps(true);
     let state = ModelingViewportState {
-        camera: test_camera(),
+        view: modeling_workspace::viewport::state::ViewState {
+            camera: test_camera(),
+            ..Default::default()
+        }
+        .into(),
         inbox: modeling_workspace::viewport::state::Inbox {
             pick_mode: PickMode::Points,
             ..Default::default()
@@ -2141,23 +2237,27 @@ fn clicking_a_picked_face_point_again_unpicks_it() {
         ..Default::default()
     };
     let state = click_center(&txs, &state);
-    assert_eq!(state.picked_points.len(), 1);
+    assert_eq!(state.view.picked_points.len(), 1);
     let state = click_center(&txs, &state);
-    assert!(state.picked_points.is_empty());
+    assert!(state.view.picked_points.is_empty());
 }
 
 #[test]
 fn profiles_click_near_an_edge_picks_the_flat_face() {
     use modeling_workspace::viewport::state::{ModelingViewportState, PickMode};
     let state = ModelingViewportState {
-        // Orbit view whose center ray meets the top cap just inside its front edge.
-        camera: Camera {
-            pos: Vec3::new(0.5, 0.03, 0.3) - Vec3::new(0.0, 0.835, -0.551) * 3.0,
-            yaw: FRAC_PI_2,
-            pitch: -0.583,
-            aspect: 1.0,
-            ..Camera::default()
-        },
+        view: modeling_workspace::viewport::state::ViewState {
+            // Orbit view whose center ray meets the top cap just inside its front edge.
+            camera: Camera {
+                pos: Vec3::new(0.5, 0.03, 0.3) - Vec3::new(0.0, 0.835, -0.551) * 3.0,
+                yaw: FRAC_PI_2,
+                pitch: -0.583,
+                aspect: 1.0,
+                ..Camera::default()
+            },
+            ..Default::default()
+        }
+        .into(),
         inbox: modeling_workspace::viewport::state::Inbox {
             pick_mode: PickMode::Profiles,
             ..Default::default()
@@ -2166,23 +2266,30 @@ fn profiles_click_near_an_edge_picks_the_flat_face() {
         ..Default::default()
     };
     let state = click_center(&demo_steps(true), &state);
-    assert!(state.picked_regions.is_empty());
-    assert_eq!(state.selected.len(), 1);
-    assert_eq!(state.selected.first().unwrap().kind, SubshapeKind::Face);
+    assert!(state.view.picked_regions.is_empty());
+    assert_eq!(state.view.selected.len(), 1);
+    assert_eq!(
+        state.view.selected.first().unwrap().kind,
+        SubshapeKind::Face
+    );
 }
 
 #[test]
 fn faces_click_near_an_edge_picks_the_face() {
     use modeling_workspace::viewport::state::{ModelingViewportState, PickMode};
     let state = ModelingViewportState {
-        // Orbit view whose center ray meets the top cap just inside its front edge.
-        camera: Camera {
-            pos: Vec3::new(0.5, 0.03, 0.3) - Vec3::new(0.0, 0.835, -0.551) * 3.0,
-            yaw: FRAC_PI_2,
-            pitch: -0.583,
-            aspect: 1.0,
-            ..Camera::default()
-        },
+        view: modeling_workspace::viewport::state::ViewState {
+            // Orbit view whose center ray meets the top cap just inside its front edge.
+            camera: Camera {
+                pos: Vec3::new(0.5, 0.03, 0.3) - Vec3::new(0.0, 0.835, -0.551) * 3.0,
+                yaw: FRAC_PI_2,
+                pitch: -0.583,
+                aspect: 1.0,
+                ..Camera::default()
+            },
+            ..Default::default()
+        }
+        .into(),
         inbox: modeling_workspace::viewport::state::Inbox {
             pick_mode: PickMode::Faces,
             ..Default::default()
@@ -2191,8 +2298,11 @@ fn faces_click_near_an_edge_picks_the_face() {
         ..Default::default()
     };
     let state = click_center(&demo_steps(true), &state);
-    assert_eq!(state.selected.len(), 1);
-    assert_eq!(state.selected.first().unwrap().kind, SubshapeKind::Face);
+    assert_eq!(state.view.selected.len(), 1);
+    assert_eq!(
+        state.view.selected.first().unwrap().kind,
+        SubshapeKind::Face
+    );
 }
 
 /// A section of `plane`, seen from the test camera.
@@ -2356,7 +2466,11 @@ fn faces_click_on_a_small_hole_picks_its_wall() {
         part_number: None,
     }));
     let state = ModelingViewportState {
-        camera: test_camera(),
+        view: modeling_workspace::viewport::state::ViewState {
+            camera: test_camera(),
+            ..Default::default()
+        }
+        .into(),
         inbox: modeling_workspace::viewport::state::Inbox {
             pick_mode: PickMode::Faces,
             ..Default::default()
@@ -2365,7 +2479,7 @@ fn faces_click_on_a_small_hole_picks_its_wall() {
         ..Default::default()
     };
     let state = click_center(&txs, &state);
-    let picked: Vec<_> = state.selected.iter().map(|p| &p.name.tag).collect();
+    let picked: Vec<_> = state.view.selected.iter().map(|p| &p.name.tag).collect();
     assert!(
         matches!(picked.as_slice(), [NameTag::HoleWall { .. }]),
         "{picked:?}"
@@ -2394,7 +2508,11 @@ fn faces_click_beside_a_large_bore_picks_the_flat_face() {
         part_number: None,
     }));
     let state = ModelingViewportState {
-        camera: test_camera(),
+        view: modeling_workspace::viewport::state::ViewState {
+            camera: test_camera(),
+            ..Default::default()
+        }
+        .into(),
         inbox: modeling_workspace::viewport::state::Inbox {
             pick_mode: PickMode::Faces,
             ..Default::default()
@@ -2403,7 +2521,12 @@ fn faces_click_beside_a_large_bore_picks_the_flat_face() {
         ..Default::default()
     };
     let state = click_center(&txs, &state);
-    let picked: Vec<_> = state.selected.iter().map(|p| (p.kind, p.planar)).collect();
+    let picked: Vec<_> = state
+        .view
+        .selected
+        .iter()
+        .map(|p| (p.kind, p.planar))
+        .collect();
     assert_eq!(picked, [(SubshapeKind::Face, true)]);
 }
 
@@ -2451,7 +2574,11 @@ fn axis_click_beside_a_bore_takes_its_rim() {
         part_number: None,
     }));
     let state = ModelingViewportState {
-        camera: test_camera(),
+        view: modeling_workspace::viewport::state::ViewState {
+            camera: test_camera(),
+            ..Default::default()
+        }
+        .into(),
         inbox: modeling_workspace::viewport::state::Inbox {
             pick_mode: PickMode::Axis,
             ..Default::default()
@@ -2473,10 +2600,14 @@ fn axis_click_on_an_origin_axis_takes_it() {
     use modeling_workspace::viewport::axis_pick::AxisCandidate;
     use modeling_workspace::viewport::state::{ModelingViewportState, PickMode};
     let state = ModelingViewportState {
-        camera: Camera {
-            pos: Vec3::new(-5.0, 0.0, 5.0),
-            ..test_camera()
-        },
+        view: modeling_workspace::viewport::state::ViewState {
+            camera: Camera {
+                pos: Vec3::new(-5.0, 0.0, 5.0),
+                ..test_camera()
+            },
+            ..Default::default()
+        }
+        .into(),
         inbox: modeling_workspace::viewport::state::Inbox {
             pick_mode: PickMode::Axis,
             ..Default::default()
@@ -2509,7 +2640,11 @@ fn hidden_datums_never_pick() {
         part_number: None,
     }));
     let state = ModelingViewportState {
-        camera: test_camera(),
+        view: modeling_workspace::viewport::state::ViewState {
+            camera: test_camera(),
+            ..Default::default()
+        }
+        .into(),
         inbox: modeling_workspace::viewport::state::Inbox {
             pick_mode: PickMode::Plane,
             ..Default::default()
@@ -2572,7 +2707,11 @@ fn a_face_behind_an_origin_plane_takes_the_plane_pick() {
         ..camera
     };
     let state = ModelingViewportState {
-        camera,
+        view: modeling_workspace::viewport::state::ViewState {
+            camera,
+            ..Default::default()
+        }
+        .into(),
         inbox: modeling_workspace::viewport::state::Inbox {
             pick_mode: PickMode::Plane,
             ..Default::default()
@@ -2621,7 +2760,11 @@ fn a_datum_behind_an_origin_plane_takes_the_plane_pick() {
         ..camera
     };
     let state = ModelingViewportState {
-        camera,
+        view: modeling_workspace::viewport::state::ViewState {
+            camera,
+            ..Default::default()
+        }
+        .into(),
         inbox: modeling_workspace::viewport::state::Inbox {
             pick_mode: PickMode::Plane,
             ..Default::default()
@@ -2674,7 +2817,11 @@ fn a_datum_parallel_to_an_origin_plane_competes_with_it_by_depth() {
             ..camera
         };
         let state = ModelingViewportState {
-            camera,
+            view: modeling_workspace::viewport::state::ViewState {
+                camera,
+                ..Default::default()
+            }
+            .into(),
             inbox: modeling_workspace::viewport::state::Inbox {
                 pick_mode: PickMode::Plane,
                 ..Default::default()
@@ -2708,11 +2855,16 @@ fn an_orbit_turns_around_the_grabbed_point_unless_it_lies_deeper_than_the_middle
     };
     camera.set_distance(5.0);
     let state = ModelingViewportState {
-        camera,
+        view: modeling_workspace::viewport::state::ViewState {
+            camera,
+            ..Default::default()
+        }
+        .into(),
         ..ModelingViewportState::default()
     };
     let screen = |p: Vec3| {
         state
+            .view
             .camera
             .world_to_screen(p.to_array().map(f64::from), bounds)
             .expect("in front of the camera")
@@ -2754,10 +2906,14 @@ fn a_drag_orbit_after_a_face_click_returns_to_the_chosen_projection() {
     let node = UpdateStateNode { data_uuid };
     let bounds = test_bounds();
     let mut state = ModelingViewportState {
-        camera: test_camera(),
+        view: modeling_workspace::viewport::state::ViewState {
+            camera: test_camera(),
+            ..Default::default()
+        }
+        .into(),
         ..ModelingViewportState::default()
     };
-    state.camera.set_orthographic(true);
+    state.view.camera.set_orthographic(true);
     let feed = |state: &ModelingViewportState, event: iced::Event, at: iced::Point| {
         node.run(
             &ViewportEvent {
@@ -2792,7 +2948,7 @@ fn a_drag_orbit_after_a_face_click_returns_to_the_chosen_projection() {
         to,
     );
 
-    assert!(!state.camera.is_orthographic());
+    assert!(!state.view.camera.is_orthographic());
 }
 
 #[test]
@@ -2811,7 +2967,11 @@ fn the_pick_list_of_an_edge_field_offers_the_face_for_its_edges() {
         (1.0 - ndc.y) / 2.0 * test_bounds().height,
     );
     let state = ModelingViewportState {
-        camera,
+        view: modeling_workspace::viewport::state::ViewState {
+            camera,
+            ..Default::default()
+        }
+        .into(),
         inbox: modeling_workspace::viewport::state::Inbox {
             pick_mode: PickMode::Edges,
             ..Default::default()
@@ -2962,7 +3122,7 @@ fn a_double_click_on_a_polygon_opens_it_in_a_reopened_sketch() {
             &ViewportEvent {
                 event: kind,
                 bounds,
-                cursor: iced::advanced::mouse::Cursor::Available(state.cursor_position),
+                cursor: iced::advanced::mouse::Cursor::Available(state.view.cursor_position),
             },
             state,
             &project_state,
@@ -2991,6 +3151,7 @@ fn a_double_click_on_a_polygon_opens_it_in_a_reopened_sketch() {
     };
     state = send(&state, moved(iced::Point::new(1.0, 1.0)));
     let side_middle = state
+        .view
         .camera
         .world_to_screen([15.0, 8.66, 0.0], bounds)
         .expect("the side is in front of the camera");
@@ -3030,10 +3191,14 @@ fn box_under_a_datum() -> Vec<ModelingTransaction> {
 /// Looking down at the datum where it reaches past the box.
 fn beside_the_box() -> modeling_workspace::viewport::state::ModelingViewportState {
     modeling_workspace::viewport::state::ModelingViewportState {
-        camera: Camera {
-            pos: Vec3::new(-0.3, -0.3, 5.0),
-            ..test_camera()
-        },
+        view: modeling_workspace::viewport::state::ViewState {
+            camera: Camera {
+                pos: Vec3::new(-0.3, -0.3, 5.0),
+                ..test_camera()
+            },
+            ..Default::default()
+        }
+        .into(),
         ..Default::default()
     }
 }
@@ -3041,7 +3206,10 @@ fn beside_the_box() -> modeling_workspace::viewport::state::ModelingViewportStat
 #[test]
 fn a_click_on_a_datum_beside_the_body_selects_it() {
     let state = click_center(&box_under_a_datum(), &beside_the_box());
-    assert_eq!(state.selected_datums, vec![Uuid::from_u128(LIFTED_DATUM)]);
+    assert_eq!(
+        state.view.selected_datums,
+        vec![Uuid::from_u128(LIFTED_DATUM)]
+    );
 }
 
 #[test]
@@ -3050,7 +3218,7 @@ fn a_second_click_on_a_selected_datum_drops_it() {
     let state = click_center(&txs, &beside_the_box());
     std::thread::sleep(DOUBLE_TAP);
     let state = click_center(&txs, &state);
-    assert!(state.selected_datums.is_empty());
+    assert!(state.view.selected_datums.is_empty());
 }
 
 #[test]
@@ -3067,12 +3235,16 @@ fn a_double_click_on_a_datum_opens_its_step() {
 #[test]
 fn a_face_under_a_datum_takes_the_click() {
     let state = modeling_workspace::viewport::state::ModelingViewportState {
-        camera: test_camera(),
+        view: modeling_workspace::viewport::state::ViewState {
+            camera: test_camera(),
+            ..Default::default()
+        }
+        .into(),
         ..Default::default()
     };
     let state = click_center(&box_under_a_datum(), &state);
-    assert!(state.selected_datums.is_empty());
-    assert_eq!(state.selected.len(), 1, "the top cap under the datum");
+    assert!(state.view.selected_datums.is_empty());
+    assert_eq!(state.view.selected.len(), 1, "the top cap under the datum");
 }
 
 #[test]
@@ -3082,7 +3254,7 @@ fn a_hidden_datum_takes_no_plain_click() {
         Some(false),
     )];
     let state = click_center_in(&box_under_a_datum(), &hide, &beside_the_box());
-    assert!(state.selected_datums.is_empty());
+    assert!(state.view.selected_datums.is_empty());
 }
 
 #[test]
@@ -3096,7 +3268,10 @@ fn measure_takes_a_datum_as_a_pick() {
         ..beside_the_box()
     };
     let state = click_center(&box_under_a_datum(), &state);
-    assert_eq!(state.selected_datums, vec![Uuid::from_u128(LIFTED_DATUM)]);
+    assert_eq!(
+        state.view.selected_datums,
+        vec![Uuid::from_u128(LIFTED_DATUM)]
+    );
 }
 
 #[test]
@@ -3109,7 +3284,11 @@ fn the_pick_list_offers_the_datum_over_a_face() {
     }
     let mesh = rich_mesh(&pd.build());
     let state = ModelingViewportState {
-        camera: test_camera(),
+        view: modeling_workspace::viewport::state::ViewState {
+            camera: test_camera(),
+            ..Default::default()
+        }
+        .into(),
         ..Default::default()
     };
     let listed = candidates(
@@ -3131,7 +3310,7 @@ fn the_pick_list_offers_the_datum_over_a_face() {
 fn the_pointer_on_a_datum_beside_the_body_lights_the_datum() {
     let state = click_center(&box_under_a_datum(), &beside_the_box());
     assert_eq!(
-        state.plane_hover,
+        state.view.plane_hover,
         Some(PlaneCandidate::Datum(Uuid::from_u128(LIFTED_DATUM)))
     );
 }
@@ -3139,9 +3318,13 @@ fn the_pointer_on_a_datum_beside_the_body_lights_the_datum() {
 #[test]
 fn the_pointer_on_a_face_under_a_datum_leaves_the_datum_unlit() {
     let state = modeling_workspace::viewport::state::ModelingViewportState {
-        camera: test_camera(),
+        view: modeling_workspace::viewport::state::ViewState {
+            camera: test_camera(),
+            ..Default::default()
+        }
+        .into(),
         ..Default::default()
     };
     let state = click_center(&box_under_a_datum(), &state);
-    assert_eq!(state.plane_hover, None);
+    assert_eq!(state.view.plane_hover, None);
 }

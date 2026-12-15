@@ -177,7 +177,7 @@ impl AssemblyWorkspace {
     /// The origins of the two selected parts, a grounded one second so the other moves onto it.
     fn selected_origins(cx: &ViewCx<'_>) -> Option<(Snap, Snap)> {
         let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
-        let [a, b] = state.selected_parts[..] else {
+        let [a, b] = state.view.selected_parts[..] else {
             return None;
         };
         let assembly = Self::assembly(cx);
@@ -227,9 +227,9 @@ impl AssemblyWorkspace {
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                 s.inbox.pick_mode = PickMode::Snaps;
-                s.selected.clear();
-                s.selected_parts.clear();
-                s.picked_snaps = picks;
+                s.view.selected.clear();
+                s.view.selected_parts.clear();
+                s.view.picked_snaps = picks;
                 s.inbox.snaps_skip = skip;
             });
     }
@@ -254,11 +254,11 @@ impl AssemblyWorkspace {
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                 s.inbox.pick_mode = PickMode::Normal;
-                s.picked_snaps.clear();
+                s.view.picked_snaps.clear();
                 s.inbox.snaps_skip = None;
-                s.hovered_snap = None;
-                s.hovered_snap_pick = None;
-                s.snap_candidates.clear();
+                s.view.hovered_snap = None;
+                s.view.hovered_snap_pick = None;
+                s.view.snap_candidates.clear();
             });
     }
 
@@ -285,15 +285,16 @@ impl AssemblyWorkspace {
                 .state
                 .with_plugin_state_mut(|s: &mut ModelingViewportState| s.inbox.snaps_skip = skip);
         }
-        if state.picked_snaps == self.shown_picks {
+        if state.view.picked_snaps == self.shown_picks {
             return;
         }
         let clicked = state
+            .view
             .picked_snaps
             .iter()
             .find(|p| !self.shown_picks.contains(p))
             .cloned();
-        let model = state.model.as_ref().map(|m| m.0.clone());
+        let model = state.view.model.as_ref().map(|m| m.0.clone());
         let snap = clicked
             .as_ref()
             .and_then(|pick| pick.snap(model.as_deref()?));
@@ -321,7 +322,7 @@ impl AssemblyWorkspace {
                     && model
                         .as_deref()
                         .and_then(|m| SnapPick::of(stored, m))
-                        .is_some_and(|own| !state.picked_snaps.contains(&own))
+                        .is_some_and(|own| !state.view.picked_snaps.contains(&own))
             });
             let Some(stored) = picked_again else {
                 self.activate_field(&cx.read(), field);

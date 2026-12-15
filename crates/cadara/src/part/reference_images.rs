@@ -359,7 +359,7 @@ impl PartWorkspace {
     /// The walked plane of image `step`, `None` while it has none.
     fn image_frame(cx: &ViewCx<'_>, step: uuid::Uuid) -> Option<ResolvedFrame> {
         let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
-        let model = state.model.as_ref()?;
+        let model = state.view.model.as_ref()?;
         let (_, placed) = model.0.images.iter().find(|(id, _)| *id == step)?;
         Some(placed.frame.clone())
     }
@@ -369,7 +369,7 @@ impl PartWorkspace {
         cx.viewport
             .state
             .plugin_state::<ModelingViewportState>()
-            .and_then(|s| s.scene_bounds)
+            .and_then(|s| s.view.scene_bounds)
             .map(|(min, max)| f64::from((max - min).max_element()))
             .filter(|width| *width > 1e-6)
             .unwrap_or(EMPTY_SCENE_WIDTH)

@@ -101,6 +101,7 @@ impl AssemblyWorkspace {
                 .viewport
                 .state
                 .plugin_state::<ModelingViewportState>()?
+                .view
                 .camera;
             Some(ground_point(camera, at, cx.viewport.bounds()))
         });

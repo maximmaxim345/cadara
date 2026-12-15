@@ -184,21 +184,24 @@ impl Analysis {
             return;
         }
         let current: Vec<Pick> = state
+            .view
             .selected
             .iter()
             .cloned()
             .map(|entity| Pick::Entity(Box::new(entity)))
             .chain(
                 state
+                    .view
                     .picked_snaps
                     .iter()
                     .cloned()
                     .map(|snap| Pick::Point(Box::new(snap))),
             )
-            .chain(state.selected_datums.iter().copied().map(Pick::Datum))
-            .chain(state.selected_parts.iter().copied().map(Pick::Part))
+            .chain(state.view.selected_datums.iter().copied().map(Pick::Datum))
+            .chain(state.view.selected_parts.iter().copied().map(Pick::Part))
             .chain(
                 state
+                    .view
                     .picked_bodies
                     .iter()
                     .cloned()
@@ -212,7 +215,7 @@ impl Analysis {
             .cloned()
             .collect();
         picks.extend(current.into_iter().filter(|p| !tool.picks.contains(p)));
-        let model = state.model.clone();
+        let model = state.view.model.clone();
         let mut dropped: Vec<Pick> = picks.drain(..picks.len().saturating_sub(2)).collect();
         let unchanged = picks == tool.picks && model == tool.measured;
         let mut targets = Vec::new();
@@ -237,12 +240,14 @@ impl Analysis {
                     for pick in &dropped {
                         match pick {
                             Pick::Entity(entity) => {
-                                s.selected.remove(entity);
+                                s.view.selected.remove(entity);
                             }
-                            Pick::Point(point) => s.picked_snaps.retain(|p| p != point.as_ref()),
-                            Pick::Part(part) => s.selected_parts.retain(|p| p != part),
-                            Pick::Body(body) => s.picked_bodies.retain(|b| b != body.as_ref()),
-                            Pick::Datum(datum) => s.selected_datums.retain(|d| d != datum),
+                            Pick::Point(point) => {
+                                s.view.picked_snaps.retain(|p| p != point.as_ref())
+                            }
+                            Pick::Part(part) => s.view.selected_parts.retain(|p| p != part),
+                            Pick::Body(body) => s.view.picked_bodies.retain(|b| b != body.as_ref()),
+                            Pick::Datum(datum) => s.view.selected_datums.retain(|d| d != datum),
                         }
                     }
                 });
@@ -474,8 +479,8 @@ impl Analysis {
         }
         let state = viewport.state.plugin_state::<ModelingViewportState>()?;
         let bounds = viewport.bounds();
-        let from = state.camera.world_to_screen(from, bounds)?;
-        let to = state.camera.world_to_screen(to, bounds)?;
+        let from = state.view.camera.world_to_screen(from, bounds)?;
+        let to = state.view.camera.world_to_screen(to, bounds)?;
         let middle = iced::Point::new(f32::midpoint(from.x, to.x), f32::midpoint(from.y, to.y));
         let label = format!(
             "{} {}",
@@ -500,7 +505,10 @@ fn center_mark<'a>(
     use iced::widget::{container, stack};
     const RADIUS: f32 = 5.0;
     let state = viewport.state.plugin_state::<ModelingViewportState>()?;
-    let at = state.camera.world_to_screen(center, viewport.bounds())?;
+    let at = state
+        .view
+        .camera
+        .world_to_screen(center, viewport.bounds())?;
     let dot = container(iced::widget::Space::new())
         .width(2.0 * RADIUS)
         .height(2.0 * RADIUS)

@@ -470,7 +470,7 @@ impl AssemblyWorkspace {
             .viewport
             .state
             .plugin_state::<ModelingViewportState>()
-            .is_some_and(|s| !s.selected_parts.is_empty());
+            .is_some_and(|s| !s.view.selected_parts.is_empty());
         if drafting.is_none() && (parts || Self::selected_instance(&cx.read()).is_some()) {
             Self::select_instance(&cx.read(), None);
             return;
