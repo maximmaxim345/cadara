@@ -1,0 +1,226 @@
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version to release, as the version bump on main set it in Cargo.toml (for example 0.2.0)
+        required: true
+        type: string
+      dry-run:
+        description: Build and check everything, but create no tag, release or asset
+        type: boolean
+        default: false
+      rehearse-failed-upload:
+        description: Rehearsal only, the first attempt of the upload stops after one asset
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  VERSION: ${{ inputs.version }}
+
+jobs:
+  check:
+    name: Check the release commit
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    outputs:
+      commit: ${{ steps.commit.outputs.commit }}
+      from: ${{ steps.commit.outputs.from }}
+    steps:
+      - name: Refuse to run from another branch
+        if: github.ref != 'refs/heads/main'
+        run: echo "::error::The Release workflow runs from main only, not from $GITHUB_REF." && exit 1
+      - name: Checkout repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          fetch-depth: 0
+      - name: Find the last published release
+        id: last
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(ci/release-github.sh last)
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+      - name: Find the commit that raises the version
+        id: commit
+        env:
+          LAST: ${{ steps.last.outputs.tag }}
+        run: ci/release-check.sh "$VERSION" "$LAST"
+      - name: Require green runs on that commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT: ${{ steps.commit.outputs.commit }}
+          RELEASE_REQUIRED: |
+            Build and Test
+            Lint Rust Source
+            Lint Rust Documentation
+            Release Builds
+        run: ci/release-github.sh checks "$COMMIT"
+      - name: Ask release-drafter for the version the notes call for
+        id: drafter
+        if: steps.last.outputs.tag != ''
+        uses: release-drafter/release-drafter@d1a19e60e81a7e650d00a7de9277f87e439117ea # v7.11.0
+        with:
+          commitish: ${{ steps.commit.outputs.commit }}
+          dry-run: true
+      - name: Require at least that version
+        if: steps.last.outputs.tag != ''
+        env:
+          RESOLVED: ${{ steps.drafter.outputs.resolved_version }}
+        run: |
+          if ! [[ $RESOLVED =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::release-drafter gave no version (\"$RESOLVED\"), so the version bump cannot be checked against it." && exit 1
+          fi
+          if [ "$(printf '%s\n' "$RESOLVED" "$VERSION" | sort -V | head -n 1)" != "$RESOLVED" ]; then
+            echo "::error::The merged pull requests call for at least $RESOLVED, the version bump gives $VERSION." && exit 1
+          fi
+      - name: Name the commit
+        env:
+          COMMIT: ${{ steps.commit.outputs.commit }}
+          LAST: ${{ steps.last.outputs.tag }}
+        run: echo "Releasing $COMMIT as v$VERSION, after ${LAST:-no earlier release}." >> "$GITHUB_STEP_SUMMARY"
+
+  notices:
+    name: Write the license notices
+    needs: check
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ needs.check.outputs.commit }}
+      - name: Install cargo-about
+        uses: taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c # v2.91.2
+        with:
+          tool: cargo-about@0.9.3
+      - name: Write the notices
+        run: ci/release-notices.sh native "$RUNNER_TEMP/notices" "$VERSION"
+      - name: Upload the notices
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: notices
+          path: ${{ runner.temp }}/notices/
+          if-no-files-found: error
+          retention-days: 30
+
+  native:
+    name: Native
+    needs: [check, notices]
+    permissions:
+      contents: read
+    uses: ./.github/workflows/native-build.yml
+    with:
+      ref: ${{ needs.check.outputs.commit }}
+      version: ${{ inputs.version }}
+      notices: notices
+
+  web:
+    name: Build the web app
+    needs: [check, notices]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      CC_wasm32_unknown_unknown: clang-22
+      CXX_wasm32_unknown_unknown: clang++-22
+      AR_wasm32_unknown_unknown: llvm-ar-22
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ needs.check.outputs.commit }}
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - name: Install cargo-make and wasm-pack
+        uses: taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c # v2.91.2
+        with:
+          tool: cargo-make,wasm-pack
+      - name: Look for prebuilt OpenCASCADE
+        id: occt
+        run: ci/occt-prebuilt.sh fetch wasm32-unknown-unknown
+      - name: Require prebuilt OpenCASCADE
+        if: env.CADARA_OCCT_PREBUILT == ''
+        run: echo "::error::No prebuilt OpenCASCADE is pinned for ${{ steps.occt.outputs.name }}, a release never builds it from source." && exit 1
+      - name: Install LLVM 22
+        run: |
+          wget https://apt.llvm.org/llvm.sh
+          chmod +x llvm.sh
+          sudo ./llvm.sh 22 all
+      - name: Build the web app
+        run: cargo make build-wasm-release
+      - name: Download the license notices
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: notices
+          path: ${{ runner.temp }}/notices
+      - name: Package the web app and the notices
+        run: |
+          site=$RUNNER_TEMP/site
+          mkdir -p "$site/pkg"
+          cp crates/cadara/index.html crates/cadara/env.js "$site/"
+          cp crates/cadara/pkg/cadara_lib.js crates/cadara/pkg/cadara_lib_bg.wasm "$site/pkg/"
+          ci/release-notices.sh web "$RUNNER_TEMP/notices" target/wasm-libcxx/wasm32-unknown-unknown-libcxx/licenses
+          ci/release-package.sh web "$VERSION" "$site" "$RUNNER_TEMP/notices" "$RUNNER_TEMP/dist"
+          ci/release-package.sh licenses "$VERSION" "$RUNNER_TEMP/notices" "$RUNNER_TEMP/dist"
+      - name: Upload the packages
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package-web
+          path: ${{ runner.temp }}/dist/
+          if-no-files-found: error
+          retention-days: 30
+
+  release:
+    name: Make the draft release
+    needs: [check, native, web]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ needs.check.outputs.commit }}
+          persist-credentials: false
+      - name: Download the packages
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: package-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/dist
+      - name: Write the notes up to the release commit
+        id: notes
+        uses: release-drafter/release-drafter@d1a19e60e81a7e650d00a7de9277f87e439117ea # v7.11.0
+        with:
+          commitish: ${{ needs.check.outputs.commit }}
+          version: ${{ inputs.version }}
+          from: ${{ needs.check.outputs.from }}
+          footer: |
+
+            The Windows app needs the Microsoft Visual C++ 2015-2022 Redistributable (x64), which provides `VCRUNTIME140.dll`, `VCRUNTIME140_1.dll`, `MSVCP140.dll` and `MSVCP140_2.dll`.
+          dry-run: true
+      - name: Tag the commit and make the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT: ${{ needs.check.outputs.commit }}
+          BODY: ${{ steps.notes.outputs.body }}
+          RELEASE_DRY_RUN: ${{ inputs.dry-run && '1' || '' }}
+          RELEASE_FAIL_AFTER: ${{ inputs.rehearse-failed-upload && github.run_attempt == '1' && '1' || '' }}
+        run: |
+          printf '%s\n' "$BODY" > "$RUNNER_TEMP/notes.md"
+          ci/release-github.sh publish "$VERSION" "$COMMIT" "$RUNNER_TEMP/notes.md" "$RUNNER_TEMP/dist"
