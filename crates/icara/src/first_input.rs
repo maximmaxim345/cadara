@@ -170,9 +170,9 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for SheetBody<'_, Mes
                 .map_or(bounds.height, |mark| {
                     (mark.y + mark.height - bounds.y + self.bottom).min(bounds.height)
                 });
-            // Whole pixels, since a scrolled body puts its marks a rounding error off each frame.
-            let short = short.round();
-            let heights = (bounds.height, short);
+            // Whole pixels rounded up, so a body never scrolls by a fraction and marks a rounding error off stay put.
+            let short = short.ceil();
+            let heights = (bounds.height.ceil(), short);
             let sent = tree.state.downcast_mut::<Sent>();
             if sent.0 != Some(heights) {
                 sent.0 = Some(heights);
