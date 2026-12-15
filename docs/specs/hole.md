@@ -65,15 +65,17 @@ frames (sketch.md).
    To and All. Distance shows "Depth", measured from the face to where the
    drill's tip starts, like Fusion, with a drag handle along the hole's axis
    and a value box like Extrude's depth. To face shows an End face field in
-   the Depth row that picks one flat face and ends picking, and greys the
-   Tip row, and leaving To face picks into the field the dialog opens with. Each hole then runs from its
-   center along the drilling direction to where its axis meets that face's
-   plane and ends flat there, so a hole drills to the floor of a pocket or
+   the Depth row that picks one flat face or datum plane and ends picking,
+   and greys the Tip row, and leaving To face picks into the field the
+   dialog opens with. Each hole then runs from its center along the
+   drilling direction to where its axis meets that face's or datum's plane
+   and ends flat there, so a hole drills to the floor of a pocket or
    through to a face behind a gap. Pressing To face before a face is picked
    keeps the old extent until the pick, and Finish waits for it ("Pick the
-   face to drill to."), like Extrude's To face. All goes through every body
-   in the drilling direction and greys the Tip row, Depth reading "Through
-   all" and Tip angle "No tip", so the rows below keep their place.
+   face or plane to drill to."), like Extrude's To face. All goes through
+   every body in the drilling direction and greys the Tip row, Depth
+   reading "Through all" and Tip angle "No tip", so the rows below keep
+   their place.
 6. Tip: Flat or Angle, shown for Distance, greyed for To face and All. A new hole
    starts with an
    Angle tip of 118 degrees, like Fusion's default drill point. Angle adds
@@ -112,6 +114,15 @@ frames (sketch.md).
 - "The hole depth must be above 0."
 - "The end face is no longer in the model. Pick it again." and "The end
   face is not flat. Pick a flat face." (Pick again on End face).
+- "The end plane is no longer in the model. Pick another face or plane."
+  when the datum it drills to is deleted (Pick again on End face). A
+  suppressed datum fails it naming the datum.
+- "The end plane is not ahead of the hole. Pick a plane it drills toward,
+  or press Flip." when the axis meets the datum's plane behind the center
+  or on it, and "The hole runs parallel to the end plane and never reaches
+  it. Pick a plane it drills toward." when it never meets it (Pick again
+  on End face). A tilted datum ends each hole where its own axis meets the
+  plane, so holes on one face drill to different depths.
 - "The end face is not ahead of the hole. Pick a face it drills toward, or
   press Flip." when the axis meets the face's plane behind the center or
   on it, and "The hole runs parallel to the end face and never reaches it.
@@ -195,9 +206,9 @@ on planes without `PlaneFrame::oriented`. A click on the face a hole
 without `oriented` sits on sets it, and the hole drills into the body
 where the new frame's normal runs the other way (`Hole::orient`). Its `extent` reads `Blind { depth }` as the depth
 to where the tip starts, above 0, `ThroughAll` as through every body that
-way, and `UpToFace` as to the plane of that flat face. Other extents fail
-with "A hole drills to a depth, to a face or through all. Pick one of
-them."
+way, `UpToFace` as to the plane of that flat face and `UpToDatum` as to
+that datum's plane. Other extents fail with "A hole drills to a depth, to
+a face or through all. Pick one of them."
 
 A hole without a `drill` builds as it did when it was saved: its `extent`
 reads like an Extrude's (a signed depth along the plane's normal, Through
@@ -253,9 +264,10 @@ has no floor.
    way only, from the face through the bodies behind it.
 4. References take straight edges, measured across the face plane. Fusion
    also snaps a hole onto circle centers and vertices, left out here.
-5. To face takes flat faces only, unlike Extrude's To face, and the hole ends
-   flat there without a tip. Fusion's To also takes curved faces and bodies
-   and keeps the drill point (unchecked against Fusion), left out here.
+5. To face takes flat faces and datum planes only, unlike Extrude's To
+   face, and the hole ends flat there without a tip. Fusion's To also takes
+   curved faces and bodies and keeps the drill point (unchecked against
+   Fusion), left out here.
 6. The type, extent and tip switches are segment buttons like Extrude's
    extent, not Fusion's image dropdowns.
 7. One drag handle at a time, on the number that takes typing. Fusion shows
