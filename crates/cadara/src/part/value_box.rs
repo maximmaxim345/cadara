@@ -222,7 +222,7 @@ impl PartWorkspace {
 
     /// The number of the open step dialog that typing goes to: the one Tab moved to, else the first.
     pub(crate) fn typing_target(&self, cx: &ViewCx<'_>) -> Option<Number> {
-        let operation = &Self::draft(cx)?.step.operation;
+        let operation = &Self::draft(cx)?.item.operation;
         if Self::session(cx).active_sketch.is_some()
             || Self::pattern_draft(cx).is_some()
             || Self::polygon_draft(cx).is_some()
@@ -280,7 +280,7 @@ impl PartWorkspace {
             .numbers
             .get(&number)
             .cloned()
-            .unwrap_or_else(|| Self::step_field_text(cx, &draft.step, number));
+            .unwrap_or_else(|| Self::step_field_text(cx, &draft.item, number));
         self.number_edit = Some(NumberEdit {
             number,
             original,
@@ -429,7 +429,7 @@ impl PartWorkspace {
             self.params.typing = None;
             return task;
         }
-        let Some(numbers) = Self::draft(&cx.read()).map(|d| Number::of(&d.step.operation)) else {
+        let Some(numbers) = Self::draft(&cx.read()).map(|d| Number::of(&d.item.operation)) else {
             return iced::Task::none();
         };
         let Some(current) = self
@@ -555,7 +555,7 @@ impl PartWorkspace {
                     .numbers
                     .get(&number)
                     .cloned()
-                    .unwrap_or_else(|| Self::step_field_text(&cx.read(), &draft.step, number));
+                    .unwrap_or_else(|| Self::step_field_text(&cx.read(), &draft.item, number));
                 self.numbers.insert(number, text);
                 return icara::system_keyboard::focus(VALUE_BOX_FIELD)
                     .chain(iced::widget::operation::select_all(VALUE_BOX_FIELD));

@@ -16,7 +16,7 @@ impl PartWorkspace {
     pub(crate) fn sync_manipulator(cx: &ViewCx<'_>) {
         let resolved = Self::draft(cx).and_then(|d| {
             Self::persistent(cx)
-                .resolve(&d.step, &Self::outer_parameters(cx))
+                .resolve(&d.item, &Self::outer_parameters(cx))
                 .ok()
         });
         let drafted = resolved.and_then(|step| match step.operation {
@@ -78,7 +78,7 @@ impl PartWorkspace {
         else {
             return;
         };
-        if Self::draft(&cx.read()).map(|d| d.step.id) != Some(moved.step) {
+        if Self::draft(&cx.read()).map(|d| d.item.id) != Some(moved.step) {
             return;
         }
         if moved.first {
@@ -88,7 +88,7 @@ impl PartWorkspace {
         let before = Self::draft(&cx.read())
             .and_then(|d| {
                 Self::persistent(&cx.read())
-                    .resolve(&d.step, &Self::outer_parameters(&cx.read()))
+                    .resolve(&d.item, &Self::outer_parameters(&cx.read()))
                     .ok()
             })
             .map(|step| step.operation);
@@ -102,7 +102,7 @@ impl PartWorkspace {
             _ => {}
         });
         // The dragged value replaces the expression of each placement number it changes.
-        let after = Self::draft(&cx.read()).map(|d| d.step.operation.clone());
+        let after = Self::draft(&cx.read()).map(|d| d.item.operation.clone());
         if let (Some(before), Some(after)) = (before, after) {
             for number in Number::of(&after) {
                 if number.get(&before) != number.get(&after) {

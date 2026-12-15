@@ -70,7 +70,7 @@ fn previewed(pd: &PersistentData, operation: ModelingOperation) -> BuiltModel {
 fn drafting(operation: ModelingOperation) -> SessionData {
     SessionData {
         draft: Some(Draft {
-            step: Step {
+            item: Step {
                 id: Uuid::from_u128(9),
                 name: String::new(),
                 operation,

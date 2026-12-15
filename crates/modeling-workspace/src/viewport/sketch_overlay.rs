@@ -138,7 +138,7 @@ fn run(
     let mut idle_lone: Vec<(Uuid, Uuid)> = Vec::new();
     let mut regions_hidden: Vec<Uuid> = Vec::new();
     for step in persistent.steps() {
-        let drafted = session.draft.as_ref().is_some_and(|d| d.step.id == step.id);
+        let drafted = session.draft.as_ref().is_some_and(|d| d.item.id == step.id);
         if Some(step.id) == active_id || drafted || hidden.contains(&step.id) {
             continue;
         }

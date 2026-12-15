@@ -67,7 +67,7 @@ fn previewed_block() -> Arc<modeling_module::persistent_data::BuiltModel> {
     };
     let session = SessionData {
         draft: Some(Draft {
-            step: draft,
+            item: draft,
             origin: DraftOrigin::New { before: None },
             preview: true,
             history: vec![],

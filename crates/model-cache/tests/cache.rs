@@ -168,7 +168,7 @@ fn draft_extrude(
     f.session::<ModelingModule>(
         part,
         session_data::SessionChange::OpenDraft(session_data::Draft {
-            step: extrude,
+            item: extrude,
             origin: session_data::DraftOrigin::Edit { edits: vec![] },
             preview: true,
             history: vec![],
@@ -251,7 +251,7 @@ fn the_build_before_a_new_last_step_is_the_built_entry() {
     f.session::<ModelingModule>(
         leg,
         session_data::SessionChange::OpenDraft(session_data::Draft {
-            step,
+            item: step,
             origin: session_data::DraftOrigin::New { before: None },
             preview: true,
             history: vec![],

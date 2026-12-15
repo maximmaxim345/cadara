@@ -168,7 +168,7 @@ impl PartWorkspace {
             self.apply_calibration(cx);
         } else if self.calibration.is_none()
             && Self::draft(&cx.read())
-                .is_some_and(|d| !matches!(d.step.operation, ModelingOperation::Sketch(_)))
+                .is_some_and(|d| !matches!(d.item.operation, ModelingOperation::Sketch(_)))
             && !self.overlay_open(&cx.read())
         {
             self.accept_draft(cx);

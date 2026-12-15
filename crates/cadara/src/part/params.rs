@@ -195,7 +195,7 @@ impl PartWorkspace {
                 if self.active_field != Some(*field) {
                     self.activate_field(cx, *field);
                 } else if Self::draft(&cx.read())
-                    .is_some_and(|draft| field.summary(&draft.step.operation).is_some())
+                    .is_some_and(|draft| field.summary(&draft.item.operation).is_some())
                 {
                     self.deactivate_field(cx);
                 }
@@ -367,7 +367,7 @@ impl PartWorkspace {
             }
             DraftMessage::SetPlane(plane)
                 if Self::draft(&cx.read()).is_some_and(|d| {
-                    crate::part::selection::plane_of(&d.step.operation).is_some()
+                    crate::part::selection::plane_of(&d.item.operation).is_some()
                 }) =>
             {
                 self.set_plane_field(cx, PickField::Plane, plane.clone());
@@ -397,7 +397,7 @@ impl PartWorkspace {
     /// Switches the drafted hole's extent. `To face` waits for a face pick.
     fn set_hole_extent(&mut self, cx: &mut Cx<'_>, kind: HoleExtentKind) {
         let Some(ModelingOperation::Hole(hole)) =
-            Self::draft(&cx.read()).map(|d| d.step.operation.clone())
+            Self::draft(&cx.read()).map(|d| d.item.operation.clone())
         else {
             return;
         };
@@ -429,7 +429,7 @@ impl PartWorkspace {
 
     /// Picks into the field the dialog opens with, now that End face is gone, else stops picking.
     fn pick_after_end_face(&mut self, cx: &mut Cx<'_>) {
-        match Self::draft(&cx.read()).and_then(|d| PickField::opening(&d.step.operation)) {
+        match Self::draft(&cx.read()).and_then(|d| PickField::opening(&d.item.operation)) {
             Some(field) => self.activate_field(cx, field),
             None => self.deactivate_field(cx),
         }
@@ -582,7 +582,7 @@ impl PartWorkspace {
                 !d.preview
                     && app
                         .active_field
-                        .is_some_and(|f| f.hides_preview(&d.step.operation))
+                        .is_some_and(|f| f.hides_preview(&d.item.operation))
             })
         };
         if !held && preview_typed(self, &cx.read()) {
@@ -593,7 +593,7 @@ impl PartWorkspace {
             if held && !Self::preview_held(&cx.read()) && preview_typed(self, &cx.read()) {
                 Self::commit_session(cx, SessionChange::SetDraftPreview(true));
             }
-            if let Some(step_id) = Self::draft(&cx.read()).map(|d| d.step.id) {
+            if let Some(step_id) = Self::draft(&cx.read()).map(|d| d.item.id) {
                 self.type_draft_expression(
                     cx,
                     Some(batch),
@@ -690,7 +690,7 @@ impl PartWorkspace {
                     target: HandleTarget::Step(step),
                     ..
                 },
-            ) if Self::draft(&cx.read()).map(|d| d.step.id) == Some(step) => {
+            ) if Self::draft(&cx.read()).map(|d| d.item.id) == Some(step) => {
                 if dragged.first {
                     self.draft_batch = None;
                     self.load_numbers();
@@ -737,7 +737,7 @@ impl PartWorkspace {
                 Self::commit_session(cx, SessionChange::RevertDraft(history));
             }
             if let Some(draft) = Self::draft(&cx.read()) {
-                self.rename_draft.clone_from(&draft.step.name);
+                self.rename_draft.clone_from(&draft.item.name);
             }
         }
         self.apply_value_drags(cx);
@@ -805,7 +805,7 @@ impl PartWorkspace {
 
     /// Switches the drafted pattern's type, keeping its features.
     fn set_pattern_kind(&mut self, cx: &mut Cx<'_>, kind: PatternKind) {
-        let source = match Self::draft(&cx.read()).map(|d| &d.step.operation) {
+        let source = match Self::draft(&cx.read()).map(|d| &d.item.operation) {
             Some(ModelingOperation::Pattern(pattern)) => pattern.source().clone(),
             _ => PatternSource::default(),
         };
@@ -870,7 +870,7 @@ impl PartWorkspace {
 
     /// Switches what the drafted pattern copies, emptying its picks and picking the new kind.
     fn set_pattern_objects(&mut self, cx: &mut Cx<'_>, objects: PatternObjects) {
-        let source = match Self::draft(&cx.read()).map(|d| &d.step.operation) {
+        let source = match Self::draft(&cx.read()).map(|d| &d.item.operation) {
             Some(ModelingOperation::Pattern(pattern)) => pattern.source().clone(),
             _ => return,
         };
@@ -954,7 +954,7 @@ impl PartWorkspace {
     /// Switches the drafted extrude's extent. `To face` waits for a face pick.
     fn set_extrude_extent(&mut self, cx: &mut Cx<'_>, kind: ExtentKind) {
         let Some(ModelingOperation::Extrude(extrude)) =
-            Self::draft(&cx.read()).map(|d| d.step.operation.clone())
+            Self::draft(&cx.read()).map(|d| d.item.operation.clone())
         else {
             return;
         };
@@ -1000,7 +1000,7 @@ impl PartWorkspace {
 
     /// Edits the drafted extrude, negating the expression its depth reads when the edit turned the depth around.
     fn edit_extrude_depth(&mut self, cx: &mut Cx<'_>, edit: impl FnOnce(&mut Extrude)) {
-        let Some(step) = Self::draft(&cx.read()).map(|d| d.step.clone()) else {
+        let Some(step) = Self::draft(&cx.read()).map(|d| d.item.clone()) else {
             return;
         };
         let ModelingOperation::Extrude(before) = &step.operation else {
@@ -1033,7 +1033,7 @@ impl PartWorkspace {
         let draft = Self::draft(cx);
         let preview = self.selected_step.and_then(|id| {
             // An open draft previews only while the walk includes it.
-            if let Some(draft) = draft.as_ref().filter(|d| d.step.id == id) {
+            if let Some(draft) = draft.as_ref().filter(|d| d.item.id == id) {
                 if !draft.preview {
                     return None;
                 }

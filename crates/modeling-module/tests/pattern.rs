@@ -470,7 +470,7 @@ fn previewed_copies_that_each_touch_the_one_before_do_not_warn() {
     add(&mut pd, BUMP_EXTRUDE, extrude_of(BUMP_SKETCH, 0.6));
     let session = SessionData {
         draft: Some(Draft {
-            step: Step {
+            item: Step {
                 id: Uuid::from_u128(PATTERN),
                 name: String::new(),
                 operation: ModelingOperation::Pattern(Pattern::Linear {

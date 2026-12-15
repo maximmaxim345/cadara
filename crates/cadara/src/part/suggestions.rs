@@ -217,7 +217,7 @@ impl PartWorkspace {
                 || Self::fillet_draft(cx).is_some()
         } else {
             Self::draft(cx)
-                .is_some_and(|d| !matches!(d.step.operation, ModelingOperation::Sketch(_)))
+                .is_some_and(|d| !matches!(d.item.operation, ModelingOperation::Sketch(_)))
         };
         !dialog && !self.analysis.measuring() && !self.analysis.section_shown()
     }
@@ -288,10 +288,10 @@ impl PartWorkspace {
             )
         });
         let sketch = Self::draft(cx)
-            .filter(|d| Some(d.step.id) == Self::session(cx).active_sketch)
+            .filter(|d| Some(d.item.id) == Self::session(cx).active_sketch)
             .filter(|_| state.sketch_selection.is_empty());
         let (label, detail) = match sketch {
-            Some(draft) => (draft.step.name.clone(), Some(label)),
+            Some(draft) => (draft.item.name.clone(), Some(label)),
             None if label == EMPTY_PART => (label, Some(tap("Click a plane, then Sketch"))),
             None => (label, None),
         };

@@ -83,7 +83,7 @@ impl PartWorkspace {
         let open_tip = Self::open_step_tip(cx);
         let reopens = self
             .reopenable(cx)
-            .map(|d| crate::history::cancelling(&d.step.name));
+            .map(|d| crate::history::cancelling(&d.item.name));
         History {
             label: if sketching { "Sketch" } else { "Document" },
             can_undo: session.draft.as_ref().map_or_else(
@@ -123,7 +123,7 @@ impl PartWorkspace {
     /// Why the toolbar greys out while a draft is open, naming the open dialog's accept button.
     fn open_step_tip(cx: &ViewCx<'_>) -> Option<&'static str> {
         Self::draft(cx).map(|draft| {
-            if matches!(draft.step.operation, ModelingOperation::Sketch(_)) {
+            if matches!(draft.item.operation, ModelingOperation::Sketch(_)) {
                 OPEN_SKETCH_TIP
             } else {
                 OPEN_STEP_TIP

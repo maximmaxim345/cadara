@@ -118,7 +118,7 @@ fn undo_inside_a_sketch_draft_steps_back_the_draft_only() {
     part.msg("undo");
 
     let after = draft(&part).expect("undo keeps the sketch open");
-    assert_eq!(points(sketch(&after.step.operation)), RECTANGLE);
+    assert_eq!(points(sketch(&after.item.operation)), RECTANGLE);
     assert_eq!(after.history.len(), before.history.len() - 1);
     assert_eq!(after.redo.len(), 1);
     assert_eq!(
@@ -179,7 +179,7 @@ fn esc_closes_export_before_the_section_it_hides() {
 }
 
 fn drafted(part: &WorkspaceHarness) -> Sketch {
-    sketch(&draft(part).expect("the sketch is open").step.operation).clone()
+    sketch(&draft(part).expect("the sketch is open").item.operation).clone()
 }
 
 /// With Dimension armed, picks the sketch points `picks`, places the value at `at` and types `value`.
@@ -448,13 +448,13 @@ fn undo_and_redo_inside_an_edit_draft_step_through_its_checkpoints() {
     part.msg("value:20");
 
     part.msg("undo");
-    assert_eq!(draft(&part).map(|d| d.step), Some(new_body.step.clone()));
+    assert_eq!(draft(&part).map(|d| d.item), Some(new_body.item.clone()));
     part.msg("undo");
-    assert_eq!(draft(&part).map(|d| d.step), Some(deeper.step));
+    assert_eq!(draft(&part).map(|d| d.item), Some(deeper.item));
     part.msg("redo");
 
     let redone = draft(&part).expect("the draft stays open");
-    assert_eq!(redone.step, new_body.step);
+    assert_eq!(redone.item, new_body.item);
     assert_eq!(redone.origin, new_body.origin);
     assert_eq!((redone.history.len(), redone.redo.len()), (2, 1));
 }
@@ -467,7 +467,7 @@ fn an_edit_draft_accepted_after_an_undo_commits_what_it_shows() {
     part.msg("value:15");
     part.msg("emode:newbody");
     part.msg("undo");
-    let shown = draft(&part).expect("the draft stays open").step;
+    let shown = draft(&part).expect("the draft stays open").item;
 
     part.msg("accept");
 

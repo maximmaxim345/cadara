@@ -59,7 +59,7 @@ impl PartWorkspace {
         self.plane_pick = Some(pick);
         let current = Self::draft(&cx.read())
             .filter(|_| pick == PlanePick::Change)
-            .and_then(|d| match &d.step.operation {
+            .and_then(|d| match &d.item.operation {
                 ModelingOperation::Sketch(sketch) => Some(sketch.plane.base().clone()),
                 _ => None,
             });
@@ -119,7 +119,7 @@ impl PartWorkspace {
                 });
             return;
         }
-        let draft = Self::draft(&cx.read()).map(|d| d.step.id);
+        let draft = Self::draft(&cx.read()).map(|d| d.item.id);
         let plane = match candidate {
             // A previewed draft shows its own datum and faces, which cannot be its inputs.
             PlaneCandidate::Datum(id) if Some(id) == draft => return,
@@ -151,7 +151,7 @@ impl PartWorkspace {
     /// Whether a click on the Design tree row of `step` picks it as the plane being picked.
     pub(crate) fn picks_plane_row(&self, cx: &ViewCx<'_>, step: uuid::Uuid) -> bool {
         (self.plane_pick.is_some() || self.active_field.is_some_and(PickField::mode_is_plane))
-            && Self::draft(cx).is_some_and(|d| d.step.id != step)
+            && Self::draft(cx).is_some_and(|d| d.item.id != step)
             && Self::model_in_view(cx)
                 .datum_frames
                 .iter()
@@ -205,8 +205,8 @@ impl PartWorkspace {
         let (Some(pick), Some(draft)) = (self.plane_pick, Self::draft(&cx.read())) else {
             return;
         };
-        let step_id = draft.step.id;
-        let plane = match &draft.step.operation {
+        let step_id = draft.item.id;
+        let plane = match &draft.item.operation {
             ModelingOperation::Sketch(sketch) => sketch.plane.with_base(&for_sketch(plane)),
             _ => for_sketch(plane),
         };
@@ -251,7 +251,7 @@ impl PartWorkspace {
     }
 
     fn resume_sketching(&mut self, cx: &mut Cx<'_>) {
-        let Some(step_id) = Self::draft(&cx.read()).map(|d| d.step.id) else {
+        let Some(step_id) = Self::draft(&cx.read()).map(|d| d.item.id) else {
             return;
         };
         self.drop_plane_pick(&cx.read());

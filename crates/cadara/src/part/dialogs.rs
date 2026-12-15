@@ -909,7 +909,7 @@ impl PartWorkspace {
                         .get(operation)
                         .map_or_default(|v| Self::value_text(cx, number.unit(), v))
                 },
-                |draft| Self::step_field_text(cx, &draft.step, number),
+                |draft| Self::step_field_text(cx, &draft.item, number),
             )
         });
         self.number_field(

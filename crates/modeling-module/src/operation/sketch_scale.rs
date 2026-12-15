@@ -47,7 +47,7 @@ pub fn first_dimension_scale(
 /// Whether the part around the sketch `draft` edits fixes its size: the sketch lies on a face, an earlier step built a body, or a reference image lies on its plane.
 #[must_use]
 pub fn part_fixes_size(draft: &Draft, steps: &[Step]) -> bool {
-    let ModelingOperation::Sketch(sketch) = &draft.step.operation else {
+    let ModelingOperation::Sketch(sketch) = &draft.item.operation else {
         return true;
     };
     matches!(sketch.plane.base(), SketchPlane::Face { .. })

@@ -139,7 +139,7 @@ fn run(&self, project: &ProjectState) -> Option<SharedModel> {
     let part = project.open_data_by_id::<ModelingModule>(self.data_uuid)?;
     let draft = part.session_data().draft.as_ref()?;
     let picks_edges = matches!(
-        draft.step.operation,
+        draft.item.operation,
         ModelingOperation::Fillet(_) | ModelingOperation::Chamfer(_) | ModelingOperation::Hole(_)
     );
     if !draft.preview || !picks_edges {
@@ -276,7 +276,7 @@ pub fn run(
     }
     let hidden = session.hidden_steps(persistent.steps());
     // The drafted datum shows while its fields pick but never picks itself.
-    let draft = session.draft.as_ref().map(|d| d.step.id);
+    let draft = session.draft.as_ref().map(|d| d.item.id);
     state.hidden_datums = mesh
         .datum_frames
         .iter()
@@ -372,7 +372,7 @@ pub fn run(
             mesh.model
                 .as_ref()
                 .is_none_or(|drawn| drawn == model && model.1),
-            |step| part.is_none() || session.draft.as_ref().map(|d| d.step.id) == Some(step),
+            |step| part.is_none() || session.draft.as_ref().map(|d| d.item.id) == Some(step),
             &scene.points,
             &scene.points[scene.changed.clone()],
             event.bounds,
@@ -936,7 +936,7 @@ fn sync_value_handle(
         ResolvedFrame,
     )>,
 ) {
-    let drafted = session.draft.as_ref().map(|d| d.step.id);
+    let drafted = session.draft.as_ref().map(|d| d.item.id);
     if let (Some(drag), Some(step)) = (&state.value_drag, drafted) {
         if drag.handle.target == HandleTarget::Selection(SelectionTool::Edge)
             && state.knob_draft.is_none()
@@ -962,7 +962,7 @@ fn sync_value_handle(
             .draft
             .as_ref()
             .filter(|_| state.pick_mode != PickMode::Points)
-            .and_then(|draft| persistent.resolve(&draft.step, outer).ok())
+            .and_then(|draft| persistent.resolve(&draft.item, outer).ok())
             .and_then(|step| {
                 knob_handle(state.knob_draft, step.id, &step.operation)
                     .or_else(|| value_handle(step.id, &step.operation, mesh, state.handle_number))

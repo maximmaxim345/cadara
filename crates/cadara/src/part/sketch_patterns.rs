@@ -496,7 +496,7 @@ impl PartWorkspace {
         step: Uuid,
         edit: &PatternDraft,
     ) -> Vec<modeling_module::persistent_data::ModelingTransaction> {
-        let Some(draft) = Self::draft(cx).filter(|d| d.step.id == step) else {
+        let Some(draft) = Self::draft(cx).filter(|d| d.item.id == step) else {
             return Vec::new();
         };
         PatternValue::of(&edit.pattern.kind)
@@ -508,7 +508,7 @@ impl PartWorkspace {
                 };
                 let expression = Self::typed_expression(cx, edit.texts.get(value)?);
                 let held = draft
-                    .step
+                    .item
                     .expressions
                     .iter()
                     .find(|(i, _)| *i == input)
@@ -532,7 +532,7 @@ impl PartWorkspace {
         let Some(edit) = Self::pattern_draft(&cx.read()).cloned() else {
             return;
         };
-        let Some(sketch) = Self::draft(&cx.read()).map(|d| d.step.id) else {
+        let Some(sketch) = Self::draft(&cx.read()).map(|d| d.item.id) else {
             return;
         };
         for (value, text) in &edit.texts {
@@ -902,7 +902,7 @@ impl PartWorkspace {
             value,
         };
         let expression = Self::draft(cx).and_then(|d| {
-            d.step
+            d.item
                 .expressions
                 .iter()
                 .find(|(i, _)| *i == input)

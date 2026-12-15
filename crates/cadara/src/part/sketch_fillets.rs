@@ -864,7 +864,7 @@ impl PartWorkspace {
         let expression = Self::active_sketch(cx).and_then(|(_, sketch)| {
             let dimension = *value_dimensions(&sketch, edit.id, value).first()?;
             Self::draft(cx)?
-                .step
+                .item
                 .expressions
                 .iter()
                 .find(|(i, _)| *i == Input::Dimension(dimension))

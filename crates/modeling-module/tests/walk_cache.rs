@@ -200,7 +200,7 @@ fn a_finished_draft_builds_without_its_preview() {
     });
     let session = SessionData {
         draft: Some(Draft {
-            step: Step {
+            item: Step {
                 id: Uuid::from_u128(7),
                 name: "Step 7".into(),
                 operation: extrude.clone(),

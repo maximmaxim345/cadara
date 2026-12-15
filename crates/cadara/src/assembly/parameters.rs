@@ -186,7 +186,7 @@ impl AssemblyWorkspace {
                 continue;
             };
             let part_name = Self::source_name(cx, data);
-            let draft = part.session_data.draft.as_ref().map(|d| &d.step);
+            let draft = part.session_data.draft.as_ref().map(|d| &d.item);
             for step in part.persistent.parameter_uses(name, draft) {
                 let step_name = part
                     .persistent
@@ -510,7 +510,7 @@ fn reading_parts(view: &ProjectView, assembly: &Assembly, name: &str) -> Vec<Dat
             view.open_data_by_id::<ModelingModule>(*data)
                 .is_some_and(|part| {
                     let own = part.persistent.parameters();
-                    let draft = part.session_data.draft.as_ref().map(|d| &d.step);
+                    let draft = part.session_data.draft.as_ref().map(|d| &d.item);
                     own.iter().all(|p| p.name != name)
                         && (own.readers(name).len() > 1
                             || !part.persistent.parameter_uses(name, draft).is_empty())
@@ -526,7 +526,7 @@ pub fn parameter_units(view: &ProjectView, assembly: &Assembly, name: &str) -> V
         let Some(part) = view.open_data_by_id::<ModelingModule>(data) else {
             continue;
         };
-        let draft = part.session_data.draft.as_ref().map(|d| &d.step);
+        let draft = part.session_data.draft.as_ref().map(|d| &d.item);
         for unit in part.persistent.parameter_units(name, draft) {
             if !units.contains(&unit) {
                 units.push(unit);

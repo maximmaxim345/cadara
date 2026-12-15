@@ -96,7 +96,7 @@ fn model(cube: bool) -> PersistentData {
 fn previewed(pd: &PersistentData, operation: ModelingOperation) -> RichMesh {
     let session = SessionData {
         draft: Some(Draft {
-            step: Step {
+            item: Step {
                 id: Uuid::from_u128(DRAFT),
                 name: String::new(),
                 operation,

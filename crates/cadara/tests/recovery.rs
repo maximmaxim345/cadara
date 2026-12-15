@@ -41,7 +41,7 @@ fn an_open_draft_is_kept_reopened_and_dropped_on_close() {
     let mut autosave = Autosave::new(dir.clone(), &project);
     let id = Uuid::new_v4();
     let draft = Draft {
-        step: Step {
+        item: Step {
             id,
             name: "Sketch 1".into(),
             operation: ModelingOperation::Sketch(Sketch::default()),
@@ -105,7 +105,7 @@ fn an_open_sketch_pattern_dialog_is_kept_and_reopened_where_it_opened() {
     let mut autosave = Autosave::new(dir.clone(), &project);
     let id = Uuid::new_v4();
     let draft = Draft {
-        step: Step {
+        item: Step {
             id,
             name: "Sketch 1".into(),
             operation: ModelingOperation::Sketch(Sketch::default()),
@@ -247,7 +247,7 @@ fn two_parts() -> (Parts, Vec<recovery::KeptDraft>) {
     std::fs::create_dir_all(&dir).unwrap();
     for &(_, data) in &parts {
         let draft = Draft {
-            step: Step {
+            item: Step {
                 id: Uuid::new_v4(),
                 name: "Sketch 1".into(),
                 operation: ModelingOperation::Sketch(Sketch::default()),
@@ -433,7 +433,7 @@ fn kept_drafts_the_app_wrote_reopen_and_are_written_back_byte_for_byte() {
     assert_eq!(recovery::encode(&again, &reg).unwrap(), written);
 
     let (extrude, sketching, notice) = part_draft(&view, EXTRUDE_PART);
-    let ModelingOperation::Extrude(op) = &extrude.step.operation else {
+    let ModelingOperation::Extrude(op) = &extrude.item.operation else {
         panic!("the kept draft edits an Extrude");
     };
     assert_eq!(op.extent, ExtrudeExtent::Blind { depth: 15.0 });
@@ -443,7 +443,7 @@ fn kept_drafts_the_app_wrote_reopen_and_are_written_back_byte_for_byte() {
     assert_eq!((sketching, notice), (None, None));
 
     let (sketch, sketching, _) = part_draft(&view, SKETCH_PART);
-    let ModelingOperation::Sketch(drawn) = &sketch.step.operation else {
+    let ModelingOperation::Sketch(drawn) = &sketch.item.operation else {
         panic!("the kept draft is a sketch");
     };
     assert_eq!(
@@ -453,7 +453,7 @@ fn kept_drafts_the_app_wrote_reopen_and_are_written_back_byte_for_byte() {
     );
     assert_eq!(sketch.origin, DraftOrigin::New { before: None });
     assert_eq!((sketch.history.len(), sketch.redo.len()), (1, 1));
-    assert_eq!(sketching, Some(sketch.step.id));
+    assert_eq!(sketching, Some(sketch.item.id));
 
     let (moved, notice) = assembly_draft(&view, MOVE_ASSEMBLY);
     let DraftItem::Instance(instance) = &moved.item else {
@@ -500,8 +500,8 @@ fn a_kept_edit_draft_whose_item_was_deleted_reopens_as_new_with_its_undo_steps()
         .unwrap()
         .apply_persistent(
             ModelingTransaction::Delete(Delete {
-                id: extrude.step.id,
-                name: extrude.step.name.clone(),
+                id: extrude.item.id,
+                name: extrude.item.name.clone(),
             }),
             &mut cb,
         );
@@ -518,7 +518,7 @@ fn a_kept_edit_draft_whose_item_was_deleted_reopens_as_new_with_its_undo_steps()
     let view = project.create_view(&reg).unwrap();
     let (part, _, notice) = part_draft(&view, EXTRUDE_PART);
     assert_eq!(part.origin, DraftOrigin::New { before: None });
-    assert_eq!(part.step, extrude.step);
+    assert_eq!(part.item, extrude.item);
     assert_eq!(part.history, extrude.history);
     assert_eq!(part.redo, extrude.redo);
     assert!(notice.is_some_and(|n| n.contains("deleted since")));

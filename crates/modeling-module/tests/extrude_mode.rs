@@ -211,7 +211,7 @@ fn picking_add_or_subtract_keeps_the_direction() {
 #[test]
 fn a_negative_depth_adds_while_there_is_no_body() {
     let draft = |extrude: Extrude| Draft {
-        step: Step {
+        item: Step {
             id: Uuid::from_u128(EXTRUDE),
             name: String::new(),
             operation: ModelingOperation::Extrude(extrude),
@@ -437,7 +437,7 @@ fn editing_a_step_keeps_its_part_while_previewed() {
     assert_eq!(step.id, Uuid::from_u128(SIDE_BODY));
     let session = SessionData {
         draft: Some(Draft {
-            step,
+            item: step,
             origin: DraftOrigin::Edit { edits: vec![] },
             preview: true,
             history: vec![],

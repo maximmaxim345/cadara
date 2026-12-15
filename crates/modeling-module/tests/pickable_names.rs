@@ -1131,7 +1131,7 @@ fn a_draft_outside_the_preview_still_warns_about_its_repaired_pick() {
         .unwrap();
     let session = SessionData {
         draft: Some(Draft {
-            step,
+            item: step,
             origin: DraftOrigin::Edit { edits: vec![] },
             preview: false,
             history: vec![],

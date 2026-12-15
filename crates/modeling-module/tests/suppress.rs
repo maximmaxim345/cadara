@@ -99,7 +99,7 @@ fn draft_of_a_suppressed_step_previews_it() {
     let step = pd.steps()[1].clone();
     let session = SessionData {
         draft: Some(Draft {
-            step,
+            item: step,
             origin: DraftOrigin::Edit { edits: vec![] },
             preview: true,
             history: vec![],
@@ -142,7 +142,7 @@ fn only_a_new_extrude_leaves_a_suppressed_body_out_of_its_mode() {
     );
     suppress(&mut pd, EXTRUDE, true);
     let draft = |origin| Draft {
-        step: pd.steps()[2].clone(),
+        item: pd.steps()[2].clone(),
         origin,
         preview: true,
         history: vec![],
@@ -153,6 +153,6 @@ fn only_a_new_extrude_leaves_a_suppressed_body_out_of_its_mode() {
         "an edited cut keeps cutting once its body comes back"
     );
     let mut new = draft(DraftOrigin::New { before: None });
-    new.step.id = Uuid::from_u128(4);
+    new.item.id = Uuid::from_u128(4);
     assert!(!new.body_before(pd.steps()));
 }

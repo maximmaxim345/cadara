@@ -49,13 +49,13 @@ impl PartWorkspace {
     }
 
     pub(crate) fn drafting(cx: &ViewCx<'_>, step_id: Uuid) -> bool {
-        Self::draft(cx).is_some_and(|d| d.step.id == step_id)
+        Self::draft(cx).is_some_and(|d| d.item.id == step_id)
     }
 
     /// The step as this session sees it: the draft version while drafting.
     pub(crate) fn step(cx: &ViewCx<'_>, step_id: Uuid) -> Option<Step> {
-        if let Some(draft) = Self::draft(cx).filter(|d| d.step.id == step_id) {
-            return Some(draft.step.clone());
+        if let Some(draft) = Self::draft(cx).filter(|d| d.item.id == step_id) {
+            return Some(draft.item.clone());
         }
         Self::steps(cx).into_iter().find(|s| s.id == step_id)
     }
@@ -81,10 +81,10 @@ impl PartWorkspace {
         let Some(draft) = Self::draft(&cx.read()) else {
             return;
         };
-        let mut operation = draft.step.operation.clone();
+        let mut operation = draft.item.operation.clone();
         edit(&mut operation);
-        let step_id = draft.step.id;
-        let changes = draft.step.operation.changes_to(&operation);
+        let step_id = draft.item.id;
+        let changes = draft.item.operation.changes_to(&operation);
         if changes.is_empty() {
             return;
         }
@@ -129,8 +129,8 @@ impl PartWorkspace {
         let Some(draft) = Self::draft(&cx.read()) else {
             return;
         };
-        let step = draft.step.id;
-        let name = draft.step.name.clone();
+        let step = draft.item.id;
+        let name = draft.item.name.clone();
         self.numbers_edited = false;
         self.draft_batch = None;
         self.end_face_pending = false;
@@ -186,7 +186,7 @@ impl PartWorkspace {
         self.open_draft(
             cx,
             Draft {
-                step: Step {
+                item: Step {
                     id,
                     name,
                     operation,
@@ -381,7 +381,7 @@ impl PartWorkspace {
         self.open_draft(
             cx,
             Draft {
-                step,
+                item: step,
                 origin: DraftOrigin::Edit { edits: vec![] },
                 preview: true,
                 history: vec![],
@@ -419,21 +419,21 @@ impl PartWorkspace {
         let Some(draft) = Self::draft(&cx.read()).cloned() else {
             return;
         };
-        if self.has_invalid_number(&cx.read(), &draft.step.operation)
-            || self.accept_blocker(&draft.step.operation).is_some()
+        if self.has_invalid_number(&cx.read(), &draft.item.operation)
+            || self.accept_blocker(&draft.item.operation).is_some()
         {
             return;
         }
         self.release_fields(&cx.read());
         Self::end_preview_hold(cx);
-        self.sizes_to_remember = Some((draft.step.id, draft.step.operation.clone()));
+        self.sizes_to_remember = Some((draft.item.id, draft.item.operation.clone()));
         let committed = Self::steps(&cx.read())
             .into_iter()
-            .find(|s| s.id == draft.step.id);
+            .find(|s| s.id == draft.item.id);
         let picked_image = Self::picked_image_file(&cx.read());
         let (transactions, mut session) =
             draft.accept(committed.as_ref(), Self::session(&cx.read()).rollback);
-        if Self::session(&cx.read()).active_sketch == Some(draft.step.id) {
+        if Self::session(&cx.read()).active_sketch == Some(draft.item.id) {
             session.push(SessionChange::LeaveSketch);
         }
         Self::commit(cx, |data, cb| {
@@ -466,7 +466,7 @@ impl PartWorkspace {
         self.hover_glyph(&cx.read(), None);
         Self::hover_named(&cx.read(), None);
         let sketching = Self::draft(&cx.read())
-            .is_some_and(|d| Self::session(&cx.read()).active_sketch == Some(d.step.id));
+            .is_some_and(|d| Self::session(&cx.read()).active_sketch == Some(d.item.id));
         Self::commit_session(cx, SessionChange::CloseDraft);
         self.cache.drop_shown(cx.data);
         if sketching {
@@ -501,13 +501,13 @@ impl PartWorkspace {
             numbers,
             ..
         } = self.cancelled.take()?;
-        let name = kept.draft.step.name.clone();
+        let name = kept.draft.item.name.clone();
         Self::commit(cx, |data, cb| kept.reopen(data, false, cb));
         self.reopened = Self::draft(&cx.read()).cloned();
         self.show_reopened_draft(cx);
         self.numbers = numbers;
         if let Some(field) =
-            Self::draft(&cx.read()).and_then(|d| PickField::opening(&d.step.operation))
+            Self::draft(&cx.read()).and_then(|d| PickField::opening(&d.item.operation))
         {
             self.activate_field(cx, field);
         }

@@ -36,7 +36,7 @@ impl KeptDraft {
     pub fn of(data: &DataView<ModelingModule>) -> Option<Self> {
         let draft = data.session_data.draft.clone()?;
         Some(Self {
-            sketching: data.session_data.active_sketch == Some(draft.step.id),
+            sketching: data.session_data.active_sketch == Some(draft.item.id),
             draft,
             pattern: data.session_data.sketch_pattern.clone(),
             fillet: data.session_data.sketch_fillet.clone(),
@@ -65,7 +65,7 @@ impl KeptDraft {
         let (mut draft, fits) = self.draft.rebased(data.persistent.steps());
         draft.preview = !held;
         let sketch =
-            matches!(draft.step.operation, ModelingOperation::Sketch(_)).then_some(draft.step.id);
+            matches!(draft.item.operation, ModelingOperation::Sketch(_)).then_some(draft.item.id);
         data.apply_session(SessionChange::OpenDraft(draft), cb);
         let accept = if sketch.is_some() { "Finish" } else { "Accept" };
         let gone = format!(

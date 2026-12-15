@@ -315,7 +315,7 @@ impl PartWorkspace {
             session
                 .draft
                 .as_ref()
-                .map(|d| (d.step.name.clone(), d.history.len(), d.redo.len())),
+                .map(|d| (d.item.name.clone(), d.history.len(), d.redo.len())),
             session.active_tool,
             session.active_sketch,
         ));
@@ -341,9 +341,9 @@ impl PartWorkspace {
         ));
         if let Some(draft) = Self::draft(cx) {
             let fields: Vec<String> =
-                crate::part::selection::PickField::fields(&draft.step.operation)
+                crate::part::selection::PickField::fields(&draft.item.operation)
                     .into_iter()
-                    .map(|field| format!("{field:?}={:?}", field.summary(&draft.step.operation)))
+                    .map(|field| format!("{field:?}={:?}", field.summary(&draft.item.operation)))
                     .collect();
             lines.push(format!("debug dump fields: {}", fields.join(" ")));
         }
@@ -501,7 +501,7 @@ impl PartWorkspace {
                     .as_ref()
                     .map(|candidate| Self::axis_label(cx, &candidate.reference())),
                 Self::draft(cx)
-                    .and_then(|d| crate::part::selection::axis_of(&d.step.operation).cloned()),
+                    .and_then(|d| crate::part::selection::axis_of(&d.item.operation).cloned()),
             ));
             for pick in &s.selected {
                 lines.push(format!(
@@ -694,27 +694,27 @@ impl PartWorkspace {
             }
             "flip"
                 if Self::draft(cx).is_some_and(|d| {
-                    matches!(d.step.operation, ModelingOperation::ReferenceImage(_))
+                    matches!(d.item.operation, ModelingOperation::ReferenceImage(_))
                 }) =>
             {
                 Message::ReferenceImage(crate::part::reference_images::ImageMessage::ToggleFlip)
             }
             "flip"
                 if Self::draft(cx).is_some_and(|d| {
-                    crate::part::selection::axis_of(&d.step.operation).is_some()
+                    crate::part::selection::axis_of(&d.item.operation).is_some()
                 }) =>
             {
                 Message::Draft(DraftMessage::FlipAxis)
             }
             "flip"
                 if Self::draft(cx)
-                    .is_some_and(|d| matches!(d.step.operation, ModelingOperation::Extrude(_))) =>
+                    .is_some_and(|d| matches!(d.item.operation, ModelingOperation::Extrude(_))) =>
             {
                 Message::Draft(DraftMessage::FlipExtrude)
             }
             "flip"
                 if Self::draft(cx)
-                    .is_some_and(|d| matches!(d.step.operation, ModelingOperation::Hole(_))) =>
+                    .is_some_and(|d| matches!(d.item.operation, ModelingOperation::Hole(_))) =>
             {
                 Message::Draft(DraftMessage::FlipHole)
             }
@@ -878,7 +878,7 @@ impl PartWorkspace {
             "value"
                 if arg.starts_with("offset=")
                     && Self::draft(cx).is_some_and(|d| {
-                        matches!(d.step.operation, ModelingOperation::Sketch(_))
+                        matches!(d.item.operation, ModelingOperation::Sketch(_))
                     }) =>
             {
                 Message::Number(NumberMessage::NumberText(
@@ -901,7 +901,7 @@ impl PartWorkspace {
                 let (name, text) = arg.split_once('=').unwrap_or(("", arg));
                 Self::draft(cx)
                     .and_then(|d| {
-                        crate::part::numbers::Number::of(&d.step.operation)
+                        crate::part::numbers::Number::of(&d.item.operation)
                             .iter()
                             .find(|n| {
                                 name.is_empty()

@@ -773,7 +773,7 @@ fn a_previewed_hole_failing_its_sizes_keeps_its_drag_handles() {
     };
     let session = SessionData {
         draft: Some(Draft {
-            step: Step {
+            item: Step {
                 id: Uuid::from_u128(9),
                 name: String::new(),
                 operation: ModelingOperation::Hole(hole),

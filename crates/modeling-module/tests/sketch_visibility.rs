@@ -71,7 +71,7 @@ fn editing_the_step_shows_its_sketch_without_opening_its_eye() {
     let steps = steps();
     let session = SessionData {
         draft: Some(Draft {
-            step: steps[2].clone(),
+            item: steps[2].clone(),
             origin: DraftOrigin::Edit { edits: vec![] },
             preview: true,
             history: vec![],

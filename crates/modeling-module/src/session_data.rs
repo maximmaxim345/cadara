@@ -75,7 +75,8 @@ pub enum Rollback {
 /// A step open in its dialog, previewed by the walk but not in the model until accepted.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Draft {
-    pub step: Step,
+    #[serde(rename = "step")]
+    pub item: Step,
     pub origin: DraftOrigin,
     /// Whether the walk includes the draft, off while a pick field needs the model without it.
     pub preview: bool,
@@ -172,7 +173,7 @@ impl Draft {
     #[must_use]
     pub const fn shown(&self) -> ShownDraft<'_> {
         ShownDraft {
-            step: &self.step,
+            step: &self.item,
             splice: match &self.origin {
                 DraftOrigin::New { before } => Splice::Insert { before: *before },
                 DraftOrigin::Edit { .. } => Splice::Replace,
@@ -193,7 +194,7 @@ impl Draft {
         self.splice_into(&mut steps);
         steps
             .iter()
-            .skip_while(|s| s.id != self.step.id)
+            .skip_while(|s| s.id != self.item.id)
             .map(|s| s.id)
             .collect()
     }
@@ -207,7 +208,7 @@ impl Draft {
         if matches!(self.origin, DraftOrigin::New { .. }) {
             steps.retain(|s| !s.suppressed);
         }
-        crate::dependencies::body_before(&steps, self.step.id)
+        crate::dependencies::body_before(&steps, self.item.id)
     }
 
     /// Whether the draft was edited since it opened, counting edits that were undone.
@@ -228,19 +229,19 @@ impl Draft {
             DraftOrigin::New { before } => {
                 // A step created in a rolled-back tree keeps the bar right after it.
                 if rollback != Rollback::End {
-                    session.push(SessionChange::SetRollback(Rollback::After(self.step.id)));
+                    session.push(SessionChange::SetRollback(Rollback::After(self.item.id)));
                 }
                 let create = ModelingTransaction::Create(Create {
-                    id: self.step.id,
+                    id: self.item.id,
                     before: *before,
-                    name: self.step.name.clone(),
-                    operation: self.step.operation.clone(),
-                    part_number: self.step.part_number,
+                    name: self.item.name.clone(),
+                    operation: self.item.operation.clone(),
+                    part_number: self.item.part_number,
                 });
                 std::iter::once(create)
-                    .chain(self.step.expressions.iter().map(|(input, expression)| {
+                    .chain(self.item.expressions.iter().map(|(input, expression)| {
                         ModelingTransaction::SetExpression {
-                            step_id: self.step.id,
+                            step_id: self.item.id,
                             input: *input,
                             expression: Some(expression.clone()),
                         }
@@ -248,17 +249,17 @@ impl Draft {
                     .collect()
             }
             DraftOrigin::Edit { edits } => committed.map_or_else(Vec::new, |step| {
-                let mut txs = if step.operation == self.step.operation
-                    && step.expressions == self.step.expressions
+                let mut txs = if step.operation == self.item.operation
+                    && step.expressions == self.item.expressions
                 {
                     vec![]
                 } else {
                     edits.clone()
                 };
-                if step.name != self.step.name {
+                if step.name != self.item.name {
                     txs.push(ModelingTransaction::Rename(Rename {
-                        id: self.step.id,
-                        new_name: self.step.name.clone(),
+                        id: self.item.id,
+                        new_name: self.item.name.clone(),
                     }));
                 }
                 txs
@@ -272,7 +273,7 @@ impl Draft {
     #[must_use]
     pub fn kept_on_cancel(&self, reopened: Option<&Self>) -> bool {
         !self.history.is_empty()
-            && reopened.is_none_or(|r| r.step != self.step || r.history != self.history)
+            && reopened.is_none_or(|r| r.item != self.item || r.history != self.history)
     }
 
     /// The draft on top of `steps` as they are now, and whether its step still fits them.
@@ -289,7 +290,7 @@ impl Draft {
                 }
             }
             DraftOrigin::Edit { edits } => {
-                let Some(committed) = steps.iter().find(|s| s.id == self.step.id) else {
+                let Some(committed) = steps.iter().find(|s| s.id == self.item.id) else {
                     self.origin = DraftOrigin::New { before: None };
                     return (self, false);
                 };
@@ -301,8 +302,8 @@ impl Draft {
                     step
                 };
                 let step = replay(edits);
-                self.step.operation = step.operation;
-                self.step.expressions = step.expressions;
+                self.item.operation = step.operation;
+                self.item.expressions = step.expressions;
                 for checkpoint in self.history.iter_mut().chain(&mut self.redo) {
                     let step = replay(&checkpoint.edits);
                     checkpoint.operation = step.operation;
@@ -316,8 +317,8 @@ impl Draft {
     /// Applies `edit` to the step, recording it when the draft edits a committed step.
     fn edit(&mut self, edit: ModelingTransaction) {
         self.redo.clear();
-        if edit.step_id() == Some(self.step.id) {
-            self.step.apply_edit(edit.clone());
+        if edit.step_id() == Some(self.item.id) {
+            self.item.apply_edit(edit.clone());
         }
         if let DraftOrigin::Edit { edits } = &mut self.origin {
             edits.retain(|earlier| !edit.supersedes(earlier));
@@ -351,9 +352,9 @@ impl Draft {
 
     fn checkpoint(&self) -> DraftCheckpoint {
         DraftCheckpoint {
-            operation: self.step.operation.clone(),
-            name: self.step.name.clone(),
-            expressions: self.step.expressions.clone(),
+            operation: self.item.operation.clone(),
+            name: self.item.name.clone(),
+            expressions: self.item.expressions.clone(),
             edits: match &self.origin {
                 DraftOrigin::New { .. } => vec![],
                 DraftOrigin::Edit { edits } => edits.clone(),
@@ -379,8 +380,8 @@ impl Draft {
                 }
             }
         };
-        replace(&mut self.step.expressions);
-        self.step.settle_plain_expressions();
+        replace(&mut self.item.expressions);
+        self.item.settle_plain_expressions();
         if let DraftOrigin::Edit { edits } = &mut self.origin {
             replace_in_edits(edits);
         }
@@ -391,9 +392,9 @@ impl Draft {
     }
 
     fn restore(&mut self, checkpoint: DraftCheckpoint) {
-        self.step.operation = checkpoint.operation;
-        self.step.name = checkpoint.name;
-        self.step.expressions = checkpoint.expressions;
+        self.item.operation = checkpoint.operation;
+        self.item.name = checkpoint.name;
+        self.item.expressions = checkpoint.expressions;
         if let DraftOrigin::Edit { edits } = &mut self.origin {
             *edits = checkpoint.edits;
         }
@@ -506,7 +507,7 @@ impl SessionData {
     pub fn step<'a>(&'a self, steps: &'a [Step], id: Uuid) -> Option<&'a Step> {
         self.draft
             .as_ref()
-            .map(|d| &d.step)
+            .map(|d| &d.item)
             .filter(|s| s.id == id)
             .or_else(|| steps.iter().find(|s| s.id == id))
     }
@@ -540,7 +541,7 @@ impl SessionData {
         let drafted = self
             .draft
             .as_ref()
-            .map_or_default(|d| d.step.operation.consumed_sketches());
+            .map_or_default(|d| d.item.operation.consumed_sketches());
         steps
             .iter()
             .map(|s| s.id)
@@ -684,7 +685,7 @@ impl DataSection for SessionData {
             }
             SessionChange::RenameDraft(name) => {
                 if let Some(draft) = &mut self.draft {
-                    draft.step.name = name;
+                    draft.item.name = name;
                 }
             }
             SessionChange::ReplaceParameter { from, to } => {
