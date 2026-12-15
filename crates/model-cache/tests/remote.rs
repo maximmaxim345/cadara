@@ -332,6 +332,26 @@ fn a_first_build_away_shows_an_empty_model_until_the_replica_lands() {
 }
 
 #[test]
+fn a_worker_that_fails_to_start_leaves_the_first_build_to_the_page() {
+    let mut f = Fixture::new();
+    let part = f.part(0.0).1;
+    let wire = Arc::new(Wire {
+        first_away: true,
+        ..Wire::default()
+    });
+    let cache = Arc::new(ModelCache::remote(wire.clone()));
+    assert_eq!(bodies(&cache, &f, part), 0);
+
+    // The app gives up on a worker that never starts once the cache let go of its locks.
+    cache.abandon_remote();
+
+    let shown = cache.shown_ready(&f.view(), part).unwrap();
+    assert_eq!(shown.model().bodies.len(), 1);
+    assert!(!cache.building(part));
+    assert_eq!(wire.sent.lock().unwrap().len(), 1);
+}
+
+#[test]
 fn a_stop_while_waiting_behind_another_request_stops_the_one_served() {
     let mut f = Fixture::new();
     let first = f.part(0.0).1;
