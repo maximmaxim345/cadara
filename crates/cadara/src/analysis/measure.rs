@@ -374,9 +374,19 @@ impl Analysis {
             |[x, y, z]: [f64; 3]| format!("{}, {}, {} {suffix}", length(x), length(y), length(z));
         let per_unit = units.length.millimeters();
         let area = |v: f64| format!("{} {suffix}\u{b2}", significant(v / per_unit.powi(2)));
-        for quantity in tool.quantities() {
+        let quantities = tool.quantities();
+        let distance = quantities.iter().find_map(|q| match q {
+            Quantity::Distance(v) => Some(length(*v)),
+            _ => None,
+        });
+        for quantity in quantities {
             let (label, value) = match quantity {
                 Quantity::Distance(v) => ("Distance", format!("{} {suffix}", length(v))),
+                Quantity::Components(_) if distance == Some(length(0.0)) => continue,
+                Quantity::Components(along) => ("\u{394}X, \u{394}Y, \u{394}Z", position(along)),
+                Quantity::PlaneDistance(v) if distance == Some(length(v)) => continue,
+                Quantity::PlaneDistance(v) => ("Plane distance", format!("{} {suffix}", length(v))),
+                Quantity::AxisDistance(v) => ("Axis distance", format!("{} {suffix}", length(v))),
                 Quantity::Angle(v) => {
                     let space = if units.angle == AngleUnit::Degree {
                         ""

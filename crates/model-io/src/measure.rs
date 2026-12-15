@@ -2,7 +2,7 @@
 
 use modeling_module::snap::FaceNormal;
 use nalgebra::{Isometry3, Point3, Vector3};
-use occara::geom::Point;
+use occara::geom::{Direction, Point};
 use occara::shape::{Edge, Face, Shape, Vertex};
 
 /// One picked entity to measure, in world coordinates.
@@ -19,6 +19,12 @@ pub enum Target {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Quantity {
     Distance(f64),
+    /// How far the minimum distance runs along X, Y and Z, each positive.
+    Components([f64; 3]),
+    /// Between the planes of two parallel flat picks.
+    PlaneDistance(f64),
+    /// Between an axis and the other pick's axis, line, point or parallel plane.
+    AxisDistance(f64),
     Angle(f64),
     Length(f64),
     Area(f64),
@@ -137,9 +143,25 @@ pub fn measure(targets: &[Target]) -> Measurement {
                 measurement
                     .quantities
                     .push(Quantity::Distance(distance.value));
+                measurement
+                    .quantities
+                    .push(Quantity::Components(std::array::from_fn(|i| {
+                        (distance.on_other[i] - distance.on_self[i]).abs()
+                    })));
                 measurement.line = Some((distance.on_self, distance.on_other));
             }
-            if let Some(angle) = angle(a, b) {
+            if let Some(distance) = plane_distance(a, b).or_else(|| plane_distance(b, a)) {
+                measurement
+                    .quantities
+                    .push(Quantity::PlaneDistance(distance));
+            }
+            let axes = axis_distance(a, b).or_else(|| axis_distance(b, a));
+            if let Some((Some(distance), _)) = axes {
+                measurement
+                    .quantities
+                    .push(Quantity::AxisDistance(distance));
+            }
+            if let Some(angle) = angle(a, b).or_else(|| axes.and_then(|(_, angle)| angle)) {
                 measurement.quantities.push(Quantity::Angle(angle));
             }
             measurement
@@ -195,11 +217,148 @@ fn angle(a: &Target, b: &Target) -> Option<f64> {
     }
 }
 
+/// The sine of 0.005°, below which directions count as parallel, as the Angle row reads them at two decimals.
+const PARALLEL: f64 = 8.73e-5;
+
+/// The centroid of a flat face and its unit normal.
+fn plane(face: &Face) -> Option<(Vector3<f64>, Vector3<f64>)> {
+    let plane = face.surface().as_plane()?;
+    Some((vector(&face.centroid()?), direction(&plane.axis())))
+}
+
+/// A point on the axis of a cylindrical or conical face or a circle edge and its unit direction.
+fn axis(target: &Target) -> Option<(Vector3<f64>, Vector3<f64>)> {
+    let axis = match target {
+        Target::Face(face) => face.revolution_axis()?,
+        Target::Edge(edge) => edge.circle_axis()?,
+        Target::Point(_) | Target::Part(_) => return None,
+    };
+    Some((vector(&axis.location()), direction(&axis.direction())))
+}
+
+/// The distance between the plane of the flat face `a` and the parallel point, plane or edge `b`.
+fn plane_distance(a: &Target, b: &Target) -> Option<f64> {
+    let Target::Face(a) = a else {
+        return None;
+    };
+    let (origin, normal) = plane(a)?;
+    let parallel = |direction: Vector3<f64>| normal.cross(&direction).norm() < PARALLEL;
+    let on_b = match b {
+        Target::Point(at) => Vector3::from(*at),
+        Target::Face(face) => {
+            let (at, other) = plane(face)?;
+            parallel(other).then_some(at)?
+        }
+        Target::Edge(edge) => {
+            if let Some((start, end)) = line_ends(edge) {
+                ((end - start).dot(&normal).abs() < PARALLEL * (end - start).norm())
+                    .then_some((start + end) / 2.0)?
+            } else {
+                let (center, along) = axis(b)?;
+                parallel(along).then_some(center)?
+            }
+        }
+        Target::Part(_) => return None,
+    };
+    Some((on_b - origin).dot(&normal).abs())
+}
+
+/// The distance from the axis of `a` to the axis, line, point or parallel flat face `b`, with the
+/// angle between two lines in degrees. Axes without a span have a distance only when parallel.
+fn axis_distance(a: &Target, b: &Target) -> Option<(Option<f64>, Option<f64>)> {
+    let (origin, along) = axis(a)?;
+    let line = axis(b).or_else(|| match b {
+        Target::Edge(edge) => {
+            line_ends(edge).map(|(start, end)| (start, (end - start).normalize()))
+        }
+        _ => None,
+    });
+    if let Some((at, direction)) = line {
+        let angle = along.angle(&direction).to_degrees();
+        let distance = match span(a).zip(span(b)) {
+            Some((first, second)) => Some(between_axes((first, along), (second, direction))),
+            None => (along.cross(&direction).norm() < PARALLEL)
+                .then(|| (at - origin).cross(&along).norm()),
+        };
+        return Some((distance, Some(angle.min(180.0 - angle))));
+    }
+    match b {
+        Target::Point(at) => Some((
+            Some((Vector3::from(*at) - origin).cross(&along).norm()),
+            None,
+        )),
+        Target::Face(face) => {
+            let (at, normal) = plane(face)?;
+            (along.dot(&normal).abs() < PARALLEL)
+                .then(|| (Some((origin - at).dot(&normal).abs()), None))
+        }
+        Target::Edge(_) | Target::Part(_) => None,
+    }
+}
+
+/// The part of the axis a cylindrical face covers, a circle edge's center or a straight edge.
+fn span(target: &Target) -> Option<(Vector3<f64>, Vector3<f64>)> {
+    match target {
+        Target::Face(face) => {
+            let span = face.cylinder_span()?;
+            Some((Vector3::from(span.start), Vector3::from(span.end)))
+        }
+        Target::Edge(edge) => line_ends(edge).or_else(|| {
+            let (center, _) = axis(target)?;
+            Some((center, center))
+        }),
+        Target::Point(_) | Target::Part(_) => None,
+    }
+}
+
+/// The distance between two axes along unit directions over their spans, measured where they come
+/// closest inside both spans: the mean distance from each of those points to the other axis.
+fn between_axes(
+    ((first_start, first_end), first): ((Vector3<f64>, Vector3<f64>), Vector3<f64>),
+    ((second_start, second_end), second): ((Vector3<f64>, Vector3<f64>), Vector3<f64>),
+) -> f64 {
+    // Below this every point of the spans is about as close, and the closest points are rounding.
+    const ALIGNED: f64 = 1e-9;
+    let first_middle = (first_start + first_end) / 2.0;
+    let second_middle = (second_start + second_end) / 2.0;
+    let offset = second_middle - first_middle;
+    let normal = first.cross(&second);
+    let (on_first, on_second) = if normal.norm() > ALIGNED {
+        let both = first.dot(&second);
+        let (first_along, second_along) = (first.dot(&offset), second.dot(&offset));
+        let squared = normal.norm_squared();
+        (
+            both.mul_add(-second_along, first_along) / squared,
+            both.mul_add(first_along, -second_along) / squared,
+        )
+    } else {
+        (0.0, 0.0)
+    };
+    let clamp = |on: f64, start: Vector3<f64>, end: Vector3<f64>, along: Vector3<f64>| {
+        let half = (end - start).dot(&along).abs() / 2.0;
+        on.clamp(-half, half)
+    };
+    let on_first = first_middle + first * clamp(on_first, first_start, first_end, first);
+    let on_second = second_middle + second * clamp(on_second, second_start, second_end, second);
+    f64::midpoint(
+        (on_first - second_middle).cross(&second).norm(),
+        (on_second - first_middle).cross(&first).norm(),
+    )
+}
+
+fn vector(point: &Point) -> Vector3<f64> {
+    Vector3::new(point.x(), point.y(), point.z())
+}
+
+fn direction(direction: &Direction) -> Vector3<f64> {
+    let (x, y, z) = direction.get_components();
+    Vector3::new(x, y, z)
+}
+
 fn line_ends(edge: &Edge) -> Option<(Vector3<f64>, Vector3<f64>)> {
     if !edge.is_line() {
         return None;
     }
     let (first, last) = edge.endpoints()?;
-    let vector = |p: Point| Vector3::new(p.x(), p.y(), p.z());
-    Some((vector(first.point()), vector(last.point())))
+    Some((vector(&first.point()), vector(&last.point())))
 }

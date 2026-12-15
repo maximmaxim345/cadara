@@ -17,6 +17,31 @@ in `saved-format.md` section 6, how edges behind a cap pick in
   from 0° to 90°.
 - Two straight edges that share an end show the angle between them at
   that end, other pairs the angle between their lines, from 0° to 90°.
+- Under Distance, the row ΔX, ΔY, ΔZ shows how far the shortest distance
+  runs along each axis of the document, as positive lengths written like
+  a Position. It is left out when Distance reads 0.
+- Two parallel flat faces, or a flat face and a point, a straight edge
+  parallel to it or a circle or arc edge in a plane parallel to it, show
+  Plane distance: how far apart their planes are, the height difference
+  even where the faces don't lie over each other and the shortest
+  distance runs at a slant. It is left out where it reads the same as
+  Distance.
+- Two picks with an axis (a cylindrical or conical face, a circle or arc
+  edge) show Axis distance: between parallel axes how far apart they
+  are where they were picked, between other axes their distance
+  measured where the axes come closest inside the picks (a cylinder's
+  length, a circle's center), and the Angle between the axes from 0° to
+  90°. So two holes leaning a little read about their spacing, and two
+  pipes crossing read 0. A cone has no such length, so against an axis
+  or edge that is not parallel it shows only the Angle.
+- Axes, faces and edges count as parallel below 0.005°, where an Angle
+  in degrees reads 0°, so Plane and Axis distance never disagree with
+  it. In radians the Angle reads 0 only below 0.0029°.
+- An axis and a point show the point's Axis distance, an axis and a
+  straight edge the distance between the axis and the edge as for two
+  axes and their Angle, an axis and a flat face parallel to it its
+  distance from the face's plane.
+- The view draws the shortest distance only.
 - Parts selected in an Assembly count as picks, and two of them measure
   their minimum distance.
 - A pick after two starts a new measurement, like Fusion.
@@ -103,5 +128,10 @@ in `saved-format.md` section 6, how edges behind a cap pick in
 - One summed mass and center of mass of a whole Assembly or of several
   picked bodies.
 - Moments of inertia.
+- The axis of a torus, a sphere or another revolved face that is not a
+  cylinder or cone.
+- Drawing the plane or axis distance in the view.
+- Plane distance of flat faces that lie on a spline surface, as for
+  their Angle.
 - Measuring a body in the web build's Web Worker: on the web it computes
   on the page, which waits for it.

@@ -42,6 +42,9 @@ fn quantity(quantity: &Quantity) -> Value {
         Quantity::Volume(v) => json!({ "volume": v }),
         Quantity::SurfaceArea(v) => json!({ "surface_area": v }),
         Quantity::CenterOfMass(v) => json!({ "center_of_mass": v }),
+        Quantity::Components(v) => json!({ "components": v }),
+        Quantity::PlaneDistance(v) => json!({ "plane_distance": v }),
+        Quantity::AxisDistance(v) => json!({ "axis_distance": v }),
     }
 }
 
