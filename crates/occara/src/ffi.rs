@@ -698,6 +698,8 @@ pub mod ffi {
         #[namespace = "occara::shape"]
         fn Face_outer_wire(face: &Face) -> Result<UniquePtr<Wire>>;
         #[namespace = "occara::shape"]
+        fn Face_outer_centroid(face: &Face) -> Result<UniquePtr<Point>>;
+        #[namespace = "occara::shape"]
         fn Face_normal_at(face: &Face, point: &Point) -> Result<UniquePtr<Direction>>;
         #[namespace = "occara::shape"]
         fn Face_edge_ends(face: &Face, edge: &Edge, out: &mut [f64]) -> bool;

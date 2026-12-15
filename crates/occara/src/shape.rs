@@ -1635,6 +1635,15 @@ impl Face {
         (!wire.is_null()).then(|| Wire(wire))
     }
 
+    /// The centroid of the area inside the outer loop, so holes never move it, read from the
+    /// face's own surface and pcurves without writing into the face, its wires or its edges.
+    /// `None` for a face without wires or an outer loop without edges.
+    #[must_use]
+    pub fn outer_centroid(&self) -> Option<geom::Point> {
+        let point = logged(ffi::Face_outer_centroid(&self.0))?;
+        (!point.is_null()).then(|| geom::Point(point))
+    }
+
     /// Whether the face has loops inside its outer one, like a face a hole was cut into.
     #[must_use]
     pub fn has_holes(&self) -> bool {

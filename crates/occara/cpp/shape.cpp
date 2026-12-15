@@ -1244,6 +1244,31 @@ bool Face::outer_wire(Wire &wire) const {
   return true;
 }
 
+bool Face::outer_centroid(geom::Point &centroid) const {
+  // A copy sharing the surface and stored pcurves takes the writes of building a face.
+  const TopoDS_Face copy =
+      TopoDS::Face(BRepBuilderAPI_Copy(face, false, false).Shape());
+  const TopoDS_Wire outer = BRepTools::OuterWire(copy);
+  if (outer.IsNull() || !TopoDS_Iterator(outer).More()) {
+    return false;
+  }
+  TopoDS_Face filled = TopoDS::Face(
+      copy.Located(TopLoc_Location()).Oriented(TopAbs_FORWARD).EmptyCopied());
+  BRep_Builder builder;
+  for (TopoDS_Iterator it(copy, false, false); it.More(); it.Next()) {
+    if (it.Value().TShape() == outer.TShape()) {
+      builder.Add(filled, it.Value());
+      break;
+    }
+  }
+  filled.Location(copy.Location());
+  filled.Orientation(copy.Orientation());
+  GProp_GProps props;
+  BRepGProp::SurfaceProperties(filled, props);
+  centroid = geom::Point{props.CentreOfMass()};
+  return true;
+}
+
 bool Face::normal_at(const geom::Point &point, geom::Direction &normal) const {
   const Handle(Geom_Surface) surface = BRep_Tool::Surface(face);
   if (surface.IsNull()) {
