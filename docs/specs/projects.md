@@ -265,10 +265,11 @@ Two search surfaces, as the mockups draw both:
   `Collection / Project / Folder` path.
 - Click: switch to that document. Its camera, selection, open draft and
   cursor position are kept per tab.
-- Close: `✕`, middle-click, or Ctrl/Cmd+W. Autosave means no save prompt. If
-  the document has an open draft, a dialog asks "Discard the open Extrude 4?"
-  with `Cancel` and `Discard and close`. After closing, the tab to the right
-  becomes active (the left one if it was last, `Projects` if none).
+- Close: `✕`, middle-click, or Ctrl/Cmd+W. Autosave means no save prompt,
+  and closing never asks: an open draft stays open, and its dialog shows
+  again when the document opens, also after a restart (`saved-format.md`
+  section 7). After closing, the tab to the right becomes active (the left
+  one if it was last, `Projects` if none).
 - Ctrl/Cmd+Shift+T reopens the last closed document.
 - Ctrl/Cmd+Tab and Ctrl/Cmd+Shift+Tab cycle tabs, Ctrl/Cmd+1..9 jump.
 - Drag a document tab horizontally to reorder (4 px threshold, insertion gap
@@ -342,8 +343,8 @@ New debug messages needed: `msg newdoc` (replaces `newpart` and
 5. Open two documents: the tab strip shows three tabs. `msg tab:1` and
    `msg tab:2` switch the viewport content. `msg closetab:2` leaves two tabs
    and the remaining document tab is active.
-6. With a draft open, `msg closetab:1` shows the discard dialog, and the tab
-   stays open until `Discard and close`.
+6. With a draft open, `msg closetab:1` closes the tab without a dialog, and
+   opening the document again shows the draft's dialog.
 7. Open 12 documents in a 1280 px window: no tab is narrower than 120 px and
    the strip does not overflow the window (scrolls).
 8. Type a document name into the header search on Home: the dropdown lists
