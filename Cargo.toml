@@ -81,7 +81,7 @@ web-time = "1.1"
 flate2 = "1.1"
 blake3 = "1.8"
 zip = { version = "9.0", default-features = false, features = ["deflate-flate2"] }
-rfd = "0.15"
+rfd = "0.18"
 libc = "0.2"
 libm = "0.2"
 trash = "5.2"
