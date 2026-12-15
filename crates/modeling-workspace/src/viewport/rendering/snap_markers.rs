@@ -37,6 +37,7 @@ pub(super) fn calibration_marks(
     bounds: iced::Rectangle,
 ) -> Option<StrokeBuffer> {
     let calibration = state
+        .tools
         .calibration
         .as_ref()
         .filter(|_| state.inbox.pick_mode == crate::viewport::state::PickMode::Calibrate)?;

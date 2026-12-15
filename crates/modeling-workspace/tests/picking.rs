@@ -1232,7 +1232,10 @@ fn hold_on_box_edge(
 fn a_held_press_on_an_edge_lists_it_with_its_face_and_picks_nothing() {
     use modeling_workspace::viewport::pick_list::PickCandidate;
     let state = hold_on_box_edge(modeling_workspace::viewport::state::PickMode::Normal);
-    let list = state.pick_list.expect("the held press opens the pick list");
+    let list = state
+        .tools
+        .pick_list
+        .expect("the held press opens the pick list");
     let kinds: Vec<SubshapeKind> = list
         .candidates
         .iter()
@@ -1248,7 +1251,10 @@ fn a_held_press_on_an_edge_lists_it_with_its_face_and_picks_nothing() {
 #[test]
 fn a_held_press_in_measure_opens_the_pick_list_and_measures_nothing() {
     let state = hold_on_box_edge(modeling_workspace::viewport::state::PickMode::Measure);
-    assert!(state.pick_list.is_some(), "Measure offers the pick list");
+    assert!(
+        state.tools.pick_list.is_some(),
+        "Measure offers the pick list"
+    );
     assert!(
         state.selected.is_empty(),
         "the hold measured {:?}",
@@ -1278,6 +1284,7 @@ fn hovering_the_body_entry_of_the_pick_list_lights_the_edges_of_every_face() {
     };
     assert!(pick_list::open(&mut state, &[], &mesh, at, test_bounds()));
     let body = state
+        .tools
         .pick_list
         .as_ref()
         .and_then(|list| {

@@ -58,7 +58,7 @@ impl PartWorkspace {
         cx.viewport
             .state
             .plugin_state::<ModelingViewportState>()
-            .map_or_default(|s| s.tool_state.sizes.clone())
+            .map_or_default(|s| s.tools.tool_state.sizes.clone())
     }
 
     pub(crate) fn update_draw_size(
@@ -152,9 +152,9 @@ impl PartWorkspace {
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                 if let Some(at) =
-                    sketch_mode::type_size(tool, &mut s.tool_state, index, value, &sketch)
+                    sketch_mode::type_size(tool, &mut s.tools.tool_state, index, value, &sketch)
                 {
-                    s.sketch_cursor = Some(at);
+                    s.tools.sketch_cursor = Some(at);
                 }
             });
     }
@@ -194,7 +194,7 @@ impl PartWorkspace {
         cx.viewport
             .state
             .plugin_state::<ModelingViewportState>()
-            .map_or_default(|s| s.tool_state.typed)
+            .map_or_default(|s| s.tools.tool_state.typed)
     }
 
     /// Enter while a size is held: places the shape, or types into a size still at 0. `None` while none is held.
@@ -220,7 +220,9 @@ impl PartWorkspace {
         cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                if let Some(out) = sketch_mode::place_at_cursor(tool, &mut s.tool_state, &sketch) {
+                if let Some(out) =
+                    sketch_mode::place_at_cursor(tool, &mut s.tools.tool_state, &sketch)
+                {
                     if out.finished {
                         s.outbox.replace(ViewRequest::ToolDone);
                     }
@@ -361,7 +363,7 @@ impl PartWorkspace {
             world_per_px,
             dimension_layout::pill_height_px(state.inbox.touch_density),
             &covered,
-            state.tool_state.size_side,
+            state.tools.tool_state.size_side,
         )
     }
 
@@ -451,7 +453,7 @@ impl PartWorkspace {
         let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
         let frame = state.last_sketch_frame.as_ref()?;
         let first = sizes.first()?.origin;
-        let corner = state.tool_state.cursor.map_or(first, |c| c.pos);
+        let corner = state.tools.tool_state.cursor.map_or(first, |c| c.pos);
         let numbers: Vec<String> = sizes
             .iter()
             .map(|s| Self::value_text(cx, Unit::Millimeter, s.value))

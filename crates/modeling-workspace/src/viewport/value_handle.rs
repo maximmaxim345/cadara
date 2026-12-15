@@ -631,14 +631,14 @@ pub(super) fn grab_value_handle(
     grab_px: f32,
     touch: bool,
 ) -> bool {
-    let Some(handle) = state.value_handle else {
+    let Some(handle) = state.tools.value_handle else {
         return false;
     };
     let cursor = state.cursor_position;
     if !handle.grabs(&state.camera, bounds, cursor, grab_px) {
         return false;
     }
-    state.value_drag = Some(ValueDrag::new(handle, &state.camera, bounds, cursor, touch));
+    state.tools.value_drag = Some(ValueDrag::new(handle, &state.camera, bounds, cursor, touch));
     // The press belongs to the handle, so its release neither picks nor pans.
     state.press_position = None;
     state.dragging = false;
@@ -656,7 +656,7 @@ pub(super) fn grab_pattern_handle(
     let Some(handle) = pattern_handle_at(state, bounds, cursor, grab_px) else {
         return false;
     };
-    state.value_drag = Some(ValueDrag::new(handle, &state.camera, bounds, cursor, touch));
+    state.tools.value_drag = Some(ValueDrag::new(handle, &state.camera, bounds, cursor, touch));
     state.press_position = None;
     state.dragging = false;
     true
@@ -671,6 +671,7 @@ fn pattern_handle_at(
 ) -> Option<ValueHandle> {
     let at = glam::Vec2::new(cursor.x, cursor.y);
     state
+        .tools
         .pattern_handles
         .iter()
         .filter(|h| h.grabs(&state.camera, bounds, cursor, grab_px))
@@ -689,6 +690,7 @@ fn responsive_count(state: &ModelingViewportState, dragged: ValueDragged) -> Opt
         return Some(dragged);
     };
     let Some(shown) = state
+        .tools
         .pattern_handles
         .iter()
         .find(|h| h.target == dragged.target && h.number == Number::Count)
@@ -699,7 +701,7 @@ fn responsive_count(state: &ModelingViewportState, dragged: ValueDragged) -> Opt
     if dragged.value <= shown {
         return Some(dragged);
     }
-    (!state.regions_slow).then(|| ValueDragged {
+    (!state.tools.regions_slow).then(|| ValueDragged {
         value: dragged.value.min(shown + COUNT_RISE_PER_MOVE),
         ..dragged
     })
@@ -712,7 +714,7 @@ pub(super) fn drag_value_handle(
     position: iced::Point,
     bounds: iced::Rectangle,
 ) -> bool {
-    if let Some(mut drag) = state.value_drag.take() {
+    if let Some(mut drag) = state.tools.value_drag.take() {
         let fine = state.modifiers.shift();
         let previous = state.outbox.iter().find_map(|request| match request {
             ViewRequest::ValueDragged(dragged) => Some(*dragged),
@@ -724,14 +726,15 @@ pub(super) fn drag_value_handle(
         {
             state.outbox.replace(ViewRequest::ValueDragged(dragged));
         }
-        state.value_handle_hover = true;
-        state.value_drag = Some(drag);
+        state.tools.value_handle_hover = true;
+        state.tools.value_drag = Some(drag);
         return true;
     }
-    state.value_handle_hover = state
+    state.tools.value_handle_hover = state
+        .tools
         .value_handle
         .is_some_and(|h| h.grabs(&state.camera, bounds, position, state.grab_px(false)));
-    state.pattern_handle_hover =
+    state.tools.pattern_handle_hover =
         pattern_handle_at(state, bounds, position, state.grab_px(false)).map(|h| h.target);
     false
 }

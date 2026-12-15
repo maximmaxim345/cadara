@@ -260,7 +260,7 @@ pub(super) fn grab_part(
         return false;
     };
     let grab = ray.origin + ray.dir * hit.t;
-    state.part_drag = Some(PartDrag::new(
+    state.tools.part_drag = Some(PartDrag::new(
         instance,
         motion,
         grab,
@@ -281,10 +281,10 @@ pub(super) fn drag_part(
     position: iced::Point,
     bounds: iced::Rectangle,
 ) -> bool {
-    let Some(mut drag) = state.part_drag.take() else {
+    let Some(mut drag) = state.tools.part_drag.take() else {
         return false;
     };
     drag.update(&state.camera, bounds, position, state.modifiers.shift());
-    state.part_drag = Some(drag);
+    state.tools.part_drag = Some(drag);
     true
 }

@@ -79,7 +79,7 @@ impl PartWorkspace {
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                 s.inbox.pick_mode = PickMode::Calibrate;
-                s.calibration = Some(Calibration::new(frame));
+                s.tools.calibration = Some(Calibration::new(frame));
             });
     }
 
@@ -88,7 +88,7 @@ impl PartWorkspace {
         cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                s.calibration = None;
+                s.tools.calibration = None;
                 if s.inbox.pick_mode == PickMode::Calibrate {
                     s.inbox.pick_mode = PickMode::Off;
                 }
@@ -119,7 +119,7 @@ impl PartWorkspace {
             .viewport
             .state
             .plugin_state::<ModelingViewportState>()
-            .and_then(|s| s.calibration.as_ref()?.measured());
+            .and_then(|s| s.tools.calibration.as_ref()?.measured());
         if let Some(measured) = measured {
             let text = Self::value_text(cx, Unit::Millimeter, measured);
             if let Some(calibration) = &mut self.calibration {
@@ -143,7 +143,7 @@ impl PartWorkspace {
             .state
             .plugin_state::<ModelingViewportState>()
             .and_then(|s| {
-                let calibration = s.calibration.as_ref()?;
+                let calibration = s.tools.calibration.as_ref()?;
                 Some((*calibration.points.first()?, calibration.measured()?))
             })
             .filter(|(_, measured)| *measured > 1e-9)

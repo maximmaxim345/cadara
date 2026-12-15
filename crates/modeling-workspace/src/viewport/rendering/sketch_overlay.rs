@@ -144,11 +144,11 @@ fn entity_stroke(
     id: uuid::Uuid,
 ) -> Stroke {
     match sketch_stroke(state, &crate::viewport::sketch_mode::SketchPick::Entity(id)) {
-        Stroke::Sketch if active.projected.contains(&id) && state.show_free => Stroke::Faded,
+        Stroke::Sketch if active.projected.contains(&id) && state.tools.show_free => Stroke::Faded,
         Stroke::Sketch if active.projected.contains(&id) => Stroke::Projected,
         Stroke::Sketch if active.definition.conflicting.contains(&id) => Stroke::Conflict,
         Stroke::Sketch if !active.definition.defined.contains(&id) => Stroke::Free,
-        Stroke::Sketch if state.show_free => Stroke::Faded,
+        Stroke::Sketch if state.tools.show_free => Stroke::Faded,
         stroke => stroke,
     }
 }
@@ -158,11 +158,12 @@ fn sketch_stroke(
     state: &ModelingViewportState,
     pick: &crate::viewport::sketch_mode::SketchPick,
 ) -> Stroke {
-    if state.sketch_selection.contains(pick) || state.constraint_picks.contains(pick) {
+    if state.tools.sketch_selection.contains(pick) || state.tools.constraint_picks.contains(pick) {
         Stroke::Selected
-    } else if state.sketch_hover.as_ref() == Some(pick)
+    } else if state.tools.sketch_hover.as_ref() == Some(pick)
         || state.inbox.highlighted.contains(pick)
         || state
+            .tools
             .box_drag
             .as_ref()
             .is_some_and(|b| b.picks.sketch.contains(pick))
@@ -182,7 +183,7 @@ fn in_hovered_region(
     let crate::viewport::sketch_mode::SketchPick::Entity(id) = pick else {
         return false;
     };
-    state.sketch_region_hover.contains(id)
+    state.tools.sketch_region_hover.contains(id)
 }
 
 /// Each fillet corner's virtual sharp with one of its new ends, joined by a dashed line.
@@ -215,13 +216,16 @@ fn overlay_line_list(
     };
     // Entities honor drag previews.
     for (id, _) in &active.sketch.entities {
-        let Some(polyline) =
-            tessellate_entity(&active.sketch, *id, &state.drag_preview, &state.drag_radii)
-        else {
+        let Some(polyline) = tessellate_entity(
+            &active.sketch,
+            *id,
+            &state.tools.drag_preview,
+            &state.tools.drag_radii,
+        ) else {
             continue;
         };
         let stroke = entity_stroke(active, state, *id);
-        let width = if state.show_free && stroke == Stroke::Free {
+        let width = if state.tools.show_free && stroke == Stroke::Free {
             SHOWN_FREE_WIDTH
         } else {
             stroke.width()
@@ -254,6 +258,7 @@ fn overlay_line_list(
         }
     }
     for (_, guide) in state
+        .tools
         .tool_state
         .preview
         .iter()
@@ -264,7 +269,7 @@ fn overlay_line_list(
         }
     }
     strokes.extend(tool_curves(active, state, world_per_px));
-    if let Some(line) = state.touch_lift {
+    if let Some(line) = state.tools.touch_lift {
         let ends = line.map(|p| lift_vec3(&active.frame, p));
         strokes.push((
             Stroke::Ruler,
@@ -273,14 +278,17 @@ fn overlay_line_list(
     }
     strokes.extend(dimension_strokes(active, state, world_per_px, covered));
     let tether_px = crate::viewport::point_drag::TETHER_PX;
-    let at =
-        |point| crate::viewport::sketch_mode::point_pos(&active.sketch, point, &state.drag_preview);
+    let at = |point| {
+        crate::viewport::sketch_mode::point_pos(&active.sketch, point, &state.tools.drag_preview)
+    };
     let point_tether = state
+        .tools
         .point_drag
         .as_ref()
         .filter(|d| d.gap_px > tether_px)
         .and_then(|drag| Some((at(drag.point)?, drag.cursor)));
     let curve_tethers = state
+        .tools
         .curve_drag
         .iter()
         .filter(|d| d.gap_px > tether_px)
@@ -313,6 +321,7 @@ fn tool_curves(
 ) -> Vec<(Stroke, Vec<Segment>)> {
     let width = Stroke::Free.width();
     state
+        .tools
         .tool_state
         .preview
         .iter()
@@ -411,14 +420,14 @@ fn dimension_strokes(
     let sketch = &active.sketch;
     let mut out: Vec<(Stroke, Vec<Segment>)> = dimension_layout::layout(
         sketch,
-        &state.drag_preview,
-        &state.drag_radii,
+        &state.tools.drag_preview,
+        &state.tools.drag_radii,
         f64::from(world_per_px),
         &state.inbox.dimension_widths,
         dimension_layout::pill_height_px(state.inbox.touch_density),
-        state.dimension_drag.and_then(|d| Some((d.id, d.at?))),
+        state.tools.dimension_drag.and_then(|d| Some((d.id, d.at?))),
         covered,
-        &state.dimension_spots,
+        &state.tools.dimension_spots,
     )
     .into_iter()
     .map(|placed| {
@@ -426,7 +435,7 @@ fn dimension_strokes(
             active,
             &placed.ruler,
             placed.at,
-            if state.show_free {
+            if state.tools.show_free {
                 Stroke::Faded
             } else if sketch.is_driven(placed.id) {
                 Stroke::Ruler
@@ -438,7 +447,7 @@ fn dimension_strokes(
     })
     .collect();
     let armed = matches!(
-        state.last_tool,
+        state.tools.last_tool,
         SketchTool::Constrain(ConstraintKind::Dimension)
     );
     let pending = if let Some((constraint, placed)) = &state.inbox.dimension_preview {
@@ -446,8 +455,8 @@ fn dimension_strokes(
             .filter(|r| !sketch.has_equivalent(&r.constraint))
             .map(|r| (r, *placed, Stroke::Dimension))
     } else if armed {
-        ruler::dimension_for(sketch, &state.constraint_picks).and_then(|r| {
-            match state.sketch_cursor {
+        ruler::dimension_for(sketch, &state.tools.constraint_picks).and_then(|r| {
+            match state.tools.sketch_cursor {
                 Some(at) => {
                     ruler::Ruler::of(sketch, &ruler::placed_axis(sketch, &r.constraint, at))
                         .map(|r| (r, Some(at), Stroke::Ruler))
@@ -456,7 +465,7 @@ fn dimension_strokes(
             }
         })
     } else {
-        ruler::measure(sketch, &state.sketch_selection).map(|r| (r, None, Stroke::Ruler))
+        ruler::measure(sketch, &state.tools.sketch_selection).map(|r| (r, None, Stroke::Ruler))
     };
     if let Some((ruler, placed, stroke)) = pending {
         let placed = placed.or_else(|| {
@@ -478,7 +487,7 @@ fn dimension_strokes(
             world_per_px,
         ));
     }
-    let sizes = &state.tool_state.sizes;
+    let sizes = &state.tools.tool_state.sizes;
     let joined = dimension_layout::joined(sizes, f64::from(world_per_px));
     let rulers: Vec<_> = sizes
         .iter()
@@ -490,7 +499,7 @@ fn dimension_strokes(
         f64::from(world_per_px),
         dimension_layout::pill_height_px(state.inbox.touch_density),
         covered,
-        state.tool_state.size_side,
+        state.tools.tool_state.size_side,
     );
     for (ruler, placed) in rulers.into_iter().zip(spots) {
         out.push(dimension_segments(
@@ -523,7 +532,7 @@ pub(super) fn build_overlay_buffers(
     // Fills recompute on commit only, so they lag live drags: hide them
     // until the drag lands instead of showing stale shapes.
     let region_meshes: &[crate::viewport::sketch_overlay::RegionMesh] =
-        if state.drag_preview.is_empty() {
+        if state.tools.drag_preview.is_empty() {
             active.region_meshes.as_deref().unwrap_or_default()
         } else {
             &[]
@@ -556,7 +565,7 @@ pub(super) fn build_overlay_buffers(
         Projection::Perspective { .. } => 0.02,
     };
     let (axis_x, axis_y) = plane_axes(&active.frame);
-    let (slides, grouped) = if state.show_free {
+    let (slides, grouped) = if state.tools.show_free {
         let freedom = active.freedom();
         (
             freedom.slides.iter().copied().collect(),
@@ -578,6 +587,7 @@ pub(super) fn build_overlay_buffers(
     );
     for (id, point) in active.sketch.points.iter().chain([&origin]) {
         let pos = state
+            .tools
             .drag_preview
             .iter()
             .find(|(i, _)| i == id)
@@ -586,7 +596,7 @@ pub(super) fn build_overlay_buffers(
         if active.projected.contains(id) {
             let stroke =
                 match sketch_stroke(state, &crate::viewport::sketch_mode::SketchPick::Point(*id)) {
-                    Stroke::Sketch if state.show_free => Stroke::Faded,
+                    Stroke::Sketch if state.tools.show_free => Stroke::Faded,
                     Stroke::Sketch => Stroke::Projected,
                     stroke => stroke,
                 };
@@ -620,7 +630,9 @@ pub(super) fn build_overlay_buffers(
                     (Stroke::Conflict, Stroke::Conflict.dot_width())
                 }
                 Stroke::Sketch if slides.contains_key(id) => (Stroke::Free, SHOWN_FREE_DOT),
-                Stroke::Sketch if state.show_free => (Stroke::Faded, Stroke::Faded.dot_width()),
+                Stroke::Sketch if state.tools.show_free => {
+                    (Stroke::Faded, Stroke::Faded.dot_width())
+                }
                 Stroke::Sketch
                     if active.definition.lone.contains(id)
                         && !active.definition.defined.contains(id) =>
@@ -647,7 +659,7 @@ pub(super) fn build_overlay_buffers(
             )));
         }
     }
-    if state.show_free {
+    if state.tools.show_free {
         for group in &active.freedom().groups {
             strokes.extend(haloed(freedom_mark(
                 &active.frame,
@@ -659,7 +671,7 @@ pub(super) fn build_overlay_buffers(
         }
     }
     // A finger leaves no hover behind, so the points a shape placed so far mark themselves.
-    for placed in &state.tool_state.pending {
+    for placed in &state.tools.tool_state.pending {
         let center = lift_vec3(&active.frame, placed.pos);
         strokes.push((
             Stroke::Free,

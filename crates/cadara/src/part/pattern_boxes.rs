@@ -79,6 +79,7 @@ impl PartWorkspace {
                 handle: *handle,
                 value: handle.value,
                 finger: state
+                    .tools
                     .value_drag
                     .as_ref()
                     .filter(|d| d.handle.target == handle.target && d.touch)

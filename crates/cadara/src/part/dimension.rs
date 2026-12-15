@@ -186,7 +186,7 @@ impl PartWorkspace {
             return None;
         }
         let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
-        ruler::measure(&sketch, &state.sketch_selection)
+        ruler::measure(&sketch, &state.tools.sketch_selection)
     }
 
     fn ruler_text(cx: &ViewCx<'_>, ruler: &Ruler) -> String {
@@ -313,7 +313,9 @@ impl PartWorkspace {
         Self::edit_sketch(cx, step_id, model.stored_in(changes));
         cx.viewport
             .state
-            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.sketch_selection.clear());
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                s.tools.sketch_selection.clear()
+            });
         self.notify("Driven dimension: the sketch already defines this".into());
         true
     }
@@ -360,7 +362,9 @@ impl PartWorkspace {
         if placed.is_none() {
             cx.viewport
                 .state
-                .with_plugin_state_mut(|s: &mut ModelingViewportState| s.sketch_selection.clear());
+                .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                    s.tools.sketch_selection.clear()
+                });
         }
         if let Added::Constraint(id) = self.add_constraints_placed(
             cx,
@@ -537,14 +541,14 @@ impl PartWorkspace {
             });
         dimension_layout::layout(
             sketch,
-            &state.drag_preview,
-            &state.drag_radii,
+            &state.tools.drag_preview,
+            &state.tools.drag_radii,
             f64::from(world_per_px),
             &state.inbox.dimension_widths,
             dimension_layout::pill_height_px(state.inbox.touch_density),
-            state.dimension_drag.and_then(|d| Some((d.id, d.at?))),
+            state.tools.dimension_drag.and_then(|d| Some((d.id, d.at?))),
             &covered,
-            &state.dimension_spots,
+            &state.tools.dimension_spots,
         )
     }
 
@@ -576,7 +580,7 @@ impl PartWorkspace {
         cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                s.dimension_drag = Some(DimensionDrag {
+                s.tools.dimension_drag = Some(DimensionDrag {
                     id,
                     from,
                     press: s.cursor_position,
@@ -590,7 +594,7 @@ impl PartWorkspace {
         cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                if let Some(drag) = s.dimension_drag.take() {
+                if let Some(drag) = s.tools.dimension_drag.take() {
                     s.outbox.replace(ViewRequest::DimensionClicked(drag.id));
                 }
             });

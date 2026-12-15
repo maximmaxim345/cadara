@@ -173,11 +173,11 @@ impl PartWorkspace {
         let model = Self::shown_model(cx).map(|m| Arc::downgrade(&m));
         let key = (
             pick_snapshot(&state),
-            state.sketch_selection.clone(),
+            state.tools.sketch_selection.clone(),
             self.body_selected.clone(),
             self.tree_selected,
             state.inbox.held_plane.clone(),
-            state.show_free,
+            state.tools.show_free,
             self.dimension_unreadable(cx),
         );
         let mut cache = self.suggestion_cache.borrow_mut();
@@ -204,16 +204,16 @@ impl PartWorkspace {
             bar.picks = picks;
             bar.suggestions.clear();
         }
-        if bar.done.is_none() && state.show_free && state.sketch_selection.is_empty() {
+        if bar.done.is_none() && state.tools.show_free && state.tools.sketch_selection.is_empty() {
             bar.done = Some(Message::Sketch(SketchMessage::ToggleShowFree));
         }
         bar.busy = state.dragging
-            || state.tool_drag
-            || state.value_drag.is_some()
-            || state.manipulator_drag.is_some()
-            || state.point_drag.is_some()
-            || state.curve_drag.is_some()
-            || state.dimension_drag.is_some();
+            || state.tools.tool_drag
+            || state.tools.value_drag.is_some()
+            || state.tools.manipulator_drag.is_some()
+            || state.tools.point_drag.is_some()
+            || state.tools.curve_drag.is_some()
+            || state.tools.dimension_drag.is_some();
         Some(bar)
     }
 
@@ -250,7 +250,7 @@ impl PartWorkspace {
             SketchTool::Select => None,
             SketchTool::Constrain(kind) => {
                 let sketch = Self::model_picks(cx).onto(&sketch);
-                let picks = &state.constraint_picks;
+                let picks = &state.tools.constraint_picks;
                 let prompt = constrain::prompt(kind, &sketch, picks);
                 let prompt = prompt.split_once(": ").map_or(prompt.as_str(), |(_, p)| p);
                 let picked = picks.iter().map(|pick| PickChip {
@@ -279,7 +279,7 @@ impl PartWorkspace {
                 tool_name(tool).into(),
                 modeling_workspace::viewport::sketch_mode::next_click(
                     tool,
-                    state.tool_state.pending.len(),
+                    state.tools.tool_state.pending.len(),
                 )
                 .map(tap),
                 done,
@@ -297,7 +297,7 @@ impl PartWorkspace {
         });
         let sketch = Self::draft(cx)
             .filter(|d| Some(d.item.id) == Self::session(cx).active_sketch)
-            .filter(|_| state.sketch_selection.is_empty());
+            .filter(|_| state.tools.sketch_selection.is_empty());
         let (label, detail) = match sketch {
             Some(draft) => (draft.item.name.clone(), Some(label)),
             None if label == EMPTY_PART => (label, Some(tap("Click a plane, then Sketch"))),
@@ -389,8 +389,12 @@ impl PartWorkspace {
                 (s.id == id && s.suppressed)
                     || (!s.suppressed && s.operation.referenced_steps().contains(&id))
             });
-            let (label, candidates) =
-                sketch_candidates(&sketch, &state.sketch_selection, used, state.show_free);
+            let (label, candidates) = sketch_candidates(
+                &sketch,
+                &state.tools.sketch_selection,
+                used,
+                state.tools.show_free,
+            );
             return Some((label, candidates));
         }
         let sketch_picks = !state.picked_curves.is_empty() || !state.picked_points.is_empty();
@@ -791,7 +795,7 @@ impl PartWorkspace {
                 cx.viewport
                     .state
                     .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                        s.sketch_selection.push(extra);
+                        s.tools.sketch_selection.push(extra);
                     });
                 self.press_constraint(cx, kind);
             }

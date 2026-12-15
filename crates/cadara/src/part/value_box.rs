@@ -63,14 +63,14 @@ pub struct Shown {
 impl Shown {
     /// The handle being dragged, else the handle that shows.
     pub fn of(state: &ModelingViewportState) -> Option<Self> {
-        if let Some(drag) = &state.value_drag {
+        if let Some(drag) = &state.tools.value_drag {
             return Some(Self {
                 handle: drag.handle,
                 value: drag.value,
                 finger: drag.touch.then_some(state.cursor_position),
             });
         }
-        let handle = state.value_handle?;
+        let handle = state.tools.value_handle?;
         Some(Self {
             handle,
             value: handle.value,
@@ -297,7 +297,7 @@ impl PartWorkspace {
             .viewport
             .state
             .plugin_state::<ModelingViewportState>()
-            .is_some_and(|s| s.value_drag.is_some());
+            .is_some_and(|s| s.tools.value_drag.is_some());
         if dragging || self.overlay_open(&cx.read()) {
             return iced::Task::none();
         }

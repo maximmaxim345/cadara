@@ -145,6 +145,8 @@ pub struct DriverSketchPoint {
 // Input state is naturally a set of independent flags.
 #[allow(clippy::struct_excessive_bools)]
 pub struct ModelingViewportState {
+    /// What the active tool, its handles and its previews need.
+    pub tools: Tools,
     /// What the application tells the view, set by the application and read by the view.
     pub inbox: Inbox,
     /// Turns the raw pointer input of the view into gestures.
@@ -178,15 +180,80 @@ pub struct ModelingViewportState {
     pub press_position: Option<iced::Point>,
     /// Keyboard modifiers, tracked for modifier-drag camera gestures.
     pub modifiers: iced::keyboard::Modifiers,
-    /// Preview point positions while dragging, consumed by the overlay.
-    pub drag_preview: Vec<(Uuid, Point2D)>,
-    /// Preview circle radii while dragging, keyed by entity.
-    pub drag_radii: Vec<(Uuid, f64)>,
     /// Sketch that was active on the previous update, drives camera flips.
     pub last_active_sketch: Option<Uuid>,
     /// Resolved frame the camera was last aligned to, to realign when the
     /// active sketch's plane changes.
     pub last_sketch_frame: Option<modeling_module::operation::sketch::ResolvedFrame>,
+    /// Picked regions of visible sketches, with their sketch step.
+    pub picked_regions: Vec<(Uuid, RegionRef)>,
+    /// Sketch and boundary of the region under the cursor.
+    pub hovered_region: Option<(Uuid, Vec<CurveFragmentKey>)>,
+    /// Picked curves of visible sketches, as sketch step and entity.
+    pub picked_curves: Vec<(Uuid, Uuid)>,
+    pub hovered_curve: Option<(Uuid, Uuid)>,
+    pub picked_points: Vec<PointPick>,
+    pub picked_snaps: Vec<SnapPick>,
+    /// Snap point of the face or edge under the cursor, and whether the
+    /// cursor is close enough to fill its marker.
+    pub hovered_snap: Option<(SnapPoint, bool)>,
+    /// The snap of `hovered_snap` as a click picks it, with the face it is picked from.
+    pub hovered_snap_pick: Option<SnapPick>,
+    /// Every snap the face under the cursor offers, shown as hollow markers.
+    pub snap_candidates: Vec<glam::Vec3>,
+    /// Profiles of the sketches shown in the 3D view, kept until their sketch changes.
+    pub sketch_profiles: Vec<(Uuid, Sketch, modeling_module::profile::Profile)>,
+    /// The last build, for queries on its exact geometry.
+    pub model: Option<SharedModel>,
+    /// World box around the model and visible sketches, `None` when empty.
+    pub scene_bounds: SceneBounds,
+    /// Whether the model had a body on the previous update, so the first
+    /// body to appear gets framed.
+    pub had_body: bool,
+    /// Plane or planar face under the cursor while choosing a sketch plane, the datum a click picks in plain selection and Measure.
+    pub plane_hover: Option<PlaneCandidate>,
+    /// Datum steps the user hid, which never pick.
+    pub hidden_datums: Vec<Uuid>,
+    /// Axis candidate under the cursor while an axis field picks.
+    pub axis_hover: Option<super::axis_pick::AxisCandidate>,
+    /// A typed change of the active sketch the view waits for, to zoom out when it leaves the free area.
+    pub sketch_follow: Option<super::sketch_follow::SketchFollow>,
+    /// The view height the last automatic framing left, another one is a zoom the user chose.
+    pub framed_zoom: Option<f32>,
+    /// The active sketch waits for the free part of the view to look onto its plane.
+    pub sketch_view_pending: bool,
+    /// The face or edge picked last, where the selection's handle sits.
+    pub last_pick: Option<TopoName>,
+    /// The view cube face, edge or corner under the cursor.
+    pub view_cube_hover: Option<CubeRegion>,
+    /// Where a left press on the view cube went down, a drag from it orbits.
+    pub view_cube_press: Option<iced::Point>,
+    /// The camera turning to a clicked view, advanced every frame.
+    pub view_animation: Option<ViewAnimation>,
+    /// The projection outside sketch mode is orthographic.
+    pub orthographic: bool,
+    /// The view shown when the active sketch opened and whether it was orthographic on screen.
+    pub view_before_sketch: Option<(SavedView, bool)>,
+    /// The saved view a document opened with and the view it showed for it, saved again in its place until the user or another framing than the restore's moves the camera.
+    pub restored: Option<(SavedView, SavedView)>,
+    /// The camera when the touch gesture in progress began, restored when it is cancelled.
+    pub gesture_start: Option<Camera>,
+    /// The gesture being handled comes from a finger.
+    pub pointer_touch: bool,
+    /// Where the last orbit turned.
+    pub pivot: Option<super::navigation::OrbitPivot>,
+    /// Where the dot of a grabbed pivot draws while its orbit runs.
+    pub pivot_dot: Option<glam::Vec3>,
+}
+
+/// What the active tool, its handles and its previews need.
+#[derive(Default, Clone, Debug, PartialEq)]
+#[allow(clippy::struct_excessive_bools)]
+pub struct Tools {
+    /// Preview point positions while dragging, consumed by the overlay.
+    pub drag_preview: Vec<(Uuid, Point2D)>,
+    /// Preview circle radii while dragging, keyed by entity.
+    pub drag_radii: Vec<(Uuid, f64)>,
     /// In-progress drawing-tool clicks and rubber-band preview.
     pub tool_state: ToolState,
     /// Tool active on the previous update, a switch clears `tool_state`.
@@ -221,55 +288,18 @@ pub struct ModelingViewportState {
     /// True while a shape tool drags out its shape (press = first click,
     /// release = second) instead of panning the camera.
     pub tool_drag: bool,
-    /// Picked regions of visible sketches, with their sketch step.
-    pub picked_regions: Vec<(Uuid, RegionRef)>,
-    /// Sketch and boundary of the region under the cursor.
-    pub hovered_region: Option<(Uuid, Vec<CurveFragmentKey>)>,
-    /// Picked curves of visible sketches, as sketch step and entity.
-    pub picked_curves: Vec<(Uuid, Uuid)>,
-    pub hovered_curve: Option<(Uuid, Uuid)>,
-    pub picked_points: Vec<PointPick>,
-    pub picked_snaps: Vec<SnapPick>,
-    /// Snap point of the face or edge under the cursor, and whether the
-    /// cursor is close enough to fill its marker.
-    pub hovered_snap: Option<(SnapPoint, bool)>,
-    /// The snap of `hovered_snap` as a click picks it, with the face it is picked from.
-    pub hovered_snap_pick: Option<SnapPick>,
     /// The calibration of a reference image in progress.
     pub calibration: Option<super::calibration::Calibration>,
-    /// Every snap the face under the cursor offers, shown as hollow markers.
-    pub snap_candidates: Vec<glam::Vec3>,
     /// The free points and curves of the edited sketch show emphasized, with marks for how they move.
     pub show_free: bool,
     /// Sketches the walk solves as stored and as the last build walked them,
     /// mirrored for the application.
     pub walked_sketches: Vec<(Uuid, Sketch, Sketch)>,
-    /// Profiles of the sketches shown in the 3D view, kept until their sketch changes.
-    pub sketch_profiles: Vec<(Uuid, Sketch, modeling_module::profile::Profile)>,
-    /// The last build, for queries on its exact geometry.
-    pub model: Option<SharedModel>,
     /// The model geometry the active sketch can snap onto.
     pub projectable: Option<Projectable>,
     /// Model vertices and edges a constraint pick can take, resolved into the
     /// sketch until a constraint on them stores them.
     pub model_picks: ModelSnaps,
-    /// World box around the model and visible sketches, `None` when empty.
-    pub scene_bounds: SceneBounds,
-    /// Whether the model had a body on the previous update, so the first
-    /// body to appear gets framed.
-    pub had_body: bool,
-    /// Plane or planar face under the cursor while choosing a sketch plane, the datum a click picks in plain selection and Measure.
-    pub plane_hover: Option<PlaneCandidate>,
-    /// Datum steps the user hid, which never pick.
-    pub hidden_datums: Vec<Uuid>,
-    /// Axis candidate under the cursor while an axis field picks.
-    pub axis_hover: Option<super::axis_pick::AxisCandidate>,
-    /// A typed change of the active sketch the view waits for, to zoom out when it leaves the free area.
-    pub sketch_follow: Option<super::sketch_follow::SketchFollow>,
-    /// The view height the last automatic framing left, another one is a zoom the user chose.
-    pub framed_zoom: Option<f32>,
-    /// The active sketch waits for the free part of the view to look onto its plane.
-    pub sketch_view_pending: bool,
     /// The automatic spot each dimension value of the active sketch took, which it keeps while that spot stays clear.
     pub dimension_spots: Vec<(Uuid, usize)>,
     pub manipulator_hover: Option<super::manipulator::Handle>,
@@ -285,33 +315,11 @@ pub struct ModelingViewportState {
     pub pattern_handle_hover: Option<super::value_handle::HandleTarget>,
     /// Whether the active sketch's regions built too slowly for a count drag to raise the count further.
     pub regions_slow: bool,
-    /// The face or edge picked last, where the selection's handle sits.
-    pub last_pick: Option<TopoName>,
     /// The drafted fillet or chamfer an edge knob opened, which keeps the knob and follows its side until cleared.
     pub knob_draft: Option<(Uuid, super::value_handle::HandleShape)>,
-    /// The view cube face, edge or corner under the cursor.
-    pub view_cube_hover: Option<CubeRegion>,
-    /// Where a left press on the view cube went down, a drag from it orbits.
-    pub view_cube_press: Option<iced::Point>,
-    /// The camera turning to a clicked view, advanced every frame.
-    pub view_animation: Option<ViewAnimation>,
-    /// The projection outside sketch mode is orthographic.
-    pub orthographic: bool,
-    /// The view shown when the active sketch opened and whether it was orthographic on screen.
-    pub view_before_sketch: Option<(SavedView, bool)>,
-    /// The saved view a document opened with and the view it showed for it, saved again in its place until the user or another framing than the restore's moves the camera.
-    pub restored: Option<(SavedView, SavedView)>,
     pub pick_list: Option<super::pick_list::PickList>,
     /// The sketch plane points under a drawing finger and of the point it places above it.
     pub touch_lift: Option<[Point2D; 2]>,
-    /// The camera when the touch gesture in progress began, restored when it is cancelled.
-    pub gesture_start: Option<Camera>,
-    /// The gesture being handled comes from a finger.
-    pub pointer_touch: bool,
-    /// Where the last orbit turned.
-    pub pivot: Option<super::navigation::OrbitPivot>,
-    /// Where the dot of a grabbed pivot draws while its orbit runs.
-    pub pivot_dot: Option<glam::Vec3>,
 }
 
 /// What the application tells the view, set by the application and read by the view.
@@ -523,9 +531,10 @@ impl ModelingViewportState {
     #[must_use]
     pub fn model_refs(&self) -> ModelSnaps {
         let refs: Vec<Uuid> = self
+            .tools
             .constraint_picks
             .iter()
-            .chain(&self.sketch_hover)
+            .chain(&self.tools.sketch_hover)
             .map(|pick| match pick {
                 SketchPick::Point(id) | SketchPick::Entity(id) => *id,
             })
@@ -550,7 +559,7 @@ impl ModelingViewportState {
                     .flat_map(SketchConstraint::refs),
             )
             .collect();
-        self.model_picks.used_by(&refs)
+        self.tools.model_picks.used_by(&refs)
     }
 
     /// The logical square the view cube draws in at the right edge of `bounds`.
@@ -618,19 +627,19 @@ impl ModelingViewportState {
         if !self.dragging {
             return false;
         }
-        let point = self.point_drag.take().is_some();
-        if !point && self.curve_drag.take().is_none() {
+        let point = self.tools.point_drag.take().is_some();
+        if !point && self.tools.curve_drag.take().is_none() {
             return false;
         }
-        self.drag_preview.clear();
-        self.drag_radii.clear();
+        self.tools.drag_preview.clear();
+        self.tools.drag_radii.clear();
         self.release_pointer();
         true
     }
 
     /// Drops the box being dragged, ending its press. `false` when none is.
     pub fn cancel_box(&mut self) -> bool {
-        if self.box_drag.take().is_none() {
+        if self.tools.box_drag.take().is_none() {
             return false;
         }
         self.inbox.box_next = false;
@@ -640,7 +649,7 @@ impl ModelingViewportState {
 
     /// Drops a part drag without committing it, ending its press. `false` when none is live.
     pub fn cancel_part_drag(&mut self) -> bool {
-        if self.part_drag.is_none() {
+        if self.tools.part_drag.is_none() {
             return false;
         }
         self.release_pointer();
@@ -649,7 +658,7 @@ impl ModelingViewportState {
 
     /// Drops a manipulator drag, ending its press, and returns the placement it started from.
     pub fn cancel_manipulator_drag(&mut self) -> Option<modeling_module::placement::Placement> {
-        let start = self.manipulator_drag.as_ref()?.start;
+        let start = self.tools.manipulator_drag.as_ref()?.start;
         self.outbox
             .withdraw(|r| matches!(r, ViewRequest::ManipulatorMoved(_)));
         self.release_pointer();
@@ -658,7 +667,7 @@ impl ModelingViewportState {
 
     /// Drops a handle drag, ending its press. `false` when no handle drag is live or dropped.
     pub fn cancel_value_drag(&mut self) -> bool {
-        if self.value_drag.is_none()
+        if self.tools.value_drag.is_none()
             && !self
                 .outbox
                 .withdraw(|r| matches!(r, ViewRequest::ValueDragDropped))
@@ -679,12 +688,12 @@ impl ModelingViewportState {
         }
         self.dragging = false;
         self.press_position = None;
-        self.manipulator_drag = None;
-        self.value_drag = None;
-        self.part_drag = None;
-        self.box_hold = None;
-        self.box_drag = None;
-        self.pick_list = None;
+        self.tools.manipulator_drag = None;
+        self.tools.value_drag = None;
+        self.tools.part_drag = None;
+        self.tools.box_hold = None;
+        self.tools.box_drag = None;
+        self.tools.pick_list = None;
     }
 
     /// Clears what the pointer highlights, once a finger lifts.
@@ -699,11 +708,11 @@ impl ModelingViewportState {
         self.snap_candidates.clear();
         self.plane_hover = None;
         self.axis_hover = None;
-        self.sketch_hover = None;
-        self.sketch_region_hover.clear();
-        self.manipulator_hover = None;
-        self.value_handle_hover = false;
-        self.pattern_handle_hover = None;
+        self.tools.sketch_hover = None;
+        self.tools.sketch_region_hover.clear();
+        self.tools.manipulator_hover = None;
+        self.tools.value_handle_hover = false;
+        self.tools.pattern_handle_hover = None;
         self.view_cube_hover = None;
     }
 

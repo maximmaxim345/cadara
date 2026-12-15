@@ -48,9 +48,9 @@ pub(super) fn start_drag(
 ) {
     state.cursor_position = from;
     state.dragging = false;
-    state.tool_drag = false;
-    state.manipulator_hover = None;
-    state.value_handle_hover = false;
+    state.tools.tool_drag = false;
+    state.tools.manipulator_hover = None;
+    state.tools.value_handle_hover = false;
     if !in_sketch_mode
         && state.inbox.pick_mode != PickMode::Calibrate
         && (grab_manipulator(state, bounds, state.grab_px(touch))
@@ -73,14 +73,16 @@ pub(super) fn start_drag(
     if in_sketch_mode && active_tool == SketchTool::Select {
         let hit = sketch_snap_at(state, active_sketch, from, bounds, false);
         let press = plane_cursor(state, active_sketch, from, bounds);
-        state.point_drag = None;
-        state.curve_drag = None;
+        state.tools.point_drag = None;
+        state.tools.curve_drag = None;
         match (hit, press, active_sketch) {
-            (Some((_, Snap::Point(id, _))), ..) => state.point_drag = Some(PointDrag::new(id)),
+            (Some((_, Snap::Point(id, _))), ..) => {
+                state.tools.point_drag = Some(PointDrag::new(id))
+            }
             (Some((_, Snap::OnEntity(id, _))), Some((_, press)), Some((_, sketch, _)))
                 if !modifiers.shift() =>
             {
-                state.curve_drag = CurveDrag::new(sketch, id, press.pos);
+                state.tools.curve_drag = CurveDrag::new(sketch, id, press.pos);
             }
             _ => {}
         }
@@ -117,41 +119,44 @@ pub(super) fn drag_to(
 ) {
     let in_sketch_mode = active_sketch.is_some() || state.last_active_sketch.is_some();
     if drag_dimension(state, active_sketch, position, bounds)
-        || (state.manipulator_drag.is_some() && drag_manipulator(state, position, bounds))
-        || (state.value_drag.is_some() && drag_value_handle(state, position, bounds))
+        || (state.tools.manipulator_drag.is_some() && drag_manipulator(state, position, bounds))
+        || (state.tools.value_drag.is_some() && drag_value_handle(state, position, bounds))
         || drag_part(state, position, bounds)
     {
         state.cursor_position = position;
         return;
     }
-    if state.point_drag.is_some() {
+    if state.tools.point_drag.is_some() {
         // Live drag: solve toward the cursor, keep the last preview while
         // the constraints contradict each other.
         state.dragging = true;
         let cursor = plane_cursor(state, active_sketch, position, bounds);
         let free = !state.snaps();
         let model = cursor.map(|(_, cursor)| model_snaps(state, mesh, bounds, cursor));
-        if let (Some((_, sketch, _)), Some((_, cursor)), Some(drag), Some(model)) =
-            (active_sketch, cursor, state.point_drag.as_mut(), model)
-        {
+        if let (Some((_, sketch, _)), Some((_, cursor)), Some(drag), Some(model)) = (
+            active_sketch,
+            cursor,
+            state.tools.point_drag.as_mut(),
+            model,
+        ) {
             drag.free = free;
             drag.model = model;
             if let Some(solved) = drag.update(sketch, cursor, now) {
-                state.drag_preview = solved.positions;
-                state.drag_radii = solved.radii;
+                state.tools.drag_preview = solved.positions;
+                state.tools.drag_radii = solved.radii;
             }
         }
-    } else if state.curve_drag.is_some() {
+    } else if state.tools.curve_drag.is_some() {
         state.dragging = true;
         let free = !state.snaps();
         let cursor = plane_cursor(state, active_sketch, position, bounds);
         if let (Some((_, sketch, _)), Some((_, cursor)), Some(drag)) =
-            (active_sketch, cursor, state.curve_drag.as_mut())
+            (active_sketch, cursor, state.tools.curve_drag.as_mut())
         {
             drag.free = free;
             if let Some(solved) = drag.update(sketch, cursor) {
-                state.drag_preview = solved.positions;
-                state.drag_radii = solved.radii;
+                state.tools.drag_preview = solved.positions;
+                state.tools.drag_radii = solved.radii;
             }
         }
     } else if in_sketch_mode && state.inbox.pick_mode == PickMode::Normal && drag_draws(active_tool)
@@ -159,22 +164,23 @@ pub(super) fn drag_to(
         // Drag-to-draw: the press point is the shape's first click and the
         // release will be the second, like dragging a rectangle out in any
         // drawing app. Panning stays on the Select tool.
-        let engaged = state.tool_drag
+        let engaged = state.tools.tool_drag
             || state
                 .press_position
                 .is_some_and(|p| p.distance(position) >= 8.0);
         if engaged {
             state.dragging = true;
-            if !state.tool_drag {
-                state.tool_drag = true;
+            if !state.tools.tool_drag {
+                state.tools.tool_drag = true;
                 // A point's drag places it at the release alone.
-                if state.tool_state.pending.is_empty() && active_tool != SketchTool::Point {
+                if state.tools.tool_state.pending.is_empty() && active_tool != SketchTool::Point {
                     let press = state
                         .press_position
                         .and_then(|press| plane_cursor(state, active_sketch, press, bounds));
                     if let (Some((sid, cursor)), Some((_, sketch, _))) = (press, active_sketch) {
-                        state.tool_state.model = model_snaps(state, mesh, bounds, cursor);
-                        let output = tool_click(active_tool, &mut state.tool_state, cursor, sketch);
+                        state.tools.tool_state.model = model_snaps(state, mesh, bounds, cursor);
+                        let output =
+                            tool_click(active_tool, &mut state.tools.tool_state, cursor, sketch);
                         for change in output.changes {
                             state.outbox.push(ViewRequest::SketchChange(sid, change));
                         }
@@ -186,8 +192,8 @@ pub(super) fn drag_to(
             plane_cursor(state, active_sketch, position, bounds),
             active_sketch,
         ) {
-            state.tool_state.model = model_snaps(state, mesh, bounds, cursor);
-            tool_hover(active_tool, &mut state.tool_state, cursor, sketch);
+            state.tools.tool_state.model = model_snaps(state, mesh, bounds, cursor);
+            tool_hover(active_tool, &mut state.tools.tool_state, cursor, sketch);
         }
     } else if modifiers.shift() {
         // Shift-drag orbits, the touchpad-friendly rotate.
@@ -238,7 +244,7 @@ pub(super) fn hover_at(
         let hit = project_hit(state, mesh, position, bounds);
         state.hovered_piece = hit.as_ref().map(|hit| (hit.name.clone(), hit.fingerprint));
         state.hovered = hit.map(|hit| hit.name);
-        state.sketch_hover = None;
+        state.tools.sketch_hover = None;
     } else if in_sketch_mode {
         sketch_hover(state, position, active_tool, active_sketch, mesh, bounds);
     } else if state.inbox.pick_mode == PickMode::Calibrate {
@@ -269,7 +275,7 @@ pub(super) fn hover_at(
         };
     } else {
         model_hover(state, sketches, mesh, position, bounds);
-        if state.joint_handle_hover.is_some() {
+        if state.tools.joint_handle_hover.is_some() {
             // A press here grabs the joint handle, so nothing under it hovers.
             state.hovered = None;
             state.hovered_piece = None;
@@ -287,7 +293,7 @@ fn drag_dimension(
     position: iced::Point,
     bounds: iced::Rectangle,
 ) -> bool {
-    let Some(drag) = state.dimension_drag else {
+    let Some(drag) = state.tools.dimension_drag else {
         return false;
     };
     if drag.at.is_some() || drag.press.distance(position) >= 4.0 {
@@ -299,7 +305,7 @@ fn drag_dimension(
                 drag.from.x + now.pos.x - start.pos.x,
                 drag.from.y + now.pos.y - start.pos.y,
             );
-            state.dimension_drag = Some(DimensionDrag {
+            state.tools.dimension_drag = Some(DimensionDrag {
                 at: Some(at),
                 ..drag
             });
@@ -318,18 +324,18 @@ fn sketch_hover(
     bounds: iced::Rectangle,
 ) {
     state.hovered = None;
-    state.edit_hit = None;
+    state.tools.edit_hit = None;
     if drag_draws(active_tool) {
-        state.sketch_hover = None;
-        state.sketch_region_hover.clear();
+        state.tools.sketch_hover = None;
+        state.tools.sketch_region_hover.clear();
         if let (Some((_, cursor)), Some((_, sketch, _))) = (
             plane_cursor(state, active_sketch, position, bounds),
             active_sketch,
         ) {
-            state.tool_state.model = model_snaps(state, mesh, bounds, cursor);
-            state.sketch_cursor = Some(tool_hover(
+            state.tools.tool_state.model = model_snaps(state, mesh, bounds, cursor);
+            state.tools.sketch_cursor = Some(tool_hover(
                 active_tool,
-                &mut state.tool_state,
+                &mut state.tools.tool_state,
                 cursor,
                 sketch,
             ));
@@ -340,10 +346,11 @@ fn sketch_hover(
         sketch_snap_at(state, active_sketch, position, bounds, true),
         active_sketch,
     ) {
-        state.sketch_cursor = Some(hit.pos());
-        state.tool_state.preview = super::sketch_mode::edit_preview(active_tool, &hit, sketch);
+        state.tools.sketch_cursor = Some(hit.pos());
+        state.tools.tool_state.preview =
+            super::sketch_mode::edit_preview(active_tool, &hit, sketch);
         if let Snap::OnEntity(id, _) = hit {
-            state.edit_hit =
+            state.tools.edit_hit =
                 matches!(active_tool, SketchTool::Trim | SketchTool::Extend).then_some(id);
         }
         let ray = screen_ray(&state.camera, position, bounds);
@@ -355,24 +362,24 @@ fn sketch_hover(
         } else {
             pick
         };
-        state.sketch_hover = match (active_tool, cursor) {
+        state.tools.sketch_hover = match (active_tool, cursor) {
             (SketchTool::Select, _) => pick,
             (SketchTool::Constrain(kind), Some(pos)) => {
                 let cursor = Cursor { pos, px_per_world };
                 constraint_pick(state, kind, sketch, pick, cursor, mesh, bounds).filter(|pick| {
-                    let sketch = &state.model_picks.onto(sketch);
-                    constrain::accepts(kind, sketch, &state.constraint_picks, *pick)
+                    let sketch = &state.tools.model_picks.onto(sketch);
+                    constrain::accepts(kind, sketch, &state.tools.constraint_picks, *pick)
                 })
             }
             _ => None,
         };
-        state.model_picks = state.model_refs();
-        state.sketch_region_hover = match (pick, active_tool, cursor) {
+        state.tools.model_picks = state.model_refs();
+        state.tools.sketch_region_hover = match (pick, active_tool, cursor) {
             (None, SketchTool::Select, Some(cursor)) => region_at(state, step_id, sketch, cursor)
                 .map_or_default(|boundary| {
                     let (Some(pickable), Some((_, profile))) = (
                         &state.inbox.sketch_region_curves,
-                        &state.sketch_region_profile,
+                        &state.tools.sketch_region_profile,
                     ) else {
                         return Vec::new();
                     };
@@ -392,9 +399,9 @@ fn sketch_hover(
             _ => Vec::new(),
         };
     } else {
-        state.sketch_hover = None;
-        state.sketch_region_hover.clear();
-        state.tool_state.preview.clear();
+        state.tools.sketch_hover = None;
+        state.tools.sketch_region_hover.clear();
+        state.tools.tool_state.preview.clear();
     }
 }
 
@@ -407,16 +414,17 @@ fn region_at(
 ) -> Option<Vec<CurveFragmentKey>> {
     state.inbox.sketch_region_curves.as_ref()?;
     if state
+        .tools
         .sketch_region_profile
         .as_ref()
         .is_none_or(|(cached, _)| cached != sketch)
     {
-        state.sketch_region_profile = Some((
+        state.tools.sketch_region_profile = Some((
             sketch.clone(),
             shown_profile(step_id, sketch).unwrap_or_default(),
         ));
     }
-    let (_, profile) = state.sketch_region_profile.as_ref()?;
+    let (_, profile) = state.tools.sketch_region_profile.as_ref()?;
     profile
         .region_containing(cursor)
         .map(|region| region.key.boundary.clone())
@@ -430,6 +438,7 @@ fn model_snaps(
     cursor: Cursor,
 ) -> ModelSnaps {
     let near = state
+        .tools
         .projectable
         .as_ref()
         .map_or_else(ModelSnaps::default, |p| p.near(cursor));
@@ -506,7 +515,7 @@ fn plane_cursor(
 ) -> Option<(Uuid, Cursor)> {
     let (step_id, _, frame) = active_sketch?;
     #[cfg(debug_driver)]
-    if let Some(exact) = state.driver_sketch_point.as_ref().filter(|exact| {
+    if let Some(exact) = state.tools.driver_sketch_point.as_ref().filter(|exact| {
         exact.at == position && exact.camera == state.camera && exact.sketch == *step_id
     }) {
         let px_per_world = px_per_world(state, bounds);
@@ -541,9 +550,10 @@ pub(super) fn sketch_snap_at(
         pos: cursor,
         px_per_world,
     } = plane_cursor(state, active_sketch, position, bounds)?.1;
-    let hit = if matches!(state.last_tool, SketchTool::Trim | SketchTool::Extend) {
+    let hit = if matches!(state.tools.last_tool, SketchTool::Trim | SketchTool::Extend) {
         edit_snap(sketch, cursor, px_per_world)
-    } else if pick && state.inbox.sketch_curves_only && state.last_tool == SketchTool::Select {
+    } else if pick && state.inbox.sketch_curves_only && state.tools.last_tool == SketchTool::Select
+    {
         curve_snap(sketch, cursor, px_per_world)
     } else {
         snap(sketch, cursor, px_per_world, state.pointer_touch)
@@ -616,10 +626,11 @@ fn constraint_pick(
     bounds: iced::Rectangle,
 ) -> Option<SketchPick> {
     let model = state
+        .tools
         .model_picks
         .with(&model_snaps(state, mesh, bounds, cursor));
     let sketch = &model.onto(sketch);
-    let picks = &state.constraint_picks;
+    let picks = &state.tools.constraint_picks;
     let touch = state.pointer_touch;
     let pick = constrain::model_pick(
         kind,
@@ -640,7 +651,7 @@ fn constraint_pick(
         cursor.px_per_world,
         touch,
     );
-    state.model_picks = model;
+    state.tools.model_picks = model;
     pick
 }
 
@@ -664,17 +675,21 @@ pub(super) fn handle_left_release(
     now: Instant,
 ) {
     if state.dragging {
-        if state.tool_drag {
+        if state.tools.tool_drag {
             // The drag's release is the shape's second click. One drag
             // draws one segment, so a line chain ends here.
-            state.tool_drag = false;
+            state.tools.tool_drag = false;
             if let Some((_, sketch, _)) = active_sketch {
                 if let Some((sid, cursor)) =
                     plane_cursor(state, active_sketch, state.cursor_position, bounds)
                 {
-                    state.tool_state.model = model_snaps(state, mesh, bounds, cursor);
-                    let output =
-                        tool_click(session.active_tool, &mut state.tool_state, cursor, sketch);
+                    state.tools.tool_state.model = model_snaps(state, mesh, bounds, cursor);
+                    let output = tool_click(
+                        session.active_tool,
+                        &mut state.tools.tool_state,
+                        cursor,
+                        sketch,
+                    );
                     if output.finished
                         || (output.committed && session.active_tool == SketchTool::Line)
                     {
@@ -686,13 +701,13 @@ pub(super) fn handle_left_release(
                 }
             }
             if session.active_tool == SketchTool::Line {
-                state.tool_state = super::sketch_mode::ToolState::default();
+                state.tools.tool_state = super::sketch_mode::ToolState::default();
             }
         }
         // A completed point or curve drag commits one batch: its moves, snaps and breaks.
         if let Some((step_id, sketch, _)) = active_sketch {
-            let (preview, radii) = (&state.drag_preview, &state.drag_radii);
-            let changes = match (&state.point_drag, &state.curve_drag) {
+            let (preview, radii) = (&state.tools.drag_preview, &state.tools.drag_radii);
+            let changes = match (&state.tools.point_drag, &state.tools.curve_drag) {
                 (Some(drag), _) => drag.release_changes(sketch, preview, radii, now),
                 (None, Some(drag)) => drag.release_changes(sketch, preview, radii),
                 (None, None) => vec![],
@@ -702,8 +717,8 @@ pub(super) fn handle_left_release(
                     .outbox
                     .push(ViewRequest::SketchChange(*step_id, change));
             }
-            state.drag_preview.clear();
-            state.drag_radii.clear();
+            state.tools.drag_preview.clear();
+            state.tools.drag_radii.clear();
         }
     } else if session.active_sketch.is_some() && session.active_tool == SketchTool::Project {
         if let Some(hit) = project_hit(state, mesh, state.cursor_position, bounds) {
@@ -719,14 +734,15 @@ pub(super) fn handle_left_release(
             if let Some((_, sketch, _)) = active_sketch {
                 if let SketchTool::Constrain(kind) = session.active_tool {
                     let pick = sketch_pick_at(state, active_sketch, &hit, mesh, bounds, Some(kind));
-                    let sketch = &state.model_picks.onto(sketch);
-                    let before = state.constraint_picks.clone();
-                    let click = constrain::click(kind, sketch, &mut state.constraint_picks, pick);
+                    let sketch = &state.tools.model_picks.onto(sketch);
+                    let before = state.tools.constraint_picks.clone();
+                    let click =
+                        constrain::click(kind, sketch, &mut state.tools.constraint_picks, pick);
                     match click {
                         // The earlier picks stay until the constraint is written, so a refused one keeps them.
                         constrain::Click::Complete(constraints) => {
                             state.outbox.replace(ViewRequest::Constraints(constraints));
-                            state.constraint_picks = before;
+                            state.tools.constraint_picks = before;
                         }
                         constrain::Click::Place(constraints) => {
                             state
@@ -745,7 +761,7 @@ pub(super) fn handle_left_release(
                         }
                         constrain::Click::Ignored | constrain::Click::Changed => {}
                     }
-                    state.model_picks = state.model_refs();
+                    state.tools.model_picks = state.model_refs();
                 } else if session.active_tool == SketchTool::Select {
                     let pick = sketch_pick_at(state, active_sketch, &hit, mesh, bounds, None);
                     if pick.is_none() {
@@ -762,9 +778,13 @@ pub(super) fn handle_left_release(
                 } else if let Some((_, cursor)) =
                     plane_cursor(state, active_sketch, state.cursor_position, bounds)
                 {
-                    state.tool_state.model = model_snaps(state, mesh, bounds, cursor);
-                    let output =
-                        tool_click(session.active_tool, &mut state.tool_state, cursor, sketch);
+                    state.tools.tool_state.model = model_snaps(state, mesh, bounds, cursor);
+                    let output = tool_click(
+                        session.active_tool,
+                        &mut state.tools.tool_state,
+                        cursor,
+                        sketch,
+                    );
                     if output.finished {
                         state.outbox.replace(ViewRequest::ToolDone);
                     }
@@ -802,21 +822,21 @@ pub(super) fn handle_left_release(
     } else {
         toggle_model_pick(state, sketches, mesh, bounds);
     }
-    state.point_drag = None;
-    state.curve_drag = None;
+    state.tools.point_drag = None;
+    state.tools.curve_drag = None;
 }
 
 /// A Select-tool click toggles the snapped element, a miss clears.
 fn toggle_sketch_pick(state: &mut ModelingViewportState, pick: Option<SketchPick>) {
-    state.sketch_boxed = false;
+    state.tools.sketch_boxed = false;
     match pick {
         Some(pick) => {
-            if let Some(index) = state.sketch_selection.iter().position(|p| *p == pick) {
-                state.sketch_selection.remove(index);
+            if let Some(index) = state.tools.sketch_selection.iter().position(|p| *p == pick) {
+                state.tools.sketch_selection.remove(index);
             } else {
-                state.sketch_selection.push(pick);
+                state.tools.sketch_selection.push(pick);
             }
         }
-        None => state.sketch_selection.clear(),
+        None => state.tools.sketch_selection.clear(),
     }
 }

@@ -321,5 +321,5 @@ fn a_press_on_a_handle_neither_pans_nor_picks() {
         })
         .expect("the drag moved the insert");
     assert!(moved.placement.translation[1] > 0.0);
-    assert!(state.manipulator_drag.is_none());
+    assert!(state.tools.manipulator_drag.is_none());
 }

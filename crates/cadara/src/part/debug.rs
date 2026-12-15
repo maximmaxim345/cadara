@@ -111,8 +111,8 @@ impl PartWorkspace {
                 "debug dump pattern handle: {:?}={} grab={grab:?} hover={} drag={:?} box={value_box:?}",
                 handle.target,
                 handle.value,
-                s.pattern_handle_hover == Some(handle.target),
-                s.value_drag
+                s.tools.pattern_handle_hover == Some(handle.target),
+                s.tools.value_drag
                     .as_ref()
                     .filter(|d| d.handle.target == handle.target)
                     .map(|d| (d.value, d.step)),
@@ -127,7 +127,7 @@ impl PartWorkspace {
         lines: &mut Vec<String>,
         s: &ModelingViewportState,
     ) {
-        let Some(handle) = s.value_handle else {
+        let Some(handle) = s.tools.value_handle else {
             return;
         };
         let bounds = cx.viewport.bounds();
@@ -150,8 +150,8 @@ impl PartWorkspace {
             handle.target,
             number.label(),
             handle.at(0.0).to_array(),
-            s.value_handle_hover,
-            s.value_drag.as_ref().map(|d| (handle.shown(d.value).1, d.step)),
+            s.tools.value_handle_hover,
+            s.tools.value_drag.as_ref().map(|d| (handle.shown(d.value).1, d.step)),
         ));
         if let Some((at, editing)) = self.value_box_at(cx).or_else(|| {
             self.pattern_boxes_at(cx)
@@ -299,7 +299,7 @@ impl PartWorkspace {
                 image.opacity,
             ));
         }
-        if let Some(calibration) = &s.calibration {
+        if let Some(calibration) = &s.tools.calibration {
             lines.push(format!(
                 "debug dump calibration: points={:?} measured={:?} typed={:?}",
                 calibration.points,
@@ -335,9 +335,9 @@ impl PartWorkspace {
                 s.inbox.pick_mode,
                 s.selected.len(),
                 s.hovered.is_some(),
-                s.sketch_selection,
+                s.tools.sketch_selection,
                 s.picked_regions.len(),
-                s.tool_state.pending.len(),
+                s.tools.tool_state.pending.len(),
                 s.picked_curves.len(),
             ))
         ));
@@ -423,13 +423,19 @@ impl PartWorkspace {
             lines.push(format!(
                 "debug dump sketch: armed={:?} picks={:?} selection={:?} hover={:?} at={:?} dof={dof:?} constraints={constraints:?} model_picks={}",
                 Self::armed_constraint(cx),
-                s.constraint_picks,
-                s.sketch_selection,
-                s.sketch_hover,
-                s.sketch_cursor,
+                s.tools.constraint_picks,
+                s.tools.sketch_selection,
+                s.tools.sketch_hover,
+                s.tools.sketch_cursor,
                 Self::active_sketch(cx).map_or(0, |(_, sketch)| s.model_refs().unstored(&sketch).0.len()),
             ));
-            let inferred: Vec<&str> = s.tool_state.hints.iter().map(constraint_label).collect();
+            let inferred: Vec<&str> = s
+                .tools
+                .tool_state
+                .hints
+                .iter()
+                .map(constraint_label)
+                .collect();
             lines.push(format!("debug dump inferred: {inferred:?}"));
             if let Some((_, sketch)) = Self::active_sketch(cx) {
                 let named = |constraint: &SketchConstraint| {
@@ -471,9 +477,10 @@ impl PartWorkspace {
                         named(constraint)
                     ));
                 }
-                lines.push(free_line(&sketch, s.show_free));
-                if let Some(drag) = s.point_drag.as_ref().filter(|_| s.dragging) {
+                lines.push(free_line(&sketch, s.tools.show_free));
+                if let Some(drag) = s.tools.point_drag.as_ref().filter(|_| s.dragging) {
                     let at = s
+                        .tools
                         .drag_preview
                         .iter()
                         .find(|(id, _)| *id == drag.point)
@@ -498,7 +505,7 @@ impl PartWorkspace {
                         drag.holding.as_ref().map(named),
                     ));
                 }
-                if let Some(drag) = s.curve_drag.as_ref().filter(|_| s.dragging) {
+                if let Some(drag) = s.tools.curve_drag.as_ref().filter(|_| s.dragging) {
                     let broken: Vec<String> = drag
                         .broken
                         .iter()
@@ -562,8 +569,11 @@ impl PartWorkspace {
             lines.push(format!(
                 "debug dump manipulator: {:?} hover={:?} drag={:?}",
                 s.inbox.manipulator,
-                s.manipulator_hover,
-                s.manipulator_drag.as_ref().map(|d| (d.handle, d.value)),
+                s.tools.manipulator_hover,
+                s.tools
+                    .manipulator_drag
+                    .as_ref()
+                    .map(|d| (d.handle, d.value)),
             ));
             self.dump_value_handle(cx, lines, &s);
             self.dump_pattern_handles(cx, lines, &s);
@@ -583,7 +593,7 @@ impl PartWorkspace {
             lines.push(format!(
                 "debug dump suggestions: selection={selection:?} detail={detail:?} {labels:?} picks={picks:?}"
             ));
-            if let Some(list) = &s.pick_list {
+            if let Some(list) = &s.tools.pick_list {
                 let entries = Self::candidate_labels(cx, &list.candidates);
                 lines.push(format!(
                     "debug dump pick list: at={:?} hovered={:?} {entries:?}",

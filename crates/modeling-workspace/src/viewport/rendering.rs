@@ -620,7 +620,7 @@ impl RenderPipeline {
             &joint_handle_triangles(&camera, bounds, &primitive.state),
             "joint handles",
         );
-        let offset_handle = primitive.state.value_handle.is_some_and(|h| {
+        let offset_handle = primitive.state.tools.value_handle.is_some_and(|h| {
             matches!(
                 h.target,
                 crate::viewport::value_handle::HandleTarget::SketchOffset(_)
@@ -799,7 +799,7 @@ impl RenderPipeline {
             .and_then(|name| state.part_click_target(name));
         let is_selected =
             |name: &TopoName, fingerprint: &Fingerprint| state.is_selected(name, fingerprint);
-        let boxed = state.box_drag.as_ref().map(|b| &b.picks);
+        let boxed = state.tools.box_drag.as_ref().map(|b| &b.picks);
         let is_hovered = |name: &TopoName, fingerprint: &Fingerprint| {
             (state.hover_is(name, fingerprint) && hovered_part.is_none())
                 || boxed.is_some_and(|b| {

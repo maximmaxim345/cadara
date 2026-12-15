@@ -333,7 +333,7 @@ fn a_press_dragged_before_the_hold_fills_pans() {
             (mouse(Mouse::ButtonReleased(Button::Left)), to),
         ],
     );
-    assert!(dragged.box_drag.is_none());
+    assert!(dragged.tools.box_drag.is_none());
     assert_eq!(dragged.selected, picked.selected);
     assert_ne!(dragged.camera.target, picked.camera.target, "the drag pans");
 }
@@ -351,7 +351,7 @@ fn a_held_press_on_a_face_a_points_field_takes_picks_it() {
         ..view.state()
     };
     let held = view.run(state, &held_drag(top, top));
-    assert!(held.box_drag.is_none());
+    assert!(held.tools.box_drag.is_none());
     assert!(
         matches!(held.picked_points.as_slice(), [PointPick::Face { .. }]),
         "{:?}",
@@ -436,7 +436,7 @@ fn a_held_press_on_a_datum_draws_a_box() {
     let view = View::of(slab_under_a_datum(), BOUNDS);
     let from = datum_only(&view);
     let state = view.run(view.state(), &held_drag(from, across(&view, from)));
-    assert_ne!(counts(&state), (0, 0), "{:?}", state.pick_list);
+    assert_ne!(counts(&state), (0, 0), "{:?}", state.tools.pick_list);
 }
 
 #[test]
@@ -487,5 +487,5 @@ fn a_finger_held_on_a_datum_at_phone_size_draws_a_box() {
             ),
         ],
     );
-    assert_ne!(counts(&state), (0, 0), "{:?}", state.pick_list);
+    assert_ne!(counts(&state), (0, 0), "{:?}", state.tools.pick_list);
 }

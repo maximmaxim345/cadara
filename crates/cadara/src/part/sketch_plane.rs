@@ -71,7 +71,7 @@ impl PartWorkspace {
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                 s.inbox.pick_mode = PickMode::Plane;
-                s.sketch_selection.clear();
+                s.tools.sketch_selection.clear();
                 s.selected.clear();
                 s.selected_datums.clear();
                 // The plane the sketch keeps shows until another one is picked.

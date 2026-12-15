@@ -358,7 +358,7 @@ impl PartWorkspace {
             .viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                std::mem::take(&mut s.sketch_selection)
+                std::mem::take(&mut s.tools.sketch_selection)
             })
             .unwrap_or_default();
         let mut corners: Vec<Uuid> = Vec::new();
@@ -431,7 +431,9 @@ impl PartWorkspace {
         self.selected_constraint = None;
         cx.viewport
             .state
-            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.sketch_selection.clear());
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                s.tools.sketch_selection.clear()
+            });
         self.start_fillet_dialog(cx, id, dialog, true);
     }
 
@@ -784,8 +786,8 @@ impl PartWorkspace {
             cx.viewport
                 .state
                 .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                    s.sketch_selection.clear();
-                    s.sketch_boxed = false;
+                    s.tools.sketch_selection.clear();
+                    s.tools.sketch_boxed = false;
                 });
             return;
         }
@@ -793,7 +795,7 @@ impl PartWorkspace {
             .viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                std::mem::take(&mut s.sketch_selection)
+                std::mem::take(&mut s.tools.sketch_selection)
             })
             .unwrap_or_default();
         for pick in picks {

@@ -37,8 +37,8 @@ impl PartWorkspace {
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                 if drafted.is_none() {
-                    s.manipulator_drag = None;
-                    s.manipulator_hover = None;
+                    s.tools.manipulator_drag = None;
+                    s.tools.manipulator_hover = None;
                 }
                 let appeared = drafted
                     .filter(|m| {

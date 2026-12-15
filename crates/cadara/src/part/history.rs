@@ -40,7 +40,7 @@ impl PartWorkspace {
                 cx.viewport
                     .state
                     .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                        s.tool_state.forget_missing(&sketch);
+                        s.tools.tool_state.forget_missing(&sketch);
                     });
             }
             let changed = Self::draft(&cx.read()).map(|d| &d.item) != before.as_ref();

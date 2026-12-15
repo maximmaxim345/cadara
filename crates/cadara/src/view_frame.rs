@@ -166,7 +166,7 @@ pub fn animating(viewport: &viewport::Viewport) -> bool {
             s.view_animation.is_some()
                 || s.sketch_follow.is_some()
                 || s.recognizer.waiting()
-                || s.point_drag.as_ref().is_some_and(|d| d.settling)
+                || s.tools.point_drag.as_ref().is_some_and(|d| d.settling)
                 || (s.pivot_dot.is_some() && !s.pivot.is_some_and(|p| p.held))
         })
         .unwrap_or_default()
@@ -628,7 +628,7 @@ pub fn drag_label<'a, M: 'a>(
     units: Units,
 ) -> Option<iced::Element<'a, M>> {
     let state = viewport.state.plugin_state::<ModelingViewportState>()?;
-    let drag = state.manipulator_drag.as_ref()?;
+    let drag = state.tools.manipulator_drag.as_ref()?;
     let unit = match drag.handle {
         Handle::Ring(_) => Unit::Degree,
         Handle::Arrow(_) | Handle::Center => Unit::Millimeter,

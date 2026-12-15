@@ -239,7 +239,7 @@ pub fn run(
         .as_ref()
         .map_or(&empty_session, |part| *part.session_data());
     state.scene_bounds = scene.bounds;
-    state.regions_slow = sketch
+    state.tools.regions_slow = sketch
         .sketch
         .as_ref()
         .is_some_and(|active| active.region_time > RESPONSIVE_REGIONS);
@@ -285,9 +285,10 @@ pub fn run(
         state.plane_hover = None;
     }
     mirror_walked_sketches(&mut state, session, persistent.steps(), &model.0);
-    state.projectable = match (session.active_sketch, &mesh.model) {
+    state.tools.projectable = match (session.active_sketch, &mesh.model) {
         (Some(sketch), Some(model)) => Some(
             state
+                .tools
                 .projectable
                 .take()
                 .filter(|p| p.is_for(model, sketch))
@@ -357,14 +358,14 @@ pub fn run(
         iced::Event::Window(iced::window::Event::RedrawRequested(now)) => *now,
         _ => iced::time::Instant::now(),
     };
-    if let Some(drag) = &mut state.point_drag {
+    if let Some(drag) = &mut state.tools.point_drag {
         drag.settle(now);
     }
     let gestures = state.recognizer.feed(&event.event, event.cursor, now);
     if let Some(at) = state.inbox.pick_list_at.take() {
         pick_list::open(&mut state, &sketches, picks, at, event.bounds);
     }
-    if state.pick_list.is_none() {
+    if state.tools.pick_list.is_none() {
         navigate(&mut state, &event.event);
         // Data of other modules shows its drafts in its own session, which the application waits for.
         fit_if_covered(
@@ -395,7 +396,7 @@ pub fn run(
                     !definition.defined.contains(id) && !active.projected.contains(id)
                 }))
     });
-    state.show_free &= free_left
+    state.tools.show_free &= free_left
         && matches!(tool, SketchTool::Select | SketchTool::Constrain(_))
         && session.sketch_pattern.is_none()
         && session.sketch_polygon.is_none()
@@ -405,10 +406,10 @@ pub fn run(
         state.inbox.box_next = false;
     }
     for mut gesture in gestures {
-        state.tool_state.free = !state.snaps();
-        state.tool_state.polygon_sides = state.inbox.polygon_sides;
+        state.tools.tool_state.free = !state.snaps();
+        state.tools.tool_state.polygon_sides = state.inbox.polygon_sides;
         // The open pick list shows its hovered entry and takes no clicks.
-        if state.pick_list.is_some() {
+        if state.tools.pick_list.is_some() {
             state.cursor_position = gesture.position;
             if matches!(gesture.kind, GestureKind::Tap | GestureKind::DragEnd) {
                 pick_list::release(&mut state);
@@ -426,7 +427,7 @@ pub fn run(
                     tool == SketchTool::Select
                         && matches!(state.inbox.pick_mode, PickMode::Normal | PickMode::Off)
                 })
-                .zip(state.sketch_hover)
+                .zip(state.tools.sketch_hover)
                 .and_then(|((_, sketch, _), pick)| {
                     let (SketchPick::Point(id) | SketchPick::Entity(id)) = pick;
                     sketch.shape_owning(id)
@@ -439,7 +440,7 @@ pub fn run(
         let touch = gesture.pointer == PointerKind::Touch;
         state.pointer_touch = touch;
         // A finger on a value pill drags the value, and lifting it in place opens it like a click.
-        if touch && state.dimension_drag.is_some() {
+        if touch && state.tools.dimension_drag.is_some() {
             gesture.kind = match gesture.kind {
                 GestureKind::Tap | GestureKind::DoubleTap | GestureKind::LongPress => {
                     GestureKind::DragEnd
@@ -531,7 +532,7 @@ pub fn run(
             }
             _ => finger,
         };
-        state.touch_lift = match gesture.kind {
+        state.tools.touch_lift = match gesture.kind {
             GestureKind::DragStart { .. } | GestureKind::Drag if lifts => {
                 lift_line(&state, active_sketch.as_ref(), finger, at, event.bounds)
             }
@@ -583,12 +584,12 @@ pub fn run(
             GestureKind::DragEnd => {
                 end_orbit(&mut state, now);
                 state.cursor_position = at;
-                state.manipulator_drag = None;
-                state.value_drag = None;
-                if let Some(drag) = state.part_drag.take() {
+                state.tools.manipulator_drag = None;
+                state.tools.value_drag = None;
+                if let Some(drag) = state.tools.part_drag.take() {
                     state.outbox.replace(ViewRequest::PartDropped(drag));
                 }
-                if let Some(drag) = state.dimension_drag.take() {
+                if let Some(drag) = state.tools.dimension_drag.take() {
                     match (drag.at, active_sketch.as_ref()) {
                         (Some(at), Some((step_id, sketch, _))) => {
                             for change in dimension_layout::place(sketch, drag.id, at) {
@@ -617,7 +618,7 @@ pub fn run(
             GestureKind::Tap => {
                 state.cursor_position = at;
                 state.dragging = false;
-                state.tool_drag = false;
+                state.tools.tool_drag = false;
                 state.press_position = None;
                 handle_left_release(
                     &mut state,
@@ -631,7 +632,7 @@ pub fn run(
             }
             GestureKind::LongPress => {
                 // A press held on a handle drags it once it moves.
-                let on_handle = state.value_handle.is_some_and(|h| {
+                let on_handle = state.tools.value_handle.is_some_and(|h| {
                     h.grabs(&state.camera, event.bounds, at, state.grab_px(touch))
                 });
                 if pick_list::offered(&state) && !on_handle {
@@ -682,7 +683,7 @@ pub fn run(
                     state.camera = camera;
                 }
                 drop_drag(&mut state);
-                state.tool_state = ToolState::default();
+                state.tools.tool_state = ToolState::default();
             }
             GestureKind::DragCancel => drop_drag(&mut state),
             GestureKind::TwoFingerTap => state.outbox.replace(ViewRequest::Undo),
@@ -721,8 +722,8 @@ pub fn run(
             .as_ref()
             .is_some_and(|camera| *camera != state.camera))
         && state.pointer_free
-        && state.pick_list.is_none()
-        && state.dimension_drag.is_none()
+        && state.tools.pick_list.is_none()
+        && state.tools.dimension_drag.is_none()
         && !state.recognizer.holding()
     {
         state.hover_camera = Some(state.camera.clone());
@@ -745,7 +746,7 @@ pub fn run(
         }
     }
     update_pivot_dot(&mut state, now);
-    state.dimension_spots = active_sketch
+    state.tools.dimension_spots = active_sketch
         .as_ref()
         .map_or_default(|(_, sketch, frame)| dimension_spots(&state, sketch, frame, event.bounds));
     state
@@ -762,14 +763,14 @@ fn dimension_spots(
         dimension_layout::covered_on_plane(&state.camera, frame, &state.inbox.panel_covers, bounds);
     dimension_layout::layout(
         sketch,
-        &state.drag_preview,
-        &state.drag_radii,
+        &state.tools.drag_preview,
+        &state.tools.drag_radii,
         f64::from(state.camera.world_per_pixel(bounds.height.max(1.0))),
         &state.inbox.dimension_widths,
         dimension_layout::pill_height_px(state.inbox.touch_density),
-        state.dimension_drag.and_then(|d| Some((d.id, d.at?))),
+        state.tools.dimension_drag.and_then(|d| Some((d.id, d.at?))),
         &covered,
-        &state.dimension_spots,
+        &state.tools.dimension_spots,
     )
     .into_iter()
     .filter_map(|placed| Some((placed.id, placed.spot?)))
@@ -789,10 +790,10 @@ fn box_gesture(
     bounds: iced::Rectangle,
     now: iced::time::Instant,
 ) -> bool {
-    let armed = state.box_hold.is_some_and(|hold| hold.armed(now));
+    let armed = state.tools.box_hold.is_some_and(|hold| hold.armed(now));
     match gesture.kind {
         GestureKind::DragStart { from } => {
-            let hold = state.box_hold.filter(|hold| hold.from == from);
+            let hold = state.tools.box_hold.filter(|hold| hold.from == from);
             let anywhere = matches!(mode, Some(BoxMode::Field(_)));
             let starts = state.inbox.box_next
                 || hold.is_some_and(|hold| {
@@ -802,23 +803,23 @@ fn box_gesture(
             let Some(mode) = mode.filter(|_| starts) else {
                 return false;
             };
-            state.box_hold = None;
+            state.tools.box_hold = None;
             state.clear_hover();
             let mut drag = BoxDrag::new(from, mode, state, mesh, sketches, active, bounds);
             drag.move_to(gesture.position);
-            state.box_drag = Some(drag);
+            state.tools.box_drag = Some(drag);
             state.dragging = true;
             true
         }
         GestureKind::Drag => {
-            let Some(drag) = &mut state.box_drag else {
+            let Some(drag) = &mut state.tools.box_drag else {
                 return false;
             };
             drag.move_to(gesture.position);
             true
         }
         GestureKind::DragEnd => {
-            let Some(drag) = state.box_drag.take() else {
+            let Some(drag) = state.tools.box_drag.take() else {
                 return false;
             };
             drag.release(state, gesture.modifiers.shift());
@@ -847,11 +848,10 @@ fn sync_box_hold(
     )>,
     bounds: iced::Rectangle,
 ) {
-    let pressed = state
-        .recognizer
-        .hold()
-        .filter(|_| boxes && state.box_drag.is_none() && state.dimension_drag.is_none());
-    state.box_hold = pressed.map(|(from, since)| match state.box_hold {
+    let pressed = state.recognizer.hold().filter(|_| {
+        boxes && state.tools.box_drag.is_none() && state.tools.dimension_drag.is_none()
+    });
+    state.tools.box_hold = pressed.map(|(from, since)| match state.tools.box_hold {
         Some(hold) if hold.from == from => BoxHold { since, ..hold },
         _ => {
             let clear = clear_at(state, from, bounds);
@@ -875,9 +875,10 @@ fn clear_at(state: &ModelingViewportState, at: iced::Point, bounds: iced::Rectan
         h.handle_at(&state.camera, bounds, at, grab, state.handle_scale())
             .is_some()
     }) || state
+        .tools
         .value_handle
         .iter()
-        .chain(&state.pattern_handles)
+        .chain(&state.tools.pattern_handles)
         .any(|h| h.grabs(&state.camera, bounds, at, grab));
     !on_handle && !state.view_cube_rect(bounds).contains(at)
 }
@@ -918,23 +919,23 @@ fn empty_at(
 /// Drops the drag in progress without committing it: the first click of a drawn shape, the
 /// moves of a point or curve drag, a grabbed handle or dimension.
 fn drop_drag(state: &mut ModelingViewportState) {
-    if std::mem::take(&mut state.tool_drag) {
-        state.tool_state = ToolState::default();
+    if std::mem::take(&mut state.tools.tool_drag) {
+        state.tools.tool_state = ToolState::default();
     }
-    if state.point_drag.take().is_some() || state.curve_drag.take().is_some() {
-        state.drag_preview.clear();
-        state.drag_radii.clear();
+    if state.tools.point_drag.take().is_some() || state.tools.curve_drag.take().is_some() {
+        state.tools.drag_preview.clear();
+        state.tools.drag_radii.clear();
     }
     state.dragging = false;
     state.press_position = None;
-    state.manipulator_drag = None;
-    if state.value_drag.take().is_some() {
+    state.tools.manipulator_drag = None;
+    if state.tools.value_drag.take().is_some() {
         state.outbox.replace(ViewRequest::ValueDragDropped);
     }
-    state.part_drag = None;
-    state.dimension_drag = None;
+    state.tools.part_drag = None;
+    state.tools.dimension_drag = None;
     state.view_cube_press = None;
-    state.box_drag = None;
+    state.tools.box_drag = None;
 }
 
 /// Places the drag handle on the drafted step's number outside sketch mode, else on the selection whose tool is offered.
@@ -952,18 +953,19 @@ fn sync_value_handle(
     )>,
 ) {
     let drafted = session.draft.as_ref().map(|d| d.item.id);
-    if let (Some(drag), Some(step)) = (&state.value_drag, drafted) {
+    if let (Some(drag), Some(step)) = (&state.tools.value_drag, drafted) {
         if drag.handle.target == HandleTarget::Selection(SelectionTool::Edge)
-            && state.knob_draft.is_none()
+            && state.tools.knob_draft.is_none()
         {
-            state.knob_draft = Some((step, drag.handle.shape));
+            state.tools.knob_draft = Some((step, drag.handle.shape));
         }
     }
     if state
+        .tools
         .knob_draft
         .is_some_and(|(step, _)| Some(step) != drafted)
     {
-        state.knob_draft = None;
+        state.tools.knob_draft = None;
     }
     let handle = if session.active_sketch.is_some() {
         session
@@ -979,7 +981,7 @@ fn sync_value_handle(
             .filter(|_| state.inbox.pick_mode != PickMode::Points)
             .and_then(|draft| persistent.resolve(&draft.item, outer).ok())
             .and_then(|step| {
-                knob_handle(state.knob_draft, step.id, &step.operation).or_else(|| {
+                knob_handle(state.tools.knob_draft, step.id, &step.operation).or_else(|| {
                     value_handle(step.id, &step.operation, mesh, state.inbox.handle_number)
                 })
             })
@@ -991,17 +993,18 @@ fn sync_value_handle(
     };
     // A drag outlives a failed rebuild of its step, but not the step's dialog.
     if state
+        .tools
         .value_drag
         .as_ref()
         .is_some_and(|d| matches!(d.handle.target, HandleTarget::Step(id) if Some(id) != drafted))
     {
-        state.value_drag = None;
+        state.tools.value_drag = None;
     }
     if handle.is_none() {
-        state.value_handle_hover = false;
+        state.tools.value_handle_hover = false;
     }
-    if state.value_handle != handle {
-        state.value_handle = handle;
+    if state.tools.value_handle != handle {
+        state.tools.value_handle = handle;
     }
 }
 
@@ -1024,17 +1027,18 @@ fn sync_pattern_handles(
             pattern_handles(&edit.pattern, sketch, frame, &state.camera, bounds.height)
         });
     if handles.is_empty() {
-        state.pattern_handle_hover = None;
+        state.tools.pattern_handle_hover = None;
         if state
+            .tools
             .value_drag
             .as_ref()
             .is_some_and(|d| matches!(d.handle.target, HandleTarget::Pattern(_)))
         {
-            state.value_drag = None;
+            state.tools.value_drag = None;
         }
     }
-    if state.pattern_handles != handles {
-        state.pattern_handles = handles;
+    if state.tools.pattern_handles != handles {
+        state.tools.pattern_handles = handles;
     }
 }
 
@@ -1076,11 +1080,13 @@ fn mirror_walked_sketches(
             _ => None,
         }
     });
-    if !walked
-        .clone()
-        .eq(state.walked_sketches.iter().map(|(id, s, w)| (*id, s, w)))
+    if !walked.clone().eq(state
+        .tools
+        .walked_sketches
+        .iter()
+        .map(|(id, s, w)| (*id, s, w)))
     {
-        state.walked_sketches = walked
+        state.tools.walked_sketches = walked
             .map(|(id, stored, walked)| (id, stored.clone(), walked.clone()))
             .collect();
     }
@@ -1127,15 +1133,15 @@ fn apply_session_transitions(
     }
     state.last_sketch_frame = frame;
     fit_new_body(state, mesh, session.active_sketch.is_some());
-    if session.active_tool != state.last_tool {
-        state.tool_state = super::sketch_mode::ToolState::default();
+    if session.active_tool != state.tools.last_tool {
+        state.tools.tool_state = super::sketch_mode::ToolState::default();
         if !matches!(session.active_tool, SketchTool::Constrain(_)) {
-            state.constraint_picks.clear();
+            state.tools.constraint_picks.clear();
         }
         if session.active_tool != SketchTool::Constrain(ConstraintKind::Dimension) {
             state.inbox.dimension_from_selection = false;
         }
-        state.last_tool = session.active_tool;
+        state.tools.last_tool = session.active_tool;
     }
     if state.outbox.step_errors != mesh.errors {
         state.outbox.step_errors.clone_from(&mesh.errors);

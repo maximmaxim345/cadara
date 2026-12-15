@@ -45,7 +45,7 @@ impl ModelingViewportState {
 
     /// Follows the shape the active tool just placed on `before` with typed sizes, holding its first point still.
     pub fn follow_typed_placement(&mut self, sketch: Uuid, before: &Sketch) {
-        if let Some(first) = self.tool_state.typed_placed.take() {
+        if let Some(first) = self.tools.tool_state.typed_placed.take() {
             self.follow_sketch_change(sketch, before.clone(), Some(first));
         }
     }

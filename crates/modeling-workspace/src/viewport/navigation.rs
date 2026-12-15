@@ -439,8 +439,8 @@ pub(super) fn view_cube_gesture(
             state.snap_candidates.clear();
             state.plane_hover = None;
             state.axis_hover = None;
-            state.sketch_hover = None;
-            state.manipulator_hover = None;
+            state.tools.sketch_hover = None;
+            state.tools.manipulator_hover = None;
             state.cursor_position = at;
             true
         }

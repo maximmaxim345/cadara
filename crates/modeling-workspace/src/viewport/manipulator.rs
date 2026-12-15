@@ -381,7 +381,7 @@ pub(super) fn grab_manipulator(
     else {
         return false;
     };
-    state.manipulator_drag = Some(Drag::new(
+    state.tools.manipulator_drag = Some(Drag::new(
         handle,
         &manipulator,
         &state.camera,
@@ -402,11 +402,11 @@ pub(super) fn drag_manipulator(
     bounds: iced::Rectangle,
 ) -> bool {
     let Some(manipulator) = state.inbox.manipulator else {
-        state.manipulator_hover = None;
-        state.manipulator_drag = None;
+        state.tools.manipulator_hover = None;
+        state.tools.manipulator_drag = None;
         return false;
     };
-    if let Some(mut drag) = state.manipulator_drag.take() {
+    if let Some(mut drag) = state.tools.manipulator_drag.take() {
         let fine = state.modifiers.shift();
         let previous = state.outbox.iter().find_map(|request| match request {
             ViewRequest::ManipulatorMoved(moved) => Some(*moved),
@@ -422,12 +422,13 @@ pub(super) fn drag_manipulator(
         ) {
             state.outbox.replace(ViewRequest::ManipulatorMoved(moved));
         }
-        state.manipulator_hover = Some(drag.handle);
-        state.manipulator_drag = Some(drag);
+        state.tools.manipulator_hover = Some(drag.handle);
+        state.tools.manipulator_drag = Some(drag);
         return true;
     }
     let grab = state.grab_px(false);
     let scale = state.manipulator_scale(&manipulator);
-    state.manipulator_hover = handle_at(&state.camera, bounds, &manipulator, position, grab, scale);
+    state.tools.manipulator_hover =
+        handle_at(&state.camera, bounds, &manipulator, position, grab, scale);
     false
 }

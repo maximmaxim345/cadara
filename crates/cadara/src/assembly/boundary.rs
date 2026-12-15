@@ -513,8 +513,8 @@ impl AssemblyWorkspace {
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                 if shown.is_none() {
-                    s.manipulator_drag = None;
-                    s.manipulator_hover = None;
+                    s.tools.manipulator_drag = None;
+                    s.tools.manipulator_hover = None;
                 }
                 if s.inbox.manipulator != shown {
                     s.inbox.manipulator = shown;
@@ -659,7 +659,7 @@ impl AssemblyWorkspace {
             .viewport
             .state
             .plugin_state::<ModelingViewportState>()
-            .is_some_and(|s| s.manipulator_drag.is_some());
+            .is_some_and(|s| s.tools.manipulator_drag.is_some());
         if dragging {
             return;
         }
@@ -1012,7 +1012,7 @@ impl AssemblyWorkspace {
                 .viewport
                 .state
                 .plugin_state::<ModelingViewportState>()
-                .is_some_and(|s| s.part_drag.is_some() || s.manipulator_drag.is_some());
+                .is_some_and(|s| s.tools.part_drag.is_some() || s.tools.manipulator_drag.is_some());
         self.analysis
             .sync_interference(cx.viewport, dragging, drafting);
         let key = (

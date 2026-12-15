@@ -314,7 +314,7 @@ impl PartWorkspace {
         cx.viewport
             .state
             .plugin_state::<ModelingViewportState>()
-            .is_some_and(|s| s.show_free)
+            .is_some_and(|s| s.tools.show_free)
     }
 
     /// Shows the free points and curves of the edited sketch, panning them into view, or stops showing them.
@@ -330,7 +330,7 @@ impl PartWorkspace {
         }
         cx.viewport
             .state
-            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.show_free = !shown);
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.tools.show_free = !shown);
         if !focus.is_empty() {
             Self::request_sketch_focus(cx, focus);
         }

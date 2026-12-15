@@ -231,14 +231,18 @@ impl PartWorkspace {
         cx.viewport
             .state
             .plugin_state::<ModelingViewportState>()
-            .is_some_and(|s| s.knob_draft.is_some_and(|(step, _)| Some(step) == drafted))
+            .is_some_and(|s| {
+                s.tools
+                    .knob_draft
+                    .is_some_and(|(step, _)| Some(step) == drafted)
+            })
     }
 
     /// The Fillet or Chamfer switch: the kind stays from then on.
     pub(crate) fn pick_edge_kind(&mut self, cx: &mut Cx<'_>, kind: StepKind) {
         cx.viewport
             .state
-            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.knob_draft = None);
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.tools.knob_draft = None);
         self.convert_edge_step(cx, kind == StepKind::Chamfer, None);
         self.load_numbers();
     }

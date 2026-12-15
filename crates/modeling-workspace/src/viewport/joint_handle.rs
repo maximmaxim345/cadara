@@ -200,7 +200,7 @@ pub(super) fn grab_joint_handle(
         touch,
     );
     drag.handle = Some(handle);
-    state.part_drag = Some(drag);
+    state.tools.part_drag = Some(drag);
     // The press belongs to the handle, so its release neither picks nor pans.
     state.press_position = None;
     state.dragging = false;
@@ -213,7 +213,7 @@ pub(super) fn hover_joint_handle(
     position: iced::Point,
     bounds: iced::Rectangle,
 ) {
-    state.joint_handle_hover = state.inbox.joint_handles.and_then(|handles| {
+    state.tools.joint_handle_hover = state.inbox.joint_handles.and_then(|handles| {
         let grab = state.grab_px(false);
         handles
             .handle_at(&state.camera, bounds, position, grab, state.handle_scale())

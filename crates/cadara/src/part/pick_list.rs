@@ -35,7 +35,7 @@ impl PartWorkspace {
         viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                let open = s.pick_list.is_some();
+                let open = s.tools.pick_list.is_some();
                 pick_list::close(s);
                 open
             })
@@ -48,6 +48,7 @@ impl PartWorkspace {
             .viewport
             .state
             .plugin_state::<ModelingViewportState>()?
+            .tools
             .pick_list
             .clone()?;
         let items: Vec<icara::MenuItem<Message>> = Self::candidate_labels(cx, &list.candidates)

@@ -89,7 +89,7 @@ impl PartWorkspace {
             .viewport
             .state
             .plugin_state::<ModelingViewportState>()
-            .and_then(|s| s.edit_hit);
+            .and_then(|s| s.tools.edit_hit);
         let Some((_, sketch)) = Self::active_sketch(&cx.read()) else {
             return;
         };
@@ -158,7 +158,9 @@ impl PartWorkspace {
         };
         cx.viewport
             .state
-            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.sketch_selection.clear());
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                s.tools.sketch_selection.clear()
+            });
         let history = Self::draft(&cx.read()).map_or(0, |d| d.history.len());
         Self::commit_session(
             cx,
@@ -388,8 +390,8 @@ impl PartWorkspace {
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                 s.inbox.highlighted = picks;
-                s.sketch_selection.clear();
-                s.sketch_boxed = false;
+                s.tools.sketch_selection.clear();
+                s.tools.sketch_boxed = false;
             });
     }
 

@@ -332,7 +332,7 @@ impl AssemblyWorkspace {
                 self.joint_limits(cx, &projector, joint, motion, LIMIT_PX, &mut lines);
             }
         }
-        if let (Some(drag), Some(built)) = (&state.part_drag, self.built(cx)) {
+        if let (Some(drag), Some(built)) = (&state.tools.part_drag, self.built(cx)) {
             if let Freedom::Joint {
                 joint: id,
                 axis,
@@ -387,7 +387,7 @@ impl AssemblyWorkspace {
             .state
             .plugin_state::<ModelingViewportState>()
             .and_then(|state| {
-                let drag = state.part_drag.as_ref()?;
+                let drag = state.tools.part_drag.as_ref()?;
                 matches!(drag.motion, PartMotion::Joint { joint: j, .. } if j == joint.id)
                     .then_some((drag.angle_deg, drag.offset))
             })

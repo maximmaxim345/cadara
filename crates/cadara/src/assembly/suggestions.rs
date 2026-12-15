@@ -46,7 +46,9 @@ impl AssemblyWorkspace {
             suggestions,
             done: None,
             picks: Vec::new(),
-            busy: state.dragging || state.part_drag.is_some() || state.manipulator_drag.is_some(),
+            busy: state.dragging
+                || state.tools.part_drag.is_some()
+                || state.tools.manipulator_drag.is_some(),
         })
     }
 

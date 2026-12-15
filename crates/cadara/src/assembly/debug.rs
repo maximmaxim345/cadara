@@ -356,7 +356,11 @@ impl AssemblyWorkspace {
             lines.push(format!(
                 "debug dump manipulator: {:?} drag={:?} selected={:?} scene={:?} frame={:?}",
                 state.inbox.manipulator,
-                state.manipulator_drag.as_ref().map(|d| (d.handle, d.value)),
+                state
+                    .tools
+                    .manipulator_drag
+                    .as_ref()
+                    .map(|d| (d.handle, d.value)),
                 state.selected_parts,
                 state.scene_bounds,
                 state.inbox.free_frame,
@@ -364,7 +368,7 @@ impl AssemblyWorkspace {
             lines.push(format!(
                 "debug dump part drag: draggable={} drag={:?}",
                 state.inbox.part_motions.len(),
-                state.part_drag.as_ref().map(|d| (
+                state.tools.part_drag.as_ref().map(|d| (
                     d.instance,
                     d.angle_deg,
                     d.offset,
@@ -380,7 +384,7 @@ impl AssemblyWorkspace {
             lines.push(format!(
                 "debug dump handles: joint={:?} hover={:?} lock={:?}",
                 state.inbox.joint_handles.map(|h| h.instance),
-                state.joint_handle_hover,
+                state.tools.joint_handle_hover,
                 self.held_selection(cx),
             ));
         }

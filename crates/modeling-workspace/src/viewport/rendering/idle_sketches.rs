@@ -61,6 +61,7 @@ pub(super) fn idle_through_strokes(
                 Stroke::Selected
             } else if state.hovered_curve.as_ref() == Some(id)
                 || state
+                    .tools
                     .box_drag
                     .as_ref()
                     .is_some_and(|b| b.picks.curves.contains(id))
@@ -104,6 +105,7 @@ fn point_stroke(state: &ModelingViewportState, sketch_id: Uuid, point_id: Uuid) 
             if *sketch == sketch_id && *point == point_id)
     });
     let boxed = state
+        .tools
         .box_drag
         .as_ref()
         .is_some_and(|b| b.picks.points.contains(&(sketch_id, point_id)));
@@ -204,6 +206,7 @@ pub(super) fn idle_pick_strokes(
             Stroke::Selected
         } else if state.hovered_curve.as_ref() == Some(id)
             || state
+                .tools
                 .box_drag
                 .as_ref()
                 .is_some_and(|b| b.picks.curves.contains(id))

@@ -91,7 +91,7 @@ impl BoxMode {
         in_sketch_mode: bool,
         tool: SketchTool,
     ) -> Option<Self> {
-        if state.pick_list.is_some() {
+        if state.tools.pick_list.is_some() {
             return None;
         }
         if in_sketch_mode {
@@ -293,14 +293,14 @@ impl BoxDrag {
         let add = add || matches!(self.mode, BoxMode::Field(_));
         if self.mode == BoxMode::Sketch {
             if !add {
-                state.sketch_selection.clear();
+                state.tools.sketch_selection.clear();
             }
             for pick in picks.sketch {
-                if !state.sketch_selection.contains(&pick) {
-                    state.sketch_selection.push(pick);
+                if !state.tools.sketch_selection.contains(&pick) {
+                    state.tools.sketch_selection.push(pick);
                 }
             }
-            state.sketch_boxed = true;
+            state.tools.sketch_boxed = true;
             return;
         }
         if !add {

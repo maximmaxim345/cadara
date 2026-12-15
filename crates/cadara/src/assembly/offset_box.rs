@@ -36,6 +36,7 @@ impl AssemblyWorkspace {
             return None;
         };
         let dragged = state
+            .tools
             .part_drag
             .as_ref()
             .filter(|d| d.handle == Some(JointHandle::Slide))

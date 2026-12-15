@@ -94,7 +94,7 @@ pub fn open(
     if candidates.len() < 2 {
         return false;
     }
-    state.pick_list = Some(PickList {
+    state.tools.pick_list = Some(PickList {
         at,
         candidates,
         hovered: None,
@@ -224,7 +224,7 @@ pub fn candidates(
 
 /// Shows entry `index` of the open pick list in the view, `None` for none.
 pub fn hover(state: &mut ModelingViewportState, index: Option<usize>) {
-    let Some(list) = &mut state.pick_list else {
+    let Some(list) = &mut state.tools.pick_list else {
         return;
     };
     list.hovered = index;
@@ -265,7 +265,7 @@ pub fn hover(state: &mut ModelingViewportState, index: Option<usize>) {
 
 /// Picks entry `index` of the open pick list like a click on it, and closes the list.
 pub fn choose(state: &mut ModelingViewportState, index: usize) {
-    let Some(list) = state.pick_list.take() else {
+    let Some(list) = state.tools.pick_list.take() else {
         return;
     };
     clear_hover(state);
@@ -276,7 +276,7 @@ pub fn choose(state: &mut ModelingViewportState, index: usize) {
 
 /// The press that opened the list came up: picks the entry it was released on, like Fusion.
 pub fn release(state: &mut ModelingViewportState) {
-    let Some(list) = &mut state.pick_list else {
+    let Some(list) = &mut state.tools.pick_list else {
         return;
     };
     if std::mem::take(&mut list.held) {
@@ -288,7 +288,7 @@ pub fn release(state: &mut ModelingViewportState) {
 
 /// Closes the pick list without picking.
 pub fn close(state: &mut ModelingViewportState) {
-    if state.pick_list.take().is_some() {
+    if state.tools.pick_list.take().is_some() {
         clear_hover(state);
     }
 }

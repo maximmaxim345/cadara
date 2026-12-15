@@ -194,7 +194,7 @@ impl PartWorkspace {
             .viewport
             .state
             .plugin_state::<ModelingViewportState>()
-            .map_or_default(|s| s.sketch_selection.clone());
+            .map_or_default(|s| s.tools.sketch_selection.clone());
         self.notify_copies(&sketch, &selection);
         let changes: Vec<SketchChange> = selection
             .iter()
@@ -273,7 +273,8 @@ impl PartWorkspace {
         cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                s.walked_sketches
+                s.tools
+                    .walked_sketches
                     .iter()
                     .find(|(id, _, _)| *id == step_id)
                     .map(|(_, stored, walked)| (stored.clone(), walked.clone()))
@@ -504,7 +505,9 @@ impl PartWorkspace {
             && cx
                 .viewport
                 .state
-                .with_plugin_state_mut(|s: &mut ModelingViewportState| s.tool_state.end_chain())
+                .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                    s.tools.tool_state.end_chain()
+                })
                 .unwrap_or(false)
     }
 
@@ -517,6 +520,7 @@ impl PartWorkspace {
             .viewport
             .state
             .plugin_state::<ModelingViewportState>()?
+            .tools
             .tool_state
             .chain_end()?;
         let at = Self::sketch_to_screen(cx, end)?;
@@ -580,7 +584,7 @@ impl PartWorkspace {
             .viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                std::mem::take(&mut s.sketch_selection)
+                std::mem::take(&mut s.tools.sketch_selection)
             })
             .unwrap_or_default();
         self.notify_copies(&sketch, &picks);

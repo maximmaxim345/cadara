@@ -375,7 +375,7 @@ fn sketch_over_holes(table: &mut Table, loaded: &Loaded, data: DataId) {
         .iter()
         .filter(|p| {
             scene.moved(**p);
-            !scene.state().tool_state.model.0.is_empty()
+            !scene.state().tools.tool_state.model.0.is_empty()
         })
         .count();
     eprintln!(
@@ -1196,7 +1196,7 @@ fn sketch_case(table: &mut Table, name: &str, kind: SketchKind, curves: u32) {
         let at = Point::new(pos.x + 4.0 + f32::from(step), pos.y + f32::from(step) * 0.5);
         frames.push(scene.moved(at) + scene.redraw());
     }
-    let dragging = scene.state().point_drag.is_some();
+    let dragging = scene.state().tools.point_drag.is_some();
     let end = Point::new(
         pos.x + 4.0 + f32::from(steps),
         pos.y + f32::from(steps) * 0.5,

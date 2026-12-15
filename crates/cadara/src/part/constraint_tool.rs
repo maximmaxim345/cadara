@@ -221,7 +221,12 @@ impl PartWorkspace {
         cx.viewport
             .state
             .plugin_state::<ModelingViewportState>()
-            .map_or_default(|s| (s.sketch_selection.clone(), s.constraint_picks.clone()))
+            .map_or_default(|s| {
+                (
+                    s.tools.sketch_selection.clone(),
+                    s.tools.constraint_picks.clone(),
+                )
+            })
     }
 
     /// The model vertices and edges the constraint picks can take, stored by the constraint that uses them.
@@ -229,7 +234,7 @@ impl PartWorkspace {
         cx.viewport
             .state
             .plugin_state::<ModelingViewportState>()
-            .map_or_default(|s| s.model_picks.clone())
+            .map_or_default(|s| s.tools.model_picks.clone())
     }
 
     pub(crate) fn set_sketch_picks(
@@ -240,8 +245,8 @@ impl PartWorkspace {
         cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                s.sketch_selection = selection;
-                s.constraint_picks = picks;
+                s.tools.sketch_selection = selection;
+                s.tools.constraint_picks = picks;
             });
     }
 
@@ -486,7 +491,9 @@ impl PartWorkspace {
         }
         cx.viewport
             .state
-            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.constraint_picks.clear());
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                s.tools.constraint_picks.clear()
+            });
         true
     }
 
@@ -608,10 +615,11 @@ impl PartWorkspace {
             right: 0.0,
             bottom: 0.0,
         };
-        let drag = state.point_drag.as_ref().filter(|_| state.dragging);
+        let drag = state.tools.point_drag.as_ref().filter(|_| state.dragging);
         let hints: Vec<(Icon, bool)> = drag.map_or_else(
             || {
                 state
+                    .tools
                     .tool_state
                     .hints
                     .iter()
@@ -639,6 +647,7 @@ impl PartWorkspace {
         let sketch = Self::active_sketch(cx).map(|(_, sketch)| sketch);
         let preview_at = |point: Uuid| {
             state
+                .tools
                 .drag_preview
                 .iter()
                 .find(|(id, _)| *id == point)
@@ -646,7 +655,7 @@ impl PartWorkspace {
                 .or_else(|| sketch.as_ref()?.point_position(point))
         };
         // A curve drag shows it at the pulled end farthest from the cursor's pull.
-        let curve_drag = state.curve_drag.as_ref().filter(|_| state.dragging);
+        let curve_drag = state.tools.curve_drag.as_ref().filter(|_| state.dragging);
         let held_back = drag
             .and_then(|drag| {
                 let holding = drag.holding.as_ref()?;

@@ -1115,7 +1115,11 @@ impl Preselection {
                 picked_curves: state.picked_curves.clone(),
                 picked_points: state.picked_points.clone(),
                 picked_snaps: state.picked_snaps.clone(),
-                walked_sketches: state.walked_sketches.clone(),
+                tools: modeling_workspace::viewport::state::Tools {
+                    walked_sketches: state.tools.walked_sketches.clone(),
+                    ..Default::default()
+                }
+                .into(),
                 ..ModelingViewportState::default()
             },
             body,
@@ -1655,6 +1659,7 @@ fn read_profiles(
         .collect();
     // Regions are picked in the sketch the walk built, with counts its expressions resolved.
     let walked = state
+        .tools
         .walked_sketches
         .iter()
         .find(|(id, _, _)| *id == sketch)
@@ -1689,6 +1694,7 @@ fn seed_regions(
     steps: &[Step],
 ) -> Vec<(Uuid, RegionRef)> {
     let walked = state
+        .tools
         .walked_sketches
         .iter()
         .find(|(id, _, _)| *id == sketch_id)
@@ -1751,6 +1757,7 @@ fn read_chain(
             .collect();
     } else if let Some((sketch, entity)) = newest {
         let walked = state
+            .tools
             .walked_sketches
             .iter()
             .find(|(id, _, _)| *id == sketch)

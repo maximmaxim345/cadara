@@ -188,10 +188,11 @@ impl PartWorkspace {
         let bounds = cx.viewport.bounds();
         let conflicts = self.shown_conflicts(cx);
         let focus: Vec<SketchPick> = state
+            .tools
             .sketch_hover
             .into_iter()
-            .chain(state.sketch_selection.iter().copied())
-            .chain(state.constraint_picks.iter().copied())
+            .chain(state.tools.sketch_selection.iter().copied())
+            .chain(state.tools.constraint_picks.iter().copied())
             .collect();
         // Automatic constraints on the ends of a focused curve show too, so every one can be found and kept.
         let ends: Vec<SketchPick> = focus

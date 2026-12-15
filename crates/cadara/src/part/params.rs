@@ -666,7 +666,7 @@ impl PartWorkspace {
             .viewport
             .state
             .plugin_state::<ModelingViewportState>()
-            .is_some_and(|s| s.value_drag.is_some());
+            .is_some_and(|s| s.tools.value_drag.is_some());
         if Self::session(&cx.read()).handle_drag != dragging {
             Self::commit_session(cx, SessionChange::SetHandleDrag(dragging));
         }

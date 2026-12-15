@@ -115,7 +115,7 @@ pub fn aim(viewport: &viewport::Viewport, at: iced::Point, exact: Option<Point2D
     viewport
         .state
         .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-            s.driver_sketch_point =
+            s.tools.driver_sketch_point =
                 exact
                     .zip(s.last_active_sketch)
                     .map(|(point, sketch)| DriverSketchPoint {
