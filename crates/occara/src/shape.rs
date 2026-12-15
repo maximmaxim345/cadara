@@ -1575,6 +1575,8 @@ impl Face {
     }
 
     /// Planar face from one outer loop wire and its hole wires, each hole in either direction.
+    /// It rewrites the flags and tolerances of the wires' edges, so wires of a shared shape
+    /// need a deep copy first.
     ///
     /// # Errors
     /// Returns [`FromWiresError`] when the loops do not bound a valid planar face.
