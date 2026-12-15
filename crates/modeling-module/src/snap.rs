@@ -150,7 +150,11 @@ impl FaceNormal {
 /// The centroid of the area inside a planar face's outer loop, so holes never move it.
 #[must_use]
 pub fn face_center(face: &Face) -> Option<Point3<f64>> {
-    let outer = face.outer_wire()?;
+    // Building a face rewrites its edges, which the shown and cached model share.
+    let outer = Shape::from_wire(&face.outer_wire()?)
+        .deep_copy()
+        .ok()?
+        .as_wire()?;
     let filled = Face::from_wires(&outer, &[]).ok()?;
     Some(point(&filled.centroid()?))
 }

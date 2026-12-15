@@ -110,6 +110,19 @@ fn a_face_center_stays_when_its_holes_move() {
     }
 }
 
+#[test]
+fn a_face_center_leaves_the_model_it_reads_unchanged() {
+    let (model, _) = drilled_top(vec![Point2D::new(0.2, 0.2)]);
+    let saved = model.shape.write_binary().unwrap();
+    for face in model.shape.faces() {
+        let _ = modeling_module::snap::face_center(&face);
+    }
+    assert!(
+        model.shape.write_binary().unwrap() == saved,
+        "the shown and cached model shares its edges with every reader"
+    );
+}
+
 /// A block 1 high on a rectangle sketched from `min` to `max`, its first line from `min` along X.
 fn block_from(min: (f64, f64), max: (f64, f64)) -> BuiltModel {
     let mut pd = PersistentData::default();
