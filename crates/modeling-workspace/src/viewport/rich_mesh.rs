@@ -17,9 +17,19 @@ use std::sync::Mutex;
 
 use super::{
     mesh_cache::{SharedModel, Sources},
-    rendering::{MeshData, Vertex},
     snap::{SnapKind, SnapPoint},
 };
+
+/// The triangles of a mesh, each vertex a position.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MeshData {
+    pub vertices: Vec<glam::Vec3>,
+    pub indices: Vec<u32>,
+    /// At construction randomly generated uuid to detect changes.
+    ///
+    /// Two [`MeshData`] objects with the same `id` can be assumed to contain the same data.
+    pub id: uuid::Uuid,
+}
 
 /// A tessellated model whose triangles and polylines carry topological names.
 #[derive(Debug, Clone, PartialEq)]
@@ -82,7 +92,7 @@ pub struct GhostMesh {
 impl GhostMesh {
     #[must_use]
     pub fn of(shapes: &[Shape]) -> Self {
-        let mut vertices: Vec<Vertex> = Vec::new();
+        let mut vertices: Vec<glam::Vec3> = Vec::new();
         let mut indices: Vec<u32> = Vec::new();
         let mut edges = Vec::new();
         for shape in shapes {
@@ -90,7 +100,7 @@ impl GhostMesh {
                 continue;
             };
             let offset = vertices.len() as u32;
-            vertices.extend(mapped.vertices().iter().map(|p| Vertex { pos: point(p) }));
+            vertices.extend(mapped.vertices().iter().map(point));
             indices.extend(mapped.indices().iter().map(|i| offset + *i as u32));
             edges.extend(
                 mapped
@@ -364,7 +374,7 @@ impl RichMesh {
         let mut meshes = Vec::with_capacity(sent.buffers.len());
         for (vertices, indices) in &sent.buffers {
             let (vertex_bytes, after) =
-                rest.split_at_checked(vertices.checked_mul(size_of::<Vertex>())?)?;
+                rest.split_at_checked(vertices.checked_mul(size_of::<glam::Vec3>())?)?;
             let (index_bytes, after) = after.split_at_checked(indices.checked_mul(4)?)?;
             rest = after;
             meshes.push(MeshData {
@@ -726,9 +736,7 @@ impl SourceMesh {
         let (vertices, indices) = (into.mesh.vertices.len(), into.mesh.indices.len());
         let (edges, unnamed_edges) = (into.edges.len(), into.unnamed_edges.len());
         let offset = u32::try_from(vertices).expect("a mesh holds fewer than 2^32 vertices");
-        into.mesh
-            .vertices
-            .extend(self.nodes.iter().map(|p| Vertex { pos: moved(p) }));
+        into.mesh.vertices.extend(self.nodes.iter().map(moved));
         into.bodies
             .extend(self.bodies.iter().map(|&body| match body {
                 LOOSE_FACE => LOOSE_FACE,

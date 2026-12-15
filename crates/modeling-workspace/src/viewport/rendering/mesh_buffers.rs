@@ -3,7 +3,7 @@ use std::sync::{Arc, OnceLock};
 
 use iced::wgpu::{self, util::DeviceExt};
 
-use crate::viewport::rendering::Vertex;
+use crate::viewport::rendering::vertex_bytes;
 use crate::viewport::rich_mesh::{MeshPiece, RichMesh};
 use crate::viewport::strokes::{Segment, Stroke, StrokeBuffer};
 
@@ -11,7 +11,7 @@ use crate::viewport::strokes::{Segment, Stroke, StrokeBuffer};
 pub(super) struct MeshBuffers {
     /// The buffers of each drawable piece, with the span of the mesh's indices it holds.
     pub(super) pieces: Vec<(Arc<PieceBuffers>, Range<u32>)>,
-    /// Corresponds to [`super::MeshData::id`]
+    /// Corresponds to [`crate::viewport::rich_mesh::MeshData::id`]
     pub(super) id: uuid::Uuid,
 }
 
@@ -119,11 +119,11 @@ impl MeshBuffers {
 
 impl PieceBuffers {
     fn build(device: &wgpu::Device, mesh: &RichMesh, piece: &MeshPiece) -> Self {
-        let vertices = &mesh.mesh.vertices[piece.vertices.clone()];
+        let positions = &mesh.mesh.vertices[piece.vertices.clone()];
         let indices = local_indices(mesh, piece);
         let vertex = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("Vertex Buffer"),
-            contents: bytemuck::cast_slice(vertices),
+            contents: vertex_bytes(positions),
             usage: wgpu::BufferUsages::VERTEX,
         });
         let body = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -208,7 +208,7 @@ fn side_key(a: glam::Vec3, b: glam::Vec3) -> SideKey {
 /// Edge polylines run through the triangulation's own points, so their
 /// segments share the triangles' sides.
 fn side_normals(
-    vertices: &[Vertex],
+    vertices: &[glam::Vec3],
     indices: &[u32],
     segments: &[Segment],
 ) -> std::collections::HashMap<SideKey, Vec<glam::Vec3>> {
@@ -223,7 +223,7 @@ fn side_normals(
         .collect();
     let on_edge: Vec<bool> = vertices
         .iter()
-        .map(|vertex| ends.contains(&vertex.pos.to_array().map(f32::to_bits)))
+        .map(|vertex| ends.contains(&vertex.to_array().map(f32::to_bits)))
         .collect();
     for triangle in indices.as_chunks::<3>().0 {
         let [first, second, third] = triangle.map(|i| i as usize);
@@ -232,10 +232,10 @@ fn side_normals(
         if sides.iter().all(Option::is_none) {
             continue;
         }
-        let [a, b, c] = [first, second, third].map(|i| vertices[i].pos);
+        let [a, b, c] = [first, second, third].map(|i| vertices[i]);
         let normal = (b - a).cross(c - a);
         for (from, to) in sides.into_iter().flatten() {
-            if let Some(beside) = normals.get_mut(&side_key(vertices[from].pos, vertices[to].pos)) {
+            if let Some(beside) = normals.get_mut(&side_key(vertices[from], vertices[to])) {
                 beside.push(normal);
             }
         }

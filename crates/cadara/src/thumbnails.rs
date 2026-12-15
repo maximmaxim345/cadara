@@ -209,7 +209,7 @@ fn rendered(
                 .mesh
                 .vertices
                 .iter()
-                .map(|v| v.pos.as_dvec3().to_array())
+                .map(|v| v.as_dvec3().to_array())
                 .collect();
             let indices: Vec<usize> = sent.mesh.indices.iter().map(|i| *i as usize).collect();
             Some(thumbnail::render(

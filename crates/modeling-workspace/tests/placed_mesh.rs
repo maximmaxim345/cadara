@@ -208,7 +208,7 @@ fn assert_same(placed: &RichMesh, meshed: &RichMesh) {
     assert_eq!(placed.mesh.indices, meshed.mesh.indices);
     assert_eq!(placed.mesh.vertices.len(), meshed.mesh.vertices.len());
     for (a, b) in placed.mesh.vertices.iter().zip(&meshed.mesh.vertices) {
-        assert!(close(a.pos, b.pos), "{a:?} {b:?}");
+        assert!(close(*a, *b), "{a:?} {b:?}");
     }
     assert_eq!(placed.faces.len(), meshed.faces.len());
     for (a, b) in placed.faces.iter().zip(&meshed.faces) {
@@ -351,7 +351,7 @@ fn every_triangle_of_a_part_carries_the_index_of_its_body() {
     for triangle in mesh.mesh.indices.chunks(3) {
         let center = triangle
             .iter()
-            .map(|i| mesh.mesh.vertices[*i as usize].pos)
+            .map(|i| mesh.mesh.vertices[*i as usize])
             .sum::<glam::Vec3>()
             / 3.0;
         let inside = |(lo, hi): &([f64; 3], [f64; 3])| {

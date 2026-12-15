@@ -48,12 +48,12 @@ fn run(
     sketch: &SketchDrawData,
     images: &ImageDrawData,
 ) -> DrawnPoints {
-    let mut points: Vec<glam::Vec3> = mesh.mesh.vertices.iter().map(|v| v.pos).collect();
+    let mut points: Vec<glam::Vec3> = mesh.mesh.vertices.clone();
     points.extend(images.images.iter().flat_map(|image| image.corners));
     let start = points.len();
     if let Some(preview) = &mesh.preview {
         for ghost in [&preview.added, &preview.removed] {
-            points.extend(ghost.mesh.vertices.iter().map(|v| v.pos));
+            points.extend(&ghost.mesh.vertices);
         }
     }
     let changed = start..points.len();

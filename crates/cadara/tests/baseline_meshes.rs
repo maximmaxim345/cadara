@@ -71,7 +71,7 @@ fn surface(mesh: &RichMesh, triangles: &[u32]) -> (f64, glam::DVec3, glam::DVec3
     let (area, normal, moment) = triangles.as_chunks::<3>().0.iter().fold(
         (0.0, glam::DVec3::ZERO, glam::DVec3::ZERO),
         |(area, normal, moment), triangle| {
-            let [a, b, c] = triangle.map(|i| mesh.mesh.vertices[i as usize].pos.as_dvec3());
+            let [a, b, c] = triangle.map(|i| mesh.mesh.vertices[i as usize].as_dvec3());
             let cross = (b - a).cross(c - a) / 2.0;
             let size = cross.length();
             (

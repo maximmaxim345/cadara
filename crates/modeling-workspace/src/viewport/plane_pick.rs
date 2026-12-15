@@ -41,7 +41,7 @@ pub fn origin_half(bounds: SceneBounds) -> f64 {
 /// Half side of the datum quads, so they reach a little past the model.
 #[must_use]
 pub fn datum_half(mesh: &RichMesh) -> f64 {
-    let mut points = mesh.mesh.vertices.iter().map(|v| v.pos);
+    let mut points = mesh.mesh.vertices.iter().copied();
     let Some(first) = points.next() else {
         return ORIGIN_HALF_MIN;
     };

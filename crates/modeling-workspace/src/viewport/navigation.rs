@@ -219,7 +219,7 @@ fn middle(
         .mesh
         .vertices
         .iter()
-        .map(|v| v.pos)
+        .copied()
         .filter(|p| {
             let ndc = to_clip.project_point3(*p);
             ndc.x.abs() <= 1.0
