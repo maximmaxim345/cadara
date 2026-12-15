@@ -220,7 +220,7 @@ impl WalkState<'_> {
         centers: &[Point2D],
         direction: Vector3<f64>,
     ) -> Result<Vec<f64>, HoleError> {
-        let (on, normal) = match &hole.extent {
+        let (on, normal, (behind, parallel)) = match &hole.extent {
             ExtrudeExtent::Blind { depth } => return Ok(vec![*depth; centers.len()]),
             ExtrudeExtent::ThroughAll => {
                 let reach = self.body_reach(frame).ok_or(HoleError::Kernel)?;
@@ -234,7 +234,16 @@ impl WalkState<'_> {
                     .ok_or(HoleError::MissingEndFace)?;
                 let plane = face.surface().as_plane().ok_or(HoleError::CurvedEndFace)?;
                 let (x, y, z) = plane.axis().get_components();
-                (point3(&plane.location()), Vector3::new(x, y, z))
+                let errors = (HoleError::EndFaceBehind, HoleError::EndFaceParallel);
+                (point3(&plane.location()), Vector3::new(x, y, z), errors)
+            }
+            ExtrudeExtent::UpToDatum(id) => {
+                let datum = self
+                    .datum_frames
+                    .get(id)
+                    .ok_or(HoleError::MissingEndDatum)?;
+                let errors = (HoleError::EndPlaneBehind, HoleError::EndPlaneParallel);
+                (datum.origin, datum.normal, errors)
             }
             ExtrudeExtent::Symmetric { .. }
             | ExtrudeExtent::TwoSides { .. }
@@ -242,7 +251,7 @@ impl WalkState<'_> {
         };
         let toward = direction.dot(&normal);
         if toward.abs() < 1e-9 {
-            return Err(HoleError::EndFaceParallel);
+            return Err(parallel);
         }
         centers
             .iter()
@@ -251,7 +260,7 @@ impl WalkState<'_> {
                 if length > 1e-9 {
                     Ok(length)
                 } else {
-                    Err(HoleError::EndFaceBehind)
+                    Err(behind)
                 }
             })
             .collect()

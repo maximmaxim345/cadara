@@ -851,9 +851,7 @@
                       "tip": "Flat"
                     },
                     "extent": {
-                      "Blind": {
-                        "depth": 6.25
-                      }
+                      "UpToDatum": "2dcf49ab-3c07-a110-719c-e51c4b11ea52"
                     },
                     "kind": {
                       "Counterbore": {

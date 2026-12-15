@@ -464,8 +464,10 @@ fn plane_refs<'a>(plane: &'a SketchPlane, refs: &mut Refs<'a>) {
 }
 
 fn extent_refs<'a>(extent: &'a ExtrudeExtent, refs: &mut Refs<'a>) {
-    if let ExtrudeExtent::UpToFace(face) = extent {
-        topo_refs(face, refs);
+    match extent {
+        ExtrudeExtent::UpToFace(face) => topo_refs(face, refs),
+        ExtrudeExtent::UpToDatum(id) => refs.steps.push(*id),
+        _ => {}
     }
 }
 

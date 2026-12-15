@@ -19,6 +19,16 @@ pub enum ExtrudeExtent {
     UpToFace(Box<TopoRef>),
     /// Up to the first face of the body hit along the sketch normal.
     UpToNext,
+    /// Up to the whole plane of a datum step.
+    UpToDatum(Uuid),
+}
+
+impl ExtrudeExtent {
+    /// Whether the extent ends on a picked face or datum plane.
+    #[must_use]
+    pub const fn ends_on_face_or_datum(&self) -> bool {
+        matches!(self, Self::UpToFace(_) | Self::UpToDatum(_))
+    }
 }
 
 impl Default for ExtrudeExtent {
@@ -51,6 +61,10 @@ impl Hash for ExtrudeExtent {
                 reference.hash(state);
             }
             Self::UpToNext => 5u8.hash(state),
+            Self::UpToDatum(id) => {
+                6u8.hash(state);
+                id.hash(state);
+            }
         }
     }
 }

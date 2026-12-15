@@ -421,7 +421,7 @@ impl PartWorkspace {
         };
         let extent = match (kind, hole.extent.clone()) {
             (HoleExtentKind::ToFace, extent) => {
-                if !matches!(extent, ExtrudeExtent::UpToFace(_)) {
+                if !extent.ends_on_face_or_datum() {
                     self.end_face_pending = true;
                 }
                 self.activate_field(cx, PickField::EndFace);
@@ -1001,7 +1001,7 @@ impl PartWorkspace {
             .unwrap_or(1.0);
         let extent = match kind {
             ExtentKind::UpToFace => {
-                if !matches!(extrude.extent, ExtrudeExtent::UpToFace(_)) {
+                if !extrude.extent.ends_on_face_or_datum() {
                     self.end_face_pending = true;
                 }
                 self.activate_field(cx, PickField::EndFace);
