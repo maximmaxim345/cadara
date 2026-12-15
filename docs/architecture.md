@@ -48,6 +48,7 @@ also run as `#[wasm_bindgen_test]` in the browser.
 | `workspace` | The `Workspace` trait between shell and workspaces |
 | `opencascade-sys` | Builds OpenCASCADE with CMake |
 | `module` | The `Module` and `DataSection` traits |
+| `modules` | `registry()`: every module a project may hold data of, registered once |
 | `replay-check` | Tests only: the baseline projects replay on every target as recorded natively |
 
 Dependencies, read from every `Cargo.toml` (normal dependencies only, build
@@ -58,6 +59,7 @@ flowchart TD
     cadara --> modeling-workspace
     cadara --> workspace
     cadara --> model-cache
+    cadara --> modules
     cadara --> assembly-module
     cadara --> modeling-module
     cadara --> icara
@@ -80,6 +82,9 @@ flowchart TD
     workspace --> viewport
     workspace --> icara
     workspace --> project
+    modules --> assembly-module
+    modules --> modeling-module
+    modules --> project
     model-cache --> assembly-module
     model-cache --> modeling-module
     model-cache --> project
@@ -391,8 +396,11 @@ saved and undone, `PersistentUserData` saved per user and never undone,
 other users), a UUID and a `version()`. A `DataSection` has an `Args` type
 and `apply(&mut self, args)`, documented as deterministic and infallible.
 Two modules exist: `ModelingModule` (`crates/modeling-module/src/lib.rs`)
-and `AssemblyModule` (`crates/assembly-module/src/lib.rs`). What each keeps
-where:
+and `AssemblyModule` (`crates/assembly-module/src/lib.rs`).
+`modules::registry` (`crates/modules/src/lib.rs`) registers both, and the
+app, its web worker and the tests that need both modules call it. The
+module crates' own tests register what they use, and `model-cache` takes
+the registry from its caller. What each keeps where:
 
 - `PersistentData`: the steps, body names, parameters and units of a part
   (`persistent_data.rs`), the instances, joints and inline parts of an
@@ -1400,13 +1408,11 @@ dispatch" in section 6), so a new kind edits each of them.
   `assembly-module` is in `cadara`, `model-cache`, `modeling-workspace`
   and `replay-check`, and in the crate table and dependency graph of
   section 1 and "Workspace Structure" in `CLAUDE.md`.
-- `registry` in `crates/cadara/src/lib.rs` (`register`, or
-  `register_references`), which the app, `worker.rs` and `harness.rs`
-  use. Many tests build a registry of their own, and those that open
-  projects of every kind register the new module too, such as
-  `crates/cadara/tests/baselines.rs`, `every_change.rs`,
-  `crates/model-cache/tests/`, `crates/replay-check/tests/replay.rs` and
-  `crates/cadara/benches/perf.rs`.
+- `modules::registry` in `crates/modules/src/lib.rs` (`register`, or
+  `register_references`), which the app, `worker.rs`, `harness.rs` and
+  the tests and benches that open projects of every kind use. Many
+  other tests build a registry of their own for the one module they
+  test.
 - `crates/model-cache/src/lib.rs`: `Shown`, `build_data` and the session
   helpers (`shown_session`, `plain_session`), `background.rs` (`empty`),
   `reads.rs`, and `remote.rs` (`WrittenShown`) for the web worker.
@@ -1559,10 +1565,9 @@ workspace without one.
 
 **Extension point.** The saved format (`crates/project/src/format.rs`,
 `saved.rs`) and the project folder (`docs/specs/saved-format.md`
-section 1). No library wraps them: the app's registry is the private
-`registry` of `crates/cadara/src/lib.rs`, so a tool registers
-`ModelingModule` and `AssemblyModule` itself as the tests do, and the
-folder and archive helpers are in the app crate (`cadara_lib::ui`).
+section 1). A tool takes the registry from `modules::registry`
+(`crates/modules/src/lib.rs`). No library wraps the folder and archive
+helpers, which are in the app crate (`cadara_lib::ui`).
 
 **Files.**
 

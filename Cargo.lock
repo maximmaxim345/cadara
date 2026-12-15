@@ -522,6 +522,7 @@ dependencies = [
  "modeling-module",
  "modeling-workspace",
  "module",
+ "modules",
  "nalgebra",
  "objc2 0.6.4",
  "objc2-app-kit 0.3.2",
@@ -2666,6 +2667,7 @@ dependencies = [
  "blake3",
  "modeling-module",
  "module",
+ "modules",
  "occara",
  "project",
  "serde",
@@ -2707,6 +2709,7 @@ dependencies = [
  "model-cache",
  "modeling-module",
  "module",
+ "modules",
  "nalgebra",
  "occara",
  "project",
@@ -2727,6 +2730,15 @@ dependencies = [
  "serde",
  "serde_json",
  "uuid",
+]
+
+[[package]]
+name = "modules"
+version = "0.1.0"
+dependencies = [
+ "assembly-module",
+ "modeling-module",
+ "project",
 ]
 
 [[package]]
@@ -3878,6 +3890,7 @@ version = "0.1.0"
 dependencies = [
  "assembly-module",
  "modeling-module",
+ "modules",
  "project",
  "serde",
  "serde_json",

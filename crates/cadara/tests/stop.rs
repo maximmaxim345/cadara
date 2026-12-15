@@ -4,7 +4,6 @@
 // Only unix ends the process without running the kernel's static destructors under Pattern 1.
 #![cfg(unix)]
 
-use assembly_module::AssemblyModule;
 use cadara_lib::ui::files::{deserialize_project, unarchive_project};
 use model_cache::{Background, Halt, ModelCache};
 use modeling_module::persistent_data::BuiltModel;
@@ -48,9 +47,7 @@ fn a_step_stopped_while_it_builds_is_left_out_and_says_why() {
     )
     .expect("the project is readable");
     let archive = unarchive_project(&bytes).expect("the project unarchives");
-    let mut reg = project::ModuleRegistry::new();
-    reg.register::<ModelingModule>();
-    reg.register_references::<AssemblyModule>();
+    let reg = modules::registry();
     let project = deserialize_project(&archive.project_file, &reg).expect("the project loads");
     let view = Arc::new(project.create_view(&reg).expect("the project replays"));
     let knob = view

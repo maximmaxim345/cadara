@@ -61,7 +61,7 @@ impl PartHarness {
         let path = root.join("Project");
         std::fs::create_dir_all(&path).expect("the temporary folder is writable");
         std::env::set_var("CADARA_PROJECTS_DIR", &root);
-        let reg = crate::registry();
+        let reg = modules::registry();
         let mut project = Project::new();
         let blank = project.create_view(&reg).expect("modules are registered");
         let mut cb = project::ChangeBuilder::from(&blank);

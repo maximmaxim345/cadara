@@ -1,11 +1,9 @@
 //! The example project a fresh library starts with.
 
-use assembly_module::AssemblyModule;
 use cadara_lib::ui::example::{add_to_fresh, PROJECT, PROJECT_LOG};
 use cadara_lib::ui::files::deserialize_project;
 use cadara_lib::ui::library::{log_path, scan, Listing};
 use model_cache::{ModelCache, Shown};
-use modeling_module::ModelingModule;
 use project::ProjectSource;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -46,13 +44,6 @@ const DOCUMENTS: [&str; 33] = [
     "Yoke",
 ];
 
-fn registry() -> project::ModuleRegistry {
-    let mut reg = project::ModuleRegistry::new();
-    reg.register::<ModelingModule>();
-    reg.register_references::<AssemblyModule>();
-    reg
-}
-
 fn fresh_root() -> PathBuf {
     let root = std::env::temp_dir().join(format!("cadara-example-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&root).unwrap();
@@ -61,7 +52,7 @@ fn fresh_root() -> PathBuf {
 
 #[test]
 fn the_bundled_example_builds_without_errors_or_warnings() {
-    let reg = registry();
+    let reg = modules::registry();
     let project = deserialize_project(PROJECT_LOG, &reg).unwrap();
     let view = Arc::new(project.create_view(&reg).unwrap());
     let cache = ModelCache::new();
@@ -106,7 +97,7 @@ fn the_bundled_example_builds_without_errors_or_warnings() {
 
 #[test]
 fn a_fresh_library_gets_the_example_project() {
-    let reg = registry();
+    let reg = modules::registry();
     let root = fresh_root();
     std::fs::write(root.join(".DS_Store"), b"").unwrap();
 
@@ -125,7 +116,7 @@ fn a_fresh_library_gets_the_example_project() {
 
 #[test]
 fn each_library_gets_an_example_project_of_its_own() {
-    let reg = registry();
+    let reg = modules::registry();
     let ids: Vec<_> = (0..2)
         .map(|_| {
             let path = add_to_fresh(&fresh_root(), &reg).unwrap().unwrap();
@@ -140,7 +131,7 @@ fn each_library_gets_an_example_project_of_its_own() {
 
 #[test]
 fn a_deleted_example_never_comes_back() {
-    let reg = registry();
+    let reg = modules::registry();
     let root = fresh_root();
     let path = add_to_fresh(&root, &reg).unwrap().unwrap();
 
@@ -154,7 +145,7 @@ fn a_deleted_example_never_comes_back() {
 
 #[test]
 fn a_library_with_projects_but_no_app_state_gets_no_example() {
-    let reg = registry();
+    let reg = modules::registry();
     let root = fresh_root();
     let project = root.join("Some project");
     std::fs::create_dir_all(&project).unwrap();

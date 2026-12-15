@@ -296,7 +296,7 @@ pub fn serve_build(id: f64, request: &[u8]) -> Result<Vec<u8>, JsError> {
         let (replica, reg) = replica.get_or_insert_with(|| {
             (
                 Replica::new(modeling_workspace::viewport::rich_mesh::mesh_with).reporting(report),
-                crate::registry(),
+                modules::registry(),
             )
         });
         replica

@@ -139,6 +139,7 @@ The project is organized as a Cargo workspace with the following key crates:
 - **`modeling-module`**: Concrete module implementation for parametric modeling features
 - **`assembly-module`**: The module of Assembly documents: placed instances of parts and assemblies held together by joints
 - **`model-cache`**: The built parts and assemblies of one project, shared by every tab, instance, thumbnail and export that shows them
+- **`modules`**: `modules::registry()`, the module registry with every module a project may hold data of. The app, its web worker and the tests that need both modules call it, and a new document kind registers here. `model-cache` does not depend on it
 - **`modeling-workspace`**: The modeling viewport plugin (rendering, picking, camera, manipulators) the Part workspace draws with
 - **`icara`**: Widget library and design language of the UI (light paper theme, outlined floating panels, serif headings, pill/tab/segment buttons). The look follows `docs/mockups/*.png`; new UI goes through `icara` styles, not ad-hoc iced styling
 - **`sketch-solver`**: Levenberg-Marquardt constraint solver for 2D sketches
@@ -288,7 +289,7 @@ When creating a new module:
    - Implement deterministic `apply(&mut self, args: Self::Args)` method
    - Implement `undo_history_name(args: &Self::Args) -> String`
 3. Implement `Module` trait with a **unique UUID**: generate a fresh one with a tool (e.g. `uuidgen`), then embed the literal via the `uuid!()` macro
-4. Register the module in `registry` (`crates/cadara/src/lib.rs`), which the app, the web worker and `PartHarness` use, and in the registries tests build for themselves, before creating project views
+4. Register the module in `modules::registry` (`crates/modules/src/lib.rs`), which the app, the web worker, `PartHarness` and the tests that need every module use, and in the registries other tests build for themselves, before creating project views
 5. See `crates/modeling-module` for a complete example
 
 ### Viewport Plugin Development
@@ -425,7 +426,7 @@ Each file in `docs/specs/` describes one area of what the user sees and does:
 ## Key Examples
 
 - occara API: `crates/occara/src/make_bottle.rs` builds a bottle with threads (profiles, mirroring, extrusion, filleting, fusion, shelling, lofting) with the high-level API
-- Project system: the crate docs of `crates/project/src/lib.rs` show project creation, module registration, documents and applying transactions, `registry` in `crates/cadara/src/lib.rs` registers the app's modules, a workspace applies the changes of its tab with `Context::commit` (`crates/workspace/src/context.rs`), and the shell applies its own with `App::edit_project` (`crates/cadara/src/project_io.rs`)
+- Project system: the crate docs of `crates/project/src/lib.rs` show project creation, module registration, documents and applying transactions, `modules::registry` (`crates/modules/src/lib.rs`) registers the app's modules, a workspace applies the changes of its tab with `Context::commit` (`crates/workspace/src/context.rs`), and the shell applies its own with `App::edit_project` (`crates/cadara/src/project_io.rs`)
 - Viewport plugins: `crates/modeling-workspace/src/viewport.rs` shows scene graph construction with ComputeGraph nodes, the model → meshing → rendering pipeline and the update and render ports
 - ComputeGraph: `crates/computegraph/src/lib.rs` has extensive documentation and examples, and the crate tests show node patterns and caching behavior
 

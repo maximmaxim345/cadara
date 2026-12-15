@@ -117,9 +117,7 @@ fn replay(archive: &[u8]) -> Replay {
         .expect("the archive holds a project")
         .read_to_end(&mut log)
         .expect("the project unpacks");
-    let mut reg = project::ModuleRegistry::new();
-    reg.register::<ModelingModule>();
-    reg.register_references::<AssemblyModule>();
+    let reg = modules::registry();
     let project = project::Project::from_bytes(&log, &reg).expect("the baseline loads");
     let view = project.create_view(&reg).expect("the baseline replays");
     let mut documents: Vec<_> = view.documents().collect();
