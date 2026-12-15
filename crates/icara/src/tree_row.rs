@@ -53,6 +53,12 @@ pub(crate) fn warning_badge<'a, Message: 'a>() -> Element<'a, Message> {
     crate::icon(crate::Icon::Warning, STATUS_SIZE, WARNING)
 }
 
+/// The grey info icon that marks a line which needs nothing done.
+#[must_use]
+pub(crate) fn info_badge<'a, Message: 'a>() -> Element<'a, Message> {
+    crate::icon(crate::Icon::Info, STATUS_SIZE, DIMMED_INK)
+}
+
 const STATUS_SIZE: f32 = 16.0;
 
 /// A list row: `glyph` icon, a name, and an optional trailing control such as an eye.

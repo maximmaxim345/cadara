@@ -18,7 +18,9 @@ use crate::operation::ModelingChange;
 use crate::persistent_data::ModelingTransaction;
 use crate::profile::too_busy_for_regions;
 use crate::snap::FaceNormal;
-use crate::step_error::{ExtentError, ProfileError, ProfileFeature, StepWarning, WalkError};
+use crate::step_error::{
+    ExtentError, ProfileError, ProfileFeature, StepNote, StepWarning, WalkError,
+};
 use crate::topo::name::{
     sort_by_fingerprint, untwined_parents, CapSide, NameTag, SubshapeKind, TopoName, TopoRef,
 };
@@ -312,7 +314,12 @@ impl WalkState<'_> {
                     let Some((solids, volume, added)) = before else {
                         let parts = fused.solids().len();
                         if parts > 1 {
-                            self.warnings.push(apart_warning(step, parts, feature));
+                            self.notes.push(StepNote {
+                                step,
+                                message: format!(
+                                    "This makes {parts} separate parts, since its pieces don't touch."
+                                ),
+                            });
                         }
                         return;
                     };
@@ -344,12 +351,10 @@ impl WalkState<'_> {
                         };
                         warn(&mut self.warnings, format!("This adds nothing.{hint}"));
                     } else if fused.solids().len() > solids.len() {
-                        self.warnings.push(StepWarning {
+                        self.notes.push(StepNote {
                             step,
-                            message: "This doesn't touch the body, so it makes a separate part."
+                            message: "Doesn't touch the body, so this becomes a separate part."
                                 .into(),
-                            accept: None,
-                            pick_again: None,
                         });
                     }
                 })
@@ -1109,17 +1114,4 @@ fn ray_triangle_f64(
     }
     let t = e2.dot(&qvec) * inv_det;
     (t > 1e-9).then_some(t)
-}
-
-/// The warning of a first add whose `parts` pieces don't touch, offering to pick its profiles again.
-fn apart_warning(step: Uuid, parts: usize, feature: ProfileFeature) -> StepWarning {
-    StepWarning {
-        step,
-        message: format!(
-            "This makes {parts} separate parts, since its pieces don't touch. Pick New body if that is intended."
-        ),
-        accept: None,
-        pick_again: (feature != ProfileFeature::Loft)
-            .then(|| ProfileError::MissingRegion(feature).into()),
-    }
 }

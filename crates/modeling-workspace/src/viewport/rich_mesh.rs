@@ -2,7 +2,9 @@ use modeling_module::body::PartId;
 use modeling_module::number::Number;
 use modeling_module::occurrence::Occurrence;
 use modeling_module::operation::sketch::ResolvedFrame;
-use modeling_module::persistent_data::{BuiltModel, Derive, HandleAnchor, StepError, StepWarning};
+use modeling_module::persistent_data::{
+    BuiltModel, Derive, HandleAnchor, StepError, StepNote, StepWarning,
+};
 use modeling_module::topo::name::{Fingerprint, NameTag, TopoName};
 use modeling_module::topo::registry::NameRegistry;
 use modeling_module::VIEW_DEFLECTION;
@@ -37,6 +39,8 @@ pub struct RichMesh {
     pub errors: Vec<StepError>,
     /// Steps that applied but likely not as meant.
     pub warnings: Vec<StepWarning>,
+    /// What steps did that needs nothing done.
+    pub notes: Vec<StepNote>,
     /// Resolved world frame of every datum plane step.
     pub datum_frames: Vec<(uuid::Uuid, ResolvedFrame)>,
     /// Every part, hidden ones included, with the part number of bodies.
@@ -292,6 +296,7 @@ struct Sent {
     unnamed: usize,
     errors: Vec<StepError>,
     warnings: Vec<StepWarning>,
+    notes: Vec<StepNote>,
     datum_frames: Vec<(uuid::Uuid, ResolvedFrame)>,
     parts: Vec<(PartId, u32)>,
     preview: Option<SentPreview>,
@@ -321,6 +326,7 @@ impl Derive for RichMesh {
             unnamed: self.unnamed,
             errors: self.errors.clone(),
             warnings: self.warnings.clone(),
+            notes: self.notes.clone(),
             datum_frames: self.datum_frames.clone(),
             parts: self.parts.clone(),
             pieces: self.pieces.clone(),
@@ -396,6 +402,7 @@ impl RichMesh {
             unnamed: sent.unnamed,
             errors: sent.errors,
             warnings: sent.warnings,
+            notes: sent.notes,
             datum_frames: sent.datum_frames,
             parts: sent.parts,
             model: None,
@@ -435,6 +442,7 @@ pub(super) fn placed_mesh(
         unnamed: 0,
         errors: built.errors.clone(),
         warnings: built.warnings.clone(),
+        notes: built.notes.clone(),
         datum_frames: built.datum_frames.clone(),
         parts: parts(built),
         model: None,
@@ -651,6 +659,7 @@ impl SourceMesh {
             unnamed: 0,
             errors: built.errors.clone(),
             warnings: built.warnings.clone(),
+            notes: built.notes.clone(),
             datum_frames: built.datum_frames.clone(),
             parts: parts(built),
             model: None,

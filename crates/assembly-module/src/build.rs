@@ -562,6 +562,7 @@ impl BuildState {
                 names: joined_names(&names),
                 errors: Vec::new(),
                 warnings: Vec::new(),
+                notes: Vec::new(),
                 sketch_frames: Vec::new(),
                 sketches: Vec::new(),
                 datum_frames: Vec::new(),

@@ -22,6 +22,13 @@ impl std::fmt::Display for StepError {
     }
 }
 
+/// What a step did that needs nothing done, which its dialog shows as an info line.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StepNote {
+    pub step: Uuid,
+    pub message: String,
+}
+
 /// A step that applied but likely not as meant.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StepWarning {

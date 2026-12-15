@@ -1126,6 +1126,9 @@ fn apply_session_transitions(
     if state.step_warnings != mesh.warnings {
         state.step_warnings.clone_from(&mesh.warnings);
     }
+    if state.step_notes != mesh.notes {
+        state.step_notes.clone_from(&mesh.notes);
+    }
     let mut step_faces: Vec<SelectedPick> = Vec::new();
     for face in &mesh.faces {
         if step_faces.iter().all(|f| f.name.step != face.name.step) {

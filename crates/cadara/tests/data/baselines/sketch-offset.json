@@ -31,12 +31,13 @@
           "error": null,
           "faces": 14,
           "name": "Extrude 1",
+          "notes": [
+            "This makes 2 separate parts, since its pieces don't touch."
+          ],
           "solids": 2,
           "vertices": 20,
           "volume": 25202.841569512577,
-          "warnings": [
-            "This makes 2 separate parts, since its pieces don't touch. Pick New body if that is intended."
-          ]
+          "warnings": []
         },
         {
           "bodies": 2,
@@ -71,12 +72,13 @@
           "error": null,
           "faces": 24,
           "name": "Extrude 2",
+          "notes": [
+            "Doesn't touch the body, so this becomes a separate part."
+          ],
           "solids": 3,
           "vertices": 36,
           "volume": 31309.386794324313,
-          "warnings": [
-            "This doesn't touch the body, so it makes a separate part."
-          ]
+          "warnings": []
         }
       ]
     }

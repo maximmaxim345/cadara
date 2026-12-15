@@ -8,7 +8,7 @@ use super::point_drag::PointDrag;
 use super::sketch_mode::{closest_on_entity, Cursor, SketchPick, ToolState};
 use assembly_module::joint::Snap;
 use modeling_module::operation::sketch::{Point2D, Sketch, SketchConstraint, SketchEntity};
-use modeling_module::persistent_data::{BuiltModel, StepError, StepWarning};
+use modeling_module::persistent_data::{BuiltModel, StepError, StepNote, StepWarning};
 use modeling_module::persistent_user_data::SavedView;
 use modeling_module::profile::RegionRef;
 use modeling_module::session_data::SketchTool;
@@ -287,6 +287,8 @@ pub struct ModelingViewportState {
     pub show_free: bool,
     /// Walk warnings of the last build, mirrored for the application.
     pub step_warnings: Vec<StepWarning>,
+    /// Walk notes of the last build, mirrored for the application.
+    pub step_notes: Vec<StepNote>,
     /// One face of each step in the last build, for picking steps from the timeline.
     pub step_faces: Vec<SelectedPick>,
     /// Sketches the walk solves as stored and as the last build walked them,
