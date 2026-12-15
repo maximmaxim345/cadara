@@ -833,10 +833,11 @@ seen through the parts (`rendering.rs`).
   window and lends its `WorkspaceState` what the shell lends the tab on
   screen. A test in `crates/cadara/tests/part_workspace.rs` or
   `assembly_workspace.rs` runs debug driver messages with `msg`, clicks
-  sketch points with `click_sketch`, closes and reopens the tab with
-  `reopen`, and reads the data through `view`, the history through
-  `project`, whether a dialog shows through `has_dialog`, the notice through
-  `notice` and the `dump` lines through `dump`. Each action ends with frames that let the camera settle, and the
+  sketch points with `click_sketch` and world points with `click_world`,
+  closes and reopens the tab with `reopen`, and reads the data through
+  `view`, the history through `project`, whether a dialog shows through
+  `has_dialog`, the notice through `notice` and the `dump` lines through
+  `dump`. Each action ends with frames that let the camera settle, and the
   open dialog measures a fixed size. Requests to the shell and returned
   tasks are dropped.
 

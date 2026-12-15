@@ -355,6 +355,10 @@ wait, `release`). `msg picklist` opens it
 at the cursor without waiting, `msg pickhover:<n>` shows its n-th entry in
 the view, `msg pickchoose:<n>` picks that entry like a click and Esc closes
 it. `dump` logs its entries (`debug dump pick list:`).
+A click on a shown datum plane where no face, edge, curve or region lies
+selects it in plain selection and Measure. `dump` logs the selected datums
+and the plane the cursor lights (`debug dump datums: selected=["Datum 1"]
+hover=Some("Datum 1")`).
 `msg looksright` presses Looks right beside the selected step's
 "A pick was repaired from its neighbors" (or "its position") or "A picked region changed, so the
 shape may be wrong" warning, keeping the repaired picks, and `msg looksright:<n>`

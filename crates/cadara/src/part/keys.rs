@@ -314,6 +314,7 @@ impl PartWorkspace {
                 (sketching && !s.sketch_selection.is_empty())
                     || (model_picks
                         && (!s.selected.is_empty()
+                            || !s.selected_datums.is_empty()
                             || s.selected_sketch.is_some()
                             || (self.origin_planes && s.held_plane.is_some())
                             || !s.picked_regions.is_empty()

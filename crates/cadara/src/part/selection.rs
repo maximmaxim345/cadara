@@ -825,6 +825,9 @@ impl PickField {
             PickMode::Profiles | PickMode::Plane => p.kind == SubshapeKind::Face && p.planar,
             _ => false,
         });
+        if !matches!(mode, PickMode::Plane | PickMode::Axis) {
+            picks.selected_datums.clear();
+        }
         if !matches!(mode, PickMode::Regions | PickMode::Profiles) {
             picks.picked_regions.clear();
         }
@@ -966,15 +969,18 @@ impl PickField {
             (Self::References, ModelingOperation::Hole(h)) => read_references(h, state, context),
             (Self::Plane, operation) => {
                 if let Some(plane) = plane_of_mut(operation) {
-                    if let Some(face) = read_face_plane(state, plane) {
-                        *plane = face;
+                    if let Some(picked) =
+                        read_datum(state).or_else(|| read_face_plane(state, plane))
+                    {
+                        *plane = picked;
                     }
                 }
             }
             (Self::SecondPlane, operation) => {
                 let current = second_plane_of(operation).cloned().unwrap_or_default();
-                if let Some(face) = read_face_plane(state, &current) {
-                    put_plane(Self::SecondPlane, operation, face);
+                if let Some(picked) = read_datum(state).or_else(|| read_face_plane(state, &current))
+                {
+                    put_plane(Self::SecondPlane, operation, picked);
                 }
             }
             (Self::EndFace, ModelingOperation::Extrude(e)) => {
@@ -1104,6 +1110,7 @@ impl Preselection {
                     .filter(|p| p.name.tag != NameTag::Inserted)
                     .cloned()
                     .collect(),
+                selected_datums: state.selected_datums.clone(),
                 picked_regions: state.picked_regions.clone(),
                 picked_curves: state.picked_curves.clone(),
                 picked_points: state.picked_points.clone(),
@@ -1132,10 +1139,11 @@ impl Preselection {
         self.body.as_ref()
     }
 
-    /// The Datum kind the picks ask for: Angle when the Axis field takes a picked edge or sketch line, Midway with two flat faces.
+    /// The Datum kind the picks ask for: Angle when the Axis field takes a picked edge or sketch line, Midway with two planes, flat faces or datums.
     fn datum_kind(&self, context: &ReadContext) -> Option<DatumKind> {
         let mut picks = self.picks.clone();
         picks.selected.retain(|p| p.kind == SubshapeKind::Edge);
+        picks.selected_datums.clear();
         let mut angle = ModelingOperation::Datum(DatumPlane {
             kind: crate::part::params::DatumType::Angle.start(),
             ..DatumPlane::default()
@@ -1149,6 +1157,7 @@ impl Preselection {
             .iter()
             .filter(|p| p.kind == SubshapeKind::Face && p.planar)
             .count()
+            + self.picks.selected_datums.len()
             >= 2
         {
             Some(crate::part::params::DatumType::Midway.start())
@@ -1221,6 +1230,8 @@ impl Preselection {
                     .iter()
                     .all(|(s, r)| s != sketch || r.key != region.key)
             });
+            left.selected_datums
+                .retain(|d| !picks.selected_datums.contains(d));
             left.picked_curves
                 .retain(|c| !picks.picked_curves.contains(c));
             left.picked_points
@@ -1249,11 +1260,17 @@ impl Preselection {
         }
     }
 
-    /// The picks no tool field takes when `face` alone is used, as [`Filled::dropped`] says them.
-    pub fn dropped_besides(&self, face: Option<&TopoName>) -> Option<String> {
+    /// The picks no tool field takes when `face` or `datum` alone is used, as [`Filled::dropped`] says them.
+    pub fn dropped_besides(&self, face: Option<&TopoName>, datum: Option<Uuid>) -> Option<String> {
         let mut left = self.picks.clone();
         left.selected.retain(|p| Some(&p.name) != face);
+        left.selected_datums.retain(|d| Some(*d) != datum);
         describe(&left, self.body.is_some())
+    }
+
+    /// The datum picked first in the view.
+    pub fn first_datum(&self) -> Option<Uuid> {
+        self.picks.selected_datums.first().copied()
     }
 }
 
@@ -1275,6 +1292,7 @@ pub fn describe(state: &ModelingViewportState, body: bool) -> Option<String> {
     let parts: Vec<String> = [
         count(of_kind(SubshapeKind::Face), "face", "faces"),
         count(of_kind(SubshapeKind::Edge), "edge", "edges"),
+        count(state.selected_datums.len(), "plane", "planes"),
         count(state.picked_regions.len(), "region", "regions"),
         count(state.picked_curves.len(), "curve", "curves"),
         count(state.picked_points.len(), "point", "points"),
@@ -1293,6 +1311,7 @@ pub fn describe(state: &ModelingViewportState, body: bool) -> Option<String> {
 
 fn no_picks(state: &ModelingViewportState) -> bool {
     state.selected.is_empty()
+        && state.selected_datums.is_empty()
         && state.picked_regions.is_empty()
         && state.picked_curves.is_empty()
         && state.picked_points.is_empty()
@@ -1470,7 +1489,7 @@ fn put_axis(operation: &mut ModelingOperation, reference: AxisRef) {
 }
 
 /// The axis of the newest picked sketch line, else of the first picked edge or
-/// face that gives one, dropping every other pick.
+/// face that gives one, else the normal of the first picked datum, dropping every other pick.
 fn read_axis(
     operation: &mut ModelingOperation,
     state: &mut ModelingViewportState,
@@ -1482,6 +1501,7 @@ fn read_axis(
     };
     let reference = if let Some((sketch, entity)) = read_line(state, context.steps) {
         state.selected.clear();
+        state.selected_datums.clear();
         Some(AxisRef::SketchLine { sketch, entity })
     } else {
         let pick = state
@@ -1490,7 +1510,20 @@ fn read_axis(
             .find(|pick| (context.gives_axis)(&of_pick(pick)))
             .cloned();
         state.selected.retain(|p| Some(p) == pick.as_ref());
-        pick.as_ref().map(of_pick)
+        let datum = pick
+            .is_none()
+            .then(|| {
+                state
+                    .selected_datums
+                    .iter()
+                    .copied()
+                    .find(|d| (context.gives_axis)(&AxisRef::Datum(*d)))
+            })
+            .flatten();
+        state.selected_datums.retain(|d| Some(*d) == datum);
+        pick.as_ref()
+            .map(of_pick)
+            .or_else(|| datum.map(AxisRef::Datum))
     };
     if let Some(reference) = reference {
         put_axis(operation, reference);
@@ -1509,6 +1542,14 @@ fn read_line(state: &mut ModelingViewportState, steps: &[Step]) -> Option<(Uuid,
     let last = *state.picked_curves.last()?;
     state.picked_curves = vec![last];
     Some(last)
+}
+
+/// The first picked datum as a plane, dropping every other pick.
+fn read_datum(state: &mut ModelingViewportState) -> Option<SketchPlane> {
+    let datum = *state.selected_datums.first()?;
+    state.selected_datums = vec![datum];
+    state.selected.clear();
+    Some(SketchPlane::Datum(datum))
 }
 
 /// The newest picked flat face as a plane, dropping every other face pick.
@@ -1994,6 +2035,7 @@ pub type PickSnapshot = (
     Vec<(Uuid, Uuid)>,
     Vec<PointPick>,
     Vec<SnapPick>,
+    Vec<Uuid>,
 );
 
 pub fn pick_snapshot(state: &ModelingViewportState) -> PickSnapshot {
@@ -2003,11 +2045,13 @@ pub fn pick_snapshot(state: &ModelingViewportState) -> PickSnapshot {
         state.picked_curves.clone(),
         state.picked_points.clone(),
         state.picked_snaps.clone(),
+        state.selected_datums.clone(),
     )
 }
 
 fn clear_picks(state: &mut ModelingViewportState) {
     state.selected.clear();
+    state.selected_datums.clear();
     state.held_plane = None;
     state.plane_hover = None;
     state.axis_hover = None;

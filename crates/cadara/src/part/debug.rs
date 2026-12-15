@@ -27,6 +27,7 @@ use modeling_module::session_data::StepDraft;
 use modeling_module::step_error::{SketchError, WalkError};
 use modeling_module::ModelingModule;
 use modeling_workspace::viewport::constrain;
+use modeling_workspace::viewport::plane_pick::PlaneCandidate;
 use modeling_workspace::viewport::sketch_mode::SketchPick;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use modeling_workspace::viewport::value_handle::{HandleShape, HandleTarget};
@@ -530,6 +531,16 @@ impl PartWorkspace {
                     pick.kind, pick.name
                 ));
             }
+            let plane_name =
+                |candidate: &PlaneCandidate| Self::plane_candidate_label(cx, candidate);
+            lines.push(format!(
+                "debug dump datums: selected={:?} hover={:?}",
+                s.selected_datums
+                    .iter()
+                    .map(|id| plane_name(&PlaneCandidate::Datum(*id)))
+                    .collect::<Vec<_>>(),
+                s.plane_hover.as_ref().map(plane_name),
+            ));
             if let Some((snap, near)) = s.hovered_snap {
                 lines.push(format!(
                     "debug dump snap under cursor: {snap:?} filled={near}"

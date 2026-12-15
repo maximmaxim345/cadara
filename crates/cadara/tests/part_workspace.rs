@@ -3,8 +3,11 @@
 #![cfg(debug_driver)]
 
 use cadara_lib::harness::WorkspaceHarness;
-use modeling_module::operation::sketch::{Sketch, SketchConstraint};
+use modeling_module::operation::datum::DatumKind;
+use modeling_module::operation::pattern::{AxisRef, Pattern};
+use modeling_module::operation::sketch::{Sketch, SketchConstraint, SketchPlane};
 use modeling_module::operation::ModelingOperation;
+use modeling_module::section_view::SectionPlane;
 use modeling_module::session_data::Draft;
 use modeling_module::ModelingModule;
 
@@ -552,4 +555,237 @@ fn an_info_line_comes_after_a_number_error_in_its_dialog() {
         .map(|line| line.split(':').next().unwrap_or_default().to_owned())
         .collect();
     assert_eq!(levels, ["error", "info"]);
+}
+
+/// The rectangle extruded 10 mm under a datum 30 mm above the XY plane, seen from the top.
+fn box_under_a_datum(part: &mut WorkspaceHarness) {
+    draw_rectangle(part);
+    part.msg("finish");
+    part.msg("add:extrude");
+    part.msg("value:10");
+    part.msg("accept");
+    part.msg("add:datum");
+    part.msg("plane:xy");
+    part.msg("value:30");
+    part.msg("accept");
+    part.msg("view:top");
+    part.msg("fit");
+}
+
+/// A point of the datum beside the box.
+const ON_THE_DATUM: [f64; 3] = [-10.0, -10.0, 30.0];
+
+/// A point of the box's top face under the datum.
+const ON_THE_TOP_FACE: [f64; 3] = [20.0, 12.0, 10.0];
+
+/// The id of the part's datum step.
+fn datum_id(part: &WorkspaceHarness) -> uuid::Uuid {
+    let view = part.view();
+    let data = view.open_data_by_id::<ModelingModule>(part.data()).unwrap();
+    data.persistent
+        .steps()
+        .iter()
+        .find(|step| matches!(step.operation, ModelingOperation::Datum(_)))
+        .expect("the part has a datum")
+        .id
+}
+
+/// The operation of the open dialog.
+fn drafted_operation(part: &WorkspaceHarness) -> ModelingOperation {
+    draft(part).expect("a dialog is open").item.operation
+}
+
+/// The `dump` line starting with `start`.
+fn dump_line(part: &WorkspaceHarness, start: &str) -> String {
+    part.dump()
+        .into_iter()
+        .find(|line| line.starts_with(start))
+        .unwrap_or_else(|| panic!("no `{start}` line"))
+}
+
+#[test]
+fn a_selected_datum_names_itself_in_the_suggestion_bar_and_offers_sketch_on_it_first() {
+    let mut part = WorkspaceHarness::part();
+    box_under_a_datum(&mut part);
+    part.click_world(ON_THE_DATUM);
+    let bar = dump_line(&part, "debug dump suggestions:");
+    assert!(
+        bar.contains(r#"selection=Some("Datum 1") detail=None ["Sketch on it","#),
+        "{bar}"
+    );
+}
+
+#[test]
+fn sketch_from_the_toolbar_sits_on_the_selected_datum() {
+    let mut part = WorkspaceHarness::part();
+    box_under_a_datum(&mut part);
+    part.click_world(ON_THE_DATUM);
+    part.msg("add:sketch");
+    assert_eq!(
+        sketch(&drafted_operation(&part)).plane,
+        SketchPlane::Datum(datum_id(&part))
+    );
+}
+
+#[test]
+fn sketch_on_it_from_the_suggestion_bar_sits_on_the_selected_datum() {
+    let mut part = WorkspaceHarness::part();
+    box_under_a_datum(&mut part);
+    part.click_world(ON_THE_DATUM);
+    part.msg("suggest:1");
+    assert_eq!(
+        sketch(&drafted_operation(&part)).plane,
+        SketchPlane::Datum(datum_id(&part))
+    );
+}
+
+#[test]
+fn datum_from_a_selected_datum_offsets_it() {
+    let mut part = WorkspaceHarness::part();
+    box_under_a_datum(&mut part);
+    part.click_world(ON_THE_DATUM);
+    part.msg("add:datum");
+    let ModelingOperation::Datum(datum) = drafted_operation(&part) else {
+        panic!("a Datum dialog");
+    };
+    assert_eq!(
+        (datum.base, datum.kind),
+        (SketchPlane::Datum(datum_id(&part)), DatumKind::Offset)
+    );
+}
+
+#[test]
+fn datum_from_a_selected_datum_and_face_lies_midway_between_them() {
+    let mut part = WorkspaceHarness::part();
+    box_under_a_datum(&mut part);
+    part.click_world(ON_THE_DATUM);
+    part.click_world(ON_THE_TOP_FACE);
+    part.msg("add:datum");
+    let ModelingOperation::Datum(datum) = drafted_operation(&part) else {
+        panic!("a Datum dialog");
+    };
+    assert!(
+        matches!(datum.kind, DatumKind::Midway { second: Some(_) }),
+        "{datum:?}"
+    );
+}
+
+#[test]
+fn coil_from_a_selected_datum_winds_about_its_normal() {
+    let mut part = WorkspaceHarness::part();
+    box_under_a_datum(&mut part);
+    part.click_world(ON_THE_DATUM);
+    part.msg("add:coil");
+    let ModelingOperation::Coil(coil) = drafted_operation(&part) else {
+        panic!("a Coil dialog");
+    };
+    assert_eq!(
+        coil.axis.map(|axis| axis.reference),
+        Some(AxisRef::Datum(datum_id(&part)))
+    );
+}
+
+#[test]
+fn mirror_from_the_suggestion_bar_mirrors_the_selected_face_about_the_datum() {
+    let mut part = WorkspaceHarness::part();
+    box_under_a_datum(&mut part);
+    part.click_world(ON_THE_TOP_FACE);
+    part.click_world(ON_THE_DATUM);
+    let bar = dump_line(&part, "debug dump suggestions:");
+    assert!(bar.contains(r#"["Mirror", "Measure"]"#), "{bar}");
+    part.msg("suggest:1");
+    let ModelingOperation::Pattern(Pattern::Mirror { plane, .. }) = drafted_operation(&part) else {
+        panic!("a Mirror dialog");
+    };
+    assert_eq!(plane, SketchPlane::Datum(datum_id(&part)));
+}
+
+#[test]
+fn a_new_section_cuts_at_the_selected_datum() {
+    let mut part = WorkspaceHarness::part();
+    box_under_a_datum(&mut part);
+    part.click_world(ON_THE_DATUM);
+    part.msg("section");
+    part.msg("section:ok");
+    let view = part.view();
+    let data = view.open_data_by_id::<ModelingModule>(part.data()).unwrap();
+    let planes: Vec<_> = data
+        .persistent_user
+        .sections
+        .iter()
+        .map(|section| section.plane.clone())
+        .collect();
+    assert_eq!(planes, vec![SectionPlane::Datum(datum_id(&part))]);
+}
+
+#[test]
+fn section_at_it_cuts_on_the_datum_not_through_the_middle_of_the_model() {
+    use modeling_workspace::viewport::scene_nodes::rich_mesh;
+    use modeling_workspace::viewport::section::section_clip;
+    let mut part = WorkspaceHarness::part();
+    box_under_a_datum(&mut part);
+    part.click_world(ON_THE_DATUM);
+    let bar = dump_line(&part, "debug dump suggestions:");
+    assert!(bar.contains(r#""Section at it""#), "{bar}");
+    part.msg("suggest:3");
+    part.msg("section:ok");
+    let view = part.view();
+    let data = view.open_data_by_id::<ModelingModule>(part.data()).unwrap();
+    let [section] = data.persistent_user.sections.as_slice() else {
+        panic!("one section");
+    };
+    let model = model_cache::ModelCache::new()
+        .built(part.view(), part.data())
+        .expect("the part builds");
+    let clip = section_clip(section, &rich_mesh(&model)).expect("the datum cuts");
+    // The datum lies 30 mm up, the middle of the 10 mm box 5 mm.
+    assert!(
+        (clip.normal.z.abs() - 1.0).abs() < 1e-6 && (clip.distance.abs() - 30.0).abs() < 1e-3,
+        "{clip:?}"
+    );
+}
+
+#[test]
+fn a_sketch_region_and_a_datum_offer_no_measure() {
+    let mut part = WorkspaceHarness::part();
+    box_under_a_datum(&mut part);
+    part.msg("add:sketch");
+    part.msg("plane:xy");
+    part.msg("tool:rect");
+    part.click_sketch(50.0, 0.0);
+    part.click_sketch(60.0, 10.0);
+    part.msg("finish");
+    part.msg("view:top");
+    part.msg("fit");
+    part.click_world([55.0, 5.0, 0.0]);
+    part.click_world(ON_THE_DATUM);
+    let bar = dump_line(&part, "debug dump suggestions:");
+    assert!(
+        bar.contains(r#"selection=Some("1 plane and 1 region")"#) && !bar.contains("Measure"),
+        "{bar}"
+    );
+}
+
+#[test]
+fn measure_takes_the_distance_from_a_face_to_a_datum() {
+    let mut part = WorkspaceHarness::part();
+    box_under_a_datum(&mut part);
+    part.msg("measure");
+    part.click_world(ON_THE_TOP_FACE);
+    part.click_world(ON_THE_DATUM);
+    let measured = dump_line(&part, "debug dump measure:");
+    assert!(
+        measured.contains("picks=2 quantities=[Distance(20.0"),
+        "{measured}"
+    );
+}
+
+#[test]
+fn esc_drops_a_selected_datum() {
+    let mut part = WorkspaceHarness::part();
+    box_under_a_datum(&mut part);
+    part.click_world(ON_THE_DATUM);
+    part.msg("escape");
+    let datums = dump_line(&part, "debug dump datums:");
+    assert!(datums.contains("selected=[]"), "{datums}");
 }

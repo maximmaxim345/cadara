@@ -28,6 +28,8 @@ enum Pick {
     Part(uuid::Uuid),
     /// A body of the part picked as a whole.
     Body(Box<BodyId>),
+    /// A datum plane, by its step.
+    Datum(uuid::Uuid),
 }
 
 /// What the Measure panel names a picked part by.
@@ -192,6 +194,7 @@ impl Analysis {
                     .cloned()
                     .map(|snap| Pick::Point(Box::new(snap))),
             )
+            .chain(state.selected_datums.iter().copied().map(Pick::Datum))
             .chain(state.selected_parts.iter().copied().map(Pick::Part))
             .chain(
                 state
@@ -238,6 +241,7 @@ impl Analysis {
                             Pick::Point(point) => s.picked_snaps.retain(|p| p != point.as_ref()),
                             Pick::Part(part) => s.selected_parts.retain(|p| p != part),
                             Pick::Body(body) => s.picked_bodies.retain(|b| b != body.as_ref()),
+                            Pick::Datum(datum) => s.selected_datums.retain(|d| d != datum),
                         }
                     }
                 });
@@ -290,7 +294,7 @@ fn body_source(built: &BuiltModel, pick: &Pick) -> Option<(Shape, Isometry3<f64>
                 .find(|o| o.id == *part && o.shown)?;
             Some((occurrence.source.shape.clone(), occurrence.placement))
         }
-        Pick::Entity(_) | Pick::Point(_) => None,
+        Pick::Entity(_) | Pick::Point(_) | Pick::Datum(_) => None,
     }
 }
 
@@ -324,6 +328,11 @@ fn target(built: &BuiltModel, pick: &Pick) -> Option<Target> {
             .placed()
             .map(|(shape, _)| Target::Part(shape)),
         Pick::Body(body) => Some(Target::Part(built.body(body)?.shape.clone())),
+        Pick::Datum(datum) => built
+            .datum_frames
+            .iter()
+            .find(|(id, _)| id == datum)
+            .map(|(_, frame)| Target::Plane(frame.clone())),
         Pick::Entity(entity) if entity.kind == SubshapeKind::Face => built
             .shape
             .faces()
@@ -362,6 +371,7 @@ impl Analysis {
                     Pick::Entity(e) if e.kind == SubshapeKind::Face => "Face".into(),
                     Pick::Entity(_) => "Edge".into(),
                     Pick::Point(_) => "Point".into(),
+                    Pick::Datum(_) => "Plane".into(),
                     Pick::Part(part) => part_name(MeasuredPart::Instance(*part)),
                     Pick::Body(body) => part_name(MeasuredPart::Body(body)),
                 })

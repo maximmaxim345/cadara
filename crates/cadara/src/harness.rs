@@ -222,6 +222,21 @@ impl WorkspaceHarness {
         self.settle();
     }
 
+    /// Clicks the world point `at` in millimeters where the camera on screen shows it.
+    ///
+    /// # Panics
+    /// Panics when the point lies behind the camera.
+    pub fn click_world(&mut self, at: [f64; 3]) {
+        use iced::mouse::{Button, Event};
+        let point = crate::debug_driver::on_screen(&self.viewport, at)
+            .unwrap_or_else(|e| panic!("click world {at:?}: {e}"));
+        crate::debug_driver::aim(&self.viewport, point, None);
+        self.pointer(Event::CursorMoved { position: point }, point);
+        self.pointer(Event::ButtonPressed(Button::Left), point);
+        self.pointer(Event::ButtonReleased(Button::Left), point);
+        self.settle();
+    }
+
     /// The lines the debug driver's `dump` logs for the workspace.
     #[must_use]
     pub fn dump(&self) -> Vec<String> {

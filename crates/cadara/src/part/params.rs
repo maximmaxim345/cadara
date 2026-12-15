@@ -496,13 +496,18 @@ impl PartWorkspace {
         if let (ModelingOperation::Sketch(sketch), Some(plane)) = (&mut operation, &face_plane) {
             sketch.plane = plane.clone();
         }
-        let held = cx
-            .viewport
-            .state
-            .plugin_state::<ModelingViewportState>()
-            .and_then(|state| self.selected_plane(&cx.read(), &state))
+        let state = cx.viewport.state.plugin_state::<ModelingViewportState>();
+        let held = state
+            .as_ref()
+            .and_then(|state| self.selected_plane(&cx.read(), state))
             .map(SketchPlane::World)
             .or_else(|| self.selected_datum(&cx.read()).map(SketchPlane::Datum));
+        // A datum picked in the view is the plane of a Sketch, whose plane has no pick field.
+        let view_datum = state
+            .as_ref()
+            .filter(|_| face_plane.is_none() && kind == StepKind::Sketch)
+            .and_then(|state| state.selected_datums.first().copied())
+            .map(SketchPlane::Datum);
         let preselection = self.preselection(&cx.read());
         self.body_selected = None;
         self.tree_selected = None;
@@ -516,14 +521,17 @@ impl PartWorkspace {
             &preselection,
             preset,
         );
-        if face_plane.is_some() {
-            cx.viewport
-                .state
-                .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+        cx.viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                if face_plane.is_some() {
                     s.selected.clear();
-                });
-        }
-        if let (Some(plane), StepKind::Sketch | StepKind::Datum | StepKind::Image) = (held, kind) {
+                }
+                s.selected_datums.clear();
+            });
+        if let (Some(plane), StepKind::Sketch | StepKind::Datum | StepKind::Image) =
+            (held.or(view_datum), kind)
+        {
             self.update_params(cx, &DraftMessage::SetPlane(plane));
         }
     }
