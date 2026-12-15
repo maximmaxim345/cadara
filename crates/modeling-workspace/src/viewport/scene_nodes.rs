@@ -283,6 +283,15 @@ pub fn run(
         .map(|(id, _)| *id)
         .filter(|id| hidden.contains(id) || Some(*id) == draft)
         .collect();
+    // A datum hidden, deleted or rolled back since it was picked drops out of the selection.
+    let shown = |id: &uuid::Uuid| {
+        !state.hidden_datums.contains(id) && mesh.datum_frames.iter().any(|(d, _)| d == id)
+    };
+    state.selected_datums.retain(shown);
+    if matches!(&state.plane_hover, Some(super::plane_pick::PlaneCandidate::Datum(id)) if !shown(id))
+    {
+        state.plane_hover = None;
+    }
     mirror_walked_sketches(&mut state, session, persistent.steps(), &model.0);
     state.projectable = match (session.active_sketch, &mesh.model) {
         (Some(sketch), Some(model)) => Some(
@@ -895,8 +904,20 @@ fn empty_at(
     if active_sketch.is_some() {
         sketch_empty_at(state, active_sketch, at, bounds)
     } else {
-        pick_list::candidates(state, sketches, mesh, at, bounds).is_empty()
-            && super::model_picks::model_hit(state, sketches, mesh, at, bounds).is_none()
+        use super::plane_pick::PlaneCandidate;
+        // A datum picks in plain selection and Measure but still counts as room for a box.
+        let datum = |candidate: &pick_list::PickCandidate| {
+            matches!(state.pick_mode, PickMode::Normal | PickMode::Measure)
+                && matches!(
+                    candidate,
+                    pick_list::PickCandidate::Plane(PlaneCandidate::Datum(_))
+                )
+        };
+        pick_list::candidates(state, sketches, mesh, at, bounds)
+            .iter()
+            .all(datum)
+            && super::model_picks::model_hit(state, sketches, mesh, at, bounds)
+                .is_none_or(|hit| matches!(hit, super::model_picks::ModelHit::Datum(_)))
     }
 }
 

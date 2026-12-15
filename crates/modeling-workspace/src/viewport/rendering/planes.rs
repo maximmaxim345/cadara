@@ -9,7 +9,8 @@ use crate::viewport::{
 };
 
 /// Origin plane quads plus the hovered and the held plane, drawn while choosing a
-/// plane, and the hovered datum while choosing an axis.
+/// plane, the hovered datum while choosing an axis, and the hovered and selected datums
+/// in plain selection and Measure.
 #[derive(Debug, Default)]
 pub(super) struct PlanePickBuffers {
     pub(super) fill: Option<(wgpu::Buffer, u32)>,
@@ -37,6 +38,26 @@ impl PlanePickBuffers {
                 .map(|(_, q)| *q)
                 .collect();
             return Self {
+                hover: datum_buffers(device, &hover).0,
+                ..Self::default()
+            };
+        }
+        if matches!(state.pick_mode, PickMode::Normal | PickMode::Measure) {
+            let hovered = |c: &PlaneCandidate| state.plane_hover.as_ref() == Some(c);
+            let quads_where = |keep: &dyn Fn(&PlaneCandidate) -> bool| -> Vec<[glam::Vec3; 4]> {
+                quads
+                    .iter()
+                    .filter(|(c, _)| keep(c))
+                    .map(|(_, q)| *q)
+                    .collect()
+            };
+            let picked = quads_where(&|c| {
+                matches!(c, PlaneCandidate::Datum(id) if state.selected_datums.contains(id))
+                    && !hovered(c)
+            });
+            let hover = quads_where(&|c| matches!(c, PlaneCandidate::Datum(_)) && hovered(c));
+            return Self {
+                picked: datum_buffers(device, &picked).0,
                 hover: datum_buffers(device, &hover).0,
                 ..Self::default()
             };

@@ -175,6 +175,8 @@ pub struct ModelingViewportState {
     /// The faces of the body the hovered pick list entry stands for, whose edges draw hovered.
     pub hovered_body_faces: BTreeSet<TopoName>,
     pub selected: BTreeSet<SelectedPick>,
+    /// Datum steps picked in plain selection or Measure, in the order they were picked.
+    pub selected_datums: Vec<Uuid>,
     /// The instances selected as whole parts, in the order they were selected.
     pub selected_parts: Vec<Uuid>,
     /// The bodies of the part Measure picked as a whole, in the order they were picked.
@@ -316,7 +318,7 @@ pub struct ModelingViewportState {
     pub had_body: bool,
     /// An undo or redo changed the model, so a body it brings into an empty scene keeps the view.
     pub body_from_history: bool,
-    /// Plane or planar face under the cursor while choosing a sketch plane.
+    /// Plane or planar face under the cursor while choosing a sketch plane, the datum a click picks in plain selection and Measure.
     pub plane_hover: Option<PlaneCandidate>,
     /// Datum steps the user hid, which never pick.
     pub hidden_datums: Vec<Uuid>,
@@ -884,6 +886,7 @@ impl ModelingViewportState {
     /// Drops Measure's picks.
     pub fn clear_measure_picks(&mut self) {
         self.selected.clear();
+        self.selected_datums.clear();
         self.picked_snaps.clear();
         self.selected_parts.clear();
         self.picked_bodies.clear();
@@ -892,6 +895,7 @@ impl ModelingViewportState {
 
     fn measure_picks(&self) -> usize {
         self.selected.len()
+            + self.selected_datums.len()
             + self.picked_snaps.len()
             + self.selected_parts.len()
             + self.picked_bodies.len()

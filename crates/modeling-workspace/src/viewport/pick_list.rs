@@ -32,7 +32,7 @@ pub enum PickCandidate {
 }
 
 impl PickCandidate {
-    /// The step a double tap on it opens: the one that made a face, the sketch of a region or curve.
+    /// The step a double tap on it opens: the one that made a face, the sketch of a region or curve, a datum's own.
     #[must_use]
     pub fn step(&self) -> Option<Uuid> {
         match self {
@@ -41,7 +41,9 @@ impl PickCandidate {
             {
                 Some(hit.name.step)
             }
-            Self::Region(sketch, _) | Self::Curve(sketch, _) => Some(*sketch),
+            Self::Region(step, _)
+            | Self::Curve(step, _)
+            | Self::Plane(PlaneCandidate::Datum(step)) => Some(*step),
             Self::Pick(_) | Self::FaceEdges(..) | Self::Body(_) | Self::Plane(_) => None,
         }
     }
@@ -116,9 +118,11 @@ fn clear_hover(state: &mut ModelingViewportState) {
     state.hovered_snap_pick = None;
 }
 
-/// Everything under `at` the pick mode takes: edges near it, the face in
-/// front and in plain selection and Measure its body, regions and curves of
-/// shown sketches, then planes, each nearest first.
+/// Everything under `at` the pick mode takes, each nearest first.
+///
+/// Edges near it, the face in front and in plain selection and Measure its
+/// body, regions and curves of shown sketches, then planes (only shown datums
+/// in plain selection and Measure).
 #[must_use]
 pub fn candidates(
     state: &ModelingViewportState,
@@ -187,6 +191,13 @@ pub fn candidates(
             curves_near(sketches, camera, at, bounds, CURVE_PICK_PX, |_| true)
                 .into_iter()
                 .map(|(_, sketch, entity)| PickCandidate::Curve(sketch, entity)),
+        );
+    }
+    if matches!(mode, PickMode::Normal | PickMode::Measure) {
+        out.extend(
+            super::plane_pick::datums_at(state, mesh, at, bounds)
+                .into_iter()
+                .map(|id| PickCandidate::Plane(PlaneCandidate::Datum(id))),
         );
     }
     if mode == PickMode::Plane {

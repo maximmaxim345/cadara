@@ -141,3 +141,27 @@ pub fn plane_at(
         }
     }
 }
+
+/// The shown datums under the cursor, nearest first.
+#[must_use]
+pub fn datums_at(
+    state: &ModelingViewportState,
+    mesh: &RichMesh,
+    cursor: iced::Point,
+    bounds: iced::Rectangle,
+) -> Vec<Uuid> {
+    let ray = screen_ray(&state.camera, cursor, bounds);
+    let mut hits: Vec<(f32, Uuid)> = plane_quads(state, mesh)
+        .into_iter()
+        .filter_map(|(candidate, q)| {
+            let PlaneCandidate::Datum(id) = candidate else {
+                return None;
+            };
+            let t = ray_triangle(&ray, q[0], q[1], q[2])
+                .or_else(|| ray_triangle(&ray, q[0], q[2], q[3]))?;
+            Some((t, id))
+        })
+        .collect();
+    hits.sort_by(|a, b| a.0.total_cmp(&b.0));
+    hits.into_iter().map(|(_, id)| id).collect()
+}

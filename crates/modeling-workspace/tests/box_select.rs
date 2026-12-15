@@ -32,6 +32,7 @@ const BOUNDS: iced::Rectangle = iced::Rectangle {
 
 /// A unit square extruded 0.3 seen from the default corner, and an empty part document the view reads.
 struct View {
+    bounds: iced::Rectangle,
     project: ProjectState,
     data: project::DataId,
     mesh: Arc<RichMesh>,
@@ -40,6 +41,11 @@ struct View {
 
 impl View {
     fn new() -> Self {
+        Self::of(slab(), BOUNDS)
+    }
+
+    /// `steps` seen like the slab in a view of `bounds`.
+    fn of(steps: PersistentData, bounds: iced::Rectangle) -> Self {
         let mut reg = project::ModuleRegistry::new();
         reg.register::<modeling_module::ModelingModule>();
         let mut proj = project::Project::new();
@@ -52,7 +58,7 @@ impl View {
         let (tracked, _recorder) =
             project::TrackedProjectView::new(Arc::new(proj.create_view(&reg).unwrap()));
         let mut camera = Camera {
-            aspect: 1.0,
+            aspect: bounds.width / bounds.height,
             ..Camera::default()
         };
         camera.default_perspective();
@@ -62,9 +68,10 @@ impl View {
             iced::Rectangle::new(iced::Point::ORIGIN, iced::Size::new(1.0, 1.0)),
         );
         Self {
+            bounds,
             project: ProjectState::Valid(tracked, 1),
             data,
-            mesh: common::drawn(slab().build()),
+            mesh: common::drawn(steps.build()),
             camera,
         }
     }
@@ -72,8 +79,8 @@ impl View {
     fn screen(&self, p: Vec3) -> iced::Point {
         let ndc = self.camera.view_projection_matrix().project_point3(p);
         iced::Point::new(
-            (ndc.x + 1.0) / 2.0 * BOUNDS.width,
-            (1.0 - ndc.y) / 2.0 * BOUNDS.height,
+            (ndc.x + 1.0) / 2.0 * self.bounds.width,
+            (1.0 - ndc.y) / 2.0 * self.bounds.height,
         )
     }
 
@@ -117,7 +124,7 @@ impl View {
             .run(
                 &ViewportEvent {
                     event: event.clone(),
-                    bounds: BOUNDS,
+                    bounds: self.bounds,
                     cursor: iced::advanced::mouse::Cursor::Available(*at),
                 },
                 &state,
@@ -368,4 +375,105 @@ fn a_command_drag_on_a_face_boxes_in_a_field_taking_several_picks() {
     let panned = view.run(single.clone(), &command_drag(top, max));
     assert!(panned.selected.is_empty(), "{:?}", panned.selected);
     assert_ne!(panned.camera.target, single.camera.target, "the drag pans");
+}
+
+const DATUM: u128 = 300;
+
+/// The slab under a datum 1 above it, whose square reaches past the slab.
+fn slab_under_a_datum() -> PersistentData {
+    let mut pd = slab();
+    pd.apply(ModelingTransaction::Create(Create {
+        id: Uuid::from_u128(DATUM),
+        before: None,
+        name: "Datum".into(),
+        operation: ModelingOperation::Datum(modeling_module::operation::datum::DatumPlane {
+            base: SketchPlane::World(Plane::XY),
+            offset: 1.0,
+            ..Default::default()
+        }),
+        part_number: None,
+    }));
+    pd
+}
+
+/// A spot of the datum where nothing else lies, checked against the pick list.
+fn datum_only(view: &View) -> iced::Point {
+    use modeling_workspace::viewport::pick_list::{candidates, PickCandidate};
+    use modeling_workspace::viewport::plane_pick::PlaneCandidate;
+    let datum = [PickCandidate::Plane(PlaneCandidate::Datum(
+        Uuid::from_u128(DATUM),
+    ))];
+    [(-0.5, -0.5), (-0.5, 0.5), (0.5, -0.5)]
+        .into_iter()
+        .map(|(x, y)| view.screen(Vec3::new(x, y, 1.0)))
+        .find(|at| candidates(&view.state(), &[], &view.mesh, *at, view.bounds) == datum)
+        .expect("the datum reaches past the slab somewhere")
+}
+
+/// The corner of the box around the slab farther from `from`.
+fn across(view: &View, from: iced::Point) -> iced::Point {
+    let (min, max) = view.around(20.0);
+    [min, max]
+        .into_iter()
+        .max_by(|a, b| a.distance(from).total_cmp(&b.distance(from)))
+        .expect("two corners")
+}
+
+#[test]
+fn a_held_press_on_a_datum_draws_a_box() {
+    let view = View::of(slab_under_a_datum(), BOUNDS);
+    let from = datum_only(&view);
+    let state = view.run(view.state(), &held_drag(from, across(&view, from)));
+    assert_ne!(counts(&state), (0, 0), "{:?}", state.pick_list);
+}
+
+#[test]
+fn a_command_drag_from_a_datum_draws_a_box() {
+    let view = View::of(slab_under_a_datum(), BOUNDS);
+    let from = datum_only(&view);
+    let state = view.run(view.state(), &command_drag(from, across(&view, from)));
+    assert_ne!(counts(&state), (0, 0));
+}
+
+#[test]
+fn a_finger_held_on_a_datum_at_phone_size_draws_a_box() {
+    use iced::touch::{Event as Touch, Finger};
+    let phone = iced::Rectangle::new(iced::Point::ORIGIN, iced::Size::new(390.0, 844.0));
+    let view = View::of(slab_under_a_datum(), phone);
+    let from = datum_only(&view);
+    let to = across(&view, from);
+    let start = Instant::now()
+        .checked_sub(BOX_HOLD)
+        .expect("the clock runs past the hold");
+    let redraw = |at| iced::Event::Window(iced::window::Event::RedrawRequested(at));
+    let finger = Finger(1);
+    let state = view.run(
+        view.state(),
+        &[
+            (
+                iced::Event::Touch(Touch::FingerPressed {
+                    id: finger,
+                    position: from,
+                }),
+                from,
+            ),
+            (redraw(start), from),
+            (redraw(start + BOX_HOLD), from),
+            (
+                iced::Event::Touch(Touch::FingerMoved {
+                    id: finger,
+                    position: to,
+                }),
+                to,
+            ),
+            (
+                iced::Event::Touch(Touch::FingerLifted {
+                    id: finger,
+                    position: to,
+                }),
+                to,
+            ),
+        ],
+    );
+    assert_ne!(counts(&state), (0, 0), "{:?}", state.pick_list);
 }
