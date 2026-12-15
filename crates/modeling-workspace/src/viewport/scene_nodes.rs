@@ -1,4 +1,5 @@
 use computegraph::{node, Background};
+use model_mesh::mesh_cache::{MeshCache, SharedModel};
 use modeling_module::persistent_data::{BuiltModel, PersistentData};
 use modeling_module::topo::name::SubshapeKind;
 use modeling_module::ModelingModule;
@@ -25,7 +26,7 @@ use super::{
     sketch_mode::{drag_draws, tessellate_entity, SketchPick, ToolState},
     sketch_overlay::{resolved_sketch, SketchDrawData},
     sketch_picks::visible_sketches,
-    state::{DrawnPoints, ModelingViewportState, PickMode, Projectable, SelectedPick, SharedModel},
+    state::{DrawnPoints, ModelingViewportState, PickMode, Projectable, SelectedPick},
     value_handle::{
         offset_handle, value_handle, HandleShape, HandleTarget, SelectionTool, ValueHandle,
         RESPONSIVE_REGIONS,
@@ -35,7 +36,7 @@ use modeling_module::operation::sketch::ResolvedFrame;
 use modeling_module::operation::ModelingOperation;
 use modeling_module::session_data::{ConstraintKind, SessionData, SketchTool};
 
-pub use super::rich_mesh::{rich_mesh, RichMesh};
+pub use model_mesh::rich_mesh::{rich_mesh, RichMesh};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SceneBoundsNode {}
@@ -47,12 +48,12 @@ fn run(
     sketch: &SketchDrawData,
     images: &ImageDrawData,
 ) -> DrawnPoints {
-    let mut points: Vec<glam::Vec3> = mesh.mesh.vertices.iter().map(|v| v.pos).collect();
+    let mut points: Vec<glam::Vec3> = mesh.mesh.vertices.clone();
     points.extend(images.images.iter().flat_map(|image| image.corners));
     let start = points.len();
     if let Some(preview) = &mesh.preview {
         for ghost in [&preview.added, &preview.removed] {
-            points.extend(ghost.mesh.vertices.iter().map(|v| v.pos));
+            points.extend(&ghost.mesh.vertices);
         }
     }
     let changed = start..points.len();
@@ -119,12 +120,7 @@ pub struct MeshingNode {
 #[node(MeshingNode)]
 fn run(&self, model: &SharedModel) -> Background<std::sync::Arc<RichMesh>> {
     let (cache, model) = (self.cache.clone(), model.clone());
-    Background::new(move || {
-        cache
-            .0
-            .attached::<super::mesh_cache::MeshCache>()
-            .mesh(&model)
-    })
+    Background::new(move || cache.0.attached::<MeshCache>().mesh(&model))
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -158,14 +154,7 @@ pub struct BeforeDraftMeshingNode {
 #[expect(clippy::ref_option, reason = "node inputs arrive by reference")]
 fn run(&self, model: &Option<SharedModel>) -> Background<Option<std::sync::Arc<RichMesh>>> {
     let (cache, model) = (self.cache.clone(), model.clone());
-    Background::new(move || {
-        model.map(|model| {
-            cache
-                .0
-                .attached::<super::mesh_cache::MeshCache>()
-                .mesh(&model)
-        })
-    })
+    Background::new(move || model.map(|model| cache.0.attached::<MeshCache>().mesh(&model)))
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

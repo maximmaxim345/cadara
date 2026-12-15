@@ -156,8 +156,8 @@ pub struct ModelCache {
     background: Option<Arc<dyn Background>>,
     /// Sends builds to a replica of the project instead.
     remote: Option<remote::Link>,
-    /// Readies each model built where asked before anyone can take it.
-    prepare: Option<fn(&BuiltModel)>,
+    /// Keeps the mesh of each model it builds with the model, for the page a replica replies to.
+    meshes_for_page: bool,
     running: Mutex<HashMap<(DataId, Build), background::Running>>,
     /// Signalled whenever a background build lands.
     landed: Condvar,
@@ -413,10 +413,13 @@ impl ModelCache {
             None
         };
         let prepare = |model: &BuiltModel| {
+            if self.meshes_for_page {
+                model_mesh::rich_mesh::mesh_with(model);
+            } else {
+                model_mesh::rich_mesh::triangulate(model);
+            }
             if let Some(background) = &self.background {
                 background.prepare(model);
-            } else if let Some(prepare) = self.prepare {
-                prepare(model);
             }
         };
         if let Some(part) = tracked.open_data_by_id::<ModelingModule>(data) {

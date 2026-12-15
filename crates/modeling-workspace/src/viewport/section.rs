@@ -1,7 +1,7 @@
 //! Section view: planes that hide the model on one side without changing it.
 
-use super::rich_mesh::RichMesh;
 use glam::Vec3;
+use model_mesh::rich_mesh::RichMesh;
 use modeling_module::operation::sketch::ResolvedFrame;
 use modeling_module::section_view::{SectionPlane, SectionView};
 
@@ -107,7 +107,7 @@ pub fn section_clip(section: &SectionView, mesh: &RichMesh) -> Option<ClipPlane>
                 .as_chunks::<3>()
                 .0
                 .iter()
-                .map(|t| t.map(|i| mesh.mesh.vertices[i as usize].pos));
+                .map(|t| t.map(|i| mesh.mesh.vertices[i as usize]));
             let mut origin = None;
             let mut normal = Vec3::ZERO;
             for [a, b, c] in corners {
@@ -173,7 +173,7 @@ pub fn cut_outline(mesh: &RichMesh, clip: &Clip) -> Vec<[Vec3; 2]> {
 fn cross_section(mesh: &RichMesh, plane: &ClipPlane) -> Vec<[Vec3; 2]> {
     let mut segments = Vec::new();
     for triangle in mesh.mesh.indices.as_chunks::<3>().0 {
-        let corners = triangle.map(|v| mesh.mesh.vertices[v as usize].pos);
+        let corners = triangle.map(|v| mesh.mesh.vertices[v as usize]);
         let side = corners.map(|p| plane.normal.dot(p) - plane.distance);
         let mut crossings = (0..3).filter_map(|a| {
             let b = (a + 1) % 3;

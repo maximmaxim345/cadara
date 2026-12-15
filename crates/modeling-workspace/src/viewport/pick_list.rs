@@ -10,10 +10,10 @@ use super::{
     model_picks::{apply_candidate, face_edges, selected_pick},
     picking::{face_hit, near_edges, ray_triangle, screen_ray, PickHit},
     plane_pick::{plane_quads, PlaneCandidate},
-    rich_mesh::RichMesh,
     sketch_picks::{curves_near, regions_under, VisibleSketch, CURVE_PICK_PX},
     state::{ModelingViewportState, PickMode, SelectedPick},
 };
+use model_mesh::rich_mesh::RichMesh;
 
 /// One pickable under the cursor that the pick list offers.
 #[derive(Debug, Clone, PartialEq)]

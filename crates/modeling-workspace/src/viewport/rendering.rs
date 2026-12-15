@@ -6,12 +6,12 @@ use super::{
     camera::{Camera, CameraUniform, Projection},
     navigation::view_cube::cube_camera,
     reference_images::ImageDrawData,
-    rich_mesh::RichMesh,
     section::{cut_outline, Clip},
     sketch_overlay::SketchDrawData,
     state::{ModelingViewportState, PickMode},
     strokes::{Segment, Stroke, StrokeBuffer, StrokeDepth, StrokeRenderer},
 };
+use model_mesh::rich_mesh::RichMesh;
 use modeling_module::topo::name::{Fingerprint, NameTag, TopoName};
 
 mod axes;
@@ -86,22 +86,20 @@ impl Vertex {
     }
 }
 
+// A mesh's positions upload as its `Vertex`es unchanged while a vertex holds only its position.
+const _: () = assert!(size_of::<Vertex>() == size_of::<glam::Vec3>());
+
+/// The bytes of a mesh's `positions` as the vertices the face, edge and ghost pipelines draw.
+fn vertex_bytes(positions: &[glam::Vec3]) -> &[u8] {
+    bytemuck::cast_slice(positions)
+}
+
 /// The second vertex buffer of the face pipeline, the body of each vertex of a model's mesh.
 const BODY_LAYOUT: wgpu::VertexBufferLayout<'static> = wgpu::VertexBufferLayout {
     array_stride: size_of::<u32>() as wgpu::BufferAddress,
     step_mode: wgpu::VertexStepMode::Vertex,
     attributes: &wgpu::vertex_attr_array![1 => Uint32],
 };
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct MeshData {
-    pub vertices: Vec<Vertex>,
-    pub indices: Vec<u32>,
-    /// At construction randomly generated uuid to detect changes.
-    ///
-    /// Two [`MeshData`] objects with the same `id` can be assumed to contain the same data.
-    pub id: uuid::Uuid,
-}
 
 /// Vertex of the colored grid, manipulator and view cube. It fades out toward radius
 /// `fade[2]` around `fade[0..2]` on the XY plane, a zero radius never fades.

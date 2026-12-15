@@ -1,7 +1,7 @@
 //! The reference images the view draws, with their image files.
 
-use super::state::SharedModel;
 use computegraph::node;
+use model_mesh::mesh_cache::SharedModel;
 use project::{Attachment, AttachmentId};
 use std::sync::Arc;
 use viewport::ProjectState;

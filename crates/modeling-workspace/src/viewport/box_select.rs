@@ -18,11 +18,11 @@ use super::camera::Camera;
 use super::gesture::BOX_HOLD;
 use super::model_picks::{edge_pick, face_pick};
 use super::picking::face_triangles;
-use super::rich_mesh::RichMesh;
 use super::section::Clip;
 use super::sketch_mode::{tessellate_entity, SketchPick};
 use super::sketch_picks::VisibleSketch;
 use super::state::{ModelingViewportState, PickMode, PointPick, SelectedPick};
+use model_mesh::rich_mesh::RichMesh;
 
 /// How long a press on empty space waits before its hold shows, so a click shows none.
 pub const HOLD_SHOWS: Duration = Duration::from_millis(100);

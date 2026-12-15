@@ -22,6 +22,8 @@ use cadara_lib::ui::files::{
 use iced::widget::shader::Program;
 use iced::{keyboard, mouse, Point, Rectangle};
 use model_cache::{ModelCache, Shown};
+use model_mesh::mesh_cache::MeshCache;
+use model_mesh::mesh_cache::SharedModel;
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::fillet::{Fillet, FilletTarget};
 use modeling_module::operation::pattern::WorldAxis;
@@ -37,8 +39,7 @@ use modeling_module::placement::Placement;
 use modeling_module::session_data::{Rollback, SessionChange, SketchTool};
 use modeling_module::snap::SnapGeometry;
 use modeling_module::ModelingModule;
-use modeling_workspace::viewport::mesh_cache::MeshCache;
-use modeling_workspace::viewport::state::{ModelingViewportState, SharedModel};
+use modeling_workspace::viewport::state::ModelingViewportState;
 use modeling_workspace::viewport::{ModelingViewportPlugin, SharedCache};
 use module::DataSection;
 use project::{ChangeBuilder, DataId, ModuleRegistry, Project, ProjectView};

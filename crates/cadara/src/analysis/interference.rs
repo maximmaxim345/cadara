@@ -3,10 +3,11 @@
 
 use crate::analysis::{Analysis, AnalysisMessage};
 use assembly_module::interference::{Check, Kept, Overlap};
+use model_mesh::mesh_cache::SharedModel;
+use model_mesh::rich_mesh::GhostMesh;
 use modeling_module::expression::Units;
 use modeling_module::occurrence::Occurrence;
-use modeling_workspace::viewport::rich_mesh::GhostMesh;
-use modeling_workspace::viewport::state::{ModelingViewportState, SharedModel};
+use modeling_workspace::viewport::state::ModelingViewportState;
 #[cfg(not(target_arch = "wasm32"))]
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;

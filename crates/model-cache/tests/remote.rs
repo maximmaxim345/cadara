@@ -102,7 +102,7 @@ fn a_build_a_replica_landed_holds_until_the_part_changes() {
     let mut f = Fixture::new();
     let part = f.part(0.0).1;
     let (wire, cache) = remote();
-    let mut replica = Replica::new(|_| {});
+    let mut replica = Replica::new();
     assert_eq!(bodies(&cache, &f, part), 1);
     assert!(wire.sent.lock().unwrap().is_empty());
 
@@ -147,7 +147,7 @@ fn a_model_a_replica_built_names_like_one_built_here() {
     let view = f.view();
     let _ = cache.shown_ready(&view, part).unwrap();
 
-    serve(&f, &wire, &mut Replica::new(|_| {}), &cache);
+    serve(&f, &wire, &mut Replica::new(), &cache);
 
     let landed = cache.shown_ready(&view, part).unwrap();
     let here = ModelCache::new().shown(&view, part).unwrap();
@@ -166,7 +166,7 @@ fn an_undo_while_the_replica_builds_keeps_the_model_from_before_the_edit() {
     let undone = Arc::new((*before).clone());
     let _ = cache.shown_ready(&undone, part).unwrap();
 
-    serve(&f, &wire, &mut Replica::new(|_| {}), &cache);
+    serve(&f, &wire, &mut Replica::new(), &cache);
 
     let shown = cache.shown_ready(&undone, part).unwrap();
     assert_eq!(shown.model().bodies.len(), 1);
@@ -182,7 +182,7 @@ fn a_part_never_shown_builds_in_the_replica_when_asked_for_soon() {
 
     assert!(matches!(cache.built_soon(&view, part), Soon::Building));
     assert!(matches!(cache.built_soon(&view, part), Soon::Building));
-    assert_eq!(serve(&f, &wire, &mut Replica::new(|_| {}), &cache), 1);
+    assert_eq!(serve(&f, &wire, &mut Replica::new(), &cache), 1);
 
     let Soon::Built(Ok(model)) = cache.built_soon(&view, part) else {
         panic!("the replica's model holds");
@@ -213,7 +213,7 @@ fn an_assembly_a_replica_built_holds_until_its_part_changes() {
     let assembly = f.assembly();
     f.place(assembly, 1, part, 0.0);
     let (wire, cache) = remote();
-    let mut replica = Replica::new(|_| {});
+    let mut replica = Replica::new();
     let _ = cache.shown_ready(&f.view(), assembly).unwrap();
 
     f.place(assembly, 2, part, 5.0);
@@ -245,7 +245,7 @@ fn a_failed_build_keeps_the_last_model_until_the_next_change_builds_on_a_new_rep
     assert!(wire.sent.lock().unwrap().is_empty());
     f.cube(part, 6.0, 5);
     let _ = cache.shown_ready(&f.view(), part).unwrap();
-    serve(&f, &wire, &mut Replica::new(|_| {}), &cache);
+    serve(&f, &wire, &mut Replica::new(), &cache);
     assert_eq!(bodies(&cache, &f, part), 3);
 }
 
@@ -280,7 +280,7 @@ fn a_stopped_build_builds_again_on_a_new_replica_without_the_step_it_walked() {
     cache.stop(part);
 
     assert_eq!(wire.restarts.load(Ordering::SeqCst), 1);
-    assert_eq!(serve(&f, &wire, &mut Replica::new(|_| {}), &cache), 1);
+    assert_eq!(serve(&f, &wire, &mut Replica::new(), &cache), 1);
     let shown = cache.shown_ready(&f.view(), part).unwrap();
     assert_eq!(shown.model().bodies.len(), 1);
     assert_eq!(shown.model().errors.len(), 1);
@@ -308,7 +308,7 @@ fn a_step_that_crashes_the_replica_is_tried_once_more_then_left_out() {
         assert!(!cache.take_failure(&f.view(), part));
     }
 
-    serve(&f, &wire, &mut Replica::new(|_| {}), &cache);
+    serve(&f, &wire, &mut Replica::new(), &cache);
     let shown = cache.shown_ready(&f.view(), part).unwrap();
     assert_eq!(
         shown.model().errors[0].error,
@@ -327,8 +327,29 @@ fn a_first_build_away_shows_an_empty_model_until_the_replica_lands() {
     let cache = Arc::new(ModelCache::remote(wire.clone()));
 
     assert_eq!(bodies(&cache, &f, part), 0);
-    assert_eq!(serve(&f, &wire, &mut Replica::new(|_| {}), &cache), 1);
+    assert_eq!(serve(&f, &wire, &mut Replica::new(), &cache), 1);
     assert_eq!(bodies(&cache, &f, part), 1);
+}
+
+#[test]
+fn a_worker_that_fails_to_start_leaves_the_first_build_to_the_page() {
+    let mut f = Fixture::new();
+    let part = f.part(0.0).1;
+    let wire = Arc::new(Wire {
+        first_away: true,
+        ..Wire::default()
+    });
+    let cache = Arc::new(ModelCache::remote(wire.clone()));
+    assert_eq!(bodies(&cache, &f, part), 0);
+
+    // The app gives up on a worker that never starts once the cache let go of its locks.
+    cache.abandon_remote();
+
+    let shown = cache.shown_ready(&f.view(), part).unwrap();
+    assert_eq!(shown.model().bodies.len(), 1);
+    assert!(shown.model().shape.triangulated(VIEW_DEFLECTION));
+    assert!(!cache.building(part));
+    assert_eq!(wire.sent.lock().unwrap().len(), 1);
 }
 
 #[test]
@@ -353,7 +374,7 @@ fn a_stop_while_waiting_behind_another_request_stops_the_one_served() {
 
     cache.stop(second);
 
-    assert_eq!(serve(&f, &wire, &mut Replica::new(|_| {}), &cache), 2);
+    assert_eq!(serve(&f, &wire, &mut Replica::new(), &cache), 2);
     let errors = |data| {
         cache
             .shown_ready(&f.view(), data)
@@ -404,7 +425,7 @@ fn an_overridden_instance_reading_an_assembly_parameter_lands_and_holds_until_it
         },
     );
     let (wire, cache) = remote();
-    let mut replica = Replica::new(|_| {});
+    let mut replica = Replica::new();
     let _ = cache.shown_ready(&f.view(), table).unwrap();
 
     f.change(table, gap(20.0));
@@ -420,10 +441,6 @@ fn an_overridden_instance_reading_an_assembly_parameter_lands_and_holds_until_it
     f.change(table, gap(30.0));
     let _ = cache.shown_ready(&f.view(), table).unwrap();
     assert!(cache.building(table));
-}
-
-fn triangulate(model: &BuiltModel) {
-    let _ = model.shape.triangulate(VIEW_DEFLECTION);
 }
 
 #[test]
@@ -454,7 +471,7 @@ fn a_face_the_replica_mesher_left_out_lands_left_out() {
     let view = f.view();
     let _ = cache.built_soon(&view, part);
 
-    serve(&f, &wire, &mut Replica::new(triangulate), &cache);
+    serve(&f, &wire, &mut Replica::new(), &cache);
 
     assert_eq!(wire.restarts.load(Ordering::SeqCst), 0);
     let Soon::Built(Ok(model)) = cache.built_soon(&view, part) else {

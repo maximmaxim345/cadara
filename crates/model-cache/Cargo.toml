@@ -21,6 +21,7 @@ blake3.workspace = true
 uuid.workspace = true
 thiserror.workspace = true
 occara.workspace = true
+model-mesh.workspace = true
 web-time.workspace = true
 
 [dev-dependencies]

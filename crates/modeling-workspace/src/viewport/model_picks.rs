@@ -5,15 +5,14 @@ use super::{
     outbox::ViewRequest,
     pick_list::PickCandidate,
     picking::{face_hit, near_edges, pick_within, point_segment_distance, screen_ray, PickHit},
-    rich_mesh::{Cylinder, PickableEdge, PickableFace, RichMesh},
     sketch_picks::{
         curve_hit, near_cursor, point_hit, region_hit, to_screen, VisibleSketch, CURVE_PICK_PX,
         PLAIN_CURVE_PICK_PX,
     },
-    state::{
-        ModelingViewportState, PickMode, PointPick, SelectedPick, SnapKind, SnapPick, SnapPoint,
-    },
+    state::{ModelingViewportState, PickMode, PointPick, SelectedPick, SnapPick},
 };
+use model_mesh::rich_mesh::{Cylinder, PickableEdge, PickableFace, RichMesh};
+use model_mesh::snap::{SnapKind, SnapPoint};
 
 /// Cursor distance in logical pixels within which a snap marker fills.
 const SNAP_MARKER_PX: f32 = 16.0;

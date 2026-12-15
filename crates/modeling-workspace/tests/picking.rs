@@ -1242,8 +1242,9 @@ fn a_held_press_in_measure_opens_the_pick_list_and_measures_nothing() {
 
 #[test]
 fn hovering_the_body_entry_of_the_pick_list_lights_the_edges_of_every_face() {
+    use model_mesh::mesh_cache::SharedModel;
     use modeling_workspace::viewport::pick_list::{self, PickCandidate};
-    use modeling_workspace::viewport::state::{ModelingViewportState, SharedModel};
+    use modeling_workspace::viewport::state::ModelingViewportState;
     let built = std::sync::Arc::new(demo_box());
     let mesh = rich_mesh(&built);
     let camera = test_camera();
@@ -2759,10 +2760,9 @@ fn the_pick_list_of_an_edge_field_offers_the_face_for_its_edges() {
 
 #[test]
 fn a_dialog_frames_only_once_the_drawn_mesh_is_the_settled_model() {
+    use model_mesh::mesh_cache::SharedModel;
     use modeling_workspace::viewport::scene_nodes::UpdateStateNode;
-    use modeling_workspace::viewport::state::{
-        DrawnPoints, FitIfCovered, ModelingViewportState, SharedModel,
-    };
+    use modeling_workspace::viewport::state::{DrawnPoints, FitIfCovered, ModelingViewportState};
     use viewport::{ProjectState, ViewportEvent};
 
     let mut reg = project::ModuleRegistry::new();
@@ -2780,7 +2780,7 @@ fn a_dialog_frames_only_once_the_drawn_mesh_is_the_settled_model() {
 
     let mesh = common::drawn(demo_box());
     let points = DrawnPoints {
-        points: mesh.mesh.vertices.iter().map(|v| v.pos).collect(),
+        points: mesh.mesh.vertices.clone(),
         bounds: None,
         changed: 0..0,
     };

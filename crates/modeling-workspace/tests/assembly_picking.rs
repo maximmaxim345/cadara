@@ -3,6 +3,7 @@ use assembly_module::assembly::{AssemblyTransaction, Instance, InstanceTarget};
 use assembly_module::AssemblyModule;
 use common::shown;
 use model_cache::ModelCache;
+use model_mesh::mesh_cache::SharedModel;
 use modeling_module::expression::ParameterOverrides;
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::sketch::{
@@ -14,9 +15,7 @@ use modeling_module::placement::Placement;
 use modeling_module::ModelingModule;
 use modeling_workspace::viewport::camera::Camera;
 use modeling_workspace::viewport::scene_nodes::{rich_mesh, RichMesh, UpdateStateNode};
-use modeling_workspace::viewport::state::{
-    DrawnPoints, ModelingViewportState, PickMode, SharedModel,
-};
+use modeling_workspace::viewport::state::{DrawnPoints, ModelingViewportState, PickMode};
 use project::{ChangeBuilder, DataId, ModuleRegistry, Project, ProjectView};
 use std::sync::Arc;
 use uuid::Uuid;
@@ -253,8 +252,9 @@ fn snap_hover(
 
 #[test]
 fn only_selection_and_snaps_reach_placed_faces() {
+    use model_mesh::snap::SnapKind;
     use modeling_module::snap::SnapGeometry;
-    use modeling_workspace::viewport::state::{SnapKind, SnapPick};
+    use modeling_workspace::viewport::state::SnapPick;
 
     let (f, part, assembly) = table();
     let click_in = |data: DataId, x: f32, pick_mode: PickMode, selected_parts| {
@@ -308,7 +308,7 @@ fn tilted(at: glam::Vec3) -> (glam::Vec3, (f32, f32)) {
 
 #[test]
 fn a_face_near_an_edge_snaps_to_its_center() {
-    use modeling_workspace::viewport::state::{SnapKind, SnapPoint};
+    use model_mesh::snap::{SnapKind, SnapPoint};
     let (f, _, assembly) = table();
     let (pos, angles) = tilted(glam::Vec3::new(2.25, 0.97, 1.0));
     let state = snap_hover(&f, assembly, pos, angles);
@@ -321,7 +321,8 @@ fn a_face_near_an_edge_snaps_to_its_center() {
 
 #[test]
 fn straight_edges_snap_to_their_nearest_end() {
-    use modeling_workspace::viewport::state::{SelectedPick, SnapKind, SnapPick, SnapPoint};
+    use model_mesh::snap::{SnapKind, SnapPoint};
+    use modeling_workspace::viewport::state::{SelectedPick, SnapPick};
     let (f, _, assembly) = table();
     let (pos, angles) = tilted(glam::Vec3::new(2.98, 0.97, 1.0));
     let state = snap_hover(&f, assembly, pos, angles);
@@ -376,8 +377,8 @@ fn straight_edges_snap_to_their_nearest_end() {
 
 #[test]
 fn a_flat_face_offers_the_end_of_a_small_hole_at_its_center() {
+    use model_mesh::snap::SnapKind;
     use modeling_module::operation::hole::{Hole, HoleKind};
-    use modeling_workspace::viewport::state::SnapKind;
     let mut f = Fixture::new();
     let part = f.cube();
     f.add(
@@ -403,8 +404,8 @@ fn a_flat_face_offers_the_end_of_a_small_hole_at_its_center() {
 
 #[test]
 fn a_flat_face_offers_the_end_of_a_hole_beside_the_cursor() {
+    use model_mesh::snap::SnapKind;
     use modeling_module::operation::hole::{Hole, HoleKind};
-    use modeling_workspace::viewport::state::SnapKind;
     let mut f = Fixture::new();
     let part = f.cube();
     f.add(
@@ -447,7 +448,7 @@ fn a_flat_face_offers_the_end_of_a_hole_beside_the_cursor() {
 
 #[test]
 fn a_cylinder_snaps_to_its_end_at_the_nearest_rim_or_its_middle() {
-    use modeling_workspace::viewport::state::SnapKind;
+    use model_mesh::snap::SnapKind;
     let mut f = Fixture::new();
     let part = f.document::<ModelingModule>();
     let circle = SketchEntity::Circle {
@@ -480,7 +481,7 @@ fn a_cylinder_snaps_to_its_end_at_the_nearest_rim_or_its_middle() {
 
 #[test]
 fn a_pin_end_face_offers_no_cylinder_end() {
-    use modeling_workspace::viewport::state::SnapKind;
+    use model_mesh::snap::SnapKind;
     let mut f = Fixture::new();
     let part = f.document::<ModelingModule>();
     let circle = SketchEntity::Circle {
@@ -525,7 +526,7 @@ fn an_edge_picked_off_the_model_takes_the_face_facing_the_camera() {
 
 #[test]
 fn a_wall_below_its_top_rim_snaps_to_its_top_end() {
-    use modeling_workspace::viewport::state::SnapKind;
+    use model_mesh::snap::SnapKind;
     let mut f = Fixture::new();
     let part = f.document::<ModelingModule>();
     let circle = SketchEntity::Circle {
@@ -609,7 +610,7 @@ fn lens(f: &mut Fixture) -> DataId {
 
 #[test]
 fn a_corner_between_two_arcs_offers_a_snap() {
-    use modeling_workspace::viewport::state::SnapKind;
+    use model_mesh::snap::SnapKind;
     let mut f = Fixture::new();
     let part = lens(&mut f);
     let (pos, angles) = tilted(glam::Vec3::new(0.0, 0.93, 1.0));
@@ -665,7 +666,7 @@ fn the_part_of_the_other_snap_takes_no_snap_pick() {
 
 #[test]
 fn a_hole_near_its_face_center_wins_over_it() {
-    use modeling_workspace::viewport::state::SnapKind;
+    use model_mesh::snap::SnapKind;
     let corners = [(0.0, 0.0), (3.0, 0.0), (3.0, 2.0), (0.0, 2.0)];
     // The first face center lies in its hole, the others on material between or beside holes,
     // the last seen from so far that both holes sit within the snap zone of the face center.

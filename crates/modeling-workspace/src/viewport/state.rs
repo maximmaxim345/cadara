@@ -7,6 +7,8 @@ use super::plane_pick::PlaneCandidate;
 use super::point_drag::PointDrag;
 use super::sketch_mode::{closest_on_entity, Cursor, SketchPick, ToolState};
 use assembly_module::joint::Snap;
+use model_mesh::mesh_cache::SharedModel;
+use model_mesh::snap::{SnapKind, SnapPoint};
 use modeling_module::operation::sketch::{Point2D, Sketch, SketchConstraint, SketchEntity};
 use modeling_module::persistent_data::{BuiltModel, StepError, StepNote, StepWarning};
 use modeling_module::persistent_user_data::SavedView;
@@ -44,20 +46,6 @@ impl SelectedPick {
             fingerprint: self.fingerprint,
             adjacency: self.adjacency.clone(),
         }
-    }
-}
-
-/// A built model compared by identity, so states holding it stay cheap to compare.
-#[derive(Debug, Clone)]
-pub struct SharedModel(
-    pub std::sync::Arc<BuiltModel>,
-    /// Whether it is the model of the session on screen, not one standing in while that builds.
-    pub bool,
-);
-
-impl PartialEq for SharedModel {
-    fn eq(&self, other: &Self) -> bool {
-        std::sync::Arc::ptr_eq(&self.0, &other.0) && self.1 == other.1
     }
 }
 
@@ -387,7 +375,7 @@ pub struct ModelingViewportState {
     /// Sections cutting the view together, set by the application.
     pub sections: Vec<modeling_module::section_view::SectionView>,
     /// What overlapping parts share, drawn in red, set by the application.
-    pub interference: Option<std::sync::Arc<super::rich_mesh::GhostMesh>>,
+    pub interference: Option<std::sync::Arc<model_mesh::rich_mesh::GhostMesh>>,
     /// While sketching, the sketch plane cuts away the model in front of it, set by the application.
     pub sketch_slice: bool,
     /// Drawing and point drags snap to nothing, set by the application from the sketch dialog.
@@ -1080,7 +1068,7 @@ impl ModelingViewportState {
 
     /// The planes cutting the view: the sliced sketch's plane, else the sections'.
     #[must_use]
-    pub fn clip(&self, mesh: &super::rich_mesh::RichMesh) -> super::section::Clip {
+    pub fn clip(&self, mesh: &model_mesh::rich_mesh::RichMesh) -> super::section::Clip {
         use super::section::{section_clip, Clip};
         if let Some(frame) = self
             .last_sketch_frame
@@ -1180,26 +1168,6 @@ pub enum PickMode {
     Measure,
     /// Points on a reference image's plane, for calibrating its scale.
     Calibrate,
-}
-
-/// Where a face or edge offers its snap point.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub enum SnapKind {
-    FaceCenter,
-    CircleCenter,
-    CylinderAxis,
-    /// A cylinder's end at one of its closed rims, picked as the rim's center from the cylinder.
-    CylinderEnd,
-    EdgeMidpoint,
-    /// One end of an edge that isn't closed, 0 for its first vertex.
-    EdgeEnd(u8),
-}
-
-/// The world point a face or edge snaps to.
-#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
-pub struct SnapPoint {
-    pub kind: SnapKind,
-    pub at: glam::Vec3,
 }
 
 /// A face or edge picked for its snap point.

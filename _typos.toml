@@ -5,3 +5,6 @@ flate2 = "flate2"
 
 [default.extend-words]
 metalness = "metalness"
+
+[files]
+extend-exclude = ["crates/cadara/tests/data/baselines/*-mesh.json"]

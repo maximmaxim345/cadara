@@ -2,8 +2,7 @@ use std::sync::{Arc, Mutex};
 
 use modeling_module::persistent_data::BuiltModel;
 
-use super::rich_mesh::{mesh_of, placed_mesh, RichMesh, SourceMesh};
-use super::state::SharedModel;
+use crate::rich_mesh::{mesh_of, placed_mesh, RichMesh, SourceMesh};
 
 /// How many meshes the cache keeps, the ones used last.
 const KEPT: usize = 8;
@@ -21,7 +20,7 @@ struct Kept {
 
 /// The meshes of the models the meshes made last place, each meshed once.
 #[derive(Debug, Default)]
-pub(super) struct Sources(Vec<(Arc<BuiltModel>, Arc<SourceMesh>)>);
+pub(crate) struct Sources(Vec<(Arc<BuiltModel>, Arc<SourceMesh>)>);
 
 impl MeshCache {
     /// The mesh of `model`, meshed unless it is among the meshes used last or was sent with it.
@@ -70,12 +69,12 @@ impl MeshCache {
 }
 
 impl Sources {
-    pub(super) const fn new() -> Self {
+    pub(crate) const fn new() -> Self {
         Self(Vec::new())
     }
 
     /// The mesh of `built`, which places others, made of their meshes moved into place.
-    pub(super) fn placed(&mut self, built: &BuiltModel) -> RichMesh {
+    pub(crate) fn placed(&mut self, built: &BuiltModel) -> RichMesh {
         // A source only this holds can never be placed again.
         self.0.retain(|(source, _)| Arc::strong_count(source) > 1);
         placed_mesh(built, |occurrence, into, first| {
@@ -91,5 +90,19 @@ impl Sources {
         let mesh = Arc::new(SourceMesh::of(model));
         self.0.push((Arc::clone(model), Arc::clone(&mesh)));
         mesh
+    }
+}
+
+/// A built model compared by identity, so states holding it stay cheap to compare.
+#[derive(Debug, Clone)]
+pub struct SharedModel(
+    pub std::sync::Arc<BuiltModel>,
+    /// Whether it is the model of the session on screen, not one standing in while that builds.
+    pub bool,
+);
+
+impl PartialEq for SharedModel {
+    fn eq(&self, other: &Self) -> bool {
+        std::sync::Arc::ptr_eq(&self.0, &other.0) && self.1 == other.1
     }
 }

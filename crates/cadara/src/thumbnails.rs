@@ -202,14 +202,14 @@ fn rendered(
     }
     let sent = built
         .derived
-        .get(modeling_workspace::viewport::rich_mesh::RichMesh::from_bytes);
+        .get(model_mesh::rich_mesh::RichMesh::from_bytes);
     let pixels = match sent {
         Some(sent) if !sent.mesh.indices.is_empty() => {
             let positions: Vec<[f64; 3]> = sent
                 .mesh
                 .vertices
                 .iter()
-                .map(|v| v.pos.as_dvec3().to_array())
+                .map(|v| v.as_dvec3().to_array())
                 .collect();
             let indices: Vec<usize> = sent.mesh.indices.iter().map(|i| *i as usize).collect();
             Some(thumbnail::render(

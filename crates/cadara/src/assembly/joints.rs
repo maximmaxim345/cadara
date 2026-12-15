@@ -8,11 +8,12 @@ use workspace::Read;
 
 use assembly_module::joint::{Joint, JointAxis, JointChange, JointKind, Snap};
 use assembly_module::session::{DraftItem, SessionChange};
+use model_mesh::snap::SnapKind;
 use modeling_module::operation::pattern::WorldAxis;
 use modeling_module::persistent_data::BuiltModel;
 use modeling_module::snap::SnapGeometry;
 use modeling_module::topo::name::TopoRef;
-use modeling_workspace::viewport::state::{ModelingViewportState, PickMode, SnapKind, SnapPick};
+use modeling_workspace::viewport::state::{ModelingViewportState, PickMode, SnapPick};
 use occara::shape::Shape;
 use uuid::Uuid;
 

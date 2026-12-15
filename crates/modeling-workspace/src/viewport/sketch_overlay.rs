@@ -13,10 +13,9 @@ use std::sync::{Arc, OnceLock};
 use uuid::Uuid;
 use viewport::ProjectState;
 
-use super::{
-    inference::ModelSnaps, plane_pick, rich_mesh::RichMesh, sketch_mode::tessellate_entity,
-    state::SharedModel,
-};
+use super::{inference::ModelSnaps, plane_pick, sketch_mode::tessellate_entity};
+use model_mesh::mesh_cache::SharedModel;
+use model_mesh::rich_mesh::RichMesh;
 
 /// How far the arrows marking how free geometry moves reach from their point, in logical pixels.
 pub const FREEDOM_MARK_REACH: f32 = 22.0;

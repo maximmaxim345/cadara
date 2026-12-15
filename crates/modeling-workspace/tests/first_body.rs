@@ -1,6 +1,7 @@
 mod common;
 
 use glam::Vec3;
+use model_mesh::mesh_cache::SharedModel;
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
@@ -10,7 +11,7 @@ use modeling_module::persistent_data::{Create, ModelingTransaction, PersistentDa
 use modeling_workspace::viewport::camera::StandardView;
 use modeling_workspace::viewport::scene_nodes::{rich_mesh, RichMesh, UpdateStateNode};
 use modeling_workspace::viewport::sketch_overlay::SketchDrawData;
-use modeling_workspace::viewport::state::{DrawnPoints, ModelingViewportState, SharedModel};
+use modeling_workspace::viewport::state::{DrawnPoints, ModelingViewportState};
 use module::DataSection;
 use std::sync::Arc;
 use uuid::Uuid;

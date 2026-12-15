@@ -1,6 +1,8 @@
 use assembly_module::assembly::{Assembly, AssemblyTransaction, Instance, InstanceTarget};
 use assembly_module::build::{SourceError, Sources};
 use assembly_module::session::AssemblySession;
+use model_mesh::mesh_cache::{MeshCache, SharedModel};
+use model_mesh::rich_mesh::{mesh_with, rich_mesh, RichMesh};
 use modeling_module::body::PartId;
 use modeling_module::expression::ParameterOverrides;
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
@@ -12,9 +14,6 @@ use modeling_module::persistent_data::{BuiltModel, Create, ModelingTransaction, 
 use modeling_module::placement::Placement;
 use modeling_module::session_data::SessionData;
 use modeling_module::transfer::{ModelIndex, Reader, Writer};
-use modeling_workspace::viewport::mesh_cache::MeshCache;
-use modeling_workspace::viewport::rich_mesh::{mesh_with, rich_mesh, RichMesh};
-use modeling_workspace::viewport::state::SharedModel;
 use module::DataSection;
 use project::DataId;
 use std::collections::BTreeSet;
@@ -209,7 +208,7 @@ fn assert_same(placed: &RichMesh, meshed: &RichMesh) {
     assert_eq!(placed.mesh.indices, meshed.mesh.indices);
     assert_eq!(placed.mesh.vertices.len(), meshed.mesh.vertices.len());
     for (a, b) in placed.mesh.vertices.iter().zip(&meshed.mesh.vertices) {
-        assert!(close(a.pos, b.pos), "{a:?} {b:?}");
+        assert!(close(*a, *b), "{a:?} {b:?}");
     }
     assert_eq!(placed.faces.len(), meshed.faces.len());
     for (a, b) in placed.faces.iter().zip(&meshed.faces) {
@@ -352,7 +351,7 @@ fn every_triangle_of_a_part_carries_the_index_of_its_body() {
     for triangle in mesh.mesh.indices.chunks(3) {
         let center = triangle
             .iter()
-            .map(|i| mesh.mesh.vertices[*i as usize].pos)
+            .map(|i| mesh.mesh.vertices[*i as usize])
             .sum::<glam::Vec3>()
             / 3.0;
         let inside = |(lo, hi): &([f64; 3], [f64; 3])| {

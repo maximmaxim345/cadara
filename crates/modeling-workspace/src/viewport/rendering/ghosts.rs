@@ -1,7 +1,7 @@
 use iced::wgpu::{self, util::DeviceExt};
 
-use super::Vertex;
-use crate::viewport::rich_mesh::GhostMesh;
+use super::{vertex_bytes, Vertex};
+use model_mesh::rich_mesh::GhostMesh;
 
 /// GPU buffers of one preview volume and its edges.
 #[derive(Debug)]
@@ -10,7 +10,7 @@ pub(super) struct GhostBuffers {
     pub(super) index: wgpu::Buffer,
     pub(super) index_count: u32,
     pub(super) edge_vertex: Option<(wgpu::Buffer, u32)>,
-    /// Corresponds to [`super::MeshData::id`]
+    /// Corresponds to [`model_mesh::rich_mesh::MeshData::id`]
     pub(super) id: uuid::Uuid,
 }
 
@@ -22,7 +22,7 @@ impl GhostBuffers {
         }
         let vertex = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("preview volume vertices"),
-            contents: bytemuck::cast_slice(&ghost.mesh.vertices),
+            contents: vertex_bytes(&ghost.mesh.vertices),
             usage: wgpu::BufferUsages::VERTEX,
         });
         let index = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {

@@ -1,0 +1,34 @@
+{
+"exact": [
+{
+"mesh": {
+"bodies": [0,1,2],
+"datum_frames": 0,
+"errors": 0,
+"instances": [
+{"bodies":[0],"edge_keys":"c7c1b8463ddd42d9","edge_sizes":294.12028,"ends":[514.23031,0.0,-24.28383],"face_fingerprints":[2355.1369,33606.596,0.0,-1554.0133],"face_keys":"85418e3bc9a753e5","name":"f11e338cd092b2d8","named":[7,14,0],"snaps":[857.03188,0.0,-38.613231]},
+{"bodies":[1],"edge_keys":"a1c24ad71097fc28","edge_sizes":294.12028,"ends":[24.28383,700.0,514.23031],"face_fingerprints":[2355.1369,1554.0133,58878.424,33606.596],"face_keys":"676b5f01d3724d39","name":"0b25cdd3b01d2380","named":[7,14,0],"snaps":[38.613231,1125.0,857.03188]},
+{"bodies":[2],"edge_keys":"7c629836a25545dd","edge_sizes":22.619467,"ends":[7.1999998,0.0,0.0],"face_fingerprints":[585.8442,0.0,0.0,0.0],"face_keys":"25435be349a667d2","name":"80fa2808716655c8","named":[3,2,0],"snaps":[0.0,0.0,0.0]}
+],
+"notes": 0,
+"parts": [],
+"preview": false,
+"unnamed": 0,
+"warnings": 0
+},
+"name": "Hinge 0"
+}
+],
+"meshed": [
+{
+"mesh": {
+"instances": [
+{"area":2354.6737,"centroid":[14.272399,0.0,-0.65999843],"edge_centroid":[16.169869,0.0,-0.75591334],"length":294.08093,"name":"f11e338cd092b2d8","normal":[0.0,0.0,0.0]},
+{"area":2354.6737,"centroid":[0.65999843,25.0,14.272399],"edge_centroid":[0.75591334,25.0,16.169869],"length":294.08093,"name":"0b25cdd3b01d2380","normal":[0.0,0.0,0.0]},
+{"area":585.26889,"centroid":[1.0127395e-8,0.0,0.0],"edge_centroid":[1.0127615e-8,0.0,0.0],"length":22.599349,"name":"80fa2808716655c8","normal":[0.0,0.0,0.0]}
+]
+},
+"name": "Hinge 0"
+}
+]
+}

@@ -2,10 +2,10 @@ use super::{
     camera::{Camera, Projection},
     gesture::{Gesture, GestureKind},
     picking::{pick, screen_ray},
-    rich_mesh::RichMesh,
     state::{FitIfCovered, ModelingViewportState},
 };
 use iced::time::{Duration, Instant};
+use model_mesh::rich_mesh::RichMesh;
 use uuid::Uuid;
 use view_cube::region_at;
 
@@ -219,7 +219,7 @@ fn middle(
         .mesh
         .vertices
         .iter()
-        .map(|v| v.pos)
+        .copied()
         .filter(|p| {
             let ndc = to_clip.project_point3(*p);
             ndc.x.abs() <= 1.0

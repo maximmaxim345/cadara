@@ -2,9 +2,9 @@
 //! behaves identically on native and WASM.
 
 use super::camera::Camera;
-use super::rich_mesh::{PickableEdge, PickableFace, RichMesh};
 use super::section::Clip;
 use glam::Vec3;
+use model_mesh::rich_mesh::{PickableEdge, PickableFace, RichMesh};
 use modeling_module::topo::name::{Fingerprint, SubshapeKind, TopoName};
 
 /// Cursor-to-edge pick radius in logical pixels.
@@ -274,7 +274,7 @@ impl<'a> Probe<'a> {
                 .mesh
                 .vertices
                 .iter()
-                .map(|v| self.to_pixels(v.pos))
+                .map(|v| self.to_pixels(*v))
                 .collect();
             let mut blockers = Vec::new();
             for face in &self.mesh.faces {
@@ -291,7 +291,7 @@ impl<'a> Probe<'a> {
                         _ => true,
                     };
                     if near {
-                        blockers.push(triangle.map(|i| self.mesh.mesh.vertices[i as usize].pos));
+                        blockers.push(triangle.map(|i| self.mesh.mesh.vertices[i as usize]));
                     }
                 }
             }
@@ -418,9 +418,9 @@ pub fn face_hit(mesh: &RichMesh, ray: &Ray, clip: Clip) -> Option<PickHit> {
             .as_chunks::<3>()
             .0
         {
-            let a = mesh.mesh.vertices[triangle[0] as usize].pos;
-            let b = mesh.mesh.vertices[triangle[1] as usize].pos;
-            let c = mesh.mesh.vertices[triangle[2] as usize].pos;
+            let a = mesh.mesh.vertices[triangle[0] as usize];
+            let b = mesh.mesh.vertices[triangle[1] as usize];
+            let c = mesh.mesh.vertices[triangle[2] as usize];
             // While a plane cuts, inner sides draw as its cap, which never picks.
             let behind = !clip.planes().is_empty() && (b - a).cross(c - a).dot(ray.dir) > 0.0;
             if let Some(t) = ray_triangle(ray, a, b, c)
@@ -471,7 +471,7 @@ pub(super) fn face_triangles<'a>(
         .as_chunks::<3>()
         .0
         .iter()
-        .map(|t| t.map(|i| mesh.mesh.vertices[i as usize].pos))
+        .map(|t| t.map(|i| mesh.mesh.vertices[i as usize]))
 }
 
 pub(super) fn point_segment_distance_3d(p: Vec3, a: Vec3, b: Vec3) -> f32 {

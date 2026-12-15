@@ -521,6 +521,7 @@ dependencies = [
  "log",
  "model-cache",
  "model-io",
+ "model-mesh",
  "modeling-module",
  "modeling-workspace",
  "module",
@@ -2667,6 +2668,7 @@ version = "0.1.0"
 dependencies = [
  "assembly-module",
  "blake3",
+ "model-mesh",
  "modeling-module",
  "module",
  "modules",
@@ -2692,6 +2694,23 @@ dependencies = [
  "occara",
  "project",
  "thiserror 2.0.18",
+ "uuid",
+]
+
+[[package]]
+name = "model-mesh"
+version = "0.1.0"
+dependencies = [
+ "assembly-module",
+ "bytemuck",
+ "glam 0.33.1",
+ "modeling-module",
+ "module",
+ "nalgebra",
+ "occara",
+ "project",
+ "serde",
+ "serde_json",
  "uuid",
 ]
 
@@ -2724,6 +2743,7 @@ dependencies = [
  "image",
  "log",
  "model-cache",
+ "model-mesh",
  "modeling-module",
  "module",
  "modules",

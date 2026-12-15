@@ -409,14 +409,20 @@ pub struct Replica {
     report: Option<fn(Option<PartStep>)>,
 }
 
+impl Default for Replica {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl Replica {
-    /// A replica holding no view yet, readying each model it builds with `prepare` before sending it.
+    /// A replica holding no view yet, sending the mesh of each model it builds with the model.
     #[must_use]
-    pub fn new(prepare: fn(&BuiltModel)) -> Self {
+    pub fn new() -> Self {
         Self {
             view: None,
             cache: ModelCache {
-                prepare: Some(prepare),
+                meshes_for_page: true,
                 ..ModelCache::default()
             },
             report: None,

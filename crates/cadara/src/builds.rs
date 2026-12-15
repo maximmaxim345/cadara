@@ -90,7 +90,6 @@ pub fn exit() {
 #[cfg(not(target_arch = "wasm32"))]
 mod native {
     use super::wake;
-    use modeling_module::persistent_data::BuiltModel;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     /// The threads running kernel work.
@@ -135,10 +134,6 @@ mod native {
     impl model_cache::Background for Threads {
         fn spawn(&self, build: Box<dyn FnOnce() + Send>) {
             spawn(build);
-        }
-
-        fn prepare(&self, model: &BuiltModel) {
-            modeling_workspace::viewport::rich_mesh::triangulate(model);
         }
 
         fn landed(&self) {

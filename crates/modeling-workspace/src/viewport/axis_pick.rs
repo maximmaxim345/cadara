@@ -3,9 +3,9 @@
 
 use super::picking::{face_hit, pick_within, point_segment_distance, ray_triangle, screen_ray};
 use super::plane_pick::{datum_half, origin_half, quad};
-use super::rich_mesh::RichMesh;
 use super::sketch_picks::{line_hit, to_screen, VisibleSketch, CURVE_PICK_PX};
 use super::state::{ModelingViewportState, SceneBounds, SelectedPick};
+use model_mesh::rich_mesh::RichMesh;
 use modeling_module::operation::pattern::{AxisRef, WorldAxis};
 use modeling_module::topo::name::{NameTag, SubshapeKind};
 use uuid::Uuid;
