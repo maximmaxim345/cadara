@@ -31,8 +31,8 @@ pub const SOON_WAIT: Duration = Duration::from_secs(1);
 pub trait Background: Send + Sync + std::fmt::Debug {
     /// Runs `build` on another thread.
     fn spawn(&self, build: Box<dyn FnOnce() + Send>);
-    /// Readies `model` for showing, on the thread that built it, before anyone can take it.
-    fn prepare(&self, model: &BuiltModel);
+    /// Readies `model` further on the thread that built it, once the cache triangulated it and before anyone can take it.
+    fn prepare(&self, _model: &BuiltModel) {}
     /// Says a build landed, on the thread that built it.
     fn landed(&self);
 
