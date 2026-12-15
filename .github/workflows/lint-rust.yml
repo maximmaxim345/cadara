@@ -81,6 +81,21 @@ jobs:
           path: ${{ steps.cargo.outputs.paths }}
           key: ${{ steps.cargo-cache.outputs.cache-primary-key }}
 
+  crate-rules:
+    name: Check layers and test placement
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+      - name: Check that only UI crates depend on UI crates
+        run: ci/check-layers.sh
+      - name: Check that tests live in tests/
+        run: ci/check-inline-tests.sh
+
   typos-cli:
     name: Check for typos
     runs-on: ubuntu-latest
