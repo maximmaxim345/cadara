@@ -199,14 +199,15 @@ pub struct AssemblySession {
     pub draft: Option<AssemblyDraft>,
     pub hidden: BTreeSet<Uuid>,
     pub draft_notice: Option<String>,
+    pub drag: Option<DraftItem>,
+    pub animated: Vec<Joint>,
 }
 
 pub struct AssemblyDraft {
-    pub item: DraftItem,          // Instance(Instance) | Joint(Joint)
-    pub origin: DraftOrigin,      // New | Edit { edits: Vec<AssemblyTransaction> }
-    pub preview: bool,
-    pub history: Vec<DraftCheckpoint>,
-    pub redo: Vec<DraftCheckpoint>,
+    pub draft: module::draft::Draft<DraftItem>, // item: Instance(Instance) | Joint(Joint),
+                                                // origin: New(()) | Edit { edits: Vec<AssemblyTransaction> },
+                                                // preview, history, redo
+    pub parameters_only: bool,
 }
 
 pub struct AssemblyUserData {
