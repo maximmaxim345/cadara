@@ -42,7 +42,10 @@ impl PlanePickBuffers {
                 ..Self::default()
             };
         }
-        if matches!(state.inbox.pick_mode, PickMode::Normal | PickMode::Measure) {
+        if matches!(
+            state.inbox.pick_mode,
+            PickMode::Normal | PickMode::Measure | PickMode::FacesOrDatums
+        ) {
             let hovered = |c: &PlaneCandidate| state.view.plane_hover.as_ref() == Some(c);
             let quads_where = |keep: &dyn Fn(&PlaneCandidate) -> bool| -> Vec<[glam::Vec3; 4]> {
                 quads

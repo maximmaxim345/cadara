@@ -74,7 +74,7 @@ pub(super) fn model_hit(
             Some(ModelHit::FaceEdges(hit.name, edges))
         }),
         // Only faces compete, and off the model a circular edge stands for its curved face.
-        PickMode::Faces => match topo() {
+        PickMode::Faces | PickMode::FacesOrDatums => match topo() {
             Some(edge) if edge.kind == SubshapeKind::Edge => {
                 face_hit(mesh, &screen_ray(camera, position, bounds), clip).or_else(|| {
                     mesh.edges
@@ -96,7 +96,12 @@ pub(super) fn model_hit(
             }
             hit => hit,
         }
-        .map(ModelHit::Pick),
+        .map(ModelHit::Pick)
+        .or_else(|| {
+            (state.inbox.pick_mode == PickMode::FacesOrDatums)
+                .then(|| datum_hit(state, mesh, position, bounds))
+                .flatten()
+        }),
         PickMode::Regions => region_hit(sketches, camera, position, bounds)
             .map(|(_, sketch, region)| ModelHit::Region(sketch, region)),
         PickMode::Curves => curve_hit(sketches, camera, position, bounds, CURVE_PICK_PX)
@@ -737,7 +742,10 @@ pub(super) fn apply_candidate(
         PickCandidate::Region(sketch, region) => ModelHit::Region(sketch, region),
         PickCandidate::Curve(sketch, entity) => ModelHit::Curve(sketch, entity),
         PickCandidate::Plane(super::plane_pick::PlaneCandidate::Datum(id))
-            if matches!(state.inbox.pick_mode, PickMode::Normal | PickMode::Measure) =>
+            if matches!(
+                state.inbox.pick_mode,
+                PickMode::Normal | PickMode::Measure | PickMode::FacesOrDatums
+            ) =>
         {
             ModelHit::Datum(id)
         }

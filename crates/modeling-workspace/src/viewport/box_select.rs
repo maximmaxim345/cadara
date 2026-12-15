@@ -102,6 +102,7 @@ impl BoxMode {
         match state.inbox.pick_mode {
             _ if state.inbox.single_pick => None,
             PickMode::Normal => Some(Self::Select),
+            PickMode::FacesOrDatums => Some(Self::Field(PickMode::Faces)),
             mode @ (PickMode::Edges
             | PickMode::Faces
             | PickMode::Regions
