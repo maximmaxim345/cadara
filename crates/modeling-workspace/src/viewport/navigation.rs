@@ -178,6 +178,7 @@ pub(super) fn zoom(
     bounds: iced::Rectangle,
 ) {
     let clip = state.clip(mesh);
+    let scene = state.view.scene_bounds;
     let camera = &mut state.view.camera;
     let ray = screen_ray(camera, at, bounds);
     let point = pick(mesh, camera, at, bounds, clip).map_or_else(
@@ -185,7 +186,7 @@ pub(super) fn zoom(
         |hit| ray.origin + ray.dir * hit.t,
     );
     camera.zoom_at(factor, point);
-    camera.clip_to(state.view.scene_bounds);
+    camera.clip_to(scene);
 }
 
 /// What an orbit turns around.
@@ -288,7 +289,8 @@ pub(super) fn orbit(
     };
     let delta = unrolled(&state.view.camera, delta);
     state.orbit_around(point, -delta.x * rate, -delta.y * rate);
-    state.view.camera.clip_to(state.view.scene_bounds);
+    let scene = state.view.scene_bounds;
+    state.view.camera.clip_to(scene);
 }
 
 /// Turns the camera by `angle` about the view axis through the model point under `at`, or
@@ -301,6 +303,7 @@ pub(super) fn roll(
     bounds: iced::Rectangle,
 ) {
     let clip = state.clip(mesh);
+    let scene = state.view.scene_bounds;
     let camera = &mut state.view.camera;
     let ray = screen_ray(camera, at, bounds);
     let point = pick(mesh, camera, at, bounds, clip).map_or_else(
@@ -308,7 +311,7 @@ pub(super) fn roll(
         |hit| ray.origin + ray.dir * hit.t,
     );
     camera.roll_around(point, angle);
-    camera.clip_to(state.view.scene_bounds);
+    camera.clip_to(scene);
 }
 
 /// Whether a held orbit is in progress.

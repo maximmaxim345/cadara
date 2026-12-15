@@ -939,10 +939,8 @@ fn a_zoom_out_request_keeps_a_zoom_the_scene_fits_at() {
     state.view.camera.zoom_at(2.5, target);
     let free = state.free_screen_rect(bounds());
     let screen = state.view.camera.screen_box(&points, bounds()).unwrap();
-    state
-        .view
-        .camera
-        .pan(0.0, -0.4 * state.view.camera.view_height());
+    let height = state.view.camera.view_height();
+    state.view.camera.pan(0.0, -0.4 * height);
     let moved = state.view.camera.screen_box(&points, bounds()).unwrap();
     assert!(
         screen.width < free.width && moved.y < free.y,

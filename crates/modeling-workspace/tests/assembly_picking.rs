@@ -300,7 +300,10 @@ fn only_selection_and_snaps_reach_placed_faces() {
         .selected
         .is_empty());
 
-    let snaps = click(assembly, 2.5, PickMode::Snaps).view.picked_snaps;
+    let snaps = click(assembly, 2.5, PickMode::Snaps)
+        .view
+        .picked_snaps
+        .clone();
     let [snap] = snaps.as_slice() else {
         panic!("one snap picked, got {snaps:?}");
     };
@@ -546,7 +549,7 @@ fn an_edge_picked_off_the_model_takes_the_face_facing_the_camera() {
             .into(),
             ..ModelingViewportState::default()
         };
-        let snaps = f.run(assembly, state, &CLICK).view.picked_snaps;
+        let snaps = f.run(assembly, state, &CLICK).view.picked_snaps.clone();
         let [snap] = snaps.as_slice() else {
             panic!("one snap picked, got {snaps:?}");
         };
@@ -612,6 +615,7 @@ fn a_corner_snap_named_by_its_twin_shows_again() {
     let pick = snap_hover(&f, assembly, pos, angles)
         .view
         .hovered_snap_pick
+        .clone()
         .expect("a snap at a corner of the D");
     let built = f.built(assembly);
     let snap = pick.snap(&built).unwrap();

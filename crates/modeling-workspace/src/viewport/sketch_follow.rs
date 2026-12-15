@@ -71,11 +71,12 @@ pub fn follow(
         state.view.sketch_follow = None;
         return;
     }
-    let Some(follow) = &mut state.view.sketch_follow else {
+    let view = &mut *state.view;
+    let Some(follow) = &mut view.sketch_follow else {
         return;
     };
     if now.duration_since(*follow.since.get_or_insert(now)) > WAIT {
-        state.view.sketch_follow = None;
+        view.sketch_follow = None;
         return;
     }
     let follow = &*follow;
@@ -84,7 +85,7 @@ pub fn follow(
     else {
         return;
     };
-    let Some(frame) = state.view.last_sketch_frame.clone() else {
+    let Some(frame) = view.last_sketch_frame.clone() else {
         return;
     };
     let (points, anchor) = changed(&follow.before, shown, follow.anchor);
@@ -153,11 +154,12 @@ pub fn follow(
     #[allow(clippy::cast_possible_truncation)]
     let at = glam::Vec3::new(at.x() as f32, at.y() as f32, at.z() as f32);
     let framed = state.zoom_is_framed();
-    let from = state.view.camera.clone();
-    state.view.camera.zoom_at(1.0 / scale, at);
-    state.view.camera.clip_to(state.view.scene_bounds);
+    let view = &mut *state.view;
+    let from = view.camera.clone();
+    view.camera.zoom_at(1.0 / scale, at);
+    view.camera.clip_to(view.scene_bounds);
     if framed {
-        state.view.framed_zoom = Some(state.view.camera.view_height());
+        view.framed_zoom = Some(view.camera.view_height());
     }
     state.animate_to(from);
 }

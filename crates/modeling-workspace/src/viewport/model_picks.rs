@@ -1,6 +1,7 @@
 use modeling_module::topo::name::{NameTag, TopoName};
 use uuid::Uuid;
 
+use super::shared::Shared;
 use super::{
     outbox::ViewRequest,
     pick_list::PickCandidate,
@@ -811,7 +812,7 @@ fn apply_model_hit(
     }
     match hit {
         Some(ModelHit::Pick(hit)) if state.part_click_target(&hit.name).is_some() => {
-            state.view.selected.clear();
+            state.view.selected = Shared::default();
             state.view.selected_datums.clear();
             state.view.selected_parts = vec![hit.name.step];
             state.view.selected_sketch = None;
@@ -887,7 +888,7 @@ fn apply_model_hit(
         }
         None => {
             if state.inbox.pick_mode == PickMode::Normal {
-                state.view.selected.clear();
+                state.view.selected = Shared::default();
                 state.view.selected_datums.clear();
                 state.view.selected_parts.clear();
                 state.view.selected_sketch = None;

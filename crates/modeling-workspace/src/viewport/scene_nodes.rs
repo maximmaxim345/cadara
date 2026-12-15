@@ -177,8 +177,9 @@ fn run(
 pub struct RenderNode {}
 
 #[node(RenderNode -> !)]
-#[expect(clippy::ref_option, reason = "node inputs arrive by reference")]
-fn run(
+/// The frame to draw, sharing the parts of the view state and the meshes by reference count.
+#[must_use]
+pub fn run(
     &self,
     state: &ModelingViewportState,
     mesh: &std::sync::Arc<RichMesh>,
@@ -186,9 +187,8 @@ fn run(
     sketch: &SketchDrawData,
     images: &ImageDrawData,
 ) -> Box<dyn ErasedPrimitive> {
-    // TODO: remove cloning to reduce overhead once computegraph allows that
     Box::new(RenderPrimitive {
-        state: (*state).clone(),
+        state: state.clone(),
         mesh: std::sync::Arc::clone(mesh),
         before_draft: before_draft.clone(),
         sketch: (*sketch).clone(),
@@ -277,13 +277,15 @@ pub fn run(
         .filter(|id| hidden.contains(id) || Some(*id) == draft)
         .collect();
     // A datum hidden, deleted or rolled back since it was picked drops out of the selection.
+    let view = &mut *state.view;
+    let hidden_datums = &view.hidden_datums;
     let shown = |id: &uuid::Uuid| {
-        !state.view.hidden_datums.contains(id) && mesh.datum_frames.iter().any(|(d, _)| d == id)
+        !hidden_datums.contains(id) && mesh.datum_frames.iter().any(|(d, _)| d == id)
     };
-    state.view.selected_datums.retain(shown);
-    if matches!(&state.view.plane_hover, Some(super::plane_pick::PlaneCandidate::Datum(id)) if !shown(id))
+    view.selected_datums.retain(shown);
+    if matches!(&view.plane_hover, Some(super::plane_pick::PlaneCandidate::Datum(id)) if !shown(id))
     {
-        state.view.plane_hover = None;
+        view.plane_hover = None;
     }
     mirror_walked_sketches(&mut state, session, persistent.steps(), &model.0);
     state.tools.projectable = match (session.active_sketch, &mesh.model) {
@@ -1100,7 +1102,8 @@ fn mirror_walked_sketches(
     {
         state.tools.walked_sketches = walked
             .map(|(id, stored, walked)| (id, stored.clone(), walked.clone()))
-            .collect();
+            .collect::<Vec<_>>()
+            .into();
     }
 }
 
@@ -1176,8 +1179,8 @@ fn apply_session_transitions(
             });
         }
     }
-    if state.outbox.step_faces != step_faces {
-        state.outbox.step_faces = step_faces;
+    if *state.outbox.step_faces != step_faces {
+        state.outbox.step_faces = step_faces.into();
     }
     if state.outbox.parts != mesh.parts {
         state.outbox.parts.clone_from(&mesh.parts);

@@ -29,6 +29,7 @@ use modeling_module::placement::Placement;
 use modeling_module::session_data::{Rollback, SessionChange};
 use modeling_module::topo::name::{NameTag, TopoRef};
 use modeling_workspace::viewport::outbox::ViewRequest;
+use modeling_workspace::viewport::shared::Shared;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use modeling_workspace::viewport::value_handle::{HandleTarget, ValueDragged};
 use uuid::Uuid;
@@ -525,7 +526,7 @@ impl PartWorkspace {
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                 if face_plane.is_some() {
-                    s.view.selected.clear();
+                    s.view.selected = Shared::default();
                 }
                 s.view.selected_datums.clear();
             });

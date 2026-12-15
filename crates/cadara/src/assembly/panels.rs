@@ -15,6 +15,7 @@ use assembly_module::freedom::Freedom;
 use assembly_module::joint::{JointChange, JointKind};
 use assembly_module::session::DraftItem;
 use icara::menu_item;
+use modeling_workspace::viewport::shared::Shared;
 use modeling_workspace::viewport::state::{ModelingViewportState, PickMode};
 use uuid::Uuid;
 
@@ -82,7 +83,7 @@ impl AssemblyWorkspace {
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                 if s.inbox.pick_mode == PickMode::Normal {
-                    s.view.selected.clear();
+                    s.view.selected = Shared::default();
                     s.view.selected_parts = instance.into_iter().collect();
                 }
             });

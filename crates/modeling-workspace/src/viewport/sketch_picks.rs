@@ -3,6 +3,7 @@
 
 use super::camera::Camera;
 use super::picking::{screen_ray, Ray};
+use super::shared::Shared;
 use super::sketch_mode::{cursor_on_plane, tessellate_entity};
 use super::sketch_overlay::resolved_sketch;
 use modeling_module::operation::sketch::{ResolvedFrame, Sketch, SketchEntity};
@@ -31,7 +32,7 @@ pub(super) fn visible_sketches(
     session: &modeling_module::session_data::SessionData,
     steps: &[modeling_module::persistent_data::Step],
     model: &BuiltModel,
-    profiles: &mut Vec<(Uuid, Sketch, Profile)>,
+    profiles: &mut Shared<Vec<(Uuid, Sketch, Profile)>>,
 ) -> Vec<VisibleSketch> {
     if session.active_sketch.is_some() {
         return Vec::new();

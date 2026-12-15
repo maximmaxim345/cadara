@@ -19,6 +19,7 @@ use super::gesture::BOX_HOLD;
 use super::model_picks::{edge_pick, face_pick};
 use super::picking::face_triangles;
 use super::section::Clip;
+use super::shared::Shared;
 use super::sketch_mode::{tessellate_entity, SketchPick};
 use super::sketch_picks::VisibleSketch;
 use super::state::{ModelingViewportState, PickMode, PointPick, SelectedPick};
@@ -304,7 +305,7 @@ impl BoxDrag {
             return;
         }
         if !add {
-            state.view.selected.clear();
+            state.view.selected = Shared::default();
             state.view.selected_datums.clear();
             state.view.selected_parts.clear();
             state.view.selected_sketch = None;

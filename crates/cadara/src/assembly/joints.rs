@@ -13,6 +13,7 @@ use modeling_module::operation::pattern::WorldAxis;
 use modeling_module::persistent_data::BuiltModel;
 use modeling_module::snap::SnapGeometry;
 use modeling_module::topo::name::TopoRef;
+use modeling_workspace::viewport::shared::Shared;
 use modeling_workspace::viewport::state::{ModelingViewportState, PickMode, SnapPick};
 use occara::shape::Shape;
 use uuid::Uuid;
@@ -227,7 +228,7 @@ impl AssemblyWorkspace {
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                 s.inbox.pick_mode = PickMode::Snaps;
-                s.view.selected.clear();
+                s.view.selected = Shared::default();
                 s.view.selected_parts.clear();
                 s.view.picked_snaps = picks;
                 s.inbox.snaps_skip = skip;

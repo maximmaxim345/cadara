@@ -28,6 +28,7 @@ use modeling_module::topo::name::{
 use modeling_workspace::viewport::axis_pick::AxisCandidate;
 use modeling_workspace::viewport::outbox::ViewRequest;
 use modeling_workspace::viewport::plane_pick::PlaneCandidate;
+use modeling_workspace::viewport::shared::Shared;
 use modeling_workspace::viewport::state::{
     ModelingViewportState, PickMode, PointPick, SelectedPick, ShownAxis, SnapPick,
 };
@@ -858,7 +859,7 @@ impl PickField {
         }
         // Profiles take the selected regions over the faces they lie on.
         if mode == PickMode::Profiles && !picks.view.picked_regions.is_empty() {
-            picks.view.selected.clear();
+            picks.view.selected = Shared::default();
         }
         if !matches!(mode, PickMode::Curves | PickMode::Axis) {
             picks.view.picked_curves.clear();
@@ -914,7 +915,7 @@ impl PickField {
                         state.view.picked_regions.clear();
                     }
                 } else if !state.view.picked_regions.is_empty() {
-                    state.view.selected.clear();
+                    state.view.selected = Shared::default();
                 }
                 if state.view.selected.is_empty() {
                     e.faces.clear();
@@ -978,7 +979,7 @@ impl PickField {
                     .selected
                     .retain(|pick| pick.name.step != context.draft_id);
                 let mut features: Vec<Uuid> = Vec::new();
-                for pick in &state.view.selected {
+                for pick in state.view.selected.iter() {
                     if !features.contains(&pick.name.step) {
                         features.push(pick.name.step);
                     }
@@ -1556,7 +1557,7 @@ fn read_axis(
         _ => AxisRef::Face(Box::new(pick.reference())),
     };
     let reference = if let Some((sketch, entity)) = read_line(state, context.steps) {
-        state.view.selected.clear();
+        state.view.selected = Shared::default();
         state.view.selected_datums.clear();
         Some(AxisRef::SketchLine { sketch, entity })
     } else {
@@ -1606,7 +1607,7 @@ fn read_line(state: &mut ModelingViewportState, steps: &[Step]) -> Option<(Uuid,
 fn read_datum(state: &mut ModelingViewportState) -> Option<SketchPlane> {
     let datum = *state.view.selected_datums.first()?;
     state.view.selected_datums = vec![datum];
-    state.view.selected.clear();
+    state.view.selected = Shared::default();
     Some(SketchPlane::Datum(datum))
 }
 
@@ -1990,7 +1991,7 @@ fn read_references(hole: &mut Hole, state: &mut ModelingViewportState, context: 
         [at, ..],
     ) = (&hole.points, &hole.plane, hole.centers.as_mut_slice())
     else {
-        state.view.selected.clear();
+        state.view.selected = Shared::default();
         return;
     };
     let Some(frame) = (context.face_frame)(reference, frame_hint) else {
@@ -2118,7 +2119,7 @@ pub fn pick_snapshot(state: &ModelingViewportState) -> PickSnapshot {
 }
 
 fn clear_picks(state: &mut ModelingViewportState) {
-    state.view.selected.clear();
+    state.view.selected = Shared::default();
     state.view.selected_datums.clear();
     state.inbox.held_plane = None;
     state.view.plane_hover = None;

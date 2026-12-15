@@ -1277,6 +1277,7 @@ fn a_held_press_on_an_edge_lists_it_with_its_face_and_picks_nothing() {
     let list = state
         .tools
         .pick_list
+        .clone()
         .expect("the held press opens the pick list");
     let kinds: Vec<SubshapeKind> = list
         .candidates
@@ -3262,7 +3263,7 @@ fn measure_takes_a_datum_as_a_pick() {
     let state = modeling_workspace::viewport::state::ModelingViewportState {
         inbox: modeling_workspace::viewport::state::Inbox {
             pick_mode: modeling_workspace::viewport::state::PickMode::Measure,
-            ..beside_the_box().inbox
+            ..(*beside_the_box().inbox).clone()
         }
         .into(),
         ..beside_the_box()

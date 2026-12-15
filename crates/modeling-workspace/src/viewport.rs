@@ -28,6 +28,7 @@ pub mod ruler;
 pub mod scene_nodes;
 pub mod section;
 pub mod selection_handle;
+pub mod shared;
 pub mod sketch_follow;
 mod sketch_input;
 pub mod sketch_mode;

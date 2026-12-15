@@ -12,6 +12,7 @@ use modeling_module::section_view::{next_section_name, SectionChange, SectionPla
 use modeling_workspace::viewport::outbox::ViewRequest;
 use modeling_workspace::viewport::plane_pick::PlaneCandidate;
 use modeling_workspace::viewport::section::MAX_CLIP_PLANES;
+use modeling_workspace::viewport::shared::Shared;
 use modeling_workspace::viewport::state::{ModelingViewportState, PickMode};
 use module::DataSection;
 use project::{DataId, ProjectView};
@@ -636,7 +637,7 @@ fn set_plane_picking(viewport: &viewport::Viewport, picking: bool) {
             s.outbox
                 .withdraw(|r| matches!(r, ViewRequest::PlanePicked(_)));
             s.view.hovered = None;
-            s.view.selected.clear();
+            s.view.selected = Shared::default();
             s.view.selected_datums.clear();
         });
 }

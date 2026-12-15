@@ -65,7 +65,7 @@ pub struct PickList {
 }
 
 /// Whether a held press in this state opens the pick list.
-pub(super) const fn offered(state: &ModelingViewportState) -> bool {
+pub(super) fn offered(state: &ModelingViewportState) -> bool {
     state.inbox.pick_list_offered
         && state.view.last_active_sketch.is_none()
         && matches!(

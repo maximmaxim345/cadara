@@ -5,6 +5,7 @@ use super::navigation::{view_cube::CubeRegion, ViewAnimation};
 use super::outbox::ViewRequest;
 use super::plane_pick::PlaneCandidate;
 use super::point_drag::PointDrag;
+use super::shared::Shared;
 use super::sketch_mode::{closest_on_entity, Cursor, SketchPick, ToolState};
 use assembly_module::joint::Snap;
 use model_mesh::mesh_cache::SharedModel;
@@ -146,11 +147,11 @@ pub struct DriverSketchPoint {
 #[allow(clippy::struct_excessive_bools)]
 pub struct ModelingViewportState {
     /// What the view shows: the camera, the drawn model, the selection, the hover and the pointer.
-    pub view: ViewState,
+    pub view: Shared<ViewState>,
     /// What the active tool, its handles and its previews need.
-    pub tools: Tools,
+    pub tools: Shared<Tools>,
     /// What the application tells the view, set by the application and read by the view.
-    pub inbox: Inbox,
+    pub inbox: Shared<Inbox>,
     /// What the view asks of the application, until the application takes it.
     pub outbox: super::outbox::Outbox,
 }
@@ -172,7 +173,7 @@ pub struct ViewState {
     pub hovered_piece: Option<(TopoName, Fingerprint)>,
     /// The faces of the body the hovered pick list entry stands for, whose edges draw hovered.
     pub hovered_body_faces: BTreeSet<TopoName>,
-    pub selected: BTreeSet<SelectedPick>,
+    pub selected: Shared<BTreeSet<SelectedPick>>,
     /// Datum steps picked in plain selection or Measure, in the order they were picked.
     pub selected_datums: Vec<Uuid>,
     /// The instances selected as whole parts, in the order they were selected.
@@ -210,7 +211,7 @@ pub struct ViewState {
     /// Every snap the face under the cursor offers, shown as hollow markers.
     pub snap_candidates: Vec<glam::Vec3>,
     /// Profiles of the sketches shown in the 3D view, kept until their sketch changes.
-    pub sketch_profiles: Vec<(Uuid, Sketch, modeling_module::profile::Profile)>,
+    pub sketch_profiles: Shared<Vec<(Uuid, Sketch, modeling_module::profile::Profile)>>,
     /// The last build, for queries on its exact geometry.
     pub model: Option<SharedModel>,
     /// World box around the model and visible sketches, `None` when empty.
@@ -302,7 +303,7 @@ pub struct Tools {
     pub show_free: bool,
     /// Sketches the walk solves as stored and as the last build walked them,
     /// mirrored for the application.
-    pub walked_sketches: Vec<(Uuid, Sketch, Sketch)>,
+    pub walked_sketches: Shared<Vec<(Uuid, Sketch, Sketch)>>,
     /// The model geometry the active sketch can snap onto.
     pub projectable: Option<Projectable>,
     /// Model vertices and edges a constraint pick can take, resolved into the
@@ -591,7 +592,7 @@ impl ModelingViewportState {
 
     /// How far from an edge the pointer picks it.
     #[must_use]
-    pub const fn edge_pick_radius(&self) -> f32 {
+    pub fn edge_pick_radius(&self) -> f32 {
         if self.inbox.touch_density {
             super::picking::TOUCH_EDGE_PICK_RADIUS
         } else {
@@ -607,7 +608,7 @@ impl ModelingViewportState {
 
     /// How much larger the handles on a selected assembly part draw, one and a half times under touch density.
     #[must_use]
-    pub const fn handle_scale(&self) -> f32 {
+    pub fn handle_scale(&self) -> f32 {
         if self.inbox.touch_density {
             1.5
         } else {
@@ -617,7 +618,7 @@ impl ModelingViewportState {
 
     /// How much larger `manipulator` draws.
     #[must_use]
-    pub const fn manipulator_scale(&self, manipulator: &super::manipulator::Manipulator) -> f32 {
+    pub fn manipulator_scale(&self, manipulator: &super::manipulator::Manipulator) -> f32 {
         if manipulator.touch_sized {
             self.handle_scale()
         } else {
@@ -626,7 +627,7 @@ impl ModelingViewportState {
     }
 
     /// How far from a handle a press grabs it, wider for a finger and under touch density.
-    pub(super) const fn grab_px(&self, touch: bool) -> f32 {
+    pub(super) fn grab_px(&self, touch: bool) -> f32 {
         if touch || self.inbox.touch_density {
             super::manipulator::TOUCH_GRAB_PX
         } else {
@@ -735,7 +736,8 @@ impl ModelingViewportState {
 
     fn fit_camera_to_scene(&mut self) {
         if let Some((min, max)) = self.view.scene_bounds {
-            self.view.camera.fit(min, max, self.fit_frame());
+            let frame = self.fit_frame();
+            self.view.camera.fit(min, max, frame);
             self.view.framed_zoom = Some(self.view.camera.view_height());
         }
     }
@@ -821,9 +823,8 @@ impl ModelingViewportState {
         ) = (yaw, pitch, 0.0);
         self.view.camera.set_distance(distance);
         if self.view.last_active_sketch.is_none() {
-            self.view
-                .camera
-                .set_orthographic(straight || self.view.orthographic);
+            let orthographic = straight || self.view.orthographic;
+            self.view.camera.set_orthographic(orthographic);
         }
         self.animate_from(from);
     }
@@ -862,8 +863,9 @@ impl ModelingViewportState {
         if self.view.last_active_sketch.is_none()
             && self.view.camera.is_orthographic() != self.view.orthographic
         {
-            self.view.camera.set_orthographic(self.view.orthographic);
-            self.view.camera.clip_to(self.view.scene_bounds);
+            let view = &mut *self.view;
+            view.camera.set_orthographic(view.orthographic);
+            view.camera.clip_to(view.scene_bounds);
         }
     }
 
@@ -877,7 +879,8 @@ impl ModelingViewportState {
             aspect: self.view.camera.aspect,
             ..camera
         };
-        self.view.camera.clip_to(self.view.scene_bounds);
+        let view = &mut *self.view;
+        view.camera.clip_to(view.scene_bounds);
         if done {
             self.view.view_animation = None;
         }
@@ -895,7 +898,7 @@ impl ModelingViewportState {
 
     /// Drops Measure's picks.
     pub fn clear_measure_picks(&mut self) {
-        self.view.selected.clear();
+        self.view.selected = Shared::default();
         self.view.selected_datums.clear();
         self.view.picked_snaps.clear();
         self.view.selected_parts.clear();
@@ -964,8 +967,9 @@ impl ModelingViewportState {
 
     /// Returns to the default view direction and frames the scene.
     pub fn fit_default_view(&mut self) {
-        self.view.camera.default_perspective();
-        self.view.camera.set_orthographic(self.view.orthographic);
+        let view = &mut *self.view;
+        view.camera.default_perspective();
+        view.camera.set_orthographic(view.orthographic);
         self.fit_all();
     }
 
@@ -1077,9 +1081,11 @@ impl ModelingViewportState {
         self.view
             .camera
             .set_orthographic(view.orthographic || view.face_view);
-        self.view.camera.center_in(self.fit_frame());
-        self.view.camera.clip_to(self.view.scene_bounds);
-        self.view.framed_zoom = None;
+        let frame = self.fit_frame();
+        let view = &mut *self.view;
+        view.camera.center_in(frame);
+        view.camera.clip_to(view.scene_bounds);
+        view.framed_zoom = None;
     }
 
     /// Switches between orthographic and perspective projection. Sketch mode keeps its orthographic view.
@@ -1093,9 +1099,10 @@ impl ModelingViewportState {
             return;
         }
         self.view.orthographic = orthographic;
-        self.view.view_animation = None;
-        self.view.camera.set_orthographic(orthographic);
-        self.view.camera.clip_to(self.view.scene_bounds);
+        let view = &mut *self.view;
+        view.view_animation = None;
+        view.camera.set_orthographic(orthographic);
+        view.camera.clip_to(view.scene_bounds);
     }
 
     /// The planes cutting the view: the sliced sketch's plane, else the sections'.
@@ -1127,15 +1134,17 @@ impl ModelingViewportState {
 
     /// Looks straight onto `frame`, framing the scene or centering the origin of an empty one.
     pub fn align_to_sketch(&mut self, frame: &modeling_module::operation::sketch::ResolvedFrame) {
-        self.view.view_animation = None;
-        self.view.camera.align_to(frame, self.view.scene_bounds);
+        let view = &mut *self.view;
+        view.view_animation = None;
+        view.camera.align_to(frame, view.scene_bounds);
         if self.view.scene_bounds.is_some() {
             self.fit_camera_to_scene();
         } else {
             if let Some(height) = self.empty_sketch_height() {
                 self.view.camera.projection = super::camera::Projection::Orthographic { height };
             }
-            self.view.camera.center_in(self.fit_frame());
+            let frame = self.fit_frame();
+            self.view.camera.center_in(frame);
             self.view.framed_zoom = Some(self.view.camera.view_height());
         }
     }

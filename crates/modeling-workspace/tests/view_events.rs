@@ -10,11 +10,51 @@ use modeling_module::operation::sketch::{
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{Create, ModelingTransaction};
 use modeling_module::ModelingModule;
-use modeling_workspace::viewport::state::ModelingViewportState;
+use modeling_workspace::viewport::reference_images::ImageDrawData;
+use modeling_workspace::viewport::scene_nodes::{rich_mesh, RenderNode};
+use modeling_workspace::viewport::sketch_overlay::SketchDrawData;
+use modeling_workspace::viewport::state::{ModelingViewportState, SelectedPick};
 use modeling_workspace::viewport::{ModelingViewportPlugin, SharedCache};
 use project::{ChangeBuilder, Project};
+use std::cell::Cell;
 use std::sync::Arc;
 use uuid::Uuid;
+
+/// Counts the bytes each thread allocates, so a test can see what one call copies.
+struct Counting;
+
+thread_local! {
+    static ALLOCATED: Cell<usize> = const { Cell::new(0) };
+}
+
+// SAFETY: every call forwards to the system allocator with the arguments it was given.
+unsafe impl std::alloc::GlobalAlloc for Counting {
+    unsafe fn alloc(&self, layout: std::alloc::Layout) -> *mut u8 {
+        ALLOCATED.with(|a| a.set(a.get() + layout.size()));
+        unsafe { std::alloc::System.alloc(layout) }
+    }
+
+    unsafe fn dealloc(&self, ptr: *mut u8, layout: std::alloc::Layout) {
+        unsafe { std::alloc::System.dealloc(ptr, layout) }
+    }
+
+    unsafe fn realloc(&self, ptr: *mut u8, layout: std::alloc::Layout, size: usize) -> *mut u8 {
+        ALLOCATED.with(|a| a.set(a.get() + size));
+        unsafe { std::alloc::System.realloc(ptr, layout, size) }
+    }
+}
+
+#[global_allocator]
+static COUNTING: Counting = Counting;
+
+/// The bytes `f` allocates on this thread.
+fn allocated<T>(f: impl FnOnce() -> T) -> usize {
+    let before = ALLOCATED.with(Cell::get);
+    let value = f();
+    let bytes = ALLOCATED.with(Cell::get) - before;
+    drop(value);
+    bytes
+}
 
 const VIEW: Rectangle = Rectangle {
     x: 0.0,
@@ -23,8 +63,9 @@ const VIEW: Rectangle = Rectangle {
     height: 800.0,
 };
 
-/// A 60 by 60 plate, 10 thick, with a 3 by 3 grid of holes.
-fn plate() -> (Project, project::DataId) {
+/// A 60 by 60 plate, 10 thick, with a 3 by 3 grid of holes, and beside it a shown sketch of
+/// `shown_circles` circles when there are any.
+fn plate(shown_circles: u32) -> (Project, project::DataId) {
     let reg = modules::registry();
     let mut project = Project::new();
     let view = project.create_view(&reg).expect("an empty project replays");
@@ -76,7 +117,25 @@ fn plate() -> (Project, project::DataId) {
             .entities
             .push((Uuid::from_u128(0x6000_0000 + i as u128), entity));
     }
-    let steps = [
+    let mut circles = Sketch {
+        plane: SketchPlane::World(Plane::XY),
+        ..Sketch::default()
+    };
+    for i in 0..shown_circles {
+        let center = point(
+            &mut circles,
+            f64::from(i % 20).mul_add(6.0, 80.0),
+            f64::from(i / 20).mul_add(6.0, 0.0),
+        );
+        circles.entities.push((
+            Uuid::from_u128(0x7000_0000 + u128::from(i)),
+            SketchEntity::Circle {
+                center,
+                radius: 2.0,
+            },
+        ));
+    }
+    let mut steps = vec![
         (1, "Sketch 1", ModelingOperation::Sketch(sketch)),
         (
             2,
@@ -91,6 +150,9 @@ fn plate() -> (Project, project::DataId) {
             }),
         ),
     ];
+    if shown_circles > 0 {
+        steps.push((3, "Sketch 2", ModelingOperation::Sketch(circles)));
+    }
     for (id, name, operation) in steps {
         data.apply_persistent(ModelingTransaction::Create(Create {
             id: Uuid::from_u128(id),
@@ -106,7 +168,11 @@ fn plate() -> (Project, project::DataId) {
 
 /// A viewport of the plate as a tab shows it, framed.
 fn framed_plate() -> viewport::Viewport {
-    let (project, data) = plate();
+    framed(plate(0))
+}
+
+/// A viewport of `part` as a tab shows it, framed.
+fn framed((project, data): (Project, project::DataId)) -> viewport::Viewport {
     let view = Arc::new(project.create_view(&modules::registry()).unwrap());
     let mut viewport = viewport::Viewport::new(view);
     viewport
@@ -227,5 +293,75 @@ fn pointer_events_keep_the_drawn_model() {
     assert!(
         Arc::ptr_eq(&model.0, &after.0),
         "the model node is not run again for pointer events"
+    );
+}
+
+/// The bytes a hover, a frame, a read of the state and the render node allocate.
+fn event_costs(viewport: &viewport::Viewport, from: Point, to: Point) -> [usize; 4] {
+    moved(viewport, from);
+    state(viewport);
+    let hover = allocated(|| moved(viewport, to));
+    let read = allocated(|| state(viewport));
+    let frame = allocated(|| redraw(viewport));
+    let shown = state(viewport);
+    let mesh = Arc::new(rich_mesh(
+        &shown.view.model.as_ref().expect("the plate built").0,
+    ));
+    let (sketch, images) = (SketchDrawData::default(), ImageDrawData::default());
+    let render = allocated(|| RenderNode {}.run(&shown, &mesh, &None, &sketch, &images));
+    [hover, read, frame, render]
+}
+
+#[test]
+fn events_and_frames_share_the_selection_instead_of_copying_it() {
+    let viewport = framed_plate();
+    let top = on_top(&viewport);
+    let aside = Point::new(top.x + 30.0, top.y + 20.0);
+    let without = event_costs(&viewport, top, aside);
+    let press = iced::Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left));
+    let release = iced::Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left));
+    feed(&viewport, press, top);
+    feed(&viewport, release, top);
+    viewport
+        .state
+        .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+            let pick = s.view.selected.first().expect("the click picked").clone();
+            s.view.selected = (1..=100)
+                .map(|n| SelectedPick {
+                    adjacency: vec![pick.name.clone(); n],
+                    ..pick.clone()
+                })
+                .collect();
+        });
+    let with = event_costs(&viewport, top, aside);
+    for (what, (with, without)) in ["hover", "read", "frame", "render"]
+        .into_iter()
+        .zip(with.into_iter().zip(without))
+    {
+        assert!(
+            with < without + 4096,
+            "a {what} with 100 picks selected allocates {with} bytes, {without} without"
+        );
+    }
+}
+
+#[test]
+fn events_and_frames_keep_the_profiles_of_a_shown_sketch() {
+    let viewport = framed(plate(200));
+    let profiles = |viewport: &viewport::Viewport| {
+        let state = state(viewport);
+        assert_eq!(state.view.sketch_profiles.len(), 1, "the circles show");
+        std::ptr::from_ref(&*state.view.sketch_profiles)
+    };
+    let before = profiles(&viewport);
+    let top = on_top(&viewport);
+    moved(&viewport, top);
+    redraw(&viewport);
+    moved(&viewport, Point::new(top.x + 30.0, top.y + 20.0));
+    redraw(&viewport);
+    assert_eq!(
+        profiles(&viewport),
+        before,
+        "a hover or a frame shares the profiles instead of copying them"
     );
 }

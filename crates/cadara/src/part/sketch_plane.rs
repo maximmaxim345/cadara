@@ -13,6 +13,7 @@ use modeling_module::session_data::SessionChange;
 use modeling_module::topo::name::TopoRef;
 use modeling_workspace::viewport::outbox::ViewRequest;
 use modeling_workspace::viewport::plane_pick::PlaneCandidate;
+use modeling_workspace::viewport::shared::Shared;
 use modeling_workspace::viewport::state::{ModelingViewportState, PickMode};
 
 /// Why the view is offering planes.
@@ -72,7 +73,7 @@ impl PartWorkspace {
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                 s.inbox.pick_mode = PickMode::Plane;
                 s.tools.sketch_selection.clear();
-                s.view.selected.clear();
+                s.view.selected = Shared::default();
                 s.view.selected_datums.clear();
                 // The plane the sketch keeps shows until another one is picked.
                 s.inbox.held_plane = match &current {
@@ -246,7 +247,7 @@ impl PartWorkspace {
                     s.inbox.pick_mode = PickMode::Normal;
                     s.view.plane_hover = None;
                     s.inbox.held_plane = None;
-                    s.view.selected.clear();
+                    s.view.selected = Shared::default();
                     s.view.hovered = None;
                 });
         }

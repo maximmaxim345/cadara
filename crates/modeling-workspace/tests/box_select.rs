@@ -363,7 +363,7 @@ fn a_held_press_on_a_face_a_points_field_takes_picks_it() {
     let state = ModelingViewportState {
         inbox: modeling_workspace::viewport::state::Inbox {
             pick_mode: PickMode::Points,
-            ..view.state().inbox
+            ..(*view.state().inbox).clone()
         }
         .into(),
         ..view.state()
@@ -385,7 +385,7 @@ fn a_command_drag_on_a_face_boxes_in_a_field_taking_several_picks() {
     let state = ModelingViewportState {
         inbox: modeling_workspace::viewport::state::Inbox {
             pick_mode: PickMode::Edges,
-            ..view.state().inbox
+            ..(*view.state().inbox).clone()
         }
         .into(),
         ..view.state()
@@ -400,7 +400,7 @@ fn a_command_drag_on_a_face_boxes_in_a_field_taking_several_picks() {
         inbox: modeling_workspace::viewport::state::Inbox {
             pick_mode: PickMode::Faces,
             single_pick: true,
-            ..view.state().inbox
+            ..(*view.state().inbox).clone()
         }
         .into(),
         ..view.state()

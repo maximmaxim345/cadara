@@ -71,7 +71,7 @@ pub struct Outbox {
     /// Walk notes of the last build, mirrored for the application.
     pub step_notes: Vec<StepNote>,
     /// One face of each step in the last build, for picking steps from the timeline.
-    pub step_faces: Vec<SelectedPick>,
+    pub step_faces: super::shared::Shared<Vec<SelectedPick>>,
     /// Parts of the last build with the part number of bodies, for the Parts panel.
     pub parts: Vec<(modeling_module::body::PartId, u32)>,
     /// Sketches whose curves cross too often to show their regions.

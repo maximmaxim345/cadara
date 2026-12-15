@@ -536,7 +536,7 @@ impl PartWorkspace {
                 Self::draft(cx)
                     .and_then(|d| crate::part::selection::axis_of(&d.item.operation).cloned()),
             ));
-            for pick in &s.view.selected {
+            for pick in s.view.selected.iter() {
                 lines.push(format!(
                     "debug dump selected: {:?} {:?}",
                     pick.kind, pick.name
