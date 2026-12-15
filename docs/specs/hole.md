@@ -113,8 +113,10 @@ frames (sketch.md).
 - "The end face is no longer in the model. Pick it again." and "The end
   face is not flat. Pick a flat face." (Pick again on End face).
 - "The end face is not ahead of the hole. Pick a face it drills toward, or
-  press Flip." when the axis meets the face's plane behind the center, on
-  it, or never (Pick again on End face).
+  press Flip." when the axis meets the face's plane behind the center or
+  on it, and "The hole runs parallel to the end face and never reaches it.
+  Pick a face it drills toward." when it never meets it (Pick again on End
+  face).
 - "A reference edge is no longer in the model. Pick it again." (Pick again
   on References), "A reference edge is not straight. Pick a straight
   edge.", "A reference edge points into the face. Pick an edge along it."
