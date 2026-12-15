@@ -775,7 +775,7 @@ seen through the parts (`rendering.rs`).
   and its `Viewport`: the view state, the last `ProjectView` it was given
   and its scene graph caches, which hold its last model and mesh. The GPU
   buffers are not per tab (section 3.13). A tab catches up with the project
-  when it shows again. Closing a tab drops its `Tab` (`App::remove_tab`),
+  when it shows again. Closing a tab drops its `Tab` (`App::close_tab`),
   but not its data's model cache entries or walk cache: those belong to the
   project and stay while the data does, until the project is released once
   no tab and no Projects page shows it (`release_unused_projects`,
