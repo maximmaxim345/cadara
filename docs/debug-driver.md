@@ -81,10 +81,14 @@ those lines drawn):
   the view (`debug dump camera: pos=(...) target=(...) yaw=... pitch=...
   roll=... projection=...`), in a Part also every step with an error or a
   warning badge, numbered like `msg row:<n>`, with its message
-  (`debug dump step: 2 Fillet 1 error: The fillet is larger than ...`). A
+  (`debug dump step: 2 Fillet 1 error: The fillet is larger than ...`),
+  and every info line its dialog shows (`debug dump step: 3 Extrude 2
+  info: Doesn't touch the body, so this becomes a separate part.`). A
   new step whose dialog is open has no `msg row:<n>` yet and shows `draft`
   in place of the number (`debug dump step: draft Pattern 1 warning: ...`),
-  a step being edited keeps its number.
+  a step being edited keeps its number. While a step other than a sketch
+  is selected it also logs every line of its dialog's status block in
+  order (`debug dump status: error: ...`, then `warning:` and `info:`).
 - `wait [S]`: wait until no build runs, the view draws its mesh and the
   camera stands still, at most S seconds (10 without S), then log how long
   it took (`debug wait: settled after 0.29 s`) or what still runs

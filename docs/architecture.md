@@ -461,13 +461,13 @@ serialized form. Sketch pattern, polygon and fillet dialogs are sub drafts
 **The walk.** `PersistentData::build*` (`src/walk.rs`, with
 `src/walk/*.rs`) replays the steps into a `BuiltModel`
 (`src/built_model.rs`): the shape, named subshapes (`NameRegistry`),
-errors and warnings per step, sketch frames and solved sketches, datum
+errors, warnings and notes per step, sketch frames and solved sketches, datum
 frames, images, bodies and a draft preview. A `Plan` lists the steps to
 apply (`Plan::until` stops at the rollback bar, `Plan::drafted` splices the
 draft in and stops after it, `Role::Trial` builds a hidden draft aside only
 for its errors). One `WalkState` holds the whole model as one compound
-`body`, the name registry, the bodies, errors, warnings and a snapshot of
-the body after every step. `WalkState::apply` checks a step's inputs and
+`body`, the name registry, the bodies, errors, warnings, notes and a
+snapshot of the body after every step. `WalkState::apply` checks a step's inputs and
 halts, dispatches to `walk/<kind>.rs`, then names what the operation left
 unnamed. Operations that add material go through `fuse_into_body`, which
 fuses only with the solids it touches, follows kernel history, then merges
@@ -1123,7 +1123,7 @@ a test in `src/`. Both run in `cargo make verify` and in CI.
 **Errors.** `thiserror` enums per operation with sentence messages
 (`format::DecodeError`, `saved::FromBytesError`, `ApplyError`,
 `workspace::RestoreError`). Step failures are data, not `Result`s:
-`StepError` and `StepWarning` per step in `BuiltModel`
+`StepError`, `StepWarning` and `StepNote` per step in `BuiltModel`
 (`crates/modeling-module/src/step_error.rs`), shown in dialogs and the
 Design tree. Kernel failures become `KernelError` or a logged `None`
 (`occara::error::logged`). A panicking build is caught natively and

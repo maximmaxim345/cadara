@@ -69,9 +69,9 @@ and edge names (`naming.md`), the step dialogs (`steps.md`).
   again on Target) and "A tool body is no longer in the model. Pick the
   tools again." (Pick again on Tools).
 - Join: "A tool doesn't touch the target, so it stays a separate part."
-  as a warning, like Extrude's "This doesn't touch the body, so it makes
-  a separate part.", and "This adds nothing." when every tool lies inside
-  the Target.
+  as a warning, since a Join is picked to join, where an Extrude that
+  touches no body only says so in an info line (`sketch.md`), and "This
+  adds nothing." when every tool lies inside the Target.
 - Cut: "This cut removes nothing." as a warning, like Extrude's, when no
   tool overlaps the Target, and "This cut would remove the whole target.
   Pick other tools, or delete the target instead." as an error when

@@ -219,8 +219,8 @@ seeds the tool).
   body instead." like Extrude's.
 - "This cut removes nothing." as a warning when a Subtract coil misses
   every body, "This adds nothing." when an Add coil lies inside the body,
-  and "This doesn't touch the body, so it makes a separate part." when an
-  Add coil touches no body, like Extrude's.
+  and the info line "Doesn't touch the body, so this becomes a separate
+  part." when an Add coil touches no body, like Extrude's.
 - "The coil could not be combined with the body. Try a slightly different
   size or position." when the boolean fails, like Extrude's, and also when
   it gives no body the step can vouch for ("How it builds"). A circle
@@ -403,7 +403,7 @@ names its caps.
   surface, like a square section or a drawn profile flush with a shaft,
   cuts a clean groove or adds a rib joined to the body. When the second
   body has the same flaw or isn't vouched for, the plain body stays, as
-  a separate part with its warning or a groove closed by a face of no
+  a separate part with its info line or a groove closed by a face of no
   thickness. Where the body had two faces at the same place before,
   inside one solid or between two bodies, the face doesn't count, so a
   lid there stays too.
