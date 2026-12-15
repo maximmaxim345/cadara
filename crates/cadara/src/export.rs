@@ -1,6 +1,6 @@
 //! STEP, STL and 3MF files of solids, and the Export dialog of the Part and Assembly workspaces.
 
-use modeling_workspace::mesh_export::{Refinement, Triangles};
+use model_io::mesh_export::{Refinement, Triangles};
 use occara::step::{Content, Location, Product, IDENTITY};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -53,7 +53,7 @@ pub enum ExportError {
     #[error(transparent)]
     Step(#[from] occara::step::StepWriteError),
     #[error(transparent)]
-    Mesh(#[from] modeling_workspace::mesh_export::TrianglesError),
+    Mesh(#[from] model_io::mesh_export::TrianglesError),
     #[error("The model is still building. Export again once it shows.")]
     Building,
     #[error("The model failed to build.")]
@@ -219,10 +219,10 @@ fn bytes(product: &Product, choices: Choices) -> Result<Vec<u8>, ExportError> {
     };
     Ok(match choices.format {
         Format::Step => occara::step::write(product)?,
-        Format::Stl => modeling_workspace::mesh_export::stl(
-            &meshes()?.into_iter().map(|(_, t)| t).collect::<Vec<_>>(),
-        ),
-        Format::ThreeMf => modeling_workspace::mesh_export::three_mf(&meshes()?),
+        Format::Stl => {
+            model_io::mesh_export::stl(&meshes()?.into_iter().map(|(_, t)| t).collect::<Vec<_>>())
+        }
+        Format::ThreeMf => model_io::mesh_export::three_mf(&meshes()?),
     })
 }
 

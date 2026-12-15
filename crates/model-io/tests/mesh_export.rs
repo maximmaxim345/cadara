@@ -1,6 +1,6 @@
 mod common;
 
-use modeling_workspace::mesh_export::{stl, three_mf, Refinement, Triangles};
+use model_io::mesh_export::{stl, three_mf, Refinement, Triangles};
 
 #[test]
 fn cube_stl_encloses_its_volume() {

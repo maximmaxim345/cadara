@@ -519,6 +519,7 @@ dependencies = [
  "libc",
  "log",
  "model-cache",
+ "model-io",
  "modeling-module",
  "modeling-workspace",
  "module",
@@ -2678,6 +2679,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "model-io"
+version = "0.1.0"
+dependencies = [
+ "flate2",
+ "glam 0.33.1",
+ "nalgebra",
+ "occara",
+ "thiserror 2.0.18",
+]
+
+[[package]]
 name = "modeling-module"
 version = "0.1.0"
 dependencies = [
@@ -2701,7 +2713,6 @@ dependencies = [
  "assembly-module",
  "bytemuck",
  "computegraph",
- "flate2",
  "glam 0.33.1",
  "iced",
  "image",
@@ -2716,7 +2727,6 @@ dependencies = [
  "serde",
  "serde_json",
  "sketch-solver",
- "thiserror 2.0.18",
  "uuid",
  "viewport",
  "web-time",
