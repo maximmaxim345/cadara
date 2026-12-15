@@ -58,7 +58,8 @@ pub enum ViewRequest {
     AnimationStopped,
 }
 
-/// The requests the view made since the application last took them, in the order it made them.
+/// The requests the view made since the application last took them, in the order it made them,
+/// and what the last build reported to the application.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Outbox {
     requests: Vec<ViewRequest>,

@@ -143,8 +143,6 @@ pub struct DriverSketchPoint {
 
 /// Interactive state of the modeling viewport plugin.
 #[derive(Default, Clone, Debug, PartialEq)]
-// Input state is naturally a set of independent flags.
-#[allow(clippy::struct_excessive_bools)]
 pub struct ModelingViewportState {
     /// What the view shows: the camera, the drawn model, the selection, the hover and the pointer.
     pub view: Shared<ViewState>,
@@ -152,12 +150,13 @@ pub struct ModelingViewportState {
     pub tools: Shared<Tools>,
     /// What the application tells the view, set by the application and read by the view.
     pub inbox: Shared<Inbox>,
-    /// What the view asks of the application, until the application takes it.
+    /// What the view asks of the application until it takes it, and what the last build reported.
     pub outbox: super::outbox::Outbox,
 }
 
 /// What the view shows: the camera, the drawn model, the selection, the hover and the pointer.
 #[derive(Default, Clone, Debug, PartialEq)]
+// Input state is naturally a set of independent flags.
 #[allow(clippy::struct_excessive_bools)]
 pub struct ViewState {
     /// Turns the raw pointer input of the view into gestures.
