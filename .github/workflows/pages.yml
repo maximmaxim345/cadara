@@ -53,7 +53,7 @@ jobs:
       AR_wasm32_unknown_unknown: llvm-ar-22
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           ref: ${{ github.event.workflow_run.head_sha }}
       - name: Set up Rust
@@ -72,14 +72,14 @@ jobs:
         run: ci/cargo-cache.sh
       - name: Restore the cargo cache
         id: cargo-cache
-        uses: actions/cache/restore@v5
+        uses: actions/cache/restore@v6
         with:
           path: ${{ steps.cargo.outputs.paths }}
           key: cargo-pages-v2-${{ runner.os }}-${{ steps.cargo.outputs.rustc }}-${{ hashFiles('Cargo.lock') }}
       - name: Restore OpenCASCADE
         id: occt-cache
         if: env.CADARA_OCCT_PREBUILT == ''
-        uses: actions/cache/restore@v5
+        uses: actions/cache/restore@v6
         with:
           path: |
             target/opencascade-sys/
@@ -97,7 +97,7 @@ jobs:
         run: if ls target/opencascade-sys/build-*/.built > /dev/null 2>&1; then echo built=true >> "$GITHUB_OUTPUT"; fi
       - name: Save OpenCASCADE
         if: always() && steps.occt-built.outputs.built == 'true' && steps.occt-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v5
+        uses: actions/cache/save@v6
         with:
           path: |
             target/opencascade-sys/
@@ -121,7 +121,7 @@ jobs:
           cargo clean --workspace --release --target wasm32-unknown-unknown
       - name: Save the cargo cache
         if: github.ref == 'refs/heads/main' && steps.cargo-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v5
+        uses: actions/cache/save@v6
         with:
           path: ${{ steps.cargo.outputs.paths }}
           key: ${{ steps.cargo-cache.outputs.cache-primary-key }}

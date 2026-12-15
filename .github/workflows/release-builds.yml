@@ -38,7 +38,7 @@ jobs:
     # No cargo cache: the caches of the other workflows already fill most of the repo's 10 GB.
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
       - name: Set up Rust
         uses: dtolnay/rust-toolchain@stable
       - name: Install cargo-nextest
@@ -54,7 +54,7 @@ jobs:
         run: ci/occt-prebuilt.sh fetch
       - name: Restore OpenCASCADE
         if: env.CADARA_OCCT_PREBUILT == ''
-        uses: actions/cache/restore@v5
+        uses: actions/cache/restore@v6
         with:
           path: |
             target/opencascade-sys/
