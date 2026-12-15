@@ -1,6 +1,6 @@
 mod common;
 
-use modeling_workspace::measure::{measure, BodyProperties, Quantity, Target};
+use model_io::measure::{measure, BodyProperties, Quantity, Target};
 use nalgebra::{Isometry3, Vector3};
 use occara::geom::{Direction, Point, Vector};
 use occara::shape::{Edge, Shape, Wire};

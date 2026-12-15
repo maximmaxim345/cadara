@@ -42,6 +42,7 @@ also run as `#[wasm_bindgen_test]` in the browser.
 | `computegraph` (+ `computegraph_macros`) | Cached DAG of typed nodes, background node outputs |
 | `assembly-module` | Assembly data: instances, joints, inline parts, the assembly build |
 | `model-cache` | Built models shared by tabs, thumbnails and export, background and worker builds |
+| `model-io` | STL and 3MF export of solids and Measure's quantities, without a UI |
 | `sketch-solver` | Levenberg-Marquardt 2D constraint solver |
 | `wasm-libc` | The libc symbols C++ needs on `wasm32-unknown-unknown` |
 | `viewport` | The plugin pipeline that turns compute graphs into an iced shader widget |
@@ -59,6 +60,7 @@ flowchart TD
     cadara --> modeling-workspace
     cadara --> workspace
     cadara --> model-cache
+    cadara --> model-io
     cadara --> modules
     cadara --> assembly-module
     cadara --> modeling-module
@@ -89,6 +91,8 @@ flowchart TD
     model-cache --> modeling-module
     model-cache --> project
     model-cache --> occara
+    model-io --> modeling-module
+    model-io --> occara
     assembly-module --> modeling-module
     assembly-module --> project
     assembly-module --> module
@@ -315,8 +319,8 @@ The complete list found, since it is the part most likely to matter:
 - Natively, waiting for a build just started before the model built last
   stands in: up to 16 ms (`WAIT`), or up to 100 ms for the first build of a
   data (`FIRST_WAIT`, both in `crates/model-cache/src/background.rs`).
-- Measure's kernel queries (`crates/cadara/src/analysis/measure.rs`),
-  except a body's volume, area and center of mass, which natively run on a
+- Measure's kernel queries (`crates/model-io/src/measure.rs`, called from
+  `crates/cadara/src/analysis/measure.rs`), except a body's volume, area and center of mass, which natively run on a
   thread (`builds::spawner`) and wake the app when done, and are kept while
   the measured shape stays the same.
 - Interference's broad phase (a box per source, read from its
@@ -327,7 +331,7 @@ The complete list found, since it is the part most likely to matter:
 - Export, whole: waiting for the model (`ModelCache::built_soon`,
   `SOON_WAIT`), meshing
   a deep copy of each solid for STL and 3MF
-  (`crates/modeling-workspace/src/mesh_export.rs`, `Triangles::of`) and
+  (`crates/model-io/src/mesh_export.rs`, `Triangles::of`) and
   writing STEP (`occara::step::write`), all inside the workspace's `update`
   (`crates/cadara/src/export.rs`, `part/export.rs`, `assembly/export.rs`).
 - On the web: for each build request, `ProjectView::changes_since` compares
@@ -748,7 +752,8 @@ mesh cache. Stopping commits an empty list, which puts the parts back.
 
 **Section, Measure and Interference** (`crates/cadara/src/analysis.rs`,
 `crates/cadara/src/analysis/`) are shared by both workspaces, Interference
-offered only in an Assembly. `analysis/interference.rs` starts a
+offered only in an Assembly. Measure's quantities come from
+`crates/model-io/src/measure.rs`. `analysis/interference.rs` starts a
 `Check` on the occurrences of the model the view shows whenever that model
 changes and no drag or open draft holds it, on a `builds::spawner` thread
 that wakes the app after each pair and holds the `Check` only through a
@@ -797,7 +802,8 @@ seen through the parts (`rendering.rs`).
   `docs/specs/saved-format.md` section 7.
 - **Import and export.** `project_io.rs` (projects and `.cadara` archives),
   `step_import.rs`, `export.rs`, `part/export.rs`, `assembly/export.rs`
-  (STEP, STL, 3MF).
+  (STEP, STL, 3MF), with the STL and 3MF writers in
+  `crates/model-io/src/mesh_export.rs`.
 - **Builds and notices.** `builds.rs` (threads, wake, exit with `_exit`
   while build threads still run in the kernel), `build_notice.rs` (the
   "Building" notice and Stop).
@@ -1272,7 +1278,8 @@ recipe in the same PR.
 
 **Extension point.** None: the fix goes where the rule lives. Rules about
 a part, a sketch or a build belong in `modeling-module`, `assembly-module`
-or `model-cache`, and the app only shows their result, as it does for the
+or `model-cache`, those of Measure and of STL and 3MF files in `model-io`,
+and the app only shows their result, as it does for the
 sketch commit rules (`sketch_commit.rs`, section 3.3).
 
 **Reproduce first**, then fix:
@@ -1289,6 +1296,8 @@ sketch commit rules (`sketch_commit.rs`, section 3.3).
 - Builds, stand-ins and Stop: `crates/model-cache/tests/` (`remote.rs` for
   the web worker's path).
 - The view, picking and gestures: `crates/modeling-workspace/tests/`.
+- STL and 3MF files and Measure's quantities: `crates/model-io/tests/`,
+  with every baseline body in `crates/cadara/tests/baseline_exports.rs`.
 - Kernel calls: `crates/occara/tests/`.
 
 **Tests.** A regression test in the `tests/` of the crate that owns the
@@ -1524,8 +1533,8 @@ Pictures are checked with the debug driver's `shot`.
 ### 7.6 A new front end
 
 **Extension point.** None for editing. Below the UI, `project`, `module`,
-`modeling-module`, `assembly-module`, `model-cache`, `sketch-solver` and
-`occara` depend on neither iced nor wgpu. Above them, the workspaces with
+`modeling-module`, `assembly-module`, `model-cache`, `model-io`,
+`sketch-solver` and `occara` depend on neither iced nor wgpu. Above them, the workspaces with
 their dialogs, selection rules, tool fit, suggestions and Esc ladder live
 in `crates/cadara/src/part/` and `crates/cadara/src/assembly/`, and the
 `Workspace` trait takes iced types (`iced::Task`, `Key`).
@@ -1544,12 +1553,16 @@ in `crates/cadara/src/part/` and `crates/cadara/src/assembly/`, and the
   are functions of `crates/modeling-module/src/operation/sketch_commit.rs`,
   and a draft is edited through `SessionChange`
   (`crates/modeling-module/src/session_data.rs`).
-- Meshing: `rich_mesh` and `mesh_export` sit in `modeling-workspace`,
-  which depends on `viewport` and so on iced and wgpu.
-  `occara::shape::Shape::mesh_mapped` is the kernel call below them.
+- Meshing: `rich_mesh` sits in `modeling-workspace`, which depends on
+  `viewport` and so on iced and wgpu. `occara::shape::Shape::mesh_mapped`
+  is the kernel call below it.
+- Export and Measure: `model_io::mesh_export` (`Triangles`, `stl`,
+  `three_mf`), `occara::step::write` and `model_io::measure`.
 
 **Tests.** `crates/cadara/tests/baselines.rs` opens projects and builds
-them through `ModelCache` without a window. `WorkspaceHarness` runs the Part
+them through `ModelCache` without a window, and
+`crates/model-io/tests/headless.rs` opens, builds and exports one with no
+UI crate in its dependencies. `WorkspaceHarness` runs the Part
 and the Assembly workspace without one.
 
 **Rules.**
