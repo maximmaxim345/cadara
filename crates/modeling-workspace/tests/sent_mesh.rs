@@ -114,3 +114,36 @@ fn every_face_of_a_body_an_add_draft_joins_keeps_that_body() {
     assert!(!mesh.bodies.is_empty());
     assert!(mesh.bodies.iter().all(|&body| body == 0));
 }
+
+#[test]
+fn a_sent_mesh_holds_its_triangles_as_little_endian_words_after_its_description() {
+    use modeling_module::persistent_data::Derive;
+    let mesh = rich_mesh(&previewed_block());
+    let bytes = mesh.to_bytes();
+
+    let length = usize::try_from(u64::from_le_bytes(bytes[..8].try_into().unwrap())).unwrap();
+    let words = |values: &[u32]| {
+        values
+            .iter()
+            .flat_map(|v| v.to_le_bytes())
+            .collect::<Vec<u8>>()
+    };
+    let floats = |values: &[f32]| {
+        values
+            .iter()
+            .flat_map(|v| v.to_le_bytes())
+            .collect::<Vec<u8>>()
+    };
+    let preview = mesh.preview.as_ref().unwrap();
+    let mut expected = Vec::new();
+    for triangles in [&mesh.mesh, &preview.added.mesh, &preview.removed.mesh] {
+        expected.extend(floats(bytemuck::cast_slice(&triangles.vertices)));
+        expected.extend(words(&triangles.indices));
+    }
+    expected.extend(words(&mesh.bodies));
+    assert_eq!(bytes[8 + length..], expected[..]);
+    assert_eq!(
+        bytemuck::cast_slice::<_, f32>(&mesh.mesh.vertices).len(),
+        mesh.mesh.vertices.len() * 3
+    );
+}
