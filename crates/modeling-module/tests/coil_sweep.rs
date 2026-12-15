@@ -177,11 +177,13 @@ fn check(case: Case) -> Outcome {
         section: case.section,
         section_size: case.section_size,
         mode: case.mode,
+        profile: None,
     };
     let before = pd.build().shape;
     let area = match case.section {
         CoilSection::Circle => PI * (case.section_size / 2.0).powi(2),
         CoilSection::Square => case.section_size.powi(2),
+        CoilSection::Sketch => unreachable!("the cases sweep circles and squares"),
     };
     // A helical sweep's volume is its section's area times the path of the section's center around the axis.
     let tool = area * PI * coil.diameter * coil.revolutions;
@@ -211,6 +213,9 @@ fn check(case: Case) -> Outcome {
     }
     if !built.shape.is_valid() {
         return Outcome::Wrong("invalid".into());
+    }
+    if built.shape.has_two_sided_face(2.5e-5) {
+        return Outcome::Wrong("a face with the same side on both sides".into());
     }
     let volumes: Vec<f64> = built.shape.solids().iter().map(Shape::volume).collect();
     if volumes.iter().any(|v| *v <= 0.0) {
@@ -279,6 +284,13 @@ fn coils_on_a_few_bodies_are_right_or_fail_cleanly() {
     }
     // The kernel's face merge meets a zero direction here.
     cases.push(case(Body::Rod, 2, 20.0, ExtrudeMode::Subtract));
+    // A square's outer side on the rod's surface, and its inner side on it.
+    for (offset, mode) in [(-2, ExtrudeMode::Subtract), (2, ExtrudeMode::Add)] {
+        cases.push(Case {
+            section: CoilSection::Square,
+            ..case(Body::Rod, offset, 5.0, mode)
+        });
+    }
     sweep(&cases);
 }
 

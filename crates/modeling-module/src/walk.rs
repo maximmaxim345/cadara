@@ -592,8 +592,13 @@ impl<'a> WalkState<'a> {
                     && shared.agree(fuzzy, volume - body_volume, |shared| tool_volume - shared);
                 sound.then_some(volume)
             };
+            // A flush tool kept apart from the body means the boolean missed the faces they share.
+            let defect = |made: &Shape| {
+                keeps_flush_apart(made, &untouched)
+                    || leaves_two_sided_face(made, &untouched, &body)
+            };
             let run = |fuzzy| shared.alongside(fuzzy, || fuse(fuzzy));
-            let checked = checked_boolean(run, &body, judge, OperationError::Invalid)?;
+            let checked = checked_boolean(run, &body, judge, defect, OperationError::Invalid)?;
             if self.preview_adds(step, &tool) {
                 self.keep_preview_model(&checked.body, names, &checked.history());
                 return Ok(checked.body);
@@ -702,11 +707,7 @@ impl<'a> WalkState<'a> {
                 let total = solid_volume(made)?;
                 // The pieces of solids that overlapped each other still overlap, so they count once.
                 let volume = if let Some(arguments) = &arguments {
-                    let pieces: Vec<Shape> = made
-                        .solids()
-                        .into_iter()
-                        .filter(|solid| !untouched.iter().any(|u| u.is_same(solid)))
-                        .collect();
+                    let pieces = changed_solids(made, &untouched);
                     if pieces.is_empty() {
                         untouched.iter().map(Shape::volume).sum()
                     } else {
@@ -725,8 +726,9 @@ impl<'a> WalkState<'a> {
                     && shared.agree(fuzzy, body_volume - volume, |shared| shared);
                 sound.then_some(total)
             };
+            let defect = |made: &Shape| leaves_two_sided_face(made, &untouched, &body);
             let run = |fuzzy| shared.alongside(fuzzy, || cut(fuzzy));
-            let checked = checked_boolean(run, &body, judge, CutError::Kernel)?;
+            let checked = checked_boolean(run, &body, judge, defect, CutError::Kernel)?;
             self.preview_cuts(step, tools);
             self.take_checked(names, checked);
             return Ok(());
@@ -919,6 +921,9 @@ enum PreviewModel {
 
 /// Gaps and overlaps up to this size count as touching when a checked boolean is tried again.
 const BOOLEAN_FUZZY: f64 = 1e-4;
+
+/// Gaps and skins up to this size, well inside [`BOOLEAN_FUZZY`], count as a tool's side lying on a face.
+const FLUSH: f64 = BOOLEAN_FUZZY / 4.0;
 
 /// What a checked boolean knows of its tool: its volume and points spread through it, each
 /// with its weight in that volume.
@@ -1114,44 +1119,46 @@ impl<H: ShapeHistory> Checked<H> {
 }
 
 /// Runs the plain boolean, then its retry with [`BOOLEAN_FUZZY`], and gives the first body `judge` accepts.
+/// A plain body with a `defect` gives way only to a retried body `judge` accepts without one.
 /// Each result is judged with faces merged on `before` first, and `broken` is the error when no boolean failed.
 fn checked_boolean<E, H>(
     run: impl Fn(Option<f64>) -> Result<(H, Shape), E>,
     before: &Shape,
     judge: impl Fn(&Shape, Option<f64>) -> Option<f64>,
+    defect: impl Fn(&Shape) -> bool,
     broken: E,
 ) -> Result<Checked<H>, E> {
-    let mut failed = None;
-    for fuzzy in [None, Some(BOOLEAN_FUZZY)] {
-        let (op, result) = match run(fuzzy) {
-            Ok(made) => made,
-            Err(error) => {
-                failed = Some(error);
-                continue;
-            }
-        };
+    let accepted = |fuzzy: Option<f64>, clean: bool| -> Result<Option<Checked<H>>, E> {
+        let (op, result) = run(fuzzy)?;
+        let accept = |body: &Shape| judge(body, fuzzy).filter(|_| !clean || !defect(body));
         if let Some((merge, body)) = merge_faces(&result, before) {
-            if let Some(volume) = judge(&body, fuzzy) {
-                return Ok(Checked {
+            if let Some(volume) = accept(&body) {
+                return Ok(Some(Checked {
                     op,
                     result,
                     merge: Some(merge),
                     body,
                     volume,
-                });
+                }));
             }
         }
-        if let Some(volume) = judge(&result, fuzzy) {
-            return Ok(Checked {
-                op,
-                body: result.clone(),
-                result,
-                merge: None,
-                volume,
-            });
-        }
+        Ok(accept(&result).map(|volume| Checked {
+            op,
+            body: result.clone(),
+            result,
+            merge: None,
+            volume,
+        }))
+    };
+    match accepted(None, false) {
+        Ok(Some(plain)) if defect(&plain.body) => Ok(accepted(Some(BOOLEAN_FUZZY), true)
+            .ok()
+            .flatten()
+            .unwrap_or(plain)),
+        Ok(Some(plain)) => Ok(plain),
+        Ok(None) => accepted(Some(BOOLEAN_FUZZY), false)?.ok_or(broken),
+        Err(failed) => accepted(Some(BOOLEAN_FUZZY), false)?.ok_or(failed),
     }
-    Err(failed.unwrap_or(broken))
 }
 
 enum CutError {
@@ -1283,6 +1290,38 @@ fn touches(solid: &Shape, other: &Shape) -> bool {
     solid
         .distance(other)
         .is_none_or(|distance| distance.value <= 1e-6)
+}
+
+fn flush_with(solid: &Shape, other: &Shape) -> bool {
+    solid
+        .distance(other)
+        .is_some_and(|distance| distance.value <= FLUSH)
+}
+
+fn changed_solids(made: &Shape, untouched: &[Shape]) -> Vec<Shape> {
+    made.solids()
+        .into_iter()
+        .filter(|solid| !untouched.iter().any(|u| u.is_same(solid)))
+        .collect()
+}
+
+/// Whether a solid of `made` the boolean changed has a face with empty space or itself on both
+/// sides where `before` had its surface, as the plain boolean leaves where a tool's side lies on
+/// a face it can't tell apart.
+fn leaves_two_sided_face(made: &Shape, untouched: &[Shape], before: &Shape) -> bool {
+    changed_solids(made, untouched)
+        .iter()
+        .any(|solid| solid.has_new_two_sided_face(before, FLUSH))
+}
+
+/// Whether two solids of `made` the fuse changed lie flush against each other.
+fn keeps_flush_apart(made: &Shape, untouched: &[Shape]) -> bool {
+    let changed = changed_solids(made, untouched);
+    changed.iter().enumerate().any(|(i, solid)| {
+        changed[i + 1..]
+            .iter()
+            .any(|other| flush_with(solid, other))
+    })
 }
 
 fn body_is_empty(shape: &Shape) -> bool {

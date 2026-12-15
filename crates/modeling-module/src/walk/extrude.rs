@@ -7,6 +7,7 @@ use super::{
     body_is_empty, overlaps, point3, scaled_vector, solid_volume, united, Check, CutError,
     WalkState,
 };
+use crate::operation::coil::{CoilChange, CoilProfile};
 use crate::operation::extrude::{
     Extrude, ExtrudeChange, ExtrudeExtent, ExtrudeMode, RegionSelection,
 };
@@ -17,7 +18,7 @@ use crate::operation::ModelingChange;
 use crate::persistent_data::ModelingTransaction;
 use crate::profile::too_busy_for_regions;
 use crate::snap::FaceNormal;
-use crate::step_error::{ExtentError, ProfileError, ProfileFeature, StepWarning};
+use crate::step_error::{ExtentError, ProfileError, ProfileFeature, StepWarning, WalkError};
 use crate::topo::name::{
     sort_by_fingerprint, untwined_parents, CapSide, NameTag, SubshapeKind, TopoName, TopoRef,
 };
@@ -26,6 +27,21 @@ use nalgebra::{Point3, Vector3};
 use occara::geom::{Direction, Transformation, Vector};
 use occara::shape::{Edge, Face, OperationError, Shape, ShapeHistory, ShapeOperation};
 use uuid::Uuid;
+
+/// The tool solids a region feature built, with samples of the tool when its boolean is checked.
+pub(super) struct RegionTools {
+    pub parts: Vec<(Shape, NameRegistry)>,
+    pub samples: Option<Vec<([f64; 3], f64)>>,
+}
+
+impl From<Vec<(Shape, NameRegistry)>> for RegionTools {
+    fn from(parts: Vec<(Shape, NameRegistry)>) -> Self {
+        Self {
+            parts,
+            samples: None,
+        }
+    }
+}
 
 /// What the dialog offers to turn around an extrude that changes nothing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -554,18 +570,14 @@ impl WalkState<'_> {
     }
 
     /// Builds tool solids from the regions `selection` picks in a sketch and combines them with the body.
-    pub(super) fn apply_region_feature(
+    pub(super) fn apply_region_feature<T: Into<RegionTools>, E: Into<WalkError>>(
         &mut self,
         step: Uuid,
         feature: ProfileFeature,
         sketch_id: Uuid,
         selection: &RegionSelection,
         (mode, turn): (ExtrudeMode, Option<Turn>),
-        tools: impl FnOnce(
-            &mut Self,
-            &ResolvedFrame,
-            &[SketchRegion],
-        ) -> Result<Vec<(Shape, NameRegistry)>, ProfileError>,
+        tools: impl FnOnce(&mut Self, &ResolvedFrame, &[SketchRegion]) -> Result<T, E>,
     ) {
         let Some(sketch) = self.sketch_outputs.get(&sketch_id) else {
             self.fail_without(step, sketch_id, ProfileError::MissingSketch(feature));
@@ -591,7 +603,10 @@ impl WalkState<'_> {
                 ProfileFeature::Sweep => {
                     Some(ModelingChange::Sweep(SweepChange::SetRegions(regions)))
                 }
-                ProfileFeature::Loft | ProfileFeature::Coil => None,
+                ProfileFeature::Coil => Some(ModelingChange::Coil(CoilChange::SetProfile(Some(
+                    CoilProfile { sketch_id, regions },
+                )))),
+                ProfileFeature::Loft => None,
             };
             let hidden = too_busy_for_regions(&sketch.sketch);
             let message = if hidden {
@@ -615,7 +630,10 @@ impl WalkState<'_> {
             self.fail(step, ProfileError::MissingRegion(feature));
         }
         match built {
-            Some(Ok(parts)) => self.merge_feature_tool(step, parts, mode, feature, turn, None),
+            Some(Ok(tools)) => {
+                let RegionTools { parts, samples } = tools.into();
+                self.merge_feature_tool(step, parts, mode, feature, turn, samples);
+            }
             Some(Err(e)) => self.fail(step, e),
             None if matches!(selection, RegionSelection::All) => {
                 self.fail(step, ProfileError::NoRegions(feature));

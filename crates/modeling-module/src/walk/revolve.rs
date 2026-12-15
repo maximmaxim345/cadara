@@ -5,7 +5,7 @@ use crate::operation::sketch::SketchRegion;
 use crate::step_error::{ProfileError, ProfileFeature};
 use crate::topo::name::{NameTag, SubshapeKind, TopoName};
 use crate::topo::registry::NameRegistry;
-use nalgebra::Vector3;
+use nalgebra::{Point3, Vector3};
 use occara::geom::{self, Transformation};
 use occara::shape::{OperationError, Shape, ShapeHistory, ShapeOperation, Vertex};
 use uuid::Uuid;
@@ -70,7 +70,7 @@ impl WalkState<'_> {
                             revolve_region(region, step, &moved, back, forward)
                         })
                     })
-                    .collect::<Result<_, _>>()
+                    .collect::<Result<Vec<_>, _>>()
                     .map_err(|_| ProfileError::Kernel(ProfileFeature::Revolve))
             },
         );
@@ -79,9 +79,17 @@ impl WalkState<'_> {
 
 /// The smallest and largest signed distance from `axis` of the boundary of `region`, across the sketch plane with `normal`.
 fn side_range(region: &SketchRegion, axis: &geom::Axis, normal: &Vector3<f64>) -> (f64, f64) {
-    let origin = point3(&axis.location());
     let (x, y, z) = axis.direction().get_components();
     let across = normal.cross(&Vector3::new(x, y, z)).normalize();
+    range_along(region, &point3(&axis.location()), &across)
+}
+
+/// The smallest and largest distance of the boundary of `region` from `origin` along the unit `direction`, exact for lines and arcs.
+pub(super) fn range_along(
+    region: &SketchRegion,
+    origin: &Point3<f64>,
+    direction: &Vector3<f64>,
+) -> (f64, f64) {
     let (mut min, mut max) = (f64::INFINITY, f64::NEG_INFINITY);
     for boundary in &region.boundary_edges {
         let edge = &boundary.edge;
@@ -93,7 +101,7 @@ fn side_range(region: &SketchRegion, axis: &geom::Axis, normal: &Vector3<f64>) -
             let center = point3(&circle.location());
             let shape = Shape::from_edge(edge);
             for sign in [-1.0, 1.0] {
-                let extreme = center + across * (sign * radius);
+                let extreme = center + direction * (sign * radius);
                 let vertex = Shape::from_vertex(&Vertex::from_point(&kernel_point(&extreme)));
                 if shape
                     .distance(&vertex)
@@ -104,7 +112,7 @@ fn side_range(region: &SketchRegion, axis: &geom::Axis, normal: &Vector3<f64>) -
             }
         }
         for point in points {
-            let side = (point - origin).dot(&across);
+            let side = (point - origin).dot(direction);
             min = min.min(side);
             max = max.max(side);
         }
@@ -112,7 +120,7 @@ fn side_range(region: &SketchRegion, axis: &geom::Axis, normal: &Vector3<f64>) -
     (min, max)
 }
 
-const SIDE_TOLERANCE: f64 = 1e-6;
+pub(super) const SIDE_TOLERANCE: f64 = 1e-6;
 
 /// `axis` moved by `distance` across the sketch plane with `normal`.
 fn shifted(axis: &geom::Axis, normal: &Vector3<f64>, distance: f64) -> geom::Axis {

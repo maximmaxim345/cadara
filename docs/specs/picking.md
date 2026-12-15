@@ -181,7 +181,8 @@ mode and the Profiles field are in `sketch.md` section 7, box selection in
 - Extrude takes selected regions over faces, and a sketch Mirror takes a
   selected construction line as its mirror line.
 - Datum picks its Type from the selection before filling its fields
-  (`steps.md`, Datum planes).
+  (`steps.md`, Datum planes), and Coil turns its Section to Sketch when
+  sketch regions are selected (`coil.md`, A section drawn in a sketch).
 - The selection, the Parts row included, ends once the tool opens.
 - The dialog then picks into its first empty required field, else into its
   first field when picking there keeps the preview (regions, sketch curves

@@ -228,6 +228,7 @@ fn coil(pd: &mut PersistentData, mode: ExtrudeMode) -> BuiltModel {
             section: CoilSection::Circle,
             section_size: 0.4,
             mode,
+            profile: None,
         }),
     );
     let built = pd.build();

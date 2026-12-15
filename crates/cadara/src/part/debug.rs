@@ -977,6 +977,7 @@ impl PartWorkspace {
             "coilsection" => Message::Draft(DraftMessage::SetCoilSection(match arg {
                 "circle" => CoilSection::Circle,
                 "square" => CoilSection::Square,
+                "sketch" => CoilSection::Sketch,
                 _ => return None,
             })),
             "sweeptype" => Message::Draft(DraftMessage::SetSweepGuided(match arg {

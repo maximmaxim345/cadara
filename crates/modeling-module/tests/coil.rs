@@ -35,6 +35,7 @@ fn spring(section: CoilSection, size: CoilSize) -> Coil {
         section,
         section_size: 2.0,
         mode: ExtrudeMode::NewBody,
+        profile: None,
     }
 }
 
@@ -248,6 +249,7 @@ fn a_coil_about_a_cylindrical_face_starts_at_the_face_end() {
             section: CoilSection::Circle,
             section_size: 1.0,
             mode: ExtrudeMode::Subtract,
+            profile: None,
         }),
     );
     let cut = pd.build();
@@ -390,6 +392,7 @@ fn coil_about(axis: Axis, diameter: f64, section_size: f64, mode: ExtrudeMode) -
         section: CoilSection::Circle,
         section_size,
         mode,
+        profile: None,
     }
 }
 
@@ -728,4 +731,217 @@ fn overlapping_turns_fail_naming_the_numbers_the_user_gave() {
         coil_errors(by_height),
         vec![WalkError::Coil(CoilError::TurnsOverlapByHeight)]
     );
+}
+
+/// A shaft 5 mm in radius up to `step` and 4 mm in radius from there to 30 mm.
+fn stepped_shaft(step: f64) -> PersistentData {
+    let mut pd = shaft(5.0, step);
+    extrude(
+        &mut pd,
+        220,
+        circle_sketch(4.0),
+        ExtrudeExtent::Blind { depth: 30.0 },
+        ExtrudeMode::Add,
+    );
+    pd
+}
+
+/// A box 6 mm square and 30 mm tall, and the axis of its upright edge at x = y = 3.
+fn box_and_edge_axis() -> (PersistentData, Axis) {
+    let mut pd = PersistentData::default();
+    extrude(
+        &mut pd,
+        200,
+        rect_sketch(SketchPlane::World(Plane::XY), 10, (-3.0, -3.0), (3.0, 3.0)),
+        ExtrudeExtent::Blind { depth: 30.0 },
+        ExtrudeMode::Add,
+    );
+    let built = pd.build();
+    let edge = built
+        .shape
+        .edges()
+        .map(|edge| Shape::from_edge(&edge))
+        .find(|edge| {
+            let (a, b) = edge.as_edge().and_then(|e| e.endpoints()).unwrap();
+            [a, b].iter().all(|end| {
+                (end.point().x() - 3.0).abs() < 1e-9 && (end.point().y() - 3.0).abs() < 1e-9
+            })
+        })
+        .expect("the box has an upright edge at x = y = 3");
+    let axis = Axis {
+        reference: AxisRef::Edge(Box::new(
+            built.names.reference(&edge, &built.shape).unwrap(),
+        )),
+        flip: false,
+    };
+    (pd, axis)
+}
+
+/// Two bars 30 mm tall touching along x = 0, the second a body of its own.
+fn touching_bars() -> PersistentData {
+    let mut pd = PersistentData::default();
+    for (id, x0, mode) in [
+        (200, -3.0, ExtrudeMode::Add),
+        (210, 0.0, ExtrudeMode::NewBody),
+    ] {
+        extrude(
+            &mut pd,
+            id,
+            rect_sketch(
+                SketchPlane::World(Plane::XY),
+                id - 190,
+                (x0, -3.0),
+                (x0 + 3.0, 3.0),
+            ),
+            ExtrudeExtent::Blind { depth: 30.0 },
+            mode,
+        );
+    }
+    pd
+}
+
+/// The touching bars joined into one solid by a bar across both, keeping the faces they touch by inside it.
+fn joined_bars() -> PersistentData {
+    let mut pd = touching_bars();
+    extrude(
+        &mut pd,
+        220,
+        rect_sketch(SketchPlane::World(Plane::XY), 30, (-1.0, -1.0), (1.0, 1.0)),
+        ExtrudeExtent::Blind { depth: 40.0 },
+        ExtrudeMode::Add,
+    );
+    pd
+}
+
+/// A plate whose top face is where a coil's section about the Z axis, 0.6 mm across, reaches lowest.
+fn plate_under_coil() -> PersistentData {
+    let mut pd = PersistentData::default();
+    extrude(
+        &mut pd,
+        200,
+        rect_sketch(
+            SketchPlane::World(Plane::XZ),
+            10,
+            (-10.0, -5.0),
+            (10.0, -0.3),
+        ),
+        ExtrudeExtent::Symmetric { depth: 30.0 },
+        ExtrudeMode::Add,
+    );
+    pd
+}
+
+/// A square coil 0.6 mm across about the Z axis.
+fn square_coil(diameter: f64, pitch: f64, revolutions: f64, mode: ExtrudeMode) -> Coil {
+    Coil {
+        section: CoilSection::Square,
+        revolutions,
+        size: CoilSize::Pitch { pitch },
+        ..coil_about(Axis::world(WorldAxis::Z), diameter, 0.6, mode)
+    }
+}
+
+#[test]
+fn coils_the_plain_boolean_builds_right_keep_their_faces_names_volume_and_warnings() {
+    let (box_pd, edge_axis) = box_and_edge_axis();
+    let box_coil = Coil {
+        revolutions: 20.0,
+        size: CoilSize::Pitch { pitch: 1.5 },
+        ..coil_about(edge_axis, 2.0, 1.0, ExtrudeMode::Subtract)
+    };
+    // The face and edge counts, a hash of the names, the change of volume and the warnings each case builds with.
+    // Coils flush with the body are left out, since the plain booleans build them differently on each platform.
+    let cases = [
+        // A coil about a box edge, flush with nothing.
+        (
+            box_pd.clone(),
+            box_coil,
+            (26, 75, 0x8d93_cd83_bbdb_623c_u64, -24.661_935, vec![]),
+        ),
+        // A cut into a solid with faces inside it from an earlier step.
+        (
+            joined_bars(),
+            square_coil(8.0, 1.5, 5.0, ExtrudeMode::Subtract),
+            (77, 221, 0xd264_2d5c_2822_db1c, -3.694_428, vec![]),
+        ),
+        // A coil joining two bodies that touch each other.
+        (
+            touching_bars(),
+            square_coil(8.0, 1.5, 5.0, ExtrudeMode::Add),
+            (53, 245, 0xc6c5_bbe6_f40b_2f1b, 41.544_584, vec![]),
+        ),
+        // A spring resting on a plate, which touches it only along a line.
+        (
+            plate_under_coil(),
+            square_coil(8.0, 2.0, 5.0, ExtrudeMode::Add),
+            (
+                28,
+                56,
+                0xef09_fba7_7982_3502,
+                45.239_012,
+                vec!["This doesn't touch the body, so it makes a separate part."],
+            ),
+        ),
+        // A spring around the box, which touches it only along its four upright edges.
+        (
+            box_pd,
+            square_coil(2.0 * 18f64.sqrt() + 0.6, 1.5, 5.0, ExtrudeMode::Add),
+            (
+                28,
+                56,
+                0xb96b_33a9_c415_c28b,
+                51.376_144,
+                vec!["This doesn't touch the body, so it makes a separate part."],
+            ),
+        ),
+    ];
+    for (i, (mut pd, coil, (faces, edges, names, change, warnings))) in
+        cases.into_iter().enumerate()
+    {
+        let before = pd.build().shape.volume();
+        add(&mut pd, COIL, ModelingOperation::Coil(coil));
+        let built = pd.build();
+        assert!(built.errors.is_empty(), "{i}: {:?}", built.errors);
+        let mut all: Vec<String> = built
+            .shape
+            .faces()
+            .map(|face| Shape::from_face(&face))
+            .chain(built.shape.edges().map(|edge| Shape::from_edge(&edge)))
+            .map(|sub| serde_json::to_string(&built.names.name_of(&sub)).unwrap())
+            .collect();
+        all.sort();
+        // FNV-1a, which stays the same on every platform and Rust version.
+        let hash = all
+            .iter()
+            .flat_map(|name| name.bytes().chain(*b"\n"))
+            .fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
+                (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+            });
+        let messages: Vec<&str> = built.warnings.iter().map(|w| w.message.as_str()).collect();
+        let changed = built.shape.volume() - before;
+        assert_eq!(
+            (
+                built.shape.faces().count(),
+                built.shape.edges().count(),
+                hash,
+                messages
+            ),
+            (faces, edges, names, warnings),
+            "{i}"
+        );
+        assert!((changed - change).abs() < 1e-5, "{i}: {changed}");
+    }
+}
+
+#[test]
+fn a_square_coil_flush_with_a_short_collar_cuts_an_open_groove() {
+    let mut pd = stepped_shaft(2.0);
+    add(
+        &mut pd,
+        COIL,
+        ModelingOperation::Coil(square_coil(9.4, 2.0, 16.0, ExtrudeMode::Subtract)),
+    );
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    assert!(!built.shape.has_two_sided_face(2.5e-5));
 }

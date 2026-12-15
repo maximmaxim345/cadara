@@ -1,11 +1,14 @@
 use crate::occurrence::Occurrence;
+use crate::operation::coil::Coil;
+use crate::operation::extrude::RegionSelection;
 use crate::operation::pattern::Axis;
 use crate::operation::sketch::{PlaneFrame, Point2D, ResolvedFrame, Sketch, SketchEntity};
+use crate::profile::ProfileRegion;
 use crate::step_error::{AxisError, ProjectionError, StepError, StepWarning};
 use crate::topo::name::{TopoName, TopoRef};
 use crate::topo::registry::NameRegistry;
 use crate::walk::{axis_line, face_frame, project_edge, project_vertex};
-use nalgebra::Point3;
+use nalgebra::{Point3, Vector3};
 use occara::shape::Shape;
 use std::any::Any;
 use std::sync::{Arc, OnceLock};
@@ -272,6 +275,42 @@ impl BuiltModel {
         .ok()?;
         let direction = direction.normalize() * if axis.flip { -1.0 } else { 1.0 };
         Some((origin.into(), direction.into()))
+    }
+
+    /// How far the picked regions of a coil's profile reach along its axis, `None` before both are picked.
+    #[must_use]
+    pub fn coil_profile_length(&self, coil: &Coil) -> Option<f64> {
+        let profile = coil.profile.as_ref()?;
+        let (_, direction) = self.axis_line(coil.axis.as_ref()?)?;
+        let direction = Vector3::from(direction);
+        let (_, sketch) = self
+            .sketches
+            .iter()
+            .find(|(id, _)| *id == profile.sketch_id)?;
+        let (_, frame) = self
+            .sketch_frames
+            .iter()
+            .find(|(id, _)| *id == profile.sketch_id)?;
+        let shown = crate::profile::shown_profile(profile.sketch_id, sketch)?;
+        let regions: Vec<&ProfileRegion> = match &profile.regions {
+            RegionSelection::All => shown.regions.iter().collect(),
+            RegionSelection::Regions(list) => {
+                list.iter().flat_map(|r| shown.covered_by(r)).collect()
+            }
+        };
+        let (low, high) = regions
+            .iter()
+            .flat_map(|region| &region.outer.fragments)
+            .filter_map(|(key, _)| shown.fragments.iter().find(|f| f.key == *key))
+            .flat_map(|fragment| fragment.curve.points(64))
+            .map(|p| {
+                let lifted = frame.origin + frame.x_axis * p.x + frame.y_axis * p.y;
+                lifted.coords.dot(&direction)
+            })
+            .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), along| {
+                (lo.min(along), hi.max(along))
+            });
+        (high > low).then_some(high - low)
     }
 
     /// References to the named faces of the body `id`.

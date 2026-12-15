@@ -324,7 +324,8 @@ into its Taper and Twist angles.
 `msg axis:<x|y|z>` puts that origin axis into the Axis field of a Revolve,
 Coil, Pattern or Angle datum, and `msg flip` presses the field's Flip.
 `msg coilsize:<pitch|height>` sets the Coil's Size by and
-`msg coilsection:<circle|square>` its Section. Its numbers type by label,
+`msg coilsection:<circle|square|sketch>` its Section, `sketch` picking into
+its Profiles (`msg field:profiles`, regions picked by clicks). Its numbers type by label,
 such as `msg value:revolutions=10` or `msg value:section_size=1.5`, and
 `msg emode:<add|subtract|newbody>` sets its Operation.
 `msg rextent:<oneside|symmetric|twosides>` sets the Revolve Extent, and

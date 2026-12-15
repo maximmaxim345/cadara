@@ -489,6 +489,14 @@ inline bool Shape_classify_points(const Shape& s, rust::Slice<const double> poin
     return true;
 }
 
+inline bool Shape_has_two_sided_face(const Shape& s, double step) {
+    return s.has_two_sided_face(step, nullptr);
+}
+
+inline bool Shape_has_new_two_sided_face(const Shape& s, const Shape& before, double step) {
+    return s.has_two_sided_face(step, &before);
+}
+
 inline bool Shape_shells_are_closed(const Shape& s) {
     for (TopExp_Explorer ex(s.shape, TopAbs_SHELL); ex.More(); ex.Next()) {
         BRepCheck_Shell check(TopoDS::Shell(ex.Current()));

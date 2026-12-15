@@ -4458,6 +4458,60 @@
                 },
                 "part_number": 2,
                 "suppressed": false
+              },
+              {
+                "expressions": [],
+                "id": "6f1815af-9be0-94d3-174a-e1ce2c1c013a",
+                "name": "783eafdfe6eab7cfa3e36a712acaac69b3ec3616a7c821fdbaf5b568384c635f",
+                "operation": {
+                  "Coil": {
+                    "axis": {
+                      "flip": true,
+                      "reference": {
+                        "Face": {
+                          "adjacency": [],
+                          "fingerprint": {
+                            "centroid": [
+                              8.5,
+                              1.75,
+                              1.5
+                            ],
+                            "geometry": "Unknown",
+                            "size": 2.75
+                          },
+                          "name": {
+                            "kind": "Face",
+                            "parents": [],
+                            "step": "bd6a7e08-1528-6cbd-a7e6-af4924c6b324",
+                            "tag": {
+                              "HoleWall": {
+                                "center": 1,
+                                "section": 1
+                              }
+                            }
+                          },
+                          "selector": {
+                            "Fragment": {
+                              "index": 1
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "diameter": 2.25,
+                    "mode": "Subtract",
+                    "revolutions": 7.5,
+                    "section": "Sketch",
+                    "section_size": 9.0,
+                    "size": {
+                      "Height": {
+                        "height": 2.0
+                      }
+                    }
+                  }
+                },
+                "part_number": null,
+                "suppressed": false
               }
             ],
             "units": {
@@ -4466,7 +4520,40 @@
             }
           },
           "user": {
-            "hidden_parts": [],
+            "hidden_parts": [
+              {
+                "Body": {
+                  "index": 2,
+                  "seed": {
+                    "kind": "Edge",
+                    "parents": [
+                      {
+                        "kind": "Edge",
+                        "parents": [],
+                        "step": "e955530f-b859-6112-d92b-f7eb33f3d750",
+                        "tag": "ChamferFace"
+                      }
+                    ],
+                    "step": "c8eb4e09-6909-70a8-cfb4-18ca87004849",
+                    "tag": {
+                      "CoilProfileSide": {
+                        "boundary": {
+                          "entity": "4828cfbf-cfce-e448-4129-b6e848616b80",
+                          "start": {
+                            "Cut": {
+                              "by": "28129b70-3d79-1605-b047-26eb2b54c569",
+                              "nth": 2
+                            }
+                          }
+                        },
+                        "turn": 2
+                      }
+                    }
+                  },
+                  "step": "49ea4cb1-7ee4-44d7-372a-c08f9eae599e"
+                }
+              }
+            ],
             "sections": [
               {
                 "eye": [

@@ -3,7 +3,7 @@
 use crate::operation::sketch::SketchConstraint;
 use crate::operation::sketch_pattern::PatternValue;
 use crate::operation::{
-    coil::{Coil, CoilSize},
+    coil::{Coil, CoilSection, CoilSize},
     datum::DatumKind,
     extrude::ExtrudeExtent,
     hole::{Drill, Hole, HoleKind, HoleTip},
@@ -210,6 +210,15 @@ impl Number {
             ModelingOperation::ReferenceImage(_) => {
                 &[Self::X, Self::Y, Self::Rotation, Self::Width, Self::Opacity]
             }
+            ModelingOperation::Coil(Coil {
+                section: CoilSection::Sketch,
+                size: CoilSize::Pitch { .. },
+                ..
+            }) => &[Self::Revolutions, Self::Pitch],
+            ModelingOperation::Coil(Coil {
+                section: CoilSection::Sketch,
+                ..
+            }) => &[Self::Revolutions, Self::Height],
             ModelingOperation::Coil(Coil {
                 size: CoilSize::Pitch { .. },
                 ..

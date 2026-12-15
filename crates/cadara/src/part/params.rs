@@ -14,7 +14,7 @@ use crate::part::step_kind::StepKind;
 use crate::part::suggestions::Preset;
 use modeling_module::operation::pattern::{Axis, AxisRef, Pattern, PatternSource, WorldAxis};
 use modeling_module::operation::{
-    coil::{CoilSection, CoilSize},
+    coil::{Coil, CoilSection, CoilSize},
     datum::{DatumKind, NEW_ANGLE},
     extrude::{Extrude, ExtrudeExtent, ExtrudeMode},
     fillet::Fillet,
@@ -230,11 +230,27 @@ impl PartWorkspace {
                 });
                 self.load_numbers();
             }
-            DraftMessage::SetCoilSection(section) => self.edit_draft(cx, |op| {
-                if let ModelingOperation::Coil(c) = op {
+            DraftMessage::SetCoilSection(section) => {
+                let resize = self.wraps_coil(&cx.read());
+                let Some(mut operation) = Self::draft(&cx.read()).map(|d| d.step.operation.clone())
+                else {
+                    return;
+                };
+                if let ModelingOperation::Coil(c) = &mut operation {
                     c.section = *section;
+                    if resize {
+                        c.set_pitch(Coil::default().pitch());
+                        Self::size_to_first_pick(&cx.read(), &mut operation);
+                    }
                 }
-            }),
+                self.edit_draft(cx, |op| *op = operation);
+                self.load_numbers();
+                if *section == CoilSection::Sketch {
+                    self.activate_field(cx, PickField::Profiles);
+                } else if self.active_field == Some(PickField::Profiles) {
+                    self.deactivate_field(cx);
+                }
+            }
             DraftMessage::SetAxis(world) => {
                 self.set_axis_field(cx, AxisRef::World(*world));
             }

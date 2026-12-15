@@ -137,6 +137,11 @@ pub enum NameTag {
     CoilSide { side: u8, turn: u32 },
     /// Flat end of a coil at its first or last section.
     CoilCap { side: CapSide },
+    /// Face of a coil swept from one profile boundary fragment along turn `turn`, counted from its start.
+    CoilProfileSide {
+        boundary: CurveFragmentKey,
+        turn: u32,
+    },
 }
 
 /// The sections of a drilled hole its face names tell apart.

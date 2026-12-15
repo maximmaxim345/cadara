@@ -12,8 +12,11 @@
 #include <BRepBndLib.hxx>
 #include <BRepGProp.hxx>
 #include <BRepTools.hxx>
+#include <BRepTopAdaptor_FClass2d.hxx>
+#include <gp_Pnt2d.hxx>
 #include <GeomAPI_ProjectPointOnSurf.hxx>
 #include <GeomLProp_SLProps.hxx>
+#include <IntCurvesFace_ShapeIntersector.hxx>
 #include <Precision.hxx>
 #include <Bnd_Box.hxx>
 #include <BRepLib.hxx>
@@ -46,7 +49,9 @@
 #include <NCollection_IndexedDataMap.hxx>
 #include <NCollection_List.hxx>
 #include <TopTools_ShapeMapHasher.hxx>
+#include <algorithm>
 #include <cmath>
+#include <iterator>
 #include <memory>
 #include <sstream>
 #include <string>
@@ -530,6 +535,90 @@ double Shape::volume() const {
   GProp_GProps props;
   BRepGProp::VolumeProperties(shape, props);
   return props.Mass();
+}
+
+// A point inside `face`, kept off its boundary, then the surface normal there, in `out`.
+static bool point_inside(const TopoDS_Face &face, double *out) {
+  const Handle(Geom_Surface) surface = BRep_Tool::Surface(face);
+  if (surface.IsNull()) {
+    return false;
+  }
+  double u0, u1, v0, v1;
+  BRepTools::UVBounds(face, u0, u1, v0, v1);
+  BRepTopAdaptor_FClass2d classifier(face, Precision::PConfusion());
+  // The middles of a grid of cells over the parameter box, from its middle outward.
+  constexpr int half = 8;
+  const double du = (u1 - u0) / (8 * half);
+  const double dv = (v1 - v0) / (8 * half);
+  for (int ring = 0; ring < half; ++ring) {
+    for (int i = -ring - 1; i <= ring; ++i) {
+      for (int j = -ring - 1; j <= ring; ++j) {
+        if (std::max(i < 0 ? -i - 1 : i, j < 0 ? -j - 1 : j) != ring) {
+          continue;
+        }
+        const double u = (u0 + u1) / 2 + (u1 - u0) * (i + 0.5) / (2 * half);
+        const double v = (v0 + v1) / 2 + (v1 - v0) * (j + 0.5) / (2 * half);
+        const double around[5][2] = {{0, 0}, {-du, 0}, {du, 0}, {0, -dv}, {0, dv}};
+        // The cell's middle and the points a quarter cell around it are inside, so the middle keeps off the boundary.
+        if (!std::all_of(std::begin(around), std::end(around), [&](const double(&d)[2]) {
+              return classifier.Perform(gp_Pnt2d(u + d[0], v + d[1])) == TopAbs_IN;
+            })) {
+          continue;
+        }
+        GeomLProp_SLProps props(surface, u, v, 1, Precision::Confusion());
+        if (!props.IsNormalDefined()) {
+          continue;
+        }
+        const gp_Dir &normal = props.Normal();
+        const gp_Pnt &point = props.Value();
+        const double values[6] = {point.X(), point.Y(), point.Z(), normal.X(), normal.Y(), normal.Z()};
+        std::copy(values, values + 6, out);
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+// How many faces of `faces` other than `except` the normal line of `found` crosses within `step` of its point.
+static int crossings(IntCurvesFace_ShapeIntersector &faces, const double *found, double step, const TopoDS_Face &except) {
+  faces.Perform(gp_Lin(gp_Pnt(found[0], found[1], found[2]), gp_Dir(found[3], found[4], found[5])), -step, step);
+  if (!faces.IsDone()) {
+    return 0;
+  }
+  int crossed = 0;
+  for (int i = 1; i <= faces.NbPnt(); ++i) {
+    if (faces.State(i) != TopAbs_OUT && !faces.Face(i).IsEqual(except)) {
+      ++crossed;
+    }
+  }
+  return crossed;
+}
+
+bool Shape::has_two_sided_face(double step, const Shape *before) const {
+  IntCurvesFace_ShapeIntersector faces;
+  faces.Load(shape, Precision::Confusion());
+  std::unique_ptr<IntCurvesFace_ShapeIntersector> earlier;
+  for (TopExp_Explorer ex(shape, TopAbs_FACE); ex.More(); ex.Next()) {
+    const TopoDS_Face &face = TopoDS::Face(ex.Current());
+    double found[6];
+    // Each other face crossed between the two sides flips one of them, so an odd count leaves both alike.
+    if (!point_inside(face, found) || crossings(faces, found, step, face) % 2 == 0) {
+      continue;
+    }
+    if (before != nullptr) {
+      if (!earlier) {
+        earlier = std::make_unique<IntCurvesFace_ShapeIntersector>();
+        earlier->Load(before->shape, Precision::Confusion());
+      }
+      // An even count means `before` had no surface there or had the same side on both sides already.
+      if (crossings(*earlier, found, step, TopoDS_Face()) % 2 == 0) {
+        continue;
+      }
+    }
+    return true;
+  }
+  return false;
 }
 
 void Shape::centroid_and_volume(double *out) const {

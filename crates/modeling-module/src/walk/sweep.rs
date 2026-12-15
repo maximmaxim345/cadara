@@ -124,7 +124,7 @@ impl WalkState<'_> {
                         pick_again: Some(ProfileError::MissingPath.into()),
                     });
                 }
-                Ok(swept)
+                Ok::<_, ProfileError>(swept)
             },
         );
     }
