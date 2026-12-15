@@ -3,6 +3,8 @@
 #![allow(clippy::module_name_repetitions)]
 #![allow(clippy::cognitive_complexity)]
 
+pub mod draft;
+
 use serde::{Deserialize, Serialize};
 use std::{fmt::Debug, hash::Hash};
 use uuid::Uuid;
