@@ -1,11 +1,11 @@
-//! Content that keeps the tallest height it had while its key and width stay the same.
+//! Content that keeps the tallest height it had while its key and the width it is given stay the same.
 
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{tree, Operation, Tree};
 use iced::advanced::{mouse, overlay, renderer, Clipboard, Shell, Widget};
 use iced::{Element, Event, Length, Point, Rectangle, Size, Vector};
 
-/// `content` at the bottom of the tallest height it had while `key` and its width stayed the same.
+/// `content` at the bottom of the tallest height it had while `key` and the width it is given stayed the same.
 pub fn held_height<'a, Message: 'a>(
     content: impl Into<Element<'a, Message>>,
     key: u64,
@@ -60,15 +60,16 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for HeldHeight<'_, Me
             .as_widget_mut()
             .layout(&mut tree.children[0], renderer, limits);
         let size = node.size();
+        let width = limits.max().width;
         let held = tree.state.downcast_mut::<Held>();
-        let height = if held.key == self.key && (held.width - size.width).abs() < f32::EPSILON {
+        let height = if held.key == self.key && (held.width - width).abs() < f32::EPSILON {
             size.height.max(held.height)
         } else {
             size.height
         };
         *held = Held {
             key: self.key,
-            width: size.width,
+            width,
             height,
         };
         layout::Node::with_children(

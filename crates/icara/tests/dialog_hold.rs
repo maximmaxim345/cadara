@@ -2,7 +2,7 @@ use iced::advanced::layout::{self, Layout};
 use iced::advanced::renderer::Headless;
 use iced::advanced::widget::Tree;
 use iced::widget::space;
-use iced::{Element, Font, Pixels, Size};
+use iced::{Element, Font, Length, Pixels, Size};
 
 const FOOTER: Size = Size::new(37.0, 23.0);
 
@@ -23,6 +23,15 @@ fn dialog(hint: bool, step: u32) -> Element<'static, ()> {
         .floating(300.0)
 }
 
+/// A dialog `width` wide whose hint, like a status line, takes the dialog's whole width.
+fn dialog_with_wide_hint(hint: bool, width: f32) -> Element<'static, ()> {
+    icara::Dialog::new("Extrude", space().height(40))
+        .hint(hint.then(|| space().width(Length::Fill).height(20)))
+        .footer(space().width(FOOTER.width).height(FOOTER.height))
+        .hold(&1)
+        .floating(width)
+}
+
 fn footer_y(layout: Layout<'_>) -> Option<f32> {
     if layout.bounds().size() == FOOTER {
         return Some(layout.bounds().y);
@@ -31,8 +40,12 @@ fn footer_y(layout: Layout<'_>) -> Option<f32> {
 }
 
 fn lay_out(element: &mut Element<'static, ()>, tree: &mut Tree) -> f32 {
+    lay_out_in(element, tree, 300.0)
+}
+
+fn lay_out_in(element: &mut Element<'static, ()>, tree: &mut Tree, width: f32) -> f32 {
     tree.diff(element.as_widget());
-    let limits = layout::Limits::new(Size::ZERO, Size::new(300.0, 1000.0));
+    let limits = layout::Limits::new(Size::ZERO, Size::new(width, 1000.0));
     let node = element.as_widget_mut().layout(tree, &renderer(), &limits);
     footer_y(Layout::new(&node)).expect("the footer is laid out")
 }
@@ -49,4 +62,25 @@ fn footer_keeps_its_place_when_the_hint_leaves_until_the_step_changes() {
     );
     let other_step = lay_out(&mut dialog(false, 2), &mut tree);
     assert!(other_step < with_hint - 10.0, "{other_step} {with_hint}");
+}
+
+#[test]
+fn footer_keeps_its_place_when_a_hint_as_wide_as_the_dialog_leaves() {
+    let mut first = dialog_with_wide_hint(true, 300.0);
+    let mut tree = Tree::new(&first);
+    let with_hint = lay_out(&mut first, &mut tree);
+    let without_hint = lay_out(&mut dialog_with_wide_hint(false, 300.0), &mut tree);
+    assert!(
+        (with_hint - without_hint).abs() < f32::EPSILON,
+        "{with_hint} {without_hint}"
+    );
+}
+
+#[test]
+fn footer_gives_up_the_place_of_a_hint_that_left_when_the_dialog_width_changes() {
+    let mut first = dialog_with_wide_hint(true, 300.0);
+    let mut tree = Tree::new(&first);
+    let with_hint = lay_out(&mut first, &mut tree);
+    let narrower = lay_out_in(&mut dialog_with_wide_hint(false, 250.0), &mut tree, 250.0);
+    assert!(narrower < with_hint - 10.0, "{narrower} {with_hint}");
 }
