@@ -9,7 +9,7 @@
 #   ci/release-package.sh unpack ARCHIVE DIR               unpacks a native package into the new folder DIR
 #                                                          and prints the path of its app
 #   ci/release-package.sh runtime EXE                      lists the DLLs a Windows EXE imports and fails on a
-#                                                          Visual C++ runtime DLL the release notes don't name
+#                                                          DLL of the C or C++ runtime, which it links in
 #
 # The pack modes print the archive's path and write it as `archive` to GITHUB_OUTPUT when set.
 set -euo pipefail
@@ -157,17 +157,19 @@ unpack() {
     esac
 }
 
-# The release notes name these as the Microsoft Visual C++ 2015-2022 Redistributable the Windows app needs.
-runtime_dlls='^(VCRUNTIME140|VCRUNTIME140_1|MSVCP140|MSVCP140_2)\.dll$'
-
 runtime() {
-    local exe=$1 dumpbin dlls unnamed
-    dumpbin=$("/c/Program Files (x86)/Microsoft Visual Studio/Installer/vswhere.exe" -latest -find 'VC/Tools/MSVC/**/bin/Hostx64/x64/dumpbin.exe' | head -n 1)
-    [ -n "$dumpbin" ] || { echo "dumpbin.exe was not found." >&2; exit 1; }
-    dlls=$("$(cygpath -u "$dumpbin")" //nologo //dependents "$exe" | tr -d '\r' | sed -n 's/^ *\([A-Za-z0-9_.-]*\.[dD][lL][lL]\) *$/\1/p')
+    local exe=$1 dumpbin dlls linked
+    dumpbin=${RELEASE_DUMPBIN:-}
+    if [ -z "$dumpbin" ]; then
+        dumpbin=$("/c/Program Files (x86)/Microsoft Visual Studio/Installer/vswhere.exe" -latest -find 'VC/Tools/MSVC/**/bin/Hostx64/x64/dumpbin.exe' | head -n 1)
+        [ -n "$dumpbin" ] || { echo "dumpbin.exe was not found." >&2; exit 1; }
+        dumpbin=$(cygpath -u "$dumpbin")
+    fi
+    dlls=$("$dumpbin" //nologo //dependents "$exe" | tr -d '\r' | sed -n 's/^ *\([A-Za-z0-9_.-]*\.[dD][lL][lL]\) *$/\1/p')
     echo "$exe imports: $(tr '\n' ' ' <<< "$dlls")"
-    unnamed=$(grep -i -E '^(vcruntime|msvcp|concrt|vcomp|ucrtbased)' <<< "$dlls" | grep -v -i -E "$runtime_dlls" || true)
-    [ -z "$unnamed" ] || { echo "::error::The app imports $unnamed, which the release notes don't name." && exit 1; }
+    grep -q -i -x 'kernel32\.dll' <<< "$dlls" || { echo "::error::No imports were read from $exe." >&2 && exit 1; }
+    linked=$(grep -i -E '^(vcruntime|msvcp|concrt|vcomp|vccorlib|ucrtbase|api-ms-win-crt-)' <<< "$dlls" || true)
+    [ -z "$linked" ] || { echo "::error::The app imports $(tr '\n' ' ' <<< "$linked")but links the C and C++ runtime in (.cargo/config.toml)." >&2 && exit 1; }
 }
 
 case "${1:-}:$#" in
