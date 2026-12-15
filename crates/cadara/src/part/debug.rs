@@ -375,13 +375,14 @@ impl PartWorkspace {
                     .iter()
                     .position(|s| s.id == step.id)
                     .map_or_else(|| "draft".to_string(), |i| i.to_string());
-                if let Some(error) = s.step_errors.iter().find(|e| e.step == step.id) {
+                if let Some(error) = s.outbox.step_errors.iter().find(|e| e.step == step.id) {
                     lines.push(format!(
                         "debug dump step: {row} {} error: {error}",
                         step.name
                     ));
                 }
                 if let Some(warning) = s
+                    .outbox
                     .step_warnings
                     .iter()
                     .find(|w| w.step == step.id && !Self::hides_warning(cx, &w.message))
@@ -391,7 +392,7 @@ impl PartWorkspace {
                         step.name, warning.message
                     ));
                 }
-                for note in s.step_notes.iter().filter(|n| n.step == step.id) {
+                for note in s.outbox.step_notes.iter().filter(|n| n.step == step.id) {
                     lines.push(format!(
                         "debug dump step: {row} {} info: {}",
                         step.name, note.message
@@ -460,7 +461,7 @@ impl PartWorkspace {
                     } else {
                         "user".to_string()
                     };
-                    let conflict = if s.sketch_conflicts.contains(id) {
+                    let conflict = if s.outbox.sketch_conflicts.contains(id) {
                         " conflict"
                     } else {
                         ""
@@ -874,7 +875,7 @@ impl PartWorkspace {
                     .viewport
                     .state
                     .plugin_state::<ModelingViewportState>()
-                    .map_or_default(|s| s.parts.clone());
+                    .map_or_default(|s| s.outbox.parts.clone());
                 let part = parts.get(arg.parse::<usize>().ok()?)?.0.clone();
                 match head {
                     "part" => Message::Panel(PanelMessage::SelectPart(part)),
@@ -1092,6 +1093,7 @@ impl PartWorkspace {
                 let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
                 Message::Sketch(SketchMessage::DeleteLostProjections(
                     state
+                        .outbox
                         .step_errors
                         .iter()
                         .filter(|e| e.step == sketch && e.suppressed.is_none())

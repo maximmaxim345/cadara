@@ -73,7 +73,7 @@ impl App {
             tab.viewport
                 .state
                 .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                    let chosen = s.scroll_input_chosen.take();
+                    let chosen = s.outbox.scroll_input_chosen.take();
                     s.recognizer
                         .set_scroll_input(chosen.unwrap_or(input), touchpad_seen);
                     if let Some(scale_factor) = scale_factor {

@@ -534,6 +534,7 @@ impl PartWorkspace {
     ) -> Option<(String, Vec<Candidate>)> {
         let step = Self::step(cx, id)?;
         let repair = state
+            .outbox
             .step_errors
             .iter()
             .find(|e| e.step == id)
@@ -820,7 +821,7 @@ impl PartWorkspace {
                         .viewport
                         .state
                         .plugin_state::<ModelingViewportState>()?;
-                    let error = state.step_errors.iter().find(|e| e.step == id)?;
+                    let error = state.outbox.step_errors.iter().find(|e| e.step == id)?;
                     self.failed_input(&read, &error.error, &step)?.1
                 });
                 if let Some(repair) = repair {

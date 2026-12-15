@@ -126,7 +126,7 @@ impl PartWorkspace {
         cx.viewport
             .state
             .plugin_state::<ModelingViewportState>()
-            .map_or_default(|s| s.parts.clone())
+            .map_or_default(|s| s.outbox.parts.clone())
     }
 
     /// Whether `part` is the only one shown of several parts.

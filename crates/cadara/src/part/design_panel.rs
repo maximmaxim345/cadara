@@ -692,7 +692,11 @@ impl PartWorkspace {
             .plugin_state::<ModelingViewportState>()
             .map_or_default(|s| {
                 let picked = picked_steps(&s);
-                (s.step_errors.clone(), s.step_warnings.clone(), picked)
+                (
+                    s.outbox.step_errors.clone(),
+                    s.outbox.step_warnings.clone(),
+                    picked,
+                )
             });
         let mut steps = Self::steps(cx);
         if let Some(draft) = &draft {

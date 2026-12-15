@@ -2166,7 +2166,8 @@ impl PartWorkspace {
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                 if s.selected.iter().any(|p| p.name.step == step) {
                     s.selected.retain(|p| p.name.step != step);
-                } else if let Some(face) = s.step_faces.iter().find(|f| f.name.step == step) {
+                } else if let Some(face) = s.outbox.step_faces.iter().find(|f| f.name.step == step)
+                {
                     s.selected.insert(face.clone());
                 }
             });

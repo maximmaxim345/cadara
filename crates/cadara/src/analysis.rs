@@ -101,7 +101,7 @@ impl Analysis {
                 viewport
                     .state
                     .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                        s.scroll_input_chosen = Some(input);
+                        s.outbox.scroll_input_chosen = Some(input);
                     });
             }
             AnalysisMessage::Section(message) => {

@@ -243,13 +243,16 @@ pub fn run(
         .sketch
         .as_ref()
         .is_some_and(|active| active.region_time > RESPONSIVE_REGIONS);
-    state.regions_hidden.clone_from(&sketch.regions_hidden);
+    state
+        .outbox
+        .regions_hidden
+        .clone_from(&sketch.regions_hidden);
     let conflicts = sketch
         .sketch
         .as_ref()
         .map_or_default(|active| &active.definition.conflicts[..]);
-    if state.sketch_conflicts != conflicts {
-        state.sketch_conflicts = conflicts.to_vec();
+    if state.outbox.sketch_conflicts != conflicts {
+        state.outbox.sketch_conflicts = conflicts.to_vec();
     }
     apply_session_transitions(&mut state, session, mesh, &model.0);
     let named_shown = state.inbox.named.as_ref().is_some_and(|named| {
@@ -1134,14 +1137,14 @@ fn apply_session_transitions(
         }
         state.last_tool = session.active_tool;
     }
-    if state.step_errors != mesh.errors {
-        state.step_errors.clone_from(&mesh.errors);
+    if state.outbox.step_errors != mesh.errors {
+        state.outbox.step_errors.clone_from(&mesh.errors);
     }
-    if state.step_warnings != mesh.warnings {
-        state.step_warnings.clone_from(&mesh.warnings);
+    if state.outbox.step_warnings != mesh.warnings {
+        state.outbox.step_warnings.clone_from(&mesh.warnings);
     }
-    if state.step_notes != mesh.notes {
-        state.step_notes.clone_from(&mesh.notes);
+    if state.outbox.step_notes != mesh.notes {
+        state.outbox.step_notes.clone_from(&mesh.notes);
     }
     let mut step_faces: Vec<SelectedPick> = Vec::new();
     for face in &mesh.faces {
@@ -1155,11 +1158,11 @@ fn apply_session_transitions(
             });
         }
     }
-    if state.step_faces != step_faces {
-        state.step_faces = step_faces;
+    if state.outbox.step_faces != step_faces {
+        state.outbox.step_faces = step_faces;
     }
-    if state.parts != mesh.parts {
-        state.parts.clone_from(&mesh.parts);
+    if state.outbox.parts != mesh.parts {
+        state.outbox.parts.clone_from(&mesh.parts);
     }
     if state.model != mesh.model {
         state.model.clone_from(&mesh.model);

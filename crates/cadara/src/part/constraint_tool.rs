@@ -181,7 +181,7 @@ impl PartWorkspace {
             .viewport
             .state
             .plugin_state::<ModelingViewportState>()
-            .map_or_default(|s| s.sketch_conflicts.clone());
+            .map_or_default(|s| s.outbox.sketch_conflicts.clone());
         if let Some(notice) = &self.sketch_notice {
             conflicts.extend(&notice.conflicts);
         }

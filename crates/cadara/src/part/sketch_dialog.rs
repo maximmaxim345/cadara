@@ -133,7 +133,7 @@ impl PartWorkspace {
         cx.viewport
             .state
             .plugin_state::<ModelingViewportState>()
-            .map_or_default(|s| s.sketch_conflicts.clone())
+            .map_or_default(|s| s.outbox.sketch_conflicts.clone())
     }
 
     /// What the sketch sits on, short for its chip: `XY` for an origin plane.

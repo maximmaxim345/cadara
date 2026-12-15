@@ -239,25 +239,13 @@ pub struct ModelingViewportState {
     pub calibration: Option<super::calibration::Calibration>,
     /// Every snap the face under the cursor offers, shown as hollow markers.
     pub snap_candidates: Vec<glam::Vec3>,
-    /// Walk errors of the last build, mirrored for the application.
-    pub step_errors: Vec<StepError>,
-    /// The constraints that over define the edited sketch, mirrored for the application.
-    pub sketch_conflicts: Vec<Uuid>,
     /// The free points and curves of the edited sketch show emphasized, with marks for how they move.
     pub show_free: bool,
-    /// Walk warnings of the last build, mirrored for the application.
-    pub step_warnings: Vec<StepWarning>,
-    /// Walk notes of the last build, mirrored for the application.
-    pub step_notes: Vec<StepNote>,
-    /// One face of each step in the last build, for picking steps from the timeline.
-    pub step_faces: Vec<SelectedPick>,
     /// Sketches the walk solves as stored and as the last build walked them,
     /// mirrored for the application.
     pub walked_sketches: Vec<(Uuid, Sketch, Sketch)>,
     /// Profiles of the sketches shown in the 3D view, kept until their sketch changes.
     pub sketch_profiles: Vec<(Uuid, Sketch, modeling_module::profile::Profile)>,
-    /// Parts of the last build with the part number of bodies, for the Parts panel.
-    pub parts: Vec<(modeling_module::body::PartId, u32)>,
     /// The last build, for queries on its exact geometry.
     pub model: Option<SharedModel>,
     /// The model geometry the active sketch can snap onto.
@@ -297,8 +285,6 @@ pub struct ModelingViewportState {
     pub pattern_handle_hover: Option<super::value_handle::HandleTarget>,
     /// Whether the active sketch's regions built too slowly for a count drag to raise the count further.
     pub regions_slow: bool,
-    /// Sketches whose curves cross too often to show their regions.
-    pub regions_hidden: Vec<Uuid>,
     /// The face or edge picked last, where the selection's handle sits.
     pub last_pick: Option<TopoName>,
     /// The drafted fillet or chamfer an edge knob opened, which keeps the knob and follows its side until cleared.
@@ -320,8 +306,6 @@ pub struct ModelingViewportState {
     pub touch_lift: Option<[Point2D; 2]>,
     /// The camera when the touch gesture in progress began, restored when it is cancelled.
     pub gesture_start: Option<Camera>,
-    /// A Scroll input the user chose here, for the application to apply to every tab.
-    pub scroll_input_chosen: Option<super::gesture::ScrollInput>,
     /// The gesture being handled comes from a finger.
     pub pointer_touch: bool,
     /// Where the last orbit turned.
