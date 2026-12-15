@@ -64,6 +64,7 @@ jobs:
           COMMIT: ${{ steps.commit.outputs.commit }}
           RELEASE_REQUIRED: |
             Build and Test
+            Test macOS and Windows
             Lint Rust Source
             Lint Rust Documentation
             Release Builds
