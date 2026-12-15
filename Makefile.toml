@@ -20,8 +20,7 @@ use std::error::Error;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-const CONFIG: &str = ".cargo/config.toml";
-const CONFIG_HEADER: &str = "# Written by `cargo make setup`, which replaces this file.";
+const NATIVE_PATH: &str = ".cargo/occt-prebuilt";
 const WASM_PATH: &str = ".cargo/occt-prebuilt-wasm";
 
 fn output(program: &str, args: &[&str]) -> Result<String, Box<dyn Error>> {
@@ -134,26 +133,12 @@ fn main() -> Result<(), Box<dyn Error>> {
     } else {
         let _ = std::fs::remove_file(WASM_PATH);
     }
-
-    let ours = std::fs::read_to_string(CONFIG)
-        .map_or(true, |config| config.lines().next() == Some(CONFIG_HEADER));
-    match (native, ours) {
-        (Some(dir), true) => {
-            std::fs::create_dir_all(".cargo")?;
-            std::fs::write(
-                CONFIG,
-                format!("{CONFIG_HEADER}\n[env]\nCADARA_OCCT_PREBUILT = {:?}\n", dir.display().to_string()),
-            )?;
-            println!("Cargo builds in this checkout use the prebuilt OpenCASCADE in {}.", dir.display());
-        }
-        (Some(dir), false) => println!(
-            "{CONFIG} is not written by setup, add CADARA_OCCT_PREBUILT = {:?} to its [env] table.",
-            dir.display().to_string()
-        ),
-        (None, true) => {
-            let _ = std::fs::remove_file(CONFIG);
-        }
-        (None, false) => {}
+    if let Some(dir) = &native {
+        std::fs::create_dir_all(".cargo")?;
+        std::fs::write(NATIVE_PATH, dir.display().to_string())?;
+        println!("Cargo builds in this checkout use the prebuilt OpenCASCADE in {}.", dir.display());
+    } else {
+        let _ = std::fs::remove_file(NATIVE_PATH);
     }
     Ok(())
 }
