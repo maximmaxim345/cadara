@@ -1,6 +1,6 @@
 mod common;
 
-use model_io::measure::{measure, BodyProperties, Quantity, Target};
+use model_io::measure::{measure, BodyProperties, Measurement, Quantity, Target};
 use nalgebra::{Isometry3, Vector3};
 use occara::geom::{Direction, Point, Vector};
 use occara::shape::{Edge, Shape, Wire};
@@ -17,6 +17,45 @@ fn face_at_height(shape: &Shape, z: f64) -> Target {
         .unwrap()
 }
 
+/// The quantity `pick` takes from `measured`, panicking when it has none.
+fn value(measured: &Measurement, pick: impl Fn(Quantity) -> Option<f64>) -> f64 {
+    measured
+        .quantities
+        .iter()
+        .find_map(|q| pick(*q))
+        .unwrap_or_else(|| panic!("{measured:?}"))
+}
+
+fn plane_distance(q: Quantity) -> Option<f64> {
+    match q {
+        Quantity::PlaneDistance(d) => Some(d),
+        _ => None,
+    }
+}
+
+fn axis_distance(q: Quantity) -> Option<f64> {
+    match q {
+        Quantity::AxisDistance(d) => Some(d),
+        _ => None,
+    }
+}
+
+fn angle(q: Quantity) -> Option<f64> {
+    match q {
+        Quantity::Angle(a) => Some(a),
+        _ => None,
+    }
+}
+
+/// The curved face of a cylinder or cone.
+fn wall(shape: &Shape) -> Target {
+    shape
+        .faces()
+        .find(|f| f.revolution_axis().is_some())
+        .map(Target::Face)
+        .unwrap()
+}
+
 #[test]
 fn opposite_box_faces_are_their_gap_apart_and_parallel() {
     let cube = common::cube(10.0);
@@ -24,7 +63,12 @@ fn opposite_box_faces_are_their_gap_apart_and_parallel() {
     assert!(
         matches!(
             measured.quantities.as_slice(),
-            [Quantity::Distance(d), Quantity::Angle(a)] if (d - 10.0).abs() < 1e-9 && a.abs() < 1e-9
+            [
+                Quantity::Distance(d),
+                Quantity::Components([0.0, 0.0, dz]),
+                Quantity::PlaneDistance(p),
+                Quantity::Angle(a),
+            ] if close(*d, 10.0) && close(*dz, 10.0) && close(*p, 10.0) && a.abs() < 1e-9
         ),
         "{measured:?}"
     );
@@ -154,7 +198,8 @@ fn two_parts_measure_their_gap() {
     assert!(
         matches!(
             measured.quantities.as_slice(),
-            [Quantity::Distance(d)] if (d - 8.0).abs() < 1e-9
+            [Quantity::Distance(d), Quantity::Components([dx, 0.0, 0.0])]
+                if close(*d, 8.0) && close(*dx, 8.0)
         ),
         "{measured:?}"
     );
@@ -217,5 +262,217 @@ fn placed_body_centers_where_it_is_placed() {
     assert!(
         center.iter().zip(expected).all(|(a, b)| close(*a, b)),
         "{center:?} != {expected:?}"
+    );
+}
+
+#[test]
+fn slanted_distance_splits_into_positive_components() {
+    let measured = measure(&[
+        Target::Point([1.0, 2.0, 3.0]),
+        Target::Point([4.0, -2.0, 15.0]),
+    ]);
+    let components = measured
+        .quantities
+        .iter()
+        .find_map(|q| match q {
+            Quantity::Components(c) => Some(*c),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("{measured:?}"));
+    assert!(
+        components
+            .iter()
+            .zip([3.0, 4.0, 12.0])
+            .all(|(a, b)| close(*a, b)),
+        "{measured:?}"
+    );
+}
+
+#[test]
+fn offset_parallel_faces_read_the_height_between_their_planes() {
+    let boss = Shape::cylinder(
+        &Point::new(25.0, 5.0, 0.0).plane_axis_with(&Direction::z()),
+        2.0,
+        30.0,
+    )
+    .unwrap();
+    let measured = measure(&[
+        face_at_height(&boss, 30.0),
+        face_at_height(&common::cube(10.0), 10.0),
+    ]);
+    assert!(
+        close(value(&measured, plane_distance), 20.0),
+        "{measured:?}"
+    );
+}
+
+#[test]
+fn parallel_cylinders_read_the_distance_between_their_axes() {
+    let at = |x, y, z, radius| {
+        Shape::cylinder(
+            &Point::new(x, y, z).plane_axis_with(&Direction::z()),
+            radius,
+            10.0,
+        )
+        .unwrap()
+    };
+    let measured = measure(&[
+        wall(&at(0.0, 0.0, 0.0, 2.0)),
+        wall(&at(30.0, 40.0, 20.0, 5.0)),
+    ]);
+    assert!(close(value(&measured, axis_distance), 50.0), "{measured:?}");
+}
+
+#[test]
+fn skew_cylinders_read_the_distance_and_angle_between_their_lines() {
+    let upright =
+        Shape::cylinder(&Point::origin().plane_axis_with(&Direction::z()), 1.0, 30.0).unwrap();
+    let slanted = Shape::cylinder(
+        &Point::new(-5.0, 10.0, 15.0).plane_axis_with(&Direction::new(1.0, 0.0, 1.0).unwrap()),
+        1.0,
+        15.0,
+    )
+    .unwrap();
+    let measured = measure(&[wall(&upright), wall(&slanted)]);
+    assert!(
+        close(value(&measured, axis_distance), 10.0) && close(value(&measured, angle), 45.0),
+        "{measured:?}"
+    );
+}
+
+#[test]
+fn cone_reads_a_point_distance_from_its_axis() {
+    let cone = Shape::cone(
+        &Point::new(5.0, 5.0, 0.0).plane_axis_with(&Direction::z()),
+        3.0,
+        1.0,
+        4.0,
+    )
+    .unwrap();
+    let measured = measure(&[wall(&cone), Target::Point([5.0, 12.0, 30.0])]);
+    assert!(close(value(&measured, axis_distance), 7.0), "{measured:?}");
+}
+
+#[test]
+fn lying_cylinder_reads_its_axis_distance_from_a_parallel_face() {
+    let lying = Shape::cylinder(
+        &Point::new(20.0, 5.0, 6.0).plane_axis_with(&Direction::x()),
+        4.0,
+        10.0,
+    )
+    .unwrap();
+    let measured = measure(&[wall(&lying), face_at_height(&common::cube(10.0), 10.0)]);
+    assert!(close(value(&measured, axis_distance), 4.0), "{measured:?}");
+}
+
+/// The walls of two cylinders 10 mm long and 10 mm apart, the second starting `rise` higher and
+/// leaning toward the first by `degrees`.
+fn leaning_walls(degrees: f64, rise: f64) -> [Target; 2] {
+    let lean = degrees.to_radians();
+    let upright =
+        Shape::cylinder(&Point::origin().plane_axis_with(&Direction::z()), 1.0, 10.0).unwrap();
+    let leaning = Shape::cylinder(
+        &Point::new(10.0, 0.0, rise)
+            .plane_axis_with(&Direction::new(-lean.sin(), 0.0, lean.cos()).unwrap()),
+        1.0,
+        10.0,
+    )
+    .unwrap();
+    [wall(&upright), wall(&leaning)]
+}
+
+#[test]
+fn leaning_holes_read_their_spacing_where_they_come_closest() {
+    let measured = measure(&leaning_walls(1.0, 0.0));
+    let (sin, cos) = 1.0_f64.to_radians().sin_cos();
+    let mean = 5.0 * (1.0 + cos - 2.0 * sin);
+    assert!(close(value(&measured, axis_distance), mean), "{measured:?}");
+}
+
+#[test]
+fn leaning_holes_at_different_heights_read_their_spacing() {
+    let measured = measure(&leaning_walls(0.01, 20.0));
+    assert!(
+        (value(&measured, axis_distance) - 10.0).abs() < 0.01,
+        "{measured:?}"
+    );
+}
+
+#[test]
+fn edge_crossing_past_a_cylinder_end_reads_about_its_spacing() {
+    let upright =
+        Shape::cylinder(&Point::origin().plane_axis_with(&Direction::z()), 1.0, 10.0).unwrap();
+    let edge = Edge::line(&Point::new(10.0, -5.0, 10.5), &Point::new(10.0, 5.0, 10.5)).unwrap();
+    let measured = measure(&[wall(&upright), Target::Edge(edge)]);
+    assert!(
+        (value(&measured, axis_distance) - 10.0).abs() < 0.01,
+        "{measured:?}"
+    );
+}
+
+/// A flat face over the polygon `corners` at z = 20, rising along Y by `degrees`.
+fn tilted_face(degrees: f64, corners: &[(f64, f64)]) -> Target {
+    let slope = degrees.to_radians().tan();
+    let points: Vec<Point> = corners
+        .iter()
+        .map(|&(x, y)| Point::new(x, y, y.mul_add(slope, 20.0)))
+        .collect();
+    let edges: Vec<Edge> = (0..points.len())
+        .map(|i| Edge::line(&points[i], &points[(i + 1) % points.len()]).unwrap())
+        .collect();
+    let edges: Vec<&dyn occara::shape::AddableToWire> = edges.iter().map(|e| e as _).collect();
+    Target::Face(Wire::new(&edges).unwrap().face().unwrap())
+}
+
+const SQUARE: [(f64, f64); 4] = [(0.0, 0.0), (10.0, 0.0), (10.0, 10.0), (0.0, 10.0)];
+
+#[test]
+fn faces_whose_angle_reads_zero_measure_their_plane_distance() {
+    let top = || face_at_height(&common::cube(10.0), 10.0);
+    let reads_zero = measure(&[top(), tilted_face(0.004, &SQUARE)]);
+    let reads_nonzero = measure(&[top(), tilted_face(0.006, &SQUARE)]);
+    assert!(
+        (value(&reads_zero, plane_distance) - 10.0).abs() < 1e-3
+            && !reads_nonzero
+                .quantities
+                .iter()
+                .any(|q| matches!(q, Quantity::PlaneDistance(_))),
+        "{reads_zero:?} {reads_nonzero:?}"
+    );
+}
+
+/// Plane distance over the top of a 10 mm cube to a pick rising by 0.004° from z = 20, `y` along it.
+fn height_at(y: f64) -> f64 {
+    y.mul_add(0.004_f64.to_radians().tan(), 10.0)
+}
+
+#[test]
+fn nearly_parallel_face_measures_at_its_centroid() {
+    let triangle = [(0.0, 0.0), (10.0, 0.0), (0.0, 1000.0)];
+    let measured = measure(&[
+        face_at_height(&common::cube(10.0), 10.0),
+        tilted_face(0.004, &triangle),
+    ]);
+    assert!(
+        close(value(&measured, plane_distance), height_at(1000.0 / 3.0)),
+        "{measured:?}"
+    );
+}
+
+#[test]
+fn nearly_parallel_edge_measures_at_its_middle() {
+    let rise = 1000.0 * 0.004_f64.to_radians().tan();
+    let edge = Edge::line(
+        &Point::new(20.0, 0.0, 20.0),
+        &Point::new(20.0, 1000.0, 20.0 + rise),
+    )
+    .unwrap();
+    let measured = measure(&[
+        face_at_height(&common::cube(10.0), 10.0),
+        Target::Edge(edge),
+    ]);
+    assert!(
+        close(value(&measured, plane_distance), height_at(500.0)),
+        "{measured:?}"
     );
 }

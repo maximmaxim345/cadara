@@ -47,6 +47,19 @@
           "quantities": [
             {
               "distance": 34.01360321044922
+            },
+            {
+              "components": [
+                0.0,
+                34.01360321044922,
+                0.0
+              ]
+            },
+            {
+              "axis_distance": 0.0
+            },
+            {
+              "angle": 0.0
             }
           ]
         },
@@ -74,6 +87,13 @@
           "quantities": [
             {
               "distance": 0.0
+            },
+            {
+              "components": [
+                0.0,
+                0.0,
+                0.0
+              ]
             }
           ]
         },
@@ -94,6 +114,13 @@
           "quantities": [
             {
               "distance": 0.0
+            },
+            {
+              "components": [
+                0.0,
+                0.0,
+                0.0
+              ]
             }
           ]
         }
