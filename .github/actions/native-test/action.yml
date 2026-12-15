@@ -1,0 +1,72 @@
+name: Native test
+description: Builds and tests the workspace on the runner's system, after the checkout.
+
+inputs:
+  toolchain:
+    description: Rust toolchain to build with
+    default: stable
+
+runs:
+  using: composite
+  steps:
+    - name: Set up Rust
+      uses: dtolnay/rust-toolchain@stable
+      with:
+        toolchain: ${{ inputs.toolchain }}
+    - name: Install cargo-nextest
+      uses: taiki-e/install-action@v2
+      with:
+        tool: cargo-nextest
+    - name: Look for prebuilt OpenCASCADE
+      id: occt
+      shell: bash
+      run: ci/occt-prebuilt.sh fetch
+    - name: Find the cargo cache
+      id: cargo
+      shell: bash
+      run: ci/cargo-cache.sh
+    - name: Restore the cargo cache
+      id: cargo-cache
+      uses: actions/cache/restore@v5
+      with:
+        path: ${{ steps.cargo.outputs.paths }}
+        key: cargo-v4-${{ runner.os }}-${{ steps.cargo.outputs.rustc }}-${{ hashFiles('Cargo.lock') }}
+    - name: Restore OpenCASCADE
+      id: occt-cache
+      if: env.CADARA_OCCT_PREBUILT == ''
+      uses: actions/cache/restore@v5
+      with:
+        path: |
+          target/opencascade-sys/
+        key: occt-src-${{ runner.os }}-${{ steps.occt.outputs.name }}
+    - name: Build
+      shell: bash
+      run: cargo build --verbose --workspace --all-features
+    - name: Check for a finished OpenCASCADE build
+      id: occt-built
+      if: always()
+      shell: bash
+      run: if ls target/opencascade-sys/build-*/.built > /dev/null 2>&1; then echo built=true >> "$GITHUB_OUTPUT"; fi
+    - name: Save OpenCASCADE
+      if: always() && steps.occt-built.outputs.built == 'true' && steps.occt-cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v5
+      with:
+        path: |
+          target/opencascade-sys/
+        key: occt-src-${{ runner.os }}-${{ steps.occt.outputs.name }}
+    - name: Run tests
+      shell: bash
+      run: cargo nextest run --workspace --all-features --run-ignored all --profile ci
+    - name: Run doc tests
+      shell: bash
+      run: cargo test --workspace --doc --all-features
+    - name: Prune the cargo cache
+      if: github.ref == 'refs/heads/main' && steps.cargo-cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: cargo clean --workspace
+    - name: Save the cargo cache
+      if: github.ref == 'refs/heads/main' && steps.cargo-cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v5
+      with:
+        path: ${{ steps.cargo.outputs.paths }}
+        key: ${{ steps.cargo-cache.outputs.cache-primary-key }}

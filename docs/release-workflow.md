@@ -16,9 +16,9 @@ their checksums. Publishing the draft stays a click by hand.
    compare with, so it must be `FIRST_VERSION` of
    `.github/workflows/release-drafter.yml`, and its notes start at
    `FIRST_FROM` there.
-2. Wait for "Build and Test", "Lint Rust Source", "Lint Rust Documentation"
-   and "Release Builds" to pass on the merge commit. Run a cancelled one
-   again.
+2. Wait for "Build and Test", "Test macOS and Windows", "Lint Rust Source",
+   "Lint Rust Documentation" and "Release Builds" to pass on the merge
+   commit. Run a cancelled one again.
 
 ## The run
 
@@ -28,7 +28,7 @@ workflow:
 1. Finds the commit on `main`'s first-parent line that raised the version to
    it (`ci/release-check.sh`), so commits merged after it change nothing,
    checks `Cargo.lock`, the last published release, the format and module
-   versions and the four runs above. A failed lookup stops the run.
+   versions and the five runs above. A failed lookup stops the run.
 2. Writes the license notices once (`ci/release-notices.sh`).
 3. Builds the app on macOS arm64, Windows x64 and Linux x86_64 from that
    commit, packs it with the notices (`ci/release-package.sh`: a zipped
@@ -88,8 +88,8 @@ thrown away:
 
 1. Enable Actions in the fork, push `main`, then merge a
    `chore: release 0.2.0` bump as a merge commit. Pass: "Build and Test",
-   "Lint Rust Source", "Lint Rust Documentation" and "Release Builds" are
-   green on the merge commit.
+   "Test macOS and Windows", "Lint Rust Source", "Lint Rust Documentation"
+   and "Release Builds" are green on the merge commit.
 2. Run "Release" for `0.2.0` with `dry-run`. Pass: green, the summary names
    the merge commit, the last step prints `dry run: gh api ...` lines, and
    no tag or release appears.
