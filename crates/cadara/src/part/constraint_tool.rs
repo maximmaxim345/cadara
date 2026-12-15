@@ -492,7 +492,7 @@ impl PartWorkspace {
         cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                s.tools.constraint_picks.clear()
+                s.tools.constraint_picks.clear();
             });
         true
     }
@@ -606,6 +606,10 @@ impl PartWorkspace {
     }
 
     /// Glyphs of what the next drawing click or the point drag adds, and of the automatic constraint holding the dragged point or curve.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "places every glyph of the tip in one place"
+    )]
     pub(crate) fn inference_tip<'a>(cx: &ViewCx<'a>) -> Option<iced::Element<'a, Message>> {
         Self::session(cx).active_sketch?;
         let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;

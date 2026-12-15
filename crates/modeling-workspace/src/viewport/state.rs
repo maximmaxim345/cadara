@@ -10,7 +10,7 @@ use assembly_module::joint::Snap;
 use model_mesh::mesh_cache::SharedModel;
 use model_mesh::snap::{SnapKind, SnapPoint};
 use modeling_module::operation::sketch::{Point2D, Sketch, SketchConstraint, SketchEntity};
-use modeling_module::persistent_data::{BuiltModel, StepError, StepNote, StepWarning};
+use modeling_module::persistent_data::BuiltModel;
 use modeling_module::persistent_user_data::SavedView;
 use modeling_module::profile::RegionRef;
 use modeling_module::session_data::SketchTool;

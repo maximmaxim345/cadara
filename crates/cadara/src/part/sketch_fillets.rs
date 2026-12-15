@@ -432,7 +432,7 @@ impl PartWorkspace {
         cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                s.tools.sketch_selection.clear()
+                s.tools.sketch_selection.clear();
             });
         self.start_fillet_dialog(cx, id, dialog, true);
     }

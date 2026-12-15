@@ -77,7 +77,7 @@ pub(super) fn start_drag(
         state.tools.curve_drag = None;
         match (hit, press, active_sketch) {
             (Some((_, Snap::Point(id, _))), ..) => {
-                state.tools.point_drag = Some(PointDrag::new(id))
+                state.tools.point_drag = Some(PointDrag::new(id));
             }
             (Some((_, Snap::OnEntity(id, _))), Some((_, press)), Some((_, sketch, _)))
                 if !modifiers.shift() =>

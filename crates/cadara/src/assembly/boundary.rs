@@ -1063,7 +1063,7 @@ impl AssemblyWorkspace {
             cx.viewport
                 .state
                 .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                    s.inbox.body_from_history &= keep
+                    s.inbox.body_from_history &= keep;
                 });
         };
         if Self::draft(&read).is_some() {
@@ -1108,7 +1108,7 @@ impl AssemblyWorkspace {
         cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                s.inbox.fit_if_covered = Some(fit)
+                s.inbox.fit_if_covered = Some(fit);
             });
     }
 

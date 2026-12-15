@@ -399,7 +399,7 @@ impl PartWorkspace {
         cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                s.tools.sketch_selection.clear()
+                s.tools.sketch_selection.clear();
             });
         self.start_pattern_dialog(cx, id, pattern, layouts, None);
     }

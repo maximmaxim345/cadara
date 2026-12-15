@@ -56,7 +56,7 @@ impl App {
             tab.viewport
                 .state
                 .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                    s.inbox.touch_density = touch
+                    s.inbox.touch_density = touch;
                 });
         }
     }

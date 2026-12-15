@@ -270,7 +270,7 @@ impl PartWorkspace {
             cx.viewport
                 .state
                 .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                    s.inbox.single_pick = single
+                    s.inbox.single_pick = single;
                 });
         }
     }

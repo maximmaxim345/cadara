@@ -171,6 +171,10 @@ impl Analysis {
     }
 
     /// Follows the viewport picks, keeping the two newest, and measures them when they change.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "keeps the two newest picks of every kind Measure takes in one place"
+    )]
     pub fn sync_measure(&mut self, viewport: &viewport::Viewport) {
         let Some(tool) = &self.measure else {
             return;
@@ -243,7 +247,7 @@ impl Analysis {
                                 s.view.selected.remove(entity);
                             }
                             Pick::Point(point) => {
-                                s.view.picked_snaps.retain(|p| p != point.as_ref())
+                                s.view.picked_snaps.retain(|p| p != point.as_ref());
                             }
                             Pick::Part(part) => s.view.selected_parts.retain(|p| p != part),
                             Pick::Body(body) => s.view.picked_bodies.retain(|b| b != body.as_ref()),
@@ -262,7 +266,7 @@ impl Analysis {
         viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                s.inbox.picked_body_faces = faces
+                s.inbox.picked_body_faces = faces;
             });
         let body = match (picks.as_slice(), &model) {
             ([pick], Some(model)) => body_source(&model.0, pick)

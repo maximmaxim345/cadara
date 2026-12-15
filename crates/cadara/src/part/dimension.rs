@@ -314,7 +314,7 @@ impl PartWorkspace {
         cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                s.tools.sketch_selection.clear()
+                s.tools.sketch_selection.clear();
             });
         self.notify("Driven dimension: the sketch already defines this".into());
         true
@@ -327,7 +327,7 @@ impl PartWorkspace {
         cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                s.inbox.dimension_preview = preview
+                s.inbox.dimension_preview = preview;
             });
     }
 
@@ -363,7 +363,7 @@ impl PartWorkspace {
             cx.viewport
                 .state
                 .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                    s.tools.sketch_selection.clear()
+                    s.tools.sketch_selection.clear();
                 });
         }
         if let Added::Constraint(id) = self.add_constraints_placed(

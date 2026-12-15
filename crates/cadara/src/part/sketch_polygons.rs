@@ -159,7 +159,7 @@ impl PartWorkspace {
         cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                s.tools.sketch_selection.clear()
+                s.tools.sketch_selection.clear();
             });
         let history = Self::draft(&cx.read()).map_or(0, |d| d.history.len());
         Self::commit_session(

@@ -197,6 +197,10 @@ fn sharp_lines(sketch: &Sketch) -> impl Iterator<Item = (uuid::Uuid, uuid::Uuid)
 
 /// Plane axes, dimension leaders, and the tool guides as one line list,
 /// plus the entity and tool curves as strokes.
+#[expect(
+    clippy::too_many_lines,
+    reason = "gathers every line of the sketch overlay in one place"
+)]
 fn overlay_line_list(
     active: &crate::viewport::sketch_overlay::ActiveSketchDraw,
     state: &ModelingViewportState,

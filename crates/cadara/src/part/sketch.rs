@@ -179,7 +179,7 @@ impl PartWorkspace {
         cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                s.inbox.dimension_widths = widths
+                s.inbox.dimension_widths = widths;
             });
     }
 

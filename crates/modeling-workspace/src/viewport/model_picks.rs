@@ -856,7 +856,7 @@ fn apply_model_hit(
             }
         }
         Some(ModelHit::Curve(sketch, entity)) => {
-            toggle(&mut state.view.picked_curves, (sketch, entity))
+            toggle(&mut state.view.picked_curves, (sketch, entity));
         }
         Some(ModelHit::Snap(snap, _)) => {
             if let Some(index) = state
