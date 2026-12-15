@@ -1,9 +1,10 @@
 //! Measurements of picked faces, edges and points.
 
+use modeling_module::operation::sketch::{Point2D, ResolvedFrame};
 use modeling_module::snap::FaceNormal;
 use nalgebra::{Isometry3, Point3, Vector3};
 use occara::geom::{Direction, Point};
-use occara::shape::{Edge, Face, Shape, Vertex};
+use occara::shape::{AddableToWire, Edge, Face, Shape, Vertex, Wire};
 
 /// One picked entity to measure, in world coordinates.
 #[derive(Debug, Clone)]
@@ -13,6 +14,8 @@ pub enum Target {
     Point([f64; 3]),
     /// A whole body or placed part.
     Part(Shape),
+    /// A whole datum plane.
+    Plane(ResolvedFrame),
 }
 
 /// A measured quantity, in millimetres, square or cubic millimetres or degrees.
@@ -94,15 +97,17 @@ pub struct Measurement {
 }
 
 impl Target {
-    fn shape(&self) -> Shape {
-        match self {
+    /// The shape distances are taken to, a plane as a square around `reach` on it.
+    fn shape(&self, reach: &Self) -> Option<Shape> {
+        Some(match self {
             Self::Face(face) => Shape::from_face(face),
             Self::Edge(edge) => Shape::from_edge(edge),
             Self::Point([x, y, z]) => {
                 Shape::from_vertex(&Vertex::from_point(&Point::new(*x, *y, *z)))
             }
             Self::Part(shape) => shape.clone(),
-        }
+            Self::Plane(frame) => plane_square(frame, reach)?,
+        })
     }
 
     fn quantities(&self) -> Vec<Quantity> {
@@ -124,7 +129,7 @@ impl Target {
                 quantities
             }
             Self::Point(at) => vec![Quantity::Position(*at)],
-            Self::Part(_) => Vec::new(),
+            Self::Part(_) | Self::Plane(_) => Vec::new(),
         }
     }
 }
@@ -137,9 +142,17 @@ pub fn measure(targets: &[Target]) -> Measurement {
             quantities: one.quantities(),
             line: None,
         },
+        [Target::Plane(a), Target::Plane(b)] => {
+            let mut measurement = planes_distance(a, b);
+            measurement
+                .quantities
+                .extend(angle(&targets[0], &targets[1]).map(Quantity::Angle));
+            measurement
+        }
         [a, b] => {
             let mut measurement = Measurement::default();
-            if let Some(distance) = a.shape().distance(&b.shape()) {
+            let shapes = a.shape(b).zip(b.shape(a));
+            if let Some(distance) = shapes.and_then(|(a, b)| a.distance(&b)) {
                 measurement
                     .quantities
                     .push(Quantity::Distance(distance.value));
@@ -213,6 +226,19 @@ fn angle(a: &Target, b: &Target) -> Option<f64> {
             let angle = degrees(a_end - a_start, b_end - b_start);
             Some(angle.min(180.0 - angle))
         }
+        (Target::Plane(plane), other) | (other, Target::Plane(plane)) => {
+            let across = match other {
+                Target::Plane(frame) => degrees(plane.normal, frame.normal),
+                Target::Face(face) => degrees(plane.normal, FaceNormal::Outward.of(face)?),
+                // A line meets a plane at 90 degrees less its angle to the normal.
+                Target::Edge(edge) => {
+                    let (start, end) = line_ends(edge)?;
+                    90.0 - degrees(plane.normal, end - start)
+                }
+                Target::Point(_) | Target::Part(_) => return None,
+            };
+            Some(across.abs().min(180.0 - across.abs()))
+        }
         _ => None,
     }
 }
@@ -231,7 +257,7 @@ fn axis(target: &Target) -> Option<(Vector3<f64>, Vector3<f64>)> {
     let axis = match target {
         Target::Face(face) => face.revolution_axis()?,
         Target::Edge(edge) => edge.circle_axis()?,
-        Target::Point(_) | Target::Part(_) => return None,
+        Target::Point(_) | Target::Part(_) | Target::Plane(_) => return None,
     };
     Some((vector(&axis.location()), direction(&axis.direction())))
 }
@@ -258,7 +284,8 @@ fn plane_distance(a: &Target, b: &Target) -> Option<f64> {
                 parallel(along).then_some(center)?
             }
         }
-        Target::Part(_) => return None,
+        // The plane is unbounded, so the Distance to it already is this.
+        Target::Part(_) | Target::Plane(_) => return None,
     };
     Some((on_b - origin).dot(&normal).abs())
 }
@@ -292,7 +319,7 @@ fn axis_distance(a: &Target, b: &Target) -> Option<(Option<f64>, Option<f64>)> {
             (along.dot(&normal).abs() < PARALLEL)
                 .then(|| (Some((origin - at).dot(&normal).abs()), None))
         }
-        Target::Edge(_) | Target::Part(_) => None,
+        Target::Edge(_) | Target::Part(_) | Target::Plane(_) => None,
     }
 }
 
@@ -307,7 +334,7 @@ fn span(target: &Target) -> Option<(Vector3<f64>, Vector3<f64>)> {
             let (center, _) = axis(target)?;
             Some((center, center))
         }),
-        Target::Point(_) | Target::Part(_) => None,
+        Target::Point(_) | Target::Part(_) | Target::Plane(_) => None,
     }
 }
 
@@ -353,6 +380,60 @@ fn vector(point: &Point) -> Vector3<f64> {
 fn direction(direction: &Direction) -> Vector3<f64> {
     let (x, y, z) = direction.get_components();
     Vector3::new(x, y, z)
+}
+
+/// The distance between two parallel planes, from a point of `b` straight onto `a`, nothing for crossing ones.
+fn planes_distance(a: &ResolvedFrame, b: &ResolvedFrame) -> Measurement {
+    if a.normal.cross(&b.normal).norm() > PARALLEL {
+        return Measurement::default();
+    }
+    let along = a.normal.dot(&(b.origin - a.origin));
+    let on_a = b.origin - a.normal * along;
+    Measurement {
+        quantities: vec![
+            Quantity::Distance(along.abs()),
+            Quantity::Components((a.normal * along).abs().into()),
+        ],
+        line: Some((on_a.into(), b.origin.into())),
+    }
+}
+
+/// A square on `frame` reaching past everything of `reach`, so its distance is the plane's.
+fn plane_square(frame: &ResolvedFrame, reach: &Target) -> Option<Shape> {
+    let corners: Vec<Point3<f64>> = match reach {
+        Target::Point(at) => vec![Point3::from(*at)],
+        Target::Plane(other) => vec![other.origin],
+        other => {
+            let (min, max) = other.shape(other)?.bounding_box()?;
+            (0..8)
+                .map(|i| {
+                    let pick = |axis: usize| {
+                        if i >> axis & 1 == 0 {
+                            min[axis]
+                        } else {
+                            max[axis]
+                        }
+                    };
+                    Point3::new(pick(0), pick(1), pick(2))
+                })
+                .collect()
+        }
+    };
+    let half = corners
+        .iter()
+        .map(|c| (c - frame.origin).norm())
+        .fold(0.0, f64::max)
+        + 1.0;
+    let points: Vec<Point> = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)]
+        .iter()
+        .map(|(x, y)| frame.lift(Point2D::new(x * half, y * half)))
+        .collect();
+    let edges: Vec<Edge> = (0..4)
+        .map(|i| Edge::line(&points[i], &points[(i + 1) % 4]).ok())
+        .collect::<Option<_>>()?;
+    let sides: Vec<&dyn AddableToWire> = edges.iter().map(|e| e as &dyn AddableToWire).collect();
+    let wire = Wire::new(&sides).ok()?;
+    Some(Shape::from_face(&wire.face().ok()?))
 }
 
 fn line_ends(edge: &Edge) -> Option<(Vector3<f64>, Vector3<f64>)> {
