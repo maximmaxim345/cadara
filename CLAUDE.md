@@ -249,7 +249,7 @@ A C++ wrapper layer (a parse-able subset of C++) for performance-critical code, 
 - **Errors**: use `thiserror` with one error enum *per fallible operation* (e.g. `ComputeError`, `ConnectError`, `AddError`), not a single crate-wide error. `#[error("…")]` messages are full, capitalized sentences. `anyhow` is only for internal dynamic-node code, never the public library surface.
 - **`expect()` messages** state the invariant being relied on (`.expect("already checked above")`), not "should never happen"
 - **Tests** live in `tests/` integration directories, split by concern (`caching.rs`, `thread_safety.rs`, `undo_redo.rs`). Do **not** add inline `#[cfg(test)] mod tests`; the repo has none. Shared fixtures go in `tests/common/`. Runnable doctests in crate-level `//!` docs are encouraged.
-- **Part workspace tests** drive `cadara_lib::harness::PartHarness` in `crates/cadara/tests/part_workspace.rs`: debug driver messages and sketch clicks without a window (`docs/architecture.md` section 3.9).
+- **Part and Assembly workspace tests** drive `cadara_lib::harness::WorkspaceHarness` in `crates/cadara/tests/part_workspace.rs` and `assembly_workspace.rs`: debug driver messages and sketch clicks without a window (`docs/architecture.md` section 3.9).
 - **Thread safety is a load-bearing invariant**: public types are generally `Send + Sync`, and crates exposing shared/concurrent types (`computegraph`, `project`, `model-cache`, `modeling-module`, `assembly-module`, `sketch-solver`, `occara`) carry a `tests/thread_safety.rs`. Add one when introducing such a type.
 - **Dependencies** are gated by `cargo-deny` (`deny.toml`) in CI. The project is AGPLv3 and only licenses on the allowlist pass. A new dependency with an unlisted license fails CI; add it to `deny.toml` or pick another crate.
 - Common derives are `Debug`, `Clone`, `PartialEq`, `Serialize`, `Deserialize`. Prefer one file per concept in a crate.
@@ -289,7 +289,7 @@ When creating a new module:
    - Implement deterministic `apply(&mut self, args: Self::Args)` method
    - Implement `undo_history_name(args: &Self::Args) -> String`
 3. Implement `Module` trait with a **unique UUID**: generate a fresh one with a tool (e.g. `uuidgen`), then embed the literal via the `uuid!()` macro
-4. Register the module in `modules::registry` (`crates/modules/src/lib.rs`), which the app, the web worker, `PartHarness` and the tests that need every module use, and in the registries other tests build for themselves, before creating project views
+4. Register the module in `modules::registry` (`crates/modules/src/lib.rs`), which the app, the web worker, `WorkspaceHarness` and the tests that need every module use, and in the registries other tests build for themselves, before creating project views
 5. See `crates/modeling-module` for a complete example
 
 ### Viewport Plugin Development
