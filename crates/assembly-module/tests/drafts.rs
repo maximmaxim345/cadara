@@ -1,7 +1,7 @@
 use assembly_module::assembly::{Assembly, AssemblyTransaction, InstanceChange};
 use assembly_module::number::Number;
 use assembly_module::session::{
-    AssemblyDraft, AssemblySession, DraftItem, DraftOrigin, SessionChange,
+    AssemblyDraft, AssemblySession, DraftItem, DraftOrigin, ItemDraft, SessionChange,
 };
 use modeling_module::expression::{Expression, ParameterOverrides, Units};
 use module::DataSection;
@@ -24,11 +24,13 @@ fn move_draft() -> (Assembly, AssemblySession) {
     let assembly = assembly_of(data_id(), &[(LEG, 0.0, true)]);
     let mut session = AssemblySession::default();
     session.apply(SessionChange::OpenDraft(AssemblyDraft {
-        item: DraftItem::Instance(assembly.instances()[0].clone()),
-        origin: DraftOrigin::Edit { edits: vec![] },
-        preview: true,
-        history: vec![],
-        redo: vec![],
+        draft: ItemDraft {
+            item: DraftItem::Instance(assembly.instances()[0].clone()),
+            origin: DraftOrigin::Edit { edits: vec![] },
+            preview: true,
+            history: vec![],
+            redo: vec![],
+        },
         parameters_only: false,
     }));
     (assembly, session)
@@ -44,11 +46,13 @@ fn a_new_draft_accepts_as_one_added_instance() {
     let assembly = assembly_of(source, &[(2, 0.0, true)]);
     let new = instance(LEG, source, 4.0, false);
     let draft = AssemblyDraft {
-        item: DraftItem::Instance(new.clone()),
-        origin: DraftOrigin::New,
-        preview: true,
-        history: vec![],
-        redo: vec![],
+        draft: ItemDraft {
+            item: DraftItem::Instance(new.clone()),
+            origin: DraftOrigin::New(()),
+            preview: true,
+            history: vec![],
+            redo: vec![],
+        },
         parameters_only: false,
     };
     assert_eq!(
@@ -84,7 +88,7 @@ fn rebasing_keeps_a_concurrent_change_of_another_field() {
     });
     let (rebased, kept) = draft(&session).clone().rebased(&assembly);
     assert!(kept);
-    let DraftItem::Instance(instance) = rebased.item else {
+    let DraftItem::Instance(instance) = rebased.draft.item else {
         panic!("the draft holds an instance");
     };
     assert_eq!(instance.placement, at(5.0));
@@ -122,11 +126,13 @@ fn an_edit_draft_replaces_its_instance_in_place() {
     let mut edited = assembly.instances()[0].clone();
     edited.placement = at(7.0);
     let draft = AssemblyDraft {
-        item: DraftItem::Instance(edited.clone()),
-        origin: DraftOrigin::Edit { edits: vec![] },
-        preview: true,
-        history: vec![],
-        redo: vec![],
+        draft: ItemDraft {
+            item: DraftItem::Instance(edited.clone()),
+            origin: DraftOrigin::Edit { edits: vec![] },
+            preview: true,
+            history: vec![],
+            redo: vec![],
+        },
         parameters_only: false,
     };
     let (mut instances, mut joints) = (assembly.instances().to_vec(), vec![]);
@@ -137,11 +143,13 @@ fn an_edit_draft_replaces_its_instance_in_place() {
 #[test]
 fn a_draft_without_preview_leaves_the_assembly_as_committed() {
     let draft = AssemblyDraft {
-        item: DraftItem::Instance(instance(LEG, data_id(), 0.0, false)),
-        origin: DraftOrigin::New,
-        preview: false,
-        history: vec![],
-        redo: vec![],
+        draft: ItemDraft {
+            item: DraftItem::Instance(instance(LEG, data_id(), 0.0, false)),
+            origin: DraftOrigin::New(()),
+            preview: false,
+            history: vec![],
+            redo: vec![],
+        },
         parameters_only: false,
     };
     let (mut instances, mut joints) = (vec![], vec![]);
@@ -172,7 +180,7 @@ fn renaming_a_parameter_rewrites_the_open_draft_its_checkpoints_and_its_override
         to: "g".into(),
         overrides: true,
     });
-    let DraftItem::Instance(item) = &draft(&session).item else {
+    let DraftItem::Instance(item) = &draft(&session).draft.item else {
         panic!("the draft moves an instance");
     };
     let overridden = item.overrides[&Uuid::from_u128(9)].text.clone();
@@ -209,4 +217,16 @@ fn cancel_keeps_a_draft_only_with_an_undo_step_changed_since_it_was_reopened() {
     session.apply(SessionChange::UndoDraft);
     session.apply(SessionChange::UndoDraft);
     assert!(!draft(&session).kept_on_cancel(None));
+}
+
+#[test]
+fn a_kept_draft_written_without_parameters_only_loads_with_the_placement_shown() {
+    let (_, mut session) = move_draft();
+    session.apply(SessionChange::EditDraft(moved(5.0)));
+    let mut saved = serde_json::to_value(draft(&session)).unwrap();
+    saved.as_object_mut().unwrap().remove("parameters_only");
+
+    let loaded: AssemblyDraft = serde_json::from_value(saved).unwrap();
+
+    assert_eq!(&loaded, draft(&session));
 }

@@ -1562,11 +1562,15 @@ fn assembly_drag(table: &mut Table, name: &str, loaded: &Loaded, motion: Motion)
                     .expect("an assembly");
                 assembly.apply_session(
                     AssemblySessionChange::OpenDraft(assembly_module::session::AssemblyDraft {
-                        item: DraftItem::Instance(instance),
-                        origin: assembly_module::session::DraftOrigin::Edit { edits: Vec::new() },
-                        preview: true,
-                        history: Vec::new(),
-                        redo: Vec::new(),
+                        draft: assembly_module::session::ItemDraft {
+                            item: DraftItem::Instance(instance),
+                            origin: assembly_module::session::DraftOrigin::Edit {
+                                edits: Vec::new(),
+                            },
+                            preview: true,
+                            history: Vec::new(),
+                            redo: Vec::new(),
+                        },
                         parameters_only: false,
                     }),
                     cb,

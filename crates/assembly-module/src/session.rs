@@ -4,6 +4,7 @@ use crate::assembly::{Assembly, AssemblyTransaction, Instance, InstanceChange};
 use crate::joint::{Joint, JointChange};
 use crate::number::Numbered;
 use modeling_module::expression::ParameterOverrides;
+use module::draft::Drafted;
 use module::DataSection;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -28,7 +29,11 @@ impl AssemblySession {
     #[must_use]
     pub fn shown(&self) -> ShownSession<'_> {
         ShownSession {
-            draft: self.draft.as_ref().filter(|d| d.preview).map(|d| &d.item),
+            draft: self
+                .draft
+                .as_ref()
+                .filter(|d| d.draft.preview)
+                .map(|d| &d.draft.item),
             drag: self.drag.as_ref(),
             animated: &self.animated,
             hidden: &self.hidden,
@@ -47,20 +52,21 @@ pub struct ShownSession<'a> {
 }
 
 /// An instance or joint open in its dialog, previewed by the build but not in the assembly until accepted.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+///
+/// Serialized in the shape recovery files keep (`saved_draft.rs`).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct AssemblyDraft {
-    pub item: DraftItem,
-    pub origin: DraftOrigin,
-    /// Whether the build includes the draft.
-    pub preview: bool,
-    /// States before each undoable edit batch, newest last.
-    pub history: Vec<DraftCheckpoint>,
-    /// States undone since the last edit, newest last.
-    pub redo: Vec<DraftCheckpoint>,
+    pub draft: ItemDraft,
     /// The dialog shows only the placed part's parameters, not the placement.
-    #[serde(default)]
     pub parameters_only: bool,
 }
+
+pub type ItemDraft = module::draft::Draft<DraftItem>;
+
+/// Where a draft's item comes from: a new item, appended on accept, or a committed item.
+pub type DraftOrigin = module::draft::Origin<DraftItem>;
+
+pub type DraftCheckpoint = module::draft::Checkpoint<DraftItem>;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum DraftItem {
@@ -68,20 +74,30 @@ pub enum DraftItem {
     Joint(Joint),
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum DraftOrigin {
-    /// A new item, appended on accept.
-    New,
-    /// A committed item, with the edits to commit on accept.
-    Edit { edits: Vec<AssemblyTransaction> },
-}
+impl Drafted for DraftItem {
+    type Edit = AssemblyTransaction;
+    type Snapshot = Self;
+    type Place = ();
 
-/// The draft as it was at one undo step.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub struct DraftCheckpoint {
-    pub item: DraftItem,
-    /// The recorded edits of an edited item at that point.
-    pub edits: Vec<AssemblyTransaction>,
+    fn apply(&mut self, edit: &AssemblyTransaction) {
+        self.apply_edit(edit.clone());
+    }
+
+    fn supersedes(later: &AssemblyTransaction, earlier: &AssemblyTransaction) -> bool {
+        later.supersedes(earlier)
+    }
+
+    fn snapshot(&self) -> Self {
+        self.clone()
+    }
+
+    fn restore(&mut self, snapshot: Self) {
+        *self = snapshot;
+    }
+
+    fn rebase(snapshot: &mut Self, replayed: Self) {
+        *snapshot = replayed;
+    }
 }
 
 impl DraftItem {
@@ -141,38 +157,25 @@ impl DraftItem {
             }
         }
     }
-
-    fn replayed(mut self, edits: &[AssemblyTransaction]) -> Self {
-        for edit in edits {
-            self.apply_edit(edit.clone());
-        }
-        self
-    }
 }
 
 impl AssemblyDraft {
     /// Puts the draft into the lists as the build sees them: appended when new, replacing its item when edited.
     pub fn splice_into(&self, instances: &mut Vec<Instance>, joints: &mut Vec<Joint>) {
-        if !self.preview {
+        if !self.draft.preview {
             return;
         }
-        self.item.splice_into(instances, joints);
-    }
-
-    /// Whether the draft was edited since it opened, counting edits that were undone.
-    #[must_use]
-    pub const fn has_changes(&self) -> bool {
-        !self.history.is_empty() || !self.redo.is_empty()
+        self.draft.item.splice_into(instances, joints);
     }
 
     /// The transactions that accept this draft into `assembly` as one entry.
     #[must_use]
     pub fn accept(&self, assembly: &Assembly) -> Vec<AssemblyTransaction> {
-        match (&self.origin, &self.item) {
-            (DraftOrigin::New, DraftItem::Instance(instance)) => {
+        match (&self.draft.origin, &self.draft.item) {
+            (DraftOrigin::New(()), DraftItem::Instance(instance)) => {
                 vec![assembly.add_instance(instance.clone())]
             }
-            (DraftOrigin::New, DraftItem::Joint(joint)) => {
+            (DraftOrigin::New(()), DraftItem::Joint(joint)) => {
                 vec![AssemblyTransaction::AddJoint(joint.clone())]
             }
             (DraftOrigin::Edit { edits }, item) => match item.committed(assembly) {
@@ -185,8 +188,7 @@ impl AssemblyDraft {
     /// Whether Cancel keeps the draft for Undo: it has an undo step and changed since `reopened`, the draft Undo opened again.
     #[must_use]
     pub fn kept_on_cancel(&self, reopened: Option<&Self>) -> bool {
-        !self.history.is_empty()
-            && reopened.is_none_or(|r| r.item != self.item || r.history != self.history)
+        self.draft.kept_on_cancel(reopened.map(|r| &r.draft))
     }
 
     /// The draft on top of `assembly` as it is now, and whether its item is still in it.
@@ -194,42 +196,30 @@ impl AssemblyDraft {
     /// An edit draft replays its recorded edits, and those of every undo
     /// step, onto the committed item. Without that item it becomes a new one.
     #[must_use]
-    pub fn rebased(mut self, assembly: &Assembly) -> (Self, bool) {
-        let DraftOrigin::Edit { edits } = &self.origin else {
-            return (self, true);
-        };
-        let Some(committed) = self.item.committed(assembly) else {
-            self.origin = DraftOrigin::New;
-            return (self, false);
-        };
-        self.item = committed.clone().replayed(edits);
-        for checkpoint in self.history.iter_mut().chain(&mut self.redo) {
-            checkpoint.item = committed.clone().replayed(&checkpoint.edits);
-        }
-        (self, true)
-    }
-
-    /// Applies `edit` to the item, recording it when the draft edits a committed item.
-    fn edit(&mut self, edit: AssemblyTransaction) {
-        self.redo.clear();
-        self.item.apply_edit(edit.clone());
-        if let DraftOrigin::Edit { edits } = &mut self.origin {
-            edits.retain(|earlier| !edit.supersedes(earlier));
-            edits.push(edit);
-        }
+    pub fn rebased(self, assembly: &Assembly) -> (Self, bool) {
+        let committed = self.draft.item.committed(assembly);
+        let (draft, fits) = self.draft.rebased_onto(committed.as_ref());
+        (
+            Self {
+                draft,
+                parameters_only: self.parameters_only,
+            },
+            fits,
+        )
     }
 
     /// Puts `to` in place of parameter `from` in the item, its undo steps and its recorded edits.
     fn replace_parameter(&mut self, from: &str, to: &str, overrides: bool) {
-        self.item.replace_parameter(from, to, overrides);
-        let edits = match &mut self.origin {
-            DraftOrigin::New => None,
+        let draft = &mut self.draft;
+        draft.item.replace_parameter(from, to, overrides);
+        let edits = match &mut draft.origin {
+            DraftOrigin::New(()) => None,
             DraftOrigin::Edit { edits } => Some(edits),
         };
-        let checkpoints = self.history.iter_mut().chain(&mut self.redo);
+        let checkpoints = draft.history.iter_mut().chain(&mut draft.redo);
         for edit in checkpoints
             .flat_map(|c| {
-                c.item.replace_parameter(from, to, overrides);
+                c.snapshot.replace_parameter(from, to, overrides);
                 c.edits.iter_mut()
             })
             .chain(edits.into_iter().flatten())
@@ -256,39 +246,6 @@ impl AssemblyDraft {
                 continue;
             };
             expression.text = modeling_module::expression::replace_name(&expression.text, from, to);
-        }
-    }
-
-    fn checkpoint(&self) -> DraftCheckpoint {
-        DraftCheckpoint {
-            item: self.item.clone(),
-            edits: match &self.origin {
-                DraftOrigin::New => vec![],
-                DraftOrigin::Edit { edits } => edits.clone(),
-            },
-        }
-    }
-
-    fn restore(&mut self, checkpoint: DraftCheckpoint) {
-        self.item = checkpoint.item;
-        if let DraftOrigin::Edit { edits } = &mut self.origin {
-            *edits = checkpoint.edits;
-        }
-    }
-
-    fn undo(&mut self) {
-        if let Some(checkpoint) = self.history.pop() {
-            let undone = self.checkpoint();
-            self.redo.push(undone);
-            self.restore(checkpoint);
-        }
-    }
-
-    fn redo(&mut self) {
-        if let Some(checkpoint) = self.redo.pop() {
-            let current = self.checkpoint();
-            self.history.push(current);
-            self.restore(checkpoint);
         }
     }
 }
@@ -338,28 +295,27 @@ impl DataSection for AssemblySession {
             }
             SessionChange::EditDraft(edit) => {
                 if let Some(draft) = &mut self.draft {
-                    draft.edit(edit);
+                    draft.draft.edit(edit);
                 }
             }
             SessionChange::CheckpointDraft => {
                 if let Some(draft) = &mut self.draft {
-                    let checkpoint = draft.checkpoint();
-                    draft.history.push(checkpoint);
+                    draft.draft.checkpoint();
                 }
             }
             SessionChange::UndoDraft => {
                 if let Some(draft) = &mut self.draft {
-                    draft.undo();
+                    draft.draft.undo();
                 }
             }
             SessionChange::RedoDraft => {
                 if let Some(draft) = &mut self.draft {
-                    draft.redo();
+                    draft.draft.redo();
                 }
             }
             SessionChange::SetDraftPreview(preview) => {
                 if let Some(draft) = &mut self.draft {
-                    draft.preview = preview;
+                    draft.draft.preview = preview;
                 }
             }
             SessionChange::NoteDraft(notice) => self.draft_notice = notice,

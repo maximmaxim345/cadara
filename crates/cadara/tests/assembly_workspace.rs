@@ -60,7 +60,7 @@ fn instances(assembly: &WorkspaceHarness) -> Vec<Instance> {
 }
 
 fn instance(draft: &AssemblyDraft) -> &Instance {
-    match &draft.item {
+    match &draft.draft.item {
         DraftItem::Instance(instance) => instance,
         DraftItem::Joint(_) => panic!("expected an instance draft"),
     }
@@ -76,12 +76,18 @@ fn undo_and_redo_inside_a_draft_step_through_its_checkpoints() {
     let turned = draft(&assembly).expect("the draft stays open");
 
     assembly.msg("undo");
-    assert_eq!(draft(&assembly).map(|d| d.item), Some(moved.item));
+    assert_eq!(
+        draft(&assembly).map(|d| d.draft.item),
+        Some(moved.draft.item)
+    );
     assembly.msg("redo");
 
     let redone = draft(&assembly).expect("the draft stays open");
-    assert_eq!(redone.item, turned.item);
-    assert_eq!((redone.history.len(), redone.redo.len()), (2, 0));
+    assert_eq!(redone.draft.item, turned.draft.item);
+    assert_eq!(
+        (redone.draft.history.len(), redone.draft.redo.len()),
+        (2, 0)
+    );
 }
 
 #[test]

@@ -355,9 +355,9 @@ impl AssemblyWorkspace {
     pub(crate) fn number_text(&self, cx: &ViewCx<'_>, number: Number) -> String {
         self.numbers.get(&number).cloned().unwrap_or_else(|| {
             Self::draft(cx).map_or_default(|d| {
-                number.expression(&d.item).map_or_else(
+                number.expression(&d.draft.item).map_or_else(
                     || {
-                        number.get(&d.item).map_or_default(|v| {
+                        number.get(&d.draft.item).map_or_default(|v| {
                             crate::ui::numbers::value_text(UNITS, number.unit(), v)
                         })
                     },
@@ -372,10 +372,10 @@ impl AssemblyWorkspace {
             return false;
         };
         let parameters = Self::assembly(cx).parameters();
-        Number::of(&draft.item).iter().any(|n| {
+        Number::of(&draft.draft.item).iter().any(|n| {
             self.numbers
                 .get(n)
-                .is_some_and(|text| value(&draft.item, *n, text, parameters).is_err())
+                .is_some_and(|text| value(&draft.draft.item, *n, text, parameters).is_err())
         })
     }
 
@@ -387,7 +387,7 @@ impl AssemblyWorkspace {
 
     /// [`Self::type_number`] as part of the undo step `batch`.
     fn type_number_in(&mut self, cx: &mut Cx<'_>, batch: Batch, number: Number, text: String) {
-        let Some(item) = Self::draft(&cx.read()).map(|d| d.item.clone()) else {
+        let Some(item) = Self::draft(&cx.read()).map(|d| d.draft.item.clone()) else {
             return;
         };
         let typed = value(
@@ -437,7 +437,7 @@ impl AssemblyWorkspace {
         let mut batch = None;
         for _ in 0..self.numbers.len() {
             let read = cx.read();
-            let Some(item) = Self::draft(&read).map(|d| &d.item) else {
+            let Some(item) = Self::draft(&read).map(|d| &d.draft.item) else {
                 break;
             };
             let parameters = Self::assembly(&read).parameters();
@@ -471,7 +471,7 @@ impl AssemblyWorkspace {
         // A kept value a limit holds shows as held, while the typed text keeps its note.
         let text = if held.is_some() && self.typed_number != Some(number) {
             Self::draft(cx)
-                .and_then(|d| number.get(&d.item))
+                .and_then(|d| number.get(&d.draft.item))
                 .map_or(typed, |v| {
                     crate::ui::numbers::value_text(UNITS, number.unit(), v)
                 })
@@ -522,13 +522,13 @@ impl AssemblyWorkspace {
     ) -> (Option<String>, Option<String>) {
         let parameters = Self::assembly(cx).parameters();
         let typed = (self.numbers.contains_key(&number) || is_expression(text))
-            .then(|| Self::draft(cx).map(|d| value(&d.item, number, text, parameters)))
+            .then(|| Self::draft(cx).map(|d| value(&d.draft.item, number, text, parameters)))
             .flatten();
         let error = typed.clone().and_then(Result::err);
         let held = typed
             .filter(|_| matches!(number, Number::Angle | Number::Offset))
             .and_then(Result::ok)
-            .zip(Self::draft(cx).and_then(|d| number.get(&d.item)))
+            .zip(Self::draft(cx).and_then(|d| number.get(&d.draft.item)))
             .filter(|(typed, held)| (typed - held).abs() > 1e-9)
             .map(|(typed, held)| {
                 let side = if typed > held { "maximum" } else { "minimum" };
@@ -565,7 +565,7 @@ impl AssemblyWorkspace {
     /// The numbers of the open dialog that take a value.
     fn live_numbers(&self, cx: &ViewCx<'_>) -> Vec<Number> {
         Self::draft(cx).map_or_default(|draft| {
-            Number::of(&draft.item)
+            Number::of(&draft.draft.item)
                 .iter()
                 .copied()
                 .filter(|n| self.idle_reason(cx, *n).is_none())
@@ -633,8 +633,8 @@ impl AssemblyWorkspace {
     ) -> Option<icara::Dialog<'a, Message>> {
         use iced::widget::{column, text};
         let draft = Self::draft(cx)?;
-        let new = matches!(draft.origin, DraftOrigin::New);
-        let (title, body) = match &draft.item {
+        let new = matches!(draft.draft.origin, DraftOrigin::New(()));
+        let (title, body) = match &draft.draft.item {
             DraftItem::Instance(instance) if draft.parameters_only => {
                 let name = Self::instance_name(cx, instance.id);
                 let fields = self
@@ -660,7 +660,7 @@ impl AssemblyWorkspace {
         let blocker = self.accept_blocker(cx);
         // Above the footer, so the inputs stay in place when a status line or the reason comes or goes.
         let lines = self.status_lines(cx);
-        let prompt = matches!(draft.item, DraftItem::Joint(_))
+        let prompt = matches!(draft.draft.item, DraftItem::Joint(_))
             .then_some(self.field)
             .flatten()
             .map(|field| icara::prompt_line(icara::pointer::tap_word(field.prompt()), false));
@@ -691,9 +691,9 @@ impl AssemblyWorkspace {
     fn status_lines(&self, cx: &ViewCx<'_>) -> Vec<icara::StatusLine<'static, Message>> {
         let mut lines = Vec::new();
         if let (Some(draft), Some(built)) = (Self::draft(cx), self.built(cx)) {
-            let id = draft.item.id();
+            let id = draft.draft.item.id();
             // The Parameters group says why overrides leave the part empty.
-            let overridden_empty = match &draft.item {
+            let overridden_empty = match &draft.draft.item {
                 DraftItem::Instance(instance) => self.override_failure(cx, instance).is_some(),
                 DraftItem::Joint(_) => false,
             };

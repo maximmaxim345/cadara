@@ -219,7 +219,7 @@ impl AssemblyWorkspace {
             .collect();
         let draft = Self::draft(&cx.read());
         let drafting = draft.is_some();
-        let draft_overrides = match draft.map(|d| &d.item) {
+        let draft_overrides = match draft.map(|d| &d.draft.item) {
             Some(DraftItem::Instance(instance)) => Self::override_reads(&cx.read(), instance, from),
             _ => false,
         };
@@ -387,7 +387,7 @@ impl AssemblyWorkspace {
             Suggestion::Use(name) => name,
             Suggestion::Create(name) => {
                 let value = Self::draft(&cx.read())
-                    .and_then(|d| number.get(&d.item))
+                    .and_then(|d| number.get(&d.draft.item))
                     .unwrap_or(0.0);
                 let text = crate::parameters::value_parameter_text(UNITS, number.unit(), value);
                 Self::commit_tx(

@@ -11,7 +11,9 @@ use workspace::Read;
 use assembly_module::assembly::{Assembly, AssemblyTransaction, Instance, InstanceChange};
 use assembly_module::build::BuiltAssembly;
 use assembly_module::joint::{Joint, JointChange, JointKind};
-use assembly_module::session::{AssemblyDraft, AssemblySession, DraftItem, SessionChange};
+use assembly_module::session::{
+    AssemblyDraft, AssemblySession, DraftItem, ItemDraft, SessionChange,
+};
 use assembly_module::user_data::UserChange;
 use assembly_module::AssemblyModule;
 use modeling_workspace::viewport::state::ModelingViewportState;
@@ -66,7 +68,7 @@ impl AssemblyWorkspace {
 
     /// The drafted joint, `None` while no joint dialog is open.
     pub(crate) fn draft_joint<'v>(cx: &ViewCx<'v>) -> Option<&'v Joint> {
-        match &Self::draft(cx)?.item {
+        match &Self::draft(cx)?.draft.item {
             DraftItem::Joint(joint) => Some(joint),
             DraftItem::Instance(_) => None,
         }
@@ -74,7 +76,7 @@ impl AssemblyWorkspace {
 
     /// The drafted instance, `None` while no Insert or Move dialog is open.
     pub(crate) fn draft_instance<'v>(cx: &ViewCx<'v>) -> Option<&'v Instance> {
-        match &Self::draft(cx)?.item {
+        match &Self::draft(cx)?.draft.item {
             DraftItem::Instance(instance) => Some(instance),
             DraftItem::Joint(_) => None,
         }
@@ -225,18 +227,20 @@ impl AssemblyWorkspace {
         crate::box_select::end_box_next(cx.viewport);
         Self::select_instance(&cx.read(), None);
         let origin = if new {
-            assembly_module::session::DraftOrigin::New
+            assembly_module::session::DraftOrigin::New(())
         } else {
             assembly_module::session::DraftOrigin::Edit { edits: Vec::new() }
         };
         Self::commit_session(
             cx,
             SessionChange::OpenDraft(AssemblyDraft {
-                item,
-                origin,
-                preview: true,
-                history: Vec::new(),
-                redo: Vec::new(),
+                draft: ItemDraft {
+                    item,
+                    origin,
+                    preview: true,
+                    history: Vec::new(),
+                    redo: Vec::new(),
+                },
                 parameters_only,
             }),
         );
@@ -327,7 +331,7 @@ impl AssemblyWorkspace {
         if self.has_invalid_number(cx) || self.has_invalid_override(cx) {
             return Some(String::new());
         }
-        match &Self::draft(cx)?.item {
+        match &Self::draft(cx)?.draft.item {
             DraftItem::Instance(_) => None,
             DraftItem::Joint(joint) => self.joint_blocker(cx, joint),
         }
@@ -342,7 +346,7 @@ impl AssemblyWorkspace {
             return;
         }
         let transactions = draft.accept(Self::assembly(&cx.read()));
-        let id = draft.item.id();
+        let id = draft.draft.item.id();
         self.close_dialog_state(cx);
         cx.shared.preview_guards.forget(cx.path, cx.data);
         Self::commit(cx, |data, cb| {
@@ -351,7 +355,7 @@ impl AssemblyWorkspace {
             }
             data.apply_session(SessionChange::CloseDraft, cb);
         });
-        if matches!(draft.item, DraftItem::Instance(_)) {
+        if matches!(draft.draft.item, DraftItem::Instance(_)) {
             Self::select_instance(&cx.read(), Some(id));
         }
     }
@@ -718,7 +722,7 @@ pub fn delete_part_question(view: &ProjectView, assembly: DataId, part: DataId) 
 
 /// The name the user sees for the item `draft` adds or edits.
 pub fn draft_name(view: &ProjectView, draft: &AssemblyDraft) -> String {
-    match &draft.item {
+    match &draft.draft.item {
         DraftItem::Joint(joint) => joint.name.clone(),
         DraftItem::Instance(instance) => {
             instance_name(view, std::slice::from_ref(instance), instance.id)

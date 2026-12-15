@@ -172,7 +172,9 @@ fn an_open_sketch_pattern_dialog_is_kept_and_reopened_where_it_opened() {
 #[test]
 fn an_open_joint_draft_of_an_assembly_is_kept_and_reopened() {
     use assembly_module::joint::{Joint, JointKind};
-    use assembly_module::session::{AssemblyDraft, DraftItem, DraftOrigin, SessionChange};
+    use assembly_module::session::{
+        AssemblyDraft, DraftItem, DraftOrigin, ItemDraft, SessionChange,
+    };
     use assembly_module::AssemblyModule;
     let reg = modules::registry();
     let mut project = project::Project::new();
@@ -187,16 +189,18 @@ fn an_open_joint_draft_of_an_assembly_is_kept_and_reopened() {
     write_project(&log_path(&dir), &project, &reg).unwrap();
     let mut autosave = Autosave::new(dir.clone(), &project);
     let draft = AssemblyDraft {
-        item: DraftItem::Joint(Joint {
-            id: Uuid::new_v4(),
-            name: "Revolute 1".into(),
-            kind: JointKind::Revolute,
-            ..Joint::default()
-        }),
-        origin: DraftOrigin::New,
-        preview: true,
-        history: vec![],
-        redo: vec![],
+        draft: ItemDraft {
+            item: DraftItem::Joint(Joint {
+                id: Uuid::new_v4(),
+                name: "Revolute 1".into(),
+                kind: JointKind::Revolute,
+                ..Joint::default()
+            }),
+            origin: DraftOrigin::New(()),
+            preview: true,
+            history: vec![],
+            redo: vec![],
+        },
         parameters_only: false,
     };
     let view = project.create_view(&reg).unwrap();
@@ -456,22 +460,25 @@ fn kept_drafts_the_app_wrote_reopen_and_are_written_back_byte_for_byte() {
     assert_eq!(sketching, Some(sketch.item.id));
 
     let (moved, notice) = assembly_draft(&view, MOVE_ASSEMBLY);
-    let DraftItem::Instance(instance) = &moved.item else {
+    let DraftItem::Instance(instance) = &moved.draft.item else {
         panic!("the kept draft moves an instance");
     };
     assert_eq!(instance.placement.rotation_deg, [0.0, 0.0, 30.0]);
-    assert!(matches!(moved.origin, ItemOrigin::Edit { ref edits } if !edits.is_empty()));
-    assert_eq!((moved.history.len(), moved.redo.len()), (2, 1));
+    assert!(matches!(moved.draft.origin, ItemOrigin::Edit { ref edits } if !edits.is_empty()));
+    assert_eq!((moved.draft.history.len(), moved.draft.redo.len()), (2, 1));
     assert_eq!(notice, None);
 
     let (inserted, _) = assembly_draft(&view, INSERT_ASSEMBLY);
-    let DraftItem::Instance(instance) = &inserted.item else {
+    let DraftItem::Instance(instance) = &inserted.draft.item else {
         panic!("the kept draft inserts an instance");
     };
     assert_eq!(instance.placement.translation, [10.0, 0.0, 0.0]);
     assert_eq!(instance.placement.rotation_deg, [0.0, 0.0, 45.0]);
-    assert_eq!(inserted.origin, ItemOrigin::New);
-    assert_eq!((inserted.history.len(), inserted.redo.len()), (2, 0));
+    assert_eq!(inserted.draft.origin, ItemOrigin::New(()));
+    assert_eq!(
+        (inserted.draft.history.len(), inserted.draft.redo.len()),
+        (2, 0)
+    );
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -508,7 +515,7 @@ fn a_kept_edit_draft_whose_item_was_deleted_reopens_as_new_with_its_undo_steps()
     view.open_data_by_id::<assembly_module::AssemblyModule>(data_id(MOVE_ASSEMBLY))
         .unwrap()
         .apply_persistent(
-            AssemblyTransaction::RemoveInstance(moved.item.id()),
+            AssemblyTransaction::RemoveInstance(moved.draft.item.id()),
             &mut cb,
         );
     project.apply_changes(cb, &reg).unwrap();
@@ -523,10 +530,10 @@ fn a_kept_edit_draft_whose_item_was_deleted_reopens_as_new_with_its_undo_steps()
     assert_eq!(part.redo, extrude.redo);
     assert!(notice.is_some_and(|n| n.contains("deleted since")));
     let (assembly, notice) = assembly_draft(&view, MOVE_ASSEMBLY);
-    assert_eq!(assembly.origin, ItemOrigin::New);
-    assert_eq!(assembly.item, moved.item);
-    assert_eq!(assembly.history, moved.history);
-    assert_eq!(assembly.redo, moved.redo);
+    assert_eq!(assembly.draft.origin, ItemOrigin::New(()));
+    assert_eq!(assembly.draft.item, moved.draft.item);
+    assert_eq!(assembly.draft.history, moved.draft.history);
+    assert_eq!(assembly.draft.redo, moved.draft.redo);
     assert!(notice.is_some_and(|n| n.contains("deleted since")));
     std::fs::remove_dir_all(&dir).unwrap();
     std::fs::remove_dir_all(&untouched_dir).unwrap();

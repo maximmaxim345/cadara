@@ -135,7 +135,7 @@ impl AssemblyWorkspace {
             "value" => {
                 let (name, text) = arg.split_once('=').unwrap_or(("", arg));
                 let draft = Self::draft(cx)?;
-                let number = Number::of(&draft.item).into_iter().find(|n| {
+                let number = Number::of(&draft.draft.item).into_iter().find(|n| {
                     name.is_empty() || n.label().eq_ignore_ascii_case(&name.replace('_', " "))
                 })?;
                 Message::Draft(DraftMessage::Number(number, text.into()))
@@ -388,7 +388,7 @@ impl AssemblyWorkspace {
         lines.push(format!(
             "debug dump assembly: field={:?} draft={:?} picker={:?} hidden={:?}",
             self.field,
-            Self::draft(cx).map(|d| (d.item.id(), d.preview, d.history.len())),
+            Self::draft(cx).map(|d| (d.draft.item.id(), d.draft.preview, d.draft.history.len())),
             self.picker.as_ref().map(|p| p.selected),
             Self::session(cx).hidden,
         ));
