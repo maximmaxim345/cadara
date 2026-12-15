@@ -188,7 +188,11 @@ impl PartWorkspace {
                 WalkError::Sketch(SketchError::Unsolved | SketchError::ProjectionsUnsolved)
             )
         });
-        icara::status_block(std::iter::once(conflict).chain(lines))
+        icara::status_block(
+            std::iter::once(conflict)
+                .chain(lines)
+                .chain(self.note_lines(cx, step)),
+        )
     }
 
     pub(crate) fn offset_error(&self, cx: &ViewCx<'_>) -> Option<String> {

@@ -1,12 +1,20 @@
-//! The status block of a dialog: its errors and warnings, each with its actions.
+//! The status block of a dialog: its errors, warnings and info lines, each with its actions.
 
-use crate::theme::{INK, TEXT_CAPTION, WARNING_INK};
+use crate::theme::{DIMMED_INK, INK, TEXT_CAPTION, WARNING_INK};
 use iced::widget::{column, container, mouse_area, row, text};
 use iced::{Element, Length};
 
-/// One error or warning of a [`status_block`].
+/// How much a [`StatusLine`] asks of the user.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StatusLevel {
+    Error,
+    Warning,
+    Info,
+}
+
+/// One error, warning or info line of a [`status_block`].
 pub struct StatusLine<'a, Message> {
-    error: bool,
+    level: StatusLevel,
     message: String,
     actions: Vec<(&'a str, Message)>,
     below: Option<Element<'a, Message>>,
@@ -16,8 +24,22 @@ pub struct StatusLine<'a, Message> {
 impl<'a, Message> StatusLine<'a, Message> {
     /// A line marked with the same badge as a failed timeline row.
     pub fn error(message: impl Into<String>) -> Self {
+        Self::new(StatusLevel::Error, message)
+    }
+
+    /// A line marked with the same badge as a warned timeline row.
+    pub fn warning(message: impl Into<String>) -> Self {
+        Self::new(StatusLevel::Warning, message)
+    }
+
+    /// A grey line marked with an info icon, for what needs nothing done.
+    pub fn info(message: impl Into<String>) -> Self {
+        Self::new(StatusLevel::Info, message)
+    }
+
+    fn new(level: StatusLevel, message: impl Into<String>) -> Self {
         Self {
-            error: true,
+            level,
             message: message.into(),
             actions: Vec::new(),
             below: None,
@@ -25,15 +47,14 @@ impl<'a, Message> StatusLine<'a, Message> {
         }
     }
 
-    /// A line marked with the same badge as a warned timeline row.
-    pub fn warning(message: impl Into<String>) -> Self {
-        Self {
-            error: false,
-            message: message.into(),
-            actions: Vec::new(),
-            below: None,
-            hover: None,
-        }
+    /// Whether the line is an error, a warning or an info line.
+    pub const fn level(&self) -> StatusLevel {
+        self.level
+    }
+
+    /// The text of the line.
+    pub fn message(&self) -> &str {
+        &self.message
     }
 
     /// Adds a pill beside the message that sends `message` when pressed, none for `None`.
@@ -58,17 +79,17 @@ impl<'a, Message> StatusLine<'a, Message> {
     }
 }
 
-/// The errors and warnings of a dialog, above its inputs, empty without lines.
+/// The errors, warnings and info lines of a dialog, above its inputs, empty without lines.
 pub fn status_block<'a, Message: Clone + 'a>(
     lines: impl IntoIterator<Item = StatusLine<'a, Message>>,
 ) -> Element<'a, Message> {
     let lines: Vec<Element<'a, Message>> = lines
         .into_iter()
         .map(|line| {
-            let (badge, ink) = if line.error {
-                (crate::error_badge(), INK)
-            } else {
-                (crate::warning_badge(), WARNING_INK)
+            let (badge, ink) = match line.level {
+                StatusLevel::Error => (crate::error_badge(), INK),
+                StatusLevel::Warning => (crate::warning_badge(), WARNING_INK),
+                StatusLevel::Info => (crate::info_badge(), DIMMED_INK),
             };
             let head = row![
                 badge,

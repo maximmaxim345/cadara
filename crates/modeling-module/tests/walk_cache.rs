@@ -285,3 +285,55 @@ fn a_pin_moved_in_and_out_of_overlap_builds_what_a_fresh_walk_builds() {
         }
     }
 }
+
+/// [`three_cubes`], whose later cubes each note that they touch no body, then an add inside the
+/// first cube that adds nothing and a fourth cube after it.
+fn cubes_with_notes_and_a_warning() -> PersistentData {
+    let mut pd = three_cubes();
+    add(
+        &mut pd,
+        7,
+        ModelingOperation::Sketch(rect_sketch(
+            SketchPlane::World(Plane::XY),
+            700,
+            (0.2, 0.2),
+            (0.8, 0.8),
+        )),
+    );
+    add(
+        &mut pd,
+        8,
+        ModelingOperation::Extrude(Extrude {
+            sketch_id: Uuid::from_u128(7),
+            extent: ExtrudeExtent::Blind { depth: 0.5 },
+            picked_mode: Some(ExtrudeMode::Add),
+            regions: RegionSelection::All,
+            faces: Vec::new(),
+            faces_oriented: true,
+        }),
+    );
+    cube(&mut pd, 9.0, 9);
+    pd
+}
+
+#[test]
+fn a_step_taken_from_the_cache_brings_its_note_back() {
+    let mut pd = cubes_with_notes_and_a_warning();
+    let cache = WalkCache::default();
+    let _ = pd.build_cached(&NoProject, &cache.walk());
+    set_depth(&mut pd, 10, "2");
+    let cached = pd.build_cached(&NoProject, &cache.walk());
+    assert!(cached.notes.iter().any(|n| n.step == Uuid::from_u128(4)));
+    assert_eq!(cached.notes, pd.build().notes);
+}
+
+#[test]
+fn a_step_taken_from_the_cache_brings_its_warning_back() {
+    let mut pd = cubes_with_notes_and_a_warning();
+    let cache = WalkCache::default();
+    let _ = pd.build_cached(&NoProject, &cache.walk());
+    set_depth(&mut pd, 10, "2");
+    let cached = pd.build_cached(&NoProject, &cache.walk());
+    assert!(cached.warnings.iter().any(|w| w.step == Uuid::from_u128(8)));
+    assert_eq!(cached.warnings, pd.build().warnings);
+}

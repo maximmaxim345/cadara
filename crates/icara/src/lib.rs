@@ -97,7 +97,7 @@ pub use select_on_focus::select_on_focus;
 pub use selection_field::{selection_field, SelectionField};
 pub use share_column::share_column;
 pub use shield::{backdrop, inert, shield};
-pub use status::{status_block, StatusLine};
+pub use status::{status_block, StatusLevel, StatusLine};
 pub use suggestion_bar::{suggestion_bar, SuggestionBar};
 pub use swipe::{swipe, swipe_left};
 pub use system_keyboard::system_keyboard;
@@ -112,7 +112,7 @@ pub use toolbar::{
 };
 pub use tooltip::{accent_icon_tip, icon_tip, side_tooltip, tip, tooltip};
 pub use touch_hover::touch_hover;
-pub(crate) use tree_row::{error_badge, warning_badge};
+pub(crate) use tree_row::{error_badge, info_badge, warning_badge};
 pub use tree_row::{tree_row, NameCell, RowIcon, RowState, TreeRow};
 pub use value_box::{
     value_box, value_box_editor, value_box_editor_width, value_box_width, VALUE_BOX_HEIGHT,

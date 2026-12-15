@@ -25,6 +25,7 @@ use common::{add, rect_sketch};
 
 const COIL: u128 = 300;
 const FILLET: u128 = 400;
+const NEW_PART: &str = "Doesn't touch the body, so this becomes a separate part.";
 
 fn spring(section: CoilSection, size: CoilSize) -> Coil {
     Coil {
@@ -480,11 +481,8 @@ fn a_spring_clear_of_a_shaft_stays_a_separate_part() {
         )),
     );
     let built = pd.build();
-    let messages: Vec<&str> = built.warnings.iter().map(|w| w.message.as_str()).collect();
-    assert_eq!(
-        messages,
-        ["This doesn't touch the body, so it makes a separate part."]
-    );
+    let notes: Vec<&str> = built.notes.iter().map(|n| n.message.as_str()).collect();
+    assert_eq!(notes, [NEW_PART]);
     assert_eq!(built.shape.solids().len(), 2);
 }
 
@@ -842,14 +840,14 @@ fn square_coil(diameter: f64, pitch: f64, revolutions: f64, mode: ExtrudeMode) -
 }
 
 #[test]
-fn coils_the_plain_boolean_builds_right_keep_their_faces_names_volume_and_warnings() {
+fn coils_the_plain_boolean_builds_right_keep_their_faces_names_volume_and_notes() {
     let (box_pd, edge_axis) = box_and_edge_axis();
     let box_coil = Coil {
         revolutions: 20.0,
         size: CoilSize::Pitch { pitch: 1.5 },
         ..coil_about(edge_axis, 2.0, 1.0, ExtrudeMode::Subtract)
     };
-    // The face and edge counts, a hash of the names, the change of volume and the warnings each case builds with.
+    // The face and edge counts, a hash of the names, the change of volume and the notes each case builds with.
     // Coils flush with the body are left out, since the plain booleans build them differently on each platform.
     let cases = [
         // A coil about a box edge, flush with nothing.
@@ -874,30 +872,16 @@ fn coils_the_plain_boolean_builds_right_keep_their_faces_names_volume_and_warnin
         (
             plate_under_coil(),
             square_coil(8.0, 2.0, 5.0, ExtrudeMode::Add),
-            (
-                28,
-                56,
-                0xef09_fba7_7982_3502,
-                45.239_012,
-                vec!["This doesn't touch the body, so it makes a separate part."],
-            ),
+            (28, 56, 0xef09_fba7_7982_3502, 45.239_012, vec![NEW_PART]),
         ),
         // A spring around the box, which touches it only along its four upright edges.
         (
             box_pd,
             square_coil(2.0 * 18f64.sqrt() + 0.6, 1.5, 5.0, ExtrudeMode::Add),
-            (
-                28,
-                56,
-                0xb96b_33a9_c415_c28b,
-                51.376_144,
-                vec!["This doesn't touch the body, so it makes a separate part."],
-            ),
+            (28, 56, 0xb96b_33a9_c415_c28b, 51.376_144, vec![NEW_PART]),
         ),
     ];
-    for (i, (mut pd, coil, (faces, edges, names, change, warnings))) in
-        cases.into_iter().enumerate()
-    {
+    for (i, (mut pd, coil, (faces, edges, names, change, notes))) in cases.into_iter().enumerate() {
         let before = pd.build().shape.volume();
         add(&mut pd, COIL, ModelingOperation::Coil(coil));
         let built = pd.build();
@@ -917,7 +901,8 @@ fn coils_the_plain_boolean_builds_right_keep_their_faces_names_volume_and_warnin
             .fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
                 (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
             });
-        let messages: Vec<&str> = built.warnings.iter().map(|w| w.message.as_str()).collect();
+        assert!(built.warnings.is_empty(), "{i}: {:?}", built.warnings);
+        let messages: Vec<&str> = built.notes.iter().map(|n| n.message.as_str()).collect();
         let changed = built.shape.volume() - before;
         assert_eq!(
             (
@@ -926,7 +911,7 @@ fn coils_the_plain_boolean_builds_right_keep_their_faces_names_volume_and_warnin
                 hash,
                 messages
             ),
-            (faces, edges, names, warnings),
+            (faces, edges, names, notes),
             "{i}"
         );
         assert!((changed - change).abs() < 1e-5, "{i}: {changed}");

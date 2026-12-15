@@ -4,7 +4,7 @@ use crate::inputs::{NoProject, ProjectInputs, WalkedStep};
 use crate::operation::sketch::{Point2D, ResolvedFrame, Sketch, SketchRegion};
 use crate::operation::ModelingOperation;
 use crate::persistent_data::{ModelingTransaction, PersistentData, Step};
-use crate::step_error::{InputError, ProfileError, StepError, StepWarning, WalkError};
+use crate::step_error::{InputError, ProfileError, StepError, StepNote, StepWarning, WalkError};
 use crate::topo::name::TopoRef;
 use crate::topo::registry::NameRegistry;
 use nalgebra::{Point3, Vector3};
@@ -209,6 +209,7 @@ impl PersistentData {
                     trial.apply(planned.step, planned.walked);
                     state.errors = trial.errors;
                     state.warnings = trial.warnings;
+                    state.notes = trial.notes;
                 }
             }
         }
@@ -262,7 +263,7 @@ impl PersistentData {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Role {
     Apply,
-    /// Applied aside, keeping only its errors and warnings.
+    /// Applied aside, keeping only its errors, warnings and notes.
     Trial,
 }
 
@@ -346,6 +347,7 @@ struct WalkState<'a> {
     names: NameRegistry,
     errors: Vec<StepError>,
     warnings: Vec<StepWarning>,
+    notes: Vec<StepNote>,
     sketch_outputs: HashMap<Uuid, SketchOutput>,
     /// Resolved frames of datum plane steps walked so far.
     datum_frames: HashMap<Uuid, ResolvedFrame>,
@@ -382,6 +384,7 @@ impl<'a> WalkState<'a> {
             names: NameRegistry::default(),
             errors: Vec::new(),
             warnings: Vec::new(),
+            notes: Vec::new(),
             sketch_outputs: HashMap::new(),
             datum_frames: HashMap::new(),
             images: Vec::new(),
@@ -473,6 +476,7 @@ impl<'a> WalkState<'a> {
             names: self.names,
             errors: self.errors,
             warnings: self.warnings,
+            notes: self.notes,
             sketch_frames: self
                 .sketch_outputs
                 .iter()

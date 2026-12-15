@@ -1,9 +1,9 @@
 # Step dialogs: Esc, status block, undo and previews
 
 Scope: what every dialog shares, in a Part and an Assembly: how Esc backs
-out, the status block with its errors and warnings, why a fillet, chamfer,
-revolve or shell fails, the Revolve extent, the Datum types, undo inside
-and outside a draft and how a draft previews.
+out, the status block with its errors, warnings and info lines, why a
+fillet, chamfer, revolve or shell fails, the Revolve extent, the Datum
+types, undo inside and outside a draft and how a draft previews.
 Typing into a dialog's numbers is in `ux-core.md` section 2.4.1, how
 fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
 
@@ -36,8 +36,19 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
 ## The status block
 
 - Every dialog, the sketch and sketch pattern dialogs included, shows the
-  step's errors, warnings and draft notice in one status block, above its
-  inputs except in a step dialog and the Insert, Move and Joint dialogs.
+  step's errors, warnings, draft notice and info lines in one status block,
+  above its inputs except in a step dialog and the Insert, Move and Joint
+  dialogs.
+- A line of the block is an error (a red `!` in a circle, text in `INK`), a
+  warning (an amber triangle, text in the same dark amber `WARNING_INK`,
+  5.97:1 on the panel, 4.30:1 on a selected row and 3.66:1 on a hovered
+  selected row, which also draws the triangles of Design rows and of a
+  Phone dialog chip) or an info line (an "i" in a circle, icon and text in
+  the grey `DIMMED_INK`, 4.60:1 on the panel). An info line says what the
+  step did that needs nothing done ("Doesn't touch the body, so this
+  becomes a separate part."), after the errors, warnings and number hints.
+  Errors and warnings also mark the step's Design row, info lines mark
+  nothing outside the dialog.
 - These show it above the footer (`icara::Dialog::hint`), in a sheet too,
   with the hint of a number whose text they don't take ("Depth: Enter a
   length other than 0, like 10 or 5 mm.", the field outlined in `DANGER`)

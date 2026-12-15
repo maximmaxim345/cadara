@@ -4,7 +4,7 @@ use super::overlaps::Overlaps;
 use super::{Role, SketchOutput, WalkState};
 use crate::built_model::{PlacedImage, ToolPreview};
 use crate::inputs::ProjectInputs;
-use crate::persistent_data::{Step, StepError, StepWarning};
+use crate::persistent_data::{Step, StepError, StepNote, StepWarning};
 use crate::step_error::InputError;
 use crate::topo::registry::NameRegistry;
 use occara::shape::{Compound, Shape};
@@ -68,6 +68,7 @@ pub(super) struct Saved {
     names: NameRegistry,
     errors: Vec<StepError>,
     warnings: Vec<StepWarning>,
+    notes: Vec<StepNote>,
     sketch_outputs: HashMap<Uuid, SketchOutput>,
     datum_frames: HashMap<Uuid, crate::operation::sketch::ResolvedFrame>,
     images: Vec<(Uuid, PlacedImage)>,
@@ -253,6 +254,7 @@ impl WalkState<'_> {
             names: self.names.clone(),
             errors: self.errors.clone(),
             warnings: self.warnings.clone(),
+            notes: self.notes.clone(),
             sketch_outputs: self.sketch_outputs.clone(),
             datum_frames: self.datum_frames.clone(),
             images: self.images.clone(),
@@ -326,6 +328,7 @@ impl WalkState<'_> {
         self.names.clone_from(&saved.names);
         self.errors.clone_from(&saved.errors);
         self.warnings.clone_from(&saved.warnings);
+        self.notes.clone_from(&saved.notes);
         self.sketch_outputs.clone_from(&saved.sketch_outputs);
         self.datum_frames.clone_from(&saved.datum_frames);
         self.images.clone_from(&saved.images);

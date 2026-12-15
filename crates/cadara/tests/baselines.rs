@@ -51,6 +51,9 @@ struct StepRecord {
     name: String,
     error: Option<String>,
     warnings: Vec<String>,
+    /// What the step did that needs nothing done, left out when there is none.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    notes: Vec<String>,
     bodies: usize,
     solids: usize,
     faces: usize,
@@ -128,6 +131,12 @@ fn part_record(view: &project::ProjectView, data: project::DataId, name: String)
                     .iter()
                     .filter(|w| w.step == step.id)
                     .map(|w| w.message.clone())
+                    .collect(),
+                notes: built
+                    .notes
+                    .iter()
+                    .filter(|n| n.step == step.id)
+                    .map(|n| n.message.clone())
                     .collect(),
                 bodies: built.bodies.len(),
                 solids: shape.solids().len(),

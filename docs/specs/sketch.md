@@ -671,12 +671,15 @@ Extrude flow B, tool first:
   the whole body. Make it smaller, or delete the body instead." and the
   body stays.
 - An added Extrude, Revolve, Sweep or Loft fuses only with the bodies it
-  touches, and one that touches no body warns that it makes a separate
-  part, in its dialog and on its Design row, as does a first one whose
-  pieces don't touch (a picked island in a hole, "This makes 2 separate
-  parts, since its pieces don't touch. Pick New body if that is
-  intended."), with Pick again on its profiles, until New body is picked,
-  which builds the same parts.
+  touches, and one that touches no body builds a separate part and stays
+  an Add. Its dialog says so in an info line, "Doesn't touch the body, so
+  this becomes a separate part.", and so does the dialog of a first one
+  whose pieces don't touch (a picked island in a hole, "This makes 2
+  separate parts, since its pieces don't touch."). Neither marks the
+  step's Design row. The line shows whenever the step builds that way,
+  also when the accepted step opens again, and leaves once the profile
+  touches the body or another Operation is picked. New body builds the
+  same parts without it.
 
 - Picking a planar face of a body extrudes that face (press-pull).
 - Sketch dropdown buttons (`Sketch 1` pills) go away: the sketch is implied by

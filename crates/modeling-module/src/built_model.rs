@@ -4,7 +4,7 @@ use crate::operation::extrude::RegionSelection;
 use crate::operation::pattern::Axis;
 use crate::operation::sketch::{PlaneFrame, Point2D, ResolvedFrame, Sketch, SketchEntity};
 use crate::profile::ProfileRegion;
-use crate::step_error::{AxisError, ProjectionError, StepError, StepWarning};
+use crate::step_error::{AxisError, ProjectionError, StepError, StepNote, StepWarning};
 use crate::topo::name::{TopoName, TopoRef};
 use crate::topo::registry::NameRegistry;
 use crate::walk::{axis_line, face_frame, project_edge, project_vertex};
@@ -23,6 +23,8 @@ pub struct BuiltModel {
     pub names: NameRegistry,
     pub errors: Vec<StepError>,
     pub warnings: Vec<StepWarning>,
+    /// What steps did that needs nothing done, shown as info lines in their dialogs.
+    pub notes: Vec<StepNote>,
     /// Resolved world frame of every sketch step, for viewport display.
     pub sketch_frames: Vec<(Uuid, ResolvedFrame)>,
     /// Every walked sketch step with its projected edges resolved and followed.

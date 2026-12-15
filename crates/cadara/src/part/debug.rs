@@ -390,6 +390,26 @@ impl PartWorkspace {
                         step.name, warning.message
                     ));
                 }
+                for note in s.step_notes.iter().filter(|n| n.step == step.id) {
+                    lines.push(format!(
+                        "debug dump step: {row} {} info: {}",
+                        step.name, note.message
+                    ));
+                }
+            }
+        }
+        if let Some(step) = self
+            .selected_step
+            .and_then(|id| Self::step(cx, id))
+            .filter(|step| !matches!(step.operation, ModelingOperation::Sketch(_)))
+        {
+            for line in self.step_dialog_lines(cx, &step) {
+                let level = match line.level() {
+                    icara::StatusLevel::Error => "error",
+                    icara::StatusLevel::Warning => "warning",
+                    icara::StatusLevel::Info => "info",
+                };
+                lines.push(format!("debug dump status: {level}: {}", line.message()));
             }
         }
         if let Some(s) = &state {

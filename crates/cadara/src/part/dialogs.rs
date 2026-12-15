@@ -67,13 +67,15 @@ impl PartWorkspace {
         Self::session(cx).draft_notice.clone()
     }
 
-    /// The status block of `step`: its errors, its warnings and the draft's notice.
+    /// The status block of `step`: its errors, its warnings, the draft's notice and its info lines.
     pub(crate) fn step_status(
         &self,
         cx: &ViewCx<'_>,
         step: &Step,
     ) -> iced::Element<'static, Message> {
-        icara::status_block(self.status_lines(cx, step, |_| false))
+        let mut lines = self.status_lines(cx, step, |_| false);
+        lines.extend(self.note_lines(cx, step));
+        icara::status_block(lines)
     }
 
     /// Highlights the edge `name` in the view, the one an error line under the pointer names.
@@ -83,7 +85,7 @@ impl PartWorkspace {
             .with_plugin_state_mut(|s: &mut ModelingViewportState| s.named = name);
     }
 
-    /// The lines of [`Self::step_status`], without the errors `hidden` takes.
+    /// The errors, warnings and draft notice of [`Self::step_status`], without the errors `hidden` takes.
     pub(crate) fn status_lines(
         &self,
         cx: &ViewCx<'_>,
@@ -174,6 +176,46 @@ impl PartWorkspace {
         if let Some(notice) = Self::draft_notice(cx) {
             lines.push(icara::StatusLine::warning(notice));
         }
+        lines
+    }
+
+    /// The info lines of `step`, which go after every error and warning of its dialog.
+    pub(crate) fn note_lines(
+        &self,
+        cx: &ViewCx<'_>,
+        step: &Step,
+    ) -> Vec<icara::StatusLine<'static, Message>> {
+        let stale = self.awaits_end_face(cx, step);
+        cx.viewport
+            .state
+            .plugin_state::<ModelingViewportState>()
+            .map_or_default(|s| s.step_notes.clone())
+            .into_iter()
+            .filter(|n| n.step == step.id && !stale)
+            .map(|n| icara::StatusLine::info(n.message))
+            .collect()
+    }
+
+    /// The status lines of the dialog of `step`: its errors, warnings, number hints and info lines.
+    pub(crate) fn step_dialog_lines(
+        &self,
+        cx: &ViewCx<'_>,
+        step: &Step,
+    ) -> Vec<icara::StatusLine<'static, Message>> {
+        let mut lines = self.status_lines(cx, step, |_| false);
+        for number in Number::of(&step.operation) {
+            if let Some(Err(hint)) = self
+                .numbers
+                .get(number)
+                .map(|text| self.evaluate_field(cx, Field::Step(*number), text))
+            {
+                lines.push(icara::StatusLine::error(format!(
+                    "{}: {hint}",
+                    number.label()
+                )));
+            }
+        }
+        lines.extend(self.note_lines(cx, step));
         lines
     }
 
@@ -283,19 +325,7 @@ impl PartWorkspace {
         let accept = (blocker.is_none() && !self.has_invalid_number(cx, &step.operation))
             .then_some(Message::Step(StepMessage::AcceptStep));
         // Above the footer, so the inputs stay in place when a status line or the hint comes or goes.
-        let mut lines = self.status_lines(cx, &step, |_| false);
-        for number in Number::of(&step.operation) {
-            if let Some(Err(hint)) = self
-                .numbers
-                .get(number)
-                .map(|text| self.evaluate_field(cx, Field::Step(*number), text))
-            {
-                lines.push(icara::StatusLine::error(format!(
-                    "{}: {hint}",
-                    number.label()
-                )));
-            }
-        }
+        let lines = self.step_dialog_lines(cx, &step);
         // A Hole keeps its hint line, so the End face prompt of To face moves no row.
         let hint = drafting
             .then(|| {

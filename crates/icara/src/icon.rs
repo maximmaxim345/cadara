@@ -137,6 +137,8 @@ pub enum Icon {
     Check,
     Error,
     Warning,
+    /// An "i" in a circle, for a line that needs nothing done.
+    Info,
     Back,
     Forward,
     Search,
@@ -161,6 +163,7 @@ pub enum Icon {
 
 impl Icon {
     /// The outline of the icon, and whether it draws upside down.
+    #[allow(clippy::too_many_lines, reason = "one arm per icon")]
     const fn outline(self) -> (Outline, bool) {
         let outline = match self {
             Self::Undo => outlines::UNDO,
@@ -246,6 +249,7 @@ impl Icon {
             Self::Check => outlines::FULLY_DEFINED,
             Self::Error => outlines::ERROR,
             Self::Warning => outlines::WARNING,
+            Self::Info => outlines::INFO,
             Self::Back => outlines::BACK,
             Self::Forward => outlines::FORWARD,
             Self::Search => outlines::SEARCH,

@@ -46,8 +46,8 @@ pub const DISABLED_OUTLINE: Color = Color::from_rgb(0.62, 0.62, 0.60);
 pub const SEPARATOR: Color = Color::from_rgb(0.78, 0.78, 0.76);
 /// Danger color of the theme palette, also outlining error notices.
 pub const DANGER: Color = Color::from_rgb(0.80, 0.20, 0.20);
-/// Ink of warnings, a darker amber than the palette's so small text stays legible.
-pub const WARNING_INK: Color = Color::from_rgb(0.62, 0.40, 0.02);
+/// Ink of every warning line and triangle, a darker amber than [`WARNING`] that reads at 5.97:1 on [`PANEL`], 4.30:1 on a selected row ([`ACTIVE_FILL`]) and 3.66:1 on a hovered one ([`SELECTED_HOVER_FILL`]).
+pub const WARNING_INK: Color = Color::from_rgb(0.50, 0.31, 0.0);
 /// Success color of the theme palette.
 pub const SUCCESS: Color = Color::from_rgb(0.25, 0.60, 0.30);
 /// Warning color of the theme palette.

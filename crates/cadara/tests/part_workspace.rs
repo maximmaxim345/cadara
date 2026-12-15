@@ -475,3 +475,81 @@ fn an_edit_draft_accepted_after_an_undo_commits_what_it_shows() {
     let data = view.open_data_by_id::<ModelingModule>(part.data()).unwrap();
     assert_eq!(data.persistent.steps()[1], shown);
 }
+
+/// A 40 x 25 x 10 mm box, then an Extrude dialog adding a 10 mm circle 40 mm beside it, which
+/// touches no body.
+fn add_apart(part: &mut WorkspaceHarness) {
+    draw_rectangle(part);
+    part.msg("finish");
+    part.msg("add:extrude");
+    part.msg("value:10");
+    part.msg("accept");
+    part.msg("add:sketch");
+    part.msg("plane:xy");
+    part.msg("tool:circle");
+    part.click_sketch(80.0, 12.0);
+    part.click_sketch(88.0, 12.0);
+    part.msg("finish");
+    part.msg("add:extrude");
+    part.msg("value:10");
+    part.msg("emode:add");
+}
+
+/// The dump's status lines of the step on row `row` ("draft" while it is drafted) of `level`.
+fn step_lines(part: &WorkspaceHarness, row: &str, level: &str) -> Vec<String> {
+    let start = format!("debug dump step: {row} ");
+    let level = format!(" {level}: ");
+    part.dump()
+        .into_iter()
+        .filter(|line| line.starts_with(&start) && line.contains(&level))
+        .collect()
+}
+
+#[test]
+fn an_add_apart_from_the_body_shows_an_info_line_in_its_dialog() {
+    let mut part = WorkspaceHarness::part();
+    add_apart(&mut part);
+    assert_eq!(
+        step_lines(&part, "draft", "info"),
+        ["debug dump step: draft Extrude 2 info: Doesn't touch the body, so this becomes a separate part."]
+    );
+}
+
+#[test]
+fn an_add_apart_from_the_body_shows_no_warning_in_its_dialog() {
+    let mut part = WorkspaceHarness::part();
+    add_apart(&mut part);
+    assert_eq!(step_lines(&part, "draft", "warning"), Vec::<String>::new());
+}
+
+#[test]
+fn new_body_under_operation_ends_the_info_line_of_an_add_apart_from_the_body() {
+    let mut part = WorkspaceHarness::part();
+    add_apart(&mut part);
+    assert_eq!(step_lines(&part, "draft", "info").len(), 1);
+    part.msg("emode:newbody");
+    assert_eq!(step_lines(&part, "draft", "info"), Vec::<String>::new());
+}
+
+#[test]
+fn an_accepted_add_apart_from_the_body_has_no_warning_on_its_row() {
+    let mut part = WorkspaceHarness::part();
+    add_apart(&mut part);
+    part.msg("accept");
+    assert_eq!(step_lines(&part, "3", "info").len(), 1);
+    assert_eq!(step_lines(&part, "3", "warning"), Vec::<String>::new());
+}
+
+#[test]
+fn an_info_line_comes_after_a_number_error_in_its_dialog() {
+    let mut part = WorkspaceHarness::part();
+    add_apart(&mut part);
+    part.msg("value:abc");
+    let levels: Vec<String> = part
+        .dump()
+        .iter()
+        .filter_map(|line| line.strip_prefix("debug dump status: "))
+        .map(|line| line.split(':').next().unwrap_or_default().to_owned())
+        .collect();
+    assert_eq!(levels, ["error", "info"]);
+}

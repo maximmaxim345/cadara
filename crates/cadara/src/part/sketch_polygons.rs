@@ -509,6 +509,7 @@ impl PartWorkspace {
             Self::step(cx, step).map(|step| {
                 let mut lines = self.status_lines(cx, &step, |_| false);
                 lines.extend(Self::polygon_drops(cx).map(icara::StatusLine::warning));
+                lines.extend(self.note_lines(cx, &step));
                 icara::status_block(lines)
             }),
             body

@@ -4,7 +4,7 @@ use modeling_module::number::{Input, Number};
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::sketch::{Plane, PlaneFrame, SketchPlane};
 use modeling_module::operation::ModelingOperation;
-use modeling_module::persistent_data::{ModelingTransaction, PersistentData, Step};
+use modeling_module::persistent_data::{BuiltModel, ModelingTransaction, PersistentData, Step};
 use modeling_module::session_data::StepDraft;
 use modeling_module::session_data::{Draft, DraftOrigin, SessionData};
 use modeling_module::step_error::{ProfileError, WalkError};
@@ -20,6 +20,7 @@ use common::{add, rect_sketch};
 const BOX_SKETCH: u128 = 1;
 const PROFILE: u128 = 3;
 const EXTRUDE: u128 = 4;
+const NOTE_APART: &str = "Doesn't touch the body, so this becomes a separate part.";
 
 /// A 2 x 2 x 2 box standing on the XY plane, volume 8.
 fn cube() -> PersistentData {
@@ -379,38 +380,70 @@ fn a_cut_removing_the_whole_body_fails_and_keeps_it() {
     assert!((built.shape.volume() - 8.0).abs() < 1e-6);
 }
 
+/// The [`cube`] with a 1 x 1 x 1 extrude in `mode` sketched from `min` along X, apart from the
+/// cube from 3 on.
+fn cube_and_extrude_at(min: f64, mode: ExtrudeMode) -> PersistentData {
+    let mut pd = cube();
+    add(
+        &mut pd,
+        PROFILE,
+        ModelingOperation::Sketch(rect_sketch(
+            SketchPlane::World(Plane::XY),
+            300,
+            (min, 0.0),
+            (min + 1.0, 1.0),
+        )),
+    );
+    add(
+        &mut pd,
+        EXTRUDE,
+        ModelingOperation::Extrude(Extrude {
+            sketch_id: Uuid::from_u128(PROFILE),
+            ..blind(1.0, Some(mode))
+        }),
+    );
+    pd
+}
+
+fn notes(built: &BuiltModel) -> Vec<&str> {
+    built.notes.iter().map(|n| n.message.as_str()).collect()
+}
+
 #[test]
-fn an_add_apart_from_the_body_warns() {
-    for (min, warning) in [
-        (
-            3.0,
-            Some("This doesn't touch the body, so it makes a separate part."),
-        ),
-        (2.0, None),
-    ] {
-        let mut pd = cube();
-        add(
-            &mut pd,
-            PROFILE,
-            ModelingOperation::Sketch(rect_sketch(
-                SketchPlane::World(Plane::XY),
-                300,
-                (min, 0.0),
-                (min + 1.0, 1.0),
-            )),
-        );
-        add(
-            &mut pd,
-            EXTRUDE,
-            ModelingOperation::Extrude(Extrude {
-                sketch_id: Uuid::from_u128(PROFILE),
-                ..blind(1.0, Some(ExtrudeMode::Add))
-            }),
-        );
-        let built = pd.build();
-        let messages: Vec<&str> = built.warnings.iter().map(|w| w.message.as_str()).collect();
-        assert_eq!(messages, warning.into_iter().collect::<Vec<_>>(), "{min}");
-    }
+fn an_add_apart_from_the_body_builds_a_separate_part() {
+    let built = cube_and_extrude_at(3.0, ExtrudeMode::Add).build();
+    assert_eq!(built.bodies.len(), 2);
+    assert!((built.shape.volume() - 9.0).abs() < 1e-6);
+}
+
+#[test]
+fn an_add_apart_from_the_body_reports_no_warning() {
+    assert!(cube_and_extrude_at(3.0, ExtrudeMode::Add)
+        .build()
+        .warnings
+        .is_empty());
+}
+
+#[test]
+fn an_add_apart_from_the_body_notes_that_it_becomes_a_separate_part() {
+    let built = cube_and_extrude_at(3.0, ExtrudeMode::Add).build();
+    assert_eq!(notes(&built), [NOTE_APART]);
+}
+
+#[test]
+fn an_add_touching_the_body_has_no_note() {
+    assert!(cube_and_extrude_at(2.0, ExtrudeMode::Add)
+        .build()
+        .notes
+        .is_empty());
+}
+
+#[test]
+fn a_new_body_apart_from_the_body_has_no_note() {
+    assert!(cube_and_extrude_at(3.0, ExtrudeMode::NewBody)
+        .build()
+        .notes
+        .is_empty());
 }
 
 const SIDE_BODY: u128 = 6;
@@ -480,11 +513,7 @@ fn an_add_apart_from_touching_bodies_keeps_them_apart() {
     for (kept, body) in before.iter().zip(&built.bodies) {
         assert_eq!((&kept.id, kept.number), (&body.id, body.number));
     }
-    let messages: Vec<&str> = built.warnings.iter().map(|w| w.message.as_str()).collect();
-    assert_eq!(
-        messages,
-        ["This doesn't touch the body, so it makes a separate part."]
-    );
+    assert_eq!(notes(&built), [NOTE_APART]);
 }
 
 #[test]
@@ -530,7 +559,7 @@ fn an_add_of_several_regions_takes_in_a_body_it_encloses() {
 }
 
 #[test]
-fn a_first_add_of_regions_apart_warns_of_its_parts_until_new_body_is_picked() {
+fn a_first_add_of_regions_apart_notes_its_parts_until_new_body_is_picked() {
     let mut sketch = rect_sketch(SketchPlane::World(Plane::XY), 100, (0.0, 0.0), (1.0, 1.0));
     let apart = rect_sketch(SketchPlane::World(Plane::XY), 200, (3.0, 0.0), (4.0, 1.0));
     sketch.points.extend(apart.points);
@@ -552,10 +581,10 @@ fn a_first_add_of_regions_apart_warns_of_its_parts_until_new_body_is_picked() {
     let (added, separate) = (build(None), build(Some(ExtrudeMode::NewBody)));
     assert_eq!((added.bodies.len(), separate.bodies.len()), (2, 2));
     assert!((added.shape.volume() - separate.shape.volume()).abs() < 1e-9);
-    let messages: Vec<&str> = added.warnings.iter().map(|w| w.message.as_str()).collect();
+    assert!(added.warnings.is_empty());
     assert_eq!(
-        messages,
-        ["This makes 2 separate parts, since its pieces don't touch. Pick New body if that is intended."]
+        notes(&added),
+        ["This makes 2 separate parts, since its pieces don't touch."]
     );
-    assert!(separate.warnings.is_empty());
+    assert!(separate.notes.is_empty());
 }
