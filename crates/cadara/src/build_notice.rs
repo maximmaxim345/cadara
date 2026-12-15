@@ -78,7 +78,7 @@ impl App {
 /// The name of the step `step` names, also of a step only a draft holds.
 fn step_name(view: &ProjectView, step: PartStep) -> Option<String> {
     let part = view.open_data_by_id::<ModelingModule>(step.part)?;
-    let draft = part.session_data.draft.as_ref().map(|draft| &draft.step);
+    let draft = part.session_data.draft.as_ref().map(|draft| &draft.item);
     draft
         .into_iter()
         .chain(part.persistent.steps())

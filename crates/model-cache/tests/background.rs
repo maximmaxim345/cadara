@@ -197,7 +197,7 @@ fn a_closed_draft_stands_in_without_its_preview() {
     let (queue, cache) = queued();
     let _ = cache.shown_ready(&f.view(), part);
     let draft = Draft {
-        step: Step {
+        item: Step {
             id: uuid::Uuid::from_u128(7),
             name: "Step 7".into(),
             operation: extrude_of_sketch_3(),
@@ -205,7 +205,7 @@ fn a_closed_draft_stands_in_without_its_preview() {
             expressions: Vec::new(),
             suppressed: false,
         },
-        origin: DraftOrigin::New { before: None },
+        origin: DraftOrigin::New(None),
         preview: true,
         history: Vec::new(),
         redo: Vec::new(),
@@ -415,7 +415,7 @@ fn the_build_before_a_draft_starts_once_the_shown_build_landed() {
     f.session::<ModelingModule>(
         part,
         SessionChange::OpenDraft(Draft {
-            step: extrude,
+            item: extrude,
             origin: DraftOrigin::Edit { edits: vec![] },
             preview: true,
             history: vec![],
@@ -449,7 +449,7 @@ fn a_stop_drops_the_build_before_a_draft_and_builds_it_again() {
     f.session::<ModelingModule>(
         part,
         SessionChange::OpenDraft(Draft {
-            step: extrude,
+            item: extrude,
             origin: DraftOrigin::Edit { edits: vec![] },
             preview: true,
             history: vec![],

@@ -41,7 +41,7 @@ fn an_open_draft_is_kept_reopened_and_dropped_on_close() {
     let mut autosave = Autosave::new(dir.clone(), &project);
     let id = Uuid::new_v4();
     let draft = Draft {
-        step: Step {
+        item: Step {
             id,
             name: "Sketch 1".into(),
             operation: ModelingOperation::Sketch(Sketch::default()),
@@ -49,7 +49,7 @@ fn an_open_draft_is_kept_reopened_and_dropped_on_close() {
             expressions: vec![],
             suppressed: false,
         },
-        origin: DraftOrigin::New { before: None },
+        origin: DraftOrigin::New(None),
         preview: true,
         history: vec![],
         redo: vec![],
@@ -105,7 +105,7 @@ fn an_open_sketch_pattern_dialog_is_kept_and_reopened_where_it_opened() {
     let mut autosave = Autosave::new(dir.clone(), &project);
     let id = Uuid::new_v4();
     let draft = Draft {
-        step: Step {
+        item: Step {
             id,
             name: "Sketch 1".into(),
             operation: ModelingOperation::Sketch(Sketch::default()),
@@ -113,7 +113,7 @@ fn an_open_sketch_pattern_dialog_is_kept_and_reopened_where_it_opened() {
             expressions: vec![],
             suppressed: false,
         },
-        origin: DraftOrigin::New { before: None },
+        origin: DraftOrigin::New(None),
         preview: true,
         history: vec![],
         redo: vec![],
@@ -172,7 +172,9 @@ fn an_open_sketch_pattern_dialog_is_kept_and_reopened_where_it_opened() {
 #[test]
 fn an_open_joint_draft_of_an_assembly_is_kept_and_reopened() {
     use assembly_module::joint::{Joint, JointKind};
-    use assembly_module::session::{AssemblyDraft, DraftItem, DraftOrigin, SessionChange};
+    use assembly_module::session::{
+        AssemblyDraft, DraftItem, DraftOrigin, ItemDraft, SessionChange,
+    };
     use assembly_module::AssemblyModule;
     let reg = modules::registry();
     let mut project = project::Project::new();
@@ -187,16 +189,18 @@ fn an_open_joint_draft_of_an_assembly_is_kept_and_reopened() {
     write_project(&log_path(&dir), &project, &reg).unwrap();
     let mut autosave = Autosave::new(dir.clone(), &project);
     let draft = AssemblyDraft {
-        item: DraftItem::Joint(Joint {
-            id: Uuid::new_v4(),
-            name: "Revolute 1".into(),
-            kind: JointKind::Revolute,
-            ..Joint::default()
-        }),
-        origin: DraftOrigin::New,
-        preview: true,
-        history: vec![],
-        redo: vec![],
+        draft: ItemDraft {
+            item: DraftItem::Joint(Joint {
+                id: Uuid::new_v4(),
+                name: "Revolute 1".into(),
+                kind: JointKind::Revolute,
+                ..Joint::default()
+            }),
+            origin: DraftOrigin::New(()),
+            preview: true,
+            history: vec![],
+            redo: vec![],
+        },
         parameters_only: false,
     };
     let view = project.create_view(&reg).unwrap();
@@ -247,7 +251,7 @@ fn two_parts() -> (Parts, Vec<recovery::KeptDraft>) {
     std::fs::create_dir_all(&dir).unwrap();
     for &(_, data) in &parts {
         let draft = Draft {
-            step: Step {
+            item: Step {
                 id: Uuid::new_v4(),
                 name: "Sketch 1".into(),
                 operation: ModelingOperation::Sketch(Sketch::default()),
@@ -255,7 +259,7 @@ fn two_parts() -> (Parts, Vec<recovery::KeptDraft>) {
                 expressions: vec![],
                 suppressed: false,
             },
-            origin: DraftOrigin::New { before: None },
+            origin: DraftOrigin::New(None),
             preview: true,
             history: vec![],
             redo: vec![],
@@ -357,4 +361,180 @@ fn a_renamed_project_keeps_its_hold_and_clears_the_moved_marker() {
     assert!(!opening_path(&renamed).exists());
     assert!(!p.dir.exists());
     std::fs::remove_dir_all(&renamed).unwrap();
+}
+
+/// A project folder the app wrote with four drafts open, each with undo steps: an
+/// Extrude edit and a new sketch in two Parts, a Move and an Insert in two Assemblies.
+const FOUR_DRAFTS: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/tests/data/recovery/four-drafts"
+);
+const EXTRUDE_PART: Uuid = uuid::uuid!("1ca16bb6-07e6-42b7-b8a0-d9610f876096");
+const SKETCH_PART: Uuid = uuid::uuid!("ad56d1fa-21d0-4fbf-8168-a0bdff371e7a");
+const MOVE_ASSEMBLY: Uuid = uuid::uuid!("f8b3a074-f46e-4b7b-b138-817cc65131fd");
+const INSERT_ASSEMBLY: Uuid = uuid::uuid!("ba1f2e6f-8722-4180-b417-6d6781a5a0cf");
+
+/// A copy of the folder at `FOUR_DRAFTS` with its project loaded and its kept drafts read.
+fn four_drafts() -> (
+    std::path::PathBuf,
+    project::ModuleRegistry,
+    project::Project,
+    Vec<recovery::KeptDraft>,
+) {
+    let reg = modules::registry();
+    let dir = std::env::temp_dir().join(format!("cadara-recovery-{}", Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let fixture = std::path::Path::new(FOUR_DRAFTS);
+    std::fs::copy(log_path(fixture), log_path(&dir)).unwrap();
+    std::fs::copy(recovery_path(fixture), recovery_path(&dir)).unwrap();
+    let project = deserialize_project(&std::fs::read(log_path(&dir)).unwrap(), &reg).unwrap();
+    let kept = recovery::read(&dir, &reg).unwrap();
+    (dir, reg, project, kept)
+}
+
+fn data_id(id: Uuid) -> project::DataId {
+    serde_json::from_value(serde_json::json!(id)).unwrap()
+}
+
+fn part_draft(view: &project::ProjectView, id: Uuid) -> (Draft, Option<Uuid>, Option<String>) {
+    let session = view
+        .open_data_by_id::<ModelingModule>(data_id(id))
+        .unwrap()
+        .session_data;
+    (
+        session.draft.clone().unwrap(),
+        session.active_sketch,
+        session.draft_notice.clone(),
+    )
+}
+
+fn assembly_draft(
+    view: &project::ProjectView,
+    id: Uuid,
+) -> (assembly_module::session::AssemblyDraft, Option<String>) {
+    let session = view
+        .open_data_by_id::<assembly_module::AssemblyModule>(data_id(id))
+        .unwrap()
+        .session_data;
+    (session.draft.clone().unwrap(), session.draft_notice.clone())
+}
+
+#[test]
+fn kept_drafts_the_app_wrote_reopen_and_are_written_back_byte_for_byte() {
+    use assembly_module::session::{DraftItem, DraftOrigin as ItemOrigin};
+    use modeling_module::operation::extrude::{ExtrudeExtent, ExtrudeMode};
+    let (dir, reg, mut project, kept) = four_drafts();
+    let written = std::fs::read(recovery_path(&dir)).unwrap();
+    let mut guards = recovery::PreviewGuards::default();
+
+    recovery::reopen(&dir, &mut project, &reg, kept.clone(), &mut guards).unwrap();
+
+    let view = project.create_view(&reg).unwrap();
+    let mut again = recovery::kept_drafts(&view).unwrap();
+    // Documents list in hash order, so the drafts come back in the file's order only once sorted.
+    again.sort_by_key(|draft| kept.iter().position(|k| k.data == draft.data));
+    assert_eq!(again, kept);
+    assert_eq!(recovery::encode(&again, &reg).unwrap(), written);
+
+    let (extrude, sketching, notice) = part_draft(&view, EXTRUDE_PART);
+    let ModelingOperation::Extrude(op) = &extrude.item.operation else {
+        panic!("the kept draft edits an Extrude");
+    };
+    assert_eq!(op.extent, ExtrudeExtent::Blind { depth: 15.0 });
+    assert_eq!(op.picked_mode, Some(ExtrudeMode::NewBody));
+    assert!(matches!(extrude.origin, DraftOrigin::Edit { ref edits } if !edits.is_empty()));
+    assert_eq!((extrude.history.len(), extrude.redo.len()), (2, 1));
+    assert_eq!((sketching, notice), (None, None));
+
+    let (sketch, sketching, _) = part_draft(&view, SKETCH_PART);
+    let ModelingOperation::Sketch(drawn) = &sketch.item.operation else {
+        panic!("the kept draft is a sketch");
+    };
+    assert_eq!(
+        drawn.entities.len(),
+        4,
+        "the rectangle without the undone circle"
+    );
+    assert_eq!(sketch.origin, DraftOrigin::New(None));
+    assert_eq!((sketch.history.len(), sketch.redo.len()), (1, 1));
+    assert_eq!(sketching, Some(sketch.item.id));
+
+    let (moved, notice) = assembly_draft(&view, MOVE_ASSEMBLY);
+    let DraftItem::Instance(instance) = &moved.draft.item else {
+        panic!("the kept draft moves an instance");
+    };
+    assert_eq!(instance.placement.rotation_deg, [0.0, 0.0, 30.0]);
+    assert!(matches!(moved.draft.origin, ItemOrigin::Edit { ref edits } if !edits.is_empty()));
+    assert_eq!((moved.draft.history.len(), moved.draft.redo.len()), (2, 1));
+    assert_eq!(notice, None);
+
+    let (inserted, _) = assembly_draft(&view, INSERT_ASSEMBLY);
+    let DraftItem::Instance(instance) = &inserted.draft.item else {
+        panic!("the kept draft inserts an instance");
+    };
+    assert_eq!(instance.placement.translation, [10.0, 0.0, 0.0]);
+    assert_eq!(instance.placement.rotation_deg, [0.0, 0.0, 45.0]);
+    assert_eq!(inserted.draft.origin, ItemOrigin::New(()));
+    assert_eq!(
+        (inserted.draft.history.len(), inserted.draft.redo.len()),
+        (2, 0)
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_kept_edit_draft_whose_item_was_deleted_reopens_as_new_with_its_undo_steps() {
+    use assembly_module::assembly::AssemblyTransaction;
+    use assembly_module::session::DraftOrigin as ItemOrigin;
+    use modeling_module::persistent_data::{Delete, ModelingTransaction};
+    let (dir, reg, mut project, kept) = four_drafts();
+    let (untouched_dir, _, mut untouched, _) = four_drafts();
+    let mut guards = recovery::PreviewGuards::default();
+    recovery::reopen(
+        &untouched_dir,
+        &mut untouched,
+        &reg,
+        kept.clone(),
+        &mut guards,
+    )
+    .unwrap();
+    let view = untouched.create_view(&reg).unwrap();
+    let (extrude, ..) = part_draft(&view, EXTRUDE_PART);
+    let (moved, _) = assembly_draft(&view, MOVE_ASSEMBLY);
+    let view = project.create_view(&reg).unwrap();
+    let mut cb = project::ChangeBuilder::from(&view);
+    view.open_data_by_id::<ModelingModule>(data_id(EXTRUDE_PART))
+        .unwrap()
+        .apply_persistent(
+            ModelingTransaction::Delete(Delete {
+                id: extrude.item.id,
+                name: extrude.item.name.clone(),
+            }),
+            &mut cb,
+        );
+    view.open_data_by_id::<assembly_module::AssemblyModule>(data_id(MOVE_ASSEMBLY))
+        .unwrap()
+        .apply_persistent(
+            AssemblyTransaction::RemoveInstance(moved.draft.item.id()),
+            &mut cb,
+        );
+    project.apply_changes(cb, &reg).unwrap();
+
+    recovery::reopen(&dir, &mut project, &reg, kept, &mut guards).unwrap();
+
+    let view = project.create_view(&reg).unwrap();
+    let (part, _, notice) = part_draft(&view, EXTRUDE_PART);
+    assert_eq!(part.origin, DraftOrigin::New(None));
+    assert_eq!(part.item, extrude.item);
+    assert_eq!(part.history, extrude.history);
+    assert_eq!(part.redo, extrude.redo);
+    assert!(notice.is_some_and(|n| n.contains("deleted since")));
+    let (assembly, notice) = assembly_draft(&view, MOVE_ASSEMBLY);
+    assert_eq!(assembly.draft.origin, ItemOrigin::New(()));
+    assert_eq!(assembly.draft.item, moved.draft.item);
+    assert_eq!(assembly.draft.history, moved.draft.history);
+    assert_eq!(assembly.draft.redo, moved.draft.redo);
+    assert!(notice.is_some_and(|n| n.contains("deleted since")));
+    std::fs::remove_dir_all(&dir).unwrap();
+    std::fs::remove_dir_all(&untouched_dir).unwrap();
 }

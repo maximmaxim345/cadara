@@ -48,7 +48,7 @@ also run as `#[wasm_bindgen_test]` in the browser.
 | `viewport` | The plugin pipeline that turns compute graphs into an iced shader widget |
 | `workspace` | The `Workspace` trait between shell and workspaces |
 | `opencascade-sys` | Builds OpenCASCADE with CMake |
-| `module` | The `Module` and `DataSection` traits |
+| `module` | The `Module` and `DataSection` traits, the draft engine both modules share |
 | `modules` | `registry()`: every module a project may hold data of, registered once |
 | `replay-check` | Tests only: the baseline projects replay on every target as recorded natively |
 
@@ -182,7 +182,7 @@ sequenceDiagram
     PW->>PW: catch_up takes the SketchChange requests, solves the sketch
     PW->>P: commit: draft edit as session change
     Note over PW,P: Finish
-    PW->>P: Draft::accept gives ModelingTransactions, one ChangeBuilder
+    PW->>P: StepDraft::accept gives ModelingTransactions, one ChangeBuilder
     P->>P: apply_changes_in appends one LogEntry, create_view replays
     App->>App: Autosave::poll writes project.log after 250 ms quiet
     I->>G: frame: compute_scene in prepare
@@ -236,7 +236,7 @@ Step by step, with the code that does it:
    `crates/project/src/lib.rs`). The draft keeps its own undo history
    (`Draft::history`, `Draft::redo`).
 4. **Accept into the log.** Finish calls `PartWorkspace::accept_draft`
-   (`crates/cadara/src/part/draft.rs`), which asks `Draft::accept` for the
+   (`crates/cadara/src/part/draft.rs`), which asks `StepDraft::accept` for the
    persistent `ModelingTransaction`s and session changes, records them on
    one `ChangeBuilder` and applies it with `Project::apply_changes_in`
    (`crates/project/src/lib.rs`). That appends one `LogEntry` holding
@@ -420,6 +420,19 @@ the registry from its caller. What each keeps where:
 - `SharedData`: neither uses it. `modeling-module/src/shared_data.rs` and
   `AssemblyShared` are empty with `()` args.
 
+**The draft engine.** `module::draft::Draft<I>` (`crates/module/src/draft.rs`)
+is an item open in its dialog with its own undo: the item, where it comes
+from (`Origin::New` with a place, or `Origin::Edit` with the edits Accept
+commits), whether it previews, and its checkpoints. It edits, checkpoints,
+undoes, redoes, reverts and rebases onto the committed item. The item type
+implements `Drafted`: how an edit applies and supersedes another, what a
+checkpoint holds and what a rebase takes from the committed item. The Part
+drafts a `Step`, the Assembly a `DraftItem`. The engine derives its
+serialized form, which a new kind uses as it is. The Part and the Assembly
+keep the shape recovery files written before the engine hold
+(`crates/cadara/tests/data/recovery/four-drafts`) and write their drafts
+through `saved_draft.rs` instead.
+
 ### 3.3 Modeling module (`crates/modeling-module`)
 
 Owns what a part is and how it builds.
@@ -436,11 +449,12 @@ suppresses and edits steps, sets expressions and parameters, and replaces
 references. An edit carries a `ModelingChange` that each operation applies
 to itself (`Operation::apply_change`).
 
-**Drafts.** An open dialog is a `Draft` in `SessionData`
-(`src/session_data.rs`): the step as edited, where it splices in
-(`Splice::Insert` or `Replace`), whether it previews, and its own undo
-checkpoints. `Draft::accept` turns it into the persistent transactions of
-one undo step. Sketch pattern, polygon and fillet dialogs are sub drafts
+**Drafts.** An open dialog is a `Draft`, the engine of section 3.2 over a
+`Step`, in `SessionData` (`src/session_data.rs`): the step as edited, where
+it splices in (`Splice::Insert` or `Replace`), whether it previews, and its
+own undo checkpoints. `StepDraft::accept` turns it into the persistent
+transactions of one undo step, and `src/saved_draft.rs` gives its
+serialized form. Sketch pattern, polygon and fillet dialogs are sub drafts
 (`PatternDraft`, `PolygonDraft`, `FilletDraft`). Specs:
 `docs/specs/sketch.md`, `docs/specs/background-rebuild.md`.
 
@@ -548,7 +562,9 @@ values (`src/number.rs`, `Numbered`), and the build resolves them against
 the table before it places and joins, recording what can't resolve in
 `input_errors`.
 `AssemblySession` (`src/session.rs`) holds the assembly draft (Insert,
-Move, Joint dialogs) with its own checkpoints, the live drag, the animated
+Move, Joint dialogs), the engine of section 3.2 over a `DraftItem` with
+whether only the part's parameters show (`AssemblyDraft`, serialized
+through `src/saved_draft.rs`), the live drag, the animated
 joints and hidden instances. `Assembly::build_shown` (`src/build.rs`)
 splices the draft, the drag and the animated joints in, places every
 instance, then applies joints in list order (`BuildState::join`): a joint between two
@@ -1167,10 +1183,7 @@ Ranked by how likely they bite a user and what they cost a maintainer.
    again stacks threads. The part's walk cache is dropped and rebuilt from
    scratch (`ModelCache::stop`), and quitting uses `_exit` while such
    threads live (`builds::exit`). Unproven at runtime.
-10. **Duplicated mechanisms.** (maintainer) Two draft engines with their
-    own checkpoints and undo (`Draft` in
-    `crates/modeling-module/src/session_data.rs`, `AssemblyDraft` in
-    `crates/assembly-module/src/session.rs`). Three value boxes
+10. **Duplicated mechanisms.** (maintainer) Three value boxes
     (`part/value_box.rs`, `part/pattern_boxes.rs`, `assembly/offset_box.rs`).
     Two background traits (`model_cache::Background`,
     `computegraph::Spawn`), both implemented by `builds::native::Threads`.
@@ -1241,9 +1254,8 @@ Decided on 2026-12-06.
   (debt 6).
 - **Stop on the desktop** is a known limit of 0.1 (debt 9).
 - **After 0.1.** The rules for committing a sketch edit move into
-  `modeling-module`, Part and Assembly share one draft engine, and the Part
-  and Assembly workspaces move out of the `cadara` crate into crates of
-  their own (debts 2, 10 and 11).
+  `modeling-module`, and the Part and Assembly workspaces move out of the `cadara` crate into crates of
+  their own (debts 2 and 11).
 - **Workspace dispatch** keeps the closed enum while there are two kinds
   (debt 11).
 - **`CLAUDE.md`.** Interaction behavior lives in `docs/specs/`, and
@@ -1410,7 +1422,10 @@ dispatch" in section 6), so a new kind edits each of them.
 
 - A new crate `crates/<name>-module` with the four sections and the
   `Module` impl ("Module Development" in `CLAUDE.md`,
-  `crates/assembly-module` as the closest example).
+  `crates/assembly-module` as the closest example). Its dialogs draft
+  its item as a `module::draft::Draft` in its session data: the item
+  implements `Drafted` and the draft uses the engine's serialized form
+  (section 3.2), with no `saved_draft.rs` of its own.
 - The crate in `members` and `[workspace.dependencies]` of the root
   `Cargo.toml` and in the `Cargo.toml` of each crate using it, as
   `assembly-module` is in `cadara`, `model-cache`, `modeling-workspace`
@@ -1486,8 +1501,9 @@ needs no UI goes into its module crate and is tested there.
 **Rules.**
 
 - Controls come from `icara` and match `docs/mockups/*.png`.
-- Drafts live in the module's `SessionData` and reach the recovery file
-  through `kept_draft` and `restore_draft`.
+- Drafts are a `module::draft::Draft`, live in the module's `SessionData`
+  and reach the recovery file through `kept_draft` and `restore_draft` in
+  its serialized form (section 3.2).
 - Requests to the shell go through `Context::request`.
 - `docs/specs/document-kinds.md` section 4 describes the boundary.
 

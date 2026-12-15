@@ -26,7 +26,7 @@ impl PartWorkspace {
             if Self::armed_constraint(&cx.read()).is_some() {
                 Self::commit_session(cx, SessionChange::SetTool(SketchTool::Select));
             }
-            let before = Self::draft(&cx.read()).map(|d| d.step.clone());
+            let before = Self::draft(&cx.read()).map(|d| d.item.clone());
             Self::commit_session(
                 cx,
                 if undo {
@@ -43,23 +43,23 @@ impl PartWorkspace {
                         s.tool_state.forget_missing(&sketch);
                     });
             }
-            let changed = Self::draft(&cx.read()).map(|d| &d.step) != before.as_ref();
+            let changed = Self::draft(&cx.read()).map(|d| &d.item) != before.as_ref();
             if changed
                 && Self::end_preview_hold(cx)
                 && !Self::draft(&cx.read()).is_some_and(|d| {
                     self.active_field
-                        .is_some_and(|f| f.hides_preview(&d.step.operation))
+                        .is_some_and(|f| f.hides_preview(&d.item.operation))
                 })
             {
                 Self::commit_session(cx, SessionChange::SetDraftPreview(true));
             }
-            let name = Self::draft(&cx.read()).map(|d| d.step.name.clone());
+            let name = Self::draft(&cx.read()).map(|d| d.item.name.clone());
             if let Some(name) = name.clone() {
                 self.rename_draft = name;
             }
             self.load_numbers();
             self.sync_offset_input(&cx.read());
-            let after = Self::draft(&cx.read()).map(|d| d.step.clone());
+            let after = Self::draft(&cx.read()).map(|d| d.item.clone());
             let held = |field: PickField, step: Option<&Step>| {
                 step.and_then(|s| field.summary(&s.operation))
             };

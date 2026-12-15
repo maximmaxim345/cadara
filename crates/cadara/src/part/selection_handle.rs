@@ -104,7 +104,7 @@ impl PartWorkspace {
                 self.leave_zero(cx);
                 self.numbers.remove(&Number::Depth);
                 self.set_step_number(cx, DraftBatch::Number(Number::Depth), Number::Depth, value);
-                if let Some(id) = Self::draft(&cx.read()).map(|d| d.step.id) {
+                if let Some(id) = Self::draft(&cx.read()).map(|d| d.item.id) {
                     Self::set_step_expression(cx, id, Input::Number(Number::Depth), None);
                 }
             }
@@ -119,7 +119,7 @@ impl PartWorkspace {
         };
         if !drag.at_zero {
             // The held press kept the new dialog from framing the scene beside it.
-            let draft = Self::draft(&cx.read()).map(|d| d.step.id);
+            let draft = Self::draft(&cx.read()).map(|d| d.item.id);
             crate::view_frame::request_fit(cx.viewport, &cx.layout, draft, cx.shared.dialog_height);
             return;
         }
@@ -155,7 +155,7 @@ impl PartWorkspace {
         self.numbers.remove(&Number::Radius);
         self.numbers.remove(&Number::Distance);
         self.edit_draft_in(cx, batch, |op| number.set(op, value.abs()));
-        Self::set_step_expression(cx, draft.step.id, Input::Number(number), None);
+        Self::set_step_expression(cx, draft.item.id, Input::Number(number), None);
     }
 
     /// Turns the drafted fillet into a chamfer or back, renaming a step that kept its default name.
@@ -168,7 +168,7 @@ impl PartWorkspace {
         let Some(draft) = Self::draft(&cx.read()).cloned() else {
             return;
         };
-        let (from, to) = match (&draft.step.operation, chamfer) {
+        let (from, to) = match (&draft.item.operation, chamfer) {
             (ModelingOperation::Fillet(_), true) => ("Fillet", "Chamfer"),
             (ModelingOperation::Chamfer(_), false) => ("Chamfer", "Fillet"),
             _ => return,
@@ -188,13 +188,13 @@ impl PartWorkspace {
             }
         });
         let default_name = draft
-            .step
+            .item
             .name
             .strip_prefix(from)
             .and_then(|rest| rest.strip_prefix(' '))
             .is_some_and(|n| n.parse::<u32>().is_ok());
         let converted = Self::draft(&cx.read())
-            .is_some_and(|d| matches!(d.step.operation, ModelingOperation::Chamfer(_)) == chamfer);
+            .is_some_and(|d| matches!(d.item.operation, ModelingOperation::Chamfer(_)) == chamfer);
         if default_name && converted {
             let name = Self::next_step_name(&cx.read(), to);
             Self::commit_session(cx, SessionChange::RenameDraft(name.clone()));
@@ -227,7 +227,7 @@ impl PartWorkspace {
 
     /// Whether the drafted fillet or chamfer follows the side its knob is dragged to.
     pub(crate) fn edge_kind_follows(cx: &ViewCx<'_>) -> bool {
-        let drafted = Self::draft(cx).map(|d| d.step.id);
+        let drafted = Self::draft(cx).map(|d| d.item.id);
         cx.viewport
             .state
             .plugin_state::<ModelingViewportState>()

@@ -1,6 +1,7 @@
 //! Dialog inputs filled by picking in the viewport.
 
 use crate::part::{Cx, PartWorkspace, ViewCx};
+use modeling_module::session_data::StepDraft;
 use workspace::Read;
 
 use modeling_module::body::{Body, BodyId};
@@ -1991,7 +1992,7 @@ impl PartWorkspace {
         self.draft_batch = None;
         let steps = Self::steps(&cx.read());
         let preview =
-            !field.hides_preview(&draft.step.operation) && !Self::preview_held(&cx.read());
+            !field.hides_preview(&draft.item.operation) && !Self::preview_held(&cx.read());
         if draft.preview != preview {
             Self::commit_session(cx, SessionChange::SetDraftPreview(preview));
         }
@@ -2003,10 +2004,10 @@ impl PartWorkspace {
         cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                s.pick_mode = field.mode(&draft.step.operation);
+                s.pick_mode = field.mode(&draft.item.operation);
                 clear_picks(s);
                 if seed_now {
-                    field.seed(&draft.step.operation, s, &steps, &built);
+                    field.seed(&draft.item.operation, s, &steps, &built);
                 }
             });
         // Only picks made after activation change the field.
@@ -2069,7 +2070,7 @@ impl PartWorkspace {
     /// Whether a timeline click on `step` picks it into the Features field.
     pub(crate) fn picks_feature_row(&self, cx: &ViewCx<'_>, step: &Step) -> bool {
         self.active_field == Some(PickField::Features)
-            && Self::draft(cx).is_some_and(|d| d.step.id != step.id)
+            && Self::draft(cx).is_some_and(|d| d.item.id != step.id)
             && !matches!(
                 step.operation,
                 ModelingOperation::Sketch(_)
@@ -2185,7 +2186,7 @@ impl PartWorkspace {
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                 if read.as_ref() == Some(&pick_snapshot(s)) {
-                    field.seed(&draft.step.operation, s, &steps, &built);
+                    field.seed(&draft.item.operation, s, &steps, &built);
                 }
             });
         self.read_picks = cx
@@ -2333,8 +2334,8 @@ impl PartWorkspace {
     fn wraps_coil(&self, cx: &ViewCx<'_>) -> bool {
         !self.numbers_edited
             && Self::draft(cx).is_some_and(|d| {
-                matches!(d.origin, DraftOrigin::New { .. })
-                    && matches!(d.step.operation, ModelingOperation::Coil(_))
+                matches!(d.origin, DraftOrigin::New(_))
+                    && matches!(d.item.operation, ModelingOperation::Coil(_))
             })
     }
 
@@ -2370,7 +2371,7 @@ impl PartWorkspace {
         else {
             return;
         };
-        let Some(draft) = Self::draft(&cx.read()).map(|d| d.step.id) else {
+        let Some(draft) = Self::draft(&cx.read()).map(|d| d.item.id) else {
             return;
         };
         if self.active_field != Some(PickField::Axis) {
@@ -2443,7 +2444,7 @@ impl PartWorkspace {
         };
         let shown = Self::draft(cx)
             .filter(|_| Self::session(cx).active_sketch.is_none())
-            .and_then(|d| axis_of(&d.step.operation).cloned())
+            .and_then(|d| axis_of(&d.item.operation).cloned())
             .and_then(|axis| Self::shown_model(cx)?.axis_line(&axis))
             .map(|(origin, direction)| ShownAxis {
                 origin: vector(origin),
@@ -2462,7 +2463,7 @@ impl PartWorkspace {
     pub(crate) fn sync_hole_guides(cx: &ViewCx<'_>) {
         let hole = Self::draft(cx)
             .filter(|_| Self::session(cx).active_sketch.is_none())
-            .and_then(|d| match &d.step.operation {
+            .and_then(|d| match &d.item.operation {
                 ModelingOperation::Hole(hole) if hole.points.is_none() => Some(hole.clone()),
                 _ => None,
             });
@@ -2515,15 +2516,15 @@ impl PartWorkspace {
         let names_steps = !field.picks_bodies();
         let picked = read.selected.len();
         read.selected.retain(|p| {
-            p.name.step != draft.step.id && !(names_steps && later.contains(&p.name.step))
+            p.name.step != draft.item.id && !(names_steps && later.contains(&p.name.step))
         });
         if read.selected.len() < picked {
             cx.request(workspace::Request::Notice(format!(
                 "{} can only use what the steps before it made.",
-                draft.step.name
+                draft.item.name
             )));
         }
-        let mut operation = draft.step.operation.clone();
+        let mut operation = draft.item.operation.clone();
         let built = Self::model_in_view(&cx.read());
         let face_frame = |reference: &TopoRef, hint: &PlaneFrame| built.face_frame(reference, hint);
         let hole_edge = |edge: &TopoRef, frame: &ResolvedFrame| built.hole_edge(edge, frame).ok();
@@ -2554,7 +2555,7 @@ impl PartWorkspace {
             &mut read,
             &ReadContext {
                 steps: &steps,
-                draft_id: draft.step.id,
+                draft_id: draft.item.id,
                 gives_axis: &gives_axis,
                 face_frame: &face_frame,
                 hole_edge: &hole_edge,
@@ -2583,15 +2584,15 @@ impl PartWorkspace {
         let next =
             (ends && field == PickField::Target && PickField::Tools.summary(&operation).is_none())
                 .then_some(PickField::Tools);
-        if operation == draft.step.operation {
+        if operation == draft.item.operation {
             if ends {
                 self.deactivate_field(cx);
             }
             return;
         }
         // Fillet and chamfer keep the size their dialog shows, like Fusion.
-        let first_pick = (field.summary(&draft.step.operation).is_none()
-            && matches!(draft.origin, DraftOrigin::New { .. })
+        let first_pick = (field.summary(&draft.item.operation).is_none()
+            && matches!(draft.origin, DraftOrigin::New(_))
             && !self.numbers_edited
             && !matches!(
                 operation,

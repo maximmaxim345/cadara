@@ -5,6 +5,7 @@ use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, R
 use modeling_module::operation::sketch::{Plane, PlaneFrame, SketchPlane};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{ModelingTransaction, PersistentData, Step};
+use modeling_module::session_data::StepDraft;
 use modeling_module::session_data::{Draft, DraftOrigin, SessionData};
 use modeling_module::step_error::{ProfileError, WalkError};
 use modeling_module::topo::name::{RefSelector, TopoRef};
@@ -211,7 +212,7 @@ fn picking_add_or_subtract_keeps_the_direction() {
 #[test]
 fn a_negative_depth_adds_while_there_is_no_body() {
     let draft = |extrude: Extrude| Draft {
-        step: Step {
+        item: Step {
             id: Uuid::from_u128(EXTRUDE),
             name: String::new(),
             operation: ModelingOperation::Extrude(extrude),
@@ -219,7 +220,7 @@ fn a_negative_depth_adds_while_there_is_no_body() {
             expressions: vec![],
             suppressed: false,
         },
-        origin: DraftOrigin::New { before: None },
+        origin: DraftOrigin::New(None),
         preview: true,
         history: vec![],
         redo: vec![],
@@ -437,7 +438,7 @@ fn editing_a_step_keeps_its_part_while_previewed() {
     assert_eq!(step.id, Uuid::from_u128(SIDE_BODY));
     let session = SessionData {
         draft: Some(Draft {
-            step,
+            item: step,
             origin: DraftOrigin::Edit { edits: vec![] },
             preview: true,
             history: vec![],

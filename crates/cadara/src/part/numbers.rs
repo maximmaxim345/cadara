@@ -125,7 +125,7 @@ impl PartWorkspace {
     ) -> Option<modeling_module::operation::ModelingOperation> {
         Self::draft(cx).map(|draft| {
             Self::persistent(cx)
-                .resolved(&draft.step, &Self::outer_parameters(cx))
+                .resolved(&draft.item, &Self::outer_parameters(cx))
                 .0
                 .operation
                 .clone()
@@ -251,7 +251,7 @@ impl PartWorkspace {
         };
         persistent.extend(data.steps().iter().flat_map(step_expressions));
         persistent.push(ModelingTransaction::SetUnits(units));
-        let draft = Self::draft(&cx.read()).map_or_default(|d| step_expressions(&d.step));
+        let draft = Self::draft(&cx.read()).map_or_default(|d| step_expressions(&d.item));
         let typed: Vec<(Number, String)> = self
             .numbers
             .iter()
@@ -426,7 +426,7 @@ impl PartWorkspace {
     pub(crate) fn apply_typed_numbers(&mut self, cx: &mut Cx<'_>) {
         let mut batch = None;
         for _ in 0..self.numbers.len() {
-            let Some(step) = Self::draft(&cx.read()).map(|d| d.step.clone()) else {
+            let Some(step) = Self::draft(&cx.read()).map(|d| d.item.clone()) else {
                 break;
             };
             let Some((number, text)) = self
@@ -497,7 +497,7 @@ impl PartWorkspace {
                     self.numbers
                         .get(&number)
                         .cloned()
-                        .unwrap_or_else(|| Self::step_field_text(cx, &draft.step, number)),
+                        .unwrap_or_else(|| Self::step_field_text(cx, &draft.item, number)),
                 )
             }
             Field::Dimension => self.dimension_edit.as_ref().map(|e| e.input.clone()),

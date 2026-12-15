@@ -74,26 +74,54 @@ impl WorkspaceHarness {
         })
     }
 
-    /// Opens the document `create` adds to a new project, pointing `CADARA_PROJECTS_DIR` at a
+    /// Opens `data` of the project saved in the project folder `folder`, without its kept drafts.
+    ///
+    /// # Panics
+    /// Panics when the project does not load or holds no such data.
+    #[must_use]
+    pub fn load(folder: &std::path::Path, data: DataId) -> Self {
+        Self::open_project(|reg| {
+            let log = std::fs::read(crate::ui::library::log_path(folder))
+                .expect("the project folder holds a log");
+            let project = crate::ui::files::deserialize_project(&log, reg)
+                .expect("the project folder holds a project");
+            let document = project
+                .create_view(reg)
+                .expect("modules are registered")
+                .documents()
+                .find(|d| d.data().contains(&data))
+                .expect("the project holds the data")
+                .id;
+            (project, document, data)
+        })
+    }
+
+    /// Opens the document `create` adds to a new project.
+    fn open(
+        create: impl FnOnce(&ProjectView, &mut project::ChangeBuilder) -> (DocumentId, DataId),
+    ) -> Self {
+        Self::open_project(|reg| {
+            let mut project = Project::new();
+            let blank = project.create_view(reg).expect("modules are registered");
+            let mut cb = project::ChangeBuilder::from(&blank);
+            let (document, data) = create(&blank, &mut cb);
+            project.apply_changes(cb, reg).expect("new documents apply");
+            (project, document, data)
+        })
+    }
+
+    /// Opens the document of the project `load` makes, pointing `CADARA_PROJECTS_DIR` at a
     /// fresh folder so saved settings stay in it.
     ///
     /// # Panics
     /// Panics when the temporary folder cannot be created.
-    fn open(
-        create: impl FnOnce(&ProjectView, &mut project::ChangeBuilder) -> (DocumentId, DataId),
-    ) -> Self {
+    fn open_project(load: impl FnOnce(&ModuleRegistry) -> (Project, DocumentId, DataId)) -> Self {
         let root = std::env::temp_dir().join(format!("cadara-harness-{}", uuid::Uuid::new_v4()));
         let path = root.join("Project");
         std::fs::create_dir_all(&path).expect("the temporary folder is writable");
         std::env::set_var("CADARA_PROJECTS_DIR", &root);
         let reg = modules::registry();
-        let mut project = Project::new();
-        let blank = project.create_view(&reg).expect("modules are registered");
-        let mut cb = project::ChangeBuilder::from(&blank);
-        let (document, data) = create(&blank, &mut cb);
-        project
-            .apply_changes(cb, &reg)
-            .expect("new documents apply");
+        let (project, document, data) = load(&reg);
         let view = Arc::new(project.create_view(&reg).expect("modules are registered"));
         let cache = Arc::new(model_cache::ModelCache::new());
         let workspace =

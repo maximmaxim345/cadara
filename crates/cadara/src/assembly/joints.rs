@@ -388,7 +388,7 @@ impl AssemblyWorkspace {
         let Some(draft) = Self::draft(&cx.read()).cloned() else {
             return;
         };
-        let DraftItem::Joint(joint) = &draft.item else {
+        let DraftItem::Joint(joint) = &draft.draft.item else {
             return;
         };
         if joint.kind == kind {
@@ -588,9 +588,9 @@ impl AssemblyWorkspace {
     pub(crate) fn sync_joint_draft(&self, cx: &mut Cx<'_>) {
         let picking = self.field.is_some();
         if let Some(draft) = Self::draft(&cx.read()) {
-            let joint = matches!(draft.item, DraftItem::Joint(_));
+            let joint = matches!(draft.draft.item, DraftItem::Joint(_));
             // Picking shows the parts where they are, so snaps stay under the cursor.
-            if joint && draft.preview == picking && !Self::preview_held(&cx.read()) {
+            if joint && draft.draft.preview == picking && !Self::preview_held(&cx.read()) {
                 Self::commit_session(cx, SessionChange::SetDraftPreview(!picking));
             }
         }

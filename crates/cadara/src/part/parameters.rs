@@ -118,7 +118,7 @@ impl PartWorkspace {
     }
 
     fn parameter_uses(cx: &ViewCx<'_>, name: &str) -> Vec<Uuid> {
-        Self::persistent(cx).parameter_uses(name, Self::draft(cx).map(|d| &d.step))
+        Self::persistent(cx).parameter_uses(name, Self::draft(cx).map(|d| &d.item))
     }
 
     pub(crate) fn clear_parameter_selection(&mut self) {
@@ -239,7 +239,7 @@ impl PartWorkspace {
         let unit = self.field_unit(field);
         let resolved = Self::draft(&cx.read()).and_then(|d| {
             Self::persistent(&cx.read())
-                .resolve(&d.step, &Self::outer_parameters(&cx.read()))
+                .resolve(&d.item, &Self::outer_parameters(&cx.read()))
                 .ok()
         });
         let value = match field {
@@ -286,7 +286,7 @@ impl PartWorkspace {
             .evaluate(Unit::Count, &Self::scope_parameters(cx))
             .ok()?;
         let units =
-            Self::persistent(cx).parameter_units(&parameter.name, Self::draft(cx).map(|d| &d.step));
+            Self::persistent(cx).parameter_units(&parameter.name, Self::draft(cx).map(|d| &d.item));
         match units.as_slice() {
             [] => Some(Unit::Millimeter),
             [unit @ (Unit::Millimeter | Unit::Degree)] => Some(*unit),

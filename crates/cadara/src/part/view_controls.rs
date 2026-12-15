@@ -59,7 +59,7 @@ impl PartWorkspace {
     /// with the tool strip on the suggestion bar.
     pub(crate) fn dialog_layout(cx: &ViewCx<'_>) -> workspace::Layout {
         let sketch = Self::draft(cx)
-            .is_some_and(|d| matches!(d.step.operation, ModelingOperation::Sketch(_)))
+            .is_some_and(|d| matches!(d.item.operation, ModelingOperation::Sketch(_)))
             && Self::pattern_draft(cx).is_none()
             && Self::fillet_draft(cx).is_none();
         if sketch {
@@ -84,7 +84,7 @@ impl PartWorkspace {
     /// Frames the scene beside the open dialog when the sketch reaches under a panel or out of the view.
     pub(crate) fn request_sketch_fit(cx: &ViewCx<'_>) {
         let fit = FitIfCovered {
-            draft: Self::draft(cx).map(|d| d.step.id),
+            draft: Self::draft(cx).map(|d| d.item.id),
             covers: Self::sketch_covers(cx),
             zoom_out: true,
             ..FitIfCovered::default()
@@ -160,12 +160,12 @@ impl PartWorkspace {
             return;
         };
         self.show_draft_dialog(cx);
-        let sketching = Self::session(&cx.read()).active_sketch == Some(draft.step.id);
-        if !sketching && matches!(draft.step.operation, ModelingOperation::Sketch(_)) {
+        let sketching = Self::session(&cx.read()).active_sketch == Some(draft.item.id);
+        if !sketching && matches!(draft.item.operation, ModelingOperation::Sketch(_)) {
             self.start_plane_pick(
                 cx,
                 match draft.origin {
-                    DraftOrigin::New { .. } => crate::part::sketch_plane::PlanePick::First,
+                    DraftOrigin::New(_) => crate::part::sketch_plane::PlanePick::First,
                     DraftOrigin::Edit { .. } => crate::part::sketch_plane::PlanePick::Change,
                 },
             );
@@ -195,7 +195,7 @@ impl PartWorkspace {
         self.dialog_frame.request(
             cx.viewport,
             &layout,
-            Self::draft(cx).map(|d| d.step.id),
+            Self::draft(cx).map(|d| d.item.id),
             cx.shared.dialog_height,
             self.bar_shown(cx),
         );
@@ -222,7 +222,7 @@ impl PartWorkspace {
             .is_some_and(|s| s.recognizer.holding());
         if std::mem::take(&mut self.typed_fit_pending) && !holding {
             let fit = FitIfCovered {
-                draft: Self::draft(cx).map(|d| d.step.id),
+                draft: Self::draft(cx).map(|d| d.item.id),
                 covers: crate::view_frame::covers(
                     cx.viewport,
                     &Self::dialog_layout(cx),

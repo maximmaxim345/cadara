@@ -198,7 +198,7 @@ impl PartWorkspace {
 
     /// The drafted sketch's offset as its field shows it untyped: its expression, else its value.
     fn offset_text(cx: &ViewCx<'_>) -> Option<String> {
-        let step = &Self::draft(cx)?.step;
+        let step = &Self::draft(cx)?.item;
         let ModelingOperation::Sketch(sketch) = &step.operation else {
             return None;
         };
@@ -229,7 +229,7 @@ impl PartWorkspace {
         else {
             return;
         };
-        let Some(step) = Self::draft(&cx.read()).map(|d| d.step.clone()) else {
+        let Some(step) = Self::draft(&cx.read()).map(|d| d.item.clone()) else {
             return;
         };
         let ModelingOperation::Sketch(sketch) = &step.operation else {

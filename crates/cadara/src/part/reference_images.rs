@@ -69,7 +69,7 @@ impl PartWorkspace {
     /// Offers the drafted image's plane for two clicks.
     fn start_calibration(&mut self, cx: &mut Cx<'_>) {
         let Some(frame) =
-            Self::draft(&cx.read()).and_then(|d| Self::image_frame(&cx.read(), d.step.id))
+            Self::draft(&cx.read()).and_then(|d| Self::image_frame(&cx.read(), d.item.id))
         else {
             return;
         };
@@ -98,7 +98,7 @@ impl PartWorkspace {
     /// Fills the distance with the measured one once both points are clicked.
     pub(crate) fn sync_calibration(&mut self, cx: &ViewCx<'_>) {
         let drafting_image = Self::draft(cx)
-            .is_some_and(|d| matches!(d.step.operation, ModelingOperation::ReferenceImage(_)));
+            .is_some_and(|d| matches!(d.item.operation, ModelingOperation::ReferenceImage(_)));
         // Another tool took over the viewport picks.
         let view_calibrates = cx
             .viewport
@@ -161,7 +161,7 @@ impl PartWorkspace {
                 });
             }
         });
-        if let Some(step) = Self::draft(&cx.read()).map(|d| d.step.id) {
+        if let Some(step) = Self::draft(&cx.read()).map(|d| d.item.id) {
             for number in [Number::Width, Number::X, Number::Y] {
                 Self::set_step_expression(cx, step, Input::Number(number), None);
             }
@@ -183,7 +183,7 @@ impl PartWorkspace {
             },
             (self.calibration.is_some()
                 || Self::draft(cx)
-                    .and_then(|d| Self::image_frame(cx, d.step.id))
+                    .and_then(|d| Self::image_frame(cx, d.item.id))
                     .is_some())
             .then_some(Message::ReferenceImage(ImageMessage::Calibrate)),
         );
@@ -305,7 +305,7 @@ impl PartWorkspace {
 
     /// The picked file of the drafted image, for storing it in the project with the step.
     pub(crate) fn picked_image_file(cx: &ViewCx<'_>) -> Option<Vec<u8>> {
-        let ModelingOperation::ReferenceImage(image) = &Self::draft(cx)?.step.operation else {
+        let ModelingOperation::ReferenceImage(image) = &Self::draft(cx)?.item.operation else {
             return None;
         };
         let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
@@ -315,7 +315,7 @@ impl PartWorkspace {
 
     /// Forgets the picked file once no draft shows it.
     pub(crate) fn sync_picked_image(cx: &ViewCx<'_>) {
-        let drafted = Self::draft(cx).and_then(|d| match &d.step.operation {
+        let drafted = Self::draft(cx).and_then(|d| match &d.item.operation {
             ModelingOperation::ReferenceImage(image) => Some(image.image),
             _ => None,
         });

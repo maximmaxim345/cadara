@@ -118,7 +118,7 @@ fn undo_inside_a_sketch_draft_steps_back_the_draft_only() {
     part.msg("undo");
 
     let after = draft(&part).expect("undo keeps the sketch open");
-    assert_eq!(points(sketch(&after.step.operation)), RECTANGLE);
+    assert_eq!(points(sketch(&after.item.operation)), RECTANGLE);
     assert_eq!(after.history.len(), before.history.len() - 1);
     assert_eq!(after.redo.len(), 1);
     assert_eq!(
@@ -179,7 +179,7 @@ fn esc_closes_export_before_the_section_it_hides() {
 }
 
 fn drafted(part: &WorkspaceHarness) -> Sketch {
-    sketch(&draft(part).expect("the sketch is open").step.operation).clone()
+    sketch(&draft(part).expect("the sketch is open").item.operation).clone()
 }
 
 /// With Dimension armed, picks the sketch points `picks`, places the value at `at` and types `value`.
@@ -403,4 +403,75 @@ fn a_typed_height_folding_a_chamfered_side_is_refused() {
         Some("That would fold Line 4 back past Chamfer 1")
     );
     assert_eq!(draft(&part), before);
+}
+
+/// A part with a 40 x 25 mm rectangle extruded 10 mm, the Extrude in row 1.
+fn extruded_rectangle(part: &mut WorkspaceHarness) {
+    draw_rectangle(part);
+    part.msg("finish");
+    part.msg("add:extrude");
+    part.msg("value:10");
+    part.msg("accept");
+}
+
+#[test]
+fn undo_after_cancel_reopens_the_draft_with_its_typed_value_and_undo_step() {
+    let mut part = WorkspaceHarness::part();
+    draw_rectangle(&mut part);
+    part.msg("finish");
+    part.msg("add:extrude");
+    part.msg("value:15");
+    let typed = draft(&part).expect("Extrude opens a draft");
+    let mark = part.project().history_mark();
+    part.msg("cancel");
+    assert_eq!(draft(&part), None, "Cancel closes the draft");
+
+    part.msg("undo");
+
+    assert_eq!(draft(&part), Some(typed));
+    assert_eq!(
+        part.project().history_mark(),
+        mark,
+        "the part's own history stays"
+    );
+}
+
+#[test]
+fn undo_and_redo_inside_an_edit_draft_step_through_its_checkpoints() {
+    let mut part = WorkspaceHarness::part();
+    extruded_rectangle(&mut part);
+    part.msg("edit:1");
+    part.msg("value:15");
+    let deeper = draft(&part).expect("Edit opens a draft");
+    part.msg("emode:newbody");
+    let new_body = draft(&part).expect("the draft stays open");
+    part.msg("value:20");
+
+    part.msg("undo");
+    assert_eq!(draft(&part).map(|d| d.item), Some(new_body.item.clone()));
+    part.msg("undo");
+    assert_eq!(draft(&part).map(|d| d.item), Some(deeper.item));
+    part.msg("redo");
+
+    let redone = draft(&part).expect("the draft stays open");
+    assert_eq!(redone.item, new_body.item);
+    assert_eq!(redone.origin, new_body.origin);
+    assert_eq!((redone.history.len(), redone.redo.len()), (2, 1));
+}
+
+#[test]
+fn an_edit_draft_accepted_after_an_undo_commits_what_it_shows() {
+    let mut part = WorkspaceHarness::part();
+    extruded_rectangle(&mut part);
+    part.msg("edit:1");
+    part.msg("value:15");
+    part.msg("emode:newbody");
+    part.msg("undo");
+    let shown = draft(&part).expect("the draft stays open").item;
+
+    part.msg("accept");
+
+    let view = part.view();
+    let data = view.open_data_by_id::<ModelingModule>(part.data()).unwrap();
+    assert_eq!(data.persistent.steps()[1], shown);
 }

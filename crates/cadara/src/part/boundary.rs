@@ -12,6 +12,7 @@ use crate::part::{
 };
 use crate::ui::recovery::{KEPT_CHECKPOINTS, PREVIEW_HELD};
 use modeling_module::operation::ModelingOperation;
+use modeling_module::session_data::StepDraft;
 use modeling_module::session_data::{Draft, FilletDraft, PatternDraft, SessionChange, SketchTool};
 use modeling_module::ModelingModule;
 use modeling_workspace::viewport::state::ModelingViewportState;
@@ -22,6 +23,7 @@ use workspace::{Embedding, History, Panels, Read, RestoreError, Workspace};
 /// A draft kept in the recovery file, or by the tab after Cancel.
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub struct KeptDraft {
+    #[serde(with = "modeling_module::saved_draft")]
     pub draft: Draft,
     /// The draft's sketch was being edited in sketch mode.
     sketching: bool,
@@ -36,7 +38,7 @@ impl KeptDraft {
     pub fn of(data: &DataView<ModelingModule>) -> Option<Self> {
         let draft = data.session_data.draft.clone()?;
         Some(Self {
-            sketching: data.session_data.active_sketch == Some(draft.step.id),
+            sketching: data.session_data.active_sketch == Some(draft.item.id),
             draft,
             pattern: data.session_data.sketch_pattern.clone(),
             fillet: data.session_data.sketch_fillet.clone(),
@@ -65,7 +67,7 @@ impl KeptDraft {
         let (mut draft, fits) = self.draft.rebased(data.persistent.steps());
         draft.preview = !held;
         let sketch =
-            matches!(draft.step.operation, ModelingOperation::Sketch(_)).then_some(draft.step.id);
+            matches!(draft.item.operation, ModelingOperation::Sketch(_)).then_some(draft.item.id);
         data.apply_session(SessionChange::OpenDraft(draft), cb);
         let accept = if sketch.is_some() { "Finish" } else { "Accept" };
         let gone = format!(

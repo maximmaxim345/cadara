@@ -166,7 +166,7 @@ impl KeptDraft {
 
     /// The draft with only the newest checkpoints the recovery file keeps.
     fn capped(mut self) -> Self {
-        for steps in [&mut self.draft.history, &mut self.draft.redo] {
+        for steps in [&mut self.draft.draft.history, &mut self.draft.draft.redo] {
             steps.drain(..steps.len().saturating_sub(KEPT_CHECKPOINTS));
         }
         self
@@ -175,7 +175,7 @@ impl KeptDraft {
     /// Opens the draft in `data` again, with its preview off while `held`.
     pub fn reopen(self, data: &DataView<AssemblyModule>, held: bool, cb: &mut ChangeBuilder) {
         let (mut draft, fits) = self.draft.rebased(data.persistent);
-        draft.preview = !held;
+        draft.draft.preview = !held;
         data.apply_session(SessionChange::OpenDraft(draft), cb);
         let notice = match (fits, held) {
             (true, false) => None,
@@ -482,7 +482,7 @@ impl AssemblyWorkspace {
         if self.field.is_some() {
             self.deactivate_field(&cx.read());
         } else if let Some(draft) = drafting {
-            if draft.has_changes() {
+            if draft.draft.has_changes() {
                 cx.request(workspace::Request::Notice(KEEPS_CHANGES.into()));
             } else {
                 self.cancel_keeping(cx);
@@ -624,8 +624,8 @@ impl AssemblyWorkspace {
         } else if let Some(instance) = Self::draft_instance(&cx.read()).cloned() {
             // The expressions the drag stored values in place of come back from before the drag.
             let before = Self::draft(&cx.read())
-                .and_then(|d| d.history.last())
-                .and_then(|c| match &c.item {
+                .and_then(|d| d.draft.history.last())
+                .and_then(|c| match &c.snapshot {
                     DraftItem::Instance(before) if before.id == instance.id => {
                         Some(before.expressions.clone())
                     }
@@ -751,7 +751,7 @@ impl AssemblyWorkspace {
         let moving = Self::draft(cx).is_some_and(|d| {
             !d.parameters_only
                 && matches!(
-                    (&d.origin, &d.item),
+                    (&d.draft.origin, &d.draft.item),
                     (DraftOrigin::Edit { .. }, DraftItem::Instance(_))
                 )
         });
@@ -876,7 +876,7 @@ impl AssemblyWorkspace {
         ];
         let dialog = self.export_dialog().or_else(|| {
             self.draft_dialog(cx)
-                .map(|dialog| (dialog, Self::draft(cx).map(|d| d.item.id())))
+                .map(|dialog| (dialog, Self::draft(cx).map(|d| d.draft.item.id())))
                 .or_else(|| {
                     let text = self.analysis.section_offset_input()?;
                     let field = icara::value_field("Offset", text, "mm")
@@ -987,7 +987,7 @@ impl AssemblyWorkspace {
         self.cache.retain(cx.view);
         if std::mem::take(&mut self.joined_fit) {
             let read = cx.read();
-            let draft = Self::draft(&read).map(|d| d.item.id());
+            let draft = Self::draft(&read).map(|d| d.draft.item.id());
             let moved = draft.map_or_else(Vec::new, |id| {
                 self.moved_corners(&read, id, occara::shape::Shape::bounding_box)
             });
@@ -1016,7 +1016,7 @@ impl AssemblyWorkspace {
         self.analysis
             .sync_interference(cx.viewport, dragging, drafting);
         let key = (
-            Self::draft(&cx.read()).map(|d| d.item.id()),
+            Self::draft(&cx.read()).map(|d| d.draft.item.id()),
             self.analysis.section_edited(),
             self.analysis.interference_framed(),
         );
@@ -1115,12 +1115,12 @@ impl AssemblyWorkspace {
             return;
         };
         if !matches!(
-            (&draft.item, &draft.origin),
-            (DraftItem::Instance(_), DraftOrigin::New)
+            (&draft.draft.item, &draft.draft.origin),
+            (DraftItem::Instance(_), DraftOrigin::New(()))
         ) {
             return;
         }
-        let id = draft.item.id();
+        let id = draft.draft.item.id();
         cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
@@ -1169,9 +1169,12 @@ impl Workspace for AssemblyWorkspace {
             label: "Document",
             can_undo: draft.map_or_else(
                 || reopens.is_some() || cx.project.can_undo_in(cx.data),
-                |d| !d.history.is_empty(),
+                |d| !d.draft.history.is_empty(),
             ),
-            can_redo: draft.map_or_else(|| cx.project.can_redo_in(cx.data), |d| !d.redo.is_empty()),
+            can_redo: draft.map_or_else(
+                || cx.project.can_redo_in(cx.data),
+                |d| !d.draft.redo.is_empty(),
+            ),
             undo_tip: draft.is_some().then_some(OPEN_DIALOG_TIP),
             redo_tip: (draft.is_some() && cx.project.can_redo_in(cx.data))
                 .then_some(OPEN_DIALOG_TIP),
@@ -1285,7 +1288,7 @@ impl Workspace for AssemblyWorkspace {
         if self.restore_pending {
             Self::restore_hidden(cx);
         }
-        if Self::draft(&cx.read()).is_some_and(|d| d.preview) {
+        if Self::draft(&cx.read()).is_some_and(|d| d.draft.preview) {
             Self::arm_preview_guard(cx);
         }
     }

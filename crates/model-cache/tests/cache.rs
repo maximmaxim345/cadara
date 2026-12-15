@@ -1,6 +1,6 @@
 use assembly_module::assembly::{AssemblyTransaction, InstanceChange};
 use assembly_module::build::SourceError;
-use assembly_module::session::{AssemblyDraft, DraftItem, DraftOrigin, SessionChange};
+use assembly_module::session::{AssemblyDraft, DraftItem, DraftOrigin, ItemDraft, SessionChange};
 use assembly_module::AssemblyModule;
 use model_cache::{ModelCache, Shown};
 use modeling_module::operation::extrude::{ExtrudeChange, ExtrudeExtent};
@@ -168,7 +168,7 @@ fn draft_extrude(
     f.session::<ModelingModule>(
         part,
         session_data::SessionChange::OpenDraft(session_data::Draft {
-            step: extrude,
+            item: extrude,
             origin: session_data::DraftOrigin::Edit { edits: vec![] },
             preview: true,
             history: vec![],
@@ -251,8 +251,8 @@ fn the_build_before_a_new_last_step_is_the_built_entry() {
     f.session::<ModelingModule>(
         leg,
         session_data::SessionChange::OpenDraft(session_data::Draft {
-            step,
-            origin: session_data::DraftOrigin::New { before: None },
+            item: step,
+            origin: session_data::DraftOrigin::New(None),
             preview: true,
             history: vec![],
             redo: vec![],
@@ -288,11 +288,13 @@ fn shown_includes_the_open_draft_and_built_leaves_it_out() {
     f.session::<AssemblyModule>(
         table,
         SessionChange::OpenDraft(AssemblyDraft {
-            item: DraftItem::Instance(instance(TABLE, leg, 5.0)),
-            origin: DraftOrigin::New,
-            preview: true,
-            history: vec![],
-            redo: vec![],
+            draft: ItemDraft {
+                item: DraftItem::Instance(instance(TABLE, leg, 5.0)),
+                origin: DraftOrigin::New(()),
+                preview: true,
+                history: vec![],
+                redo: vec![],
+            },
             parameters_only: false,
         }),
     );
@@ -316,11 +318,13 @@ fn undo_inside_an_assembly_draft_reuses_the_build_it_returns_to() {
     f.session::<AssemblyModule>(
         table,
         SessionChange::OpenDraft(AssemblyDraft {
-            item: DraftItem::Instance(instance(TABLE, leg, 5.0)),
-            origin: DraftOrigin::New,
-            preview: true,
-            history: vec![],
-            redo: vec![],
+            draft: ItemDraft {
+                item: DraftItem::Instance(instance(TABLE, leg, 5.0)),
+                origin: DraftOrigin::New(()),
+                preview: true,
+                history: vec![],
+                redo: vec![],
+            },
             parameters_only: false,
         }),
     );

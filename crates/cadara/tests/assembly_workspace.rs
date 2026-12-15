@@ -1,7 +1,8 @@
 //! The Assembly workspace driven without a window, through the debug driver's messages.
 #![cfg(debug_driver)]
 
-use assembly_module::session::AssemblyDraft;
+use assembly_module::assembly::Instance;
+use assembly_module::session::{AssemblyDraft, DraftItem};
 use assembly_module::AssemblyModule;
 use cadara_lib::harness::WorkspaceHarness;
 
@@ -48,4 +49,84 @@ fn closing_the_tab_keeps_an_open_insert_draft_for_the_reopened_tab() {
         assembly.has_dialog(),
         "the reopened tab shows the draft's dialog"
     );
+}
+
+fn instances(assembly: &WorkspaceHarness) -> Vec<Instance> {
+    let view = assembly.view();
+    let data = view
+        .open_data_by_id::<AssemblyModule>(assembly.data())
+        .expect("the assembly is open");
+    data.persistent.instances().to_vec()
+}
+
+fn instance(draft: &AssemblyDraft) -> &Instance {
+    match &draft.draft.item {
+        DraftItem::Instance(instance) => instance,
+        DraftItem::Joint(_) => panic!("expected an instance draft"),
+    }
+}
+
+#[test]
+fn undo_and_redo_inside_a_draft_step_through_its_checkpoints() {
+    let mut assembly = WorkspaceHarness::assembly();
+    assembly.msg("insertsrc:1");
+    assembly.msg("value:x=10");
+    let moved = draft(&assembly).expect("Insert opens a draft");
+    assembly.msg("value:rotate_z=30");
+    let turned = draft(&assembly).expect("the draft stays open");
+
+    assembly.msg("undo");
+    assert_eq!(
+        draft(&assembly).map(|d| d.draft.item),
+        Some(moved.draft.item)
+    );
+    assembly.msg("redo");
+
+    let redone = draft(&assembly).expect("the draft stays open");
+    assert_eq!(redone.draft.item, turned.draft.item);
+    assert_eq!(
+        (redone.draft.history.len(), redone.draft.redo.len()),
+        (2, 0)
+    );
+}
+
+#[test]
+fn an_accepted_insert_draft_adds_one_instance_in_one_undo_step() {
+    let mut assembly = WorkspaceHarness::assembly();
+    assembly.msg("insertsrc:1");
+    assembly.msg("value:x=10");
+    let typed = draft(&assembly).expect("Insert opens a draft");
+
+    assembly.msg("accept");
+
+    assert_eq!(draft(&assembly), None, "Accept closes the draft");
+    assert_eq!(instances(&assembly), [instance(&typed).clone()]);
+    assembly.msg("undo");
+    assert_eq!(instances(&assembly), []);
+}
+
+/// The assembly of the recovery fixture, whose second instance places a box and is free.
+fn assembly_with_a_free_box() -> WorkspaceHarness {
+    let folder = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/data/recovery/four-drafts"
+    );
+    let data = serde_json::from_value(serde_json::json!("f8b3a074-f46e-4b7b-b138-817cc65131fd"))
+        .expect("a data id");
+    WorkspaceHarness::load(std::path::Path::new(folder), data)
+}
+
+#[test]
+fn a_move_draft_accepted_after_an_undo_commits_what_it_shows() {
+    let mut assembly = assembly_with_a_free_box();
+    assembly.msg("move:1");
+    assembly.msg("value:x=25");
+    assembly.msg("value:rotate_z=30");
+    assembly.msg("undo");
+    let shown = draft(&assembly).expect("Move opens a draft");
+
+    assembly.msg("accept");
+
+    assert_eq!(draft(&assembly), None, "Accept closes the draft");
+    assert_eq!(instances(&assembly)[1], *instance(&shown));
 }

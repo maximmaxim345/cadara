@@ -773,7 +773,7 @@ fn a_previewed_hole_failing_its_sizes_keeps_its_drag_handles() {
     };
     let session = SessionData {
         draft: Some(Draft {
-            step: Step {
+            item: Step {
                 id: Uuid::from_u128(9),
                 name: String::new(),
                 operation: ModelingOperation::Hole(hole),
@@ -781,7 +781,7 @@ fn a_previewed_hole_failing_its_sizes_keeps_its_drag_handles() {
                 expressions: vec![],
                 suppressed: false,
             },
-            origin: DraftOrigin::New { before: None },
+            origin: DraftOrigin::New(None),
             preview: true,
             history: vec![],
             redo: vec![],

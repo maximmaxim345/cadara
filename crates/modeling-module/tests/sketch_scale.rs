@@ -168,7 +168,7 @@ fn scales(sketch: Sketch, steps: &[Step]) -> bool {
     let width = width(60.0);
     let scaled = first_dimension_scale(&sketch, &width).is_some();
     let draft = Draft {
-        step: Step {
+        item: Step {
             id: id(70),
             name: "Sketch".into(),
             operation: ModelingOperation::Sketch(sketch),
@@ -176,7 +176,7 @@ fn scales(sketch: Sketch, steps: &[Step]) -> bool {
             expressions: vec![],
             suppressed: false,
         },
-        origin: DraftOrigin::New { before: None },
+        origin: DraftOrigin::New(None),
         preview: true,
         history: vec![],
         redo: vec![],

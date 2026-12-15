@@ -186,7 +186,7 @@ impl AssemblyWorkspace {
                 continue;
             };
             let part_name = Self::source_name(cx, data);
-            let draft = part.session_data.draft.as_ref().map(|d| &d.step);
+            let draft = part.session_data.draft.as_ref().map(|d| &d.item);
             for step in part.persistent.parameter_uses(name, draft) {
                 let step_name = part
                     .persistent
@@ -219,7 +219,7 @@ impl AssemblyWorkspace {
             .collect();
         let draft = Self::draft(&cx.read());
         let drafting = draft.is_some();
-        let draft_overrides = match draft.map(|d| &d.item) {
+        let draft_overrides = match draft.map(|d| &d.draft.item) {
             Some(DraftItem::Instance(instance)) => Self::override_reads(&cx.read(), instance, from),
             _ => false,
         };
@@ -387,7 +387,7 @@ impl AssemblyWorkspace {
             Suggestion::Use(name) => name,
             Suggestion::Create(name) => {
                 let value = Self::draft(&cx.read())
-                    .and_then(|d| number.get(&d.item))
+                    .and_then(|d| number.get(&d.draft.item))
                     .unwrap_or(0.0);
                 let text = crate::parameters::value_parameter_text(UNITS, number.unit(), value);
                 Self::commit_tx(
@@ -510,7 +510,7 @@ fn reading_parts(view: &ProjectView, assembly: &Assembly, name: &str) -> Vec<Dat
             view.open_data_by_id::<ModelingModule>(*data)
                 .is_some_and(|part| {
                     let own = part.persistent.parameters();
-                    let draft = part.session_data.draft.as_ref().map(|d| &d.step);
+                    let draft = part.session_data.draft.as_ref().map(|d| &d.item);
                     own.iter().all(|p| p.name != name)
                         && (own.readers(name).len() > 1
                             || !part.persistent.parameter_uses(name, draft).is_empty())
@@ -526,7 +526,7 @@ pub fn parameter_units(view: &ProjectView, assembly: &Assembly, name: &str) -> V
         let Some(part) = view.open_data_by_id::<ModelingModule>(data) else {
             continue;
         };
-        let draft = part.session_data.draft.as_ref().map(|d| &d.step);
+        let draft = part.session_data.draft.as_ref().map(|d| &d.item);
         for unit in part.persistent.parameter_units(name, draft) {
             if !units.contains(&unit) {
                 units.push(unit);

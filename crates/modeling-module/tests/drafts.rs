@@ -9,6 +9,7 @@ use modeling_module::operation::sketch::{
 };
 use modeling_module::operation::{ModelingChange, ModelingOperation, Operation};
 use modeling_module::persistent_data::{Create, ModelingTransaction, PersistentData, Step};
+use modeling_module::session_data::StepDraft;
 use modeling_module::session_data::{Draft, DraftOrigin, Rollback, SessionChange, SessionData};
 use modeling_module::topo::name::{
     Fingerprint, GeometryKey, NameTag, RefSelector, SubshapeKind, TopoName, TopoRef,
@@ -87,7 +88,7 @@ impl Fixture {
 
     fn accept(&mut self) {
         let draft = self.draft().unwrap();
-        let committed = self.steps().into_iter().find(|s| s.id == draft.step.id);
+        let committed = self.steps().into_iter().find(|s| s.id == draft.item.id);
         let (transactions, session) = draft.accept(committed.as_ref(), Rollback::End);
         self.commit(|data, cb| {
             for tx in transactions {
@@ -102,7 +103,7 @@ impl Fixture {
 
 fn new_fillet_draft(id: Uuid) -> Draft {
     Draft {
-        step: Step {
+        item: Step {
             id,
             name: "Fillet 1".into(),
             operation: ModelingOperation::Fillet(Fillet::default()),
@@ -110,7 +111,7 @@ fn new_fillet_draft(id: Uuid) -> Draft {
             expressions: vec![],
             suppressed: false,
         },
-        origin: DraftOrigin::New { before: None },
+        origin: DraftOrigin::New(None),
         preview: true,
         history: vec![],
         redo: vec![],
@@ -154,7 +155,7 @@ fn accepted_draft_is_one_undo_entry() {
 
     let committed = f.steps()[1].clone();
     f.session(SessionChange::OpenDraft(Draft {
-        step: committed,
+        item: committed,
         origin: DraftOrigin::Edit { edits: vec![] },
         preview: true,
         history: vec![],
@@ -239,7 +240,7 @@ fn session_build_walks_up_to_the_draft() {
     }
     let mut edit = SessionData {
         draft: Some(Draft {
-            step: Step {
+            item: Step {
                 id: Uuid::from_u128(2),
                 name: String::new(),
                 operation: extrude(2.0),
@@ -296,7 +297,7 @@ fn a_previewed_cut_shows_the_material_it_removes() {
     }
     let session = SessionData {
         draft: Some(Draft {
-            step: Step {
+            item: Step {
                 id: Uuid::from_u128(3),
                 name: String::new(),
                 operation: ModelingOperation::Extrude(Extrude {
@@ -309,7 +310,7 @@ fn a_previewed_cut_shows_the_material_it_removes() {
                 expressions: vec![],
                 suppressed: false,
             },
-            origin: DraftOrigin::New { before: None },
+            origin: DraftOrigin::New(None),
             preview: true,
             history: vec![],
             redo: vec![],
@@ -454,7 +455,7 @@ fn undo_in_draft_drops_the_last_batch_from_the_accept() {
     let id = Uuid::from_u128(1);
     let committed = f.steps()[0].clone();
     f.session(SessionChange::OpenDraft(Draft {
-        step: committed,
+        item: committed,
         origin: DraftOrigin::Edit { edits: vec![] },
         preview: true,
         history: vec![],
@@ -504,7 +505,7 @@ fn accepted_points(points: &[u128], then: &[SessionChange]) -> Vec<Uuid> {
     let mut f = Fixture::new();
     let committed = f.steps()[0].clone();
     f.session(SessionChange::OpenDraft(Draft {
-        step: committed,
+        item: committed,
         origin: DraftOrigin::Edit { edits: vec![] },
         preview: true,
         history: vec![],
@@ -529,7 +530,7 @@ fn undo_in_draft_puts_a_dragged_dimension_back() {
     let mut f = Fixture::new();
     let committed = f.steps()[0].clone();
     f.session(SessionChange::OpenDraft(Draft {
-        step: committed,
+        item: committed,
         origin: DraftOrigin::Edit { edits: vec![] },
         preview: true,
         history: vec![],
@@ -607,7 +608,7 @@ fn undo_in_draft_restores_the_name_of_the_checkpoint() {
     f.edit_radius(id, 2.0);
     f.session(SessionChange::RenameDraft("Fillet 2".into()));
     f.session(SessionChange::UndoDraft);
-    assert_eq!(f.draft().unwrap().step.name, "Fillet 1");
+    assert_eq!(f.draft().unwrap().item.name, "Fillet 1");
 }
 
 #[test]
@@ -618,7 +619,7 @@ fn edits_of_one_field_keep_only_the_latest_across_undo_batches() {
     f.accept();
     let step = f.steps().into_iter().find(|s| s.id == id).unwrap();
     f.session(SessionChange::OpenDraft(Draft {
-        step,
+        item: step,
         origin: DraftOrigin::Edit { edits: vec![] },
         preview: true,
         history: vec![],
@@ -631,7 +632,7 @@ fn edits_of_one_field_keep_only_the_latest_across_undo_batches() {
     }
     let edits = |f: &Fixture| match f.draft().unwrap().origin {
         DraftOrigin::Edit { edits } => edits,
-        DraftOrigin::New { .. } => panic!("the draft edits a step"),
+        DraftOrigin::New(_) => panic!("the draft edits a step"),
     };
     assert_eq!(
         edits(&f),
@@ -660,7 +661,7 @@ fn kept_radius_draft(f: &mut Fixture, id: Uuid) -> Draft {
     f.accept();
     let step = f.steps().into_iter().find(|s| s.id == id).unwrap();
     f.session(SessionChange::OpenDraft(Draft {
-        step,
+        item: step,
         origin: DraftOrigin::Edit { edits: vec![] },
         preview: true,
         history: vec![],
@@ -692,15 +693,51 @@ fn a_kept_edit_draft_rebases_onto_a_changed_step() {
     let (rebased, fits) = kept.rebased(&f.steps());
 
     assert!(fits);
-    let ModelingOperation::Fillet(fillet) = &rebased.step.operation else {
+    let ModelingOperation::Fillet(fillet) = &rebased.item.operation else {
         panic!("a fillet draft");
     };
     assert_eq!(fillet.radius, 5.0);
     assert_eq!(fillet.target, FilletTarget::WholeBody);
-    let ModelingOperation::Fillet(undone) = &rebased.history[0].operation else {
+    let ModelingOperation::Fillet(undone) = &rebased.history[0].snapshot.operation else {
         panic!("a fillet checkpoint");
     };
     assert_eq!(undone.target, FilletTarget::WholeBody);
+}
+
+#[test]
+fn a_rebase_keeps_the_name_typed_in_the_dialog() {
+    use modeling_module::operation::fillet::FilletTarget;
+    let mut f = Fixture::new();
+    let id = Uuid::from_u128(2);
+    f.session(SessionChange::OpenDraft(new_fillet_draft(id)));
+    f.accept();
+    let step = f.steps().into_iter().find(|s| s.id == id).unwrap();
+    f.session(SessionChange::OpenDraft(Draft {
+        item: step,
+        origin: DraftOrigin::Edit { edits: vec![] },
+        preview: true,
+        history: vec![],
+        redo: vec![],
+    }));
+    f.session(SessionChange::RenameDraft("Rounded edge".into()));
+    f.session(SessionChange::CheckpointDraft);
+    f.edit_radius(id, 5.0);
+    let kept = f.draft().unwrap();
+    f.session(SessionChange::CloseDraft);
+    f.commit(|data, cb| {
+        data.apply_persistent(
+            ModelingTransaction::Edit {
+                step_id: id,
+                change: ModelingChange::Fillet(FilletChange::SetTarget(FilletTarget::WholeBody)),
+            },
+            cb,
+        );
+    });
+
+    let (rebased, _) = kept.rebased(&f.steps());
+
+    assert_eq!(rebased.item.name, "Rounded edge");
+    assert_eq!(rebased.history[0].snapshot.name, "Rounded edge");
 }
 
 #[test]
@@ -722,8 +759,8 @@ fn a_kept_edit_draft_of_a_deleted_step_becomes_a_new_step() {
     let (rebased, fits) = kept.rebased(&f.steps());
 
     assert!(!fits);
-    assert_eq!(rebased.origin, DraftOrigin::New { before: None });
-    assert_eq!(fillet_radius(&rebased.step), Some(5.0));
+    assert_eq!(rebased.origin, DraftOrigin::New(None));
+    assert_eq!(fillet_radius(&rebased.item), Some(5.0));
 }
 
 fn fillet_radius(step: &Step) -> Option<f64> {
@@ -756,7 +793,7 @@ fn a_plain_radius_typed_over_an_expression_survives_accept() {
     f.accept();
     let committed = f.steps()[1].clone();
     f.session(SessionChange::OpenDraft(Draft {
-        step: committed,
+        item: committed,
         origin: DraftOrigin::Edit { edits: vec![] },
         preview: true,
         history: vec![],
@@ -790,7 +827,7 @@ fn a_parameter_rename_reaches_the_undo_steps_of_the_draft() {
     });
     f.session(SessionChange::UndoDraft);
     let draft = f.draft().unwrap();
-    assert_eq!(draft.step.expressions[0].1.text, "width * 2");
+    assert_eq!(draft.item.expressions[0].1.text, "width * 2");
 }
 
 #[test]
@@ -820,8 +857,8 @@ fn reverting_a_draft_to_its_opening_leaves_no_changes() {
     f.session(SessionChange::RevertDraft(0));
     let draft = f.draft().unwrap();
     assert_eq!(
-        fillet_radius(&draft.step),
-        fillet_radius(&new_fillet_draft(id).step)
+        fillet_radius(&draft.item),
+        fillet_radius(&new_fillet_draft(id).item)
     );
     assert!(!draft.has_changes(), "a revert leaves nothing to redo");
 }
@@ -854,7 +891,7 @@ fn an_edited_fillet_converted_to_a_chamfer_commits_its_edges_size_and_expression
         );
     });
     let mut draft = new_fillet_draft(id);
-    draft.step.operation = ModelingOperation::Fillet(Fillet {
+    draft.item.operation = ModelingOperation::Fillet(Fillet {
         radius: 2.0,
         target: FilletTarget::Edges(vec![edge.clone()]),
     });
@@ -869,7 +906,7 @@ fn an_edited_fillet_converted_to_a_chamfer_commits_its_edges_size_and_expression
     f.accept();
     let committed = f.steps().into_iter().find(|s| s.id == id).unwrap();
     f.session(SessionChange::OpenDraft(Draft {
-        step: committed.clone(),
+        item: committed.clone(),
         origin: DraftOrigin::Edit { edits: vec![] },
         preview: true,
         history: vec![],
@@ -909,9 +946,7 @@ fn a_draft_reads_only_the_steps_before_where_it_goes() {
     let ids = |ns: &[u128]| ns.iter().map(|n| Uuid::from_u128(*n)).collect();
 
     let mut inserted = new_fillet_draft(Uuid::from_u128(9));
-    inserted.origin = DraftOrigin::New {
-        before: Some(Uuid::from_u128(2)),
-    };
+    inserted.origin = DraftOrigin::New(Some(Uuid::from_u128(2)));
     assert_eq!(inserted.steps_from(&steps), ids(&[9, 2, 3]));
 
     let mut edited = new_fillet_draft(Uuid::from_u128(2));

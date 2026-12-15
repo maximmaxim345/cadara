@@ -2,6 +2,7 @@
 //! inline rename.
 
 use crate::part::{Cx, Message, PartWorkspace, ViewCx};
+use modeling_module::session_data::StepDraft;
 use workspace::Read;
 
 use crate::part::parts_panel::PanelMessage;
@@ -699,7 +700,7 @@ impl PartWorkspace {
         }
         let draft_index = draft
             .as_ref()
-            .and_then(|d| steps.iter().position(|s| s.id == d.step.id));
+            .and_then(|d| steps.iter().position(|s| s.id == d.item.id));
         let cursor = match session.rollback {
             Rollback::Start => 0,
             Rollback::After(id) => steps
@@ -801,8 +802,8 @@ impl PartWorkspace {
             icara::tap_area(timeline).on_press(Message::Step(StepMessage::ClearRowSelection));
         let body = match draft {
             Some(draft) if finish_first && !self.finish_tip_held => {
-                let name = &draft.step.name;
-                let tip = if matches!(draft.step.operation, ModelingOperation::Sketch(_)) {
+                let name = &draft.item.name;
+                let tip = if matches!(draft.item.operation, ModelingOperation::Sketch(_)) {
                     format!("Finish or cancel {name} first")
                 } else {
                     format!("Press Accept or Cancel in {name} first")
@@ -874,7 +875,7 @@ impl PartWorkspace {
             .error(error.is_some())
             .warning(warning.is_some())
             .selected(if feature_pick {
-                Self::draft(cx).is_some_and(|d| match &d.step.operation {
+                Self::draft(cx).is_some_and(|d| match &d.item.operation {
                     ModelingOperation::Pattern(p) => p.source_steps().contains(&step.id),
                     _ => false,
                 })

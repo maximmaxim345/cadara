@@ -282,7 +282,7 @@ impl PartWorkspace {
         let edit = Self::polygon_draft(cx)?;
         edit.preview_from?;
         let opened = Self::draft(cx)?.history.get(edit.history)?;
-        let ModelingOperation::Sketch(opened) = &opened.operation else {
+        let ModelingOperation::Sketch(opened) = &opened.snapshot.operation else {
             return None;
         };
         let (step, now) = Self::active_sketch(cx)?;

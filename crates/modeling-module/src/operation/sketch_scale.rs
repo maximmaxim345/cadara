@@ -7,6 +7,7 @@ use super::sketch_pattern::PatternKind;
 use super::ModelingOperation;
 use crate::persistent_data::Step;
 use crate::session_data::Draft;
+use crate::session_data::StepDraft;
 
 /// The factor and changes that scale `sketch` about its origin so the new length `dimension` holds its value, `None` while something fixes its size.
 #[must_use]
@@ -47,7 +48,7 @@ pub fn first_dimension_scale(
 /// Whether the part around the sketch `draft` edits fixes its size: the sketch lies on a face, an earlier step built a body, or a reference image lies on its plane.
 #[must_use]
 pub fn part_fixes_size(draft: &Draft, steps: &[Step]) -> bool {
-    let ModelingOperation::Sketch(sketch) = &draft.step.operation else {
+    let ModelingOperation::Sketch(sketch) = &draft.item.operation else {
         return true;
     };
     matches!(sketch.plane.base(), SketchPlane::Face { .. })

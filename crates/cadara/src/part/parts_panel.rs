@@ -319,7 +319,7 @@ impl PartWorkspace {
                     Some(PickField::Bodies | PickField::Target | PickField::Tools)
                 ) =>
             {
-                Self::draft(cx).is_some_and(|d| match &d.step.operation {
+                Self::draft(cx).is_some_and(|d| match &d.item.operation {
                     ModelingOperation::Pattern(p) => matches!(
                         p.source(),
                         PatternSource::Bodies { bodies, .. } if bodies.contains(body)
