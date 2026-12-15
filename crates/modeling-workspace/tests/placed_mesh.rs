@@ -12,9 +12,8 @@ use modeling_module::persistent_data::{BuiltModel, Create, ModelingTransaction, 
 use modeling_module::placement::Placement;
 use modeling_module::session_data::SessionData;
 use modeling_module::transfer::{ModelIndex, Reader, Writer};
-use modeling_workspace::viewport::mesh_cache::MeshCache;
+use modeling_workspace::viewport::mesh_cache::{MeshCache, SharedModel};
 use modeling_workspace::viewport::rich_mesh::{mesh_with, rich_mesh, RichMesh};
-use modeling_workspace::viewport::state::SharedModel;
 use module::DataSection;
 use project::DataId;
 use std::collections::BTreeSet;

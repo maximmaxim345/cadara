@@ -8,9 +8,10 @@ use modeling_module::operation::sketch::{
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{Create, ModelingTransaction, PersistentData};
 use modeling_workspace::viewport::camera::StandardView;
+use modeling_workspace::viewport::mesh_cache::SharedModel;
 use modeling_workspace::viewport::scene_nodes::{rich_mesh, RichMesh, UpdateStateNode};
 use modeling_workspace::viewport::sketch_overlay::SketchDrawData;
-use modeling_workspace::viewport::state::{DrawnPoints, ModelingViewportState, SharedModel};
+use modeling_workspace::viewport::state::{DrawnPoints, ModelingViewportState};
 use module::DataSection;
 use std::sync::Arc;
 use uuid::Uuid;

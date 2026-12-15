@@ -35,6 +35,7 @@ mod sketch_input;
 pub mod sketch_mode;
 pub mod sketch_overlay;
 pub mod sketch_picks;
+pub mod snap;
 pub mod state;
 mod strokes;
 pub mod value_handle;

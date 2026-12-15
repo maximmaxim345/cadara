@@ -16,9 +16,9 @@ use std::ops::Range;
 use std::sync::Mutex;
 
 use super::{
-    mesh_cache::Sources,
+    mesh_cache::{SharedModel, Sources},
     rendering::{MeshData, Vertex},
-    state::{SharedModel, SnapKind, SnapPoint},
+    snap::{SnapKind, SnapPoint},
 };
 
 /// A tessellated model whose triangles and polylines carry topological names.

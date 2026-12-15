@@ -8,6 +8,7 @@ use super::{
     box_select::{BoxDrag, BoxHold, BoxMode},
     dimension_layout,
     gesture::{Gesture, GestureKind, PointerKind},
+    mesh_cache::SharedModel,
     navigation::{
         end_orbit, fit_if_covered, fit_new_body, navigate, orbit, pan, roll, touch_orbit_rate,
         update_pivot_dot, view_cube_gesture, zoom, ORBIT_RATE,
@@ -25,7 +26,7 @@ use super::{
     sketch_mode::{drag_draws, tessellate_entity, SketchPick, ToolState},
     sketch_overlay::{resolved_sketch, SketchDrawData},
     sketch_picks::visible_sketches,
-    state::{DrawnPoints, ModelingViewportState, PickMode, Projectable, SelectedPick, SharedModel},
+    state::{DrawnPoints, ModelingViewportState, PickMode, Projectable, SelectedPick},
     value_handle::{
         offset_handle, value_handle, HandleShape, HandleTarget, SelectionTool, ValueHandle,
         RESPONSIVE_REGIONS,

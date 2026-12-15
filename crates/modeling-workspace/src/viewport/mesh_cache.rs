@@ -3,7 +3,6 @@ use std::sync::{Arc, Mutex};
 use modeling_module::persistent_data::BuiltModel;
 
 use super::rich_mesh::{mesh_of, placed_mesh, RichMesh, SourceMesh};
-use super::state::SharedModel;
 
 /// How many meshes the cache keeps, the ones used last.
 const KEPT: usize = 8;
@@ -91,5 +90,19 @@ impl Sources {
         let mesh = Arc::new(SourceMesh::of(model));
         self.0.push((Arc::clone(model), Arc::clone(&mesh)));
         mesh
+    }
+}
+
+/// A built model compared by identity, so states holding it stay cheap to compare.
+#[derive(Debug, Clone)]
+pub struct SharedModel(
+    pub std::sync::Arc<BuiltModel>,
+    /// Whether it is the model of the session on screen, not one standing in while that builds.
+    pub bool,
+);
+
+impl PartialEq for SharedModel {
+    fn eq(&self, other: &Self) -> bool {
+        std::sync::Arc::ptr_eq(&self.0, &other.0) && self.1 == other.1
     }
 }

@@ -12,7 +12,8 @@ use modeling_module::operation::pattern::WorldAxis;
 use modeling_module::persistent_data::BuiltModel;
 use modeling_module::snap::SnapGeometry;
 use modeling_module::topo::name::TopoRef;
-use modeling_workspace::viewport::state::{ModelingViewportState, PickMode, SnapKind, SnapPick};
+use modeling_workspace::viewport::snap::SnapKind;
+use modeling_workspace::viewport::state::{ModelingViewportState, PickMode, SnapPick};
 use occara::shape::Shape;
 use uuid::Uuid;
 

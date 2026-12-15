@@ -1,11 +1,13 @@
 use super::camera::{Camera, FIT_FILL};
 use super::curve_drag::CurveDrag;
 use super::inference::{ModelSnaps, ENTITY_SNAP_PX, POINT_SNAP_PX};
+use super::mesh_cache::SharedModel;
 use super::navigation::{view_cube::CubeRegion, ViewAnimation};
 use super::outbox::ViewRequest;
 use super::plane_pick::PlaneCandidate;
 use super::point_drag::PointDrag;
 use super::sketch_mode::{closest_on_entity, Cursor, SketchPick, ToolState};
+use super::snap::{SnapKind, SnapPoint};
 use assembly_module::joint::Snap;
 use modeling_module::operation::sketch::{Point2D, Sketch, SketchConstraint, SketchEntity};
 use modeling_module::persistent_data::{BuiltModel, StepError, StepNote, StepWarning};
@@ -44,20 +46,6 @@ impl SelectedPick {
             fingerprint: self.fingerprint,
             adjacency: self.adjacency.clone(),
         }
-    }
-}
-
-/// A built model compared by identity, so states holding it stay cheap to compare.
-#[derive(Debug, Clone)]
-pub struct SharedModel(
-    pub std::sync::Arc<BuiltModel>,
-    /// Whether it is the model of the session on screen, not one standing in while that builds.
-    pub bool,
-);
-
-impl PartialEq for SharedModel {
-    fn eq(&self, other: &Self) -> bool {
-        std::sync::Arc::ptr_eq(&self.0, &other.0) && self.1 == other.1
     }
 }
 
@@ -1180,26 +1168,6 @@ pub enum PickMode {
     Measure,
     /// Points on a reference image's plane, for calibrating its scale.
     Calibrate,
-}
-
-/// Where a face or edge offers its snap point.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub enum SnapKind {
-    FaceCenter,
-    CircleCenter,
-    CylinderAxis,
-    /// A cylinder's end at one of its closed rims, picked as the rim's center from the cylinder.
-    CylinderEnd,
-    EdgeMidpoint,
-    /// One end of an edge that isn't closed, 0 for its first vertex.
-    EdgeEnd(u8),
-}
-
-/// The world point a face or edge snaps to.
-#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
-pub struct SnapPoint {
-    pub kind: SnapKind,
-    pub at: glam::Vec3,
 }
 
 /// A face or edge picked for its snap point.

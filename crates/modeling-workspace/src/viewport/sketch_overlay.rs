@@ -14,8 +14,8 @@ use uuid::Uuid;
 use viewport::ProjectState;
 
 use super::{
-    inference::ModelSnaps, plane_pick, rich_mesh::RichMesh, sketch_mode::tessellate_entity,
-    state::SharedModel,
+    inference::ModelSnaps, mesh_cache::SharedModel, plane_pick, rich_mesh::RichMesh,
+    sketch_mode::tessellate_entity,
 };
 
 /// How far the arrows marking how free geometry moves reach from their point, in logical pixels.

@@ -1,8 +1,7 @@
 use std::sync::Arc;
 
 use modeling_module::persistent_data::PersistentData;
-use modeling_workspace::viewport::mesh_cache::MeshCache;
-use modeling_workspace::viewport::state::SharedModel;
+use modeling_workspace::viewport::mesh_cache::{MeshCache, SharedModel};
 
 fn model() -> SharedModel {
     SharedModel(Arc::new(PersistentData::default().build()), true)

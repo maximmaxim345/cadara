@@ -3,8 +3,8 @@
 pub mod hand;
 
 use modeling_module::persistent_data::{BuiltModel, PersistentData};
+use modeling_workspace::viewport::mesh_cache::SharedModel;
 use modeling_workspace::viewport::scene_nodes::{rich_mesh, RichMesh};
-use modeling_workspace::viewport::state::SharedModel;
 
 /// The mesh of the settled `model`, made from it like the meshing node makes it.
 pub fn drawn(model: BuiltModel) -> std::sync::Arc<RichMesh> {

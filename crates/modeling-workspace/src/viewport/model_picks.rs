@@ -10,9 +10,8 @@ use super::{
         curve_hit, near_cursor, point_hit, region_hit, to_screen, VisibleSketch, CURVE_PICK_PX,
         PLAIN_CURVE_PICK_PX,
     },
-    state::{
-        ModelingViewportState, PickMode, PointPick, SelectedPick, SnapKind, SnapPick, SnapPoint,
-    },
+    snap::{SnapKind, SnapPoint},
+    state::{ModelingViewportState, PickMode, PointPick, SelectedPick, SnapPick},
 };
 
 /// Cursor distance in logical pixels within which a snap marker fills.
