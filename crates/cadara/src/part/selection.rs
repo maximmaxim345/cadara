@@ -10,7 +10,7 @@ use modeling_module::operation::{
     chamfer::ChamferTarget,
     coil::{CoilProfile, CoilSection},
     datum::{DatumKind, DatumPlane},
-    extrude::{ExtrudeExtent, RegionSelection},
+    extrude::{Extrude, ExtrudeExtent, RegionSelection},
     fillet::FilletTarget,
     hole::{held_center, EdgeDistance, EdgeLine, Hole, SketchPoints},
     pattern::{Axis, AxisRef, Pattern, PatternSource, WorldAxis},
@@ -70,8 +70,8 @@ impl PickField {
                 PickMode::Profiles
             }
             Self::Profiles | Self::Sections => PickMode::Regions,
-            Self::EndFace
-            | Self::OpenFaces
+            Self::EndFace => PickMode::FacesOrDatums,
+            Self::OpenFaces
             | Self::Features
             | Self::Bodies
             | Self::MoveBody
@@ -114,17 +114,25 @@ impl PickField {
             ) => Self::OpenFaces,
             WalkError::Profile(ProfileError::Extent(
                 ExtentError::MissingEndFace
+                | ExtentError::MissingEndDatum
                 | ExtentError::EndFaceOnSketchPlane
                 | ExtentError::MissesEndFace
                 | ExtentError::NeverMeetsEndFace
                 | ExtentError::EndFaceCrossesProfile
-                | ExtentError::EndFaceTooFar,
+                | ExtentError::EndFaceTooFar
+                | ExtentError::EndPlaneOnSketchPlane
+                | ExtentError::NeverMeetsEndPlane
+                | ExtentError::EndPlaneCrossesProfile
+                | ExtentError::EndPlaneTooFar,
             ))
             | WalkError::Hole(
                 HoleError::MissingEndFace
+                | HoleError::MissingEndDatum
                 | HoleError::CurvedEndFace
                 | HoleError::EndFaceBehind
-                | HoleError::EndFaceParallel,
+                | HoleError::EndFaceParallel
+                | HoleError::EndPlaneBehind
+                | HoleError::EndPlaneParallel,
             ) => Self::EndFace,
             WalkError::Profile(
                 ProfileError::MissingSketch(ProfileFeature::Loft)
@@ -287,8 +295,10 @@ impl PickField {
                 "Pick regions or flat faces"
             }
             Self::Profiles => "Pick regions",
-            Self::EndFace if matches!(operation, ModelingOperation::Hole(_)) => "Pick a flat face",
-            Self::EndFace => "Pick a face",
+            Self::EndFace if matches!(operation, ModelingOperation::Hole(_)) => {
+                "Pick a flat face or plane"
+            }
+            Self::EndFace => "Pick a face or plane",
             Self::Plane | Self::SecondPlane => PLANE_PLACEHOLDER,
             Self::Features => "Pick faces of features",
             Self::Bodies | Self::Tools => "Pick faces or body rows",
@@ -315,9 +325,9 @@ impl PickField {
                 _ => "Pick the regions to sweep.",
             },
             Self::EndFace if matches!(operation, ModelingOperation::Hole(_)) => {
-                "Pick the face to drill to."
+                "Pick the face or plane to drill to."
             }
-            Self::EndFace => "Pick the face to extrude up to.",
+            Self::EndFace => "Pick the face or plane to extrude up to.",
             Self::Edges => match operation {
                 ModelingOperation::Chamfer(_) => {
                     "Pick the edges to chamfer, or faces for all their edges."
@@ -373,7 +383,7 @@ impl PickField {
     /// The pick fields the dialog of `operation` shows, in dialog order.
     pub fn fields(operation: &ModelingOperation) -> Vec<Self> {
         match operation {
-            ModelingOperation::Extrude(e) if matches!(e.extent, ExtrudeExtent::UpToFace(_)) => {
+            ModelingOperation::Extrude(e) if e.extent.ends_on_face_or_datum() => {
                 vec![Self::Profiles, Self::EndFace]
             }
             ModelingOperation::Extrude(_) => vec![Self::Profiles],
@@ -402,7 +412,7 @@ impl PickField {
                 if h.face_plane().is_some() {
                     fields.push(Self::References);
                 }
-                if matches!(h.extent, ExtrudeExtent::UpToFace(_)) {
+                if h.extent.ends_on_face_or_datum() {
                     fields.push(Self::EndFace);
                 }
                 fields
@@ -482,12 +492,15 @@ impl PickField {
             }
             (Self::Plane, operation) => plane_of(operation).map(plane_summary),
             (Self::SecondPlane, operation) => second_plane_of(operation).map(plane_summary),
-            (Self::EndFace, ModelingOperation::Extrude(e)) => {
-                matches!(e.extent, ExtrudeExtent::UpToFace(_)).then(|| "1 face".into())
-            }
-            (Self::EndFace, ModelingOperation::Hole(h)) => {
-                matches!(h.extent, ExtrudeExtent::UpToFace(_)).then(|| "1 face".into())
-            }
+            (
+                Self::EndFace,
+                ModelingOperation::Extrude(Extrude { extent, .. })
+                | ModelingOperation::Hole(Hole { extent, .. }),
+            ) => match extent {
+                ExtrudeExtent::UpToFace(_) => Some("1 face".into()),
+                ExtrudeExtent::UpToDatum(_) => Some("Datum plane".into()),
+                _ => None,
+            },
             (Self::Edges, ModelingOperation::Fillet(f)) => match &f.target {
                 FilletTarget::WholeBody => Some("Whole body".into()),
                 FilletTarget::Face(_) => Some("Edges of 1 face".into()),
@@ -517,12 +530,12 @@ impl PickField {
                 e.faces.clear();
             }
             (Self::EndFace, ModelingOperation::Extrude(e)) => {
-                if matches!(e.extent, ExtrudeExtent::UpToFace(_)) {
+                if e.extent.ends_on_face_or_datum() {
                     e.set_extent(ExtrudeExtent::ThroughAll);
                 }
             }
             (Self::EndFace, ModelingOperation::Hole(h)) => {
-                if matches!(h.extent, ExtrudeExtent::UpToFace(_)) {
+                if h.extent.ends_on_face_or_datum() {
                     h.extent = ExtrudeExtent::ThroughAll;
                 }
             }
@@ -620,22 +633,20 @@ impl PickField {
                     state.view.picked_regions = seed_regions(state, e.sketch_id, list, steps);
                 }
             }
-            (Self::EndFace, ModelingOperation::Extrude(e)) => {
-                if let ExtrudeExtent::UpToFace(face) = &e.extent {
+            (
+                Self::EndFace,
+                ModelingOperation::Extrude(Extrude { extent, .. })
+                | ModelingOperation::Hole(Hole { extent, .. }),
+            ) => match extent {
+                ExtrudeExtent::UpToFace(face) => {
                     state
                         .view
                         .selected
                         .insert(to_pick(face, SubshapeKind::Face));
                 }
-            }
-            (Self::EndFace, ModelingOperation::Hole(h)) => {
-                if let ExtrudeExtent::UpToFace(face) = &h.extent {
-                    state
-                        .view
-                        .selected
-                        .insert(to_pick(face, SubshapeKind::Face));
-                }
-            }
+                ExtrudeExtent::UpToDatum(id) => state.view.selected_datums = vec![*id],
+                _ => {}
+            },
             (Self::Edges, ModelingOperation::Fillet(f)) => {
                 if let FilletTarget::Edges(edges) = &f.target {
                     state
@@ -851,12 +862,15 @@ impl PickField {
         }
         picks.view.selected.retain(|p| match mode {
             PickMode::Edges => p.kind == SubshapeKind::Edge,
-            PickMode::Faces => p.kind == SubshapeKind::Face,
+            PickMode::Faces | PickMode::FacesOrDatums => p.kind == SubshapeKind::Face,
             PickMode::Axis => matches!(p.kind, SubshapeKind::Edge | SubshapeKind::Face),
             PickMode::Profiles | PickMode::Plane => p.kind == SubshapeKind::Face && p.planar,
             _ => false,
         });
-        if !matches!(mode, PickMode::Plane | PickMode::Axis) {
+        if !matches!(
+            mode,
+            PickMode::Plane | PickMode::Axis | PickMode::FacesOrDatums
+        ) {
             picks.view.selected_datums.clear();
         }
         if !matches!(mode, PickMode::Regions | PickMode::Profiles) {
@@ -1018,15 +1032,24 @@ impl PickField {
                 }
             }
             (Self::EndFace, ModelingOperation::Extrude(e)) => {
+                if let Some(datum) = read_end_datum(state, &e.extent) {
+                    e.set_extent(datum);
+                    return;
+                }
                 let current = match &e.extent {
                     ExtrudeExtent::UpToFace(face) => Some(&face.name),
                     _ => None,
                 };
                 if let Some(pick) = read_newest_pick(state, current) {
                     e.set_extent(ExtrudeExtent::UpToFace(Box::new(pick.reference())));
+                    state.view.selected_datums.clear();
                 }
             }
             (Self::EndFace, ModelingOperation::Hole(h)) => {
+                if let Some(datum) = read_end_datum(state, &h.extent) {
+                    h.extent = datum;
+                    return;
+                }
                 let current = match &h.extent {
                     ExtrudeExtent::UpToFace(face) => SketchPlane::Face {
                         reference: face.clone(),
@@ -1037,6 +1060,7 @@ impl PickField {
                 if let Some(SketchPlane::Face { reference, .. }) = read_face_plane(state, &current)
                 {
                     h.extent = ExtrudeExtent::UpToFace(reference);
+                    state.view.selected_datums.clear();
                 }
             }
             (Self::Edges, ModelingOperation::Fillet(f)) => {
@@ -1224,7 +1248,7 @@ impl Preselection {
     /// Fills the pick fields of `operation` in dialog order, each with the picks
     /// it holds that no earlier field took. `row_face` is a face of the selected
     /// Design tree row's step. `true` when a field took one. A Datum first
-    /// takes the type its picks ask for.
+    /// takes the type its picks ask for, an Extrude with profiles ends on a picked datum.
     fn fill(
         &self,
         operation: &mut ModelingOperation,
@@ -1240,6 +1264,20 @@ impl Preselection {
         if let ModelingOperation::Coil(coil) = operation {
             if !self.picks.view.picked_regions.is_empty() {
                 coil.section = CoilSection::Sketch;
+            }
+        }
+        // A datum picked with profiles is where the Extrude ends.
+        if let (ModelingOperation::Extrude(extrude), [datum]) =
+            (&mut *operation, self.picks.view.selected_datums.as_slice())
+        {
+            let flat_face = self
+                .picks
+                .view
+                .selected
+                .iter()
+                .any(|p| p.kind == SubshapeKind::Face && p.planar);
+            if !self.picks.view.picked_regions.is_empty() || flat_face {
+                extrude.set_extent(ExtrudeExtent::UpToDatum(*datum));
             }
         }
         let mut left = self.picks.clone();
@@ -1452,16 +1490,23 @@ pub const fn plane_in(field: PickField, operation: &ModelingOperation) -> Option
 
 /// Puts `plane` into the Plane or Second plane `field` of `operation`.
 fn put_plane(field: PickField, operation: &mut ModelingOperation, plane: SketchPlane) {
-    match (field, operation) {
+    match (field, operation, plane) {
+        (PickField::EndFace, ModelingOperation::Extrude(e), SketchPlane::Datum(id)) => {
+            e.set_extent(ExtrudeExtent::UpToDatum(id));
+        }
+        (PickField::EndFace, ModelingOperation::Hole(h), SketchPlane::Datum(id)) => {
+            h.extent = ExtrudeExtent::UpToDatum(id);
+        }
         (
             PickField::SecondPlane,
             ModelingOperation::Datum(DatumPlane {
                 kind: DatumKind::Midway { second },
                 ..
             }),
+            plane,
         ) => *second = Some(plane),
-        (PickField::SecondPlane, _) => {}
-        (_, operation) => {
+        (PickField::SecondPlane | PickField::EndFace, ..) => {}
+        (_, operation, plane) => {
             if let Some(current) = plane_of_mut(operation) {
                 *current = plane;
             }
@@ -1614,6 +1659,31 @@ fn read_datum(state: &mut ModelingViewportState) -> Option<SketchPlane> {
     state.view.selected_datums = vec![datum];
     state.view.selected = Shared::default();
     Some(SketchPlane::Datum(datum))
+}
+
+/// A datum picked into the End face field in place of `current`, dropping every other pick.
+fn read_end_datum(
+    state: &mut ModelingViewportState,
+    current: &ExtrudeExtent,
+) -> Option<ExtrudeExtent> {
+    let held = match current {
+        ExtrudeExtent::UpToDatum(id) => Some(*id),
+        _ => None,
+    };
+    let datum = state
+        .view
+        .selected_datums
+        .iter()
+        .copied()
+        .find(|id| Some(*id) != held)
+        .or_else(|| {
+            held.filter(|id| {
+                state.view.selected.is_empty() && state.view.selected_datums.contains(id)
+            })
+        })?;
+    state.view.selected_datums = vec![datum];
+    state.view.selected.clear();
+    Some(ExtrudeExtent::UpToDatum(datum))
 }
 
 /// The newest picked flat face as a plane, dropping every other face pick.

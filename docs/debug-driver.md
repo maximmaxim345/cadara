@@ -356,7 +356,10 @@ at the cursor without waiting, `msg pickhover:<n>` shows its n-th entry in
 the view, `msg pickchoose:<n>` picks that entry like a click and Esc closes
 it. `dump` logs its entries (`debug dump pick list:`).
 A click on a shown datum plane where no face, edge, curve or region lies
-selects it in plain selection and Measure. `dump` logs the selected datums
+selects it in plain selection and Measure, and picks it into the End face
+field of an Extrude or Hole (`msg field:endface`, `dump` then reads
+`EndFace=Some("Datum plane")`), where `msg row:<n>` on the datum's row
+does the same. `dump` logs the selected datums
 and the plane the cursor lights (`debug dump datums: selected=["Datum 1"]
 hover=Some("Datum 1")`).
 `msg looksright` presses Looks right beside the selected step's
