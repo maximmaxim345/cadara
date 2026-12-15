@@ -49,6 +49,8 @@ cargo sets `CADARA_OCCT_PREBUILT` to the host archive in that checkout. The wasm
    that release exists, so a pinned archive never changes. To rebuild, delete the release and replace its pins.
 4. Append the lines of `SHA256SUMS` to `ci/occt-prebuilt.sha256` in CADara and commit.
 
-Repeat after changing the lock file, anything in `crates/opencascade-sys`, the libc++ release,
-or when a runner image changes its compiler in a way the archives no longer link with. Old
+Repeat after changing the lock file, `Cargo.toml` or `src` in `crates/opencascade-sys`, the
+libc++ release, or when a runner image changes its compiler in a way the archives no longer link
+with. Until then `ci/check-occt-prebuilt.sh`, the job "Check the prebuilt OpenCASCADE pins" of
+Lint Rust Source, fails. Old
 lines in `ci/occt-prebuilt.sha256` can go once no branch uses them.
