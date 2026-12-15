@@ -9,7 +9,7 @@ use quote::{format_ident, quote};
 use syn::{
     parenthesized,
     parse::{Parse, ParseStream},
-    parse_macro_input, token, Error, FnArg, Ident, ItemFn, Pat, PatType, Receiver, Result,
+    parse_macro_input, token, Error, FnArg, Ident, ItemFn, Pat, PatType, ReceiverKind, Result,
     ReturnType, Token, Type, TypeReference, TypeTuple,
 };
 
@@ -158,13 +158,8 @@ fn node_impl(args: TokenStream, input: TokenStream) -> TokenStream {
     for input in &signature.inputs {
         match input {
             FnArg::Receiver(rec) => {
-                let Receiver {
-                    reference,
-                    mutability,
-                    ..
-                } = rec;
-                match reference {
-                    Some((_, Some(lifetime))) => {
+                match &rec.kind {
+                    ReceiverKind::Reference(_, Some(lifetime), _) => {
                         return Error::new_spanned(
                             lifetime.ident.clone(),
                             "The first parameter of `run` must be `&self` without lifetimes specified",
@@ -172,7 +167,16 @@ fn node_impl(args: TokenStream, input: TokenStream) -> TokenStream {
                         .to_compile_error()
                         .into();
                     }
-                    None => {
+                    ReceiverKind::Reference(_, None, Some(m)) => {
+                        return Error::new_spanned(
+                            m,
+                            "The first parameter of `run` must be `&self` without mutability",
+                        )
+                        .to_compile_error()
+                        .into();
+                    }
+                    ReceiverKind::Reference(_, None, None) => {}
+                    _ => {
                         return Error::new_spanned(
                             rec.self_token,
                             "The first parameter of `run` must be `&self`",
@@ -180,15 +184,6 @@ fn node_impl(args: TokenStream, input: TokenStream) -> TokenStream {
                         .to_compile_error()
                         .into();
                     }
-                    _ => {}
-                }
-                if let Some(m) = mutability {
-                    return Error::new_spanned(
-                        m,
-                        "The first parameter of `run` must be `&self` without mutability",
-                    )
-                    .to_compile_error()
-                    .into();
                 }
                 rec_found = true;
             }
@@ -197,10 +192,10 @@ fn node_impl(args: TokenStream, input: TokenStream) -> TokenStream {
                 let base_type = match **ty {
                     Type::Reference(ref r) => {
                         let TypeReference {
-                            and_token: _,
                             lifetime,
                             mutability,
                             elem,
+                            ..
                         } = r;
                         if lifetime.is_some() {
                             return Error::new_spanned(
@@ -281,10 +276,7 @@ fn node_impl(args: TokenStream, input: TokenStream) -> TokenStream {
         },
         ReturnType::Type(_, output_type) => {
             if let Type::Tuple(tuple) = *output_type.clone() {
-                let TypeTuple {
-                    paren_token: _,
-                    elems,
-                } = tuple;
+                let TypeTuple { elems, .. } = tuple;
                 match output_names {
                     OutputNames::NotSpecified(_) => {
                         match elems.len() {
