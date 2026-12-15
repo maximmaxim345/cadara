@@ -6,6 +6,7 @@ on:
   pull_request:
     paths:
       - .github/workflows/release-builds.yml
+      - .github/workflows/native-build.yml
       - ci/release-smoke.sh
       - ci/release-shot.py
   workflow_dispatch:
@@ -13,86 +14,10 @@ on:
 permissions:
   contents: read
 
-env:
-  CARGO_TERM_COLOR: always
-  CARGO_INCREMENTAL: 0
-
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
-  release:
-    name: release (${{ matrix.os }})
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-latest
-            display: xvfb-run -a -s "-screen 0 1920x1080x24"
-          - os: macos-latest
-          - os: windows-2022
-            exe: .exe
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
-    # No cargo cache: the caches of the other workflows already fill most of the repo's 10 GB.
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v6
-      - name: Set up Rust
-        uses: dtolnay/rust-toolchain@stable
-      - name: Install cargo-nextest
-        uses: taiki-e/install-action@v2
-        with:
-          tool: cargo-nextest
-      - name: Install a virtual display and software rendering
-        if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y xvfb mesa-vulkan-drivers libvulkan1 libgl1-mesa-dri libegl1 libxkbcommon-x11-0
-      - name: Look for prebuilt OpenCASCADE
-        id: occt
-        shell: bash
-        run: ci/occt-prebuilt.sh fetch
-      - name: Restore OpenCASCADE
-        if: env.CADARA_OCCT_PREBUILT == ''
-        uses: actions/cache/restore@v5
-        with:
-          path: |
-            target/opencascade-sys/
-          key: occt-src-${{ runner.os }}-${{ steps.occt.outputs.name }}
-      - name: Build the app with the debug driver
-        id: driver
-        shell: bash
-        run: |
-          cargo build --release -p cadara --features debug-driver
-          mkdir -p "$RUNNER_TEMP/bin"
-          cp "target/release/cadara${{ matrix.exe }}" "$RUNNER_TEMP/bin/cadara-driver${{ matrix.exe }}"
-      - name: Build the app that ships
-        id: ship
-        shell: bash
-        run: |
-          cargo build --release -p cadara
-          cp "target/release/cadara${{ matrix.exe }}" "$RUNNER_TEMP/bin/cadara${{ matrix.exe }}"
-      - name: Run the baselines in release
-        shell: bash
-        run: |
-          cargo nextest run --release --profile ci -p replay-check --test replay
-          cargo nextest run --release --profile ci -p cadara --test baselines
-      - name: Drive the app with the debug driver
-        if: ${{ !cancelled() && steps.driver.outcome == 'success' }}
-        shell: bash
-        run: ${{ matrix.display }} ci/release-smoke.sh driver "$RUNNER_TEMP/bin/cadara-driver${{ matrix.exe }}" "$RUNNER_TEMP/driver"
-      - name: Start the app that ships
-        if: ${{ !cancelled() && steps.ship.outcome == 'success' }}
-        shell: bash
-        run: ${{ matrix.display }} ci/release-smoke.sh start "$RUNNER_TEMP/bin/cadara${{ matrix.exe }}" "$RUNNER_TEMP/start"
-      - name: Upload the screenshot and logs
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: release-smoke-${{ matrix.os }}
-          path: |
-            ${{ runner.temp }}/driver/shot.png
-            ${{ runner.temp }}/driver/app.log
-            ${{ runner.temp }}/start/app.log
-          if-no-files-found: ignore
-          retention-days: 14
+  build:
+    uses: ./.github/workflows/native-build.yml
