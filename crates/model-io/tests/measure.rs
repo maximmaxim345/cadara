@@ -1,6 +1,7 @@
 mod common;
 
 use model_io::measure::{measure, BodyProperties, Measurement, Quantity, Target};
+use modeling_module::operation::sketch::{Plane, ResolvedFrame};
 use nalgebra::{Isometry3, Vector3};
 use occara::geom::{Direction, Point, Vector};
 use occara::shape::{Edge, Shape, Wire};
@@ -473,6 +474,199 @@ fn nearly_parallel_edge_measures_at_its_middle() {
     ]);
     assert!(
         close(value(&measured, plane_distance), height_at(500.0)),
+        "{measured:?}"
+    );
+}
+
+/// The world plane `plane` moved along Z to `z`.
+fn plane(plane: Plane, z: f64) -> Target {
+    let mut frame = ResolvedFrame::world(plane);
+    frame.origin.z = z;
+    Target::Plane(frame)
+}
+
+fn components(measured: &Measurement) -> [f64; 3] {
+    measured
+        .quantities
+        .iter()
+        .find_map(|q| match q {
+            Quantity::Components(c) => Some(*c),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("{measured:?}"))
+}
+
+#[test]
+fn a_plane_alone_lists_nothing() {
+    let measured = measure(&[plane(Plane::XY, 5.0)]);
+    assert!(measured.quantities.is_empty(), "{measured:?}");
+}
+
+#[test]
+fn a_box_face_and_a_parallel_plane_are_their_gap_apart_and_parallel() {
+    let cube = common::cube(10.0);
+    let measured = measure(&[face_at_height(&cube, 10.0), plane(Plane::XY, 25.0)]);
+    assert!(
+        matches!(
+            measured.quantities.as_slice(),
+            [Quantity::Distance(d), Quantity::Components([x, y, z]), Quantity::Angle(a)]
+                if close(*d, 15.0) && x.abs() < 1e-9 && y.abs() < 1e-9 && close(*z, 15.0)
+                    && a.abs() < 1e-9
+        ),
+        "{measured:?}"
+    );
+}
+
+#[test]
+fn a_body_crossing_a_plane_is_0_from_it() {
+    let measured = measure(&[Target::Part(common::cube(10.0)), plane(Plane::XY, 5.0)]);
+    assert!(
+        matches!(
+            measured.quantities.as_slice(),
+            [Quantity::Distance(d), Quantity::Components(_)] if d.abs() < 1e-9
+        ),
+        "{measured:?}"
+    );
+}
+
+#[test]
+fn a_face_far_off_the_plane_origin_measures_its_distance_to_the_whole_plane() {
+    let cube = common::cube(10.0);
+    let mut far = ResolvedFrame::world(Plane::XY);
+    far.origin = nalgebra::Point3::new(500.0, -300.0, 25.0);
+    let measured = measure(&[face_at_height(&cube, 10.0), Target::Plane(far)]);
+    assert!(
+        matches!(measured.quantities.first(), Some(Quantity::Distance(d)) if close(*d, 15.0)),
+        "{measured:?}"
+    );
+}
+
+#[test]
+fn two_parallel_planes_are_their_gap_apart() {
+    let mut slanted = ResolvedFrame::world(Plane::XY);
+    slanted.normal = Vector3::new(3.0, 0.0, 4.0) / 5.0;
+    let mut gap = slanted.clone();
+    gap.origin = nalgebra::Point3::new(-20.0, 8.0, 15.0) + slanted.normal * 7.0;
+    let measured = measure(&[Target::Plane(slanted), Target::Plane(gap)]);
+    assert!(
+        matches!(
+            measured.quantities.as_slice(),
+            [Quantity::Distance(d), Quantity::Components(_), Quantity::Angle(a)]
+                if close(*d, 7.0) && a.abs() < 1e-6
+        ),
+        "{measured:?}"
+    );
+    let along = components(&measured);
+    assert!(
+        along.iter().zip([4.2, 0.0, 5.6]).all(|(a, b)| close(*a, b)),
+        "{along:?}"
+    );
+}
+
+#[test]
+fn two_crossing_planes_show_only_their_angle() {
+    let measured = measure(&[plane(Plane::XY, 0.0), plane(Plane::XZ, 0.0)]);
+    assert!(
+        matches!(measured.quantities.as_slice(), [Quantity::Angle(a)] if close(*a, 90.0)),
+        "{measured:?}"
+    );
+}
+
+#[test]
+fn a_straight_edge_meets_a_plane_at_its_slope() {
+    let edge = Edge::line(
+        &Point::new(0.0, 0.0, 0.0),
+        &Point::new(3.0_f64.sqrt(), 0.0, 1.0),
+    )
+    .unwrap();
+    assert!(close(
+        angle_between(Target::Edge(edge), plane(Plane::XY, 0.0)),
+        30.0
+    ));
+}
+
+#[test]
+fn planes_0_003_degrees_apart_still_measure_their_gap() {
+    let mut tilted = ResolvedFrame::world(Plane::XY);
+    let tilt = 0.003_f64.to_radians();
+    tilted.normal = Vector3::new(tilt.sin(), 0.0, tilt.cos());
+    tilted.origin.z = 7.0;
+    let measured = measure(&[plane(Plane::XY, 0.0), Target::Plane(tilted)]);
+    assert!(
+        matches!(measured.quantities.first(), Some(Quantity::Distance(d)) if (d - 7.0).abs() < 1e-6),
+        "{measured:?}"
+    );
+}
+
+#[test]
+fn a_flat_face_and_a_parallel_plane_list_no_plane_distance_beside_the_distance() {
+    let boss = Shape::cylinder(
+        &Point::new(25.0, 5.0, 0.0).plane_axis_with(&Direction::z()),
+        2.0,
+        30.0,
+    )
+    .unwrap();
+    let measured = measure(&[face_at_height(&boss, 30.0), plane(Plane::XY, 10.0)]);
+    assert!(
+        close(
+            value(&measured, |q| match q {
+                Quantity::Distance(d) => Some(d),
+                _ => None,
+            }),
+            20.0
+        ) && !measured
+            .quantities
+            .iter()
+            .any(|q| matches!(q, Quantity::PlaneDistance(_))),
+        "{measured:?}"
+    );
+}
+
+/// The world plane `plane` with its origin moved to `origin`.
+fn datum_through(plane: Plane, origin: [f64; 3]) -> Target {
+    let mut frame = ResolvedFrame::world(plane);
+    frame.origin = origin.into();
+    Target::Plane(frame)
+}
+
+#[test]
+fn a_hole_reads_its_axis_distance_from_a_parallel_plane() {
+    let hole = drilled_cube()
+        .faces()
+        .find(|f| f.cylinder_radius().is_some())
+        .unwrap();
+    let measured = measure(&[
+        Target::Face(hole),
+        datum_through(Plane::YZ, [20.0, 0.0, 0.0]),
+    ]);
+    assert!(close(value(&measured, axis_distance), 13.0), "{measured:?}");
+}
+
+#[test]
+fn a_circle_reads_its_axis_distance_from_a_plane_along_its_axis() {
+    let rim = drilled_cube()
+        .edges()
+        .find(|e| e.circle_radius().is_some())
+        .unwrap();
+    let measured = measure(&[
+        datum_through(Plane::XZ, [0.0, -10.0, 0.0]),
+        Target::Edge(rim),
+    ]);
+    assert!(close(value(&measured, axis_distance), 15.0), "{measured:?}");
+}
+
+#[test]
+fn a_hole_across_a_plane_reads_no_axis_distance() {
+    let hole = drilled_cube()
+        .faces()
+        .find(|f| f.cylinder_radius().is_some())
+        .unwrap();
+    let measured = measure(&[Target::Face(hole), plane(Plane::XY, 30.0)]);
+    assert!(
+        !measured
+            .quantities
+            .iter()
+            .any(|q| matches!(q, Quantity::AxisDistance(_))),
         "{measured:?}"
     );
 }

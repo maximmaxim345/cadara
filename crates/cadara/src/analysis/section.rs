@@ -266,9 +266,21 @@ impl Analysis {
             None if edit.is_some() => return,
             None => SectionPanel::new(Uuid::new_v4(), next_section_name(sections)),
         };
+        let datum = viewport
+            .state
+            .plugin_state::<ModelingViewportState>()
+            .and_then(|s| s.selected_datums.first().copied())
+            .filter(|_| edit.is_none());
         set_plane_picking(viewport, panel.picking);
         self.close_interference(viewport);
         self.section = Some(panel);
+        if let Some(datum) = datum {
+            self.set_section_plane(viewport, SectionPlane::Datum(datum));
+            // Seeded from the view, the cut lies on the datum itself, not through the middle of the model.
+            if let Some(panel) = &mut self.section {
+                panel.centering = false;
+            }
+        }
     }
 
     /// Closes the panel, saving the drafted section when it has a plane.
@@ -625,5 +637,6 @@ fn set_plane_picking(viewport: &viewport::Viewport, picking: bool) {
                 .withdraw(|r| matches!(r, ViewRequest::PlanePicked(_)));
             s.hovered = None;
             s.selected.clear();
+            s.selected_datums.clear();
         });
 }

@@ -2924,3 +2924,137 @@ fn a_double_click_on_a_polygon_opens_it_in_a_reopened_sketch() {
         Some(&OwnedShape::Polygon(polygon))
     );
 }
+
+const LIFTED_DATUM: u128 = 300;
+
+/// The demo box with a datum 1 above the XY plane, whose quad reaches past the box.
+fn box_under_a_datum() -> Vec<ModelingTransaction> {
+    let mut txs = demo_steps(true);
+    txs.push(ModelingTransaction::Create(Create {
+        id: Uuid::from_u128(LIFTED_DATUM),
+        before: None,
+        name: "datum".into(),
+        operation: ModelingOperation::Datum(modeling_module::operation::datum::DatumPlane {
+            base: SketchPlane::World(Plane::XY),
+            offset: 1.0,
+            ..Default::default()
+        }),
+        part_number: None,
+    }));
+    txs
+}
+
+/// Looking down at the datum where it reaches past the box.
+fn beside_the_box() -> modeling_workspace::viewport::state::ModelingViewportState {
+    modeling_workspace::viewport::state::ModelingViewportState {
+        camera: Camera {
+            pos: Vec3::new(-0.3, -0.3, 5.0),
+            ..test_camera()
+        },
+        ..Default::default()
+    }
+}
+
+#[test]
+fn a_click_on_a_datum_beside_the_body_selects_it() {
+    let state = click_center(&box_under_a_datum(), &beside_the_box());
+    assert_eq!(state.selected_datums, vec![Uuid::from_u128(LIFTED_DATUM)]);
+}
+
+#[test]
+fn a_second_click_on_a_selected_datum_drops_it() {
+    let txs = box_under_a_datum();
+    let state = click_center(&txs, &beside_the_box());
+    std::thread::sleep(DOUBLE_TAP);
+    let state = click_center(&txs, &state);
+    assert!(state.selected_datums.is_empty());
+}
+
+#[test]
+fn a_double_click_on_a_datum_opens_its_step() {
+    let txs = box_under_a_datum();
+    let state = click_center(&txs, &click_center(&txs, &beside_the_box()));
+    assert!(state.outbox.iter().any(|request| matches!(
+        request,
+        modeling_workspace::viewport::outbox::ViewRequest::OpenStep(step)
+            if *step == Uuid::from_u128(LIFTED_DATUM)
+    )));
+}
+
+#[test]
+fn a_face_under_a_datum_takes_the_click() {
+    let state = modeling_workspace::viewport::state::ModelingViewportState {
+        camera: test_camera(),
+        ..Default::default()
+    };
+    let state = click_center(&box_under_a_datum(), &state);
+    assert!(state.selected_datums.is_empty());
+    assert_eq!(state.selected.len(), 1, "the top cap under the datum");
+}
+
+#[test]
+fn a_hidden_datum_takes_no_plain_click() {
+    let hide = [SessionChange::SetStepVisibility(
+        Uuid::from_u128(LIFTED_DATUM),
+        Some(false),
+    )];
+    let state = click_center_in(&box_under_a_datum(), &hide, &beside_the_box());
+    assert!(state.selected_datums.is_empty());
+}
+
+#[test]
+fn measure_takes_a_datum_as_a_pick() {
+    let state = modeling_workspace::viewport::state::ModelingViewportState {
+        pick_mode: modeling_workspace::viewport::state::PickMode::Measure,
+        ..beside_the_box()
+    };
+    let state = click_center(&box_under_a_datum(), &state);
+    assert_eq!(state.selected_datums, vec![Uuid::from_u128(LIFTED_DATUM)]);
+}
+
+#[test]
+fn the_pick_list_offers_the_datum_over_a_face() {
+    use modeling_workspace::viewport::pick_list::{candidates, PickCandidate};
+    use modeling_workspace::viewport::state::ModelingViewportState;
+    let mut pd = PersistentData::default();
+    for tx in box_under_a_datum() {
+        pd.apply(tx);
+    }
+    let mesh = rich_mesh(&pd.build());
+    let state = ModelingViewportState {
+        camera: test_camera(),
+        ..Default::default()
+    };
+    let listed = candidates(
+        &state,
+        &[],
+        &mesh,
+        iced::Point::new(400.0, 400.0),
+        test_bounds(),
+    );
+    assert!(
+        listed.contains(&PickCandidate::Plane(PlaneCandidate::Datum(
+            Uuid::from_u128(LIFTED_DATUM)
+        ))),
+        "{listed:?}"
+    );
+}
+
+#[test]
+fn the_pointer_on_a_datum_beside_the_body_lights_the_datum() {
+    let state = click_center(&box_under_a_datum(), &beside_the_box());
+    assert_eq!(
+        state.plane_hover,
+        Some(PlaneCandidate::Datum(Uuid::from_u128(LIFTED_DATUM)))
+    );
+}
+
+#[test]
+fn the_pointer_on_a_face_under_a_datum_leaves_the_datum_unlit() {
+    let state = modeling_workspace::viewport::state::ModelingViewportState {
+        camera: test_camera(),
+        ..Default::default()
+    };
+    let state = click_center(&box_under_a_datum(), &state);
+    assert_eq!(state.plane_hover, None);
+}

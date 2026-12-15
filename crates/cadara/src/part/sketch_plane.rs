@@ -73,6 +73,7 @@ impl PartWorkspace {
                 s.pick_mode = PickMode::Plane;
                 s.sketch_selection.clear();
                 s.selected.clear();
+                s.selected_datums.clear();
                 // The plane the sketch keeps shows until another one is picked.
                 s.held_plane = match &current {
                     Some(SketchPlane::World(plane)) => Some(PlaneCandidate::World(*plane)),

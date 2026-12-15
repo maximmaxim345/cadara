@@ -906,7 +906,7 @@ impl PartWorkspace {
     }
 }
 
-/// The steps that made the faces, edges, regions and curves selected in the view.
+/// The steps that made the faces, edges, regions, curves and datums selected in the view.
 fn picked_steps(state: &ModelingViewportState) -> Vec<Uuid> {
     if state.pick_mode != PickMode::Normal {
         return Vec::new();
@@ -921,7 +921,9 @@ fn picked_steps(state: &ModelingViewportState) -> Vec<Uuid> {
         .iter()
         .map(|(sketch, _)| *sketch)
         .chain(state.picked_curves.iter().map(|(sketch, _)| *sketch));
-    own.chain(sketches).collect()
+    own.chain(sketches)
+        .chain(state.selected_datums.iter().copied())
+        .collect()
 }
 
 /// The tree key a key press stands for, if any.

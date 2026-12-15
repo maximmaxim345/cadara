@@ -17,7 +17,7 @@ use icara::suggestion_bar::{PickChip, PickState};
 use icara::Icon;
 use modeling_module::body::{BodyId, PartId};
 use modeling_module::operation::extrude::RegionSelection;
-use modeling_module::operation::pattern::{Axis, AxisRef};
+use modeling_module::operation::pattern::{Axis, AxisRef, Pattern};
 use modeling_module::operation::sketch::{
     axis_line, Plane, Sketch, SketchChange, SketchConstraint, SketchEntity, SketchPlane, ORIGIN,
     X_AXIS, Y_AXIS,
@@ -53,6 +53,8 @@ const NEAR_DEGREES: f64 = 10.0;
 pub enum Preset {
     /// A circular pattern, so a circular edge becomes its axis.
     Circular,
+    /// A mirror pattern, so a plane becomes its mirror plane.
+    Mirror,
     /// A revolve of `sketch` about its `line`.
     RevolveAbout { sketch: Uuid, line: Uuid },
     /// An extrude of `regions` of `sketch`.
@@ -69,6 +71,12 @@ impl Preset {
         match (self, operation) {
             (Self::Circular, ModelingOperation::Pattern(pattern)) => {
                 *pattern = PartWorkspace::default_circular(pattern.source().clone());
+            }
+            (Self::Mirror, ModelingOperation::Pattern(pattern)) => {
+                *pattern = Pattern::Mirror {
+                    source: pattern.source().clone(),
+                    plane: SketchPlane::World(Plane::YZ),
+                };
             }
             (Self::RevolveAbout { sketch, line }, ModelingOperation::Revolve(revolve)) => {
                 revolve.sketch_id = *sketch;
@@ -109,8 +117,8 @@ pub enum Suggest {
     Measure,
     /// Ends the armed tool the way Esc does.
     Done,
-    /// A new datum plane on an origin plane.
-    DatumOn(Plane),
+    /// A new datum plane on an origin plane or a datum.
+    DatumOn(SketchPlane),
     /// Applies the constraint to the sketch selection with one more pick.
     Constrain(ConstraintKind, SketchPick),
 }
@@ -354,7 +362,7 @@ impl PartWorkspace {
                     Candidate::Action(
                         "Datum".into(),
                         Icon::Datum,
-                        Message::Suggest(Suggest::DatumOn(plane)),
+                        Message::Suggest(Suggest::DatumOn(SketchPlane::World(plane))),
                     ),
                 ],
             );
@@ -387,6 +395,9 @@ impl PartWorkspace {
         }
         let sketch_picks = !state.picked_curves.is_empty() || !state.picked_points.is_empty();
         let picked = !state.selected.is_empty() || !state.picked_regions.is_empty() || sketch_picks;
+        if !state.selected_datums.is_empty() {
+            return Some(Self::datum_candidates(cx, state, picked));
+        }
         if !picked {
             return Some(self.unpicked_candidates(cx, state));
         }
@@ -447,6 +458,71 @@ impl PartWorkspace {
             ],
         };
         Some((label, candidates.into_iter().flatten().collect()))
+    }
+
+    /// One datum picked in the view offers what takes a plane, with faces Mirror and with one other pick Measure.
+    fn datum_candidates(
+        cx: &ViewCx<'_>,
+        state: &ModelingViewportState,
+        others: bool,
+    ) -> (String, Vec<Candidate>) {
+        let label = || describe(state, false).unwrap_or_default();
+        let ([datum], false) = (state.selected_datums.as_slice(), others) else {
+            // Measure and Mirror take no sketch regions, curves or points.
+            let model_only = state.picked_regions.is_empty()
+                && state.picked_curves.is_empty()
+                && state.picked_points.is_empty();
+            let pair = model_only && state.selected.len() + state.selected_datums.len() == 2;
+            // Faces of features and one plane mirror those features about it.
+            let mirror = model_only
+                && state.selected_datums.len() == 1
+                && !state.selected.is_empty()
+                && state.selected.iter().all(|p| p.kind == SubshapeKind::Face);
+            let candidates = [
+                mirror.then_some(Candidate::Preset(
+                    StepKind::Pattern,
+                    Preset::Mirror,
+                    "Mirror",
+                    Icon::Mirror,
+                )),
+                pair.then_some(Candidate::Measure),
+            ];
+            return (label(), candidates.into_iter().flatten().collect());
+        };
+        let Some(step) = Self::step(cx, *datum) else {
+            return (label(), Vec::new());
+        };
+        let plane = SketchPlane::Datum(*datum);
+        let action = |label: &str, icon, message| Candidate::Action(label.into(), icon, message);
+        (
+            step.name,
+            vec![
+                action(
+                    "Sketch on it",
+                    Icon::Sketch,
+                    Message::Suggest(Suggest::SketchOn(plane.clone())),
+                ),
+                action(
+                    "Datum",
+                    Icon::Datum,
+                    Message::Suggest(Suggest::DatumOn(plane)),
+                ),
+                action(
+                    "Section at it",
+                    Icon::Section,
+                    Message::Analysis(crate::analysis::AnalysisMessage::Section(
+                        crate::analysis::SectionMessage::Toggle,
+                    )),
+                ),
+                Candidate::Measure,
+                action(
+                    "Hide",
+                    Icon::EyeHidden,
+                    Message::Panel(PanelMessage::ToggleStepVisibility(*datum)),
+                ),
+                Candidate::Edit(*datum, "Edit", Icon::Datum),
+            ],
+        )
     }
 
     /// A step row offers its actions in fixed places, then the repair of its error.
@@ -708,7 +784,7 @@ impl PartWorkspace {
             Suggest::Done => self.escape_key(cx),
             Suggest::DatumOn(plane) => {
                 self.update_params(cx, &DraftMessage::AddStep(StepKind::Datum));
-                self.set_plane_field(cx, PickField::Plane, SketchPlane::World(plane));
+                self.set_plane_field(cx, PickField::Plane, plane);
             }
             Suggest::Constrain(kind, extra) => {
                 cx.viewport

@@ -29,6 +29,8 @@ pub(super) enum ModelHit {
     Point(PointPick),
     /// A snap, with what the hover lights for it.
     Snap(Box<SnapPick>, Option<TopoName>),
+    /// A shown datum plane where nothing of the model or a sketch lies under the cursor.
+    Datum(Uuid),
 }
 
 #[allow(clippy::too_many_lines)]
@@ -125,7 +127,9 @@ pub(super) fn model_hit(
             });
         }
         PickMode::Measure => {
-            let hit = topo()?;
+            let Some(hit) = topo() else {
+                return datum_hit(state, mesh, position, bounds);
+            };
             let near = |at: glam::Vec3| {
                 to_screen(camera, bounds, at).map_or(f32::INFINITY, |p| {
                     p.distance(glam::Vec2::new(position.x, position.y))
@@ -188,8 +192,12 @@ pub(super) fn model_hit(
                 Some(ModelHit::Curve(sketch, entity))
             } else if let Some((_, sketch, region)) = region() {
                 Some(ModelHit::Region(sketch, region))
+            } else if let Some(hit) = hit {
+                (!profiles || hit.planar).then_some(ModelHit::Pick(hit))
+            } else if profiles {
+                None
             } else {
-                hit.filter(|h| !profiles || h.planar).map(ModelHit::Pick)
+                datum_hit(state, mesh, position, bounds)
             }
         }
     };
@@ -204,6 +212,18 @@ pub(super) fn model_hit(
         ModelHit::Point(PointPick::Face { face, .. }) => face.name.tag != NameTag::Inserted,
         _ => true,
     })
+}
+
+/// The nearest shown datum under the cursor, which takes a click only where the model leaves it free.
+fn datum_hit(
+    state: &ModelingViewportState,
+    mesh: &RichMesh,
+    position: iced::Point,
+    bounds: iced::Rectangle,
+) -> Option<ModelHit> {
+    super::plane_pick::datums_at(state, mesh, position, bounds)
+        .first()
+        .map(|id| ModelHit::Datum(*id))
 }
 
 /// The face a joint pick takes its snaps from, and whether the hover lights it.
@@ -632,6 +652,7 @@ pub(super) fn model_hover(
     state.hovered_curve = None;
     state.hovered_snap = None;
     state.hovered_snap_pick = None;
+    state.plane_hover = None;
     state.snap_candidates = if state.pick_mode == PickMode::Snaps {
         snap_face(state, mesh, position, bounds).map_or_default(|found| {
             joint_snaps(mesh, found.face)
@@ -664,6 +685,9 @@ pub(super) fn model_hover(
             });
             state.hovered = face;
             state.hovered_snap = Some((point, near));
+        }
+        Some(ModelHit::Datum(id)) => {
+            state.plane_hover = Some(super::plane_pick::PlaneCandidate::Datum(id));
         }
         Some(ModelHit::Point(PointPick::Sketch { .. })) | None => {}
     }
@@ -712,6 +736,11 @@ pub(super) fn apply_candidate(
         PickCandidate::FaceEdges(face, edges) => ModelHit::FaceEdges(face.name, edges),
         PickCandidate::Region(sketch, region) => ModelHit::Region(sketch, region),
         PickCandidate::Curve(sketch, entity) => ModelHit::Curve(sketch, entity),
+        PickCandidate::Plane(super::plane_pick::PlaneCandidate::Datum(id))
+            if matches!(state.pick_mode, PickMode::Normal | PickMode::Measure) =>
+        {
+            ModelHit::Datum(id)
+        }
         PickCandidate::Plane(plane) => {
             state.outbox.replace(ViewRequest::PlanePicked(plane));
             return;
@@ -761,6 +790,15 @@ fn toggle_face_edges(state: &mut ModelingViewportState, edges: &[SelectedPick]) 
     }
 }
 
+/// Removes `item` from `list` when it holds it, else appends it.
+fn toggle<T: PartialEq>(list: &mut Vec<T>, item: T) {
+    if let Some(index) = list.iter().position(|i| *i == item) {
+        list.remove(index);
+    } else {
+        list.push(item);
+    }
+}
+
 /// Toggles `hit` in the picks, a miss clears the selection outside a pick mode.
 fn apply_model_hit(
     state: &mut ModelingViewportState,
@@ -773,6 +811,7 @@ fn apply_model_hit(
     match hit {
         Some(ModelHit::Pick(hit)) if state.part_click_target(&hit.name).is_some() => {
             state.selected.clear();
+            state.selected_datums.clear();
             state.selected_parts = vec![hit.name.step];
             state.selected_sketch = None;
         }
@@ -795,6 +834,13 @@ fn apply_model_hit(
             }
         }
         Some(ModelHit::FaceEdges(_, edges)) => toggle_face_edges(state, &edges),
+        Some(ModelHit::Datum(id)) => {
+            if state.pick_mode != PickMode::Measure {
+                state.selected_parts.clear();
+            }
+            state.selected_sketch = None;
+            toggle(&mut state.selected_datums, id);
+        }
         Some(ModelHit::Region(sketch, region)) => {
             if let Some(index) = state
                 .picked_regions
@@ -806,17 +852,7 @@ fn apply_model_hit(
                 state.picked_regions.push((sketch, region));
             }
         }
-        Some(ModelHit::Curve(sketch, entity)) => {
-            if let Some(index) = state
-                .picked_curves
-                .iter()
-                .position(|c| *c == (sketch, entity))
-            {
-                state.picked_curves.remove(index);
-            } else {
-                state.picked_curves.push((sketch, entity));
-            }
-        }
+        Some(ModelHit::Curve(sketch, entity)) => toggle(&mut state.picked_curves, (sketch, entity)),
         Some(ModelHit::Snap(snap, _)) => {
             if let Some(index) = state
                 .picked_snaps
@@ -846,6 +882,7 @@ fn apply_model_hit(
         None => {
             if state.pick_mode == PickMode::Normal {
                 state.selected.clear();
+                state.selected_datums.clear();
                 state.selected_parts.clear();
                 state.selected_sketch = None;
                 state.picked_regions.clear();

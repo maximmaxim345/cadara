@@ -304,6 +304,7 @@ impl BoxDrag {
         }
         if !add {
             state.selected.clear();
+            state.selected_datums.clear();
             state.selected_parts.clear();
             state.selected_sketch = None;
             state.picked_regions.clear();

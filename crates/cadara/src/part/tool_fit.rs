@@ -40,20 +40,20 @@ impl ToolFit {
 /// What a tool takes from the selection.
 const fn takes(kind: StepKind) -> &'static str {
     match kind {
-        StepKind::Sketch => "Sketch takes one flat face",
+        StepKind::Sketch => "Sketch takes one flat face or plane",
         StepKind::Extrude => "Extrude takes sketch regions or flat faces",
         StepKind::Revolve => "Revolve takes sketch regions and an axis",
         StepKind::Sweep => "Sweep takes sketch regions and a sketch curve",
         StepKind::Loft => "Loft takes sketch regions",
-        StepKind::Coil => "Coil takes an axis: an edge, a face or a sketch line",
+        StepKind::Coil => "Coil takes an axis: an edge, a face, a plane or a sketch line",
         StepKind::Fillet => "Fillet takes edges or faces",
         StepKind::Chamfer => "Chamfer takes edges or faces",
         StepKind::Shell => "Shell takes faces",
         StepKind::Pattern => "Pattern takes faces, edges or a body",
         StepKind::Move => "Move takes a face of a body",
         StepKind::Combine => "Combine takes faces or rows of bodies",
-        StepKind::Datum => "Datum takes a flat face",
-        StepKind::Image => "Image takes a flat face",
+        StepKind::Datum => "Datum takes flat faces or planes",
+        StepKind::Image => "Image takes a flat face or plane",
         StepKind::Hole => "Hole takes a click on a face or sketch points",
         StepKind::Import => "Import picks a file",
     }
@@ -123,8 +123,9 @@ impl PartWorkspace {
         let operation = match kind {
             StepKind::Sketch => {
                 let face = Self::picked_face_ref(cx);
-                let dropped = preselection.dropped_besides(face.as_ref().map(|f| &f.name));
-                return if face.is_some() {
+                let datum = face.is_none().then(|| preselection.first_datum()).flatten();
+                let dropped = preselection.dropped_besides(face.as_ref().map(|f| &f.name), datum);
+                return if face.is_some() || datum.is_some() {
                     ToolFit::Complete { dropped }
                 } else {
                     ToolFit::Partial { dropped }
@@ -144,7 +145,7 @@ impl PartWorkspace {
         };
         let Some(mut operation) = operation else {
             return ToolFit::Partial {
-                dropped: preselection.dropped_besides(None),
+                dropped: preselection.dropped_besides(None, None),
             };
         };
         Self::pick_bodies(preselection, &mut operation);

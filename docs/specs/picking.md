@@ -46,6 +46,42 @@ mode and the Profiles field are in `sketch.md` section 7, box selection in
   faces, edges, regions and curves selected, and the Parts panel their
   bodies.
 
+## Datum planes
+
+- In plain selection and in Measure a shown datum plane picks like a
+  face: the hover lights it in the plane hover color, a click adds it to
+  the selection or drops it again, and a selected datum draws tinted like
+  the plane a Plane field holds. It mixes with faces, edges, regions and
+  curves, and a click on nothing or Esc ends it like the rest of the
+  selection.
+- Faces, edges and the curves and regions of shown sketches win over a
+  datum wherever they lie under the cursor, in front of it or behind it,
+  so a datum takes the click only where it reaches past the model. The
+  pick list offers every datum under the cursor after the face in front.
+  Origin planes, which show only while a field picks a plane, and hidden
+  datums never pick here.
+- A datum still counts as empty space for box selection (`ux-core.md`
+  1.7): a press held on it where nothing else lies, by mouse or finger,
+  or a Cmd drag from it draws a box.
+- A double click on a datum opens its Datum step, like a double click on
+  a face opens the step that made it.
+- The Design tree marks the step of a selected datum like the step of a
+  picked face.
+- The suggestion bar names one selected datum by its step and offers
+  Sketch on it, Datum (an Offset datum from it), Section at it, Measure,
+  Hide and Edit. A datum selected with other picks counts as "1 plane"
+  ("1 face and 1 plane"), offers Mirror with faces (a Pattern of their
+  features mirrored about it) and Measure for two faces, edges or datums.
+- A selected datum seeds the tools that take a plane
+  (`selection::Preselection`): the Plane field of Sketch, Datum (Base
+  plane, First and Second plane), Mirror and Image, the Axis field of
+  Revolve, Coil, Pattern (Direction of a Linear one) and an Angle Datum
+  (as the datum's normal), and Section's Plane. Two planes picked before
+  Datum, faces and datums alike, make it Midway. Measure takes it as a
+  pick (`section-measure.md`).
+- The End face fields of Extrude and Hole hold a face of the model only,
+  so they take no datum.
+
 ## Pick modes
 
 - The active selection field of a dialog sets `PickMode` (`Edges`,
@@ -100,8 +136,8 @@ mode and the Profiles field are in `sketch.md` section 7, box selection in
   handle, or a right click opens the pick list when more than one thing
   the pick mode takes lies under it: the edges near the cursor, the face in
   front (in an Edges field standing for its edges) and in plain selection
-  and Measure its body, regions and curves of shown sketches and, while a
-  Plane field picks, every plane.
+  and Measure its body and the shown datums, regions and curves of shown
+  sketches and, while a Plane field picks, every plane.
 - Hovering an entry shows it in the view (the body entry by all its edges
   in the hover color), choosing it picks it like a click
   (the body entry selects its Parts row, in Measure it picks the body),
@@ -134,6 +170,8 @@ mode and the Profiles field are in `sketch.md` section 7, box selection in
   picking its plane unless the selection filled it.
 - A selected Datum row in the Design tree is the plane a new Sketch,
   Datum or Image takes, and its suggestion bar starts with Sketch on it.
+  A datum selected in the view seeds these fields too (Datum planes
+  above).
   While a plane picks, a click on a Datum row picks that datum
   (`PartWorkspace::picks_plane_row`).
 

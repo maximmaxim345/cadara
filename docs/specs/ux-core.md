@@ -130,8 +130,9 @@ Shift.
   press and hold works, and so does a right click that doesn't travel.
 - Double click or double tap within 300 ms and 10 px: on empty space it
   fits the scene, on a sketch region or curve it opens that sketch, on a
-  face it opens the step that made the face, like a double click on its
-  Design tree row (`ViewRequest::OpenStep`). The second click
+  face it opens the step that made the face and on a datum plane its
+  Datum step, like a double click on its Design tree row
+  (`ViewRequest::OpenStep`). The second click
   leaves the selection as the first made it. In sketch mode and while a
   field picks it is two clicks, except that with Select a double click on a
   polygon, a fillet or chamfer, or a pattern's or offset's copies or the
@@ -259,11 +260,11 @@ only navigate once a pen was seen".
 ### 1.7 Box selection
 
 - Box selection lives in `viewport/box_select.rs`. A press on empty space
-  (nothing a click picks, no handle, not the view cube) held in place for
-  0.4 s (`gesture::BOX_HOLD`) starts a box. During the hold a dashed square
-  shows at the pointer with a ring that fills, from 0.1 s in so a click
-  shows none. Travel past the drag slop before the ring is full pans as
-  before.
+  (nothing a click picks but a shown datum, no handle, not the view cube)
+  held in place for 0.4 s (`gesture::BOX_HOLD`) starts a box. During the
+  hold a dashed square shows at the pointer with a ring that fills, from
+  0.1 s in so a click shows none. Travel past the drag slop before the
+  ring is full pans as before.
 - A drag from there draws the box. Dragged to the right it has a solid
   `ACCENT` outline and takes what lies fully inside it. Dragged to the left
   it has a dashed `SUCCESS` outline and also takes what it crosses. Faces

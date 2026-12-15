@@ -39,8 +39,15 @@ in `saved-format.md` section 6, how edges behind a cap pick in
   it. In radians the Angle reads 0 only below 0.0029°.
 - An axis and a point show the point's Axis distance, an axis and a
   straight edge the distance between the axis and the edge as for two
-  axes and their Angle, an axis and a flat face parallel to it its
-  distance from the face's plane.
+  axes and their Angle, an axis and a flat face or a datum plane
+  parallel to it its distance from the plane.
+- A shown datum plane is a pick too (`picking.md`, Datum planes),
+  measured as the whole plane: alone it lists nothing, with another pick
+  it shows the distance to the plane (0 where the pick crosses it) with
+  its ΔX, ΔY, ΔZ and, for a flat face or a straight edge, the angle to it
+  from 0° to 90°. Two datums show the distance between parallel planes
+  and the angle between any two. As the plane has no edge, its distance
+  is already the plane distance, so it never lists Plane distance.
 - The view draws the shortest distance only.
 - Parts selected in an Assembly count as picks, and two of them measure
   their minimum distance.
@@ -85,7 +92,9 @@ in `saved-format.md` section 6, how edges behind a cap pick in
   most six cut at once, the open draft first, and the rows of the others
   say so.
 - Section (`V`) opens the panel on a new section, a double-click or the row
-  menu (Edit, Show or Hide, Delete) on a saved one.
+  menu (Edit, Show or Hide, Delete) on a saved one. A new section opened
+  while a datum is selected in the view cuts on that datum (Offset 0),
+  where a plane picked in the panel cuts through the middle of the model.
 - The panel edits a draft: Accept saves it and shows it, Cancel drops the
   changes, Esc stops picking a plane or closes an unchanged panel.
 - Its Plane field has the origin planes as XY, XZ and YZ buttons under it
