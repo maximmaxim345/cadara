@@ -1,6 +1,6 @@
 mod common;
 
-use modeling_workspace::mesh_export::{stl, Refinement, Triangles};
+use modeling_workspace::mesh_export::{stl, three_mf, Refinement, Triangles};
 
 #[test]
 fn cube_stl_encloses_its_volume() {
@@ -27,4 +27,109 @@ fn cube_stl_encloses_its_volume() {
         })
         .sum();
     assert!((volume - 1000.0).abs() < 1e-3, "volume {volume}");
+}
+
+/// A prism `height` mm high over the rectangle from `min` to `max` in the plane at height `z`.
+fn block(min: [f64; 2], max: [f64; 2], z: f64, height: f64) -> occara::shape::Shape {
+    use occara::geom::{Point, Vector};
+    use occara::shape::{Edge, Wire};
+    let corners = [
+        (min[0], min[1]),
+        (max[0], min[1]),
+        (max[0], max[1]),
+        (min[0], max[1]),
+    ]
+    .map(|(x, y)| Point::new(x, y, z));
+    let edges: Vec<Edge> = (0..4)
+        .map(|i| Edge::line(&corners[i], &corners[(i + 1) % 4]).unwrap())
+        .collect();
+    let edges: Vec<&dyn occara::shape::AddableToWire> = edges.iter().map(|e| e as _).collect();
+    Wire::new(&edges)
+        .unwrap()
+        .face()
+        .unwrap()
+        .extrude(&Vector::new(0.0, 0.0, height))
+        .unwrap()
+}
+
+#[test]
+fn corners_weld_whatever_the_sign_of_a_zero() {
+    // Corners at x = -1e-46 and 1e-46 become -0.0 and 0.0 in f32.
+    let left = block([-10.0, 0.0], [-1e-46, 10.0], 0.0, 10.0);
+    let right = block([1e-46, 0.0], [10.0, 10.0], 0.0, 10.0);
+    let both = occara::shape::Compound::builder()
+        .add(&left)
+        .add(&right)
+        .build();
+    let triangles = Triangles::of(&both, Refinement::Medium).unwrap();
+    assert_eq!(
+        triangles.vertices.len(),
+        12,
+        "the blocks share the four corners where they touch"
+    );
+}
+
+#[test]
+fn triangles_too_small_for_f32_are_dropped() {
+    // At 1e6 mm an f32 steps by 0.0625 mm, so the 0.01 mm sides of this slab collapse.
+    let slab = block([0.0, 0.0], [10.0, 10.0], 1e6, 0.01);
+    let triangles = Triangles::of(&slab, Refinement::Medium).unwrap();
+    assert_eq!(triangles.vertices.len(), 4, "top and bottom coincide");
+    assert_eq!(triangles.triangles.len(), 4, "only top and bottom remain");
+    assert!(triangles
+        .triangles
+        .iter()
+        .all(|[a, b, c]| a != b && b != c && a != c));
+}
+
+/// Two parts whose names need escaping in XML, the second placed by a turn and a shift, with one degenerate triangle.
+fn two_parts() -> Vec<(String, Triangles)> {
+    let wedge = Triangles {
+        vertices: vec![
+            [0.0, 0.0, 0.0],
+            [12.5, 0.0, 0.0],
+            [0.0, 7.25, 0.0],
+            [0.0, 0.0, -3.0],
+        ],
+        triangles: vec![[0, 2, 1], [0, 1, 3], [0, 3, 2], [1, 2, 3]],
+    };
+    let sliver = Triangles {
+        vertices: vec![[1.0, 1.0, 1.0], [2.0, 2.0, 2.0], [3.0, 3.0, 3.0]],
+        triangles: vec![[0, 1, 2]],
+    };
+    let turned = [
+        [0.0, -1.0, 0.0, 10.0],
+        [1.0, 0.0, 0.0, -0.5],
+        [0.0, 0.0, 1.0, 1.0 / 3.0],
+    ];
+    vec![
+        ("Wedge <A> & \"B\"".into(), wedge.clone()),
+        ("Sliver".into(), sliver),
+        ("Wedge turned".into(), wedge.placed(&turned)),
+    ]
+}
+
+/// The bytes of `data/<file>`, which `CADARA_RECORD=1` writes from `now`.
+fn recorded(file: &str, now: &[u8]) -> Vec<u8> {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/data")
+        .join(file);
+    if std::env::var_os("CADARA_RECORD").is_some_and(|v| v == "1") {
+        std::fs::write(&path, now).unwrap();
+        panic!("Wrote {file}, run again without CADARA_RECORD to check it.");
+    }
+    std::fs::read(&path).unwrap()
+}
+
+#[test]
+fn stl_bytes_stay_as_recorded() {
+    let parts: Vec<Triangles> = two_parts().into_iter().map(|(_, t)| t).collect();
+    let bytes = stl(&parts);
+    assert!(bytes == recorded("two-parts.stl", &bytes));
+}
+
+#[test]
+fn three_mf_bytes_stay_as_recorded() {
+    let bytes = three_mf(&two_parts());
+    assert!(bytes == recorded("two-parts.3mf", &bytes));
 }
