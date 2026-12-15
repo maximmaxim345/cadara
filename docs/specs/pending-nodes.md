@@ -111,8 +111,9 @@ What the user sees on the web:
   kernel and the project, started with the first build it sends. A
   worker ends when its project closes.
 - A worker that fails to start leaves the builds of its project to the
-  page from then on. A worker that dies, or whose reply can't be read, is
-  replaced by a new one (see "Stopping a build").
+  page from then on. The page triangulates each model before the view
+  takes it and meshes it when the view asks. A worker that dies, or whose
+  reply can't be read, is replaced by a new one (see "Stopping a build").
 - Thumbnails build in the worker too, the page only rasterizes them.
 - Export writes only models the worker built, and natively only models a
   build thread built, waiting up to 1 s for one. While the model it exports

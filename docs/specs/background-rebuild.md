@@ -87,9 +87,11 @@ Nothing new is saved. Both caches live in memory for the session:
   core, before it places them, so their builds run at once. Stop ends
   them with it, except one another build waits for
   (`docs/specs/pending-nodes.md`, "Stopping a build").
-- A part's build prepares the triangulation of its model and its preview on
-  its own thread before anyone can take it, and an assembly uses those of
-  its parts, so drawing only reads the triangles. A face the mesher can't
+- Every part's build, native, in the web worker or on the page, prepares
+  the triangulation of its model and its preview on the thread that built
+  it before anyone can take it, and an assembly uses those of its parts, so
+  drawing only reads the triangles. The worker also meshes each model it
+  builds and sends that mesh with it. A face the mesher can't
   mesh at the drawing's deflection is left out of the drawing, and no later
   mesh of that shape at that deflection or a coarser one tries it again.
 - Builds never write into shapes another thread may read. A walk that

@@ -43,6 +43,7 @@ also run as `#[wasm_bindgen_test]` in the browser.
 | `assembly-module` | Assembly data: instances, joints, inline parts, the assembly build |
 | `model-cache` | Built models shared by tabs, thumbnails and export, background and worker builds |
 | `model-io` | STL and 3MF export of solids and Measure's quantities, without a UI |
+| `model-mesh` | The mesh of a built model with its faces and edges named for picking, and the mesh cache, without a UI |
 | `sketch-solver` | Levenberg-Marquardt 2D constraint solver |
 | `wasm-libc` | The libc symbols C++ needs on `wasm32-unknown-unknown` |
 | `viewport` | The plugin pipeline that turns compute graphs into an iced shader widget |
@@ -61,6 +62,7 @@ flowchart TD
     cadara --> workspace
     cadara --> model-cache
     cadara --> model-io
+    cadara --> model-mesh
     cadara --> modules
     cadara --> assembly-module
     cadara --> modeling-module
@@ -74,6 +76,7 @@ flowchart TD
     cadara -. wasm only .-> wasm-libc
     modeling-workspace --> workspace
     modeling-workspace --> model-cache
+    modeling-workspace --> model-mesh
     modeling-workspace --> assembly-module
     modeling-workspace --> modeling-module
     modeling-workspace --> viewport
@@ -91,8 +94,11 @@ flowchart TD
     model-cache --> modeling-module
     model-cache --> project
     model-cache --> occara
+    model-cache --> model-mesh
     model-io --> modeling-module
     model-io --> occara
+    model-mesh --> modeling-module
+    model-mesh --> occara
     assembly-module --> modeling-module
     assembly-module --> project
     assembly-module --> module
@@ -273,12 +279,12 @@ Step by step, with the code that does it:
 7. **Landing, mesh, frame.** A landed build wakes the app
    (`builds::wake`, `Message::ModelLanded`). `ModelNode` now returns the new
    model, `MeshingNode` returns a `computegraph::Background` that meshes it
-   through `MeshCache::mesh` (`viewport/mesh_cache.rs`). Natively that work
+   through `MeshCache::mesh` (`crates/model-mesh/src/mesh_cache.rs`). Natively that work
    runs on a thread (`builds::spawner`, set in `tabs.rs`) on a shape the
-   build thread already triangulated (`Background::prepare`,
-   `rich_mesh::triangulate`). On the web there is no spawner: the worker
-   triangulates a part the same way and sends the mesh with the model as
-   bytes (`Derived`, `rich_mesh::mesh_of`), and the page only decodes it. `RenderNode` wraps
+   model cache already triangulated on the build thread before publishing it
+   (`ModelCache::build_data`, `rich_mesh::triangulate`). On the web there is no spawner: the worker's
+   cache triangulates a part the same way, meshes it and sends the mesh with the model as
+   bytes (`Derived`, `rich_mesh::mesh_with`), and the page only decodes it (`rich_mesh::mesh_of`). `RenderNode` wraps
    state and mesh into an erased primitive, which `viewport/rendering.rs`
    prepares and draws with wgpu.
 
@@ -580,7 +586,7 @@ A body instance is built by `select` (`src/build.rs`), which memoizes in a
 process wide `static SELECTED: Mutex<Vec<…>>` so a body keeps the same
 `Arc<BuiltModel>` while its part model lives. Identity based caches
 downstream need that (the mesh cache's sources match by `Arc::ptr_eq`,
-`crates/modeling-workspace/src/viewport/mesh_cache.rs`). Entries whose part
+`crates/model-mesh/src/mesh_cache.rs`). Entries whose part
 only `SELECTED` holds are pruned at the next call, and each body model is a
 full clone of the part's `BuiltModel` with the shape replaced. It is a memo
 for identity, not a second cache.
@@ -641,6 +647,12 @@ overlap on up to one scoped thread per core (`available_parallelism`,
 `crates/modeling-module/src/walk/overlaps.rs`), each on copies made before
 the threads start, and ends them before the step goes on, so builds
 running at once can each hold that many beyond the one build per core.
+Every model a build makes is triangulated at the view's deflection
+before the cache hands it to anyone (`build_data`,
+`model_mesh::rich_mesh::triangulate`), whether it builds where asked, on a
+`Background` or in a `Replica`, which also keeps the model's mesh with it for
+the page (`rich_mesh::mesh_with`). On the web a cache whose worker never
+started, or was given up, builds and triangulates on the page this way.
 `src/background.rs` runs builds through a `Background` (native
 threads), `src/remote.rs` through a `Remote` (the web worker). Both let the
 last model stand in and support Stop (`Halt::Stopped`, `Halt::Crashed`).
@@ -703,8 +715,8 @@ nodes (`sketch_overlay.rs`) and reference images.
   touch and touchpad input into gestures, `navigation.rs` and `camera.rs`
   orbit, pan, zoom and frame. Semantics: `docs/specs/ux-core.md`
   section 1.
-- **Picking.** CPU ray picking over the `RichMesh` (`rich_mesh.rs`,
-  `picking.rs`): faces by ray against every triangle (`face_hit`), edges by
+- **Picking.** CPU ray picking over the `RichMesh`
+  (`crates/model-mesh/src/rich_mesh.rs`, `picking.rs`): faces by ray against every triangle (`face_hit`), edges by
   screen distance to their polylines. No GPU readback, so native and web
   behave alike. `model_picks.rs`, `sketch_picks.rs`, `plane_pick.rs`,
   `axis_pick.rs`, `pick_list.rs` and `box_select.rs` build on it.
@@ -715,7 +727,9 @@ nodes (`sketch_overlay.rs`) and reference images.
 - **Rendering.** `rendering.rs` and `rendering/*.rs`: wgpu pipelines for
   faces, edges, sketch overlays, the view cube, manipulators, section caps
   and reference images. Meshes come from `occara::Shape::mesh_mapped` at a
-  fixed deflection of 0.01 (`modeling_module::VIEW_DEFLECTION`).
+  fixed deflection of 0.01 (`modeling_module::VIEW_DEFLECTION`), made by
+  `model-mesh` (section 3.13). The renderer makes its own `Vertex`es from
+  a mesh's positions (`MeshData`, `rendering::vertices`).
   `MeshBuffers` (`rendering/mesh_buffers.rs`) uploads each piece of a mesh
   once and finds the normals beside its edges only when a section cut
   first draws them. On wasm
@@ -927,8 +941,8 @@ followed by the build key and halts as JSON (`ModelCache::dispatch`,
 `crates/model-cache/src/remote.rs`). The worker applies them to its replica
 (`Replica::serve`), builds, and replies with every entry it built, its
 sources first: the kernel compound with the named subshapes
-(`crates/modeling-module/src/transfer.rs`), the mesh made in the worker
-(`rich_mesh::mesh_with`) and the record of what the build read. Both
+(`crates/modeling-module/src/transfer.rs`), the mesh the worker's cache made
+(`model_mesh::rich_mesh::mesh_with`) and the record of what the build read. Both
 directions post a `Uint8Array` whose buffer is transferred, not copied, and
 each side copies it into or out of its own wasm memory. The page decodes the
 reply (`ModelCache::land`) and checks the reads against its own views like
@@ -953,7 +967,7 @@ wasm exception handling (exnref) or WebGL 2 or WebGPU. CI runs
   the part's last walk, so it grows with steps times model size. Dropped
   with the part's data (`retain`) and on Stop (`ModelCache::stop`).
 - **Mesh cache** (`MeshCache`,
-  `crates/modeling-workspace/src/viewport/mesh_cache.rs`), attached to the
+  `crates/model-mesh/src/mesh_cache.rs`), attached to the
   model cache: the meshes of the models shown last, at most `KEPT`, a mesh
   whose model nothing else holds dropped, plus the meshes of placed sources
   while a model placing them lives.
@@ -1044,8 +1058,8 @@ checks that the baselines replay within 1e-6 of the state recorded natively,
 on every platform and on the web, not to the same bits.
 
 **Thread safety.** Public types of `computegraph`, `project`, `model-cache`,
-`modeling-module`, `assembly-module`, `sketch-solver` and `occara` are
-`Send + Sync` and each crate has a `tests/thread_safety.rs`. Threads exist
+`model-mesh`, `modeling-module`, `assembly-module`, `sketch-solver` and
+`occara` are `Send + Sync` and each crate has a `tests/thread_safety.rs`. Threads exist
 only natively: the page
 is single threaded and the worker has its own memory. OCCT shapes share
 their topology, and meshing writes triangulations into it (onto edges by
@@ -1059,9 +1073,9 @@ publishing, copy before writing", not a lock:
   (`WalkState::copy_shapes`, `WalkCache::resume`, `walk/cache.rs`), and
   imports deep copy the cached STEP solids (`walk/import.rs`).
 - A built model is triangulated at 0.01 before anyone can take it
-  (`Background::prepare`, `rich_mesh::triangulate`, called in
-  `crates/model-cache/src/lib.rs` under the part's walk lock when the build
-  got it), once: a face the mesher leaves without triangles gets a
+  (`model_mesh::rich_mesh::triangulate`, called by the model cache in
+  `build_data`, `crates/model-cache/src/lib.rs`, under the part's walk lock
+  when the build got it, on every thread that builds), once: a face the mesher leaves without triangles gets a
   triangulation without triangles (`Shape::triangulate`), like the slivers
   where two half turns of a coil meet, since meshing it again beside its
   meshed neighbours can loop in the kernel. No mesher run at that
@@ -1078,11 +1092,11 @@ publishing, copy before writing", not a lock:
 - The walk meshes a deep copy of the faces a Fillet or Chamfer made when
   the kernel's checks find its result invalid, and fails the step when one
   of them gets no triangles (`walk/edge_feature.rs`).
-- A face center (`snap::face_center`, which the viewport's snap anchors,
-  joint snap frames and face axes read) fills a deep copy of the face's
-  outer wire, since building a face runs `SameParameter` on its edges and
-  rewrites their flags and tolerances, which a later walk resumed from the
-  cache copies.
+- A face center (`snap::face_center`, which the snap anchors of
+  `model-mesh`, joint snap frames and face axes read) fills a deep copy of
+  the face's outer wire, since building a face runs `SameParameter` on its
+  edges and rewrites their flags and tolerances, which a later walk resumed
+  from the cache copies.
 - Interference compares deep copies of the two placed shapes on its own
   thread, since an OCCT boolean may write into its arguments, and
   triangulating the shared solid writes into the faces and edges it shares
@@ -1229,7 +1243,7 @@ Ranked by how likely they bite a user and what they cost a maintainer.
     Placeholder docs in `crates/viewport/src/lib.rs`.
 14. **Global state.** (cosmetic) `SELECTED` in `assembly-module` (an
     identity memo, section 3.4), `rich_mesh::mesh_with`'s `static SOURCES`
-    (`crates/modeling-workspace/src/viewport/rich_mesh.rs`, used in the
+    (`crates/model-mesh/src/rich_mesh.rs`, used in the
     worker), `transfer::label`'s `static LABELS`, which leaks each distinct
     label once (`crates/modeling-module/src/transfer.rs`), the raw pointer
     thread local `MODULE_REGISTRY` (`crates/project/src/module_data.rs`),
@@ -1324,6 +1338,9 @@ sketch commit rules (`sketch_commit.rs`, section 3.3).
 - Builds, stand-ins and Stop: `crates/model-cache/tests/` (`remote.rs` for
   the web worker's path).
 - The view, picking and gestures: `crates/modeling-workspace/tests/`.
+- The mesh, its names, the bytes the worker sends and the mesh cache:
+  `crates/model-mesh/tests/`, with every baseline mesh in
+  `crates/cadara/tests/baseline_meshes.rs`.
 - STL and 3MF files and Measure's quantities: `crates/model-io/tests/`,
   with every baseline body in `crates/cadara/tests/baseline_exports.rs`.
 - Kernel calls: `crates/occara/tests/`.
@@ -1541,10 +1558,11 @@ data.
 - `crates/modeling-workspace/src/viewport.rs` (`ModelingViewportPlugin`)
   and `viewport/scene_nodes.rs` (`ModelNode`, `MeshingNode`, `RenderNode`):
   where the model and its mesh enter the frame.
-- `viewport/rich_mesh.rs` (`RichMesh`: triangles and polylines with their
-  names and a body per vertex) and `viewport/mesh_cache.rs`: the mesh a
-  renderer draws. `RichMesh` is built from the renderer's own `MeshData`
-  and `Vertex` (`rendering.rs`).
+- `crates/model-mesh/src/rich_mesh.rs` (`RichMesh`: triangles and
+  polylines with their names and a body per vertex, `MeshData` of
+  positions) and `mesh_cache.rs`: the mesh a renderer draws, with no
+  renderer type in it. Today's renderer makes its `Vertex`es from the
+  positions (`rendering::vertices`).
 - `viewport/rendering.rs`, `viewport/rendering/*.rs` and
   `viewport/shader.wgsl`: the renderer of today.
 
@@ -1566,7 +1584,7 @@ Pictures are checked with the debug driver's `shot`.
 
 **Extension point.** None for editing. Below the UI, `project`, `module`,
 `modeling-module`, `assembly-module`, `model-cache`, `model-io`,
-`sketch-solver` and `occara` depend on neither iced nor wgpu. Above them, the workspaces with
+`model-mesh`, `sketch-solver` and `occara` depend on neither iced nor wgpu. Above them, the workspaces with
 their dialogs, selection rules, tool fit, suggestions and Esc ladder live
 in `crates/cadara/src/part/` and `crates/cadara/src/assembly/`, and the
 `Workspace` trait takes iced types (`iced::Task`, `Key`).
@@ -1585,9 +1603,10 @@ in `crates/cadara/src/part/` and `crates/cadara/src/assembly/`, and the
   are functions of `crates/modeling-module/src/operation/sketch_commit.rs`,
   and a draft is edited through `SessionChange`
   (`crates/modeling-module/src/session_data.rs`).
-- Meshing: `rich_mesh` sits in `modeling-workspace`, which depends on
-  `viewport` and so on iced and wgpu. `occara::shape::Shape::mesh_mapped`
-  is the kernel call below it.
+- Meshing: `model_mesh::rich_mesh` (`rich_mesh`, `RichMesh`) and
+  `model_mesh::mesh_cache::MeshCache`, attached to the model cache like
+  the view does. `occara::shape::Shape::mesh_mapped` is the kernel call
+  below them.
 - Export and Measure: `model_io::mesh_export` (`Triangles`, `stl`,
   `three_mf`), `occara::step::write` and `model_io::measure`.
 
@@ -1601,9 +1620,10 @@ and the Assembly workspace without one.
 
 - Drawing never builds or waits (`NoBuildsHere`, section 4).
 - A built model is triangulated once before it is shared (section 4
-  "Thread safety"). The app does it in its `Background::prepare` and the
-  worker before it replies. `ModelCache::new` triangulates nothing, so a
-  caller that meshes one model on several threads triangulates it first.
+  "Thread safety"). The model cache does it for every model it builds,
+  `ModelCache::new` included, so only a model built outside the cache
+  (`PersistentData::build`) must be triangulated by its caller before it
+  is meshed on several threads.
 
 ### 7.7 An outside tool that reads and writes projects
 
