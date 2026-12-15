@@ -1016,9 +1016,6 @@ impl App {
         ) {
             layers = layers.push(self.in_safe_area(list));
         }
-        if let Some(dialog) = self.close_tab_dialog() {
-            layers = layers.push(self.in_safe_area(dialog));
-        }
         layers.into()
     }
 

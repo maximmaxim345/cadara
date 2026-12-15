@@ -33,3 +33,19 @@ fn undo_after_cancel_reopens_the_draft_with_its_typed_value_and_undo_step() {
         "the assembly's own history stays"
     );
 }
+
+#[test]
+fn closing_the_tab_keeps_an_open_insert_draft_for_the_reopened_tab() {
+    let mut assembly = WorkspaceHarness::assembly();
+    assembly.msg("insertsrc:1");
+    assembly.msg("value:x=10");
+    let open = draft(&assembly).expect("Insert opens a draft");
+
+    assembly.reopen();
+
+    assert_eq!(draft(&assembly), Some(open));
+    assert!(
+        assembly.has_dialog(),
+        "the reopened tab shows the draft's dialog"
+    );
+}

@@ -1305,12 +1305,6 @@ impl Workspace for AssemblyWorkspace {
             .with_plugin_state_mut(ModelingViewportState::release_pointer);
     }
 
-    fn unfinished(&self, _cx: &ViewCx<'_>) -> Option<String> {
-        None
-    }
-
-    fn discard(&mut self, _cx: &mut Cx<'_>) {}
-
     fn has_draft(view: &ProjectView, data: DataId) -> bool {
         view.open_data_by_id::<AssemblyModule>(data)
             .is_some_and(|data| data.session_data.draft.is_some())

@@ -559,7 +559,7 @@ impl App {
             .iter()
             .position(|t| t.path == path && t.data == part)
         {
-            self.close_tab(index, true);
+            self.close_tab(index);
         }
         self.part_session.preview_guards.forget(path, part);
         let host = self
@@ -596,7 +596,7 @@ impl App {
             .iter()
             .position(|t| t.path == path && doomed.contains(&t.document))
         {
-            self.close_tab(index, true);
+            self.close_tab(index);
         }
         for id in &doomed {
             let Some(document) = view.open_document(*id) else {

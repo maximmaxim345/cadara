@@ -91,8 +91,6 @@ pub enum TabMessage {
     Release,
     Close(usize),
     CloseActive,
-    DiscardAndClose,
-    CancelClose,
     Cycle(bool),
     Jump(usize),
     CancelDrag,
@@ -111,8 +109,6 @@ pub enum TabMessage {
 pub struct TabStrip {
     /// Tab being dragged, and the order before the drag for Esc.
     pub drag: Option<(usize, Vec<project::DataId>)>,
-    /// Project folder and data of the tab waiting for the discard dialog.
-    pub confirm_close: Option<(PathBuf, project::DataId)>,
     /// First tab shown when they do not all fit.
     pub first: usize,
     /// Width of the strip, as last laid out.
@@ -150,17 +146,6 @@ impl App {
 
     pub(crate) fn tab_mut(&mut self) -> Option<&mut Tab> {
         self.tabs.get_mut(self.active_doc?)
-    }
-
-    /// Name of the work closing the tab at `index` throws away, `None` when closing keeps everything.
-    fn unfinished_step(&self, index: usize) -> Option<String> {
-        let (workspace, show) = self.tab_workspace(index)?;
-        workspace.unfinished(show)
-    }
-
-    /// Throws away what [`App::unfinished_step`] names for the tab on screen.
-    fn discard_unfinished_step(&mut self) {
-        self.with_workspace(WorkspaceState::discard);
     }
 
     /// Opens the primary data of a document in a tab, or shows its tab when already open.
@@ -307,39 +292,12 @@ impl App {
         self.active_tab = home::ActiveTab::Projects;
     }
 
-    /// Closes the tab at `index`, asking first about an unfinished step
-    /// unless `discard` is set.
-    pub(crate) fn close_tab(&mut self, index: usize, discard: bool) {
-        let Some(tab) = self.tabs.get(index) else {
-            return;
-        };
-        let closing = (tab.path.clone(), tab.data);
-        let unfinished = self.unfinished_step(index).is_some();
-        if unfinished && !discard {
-            self.tab_strip.confirm_close = Some(closing);
-            return;
-        }
-        if unfinished {
-            let shown = (self.active_doc.map(|a| self.tabs[a].data), self.active_tab);
-            self.switch_tab(index);
-            self.discard_unfinished_step();
-            self.remove_tab(index);
-            if let Some(back) = self.tabs.iter().position(|t| Some(t.data) == shown.0) {
-                self.switch_tab(back);
-            }
-            self.active_tab = if self.active_doc.is_some() {
-                shown.1
-            } else {
-                home::ActiveTab::Projects
-            };
-            return;
-        }
-        self.remove_tab(index);
-    }
-
-    /// Removes the tab at `index`, showing its right neighbor, else its left
+    /// Closes the tab at `index`, showing its right neighbor, else its left
     /// one, else no document.
-    fn remove_tab(&mut self, index: usize) {
+    pub(crate) fn close_tab(&mut self, index: usize) {
+        if index >= self.tabs.len() {
+            return;
+        }
         let closing = &self.tabs[index];
         let (closing_path, closing_data) = (closing.path.clone(), closing.data);
         self.refresh_with_users(&closing_path, closing_data);
@@ -407,7 +365,7 @@ impl App {
                 view.open_document(tab.document).is_none() || view.module_of(tab.data).is_none()
             })
         }) {
-            self.remove_tab(index);
+            self.close_tab(index);
         }
     }
 
@@ -449,7 +407,7 @@ impl App {
                 self.show_tab_slot(next);
             }
             TabMessage::Close(index) => {
-                self.close_tab(index, false);
+                self.close_tab(index);
                 if self.tabs.is_empty() {
                     self.tab_strip.switcher = false;
                 }
@@ -457,17 +415,10 @@ impl App {
             TabMessage::CloseActive => {
                 if self.active_tab == home::ActiveTab::Document {
                     if let Some(index) = self.active_doc {
-                        self.close_tab(index, false);
+                        self.close_tab(index);
                     }
                 }
             }
-            TabMessage::DiscardAndClose => {
-                if let Some(index) = self.confirm_close_index() {
-                    self.close_tab(index, true);
-                }
-                self.tab_strip.confirm_close = None;
-            }
-            TabMessage::CancelClose => self.tab_strip.confirm_close = None,
             TabMessage::Cycle(forward) => {
                 let count = self.tabs.len() + 1;
                 let current = match self.active_tab {
@@ -503,14 +454,6 @@ impl App {
                 };
             }
         }
-    }
-
-    /// Index of the tab waiting for the discard dialog.
-    fn confirm_close_index(&self) -> Option<usize> {
-        let (path, data) = self.tab_strip.confirm_close.as_ref()?;
-        self.tabs
-            .iter()
-            .position(|t| t.path == *path && t.data == *data)
     }
 
     /// Puts the Projects page on screen, sending the shown document tab to the background.
@@ -854,36 +797,6 @@ impl App {
                         ..iced::Padding::ZERO
                     }),
             ]
-            .into(),
-        )
-    }
-
-    /// The "discard the open step?" dialog of a tab being closed.
-    pub(crate) fn close_tab_dialog(&self) -> Option<iced::Element<'_, Message>> {
-        let index = self.confirm_close_index()?;
-        let tab = self.tabs.get(index)?;
-        let step = self.unfinished_step(index).unwrap_or_else(|| "step".into());
-        let body = iced::widget::column![
-            iced::widget::text(format!(
-                "{step} in {} is not accepted yet. Closing the tab discards it.",
-                self.tab_name(tab)
-            ))
-            .size(icara::theme::TEXT_BODY),
-            iced::widget::row![
-                icara::pill_button("Cancel", Some(Message::Tab(TabMessage::CancelClose))),
-                icara::pill_button(
-                    "Discard and close",
-                    Some(Message::Tab(TabMessage::DiscardAndClose))
-                ),
-            ]
-            .spacing(8),
-        ]
-        .spacing(12);
-        Some(
-            iced::widget::container(icara::shield(
-                icara::panel("Discard the open step?", body).width(420),
-            ))
-            .center(iced::Length::Fill)
             .into(),
         )
     }

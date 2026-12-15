@@ -34,6 +34,7 @@ pub struct WorkspaceHarness {
     view: Arc<ProjectView>,
     document: DocumentId,
     data: DataId,
+    cache: Arc<model_cache::ModelCache>,
     workspace: WorkspaceState,
     viewport: viewport::Viewport,
     part: PartSession,
@@ -117,6 +118,7 @@ impl WorkspaceHarness {
             view,
             document,
             data,
+            cache,
             workspace,
             viewport,
             part: PartSession::new(
@@ -128,12 +130,29 @@ impl WorkspaceHarness {
             layout,
             measured: None,
         };
-        harness.with_workspace(WorkspaceState::enter);
-        harness.viewport.update(Arc::clone(&harness.view));
-        let center = iced::Point::new(WINDOW.width / 2.0, WINDOW.height / 2.0);
-        harness.pointer(iced::mouse::Event::CursorMoved { position: center }, center);
-        harness.settle();
+        harness.show_tab();
         harness
+    }
+
+    /// Closes the tab and opens the document again in a new one, while the project stays loaded.
+    ///
+    /// # Panics
+    /// Panics when the document's kind has no workspace.
+    pub fn reopen(&mut self) {
+        self.with_workspace(WorkspaceState::leave);
+        self.workspace = WorkspaceState::new(&self.view, &self.cache, self.data)
+            .expect("the document's kind has a workspace");
+        self.viewport = self.workspace.viewport(&self.view);
+        self.measured = None;
+        self.show_tab();
+    }
+
+    fn show_tab(&mut self) {
+        self.with_workspace(WorkspaceState::enter);
+        self.viewport.update(Arc::clone(&self.view));
+        let center = iced::Point::new(WINDOW.width / 2.0, WINDOW.height / 2.0);
+        self.pointer(iced::mouse::Event::CursorMoved { position: center }, center);
+        self.settle();
     }
 
     /// Runs the debug driver message `msg NAME`, as the shell runs `undo`, `redo` and `escape`.
@@ -179,6 +198,12 @@ impl WorkspaceHarness {
     #[must_use]
     pub fn dump(&self) -> Vec<String> {
         self.workspace.debug_dump(self.show(), "dump")
+    }
+
+    /// Whether the workspace shows a dialog.
+    #[must_use]
+    pub fn has_dialog(&self) -> bool {
+        self.workspace.panels(self.show()).dialog.is_some()
     }
 
     /// The notice the workspace shows at the bottom of the page.

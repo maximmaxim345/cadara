@@ -336,20 +336,6 @@ impl WorkspaceState {
         }
     }
 
-    pub fn unfinished(&self, show: Show<'_>) -> Option<String> {
-        match self {
-            Self::Part(part) => Workspace::unfinished(part, &show.part()),
-            Self::Assembly(assembly) => Workspace::unfinished(assembly, &show.assembly()),
-        }
-    }
-
-    pub fn discard(&mut self, mut lend: Lend<'_>) {
-        match self {
-            Self::Part(part) => Workspace::discard(part, &mut lend.part()),
-            Self::Assembly(assembly) => Workspace::discard(assembly, &mut lend.assembly()),
-        }
-    }
-
     /// Whether `data` has an open draft the recovery file keeps, read without an open tab.
     pub fn has_draft(module: ModuleId, view: &ProjectView, data: DataId) -> bool {
         match Kind::of(module) {
