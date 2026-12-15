@@ -77,6 +77,7 @@ fn box_data(width: f64, length: f64, depth: f64) -> PersistentData {
             regions: RegionSelection::All,
             faces: Vec::new(),
             faces_oriented: true,
+            ends_on_plane: true,
         }),
         part_number: None,
     }));
@@ -122,6 +123,7 @@ fn cylinder() -> BuiltModel {
                 regions: RegionSelection::All,
                 faces: Vec::new(),
                 faces_oriented: true,
+                ends_on_plane: true,
             }),
         ),
     ] {
@@ -177,6 +179,7 @@ fn drilled_box() -> BuiltModel {
                 regions: RegionSelection::All,
                 faces: Vec::new(),
                 faces_oriented: true,
+                ends_on_plane: true,
             }),
         ),
     ] {
@@ -607,6 +610,7 @@ fn an_edge_keeps_its_full_zone_on_the_side_of_a_wide_face() {
                 regions: RegionSelection::All,
                 faces: Vec::new(),
                 faces_oriented: true,
+                ends_on_plane: true,
             }),
         ),
     ] {
@@ -692,6 +696,7 @@ fn a_face_picks_between_two_edges_of_an_acute_corner() {
                 regions: RegionSelection::All,
                 faces: Vec::new(),
                 faces_oriented: true,
+                ends_on_plane: true,
             }),
         ),
     ] {
@@ -1369,6 +1374,7 @@ fn rich_mesh_carries_walk_errors() {
             regions: RegionSelection::All,
             faces: Vec::new(),
             faces_oriented: true,
+            ends_on_plane: true,
         }),
         part_number: None,
     }));
@@ -1728,6 +1734,7 @@ fn rich_mesh_names_merged_touching_rectangles() {
             regions: RegionSelection::All,
             faces: Vec::new(),
             faces_oriented: true,
+            ends_on_plane: true,
         }),
         part_number: None,
     }));
@@ -2004,6 +2011,7 @@ fn demo_steps(with_extrude: bool) -> Vec<ModelingTransaction> {
                 regions: RegionSelection::All,
                 faces: Vec::new(),
                 faces_oriented: true,
+                ends_on_plane: true,
             }),
             part_number: None,
         }));

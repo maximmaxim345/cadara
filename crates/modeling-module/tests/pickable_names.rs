@@ -154,6 +154,7 @@ fn cube_with_through_cut() -> PersistentData {
             regions: RegionSelection::All,
             faces: Vec::new(),
             faces_oriented: true,
+            ends_on_plane: true,
         }),
     );
     pd
@@ -366,6 +367,7 @@ fn everything_named_after_body_mirror() {
             regions: RegionSelection::All,
             faces: Vec::new(),
             faces_oriented: true,
+            ends_on_plane: true,
         }),
     );
     add(
@@ -402,6 +404,7 @@ fn symmetric_extrude() -> PersistentData {
             regions: RegionSelection::All,
             faces: Vec::new(),
             faces_oriented: true,
+            ends_on_plane: true,
         }),
     );
     pd
@@ -474,6 +477,7 @@ fn face_extrude_of_a_whole_face_merges_the_sides() {
             regions: RegionSelection::Regions(vec![]),
             faces: vec![top],
             faces_oriented: true,
+            ends_on_plane: true,
         }),
     );
     let built = pd.build();
@@ -594,6 +598,7 @@ fn fillet_boundary_edge_pick_stays_on_its_neighbor_after_reordering() {
             regions: RegionSelection::All,
             faces: Vec::new(),
             faces_oriented: true,
+            ends_on_plane: true,
         }),
     );
     let target = reference(&pd.build(), spine(110, 111));
@@ -669,6 +674,7 @@ fn slotted_bar() -> PersistentData {
             regions: RegionSelection::All,
             faces: Vec::new(),
             faces_oriented: true,
+            ends_on_plane: true,
         }),
     );
     pd
@@ -900,6 +906,7 @@ fn a_crossing_added_before_another_keeps_the_later_side_names() {
             }]),
             faces: Vec::new(),
             faces_oriented: true,
+            ends_on_plane: true,
         }),
     );
     let front = |built: &BuiltModel| {
@@ -945,6 +952,7 @@ fn picked_extrude(built: &BuiltModel, sketch: u128, depth: f64) -> ModelingOpera
         }]),
         faces: Vec::new(),
         faces_oriented: true,
+        ends_on_plane: true,
     })
 }
 

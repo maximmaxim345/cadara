@@ -327,6 +327,7 @@ fn model(sketch: Sketch) -> PersistentData {
                 regions: RegionSelection::Regions(refs),
                 faces: Vec::new(),
                 faces_oriented: true,
+                ends_on_plane: true,
             }),
         ),
     ] {

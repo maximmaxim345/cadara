@@ -46,6 +46,7 @@ fn extrude(sketch: u128, depth: f64) -> ModelingOperation {
         regions: RegionSelection::All,
         faces: Vec::new(),
         faces_oriented: true,
+        ends_on_plane: true,
     })
 }
 
@@ -1298,6 +1299,7 @@ fn a_hole_through_a_cylinder_wall_projects_where_its_rim_is_a_circle() {
             regions: RegionSelection::All,
             faces: Vec::new(),
             faces_oriented: true,
+            ends_on_plane: true,
         }),
     );
     add_step(&mut pd, SKETCH, empty_sketch_on(Plane::YZ));

@@ -60,6 +60,7 @@ fn saved_block() -> (Vec<u8>, DataId) {
         regions: RegionSelection::All,
         faces: Vec::new(),
         faces_oriented: true,
+        ends_on_plane: true,
     };
     for (id, operation) in [
         (1, ModelingOperation::Sketch(sketch)),

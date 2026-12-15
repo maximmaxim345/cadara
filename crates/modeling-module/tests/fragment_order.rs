@@ -163,6 +163,7 @@ fn grooved_box(x: f64) -> (PersistentData, TopoRef) {
             regions: RegionSelection::All,
             faces: Vec::new(),
             faces_oriented: true,
+            ends_on_plane: true,
         })
     };
     add(
@@ -268,6 +269,7 @@ fn a_repaired_pick_of_a_shell_or_an_end_face_picks_its_field_again() {
         regions: RegionSelection::All,
         faces: Vec::new(),
         faces_oriented: true,
+        ends_on_plane: true,
     });
     assert_eq!(
         extrude.pick_again(&pick),

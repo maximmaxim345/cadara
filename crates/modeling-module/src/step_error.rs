@@ -180,6 +180,10 @@ pub enum ExtentError {
         "The profile never meets the end face. Pick a face the profile meets, or pick Distance."
     )]
     NeverMeetsEndFace,
+    #[error("The plane of the end face crosses the profile. Pick a face the whole profile lies on one side of, or pick Distance.")]
+    EndFaceCrossesProfile,
+    #[error("The plane of the end face meets the profile more than 1 km away. Pick a face nearer the profile, or pick Distance.")]
+    EndFaceTooFar,
 }
 
 /// Why the regions of a sketch could not be built or projected into.

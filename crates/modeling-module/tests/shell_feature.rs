@@ -71,6 +71,7 @@ fn box_model() -> PersistentData {
             regions: RegionSelection::All,
             faces: Vec::new(),
             faces_oriented: true,
+            ends_on_plane: true,
         }),
     );
     pd
@@ -300,6 +301,7 @@ fn shell_opening_a_face_with_a_through_hole_and_a_fillet_names_the_fillet() {
             regions: RegionSelection::All,
             faces: Vec::new(),
             faces_oriented: true,
+            ends_on_plane: true,
         }),
     );
     assert_eq!(
@@ -350,6 +352,7 @@ fn shell_opening_a_face_with_a_hole_says_so() {
                 regions: RegionSelection::All,
                 faces: Vec::new(),
                 faces_oriented: true,
+                ends_on_plane: true,
             }),
         ),
     ] {

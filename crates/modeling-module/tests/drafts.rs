@@ -365,6 +365,7 @@ fn changes_to_reproduce_every_changed_field() {
                     adjacency: vec![],
                 }],
                 faces_oriented: true,
+                ends_on_plane: true,
             }),
         ),
         (

@@ -79,6 +79,7 @@ fn extrude(sketch_id: u128, depth: f64) -> ModelingOperation {
         regions: RegionSelection::All,
         faces: Vec::new(),
         faces_oriented: true,
+        ends_on_plane: true,
     })
 }
 
@@ -439,6 +440,7 @@ fn boss_on_bottle_bottom(frame_hint: PlaneFrame) -> (PersistentData, TopoRef) {
             regions: RegionSelection::All,
             faces: Vec::new(),
             faces_oriented: true,
+            ends_on_plane: true,
         }),
     );
     (pd, reference)
@@ -498,6 +500,7 @@ fn a_sketch_on_a_mirrored_body_copy_extrudes_out_of_the_copy() {
             regions: RegionSelection::All,
             faces: Vec::new(),
             faces_oriented: true,
+            ends_on_plane: true,
         }),
     );
     let body = pd.build().bodies[0].id.clone();
@@ -546,6 +549,7 @@ fn a_sketch_on_a_mirrored_body_copy_extrudes_out_of_the_copy() {
             regions: RegionSelection::All,
             faces: Vec::new(),
             faces_oriented: true,
+            ends_on_plane: true,
         }),
     );
     let built = pd.build();

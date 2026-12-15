@@ -114,6 +114,7 @@ impl Fixture {
                 regions: RegionSelection::All,
                 faces: Vec::new(),
                 faces_oriented: true,
+                ends_on_plane: true,
             }),
         );
     }
@@ -783,6 +784,7 @@ fn a_hole_near_its_face_center_wins_over_it() {
                 regions: RegionSelection::All,
                 faces: Vec::new(),
                 faces_oriented: true,
+                ends_on_plane: true,
             }),
         );
         let state = snap_hover(

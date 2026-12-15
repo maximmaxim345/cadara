@@ -147,6 +147,7 @@ fn plate(shown_circles: u32) -> (Project, project::DataId) {
                 regions: RegionSelection::All,
                 faces: Vec::new(),
                 faces_oriented: true,
+                ends_on_plane: true,
             }),
         ),
     ];

@@ -4,8 +4,8 @@ use super::naming::{
 };
 use super::references::{choose_regions, ChosenRegions};
 use super::{
-    body_is_empty, overlaps, point3, scaled_vector, solid_volume, united, Check, CutError,
-    WalkState,
+    body_is_empty, kernel_point, overlaps, point3, scaled_vector, solid_volume, united, Check,
+    CutError, WalkState,
 };
 use crate::operation::coil::{CoilChange, CoilProfile};
 use crate::operation::extrude::{
@@ -27,7 +27,9 @@ use crate::topo::name::{
 use crate::topo::registry::NameRegistry;
 use nalgebra::{Point3, Vector3};
 use occara::geom::{Direction, Transformation, Vector};
-use occara::shape::{Edge, Face, OperationError, Shape, ShapeHistory, ShapeOperation};
+use occara::shape::{
+    AddableToWire, Edge, Face, OperationError, Shape, ShapeHistory, ShapeOperation, Wire,
+};
 use uuid::Uuid;
 
 /// The tool solids a region feature built, with samples of the tool when its boolean is checked.
@@ -80,7 +82,8 @@ impl WalkState<'_> {
             return;
         }
         let extrude = |state: &mut Self, frame: &ResolvedFrame, selected: &[SketchRegion]| {
-            let reach = state.resolve_reach(e, frame, selected)?;
+            let footprint: Vec<&Face> = selected.iter().map(|region| &region.face).collect();
+            let reach = state.resolve_reach(e, frame, selected, &footprint)?;
             let normal = frame.normal_dir();
             if let Some(center) = selected[0].face.centroid() {
                 state.preview_depth(step, &e.extent, &center, &normal);
@@ -135,7 +138,7 @@ impl WalkState<'_> {
         }
         let mut parts: Vec<(Shape, NameRegistry)> = Vec::new();
         for profile in &profiles {
-            let reach = match self.resolve_reach(e, &profile.frame, &[]) {
+            let reach = match self.resolve_reach(e, &profile.frame, &[], &[&profile.face]) {
                 Ok(reach) => reach,
                 Err(error) => {
                     self.fail(step, ProfileError::Extent(error));
@@ -406,13 +409,14 @@ impl WalkState<'_> {
         }
     }
 
-    /// How far the extent of `e` reaches along the normal, or for To next and a curved To face
-    /// the shape the extrude ends on.
+    /// How far the extent of `e` reaches along the normal, or for To next, a curved To face and
+    /// an end plane tilted against the profiles in `footprint` the shape the extrude ends on.
     fn resolve_reach(
         &self,
         e: &Extrude,
         frame: &ResolvedFrame,
         regions: &[SketchRegion],
+        footprint: &[&Face],
     ) -> Result<Reach, ExtentError> {
         let extent = &e.extent;
         let target = |shape: Shape, misses: ExtentError, unmet: ExtentError, through_wall| {
@@ -443,8 +447,13 @@ impl WalkState<'_> {
                     .resolve_single(reference)
                     .and_then(Shape::as_face)
                     .ok_or(ExtentError::MissingEndFace)?;
-                if face.surface().as_plane().is_some() {
-                    return Ok(Reach::Span(self.resolve_extent(extent, frame, regions)?));
+                if let Some(plane) = face.surface().as_plane() {
+                    if !e.ends_on_plane {
+                        return Ok(Reach::Span(self.resolve_extent(extent, frame, regions)?));
+                    }
+                    let (x, y, z) = plane.axis().get_components();
+                    let end = (point3(&plane.location()), Vector3::new(x, y, z));
+                    return plane_reach(frame, end, footprint, EndPlane::FACE);
                 }
                 target(
                     Shape::from_face(&face),
@@ -510,17 +519,8 @@ impl WalkState<'_> {
                     .as_plane()
                     .ok_or(ExtentError::MissingEndFace)?;
                 let (x, y, z) = plane.axis().get_components();
-                let target_normal = Vector3::new(x, y, z);
-                let denom = frame.normal.dot(&target_normal);
-                if denom.abs() < 1e-9 {
-                    return Err(ExtentError::NeverMeetsEndFace);
-                }
-                let to_target = point3(&plane.location()) - frame.origin;
-                let depth = to_target.dot(&target_normal) / denom;
-                if depth.abs() <= 1e-12 {
-                    return Err(ExtentError::EndFaceOnSketchPlane);
-                }
-                Ok(ExtentSpan::OneSided(depth))
+                let end = (point3(&plane.location()), Vector3::new(x, y, z));
+                depth_to_plane(frame, end, EndPlane::FACE)
             }
             ExtrudeExtent::UpToNext => {
                 if body_is_empty(&self.body) {
@@ -1114,4 +1114,165 @@ fn ray_triangle_f64(
     }
     let t = e2.dot(&qvec) * inv_det;
     (t > 1e-9).then_some(t)
+}
+
+/// The farthest along the sketch normal, in mm, a profile runs to reach an end plane.
+const PLANE_REACH: f64 = 1e6;
+
+/// How far apart along the sketch normal a plane may lie from the points of a profile and
+/// still count as parallel to it, in mm.
+const PARALLEL_SPREAD: f64 = 1e-7;
+
+/// The errors of an extent ending on the plane of a flat face.
+#[derive(Clone, Copy)]
+struct EndPlane {
+    on_sketch_plane: ExtentError,
+    never_meets: ExtentError,
+    crosses: ExtentError,
+    too_far: ExtentError,
+}
+
+impl EndPlane {
+    const FACE: Self = Self {
+        on_sketch_plane: ExtentError::EndFaceOnSketchPlane,
+        never_meets: ExtentError::NeverMeetsEndFace,
+        crosses: ExtentError::EndFaceCrossesProfile,
+        too_far: ExtentError::EndFaceTooFar,
+    };
+}
+
+/// How far along the normal of `frame`, from its origin, the plane through `end.0` with normal
+/// `end.1` lies.
+fn depth_to_plane(
+    frame: &ResolvedFrame,
+    (on, normal): (Point3<f64>, Vector3<f64>),
+    errors: EndPlane,
+) -> Result<ExtentSpan, ExtentError> {
+    let denom = frame.normal.dot(&normal);
+    if denom.abs() < 1e-9 {
+        return Err(errors.never_meets);
+    }
+    let depth = (on - frame.origin).dot(&normal) / denom;
+    if depth.abs() <= 1e-12 {
+        return Err(errors.on_sketch_plane);
+    }
+    Ok(ExtentSpan::OneSided(depth))
+}
+
+/// Where profiles covering `footprint` end on the plane `end`: one depth when the plane lies
+/// as far from every point of them, else the plane itself, so each point of a profile reaches it.
+fn plane_reach(
+    frame: &ResolvedFrame,
+    end: (Point3<f64>, Vector3<f64>),
+    footprint: &[&Face],
+    errors: EndPlane,
+) -> Result<Reach, ExtentError> {
+    let (on, normal) = end;
+    let along = frame.normal.dot(&normal);
+    if along.abs() < 1e-12 {
+        return Err(errors.never_meets);
+    }
+    let corners: Vec<Point3<f64>> = footprint
+        .iter()
+        .filter_map(|face| Shape::from_face(face).bounding_box())
+        .flat_map(|(low, high)| {
+            (0..8).map(move |i| {
+                let pick = |axis: usize| {
+                    if i >> axis & 1 == 0 {
+                        low[axis]
+                    } else {
+                        high[axis]
+                    }
+                };
+                let corner = Point3::new(pick(0), pick(1), pick(2));
+                corner - frame.normal * (corner - frame.origin).dot(&frame.normal)
+            })
+        })
+        .collect();
+    if corners.is_empty() {
+        return depth_to_plane(frame, end, errors).map(Reach::Span);
+    }
+    let depths = corners
+        .iter()
+        .map(|corner| (on - corner).dot(&normal) / along);
+    let (nearest, farthest) = depths.fold((f64::INFINITY, f64::NEG_INFINITY), |(low, high), d| {
+        (low.min(d), high.max(d))
+    });
+    let farthest_away = nearest.abs().max(farthest.abs());
+    let parallel = farthest - nearest <= PARALLEL_SPREAD;
+    if !parallel && straddles(footprint, end) {
+        return Err(errors.crosses);
+    }
+    if !farthest_away.is_finite() || farthest_away > PLANE_REACH {
+        return Err(errors.too_far);
+    }
+    if parallel {
+        let depth = f64::midpoint(nearest, farthest);
+        if depth.abs() <= PARALLEL_SPREAD {
+            return Err(errors.on_sketch_plane);
+        }
+        return Ok(Reach::Span(ExtentSpan::OneSided(depth)));
+    }
+    let reach = farthest_away.mul_add(2.0, 1.0);
+    let shape = plane_square(end, &corners, reach).ok_or(ExtentError::Unmeasured)?;
+    Ok(Reach::Target(Target {
+        shape,
+        reach,
+        misses: errors.crosses,
+        unmet: errors.never_meets,
+        through_wall: false,
+    }))
+}
+
+/// Whether two vertices of `footprint` lie on opposite sides of the plane `end`.
+fn straddles(footprint: &[&Face], (on, normal): (Point3<f64>, Vector3<f64>)) -> bool {
+    let (below, above) = footprint
+        .iter()
+        .flat_map(|face| Shape::from_face(face).vertices())
+        .map(|vertex| (point3(&vertex.point()) - on).dot(&normal))
+        .fold((false, false), |(below, above), side| {
+            (
+                below || side < -PARALLEL_SPREAD,
+                above || side > PARALLEL_SPREAD,
+            )
+        });
+    below && above
+}
+
+/// A square face on the plane `end` covering every prism of length `reach` from `corners`.
+fn plane_square(
+    (on, normal): (Point3<f64>, Vector3<f64>),
+    corners: &[Point3<f64>],
+    reach: f64,
+) -> Option<Shape> {
+    let normal = normal.try_normalize(1e-12)?;
+    let middle = corners
+        .iter()
+        .fold(Vector3::zeros(), |sum, corner| sum + corner.coords)
+        / f64::from(u32::try_from(corners.len()).ok()?);
+    let center = Point3::from(middle) - normal * (Point3::from(middle) - on).dot(&normal);
+    let half = corners
+        .iter()
+        .map(|corner| (corner - center).norm())
+        .fold(0.0, f64::max)
+        + reach;
+    let least = (0..3).min_by(|&a, &b| normal[a].abs().total_cmp(&normal[b].abs()))?;
+    let u = normal.cross(&Vector3::ith(least, 1.0)).normalize();
+    let v = normal.cross(&u);
+    let point = |a: f64, b: f64| kernel_point(&(center + u * (a * half) + v * (b * half)));
+    let points = [
+        point(1.0, -1.0),
+        point(1.0, 1.0),
+        point(-1.0, 1.0),
+        point(-1.0, -1.0),
+    ];
+    let edges: Vec<Edge> = (0..4)
+        .map(|i| Edge::line(&points[i], &points[(i + 1) % 4]).ok())
+        .collect::<Option<_>>()?;
+    let wire: Vec<&dyn AddableToWire> = edges
+        .iter()
+        .map(|edge| edge as &dyn AddableToWire)
+        .collect();
+    let face = Face::from_wires(&Wire::new(&wire).ok()?, &[]).ok()?;
+    Some(Shape::from_face(&face))
 }

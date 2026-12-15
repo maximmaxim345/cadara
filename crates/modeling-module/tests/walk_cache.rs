@@ -197,6 +197,7 @@ fn a_finished_draft_builds_without_its_preview() {
         regions: RegionSelection::All,
         faces: Vec::new(),
         faces_oriented: true,
+        ends_on_plane: true,
     });
     let session = SessionData {
         draft: Some(Draft {
@@ -232,6 +233,7 @@ fn blind(sketch: u128, depth: f64, mode: ExtrudeMode) -> ModelingOperation {
         regions: RegionSelection::All,
         faces: Vec::new(),
         faces_oriented: true,
+        ends_on_plane: true,
     })
 }
 
@@ -310,6 +312,7 @@ fn cubes_with_notes_and_a_warning() -> PersistentData {
             regions: RegionSelection::All,
             faces: Vec::new(),
             faces_oriented: true,
+            ends_on_plane: true,
         }),
     );
     cube(&mut pd, 9.0, 9);
