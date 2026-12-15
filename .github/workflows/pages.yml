@@ -65,22 +65,17 @@ jobs:
       - name: Look for prebuilt OpenCASCADE
         id: occt
         run: ci/occt-prebuilt.sh fetch wasm32-unknown-unknown
-      - name: Cache Cargo
-        uses: actions/cache@v5
+      - name: Find the cargo cache
+        id: cargo
+        env:
+          RUSTUP_TOOLCHAIN: nightly
+        run: ci/cargo-cache.sh
+      - name: Restore the cargo cache
+        id: cargo-cache
+        uses: actions/cache/restore@v5
         with:
-          path: |
-            ~/.cargo/registry/index/
-            ~/.cargo/registry/cache/
-            ~/.cargo/git/db/
-            target/release/deps/
-            target/release/build/
-            target/release/.fingerprint/
-            target/wasm32-unknown-unknown/release/deps/
-            target/wasm32-unknown-unknown/release/build/
-            target/wasm32-unknown-unknown/release/.fingerprint/
-          key: cargo-pages-v1-${{ runner.os }}-${{ hashFiles('**/Cargo.lock') }}
-          restore-keys: |
-            cargo-pages-v1-${{ runner.os }}-
+          path: ${{ steps.cargo.outputs.paths }}
+          key: cargo-pages-v2-${{ runner.os }}-${{ steps.cargo.outputs.rustc }}-${{ hashFiles('Cargo.lock') }}
       - name: Restore OpenCASCADE
         id: occt-cache
         if: env.CADARA_OCCT_PREBUILT == ''
@@ -118,7 +113,18 @@ jobs:
         with:
           path: _site
       - name: Prune the cargo cache
-        run: ci/prune-target.sh
+        if: github.ref == 'refs/heads/main' && steps.cargo-cache.outputs.cache-hit != 'true'
+        env:
+          RUSTUP_TOOLCHAIN: nightly
+        run: |
+          cargo clean --workspace --release
+          cargo clean --workspace --release --target wasm32-unknown-unknown
+      - name: Save the cargo cache
+        if: github.ref == 'refs/heads/main' && steps.cargo-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: ${{ steps.cargo.outputs.paths }}
+          key: ${{ steps.cargo-cache.outputs.cache-primary-key }}
 
   deploy:
     name: Deploy to GitHub Pages
