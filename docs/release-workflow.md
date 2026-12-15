@@ -46,10 +46,16 @@ dispatched, the scripts of the later jobs from the release commit.
 `dry-run` builds and checks everything and only prints what it would
 change on GitHub.
 
-The Windows app needs the Microsoft Visual C++ 2015-2022 Redistributable
-(x64) for `VCRUNTIME140.dll`, `VCRUNTIME140_1.dll`, `MSVCP140.dll` and
-`MSVCP140_2.dll`. The release notes say so, and "Release Builds" fails when
-the app needs another runtime DLL.
+The Windows app links the C and C++ runtime of MSVC in, the UCRT included
+(`.cargo/config.toml`), so it needs no Visual C++ Redistributable and runs
+on Windows 10 or later, x64. "Release Builds" fails when `cadara.exe`
+imports a DLL of that runtime (`VCRUNTIME*`, `MSVCP*`, `CONCRT*`,
+`ucrtbase.dll`, `api-ms-win-crt-*`). Other API sets such as
+`api-ms-win-core-synch-l1-2-0.dll` (`WaitOnAddress`, which Rust's standard
+library uses) are contracts of Windows itself that the loader maps to its own
+DLLs, so the check lets them pass. Starting the app on the runner proves
+nothing about a PC without the runtime, since the runner has it installed:
+the import check is what shows it.
 
 ## Runs that fail
 
