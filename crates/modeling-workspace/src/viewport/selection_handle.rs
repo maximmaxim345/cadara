@@ -1,10 +1,10 @@
 //! The handle on the selection: an arrow on the last picked flat face or region, a knob on the last picked edge.
 
 use super::picking::{face_triangles, point_segment_distance_3d};
-use super::rich_mesh::RichMesh;
 use super::state::{ModelingViewportState, SelectedPick};
 use super::value_handle::{HandleShape, HandleTarget, SelectionTool, ValueHandle};
 use glam::Vec3;
+use model_mesh::rich_mesh::RichMesh;
 use modeling_module::number::Number;
 use modeling_module::operation::sketch::ResolvedFrame;
 use modeling_module::topo::name::SubshapeKind;

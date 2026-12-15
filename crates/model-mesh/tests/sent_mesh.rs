@@ -1,3 +1,4 @@
+use model_mesh::rich_mesh::{mesh_with, rich_mesh, RichMesh};
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode};
 use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
@@ -6,7 +7,6 @@ use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{Create, ModelingTransaction, PersistentData, Step};
 use modeling_module::session_data::{Draft, DraftOrigin, SessionData};
 use modeling_module::transfer::{ModelIndex, Reader, Writer};
-use modeling_workspace::viewport::rich_mesh::{mesh_with, rich_mesh, RichMesh};
 use module::DataSection;
 use std::sync::Arc;
 use uuid::Uuid;

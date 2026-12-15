@@ -2,9 +2,9 @@
 //! behaves identically on native and WASM.
 
 use super::camera::Camera;
-use super::rich_mesh::{PickableEdge, PickableFace, RichMesh};
 use super::section::Clip;
 use glam::Vec3;
+use model_mesh::rich_mesh::{PickableEdge, PickableFace, RichMesh};
 use modeling_module::topo::name::{Fingerprint, SubshapeKind, TopoName};
 
 /// Cursor-to-edge pick radius in logical pixels.

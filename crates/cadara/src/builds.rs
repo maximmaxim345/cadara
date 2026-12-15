@@ -138,7 +138,7 @@ mod native {
         }
 
         fn prepare(&self, model: &BuiltModel) {
-            modeling_workspace::viewport::rich_mesh::triangulate(model);
+            model_mesh::rich_mesh::triangulate(model);
         }
 
         fn landed(&self) {

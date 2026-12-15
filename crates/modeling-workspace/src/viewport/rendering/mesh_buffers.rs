@@ -4,14 +4,14 @@ use std::sync::{Arc, OnceLock};
 use iced::wgpu::{self, util::DeviceExt};
 
 use crate::viewport::rendering::vertex_bytes;
-use crate::viewport::rich_mesh::{MeshPiece, RichMesh};
 use crate::viewport::strokes::{Segment, Stroke, StrokeBuffer};
+use model_mesh::rich_mesh::{MeshPiece, RichMesh};
 
 #[derive(Debug)]
 pub(super) struct MeshBuffers {
     /// The buffers of each drawable piece, with the span of the mesh's indices it holds.
     pub(super) pieces: Vec<(Arc<PieceBuffers>, Range<u32>)>,
-    /// Corresponds to [`crate::viewport::rich_mesh::MeshData::id`]
+    /// Corresponds to [`model_mesh::rich_mesh::MeshData::id`]
     pub(super) id: uuid::Uuid,
 }
 

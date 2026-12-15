@@ -1,4 +1,5 @@
 use computegraph::{node, Background};
+use model_mesh::mesh_cache::{MeshCache, SharedModel};
 use modeling_module::persistent_data::{BuiltModel, PersistentData};
 use modeling_module::topo::name::SubshapeKind;
 use modeling_module::ModelingModule;
@@ -8,7 +9,6 @@ use super::{
     box_select::{BoxDrag, BoxHold, BoxMode},
     dimension_layout,
     gesture::{Gesture, GestureKind, PointerKind},
-    mesh_cache::SharedModel,
     navigation::{
         end_orbit, fit_if_covered, fit_new_body, navigate, orbit, pan, roll, touch_orbit_rate,
         update_pivot_dot, view_cube_gesture, zoom, ORBIT_RATE,
@@ -36,7 +36,7 @@ use modeling_module::operation::sketch::ResolvedFrame;
 use modeling_module::operation::ModelingOperation;
 use modeling_module::session_data::{ConstraintKind, SessionData, SketchTool};
 
-pub use super::rich_mesh::{rich_mesh, RichMesh};
+pub use model_mesh::rich_mesh::{rich_mesh, RichMesh};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SceneBoundsNode {}
@@ -120,12 +120,7 @@ pub struct MeshingNode {
 #[node(MeshingNode)]
 fn run(&self, model: &SharedModel) -> Background<std::sync::Arc<RichMesh>> {
     let (cache, model) = (self.cache.clone(), model.clone());
-    Background::new(move || {
-        cache
-            .0
-            .attached::<super::mesh_cache::MeshCache>()
-            .mesh(&model)
-    })
+    Background::new(move || cache.0.attached::<MeshCache>().mesh(&model))
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -159,14 +154,7 @@ pub struct BeforeDraftMeshingNode {
 #[expect(clippy::ref_option, reason = "node inputs arrive by reference")]
 fn run(&self, model: &Option<SharedModel>) -> Background<Option<std::sync::Arc<RichMesh>>> {
     let (cache, model) = (self.cache.clone(), model.clone());
-    Background::new(move || {
-        model.map(|model| {
-            cache
-                .0
-                .attached::<super::mesh_cache::MeshCache>()
-                .mesh(&model)
-        })
-    })
+    Background::new(move || model.map(|model| cache.0.attached::<MeshCache>().mesh(&model)))
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -1242,7 +1242,7 @@ fn a_held_press_in_measure_opens_the_pick_list_and_measures_nothing() {
 
 #[test]
 fn hovering_the_body_entry_of_the_pick_list_lights_the_edges_of_every_face() {
-    use modeling_workspace::viewport::mesh_cache::SharedModel;
+    use model_mesh::mesh_cache::SharedModel;
     use modeling_workspace::viewport::pick_list::{self, PickCandidate};
     use modeling_workspace::viewport::state::ModelingViewportState;
     let built = std::sync::Arc::new(demo_box());
@@ -2760,7 +2760,7 @@ fn the_pick_list_of_an_edge_field_offers_the_face_for_its_edges() {
 
 #[test]
 fn a_dialog_frames_only_once_the_drawn_mesh_is_the_settled_model() {
-    use modeling_workspace::viewport::mesh_cache::SharedModel;
+    use model_mesh::mesh_cache::SharedModel;
     use modeling_workspace::viewport::scene_nodes::UpdateStateNode;
     use modeling_workspace::viewport::state::{DrawnPoints, FitIfCovered, ModelingViewportState};
     use viewport::{ProjectState, ViewportEvent};

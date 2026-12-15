@@ -6,12 +6,12 @@ use super::{
     camera::{Camera, CameraUniform, Projection},
     navigation::view_cube::cube_camera,
     reference_images::ImageDrawData,
-    rich_mesh::RichMesh,
     section::{cut_outline, Clip},
     sketch_overlay::SketchDrawData,
     state::{ModelingViewportState, PickMode},
     strokes::{Segment, Stroke, StrokeBuffer, StrokeDepth, StrokeRenderer},
 };
+use model_mesh::rich_mesh::RichMesh;
 use modeling_module::topo::name::{Fingerprint, NameTag, TopoName};
 
 mod axes;

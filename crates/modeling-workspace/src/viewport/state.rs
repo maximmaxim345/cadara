@@ -1,14 +1,14 @@
 use super::camera::{Camera, FIT_FILL};
 use super::curve_drag::CurveDrag;
 use super::inference::{ModelSnaps, ENTITY_SNAP_PX, POINT_SNAP_PX};
-use super::mesh_cache::SharedModel;
 use super::navigation::{view_cube::CubeRegion, ViewAnimation};
 use super::outbox::ViewRequest;
 use super::plane_pick::PlaneCandidate;
 use super::point_drag::PointDrag;
 use super::sketch_mode::{closest_on_entity, Cursor, SketchPick, ToolState};
-use super::snap::{SnapKind, SnapPoint};
 use assembly_module::joint::Snap;
+use model_mesh::mesh_cache::SharedModel;
+use model_mesh::snap::{SnapKind, SnapPoint};
 use modeling_module::operation::sketch::{Point2D, Sketch, SketchConstraint, SketchEntity};
 use modeling_module::persistent_data::{BuiltModel, StepError, StepNote, StepWarning};
 use modeling_module::persistent_user_data::SavedView;
@@ -375,7 +375,7 @@ pub struct ModelingViewportState {
     /// Sections cutting the view together, set by the application.
     pub sections: Vec<modeling_module::section_view::SectionView>,
     /// What overlapping parts share, drawn in red, set by the application.
-    pub interference: Option<std::sync::Arc<super::rich_mesh::GhostMesh>>,
+    pub interference: Option<std::sync::Arc<model_mesh::rich_mesh::GhostMesh>>,
     /// While sketching, the sketch plane cuts away the model in front of it, set by the application.
     pub sketch_slice: bool,
     /// Drawing and point drags snap to nothing, set by the application from the sketch dialog.
@@ -1068,7 +1068,7 @@ impl ModelingViewportState {
 
     /// The planes cutting the view: the sliced sketch's plane, else the sections'.
     #[must_use]
-    pub fn clip(&self, mesh: &super::rich_mesh::RichMesh) -> super::section::Clip {
+    pub fn clip(&self, mesh: &model_mesh::rich_mesh::RichMesh) -> super::section::Clip {
         use super::section::{section_clip, Clip};
         if let Some(frame) = self
             .last_sketch_frame

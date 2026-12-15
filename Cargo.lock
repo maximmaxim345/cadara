@@ -521,6 +521,7 @@ dependencies = [
  "log",
  "model-cache",
  "model-io",
+ "model-mesh",
  "modeling-module",
  "modeling-workspace",
  "module",
@@ -2696,6 +2697,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "model-mesh"
+version = "0.1.0"
+dependencies = [
+ "assembly-module",
+ "bytemuck",
+ "glam 0.33.1",
+ "modeling-module",
+ "module",
+ "nalgebra",
+ "occara",
+ "project",
+ "serde",
+ "serde_json",
+ "uuid",
+]
+
+[[package]]
 name = "modeling-module"
 version = "0.1.0"
 dependencies = [
@@ -2724,6 +2742,7 @@ dependencies = [
  "image",
  "log",
  "model-cache",
+ "model-mesh",
  "modeling-module",
  "module",
  "modules",

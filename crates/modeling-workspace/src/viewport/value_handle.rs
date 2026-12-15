@@ -11,10 +11,10 @@ use super::manipulator::{
 };
 use super::outbox::ViewRequest;
 use super::picking::{screen_ray, Ray};
-use super::rich_mesh::{point, RichMesh};
 use super::sketch_picks::to_screen;
 use super::state::ModelingViewportState;
 use glam::{Quat, Vec3};
+use model_mesh::rich_mesh::{point, RichMesh};
 use modeling_module::number::{Number, Unit};
 use modeling_module::operation::sketch_pattern::PatternValue;
 use modeling_module::operation::ModelingOperation;

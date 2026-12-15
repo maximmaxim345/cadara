@@ -9,9 +9,9 @@ use super::camera::Camera;
 use super::joint_handle::JointHandle;
 use super::manipulator::{along_axis, on_plane};
 use super::picking::{face_hit, screen_ray, Ray};
-use super::rich_mesh::RichMesh;
 use super::state::{ModelingViewportState, PickMode};
 use super::value_handle::{angle_step, length_floor, length_step};
+use model_mesh::rich_mesh::RichMesh;
 
 /// Below this cosine between the view ray and the joint axis, a turn follows the cylinder
 /// the grabbed point turns on instead of the plane it turns in.

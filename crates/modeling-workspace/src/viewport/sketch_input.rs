@@ -21,7 +21,6 @@ use super::{
     picking::{face_hit, screen_ray},
     plane_pick,
     point_drag::PointDrag,
-    rich_mesh::RichMesh,
     sketch_mode::{
         cursor_on_plane, curve_snap, drag_draws, edit_snap, pick_at, snap, tool_click, tool_hover,
         Cursor, SketchPick, Snap,
@@ -30,6 +29,7 @@ use super::{
     state::{ModelingViewportState, PickMode},
     value_handle::{drag_value_handle, grab_pattern_handle, grab_value_handle},
 };
+use model_mesh::rich_mesh::RichMesh;
 
 /// The primary pointer started dragging at `from`: grabs the manipulator,
 /// the value handle or the sketch point or curve there, whatever the drag then

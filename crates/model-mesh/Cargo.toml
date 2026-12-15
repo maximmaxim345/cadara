@@ -1,0 +1,27 @@
+[package]
+name = "model-mesh"
+description = "The mesh of a built model, its faces and edges named for picking, made without a UI crate."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+categories.workspace = true
+keywords.workspace = true
+publish = false
+
+[dependencies]
+modeling-module.workspace = true
+occara.workspace = true
+bytemuck = { workspace = true, features = ["extern_crate_alloc"] }
+glam.workspace = true
+nalgebra.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+assembly-module.workspace = true
+module.workspace = true
+project.workspace = true

@@ -17,10 +17,10 @@ mod common;
 
 use cadara_lib::ui::files::{deserialize_project, unarchive_project};
 use model_cache::ModelCache;
+use model_mesh::mesh_cache::{MeshCache, SharedModel};
+use model_mesh::rich_mesh::RichMesh;
+use model_mesh::snap::SnapPoint;
 use modeling_module::persistent_data::Derive;
-use modeling_workspace::viewport::mesh_cache::{MeshCache, SharedModel};
-use modeling_workspace::viewport::rich_mesh::RichMesh;
-use modeling_workspace::viewport::snap::SnapPoint;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -121,10 +121,10 @@ fn labelled<T>(items: &[T], label: impl Fn(&T) -> String) -> BTreeMap<String, Ve
 /// Faces and edges are labelled by their name and what else tells them apart without numbers,
 /// with the numbers of those sharing a label summed.
 fn record_of_mesh(mesh: &RichMesh) -> (Value, Value) {
-    let triangles_of = |face: &modeling_workspace::viewport::rich_mesh::PickableFace| {
+    let triangles_of = |face: &model_mesh::rich_mesh::PickableFace| {
         &mesh.mesh.indices[face.start..face.start + face.count]
     };
-    let bodies_of = |face: &modeling_workspace::viewport::rich_mesh::PickableFace| {
+    let bodies_of = |face: &model_mesh::rich_mesh::PickableFace| {
         let mut bodies: Vec<u32> = triangles_of(face)
             .iter()
             .map(|node| mesh.bodies[*node as usize])

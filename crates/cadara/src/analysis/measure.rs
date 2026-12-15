@@ -4,12 +4,12 @@
 use crate::analysis::{Analysis, AnalysisMessage};
 
 use model_io::measure::{BodyProperties, Measurement, Quantity, Target};
+use model_mesh::mesh_cache::SharedModel;
 use modeling_module::body::BodyId;
 use modeling_module::expression::{AngleUnit, Units};
 use modeling_module::number::Unit;
 use modeling_module::persistent_data::BuiltModel;
 use modeling_module::topo::name::{SubshapeKind, TopoName};
-use modeling_workspace::viewport::mesh_cache::SharedModel;
 use modeling_workspace::viewport::state::{
     ModelingViewportState, PickMode, SelectedPick, SnapPick,
 };

@@ -1,6 +1,8 @@
 use assembly_module::assembly::{Assembly, AssemblyTransaction, Instance, InstanceTarget};
 use assembly_module::build::{SourceError, Sources};
 use assembly_module::session::AssemblySession;
+use model_mesh::mesh_cache::{MeshCache, SharedModel};
+use model_mesh::rich_mesh::{mesh_with, rich_mesh, RichMesh};
 use modeling_module::body::PartId;
 use modeling_module::expression::ParameterOverrides;
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
@@ -12,8 +14,6 @@ use modeling_module::persistent_data::{BuiltModel, Create, ModelingTransaction, 
 use modeling_module::placement::Placement;
 use modeling_module::session_data::SessionData;
 use modeling_module::transfer::{ModelIndex, Reader, Writer};
-use modeling_workspace::viewport::mesh_cache::{MeshCache, SharedModel};
-use modeling_workspace::viewport::rich_mesh::{mesh_with, rich_mesh, RichMesh};
 use module::DataSection;
 use project::DataId;
 use std::collections::BTreeSet;

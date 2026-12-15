@@ -4,9 +4,9 @@ use super::Vertex;
 use crate::viewport::{
     axis_pick::AxisCandidate,
     plane_pick::{plane_quads, PlaneCandidate},
-    rich_mesh::RichMesh,
     state::{ModelingViewportState, PickMode},
 };
+use model_mesh::rich_mesh::RichMesh;
 
 /// Origin plane quads plus the hovered and the held plane, drawn while choosing a
 /// plane, the hovered datum while choosing an axis, and the hovered and selected datums

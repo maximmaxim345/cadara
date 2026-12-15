@@ -2,8 +2,8 @@
 
 pub mod hand;
 
+use model_mesh::mesh_cache::SharedModel;
 use modeling_module::persistent_data::{BuiltModel, PersistentData};
-use modeling_workspace::viewport::mesh_cache::SharedModel;
 use modeling_workspace::viewport::scene_nodes::{rich_mesh, RichMesh};
 
 /// The mesh of the settled `model`, made from it like the meshing node makes it.

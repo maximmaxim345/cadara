@@ -1,5 +1,6 @@
 //! A pick stands for one subshape, also when its name holds several.
 
+use model_mesh::mesh_cache::SharedModel;
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
@@ -9,7 +10,6 @@ use modeling_module::persistent_data::{BuiltModel, Create, ModelingTransaction, 
 use modeling_module::session_data::Rollback;
 use modeling_module::topo::name::{Fingerprint, GeometryKey, SubshapeKind, TopoName, TopoRef};
 use modeling_module::topo::registry::NameRegistry;
-use modeling_workspace::viewport::mesh_cache::SharedModel;
 use modeling_workspace::viewport::state::{ModelingViewportState, SelectedPick};
 use module::DataSection;
 use occara::shape::Shape;

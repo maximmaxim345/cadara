@@ -21,6 +21,7 @@ viewport = { path = "../viewport" }
 computegraph = { path = "../computegraph" }
 modeling-module.workspace = true
 model-cache.workspace = true
+model-mesh.workspace = true
 assembly-module.workspace = true
 occara.workspace = true
 project.workspace = true

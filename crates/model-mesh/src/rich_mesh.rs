@@ -15,7 +15,7 @@ use std::hash::{Hash, Hasher};
 use std::ops::Range;
 use std::sync::Mutex;
 
-use super::{
+use crate::{
     mesh_cache::{SharedModel, Sources},
     snap::{SnapKind, SnapPoint},
 };
@@ -164,7 +164,9 @@ pub struct PickableEdge {
     pub smooth: bool,
 }
 
-pub(super) const fn point(p: &[f64; 3]) -> glam::Vec3 {
+/// A kernel point in the mesh's precision.
+#[must_use]
+pub const fn point(p: &[f64; 3]) -> glam::Vec3 {
     glam::Vec3::new(p[0] as f32, p[1] as f32, p[2] as f32)
 }
 
@@ -435,7 +437,7 @@ pub fn rich_mesh(built: &BuiltModel) -> RichMesh {
 }
 
 /// The mesh of a model placing others, `place` adding each shown one with the id of its first body.
-pub(super) fn placed_mesh(
+pub(crate) fn placed_mesh(
     built: &BuiltModel,
     mut place: impl FnMut(&Occurrence, &mut RichMesh, u32),
 ) -> RichMesh {
@@ -532,7 +534,7 @@ fn parts(built: &BuiltModel) -> Vec<(PartId, u32)> {
 /// The mesh of a model in its own frame, kept in the kernel's precision, which each
 /// placement of the model copies.
 #[derive(Debug)]
-pub struct SourceMesh {
+pub(crate) struct SourceMesh {
     /// Tells the pieces of one source mesh from those of another.
     id: uuid::Uuid,
     nodes: Vec<Exact>,

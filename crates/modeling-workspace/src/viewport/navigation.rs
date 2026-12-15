@@ -2,10 +2,10 @@ use super::{
     camera::{Camera, Projection},
     gesture::{Gesture, GestureKind},
     picking::{pick, screen_ray},
-    rich_mesh::RichMesh,
     state::{FitIfCovered, ModelingViewportState},
 };
 use iced::time::{Duration, Instant};
+use model_mesh::rich_mesh::RichMesh;
 use uuid::Uuid;
 use view_cube::region_at;
 

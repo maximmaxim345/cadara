@@ -1,7 +1,7 @@
 //! Section view: planes that hide the model on one side without changing it.
 
-use super::rich_mesh::RichMesh;
 use glam::Vec3;
+use model_mesh::rich_mesh::RichMesh;
 use modeling_module::operation::sketch::ResolvedFrame;
 use modeling_module::section_view::{SectionPlane, SectionView};
 
