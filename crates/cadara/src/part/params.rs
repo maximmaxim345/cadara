@@ -232,7 +232,7 @@ impl PartWorkspace {
             }
             DraftMessage::SetCoilSection(section) => {
                 let resize = self.wraps_coil(&cx.read());
-                let Some(mut operation) = Self::draft(&cx.read()).map(|d| d.step.operation.clone())
+                let Some(mut operation) = Self::draft(&cx.read()).map(|d| d.item.operation.clone())
                 else {
                     return;
                 };

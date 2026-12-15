@@ -2348,7 +2348,7 @@ impl PartWorkspace {
 
     /// Puts `reference` into the draft's Axis field, ending picking into it like the Plane field.
     pub(crate) fn set_axis_field(&mut self, cx: &mut Cx<'_>, reference: AxisRef) {
-        let Some(mut operation) = Self::draft(&cx.read()).map(|d| d.step.operation.clone()) else {
+        let Some(mut operation) = Self::draft(&cx.read()).map(|d| d.item.operation.clone()) else {
             return;
         };
         put_axis(&mut operation, reference);
