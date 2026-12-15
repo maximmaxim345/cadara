@@ -37,19 +37,16 @@ jobs:
         id: occt
         shell: bash
         run: ci/occt-prebuilt.sh fetch
-      - name: Cache Cargo
-        uses: actions/cache@v5
+      - name: Find the cargo cache
+        id: cargo
+        shell: bash
+        run: ci/cargo-cache.sh
+      - name: Restore the cargo cache
+        id: cargo-cache
+        uses: actions/cache/restore@v5
         with:
-          path: |
-            ~/.cargo/registry/index/
-            ~/.cargo/registry/cache/
-            ~/.cargo/git/db/
-            target/debug/deps/
-            target/debug/build/
-            target/debug/.fingerprint/
-          key: cargo-v3-${{ runner.os }}-${{ matrix.toolchain }}-${{ hashFiles('**/Cargo.lock') }}
-          restore-keys: |
-            cargo-v3-${{ runner.os }}-${{ matrix.toolchain }}-
+          path: ${{ steps.cargo.outputs.paths }}
+          key: cargo-v4-${{ runner.os }}-${{ steps.cargo.outputs.rustc }}-${{ hashFiles('Cargo.lock') }}
       - name: Restore OpenCASCADE
         id: occt-cache
         if: env.CADARA_OCCT_PREBUILT == ''
@@ -77,8 +74,14 @@ jobs:
       - name: Run doc tests
         run: cargo test --workspace --doc --all-features
       - name: Prune the cargo cache
-        shell: bash
-        run: ci/prune-target.sh
+        if: github.ref == 'refs/heads/main' && steps.cargo-cache.outputs.cache-hit != 'true'
+        run: cargo clean --workspace
+      - name: Save the cargo cache
+        if: github.ref == 'refs/heads/main' && steps.cargo-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: ${{ steps.cargo.outputs.paths }}
+          key: ${{ steps.cargo-cache.outputs.cache-primary-key }}
 
   test-wasm:
     runs-on: ubuntu-latest
@@ -98,22 +101,17 @@ jobs:
       - name: Look for prebuilt OpenCASCADE
         id: occt
         run: ci/occt-prebuilt.sh fetch wasm32-unknown-unknown
-      - name: Cache Cargo
-        uses: actions/cache@v5
+      - name: Find the cargo cache
+        id: cargo
+        env:
+          RUSTUP_TOOLCHAIN: nightly
+        run: ci/cargo-cache.sh
+      - name: Restore the cargo cache
+        id: cargo-cache
+        uses: actions/cache/restore@v5
         with:
-          path: |
-            ~/.cargo/registry/index/
-            ~/.cargo/registry/cache/
-            ~/.cargo/git/db/
-            target/debug/deps/
-            target/debug/build/
-            target/debug/.fingerprint/
-            target/wasm32-unknown-unknown/debug/deps/
-            target/wasm32-unknown-unknown/debug/build/
-            target/wasm32-unknown-unknown/debug/.fingerprint/
-          key: cargo-wasm-v3-${{ runner.os }}-${{ hashFiles('**/Cargo.lock') }}
-          restore-keys: |
-            cargo-wasm-v3-${{ runner.os }}-
+          path: ${{ steps.cargo.outputs.paths }}
+          key: cargo-wasm-v4-${{ runner.os }}-${{ steps.cargo.outputs.rustc }}-${{ hashFiles('Cargo.lock') }}
       - name: Restore OpenCASCADE
         id: occt-cache
         if: env.CADARA_OCCT_PREBUILT == ''
@@ -143,4 +141,15 @@ jobs:
       - name: Build the web app
         run: cargo make build-wasm-dev
       - name: Prune the cargo cache
-        run: ci/prune-target.sh
+        if: github.ref == 'refs/heads/main' && steps.cargo-cache.outputs.cache-hit != 'true'
+        env:
+          RUSTUP_TOOLCHAIN: nightly
+        run: |
+          cargo clean --workspace
+          cargo clean --workspace --target wasm32-unknown-unknown
+      - name: Save the cargo cache
+        if: github.ref == 'refs/heads/main' && steps.cargo-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: ${{ steps.cargo.outputs.paths }}
+          key: ${{ steps.cargo-cache.outputs.cache-primary-key }}

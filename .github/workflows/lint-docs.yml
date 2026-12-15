@@ -21,19 +21,15 @@ jobs:
         uses: actions/checkout@v6
       - name: Set up Rust
         uses: dtolnay/rust-toolchain@stable
-      - name: Cache Cargo
-        uses: actions/cache@v5
+      - name: Find the cargo cache
+        id: cargo
+        run: ci/cargo-cache.sh
+      - name: Restore the cargo cache
+        id: cargo-cache
+        uses: actions/cache/restore@v5
         with:
-          path: |
-            ~/.cargo/registry/index/
-            ~/.cargo/registry/cache/
-            ~/.cargo/git/db/
-            target/debug/deps/
-            target/debug/build/
-            target/debug/.fingerprint/
-          key: cargo-docs-${{ hashFiles('**/Cargo.lock') }}
-          restore-keys: |
-            cargo-docs-
+          path: ${{ steps.cargo.outputs.paths }}
+          key: cargo-docs-v2-${{ runner.os }}-${{ steps.cargo.outputs.rustc }}-${{ hashFiles('Cargo.lock') }}
       - name: Look for prebuilt OpenCASCADE
         id: occt
         run: ci/occt-prebuilt.sh fetch
@@ -48,3 +44,12 @@ jobs:
         env:
           RUSTDOCFLAGS: -D warnings
         run: cargo doc --no-deps --document-private-items --workspace
+      - name: Prune the cargo cache
+        if: github.ref == 'refs/heads/main' && steps.cargo-cache.outputs.cache-hit != 'true'
+        run: cargo clean --workspace
+      - name: Save the cargo cache
+        if: github.ref == 'refs/heads/main' && steps.cargo-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: ${{ steps.cargo.outputs.paths }}
+          key: ${{ steps.cargo-cache.outputs.cache-primary-key }}
