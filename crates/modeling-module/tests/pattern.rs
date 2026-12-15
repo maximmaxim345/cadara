@@ -483,7 +483,7 @@ fn previewed_copies_that_each_touch_the_one_before_do_not_warn() {
                 expressions: vec![],
                 suppressed: false,
             },
-            origin: DraftOrigin::New { before: None },
+            origin: DraftOrigin::New(None),
             preview: true,
             history: vec![],
             redo: vec![],

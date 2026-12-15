@@ -208,7 +208,7 @@ fn a_finished_draft_builds_without_its_preview() {
                 expressions: Vec::new(),
                 suppressed: false,
             },
-            origin: DraftOrigin::New { before: None },
+            origin: DraftOrigin::New(None),
             preview: true,
             history: Vec::new(),
             redo: Vec::new(),

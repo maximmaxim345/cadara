@@ -205,7 +205,7 @@ fn a_closed_draft_stands_in_without_its_preview() {
             expressions: Vec::new(),
             suppressed: false,
         },
-        origin: DraftOrigin::New { before: None },
+        origin: DraftOrigin::New(None),
         preview: true,
         history: Vec::new(),
         redo: Vec::new(),

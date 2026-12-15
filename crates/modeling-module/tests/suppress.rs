@@ -2,6 +2,7 @@ use modeling_module::operation::chamfer::{Chamfer, ChamferTarget};
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, RegionSelection};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{ModelingTransaction, PersistentData};
+use modeling_module::session_data::StepDraft;
 use modeling_module::session_data::{Draft, DraftOrigin, Rollback, SessionData};
 use modeling_module::topo::name::{
     CurveFragmentKey, FragmentStart, NameTag, RefSelector, SubshapeKind, TopoName, TopoRef,
@@ -152,7 +153,7 @@ fn only_a_new_extrude_leaves_a_suppressed_body_out_of_its_mode() {
         draft(DraftOrigin::Edit { edits: vec![] }).body_before(pd.steps()),
         "an edited cut keeps cutting once its body comes back"
     );
-    let mut new = draft(DraftOrigin::New { before: None });
+    let mut new = draft(DraftOrigin::New(None));
     new.item.id = Uuid::from_u128(4);
     assert!(!new.body_before(pd.steps()));
 }

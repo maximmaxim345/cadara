@@ -252,7 +252,7 @@ fn the_build_before_a_new_last_step_is_the_built_entry() {
         leg,
         session_data::SessionChange::OpenDraft(session_data::Draft {
             item: step,
-            origin: session_data::DraftOrigin::New { before: None },
+            origin: session_data::DraftOrigin::New(None),
             preview: true,
             history: vec![],
             redo: vec![],

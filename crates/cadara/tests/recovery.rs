@@ -49,7 +49,7 @@ fn an_open_draft_is_kept_reopened_and_dropped_on_close() {
             expressions: vec![],
             suppressed: false,
         },
-        origin: DraftOrigin::New { before: None },
+        origin: DraftOrigin::New(None),
         preview: true,
         history: vec![],
         redo: vec![],
@@ -113,7 +113,7 @@ fn an_open_sketch_pattern_dialog_is_kept_and_reopened_where_it_opened() {
             expressions: vec![],
             suppressed: false,
         },
-        origin: DraftOrigin::New { before: None },
+        origin: DraftOrigin::New(None),
         preview: true,
         history: vec![],
         redo: vec![],
@@ -255,7 +255,7 @@ fn two_parts() -> (Parts, Vec<recovery::KeptDraft>) {
                 expressions: vec![],
                 suppressed: false,
             },
-            origin: DraftOrigin::New { before: None },
+            origin: DraftOrigin::New(None),
             preview: true,
             history: vec![],
             redo: vec![],
@@ -451,7 +451,7 @@ fn kept_drafts_the_app_wrote_reopen_and_are_written_back_byte_for_byte() {
         4,
         "the rectangle without the undone circle"
     );
-    assert_eq!(sketch.origin, DraftOrigin::New { before: None });
+    assert_eq!(sketch.origin, DraftOrigin::New(None));
     assert_eq!((sketch.history.len(), sketch.redo.len()), (1, 1));
     assert_eq!(sketching, Some(sketch.item.id));
 
@@ -517,7 +517,7 @@ fn a_kept_edit_draft_whose_item_was_deleted_reopens_as_new_with_its_undo_steps()
 
     let view = project.create_view(&reg).unwrap();
     let (part, _, notice) = part_draft(&view, EXTRUDE_PART);
-    assert_eq!(part.origin, DraftOrigin::New { before: None });
+    assert_eq!(part.origin, DraftOrigin::New(None));
     assert_eq!(part.item, extrude.item);
     assert_eq!(part.history, extrude.history);
     assert_eq!(part.redo, extrude.redo);

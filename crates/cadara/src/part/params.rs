@@ -3,6 +3,7 @@
 #[cfg(debug_driver)]
 use crate::part::Message;
 use crate::part::{Cx, PartWorkspace, ViewCx};
+use modeling_module::session_data::StepDraft;
 use workspace::Read;
 
 use crate::part::draft::DraftBatch;
@@ -441,7 +442,7 @@ impl PartWorkspace {
             .history
             .iter()
             .rev()
-            .find_map(|state| match &state.operation {
+            .find_map(|state| match &state.snapshot.operation {
                 ModelingOperation::Hole(hole) => read(hole),
                 _ => None,
             })

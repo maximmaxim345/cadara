@@ -5,6 +5,7 @@ use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, R
 use modeling_module::operation::sketch::{Plane, PlaneFrame, SketchPlane};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{ModelingTransaction, PersistentData, Step};
+use modeling_module::session_data::StepDraft;
 use modeling_module::session_data::{Draft, DraftOrigin, SessionData};
 use modeling_module::step_error::{ProfileError, WalkError};
 use modeling_module::topo::name::{RefSelector, TopoRef};
@@ -219,7 +220,7 @@ fn a_negative_depth_adds_while_there_is_no_body() {
             expressions: vec![],
             suppressed: false,
         },
-        origin: DraftOrigin::New { before: None },
+        origin: DraftOrigin::New(None),
         preview: true,
         history: vec![],
         redo: vec![],

@@ -1,6 +1,7 @@
 //! Draft lifecycle of steps edited in their dialog: open, edit, accept, cancel.
 
 use crate::part::{Cx, PartWorkspace, ViewCx};
+use modeling_module::session_data::StepDraft;
 use workspace::Read;
 
 use crate::history::Cancelled;
@@ -194,7 +195,7 @@ impl PartWorkspace {
                     expressions: vec![],
                     suppressed: false,
                 },
-                origin: DraftOrigin::New { before },
+                origin: DraftOrigin::New(before),
                 preview: true,
                 history: vec![],
                 redo: vec![],

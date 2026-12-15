@@ -78,7 +78,7 @@ fn drafting(operation: ModelingOperation) -> SessionData {
                 expressions: vec![],
                 suppressed: false,
             },
-            origin: DraftOrigin::New { before: None },
+            origin: DraftOrigin::New(None),
             preview: true,
             history: vec![],
             redo: vec![],

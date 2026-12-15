@@ -12,6 +12,7 @@ use crate::part::{
 };
 use crate::ui::recovery::{KEPT_CHECKPOINTS, PREVIEW_HELD};
 use modeling_module::operation::ModelingOperation;
+use modeling_module::session_data::StepDraft;
 use modeling_module::session_data::{Draft, FilletDraft, PatternDraft, SessionChange, SketchTool};
 use modeling_module::ModelingModule;
 use modeling_workspace::viewport::state::ModelingViewportState;
@@ -22,6 +23,7 @@ use workspace::{Embedding, History, Panels, Read, RestoreError, Workspace};
 /// A draft kept in the recovery file, or by the tab after Cancel.
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub struct KeptDraft {
+    #[serde(with = "modeling_module::saved_draft")]
     pub draft: Draft,
     /// The draft's sketch was being edited in sketch mode.
     sketching: bool,

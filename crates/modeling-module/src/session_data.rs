@@ -1,4 +1,5 @@
 use crate::persistent_data::{Create, ModelingTransaction, Rename, Step};
+use module::draft::Drafted;
 use module::DataSection;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -73,35 +74,58 @@ pub enum Rollback {
 }
 
 /// A step open in its dialog, previewed by the walk but not in the model until accepted.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub struct Draft {
-    #[serde(rename = "step")]
-    pub item: Step,
-    pub origin: DraftOrigin,
-    /// Whether the walk includes the draft, off while a pick field needs the model without it.
-    pub preview: bool,
-    /// States before each undoable edit batch, newest last.
-    pub history: Vec<DraftCheckpoint>,
-    /// States undone since the last edit, newest last.
-    pub redo: Vec<DraftCheckpoint>,
-}
+///
+/// Its preview is off while a pick field needs the model without it.
+pub type Draft = module::draft::Draft<Step>;
 
-/// The draft as it was at one undo step.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub struct DraftCheckpoint {
+/// Where a draft's step comes from: a new step inserted before a step or appended, or a committed step.
+pub type DraftOrigin = module::draft::Origin<Step>;
+
+pub type DraftCheckpoint = module::draft::Checkpoint<Step>;
+
+/// What an undo step of a step draft restores: the step without its id, part and suppression.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct StepSnapshot {
     pub operation: crate::operation::ModelingOperation,
     pub name: String,
     pub expressions: Vec<(crate::number::Input, crate::expression::Expression)>,
-    /// The recorded edits of an edited step at that point.
-    pub edits: Vec<ModelingTransaction>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum DraftOrigin {
-    /// A new step, inserted before `before` or appended on accept.
-    New { before: Option<Uuid> },
-    /// A committed step, with the edits to commit on accept.
-    Edit { edits: Vec<ModelingTransaction> },
+impl Drafted for Step {
+    type Edit = ModelingTransaction;
+    type Snapshot = StepSnapshot;
+    /// The step a new step goes before, `None` appends it.
+    type Place = Option<Uuid>;
+
+    fn apply(&mut self, edit: &ModelingTransaction) {
+        if edit.step_id() == Some(self.id) {
+            self.apply_edit(edit.clone());
+        }
+    }
+
+    fn supersedes(later: &ModelingTransaction, earlier: &ModelingTransaction) -> bool {
+        later.supersedes(earlier)
+    }
+
+    fn snapshot(&self) -> StepSnapshot {
+        StepSnapshot {
+            operation: self.operation.clone(),
+            name: self.name.clone(),
+            expressions: self.expressions.clone(),
+        }
+    }
+
+    fn restore(&mut self, snapshot: StepSnapshot) {
+        self.operation = snapshot.operation;
+        self.name = snapshot.name;
+        self.expressions = snapshot.expressions;
+    }
+
+    /// Keeps the name typed in the dialog.
+    fn rebase(snapshot: &mut StepSnapshot, replayed: Self) {
+        snapshot.operation = replayed.operation;
+        snapshot.expressions = replayed.expressions;
+    }
 }
 
 /// What the shown build reads of a session.
@@ -169,27 +193,57 @@ impl ShownDraft<'_> {
     }
 }
 
-impl Draft {
+/// What a step draft does beyond every draft.
+pub trait StepDraft: Sized {
     #[must_use]
-    pub const fn shown(&self) -> ShownDraft<'_> {
+    fn shown(&self) -> ShownDraft<'_>;
+
+    /// Puts the draft into `steps`: inserted when new, replacing its step when edited.
+    fn splice_into(&self, steps: &mut Vec<Step>);
+
+    /// The draft's step and the steps after it once it goes into `steps`, which none of its inputs can name.
+    #[must_use]
+    fn steps_from(&self, steps: &[Step]) -> BTreeSet<Uuid>;
+
+    /// Whether a step before the draft in `steps` puts material into the own
+    /// body, leaving suppressed steps out for a new step.
+    #[must_use]
+    fn body_before(&self, steps: &[Step]) -> bool;
+
+    /// The persistent and session changes that accept this draft as one batch.
+    #[must_use]
+    fn accept(
+        &self,
+        committed: Option<&Step>,
+        rollback: Rollback,
+    ) -> (Vec<ModelingTransaction>, Vec<SessionChange>);
+
+    /// The draft on top of `steps` as they are now, and whether its step still fits them.
+    ///
+    /// An edit draft replays its recorded edits, and those of every undo
+    /// step, onto the committed step. Without that step it becomes a new
+    /// step at the end. A new step whose insert position vanished appends.
+    #[must_use]
+    fn rebased(self, steps: &[Step]) -> (Self, bool);
+}
+
+impl StepDraft for Draft {
+    fn shown(&self) -> ShownDraft<'_> {
         ShownDraft {
             step: &self.item,
             splice: match &self.origin {
-                DraftOrigin::New { before } => Splice::Insert { before: *before },
+                DraftOrigin::New(before) => Splice::Insert { before: *before },
                 DraftOrigin::Edit { .. } => Splice::Replace,
             },
             preview: self.preview,
         }
     }
 
-    /// Puts the draft into `steps`: inserted when new, replacing its step when edited.
-    pub fn splice_into(&self, steps: &mut Vec<Step>) {
+    fn splice_into(&self, steps: &mut Vec<Step>) {
         self.shown().splice_into(steps);
     }
 
-    /// The draft's step and the steps after it once it goes into `steps`, which none of its inputs can name.
-    #[must_use]
-    pub fn steps_from(&self, steps: &[Step]) -> BTreeSet<Uuid> {
+    fn steps_from(&self, steps: &[Step]) -> BTreeSet<Uuid> {
         let mut steps = steps.to_vec();
         self.splice_into(&mut steps);
         steps
@@ -199,34 +253,23 @@ impl Draft {
             .collect()
     }
 
-    /// Whether a step before the draft in `steps` puts material into the own
-    /// body, leaving suppressed steps out for a new step.
-    #[must_use]
-    pub fn body_before(&self, steps: &[Step]) -> bool {
+    fn body_before(&self, steps: &[Step]) -> bool {
         let mut steps = steps.to_vec();
         self.splice_into(&mut steps);
-        if matches!(self.origin, DraftOrigin::New { .. }) {
+        if matches!(self.origin, DraftOrigin::New(_)) {
             steps.retain(|s| !s.suppressed);
         }
         crate::dependencies::body_before(&steps, self.item.id)
     }
 
-    /// Whether the draft was edited since it opened, counting edits that were undone.
-    #[must_use]
-    pub const fn has_changes(&self) -> bool {
-        !self.history.is_empty() || !self.redo.is_empty()
-    }
-
-    /// The persistent and session changes that accept this draft as one batch.
-    #[must_use]
-    pub fn accept(
+    fn accept(
         &self,
         committed: Option<&Step>,
         rollback: Rollback,
     ) -> (Vec<ModelingTransaction>, Vec<SessionChange>) {
         let mut session = vec![];
         let transactions = match &self.origin {
-            DraftOrigin::New { before } => {
+            DraftOrigin::New(before) => {
                 // A step created in a rolled-back tree keeps the bar right after it.
                 if rollback != Rollback::End {
                     session.push(SessionChange::SetRollback(Rollback::After(self.item.id)));
@@ -269,135 +312,43 @@ impl Draft {
         (transactions, session)
     }
 
-    /// Whether Cancel keeps the draft for Undo: it has an undo step and changed since `reopened`, the draft Undo opened again.
-    #[must_use]
-    pub fn kept_on_cancel(&self, reopened: Option<&Self>) -> bool {
-        !self.history.is_empty()
-            && reopened.is_none_or(|r| r.item != self.item || r.history != self.history)
-    }
-
-    /// The draft on top of `steps` as they are now, and whether its step still fits them.
-    ///
-    /// An edit draft replays its recorded edits, and those of every undo
-    /// step, onto the committed step. Without that step it becomes a new
-    /// step at the end. A new step whose insert position vanished appends.
-    #[must_use]
-    pub fn rebased(mut self, steps: &[Step]) -> (Self, bool) {
-        match &self.origin {
-            DraftOrigin::New { before } => {
-                if before.is_some_and(|b| steps.iter().all(|s| s.id != b)) {
-                    self.origin = DraftOrigin::New { before: None };
-                }
-            }
-            DraftOrigin::Edit { edits } => {
-                let Some(committed) = steps.iter().find(|s| s.id == self.item.id) else {
-                    self.origin = DraftOrigin::New { before: None };
-                    return (self, false);
-                };
-                let replay = |edits: &[ModelingTransaction]| {
-                    let mut step = committed.clone();
-                    for edit in edits {
-                        step.apply_edit(edit.clone());
-                    }
-                    step
-                };
-                let step = replay(edits);
-                self.item.operation = step.operation;
-                self.item.expressions = step.expressions;
-                for checkpoint in self.history.iter_mut().chain(&mut self.redo) {
-                    let step = replay(&checkpoint.edits);
-                    checkpoint.operation = step.operation;
-                    checkpoint.expressions = step.expressions;
-                }
+    fn rebased(mut self, steps: &[Step]) -> (Self, bool) {
+        if let DraftOrigin::New(Some(before)) = self.origin {
+            if steps.iter().all(|s| s.id != before) {
+                self.origin = DraftOrigin::New(None);
             }
         }
-        (self, true)
+        let committed = steps.iter().find(|s| s.id == self.item.id);
+        self.rebased_onto(committed)
     }
+}
 
-    /// Applies `edit` to the step, recording it when the draft edits a committed step.
-    fn edit(&mut self, edit: ModelingTransaction) {
-        self.redo.clear();
-        if edit.step_id() == Some(self.item.id) {
-            self.item.apply_edit(edit.clone());
+/// Puts `to` in place of parameter `from` in the draft's expressions, undo steps and edits.
+fn replace_parameter(draft: &mut Draft, from: &str, to: &str) {
+    let replace = |expressions: &mut Vec<(crate::number::Input, crate::expression::Expression)>| {
+        for (_, expression) in expressions {
+            expression.text = crate::expression::replace_name(&expression.text, from, to);
         }
-        if let DraftOrigin::Edit { edits } = &mut self.origin {
-            edits.retain(|earlier| !edit.supersedes(earlier));
-            edits.push(edit);
-        }
-    }
-
-    fn undo(&mut self) {
-        if let Some(checkpoint) = self.history.pop() {
-            let undone = self.checkpoint();
-            self.redo.push(undone);
-            self.restore(checkpoint);
-        }
-    }
-
-    fn redo(&mut self) {
-        if let Some(checkpoint) = self.redo.pop() {
-            let current = self.checkpoint();
-            self.history.push(current);
-            self.restore(checkpoint);
-        }
-    }
-
-    fn revert(&mut self, steps: usize) {
-        if let Some(checkpoint) = self.history.get(steps).cloned() {
-            self.history.truncate(steps);
-            self.redo.clear();
-            self.restore(checkpoint);
-        }
-    }
-
-    fn checkpoint(&self) -> DraftCheckpoint {
-        DraftCheckpoint {
-            operation: self.item.operation.clone(),
-            name: self.item.name.clone(),
-            expressions: self.item.expressions.clone(),
-            edits: match &self.origin {
-                DraftOrigin::New { .. } => vec![],
-                DraftOrigin::Edit { edits } => edits.clone(),
-            },
-        }
-    }
-
-    fn replace_parameter(&mut self, from: &str, to: &str) {
-        let replace =
-            |expressions: &mut Vec<(crate::number::Input, crate::expression::Expression)>| {
-                for (_, expression) in expressions {
-                    expression.text = crate::expression::replace_name(&expression.text, from, to);
-                }
-            };
-        let replace_in_edits = |edits: &mut Vec<ModelingTransaction>| {
-            for edit in edits {
-                if let ModelingTransaction::SetExpression {
-                    expression: Some(expression),
-                    ..
-                } = edit
-                {
-                    expression.text = crate::expression::replace_name(&expression.text, from, to);
-                }
+    };
+    let replace_in_edits = |edits: &mut Vec<ModelingTransaction>| {
+        for edit in edits {
+            if let ModelingTransaction::SetExpression {
+                expression: Some(expression),
+                ..
+            } = edit
+            {
+                expression.text = crate::expression::replace_name(&expression.text, from, to);
             }
-        };
-        replace(&mut self.item.expressions);
-        self.item.settle_plain_expressions();
-        if let DraftOrigin::Edit { edits } = &mut self.origin {
-            replace_in_edits(edits);
         }
-        for checkpoint in self.history.iter_mut().chain(&mut self.redo) {
-            replace(&mut checkpoint.expressions);
-            replace_in_edits(&mut checkpoint.edits);
-        }
+    };
+    replace(&mut draft.item.expressions);
+    draft.item.settle_plain_expressions();
+    if let DraftOrigin::Edit { edits } = &mut draft.origin {
+        replace_in_edits(edits);
     }
-
-    fn restore(&mut self, checkpoint: DraftCheckpoint) {
-        self.item.operation = checkpoint.operation;
-        self.item.name = checkpoint.name;
-        self.item.expressions = checkpoint.expressions;
-        if let DraftOrigin::Edit { edits } = &mut self.origin {
-            *edits = checkpoint.edits;
-        }
+    for checkpoint in draft.history.iter_mut().chain(&mut draft.redo) {
+        replace(&mut checkpoint.snapshot.expressions);
+        replace_in_edits(&mut checkpoint.edits);
     }
 }
 
@@ -478,6 +429,7 @@ pub struct SessionData {
     /// Steps removed from the design while rolled back, which stay rolled back when undo restores them.
     pub removed_rolled_back: BTreeSet<Uuid>,
     /// Step open in its dialog, `None` when no dialog is open.
+    #[serde(default, with = "crate::saved_draft::option")]
     pub draft: Option<Draft>,
     /// Why the open draft may not show what was drafted, shown in its dialog.
     pub draft_notice: Option<String>,
@@ -596,7 +548,7 @@ pub enum SessionChange {
     TogglePartVisibility(crate::body::PartId),
     SetRollback(Rollback),
     SetRemovedRolledBack(BTreeSet<Uuid>),
-    OpenDraft(Draft),
+    OpenDraft(#[serde(with = "crate::saved_draft")] Draft),
     EditDraft(ModelingTransaction),
     /// Starts an undoable edit batch: the following edits undo together.
     CheckpointDraft,
@@ -664,8 +616,7 @@ impl DataSection for SessionData {
             }
             SessionChange::CheckpointDraft => {
                 if let Some(draft) = &mut self.draft {
-                    let checkpoint = draft.checkpoint();
-                    draft.history.push(checkpoint);
+                    draft.checkpoint();
                 }
             }
             SessionChange::UndoDraft => {
@@ -690,7 +641,7 @@ impl DataSection for SessionData {
             }
             SessionChange::ReplaceParameter { from, to } => {
                 if let Some(draft) = &mut self.draft {
-                    draft.replace_parameter(&from, &to);
+                    replace_parameter(draft, &from, &to);
                 }
             }
             SessionChange::SetDraftPreview(preview) => {

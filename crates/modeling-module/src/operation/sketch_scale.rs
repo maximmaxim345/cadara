@@ -7,6 +7,7 @@ use super::sketch_pattern::PatternKind;
 use super::ModelingOperation;
 use crate::persistent_data::Step;
 use crate::session_data::Draft;
+use crate::session_data::StepDraft;
 
 /// The factor and changes that scale `sketch` about its origin so the new length `dimension` holds its value, `None` while something fixes its size.
 #[must_use]

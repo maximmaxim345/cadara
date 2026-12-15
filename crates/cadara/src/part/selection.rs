@@ -1,6 +1,7 @@
 //! Dialog inputs filled by picking in the viewport.
 
 use crate::part::{Cx, PartWorkspace, ViewCx};
+use modeling_module::session_data::StepDraft;
 use workspace::Read;
 
 use modeling_module::body::{Body, BodyId};
@@ -2333,7 +2334,7 @@ impl PartWorkspace {
     fn wraps_coil(&self, cx: &ViewCx<'_>) -> bool {
         !self.numbers_edited
             && Self::draft(cx).is_some_and(|d| {
-                matches!(d.origin, DraftOrigin::New { .. })
+                matches!(d.origin, DraftOrigin::New(_))
                     && matches!(d.item.operation, ModelingOperation::Coil(_))
             })
     }
@@ -2591,7 +2592,7 @@ impl PartWorkspace {
         }
         // Fillet and chamfer keep the size their dialog shows, like Fusion.
         let first_pick = (field.summary(&draft.item.operation).is_none()
-            && matches!(draft.origin, DraftOrigin::New { .. })
+            && matches!(draft.origin, DraftOrigin::New(_))
             && !self.numbers_edited
             && !matches!(
                 operation,

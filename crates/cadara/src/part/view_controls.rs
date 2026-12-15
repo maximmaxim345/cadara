@@ -165,7 +165,7 @@ impl PartWorkspace {
             self.start_plane_pick(
                 cx,
                 match draft.origin {
-                    DraftOrigin::New { .. } => crate::part::sketch_plane::PlanePick::First,
+                    DraftOrigin::New(_) => crate::part::sketch_plane::PlanePick::First,
                     DraftOrigin::Edit { .. } => crate::part::sketch_plane::PlanePick::Change,
                 },
             );

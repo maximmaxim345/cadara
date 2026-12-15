@@ -526,7 +526,7 @@ impl PartWorkspace {
         }
         let opened = Self::draft(&cx.read())
             .and_then(|draft| draft.history.get(edit.history))
-            .and_then(|checkpoint| match &checkpoint.operation {
+            .and_then(|checkpoint| match &checkpoint.snapshot.operation {
                 ModelingOperation::Sketch(opened) => Some(opened.clone()),
                 _ => None,
             });
@@ -842,7 +842,7 @@ impl PartWorkspace {
             let before = edit
                 .preview_from
                 .and_then(|at| Self::draft(cx)?.history.get(at))
-                .and_then(|checkpoint| match &checkpoint.operation {
+                .and_then(|checkpoint| match &checkpoint.snapshot.operation {
                     ModelingOperation::Sketch(before) => {
                         Some(Self::shown_sketch(cx, step, before.clone()))
                     }

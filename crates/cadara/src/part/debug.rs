@@ -23,6 +23,7 @@ use modeling_module::operation::{
     ModelingOperation,
 };
 use modeling_module::session_data::SketchTool;
+use modeling_module::session_data::StepDraft;
 use modeling_module::step_error::{SketchError, WalkError};
 use modeling_module::ModelingModule;
 use modeling_workspace::viewport::constrain;

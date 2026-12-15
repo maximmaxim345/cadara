@@ -2,6 +2,7 @@
 //! inline rename.
 
 use crate::part::{Cx, Message, PartWorkspace, ViewCx};
+use modeling_module::session_data::StepDraft;
 use workspace::Read;
 
 use crate::part::parts_panel::PanelMessage;
