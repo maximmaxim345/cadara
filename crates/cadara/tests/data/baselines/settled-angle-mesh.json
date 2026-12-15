@@ -1,0 +1,40 @@
+{
+"exact": [
+{
+"mesh": {
+"bodies": [],
+"datum_frames": 0,
+"edges": [
+
+],
+"errors": 0,
+"faces": [
+
+],
+"notes": 0,
+"parts": [],
+"pieces": 1,
+"preview": false,
+"unnamed": 0,
+"unnamed_edges": 0,
+"warnings": 0
+},
+"name": "Untitled 1 0"
+}
+],
+"meshed": [
+{
+"mesh": {
+"edge_centroid": [0.0,0.0,0.0],
+"edges": [
+
+],
+"faces": [
+
+],
+"unnamed_edges": 0.0
+},
+"name": "Untitled 1 0"
+}
+]
+}

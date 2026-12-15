@@ -1,0 +1,54 @@
+{
+"exact": [
+{
+"mesh": {
+"bodies": [0],
+"datum_frames": 0,
+"edges": [
+{"adjacency":"a8a6f6da8e515603","axial":true,"count":1,"geometry":"Circle","name":"3cf093be5567913d","size":5.9714116,"snaps":[["CircleCenter",[0.0,34.013603,0.0]]]},
+{"adjacency":"6114e8ea0b344684","axial":true,"count":1,"geometry":"Circle","name":"95b5481796e29997","size":5.9714116,"snaps":[["CircleCenter",[17.006798,51.020412,0.0]]]},
+{"adjacency":"8601fe56f3e4272f","axial":true,"count":1,"geometry":"Circle","name":"bc84a432778975fe","size":5.9714116,"snaps":[["CircleCenter",[0.0,0.0,0.0]]]},
+{"adjacency":"6803e90966645e8c","axial":true,"count":1,"geometry":"Circle","name":"f3474635cf8a28f1","size":5.9714116,"snaps":[["CircleCenter",[37.414963,51.020412,0.0]]]}
+],
+"errors": 0,
+"faces": [
+{"adjacency":"26802d37ee3a9542","axial":true,"bodies":[0],"centroid":[37.414963,51.020412,0.0],"count":1,"cylinder":null,"edges":"e9ca02e8b0c37eb9","geometry":"Plane","name":"0f0692fb7358866e","planar":true,"size":2.8375541,"snap":["FaceCenter",[37.414963,51.020412,0.0]]},
+{"adjacency":"a46bdabc8e340a22","axial":false,"bodies":[0],"centroid":[6.1630283,44.857377,0.0],"count":1,"cylinder":null,"edges":"3b45e67c3cd5bd64","geometry":"Torus","name":"2e6e42ede3e6f272","planar":false,"size":159.52161,"snap":null},
+{"adjacency":"a4f926cd0e55ee85","axial":true,"bodies":[0],"centroid":[0.0,17.006802,0.0],"count":1,"cylinder":"Boss","edges":"5723558633c12a0c","geometry":"Cylinder","name":"6257bcd598e8d848","planar":false,"size":203.10922,"snap":["CylinderAxis",[0.0,17.006802,0.0]]},
+{"adjacency":"e248c81fe99f5f3d","axial":false,"bodies":[0],"centroid":[27.21088,51.020412,0.0],"count":1,"cylinder":null,"edges":"7d410e094fe1d713","geometry":"\"OtherSurface\"","name":"6ed122cddea2eacc","planar":false,"size":121.86555,"snap":null},
+{"adjacency":"53bc5dbf26e8eddd","axial":true,"bodies":[0],"centroid":[0.0,0.0,0.0],"count":1,"cylinder":null,"edges":"1d6478f903f22d39","geometry":"Plane","name":"d8135fde9a4fd768","planar":true,"size":2.8375541,"snap":["FaceCenter",[0.0,0.0,0.0]]}
+],
+"notes": 0,
+"parts": [["49ac49252570ce9f",1]],
+"pieces": 1,
+"preview": false,
+"unnamed": 0,
+"unnamed_edges": 0,
+"warnings": 0
+},
+"name": "Untitled 1 0"
+}
+],
+"meshed": [
+{
+"mesh": {
+"edge_centroid": [13.60544,34.013607,0.0],
+"edges": [
+{"length":5.9611956,"name":"3cf093be5567913d"},
+{"length":5.9611958,"name":"95b5481796e29997"},
+{"length":5.9611956,"name":"bc84a432778975fe"},
+{"length":5.9611958,"name":"f3474635cf8a28f1"}
+],
+"faces": [
+{"area":2.818166,"centroid":[37.414963,51.020413,0.0],"name":"0f0692fb7358866e","normal":[2.818166,0.0,0.0]},
+{"area":159.20874,"centroid":[6.1653199,44.855085,0.0],"name":"2e6e42ede3e6f272","normal":[-2.818166,2.8181659,0.0]},
+{"area":202.76174,"centroid":[5.4395843e-9,17.006802,0.0],"name":"6257bcd598e8d848","normal":[0.0,0.0,0.0]},
+{"area":121.65707,"centroid":[27.21088,51.020413,0.0],"name":"6ed122cddea2eacc","normal":[0.0,0.0,0.0]},
+{"area":2.8181659,"centroid":[5.4200072e-9,0.0,0.0],"name":"d8135fde9a4fd768","normal":[0.0,-2.8181659,0.0]}
+],
+"unnamed_edges": 0.0
+},
+"name": "Untitled 1 0"
+}
+]
+}
