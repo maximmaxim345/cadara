@@ -1077,6 +1077,11 @@ publishing, copy before writing", not a lock:
 - The walk meshes a deep copy of the faces a Fillet or Chamfer made when
   the kernel's checks find its result invalid, and fails the step when one
   of them gets no triangles (`walk/edge_feature.rs`).
+- A face center (`snap::face_center`, which the viewport's snap anchors,
+  joint snap frames and face axes read) fills a deep copy of the face's
+  outer wire, since building a face runs `SameParameter` on its edges and
+  rewrites their flags and tolerances, which a later walk resumed from the
+  cache copies.
 - Interference compares deep copies of the two placed shapes on its own
   thread, since an OCCT boolean may write into its arguments, and
   triangulating the shared solid writes into the faces and edges it shares
