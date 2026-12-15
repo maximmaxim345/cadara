@@ -2,7 +2,8 @@
 
 `.github/workflows/release.yml` turns one commit on `main` into a draft
 release with the native packages, the web app, the license notices and
-their checksums. Publishing the draft stays a click by hand.
+their checksums. The workflow never publishes: a person reads the draft and
+publishes it with a click in GitHub's web interface.
 
 ## Before the run
 
@@ -71,8 +72,9 @@ the minor again, so a dropped 0.3.0 is followed by 0.4.0.
 
 ## Publishing
 
-Open the draft the run summary names, the one marked "Pre-release" that
-holds the assets. Press Edit, untick "Set as a pre-release", tick "Set as
+Publishing is done by hand in GitHub's web interface, the workflow has no
+input for it. Open the draft the run summary names, the one marked
+"Pre-release" that holds the assets. Press Edit, untick "Set as a pre-release", tick "Set as
 the latest release" and press "Publish release". Leave release-drafter's
 draft of the same tag alone: once the release is published, release-drafter
 moves it to the next version.
@@ -83,35 +85,53 @@ moves it to the next version.
 a stand-in for the GitHub API, and runs on every pull request that changes
 them.
 
-The rehearsal on GitHub runs in a fork, where tags and releases can be
-thrown away:
+There is no rehearsal on GitHub before the first release. The first real
+run is the rehearsal: it makes a draft that nobody sees until a person
+publishes it, and that person goes through these checks first, with the
+first version, `FIRST_VERSION` of `.github/workflows/release-drafter.yml`:
 
-1. Enable Actions in the fork, push `main`, then merge a
-   `chore: release 0.2.0` bump as a merge commit. Pass: "Build and Test",
+1. Merge the `chore: release X.Y.Z` bump. Pass: "Build and Test",
    "Test macOS and Windows", "Lint Rust Source", "Lint Rust Documentation"
    and "Release Builds" are green on the merge commit.
-2. Run "Release" for `0.2.0` with `dry-run`. Pass: green, the summary names
-   the merge commit, the last step prints `dry run: gh api ...` lines, and
-   no tag or release appears.
-3. Push one more commit to the fork's `main` while step 4 runs.
-4. Run "Release" for `0.2.0` with `rehearse-failed-upload`. Pass: the
+2. Run "Release" for the version with `dry-run`. Pass: green, the summary
+   names the merge commit, the last step prints `dry run: gh api ...` lines,
+   and no tag or release appears.
+3. Merge any other pull request into `main` while step 4 runs.
+4. Run "Release" for the version with `rehearse-failed-upload`. Pass: the
    release job fails with "Rehearsal: stopping after 1 uploads", tag
-   `v0.2.0` points at the merge commit and not at the newer tip, and one
-   draft marked Pre-release holds exactly one asset and no `SHA256SUMS`.
+   `vX.Y.Z` points at the merge commit of step 1 and not at the newer tip,
+   and one draft marked Pre-release holds exactly one asset and no
+   `SHA256SUMS`.
 5. Press "Re-run failed jobs". Pass: green, the same tag, the same draft
    (the summary's id equals the one step 4 logged as "Created the draft
-   release N") with the 3 native packages, the web zip, the
-   licenses zip and `SHA256SUMS`, and the log says "Kept" for the asset of
-   step 4. Release-drafter's draft of `v0.2.0` is still there, not changed
-   by the Release run.
-6. Run "Release" for `0.2.0` again. Pass: green, every package rebuilt and
-   replaced (the builds differ byte for byte), `SHA256SUMS` deleted first
-   and uploaded last, and still one draft of the workflow.
+   release N") with the 3 native packages, the web zip, the licenses zip
+   and `SHA256SUMS`, and the log says "Kept" for the asset of step 4.
+   Release-drafter's draft of `vX.Y.Z` is still there, not changed by the
+   Release run.
+6. Run "Release" for the version again. Pass: green, every package rebuilt
+   and replaced (the builds differ byte for byte), `SHA256SUMS` deleted
+   first and uploaded last, and still one draft of the workflow.
 7. Download every asset. Pass: `shasum -a 256 -c SHA256SUMS` passes, and
    each package holds `licenses/` with `LICENSE`, `NOTICE.txt`,
    `OpenCASCADE/`, `fonts/` and `THIRD-PARTY-LICENSES.html`, plus `libcxx/`
    in the web and licenses zips.
-8. Publish the draft as above, then run "Release" for `0.2.0` once more.
-   Pass: the check job fails with "is not higher than the last release",
-   and the tag and the release are unchanged.
-9. Delete the fork, or at least its tag and releases.
+8. Read the notes and edit them if needed, then publish the draft as above.
+   Pass: the release is public, marked as the latest, with the tag of
+   step 4.
+9. Run "Release" for the version once more. Pass: the check job fails with
+   "is not higher than the last release", and the tag and the release are
+   unchanged.
+
+When a check before step 8 fails, nothing is published, and the version is
+dropped:
+
+1. On the Releases page, open the workflow's draft of the version, the one
+   marked "Pre-release", and delete it. Leave release-drafter's draft
+   alone.
+2. Delete the tag: `git push origin --delete refs/tags/vX.Y.Z`, and
+   `git tag -d vX.Y.Z` in a checkout that fetched it.
+3. Merge the fix, then a new version bump that also raises `FIRST_VERSION`,
+   as described under "Runs that fail", and go through the checks again
+   with the new version. A run for the same version would build the same
+   commit again, so only a failure that a re-run cures, like a cancelled
+   runner, is retried under the old version.
