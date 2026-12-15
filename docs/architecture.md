@@ -211,8 +211,9 @@ Step by step, with the code that does it:
    message the app gave it (`Message::ViewportChanged`,
    `crates/cadara/src/lib.rs`) only when the plugin state changed. The
    update node is `UpdateStateNode::run`
-   (`crates/modeling-workspace/src/viewport/scene_nodes.rs`). It clones the
-   whole `ModelingViewportState`, feeds the raw input to the gesture
+   (`crates/modeling-workspace/src/viewport/scene_nodes.rs`). It copies
+   the `ModelingViewportState`, which shares its parts with the old one
+   until it writes them (section 3.7), feeds the raw input to the gesture
    recognizer (`viewport/gesture.rs`, `Recognizer`, which decides click
    versus drag by travel), and dispatches the gesture. For a sketch tool,
    `viewport/sketch_input.rs` and `viewport/sketch_mode.rs` compute the
@@ -702,15 +703,32 @@ nodes are in `src/viewport/scene_nodes.rs`: `ModelNode`, `MeshingNode`,
 `UpdateStateNode`, `InitStateNode`, plus sketch overlay and definition
 nodes (`sketch_overlay.rs`) and reference images.
 
-- **State.** `ModelingViewportState` (`src/viewport/state.rs`) is one struct of
-  public fields. It is camera and hover state, the interaction state of every
-  tool, the inbox of what the app tells the view (header and column
-  heights, touch density, pick mode, section planes) and the outbox of
-  what the view asks of the app (`outbox`, the `ViewRequest`s of
-  `src/viewport/outbox.rs`, such as sketch changes, a finished tool, a
-  picked plane, a manipulator move or a two-finger undo, taken by the app
-  in `refresh`). The app reads and writes it from many files of
+- **State.** `ModelingViewportState` (`src/viewport/state.rs`) has four
+  parts of public fields. `view` (`ViewState`) is the camera, the drawn
+  model, the selection, the hover and the pointer. `tools` (`Tools`) is
+  what the active tool, its handles and its previews need. `inbox`
+  (`Inbox`) is what the app tells the view (header and column heights,
+  touch density, pick mode, section planes). `outbox` (`Outbox`,
+  `src/viewport/outbox.rs`) holds the `ViewRequest`s the app takes in
+  `refresh` (sketch changes, a finished tool, a picked plane, a
+  manipulator move or a two-finger undo) and what the last build
+  reported (step errors and warnings, step faces, parts, sketch
+  conflicts). The app reads and writes the parts from many files of
   `crates/cadara/src`.
+- **Sharing.** `view`, `tools` and `inbox`, and the selection, the sketch
+  profiles, the walked sketches and the step faces inside them, sit behind
+  `Shared` (`src/viewport/shared.rs`), a reference count that copies on
+  the first write while shared. The update node writes `view`, `tools`
+  and `inbox` on every event, so each event copies these three parts once,
+  without the collections behind their own `Shared` (about 1 KB on the
+  plate of `tests/view_events.rs`). The render primitive and every
+  `plugin_state` reader share the parts. The state's equality is still by
+  value, so it publishes a change exactly when a field changed.
+  `tests/view_events.rs` pins both: the bytes a hover, a frame, a read and
+  the render node allocate do not grow with the selection, and events keep
+  the profiles of a shown sketch. `ViewState` also holds the pointer and
+  gesture state and so changes on every pointer move: a renderer gathers
+  what it draws into its own values rather than keying on these parts.
 - **Gestures and navigation.** `gesture.rs` (`Recognizer`) turns mouse,
   touch and touchpad input into gestures, `navigation.rs` and `camera.rs`
   orbit, pan, zoom and frame. Semantics: `docs/specs/ux-core.md`
@@ -790,9 +808,9 @@ that wakes the app after each pair and holds the `Check` only through a
 `Weak`, so dropping the tool with its panel, tab or document ends the
 thread after its pair. The web greys the tool. Each check adds its results
 to `Analysis`'s `Kept`. As
-pairs land it meshes their shared solids into a `GhostMesh` and sets the
-view state's `interference` field, which the renderer draws as a ghost
-seen through the parts (`rendering.rs`).
+pairs land it meshes their shared solids into a `GhostMesh` and sets
+`Inbox::interference`, which the renderer draws as a ghost seen through
+the parts (`rendering.rs`).
 
 ### 3.9 The shell (`crates/cadara/src/*.rs`)
 
@@ -1122,7 +1140,7 @@ cache is the debug driver's (`crates/cadara/src/part/debug.rs`,
 **Requests from the view.** What the view asks of the app is a
 `ViewRequest` in the view state's outbox
 (`crates/modeling-workspace/src/viewport/outbox.rs`), never a field of
-`ModelingViewportState`. The view adds one with `Outbox::push` when
+the view, the tools or the inbox. The view adds one with `Outbox::push` when
 requests of its kind queue, or with `Outbox::replace` when only the latest
 counts, and the app takes it where it acts on it, in its `refresh` after
 every message (`Outbox::take`, `Outbox::withdraw`). A gesture that voids a
@@ -1176,17 +1194,17 @@ Ranked by how likely they bite a user and what they cost a maintainer.
 3. **The project log grows forever.** (user-visible) Nothing compacts it
    (section 4). Opening, saving and every undo or redo cost more the older
    a project is, whatever its size.
-4. **The view state is a message bus.** (maintainer)
+4. **The view state is written from both sides.** (maintainer)
    `ModelingViewportState` (`crates/modeling-workspace/src/viewport/state.rs`)
-   mixes view state, tool state and the inbox of what the app tells the
-   view in one struct of public fields, read and written from many app
-   files. Only the requests from the view to the app have a type of their
-   own, the outbox (section 4). The shell itself reaches
-   into it (`refresh.rs`, `view_frame.rs`, `analysis.rs`, `box_select.rs`).
-   Each event clones the whole state (`UpdateStateNode::run`), and each
-   frame clones it again into the render primitive (`RenderNode`, with a
-   `TODO: remove cloning`). Adding a feature that needs new state usually
-   means a field here, a field in the workspace and a sync between them.
+   is split into view, tools, inbox and outbox (section 3.7), but the
+   parts are public fields that the app and the view both write (the
+   selection, the sketch selection, the picked regions and curves). The
+   shell itself reaches into them (`refresh.rs`, `view_frame.rs`,
+   `analysis.rs`, `box_select.rs`), and the renderer reads all four parts,
+   the outbox through `model_refs`. The update node writes `view`, `tools`
+   and `inbox` on every event, so every event copies those three parts
+   once (section 3.7). Adding a feature that needs new state usually means
+   a field in a part, a field in the workspace and a sync between them.
 5. **Crash paths the bridge cannot catch.** (user-visible, rare) Release
    segfaults inside `Result` wrappers, `expect`s in `occara` that turn
    caught errors into panics, the panicking `wasm-libc` stubs, and panics
@@ -1225,7 +1243,7 @@ Ranked by how likely they bite a user and what they cost a maintainer.
     Touch density held in five places kept in step by hand
     (`icara::density`'s static, the `TOUCHED` and `FORCED` statics in
     `crates/cadara/src/layout.rs`, `App::density`,
-    `ModelingViewportState::touch_density`, synced in `refresh.rs`
+    `Inbox::touch_density`, synced in `refresh.rs`
     `sync_touch_density`).
 11. **The shell's structure.** (maintainer) The shell knows both
     workspaces by name: `WorkspaceState` and `Kind` (`workspaces.rs`),
@@ -1267,7 +1285,8 @@ Decided on 2026-12-06.
 
 - **View state.** `ModelingViewportState` is split after 0.1, starting with
   one typed outbox for what the view asks of the app, in place of new
-  fields (debt 4).
+  fields (debt 4). Split on 2026-12-15 into view, tools, inbox and outbox,
+  shared by reference count (section 3.7).
 - **Part workspace tests.** The Part workspace gets tests through a
   headless harness after 0.1 (debt 2).
 - **Log growth.** After 0.1: replay snapshots, an undo that does not replay
@@ -1552,9 +1571,9 @@ needs no UI goes into its module crate and is tested there.
 widget prepares and draws with wgpu (`ShaderPrimitive`). Nothing renderer
 neutral exists: the only render output is that wgpu primitive, and the
 modeling view's `RenderPrimitive`
-(`crates/modeling-workspace/src/viewport/rendering.rs`) carries the whole
-`ModelingViewportState`, the `RichMesh` and the sketch and image draw
-data.
+(`crates/modeling-workspace/src/viewport/rendering.rs`) carries the
+`ModelingViewportState`, whose four parts it shares by reference count
+and reads all of, the `RichMesh` and the sketch and image draw data.
 
 **Files.**
 

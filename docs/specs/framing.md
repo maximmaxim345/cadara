@@ -46,7 +46,7 @@ the saved view in `saved-format.md` section 6.
 - An Assembly undo or redo that puts parts elsewhere moves the view the
   same way for those parts, the suggestion bar counted, once they build
   (`AssemblyWorkspace::history_fit`), also when it brings back the only
-  part (`ModelingViewportState::body_from_history`).
+  part (`Inbox::body_from_history`).
 - The Interference panel frames like a dialog once per opening, when the
   first result of that opening lands or its check is stopped, beside the
   panel at the size it then has, at once when that result lands in the

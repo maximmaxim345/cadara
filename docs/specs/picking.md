@@ -113,7 +113,7 @@ mode and the Profiles field are in `sketch.md` section 7, box selection in
   constraint takes, and like an axis only within that distance of a
   placing click and when the dimension constrains. They hover and draw
   like projected geometry. The constraint stores what it uses as a
-  projection in its undo step (`ModelingViewportState::model_picks`), and
+  projection in its undo step (`Tools::model_picks`), and
   a hover, Esc or a cancelled dimension store nothing. Select picks no
   model geometry.
 - A drawn curve wins over a projected one under it (within 0.5 px of as

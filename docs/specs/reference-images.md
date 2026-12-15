@@ -57,7 +57,7 @@ project attachments (attachments-and-step-import.md) for the image bytes.
    `ChangeBuilder::add_attachment` goes into the commit that creates the
    step, so the file and the step arrive in one log entry, a cancelled draft
    stores nothing, and the attachment adds no undo step of its own. Until
-   then the draft's bytes ride in `ModelingViewportState::picked_image`,
+   then the draft's bytes ride in `Inbox::picked_image`,
    which the renderer reads for an image the project does not hold.
    Rejected: adding the attachment when the file is picked, which logs an
    entry of its own for every pick, also for cancelled drafts.

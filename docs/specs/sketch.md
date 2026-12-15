@@ -439,7 +439,7 @@ and then the distance values of the sketch's offsets:
   lands on it (`dimension_layout::ruler_spot`).
 - A value keeps its spot while the view moves, until a panel, another
   value or a curve covers it or it reaches the view's edge
-  (`ModelingViewportState::dimension_spots`).
+  (`Tools::dimension_spots`).
 - A value's pill never wraps its text: one reaching past the right or
   bottom edge of the view sits against it, also one dragged there, and
   one the suggestion bar would cover sits on top of the bar.
