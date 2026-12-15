@@ -710,7 +710,7 @@ workspace gives the shell: viewport plugins, toolbar groups, the history
 group, panels and the dialog (`panels.rs`, `Panels`, a modal dialog
 letting only Undo and Redo take presses and keys outside it), `update`, `refresh`
 after every message, shortcuts, subscription, undo, one level of the Esc
-ladder, enter and leave, unfinished work, the draft for the recovery file
+ladder, enter and leave, the draft for the recovery file
 (`kept_draft`, `restore_draft`), and debug driver hooks. Each call gets a
 `Context` or `ViewContext` (`context.rs`): the project, the view, the
 registry, the tab's `Viewport`, the workspace's `Shared` state, the layout
@@ -1187,11 +1187,8 @@ Ranked by how likely they bite a user and what they cost a maintainer.
     joint and solves only loops, so the result depends on joint order, and a
     failed joint leaves its part at its stored placement (the Insert
     placement for a jointed part) with an error.
-13. **Dead or interface only code.** (cosmetic) `Workspace::unfinished`
-    and `Workspace::discard`: every workspace answers `None` and does
-    nothing, so the "Discard the open step?" dialog of closing a tab
-    (`tabs.rs`) never shows. Also `Tab::host` and `Host` (`tabs.rs`,
-    `#[expect(dead_code)]`), `Embedding`
+13. **Dead or interface only code.** (cosmetic) `Tab::host` and `Host`
+    (`tabs.rs`, `#[expect(dead_code)]`), `Embedding`
     (`crates/workspace/src/embedding.rs`, only ever `default()`), and
     `merge_remote`, `merge_branch` and `switch_branch` in `project`.
     Placeholder docs in `crates/viewport/src/lib.rs`.
