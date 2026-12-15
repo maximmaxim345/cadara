@@ -1,0 +1,39 @@
+name: Lint Release Workflow
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - .github/workflows/release-builds.yml
+      - .github/workflows/native-build.yml
+      - .github/workflows/lint-release.yml
+      - .github/workflows/release-drafter.yml
+      - .github/release-drafter.yml
+      - ci/release-*
+      - about.*
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rehearse:
+    name: Lint and rehearse the release scripts
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      - name: Install actionlint
+        run: go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+      - name: Lint the release workflows
+        run: |
+          "$(go env GOPATH)/bin/actionlint" .github/workflows/release.yml .github/workflows/release-builds.yml \
+            .github/workflows/native-build.yml .github/workflows/lint-release.yml
+      - name: Check the release scripts
+        run: shellcheck ci/release-*.sh
+      - name: Rehearse the release scripts
+        run: ci/release-rehearsal.sh
