@@ -1,0 +1,117 @@
+# The Release workflow
+
+`.github/workflows/release.yml` turns one commit on `main` into a draft
+release with the native packages, the web app, the license notices and
+their checksums. Publishing the draft stays a click by hand.
+
+## Before the run
+
+1. Merge a pull request `chore: release X.Y.Z` that sets `version` under
+   `[workspace.package]` in `Cargo.toml` to the new version and updates
+   `Cargo.lock` (`cargo update --workspace`). Reviewing that pull request is
+   where the version is confirmed. The minor rises when the saved format
+   version or a module version rose since the last release, the patch only
+   for releases with nothing but fixes. The workflow refuses a version below
+   what release-drafter calls for. The first release has no earlier one to
+   compare with, so it must be `FIRST_VERSION` of
+   `.github/workflows/release-drafter.yml`, and its notes start at
+   `FIRST_FROM` there.
+2. Wait for "Build and Test", "Lint Rust Source", "Lint Rust Documentation"
+   and "Release Builds" to pass on the merge commit. Run a cancelled one
+   again.
+
+## The run
+
+Start "Release" from `main` with the version, for example `0.2.0`. The
+workflow:
+
+1. Finds the commit on `main`'s first-parent line that raised the version to
+   it (`ci/release-check.sh`), so commits merged after it change nothing,
+   checks `Cargo.lock`, the last published release, the format and module
+   versions and the four runs above. A failed lookup stops the run.
+2. Writes the license notices once (`ci/release-notices.sh`).
+3. Builds the app on macOS arm64, Windows x64 and Linux x86_64 from that
+   commit, packs it with the notices (`ci/release-package.sh`: a zipped
+   ad hoc signed `cadara.app`, a zip and a tarball) and starts the packed app.
+   Builds the web app and packs it into a zip, with the notices beside it.
+4. Tags the commit `vX.Y.Z`, writes the notes up to it with release-drafter
+   and uploads everything with `SHA256SUMS` into a draft of its own, marked
+   as a pre-release, which keeps release-drafter from rewriting it
+   (`ci/release-github.sh`). It then downloads every asset and checks it.
+
+The workflow files and the scripts of the check job come from `main` as
+dispatched, the scripts of the later jobs from the release commit.
+
+`dry-run` builds and checks everything and only prints what it would
+change on GitHub.
+
+The Windows app needs the Microsoft Visual C++ 2015-2022 Redistributable
+(x64) for `VCRUNTIME140.dll`, `VCRUNTIME140_1.dll`, `MSVCP140.dll` and
+`MSVCP140_2.dll`. The release notes say so, and "Release Builds" fails when
+the app needs another runtime DLL.
+
+## Runs that fail
+
+Re-running a failed run, or a new run for the same version, is safe. It
+never moves an existing tag and refuses a version that is already
+published. It reuses its own draft of the version, keeps an asset whose
+name and sha256 match, and replaces or deletes every other one.
+`SHA256SUMS` is deleted before anything else changes and uploaded last,
+and deleted again when the final check fails, so a draft without
+`SHA256SUMS` is incomplete. Other drafts of the tag, release-drafter's or
+a person's, stay as they are. A run writes the notes of its own draft again
+and replaces any edit, so edit them after the last run.
+
+To drop a version, delete its draft and its tag by hand, then merge a new
+version bump. Before the first release, that pull request also raises
+`FIRST_VERSION` in `.github/workflows/release-drafter.yml` to the new
+version. After a release, the new version follows the same rule: when the
+saved format or a module version rose since the last release, it raises
+the minor again, so a dropped 0.3.0 is followed by 0.4.0.
+
+## Publishing
+
+Open the draft the run summary names, the one marked "Pre-release" that
+holds the assets. Press Edit, untick "Set as a pre-release", tick "Set as
+the latest release" and press "Publish release". Leave release-drafter's
+draft of the same tag alone: once the release is published, release-drafter
+moves it to the next version.
+
+## Rehearsal
+
+`ci/release-rehearsal.sh` rehearses the scripts on a scratch repository and
+a stand-in for the GitHub API, and runs on every pull request that changes
+them.
+
+The rehearsal on GitHub runs in a fork, where tags and releases can be
+thrown away:
+
+1. Enable Actions in the fork, push `main`, then merge a
+   `chore: release 0.2.0` bump as a merge commit. Pass: "Build and Test",
+   "Lint Rust Source", "Lint Rust Documentation" and "Release Builds" are
+   green on the merge commit.
+2. Run "Release" for `0.2.0` with `dry-run`. Pass: green, the summary names
+   the merge commit, the last step prints `dry run: gh api ...` lines, and
+   no tag or release appears.
+3. Push one more commit to the fork's `main` while step 4 runs.
+4. Run "Release" for `0.2.0` with `rehearse-failed-upload`. Pass: the
+   release job fails with "Rehearsal: stopping after 1 uploads", tag
+   `v0.2.0` points at the merge commit and not at the newer tip, and one
+   draft marked Pre-release holds exactly one asset and no `SHA256SUMS`.
+5. Press "Re-run failed jobs". Pass: green, the same tag, the same draft
+   (the summary's id equals the one step 4 logged as "Created the draft
+   release N") with the 3 native packages, the web zip, the
+   licenses zip and `SHA256SUMS`, and the log says "Kept" for the asset of
+   step 4. Release-drafter's draft of `v0.2.0` is still there, not changed
+   by the Release run.
+6. Run "Release" for `0.2.0` again. Pass: green, every package rebuilt and
+   replaced (the builds differ byte for byte), `SHA256SUMS` deleted first
+   and uploaded last, and still one draft of the workflow.
+7. Download every asset. Pass: `shasum -a 256 -c SHA256SUMS` passes, and
+   each package holds `licenses/` with `LICENSE`, `NOTICE.txt`,
+   `OpenCASCADE/`, `fonts/` and `THIRD-PARTY-LICENSES.html`, plus `libcxx/`
+   in the web and licenses zips.
+8. Publish the draft as above, then run "Release" for `0.2.0` once more.
+   Pass: the check job fails with "is not higher than the last release",
+   and the tag and the release are unchanged.
+9. Delete the fork, or at least its tag and releases.
