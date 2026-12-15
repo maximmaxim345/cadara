@@ -291,7 +291,7 @@ impl AssemblyWorkspace {
         };
         let mut lines = Lines::default();
         let slide_arrow = |shows: &dyn Fn(&JointHandles) -> bool| {
-            let handles = state.joint_handles.filter(|h| shows(h))?;
+            let handles = state.inbox.joint_handles.filter(|h| shows(h))?;
             handles.slide_arrow(&state.camera, projector.bounds, state.handle_scale())
         };
         if self.field.is_some() {

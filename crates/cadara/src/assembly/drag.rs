@@ -101,14 +101,14 @@ impl AssemblyWorkspace {
         cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                if s.part_motions != motions {
-                    s.part_motions = motions;
+                if s.inbox.part_motions != motions {
+                    s.inbox.part_motions = motions;
                 }
                 if handles.is_none() {
                     s.joint_handle_hover = None;
                 }
-                if s.joint_handles != handles {
-                    s.joint_handles = handles;
+                if s.inbox.joint_handles != handles {
+                    s.inbox.joint_handles = handles;
                 }
             });
     }

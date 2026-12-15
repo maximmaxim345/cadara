@@ -52,7 +52,7 @@ pub(super) fn start_drag(
     state.manipulator_hover = None;
     state.value_handle_hover = false;
     if !in_sketch_mode
-        && state.pick_mode != PickMode::Calibrate
+        && state.inbox.pick_mode != PickMode::Calibrate
         && (grab_manipulator(state, bounds, state.grab_px(touch))
             || grab_joint_handle(state, bounds, touch)
             || grab_value_handle(state, bounds, state.grab_px(touch), touch))
@@ -154,7 +154,8 @@ pub(super) fn drag_to(
                 state.drag_radii = solved.radii;
             }
         }
-    } else if in_sketch_mode && state.pick_mode == PickMode::Normal && drag_draws(active_tool) {
+    } else if in_sketch_mode && state.inbox.pick_mode == PickMode::Normal && drag_draws(active_tool)
+    {
         // Drag-to-draw: the press point is the shape's first click and the
         // release will be the second, like dragging a rectangle out in any
         // drawing app. Panning stays on the Select tool.
@@ -240,9 +241,9 @@ pub(super) fn hover_at(
         state.sketch_hover = None;
     } else if in_sketch_mode {
         sketch_hover(state, position, active_tool, active_sketch, mesh, bounds);
-    } else if state.pick_mode == PickMode::Calibrate {
+    } else if state.inbox.pick_mode == PickMode::Calibrate {
         super::calibration::hover(state, position, bounds);
-    } else if state.pick_mode == PickMode::Plane {
+    } else if state.inbox.pick_mode == PickMode::Plane {
         state.plane_hover = plane_pick::plane_at(state, mesh, position, bounds);
         state.hovered_piece = match &state.plane_hover {
             Some(plane_pick::PlaneCandidate::Face(face)) => {
@@ -251,7 +252,7 @@ pub(super) fn hover_at(
             _ => None,
         };
         state.hovered = state.hovered_piece.as_ref().map(|(name, _)| name.clone());
-    } else if state.pick_mode == PickMode::Axis {
+    } else if state.inbox.pick_mode == PickMode::Axis {
         state.axis_hover = axis_pick::axis_at(state, sketches, mesh, position, bounds);
         state.hovered_piece = match &state.axis_hover {
             Some(axis_pick::AxisCandidate::Edge(pick) | axis_pick::AxisCandidate::Face(pick)) => {
@@ -369,9 +370,10 @@ fn sketch_hover(
         state.sketch_region_hover = match (pick, active_tool, cursor) {
             (None, SketchTool::Select, Some(cursor)) => region_at(state, step_id, sketch, cursor)
                 .map_or_default(|boundary| {
-                    let (Some(pickable), Some((_, profile))) =
-                        (&state.sketch_region_curves, &state.sketch_region_profile)
-                    else {
+                    let (Some(pickable), Some((_, profile))) = (
+                        &state.inbox.sketch_region_curves,
+                        &state.sketch_region_profile,
+                    ) else {
                         return Vec::new();
                     };
                     boundary
@@ -403,7 +405,7 @@ fn region_at(
     sketch: &Sketch,
     cursor: Point2D,
 ) -> Option<Vec<CurveFragmentKey>> {
-    state.sketch_region_curves.as_ref()?;
+    state.inbox.sketch_region_curves.as_ref()?;
     if state
         .sketch_region_profile
         .as_ref()
@@ -541,7 +543,7 @@ pub(super) fn sketch_snap_at(
     } = plane_cursor(state, active_sketch, position, bounds)?.1;
     let hit = if matches!(state.last_tool, SketchTool::Trim | SketchTool::Extend) {
         edit_snap(sketch, cursor, px_per_world)
-    } else if pick && state.sketch_curves_only && state.last_tool == SketchTool::Select {
+    } else if pick && state.inbox.sketch_curves_only && state.last_tool == SketchTool::Select {
         curve_snap(sketch, cursor, px_per_world)
     } else {
         snap(sketch, cursor, px_per_world, state.pointer_touch)
@@ -598,7 +600,7 @@ fn sketch_pick_at(
 /// region picking field takes, give way to the region under them.
 fn select_pick(state: &ModelingViewportState, pick: Option<SketchPick>) -> Option<SketchPick> {
     pick.filter(|pick| {
-        state.sketch_region_curves.is_none()
+        state.inbox.sketch_region_curves.is_none()
             || !matches!(pick, SketchPick::Point(id) | SketchPick::Entity(id) if [ORIGIN, X_AXIS, Y_AXIS].contains(id))
     })
 }
@@ -730,7 +732,7 @@ pub(super) fn handle_left_release(
                             state
                                 .outbox
                                 .replace(ViewRequest::DimensionPlaced(constraints, hit.pos()));
-                            if std::mem::take(&mut state.dimension_from_selection) {
+                            if std::mem::take(&mut state.inbox.dimension_from_selection) {
                                 state.outbox.replace(ViewRequest::ToolDone);
                             } else {
                                 state
@@ -774,7 +776,7 @@ pub(super) fn handle_left_release(
                 }
             }
         }
-    } else if state.pick_mode == PickMode::Plane {
+    } else if state.inbox.pick_mode == PickMode::Plane {
         if let Some(plane) = plane_pick::plane_at(state, mesh, state.cursor_position, bounds) {
             state.outbox.replace(ViewRequest::PlanePicked(plane));
             state
@@ -786,7 +788,7 @@ pub(super) fn handle_left_release(
                 .withdraw(|r| matches!(r, ViewRequest::PlanePicked(_)));
             state.outbox.replace(ViewRequest::PlaneMissed);
         }
-    } else if state.pick_mode == PickMode::Axis {
+    } else if state.inbox.pick_mode == PickMode::Axis {
         if let Some(axis) = axis_pick::axis_at(state, sketches, mesh, state.cursor_position, bounds)
         {
             state.outbox.replace(ViewRequest::AxisPicked(axis));
@@ -795,7 +797,7 @@ pub(super) fn handle_left_release(
                 .outbox
                 .withdraw(|r| matches!(r, ViewRequest::AxisPicked(_)));
         }
-    } else if state.pick_mode == PickMode::Calibrate {
+    } else if state.inbox.pick_mode == PickMode::Calibrate {
         super::calibration::click(state, bounds);
     } else {
         toggle_model_pick(state, sketches, mesh, bounds);

@@ -482,7 +482,7 @@ impl AssemblyWorkspace {
             cx.viewport
                 .state
                 .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                    s.body_from_history = brings_parts;
+                    s.inbox.body_from_history = brings_parts;
                 });
         }
         let instances = |view: &ProjectView, assembly: &Assembly| -> Vec<_> {

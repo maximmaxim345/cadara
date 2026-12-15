@@ -80,7 +80,7 @@ impl AssemblyWorkspace {
         cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                if s.pick_mode == PickMode::Normal {
+                if s.inbox.pick_mode == PickMode::Normal {
                     s.selected.clear();
                     s.selected_parts = instance.into_iter().collect();
                 }

@@ -180,7 +180,7 @@ pub(super) fn grab_joint_handle(
     bounds: iced::Rectangle,
     touch: bool,
 ) -> bool {
-    let Some(handles) = state.joint_handles else {
+    let Some(handles) = state.inbox.joint_handles else {
         return false;
     };
     let cursor = state.cursor_position;
@@ -213,7 +213,7 @@ pub(super) fn hover_joint_handle(
     position: iced::Point,
     bounds: iced::Rectangle,
 ) {
-    state.joint_handle_hover = state.joint_handles.and_then(|handles| {
+    state.joint_handle_hover = state.inbox.joint_handles.and_then(|handles| {
         let grab = state.grab_px(false);
         handles
             .handle_at(&state.camera, bounds, position, grab, state.handle_scale())

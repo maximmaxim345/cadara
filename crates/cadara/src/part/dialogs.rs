@@ -82,7 +82,7 @@ impl PartWorkspace {
     pub(crate) fn hover_named(cx: &ViewCx<'_>, name: Option<TopoName>) {
         cx.viewport
             .state
-            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.named = name);
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.inbox.named = name);
     }
 
     /// The errors, warnings and draft notice of [`Self::step_status`], without the errors `hidden` takes.

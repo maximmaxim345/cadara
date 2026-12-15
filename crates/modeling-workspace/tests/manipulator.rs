@@ -269,7 +269,11 @@ fn a_press_on_a_handle_neither_pans_nor_picks() {
     let release = along(&camera, Vec3::ZERO, Vec3::Y, 90.0);
     let mut state = ModelingViewportState {
         camera: camera.clone(),
-        manipulator: Some(on_axes(at(0.0), None)),
+        inbox: modeling_workspace::viewport::state::Inbox {
+            manipulator: Some(on_axes(at(0.0), None)),
+            ..Default::default()
+        }
+        .into(),
         ..ModelingViewportState::default()
     };
     let node = UpdateStateNode { data_uuid: data };

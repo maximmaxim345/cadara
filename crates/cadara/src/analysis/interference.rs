@@ -186,7 +186,7 @@ impl Analysis {
         }
         viewport
             .state
-            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.interference = None);
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.inbox.interference = None);
         true
     }
 
@@ -321,7 +321,7 @@ impl Analysis {
         let mesh = (!solids.is_empty()).then(|| Arc::new(GhostMesh::of(&solids)));
         viewport
             .state
-            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.interference = mesh);
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.inbox.interference = mesh);
     }
 
     /// The Interference panel, naming parts with `part_name`.

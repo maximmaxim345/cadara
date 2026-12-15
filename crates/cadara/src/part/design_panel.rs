@@ -883,7 +883,7 @@ impl PartWorkspace {
                 cx.viewport
                     .state
                     .plugin_state::<ModelingViewportState>()
-                    .is_some_and(|s| s.held_plane == Some(PlaneCandidate::Datum(step.id)))
+                    .is_some_and(|s| s.inbox.held_plane == Some(PlaneCandidate::Datum(step.id)))
             } else {
                 !drafting
                     && (self.tree_selected == Some(step.id)
@@ -908,7 +908,7 @@ impl PartWorkspace {
 
 /// The steps that made the faces, edges, regions, curves and datums selected in the view.
 fn picked_steps(state: &ModelingViewportState) -> Vec<Uuid> {
-    if state.pick_mode != PickMode::Normal {
+    if state.inbox.pick_mode != PickMode::Normal {
         return Vec::new();
     }
     let own = state

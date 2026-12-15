@@ -252,7 +252,7 @@ pub fn run(
         state.sketch_conflicts = conflicts.to_vec();
     }
     apply_session_transitions(&mut state, session, mesh, &model.0);
-    let named_shown = state.named.as_ref().is_some_and(|named| {
+    let named_shown = state.inbox.named.as_ref().is_some_and(|named| {
         mesh.errors.iter().any(|e| {
             session
                 .step(persistent.steps(), e.step)
@@ -261,7 +261,7 @@ pub fn run(
         })
     });
     if !named_shown {
-        state.named = None;
+        state.inbox.named = None;
     }
     let hidden = session.hidden_steps(persistent.steps());
     // The drafted datum shows while its fields pick but never picks itself.
@@ -340,7 +340,7 @@ pub fn run(
     {
         state.pointer_free = event.cursor.position_over(event.bounds).is_some();
         if state.pointer_free {
-            state.named = None;
+            state.inbox.named = None;
         }
     }
     // A menu or panel that went away under a resting mouse leaves it over the view.
@@ -358,7 +358,7 @@ pub fn run(
         drag.settle(now);
     }
     let gestures = state.recognizer.feed(&event.event, event.cursor, now);
-    if let Some(at) = state.pick_list_at.take() {
+    if let Some(at) = state.inbox.pick_list_at.take() {
         pick_list::open(&mut state, &sketches, picks, at, event.bounds);
     }
     if state.pick_list.is_none() {
@@ -399,11 +399,11 @@ pub fn run(
         && session.sketch_fillet.is_none();
     // Box select gives way to an armed drawing tool.
     if in_sketch_mode && tool != SketchTool::Select {
-        state.box_next = false;
+        state.inbox.box_next = false;
     }
     for mut gesture in gestures {
         state.tool_state.free = !state.snaps();
-        state.tool_state.polygon_sides = state.polygon_sides;
+        state.tool_state.polygon_sides = state.inbox.polygon_sides;
         // The open pick list shows its hovered entry and takes no clicks.
         if state.pick_list.is_some() {
             state.cursor_position = gesture.position;
@@ -414,14 +414,14 @@ pub fn run(
         }
         // Only plain selection opens or fits on a double tap, drawing and pick fields take two taps.
         if gesture.kind == GestureKind::DoubleTap
-            && (in_sketch_mode || state.pick_mode != PickMode::Normal)
+            && (in_sketch_mode || state.inbox.pick_mode != PickMode::Normal)
         {
             gesture.kind = GestureKind::Tap;
             let shape = active_sketch
                 .as_ref()
                 .filter(|_| {
                     tool == SketchTool::Select
-                        && matches!(state.pick_mode, PickMode::Normal | PickMode::Off)
+                        && matches!(state.inbox.pick_mode, PickMode::Normal | PickMode::Off)
                 })
                 .zip(state.sketch_hover)
                 .and_then(|((_, sketch, _), pick)| {
@@ -477,7 +477,7 @@ pub fn run(
         if view_cube_gesture(&mut state, &gesture, event.bounds) {
             continue;
         }
-        if state.animating
+        if state.inbox.animating
             && matches!(
                 gesture.kind,
                 GestureKind::Tap
@@ -486,7 +486,7 @@ pub fn run(
                     | GestureKind::TwoFingerTap
             )
         {
-            state.animating = false;
+            state.inbox.animating = false;
             state.outbox.replace(ViewRequest::AnimationStopped);
             state.press_position = None;
             state.dragging = false;
@@ -510,8 +510,10 @@ pub fn run(
         }
         // A finger drawing places the point it drags above itself, so it never hides the snap,
         // and its press places the first point where it lands, like a tap.
-        let lifts =
-            touch && in_sketch_mode && state.pick_mode == PickMode::Normal && drag_draws(tool);
+        let lifts = touch
+            && in_sketch_mode
+            && state.inbox.pick_mode == PickMode::Normal
+            && drag_draws(tool);
         let lift = |p: iced::Point| {
             if lifts {
                 p - iced::Vector::new(0.0, TOUCH_LIFT_PX)
@@ -754,14 +756,14 @@ fn dimension_spots(
     bounds: iced::Rectangle,
 ) -> Vec<(uuid::Uuid, usize)> {
     let covered =
-        dimension_layout::covered_on_plane(&state.camera, frame, &state.panel_covers, bounds);
+        dimension_layout::covered_on_plane(&state.camera, frame, &state.inbox.panel_covers, bounds);
     dimension_layout::layout(
         sketch,
         &state.drag_preview,
         &state.drag_radii,
         f64::from(state.camera.world_per_pixel(bounds.height.max(1.0))),
-        &state.dimension_widths,
-        dimension_layout::pill_height_px(state.touch_density),
+        &state.inbox.dimension_widths,
+        dimension_layout::pill_height_px(state.inbox.touch_density),
         state.dimension_drag.and_then(|d| Some((d.id, d.at?))),
         &covered,
         &state.dimension_spots,
@@ -789,7 +791,7 @@ fn box_gesture(
         GestureKind::DragStart { from } => {
             let hold = state.box_hold.filter(|hold| hold.from == from);
             let anywhere = matches!(mode, Some(BoxMode::Field(_)));
-            let starts = state.box_next
+            let starts = state.inbox.box_next
                 || hold.is_some_and(|hold| {
                     hold.armed(now)
                         || (gesture.modifiers.command() && (hold.empty || (hold.clear && anywhere)))
@@ -817,7 +819,7 @@ fn box_gesture(
                 return false;
             };
             drag.release(state, gesture.modifiers.shift());
-            state.box_next = false;
+            state.inbox.box_next = false;
             state.gesture_start = None;
             state.dragging = false;
             state.press_position = None;
@@ -863,10 +865,10 @@ fn sync_box_hold(
 /// Whether no handle and no view cube lies at `at`.
 fn clear_at(state: &ModelingViewportState, at: iced::Point, bounds: iced::Rectangle) -> bool {
     let grab = state.grab_px(state.pointer_touch);
-    let on_handle = state.manipulator.is_some_and(|m| {
+    let on_handle = state.inbox.manipulator.is_some_and(|m| {
         let scale = state.manipulator_scale(&m);
         super::manipulator::handle_at(&state.camera, bounds, &m, at, grab, scale).is_some()
-    }) || state.joint_handles.is_some_and(|h| {
+    }) || state.inbox.joint_handles.is_some_and(|h| {
         h.handle_at(&state.camera, bounds, at, grab, state.handle_scale())
             .is_some()
     }) || state
@@ -896,7 +898,7 @@ fn empty_at(
         use super::plane_pick::PlaneCandidate;
         // A datum picks in plain selection and Measure but still counts as room for a box.
         let datum = |candidate: &pick_list::PickCandidate| {
-            matches!(state.pick_mode, PickMode::Normal | PickMode::Measure)
+            matches!(state.inbox.pick_mode, PickMode::Normal | PickMode::Measure)
                 && matches!(
                     candidate,
                     pick_list::PickCandidate::Plane(PlaneCandidate::Datum(_))
@@ -971,14 +973,16 @@ fn sync_value_handle(
         session
             .draft
             .as_ref()
-            .filter(|_| state.pick_mode != PickMode::Points)
+            .filter(|_| state.inbox.pick_mode != PickMode::Points)
             .and_then(|draft| persistent.resolve(&draft.item, outer).ok())
             .and_then(|step| {
-                knob_handle(state.knob_draft, step.id, &step.operation)
-                    .or_else(|| value_handle(step.id, &step.operation, mesh, state.handle_number))
+                knob_handle(state.knob_draft, step.id, &step.operation).or_else(|| {
+                    value_handle(step.id, &step.operation, mesh, state.inbox.handle_number)
+                })
             })
     } else {
         state
+            .inbox
             .handle_offer
             .and_then(|tool| selection_handle(state, mesh, &model.sketch_frames, tool))
     };
@@ -1113,7 +1117,7 @@ fn apply_session_transitions(
     // The free frame is unknown while the sketch dialog waits for its size.
     if let Some(frame) = frame
         .as_ref()
-        .filter(|_| state.sketch_view_pending && state.free_frame.is_some())
+        .filter(|_| state.sketch_view_pending && state.inbox.free_frame.is_some())
     {
         state.sketch_view_pending = false;
         state.align_to_sketch(frame);
@@ -1126,7 +1130,7 @@ fn apply_session_transitions(
             state.constraint_picks.clear();
         }
         if session.active_tool != SketchTool::Constrain(ConstraintKind::Dimension) {
-            state.dimension_from_selection = false;
+            state.inbox.dimension_from_selection = false;
         }
         state.last_tool = session.active_tool;
     }

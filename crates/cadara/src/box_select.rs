@@ -63,7 +63,9 @@ pub fn cancel_box(viewport: &viewport::Viewport) -> bool {
 pub fn end_box_next(viewport: &viewport::Viewport) -> bool {
     viewport
         .state
-        .with_plugin_state_mut(|s: &mut ModelingViewportState| std::mem::take(&mut s.box_next))
+        .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+            std::mem::take(&mut s.inbox.box_next)
+        })
         .unwrap_or_default()
 }
 
@@ -72,7 +74,7 @@ pub fn waiting(viewport: &viewport::Viewport) -> bool {
     viewport
         .state
         .plugin_state::<ModelingViewportState>()
-        .is_some_and(|s| s.box_next)
+        .is_some_and(|s| s.inbox.box_next)
 }
 
 /// The box state of `state` for the debug driver's `dump`.
@@ -95,7 +97,7 @@ pub fn dump(state: &ModelingViewportState) -> String {
     });
     format!(
         "debug dump box: next={} hold={:?} drag={drag:?}",
-        state.box_next,
+        state.inbox.box_next,
         state
             .box_hold
             .map(|hold| (hold.from, hold.empty, hold.armed(now))),

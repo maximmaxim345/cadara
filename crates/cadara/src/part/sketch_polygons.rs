@@ -55,7 +55,7 @@ impl PartWorkspace {
         let sides = cx.shared.polygon_sides.unwrap_or(DEFAULT_SIDES);
         cx.viewport
             .state
-            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.polygon_sides = sides);
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.inbox.polygon_sides = sides);
     }
 
     /// Makes the side count of a polygon the tool drew the next polygon's, for the user.
@@ -252,7 +252,7 @@ impl PartWorkspace {
         }
         cx.viewport
             .state
-            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.highlighted.clear());
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.inbox.highlighted.clear());
     }
 
     /// Whether the open polygon dialog's polygon or typed text differ from what it opened with.
@@ -387,7 +387,7 @@ impl PartWorkspace {
         cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                s.highlighted = picks;
+                s.inbox.highlighted = picks;
                 s.sketch_selection.clear();
                 s.sketch_boxed = false;
             });

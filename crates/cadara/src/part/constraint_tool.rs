@@ -267,7 +267,7 @@ impl PartWorkspace {
                 cx.viewport
                     .state
                     .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                        s.dimension_from_selection = true;
+                        s.inbox.dimension_from_selection = true;
                     });
                 Self::commit_session(cx, SessionChange::SetTool(SketchTool::Constrain(kind)));
             }
@@ -515,7 +515,7 @@ impl PartWorkspace {
         cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                s.dimension_from_selection = false;
+                s.inbox.dimension_from_selection = false;
             });
         true
     }

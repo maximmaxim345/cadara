@@ -483,6 +483,7 @@ impl App {
             .viewport
             .state
             .plugin_state::<ModelingViewportState>()?
+            .inbox
             .free_frame?;
         let free = iced::Rectangle {
             x: free.x.mul_add(bounds.width, bounds.x),

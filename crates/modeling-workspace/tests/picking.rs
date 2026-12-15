@@ -850,7 +850,11 @@ fn face_clicks_in_an_edge_field(
     let mut state = ModelingViewportState {
         camera: test_camera(),
         cursor_position: center,
-        pick_mode: PickMode::Edges,
+        inbox: modeling_workspace::viewport::state::Inbox {
+            pick_mode: PickMode::Edges,
+            ..Default::default()
+        }
+        .into(),
         ..ModelingViewportState::default()
     };
     let click = |state: &ModelingViewportState, button: iced::mouse::Event| {
@@ -965,7 +969,11 @@ fn an_edge_field_clicks_on_the_model_before_the_draft() {
     let mut state = ModelingViewportState {
         camera,
         cursor_position: at,
-        pick_mode: PickMode::Edges,
+        inbox: modeling_workspace::viewport::state::Inbox {
+            pick_mode: PickMode::Edges,
+            ..Default::default()
+        }
+        .into(),
         ..ModelingViewportState::default()
     };
     for button in [
@@ -1015,7 +1023,11 @@ fn measure_clicks(points: &[Vec3]) -> modeling_workspace::viewport::state::Model
     let camera = test_camera();
     let mut state = ModelingViewportState {
         camera: camera.clone(),
-        pick_mode: PickMode::Measure,
+        inbox: modeling_workspace::viewport::state::Inbox {
+            pick_mode: PickMode::Measure,
+            ..Default::default()
+        }
+        .into(),
         ..ModelingViewportState::default()
     };
     for point in points {
@@ -1181,8 +1193,12 @@ fn hold_on_box_edge(
     let start = iced::time::Instant::now();
     let mut state = ModelingViewportState {
         camera,
-        pick_list_offered: true,
-        pick_mode,
+        inbox: modeling_workspace::viewport::state::Inbox {
+            pick_list_offered: true,
+            pick_mode,
+            ..Default::default()
+        }
+        .into(),
         ..ModelingViewportState::default()
     };
     for event in [
@@ -1470,10 +1486,14 @@ fn camera_realigns_when_active_sketch_plane_changes() {
     };
     // The application reports the free part of the view.
     let state = ModelingViewportState {
-        free_frame: Some(iced::Rectangle::new(
-            iced::Point::ORIGIN,
-            iced::Size::new(1.0, 1.0),
-        )),
+        inbox: modeling_workspace::viewport::state::Inbox {
+            free_frame: Some(iced::Rectangle::new(
+                iced::Point::ORIGIN,
+                iced::Size::new(1.0, 1.0),
+            )),
+            ..Default::default()
+        }
+        .into(),
         ..Default::default()
     };
     let state = tick(&proj, &state);
@@ -2106,7 +2126,11 @@ fn clicking_a_picked_face_point_again_unpicks_it() {
     let txs = demo_steps(true);
     let state = ModelingViewportState {
         camera: test_camera(),
-        pick_mode: PickMode::Points,
+        inbox: modeling_workspace::viewport::state::Inbox {
+            pick_mode: PickMode::Points,
+            ..Default::default()
+        }
+        .into(),
         ..Default::default()
     };
     let state = click_center(&txs, &state);
@@ -2127,7 +2151,11 @@ fn profiles_click_near_an_edge_picks_the_flat_face() {
             aspect: 1.0,
             ..Camera::default()
         },
-        pick_mode: PickMode::Profiles,
+        inbox: modeling_workspace::viewport::state::Inbox {
+            pick_mode: PickMode::Profiles,
+            ..Default::default()
+        }
+        .into(),
         ..Default::default()
     };
     let state = click_center(&demo_steps(true), &state);
@@ -2148,7 +2176,11 @@ fn faces_click_near_an_edge_picks_the_face() {
             aspect: 1.0,
             ..Camera::default()
         },
-        pick_mode: PickMode::Faces,
+        inbox: modeling_workspace::viewport::state::Inbox {
+            pick_mode: PickMode::Faces,
+            ..Default::default()
+        }
+        .into(),
         ..Default::default()
     };
     let state = click_center(&demo_steps(true), &state);
@@ -2318,7 +2350,11 @@ fn faces_click_on_a_small_hole_picks_its_wall() {
     }));
     let state = ModelingViewportState {
         camera: test_camera(),
-        pick_mode: PickMode::Faces,
+        inbox: modeling_workspace::viewport::state::Inbox {
+            pick_mode: PickMode::Faces,
+            ..Default::default()
+        }
+        .into(),
         ..Default::default()
     };
     let state = click_center(&txs, &state);
@@ -2352,7 +2388,11 @@ fn faces_click_beside_a_large_bore_picks_the_flat_face() {
     }));
     let state = ModelingViewportState {
         camera: test_camera(),
-        pick_mode: PickMode::Faces,
+        inbox: modeling_workspace::viewport::state::Inbox {
+            pick_mode: PickMode::Faces,
+            ..Default::default()
+        }
+        .into(),
         ..Default::default()
     };
     let state = click_center(&txs, &state);
@@ -2405,7 +2445,11 @@ fn axis_click_beside_a_bore_takes_its_rim() {
     }));
     let state = ModelingViewportState {
         camera: test_camera(),
-        pick_mode: PickMode::Axis,
+        inbox: modeling_workspace::viewport::state::Inbox {
+            pick_mode: PickMode::Axis,
+            ..Default::default()
+        }
+        .into(),
         ..Default::default()
     };
     let state = click_center(&txs, &state);
@@ -2426,7 +2470,11 @@ fn axis_click_on_an_origin_axis_takes_it() {
             pos: Vec3::new(-5.0, 0.0, 5.0),
             ..test_camera()
         },
-        pick_mode: PickMode::Axis,
+        inbox: modeling_workspace::viewport::state::Inbox {
+            pick_mode: PickMode::Axis,
+            ..Default::default()
+        }
+        .into(),
         ..Default::default()
     };
     let state = click_center(&demo_steps(false), &state);
@@ -2455,7 +2503,11 @@ fn hidden_datums_never_pick() {
     }));
     let state = ModelingViewportState {
         camera: test_camera(),
-        pick_mode: PickMode::Plane,
+        inbox: modeling_workspace::viewport::state::Inbox {
+            pick_mode: PickMode::Plane,
+            ..Default::default()
+        }
+        .into(),
         ..Default::default()
     };
     let shown = click_center(&txs, &state);
@@ -2514,7 +2566,11 @@ fn a_face_behind_an_origin_plane_takes_the_plane_pick() {
     };
     let state = ModelingViewportState {
         camera,
-        pick_mode: PickMode::Plane,
+        inbox: modeling_workspace::viewport::state::Inbox {
+            pick_mode: PickMode::Plane,
+            ..Default::default()
+        }
+        .into(),
         ..Default::default()
     };
     let state = click_center(&txs, &state);
@@ -2559,7 +2615,11 @@ fn a_datum_behind_an_origin_plane_takes_the_plane_pick() {
     };
     let state = ModelingViewportState {
         camera,
-        pick_mode: PickMode::Plane,
+        inbox: modeling_workspace::viewport::state::Inbox {
+            pick_mode: PickMode::Plane,
+            ..Default::default()
+        }
+        .into(),
         ..Default::default()
     };
     let state = click_center(&txs, &state);
@@ -2608,7 +2668,11 @@ fn a_datum_parallel_to_an_origin_plane_competes_with_it_by_depth() {
         };
         let state = ModelingViewportState {
             camera,
-            pick_mode: PickMode::Plane,
+            inbox: modeling_workspace::viewport::state::Inbox {
+                pick_mode: PickMode::Plane,
+                ..Default::default()
+            }
+            .into(),
             ..Default::default()
         };
         assert_eq!(plane_at(&state, &mesh, center, test_bounds()), Some(nearer));
@@ -2741,7 +2805,11 @@ fn the_pick_list_of_an_edge_field_offers_the_face_for_its_edges() {
     );
     let state = ModelingViewportState {
         camera,
-        pick_mode: PickMode::Edges,
+        inbox: modeling_workspace::viewport::state::Inbox {
+            pick_mode: PickMode::Edges,
+            ..Default::default()
+        }
+        .into(),
         ..ModelingViewportState::default()
     };
     let under = candidates(&state, &[], &mesh, at, test_bounds());
@@ -2785,22 +2853,26 @@ fn a_dialog_frames_only_once_the_drawn_mesh_is_the_settled_model() {
         changed: 0..0,
     };
     let state = ModelingViewportState {
-        free_frame: Some(iced::Rectangle::new(
-            iced::Point::new(0.5, 0.0),
-            iced::Size::new(0.5, 1.0),
-        )),
-        fit_if_covered: Some(FitIfCovered {
-            draft: None,
-            covers: vec![iced::Rectangle::new(
-                iced::Point::ORIGIN,
+        inbox: modeling_workspace::viewport::state::Inbox {
+            free_frame: Some(iced::Rectangle::new(
+                iced::Point::new(0.5, 0.0),
                 iced::Size::new(0.5, 1.0),
-            )],
-            zoom_out: false,
-            pan_first: false,
-            changed: false,
-            focus: Vec::new(),
-            restore: false,
-        }),
+            )),
+            fit_if_covered: Some(FitIfCovered {
+                draft: None,
+                covers: vec![iced::Rectangle::new(
+                    iced::Point::ORIGIN,
+                    iced::Size::new(0.5, 1.0),
+                )],
+                zoom_out: false,
+                pan_first: false,
+                changed: false,
+                focus: Vec::new(),
+                restore: false,
+            }),
+            ..Default::default()
+        }
+        .into(),
         ..Default::default()
     };
     let tick = |model: &SharedModel| {
@@ -2823,8 +2895,8 @@ fn a_dialog_frames_only_once_the_drawn_mesh_is_the_settled_model() {
     };
 
     let newer = SharedModel(std::sync::Arc::new(demo_box()), true);
-    assert!(tick(&newer).fit_if_covered.is_some());
-    assert!(tick(&shown(&mesh)).fit_if_covered.is_none());
+    assert!(tick(&newer).inbox.fit_if_covered.is_some());
+    assert!(tick(&shown(&mesh)).inbox.fit_if_covered.is_none());
 }
 
 #[test]
@@ -2903,7 +2975,11 @@ fn a_double_click_on_a_polygon_opens_it_in_a_reopened_sketch() {
 
     // A sketch opened with Edit, or recovered after a relaunch, has no pick field.
     let mut state = ModelingViewportState {
-        pick_mode: PickMode::Off,
+        inbox: modeling_workspace::viewport::state::Inbox {
+            pick_mode: PickMode::Off,
+            ..Default::default()
+        }
+        .into(),
         ..ModelingViewportState::default()
     };
     state = send(&state, moved(iced::Point::new(1.0, 1.0)));
@@ -3005,7 +3081,11 @@ fn a_hidden_datum_takes_no_plain_click() {
 #[test]
 fn measure_takes_a_datum_as_a_pick() {
     let state = modeling_workspace::viewport::state::ModelingViewportState {
-        pick_mode: modeling_workspace::viewport::state::PickMode::Measure,
+        inbox: modeling_workspace::viewport::state::Inbox {
+            pick_mode: modeling_workspace::viewport::state::PickMode::Measure,
+            ..beside_the_box().inbox
+        }
+        .into(),
         ..beside_the_box()
     };
     let state = click_center(&box_under_a_datum(), &state);

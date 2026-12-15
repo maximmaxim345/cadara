@@ -46,7 +46,7 @@ impl AssemblyWorkspace {
         let half = glam::Vec2::new(self.offset_box_width(value), icara::VALUE_BOX_HEIGHT) / 2.0;
         let beside = side * (TIP_GAP_PX + side.abs().dot(half));
         let spots = [1.0, -1.0].map(|s| tip + direction * ALONG_PX + beside * s);
-        let low = glam::Vec2::new(bounds.x, bounds.y + state.top_inset) + half;
+        let low = glam::Vec2::new(bounds.x, bounds.y + state.inbox.top_inset) + half;
         let high =
             (glam::Vec2::new(bounds.x + bounds.width, bounds.y + bounds.height) - half).max(low);
         let spots = spots.map(|at| at.clamp(low, high));

@@ -51,11 +51,13 @@ impl App {
             .viewport
             .state
             .plugin_state::<ModelingViewportState>()
-            .is_some_and(|s| s.touch_density != touch);
+            .is_some_and(|s| s.inbox.touch_density != touch);
         if stale {
             tab.viewport
                 .state
-                .with_plugin_state_mut(|s: &mut ModelingViewportState| s.touch_density = touch);
+                .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                    s.inbox.touch_density = touch
+                });
         }
     }
 

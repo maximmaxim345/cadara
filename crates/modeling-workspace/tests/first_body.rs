@@ -116,7 +116,7 @@ fn update(
 fn view() -> ModelingViewportState {
     let mut state = ModelingViewportState::default();
     state.camera.set_aspect(BOUNDS.width, BOUNDS.height);
-    state.free_frame = Some(iced::Rectangle::new(
+    state.inbox.free_frame = Some(iced::Rectangle::new(
         iced::Point::ORIGIN,
         iced::Size::new(1.0, 1.0),
     ));

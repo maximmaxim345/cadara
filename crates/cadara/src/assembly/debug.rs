@@ -355,15 +355,15 @@ impl AssemblyWorkspace {
             lines.push(crate::box_select::dump(state));
             lines.push(format!(
                 "debug dump manipulator: {:?} drag={:?} selected={:?} scene={:?} frame={:?}",
-                state.manipulator,
+                state.inbox.manipulator,
                 state.manipulator_drag.as_ref().map(|d| (d.handle, d.value)),
                 state.selected_parts,
                 state.scene_bounds,
-                state.free_frame,
+                state.inbox.free_frame,
             ));
             lines.push(format!(
                 "debug dump part drag: draggable={} drag={:?}",
-                state.part_motions.len(),
+                state.inbox.part_motions.len(),
                 state.part_drag.as_ref().map(|d| (
                     d.instance,
                     d.angle_deg,
@@ -379,7 +379,7 @@ impl AssemblyWorkspace {
             ));
             lines.push(format!(
                 "debug dump handles: joint={:?} hover={:?} lock={:?}",
-                state.joint_handles.map(|h| h.instance),
+                state.inbox.joint_handles.map(|h| h.instance),
                 state.joint_handle_hover,
                 self.held_selection(cx),
             ));

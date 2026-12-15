@@ -665,10 +665,10 @@ impl PickField {
                         .insert(to_pick(reference, SubshapeKind::Face));
                 }
                 Some(SketchPlane::World(plane)) => {
-                    state.held_plane = Some(PlaneCandidate::World(*plane));
+                    state.inbox.held_plane = Some(PlaneCandidate::World(*plane));
                 }
                 Some(SketchPlane::Datum(id)) => {
-                    state.held_plane = Some(PlaneCandidate::Datum(*id));
+                    state.inbox.held_plane = Some(PlaneCandidate::Datum(*id));
                 }
                 Some(SketchPlane::Offset { .. }) | None => {}
             },
@@ -2052,7 +2052,7 @@ pub fn pick_snapshot(state: &ModelingViewportState) -> PickSnapshot {
 fn clear_picks(state: &mut ModelingViewportState) {
     state.selected.clear();
     state.selected_datums.clear();
-    state.held_plane = None;
+    state.inbox.held_plane = None;
     state.plane_hover = None;
     state.axis_hover = None;
     state.selected_sketch = None;
@@ -2084,7 +2084,7 @@ impl PartWorkspace {
         cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                s.pick_mode = field.mode(&draft.item.operation);
+                s.inbox.pick_mode = field.mode(&draft.item.operation);
                 clear_picks(s);
                 if seed_now {
                     field.seed(&draft.item.operation, s, &steps, &built);
@@ -2288,7 +2288,7 @@ impl PartWorkspace {
         cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                s.pick_mode = PickMode::Off;
+                s.inbox.pick_mode = PickMode::Off;
                 clear_picks(s);
             });
     }
@@ -2372,7 +2372,7 @@ impl PartWorkspace {
         cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                s.pick_mode = PickMode::Normal;
+                s.inbox.pick_mode = PickMode::Normal;
                 clear_picks(s);
             });
     }
@@ -2532,8 +2532,8 @@ impl PartWorkspace {
         cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                if s.shown_axis != shown {
-                    s.shown_axis = shown;
+                if s.inbox.shown_axis != shown {
+                    s.inbox.shown_axis = shown;
                 }
             });
     }
@@ -2556,11 +2556,11 @@ impl PartWorkspace {
         cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                if s.held_edges != held {
-                    s.held_edges = held;
+                if s.inbox.held_edges != held {
+                    s.inbox.held_edges = held;
                 }
-                if s.guide_lines != guides {
-                    s.guide_lines = guides;
+                if s.inbox.guide_lines != guides {
+                    s.inbox.guide_lines = guides;
                 }
             });
     }

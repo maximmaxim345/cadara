@@ -350,12 +350,16 @@ impl PartWorkspace {
         };
         let bounds = cx.viewport.bounds();
         let world_per_px = f64::from(state.camera.world_per_pixel(bounds.height.max(1.0)));
-        let covered =
-            dimension_layout::covered_on_plane(&state.camera, frame, &state.panel_covers, bounds);
+        let covered = dimension_layout::covered_on_plane(
+            &state.camera,
+            frame,
+            &state.inbox.panel_covers,
+            bounds,
+        );
         dimension_layout::ruler_spots(
             rulers,
             world_per_px,
-            dimension_layout::pill_height_px(state.touch_density),
+            dimension_layout::pill_height_px(state.inbox.touch_density),
             &covered,
             state.tool_state.size_side,
         )
@@ -459,15 +463,19 @@ impl PartWorkspace {
         let width = (dimension_layout::pill_width(&label)
             + typing.map_or(0.0, |_| f64::from(JOINED_FIELD_WIDTH))) as f32;
         let bounds = cx.viewport.bounds();
-        let covered =
-            dimension_layout::covered_on_plane(&state.camera, frame, &state.panel_covers, bounds);
+        let covered = dimension_layout::covered_on_plane(
+            &state.camera,
+            frame,
+            &state.inbox.panel_covers,
+            bounds,
+        );
         let spot = dimension_layout::joined_spot(
             first,
             corner,
             world_per_px,
             (
                 f64::from(width),
-                dimension_layout::pill_height_px(state.touch_density),
+                dimension_layout::pill_height_px(state.inbox.touch_density),
             ),
             &covered,
         );

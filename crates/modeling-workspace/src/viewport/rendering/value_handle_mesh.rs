@@ -63,7 +63,7 @@ fn handle_triangles(
         VALUE_HANDLE_COLOR
     };
     let at = handle.at(value);
-    let scale = if state.touch_density { 1.5 } else { 1.0 };
+    let scale = if state.inbox.touch_density { 1.5 } else { 1.0 };
     let unit = camera.world_per_pixel_at(at, bounds.height) * scale;
     let width = if highlighted { 5.0 } else { 3.0 } * unit;
     let mut shapes = HandleTriangles::new(camera.front());

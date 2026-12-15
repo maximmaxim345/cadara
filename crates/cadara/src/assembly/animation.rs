@@ -325,7 +325,7 @@ impl AssemblyWorkspace {
             .viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                s.animating = animating;
+                s.inbox.animating = animating;
                 s.outbox
                     .withdraw(|r| matches!(r, ViewRequest::AnimationStopped))
             })

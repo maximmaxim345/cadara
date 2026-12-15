@@ -241,7 +241,11 @@ fn snap_hover(
 ) -> ModelingViewportState {
     let state = ModelingViewportState {
         camera: camera(pos, angles),
-        pick_mode: PickMode::Snaps,
+        inbox: modeling_workspace::viewport::state::Inbox {
+            pick_mode: PickMode::Snaps,
+            ..Default::default()
+        }
+        .into(),
         ..ModelingViewportState::default()
     };
     let moved = iced::mouse::Event::CursorMoved {
@@ -263,7 +267,11 @@ fn only_selection_and_snaps_reach_placed_faces() {
                 glam::Vec3::new(x, 0.5, 5.0),
                 (-std::f32::consts::FRAC_PI_2, -std::f32::consts::FRAC_PI_2),
             ),
-            pick_mode,
+            inbox: modeling_workspace::viewport::state::Inbox {
+                pick_mode,
+                ..Default::default()
+            }
+            .into(),
             selected_parts,
             ..ModelingViewportState::default()
         };
@@ -433,7 +441,11 @@ fn a_flat_face_offers_the_end_of_a_hole_beside_the_cursor() {
     );
     let state = ModelingViewportState {
         camera: camera(glam::Vec3::new(0.465, 0.3, 3.0), down),
-        pick_mode: PickMode::Snaps,
+        inbox: modeling_workspace::viewport::state::Inbox {
+            pick_mode: PickMode::Snaps,
+            ..Default::default()
+        }
+        .into(),
         ..ModelingViewportState::default()
     };
     let [pick] = &f.run(part, state, &CLICK).picked_snaps[..] else {
@@ -508,7 +520,11 @@ fn an_edge_picked_off_the_model_takes_the_face_facing_the_camera() {
         let (pos, angles) = tilted(at);
         let state = ModelingViewportState {
             camera: camera(pos, angles),
-            pick_mode: PickMode::Snaps,
+            inbox: modeling_workspace::viewport::state::Inbox {
+                pick_mode: PickMode::Snaps,
+                ..Default::default()
+            }
+            .into(),
             ..ModelingViewportState::default()
         };
         let snaps = f.run(assembly, state, &CLICK).picked_snaps;
@@ -632,7 +648,11 @@ fn measure_takes_no_point_at_the_end_of_an_arc() {
     let (pos, angles) = tilted(glam::Vec3::new(0.0, 0.93, 1.0));
     let state = ModelingViewportState {
         camera: camera(pos, angles),
-        pick_mode: PickMode::Measure,
+        inbox: modeling_workspace::viewport::state::Inbox {
+            pick_mode: PickMode::Measure,
+            ..Default::default()
+        }
+        .into(),
         ..ModelingViewportState::default()
     };
     let moved = iced::mouse::Event::CursorMoved {
@@ -650,8 +670,12 @@ fn the_part_of_the_other_snap_takes_no_snap_pick() {
     let hover = |snaps_skip| {
         let state = ModelingViewportState {
             camera: camera(pos, angles),
-            pick_mode: PickMode::Snaps,
-            snaps_skip,
+            inbox: modeling_workspace::viewport::state::Inbox {
+                pick_mode: PickMode::Snaps,
+                snaps_skip,
+                ..Default::default()
+            }
+            .into(),
             ..ModelingViewportState::default()
         };
         let moved = iced::mouse::Event::CursorMoved {

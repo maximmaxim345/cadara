@@ -40,11 +40,11 @@ fn is_fit_key(event: &iced::Event) -> bool {
 /// final size, and every fit waits until the application reports the free
 /// part of the view.
 pub(super) fn fit_new_body(state: &mut ModelingViewportState, mesh: &RichMesh, in_sketch: bool) {
-    if state.preview.is_some() {
-        state.body_from_history = false;
+    if state.inbox.preview.is_some() {
+        state.inbox.body_from_history = false;
         return;
     }
-    if state.free_frame.is_none() {
+    if state.inbox.free_frame.is_none() {
         return;
     }
     // A mesh of a model standing in while the shown one builds says nothing about the scene.
@@ -52,10 +52,10 @@ pub(super) fn fit_new_body(state: &mut ModelingViewportState, mesh: &RichMesh, i
         return;
     }
     let has_body = !mesh.mesh.indices.is_empty();
-    if has_body && !state.had_body && !in_sketch && !state.body_from_history {
+    if has_body && !state.had_body && !in_sketch && !state.inbox.body_from_history {
         state.fit_all();
     }
-    state.body_from_history &= !has_body;
+    state.inbox.body_from_history &= !has_body;
     state.had_body = has_body;
 }
 
@@ -77,13 +77,14 @@ pub fn fit_if_covered(
             | iced::Event::Touch(iced::touch::Event::FingerPressed { .. })
     );
     if acting || state.recognizer.holding() {
-        state.fit_if_covered = None;
+        state.inbox.fit_if_covered = None;
         return;
     }
     if state.view_animation.is_some() || !settled {
         return;
     }
     let Some(request) = state
+        .inbox
         .fit_if_covered
         .take_if(|r| r.draft.is_none_or(&drafted))
     else {

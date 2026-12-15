@@ -251,7 +251,7 @@ fn restored_view_shows_the_scene_where_it_was_saved() {
     let new_state = || {
         let mut state = ModelingViewportState::default();
         state.camera.set_aspect(bounds().width, bounds().height);
-        state.free_frame = Some(free_frame());
+        state.inbox.free_frame = Some(free_frame());
         state.scene_bounds = Some((Vec3::new(10.0, -3.0, 0.0), Vec3::new(14.0, 1.0, 3.0)));
         state
     };
@@ -280,7 +280,7 @@ fn a_saved_view_shows_as_much_at_its_target_as_a_sixty_degree_lens_did_and_saves
     };
     let mut state = ModelingViewportState::default();
     state.camera.set_aspect(bounds().width, bounds().height);
-    state.free_frame = Some(free_frame());
+    state.inbox.free_frame = Some(free_frame());
     state.restore_view(&view, Vec::new());
     let sixty_degree_height = 2.0 * 80.0 * (std::f32::consts::FRAC_PI_6).tan();
     assert!((state.camera.view_height() - sixty_degree_height).abs() < 1e-3);
@@ -295,7 +295,7 @@ fn a_saved_view_shows_as_much_at_its_target_as_a_sixty_degree_lens_did_and_saves
 fn a_saved_view_keeps_its_window_and_one_saved_without_reads_and_saves_back_alike() {
     let mut state = ModelingViewportState::default();
     state.camera.set_aspect(bounds().width, bounds().height);
-    state.view_size = bounds().size();
+    state.inbox.view_size = bounds().size();
     assert_eq!(state.saved_view().window, Some([1000.0, 600.0]));
 
     let old = serde_json::json!({
@@ -324,7 +324,7 @@ fn a_view_opened_in_a_narrower_window_shows_what_it_showed_and_saves_back_as_sto
     let state = |size: iced::Size| {
         let mut state = ModelingViewportState::default();
         state.camera.set_aspect(size.width, size.height);
-        state.view_size = size;
+        state.inbox.view_size = size;
         state.scene_bounds = Some(scene);
         state
     };
@@ -375,9 +375,9 @@ fn plate(size: iced::Size) -> ModelingViewportState {
     let mut state = ModelingViewportState::default();
     state.camera.set_aspect(size.width, size.height);
     state.camera.set_view(StandardView::Top);
-    state.view_size = size;
+    state.inbox.view_size = size;
     state.scene_bounds = Some(plate_box());
-    state.free_frame = Some(beside_left_column(size, 1.0));
+    state.inbox.free_frame = Some(beside_left_column(size, 1.0));
     state
 }
 
@@ -408,7 +408,7 @@ fn left_column(size: iced::Size) -> iced::Rectangle {
 fn settle(state: &mut ModelingViewportState) {
     let (min, max) = plate_box();
     let event = iced::Event::Mouse(iced::mouse::Event::CursorEntered);
-    let bounds = iced::Rectangle::new(iced::Point::ORIGIN, state.view_size);
+    let bounds = iced::Rectangle::new(iced::Point::ORIGIN, state.inbox.view_size);
     fit_if_covered(
         state,
         &event,
@@ -425,7 +425,7 @@ fn settle(state: &mut ModelingViewportState) {
 
 fn plate_on_screen(state: &ModelingViewportState) -> iced::Rectangle {
     let (min, max) = plate_box();
-    let bounds = iced::Rectangle::new(iced::Point::ORIGIN, state.view_size);
+    let bounds = iced::Rectangle::new(iced::Point::ORIGIN, state.inbox.view_size);
     state
         .camera
         .screen_box(&box_corners(min, max), bounds)
@@ -491,8 +491,8 @@ fn a_framing_after_a_restore_saves_the_view_it_framed() {
         width: 0.4,
         height: 1.0,
     };
-    opened.free_frame = Some(beside_left_column(DEFAULT_WINDOW, dialog.x));
-    opened.fit_if_covered = Some(FitIfCovered {
+    opened.inbox.free_frame = Some(beside_left_column(DEFAULT_WINDOW, dialog.x));
+    opened.inbox.fit_if_covered = Some(FitIfCovered {
         covers: vec![left_column(DEFAULT_WINDOW), dialog],
         ..FitIfCovered::default()
     });
@@ -613,7 +613,7 @@ fn empty_sketch_centers_its_origin_in_the_free_area() {
     use modeling_module::operation::sketch::{Plane, ResolvedFrame};
     let mut state = ModelingViewportState::default();
     state.camera.set_aspect(bounds().width, bounds().height);
-    state.free_frame = Some(free_frame());
+    state.inbox.free_frame = Some(free_frame());
 
     state.align_to_sketch(&ResolvedFrame::world(Plane::XY));
 
@@ -633,8 +633,8 @@ fn empty_sketch_opens_at_four_pixels_per_millimeter_up_to_200_mm() {
     let span = |view: iced::Size| {
         let mut state = ModelingViewportState::default();
         state.camera.set_aspect(view.width, view.height);
-        state.free_frame = Some(free_frame());
-        state.view_size = view;
+        state.inbox.free_frame = Some(free_frame());
+        state.inbox.view_size = view;
         state.align_to_sketch(&ResolvedFrame::world(Plane::XY));
         let frame = free_frame();
         let shorter = (frame.width * view.width).min(frame.height * view.height);
@@ -726,8 +726,8 @@ fn dialog_over_box() -> (ModelingViewportState, Vec<Vec3>) {
     state.camera.set_aspect(bounds().width, bounds().height);
     state.scene_bounds = Some((min, max));
     state.fit_all();
-    state.free_frame = Some(free_frame());
-    state.fit_if_covered = Some(FitIfCovered {
+    state.inbox.free_frame = Some(free_frame());
+    state.inbox.fit_if_covered = Some(FitIfCovered {
         draft: None,
         covers: vec![
             iced::Rectangle {
@@ -781,13 +781,13 @@ fn a_stand_in_model_keeps_the_framing_for_the_model_that_lands() {
     let (mut state, points) = dialog_over_box();
     let event = iced::Event::Mouse(iced::mouse::Event::CursorEntered);
     fit_if_covered(&mut state, &event, false, |_| true, &points, &[], bounds());
-    assert!(state.fit_if_covered.is_some());
+    assert!(state.inbox.fit_if_covered.is_some());
 }
 
 #[test]
 fn a_dialog_beside_the_scene_keeps_the_view() {
     let (mut state, points) = dialog_over_box();
-    state.fit_if_covered = Some(FitIfCovered {
+    state.inbox.fit_if_covered = Some(FitIfCovered {
         draft: None,
         covers: vec![iced::Rectangle {
             x: 0.0,
@@ -825,7 +825,7 @@ fn a_closed_dialog_pans_the_scene_out_from_under_a_panel_without_zooming_in() {
     let (mut state, points) = dialog_over_box();
     state.fit_all();
     let height = state.camera.view_height();
-    state.free_frame = Some(iced::Rectangle {
+    state.inbox.free_frame = Some(iced::Rectangle {
         x: 0.0,
         y: 0.0,
         width: 1.0,
@@ -848,7 +848,7 @@ fn a_closed_dialog_pans_the_scene_out_from_under_a_panel_without_zooming_in() {
             width: 400.0,
             height: 120.0,
         }));
-    state.fit_if_covered = Some(FitIfCovered {
+    state.inbox.fit_if_covered = Some(FitIfCovered {
         covers: vec![bar],
         pan_first: true,
         ..FitIfCovered::default()
@@ -866,7 +866,7 @@ fn a_zoom_out_request_fits_a_scene_too_large_for_the_free_area() {
     let (mut state, points) = dialog_over_box();
     let target = state.camera.target;
     state.camera.zoom_at(0.8, target);
-    if let Some(request) = &mut state.fit_if_covered {
+    if let Some(request) = &mut state.inbox.fit_if_covered {
         request.zoom_out = true;
     }
 
@@ -886,7 +886,7 @@ fn a_zoom_out_request_frames_a_scene_running_out_of_the_view() {
     state.camera.set_orthographic(true);
     let target = state.camera.target;
     state.camera.zoom_at(0.3, target);
-    state.fit_if_covered = Some(FitIfCovered {
+    state.inbox.fit_if_covered = Some(FitIfCovered {
         draft: None,
         covers: vec![],
         zoom_out: true,
@@ -915,7 +915,7 @@ fn a_zoom_out_request_keeps_a_zoom_the_scene_fits_at() {
         screen.width < free.width && moved.y < free.y,
         "{moved:?} {free:?}"
     );
-    if let Some(request) = &mut state.fit_if_covered {
+    if let Some(request) = &mut state.inbox.fit_if_covered {
         request.zoom_out = true;
     }
     let height = state.camera.view_height();
@@ -934,7 +934,7 @@ fn a_typed_value_whose_change_stays_in_view_keeps_a_close_up() {
     state.camera.zoom_at(0.2, target);
     let near = Vec3::splat(0.5);
     let changed = [near, -near];
-    state.fit_if_covered = Some(FitIfCovered {
+    state.inbox.fit_if_covered = Some(FitIfCovered {
         covers: vec![],
         zoom_out: true,
         pan_first: true,
@@ -972,7 +972,7 @@ fn a_focus_too_large_for_the_free_area_keeps_a_close_up() {
         state.camera.set_orthographic(orthographic);
         let target = state.camera.target;
         state.camera.zoom_at(0.2, target);
-        if let Some(request) = &mut state.fit_if_covered {
+        if let Some(request) = &mut state.inbox.fit_if_covered {
             request.pan_first = true;
             request.focus = points.clone();
         }
@@ -1015,7 +1015,7 @@ fn a_dialog_opened_during_a_turn_frames_once_it_ends() {
 
     fit_if_covered(&mut state, &event, true, |_| true, &points, &[], bounds());
 
-    assert!(state.fit_if_covered.is_some());
+    assert!(state.inbox.fit_if_covered.is_some());
 }
 
 #[test]

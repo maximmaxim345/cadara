@@ -42,10 +42,11 @@ impl PartWorkspace {
                 }
                 let appeared = drafted
                     .filter(|m| {
-                        m.plane.is_some() && s.manipulator.is_none_or(|old| old.step != m.step)
+                        m.plane.is_some()
+                            && s.inbox.manipulator.is_none_or(|old| old.step != m.step)
                     })
                     .map(|m| m.step);
-                s.manipulator = drafted;
+                s.inbox.manipulator = drafted;
                 appeared
             })
             .flatten();

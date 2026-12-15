@@ -206,7 +206,7 @@ impl PartWorkspace {
         });
         cx.viewport
             .state
-            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.ruler_pill = pill);
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.inbox.ruler_pill = pill);
     }
 
     /// Opens the value field over the selection's ruler, prefilled and selected.
@@ -324,7 +324,9 @@ impl PartWorkspace {
     ) {
         cx.viewport
             .state
-            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.dimension_preview = preview);
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                s.inbox.dimension_preview = preview
+            });
     }
 
     /// Applies the typed value to the new or existing dimension. Invalid text keeps the field open.
@@ -529,7 +531,7 @@ impl PartWorkspace {
                 dimension_layout::covered_on_plane(
                     &state.camera,
                     frame,
-                    &state.panel_covers,
+                    &state.inbox.panel_covers,
                     bounds,
                 )
             });
@@ -538,8 +540,8 @@ impl PartWorkspace {
             &state.drag_preview,
             &state.drag_radii,
             f64::from(world_per_px),
-            &state.dimension_widths,
-            dimension_layout::pill_height_px(state.touch_density),
+            &state.inbox.dimension_widths,
+            dimension_layout::pill_height_px(state.inbox.touch_density),
             state.dimension_drag.and_then(|d| Some((d.id, d.at?))),
             &covered,
             &state.dimension_spots,
@@ -630,13 +632,14 @@ impl PartWorkspace {
             let covered = dimension_layout::covered_on_plane(
                 &state.camera,
                 &frame,
-                &state.panel_covers,
+                &state.inbox.panel_covers,
                 bounds,
             );
             dimension_layout::ruler_spot(
                 ruler,
                 world_per_px,
                 state
+                    .inbox
                     .ruler_pill
                     .unwrap_or(dimension_layout::DEFAULT_RULER_PILL),
                 &covered,

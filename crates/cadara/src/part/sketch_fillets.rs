@@ -698,7 +698,7 @@ impl PartWorkspace {
         }
         cx.viewport
             .state
-            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.highlighted.clear());
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.inbox.highlighted.clear());
     }
 
     /// Toggles the corner of `pick` in the open dialog, or tells why it makes none.
@@ -817,7 +817,7 @@ impl PartWorkspace {
         picks.extend(self.fillet_curve.map(SketchPick::Entity));
         cx.viewport
             .state
-            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.highlighted = picks);
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.inbox.highlighted = picks);
     }
 
     /// Why the fillet dialog cannot be accepted, `None` when it can.

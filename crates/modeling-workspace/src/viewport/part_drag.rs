@@ -241,7 +241,7 @@ pub(super) fn grab_part(
     bounds: iced::Rectangle,
     touch: bool,
 ) -> bool {
-    if state.part_motions.is_empty() || state.pick_mode != PickMode::Normal {
+    if state.inbox.part_motions.is_empty() || state.inbox.pick_mode != PickMode::Normal {
         return false;
     }
     let cursor = state.cursor_position;
@@ -251,6 +251,7 @@ pub(super) fn grab_part(
     };
     let instance = hit.name.step;
     let motion = state
+        .inbox
         .part_motions
         .iter()
         .find(|(id, _)| hit.name.tag == NameTag::Inserted && *id == instance)

@@ -282,13 +282,13 @@ impl PartWorkspace {
         let Some(state) = cx.viewport.state.plugin_state::<ModelingViewportState>() else {
             return Vec::new();
         };
-        if state.pick_mode == PickMode::Measure {
+        if state.inbox.pick_mode == PickMode::Measure {
             return state.picked_bodies.clone();
         }
         let Some(model) = state
             .model
             .as_ref()
-            .filter(|_| state.pick_mode == PickMode::Normal)
+            .filter(|_| state.inbox.pick_mode == PickMode::Normal)
         else {
             return Vec::new();
         };

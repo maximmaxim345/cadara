@@ -226,11 +226,11 @@ impl AssemblyWorkspace {
         cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                s.pick_mode = PickMode::Snaps;
+                s.inbox.pick_mode = PickMode::Snaps;
                 s.selected.clear();
                 s.selected_parts.clear();
                 s.picked_snaps = picks;
-                s.snaps_skip = skip;
+                s.inbox.snaps_skip = skip;
             });
     }
 
@@ -253,9 +253,9 @@ impl AssemblyWorkspace {
         cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                s.pick_mode = PickMode::Normal;
+                s.inbox.pick_mode = PickMode::Normal;
                 s.picked_snaps.clear();
-                s.snaps_skip = None;
+                s.inbox.snaps_skip = None;
                 s.hovered_snap = None;
                 s.hovered_snap_pick = None;
                 s.snap_candidates.clear();
@@ -274,16 +274,16 @@ impl AssemblyWorkspace {
         let Some(state) = cx.viewport.state.plugin_state::<ModelingViewportState>() else {
             return;
         };
-        if state.pick_mode != PickMode::Snaps {
+        if state.inbox.pick_mode != PickMode::Snaps {
             self.field = None;
             self.shown_picks.clear();
             return;
         }
         let skip = Self::snaps_skip(&cx.read(), &joint, field);
-        if state.snaps_skip != skip {
+        if state.inbox.snaps_skip != skip {
             cx.viewport
                 .state
-                .with_plugin_state_mut(|s: &mut ModelingViewportState| s.snaps_skip = skip);
+                .with_plugin_state_mut(|s: &mut ModelingViewportState| s.inbox.snaps_skip = skip);
         }
         if state.picked_snaps == self.shown_picks {
             return;
@@ -616,8 +616,8 @@ impl AssemblyWorkspace {
         cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                if s.outlined_parts != outlined {
-                    s.outlined_parts = outlined;
+                if s.inbox.outlined_parts != outlined {
+                    s.inbox.outlined_parts = outlined;
                 }
             });
     }

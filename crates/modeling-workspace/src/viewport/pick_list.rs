@@ -66,10 +66,10 @@ pub struct PickList {
 
 /// Whether a held press in this state opens the pick list.
 pub(super) const fn offered(state: &ModelingViewportState) -> bool {
-    state.pick_list_offered
+    state.inbox.pick_list_offered
         && state.last_active_sketch.is_none()
         && matches!(
-            state.pick_mode,
+            state.inbox.pick_mode,
             PickMode::Normal
                 | PickMode::Edges
                 | PickMode::Faces
@@ -134,7 +134,7 @@ pub fn candidates(
     let camera = &state.camera;
     let clip = state.clip(mesh);
     let ray = screen_ray(camera, at, bounds);
-    let mode = state.pick_mode;
+    let mode = state.inbox.pick_mode;
     let mut out = Vec::new();
     if matches!(mode, PickMode::Normal | PickMode::Edges | PickMode::Measure) {
         out.extend(

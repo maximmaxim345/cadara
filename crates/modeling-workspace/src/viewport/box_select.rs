@@ -95,10 +95,11 @@ impl BoxMode {
             return None;
         }
         if in_sketch_mode {
-            return (tool == SketchTool::Select && !state.single_pick).then_some(Self::Sketch);
+            return (tool == SketchTool::Select && !state.inbox.single_pick)
+                .then_some(Self::Sketch);
         }
-        match state.pick_mode {
-            _ if state.single_pick => None,
+        match state.inbox.pick_mode {
+            _ if state.inbox.single_pick => None,
             PickMode::Normal => Some(Self::Select),
             mode @ (PickMode::Edges
             | PickMode::Faces

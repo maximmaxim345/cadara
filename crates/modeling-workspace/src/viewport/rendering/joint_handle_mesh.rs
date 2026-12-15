@@ -11,7 +11,7 @@ pub(super) fn joint_handle_triangles(
     bounds: iced::Rectangle,
     state: &ModelingViewportState,
 ) -> Vec<ColorVertex> {
-    let Some(handles) = state.joint_handles else {
+    let Some(handles) = state.inbox.joint_handles else {
         return Vec::new();
     };
     let drag = state

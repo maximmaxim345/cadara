@@ -577,9 +577,9 @@ impl PartWorkspace {
         cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                s.highlighted.clear();
-                s.sketch_region_curves = None;
-                s.sketch_curves_only = false;
+                s.inbox.highlighted.clear();
+                s.inbox.sketch_region_curves = None;
+                s.inbox.sketch_curves_only = false;
                 s.sketch_region_hover.clear();
             });
     }
@@ -810,12 +810,12 @@ impl PartWorkspace {
         cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                s.highlighted = picks;
+                s.inbox.highlighted = picks;
                 if region_curves.is_none() {
                     s.sketch_region_hover.clear();
                 }
-                s.sketch_region_curves = region_curves;
-                s.sketch_curves_only = curves_only;
+                s.inbox.sketch_region_curves = region_curves;
+                s.inbox.sketch_curves_only = curves_only;
             });
     }
 

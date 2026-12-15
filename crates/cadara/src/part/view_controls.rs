@@ -92,7 +92,7 @@ impl PartWorkspace {
         cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                s.fit_if_covered = Some(fit);
+                s.inbox.fit_if_covered = Some(fit);
             });
     }
 
@@ -107,7 +107,7 @@ impl PartWorkspace {
         cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                s.fit_if_covered = Some(fit);
+                s.inbox.fit_if_covered = Some(fit);
             });
     }
 
@@ -121,7 +121,7 @@ impl PartWorkspace {
         };
         cx.viewport
             .state
-            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.panel_covers = covers);
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.inbox.panel_covers = covers);
     }
 
     /// Saves the camera of the document on screen for this user when it moved since it opened.
@@ -208,7 +208,7 @@ impl PartWorkspace {
             cx.viewport
                 .state
                 .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                    s.fit_if_covered.take_if(|r| r.changed);
+                    s.inbox.fit_if_covered.take_if(|r| r.changed);
                 });
             if std::mem::take(&mut self.pattern_fit_pending) {
                 Self::request_sketch_fit(cx);
@@ -236,7 +236,7 @@ impl PartWorkspace {
             cx.viewport
                 .state
                 .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                    s.fit_if_covered = Some(fit);
+                    s.inbox.fit_if_covered = Some(fit);
                 });
         }
     }

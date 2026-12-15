@@ -136,7 +136,7 @@ impl Analysis {
         viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                s.pick_mode = PickMode::Measure;
+                s.inbox.pick_mode = PickMode::Measure;
             });
         self.measure = Some(MeasureTool::default());
     }
@@ -149,7 +149,7 @@ impl Analysis {
         viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                s.pick_mode = PickMode::Normal;
+                s.inbox.pick_mode = PickMode::Normal;
                 s.clear_measure_picks();
             });
         true
@@ -179,7 +179,7 @@ impl Analysis {
             return;
         };
         // Another tool took over the viewport picks.
-        if state.pick_mode != PickMode::Measure {
+        if state.inbox.pick_mode != PickMode::Measure {
             self.measure = None;
             return;
         }
@@ -256,7 +256,9 @@ impl Analysis {
             .map_or_default(|model| picked_body_faces(&model.0, &picks));
         viewport
             .state
-            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.picked_body_faces = faces);
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                s.inbox.picked_body_faces = faces
+            });
         let body = match (picks.as_slice(), &model) {
             ([pick], Some(model)) => body_source(&model.0, pick)
                 .map(|(source, placement)| BodyJob::new(source, placement, tool.body.as_ref())),

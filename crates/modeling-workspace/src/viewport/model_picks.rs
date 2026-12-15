@@ -53,7 +53,7 @@ pub(super) fn model_hit(
             state.edge_pick_radius(),
         )
     };
-    let hit = match state.pick_mode {
+    let hit = match state.inbox.pick_mode {
         PickMode::Off | PickMode::Plane | PickMode::Axis | PickMode::Calibrate => None,
         // Only edges compete, a face stands for its edges where no edge is near.
         PickMode::Edges => near_edges(
@@ -152,7 +152,7 @@ pub(super) fn model_hit(
             );
         }
         PickMode::Normal | PickMode::Profiles => {
-            let profiles = state.pick_mode == PickMode::Profiles;
+            let profiles = state.inbox.pick_mode == PickMode::Profiles;
             let hit = topo();
             // Profiles take faces only, so an edge under the cursor yields its face.
             let hit = if profiles {
@@ -202,7 +202,7 @@ pub(super) fn model_hit(
     };
     // Features only take the own body, so instances block picks without being
     // picked, except in plain selection where a picked instance can be moved.
-    if state.pick_mode == PickMode::Normal && state.last_active_sketch.is_none() {
+    if state.inbox.pick_mode == PickMode::Normal && state.last_active_sketch.is_none() {
         return hit;
     }
     hit.filter(|hit| match hit {
@@ -237,7 +237,7 @@ const ACROSS_PX: f32 = 3.0;
 
 /// The face under the cursor, else, off the model, the face the view shows just across the
 /// nearest edge, else, unlit, the edge's face facing the camera most. Faces of
-/// [`ModelingViewportState::snaps_skip`] take no pick.
+/// [`Inbox::snaps_skip`](crate::viewport::state::Inbox::snaps_skip) take no pick.
 fn snap_face<'m>(
     state: &ModelingViewportState,
     mesh: &'m RichMesh,
@@ -252,7 +252,7 @@ fn snap_face<'m>(
             .find(|f| f.name == hit.name && f.fingerprint == hit.fingerprint)
     };
     let skipped = |face: &PickableFace| {
-        face.name.tag == NameTag::Inserted && state.snaps_skip == Some(face.name.step)
+        face.name.tag == NameTag::Inserted && state.inbox.snaps_skip == Some(face.name.step)
     };
     let found = if let Some(face) = face_at(position) {
         SnapFace { face, lit: true }
@@ -652,7 +652,7 @@ pub(super) fn model_hover(
     state.hovered_snap = None;
     state.hovered_snap_pick = None;
     state.plane_hover = None;
-    state.snap_candidates = if state.pick_mode == PickMode::Snaps {
+    state.snap_candidates = if state.inbox.pick_mode == PickMode::Snaps {
         snap_face(state, mesh, position, bounds).map_or_default(|found| {
             joint_snaps(mesh, found.face)
                 .iter()
@@ -736,7 +736,7 @@ pub(super) fn apply_candidate(
         PickCandidate::Region(sketch, region) => ModelHit::Region(sketch, region),
         PickCandidate::Curve(sketch, entity) => ModelHit::Curve(sketch, entity),
         PickCandidate::Plane(super::plane_pick::PlaneCandidate::Datum(id))
-            if matches!(state.pick_mode, PickMode::Normal | PickMode::Measure) =>
+            if matches!(state.inbox.pick_mode, PickMode::Normal | PickMode::Measure) =>
         {
             ModelHit::Datum(id)
         }
@@ -744,7 +744,7 @@ pub(super) fn apply_candidate(
             state.outbox.replace(ViewRequest::PlanePicked(plane));
             return;
         }
-        PickCandidate::Body(face) if state.pick_mode == PickMode::Measure => {
+        PickCandidate::Body(face) if state.inbox.pick_mode == PickMode::Measure => {
             let body = state
                 .model
                 .as_ref()
@@ -815,7 +815,7 @@ fn apply_model_hit(
             state.selected_sketch = None;
         }
         Some(ModelHit::Pick(hit)) => {
-            if state.pick_mode != PickMode::Measure {
+            if state.inbox.pick_mode != PickMode::Measure {
                 state.selected_parts.clear();
             }
             state.selected_sketch = None;
@@ -834,7 +834,7 @@ fn apply_model_hit(
         }
         Some(ModelHit::FaceEdges(_, edges)) => toggle_face_edges(state, &edges),
         Some(ModelHit::Datum(id)) => {
-            if state.pick_mode != PickMode::Measure {
+            if state.inbox.pick_mode != PickMode::Measure {
                 state.selected_parts.clear();
             }
             state.selected_sketch = None;
@@ -879,14 +879,14 @@ fn apply_model_hit(
             }
         }
         None => {
-            if state.pick_mode == PickMode::Normal {
+            if state.inbox.pick_mode == PickMode::Normal {
                 state.selected.clear();
                 state.selected_datums.clear();
                 state.selected_parts.clear();
                 state.selected_sketch = None;
                 state.picked_regions.clear();
                 state.picked_curves.clear();
-            } else if state.pick_mode == PickMode::Measure {
+            } else if state.inbox.pick_mode == PickMode::Measure {
                 state.clear_measure_picks();
             }
         }

@@ -332,7 +332,7 @@ impl PartWorkspace {
             self.active_field,
             state.as_ref().map_or_default(|s| format!(
                 "pick_mode={:?} selected={} hovered={} sketch_selection={:?} picked_regions={} pending={} picked_curves={}",
-                s.pick_mode,
+                s.inbox.pick_mode,
                 s.selected.len(),
                 s.hovered.is_some(),
                 s.sketch_selection,
@@ -518,7 +518,7 @@ impl PartWorkspace {
             lines.push(crate::box_select::dump(&s));
             lines.push(format!(
                 "debug dump axis: shown={:?} hover={:?} draft={:?}",
-                s.shown_axis,
+                s.inbox.shown_axis,
                 s.axis_hover
                     .as_ref()
                     .map(|candidate| Self::axis_label(cx, &candidate.reference())),
@@ -560,7 +560,7 @@ impl PartWorkspace {
             ));
             lines.push(format!(
                 "debug dump manipulator: {:?} hover={:?} drag={:?}",
-                s.manipulator,
+                s.inbox.manipulator,
                 s.manipulator_hover,
                 s.manipulator_drag.as_ref().map(|d| (d.handle, d.value)),
             ));
@@ -626,7 +626,7 @@ impl PartWorkspace {
                 cx.viewport
                     .state
                     .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                        s.pick_list_at = Some(s.cursor_position);
+                        s.inbox.pick_list_at = Some(s.cursor_position);
                     });
             }
             "image" => self.add_reference_image_file(cx, std::path::Path::new(arg)),

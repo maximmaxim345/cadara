@@ -374,9 +374,9 @@ impl App {
                         .state
                         .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                             if header {
-                                s.header_height = size.height;
+                                s.inbox.header_height = size.height;
                             } else {
-                                s.column_height = size.height;
+                                s.inbox.column_height = size.height;
                             }
                         });
                 }

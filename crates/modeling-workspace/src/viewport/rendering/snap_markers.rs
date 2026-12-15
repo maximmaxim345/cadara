@@ -39,7 +39,7 @@ pub(super) fn calibration_marks(
     let calibration = state
         .calibration
         .as_ref()
-        .filter(|_| state.pick_mode == crate::viewport::state::PickMode::Calibrate)?;
+        .filter(|_| state.inbox.pick_mode == crate::viewport::state::PickMode::Calibrate)?;
     #[allow(clippy::cast_possible_truncation, reason = "the viewport draws in f32")]
     let world = |p| {
         let p = calibration.frame.lift(p);
@@ -87,7 +87,7 @@ pub(super) fn snap_markers(
     bounds: iced::Rectangle,
 ) -> Option<StrokeBuffer> {
     let snaps = matches!(
-        state.pick_mode,
+        state.inbox.pick_mode,
         crate::viewport::state::PickMode::Snaps | crate::viewport::state::PickMode::Measure
     );
     let markers: Vec<(glam::Vec3, bool)> = state

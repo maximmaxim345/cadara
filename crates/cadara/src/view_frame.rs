@@ -148,11 +148,11 @@ pub fn sync_free_frame(
     viewport
         .state
         .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-            s.free_frame = frame;
-            s.view_size = bounds.size();
-            s.top_inset = layout.top + layout.safe_area.top;
-            s.right_inset = layout.safe_area.right;
-            s.small_view_cube = layout.cube < VIEW_CUBE_SIZE;
+            s.inbox.free_frame = frame;
+            s.inbox.view_size = bounds.size();
+            s.inbox.top_inset = layout.top + layout.safe_area.top;
+            s.inbox.right_inset = layout.safe_area.right;
+            s.inbox.small_view_cube = layout.cube < VIEW_CUBE_SIZE;
         });
 }
 
@@ -312,7 +312,9 @@ fn panel_covers(viewport: &viewport::Viewport, layout: &workspace::Layout) -> Ve
     // Panels not measured yet count as large as they can get.
     let (header, column) = viewport
         .state
-        .with_plugin_state_mut(|s: &mut ModelingViewportState| (s.header_height, s.column_height))
+        .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+            (s.inbox.header_height, s.inbox.column_height)
+        })
         .unwrap_or_default();
     let header = if header > 0.0 {
         header.min(layout.top)
@@ -464,7 +466,7 @@ fn request_closed_fit(viewport: &viewport::Viewport, layout: &workspace::Layout,
     };
     viewport
         .state
-        .with_plugin_state_mut(|s: &mut ModelingViewportState| s.fit_if_covered = Some(fit));
+        .with_plugin_state_mut(|s: &mut ModelingViewportState| s.inbox.fit_if_covered = Some(fit));
 }
 
 /// Shows the saved `view`, and in a smaller window than it was saved in fits the scene clear
@@ -495,7 +497,7 @@ pub fn request_fit(
     };
     viewport
         .state
-        .with_plugin_state_mut(|s: &mut ModelingViewportState| s.fit_if_covered = Some(fit));
+        .with_plugin_state_mut(|s: &mut ModelingViewportState| s.inbox.fit_if_covered = Some(fit));
 }
 
 /// Asks the viewport to bring the moved part back beside the dialog once `draft` builds, if it
@@ -516,7 +518,7 @@ pub fn request_moved_fit(
     };
     viewport
         .state
-        .with_plugin_state_mut(|s: &mut ModelingViewportState| s.fit_if_covered = Some(fit));
+        .with_plugin_state_mut(|s: &mut ModelingViewportState| s.inbox.fit_if_covered = Some(fit));
 }
 
 /// The dialog on screen, framing the scene beside it once its height is known and when it closes.

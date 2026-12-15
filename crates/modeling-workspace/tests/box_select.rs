@@ -343,7 +343,11 @@ fn a_held_press_on_a_face_a_points_field_takes_picks_it() {
     let view = View::new();
     let top = view.screen(Vec3::new(0.5, 0.5, 0.3));
     let state = ModelingViewportState {
-        pick_mode: PickMode::Points,
+        inbox: modeling_workspace::viewport::state::Inbox {
+            pick_mode: PickMode::Points,
+            ..view.state().inbox
+        }
+        .into(),
         ..view.state()
     };
     let held = view.run(state, &held_drag(top, top));
@@ -361,15 +365,23 @@ fn a_command_drag_on_a_face_boxes_in_a_field_taking_several_picks() {
     let top = view.screen(Vec3::new(0.5, 0.5, 0.3));
     let (_, max) = view.around(20.0);
     let state = ModelingViewportState {
-        pick_mode: PickMode::Edges,
+        inbox: modeling_workspace::viewport::state::Inbox {
+            pick_mode: PickMode::Edges,
+            ..view.state().inbox
+        }
+        .into(),
         ..view.state()
     };
     let boxed = view.run(state.clone(), &command_drag(top, max));
     assert_eq!(boxed.camera.target, state.camera.target, "the drag boxes");
     assert!(!boxed.selected.is_empty());
     let single = ModelingViewportState {
-        pick_mode: PickMode::Faces,
-        single_pick: true,
+        inbox: modeling_workspace::viewport::state::Inbox {
+            pick_mode: PickMode::Faces,
+            single_pick: true,
+            ..view.state().inbox
+        }
+        .into(),
         ..view.state()
     };
     let panned = view.run(single.clone(), &command_drag(top, max));

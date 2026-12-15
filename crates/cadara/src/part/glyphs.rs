@@ -410,7 +410,7 @@ impl PartWorkspace {
             .unwrap_or_default();
         cx.viewport
             .state
-            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.highlighted = highlight);
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.inbox.highlighted = highlight);
     }
 
     /// The name of constraint `id` beside its glyph while a refused constraint names it as a conflict.

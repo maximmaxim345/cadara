@@ -78,7 +78,7 @@ impl PartWorkspace {
         cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                s.pick_mode = PickMode::Calibrate;
+                s.inbox.pick_mode = PickMode::Calibrate;
                 s.calibration = Some(Calibration::new(frame));
             });
     }
@@ -89,8 +89,8 @@ impl PartWorkspace {
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                 s.calibration = None;
-                if s.pick_mode == PickMode::Calibrate {
-                    s.pick_mode = PickMode::Off;
+                if s.inbox.pick_mode == PickMode::Calibrate {
+                    s.inbox.pick_mode = PickMode::Off;
                 }
             });
     }
@@ -104,7 +104,7 @@ impl PartWorkspace {
             .viewport
             .state
             .plugin_state::<ModelingViewportState>()
-            .is_some_and(|s| s.pick_mode == PickMode::Calibrate);
+            .is_some_and(|s| s.inbox.pick_mode == PickMode::Calibrate);
         if self.calibration.is_some() && !(drafting_image && view_calibrates) {
             self.end_calibration(cx);
         }
@@ -273,7 +273,7 @@ impl PartWorkspace {
         cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                s.picked_image = (!stored).then(|| (image, std::sync::Arc::from(bytes)));
+                s.inbox.picked_image = (!stored).then(|| (image, std::sync::Arc::from(bytes)));
             });
         let operation = ModelingOperation::ReferenceImage(ReferenceImage {
             image,
@@ -309,7 +309,7 @@ impl PartWorkspace {
             return None;
         };
         let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
-        let (id, bytes) = state.picked_image.as_ref()?;
+        let (id, bytes) = state.inbox.picked_image.as_ref()?;
         (*id == image.image).then(|| bytes.to_vec())
     }
 
@@ -322,11 +322,12 @@ impl PartWorkspace {
         cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                if s.picked_image
+                if s.inbox
+                    .picked_image
                     .as_ref()
                     .is_some_and(|(id, _)| Some(*id) != drafted)
                 {
-                    s.picked_image = None;
+                    s.inbox.picked_image = None;
                 }
             });
     }

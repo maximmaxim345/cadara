@@ -514,8 +514,8 @@ impl App {
         };
         tab.viewport.state.with_plugin_state_mut(
             |s: &mut modeling_workspace::viewport::state::ModelingViewportState| {
-                if s.retained_images != retained {
-                    s.retained_images = retained;
+                if s.inbox.retained_images != retained {
+                    s.inbox.retained_images = retained;
                 }
             },
         );

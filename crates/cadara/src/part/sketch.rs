@@ -178,7 +178,9 @@ impl PartWorkspace {
             });
         cx.viewport
             .state
-            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.dimension_widths = widths);
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                s.inbox.dimension_widths = widths
+            });
     }
 
     /// Flips the construction flag of every selected sketch entity.

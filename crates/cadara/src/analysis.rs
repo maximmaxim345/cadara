@@ -79,7 +79,7 @@ impl Analysis {
             viewport.state.with_plugin_state_mut(change);
         };
         if self.opens(message) {
-            state(|s| s.box_next = false);
+            state(|s| s.inbox.box_next = false);
         }
         self.view_menu = match message {
             AnalysisMessage::ToggleViewMenu => !self.view_menu,
@@ -114,7 +114,7 @@ impl Analysis {
             }
             AnalysisMessage::FitView => state(ModelingViewportState::fit_all),
             AnalysisMessage::LookAt => state(ModelingViewportState::look_at_sketch),
-            AnalysisMessage::BoxSelect => state(|s| s.box_next = true),
+            AnalysisMessage::BoxSelect => state(|s| s.inbox.box_next = true),
             AnalysisMessage::ToggleProjection => state(ModelingViewportState::toggle_projection),
             AnalysisMessage::SetView(view) => {
                 viewport

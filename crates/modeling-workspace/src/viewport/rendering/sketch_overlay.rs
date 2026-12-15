@@ -161,7 +161,7 @@ fn sketch_stroke(
     if state.sketch_selection.contains(pick) || state.constraint_picks.contains(pick) {
         Stroke::Selected
     } else if state.sketch_hover.as_ref() == Some(pick)
-        || state.highlighted.contains(pick)
+        || state.inbox.highlighted.contains(pick)
         || state
             .box_drag
             .as_ref()
@@ -414,8 +414,8 @@ fn dimension_strokes(
         &state.drag_preview,
         &state.drag_radii,
         f64::from(world_per_px),
-        &state.dimension_widths,
-        dimension_layout::pill_height_px(state.touch_density),
+        &state.inbox.dimension_widths,
+        dimension_layout::pill_height_px(state.inbox.touch_density),
         state.dimension_drag.and_then(|d| Some((d.id, d.at?))),
         covered,
         &state.dimension_spots,
@@ -441,7 +441,7 @@ fn dimension_strokes(
         state.last_tool,
         SketchTool::Constrain(ConstraintKind::Dimension)
     );
-    let pending = if let Some((constraint, placed)) = &state.dimension_preview {
+    let pending = if let Some((constraint, placed)) = &state.inbox.dimension_preview {
         ruler::Ruler::of(sketch, constraint)
             .filter(|r| !sketch.has_equivalent(&r.constraint))
             .map(|r| (r, *placed, Stroke::Dimension))
@@ -464,6 +464,7 @@ fn dimension_strokes(
                 &ruler,
                 f64::from(world_per_px),
                 state
+                    .inbox
                     .ruler_pill
                     .unwrap_or(dimension_layout::DEFAULT_RULER_PILL),
                 covered,
@@ -487,7 +488,7 @@ fn dimension_strokes(
     let spots = dimension_layout::ruler_spots(
         &rulers,
         f64::from(world_per_px),
-        dimension_layout::pill_height_px(state.touch_density),
+        dimension_layout::pill_height_px(state.inbox.touch_density),
         covered,
         state.tool_state.size_side,
     );
@@ -540,8 +541,12 @@ pub(super) fn build_overlay_buffers(
     }
 
     let world_per_px = camera.world_per_pixel(bounds.height.max(1.0));
-    let covered =
-        dimension_layout::covered_on_plane(camera, &active.frame, &state.panel_covers, bounds);
+    let covered = dimension_layout::covered_on_plane(
+        camera,
+        &active.frame,
+        &state.inbox.panel_covers,
+        bounds,
+    );
     let (mut lines, mut strokes) = overlay_line_list(active, state, world_per_px, &covered);
 
     // Points as square dots over the curves. Anchored points add two

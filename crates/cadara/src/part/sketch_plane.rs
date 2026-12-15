@@ -70,12 +70,12 @@ impl PartWorkspace {
         cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                s.pick_mode = PickMode::Plane;
+                s.inbox.pick_mode = PickMode::Plane;
                 s.sketch_selection.clear();
                 s.selected.clear();
                 s.selected_datums.clear();
                 // The plane the sketch keeps shows until another one is picked.
-                s.held_plane = match &current {
+                s.inbox.held_plane = match &current {
                     Some(SketchPlane::World(plane)) => Some(PlaneCandidate::World(*plane)),
                     Some(SketchPlane::Datum(id)) => Some(PlaneCandidate::Datum(*id)),
                     _ => None,
@@ -104,7 +104,7 @@ impl PartWorkspace {
                     })
                     .pop();
                 if s.outbox.withdraw(|r| matches!(r, ViewRequest::PlaneMissed)) && origin_planes {
-                    s.held_plane = None;
+                    s.inbox.held_plane = None;
                 }
                 picked
             })
@@ -116,7 +116,8 @@ impl PartWorkspace {
             cx.viewport
                 .state
                 .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                    s.held_plane = (s.held_plane.as_ref() != Some(&candidate)).then_some(candidate);
+                    s.inbox.held_plane =
+                        (s.inbox.held_plane.as_ref() != Some(&candidate)).then_some(candidate);
                 });
             return;
         }
@@ -184,15 +185,15 @@ impl PartWorkspace {
         cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                match (offer, s.pick_mode) {
-                    (true, PickMode::Normal) => s.pick_mode = PickMode::Plane,
+                match (offer, s.inbox.pick_mode) {
+                    (true, PickMode::Normal) => s.inbox.pick_mode = PickMode::Plane,
                     (true, _) => return,
                     // A sketch plane picker or a Plane field keeps the mode and the plane it holds.
                     (false, PickMode::Plane)
                         if self.plane_pick.is_none() && self.active_field.is_none() =>
                     {
-                        s.pick_mode = PickMode::Normal;
-                        s.held_plane = None;
+                        s.inbox.pick_mode = PickMode::Normal;
+                        s.inbox.held_plane = None;
                         s.plane_hover = None;
                     }
                     (false, _) => {}
@@ -242,9 +243,9 @@ impl PartWorkspace {
             cx.viewport
                 .state
                 .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                    s.pick_mode = PickMode::Normal;
+                    s.inbox.pick_mode = PickMode::Normal;
                     s.plane_hover = None;
-                    s.held_plane = None;
+                    s.inbox.held_plane = None;
                     s.selected.clear();
                     s.hovered = None;
                 });

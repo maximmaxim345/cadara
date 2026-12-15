@@ -23,11 +23,11 @@ fn at(x: f64, y: f64) -> Cursor {
 fn sketching() -> ModelingViewportState {
     let mut state = ModelingViewportState::default();
     state.camera.set_aspect(bounds().width, bounds().height);
-    state.free_frame = Some(iced::Rectangle::new(
+    state.inbox.free_frame = Some(iced::Rectangle::new(
         iced::Point::new(0.25, 0.0),
         iced::Size::new(0.75, 1.0),
     ));
-    state.view_size = bounds().size();
+    state.inbox.view_size = bounds().size();
     let frame = ResolvedFrame::world(Plane::XY);
     state.align_to_sketch(&frame);
     state.last_sketch_frame = Some(frame);

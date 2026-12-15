@@ -372,7 +372,7 @@ pub(super) fn grab_manipulator(
     bounds: iced::Rectangle,
     grab_px: f32,
 ) -> bool {
-    let Some(manipulator) = state.manipulator else {
+    let Some(manipulator) = state.inbox.manipulator else {
         return false;
     };
     let cursor = state.cursor_position;
@@ -401,7 +401,7 @@ pub(super) fn drag_manipulator(
     position: iced::Point,
     bounds: iced::Rectangle,
 ) -> bool {
-    let Some(manipulator) = state.manipulator else {
+    let Some(manipulator) = state.inbox.manipulator else {
         state.manipulator_hover = None;
         state.manipulator_drag = None;
         return false;

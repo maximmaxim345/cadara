@@ -176,7 +176,7 @@ impl PartWorkspace {
             state.sketch_selection.clone(),
             self.body_selected.clone(),
             self.tree_selected,
-            state.held_plane.clone(),
+            state.inbox.held_plane.clone(),
             state.show_free,
             self.dimension_unreadable(cx),
         );
@@ -623,7 +623,7 @@ impl PartWorkspace {
         cx: &ViewCx<'_>,
         state: &ModelingViewportState,
     ) -> Option<Plane> {
-        match &state.held_plane {
+        match &state.inbox.held_plane {
             Some(PlaneCandidate::World(plane))
                 if self.origin_planes && self.plane_pick.is_none() && Self::draft(cx).is_none() =>
             {

@@ -443,7 +443,7 @@ impl Analysis {
             .collect();
         cx.viewport
             .state
-            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.sections = shown);
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.inbox.sections = shown);
     }
 
     /// The open Section Analysis panel, naming its plane with `plane_label`
@@ -627,7 +627,7 @@ fn set_plane_picking(viewport: &viewport::Viewport, picking: bool) {
     viewport
         .state
         .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-            s.pick_mode = if picking {
+            s.inbox.pick_mode = if picking {
                 PickMode::Plane
             } else {
                 PickMode::Normal

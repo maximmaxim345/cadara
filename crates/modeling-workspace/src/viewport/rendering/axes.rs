@@ -22,7 +22,7 @@ pub(super) fn axis_strokes(
     camera: &Camera,
     bounds: iced::Rectangle,
 ) -> Option<StrokeBuffer> {
-    let offered = (state.pick_mode == PickMode::Axis)
+    let offered = (state.inbox.pick_mode == PickMode::Axis)
         .then(|| origin_axes(state.scene_bounds))
         .into_iter()
         .flatten()
@@ -45,17 +45,18 @@ pub(super) fn axis_strokes(
                 }],
             )
         });
-    let shown = state.shown_axis.map(|axis| {
+    let shown = state.inbox.shown_axis.map(|axis| {
         (
             Stroke::Selected,
             shown_segments(state, &axis, camera, bounds),
         )
     });
-    let guides = (!state.guide_lines.is_empty()).then(|| {
+    let guides = (!state.inbox.guide_lines.is_empty()).then(|| {
         let width = Stroke::Dimension.width();
         (
             Stroke::Dimension,
             state
+                .inbox
                 .guide_lines
                 .iter()
                 .map(|[a, b]| Segment {

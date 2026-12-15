@@ -57,7 +57,7 @@ impl PartWorkspace {
         };
         cx.viewport
             .state
-            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.handle_offer = offer);
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.inbox.handle_offer = offer);
     }
 
     /// Opens the draft of `tool` on the first value away from zero and sets its first number to `value`.
