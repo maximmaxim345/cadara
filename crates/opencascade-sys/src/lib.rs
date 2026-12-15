@@ -20,6 +20,7 @@ const INCLUDE_DIR: &str = "occt_include";
 const OCCT_VERSION_LOCK_FILE: &str = "occt_commit_hash.lock";
 const PREBUILT_ENV: &str = "CADARA_OCCT_PREBUILT";
 const PREBUILT_MANIFEST: &str = "cadara-occt.txt";
+const STATIC_MSVC_RUNTIME: &str = "MultiThreaded";
 
 #[cfg(feature = "debug")]
 const DEBUG_BUILD: bool = true;
@@ -69,7 +70,11 @@ impl OpenCascadeSource {
 
         // STEP import and export need TKDESTEP and its dependency closure.
         let additional_toolkits = "TKDESTEP";
-        let build_config = format!("BUILD_ADDITIONAL_TOOLKITS={additional_toolkits}\n");
+        let mut build_config = format!("BUILD_ADDITIONAL_TOOLKITS={additional_toolkits}\n");
+        let msvc_runtime = msvc_runtime();
+        if let Some(runtime) = msvc_runtime {
+            build_config.push_str(&format!("MSVC_RUNTIME={runtime}\n"));
+        }
 
         if let Some(prebuilt) = self.prebuilt(&occt_version_lock_path, &build_config) {
             return prebuilt;
@@ -171,6 +176,14 @@ impl OpenCascadeSource {
 
             // OCCT turns Xlib on for Linux and wasm, which would need the X11 headers.
             config.define("USE_XLIB", "OFF");
+
+            if let Some(runtime) = msvc_runtime {
+                // OCCT asks for CMake 3.10, which predates the policy CMAKE_MSVC_RUNTIME_LIBRARY needs.
+                config
+                    .define("CMAKE_POLICY_DEFAULT_CMP0091", "NEW")
+                    .define("CMAKE_MSVC_RUNTIME_LIBRARY", runtime)
+                    .static_crt(runtime == STATIC_MSVC_RUNTIME);
+            }
 
             config.build();
 
@@ -474,6 +487,20 @@ fn get_current_commit(source_dir: &Path) -> Result<String, String> {
 fn is_git_repo_at_commit(source_path: &Path, commit: &str) -> Result<bool, String> {
     let current_commit = get_current_commit(source_path)?;
     Ok(current_commit == commit)
+}
+
+/// The MSVC runtime OCCT must use to link with the Rust code: the static one when `crt-static`
+/// is on, `None` for targets other than MSVC.
+fn msvc_runtime() -> Option<&'static str> {
+    if env::var("CARGO_CFG_TARGET_ENV").ok()? != "msvc" {
+        return None;
+    }
+    let features = env::var("CARGO_CFG_TARGET_FEATURE").unwrap_or_default();
+    if features.split(',').any(|feature| feature == "crt-static") {
+        Some(STATIC_MSVC_RUNTIME)
+    } else {
+        Some("MultiThreadedDLL")
+    }
 }
 
 fn is_git_available() -> bool {
