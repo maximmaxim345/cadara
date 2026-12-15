@@ -621,3 +621,52 @@ fn a_flat_face_and_a_parallel_plane_list_no_plane_distance_beside_the_distance()
         "{measured:?}"
     );
 }
+
+/// The world plane `plane` with its origin moved to `origin`.
+fn datum_through(plane: Plane, origin: [f64; 3]) -> Target {
+    let mut frame = ResolvedFrame::world(plane);
+    frame.origin = origin.into();
+    Target::Plane(frame)
+}
+
+#[test]
+fn a_hole_reads_its_axis_distance_from_a_parallel_plane() {
+    let hole = drilled_cube()
+        .faces()
+        .find(|f| f.cylinder_radius().is_some())
+        .unwrap();
+    let measured = measure(&[
+        Target::Face(hole),
+        datum_through(Plane::YZ, [20.0, 0.0, 0.0]),
+    ]);
+    assert!(close(value(&measured, axis_distance), 13.0), "{measured:?}");
+}
+
+#[test]
+fn a_circle_reads_its_axis_distance_from_a_plane_along_its_axis() {
+    let rim = drilled_cube()
+        .edges()
+        .find(|e| e.circle_radius().is_some())
+        .unwrap();
+    let measured = measure(&[
+        datum_through(Plane::XZ, [0.0, -10.0, 0.0]),
+        Target::Edge(rim),
+    ]);
+    assert!(close(value(&measured, axis_distance), 15.0), "{measured:?}");
+}
+
+#[test]
+fn a_hole_across_a_plane_reads_no_axis_distance() {
+    let hole = drilled_cube()
+        .faces()
+        .find(|f| f.cylinder_radius().is_some())
+        .unwrap();
+    let measured = measure(&[Target::Face(hole), plane(Plane::XY, 30.0)]);
+    assert!(
+        !measured
+            .quantities
+            .iter()
+            .any(|q| matches!(q, Quantity::AxisDistance(_))),
+        "{measured:?}"
+    );
+}

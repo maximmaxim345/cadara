@@ -290,7 +290,7 @@ fn plane_distance(a: &Target, b: &Target) -> Option<f64> {
     Some((on_b - origin).dot(&normal).abs())
 }
 
-/// The distance from the axis of `a` to the axis, line, point or parallel flat face `b`, with the
+/// The distance from the axis of `a` to the axis, line, point or parallel flat face or plane `b`, with the
 /// angle between two lines in degrees. Axes without a span have a distance only when parallel.
 fn axis_distance(a: &Target, b: &Target) -> Option<(Option<f64>, Option<f64>)> {
     let (origin, along) = axis(a)?;
@@ -319,7 +319,13 @@ fn axis_distance(a: &Target, b: &Target) -> Option<(Option<f64>, Option<f64>)> {
             (along.dot(&normal).abs() < PARALLEL)
                 .then(|| (Some((origin - at).dot(&normal).abs()), None))
         }
-        Target::Edge(_) | Target::Part(_) | Target::Plane(_) => None,
+        Target::Plane(frame) => (along.dot(&frame.normal).abs() < PARALLEL).then(|| {
+            (
+                Some((origin - frame.origin.coords).dot(&frame.normal).abs()),
+                None,
+            )
+        }),
+        Target::Edge(_) | Target::Part(_) => None,
     }
 }
 

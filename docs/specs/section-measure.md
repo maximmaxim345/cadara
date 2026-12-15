@@ -39,8 +39,8 @@ in `saved-format.md` section 6, how edges behind a cap pick in
   it. In radians the Angle reads 0 only below 0.0029°.
 - An axis and a point show the point's Axis distance, an axis and a
   straight edge the distance between the axis and the edge as for two
-  axes and their Angle, an axis and a flat face parallel to it its
-  distance from the face's plane.
+  axes and their Angle, an axis and a flat face or a datum plane
+  parallel to it its distance from the plane.
 - A shown datum plane is a pick too (`picking.md`, Datum planes),
   measured as the whole plane: alone it lists nothing, with another pick
   it shows the distance to the plane (0 where the pick crosses it) with
