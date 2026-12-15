@@ -2,3 +2,6 @@
 BRepBuilderAPI_DifferentsPointAndParameter = "BRepBuilderAPI_DifferentsPointAndParameter"
 BRepBuilderAPI_LineThroughIdenticPoints = "BRepBuilderAPI_LineThroughIdenticPoints"
 flate2 = "flate2"
+
+[default.extend-words]
+metalness = "metalness"
