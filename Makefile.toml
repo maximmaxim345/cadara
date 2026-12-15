@@ -17,6 +17,7 @@ script = '''
 //! ```
 use sha2::Digest;
 use std::error::Error;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 const CONFIG: &str = ".cargo/config.toml";
@@ -34,7 +35,25 @@ fn output(program: &str, args: &[&str]) -> Result<String, Box<dyn Error>> {
 /// The archive name `ci/occt-key.sh` prints for `target`.
 fn archive_name(target: &str) -> Result<String, Box<dyn Error>> {
     let commit = std::fs::read_to_string("crates/occara/occt_commit_hash.lock")?;
-    let sources = output("git", &["rev-parse", "HEAD:crates/opencascade-sys"])?;
+    let entries = output(
+        "git",
+        &["ls-tree", "--full-tree", "HEAD:crates/opencascade-sys", "Cargo.toml", "src"],
+    )?;
+    let mut mktree = std::process::Command::new("git")
+        .arg("mktree")
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()?;
+    mktree
+        .stdin
+        .take()
+        .ok_or("git mktree has no stdin")?
+        .write_all(format!("{entries}\n").as_bytes())?;
+    let tree = mktree.wait_with_output()?;
+    if !tree.status.success() {
+        return Err("git mktree failed".into());
+    }
+    let sources = String::from_utf8(tree.stdout)?;
     let mut name = format!("occt-{}-{}-{target}", &commit.trim()[..12], &sources[..12]);
     if target == "wasm32-unknown-unknown" {
         let release_line = "const RELEASE: &str = \"";

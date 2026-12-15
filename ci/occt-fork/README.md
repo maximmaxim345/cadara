@@ -16,8 +16,8 @@ repository because it publishes releases of the fork.
 `occt-1a1955695d16-04b03289f496-x86_64-unknown-linux-gnu`. It is made of:
 
 - the OCCT commit locked in `crates/occara/occt_commit_hash.lock`,
-- the git tree of `crates/opencascade-sys`, so any change of the build script or its cmake
-  options needs new archives,
+- the git tree of `Cargo.toml` and `src` in `crates/opencascade-sys`, so any change of the build
+  script or its cmake options needs new archives, while files beside them (license texts) do not,
 - the Rust target (`x86_64-unknown-linux-gnu`, `x86_64-pc-windows-msvc`,
   `aarch64-apple-darwin`, `wasm32-unknown-unknown`),
 - for wasm the libc++ release `Makefile.toml` downloads.
@@ -49,6 +49,8 @@ cargo sets `CADARA_OCCT_PREBUILT` to the host archive in that checkout. The wasm
    that release exists, so a pinned archive never changes. To rebuild, delete the release and replace its pins.
 4. Append the lines of `SHA256SUMS` to `ci/occt-prebuilt.sha256` in CADara and commit.
 
-Repeat after changing the lock file, anything in `crates/opencascade-sys`, the libc++ release,
-or when a runner image changes its compiler in a way the archives no longer link with. Old
+Repeat after changing the lock file, `Cargo.toml` or `src` in `crates/opencascade-sys`, the
+libc++ release, or when a runner image changes its compiler in a way the archives no longer link
+with. Until then `ci/check-occt-prebuilt.sh`, the job "Check the prebuilt OpenCASCADE pins" of
+Lint Rust Source, fails. Old
 lines in `ci/occt-prebuilt.sha256` can go once no branch uses them.

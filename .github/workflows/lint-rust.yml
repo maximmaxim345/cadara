@@ -96,6 +96,17 @@ jobs:
       - name: Check that tests live in tests/
         run: ci/check-inline-tests.sh
 
+  occt-pins:
+    name: Check the prebuilt OpenCASCADE pins
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+      - name: Check that every CI target has a pinned archive
+        run: ci/check-occt-prebuilt.sh
+
   typos-cli:
     name: Check for typos
     runs-on: ubuntu-latest
