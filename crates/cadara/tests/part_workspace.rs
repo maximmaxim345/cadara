@@ -88,6 +88,24 @@ fn an_extruded_rectangle_builds_one_body_of_its_volume() {
 }
 
 #[test]
+fn closing_the_tab_keeps_an_open_draft_for_the_reopened_tab() {
+    let mut part = WorkspaceHarness::part();
+    draw_rectangle(&mut part);
+    part.msg("finish");
+    part.msg("add:extrude");
+    part.msg("value:10");
+    let open = draft(&part).expect("Extrude opens a draft");
+
+    part.reopen();
+
+    assert_eq!(draft(&part), Some(open));
+    assert!(
+        part.has_dialog(),
+        "the reopened tab shows the draft's dialog"
+    );
+}
+
+#[test]
 fn undo_inside_a_sketch_draft_steps_back_the_draft_only() {
     let mut part = WorkspaceHarness::part();
     draw_rectangle(&mut part);
