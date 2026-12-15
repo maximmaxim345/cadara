@@ -8,10 +8,10 @@ mod common;
 
 use cadara_lib::ui::files::{deserialize_project, unarchive_project};
 use model_cache::ModelCache;
+use model_io::measure::{measure, BodyProperties, Measurement, Quantity, Target};
 use model_io::mesh_export::{stl, three_mf, Refinement, Triangles};
 use modeling_module::body::Body;
 use modeling_module::ModelingModule;
-use modeling_workspace::measure::{measure, BodyProperties, Measurement, Quantity, Target};
 use serde_json::{json, Value};
 use std::path::PathBuf;
 use std::sync::Arc;

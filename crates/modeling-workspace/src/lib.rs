@@ -4,5 +4,4 @@
 #![allow(clippy::cognitive_complexity)]
 #![allow(clippy::cast_possible_truncation)]
 
-pub mod measure;
 pub mod viewport;

@@ -3,12 +3,12 @@
 
 use crate::analysis::{Analysis, AnalysisMessage};
 
+use model_io::measure::{BodyProperties, Measurement, Quantity, Target};
 use modeling_module::body::BodyId;
 use modeling_module::expression::{AngleUnit, Units};
 use modeling_module::number::Unit;
 use modeling_module::persistent_data::BuiltModel;
 use modeling_module::topo::name::{SubshapeKind, TopoName};
-use modeling_workspace::measure::{BodyProperties, Measurement, Quantity, Target};
 use modeling_workspace::viewport::state::{
     ModelingViewportState, PickMode, SelectedPick, SharedModel, SnapPick,
 };
@@ -245,7 +245,7 @@ impl Analysis {
         if unchanged {
             return;
         }
-        let measurement = modeling_workspace::measure::measure(&targets);
+        let measurement = model_io::measure::measure(&targets);
         let faces = model
             .as_ref()
             .map_or_default(|model| picked_body_faces(&model.0, &picks));

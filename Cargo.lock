@@ -2684,6 +2684,7 @@ version = "0.1.0"
 dependencies = [
  "flate2",
  "glam 0.33.1",
+ "modeling-module",
  "nalgebra",
  "occara",
  "thiserror 2.0.18",
