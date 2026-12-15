@@ -2,7 +2,7 @@
 
 use crate::theme::{
     ACTIVE_FILL, DANGER, DIMMED_INK, DISABLED_INK, HOVER_FILL, INK, RADIUS_SM, SELECTED_HOVER_FILL,
-    SEPARATOR, TEXT_ROW, TEXT_SMALL, WARNING,
+    SEPARATOR, TEXT_ROW, TEXT_SMALL, WARNING_INK,
 };
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{tree, Operation, Tree};
@@ -50,7 +50,7 @@ pub(crate) fn error_badge<'a, Message: 'a>() -> Element<'a, Message> {
 /// The amber warning icon that marks a step with a warning.
 #[must_use]
 pub(crate) fn warning_badge<'a, Message: 'a>() -> Element<'a, Message> {
-    crate::icon(crate::Icon::Warning, STATUS_SIZE, WARNING)
+    crate::icon(crate::Icon::Warning, STATUS_SIZE, WARNING_INK)
 }
 
 /// The grey info icon that marks a line which needs nothing done.
