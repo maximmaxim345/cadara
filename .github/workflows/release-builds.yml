@@ -7,6 +7,7 @@ on:
     paths:
       - .github/workflows/release-builds.yml
       - .github/workflows/native-build.yml
+      - ci/release-package.sh
       - ci/release-smoke.sh
       - ci/release-shot.py
   workflow_dispatch:

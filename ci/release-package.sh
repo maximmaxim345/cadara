@@ -1,0 +1,176 @@
+#!/usr/bin/env bash
+# Release packages, each written with a .sha256 file beside it.
+#
+#   ci/release-package.sh native VERSION BIN NOTICES OUT   packs the app BIN for this system into OUT:
+#                                                          a zipped cadara.app on macOS, a zip on Windows,
+#                                                          a tarball on Linux
+#   ci/release-package.sh web VERSION SITE NOTICES OUT     packs the web app in SITE into a zip in OUT
+#   ci/release-package.sh licenses VERSION NOTICES OUT     packs the notices alone into a zip in OUT
+#   ci/release-package.sh unpack ARCHIVE DIR               unpacks a native package into the new folder DIR
+#                                                          and prints the path of its app
+#   ci/release-package.sh runtime EXE                      lists the DLLs a Windows EXE imports and fails on a
+#                                                          Visual C++ runtime DLL the release notes don't name
+#
+# The pack modes print the archive's path and write it as `archive` to GITHUB_OUTPUT when set.
+set -euo pipefail
+
+usage() {
+    sed -n '4,14p' "$0" | cut -c3- >&2
+    exit 2
+}
+
+python=$(command -v python || command -v python3)
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+
+sha256() {
+    if command -v sha256sum > /dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d' ' -f1
+}
+
+system() {
+    case $(rustc -vV | sed -n 's/^host: //p') in
+        aarch64-apple-darwin) echo macos-arm64 ;;
+        x86_64-pc-windows-msvc) echo windows-x64 ;;
+        x86_64-unknown-linux-gnu) echo linux-x86_64 ;;
+        *)
+            echo "No release package is defined for this system." >&2
+            exit 1
+            ;;
+    esac
+}
+
+zip_folder() {
+    (cd "$(dirname "$1")" && "$python" -I -m zipfile -c "$2" "$(basename "$1")")
+}
+
+finish() {
+    local archive=$1
+    echo "$(sha256 "$archive")  $(basename "$archive")" > "$archive.sha256"
+    if [ -n "${GITHUB_OUTPUT:-}" ]; then echo "archive=$archive" >> "$GITHUB_OUTPUT"; fi
+    echo "$archive"
+}
+
+info_plist() {
+    cat << EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleExecutable</key>
+    <string>cadara</string>
+    <key>CFBundleName</key>
+    <string>cadara</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleInfoDictionaryVersion</key>
+    <string>6.0</string>
+    <key>CFBundleShortVersionString</key>
+    <string>$1</string>
+    <key>CFBundleVersion</key>
+    <string>$1</string>
+    <key>NSHighResolutionCapable</key>
+    <true/>
+</dict>
+</plist>
+EOF
+}
+
+native() {
+    local version=$1 bin=$2 notices=$3 out=$4
+    local system name archive
+    system=$(system)
+    name=cadara-$version-$system
+    mkdir -p "$out"
+    out=$(cd "$out" && pwd)
+    case $system in
+        macos-*)
+            local contents=$work/cadara.app/Contents
+            mkdir -p "$contents/MacOS" "$contents/Resources"
+            cp "$bin" "$contents/MacOS/cadara"
+            cp -R "$notices" "$contents/Resources/licenses"
+            info_plist "$version" > "$contents/Info.plist"
+            # Without a signature over the whole bundle a downloaded app counts as damaged, not as unsigned.
+            codesign --force --sign - "$work/cadara.app"
+            codesign --verify --strict "$work/cadara.app"
+            archive=$out/$name.zip
+            ditto -c -k --keepParent "$work/cadara.app" "$archive"
+            ;;
+        windows-*)
+            mkdir "$work/$name"
+            cp "$bin" "$work/$name/cadara.exe"
+            cp -R "$notices" "$work/$name/licenses"
+            archive=$out/$name.zip
+            zip_folder "$work/$name" "$archive"
+            ;;
+        linux-*)
+            mkdir "$work/$name"
+            cp "$bin" "$work/$name/cadara"
+            cp -R "$notices" "$work/$name/licenses"
+            archive=$out/$name.tar.gz
+            tar -czf "$archive" -C "$work" "$name"
+            ;;
+    esac
+    finish "$archive"
+}
+
+web() {
+    local version=$1 site=$2 notices=$3 out=$4
+    local name=cadara-$version-web
+    mkdir -p "$out"
+    out=$(cd "$out" && pwd)
+    cp -R "$site" "$work/$name"
+    cp -R "$notices" "$work/$name/licenses"
+    zip_folder "$work/$name" "$out/$name.zip"
+    finish "$out/$name.zip"
+}
+
+licenses() {
+    local version=$1 notices=$2 out=$3
+    local name=cadara-$version-licenses
+    mkdir -p "$out"
+    out=$(cd "$out" && pwd)
+    cp -R "$notices" "$work/$name"
+    zip_folder "$work/$name" "$out/$name.zip"
+    finish "$out/$name.zip"
+}
+
+unpack() {
+    local archive=$1 dir=$2
+    mkdir "$dir"
+    case $archive in
+        *-macos-*.zip)
+            ditto -x -k "$archive" "$dir"
+            echo "$dir/cadara.app/Contents/MacOS/cadara"
+            ;;
+        *-windows-*.zip)
+            "$python" -I -m zipfile -e "$archive" "$dir"
+            echo "$dir/$(basename "$archive" .zip)/cadara.exe"
+            ;;
+        *-linux-*.tar.gz)
+            tar -xzf "$archive" -C "$dir"
+            echo "$dir/$(basename "$archive" .tar.gz)/cadara"
+            ;;
+        *)
+            echo "$archive is no native package." >&2
+            exit 1
+            ;;
+    esac
+}
+
+# The release notes name these as the Microsoft Visual C++ 2015-2022 Redistributable the Windows app needs.
+runtime_dlls='^(VCRUNTIME140|VCRUNTIME140_1|MSVCP140|MSVCP140_2)\.dll$'
+
+runtime() {
+    local exe=$1 dumpbin dlls unnamed
+    dumpbin=$("/c/Program Files (x86)/Microsoft Visual Studio/Installer/vswhere.exe" -latest -find 'VC/Tools/MSVC/**/bin/Hostx64/x64/dumpbin.exe' | head -n 1)
+    [ -n "$dumpbin" ] || { echo "dumpbin.exe was not found." >&2; exit 1; }
+    dlls=$("$(cygpath -u "$dumpbin")" //nologo //dependents "$exe" | tr -d '\r' | sed -n 's/^ *\([A-Za-z0-9_.-]*\.[dD][lL][lL]\) *$/\1/p')
+    echo "$exe imports: $(tr '\n' ' ' <<< "$dlls")"
+    unnamed=$(grep -i -E '^(vcruntime|msvcp|concrt|vcomp|ucrtbased)' <<< "$dlls" | grep -v -i -E "$runtime_dlls" || true)
+    [ -z "$unnamed" ] || { echo "::error::The app imports $unnamed, which the release notes don't name." && exit 1; }
+}
+
+case "${1:-}:$#" in
+    native:5 | web:5 | licenses:4 | unpack:3 | runtime:2) "$@" ;;
+    *) usage ;;
+esac
