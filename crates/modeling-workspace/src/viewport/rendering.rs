@@ -15,24 +15,42 @@ use model_mesh::rich_mesh::RichMesh;
 use modeling_module::topo::name::{Fingerprint, NameTag, TopoName};
 use scene::clip::Clip;
 
+#[path = "rendering/overlay_layer/axes.rs"]
 mod axes;
+#[path = "rendering/overlay_layer/colors.rs"]
 mod colors;
+#[path = "rendering/overlay_layer/face_fills.rs"]
 mod face_fills;
+#[path = "rendering/overlay_layer/ghosts.rs"]
 mod ghosts;
 mod gpu;
+#[path = "rendering/overlay_layer/grid.rs"]
 mod grid;
+#[path = "rendering/overlay_layer/idle_sketches.rs"]
 mod idle_sketches;
+#[path = "rendering/overlay_layer/joint_handle_mesh.rs"]
 mod joint_handle_mesh;
+#[path = "rendering/overlay_layer/manipulator_mesh.rs"]
 mod manipulator_mesh;
+#[path = "rendering/overlay_layer/model_edges.rs"]
 mod model_edges;
+#[path = "rendering/overlay_layer/pipelines.rs"]
+mod pipelines;
+#[path = "rendering/overlay_layer/planes.rs"]
 mod planes;
 mod rasterizer;
+#[path = "rendering/overlay_layer/reference_images.rs"]
 mod reference_images;
+#[path = "rendering/overlay_layer/sketch_overlay.rs"]
 mod sketch_overlay;
+#[path = "rendering/overlay_layer/snap_markers.rs"]
 mod snap_markers;
+#[path = "rendering/overlay_layer/stroke_font.rs"]
 mod stroke_font;
 mod surface;
+#[path = "rendering/overlay_layer/value_handle_mesh.rs"]
 mod value_handle_mesh;
+#[path = "rendering/overlay_layer/view_cube.rs"]
 mod view_cube;
 
 use axes::axis_strokes;
@@ -41,9 +59,8 @@ pub use colors::AXIS_COLORS;
 use face_fills::FaceFill;
 use ghosts::GhostBuffers;
 use gpu::{
-    color_buffer, create_camera_bind_group, create_camera_layout, create_color_layout,
-    create_color_pipeline, create_depth_texture, create_flat_pipeline, create_ghost_pipeline,
-    section_uniform, OverlayDepth, NO_SECTION,
+    create_camera_bind_group, create_camera_layout, create_depth_texture, section_uniform,
+    NO_SECTION,
 };
 use grid::grid_lines;
 use idle_sketches::{
@@ -52,6 +69,10 @@ use idle_sketches::{
 use joint_handle_mesh::joint_handle_triangles;
 use manipulator_mesh::manipulator_triangles;
 use model_edges::ModelEdges;
+use pipelines::{
+    color_buffer, create_color_layout, create_color_pipeline, create_flat_pipeline,
+    create_ghost_pipeline, OverlayDepth,
+};
 use planes::{datum_buffers, PlanePickBuffers};
 use rasterizer::Rasterizer;
 use reference_images::ImageRenderer;
@@ -304,7 +325,7 @@ impl RenderPipeline {
             label: Some("overlays"),
             source: wgpu::ShaderSource::Wgsl(std::borrow::Cow::Borrowed(concat!(
                 include_str!("shader.wgsl"),
-                include_str!("overlay.wgsl")
+                include_str!("rendering/overlay_layer/overlay.wgsl")
             ))),
         });
 
