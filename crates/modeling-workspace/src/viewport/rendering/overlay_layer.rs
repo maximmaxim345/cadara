@@ -2,6 +2,8 @@
 //! ghosts, the grid and the rest (`crate::viewport::overlays`). It draws in the pass the surface
 //! renderer drew in, testing against the depth it left there, and reads nothing else of it.
 
+use std::ops::Range;
+
 use iced::wgpu::{self, util::DeviceExt};
 
 use super::gpu::{create_camera_bind_group, create_camera_layout, section_uniform, NO_SECTION};
@@ -19,13 +21,13 @@ use scene::clip::Clip;
 
 mod axes;
 mod colors;
-mod face_fills;
 mod ghosts;
 mod grid;
 mod idle_sketches;
 mod joint_handle_mesh;
 mod manipulator_mesh;
 mod model_edges;
+mod model_faces;
 mod pipelines;
 mod planes;
 mod reference_images;
@@ -38,7 +40,6 @@ mod view_cube;
 use axes::axis_strokes;
 use colors::Colors;
 pub use colors::AXIS_COLORS;
-use face_fills::FaceFill;
 use ghosts::GhostBuffers;
 use grid::grid_lines;
 use idle_sketches::{
@@ -47,6 +48,7 @@ use idle_sketches::{
 use joint_handle_mesh::joint_handle_triangles;
 use manipulator_mesh::manipulator_triangles;
 use model_edges::ModelEdges;
+use model_faces::ModelFaces;
 use pipelines::{
     color_buffer, create_color_layout, create_color_pipeline, create_flat_pipeline,
     create_ghost_pipeline, OverlayDepth,
@@ -153,14 +155,16 @@ pub(super) struct OverlayLayer {
     edges: Option<ModelEdges>,
     /// The edges of the meshes shown before, oldest first, for undo and tab switches.
     kept_edges: Vec<ModelEdges>,
-    /// Faces to tint.
-    hover_fill: FaceFill,
-    selected_fill: FaceFill,
+    /// The triangles of the shown mesh.
+    faces: Option<ModelFaces>,
+    /// Faces to tint, as ranges of the mesh's indices.
+    hovered_faces: Vec<Range<u32>>,
+    selected_faces: Vec<Range<u32>>,
     /// Faces of the previewed step, and whether the step subtracts.
-    preview_fill: FaceFill,
+    previewed_faces: Vec<Range<u32>>,
     preview_subtracts: bool,
-    /// Every face, dimmed while sketching.
-    dim_fill: FaceFill,
+    /// Every face while sketching, dimmed.
+    dimmed_faces: Vec<Range<u32>>,
     edge_highlights: Option<StrokeBuffer>,
     /// The highlights lie on the model before the previewed draft, so they also show faded where the preview hides them.
     highlights_through: bool,
@@ -338,11 +342,12 @@ impl OverlayLayer {
             overlay: None,
             edges: None,
             kept_edges: Vec::new(),
-            hover_fill: FaceFill::default(),
-            selected_fill: FaceFill::default(),
-            preview_fill: FaceFill::default(),
+            faces: None,
+            hovered_faces: Vec::new(),
+            selected_faces: Vec::new(),
+            previewed_faces: Vec::new(),
             preview_subtracts: false,
-            dim_fill: FaceFill::default(),
+            dimmed_faces: Vec::new(),
             idle_lines: None,
             idle_through: None,
             idle_region_fills: None,
@@ -509,6 +514,12 @@ impl OverlayLayer {
                 }
             }
         }
+        if self.faces.as_ref().map(|faces| faces.id) != Some(content.mesh.mesh.id) {
+            let previous = self.faces.take();
+            self.faces = Some(ModelFaces::build(device, &content.mesh, |key| {
+                previous.as_ref().and_then(|faces| faces.piece(key))
+            }));
+        }
         let preview = content.mesh.preview.as_ref();
         for (buffers, ghost) in [
             (&mut self.added_ghost, preview.map(|p| &p.added)),
@@ -588,15 +599,6 @@ impl OverlayLayer {
         self.plane_pick = PlanePickBuffers::build(device, &content.state, &content.mesh);
 
         let highlights = Highlights::of(content);
-        let mesh = &content.mesh;
-        self.hover_fill.fit(device, mesh, &highlights.hovered_faces);
-        self.selected_fill
-            .fit(device, mesh, &highlights.selected_faces);
-        self.preview_fill
-            .fit(device, mesh, &highlights.previewed_faces);
-        self.preview_subtracts = highlights.preview_subtracts;
-        self.dim_fill.fit(device, mesh, &highlights.dimmed_faces);
-        self.highlights_through = highlights.before_draft;
         let edges = &highlights.edge_mesh(content).edges;
         self.edge_highlights = StrokeBuffer::build(
             device,
@@ -612,6 +614,19 @@ impl OverlayLayer {
                 )
             }),
         );
+        self.hovered_faces = highlights.hovered_faces;
+        self.selected_faces = highlights.selected_faces;
+        self.previewed_faces = highlights.previewed_faces;
+        self.preview_subtracts = highlights.preview_subtracts;
+        self.dimmed_faces = highlights.dimmed_faces;
+        self.highlights_through = highlights.before_draft;
+    }
+
+    /// Draws the faces of `spans` from the overlay's copy of the shown mesh.
+    fn draw_faces(&self, render_pass: &mut wgpu::RenderPass<'_>, spans: &[Range<u32>]) {
+        if let Some(faces) = &self.faces {
+            faces.draw(render_pass, spans);
+        }
     }
 
     /// Draws every overlay into the pass the surface drew in, whose depth holds the surface's.
@@ -638,12 +653,12 @@ impl OverlayLayer {
                 &self.colors.preview_add.bind_group
             };
             render_pass.set_bind_group(1, preview_binding, &[]);
-            self.preview_fill.draw(render_pass);
+            self.draw_faces(render_pass, &self.previewed_faces);
             render_pass.set_bind_group(1, &self.colors.selected.bind_group, &[]);
-            self.selected_fill.draw(render_pass);
+            self.draw_faces(render_pass, &self.selected_faces);
             if self.overlay.is_none() {
                 render_pass.set_bind_group(1, &self.colors.hover.bind_group, &[]);
-                self.hover_fill.draw(render_pass);
+                self.draw_faces(render_pass, &self.hovered_faces);
             }
             draw_grid(render_pass);
 
@@ -900,10 +915,10 @@ impl OverlayLayer {
             render_pass.set_pipeline(&self.highlight_pipeline);
             render_pass.set_bind_group(0, &self.sectioned_camera_bind_group, &[]);
             render_pass.set_bind_group(1, &self.colors.dim.bind_group, &[]);
-            self.dim_fill.draw(render_pass);
+            self.draw_faces(render_pass, &self.dimmed_faces);
             // What the Project tool would project shows over the dimmed model.
             render_pass.set_bind_group(1, &self.colors.hover.bind_group, &[]);
-            self.hover_fill.draw(render_pass);
+            self.draw_faces(render_pass, &self.hovered_faces);
             if let Some(highlights) = &self.edge_highlights {
                 self.strokes.draw(
                     render_pass,

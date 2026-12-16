@@ -127,7 +127,7 @@ impl PieceEdges {
 }
 
 /// The indices of `piece`, counted from its first vertex.
-fn local_indices(mesh: &RichMesh, piece: &MeshPiece) -> Vec<u32> {
+pub(super) fn local_indices(mesh: &RichMesh, piece: &MeshPiece) -> Vec<u32> {
     #[allow(clippy::cast_possible_truncation, reason = "indices are u32")]
     let first = piece.vertices.start as u32;
     mesh.mesh.indices[piece.indices.clone()]
