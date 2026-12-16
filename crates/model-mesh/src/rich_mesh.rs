@@ -13,7 +13,7 @@ use occara::shape::{FaceSpan, MappedMesh, Shape};
 use serde::{Deserialize, Serialize};
 use std::hash::{Hash, Hasher};
 use std::ops::Range;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use crate::{
     mesh_cache::{SharedModel, Sources},
@@ -64,14 +64,34 @@ pub struct RichMesh {
 }
 
 /// The run of a mesh one model makes where it is placed, the same key while it neither changes nor moves.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MeshPiece {
     pub key: u64,
+    /// The [`SourceMesh::id`] of the mesh it places.
+    pub source: uuid::Uuid,
+    /// That mesh where it is at hand, `None` for a Part, which is its own source, and for a
+    /// mesh read from bytes.
+    #[serde(skip)]
+    pub mesh: Option<Arc<SourceMesh>>,
     pub vertices: Range<usize>,
     pub indices: Range<usize>,
     pub edges: Range<usize>,
     pub unnamed_edges: Range<usize>,
 }
+
+/// Two pieces are equal whether or not they carry their source mesh, which `source` names.
+impl PartialEq for MeshPiece {
+    fn eq(&self, other: &Self) -> bool {
+        self.key == other.key
+            && self.source == other.source
+            && self.vertices == other.vertices
+            && self.indices == other.indices
+            && self.edges == other.edges
+            && self.unnamed_edges == other.unnamed_edges
+    }
+}
+
+impl Eq for MeshPiece {}
 
 /// The previewed draft's material, drawn translucent over the model.
 #[derive(Debug, Clone, PartialEq)]
@@ -431,9 +451,7 @@ pub fn rich_mesh(built: &BuiltModel) -> RichMesh {
     if built.occurrences.is_empty() {
         return SourceMesh::of(built).alone(built);
     }
-    placed_mesh(built, |occurrence, into, first| {
-        SourceMesh::of(&occurrence.source).place(occurrence, into, first);
-    })
+    Sources::new().placed(built)
 }
 
 /// The mesh of a model placing others, `place` adding each shown one with the id of its first body.
@@ -466,13 +484,13 @@ pub(crate) fn placed_mesh(
         if occurrence.shown {
             place(occurrence, &mut mesh, first);
         }
-        first += solid_count(&occurrence.source);
+        first += body_count(&occurrence.source);
     }
     mesh
 }
 
 /// The body id of faces outside every solid.
-const LOOSE_FACE: u32 = u32::MAX;
+pub const LOOSE_FACE: u32 = u32::MAX;
 
 /// The solids a mesh of `built` tells apart: its bodies, hidden ones included, else the solids it places.
 fn solids(built: &BuiltModel) -> Vec<Shape> {
@@ -487,7 +505,9 @@ fn solids(built: &BuiltModel) -> Vec<Shape> {
     }
 }
 
-fn solid_count(built: &BuiltModel) -> u32 {
+/// How many body ids a mesh of `built` counts: its bodies, hidden ones included, else the solids it places.
+#[must_use]
+pub fn body_count(built: &BuiltModel) -> u32 {
     body_id(if built.occurrences.is_empty() {
         built.shape_bodies().len()
     } else {
@@ -534,7 +554,7 @@ fn parts(built: &BuiltModel) -> Vec<(PartId, u32)> {
 /// The mesh of a model in its own frame, kept in the kernel's precision, which each
 /// placement of the model copies.
 #[derive(Debug)]
-pub(crate) struct SourceMesh {
+pub struct SourceMesh {
     /// Tells the pieces of one source mesh from those of another.
     id: uuid::Uuid,
     nodes: Vec<Exact>,
@@ -549,10 +569,48 @@ pub(crate) struct SourceMesh {
     unnamed: usize,
 }
 
+/// Two source meshes are equal when they are one meshing of a model.
+impl PartialEq for SourceMesh {
+    fn eq(&self, other: &Self) -> bool {
+        self.id == other.id
+    }
+}
+
+impl Eq for SourceMesh {}
+
 impl SourceMesh {
+    /// New for each meshing, the same for every placement of one.
+    #[must_use]
+    pub const fn id(&self) -> uuid::Uuid {
+        self.id
+    }
+
+    /// The vertices in the model's own frame, as the kernel made them.
+    #[must_use]
+    pub fn nodes(&self) -> &[[f64; 3]] {
+        &self.nodes
+    }
+
+    /// Three indices into [`Self::nodes`] per triangle.
+    #[must_use]
+    pub fn indices(&self) -> &[u32] {
+        &self.indices
+    }
+
+    /// The body of each node, its index among the model's solids, or [`LOOSE_FACE`].
+    #[must_use]
+    pub fn bodies(&self) -> &[u32] {
+        &self.bodies
+    }
+
+    /// The faces with a name, each with its span of [`Self::indices`].
+    pub fn faces(&self) -> impl Iterator<Item = &PickableFace> {
+        self.faces.iter().map(|(face, _)| face)
+    }
+
     /// Meshes `built` and names its faces and edges.
     #[must_use]
-    pub fn of(built: &BuiltModel) -> Self {
+    pub(crate) fn of(built: &BuiltModel) -> Self {
         // A shape the kernel can't mesh draws nothing, its failure logged.
         let mapped = built.shape.mesh_mapped(VIEW_DEFLECTION).ok();
         let mapped = mapped.as_ref();
@@ -683,12 +741,12 @@ impl SourceMesh {
             }),
             pieces: Vec::new(),
         };
-        self.add(&mut mesh, None, 0, key(&id));
+        self.add(&mut mesh, None, 0, key(&id), None);
         mesh
     }
 
     /// Adds this mesh where `occurrence` places it to `into`, its names those of the instance, its body ids from `first`.
-    pub fn place(&self, occurrence: &Occurrence, into: &mut RichMesh, first: u32) {
+    pub fn place(self: &Arc<Self>, occurrence: &Occurrence, into: &mut RichMesh, first: u32) {
         let mut hasher = std::hash::DefaultHasher::new();
         (self.id, occurrence.id, first).hash(&mut hasher);
         for value in occurrence
@@ -705,6 +763,7 @@ impl SourceMesh {
             Some((occurrence.id, &occurrence.placement)),
             first,
             hasher.finish(),
+            Some(Arc::clone(self)),
         );
     }
 
@@ -714,6 +773,7 @@ impl SourceMesh {
         at: Option<(uuid::Uuid, &Isometry3<f64>)>,
         first: u32,
         key: u64,
+        mesh: Option<Arc<Self>>,
     ) {
         let moved = |p: &Exact| match at {
             Some((_, placement)) => point(
@@ -781,6 +841,8 @@ impl SourceMesh {
         into.unnamed += self.unnamed;
         into.pieces.push(MeshPiece {
             key,
+            source: self.id,
+            mesh,
             vertices: vertices..into.mesh.vertices.len(),
             indices: indices..into.mesh.indices.len(),
             edges: edges..into.edges.len(),

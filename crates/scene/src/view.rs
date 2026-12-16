@@ -82,7 +82,15 @@ impl View {
     /// Where `point` lands on a target of `size` physical pixels, `None` outside the depth range.
     #[must_use]
     pub fn on_image(&self, point: Vec3, size: UVec2) -> Option<OnImage> {
-        let _ = (point, size);
-        todo!()
+        let size = size.as_vec2();
+        let clip = self.view_projection_matrix(size.x / size.y) * point.extend(1.0);
+        if clip.w <= 0.0 {
+            return None;
+        }
+        let ndc = clip.truncate() / clip.w;
+        (0.0..=1.0).contains(&ndc.z).then(|| OnImage {
+            pixel: Vec2::new(ndc.x + 1.0, 1.0 - ndc.y) / 2.0 * size,
+            depth: ndc.z,
+        })
     }
 }

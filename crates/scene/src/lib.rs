@@ -7,11 +7,13 @@
 //!
 //! A [`Scene`] is the surface of what a modeling view shows: the source meshes, where each
 //! occurrence places one, a material slot per body, the planes that clip, and the view. It
-//! leaves out everything drawn over that surface. Highlights, edges, the sketch, handles,
-//! ghosts (the preview volumes of a draft and the overlaps Interference found) and the grid
-//! form the overlay layer, which has its own inputs and draws against the depth of the visible
-//! surface ([`depth`]). The rasterizer in `modeling-workspace` draws a scene, and a second
-//! renderer draws the same one.
+//! leaves out everything drawn over that surface, which forms the overlay layer: highlights,
+//! edges, the sketch and the veil that dims the model while sketching, handles, ghosts (the
+//! preview volumes of a draft and the overlaps Interference found), the tints a preview puts
+//! on faces, reference images, datum planes and axes, snap markers and the grid. The overlay
+//! layer has its own inputs and draws against the depth of the visible surface ([`depth`]).
+//! The rasterizer in `modeling-workspace` draws a scene, and a second renderer draws the same
+//! one.
 //!
 //! # Units and conventions
 //!
@@ -19,6 +21,8 @@
 //! - Positions are `f32`, transforms `f64`, as the kernel places in `f64`.
 //! - Triangles wind counter-clockwise seen from outside their solid. A back face seen through
 //!   a clipping plane is the inside of a solid, which the rasterizer draws as the cap.
+//! - The scene has no normals. Each triangle shades by its geometric normal, as the
+//!   rasterizer does. Smooth normals would be a later field next to the positions.
 //!
 //! # Source meshes and occurrences
 //!
@@ -27,61 +31,81 @@
 //! twice in an assembly is one source mesh and two occurrences. A hidden occurrence is not in
 //! the scene, and neither is one the kernel could not place.
 //!
+//! A source mesh's positions are the kernel's vertices in the model's own frame, rounded once
+//! from `f64` to `f32`, and its [`SourceMesh::id`] is that of the kernel's meshing. For a
+//! placed part both depend only on its built model, not on where its occurrences are placed
+//! or which are shown, so a renderer can key work such as an acceleration structure on the
+//! id. The mesh of an assembly built in a Web Worker arrives without its source meshes: each
+//! part's is read from the mesh the worker sent with that part, the first time a renderer
+//! asks, on the thread that asks, which parses that whole mesh. Source meshes stay shared by
+//! id while a geometry holds them, so a mesh landing with the same parts reads none of them
+//! again. An assembly placed inside another, and one body of a part, arrive with no mesh of
+//! their own: on the web their source mesh is the occurrence's run of the world mesh, at the
+//! identity transform, with an id that follows the occurrence's key, so their instances share
+//! nothing.
+//!
 //! The scene also holds the world mesh: the triangles of every occurrence already moved, as
 //! the kernel placed them in `f64`. Picking tests these triangles and the rasterizer draws
 //! them. A source position moved by its occurrence's transform lands within a few `f32` steps
-//! of the world position.
+//! of the world position. A Part's source mesh is its world mesh.
 //!
 //! An occurrence is identified by its [`Occurrence::path`]: the ids of the instances from the
 //! shown document down to it. A Part shows itself as one occurrence with an empty path and
 //! the identity transform. An assembly lists one occurrence per shown instance, its path the
 //! instance's id, which stays the same through rebuilds, moves and other instances being
 //! hidden or removed. An assembly placed inside another is one occurrence today, whose source
-//! mesh holds its parts placed in its own frame.
+//! mesh holds its parts placed in its own frame, or on the web its run of the world mesh.
 //!
 //! # Bodies and materials
 //!
 //! Each vertex carries the index of its body among all bodies of the shown document, hidden
-//! ones included, or [`NO_BODY`] for a face outside every solid. [`Scene::materials`] has one
-//! slot per body: `None` draws the renderer's own default look, today's blue gray in the
-//! rasterizer. No material is assigned yet, so every slot is `None` (`docs/specs/materials.md`
-//! section 5).
+//! ones included, or [`NO_BODY`] for a face outside every solid. The three vertices of a
+//! triangle share one body, so a renderer may look a material up per triangle.
+//! [`Scene::materials`] has one slot per body: `None` draws the renderer's own default look,
+//! today's blue gray in the rasterizer. No material is assigned yet, so every slot is `None`
+//! (`docs/specs/materials.md` section 5).
 //!
 //! # Revision
 //!
 //! [`Scene::revision`] tells a renderer that keeps work between frames, such as one that
 //! accumulates samples, when to start over. Two scenes have the same revision when they hold
 //! the same world mesh, materials, clipping planes and view, and a different one, but for a
-//! hash collision, when any of them differs. It changes when a build lands a new mesh (also
-//! one holding the same triangles), a material, a section or the camera changes, or the lens
-//! shift follows the panels. It does not change with hover, selection, a tool, the pointer, an
-//! overlay or a build that only started: while a build runs the scene keeps the mesh it
-//! showed. [`SourceMesh::id`] and [`Occurrence::key`] tell which geometry changed.
+//! hash collision, when any of them differs. A revision is compared within one run of the
+//! app and never stored, since the hash may change between builds of it. It changes when a
+//! build lands a new mesh (also one holding the same triangles), a material, a section or the
+//! camera changes, or the lens shift follows the panels. A build slower than a frame changes
+//! it once when it starts, since the model shown meanwhile is meshed again, the same
+//! triangles under a new id. It does not change with hover, selection, a tool, the pointer or
+//! an overlay. [`SourceMesh::id`] and [`Occurrence::key`] tell which geometry changed.
 //!
 //! # What a renderer implements
 //!
-//! To draw the scene: every occurrence's source mesh (or its run of the world mesh), each
+//! To draw the scene: every occurrence's source mesh (or its run of the world mesh, also where
+//! a source mesh is empty because the mesh a part arrived with does not read), each
 //! body in its slot's look, clipped by every plane of [`Scene::clip`] with the inside of a cut
 //! drawn as a cap, seen through [`Scene::view`] at the aspect of its own target. To carry the
 //! overlay layer: a [`depth::DepthImage`] of the visible surface by the convention of
 //! [`depth`], which the overlay layer draws against.
+//!
+//! A renderer reads [`Scene::clip`] and nothing else of [`clip`]: [`clip::section_clip`] and
+//! [`ClipPlane::slice`] are how the view resolves a section or a sketch to a plane.
 
 pub mod clip;
 pub mod depth;
+mod geometry;
 pub mod material;
 pub mod view;
 
-use std::ops::Range;
-use std::sync::{Arc, OnceLock};
-
-use model_mesh::rich_mesh::RichMesh;
+use std::hash::{Hash, Hasher};
+use std::sync::Arc;
 
 pub use clip::{Clip, ClipPlane};
+pub use geometry::{Geometry, Occurrence, Run, SourceMesh};
 pub use material::{Look, Material};
 pub use view::{Projection, View};
 
 /// The body of a vertex on a face outside every solid, which has no material.
-pub const NO_BODY: u32 = u32::MAX;
+pub const NO_BODY: u32 = model_mesh::rich_mesh::LOOSE_FACE;
 
 /// The surface of a model view a renderer draws.
 #[derive(Debug, Clone)]
@@ -97,146 +121,46 @@ pub struct Scene {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Revision(u64);
 
-/// The source meshes of a model, where its occurrences place them, and the world mesh.
-#[derive(Debug)]
-pub struct Geometry {
-    meshes: Vec<SourceMesh>,
-    occurrences: Vec<Occurrence>,
-    body_count: u32,
-    world: Arc<RichMesh>,
-}
-
-/// Triangles in their own frame, with a body per vertex and the triangles of each face.
-#[derive(Debug)]
-pub struct SourceMesh {
-    id: u64,
-    /// The world mesh holding the run it is made from.
-    world: Arc<RichMesh>,
-    /// The run of the first occurrence placing it.
-    run: Run,
-    /// From the world back to its own frame, `None` where they are one.
-    from_world: Option<glam::DAffine3>,
-    first_body: u32,
-    local: OnceLock<Local>,
-}
-
-#[derive(Debug)]
-struct Local {
-    positions: Vec<glam::Vec3>,
-    indices: Vec<u32>,
-    bodies: Vec<u32>,
-    faces: Vec<Range<u32>>,
-}
-
-/// One source mesh where the shown document places it.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Occurrence {
-    /// The ids of the instances from the shown document down to it, empty for a Part itself.
-    pub path: Vec<uuid::Uuid>,
-    /// Index into [`Geometry::meshes`].
-    pub mesh: usize,
-    /// From the source mesh's frame to the world.
-    pub transform: glam::DAffine3,
-    /// The index of its source mesh's body 0 among the bodies of the shown document.
-    pub first_body: u32,
-    /// The same while its world triangles and their bodies stay the same.
-    pub key: u64,
-    /// Its triangles in the world mesh.
-    pub world: Run,
-}
-
-/// The vertices and indices of one occurrence in the world mesh.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Run {
-    pub vertices: Range<usize>,
-    pub indices: Range<usize>,
-}
-
 impl Scene {
     /// A fingerprint of the world mesh, materials, clipping planes and view.
     #[must_use]
     pub fn revision(&self) -> Revision {
-        todo!()
-    }
-}
-
-impl Geometry {
-    /// The source meshes and occurrences of `world`, the mesh of a model the view shows.
-    #[must_use]
-    pub fn of(world: &Arc<RichMesh>) -> Self {
-        let _ = world;
-        todo!()
-    }
-
-    #[must_use]
-    pub fn meshes(&self) -> &[SourceMesh] {
-        &self.meshes
-    }
-
-    #[must_use]
-    pub fn occurrences(&self) -> &[Occurrence] {
-        &self.occurrences
-    }
-
-    /// How many bodies the shown document has, hidden ones included.
-    #[must_use]
-    pub const fn body_count(&self) -> u32 {
-        self.body_count
-    }
-
-    /// The id of the world mesh, new whenever a build lands a mesh.
-    #[must_use]
-    pub fn id(&self) -> uuid::Uuid {
-        self.world.mesh.id
-    }
-
-    /// The positions of every occurrence's vertices, in the world.
-    #[must_use]
-    pub fn world_positions(&self) -> &[glam::Vec3] {
-        &self.world.mesh.vertices
-    }
-
-    /// The triangles of every occurrence, three indices into [`Self::world_positions`] each.
-    #[must_use]
-    pub fn world_indices(&self) -> &[u32] {
-        &self.world.mesh.indices
-    }
-
-    /// The body of each of [`Self::world_positions`], among the bodies of the shown document.
-    #[must_use]
-    pub fn world_bodies(&self) -> &[u32] {
-        &self.world.bodies
-    }
-}
-
-impl SourceMesh {
-    /// The same for two source meshes holding the same triangles.
-    #[must_use]
-    pub const fn id(&self) -> u64 {
-        self.id
-    }
-
-    /// In the mesh's own frame.
-    #[must_use]
-    pub fn positions(&self) -> &[glam::Vec3] {
-        todo!()
-    }
-
-    /// Three indices into [`Self::positions`] per triangle.
-    #[must_use]
-    pub fn indices(&self) -> &[u32] {
-        todo!()
-    }
-
-    /// The body of each vertex, counted from the occurrence's [`Occurrence::first_body`], or [`NO_BODY`].
-    #[must_use]
-    pub fn bodies(&self) -> &[u32] {
-        todo!()
-    }
-
-    /// The span of [`Self::indices`] each face covers, in the order picking names the faces.
-    #[must_use]
-    pub fn faces(&self) -> &[Range<u32>] {
-        todo!()
+        let mut hasher = std::hash::DefaultHasher::new();
+        self.geometry.id().hash(&mut hasher);
+        self.materials.len().hash(&mut hasher);
+        for material in self.materials.iter() {
+            material.as_ref().map(|m| m.id).hash(&mut hasher);
+            if let Some(material) = material {
+                let look = material.look;
+                for value in look
+                    .base_color
+                    .into_iter()
+                    .chain([look.base_metalness, look.specular_roughness])
+                {
+                    value.to_bits().hash(&mut hasher);
+                }
+            }
+        }
+        let floats = |values: &[f32], hasher: &mut std::hash::DefaultHasher| {
+            for value in values {
+                value.to_bits().hash(hasher);
+            }
+        };
+        self.clip.planes().len().hash(&mut hasher);
+        for plane in self.clip.planes() {
+            floats(&plane.normal.extend(plane.distance).to_array(), &mut hasher);
+        }
+        self.clip.slice.hash(&mut hasher);
+        let view = &self.view;
+        floats(&view.eye.to_array(), &mut hasher);
+        floats(&view.front.to_array(), &mut hasher);
+        floats(&view.up.to_array(), &mut hasher);
+        match view.projection {
+            Projection::Perspective { fov } => floats(&[0.0, fov], &mut hasher),
+            Projection::Orthographic { height } => floats(&[1.0, height], &mut hasher),
+        }
+        floats(&[view.near, view.far], &mut hasher);
+        floats(&view.lens_shift.to_array(), &mut hasher);
+        Revision(hasher.finish())
     }
 }

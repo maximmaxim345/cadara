@@ -8,7 +8,7 @@ pub struct Material {
     pub look: Look,
 }
 
-/// An OpenPBR Surface with these three set and every other parameter at its OpenPBR default.
+/// An `OpenPBR` Surface with these three set and every other parameter at its `OpenPBR` default.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Look {
     /// Linear Rec.709, each 0 to 1.

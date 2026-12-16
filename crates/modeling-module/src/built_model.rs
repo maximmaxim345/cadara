@@ -88,6 +88,15 @@ impl Derived {
         }
     }
 
+    /// The bytes the derived value arrived as, `None` when it was derived here or nothing was.
+    #[must_use]
+    pub fn bytes(&self) -> Option<Arc<[u8]>> {
+        match self.0.get()? {
+            Kept::Made(_) => None,
+            Kept::Read(bytes) => Some(Arc::clone(bytes)),
+        }
+    }
+
     pub(crate) fn to_bytes(&self) -> Option<Vec<u8>> {
         match self.0.get()? {
             Kept::Made(value) => Some(value.to_bytes()),
