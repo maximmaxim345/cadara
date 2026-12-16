@@ -491,6 +491,8 @@ impl App {
         #[cfg(target_arch = "wasm32")]
         subscriptions.extend([web::keyboard_edits(), web::hides()]);
         subscriptions.push(builds::subscription());
+        subscriptions
+            .push(modeling_workspace::viewport::appearance::frames().map(|()| Message::Poll));
         if self.waits_on_time() || self.shell_notice.is_some() {
             subscriptions.push(time::every(time::Duration::from_millis(20)).map(|_| Message::Poll));
         } else if !self.model_cache.idle() {

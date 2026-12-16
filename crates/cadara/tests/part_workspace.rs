@@ -71,6 +71,34 @@ fn a_drawn_rectangle_finishes_into_a_sketch_step() {
 }
 
 #[test]
+fn the_view_finish_leaves_a_sketch_open_and_finish_still_commits_it() {
+    let mut part = WorkspaceHarness::part();
+    draw_rectangle(&mut part);
+    let sketch = draft(&part);
+    let entries = part.project().log_len();
+    part.msg("renderer:ray");
+    part.msg("previewfinish:brass");
+    part.msg("guides:on");
+    let appearance = part.appearance();
+    assert!(appearance.ray_traced && appearance.guides);
+    assert_eq!(
+        appearance.finish,
+        modeling_workspace::viewport::appearance::Finish::Brass
+    );
+    assert_eq!(draft(&part), sketch);
+    assert_eq!(part.project().log_len(), entries);
+
+    part.msg("finish");
+    assert!(draft(&part).is_none());
+    part.msg("undo");
+    assert_eq!(part.appearance(), appearance);
+    part.msg("renderer:modeling");
+    assert!(!part.appearance().ray_traced);
+    part.msg("renderer:ray");
+    assert_eq!(part.appearance(), appearance);
+}
+
+#[test]
 fn an_extruded_rectangle_builds_one_body_of_its_volume() {
     let mut part = WorkspaceHarness::part();
     draw_rectangle(&mut part);

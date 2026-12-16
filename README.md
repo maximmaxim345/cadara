@@ -93,6 +93,7 @@ CADara's interface is designed with a focus on simplicity and efficiency while m
 - Parameters and expressions in step values and sketch dimensions
 - Assemblies that place parts and other assemblies, join them with rigid, revolute, slider and cylindrical joints, ground them and model parts inline
 - Section views and Measure
+- A [ray traced view](docs/specs/ray-traced-view.md) in Parts and Assemblies, with studio lighting, shadows and preview finishes on desktop and WebGPU
 - STEP import, export as STEP, STL and 3MF, and project export and import as `.cadara` files
 - A desktop app (tested on macOS, Linux and Windows in CI) and a web app, with mouse, touchpad and touch input and layouts for phones and tablets
 

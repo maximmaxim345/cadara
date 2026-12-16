@@ -331,8 +331,8 @@ pub enum RenderSetupChange {
 ## 5. For the renderer
 
 Two readers with two contracts: an offline render from a stored view, and
-the live ray traced view of a later version, which must carry the overlay
-layer from its first version (plan decision 37).
+the [live ray traced view](ray-traced-view.md), which carries the overlay
+layer (plan decision 37).
 
 ### Offline render from a named view
 

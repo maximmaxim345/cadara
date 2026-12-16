@@ -772,10 +772,20 @@ nodes (`sketch_overlay.rs`) and reference images.
   stages sharing one render pass and its depth texture. The surface stage
   (`Surface`, `rendering/surface.rs`) draws the frame's `Scene` and writes
   the depth of the visible surface by the convention of `scene::depth`.
-  Today it is the rasterizer (`rendering/rasterizer.rs`): `MeshBuffers`
+  Modeling uses the rasterizer (`rendering/rasterizer.rs`). `MeshBuffers`
   (`rendering/rasterizer/mesh_buffers.rs`) uploads each occurrence's run
   of the world mesh once, `FrontDepth` finds where a cut opens a solid in
   passes of its own, and `rasterizer/faces.wgsl` shades the faces and caps.
+  Ray traced (`rendering/tracer.rs`) uses the same world triangles and
+  cut calculation for first visibility. It keeps the world position, body,
+  geometric and shading normals, cap color and exact depth. Secondary rays
+  trace the source meshes. `tracer/rays.rs` uses Metal ray queries on
+  supported Macs and the same lighting shader with a compute traversal
+  elsewhere, including WebGPU. For the first bounce, the shader evaluates
+  four lighting candidates and traces one with a weight that compensates
+  for its chance of selection. A separate four-sample coverage mask smooths
+  silhouettes outside section views. The final pass copies the depth at
+  the pixel center. The studio backdrop and floor shadow write only color.
   The overlay layer (`OverlayLayer`, `overlay_layer.rs` and
   `overlay_layer/`) then draws everything over the surface from an
   `OverlayInput` (`viewport/overlays.rs`): the scene's `View` and `Clip`
@@ -799,6 +809,16 @@ nodes (`sketch_overlay.rs`) and reference images.
   `RenderPipeline` is `unsafe impl Send + Sync` with
   `TODO(wasm32): investigate why this is even required`
   (`rendering.rs`).
+
+- **Progress.** The tab's `ViewState::appearance` holds the renderer,
+  preview finish, studio and guide settings. These are session choices.
+  The renderer writes progress shared by clones of that tab's appearance.
+  A progress change leaves equality of the view state alone.
+  `appearance::frames` delivers at most one outstanding request for
+  another frame to the shell while a build or refinement needs it.
+  `RenderPipeline` keeps drawing the modeling surface while the ray
+  geometry is pending. A settled view keeps its shaded texture. A hover
+  or a new selection draws over it without restarting the tracer.
 
 ### 3.8 The `Workspace` trait and the two workspaces
 
@@ -1053,8 +1073,23 @@ wasm exception handling (exnref) or WebGL 2 or WebGPU. CI runs
   tints and veil, which takes the pieces of the mesh shown before that
   neither changed nor moved and copies the rest (12 bytes per vertex and
   per triangle, 13 MB on a coil of 718,468 triangles).
+- **Ray tracing** (`rendering/tracer/`), one shown scene per window.
+  The portable backend builds a bounding volume hierarchy (BVH) per
+  source mesh and a tree over its instances on a native thread or in a
+  Web Worker. It keeps the sources of the latest build by id. At most
+  one build runs. A stale reply starts a build of the latest scene.
+  On worker failure the same builder runs locally. Metal builds native
+  acceleration structures on the GPU and retains the resources in use
+  until their commands finish. The tracer keeps two frames of unfiltered
+  light and surface history. During motion the camera reprojects matching
+  surfaces and the tracer adjusts the spacing between rays to the time
+  recent submissions took. The first stationary frame starts a fresh
+  full-resolution average. A variance estimate lets quiet pixels skip
+  samples. The spatial filter reads the average without changing it.
+  Changes to geometry, materials, clipping, the studio or viewport discard
+  history. Returning to Modeling releases the tracer.
 - **Source meshes** (`scene::SourceMesh`, `crates/scene/src/geometry.rs`):
-  the `f32` positions and face spans of a placed source mesh, made from the
+  the `f32` positions, normals and face spans of a placed source mesh, made from the
   kernel's mesh on first read, and on the page the mesh the Web Worker sent
   with the part, parsed whole on first use by the thread that asks. Kept
   while a `Geometry` holds them, which is while the scene graph holds a
@@ -1642,17 +1677,16 @@ mesh), each body in its slot of `Scene::materials`, clipped by
 restarts accumulated work when `Scene::revision` changes. To keep modeling
 working it writes a `scene::depth::DepthImage` of the visible surface by
 the convention of `scene::depth`, which the overlay layer draws against.
-In the modeling view it is a `Surface` (`viewport/rendering/surface.rs`): it takes
-the scene in `update`, runs work of its own passes in `encode` and draws
-into the pass the overlay layer draws in next, with the depth attachment
-cleared to 1. It replaces the rasterizer in the `surface` field of
-`RenderPipeline` (`viewport/rendering.rs`). The `Surface` docs are the
-contract of the pass: the color format iced draws in, `Depth32Float`, one
-sample, the view at the viewport's offset in the target (pixel (0, 0) of
-`scene::depth` is the view's corner), pixels without surface left as
-loaded, and how close its depth must come to the rasterizer's for tints and
-lines to show without speckles. There is no hook yet for work off the
-drawing thread or for refining over several frames. The overlay layer
+In the modeling view a renderer implements `Surface`
+(`viewport/rendering/surface.rs`). `RenderPipeline::update` prepares
+resources, including any earlier queue submissions. `Surface::encode`
+runs any extra passes on the drawing encoder. `Surface::draw` draws into
+the pass the overlay layer draws in next, with the depth cleared to 1.
+The contract in `Surface` specifies the color format, `Depth32Float`, one
+sample, the viewport offset, the background and how close the depth must
+come to the rasterizer's for tints and lines to show without speckles.
+The tracer requests another frame with `appearance::refine` while it
+needs one. The overlay layer
 reads of the surface stage only that depth, of the scene only
 `Scene::view` and `Scene::clip` (`OverlayInput`, `viewport/overlays.rs`),
 and the view state's camera for what a `View` leaves out, so it draws over
@@ -1660,7 +1694,7 @@ any surface stage unchanged. The overlay layer lives outside `rendering`,
 so Rust privacy keeps it from naming the rasterizer, `Surface` and their
 buffers. `RenderPipeline` (`rendering.rs`) is the one place both meet, and
 hands the overlay layer only an `OverlayInput`, the frame and the pass.
-`ci/check-layers.sh` also fails when the rasterizer names the overlay
+`ci/check-layers.sh` also fails when either renderer names the overlay
 layer, or the code both share (`rendering/gpu.rs`, `viewport/shader.wgsl`)
 names either side, which privacy cannot catch. On screen the render output is still an `ErasedPrimitive`
 (`crates/viewport/src/lib.rs`) that iced's shader widget prepares and draws
@@ -1685,7 +1719,9 @@ with wgpu (`ShaderPrimitive`).
 - `viewport/rendering.rs` (the frame), `viewport/rendering/surface.rs`
   (the stage a renderer implements and the contract of its pass),
   `viewport/rendering/rasterizer.rs` and `viewport/rendering/rasterizer/`
-  (the renderer of today), `viewport/overlay_layer.rs`,
+  (Modeling), `viewport/rendering/tracer.rs` and
+  `viewport/rendering/tracer/` (Ray traced), `viewport/appearance.rs`
+  (tab settings and frame requests), `viewport/overlay_layer.rs`,
   `viewport/overlay_layer/` and `viewport/overlays.rs` (the overlay layer),
   `viewport/rendering/gpu.rs` and `viewport/shader.wgsl` (what both stages
   share).
@@ -1702,8 +1738,11 @@ primitive and no window (`common.rs`, `program.rs`).
 `crates/modeling-workspace/tests/picking.rs` covers what a click hits,
 `overlay_input.rs` builds the overlay layer's input from a view, planes
 and content alone, so a field added to it fails to compile there, and
-checks the highlights made from it.
-Pictures are checked with the debug driver's `shot`.
+checks the highlights made from it. `bvh.rs` checks instance bounds,
+triangle identity and reuse across moves. `ray_tracing.rs` draws offscreen
+on a compute adapter and checks depth against hover, accumulation, clip
+planes, shadows and the studio switch. Pictures are checked with the
+debug driver's `shot`.
 
 **Rules.**
 

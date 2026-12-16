@@ -243,6 +243,15 @@ impl WorkspaceHarness {
         self.workspace.debug_dump(self.show(), "dump")
     }
 
+    /// The display choices of the open tab, even without a graphics device.
+    #[must_use]
+    pub fn appearance(&self) -> modeling_workspace::viewport::appearance::Appearance {
+        self.viewport
+            .state
+            .plugin_state::<ModelingViewportState>()
+            .map_or_default(|state| state.view.appearance.clone())
+    }
+
     /// Whether the workspace shows a dialog.
     #[must_use]
     pub fn has_dialog(&self) -> bool {
