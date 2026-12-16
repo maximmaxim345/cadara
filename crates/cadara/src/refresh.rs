@@ -43,7 +43,7 @@ impl App {
 
     /// Tells the view on screen whether the controls are at touch density.
     fn sync_touch_density(&self) {
-        let touch = self.density.touch();
+        let touch = icara::density::touch();
         let Some(tab) = self.tab() else {
             return;
         };

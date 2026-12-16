@@ -691,20 +691,13 @@ impl ShellHarness {
         std::env::set_var("CADARA_PROJECTS_DIR", &root);
         Self {
             root,
-            app: Self::launch(),
+            app: crate::App::new(),
         }
     }
 
     /// Quits the shell and starts it again on the same projects folder.
     pub fn restart(&mut self) {
-        self.app = Self::launch();
-    }
-
-    /// The shell as a new process starts it, before a finger touched its window.
-    fn launch() -> crate::App {
-        let mut app = crate::App::new();
-        app.forget_touch();
-        app
+        self.app = crate::App::new();
     }
 
     /// Hands the shell `event` as the window does when no widget takes it, then draws a frame.
@@ -727,7 +720,7 @@ impl ShellHarness {
         tab.viewport.program(()).update(
             &mut (),
             &frame,
-            iced::Rectangle::with_size(self.app.density.window),
+            iced::Rectangle::with_size(self.app.window),
             iced::mouse::Cursor::Unavailable,
         );
     }
@@ -743,7 +736,7 @@ impl ShellHarness {
     pub fn density(&mut self, on: bool) {
         self.app.force_touch_density(on);
         if !on {
-            self.app.forget_touch();
+            icara::density::set_touched(false);
         }
     }
 

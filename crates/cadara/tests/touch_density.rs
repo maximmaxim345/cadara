@@ -74,7 +74,7 @@ fn the_setting_forces_touch_density_on_a_wide_window_and_is_kept() {
 
     shell.density(true);
     assert!(shell.touch_density());
-    icara::density::set_touch(false);
+    icara::density::set_forced(false);
     shell.restart();
     shell.resize(1280.0, 800.0);
 
