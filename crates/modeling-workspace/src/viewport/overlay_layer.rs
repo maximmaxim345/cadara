@@ -172,8 +172,8 @@ pub(super) struct OverlayLayer {
     /// Where the section planes cut the model, with the mesh and planes it was traced for.
     cut_outline: Option<StrokeBuffer>,
     cut_traced: Option<(uuid::Uuid, Clip)>,
-    /// A plane cuts the model, which then draws `cut_edges` for its edges.
-    cutting: bool,
+    /// Draw unselected model edges and the ground grid.
+    guides: bool,
     /// The model's edges while a plane cuts, without those hidden behind its caps.
     cut_edges: Option<StrokeBuffer>,
     /// The mesh, planes and camera eye `cut_edges` was culled for.
@@ -365,7 +365,7 @@ impl OverlayLayer {
             highlights_through: false,
             cut_outline: None,
             cut_traced: None,
-            cutting: false,
+            guides: true,
             cut_edges: None,
             cut_edges_for: None,
         }
@@ -488,7 +488,9 @@ impl OverlayLayer {
         };
         // The sketch overlay brings its own plane axes, the ground grid
         // only shows while modeling.
-        self.grid = if content.sketch.sketch.is_none() {
+        self.guides =
+            content.state.view.appearance.show_guides() || content.sketch.sketch.is_some();
+        self.grid = if self.guides && content.sketch.sketch.is_none() {
             color_buffer(device, &grid_lines(&camera), "ground grid")
         } else {
             None
@@ -537,7 +539,7 @@ impl OverlayLayer {
 
         // A cut shows the inner sides of the model as caps, which hide every
         // edge whose faces all turn away from the camera.
-        self.cutting = !clip.planes().is_empty();
+        let cutting = self.guides && !clip.planes().is_empty();
         let eye = match input.view.projection {
             Projection::Perspective { .. } => input.view.eye.extend(1.0),
             Projection::Orthographic { .. } => input.view.front.extend(0.0),
@@ -545,28 +547,24 @@ impl OverlayLayer {
         let culled = self
             .edges
             .as_ref()
-            .filter(|_| self.cutting)
+            .filter(|_| cutting)
             .map(|edges| (edges.id, clip, eye));
         if culled != self.cut_edges_for {
             self.cut_edges_for = culled;
-            self.cut_edges = self
-                .edges
-                .as_ref()
-                .filter(|_| self.cutting)
-                .and_then(|edges| {
-                    let toward = |at: glam::Vec3| match input.view.projection {
-                        Projection::Perspective { .. } => at - input.view.eye,
-                        Projection::Orthographic { .. } => input.view.front,
-                    };
-                    let shown = edges.segments(&content.mesh).filter(|(segment, normals)| {
-                        let view = toward(segment.a.midpoint(segment.b));
-                        normals.is_empty() || normals.iter().any(|n| n.dot(view) < 0.0)
-                    });
-                    StrokeBuffer::build(
-                        device,
-                        [(Stroke::Edge, shown.map(|(segment, _)| *segment).collect())],
-                    )
+            self.cut_edges = self.edges.as_ref().filter(|_| cutting).and_then(|edges| {
+                let toward = |at: glam::Vec3| match input.view.projection {
+                    Projection::Perspective { .. } => at - input.view.eye,
+                    Projection::Orthographic { .. } => input.view.front,
+                };
+                let shown = edges.segments(&content.mesh).filter(|(segment, normals)| {
+                    let view = toward(segment.a.midpoint(segment.b));
+                    normals.is_empty() || normals.iter().any(|n| n.dot(view) < 0.0)
                 });
+                StrokeBuffer::build(
+                    device,
+                    [(Stroke::Edge, shown.map(|(segment, _)| *segment).collect())],
+                )
+            });
         }
 
         // Sketch overlay buffers: small data, rebuilt every frame while in
@@ -664,7 +662,9 @@ impl OverlayLayer {
             draw_grid(render_pass);
 
             // Edges: all in dark gray, then hovered/selected in accent color.
-            let edges: Vec<&StrokeBuffer> = if self.cutting {
+            let edges: Vec<&StrokeBuffer> = if !self.guides {
+                Vec::new()
+            } else if self.cut_edges_for.is_some() {
                 self.cut_edges.iter().collect()
             } else {
                 self.edges.iter().flat_map(ModelEdges::strokes).collect()

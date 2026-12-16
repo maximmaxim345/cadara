@@ -1,4 +1,4 @@
-//! Today's surface renderer: the faces of the scene rasterized with their section caps.
+//! The faces and section caps, shaded directly or recorded for later lighting.
 
 use iced::wgpu::{self, util::DeviceExt, DepthStencilState};
 
@@ -25,6 +25,7 @@ const BODY_LAYOUT: wgpu::VertexBufferLayout<'static> = wgpu::VertexBufferLayout 
 /// drawn as a hatched cap.
 #[derive(Debug)]
 pub(super) struct Rasterizer {
+    layout: wgpu::PipelineLayout,
     pipeline: wgpu::RenderPipeline,
     camera: wgpu::Buffer,
     section: wgpu::Buffer,
@@ -98,6 +99,7 @@ impl Rasterizer {
             cache: None,
         });
         Self {
+            layout,
             pipeline,
             camera,
             section,
@@ -112,10 +114,81 @@ impl Rasterizer {
     fn drawn(&self) -> Option<&MeshBuffers> {
         self.mesh.as_ref().filter(|mesh| mesh.drawable())
     }
-}
 
-impl Surface for Rasterizer {
-    fn update(
+    /// A second pass over the same positions, body indices, section planes and cap depths.
+    pub(super) fn visibility_pipeline(
+        &self,
+        device: &wgpu::Device,
+        shader: &wgpu::ShaderModule,
+        coverage: bool,
+    ) -> wgpu::RenderPipeline {
+        let normal_layout = wgpu::VertexBufferLayout {
+            attributes: &wgpu::vertex_attr_array![2 => Float32x3],
+            ..Vertex::desc()
+        };
+        let colors = [
+            Some(wgpu::TextureFormat::Rgba32Uint.into()),
+            Some(wgpu::TextureFormat::Rg32Uint.into()),
+        ];
+        let mask = [Some(wgpu::TextureFormat::R8Unorm.into())];
+        let attributes = [Vertex::desc(), BODY_LAYOUT, normal_layout];
+        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some(if coverage {
+                "silhouette coverage"
+            } else {
+                "visible surfaces"
+            }),
+            layout: Some(&self.layout),
+            vertex: wgpu::VertexState {
+                module: shader,
+                entry_point: Some(if coverage { "vs_face" } else { "vs_visible" }),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                buffers: if coverage {
+                    &attributes[..2]
+                } else {
+                    &attributes
+                },
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: shader,
+                entry_point: Some(if coverage {
+                    "fs_coverage"
+                } else {
+                    "fs_visible"
+                }),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                targets: if coverage { &mask } else { &colors },
+            }),
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: (!coverage).then_some(DepthStencilState {
+                format: wgpu::TextureFormat::Depth32Float,
+                depth_write_enabled: true,
+                depth_compare: wgpu::CompareFunction::Less,
+                stencil: wgpu::StencilState::default(),
+                bias: wgpu::DepthBiasState::default(),
+            }),
+            multisample: wgpu::MultisampleState {
+                count: if coverage { 4 } else { 1 },
+                ..Default::default()
+            },
+            multiview: None,
+            cache: None,
+        })
+    }
+
+    pub(super) fn draw_visible(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        normals: Option<&wgpu::Buffer>,
+    ) {
+        if let Some(mesh) = self.drawn() {
+            pass.set_bind_group(0, &self.camera_bind_group, &[]);
+            pass.set_bind_group(1, &self.front_depth.bind_group, &[]);
+            mesh.draw(pass, normals);
+        }
+    }
+
+    pub(super) fn update(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
@@ -174,7 +247,9 @@ impl Surface for Rasterizer {
             clip.planes().len() > 1,
         );
     }
+}
 
+impl Surface for Rasterizer {
     fn encode(
         &self,
         encoder: &mut wgpu::CommandEncoder,
@@ -192,7 +267,7 @@ impl Surface for Rasterizer {
             render_pass.set_pipeline(&self.pipeline);
             render_pass.set_bind_group(0, &self.camera_bind_group, &[]);
             render_pass.set_bind_group(1, &self.front_depth.bind_group, &[]);
-            mesh.draw(render_pass);
+            mesh.draw(render_pass, None);
         }
     }
 }

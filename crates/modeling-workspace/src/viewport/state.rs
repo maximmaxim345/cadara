@@ -159,6 +159,8 @@ pub struct ModelingViewportState {
 // Input state is naturally a set of independent flags.
 #[allow(clippy::struct_excessive_bools)]
 pub struct ViewState {
+    /// How this tab shows solids for this session.
+    pub appearance: super::appearance::Appearance,
     /// Turns the raw pointer input of the view into gestures.
     pub recognizer: super::gesture::Recognizer,
     pub cursor_position: iced::Point,

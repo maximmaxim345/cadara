@@ -1,6 +1,7 @@
 use computegraph::{node, ComputeGraph};
 use viewport::{ProjectState, RenderNodePorts, SceneGraphBuilder, UpdateNodePorts};
 
+pub mod appearance;
 pub mod axis_pick;
 pub mod box_select;
 pub mod calibration;
@@ -25,6 +26,7 @@ pub mod point_drag;
 pub mod reference_images;
 mod rendering;
 pub use overlay_layer::AXIS_COLORS;
+pub use rendering::RenderPrimitive;
 pub mod pattern_handles;
 pub mod ruler;
 pub mod scene_nodes;

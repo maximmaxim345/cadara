@@ -38,6 +38,25 @@ serde.workspace = true
 serde_json.workspace = true
 web-time.workspace = true
 
+[target.'cfg(target_os = "macos")'.dependencies]
+block = "0.1"
+metal = "0.32"
+objc2.workspace = true
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen.workspace = true
+js-sys.workspace = true
+web-sys = { workspace = true, features = [
+  "Blob",
+  "BlobPropertyBag",
+  "Event",
+  "MessageEvent",
+  "Url",
+  "Worker",
+  "WorkerOptions",
+  "WorkerType",
+] }
+
 [dev-dependencies]
 module.workspace = true
 modules.workspace = true

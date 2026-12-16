@@ -137,6 +137,10 @@ fn slab_color(px: vec2<f32>, body: u32) -> vec4<f32> {
 
 @fragment
 fn fs_main(in: FaceVertexOutput, @builtin(front_facing) front: bool) -> FaceOutput {
+    return face_fragment(in, front);
+}
+
+fn face_fragment(in: FaceVertexOutput, front: bool) -> FaceOutput {
     // Calculate the normal using dpdx and dpdy on the world position
     let dx = dpdx(in.world_position);
     let dy = dpdy(in.world_position);
