@@ -44,6 +44,7 @@ also run as `#[wasm_bindgen_test]` in the browser.
 | `model-cache` | Built models shared by tabs, thumbnails and export, background and worker builds |
 | `model-io` | STL and 3MF export of solids and Measure's quantities, without a UI |
 | `model-mesh` | The mesh of a built model with its faces and edges named for picking, and the mesh cache, without a UI |
+| `scene` | What a renderer draws of a shown model (source meshes, occurrences, a material slot per body, clip planes, the view) and the depth convention of the overlays, without a UI |
 | `sketch-solver` | Levenberg-Marquardt 2D constraint solver |
 | `wasm-libc` | The libc symbols C++ needs on `wasm32-unknown-unknown` |
 | `viewport` | The plugin pipeline that turns compute graphs into an iced shader widget |
@@ -63,6 +64,7 @@ flowchart TD
     cadara --> model-cache
     cadara --> model-io
     cadara --> model-mesh
+    cadara --> scene
     cadara --> modules
     cadara --> assembly-module
     cadara --> modeling-module
@@ -77,6 +79,7 @@ flowchart TD
     modeling-workspace --> workspace
     modeling-workspace --> model-cache
     modeling-workspace --> model-mesh
+    modeling-workspace --> scene
     modeling-workspace --> assembly-module
     modeling-workspace --> modeling-module
     modeling-workspace --> viewport
@@ -97,6 +100,8 @@ flowchart TD
     model-cache --> model-mesh
     model-io --> modeling-module
     model-io --> occara
+    scene --> model-mesh
+    scene --> modeling-module
     model-mesh --> modeling-module
     model-mesh --> occara
     assembly-module --> modeling-module
@@ -159,6 +164,11 @@ are worth knowing before reading on:
   (`crates/computegraph/src/background.rs`).
 - **Scene graph.** The compute graph a viewport plugin builds, whose nodes
   turn the project into a model, a mesh and a frame.
+- **Scene, overlays.** The scene (`scene::Scene`, `crates/scene`) is the
+  surface a renderer draws: source meshes, occurrences, a material slot per
+  body, clip planes and the view. Overlays are everything that draws over
+  it (the list is in `crates/scene/src/lib.rs`), against the depth of the
+  visible surface.
 - **Erased primitive.** `ErasedPrimitive` (`crates/viewport/src/lib.rs`),
   the object safe wrapper the scene graph hands to iced's shader widget.
 
@@ -699,7 +709,7 @@ should function", `src/lib.rs`).
 **`modeling-workspace`** is the one viewport plugin, used by both Part and
 Assembly tabs (`src/viewport.rs`, `ModelingViewportPlugin`). Its scene graph
 nodes are in `src/viewport/scene_nodes.rs`: `ModelNode`, `MeshingNode`,
-`BeforeDraftNode` and its meshing, `SceneBoundsNode`, `RenderNode`,
+`BeforeDraftNode` and its meshing, `SceneBoundsNode`, `SceneGeometryNode`, `RenderNode`,
 `UpdateStateNode`, `InitStateNode`, plus sketch overlay and definition
 nodes (`sketch_overlay.rs`) and reference images.
 
@@ -742,9 +752,29 @@ nodes (`sketch_overlay.rs`) and reference images.
   `inference.rs`, `point_drag.rs`, `curve_drag.rs`, `constrain.rs`,
   `dimension_layout.rs`, `ruler.rs`. Drags solve in `modeling-module`
   (`sketch_solve::solve_drag`).
+- **Scene.** `SceneGeometryNode` gathers the shown mesh into a
+  `scene::Geometry` once per mesh (`Geometry::of`, `crates/scene/src/geometry.rs`):
+  one occurrence per shown instance with its path, transform and first body,
+  instances of one source sharing a source mesh, and the `RichMesh` itself as
+  the world mesh. A source mesh is the kernel's mesh of the placed model
+  (`model_mesh::rich_mesh::SourceMesh`), which each `MeshPiece` names by id
+  and carries where it is at hand. On the page it is the mesh the Web Worker
+  sent with the placed part. A Part's source mesh is its world mesh. An
+  assembly placed in another, or one body of a part, from the worker has
+  the occurrence's run of the world mesh as its source mesh, at the
+  identity. `RenderNode` adds the clip planes (`state.clip`, through
+  `scene::clip`) and the camera as a `scene::View` (`Camera::view`) into the
+  `scene::Scene` of the frame. The crate docs (`crates/scene/src/lib.rs`) are
+  the contract: units, what identifies an occurrence, what the revision
+  promises and the depth convention of the overlays (`scene::depth`).
 - **Rendering.** `rendering.rs` and `rendering/*.rs`: wgpu pipelines for
   faces, edges, sketch overlays, the view cube, manipulators, section caps
-  and reference images. Meshes come from `occara::Shape::mesh_mapped` at a
+  and reference images. The faces, caps and the camera and section uniforms
+  come from the frame's `Scene` (`MeshBuffers::build` uploads each
+  occurrence's run of the world mesh, `section_uniform` reads the `View`).
+  Everything drawn over them still reads the view state and the `RichMesh`
+  directly, the overlay layer of plan step 44. The rasterizer does not read
+  `Scene::materials` yet and draws every body in its blue gray (plan step 40). Meshes come from `occara::Shape::mesh_mapped` at a
   fixed deflection of 0.01 (`modeling_module::VIEW_DEFLECTION`), made by
   `model-mesh` (section 3.13). The renderer makes its own `Vertex`es from
   a mesh's positions (`MeshData`, `rendering::vertices`).
@@ -988,7 +1018,10 @@ wasm exception handling (exnref) or WebGL 2 or WebGPU. CI runs
   `crates/model-mesh/src/mesh_cache.rs`), attached to the
   model cache: the meshes of the models shown last, at most `KEPT`, a mesh
   whose model nothing else holds dropped, plus the meshes of placed sources
-  while a model placing them lives.
+  while a model placing them lives. The pieces of a placed mesh share those
+  source meshes (`MeshPiece::mesh`), so the scene reads them without a copy.
+  A mesh from the Web Worker arrives with their ids only, and the page reads
+  each part's source mesh from the mesh the worker sent with that part.
 - **Compute graph caches** (`ComputationCache`,
   `crates/computegraph/src/lib.rs`), in each tab's viewport
   (`ViewportPipelineState`, `crates/viewport/src/pipeline.rs`): the last
@@ -998,6 +1031,14 @@ wasm exception handling (exnref) or WebGL 2 or WebGPU. CI runs
   iced's shader storage and shared by all tabs: the buffers of the mesh
   drawn and of the `KEPT_MESHES` drawn before it, for undo and tab
   switches.
+- **Source meshes** (`scene::SourceMesh`, `crates/scene/src/geometry.rs`):
+  the `f32` positions and face spans of a placed source mesh, made from the
+  kernel's mesh on first read, and on the page the mesh the Web Worker sent
+  with the part, parsed whole on first use by the thread that asks. Kept
+  while a `Geometry` holds them, which is while the scene graph holds a
+  mesh, and found by id by the next `Geometry` (`KEPT`), so a mesh landing
+  with the same parts reads none of them again. A kept one also keeps the
+  bytes of the part's sent mesh. The rasterizer never reads them.
 - **Replay cache** (`Project::replay`, `crates/project/src/replay.rs`): one
   replay of the whole log per project, extended in place, rebuilt by
   `Replay::full` (section 2).
@@ -1154,7 +1195,10 @@ and `modeling-workspace` depend on an iced or wgpu crate (`iced_*`,
 only dependencies, so tools and tests use every other crate without a
 window. `ci/check-layers.sh` checks every other workspace crate, so a new
 crate is checked from the start, and prints the path that brings a UI crate
-in. A new front end or view crate joins its list of UI crates. Tests live
+in. A new front end or view crate joins its list of UI crates. `scene` sits
+between them and the core: it is not a UI crate, and the same script fails
+when a crate `scene` is made from (`model-mesh`, `modeling-module` and
+what they use) depends on it. Tests live
 in each crate's `tests/` directory, and `ci/check-inline-tests.sh` fails on
 a test in `src/`. Both run in `cargo make verify` and in CI.
 
@@ -1566,22 +1610,32 @@ needs no UI goes into its module crate and is tested there.
 
 ### 7.5 A second renderer
 
-**Extension point.** A viewport plugin whose render node returns an
-`ErasedPrimitive` (`crates/viewport/src/lib.rs`), which iced's shader
-widget prepares and draws with wgpu (`ShaderPrimitive`). Nothing renderer
-neutral exists: the only render output is that wgpu primitive, and the
-modeling view's `RenderPrimitive`
-(`crates/modeling-workspace/src/viewport/rendering.rs`) carries the
-`ModelingViewportState`, whose four parts it shares by reference count
-and reads all of, the `RichMesh` and the sketch and image draw data.
+**Extension point.** A `scene::Scene` (`crates/scene`), which the
+modeling view's `RenderNode` builds every frame and hands the renderer in
+`RenderPrimitive::scene` (`crates/modeling-workspace/src/viewport/rendering.rs`).
+A renderer draws every occurrence's source mesh (or its run of the world
+mesh), each body in its slot of `Scene::materials`, clipped by
+`Scene::clip` with caps, seen through `Scene::view` at its own aspect, and
+restarts accumulated work when `Scene::revision` changes. To keep modeling
+working it writes a `scene::depth::DepthImage` of the visible surface by
+the convention of `scene::depth`, which the overlay layer draws against.
+The overlays are not renderer neutral yet: the rasterizer draws them from
+the `ModelingViewportState` and the `RichMesh` in the same primitive (plan
+step 44). On screen the render output is still an `ErasedPrimitive`
+(`crates/viewport/src/lib.rs`) that iced's shader widget prepares and draws
+with wgpu (`ShaderPrimitive`).
 
 **Files.**
 
+- `crates/scene/src/lib.rs`: the contract (units, occurrence paths,
+  bodies and materials, the revision), `geometry.rs`, `view.rs`,
+  `clip.rs`, `depth.rs`, `material.rs`.
 - `crates/viewport/src/pipeline.rs`: `SceneGraphBuilder`,
   `RenderNodePorts`, `DynamicViewportPlugin`, `add_dynamic_plugin`.
 - `crates/modeling-workspace/src/viewport.rs` (`ModelingViewportPlugin`)
-  and `viewport/scene_nodes.rs` (`ModelNode`, `MeshingNode`, `RenderNode`):
-  where the model and its mesh enter the frame.
+  and `viewport/scene_nodes.rs` (`ModelNode`, `MeshingNode`,
+  `SceneGeometryNode`, `RenderNode`): where the model and its mesh enter
+  the frame and become a `Scene`.
 - `crates/model-mesh/src/rich_mesh.rs` (`RichMesh`: triangles and
   polylines with their names and a body per vertex, `MeshData` of
   positions) and `mesh_cache.rs`: the mesh a renderer draws, with no
@@ -1590,15 +1644,30 @@ and reads all of, the `RichMesh` and the sketch and image draw data.
 - `viewport/rendering.rs`, `viewport/rendering/*.rs` and
   `viewport/shader.wgsl`: the renderer of today.
 
-**Tests.** `crates/viewport/tests/pipeline/` drives a `Viewport` with a
-test primitive and no window (`common.rs`, `program.rs`).
+**Tests.** `crates/scene/tests/` reads scenes without iced: a sectioned
+assembly with a repeated part and a hidden instance, a source mesh that
+stays the same while its first instance moves or hides, an edge preview,
+and overlays placed on stub and ray cast depth images (`clipping.rs`,
+`occurrences.rs`, `overlay_depth.rs`, `revision.rs`).
+`crates/cadara/tests/worker_source_meshes.rs` builds the Desk lamp in a
+`Replica` and checks the page reads the source meshes the worker made, bit
+for bit. `crates/viewport/tests/pipeline/` drives a `Viewport` with a test
+primitive and no window (`common.rs`, `program.rs`).
 `crates/modeling-workspace/tests/picking.rs` covers what a click hits.
 Pictures are checked with the debug driver's `shot`.
 
 **Rules.**
 
-- Picking stays on the CPU against the `RichMesh` (section 3.7), so a
-  renderer draws the mesh the picks test.
+- Picking stays on the CPU against the `RichMesh` (section 3.7), the
+  scene's world mesh. The depth a renderer writes for the overlays is of
+  those triangles: a source mesh moved by its transform in `f32` lands
+  within a few `f32` steps of them.
+- A placed part's source mesh id and positions depend only on its built
+  model, so a renderer keys its per mesh work on `SourceMesh::id`. A Part's
+  id, and the world mesh's, also change when a build slower than a frame
+  starts.
+- `scene` reads no UI crate, and nothing it is made from reads it
+  (`ci/check-layers.sh`).
 - Drawing never builds or waits (`NoBuildsHere`, section 4).
 - The web draws through WebGL 2 or WebGPU with the patched `wgpu-hal`
   ("Patched wgpu-hal" in `CLAUDE.md`).
@@ -1608,7 +1677,7 @@ Pictures are checked with the debug driver's `shot`.
 
 **Extension point.** None for editing. Below the UI, `project`, `module`,
 `modeling-module`, `assembly-module`, `model-cache`, `model-io`,
-`model-mesh`, `sketch-solver` and `occara` depend on neither iced nor wgpu. Above them, the workspaces with
+`model-mesh`, `scene`, `sketch-solver` and `occara` depend on neither iced nor wgpu. Above them, the workspaces with
 their dialogs, selection rules, tool fit, suggestions and Esc ladder live
 in `crates/cadara/src/part/` and `crates/cadara/src/assembly/`, and the
 `Workspace` trait takes iced types (`iced::Task`, `Key`).

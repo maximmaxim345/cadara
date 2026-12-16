@@ -173,6 +173,35 @@ fn run(
         .cloned()
 }
 
+/// The geometry of the shown mesh with a material slot per body, equal only to itself.
+#[derive(Clone, Debug)]
+pub struct SceneGeometry {
+    pub geometry: std::sync::Arc<scene::Geometry>,
+    pub materials: std::sync::Arc<[Option<scene::Material>]>,
+}
+
+impl PartialEq for SceneGeometry {
+    fn eq(&self, other: &Self) -> bool {
+        std::sync::Arc::ptr_eq(&self.geometry, &other.geometry)
+            && std::sync::Arc::ptr_eq(&self.materials, &other.materials)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SceneGeometryNode {}
+
+#[node(SceneGeometryNode)]
+/// The occurrences and source meshes of the shown mesh, every body in the default look.
+#[must_use]
+pub fn run(&self, mesh: &std::sync::Arc<RichMesh>) -> SceneGeometry {
+    let geometry = scene::Geometry::of(mesh);
+    let materials = vec![None; geometry.body_count() as usize].into();
+    SceneGeometry {
+        geometry: std::sync::Arc::new(geometry),
+        materials,
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RenderNode {}
 
@@ -182,12 +211,19 @@ pub struct RenderNode {}
 pub fn run(
     &self,
     state: &ModelingViewportState,
+    geometry: &SceneGeometry,
     mesh: &std::sync::Arc<RichMesh>,
     before_draft: &Option<std::sync::Arc<RichMesh>>,
     sketch: &SketchDrawData,
     images: &ImageDrawData,
 ) -> Box<dyn ErasedPrimitive> {
     Box::new(RenderPrimitive {
+        scene: scene::Scene {
+            geometry: std::sync::Arc::clone(&geometry.geometry),
+            materials: std::sync::Arc::clone(&geometry.materials),
+            clip: state.clip(mesh),
+            view: state.view.camera.view(),
+        },
         state: state.clone(),
         mesh: std::sync::Arc::clone(mesh),
         before_draft: before_draft.clone(),

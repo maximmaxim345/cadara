@@ -554,8 +554,8 @@ against a datasheet or the handbook (plan open question 5).
 A renderer, the ray traced view to come or an offline one, may rely on
 this, and only this:
 
-- Per body of what the view shows, the scene description (plan step 13)
-  gives either no material or one resolved material: its `id`, `name`,
+- Per body of what the view shows, the scene description (plan step 13,
+  `Scene::materials` in `crates/scene`) gives either no material or one resolved material: its `id`, `name`,
   `look` and nothing else. Resolution is the one of section 3, done before
   the renderer sees it. Density never matters to a renderer.
 - The look is an OpenPBR Surface (v1.1, checked against v1.1.2 of
@@ -578,7 +578,7 @@ this, and only this:
 - The same three values map one to one onto glTF 2.0
   `pbrMetallicRoughness` (`baseColorFactor` rgb with alpha 1,
   `metallicFactor`, `roughnessFactor`), whose primaries are Rec.709 too.
-- Lengths are in millimeters with +Z up (`crates/modeling-workspace/src/viewport/camera.rs:56`).
+- Lengths are in millimeters with +Z up (the units of `crates/scene/src/lib.rs`).
   OpenPBR's default length unit is the centimeter, which matters once a
   length parameter (transmission depth) arrives. The same section says:
   "The unit of each length parameter (such as `subsurface_radius` and

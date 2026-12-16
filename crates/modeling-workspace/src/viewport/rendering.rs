@@ -6,13 +6,14 @@ use super::{
     camera::{Camera, CameraUniform, Projection},
     navigation::view_cube::cube_camera,
     reference_images::ImageDrawData,
-    section::{cut_outline, Clip},
+    section::cut_outline,
     sketch_overlay::SketchDrawData,
     state::{ModelingViewportState, PickMode},
     strokes::{Segment, Stroke, StrokeBuffer, StrokeDepth, StrokeRenderer},
 };
 use model_mesh::rich_mesh::RichMesh;
 use modeling_module::topo::name::{Fingerprint, NameTag, TopoName};
+use scene::clip::Clip;
 
 mod axes;
 mod colors;
@@ -58,7 +59,11 @@ use view_cube::view_cube_triangles;
 
 #[derive(Debug)]
 pub struct RenderPrimitive {
+    /// The surface to draw.
+    pub scene: scene::Scene,
+    /// What draws over the surface reads the rest.
     pub state: ModelingViewportState,
+    /// The mesh picking tests, the world mesh of `scene`, whose edges draw over the surface.
     pub mesh: std::sync::Arc<RichMesh>,
     /// The model before a previewed draft whose edges its field picks, for their highlights.
     pub before_draft: Option<std::sync::Arc<RichMesh>>,
@@ -548,16 +553,20 @@ impl RenderPipeline {
         let mesh_data = &primitive.mesh.mesh;
         let mut camera: Camera = primitive.state.view.camera.clone();
         camera.set_aspect(bounds.width, bounds.height);
-        let camera_uniform = CameraUniform::from(&camera);
+        let scene = &primitive.scene;
+        let camera_uniform = CameraUniform {
+            view_proj: scene.view.view_projection_matrix(camera.aspect),
+        };
 
         queue.write_buffer(&self.camera, 0, bytemuck::cast_slice(&[camera_uniform]));
-        let clip = primitive.state.clip(&primitive.mesh);
+        let clip = scene.clip;
         queue.write_buffer(
             &self.section,
             0,
             bytemuck::cast_slice(&section_uniform(
                 &clip,
-                &camera,
+                &scene.view,
+                camera.aspect,
                 (bounds * scale_factor).snap().unwrap_or_default(),
             )),
         );
@@ -647,14 +656,15 @@ impl RenderPipeline {
             None
         };
 
-        if self.mesh.as_ref().map(|mesh| mesh.id) != Some(mesh_data.id) {
+        let geometry = &scene.geometry;
+        if self.mesh.as_ref().map(|mesh| mesh.id) != Some(geometry.id()) {
             let kept = self
                 .kept_meshes
                 .iter()
-                .position(|mesh| mesh.id == mesh_data.id)
+                .position(|mesh| mesh.id == geometry.id())
                 .map(|index| self.kept_meshes.remove(index));
             let shown = kept.unwrap_or_else(|| {
-                MeshBuffers::build(device, &primitive.mesh, |key| {
+                MeshBuffers::build(device, geometry, &primitive.mesh, |key| {
                     self.mesh
                         .iter()
                         .chain(&self.kept_meshes)

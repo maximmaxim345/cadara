@@ -721,7 +721,7 @@ fn a_new_section_cuts_at_the_selected_datum() {
 #[test]
 fn section_at_it_cuts_on_the_datum_not_through_the_middle_of_the_model() {
     use modeling_workspace::viewport::scene_nodes::rich_mesh;
-    use modeling_workspace::viewport::section::section_clip;
+    use scene::clip::section_clip;
     let mut part = WorkspaceHarness::part();
     box_under_a_datum(&mut part);
     part.click_world(ON_THE_DATUM);

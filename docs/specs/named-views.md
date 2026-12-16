@@ -340,7 +340,7 @@ What a renderer may rely on from a named view, read through the scene
 description:
 
 - Camera orientation, from `Camera::front` and `Camera::right`
-  (`crates/modeling-workspace/src/viewport/camera.rs:126-147`), +Z up,
+  (`crates/modeling-workspace/src/viewport/camera.rs`), +Z up,
   right handed:
   - `front = (cos yaw cos pitch, sin yaw cos pitch, sin pitch)`, the
     direction the camera looks.
@@ -355,7 +355,7 @@ description:
 - Camera position: the eye is at `target - front * distance'`, where
   `distance'` is `distance` turned from a 60 degree lens to `lens`,
   `distance * tan(30°) / tan(lens / 2)` (`SAVED_FOV`, `saved_distance`
-  and `set_distance`, `camera.rs:14`, `:182-192`).
+  and `set_distance` in `camera.rs`).
 - Orthographic: the view height at the target equals what the perspective
   view at `distance` and a 60 degree lens shows there,
   `2 * distance * tan(30°)`, the width that height times the aspect.
@@ -374,11 +374,13 @@ description:
 ### Live ray traced view
 
 The live view reads the live camera from the scene description, not a
-named view, and writes a depth the overlay layer draws against. It matches
-the rasterizer exactly:
+named view, and writes a depth the overlay layer draws against
+(`scene::depth::DepthImage`, whose docs in `crates/scene/src/depth.rs` state
+this convention). It matches the rasterizer exactly:
 
-- Projection: `Camera::projection_matrix`
-  (`crates/modeling-workspace/src/viewport/camera.rs:150-168`), with the
+- Projection: `scene::View::projection_matrix` and
+  `scene::Projection::matrix` (`crates/scene/src/view.rs`), which
+  `Camera::projection_matrix` uses, with the
   live near, far, aspect and lens shift. Perspective is glam's
   `perspective_rh(fov, aspect, near, far)` at the modeling lens `FOV`, 35
   degrees (`camera.rs:11`). Orthographic is `orthographic_rh` over a width
@@ -387,17 +389,23 @@ the rasterizer exactly:
   clip x and y.
 - Depth: the z of that projection divided by w, from 0 at the near plane
   to 1 at the far plane, not reversed, in a `Depth32Float` target compared
-  with `Less` (`crates/modeling-workspace/src/viewport/rendering.rs:369-370`).
+  with `Less` (the depth stencil state in
+  `crates/modeling-workspace/src/viewport/rendering.rs`).
 - Which surface: per pixel the first surface the eye sees after the
   section planes clip, of the same triangles the rasterizer draws and
   picking tests: the mesh the view shows, which while a build is pending
   is the mesh it drew last (`pending-nodes.md`).
-- Caps and the sketch slab: their depth sits just behind their plane, 6
-  pixels of the plane's depth slope (`CAP_DEPTH_SLOPES`,
-  `crates/modeling-workspace/src/viewport/shader.wgsl:167-168`,
-  `section-measure.md` Caps), so edges on the plane draw over them.
-- The overlay layer (highlights, edges, sketch, handles, ghosts) keeps its
-  own inputs and draws over that depth as it draws over the rasterizer's.
+- Caps, where the eye looks into a cut solid, and the sketch slab: their
+  depth sits just behind their plane, at the plane's depth plus 6 times its
+  slope, the change of its depth per pixel summed over x and y (`fwidth`),
+  but never behind the first kept surface behind the cap less 2 * 2.384e-7
+  of its depth (`CAP_DEPTH_SLOPES` and `LINE_DEPTH_OFFSET` in
+  `crates/modeling-workspace/src/viewport/shader.wgsl`, `section-measure.md`
+  Caps), so edges on the plane draw over them.
+- The overlay layer (highlights, edges, the sketch and its dimming veil,
+  handles, ghosts, preview tints, reference images, datum planes and axes,
+  snap markers, the grid) keeps its own inputs and draws over that depth as
+  it draws over the rasterizer's.
 
 ## 6. Changes to other specs
 

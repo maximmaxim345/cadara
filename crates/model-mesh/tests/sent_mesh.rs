@@ -82,6 +82,7 @@ fn without_ids(mut mesh: RichMesh) -> RichMesh {
     mesh.mesh.id = Uuid::nil();
     for piece in &mut mesh.pieces {
         piece.key = 0;
+        piece.source = Uuid::nil();
     }
     if let Some(preview) = &mut mesh.preview {
         preview.added.mesh.id = Uuid::nil();

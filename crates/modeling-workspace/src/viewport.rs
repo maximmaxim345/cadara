@@ -129,6 +129,15 @@ fn run(&self, _project: &ProjectState) -> (viewport::SceneGraph, ModelingViewpor
     let render_node = graph
         .add_node(scene_nodes::RenderNode {}, "render".to_string())
         .unwrap();
+    let geometry_node = graph
+        .add_node(scene_nodes::SceneGeometryNode {}, "geometry".to_string())
+        .unwrap();
+    graph
+        .connect(meshing_node.output(), geometry_node.input_mesh())
+        .expect("just created the nodes");
+    graph
+        .connect(geometry_node.output(), render_node.input_geometry())
+        .expect("just created the nodes");
     let sketch_overlay_node = graph
         .add_node(
             sketch_overlay::SketchOverlayNode {

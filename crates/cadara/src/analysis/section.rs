@@ -11,11 +11,11 @@ use modeling_module::persistent_data::BuiltModel;
 use modeling_module::section_view::{next_section_name, SectionChange, SectionPlane, SectionView};
 use modeling_workspace::viewport::outbox::ViewRequest;
 use modeling_workspace::viewport::plane_pick::PlaneCandidate;
-use modeling_workspace::viewport::section::MAX_CLIP_PLANES;
 use modeling_workspace::viewport::shared::Shared;
 use modeling_workspace::viewport::state::{ModelingViewportState, PickMode};
 use module::DataSection;
 use project::{DataId, ProjectView};
+use scene::clip::MAX_CLIP_PLANES;
 use std::sync::Arc;
 use uuid::Uuid;
 

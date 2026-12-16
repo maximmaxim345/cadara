@@ -264,7 +264,8 @@ use modeling_workspace::viewport::picking::{
     pick, ray_triangle, screen_ray, Ray, EDGE_PICK_RADIUS,
 };
 use modeling_workspace::viewport::plane_pick::PlaneCandidate;
-use modeling_workspace::viewport::section::{cut_outline, section_clip, Clip};
+use modeling_workspace::viewport::section::cut_outline;
+use scene::clip::{section_clip, Clip};
 use std::f32::consts::FRAC_PI_2;
 
 /// Camera at (0.5, 0.5, 5) looking down -Z at the demo box.
