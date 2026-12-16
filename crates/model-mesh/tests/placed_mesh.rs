@@ -70,6 +70,7 @@ fn steps(points: &[(f64, f64)], entities: &[SketchEntity], depth: f64) -> Persis
                 regions: RegionSelection::All,
                 faces: Vec::new(),
                 faces_oriented: true,
+                ends_on_plane: true,
             }),
         ),
     ] {

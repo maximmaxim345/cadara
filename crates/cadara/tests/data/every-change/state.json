@@ -1160,6 +1160,7 @@
                 "name": "ac32632a04aa0ffb8563c00133448d14ff8433fb128f7f81432db6b924a9f8f1",
                 "operation": {
                   "Extrude": {
+                    "ends_on_plane": true,
                     "extent": {
                       "TwoSides": {
                         "end": 7.5,

@@ -72,6 +72,7 @@ fn extrude_of(sketch: u128, depth: f64) -> ModelingOperation {
         regions: RegionSelection::All,
         faces: Vec::new(),
         faces_oriented: true,
+        ends_on_plane: true,
     })
 }
 
@@ -764,6 +765,7 @@ fn plate_with_pin() -> PersistentData {
             regions: RegionSelection::All,
             faces: Vec::new(),
             faces_oriented: true,
+            ends_on_plane: true,
         }),
     );
     pd

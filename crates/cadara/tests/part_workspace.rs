@@ -789,3 +789,90 @@ fn esc_drops_a_selected_datum() {
     let datums = dump_line(&part, "debug dump datums:");
     assert!(datums.contains("selected=[]"), "{datums}");
 }
+
+/// The project of `tests/data/to-face-saved-before` written into a new project folder, and its part.
+fn saved_before_folder() -> (std::path::PathBuf, project::DataId) {
+    let body = std::fs::read(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/data/to-face-saved-before/project.json"),
+    )
+    .unwrap();
+    let log = project::format::encode(&body);
+    let mut reg = project::ModuleRegistry::new();
+    reg.register::<ModelingModule>();
+    let data = cadara_lib::ui::files::deserialize_project(&log, &reg)
+        .unwrap()
+        .create_view(&reg)
+        .unwrap()
+        .open_data_by_type::<ModelingModule>()
+        .next()
+        .unwrap()
+        .id;
+    let dir = std::env::temp_dir().join(format!("cadara-saved-before-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(cadara_lib::ui::library::log_path(&dir), log).unwrap();
+    (dir, data)
+}
+
+/// The post's extrude in the part.
+fn saved_post(part: &WorkspaceHarness) -> modeling_module::operation::extrude::Extrude {
+    let view = part.view();
+    let data = view.open_data_by_id::<ModelingModule>(part.data()).unwrap();
+    match &data.persistent.steps()[3].operation {
+        ModelingOperation::Extrude(e) => e.clone(),
+        other => panic!("the post is an extrude, not {other:?}"),
+    }
+}
+
+#[test]
+fn clicking_the_held_end_face_leaves_a_saved_step_unchanged() {
+    let (dir, data) = saved_before_folder();
+    let mut part = WorkspaceHarness::load(&dir, data);
+    let saved = saved_post(&part);
+    part.msg("edit:3");
+    part.msg("field:endface");
+    part.click_world([-10.0, -5.0, 15.0]);
+    part.msg("accept");
+    let after = saved_post(&part);
+    assert!(!after.ends_on_plane);
+    assert_eq!(after.extent, saved.extent);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn clicking_another_end_face_ends_a_saved_step_on_its_plane() {
+    let (dir, data) = saved_before_folder();
+    let mut part = WorkspaceHarness::load(&dir, data);
+    let saved = saved_post(&part);
+    part.msg("edit:3");
+    part.msg("field:endface");
+    // On the steep slope, which rises from z 20.5 at x -21 to 40 at x -40.
+    part.click_world([-30.0, -5.0, 20.5 + 9.0 * 19.5 / 19.0]);
+    part.msg("accept");
+    let after = saved_post(&part);
+    assert!(after.ends_on_plane);
+    assert_ne!(after.extent, saved.extent);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn clearing_the_end_face_and_clicking_it_again_ends_a_saved_step_on_its_plane() {
+    let (dir, data) = saved_before_folder();
+    let mut part = WorkspaceHarness::load(&dir, data);
+    use modeling_module::operation::extrude::ExtrudeExtent;
+    let saved = saved_post(&part);
+    part.msg("edit:3");
+    part.msg("clear:endface");
+    part.msg("field:endface");
+    part.click_world([-10.0, -5.0, 15.0]);
+    part.msg("accept");
+    let after = saved_post(&part);
+    assert!(after.ends_on_plane);
+    let (ExtrudeExtent::UpToFace(before), ExtrudeExtent::UpToFace(now)) =
+        (&saved.extent, &after.extent)
+    else {
+        panic!("the post ends on a face");
+    };
+    assert_eq!(now.name, before.name);
+    std::fs::remove_dir_all(&dir).unwrap();
+}

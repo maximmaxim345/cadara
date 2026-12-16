@@ -242,7 +242,7 @@ impl WalkState<'_> {
         };
         let toward = direction.dot(&normal);
         if toward.abs() < 1e-9 {
-            return Err(HoleError::EndFaceBehind);
+            return Err(HoleError::EndFaceParallel);
         }
         centers
             .iter()

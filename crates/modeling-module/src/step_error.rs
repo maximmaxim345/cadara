@@ -180,6 +180,10 @@ pub enum ExtentError {
         "The profile never meets the end face. Pick a face the profile meets, or pick Distance."
     )]
     NeverMeetsEndFace,
+    #[error("The plane of the end face crosses the profile. Pick a face the whole profile lies on one side of, or pick Distance.")]
+    EndFaceCrossesProfile,
+    #[error("The plane of the end face meets the profile more than 1 km away. Pick a face nearer the profile, or pick Distance.")]
+    EndFaceTooFar,
 }
 
 /// Why the regions of a sketch could not be built or projected into.
@@ -520,6 +524,8 @@ pub enum HoleError {
     CurvedEndFace,
     #[error("The end face is not ahead of the hole. Pick a face it drills toward, or press Flip.")]
     EndFaceBehind,
+    #[error("The hole runs parallel to the end face and never reaches it. Pick a face it drills toward.")]
+    EndFaceParallel,
     #[error("The counterbore must be wider than the hole. Enter a larger counterbore diameter.")]
     BoreTooNarrow,
     #[error("The counterbore must be shallower than the hole. Enter a smaller counterbore depth.")]

@@ -400,6 +400,17 @@ promise covers more than the bytes:
   plane without `PlaneFrame::oriented` takes the normal from the face's
   orientation (`hole.md`). `GeometryKey::Plane` and an axis of Revolve
   or Pattern on a flat face keep the axis formula on every face.
+- End planes: a To face extrude saved without `Extrude::ends_on_plane`
+  ends flat at the depth its flat End face's plane has on the sketch
+  normal through the sketch origin, also under a tilted face, until
+  another End face is picked. Picking another End face, or another extent
+  and then To face again, sets the flag (`ExtrudeChange::SetEndsOnPlane`)
+  and ends it on the plane (`sketch.md`). Clicking the End face it holds
+  or accepting it unchanged keeps the flat end, while clearing the End
+  face picks All, so a face picked after that, the same one too, sets the
+  flag. A build from before the flag ends a step carrying it flat, without
+  a sign, and refuses a log holding `SetEndsOnPlane` as not a valid
+  project.
 - The camera of `SavedView`: yaw, pitch and roll turn as `Camera::front`
   does, and `distance` is the perspective distance at a 60 degree
   vertical lens (`camera::SAVED_FOV`), whatever lens the view draws with,
@@ -465,6 +476,11 @@ message:
   change leaves them out.
 - `crates/project/tests/float_round_trip.rs`: numbers read back bit for
   bit.
+- `crates/cadara/tests/to_face_saved_before.rs`: a To face extrude up to
+  a tilted face saved before `Extrude::ends_on_plane` builds what main
+  built at 1c67acd4b (solids, faces, edges, vertices, volume and bounds,
+  each number within 1e-6 of its size, and the flat end's corners), until
+  another End face is picked.
 - `crates/modeling-workspace/tests/camera.rs`: a saved view shows as much
   at its target as a 60 degree lens did and saves back alike, a face view
   reopens orthographic as it showed, one

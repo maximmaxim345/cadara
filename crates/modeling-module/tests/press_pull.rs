@@ -70,6 +70,7 @@ fn cube() -> PersistentData {
             regions: RegionSelection::All,
             faces: Vec::new(),
             faces_oriented: true,
+            ends_on_plane: true,
         }),
     );
     pd
@@ -113,6 +114,7 @@ fn pull(pd: &mut PersistentData, face: TopoRef, depth: f64, mode: ExtrudeMode) {
             regions: RegionSelection::Regions(vec![]),
             faces: vec![face],
             faces_oriented: true,
+            ends_on_plane: true,
         }),
     );
 }
@@ -198,6 +200,7 @@ fn bottle_bottom_pulled(faces_oriented: bool) -> modeling_module::persistent_dat
             regions: RegionSelection::Regions(vec![]),
             faces: vec![bottom],
             faces_oriented,
+            ends_on_plane: true,
         }),
     );
     pd.build()
@@ -234,6 +237,7 @@ fn a_saved_extrude_given_new_faces_pulls_a_revolved_bottom_away_from_the_body() 
         regions: RegionSelection::Regions(vec![]),
         faces: Vec::new(),
         faces_oriented: false,
+        ends_on_plane: false,
     };
     add(&mut pd, PULL, ModelingOperation::Extrude(saved.clone()));
     let picked = Extrude {

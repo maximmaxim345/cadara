@@ -77,6 +77,10 @@ pub struct Extrude {
     /// from the face's plane axis, into the material on some revolved, mirrored and chamfered faces.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub faces_oriented: bool,
+    /// Ends a flat To face on the face's plane, slanting under a tilted one, where extrudes saved
+    /// before it end flat at the depth the plane has on the sketch plane's normal through its origin.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ends_on_plane: bool,
 }
 
 impl Default for Extrude {
@@ -88,6 +92,7 @@ impl Default for Extrude {
             regions: RegionSelection::All,
             faces: Vec::new(),
             faces_oriented: true,
+            ends_on_plane: true,
         }
     }
 }
@@ -127,7 +132,13 @@ impl Extrude {
     }
 
     /// Changes the extent, keeping a cut the depth's sign made when the new extent has no sign.
+    /// Another end face ends on its plane.
     pub fn set_extent(&mut self, extent: ExtrudeExtent) {
+        if let ExtrudeExtent::UpToFace(face) = &extent {
+            if !matches!(&self.extent, ExtrudeExtent::UpToFace(old) if old.name == face.name) {
+                self.ends_on_plane = true;
+            }
+        }
         let signed = matches!(
             extent,
             ExtrudeExtent::Blind { .. } | ExtrudeExtent::Symmetric { .. }
@@ -163,6 +174,7 @@ pub enum ExtrudeChange {
     SetRegions(RegionSelection),
     SetFaces(Vec<TopoRef>),
     SetFacesOriented(bool),
+    SetEndsOnPlane(bool),
 }
 
 impl crate::operation::Operation for Extrude {
@@ -176,6 +188,7 @@ impl crate::operation::Operation for Extrude {
             ExtrudeChange::SetRegions(r) => self.regions = r,
             ExtrudeChange::SetFaces(faces) => self.faces = faces,
             ExtrudeChange::SetFacesOriented(oriented) => self.faces_oriented = oriented,
+            ExtrudeChange::SetEndsOnPlane(on_plane) => self.ends_on_plane = on_plane,
         }
     }
 
@@ -199,6 +212,9 @@ impl crate::operation::Operation for Extrude {
         if self.faces_oriented != target.faces_oriented {
             changes.push(ExtrudeChange::SetFacesOriented(target.faces_oriented));
         }
+        if self.ends_on_plane != target.ends_on_plane {
+            changes.push(ExtrudeChange::SetEndsOnPlane(target.ends_on_plane));
+        }
         changes
     }
 }
@@ -208,7 +224,7 @@ impl ExtrudeChange {
     pub const fn undo_name(&self) -> &'static str {
         match self {
             Self::SetSketchId(_) => "Set sketch",
-            Self::SetExtent(_) => "Set extent",
+            Self::SetExtent(_) | Self::SetEndsOnPlane(_) => "Set extent",
             Self::SetMode(_) => "Set mode",
             Self::SetRegions(_) => "Set regions",
             Self::SetFaces(_) | Self::SetFacesOriented(_) => "Set faces",

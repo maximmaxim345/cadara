@@ -139,6 +139,7 @@ fn only_a_new_extrude_leaves_a_suppressed_body_out_of_its_mode() {
             regions: RegionSelection::All,
             faces: Vec::new(),
             faces_oriented: true,
+            ends_on_plane: true,
         }),
     );
     suppress(&mut pd, EXTRUDE, true);

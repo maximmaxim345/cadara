@@ -184,6 +184,7 @@ fn extrude_of_sketch_3() -> ModelingOperation {
         regions: RegionSelection::All,
         faces: Vec::new(),
         faces_oriented: true,
+        ends_on_plane: true,
     })
 }
 

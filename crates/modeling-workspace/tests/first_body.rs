@@ -67,6 +67,7 @@ fn plate() -> PersistentData {
         regions: RegionSelection::All,
         faces: Vec::new(),
         faces_oriented: true,
+        ends_on_plane: true,
     };
     let mut pd = PersistentData::default();
     for (id, operation) in [

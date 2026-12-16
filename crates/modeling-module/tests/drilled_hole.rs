@@ -52,6 +52,7 @@ fn plate() -> PersistentData {
             regions: RegionSelection::All,
             faces: Vec::new(),
             faces_oriented: true,
+            ends_on_plane: true,
         }),
     );
     pd
@@ -566,6 +567,7 @@ fn stepped_plate() -> PersistentData {
             regions: RegionSelection::All,
             faces: Vec::new(),
             faces_oriented: true,
+            ends_on_plane: true,
         }),
     );
     pd
@@ -951,4 +953,25 @@ fn a_saved_hole_picked_again_on_its_face_drills_into_the_body() {
         let removed = removed_from_bottle(pd.clone(), hole);
         assert!(close(removed, expected), "{saved:?} removes {removed}");
     }
+}
+
+#[test]
+fn to_face_along_the_hole_says_it_never_reaches_the_face() {
+    let mut pd = plate();
+    let hole = to_face_hole(&pd, [5.0, 5.0, 5.0], [10.0, 5.0, 2.5]);
+    add(&mut pd, HOLE, ModelingOperation::Hole(hole));
+    let errors: Vec<(WalkError, String)> = pd
+        .build()
+        .errors
+        .iter()
+        .map(|e| (e.error.clone(), e.to_string()))
+        .collect();
+    assert_eq!(
+        errors,
+        vec![(
+            WalkError::Hole(HoleError::EndFaceParallel),
+            "The hole runs parallel to the end face and never reaches it. Pick a face it drills toward."
+                .into()
+        )]
+    );
 }
