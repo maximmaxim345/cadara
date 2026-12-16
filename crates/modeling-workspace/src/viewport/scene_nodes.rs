@@ -14,6 +14,7 @@ use super::{
         update_pivot_dot, view_cube_gesture, zoom, ORBIT_RATE,
     },
     outbox::ViewRequest,
+    overlays::OverlayContent,
     pattern_handles::pattern_handles,
     pick_list,
     reference_images::ImageDrawData,
@@ -224,11 +225,13 @@ pub fn run(
             clip: state.clip(mesh),
             view: state.view.camera.view(),
         },
-        state: state.clone(),
-        mesh: std::sync::Arc::clone(mesh),
-        before_draft: before_draft.clone(),
-        sketch: (*sketch).clone(),
-        images: (*images).clone(),
+        overlays: OverlayContent {
+            state: state.clone(),
+            mesh: std::sync::Arc::clone(mesh),
+            before_draft: before_draft.clone(),
+            sketch: (*sketch).clone(),
+            images: (*images).clone(),
+        },
     })
 }
 

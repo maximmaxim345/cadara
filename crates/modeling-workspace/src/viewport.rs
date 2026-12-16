@@ -15,6 +15,7 @@ pub mod manipulator;
 mod model_picks;
 pub mod navigation;
 pub mod outbox;
+pub mod overlays;
 pub mod part_drag;
 pub mod pick_list;
 pub mod picking;
