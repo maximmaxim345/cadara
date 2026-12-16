@@ -210,6 +210,13 @@ impl Rays {
         Ok(true)
     }
 
+    #[cfg_attr(
+        not(target_os = "macos"),
+        allow(
+            clippy::needless_pass_by_ref_mut,
+            reason = "only macOS switches to compute when Metal encoding fails"
+        )
+    )]
     pub fn trace(
         &mut self,
         device: &wgpu::Device,
