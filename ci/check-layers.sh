@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Fails when a crate outside the UI crates depends on a UI crate, iced, wgpu or their windowing
-# and shader crates, counting dev, build and web only dependencies. docs/architecture.md section 4
-# "Layers" describes the layers.
+# and shader crates, or a crate the scene description reads from depends on `scene`, counting
+# dev, build and web only dependencies. docs/architecture.md section 4 "Layers" describes the
+# layers.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -42,12 +43,26 @@ for crate in $checked; do
     failed=1
 done
 
+# The crates `scene` is made from lie below it.
+below=$(cargo tree --quiet --all-features --target all --edges normal,build --package scene --prefix none --format '{p}' |
+    awk 'NF { print $1 }' | sort -u | grep -Fx -f <(printf '%s\n' $members) | grep -vx scene || true)
+for crate in $below; do
+    if "${tree[@]}" --package "$crate" --prefix none --format '{p}' | awk '{ print $1 }' | grep -qx scene; then
+        echo "error: \`$crate\` is below the scene description and must not depend on \`scene\`. Path:"
+        "${tree[@]}" --package "$crate" --invert scene
+        echo
+        failed=1
+    fi
+done
+
 if [ "$failed" = 1 ]; then
     echo "Only the UI crates may use iced, wgpu or another UI crate, so every other crate builds"
     echo "without a window for tools and tests. Move the code that needs the UI into a UI crate, or"
     echo "the code a UI crate offers into a crate below it. A new front end or view crate joins the"
     echo "UI crates in ci/check-layers.sh: ${ui_crates[*]}."
+    echo "The crates \`scene\` is made from (core and base) never read it back."
     echo "See docs/architecture.md section 4 \"Layers\"."
     exit 1
 fi
-echo "No crate outside the UI crates (${ui_crates[*]}) depends on iced, wgpu or a UI crate."
+echo "No crate outside the UI crates (${ui_crates[*]}) depends on iced, wgpu or a UI crate,"
+echo "and no crate below the scene description depends on \`scene\`."
