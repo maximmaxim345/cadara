@@ -23,8 +23,10 @@
 //! - Positions are `f32`, transforms `f64`, as the kernel places in `f64`.
 //! - Triangles wind counter-clockwise seen from outside their solid. A back face seen through
 //!   a clipping plane is the inside of a solid, which the rasterizer draws as the cap.
-//! - The scene has no normals. Each triangle shades by its geometric normal, as the
-//!   rasterizer does. Smooth normals would be a later field next to the positions.
+//! - Each vertex has the outward shading normal of its face, so a curved wall meets its
+//!   flat end at a sharp rim. Where the surface normal is undefined, as at a cone tip,
+//!   the vertex carries zero. Use the triangle normal if the interpolated normal vanishes.
+//!   Shading normals leave the geometric normal, picking and depth unchanged.
 //!
 //! # Source meshes and occurrences
 //!

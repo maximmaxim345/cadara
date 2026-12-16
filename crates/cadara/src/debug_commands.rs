@@ -708,6 +708,15 @@ impl App {
         else {
             return;
         };
+        let appearance = &state.view.appearance;
+        log::error!(
+            "debug dump renderer: ray={} finish={:?} guides={} studio={} status={:?}",
+            appearance.ray_traced,
+            appearance.finish,
+            appearance.guides,
+            appearance.studio,
+            appearance.status(),
+        );
         let c = &state.view.camera;
         log::error!(
             "debug dump camera: pos=({:.3}, {:.3}, {:.3}) target=({:.3}, {:.3}, {:.3}) yaw={} pitch={} roll={} projection={:?} lens_shift=({}, {})",

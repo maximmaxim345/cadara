@@ -2,7 +2,7 @@ mod common;
 
 use common::coil_turn;
 use occara::{
-    geom::{Direction, Point},
+    geom::{Direction, Point, Transformation},
     shape::{MappedMesh, Shape},
 };
 use wasm_bindgen_test::*;
@@ -38,6 +38,50 @@ fn test_mesh_cylinder() {
         .fold(0.0, f64::max);
 
     assert!((max_radius - 1.0).abs() < 1e-6, "Incorrect radius");
+}
+
+#[wasm_bindgen_test(unsupported = test)]
+fn a_turned_tube_has_smooth_outward_normals_on_both_walls_and_sharp_rims() {
+    wasm_libc::init();
+    let axis = Point::origin().plane_axis_with(&Direction::z());
+    let tube = Shape::cylinder(&axis, 2.0, 3.0)
+        .unwrap()
+        .subtract(&Shape::cylinder(&axis, 1.0, 3.0).unwrap())
+        .unwrap();
+    let plain = tube.mesh_mapped(0.01).unwrap();
+    assert!(plain.normals().is_empty());
+    let turn = Transformation::rotation(
+        &Point::origin().axis_with(&Direction::y()),
+        std::f64::consts::FRAC_PI_2,
+    );
+    let turned = tube.moved_op(&turn).shape().unwrap();
+    let mesh = turned.mesh_mapped_with_normals(0.01).unwrap();
+    assert_eq!(mesh.indices(), plain.indices());
+    assert_eq!(mesh.vertices().len(), mesh.normals().len());
+    assert_eq!(mesh.face_spans().len(), 4);
+    for span in mesh.face_spans() {
+        let face = &mesh.indices()[span.start..span.start + span.count];
+        let start = mesh.vertices()[face[0]][0];
+        let rim = face
+            .iter()
+            .all(|&i| (mesh.vertices()[i][0] - start).abs() < 1e-6);
+        for &i in face {
+            let [x, y, z] = mesh.vertices()[i];
+            let radius = y.hypot(z);
+            let expected = if rim {
+                [(x - 1.5).signum(), 0.0, 0.0]
+            } else {
+                let wall = (radius - 1.5).signum();
+                [0.0, wall * y / radius, wall * z / radius]
+            };
+            for (actual, wanted) in mesh.normals()[i].into_iter().zip(expected) {
+                assert!(
+                    (f64::from(actual) - wanted).abs() < 1e-6,
+                    "{actual} vs {wanted}"
+                );
+            }
+        }
+    }
 }
 
 #[wasm_bindgen_test(unsupported = test)]

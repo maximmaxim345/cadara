@@ -15,6 +15,27 @@ fn draft(assembly: &WorkspaceHarness) -> Option<AssemblyDraft> {
 }
 
 #[test]
+fn a_ray_traced_preview_belongs_to_the_assembly_tab() {
+    let mut assembly = WorkspaceHarness::assembly();
+    let default = assembly.appearance();
+    assert!(!default.ray_traced);
+    assert!(default.studio);
+    let entries = assembly.project().log_len();
+    assembly.msg("renderer:ray");
+    assembly.msg("previewfinish:plastic");
+    assembly.msg("studio:off");
+    assert!(!assembly.appearance().studio);
+    assert!(assembly.appearance().ray_traced);
+    assert_eq!(
+        assembly.appearance().finish,
+        modeling_workspace::viewport::appearance::Finish::Plastic
+    );
+    assert_eq!(assembly.project().log_len(), entries);
+    assembly.reopen();
+    assert_eq!(assembly.appearance(), default);
+}
+
+#[test]
 fn undo_after_cancel_reopens_the_draft_with_its_typed_value_and_undo_step() {
     let mut assembly = WorkspaceHarness::assembly();
     // `insertsrc` counts the documents by name, so `Part` follows `Assembly`.

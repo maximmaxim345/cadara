@@ -41,6 +41,14 @@ When the page hides or goes away (`visibilitychange`, `pagehide`,
 `web::hides`) the app writes what autosave holds and the shown camera at
 once (`App::save_now`, `saved-format.md` section 10).
 
+## Ray traced view
+
+[Ray traced](ray-traced-view.md) requires WebGPU with compute support.
+On WebGL 2 the View menu keeps Modeling and disables Ray traced.
+On WebGPU a separate worker builds the acceleration structures. The
+page transfers each new source's triangles once while that source
+remains in the scene. Modeling stays available while a build runs.
+
 ## Browsers that can't run it
 
 - A browser without WebAssembly exception handling (exnref), or with

@@ -1386,6 +1386,10 @@ const fn stops_animation(message: &Message) -> bool {
                     | AnalysisMessage::SetOrthographic(_)
                     | AnalysisMessage::SetScrollInput(_)
                     | AnalysisMessage::ForceTouchDensity(_)
+                    | AnalysisMessage::RayTraced(_)
+                    | AnalysisMessage::Finish(_)
+                    | AnalysisMessage::Studio(_)
+                    | AnalysisMessage::Guides(_)
                     | AnalysisMessage::ToggleViewMenu
                     | AnalysisMessage::HoverViewMenu
             )

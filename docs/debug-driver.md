@@ -301,6 +301,27 @@ After an orbit `dump` logs its pivot (`debug dump pivot:`) with where it
 lies (`on the model`, `in the air at the middle of the view` or `in the
 air at the camera target`) and whether its dot shows.
 
+## Ray traced view
+
+`msg renderer:ray` and `msg renderer:modeling` choose the view in the
+current Part or Assembly. `msg previewfinish:<satin|aluminium|brass|plastic>`
+changes its fallback finish. `msg studio:<on|off>` switches the floor and
+backdrop. `msg guides:<on|off>` switches ordinary edges and the ground grid.
+`dump` reports the choices and renderer status, including the backend,
+physical viewport size, stationary frames and whether the view is refining.
+`wait` waits for model builds. To capture a settled still, wait for
+`refining: false` in the renderer line before sending `shot`.
+
+In a native build with the debug driver, `CADARA_FORCE_COMPUTE=1` bypasses
+Metal ray queries. `CADARA_SAMPLES=N` sets the stationary frame limit.
+`CADARA_REFERENCE=N` instead traces a longer path at every model pixel
+for N frames, without denoising, adaptive skipping or reprojection.
+Both counts are limited to 1-2048. `CADARA_TRACE_TIMING=1` with
+`RUST_LOG=modeling_workspace=info` logs the backend, stationary frame
+number (0 in motion), sampling stride, time to submit the ray work and
+time until the queue callback, both in microseconds. The latter includes
+queueing and polling time.
+
 ## Steps
 
 `msg add:NAME` takes `sketch`, `extrude`, `fillet`, `chamfer`, `hole`,

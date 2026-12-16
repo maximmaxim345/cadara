@@ -126,7 +126,7 @@ struct Shape {
   static Shape cone(const occara::geom::PlaneAxis &axis, double radius1,
                     double radius2, double height);
   Mesh mesh() const;
-  MappedMesh mesh_mapped(double deflection) const;
+  MappedMesh mesh_mapped(double deflection, bool with_normals) const;
   void triangulate(double deflection) const;
   bool triangulated(double deflection) const;
   ShapeType shape_type() const;
@@ -400,6 +400,7 @@ struct Mesh {
 // identical to FaceIterator/EdgeIterator order so callers can zip them.
 struct MappedMesh {
   std::vector<double> vertices;    // x, y, z per vertex
+  std::vector<float> normals;      // outward normal per vertex when requested
   std::vector<size_t> indices;     // triangle list into vertices
   std::vector<size_t> face_starts; // per face: first index into `indices`
   std::vector<size_t> face_counts; // per face: number of indices (multiple of 3)

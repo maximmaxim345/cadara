@@ -230,6 +230,12 @@ impl Geometry {
         &self.world.mesh.vertices
     }
 
+    /// The shading normal of each of [`Self::world_positions`].
+    #[must_use]
+    pub fn world_normals(&self) -> &[Vec3] {
+        &self.world.normals
+    }
+
     /// The triangles of every occurrence, three indices into [`Self::world_positions`] each.
     #[must_use]
     pub fn world_indices(&self) -> &[u32] {
@@ -321,6 +327,16 @@ impl SourceMesh {
                 .positions
                 .get_or_init(|| mesh.nodes().iter().map(point).collect()),
             From::Sent { .. } => self.sent().map_or(&[], |mesh| &mesh.mesh.vertices),
+        }
+    }
+
+    /// The shading normal of each of [`Self::positions`], in the mesh's own frame.
+    #[must_use]
+    pub fn normals(&self) -> &[Vec3] {
+        match &self.from {
+            From::World { world, run, .. } => &world.normals[run.vertices.clone()],
+            From::Kernel(mesh) => mesh.normals(),
+            From::Sent { .. } => self.sent().map_or(&[], |mesh| &mesh.normals),
         }
     }
 

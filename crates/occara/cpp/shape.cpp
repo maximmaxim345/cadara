@@ -15,6 +15,7 @@
 #include <BRepTopAdaptor_FClass2d.hxx>
 #include <gp_Pnt2d.hxx>
 #include <GeomAPI_ProjectPointOnSurf.hxx>
+#include <GeomLib.hxx>
 #include <GeomLProp_SLProps.hxx>
 #include <IntCurvesFace_ShapeIntersector.hxx>
 #include <Precision.hxx>
@@ -42,6 +43,7 @@
 #include <Poly_TriangulationParameters.hxx>
 #include <TopExp.hxx>
 #include <Standard_ConstructionError.hxx>
+#include <Standard_Failure.hxx>
 #include <Standard_NullObject.hxx>
 #include <StdFail_NotDone.hxx>
 #include <NCollection_Array1.hxx>
@@ -427,6 +429,40 @@ void mesh_faces(const TopoDS_Shape &shape, double deflection) {
     }
   }
 }
+
+// Keep the triangulation read-only: instances and other threads share it.
+void append_normals(std::vector<float> &normals, const TopoDS_Face &face,
+                    const Poly_Triangulation &mesh, bool reversed) {
+  TopLoc_Location location;
+  const Handle(Geom_Surface) &surface = BRep_Tool::Surface(face, location);
+  const size_t start = normals.size();
+  normals.resize(start + 3 * static_cast<size_t>(mesh.NbNodes()));
+  if (surface.IsNull() || !mesh.HasUVNodes()) {
+    return;
+  }
+  for (int i = 1; i <= mesh.NbNodes(); ++i) {
+    gp_Dir normal;
+    try {
+      if (GeomLib::NormEstim(surface, mesh.UVNode(i), Precision::Confusion(),
+                             normal) >= 2) {
+        continue;
+      }
+    } catch (const Standard_Failure &) {
+      // A singular surface can still draw with its triangle normal.
+      continue;
+    }
+    normal.Transform(location.Transformation());
+    if (reversed) {
+      normal.Reverse();
+    }
+    if (std::isfinite(normal.XYZ().SquareModulus())) {
+      const size_t offset = start + 3 * static_cast<size_t>(i - 1);
+      normals[offset] = static_cast<float>(normal.X());
+      normals[offset + 1] = static_cast<float>(normal.Y());
+      normals[offset + 2] = static_cast<float>(normal.Z());
+    }
+  }
+}
 } // namespace
 
 void Shape::triangulate(double deflection) const {
@@ -439,7 +475,7 @@ bool Shape::triangulated(double deflection) const {
   return holds_triangulation(shape, deflection);
 }
 
-MappedMesh Shape::mesh_mapped(double deflection) const {
+MappedMesh Shape::mesh_mapped(double deflection, bool with_normals) const {
   triangulate(deflection);
 
   MappedMesh result;
@@ -459,6 +495,9 @@ MappedMesh Shape::mesh_mapped(double deflection) const {
                    triangulation->Node(i).Transformed(transform));
       }
       const bool reversed = face.face.Orientation() == TopAbs_REVERSED;
+      if (with_normals) {
+        append_normals(result.normals, face.face, *triangulation, reversed);
+      }
       for (int i = 1; i <= triangulation->NbTriangles(); ++i) {
         int n1, n2, n3;
         triangulation->Triangle(i).Get(n1, n2, n3);

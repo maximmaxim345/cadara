@@ -218,7 +218,11 @@ pub fn run(
     sketch: &SketchDrawData,
     images: &ImageDrawData,
 ) -> Box<dyn ErasedPrimitive> {
+    let mut appearance = state.view.appearance.clone();
+    // Give the sketch plane a clear background without changing the tab's preference.
+    appearance.studio &= sketch.sketch.is_none();
     Box::new(RenderPrimitive {
+        appearance,
         scene: scene::Scene {
             geometry: std::sync::Arc::clone(&geometry.geometry),
             materials: std::sync::Arc::clone(&geometry.materials),

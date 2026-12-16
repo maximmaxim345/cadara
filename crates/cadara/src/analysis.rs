@@ -15,6 +15,7 @@ pub use section::{SectionEscape, SectionMessage};
 
 use modeling_module::expression::Units;
 use modeling_module::section_view::{SectionChange, SectionView};
+use modeling_workspace::viewport::appearance::{Appearance, Finish, RenderStatus};
 use modeling_workspace::viewport::camera::StandardView;
 use modeling_workspace::viewport::gesture::ScrollInput;
 use modeling_workspace::viewport::navigation::view_cube::VIEW_CUBE_MARGIN;
@@ -60,6 +61,10 @@ pub enum AnalysisMessage {
     /// Turns the touch density setting on or off, handled by the shell.
     ForceTouchDensity(bool),
     ToggleViewMenu,
+    RayTraced(bool),
+    Finish(Finish),
+    Guides(bool),
+    Studio(bool),
     /// The pointer moved over the `View` menu.
     HoverViewMenu,
     /// The next drag in the view draws a box from wherever it starts.
@@ -90,6 +95,36 @@ impl Analysis {
             AnalysisMessage::ToggleViewMenu
             | AnalysisMessage::HoverViewMenu
             | AnalysisMessage::ForceTouchDensity(_) => {}
+            AnalysisMessage::RayTraced(enable) => {
+                viewport
+                    .state
+                    .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                        let display = &mut s.view.appearance;
+                        display.ray_traced =
+                            enable && display.status() != RenderStatus::Unsupported;
+                    });
+            }
+            AnalysisMessage::Finish(finish) => {
+                viewport
+                    .state
+                    .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                        s.view.appearance.finish = finish;
+                    });
+            }
+            AnalysisMessage::Studio(show) => {
+                viewport
+                    .state
+                    .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                        s.view.appearance.studio = show;
+                    });
+            }
+            AnalysisMessage::Guides(show) => {
+                viewport
+                    .state
+                    .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                        s.view.appearance.guides = show;
+                    });
+            }
             AnalysisMessage::SetOrthographic(orthographic) => {
                 viewport
                     .state
@@ -226,12 +261,13 @@ impl Analysis {
         if !self.view_menu {
             return None;
         }
-        let (orthographic, scroll_input) = viewport
+        let (orthographic, scroll_input, appearance) = viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                 (
                     s.view.camera.is_orthographic(),
                     s.view.recognizer.scroll_input(),
+                    s.view.appearance.clone(),
                 )
             })
             .unwrap_or_default();
@@ -265,7 +301,9 @@ impl Analysis {
                 menu_separator(),
             ]);
         }
+        appearance_items(&mut items, &appearance);
         items.extend([
+            menu_separator(),
             view("Top", StandardView::Top),
             view("Front", StandardView::Front),
             view("Right", StandardView::Right),
@@ -303,6 +341,52 @@ impl Analysis {
     }
 }
 
+fn appearance_items(items: &mut Vec<icara::MenuItem<AnalysisMessage>>, appearance: &Appearance) {
+    use icara::{menu_item, menu_separator};
+    let traced = appearance.ray_traced;
+    let supported = appearance.status() != RenderStatus::Unsupported;
+    items.extend([
+        menu_item("Modeling", Some(AnalysisMessage::RayTraced(false))).checked(!traced),
+        menu_item(
+            "Ray traced",
+            supported.then_some(AnalysisMessage::RayTraced(true)),
+        )
+        .checked(traced),
+    ]);
+    if !supported && cfg!(target_arch = "wasm32") {
+        items.push(menu_item("Requires WebGPU", None));
+    }
+    if traced {
+        let finish = |name: &str, value| {
+            menu_item(name, Some(AnalysisMessage::Finish(value)))
+                .checked(appearance.finish == value)
+        };
+        match appearance.status() {
+            RenderStatus::TooLarge => items.push(menu_item("Too large to trace", None)),
+            RenderStatus::Preparing => items.push(menu_item("Preparing…", None)),
+            _ => {}
+        }
+        items.extend([
+            menu_item(
+                "Studio floor",
+                Some(AnalysisMessage::Studio(!appearance.studio)),
+            )
+            .checked(appearance.studio),
+            menu_item(
+                "Edges and grid",
+                Some(AnalysisMessage::Guides(!appearance.guides)),
+            )
+            .checked(appearance.guides),
+            menu_separator(),
+            menu_item("Preview finish", None),
+            finish("Satin", Finish::Satin),
+            finish("Aluminium", Finish::Aluminium),
+            finish("Brass", Finish::Brass),
+            finish("Blue plastic", Finish::Plastic),
+        ]);
+    }
+}
+
 /// Top of the `View` button under the view cube.
 fn view_menu_top(layout: &workspace::Layout) -> f32 {
     layout.top + layout.cube + 4.0
@@ -337,6 +421,28 @@ pub fn debug_message(name: &str, arg: &str, sections: &[SectionView]) -> Option<
         "lookat" => AnalysisMessage::LookAt,
         "boxselect" => AnalysisMessage::BoxSelect,
         "viewmenu" => AnalysisMessage::ToggleViewMenu,
+        "renderer" => AnalysisMessage::RayTraced(match arg {
+            "ray" => true,
+            "modeling" => false,
+            _ => return None,
+        }),
+        "previewfinish" => AnalysisMessage::Finish(match arg {
+            "satin" => Finish::Satin,
+            "aluminium" => Finish::Aluminium,
+            "brass" => Finish::Brass,
+            "plastic" => Finish::Plastic,
+            _ => return None,
+        }),
+        "studio" => AnalysisMessage::Studio(match arg {
+            "on" => true,
+            "off" => false,
+            _ => return None,
+        }),
+        "guides" => AnalysisMessage::Guides(match arg {
+            "on" => true,
+            "off" => false,
+            _ => return None,
+        }),
         "perspective" => AnalysisMessage::SetOrthographic(false),
         "orthographic" => AnalysisMessage::SetOrthographic(true),
         "scrollinput" => AnalysisMessage::SetScrollInput(match arg {

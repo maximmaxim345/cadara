@@ -15,6 +15,8 @@ use modeling_module::placement::Placement;
 use modeling_module::session_data::SessionData;
 use modeling_module::transfer::{ModelIndex, Reader, Writer};
 use module::DataSection;
+use occara::geom::{Direction, Point};
+use occara::shape::Shape;
 use project::DataId;
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -211,6 +213,11 @@ fn assert_same(placed: &RichMesh, meshed: &RichMesh) {
     for (a, b) in placed.mesh.vertices.iter().zip(&meshed.mesh.vertices) {
         assert!(close(*a, *b), "{a:?} {b:?}");
     }
+    assert_eq!(placed.normals.len(), placed.mesh.vertices.len());
+    assert_eq!(meshed.normals.len(), placed.normals.len());
+    for (a, b) in placed.normals.iter().zip(&meshed.normals) {
+        assert!(close(*a, *b), "{a:?} {b:?}");
+    }
     assert_eq!(placed.faces.len(), meshed.faces.len());
     for (a, b) in placed.faces.iter().zip(&meshed.faces) {
         assert_eq!(
@@ -261,6 +268,26 @@ fn placed_meshes_match_meshing_the_placed_shapes() {
     assert_eq!(placed.pieces.len(), 3);
     assert!(!placed.faces.is_empty());
     assert_same(&placed, &meshed);
+}
+
+#[test]
+fn a_cone_tip_shared_by_many_triangles_has_no_single_normal() {
+    let axis = Point::origin().plane_axis_with(&Direction::z());
+    let cone = BuiltModel {
+        shape: Shape::cone(&axis, 1.0, 0.0, 1.0).unwrap(),
+        ..PersistentData::default().build()
+    };
+    let mesh = rich_mesh(&cone);
+    let mut tips = 0;
+    for (point, normal) in mesh.mesh.vertices.iter().zip(&mesh.normals) {
+        if point.z > 0.999_999 {
+            assert_eq!(*normal, glam::Vec3::ZERO);
+            tips += 1;
+        } else {
+            assert!(normal.is_normalized());
+        }
+    }
+    assert!(tips > 0);
 }
 
 #[test]

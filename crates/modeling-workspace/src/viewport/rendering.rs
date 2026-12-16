@@ -2,21 +2,26 @@ use iced::wgpu::{self, RenderPassDepthStencilAttachment};
 use iced::widget::shader;
 use viewport::ErasedPrimitive;
 
+use super::appearance::{Appearance, RenderStatus};
 use super::overlay_layer::OverlayLayer;
 use super::overlays::{OverlayContent, OverlayInput};
 
 pub(super) mod gpu;
 mod rasterizer;
 mod surface;
+mod tracer;
 
 use gpu::create_depth_texture;
 use rasterizer::Rasterizer;
 use surface::Surface;
+use tracer::Tracer;
 
 #[derive(Debug)]
 pub struct RenderPrimitive {
     /// The surface to draw.
     pub scene: scene::Scene,
+    /// The choice of surface renderer and preview finish.
+    pub appearance: Appearance,
     /// What draws over the surface.
     pub overlays: OverlayContent,
 }
@@ -126,7 +131,12 @@ pub(super) const KEPT_MESHES: usize = 4;
 #[derive(Debug)]
 struct RenderPipeline {
     /// Draws the surface of the scene and its depth, which is all the overlays read of it.
-    surface: Rasterizer,
+    rasterizer: Rasterizer,
+    tracer: Option<Box<Tracer>>,
+    pending: tracer::Pending,
+    can_trace: bool,
+    traced_this_frame: bool,
+    format: wgpu::TextureFormat,
     overlays: OverlayLayer,
     depth_texture: wgpu::Texture,
     depth_texture_view: wgpu::TextureView,
@@ -146,9 +156,23 @@ impl shader::Pipeline for RenderPipeline {
     fn new(_device: &wgpu::Device, _queue: &wgpu::Queue, _format: wgpu::TextureFormat) -> Self {
         unreachable!("RenderPipeline is stored manually from ErasedPrimitive::prepare")
     }
+
+    fn trim(&mut self) {
+        // iced also trims on the Projects page, which has no viewport to
+        // ask us to release the scene, worker and full-size history images.
+        if !std::mem::take(&mut self.traced_this_frame) {
+            self.release_tracer();
+        }
+    }
 }
 
 impl RenderPipeline {
+    fn release_tracer(&mut self) {
+        if let Some(tracer) = self.tracer.take() {
+            self.pending = tracer.pending();
+        }
+    }
+
     fn new(
         device: &wgpu::Device,
         _queue: &wgpu::Queue,
@@ -157,7 +181,12 @@ impl RenderPipeline {
     ) -> Self {
         let (depth_texture, depth_texture_view) = create_depth_texture(device, target_size);
         Self {
-            surface: Rasterizer::new(device, format),
+            rasterizer: Rasterizer::new(device, format),
+            tracer: None,
+            pending: tracer::Pending::default(),
+            can_trace: tracer::supported(device),
+            traced_this_frame: false,
+            format,
             overlays: OverlayLayer::new(device, format),
             depth_texture,
             depth_texture_view,
@@ -185,7 +214,27 @@ impl RenderPipeline {
             target_size,
             scale_factor,
         };
-        self.surface.update(device, queue, &primitive.scene, &frame);
+        self.rasterizer
+            .update(device, queue, &primitive.scene, &frame);
+        let appearance = &primitive.appearance;
+        let scene = &primitive.scene;
+        if !self.can_trace {
+            appearance.set_status(RenderStatus::Unsupported);
+        } else if appearance.ray_traced && !scene.geometry.world_indices().is_empty() {
+            self.traced_this_frame = true;
+            let tracer = self.tracer.get_or_insert_with(|| {
+                Box::new(Tracer::new(
+                    device,
+                    self.format,
+                    &self.rasterizer,
+                    std::mem::take(&mut self.pending),
+                ))
+            });
+            tracer.update(device, queue, scene, &frame, &self.rasterizer, appearance);
+        } else {
+            self.release_tracer();
+            appearance.set_status(RenderStatus::Modeling);
+        }
         let input = OverlayInput::of(&primitive.scene, &primitive.overlays);
         self.overlays.update(device, queue, input, &frame);
     }
@@ -196,8 +245,11 @@ impl RenderPipeline {
         target: &wgpu::TextureView,
         viewport: iced::Rectangle<u32>,
     ) {
-        self.surface
-            .encode(encoder, &self.depth_texture_view, viewport);
+        let surface: &dyn Surface = match self.tracer.as_deref() {
+            Some(tracer) if tracer.ready() => tracer,
+            _ => &self.rasterizer,
+        };
+        surface.encode(encoder, &self.depth_texture_view, viewport);
         let mut render_pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: None,
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -229,7 +281,7 @@ impl RenderPipeline {
             0.0,
             1.0,
         );
-        self.surface.draw(&mut render_pass);
+        surface.draw(&mut render_pass);
         self.overlays.draw(&mut render_pass);
         drop(render_pass);
         self.overlays

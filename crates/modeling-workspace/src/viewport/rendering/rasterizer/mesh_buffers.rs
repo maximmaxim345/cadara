@@ -1,4 +1,3 @@
-use std::ops::Range;
 use std::sync::Arc;
 
 use iced::wgpu::{self, util::DeviceExt};
@@ -8,10 +7,17 @@ use scene::{Geometry, Occurrence};
 
 #[derive(Debug)]
 pub(super) struct MeshBuffers {
-    /// The buffers of each drawable piece, with the span of the mesh's indices it holds.
-    pub(super) pieces: Vec<(Arc<PieceBuffers>, Range<u32>)>,
+    pieces: Vec<Piece>,
     /// Corresponds to [`Geometry::id`].
     pub(super) id: uuid::Uuid,
+}
+
+/// A reused piece can start at a different vertex in the new world mesh.
+#[derive(Debug)]
+struct Piece {
+    buffers: Arc<PieceBuffers>,
+    index_count: u32,
+    normal_offset: u64,
 }
 
 /// The buffers of one occurrence, which every mesh holding the occurrence's piece draws.
@@ -41,10 +47,13 @@ impl MeshBuffers {
             .map(|occurrence| {
                 let buffers = kept(occurrence.key)
                     .unwrap_or_else(|| Arc::new(PieceBuffers::build(device, geometry, occurrence)));
-                let indices = &occurrence.world.indices;
-                #[allow(clippy::cast_possible_truncation, reason = "indices are u32")]
-                let span = indices.start as u32..indices.end as u32;
-                (buffers, span)
+                Piece {
+                    buffers,
+                    index_count: u32::try_from(occurrence.world.indices.len())
+                        .expect("the piece fits in a draw call"),
+                    normal_offset: (occurrence.world.vertices.start * size_of::<glam::Vec3>())
+                        as u64,
+                }
             })
             .collect();
         Self {
@@ -57,8 +66,8 @@ impl MeshBuffers {
     pub(super) fn piece(&self, key: u64) -> Option<Arc<PieceBuffers>> {
         self.pieces
             .iter()
-            .find(|(piece, _)| piece.key == key)
-            .map(|(piece, _)| Arc::clone(piece))
+            .find(|piece| piece.buffers.key == key)
+            .map(|piece| Arc::clone(&piece.buffers))
     }
 
     /// Whether the mesh has triangles to draw.
@@ -66,11 +75,14 @@ impl MeshBuffers {
         !self.pieces.is_empty()
     }
 
-    /// Draws every triangle with the pipeline and bind groups set.
-    pub(super) fn draw(&self, render_pass: &mut wgpu::RenderPass<'_>) {
-        for (piece, span) in &self.pieces {
-            piece.bind(render_pass);
-            render_pass.draw_indexed(0..span.len() as u32, 0, 0..1);
+    /// Draws each occurrence, with shading normals for the visibility pass.
+    pub(super) fn draw(&self, pass: &mut wgpu::RenderPass<'_>, normals: Option<&wgpu::Buffer>) {
+        for piece in &self.pieces {
+            if let Some(buffer) = normals {
+                pass.set_vertex_buffer(2, buffer.slice(piece.normal_offset..));
+            }
+            piece.buffers.bind(pass);
+            pass.draw_indexed(0..piece.index_count, 0, 0..1);
         }
     }
 }

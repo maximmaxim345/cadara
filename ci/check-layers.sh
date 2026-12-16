@@ -61,9 +61,11 @@ done
 # renderer's items; this also covers comments, shaders, the code both share and the other way.
 viewport=crates/modeling-workspace/src/viewport
 overlay=("$viewport/overlays.rs" "$viewport/overlay_layer.rs" "$viewport/overlay_layer")
-surface=("$viewport/rendering/surface.rs" "$viewport/rendering/rasterizer.rs" "$viewport/rendering/rasterizer")
+surface=("$viewport/rendering/surface.rs"
+         "$viewport/rendering/rasterizer.rs" "$viewport/rendering/rasterizer"
+         "$viewport/rendering/tracer.rs" "$viewport/rendering/tracer")
 shared=("$viewport/rendering/gpu.rs" "$viewport/shader.wgsl")
-surface_names='\b(surface::|rasterizer|Rasterizer|Surface|MeshBuffers|FrontDepth|mesh_buffers|front_depth)\b'
+surface_names='\b(surface::|rasterizer|Rasterizer|tracer|Tracer|Surface|MeshBuffers|FrontDepth|mesh_buffers|front_depth)\b'
 overlay_names='\b(overlay_layer|overlays::|OverlayLayer|OverlayContent|OverlayInput|Highlights)'
 if grep -rnE "$surface_names" "${overlay[@]}" "${shared[@]}"; then
     echo "error: the overlay layer or the code it shares above names the surface renderer."
