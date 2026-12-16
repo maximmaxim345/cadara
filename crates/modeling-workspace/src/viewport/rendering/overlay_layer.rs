@@ -10,12 +10,11 @@ use super::{vertex_bytes, Vertex, KEPT_MESHES};
 use crate::viewport::{
     camera::{Camera, CameraUniform, Projection},
     navigation::view_cube::cube_camera,
-    overlays::OverlayInput,
+    overlays::{EdgeLook, Highlights, OverlayInput},
     section::cut_outline,
     state::PickMode,
     strokes::{Segment, Stroke, StrokeBuffer, StrokeDepth, StrokeRenderer},
 };
-use modeling_module::topo::name::{Fingerprint, NameTag, TopoName};
 use scene::clip::Clip;
 
 mod axes;
@@ -588,130 +587,31 @@ impl OverlayLayer {
         (self.datum_fill, self.datum_outline) = datum_buffers(device, &content.sketch.datum_planes);
         self.plane_pick = PlanePickBuffers::build(device, &content.state, &content.mesh);
 
-        // Recompute highlight spans from the current hover/selection. While
-        // sketching, the model only shows what the Project tool would project.
-        let state = &content.state;
-        if self.overlay.is_some() {
-            let hovered = |name: &TopoName| state.view.hovered.as_ref() == Some(name);
-            let mesh = &content.mesh;
-            let hover: Vec<_> = mesh
-                .faces
-                .iter()
-                .filter(|f| hovered(&f.name))
-                .map(|f| f.start as u32..(f.start + f.count) as u32)
-                .collect();
-            self.hover_fill.fit(device, mesh, &hover);
-            self.selected_fill.fit(device, mesh, &[]);
-            self.preview_fill.fit(device, mesh, &[]);
-            let every = 0..mesh.mesh.indices.len() as u32;
-            self.dim_fill
-                .fit(device, mesh, std::slice::from_ref(&every));
-            self.edge_highlights = StrokeBuffer::build(
-                device,
-                content
-                    .mesh
-                    .edges
-                    .iter()
-                    .filter(|e| hovered(&e.name))
-                    .map(|e| {
-                        let stroke = Stroke::Hovered;
-                        (
-                            stroke,
-                            Segment::polyline(&e.polyline, stroke.width()).collect(),
-                        )
-                    }),
-            );
-            return;
-        }
-        let in_part = |name: &TopoName, parts: &[uuid::Uuid]| {
-            name.tag == NameTag::Inserted && parts.contains(&name.step)
-        };
-        let hovered_part = state
-            .view
-            .hovered
-            .as_ref()
-            .and_then(|name| state.part_click_target(name));
-        let is_selected =
-            |name: &TopoName, fingerprint: &Fingerprint| state.is_selected(name, fingerprint);
-        let boxed = state.tools.box_drag.as_ref().map(|b| &b.picks);
-        let is_hovered = |name: &TopoName, fingerprint: &Fingerprint| {
-            (state.hover_is(name, fingerprint) && hovered_part.is_none())
-                || boxed.is_some_and(|b| {
-                    b.picks
-                        .iter()
-                        .any(|p| &p.name == name && &p.fingerprint == fingerprint)
-                })
-        };
+        let highlights = Highlights::of(content);
         let mesh = &content.mesh;
-        let selected: Vec<_> = mesh
-            .faces
-            .iter()
-            .filter(|f| is_selected(&f.name, &f.fingerprint))
-            .map(|f| f.start as u32..(f.start + f.count) as u32)
-            .collect();
-        self.selected_fill.fit(device, mesh, &selected);
-        let hover: Vec<_> = mesh
-            .faces
-            .iter()
-            .filter(|f| {
-                is_hovered(&f.name, &f.fingerprint) && !is_selected(&f.name, &f.fingerprint)
-            })
-            .map(|f| f.start as u32..(f.start + f.count) as u32)
-            .collect();
-        self.hover_fill.fit(device, mesh, &hover);
-        self.dim_fill.fit(device, mesh, &[]);
-        // Preview volumes show a tool step's material, so its faces stay untinted.
-        let ghosted = self.added_ghost.is_some() || self.removed_ghost.is_some();
-        let preview = state.inbox.preview.filter(|_| !ghosted);
-        let (previewed, subtracts) = preview.map_or((Vec::new(), false), |(step, sub)| {
-            (
-                mesh.faces
-                    .iter()
-                    .filter(|f| f.name.step == step && !is_selected(&f.name, &f.fingerprint))
-                    .map(|f| f.start as u32..(f.start + f.count) as u32)
-                    .collect(),
-                sub,
-            )
-        });
-        self.preview_fill.fit(device, mesh, &previewed);
-        self.preview_subtracts = subtracts;
-        let highlighted = content.before_draft.as_ref().unwrap_or(&content.mesh);
-        self.highlights_through = content.before_draft.is_some();
-        let edge_curves = highlighted.edges.iter().filter_map(|edge| {
-            // A whole part shows as its outline so its shading stays readable.
-            let stroke = if state.inbox.named.as_ref() == Some(&edge.name) {
-                Stroke::Hovered
-            } else if is_selected(&edge.name, &edge.fingerprint)
-                || in_part(&edge.name, &state.view.selected_parts)
-                || edge
-                    .adjacency
-                    .iter()
-                    .any(|face| state.inbox.picked_body_faces.contains(face))
-                || state.inbox.held_edges.contains(&edge.name)
-            {
-                Stroke::Selected
-            } else if edge.name.tag == NameTag::Inserted
-                && state.inbox.outlined_parts.contains(&edge.name.step)
-            {
-                Stroke::Outline
-            } else if is_hovered(&edge.name, &edge.fingerprint)
-                || in_part(&edge.name, hovered_part.as_slice())
-                || edge
-                    .adjacency
-                    .iter()
-                    .any(|face| state.view.hovered_body_faces.contains(face))
-                || boxed.is_some_and(|b| b.takes(&edge.name, &edge.fingerprint))
-            {
-                Stroke::Hovered
-            } else {
-                return None;
-            };
-            Some((
-                stroke,
-                Segment::polyline(&edge.polyline, stroke.width()).collect(),
-            ))
-        });
-        self.edge_highlights = StrokeBuffer::build(device, edge_curves);
+        self.hover_fill.fit(device, mesh, &highlights.hovered_faces);
+        self.selected_fill
+            .fit(device, mesh, &highlights.selected_faces);
+        self.preview_fill
+            .fit(device, mesh, &highlights.previewed_faces);
+        self.preview_subtracts = highlights.preview_subtracts;
+        self.dim_fill.fit(device, mesh, &highlights.dimmed_faces);
+        self.highlights_through = highlights.before_draft;
+        let edges = &highlights.edge_mesh(content).edges;
+        self.edge_highlights = StrokeBuffer::build(
+            device,
+            highlights.edges.iter().map(|&(index, look)| {
+                let stroke = match look {
+                    EdgeLook::Hovered => Stroke::Hovered,
+                    EdgeLook::Selected => Stroke::Selected,
+                    EdgeLook::Outline => Stroke::Outline,
+                };
+                (
+                    stroke,
+                    Segment::polyline(&edges[index].polyline, stroke.width()).collect(),
+                )
+            }),
+        );
     }
 
     /// Draws every overlay into the pass the surface drew in, whose depth holds the surface's.
