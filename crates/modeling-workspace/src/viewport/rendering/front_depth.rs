@@ -33,7 +33,6 @@ impl FrontDepth {
         shader: &wgpu::ShaderModule,
         camera_layout: &wgpu::BindGroupLayout,
     ) -> Self {
-        // Binding 0 of group 1 is `flat_color` in the same shader module.
         let texture = |binding| wgpu::BindGroupLayoutEntry {
             binding,
             visibility: wgpu::ShaderStages::FRAGMENT,

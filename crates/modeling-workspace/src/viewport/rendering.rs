@@ -310,10 +310,18 @@ impl RenderPipeline {
         format: wgpu::TextureFormat,
         target_size: iced::Size<u32>,
     ) -> Self {
+        let face_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("faces"),
+            source: wgpu::ShaderSource::Wgsl(std::borrow::Cow::Borrowed(concat!(
+                include_str!("shader.wgsl"),
+                include_str!("faces.wgsl")
+            ))),
+        });
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: None,
-            source: wgpu::ShaderSource::Wgsl(std::borrow::Cow::Borrowed(include_str!(
-                "shader.wgsl"
+            label: Some("overlays"),
+            source: wgpu::ShaderSource::Wgsl(std::borrow::Cow::Borrowed(concat!(
+                include_str!("shader.wgsl"),
+                include_str!("overlay.wgsl")
             ))),
         });
 
@@ -347,7 +355,7 @@ impl RenderPipeline {
             bind_group_layouts: &[&camera_bind_group_layout],
             push_constant_ranges: &[],
         });
-        let front_depth = FrontDepth::new(device, &shader, &camera_bind_group_layout);
+        let front_depth = FrontDepth::new(device, &face_shader, &camera_bind_group_layout);
         let face_pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: None,
             bind_group_layouts: &[&camera_bind_group_layout, &front_depth.layout],
@@ -363,13 +371,13 @@ impl RenderPipeline {
             label: None,
             layout: Some(&face_pipeline_layout),
             vertex: wgpu::VertexState {
-                module: &shader,
+                module: &face_shader,
                 entry_point: Some("vs_face"),
                 compilation_options: wgpu::PipelineCompilationOptions::default(),
                 buffers: &[Vertex::desc(), BODY_LAYOUT],
             },
             fragment: Some(wgpu::FragmentState {
-                module: &shader,
+                module: &face_shader,
                 entry_point: Some("fs_main"),
                 compilation_options: wgpu::PipelineCompilationOptions::default(),
                 targets: &[Some(wgpu::ColorTargetState {
