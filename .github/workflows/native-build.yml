@@ -40,7 +40,7 @@ jobs:
     # No cargo cache: the caches of the other workflows already fill most of the repo's 10 GB.
     steps:
       - name: Checkout repository
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.ref }}
       - name: Set up Rust
@@ -63,7 +63,7 @@ jobs:
         run: echo "::error::No prebuilt OpenCASCADE is pinned for ${{ steps.occt.outputs.name }}, a release never builds it from source." && exit 1
       - name: Restore OpenCASCADE
         if: env.CADARA_OCCT_PREBUILT == ''
-        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             target/opencascade-sys/
