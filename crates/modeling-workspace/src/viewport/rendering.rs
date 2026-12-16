@@ -18,6 +18,7 @@ use scene::clip::Clip;
 mod axes;
 mod colors;
 mod face_fills;
+#[path = "rendering/rasterizer/front_depth.rs"]
 mod front_depth;
 mod ghosts;
 mod gpu;
@@ -25,6 +26,7 @@ mod grid;
 mod idle_sketches;
 mod joint_handle_mesh;
 mod manipulator_mesh;
+#[path = "rendering/rasterizer/mesh_buffers.rs"]
 mod mesh_buffers;
 mod model_edges;
 mod planes;
@@ -314,7 +316,7 @@ impl RenderPipeline {
             label: Some("faces"),
             source: wgpu::ShaderSource::Wgsl(std::borrow::Cow::Borrowed(concat!(
                 include_str!("shader.wgsl"),
-                include_str!("faces.wgsl")
+                include_str!("rendering/rasterizer/faces.wgsl")
             ))),
         });
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
