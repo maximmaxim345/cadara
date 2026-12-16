@@ -1,0 +1,4 @@
+# Link the C and C++ runtime of MSVC into the program, so Windows needs no Visual C++
+# Redistributable to start it. opencascade-sys builds OpenCASCADE with the same runtime.
+[target.'cfg(all(windows, target_env = "msvc"))']
+rustflags = ["-C", "target-feature=+crt-static"]

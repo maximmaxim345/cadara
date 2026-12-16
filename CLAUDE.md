@@ -209,6 +209,15 @@ A C++ wrapper layer (a parse-able subset of C++) for performance-critical code, 
   Older CADara commits pin commits on older fork branches, so those
   branches are never rewritten
 
+**Static MSVC runtime on Windows:**
+- `.cargo/config.toml` turns on `crt-static` for Windows MSVC targets, so
+  the app links the C and C++ runtime in and imports none of their DLLs
+  (`VCRUNTIME140.dll`, `MSVCP140.dll`, the UCRT). `opencascade-sys` builds
+  OpenCASCADE with the same runtime and names it in its build
+  configuration, so a build or prebuilt archive with the other runtime is
+  never linked. Debug builds use the release runtime as well, as Rust always
+  does. A `RUSTFLAGS` variable replaces these flags and turns it off
+
 **Patched wgpu-hal:**
 - `[patch.crates-io]` takes `wgpu-hal`, `naga` and `wgpu-types` from the
   `maximmaxim345/wgpu` fork (wgpu v27.0.4 plus one commit on branch

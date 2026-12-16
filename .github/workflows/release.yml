@@ -211,9 +211,6 @@ jobs:
           commitish: ${{ needs.check.outputs.commit }}
           version: ${{ inputs.version }}
           from: ${{ needs.check.outputs.from }}
-          footer: |
-
-            The Windows app needs the Microsoft Visual C++ 2015-2022 Redistributable (x64), which provides `VCRUNTIME140.dll`, `VCRUNTIME140_1.dll`, `MSVCP140.dll` and `MSVCP140_2.dll`.
           dry-run: true
       - name: Tag the commit and make the draft
         env:

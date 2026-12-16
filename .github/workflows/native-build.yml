@@ -36,7 +36,7 @@ jobs:
           - os: windows-2022
             exe: .exe
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    timeout-minutes: 120
     # No cargo cache: the caches of the other workflows already fill most of the repo's 10 GB.
     steps:
       - name: Checkout repository
@@ -83,7 +83,7 @@ jobs:
           cargo build --release --locked -p cadara
           mkdir -p "$RUNNER_TEMP/bin"
           cp "target/release/cadara${{ matrix.exe }}" "$RUNNER_TEMP/bin/cadara${{ matrix.exe }}"
-      - name: Check the runtime DLLs of the app that ships
+      - name: Check that the app that ships imports no C or C++ runtime DLL
         if: runner.os == 'Windows'
         shell: bash
         run: ci/release-package.sh runtime "$RUNNER_TEMP/bin/cadara.exe"

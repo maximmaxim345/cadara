@@ -6,7 +6,8 @@
 # ci/release-check.sh runs on a scratch repository with version bumps, merges, later commits and
 # changed format and module versions. ci/release-github.sh runs against ci/release-fake-gh.py: the
 # lookups, a first release, failed and broken off uploads with the attempts after them, a second
-# run with new packages, a failed final check, dry runs, other drafts and the refusals.
+# run with new packages, a failed final check, dry runs, other drafts and the refusals. The import
+# check of ci/release-package.sh runs against a stand-in for dumpbin.
 set -euo pipefail
 
 ci=$(cd "$(dirname "$0")" && pwd)
@@ -290,6 +291,21 @@ add_release v0.2.0 draft pre 'github-actions[bot]'
 add_release v0.2.0 draft pre 'github-actions[bot]'
 refuse "refuses two draft pre-releases of this workflow for one version" "Several draft pre-releases" publish dist1
 holds "two drafts of this workflow write nothing" test ! -s "$FAKE_GH_LOG"
+
+echo "== ci/release-package.sh runtime"
+cat > "$scratch/dumpbin" << 'DUMPBIN'
+#!/usr/bin/env bash
+printf 'Dump of file %s\r\n\r\nFile Type: EXECUTABLE IMAGE\r\n\r\n  Image has the following dependencies:\r\n\r\n' "$3"
+for dll in $FAKE_IMPORTS; do printf '    %s\r\n' "$dll"; done
+printf '\r\n  Summary\r\n'
+DUMPBIN
+chmod +x "$scratch/dumpbin"
+imports() { FAKE_IMPORTS=$1 RELEASE_DUMPBIN=$scratch/dumpbin "$ci/release-package.sh" runtime cadara.exe; }
+expect "passes an app that imports only system DLLs" imports "KERNEL32.dll USER32.dll ntdll.dll api-ms-win-core-synch-l1-2-0.dll"
+refuse "refuses an app that imports VCRUNTIME140.dll" "imports VCRUNTIME140.dll" imports "KERNEL32.dll VCRUNTIME140.dll"
+refuse "refuses an app that imports MSVCP140_2.dll" "imports MSVCP140_2.dll" imports "KERNEL32.dll MSVCP140_2.dll"
+refuse "refuses an app that imports the UCRT" "imports api-ms-win-crt-runtime-l1-1-0.dll" imports "KERNEL32.dll api-ms-win-crt-runtime-l1-1-0.dll"
+refuse "refuses output it reads no imports from" "No imports were read" imports ""
 
 echo
 if [ "$failures" = 0 ]; then echo "The rehearsal passed $checks checks."; else

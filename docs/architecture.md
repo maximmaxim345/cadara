@@ -920,10 +920,13 @@ and `system_keyboard.rs` keep thread locals. Few tests cover it.
 `crates/occara/occt_commit_hash.lock` with CMake, always optimized. That
 commit lies on the fork's branch `cadara/8.0.2`: OpenCASCADE 8.0.2 with
 CADara's commits for `wasm32-unknown-unknown` and two kernel fixes. When
-`CADARA_OCCT_PREBUILT` names a prebuilt archive whose manifest matches the
-build, it links that instead: CI fetches one with `ci/occt-prebuilt.sh`, and
-`cargo make setup` unpacks them into `~/.cache/cadara-occt`, shared by every
-checkout (`ci/occt-fork/README.md`).
+`CADARA_OCCT_PREBUILT`, or else `.cargo/occt-prebuilt`, names a prebuilt
+archive whose manifest matches the build, it links that instead: CI fetches
+one with `ci/occt-prebuilt.sh`, and `cargo make setup` unpacks them into
+`~/.cache/cadara-occt`, shared by every checkout, and writes that file
+(`ci/occt-fork/README.md`). On Windows it builds OpenCASCADE with
+the MSVC runtime of the Rust code, the static one that `.cargo/config.toml`
+turns on, and the manifest names that runtime.
 `occara` binds it with `cxx` (`src/ffi.rs`) over hand written C++ wrappers
 (`cpp/*.cpp`, `include/*.hpp`) and wraps that in a safe API (`src/geom.rs`,
 `src/shape.rs`, `src/step.rs`).
