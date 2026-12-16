@@ -18,6 +18,29 @@ pub enum Projection {
     Orthographic { height: f32 },
 }
 
+impl Projection {
+    /// From the eye to clip space on a target of `aspect` between `near` and `far`, moved by `lens_shift`.
+    #[must_use]
+    #[inline]
+    pub fn matrix(self, aspect: f32, near: f32, far: f32, lens_shift: Vec2) -> Mat4 {
+        let projection = match self {
+            Self::Perspective { fov } => Mat4::perspective_rh(fov, aspect, near, far),
+            Self::Orthographic { height } => {
+                let width = height * aspect;
+                Mat4::orthographic_rh(
+                    -width / 2.0,
+                    width / 2.0,
+                    -height / 2.0,
+                    height / 2.0,
+                    near,
+                    far,
+                )
+            }
+        };
+        Mat4::from_translation(lens_shift.extend(0.0)) * projection
+    }
+}
+
 /// The eye of a [`crate::Scene`], without the aspect, which is the renderer's target's.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct View {
@@ -37,18 +60,21 @@ pub struct View {
 impl View {
     /// From the world to the eye.
     #[must_use]
+    #[inline]
     pub fn view_matrix(&self) -> Mat4 {
-        todo!()
+        Mat4::look_to_rh(self.eye, self.front, self.up)
     }
 
     /// From the eye to clip space on a target of `aspect`, width over height.
     #[must_use]
+    #[inline]
     pub fn projection_matrix(&self, aspect: f32) -> Mat4 {
-        let _ = aspect;
-        todo!()
+        self.projection
+            .matrix(aspect, self.near, self.far, self.lens_shift)
     }
 
     #[must_use]
+    #[inline]
     pub fn view_projection_matrix(&self, aspect: f32) -> Mat4 {
         self.projection_matrix(aspect) * self.view_matrix()
     }

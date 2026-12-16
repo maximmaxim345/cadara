@@ -23,17 +23,7 @@ const MAX_HEIGHT: f32 = 1.0e6;
 /// How far the ground grid reaches from the target, in saved distances.
 pub const GRID_REACH: f32 = 4.0;
 
-/// How the camera projects the scene.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum Projection {
-    Perspective {
-        fov: f32,
-    },
-    /// World-space height of the visible area.
-    Orthographic {
-        height: f32,
-    },
-}
+pub use scene::view::Projection;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Camera {
@@ -142,30 +132,29 @@ impl Camera {
         self.right().cross(self.front()).normalize()
     }
 
+    /// What the scene shows of the camera, without its aspect.
+    #[must_use]
+    pub fn view(&self) -> scene::View {
+        scene::View {
+            eye: self.pos,
+            front: self.front(),
+            up: self.up(),
+            projection: self.projection,
+            near: self.near,
+            far: self.far,
+            lens_shift: self.lens_shift,
+        }
+    }
+
     #[must_use]
     pub fn view_matrix(&self) -> Mat4 {
-        Mat4::look_to_rh(self.pos, self.front(), self.up())
+        self.view().view_matrix()
     }
 
     #[must_use]
     pub fn projection_matrix(&self) -> Mat4 {
-        let projection = match self.projection {
-            Projection::Perspective { fov } => {
-                Mat4::perspective_rh(fov, self.aspect, self.near, self.far)
-            }
-            Projection::Orthographic { height } => {
-                let width = height * self.aspect;
-                Mat4::orthographic_rh(
-                    -width / 2.0,
-                    width / 2.0,
-                    -height / 2.0,
-                    height / 2.0,
-                    self.near,
-                    self.far,
-                )
-            }
-        };
-        Mat4::from_translation(self.lens_shift.extend(0.0)) * projection
+        self.projection
+            .matrix(self.aspect, self.near, self.far, self.lens_shift)
     }
 
     #[must_use]
