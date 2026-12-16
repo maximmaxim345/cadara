@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Fails when a crate outside the UI crates depends on a UI crate, iced, wgpu or their windowing
 # and shader crates, or a crate the scene description reads from depends on `scene`, counting
-# dev, build and web only dependencies. docs/architecture.md section 4 "Layers" describes the
-# layers.
+# dev, build and web only dependencies, or the overlay layer of the modeling viewport and the
+# surface renderer under it name each other. docs/architecture.md section 4 "Layers" describes the
+# layers, section 7.5 the overlay layer.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -55,14 +56,37 @@ for crate in $below; do
     fi
 done
 
+# The overlay layer reads of the surface only the view, the clip planes and the depth, and the
+# surface renderer knows nothing of the overlays. Rust privacy keeps the overlay layer from the
+# renderer's items; this also covers comments, shaders, the code both share and the other way.
+viewport=crates/modeling-workspace/src/viewport
+overlay=("$viewport/overlays.rs" "$viewport/overlay_layer.rs" "$viewport/overlay_layer")
+surface=("$viewport/rendering/surface.rs" "$viewport/rendering/rasterizer.rs" "$viewport/rendering/rasterizer")
+shared=("$viewport/rendering/gpu.rs" "$viewport/shader.wgsl")
+surface_names='\b(surface::|rasterizer|Rasterizer|Surface|MeshBuffers|FrontDepth|mesh_buffers|front_depth)\b'
+overlay_names='\b(overlay_layer|overlays::|OverlayLayer|OverlayContent|OverlayInput|Highlights)'
+if grep -rnE "$surface_names" "${overlay[@]}" "${shared[@]}"; then
+    echo "error: the overlay layer or the code it shares above names the surface renderer."
+    echo
+    failed=1
+fi
+if grep -rnE "$overlay_names" "${surface[@]}" "${shared[@]}"; then
+    echo "error: the surface renderer or the code it shares above names the overlay layer."
+    echo
+    failed=1
+fi
+
 if [ "$failed" = 1 ]; then
     echo "Only the UI crates may use iced, wgpu or another UI crate, so every other crate builds"
     echo "without a window for tools and tests. Move the code that needs the UI into a UI crate, or"
     echo "the code a UI crate offers into a crate below it. A new front end or view crate joins the"
     echo "UI crates in ci/check-layers.sh: ${ui_crates[*]}."
     echo "The crates \`scene\` is made from (core and base) never read it back."
-    echo "See docs/architecture.md section 4 \"Layers\"."
+    echo "The overlay layer of the modeling viewport takes the view and clip planes of the scene"
+    echo "and the depth of the pass, never the surface renderer, so another one can replace it."
+    echo "See docs/architecture.md section 4 \"Layers\" and section 7.5."
     exit 1
 fi
 echo "No crate outside the UI crates (${ui_crates[*]}) depends on iced, wgpu or a UI crate,"
-echo "and no crate below the scene description depends on \`scene\`."
+echo "no crate below the scene description depends on \`scene\`, and the overlay layer and the"
+echo "surface renderer of the modeling viewport do not name each other."

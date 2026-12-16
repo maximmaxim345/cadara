@@ -6,7 +6,7 @@ use super::colors::{
     X_AXIS_COLOR, Y_AXIS_COLOR, Z_AXIS_COLOR,
 };
 use super::stroke_font::text_segments;
-use super::{ColorVertex, RenderPipeline};
+use super::{ColorVertex, OverlayLayer};
 use crate::viewport::navigation::view_cube::{CubeRegion, EDGE_BAND};
 
 /// Outward normal, label, and the up direction its label reads along.
@@ -153,13 +153,14 @@ fn bar(
     );
 }
 
-impl RenderPipeline {
+impl OverlayLayer {
     /// Draws the view cube into its square, in a pass of its own so the
     /// cleared depth sorts the cube against itself only.
-    pub(super) fn draw_view_cube(
+    pub(in crate::viewport) fn draw_view_cube(
         &self,
         encoder: &mut wgpu::CommandEncoder,
         target: &wgpu::TextureView,
+        depth: &wgpu::TextureView,
         viewport: iced::Rectangle<u32>,
     ) {
         let Some((buffer, count)) = &self.view_cube else {
@@ -190,7 +191,7 @@ impl RenderPipeline {
                 },
             })],
             depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                view: &self.depth_texture_view,
+                view: depth,
                 depth_ops: Some(wgpu::Operations {
                     load: wgpu::LoadOp::Clear(1.0),
                     store: wgpu::StoreOp::Store,

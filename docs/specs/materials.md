@@ -23,8 +23,8 @@ inside that view can be built on top later (plan decision 4).
 
 - No color, material or density is stored anywhere.
 - Every face draws in one constant blue gray
-  (`crates/modeling-workspace/src/viewport/shader.wgsl:259`). A body index
-  per vertex reaches the face shaders (`shader.wgsl:68`) and today only
+  (`crates/modeling-workspace/src/viewport/rendering/rasterizer/faces.wgsl:189`).
+  A body index per vertex reaches the face shaders (`faces.wgsl:10`) and today only
   picks the section cap hatching.
 - Thumbnails draw on the CPU in their own copy of that color
   (`crates/cadara/src/ui/thumbnail.rs:13`).

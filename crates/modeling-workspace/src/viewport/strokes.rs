@@ -1,7 +1,7 @@
 //! Lines wider than the one physical pixel line topologies rasterize at,
 //! expanded to screen-space quads in the vertex shader.
 
-use super::camera::{Camera, Projection};
+use super::camera::Projection;
 use iced::wgpu::{self, util::DeviceExt};
 
 /// How far strokes move toward the camera, in stroke-width pixels, so
@@ -334,9 +334,9 @@ impl StrokeRenderer {
     }
 
     /// Uploads the viewport size and the depth offset for this camera.
-    pub fn update(&self, queue: &wgpu::Queue, camera: &Camera, bounds: iced::Rectangle) {
+    pub fn update(&self, queue: &wgpu::Queue, view: &scene::View, bounds: iced::Rectangle) {
         let height = bounds.height.max(1.0);
-        let depth_offset = match camera.projection {
+        let depth_offset = match view.projection {
             // Perspective depth moves by a fraction of the view distance,
             // which keeps the offset a constant pixel size on screen.
             Projection::Perspective { fov } => {
@@ -344,7 +344,7 @@ impl StrokeRenderer {
             }
             Projection::Orthographic { height: world } => [
                 0.0,
-                DEPTH_OFFSET_PX * world / height / (camera.far - camera.near),
+                DEPTH_OFFSET_PX * world / height / (view.far - view.near),
             ],
         };
         let uniform = StrokeUniform {

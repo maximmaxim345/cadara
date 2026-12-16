@@ -390,7 +390,7 @@ this convention). It matches the rasterizer exactly:
 - Depth: the z of that projection divided by w, from 0 at the near plane
   to 1 at the far plane, not reversed, in a `Depth32Float` target compared
   with `Less` (the depth stencil state in
-  `crates/modeling-workspace/src/viewport/rendering.rs`).
+  `crates/modeling-workspace/src/viewport/rendering/rasterizer.rs`).
 - Which surface: per pixel the first surface the eye sees after the
   section planes clip, of the same triangles the rasterizer draws and
   picking tests: the mesh the view shows, which while a build is pending
@@ -399,13 +399,15 @@ this convention). It matches the rasterizer exactly:
   depth sits just behind their plane, at the plane's depth plus 6 times its
   slope, the change of its depth per pixel summed over x and y (`fwidth`),
   but never behind the first kept surface behind the cap less 2 * 2.384e-7
-  of its depth (`CAP_DEPTH_SLOPES` and `LINE_DEPTH_OFFSET` in
-  `crates/modeling-workspace/src/viewport/shader.wgsl`, `section-measure.md`
+  of its depth (`CAP_DEPTH_SLOPES` in
+  `crates/modeling-workspace/src/viewport/rendering/rasterizer/faces.wgsl`
+  and `LINE_DEPTH_OFFSET` in `viewport/shader.wgsl`, `section-measure.md`
   Caps), so edges on the plane draw over them.
 - The overlay layer (highlights, edges, the sketch and its dimming veil,
   handles, ghosts, preview tints, reference images, datum planes and axes,
-  snap markers, the grid) keeps its own inputs and draws over that depth as
-  it draws over the rasterizer's.
+  snap markers, the grid) keeps its own inputs, takes of the scene only its
+  view and clip planes, and draws over that depth as it draws over the
+  rasterizer's.
 
 ## 6. Changes to other specs
 

@@ -1,7 +1,7 @@
 use iced::wgpu::{self, DepthStencilState};
 
 use super::mesh_buffers::MeshBuffers;
-use super::Vertex;
+use crate::viewport::rendering::Vertex;
 
 /// The depth and normal of the nearest kept front face of every pixel, which
 /// tell the caps seen through a cut from the inner sides the model hides, and
@@ -33,7 +33,6 @@ impl FrontDepth {
         shader: &wgpu::ShaderModule,
         camera_layout: &wgpu::BindGroupLayout,
     ) -> Self {
-        // Binding 0 of group 1 is `flat_color` in the same shader module.
         let texture = |binding| wgpu::BindGroupLayoutEntry {
             binding,
             visibility: wgpu::ShaderStages::FRAGMENT,

@@ -138,7 +138,7 @@ again. The image adds nothing to the shape, the names or the bodies.
   `TrackedProjectView::attachment` (shared, not copied), so the scene
   rebuilds when a file arrives late. It feeds the render node next to the sketch overlay,
   and `SceneBoundsNode` includes the corners so Fit frames images.
-- `rendering/reference_images.rs` keeps the texture cache and builds one
+- `overlay_layer/reference_images.rs` keeps the texture cache and builds one
   quad per image each frame (`ImageVertex { pos, uv, opacity }`).
   `image.wgsl` samples the texture and multiplies its alpha by the opacity,
   so transparent PNG pixels stay transparent.

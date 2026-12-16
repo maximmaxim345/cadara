@@ -3,9 +3,10 @@
 //! The overlay layer draws over any renderer the way it draws over the rasterizer, by testing
 //! its own geometry against one depth per pixel, with this convention:
 //!
-//! - Pixels are physical pixels of the renderer's target, rows from the top, columns from the
-//!   left, a pixel's center at its index plus one half.
-//! - A depth is the z divided by w of [`crate::View::view_projection_matrix`] at the target's
+//! - Pixels are physical pixels of the view, rows from its top, columns from its left, a
+//!   pixel's center at its index plus one half. Where the view is a rectangle inside a larger
+//!   target, as in the modeling view, pixel (0, 0) is that rectangle's top left corner.
+//! - A depth is the z divided by w of [`crate::View::view_projection_matrix`] at the view's
 //!   aspect: 0 at the near plane, 1 at the far plane, not reversed. A pixel without surface
 //!   holds 1. A nearer surface has a smaller depth, as the rasterizer's `Less` test reads it.
 //! - The surface is the first one the eye sees after every plane of [`crate::Scene::clip`]
@@ -16,6 +17,10 @@
 //!   plane's depth plus 6 times its slope, the change of the plane's depth per pixel summed over
 //!   x and y (`fwidth`), but never behind the first kept surface behind the cap less
 //!   2 * 2.384e-7 of that surface's depth.
+//! - The overlays test this depth with little slack: face tints draw the same triangles again
+//!   with a depth bias of two of the smallest steps the depth format resolves there, so a depth
+//!   nearer than the rasterized depth of those triangles by more hides them in speckles. The
+//!   `Surface` docs of `modeling-workspace` give the slack of each overlay.
 
 /// One depth per pixel of a renderer's target.
 #[derive(Debug, Clone, PartialEq)]
